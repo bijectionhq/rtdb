@@ -52,6 +52,30 @@
       "require": {
         "the signed receipt binds every durable settlement position (SHARD-v2 R53)": "if let Some\\(settlement\\) = &receipt\\.durable_settlement \\{\\s*hash\\.update\\(b\"durable-settlement\\\\0\"\\);\\s*hash\\.update\\(\\(settlement\\.members\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*for member in &settlement\\.members \\{\\s*put_bytes\\(&mut hash, &member\\.database_id\\);\\s*hash\\.update\\(member\\.erase_position\\.to_be_bytes\\(\\)\\);\\s*match member\\.discharge \\{\\s*None => hash\\.update\\(\\[0\\]\\),\\s*Some\\(Discharge::RewrittenAt\\(at\\)\\) => \\{\\s*hash\\.update\\(\\[3\\]\\);\\s*hash\\.update\\(at\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*Some\\(Discharge::ClearAt\\(at\\)\\) => \\{\\s*hash\\.update\\(\\[4\\]\\);\\s*hash\\.update\\(at\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*Some\\(Discharge::DisposedEnd\\(end\\)\\) => \\{\\s*hash\\.update\\(\\[5\\]\\);\\s*hash\\.update\\(end\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*Some\\(Discharge::CoveredThrough\\(through\\)\\) => \\{\\s*hash\\.update\\(\\[6\\]\\);\\s*hash\\.update\\(through\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*\\}\\s*\\}\\s*hash\\.update\\(\\(settlement\\.key_shredded_positions\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*for position in &settlement\\.key_shredded_positions \\{\\s*hash\\.update\\(position\\.to_be_bytes\\(\\)\\);"
       }
+    },
+  {
+    "paths": [
+      "rust/crates/database/src/adapter.rs"
+    ],
+    "require": {
+      "a hosted receipt binds the audited mask from the committed ledger to its settled surfaces": "let family_mask_digest = rtdb_fold_persisted::ledger::erase_ledger::family_mask_digest\\(site\\.database, \\&entry\\.units, \\&subjects\\);\\s*if !evidence\\.audited_masks\\.contains\\(\\&family_mask_digest\\) \\{\\s*return Ok\\(Settlement::Pending\\);\\s*\\}[\\s\\S]*?Ok\\(Settlement::Purged\\(Settled \\{ routers, kept_totals, purge, settlement, family_mask_digest \\}\\)\\)[\\s\\S]*?family_mask_digest: Some\\(family_mask_digest\\),"
     }
+  },
+  {
+    "paths": [
+      "rust/crates/erasure/src/passes/erasure.rs"
+    ],
+    "require": {
+      "coverage under an earlier attachment rule cannot certify the current mask": "let audited_mask = prior\\.audited_masks\\.contains\\(\\&family_mask_digest\\);\\s*let covered = if audited_mask \\{ prior\\.covered\\.clone\\(\\) \\} else \\{ BTreeMap::new\\(\\) \\};[\\s\\S]*?let attested = audited_mask \\|\\| outcome\\.audit\\.as_ref\\(\\)\\.is_some_and\\(EraseAudit::passed\\);[\\s\\S]*?at_micros, family_mask_digest: attested\\.then_some\\(family_mask_digest\\),"
+    }
+  },
+  {
+    "paths": [
+      "rust/crates/adapter-api/src/evidence/purge.rs"
+    ],
+    "require": {
+      "the purge signature binds the mask digest after the physical settlement": "if let Some\\(settlement\\) = &receipt\\.durable_settlement \\{[\\s\\S]*?if !receipt\\.family_mask_digest\\.is_empty\\(\\) \\{\\s*hash\\.update\\(b\"family\\-mask\\\\0\"\\);\\s*put_bytes\\(\\&mut hash, \\&receipt\\.family_mask_digest\\);\\s*\\}\\s*hash\\.finalize\\(\\)\\.into\\(\\)"
+    }
+  }
   ]
 }

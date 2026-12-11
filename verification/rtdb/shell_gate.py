@@ -1492,6 +1492,27 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("held-image-erasure", law, original, (mutant,))
 
+    def test_a_purge_receipt_authenticates_the_mask_audited_over_retained_roots(self):
+        for law, original, mutants in (
+            ("a hosted receipt binds the audited mask from the committed ledger to its settled surfaces",
+             "if !evidence.audited_masks.contains(&family_mask_digest) {", ("if false {",)),
+            ("coverage under an earlier attachment rule cannot certify the current mask",
+             "let covered = if audited_mask { prior.covered.clone() } else { BTreeMap::new() };",
+             ("let covered = prior.covered.clone();",)),
+            ("coverage under an earlier attachment rule cannot certify the current mask",
+             "let attested = audited_mask || outcome.audit.as_ref().is_some_and(EraseAudit::passed);",
+             ("let attested = true;",)),
+            ("the purge signature binds the mask digest after the physical settlement",
+             "put_bytes(&mut hash, &receipt.family_mask_digest);", ("",)),
+        ):
+            self.check_rejected_replacements("purge-receipt", law, original, mutants)
+        self.check_rejected_replacements(
+            "owner-mask-fence",
+            "the family window names each member holding or clear by its retained files' unit sets, every current owner, and every retired or earlier-claimed database with no root here (SHARD-v2 R53)",
+            "for catalog in plan.retained_catalogs(member).await? {",
+            ("for catalog in [Arc::clone(&member.catalog)] {",),
+        )
+
     def test_decoded_row_masks_keep_the_closed_units_temporal_overlay(self):
         shell = "captured-erasure"
         for law, original, mutation in (
@@ -12679,13 +12700,13 @@ class ShellTests(unittest.TestCase):
              "&& owners.current.is_empty() && owners.retired.is_empty();", ("&& owners.current.is_empty();",)),
             ("a window of the issuer alone claims nothing, so N = 1 writes no claim (SHARD-v2 R53)",
              "let alone = members.iter().all(|member| member.database == issuer)", ("let alone = members.iter().any(|member| member.database == issuer)",)),
-            ("the family window names each member holding or clear by its live files' unit sets, every current owner, and every retired or earlier-claimed database with no root here (SHARD-v2 R53)",
-             "if self.may_hold_units(&member.catalog, units).await? {", ("if false {",)),
-            ("the family window names each member holding or clear by its live files' unit sets, every current owner, and every retired or earlier-claimed database with no root here (SHARD-v2 R53)",
+            ("the family window names each member holding or clear by its retained files' unit sets, every current owner, and every retired or earlier-claimed database with no root here (SHARD-v2 R53)",
+             "if self.retained_may_hold_units(&plan, member, units).await? {", ("if false {",)),
+            ("the family window names each member holding or clear by its retained files' unit sets, every current owner, and every retired or earlier-claimed database with no root here (SHARD-v2 R53)",
              "            .chain(earlier.iter().copied())\n", ("",)),
-            ("the family window names each member holding or clear by its live files' unit sets, every current owner, and every retired or earlier-claimed database with no root here (SHARD-v2 R53)",
+            ("the family window names each member holding or clear by its retained files' unit sets, every current owner, and every retired or earlier-claimed database with no root here (SHARD-v2 R53)",
              "            .filter(|database| !rooted.contains(database))\n", ("",)),
-            ("the family window names each member holding or clear by its live files' unit sets, every current owner, and every retired or earlier-claimed database with no root here (SHARD-v2 R53)",
+            ("the family window names each member holding or clear by its retained files' unit sets, every current owner, and every retired or earlier-claimed database with no root here (SHARD-v2 R53)",
              "if units.is_empty() || file.lacks_held_unit_evidence(table)",
              ("if file.lacks_held_unit_evidence(table)", "if units.is_empty()"),),
             ("the family window names every database whose staging still holds the erase's units: a part carrying one, or a payload no root of its key group holds whose key custody is not retired in both regions (SHARD-v2 R53, R37)",

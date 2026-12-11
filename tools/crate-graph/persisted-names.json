@@ -3680,6 +3680,7 @@
    "rtdb.data.v1.PurgeReceipt.durable_settlement=15",
    "rtdb.data.v1.PurgeReceipt.erased=2",
    "rtdb.data.v1.PurgeReceipt.erasure=1",
+   "rtdb.data.v1.PurgeReceipt.family_mask_digest=16",
    "rtdb.data.v1.PurgeReceipt.held=11",
    "rtdb.data.v1.PurgeReceipt.kept_totals=14",
    "rtdb.data.v1.PurgeReceipt.key_posture=9",

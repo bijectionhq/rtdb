@@ -502,6 +502,53 @@ pub async fn subjects(store: &UnitStore, domain: &str, issuer: Uuid, position: u
     Ok((entry, subjects))
 }
 
+/// Binds the committed closure and version selectors under the hold-and-generation attachment rule.
+pub fn family_mask_digest(issuer: Uuid, units: &[[u8; 32]], subjects: &ErasedSubjects) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+
+    fn table_name(hash: &mut Sha256, table: &TableRef) {
+        for name in [&table.schema, &table.table] {
+            hash.update((name.len() as u64).to_be_bytes());
+            hash.update(name.as_bytes());
+        }
+    }
+
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb.family-mask.hold-generations.v1\0");
+    hash.update(issuer.as_bytes());
+    hash.update(subjects.version.to_be_bytes());
+    hash.update(subjects.t_e.0.to_be_bytes());
+    let units: BTreeSet<_> = units.iter().collect();
+    hash.update((units.len() as u64).to_be_bytes());
+    for unit in units {
+        hash.update(unit);
+    }
+    hash.update((subjects.tables.len() as u64).to_be_bytes());
+    for (table, iids) in &subjects.tables {
+        table_name(&mut hash, table);
+        hash.update((iids.len() as u64).to_be_bytes());
+        for (iid, ordinal) in iids {
+            hash.update(iid.0);
+            hash.update(ordinal.to_be_bytes());
+        }
+    }
+    hash.update((subjects.versions.len() as u64).to_be_bytes());
+    for (table, iids) in &subjects.versions {
+        table_name(&mut hash, table);
+        hash.update((iids.len() as u64).to_be_bytes());
+        for (iid, versions) in iids {
+            hash.update(iid.0);
+            hash.update((versions.len() as u64).to_be_bytes());
+            for version in versions {
+                hash.update(version.time.0.to_be_bytes());
+                hash.update(version.version.to_be_bytes());
+                hash.update(version.ordinal.to_be_bytes());
+            }
+        }
+    }
+    hash.finalize().into()
+}
+
 /// Writes `issuer`'s entry for its erase at `position` through `sealing`, a writer under a publication keyring of the
 /// issuer's fork family; the pages go first, so that a listed entry is complete. A retry rewrites the same bytes, and a
 /// writer that races another to the entry adopts the one sealed first, its own bound and scope unwritten.
@@ -900,6 +947,27 @@ pub async fn chain_erasures(store: &UnitStore, domain: &str, chain: &[Uuid], mar
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_family_mask_digest_binds_each_exact_generation_and_subject_coordinate() {
+        let issuer = Uuid::from_bytes([1; 16]);
+        let table = TableRef::new("sys", "held");
+        let iid = Iid([2; 16]);
+        let mark = EraseMark { time: Timestamp(10), version: 3, ordinal: 1 };
+        let mut subjects = ErasedSubjects {
+            t_e: Timestamp(20), version: 4, tables: BTreeMap::new(),
+            versions: [(table.clone(), [(iid, [mark].into())].into())].into(),
+        };
+        let a = rtdb_value::unit_digest::GenerationUnit { protection: [8; 32], generation: 1 };
+        let b = rtdb_value::unit_digest::GenerationUnit { protection: [9; 32], generation: 1 };
+        let next = rtdb_value::unit_digest::GenerationUnit { generation: 2, ..b };
+        let digest = |unit: rtdb_value::unit_digest::GenerationUnit| rtdb_value::unit_digest::UnitDigest::of(&unit.to_unit()).0;
+        let bound = family_mask_digest(issuer, &[digest(a), digest(b)], &subjects);
+        assert_eq!(bound, family_mask_digest(issuer, &[digest(b), digest(a)], &subjects));
+        assert_ne!(bound, family_mask_digest(issuer, &[digest(a), digest(next)], &subjects));
+        subjects.versions.get_mut(&table).unwrap().insert(iid, [EraseMark { ordinal: 2, ..mark }].into());
+        assert_ne!(bound, family_mask_digest(issuer, &[digest(a), digest(b)], &subjects));
+    }
+
     use super::*;
 
     #[tokio::test]

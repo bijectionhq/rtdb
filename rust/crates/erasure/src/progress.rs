@@ -42,7 +42,11 @@ pub enum EraseProgress {
     Swept { pass: [u8; 16], patched: u64, punctured: u64, sketch_pages: u64, #[serde(default)] index_sections: u64 },
     /// A pass whose audit passed settled the erase's store surfaces by `at_micros`, the upper bound of a
     /// keeper-witnessed time read after the audit; `None` where no witness answered.
-    Settled { at_micros: Option<i64> },
+    Settled {
+        at_micros: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        family_mask_digest: Option<[u8; 32]>,
+    },
     /// A pass is about to puncture leaves of the keyring `keyring` of the fork family `lineage`: recorded and
     /// published before its swap, so a pass that fails after the serving region took the swap and before the recovery
     /// region did still names the keyring.
@@ -122,6 +126,8 @@ pub struct EraseEvidence {
     pub index_sections: u64,
     /// The latest keeper-witnessed time by which a pass whose audit passed settled the erase, where one was witnessed.
     pub settled: Option<i64>,
+    /// Committed family masks under which the retained-object audit passed.
+    pub audited_masks: BTreeSet<[u8; 32]>,
     /// The puncture landings recorded without a keeper witness, and those a later witness judged.
     pub landed: BTreeSet<String>,
     pub judged: BTreeSet<String>,
@@ -441,7 +447,10 @@ impl<'a> EraseProgressRecords<'a> {
                     out.punctured = out.punctured.saturating_add(punctured);
                     out.sketch_pages = out.sketch_pages.saturating_add(sketch_pages);
                 }
-                EraseProgress::Settled { at_micros } => out.settled = out.settled.max(at_micros),
+                EraseProgress::Settled { at_micros, family_mask_digest } => {
+                    out.settled = out.settled.max(at_micros);
+                    out.audited_masks.extend(family_mask_digest);
+                }
                 EraseProgress::Keyring { lineage, keyring } => { out.keyrings.insert(KeyringId { lineage: LineageId(lineage), keyring }); }
                 EraseProgress::RecoveryInStep { keyrings } => { out.recovery_in_step.insert(keyrings); }
                 EraseProgress::RouterRetired(retirement) => { out.router_retirements.insert(retirement); }

@@ -72,6 +72,7 @@ pub fn to_wire(outcome: &PurgeOutcome) -> proto::PurgeReceipt {
             }).collect(),
             key_shredded_positions: settlement.key_shredded_positions.iter().copied().collect(),
         }),
+        family_mask_digest: evidence.family_mask_digest.map_or_else(Bytes::new, |digest| Bytes::copy_from_slice(&digest)),
     }
 }
 
@@ -118,6 +119,9 @@ pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> 
             audit: receipt.audit.as_ref().try_into().map_err(|_| invalid())?,
             kept_totals,
             durable_settlement,
+            family_mask_digest: if receipt.family_mask_digest.is_empty() { None } else {
+                Some(receipt.family_mask_digest.as_ref().try_into().map_err(|_| invalid())?)
+            },
         },
     })
 }
@@ -258,6 +262,7 @@ mod tests {
                 database: child.0, table: rtdb_value::id::TableRef::new("app", "events"),
                 index: "events_by_place".into(), generation: 3, projection: [7; 32],
             }].into(),
+            family_mask_digest: Some([8; 32]),
             durable_settlement: Some(DurableSettlement {
                 members: [
                     (root, MemberDischarge::CoveredThrough(14)),

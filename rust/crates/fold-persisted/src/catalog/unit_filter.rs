@@ -200,9 +200,10 @@ mod tests {
         use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}};
         use rtdb_value::{id::Iid, ordered::StructFields, time::Interval, timestamp::Timestamp};
 
-        let table = TableRef::new("sys", "held");
         use rtdb_typed::erase::{HELD_IMAGE, HOLD_ID, hold_unit};
         use rtdb_value::unit_digest::GenerationUnit;
+
+        let table = TableRef::new("sys", "held");
         let old = GenerationUnit { protection: [8; 32], generation: 1 };
         let next = GenerationUnit { generation: 2, ..old };
         let image = Value::Binary(serde_json::to_vec(&serde_json::json!({"units":[b"u".to_vec(), old.to_unit()]})).unwrap());
@@ -220,14 +221,14 @@ mod tests {
         let fields = StructFields::from([(HELD_IMAGE.into(), image.logical_type()), (HOLD_ID.into(), hold.logical_type()), (UNITS.into(), old_attachment.logical_type())]);
         let batch = build_event_batch(&rows, Some(fields), None).unwrap();
         let memory = MemoryBudget::new(1 << 20);
-        let mut old = SegmentUnits::default();
-        old.observe_page(&batch, &memory).unwrap();
+        let mut legacy = SegmentUnits::default();
+        legacy.observe_page(&batch, &memory).unwrap();
         let mut images = SegmentUnits::for_table(&table);
         images.observe_page(&batch, &memory).unwrap();
-        let old = publication::File { unit_filter: Some(old.finish().unwrap().filter), ..Default::default() };
+        let legacy = publication::File { unit_filter: Some(legacy.finish().unwrap().filter), ..Default::default() };
         let images = images.finish().unwrap();
         let file = publication::File { unit_filter: Some(images.filter), ..Default::default() };
-        assert!(old.lacks_held_unit_evidence(&table));
+        assert!(legacy.lacks_held_unit_evidence(&table));
         assert!(!file.lacks_held_unit_evidence(&table));
         for unit in [hold_unit(b"standing"), old.to_unit()].iter().map(|unit| UnitDigest::of(unit)) {
             assert!(file.may_contain_units([unit]).unwrap());

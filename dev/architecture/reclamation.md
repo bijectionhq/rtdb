@@ -127,5 +127,9 @@ An ordinary subject erase leaves a held copy readable and never moves its image 
 Flush and compaction publish hold and generation filter evidence.
 Older evidence keeps a held file eligible for purge.
 R53 patches the actual matching versions in each retained file view, including views inherited across fork and restore.
+A clear claim checks those same retained roots for negative unit evidence.
+A completed audit records a digest of the committed mask.
+The hosted receipt authenticates that digest together with member discharges, audited surfaces and recovery key posture.
+Coverage from an earlier selector cannot certify a mask until a new audit passes.
 
 The family purge retires held answer dependency records for the issuer, its members and their owner databases before it records settlement.

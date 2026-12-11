@@ -159,6 +159,10 @@ pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
             hash.update(position.to_be_bytes());
         }
     }
+    if !receipt.family_mask_digest.is_empty() {
+        hash.update(b"family-mask\0");
+        put_bytes(&mut hash, &receipt.family_mask_digest);
+    }
     hash.finalize().into()
 }
 
@@ -208,6 +212,7 @@ mod tests {
                 database_id: Bytes::from_static(&[2; 16]), table: Some(proto::Table { schema: "app".into(), name: "items".into() }),
                 index: "total".into(), generation: 3, projection: Bytes::from_static(&[6; 32]),
             }],
+            family_mask_digest: Bytes::from_static(&[7; 32]),
             durable_settlement: Some(proto::purge_receipt::DurableSettlement {
                 members: vec![proto::purge_receipt::MemberSettlement {
                     database_id: Bytes::from_static(&[2; 16]),
@@ -245,6 +250,21 @@ mod tests {
         assert!(verify(&sealed, &PoolSigner::new(2, &[7; 32]).slot()).is_err(), "another activation");
         assert!(verify(&sealed, &PoolSigner::new(1, &[8; 32]).slot()).is_err(), "another key");
         assert!(verify(&receipt(), &signer.slot()).is_err(), "an unsealed receipt");
+    }
+
+    #[test]
+    fn a_purge_seal_binds_the_family_mask_alongside_durable_settlement() {
+        let signer = PoolSigner::new(1, &[7; 32]);
+        let mut sealed = receipt();
+        seal(&mut sealed, "cell", "pool", &signer).unwrap();
+        assert!(verify(&sealed, &signer.slot()).is_ok());
+
+        let mut changed = sealed.clone();
+        changed.family_mask_digest = Bytes::from_static(&[8; 32]);
+        assert!(verify(&changed, &signer.slot()).is_err());
+        let mut omitted = sealed;
+        omitted.family_mask_digest = Bytes::new();
+        assert!(verify(&omitted, &signer.slot()).is_err());
     }
 
     #[test]

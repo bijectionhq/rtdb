@@ -26,6 +26,7 @@ struct Settled {
     kept_totals: std::collections::BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
     purge: MemberPurge,
     settlement: DurableSettlement,
+    family_mask_digest: [u8; 32],
 }
 
 enum Settlement {
@@ -57,6 +58,13 @@ async fn settled(
     {
         return Ok(Settlement::Pending);
     }
+    let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(
+        site.store.as_ref(), &site.domain, site.database, position,
+    ).await?;
+    let family_mask_digest = rtdb_fold_persisted::ledger::erase_ledger::family_mask_digest(site.database, &entry.units, &subjects);
+    if !evidence.audited_masks.contains(&family_mask_digest) {
+        return Ok(Settlement::Pending);
+    }
     let Some(routers) = retired_routers(site, site.database, position, entry, &evidence).await? else { return Ok(Settlement::Pending) };
     if !carries_confirmed(entry, &evidence) {
         return Ok(Settlement::Pending);
@@ -71,7 +79,7 @@ async fn settled(
         }
         purge.attribute(receipt.work);
     }
-    Ok(Settlement::Purged(Settled { routers, kept_totals, purge, settlement }))
+    Ok(Settlement::Purged(Settled { routers, kept_totals, purge, settlement, family_mask_digest }))
 }
 
 fn durable_settlement(position: u64, evidence: &EraseEvidence, family: Option<&FamilyReceipt>) -> DurableSettlement {
@@ -226,7 +234,7 @@ impl DatabaseHandle {
         let (target, erase_by) = (rtdb_history::erasure_time::purge_target(entry.t_e), entry.erase_by);
         // The issuer's committed entry is the family mask: every member's reads admit it without resolving the erase.
         let family_masked = true;
-        let Settled { routers, kept_totals, purge, settlement } = match settled(&site, position, &entry).await? {
+        let Settled { routers, kept_totals, purge, settlement, family_mask_digest } = match settled(&site, position, &entry).await? {
             Settlement::Purged(settled) => settled,
             Settlement::Pending => return Ok(ErasureState::Pending { erased, target, erase_by, family_masked }),
             Settlement::StagingHeld => return Err(Anomaly::from_code(rtdb_erasure::errors::ERASE_STAGING_HELD,
@@ -243,6 +251,7 @@ impl DatabaseHandle {
             held: held.unwrap_or(0), backups: head.pins_before(erased.system_time), pages: evidence.patched,
             derived: evidence.sketch_pages, sections: evidence.index_sections, settled: evidence.settled.map(Timestamp),
             audited: &evidence.audited, routers: &routers, kept_totals,
+            family_mask_digest: Some(family_mask_digest),
             durable: Some(rtdb_typed::purge::DurablePurge {
                 logged, log_databases: purge.logs.len() as u64,
                 punctured: evidence.punctured, landed: &evidence.landed, judged: &evidence.judged,

@@ -36,6 +36,7 @@
     "typed.held-answer-interest",
     "typed.held-answer-interest-recipe",
     "typed.held-unit-erasure",
+    "typed.purge-family-mask",
     "typed.positioned-witness-events",
     "typed.refusal-query-work",
     "typed.refusal-submit-work",

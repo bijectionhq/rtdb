@@ -2539,6 +2539,10 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
     }
     let ErasureState::Purged { evidence, .. } = reader.erase_status(erased, &current, None).await.unwrap()
         else { panic!("the family window's receipt settles from the issuer's job alone") };
+    let (entry, subjects) = erase_ledger::subjects(
+        node.storage().store().as_ref(), node.storage().domain_name(), parent.0, erased.position(),
+    ).await.unwrap();
+    assert_eq!(evidence.family_mask_digest, Some(erase_ledger::family_mask_digest(parent.0, &entry.units, &subjects)));
     assert_eq!(evidence.databases.into_iter().collect::<std::collections::BTreeSet<_>>(),
         [parent.0, parked.0, suspended.0].map(rtdb_value::coord::DatabaseId::from_uuid).into());
     node.kill().await;

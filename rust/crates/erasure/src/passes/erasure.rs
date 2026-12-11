@@ -677,8 +677,11 @@ impl Collector {
             let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
             *owed = Some(still_owed(&[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]));
             let progress = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), &domain);
-            let covered = progress.covered(issuer, position).await?;
-            let clean = progress.audited(issuer, position).await?;
+            let prior = progress.evidence(issuer, position).await?;
+            let family_mask_digest = erase_ledger::family_mask_digest(issuer, &entry.units, &subjects);
+            let audited_mask = prior.audited_masks.contains(&family_mask_digest);
+            let covered = if audited_mask { prior.covered.clone() } else { BTreeMap::new() };
+            let clean = prior.audited.clone();
             let record = AuditRecord { store: Arc::clone(&marking), domain: &domain, issuer, position };
             let mut content = auditor.content_audit(&subjects, &entry.units, clean, Some(record));
             let erased = Erased { issuer, position, subjects: &subjects, closed_units: &entry.units };
@@ -691,7 +694,7 @@ impl Collector {
             let pass = Uuid::new_v4().into_bytes();
             let has_claim = !alone;
             if has_claim {
-                let claimed = progress.evidence(issuer, position).await?;
+                let claimed = &prior;
                 let earlier: BTreeSet<[u8; 16]> = claimed.claimed_owners().into_iter()
                     .chain(claimed.rewrite_clear.values().flatten().copied()).collect();
                 let window = self.claim_window(&members, &owners, &earlier, &entry.units).await?;
@@ -706,7 +709,7 @@ impl Collector {
                     window.holding.intersection(&placed_owners).copied().collect()
                 };
                 let records = crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain);
-                for mark in rooted_purges(&members, &claimed, &entry.units)? {
+                for mark in rooted_purges(&members, claimed, &entry.units)? {
                     records.write(issuer, position, &crate::progress::EraseProgress::PurgeCheckpointed(mark)).await?;
                 }
                 let claim = crate::progress::EraseProgress::RewriteClaimed {
@@ -779,8 +782,11 @@ impl Collector {
                     }
                     // The purge receipt dates each settled surface from this record.
                     let at_micros = self.time.bounded().await.ok().map(|now| now.upper().0);
+                    let attested = audited_mask || outcome.audit.as_ref().is_some_and(EraseAudit::passed);
                     crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)
-                        .write(issuer, position, &crate::progress::EraseProgress::Settled { at_micros }).await?;
+                        .write(issuer, position, &crate::progress::EraseProgress::Settled {
+                            at_micros, family_mask_digest: attested.then_some(family_mask_digest),
+                        }).await?;
                     record_coverage(marking.as_ref(), &domain, &erased, &members, &outcome.reached, &retired).await?;
                 } else {
                     retired_pending.push((position, entry.erase_by));
@@ -837,7 +843,7 @@ impl Collector {
     }
 
     /// The family window of an erase closing `units`, read from durable state alone (SHARD-v2 R53): each database of `members`
-    /// holds one of them where a live file of its newest root may (the file's Bloom filter, then its exact unit set, fail-safe;
+    /// holds one of them where any retained root may (the file's Bloom filter, then its exact unit set, fail-safe;
     /// every file, for an erase that closes none), and is clear otherwise. A current owner database no member's root lists has
     /// flushed no file, and its log flushes under the committed mask, so it is clear. A retired owner database, and a database
     /// an `earlier` claim named that no longer has a root here (a member disposed since), holds no live root: only its settled
@@ -846,12 +852,14 @@ impl Collector {
         &self, members: &[plan::Member], owners: &rtdb_fold_persisted::history::OwnerDatabases, earlier: &BTreeSet<[u8; 16]>,
         units: &[[u8; 32]],
     ) -> Result<ClaimWindow> {
+        let plan = ErasePlan::over(&self.storage);
         let mut window = ClaimWindow::default();
         for member in members {
             let database = *member.database.as_bytes();
-            if window.holding.contains(&database) || window.clear.contains(&database) { continue; }
-            if self.may_hold_units(&member.catalog, units).await? {
+            if window.holding.contains(&database) { continue; }
+            if self.retained_may_hold_units(&plan, member, units).await? {
                 window.holding.insert(database);
+                window.clear.remove(&database);
             } else {
                 window.clear.insert(database);
             }
@@ -907,6 +915,14 @@ impl Collector {
             }
         }
         Ok(staged)
+    }
+
+    /// A negative claim covers the same retained roots the rewrite and audit read.
+    async fn retained_may_hold_units(&self, plan: &ErasePlan<'_>, member: &plan::Member, units: &[[u8; 32]]) -> Result<bool> {
+        for catalog in plan.retained_catalogs(member).await? {
+            if self.may_hold_units(&catalog, units).await? { return Ok(true); }
+        }
+        Ok(false)
     }
 
     /// Whether a live file of `catalog`'s root may hold one of `units`, by the removal pass's verdict

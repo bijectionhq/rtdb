@@ -1807,11 +1807,15 @@ mod tests {
         apply(&mut db, 3, vec![erase(b"old-subject".to_vec(), hold()), erase(b"new-subject".to_vec(), hold())]);
         let mut child = db.fork([2; 16], db.head, [8; 32], None).unwrap();
 
+        let inherited = child.head;
+        apply(&mut child, 4, vec![put(3, "unrelated", b"unrelated")]);
         assert_eq!(held_count(&child), Answer::Count(2));
         apply(&mut db, 4, vec![erase(old.to_unit(), None)]);
         assert_eq!(held_count(&db), Answer::Count(1));
         assert_eq!(held_count(&child), Answer::Count(1));
-        child.purge(Timestamp(5)).unwrap();
+        child.restore(inherited, Timestamp(5)).unwrap();
+        assert_eq!(held_count(&child), Answer::Count(1));
+        child.purge(Timestamp(6)).unwrap();
         let held = &child.state.tables[&held_table().table];
         let remaining: Vec<_> = held.rows.values().flatten().filter_map(|event| event.row.as_ref()).collect();
         assert_eq!(remaining.len(), 1);

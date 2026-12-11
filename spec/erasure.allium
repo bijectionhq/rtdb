@@ -187,6 +187,8 @@ entity EraseStatusAnswer {
     -- The receipt carries the key posture, the audit digest and the count of held copies the erase made in sys.held.
     -- Hosted durable settlement includes the erase position covered by each member and the completed issuer rewrite or clear claim, the member's settled disposal end, or its audited coverage watermark.
     -- It also names each issuer position whose punctured keyrings settled in both regions.
+    -- An audited mask digest binds the issuing database, erase cut, exact closed-unit digests and version selectors under the hold-and-generation attachment rule.
+    -- The hosted seal authenticates the mask digest together with the member discharges, surface counts and audit.
     -- It also carries the owner, table incarnation and projection of each kept total confirmed by a place owner.
     -- A kept summary may read counts and measures over fields outside the erased units' coverage.
     -- A declaration retaining group keys or aggregate values covered by erasable units is refused ErasedAggregateField.
@@ -370,7 +372,9 @@ rule FamilyEraseCompletesInTwoPhases {
     -- From then on no admitted read returns a version carrying the unit.
     -- It answers purged, with its receipt, only once its family window is purged, read from durable records alone (SHARD-v2 R53): never a wake due, a peer's reply or a member's resolution.
     -- Each purge pass records the window before its first rewrite: every member database and every owner database, current and retired, joined over the newest roots and placements of the family.
-    -- A database whose live data or derived files may hold one of the erase's units (each file's Bloom filter, then its exact unit set, fail-safe) is holding, one whose files hold none is clear, and one with no live root is retired.
+    -- A database is holding when any current, retained or inherited root names a file that may carry the erase's units.
+    -- Negative evidence uses the file's Bloom filter and exact unit set, fail-safe.
+    -- A database whose retained roots supply only negative evidence is clear, and one with no live root is retired.
     -- Each holding or clear database is discharged by a completed rewrite claim attributed to the erase that names it, or by its recorded settled disposal; each retired database by its recorded settled disposal alone.
     -- Staged payloads count too (R37): a claim discharges a database only where its window found the database's staging free of the erase's units, no staged part carrying one and no protected payload held by no staging root of its key group whose key custody (`collection/staged-payload/…`) is not yet retired in both regions; until a pass finds every such part discarded or abandoned and its keys retired, the pass fails retryably and pages near the legal deadline (`LEGAL_ERASURE_BOUND`).
     -- Hosted EraseStatus refuses EraseStagingHeld when an attributed staging claim still holds a member's settlement.

@@ -104,6 +104,8 @@ pub struct PurgeEvidence {
     /// Totals whose owners confirmed a payload-free carry through this erase.
     pub kept_totals: std::collections::BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
     pub durable_settlement: Option<DurableSettlement>,
+    /// Digest of the committed family mask authenticated alongside hosted settlement.
+    pub family_mask_digest: Option<[u8; 32]>,
 }
 
 /// The unsigned typed content of an adapter purge receipt.
@@ -148,6 +150,7 @@ pub struct PurgeFacts<'a> {
     pub routers: &'a BTreeSet<RouterRetirement>,
     pub kept_totals: BTreeSet<KeptTotalIdentity>,
     pub durable: Option<DurablePurge<'a>>,
+    pub family_mask_digest: Option<[u8; 32]>,
 }
 
 impl PurgeFacts<'_> {
@@ -213,6 +216,7 @@ impl PurgeFacts<'_> {
         PurgeEvidence {
             surfaces, key_posture, databases: self.databases, held: self.held, audit, kept_totals: self.kept_totals,
             durable_settlement: self.durable.map(|durable| durable.settlement),
+            family_mask_digest: self.family_mask_digest,
         }
     }
 }

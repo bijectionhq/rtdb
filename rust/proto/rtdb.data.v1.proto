@@ -2573,13 +2573,16 @@ message PurgeReceipt {
   // over CBOR [activation, cell, pool, digest], where digest is the SHA-256 of
   // the receipt's canonical content: every field but this one, in field order
   // (rtdb_adapter_api::evidence::purge::receipt_digest). An empty kept_totals list
-  // and an absent durable_settlement contribute no bytes to that content. Empty when the call was not
+  // and absent durable_settlement or family_mask_digest contribute no bytes to that content. Empty when the call was not
   // admitted under a capability, whose deployment has no pool signer.
   bytes seal = 13;
   // Distinct totals that kept erased contributions, in owner and projection order.
   repeated KeptTotal kept_totals = 14;
   // The erase's durable physical-removal evidence. Absent for embedded memory.
   DurableSettlement durable_settlement = 15;
+  // 32 bytes: the issuer, erase cut, exact unit digests and committed version selectors.
+  // Empty for embedded memory or a receipt issued before this evidence was introduced.
+  bytes family_mask_digest = 16;
 }
 
 // Masked at erased; the physical purge is still owed, aimed at target_micros

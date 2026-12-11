@@ -197,7 +197,7 @@ impl MemoryDatabase {
         let evidence = PurgeFacts {
             erased, observed, databases, held: if self.retained(position.0).is_ok() { all_copies.held } else { 0 },
             backups: self.retention.pins_before(erased.system_time), pages, derived: 0, sections, settled: Some(settled),
-            audited: &BTreeSet::new(), routers: &BTreeSet::new(), kept_totals: all_copies.kept_totals.clone(), durable: None,
+            audited: &BTreeSet::new(), routers: &BTreeSet::new(), kept_totals: all_copies.kept_totals.clone(), durable: None, family_mask_digest: None,
         }.evidence();
         Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence })
     }
