@@ -85,7 +85,16 @@ pub fn place_row(head: &HeadState, table: &rtdb_typed::model::TableName, key: &[
     if !head.snapshot().contains_table(&table) && !rtdb_typed::bound::is_parent_table(&table) {
         return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, format!("The catalog has no table {table}")));
     }
-    let cell = declared_cell(head, &table, key);
+    let cell = if head.meta.index().tenancy_namespace(&table, head.meta.head().basis).is_some() {
+        let snapshot = head.snapshot();
+        let class = snapshot.placement(&table);
+        let (iid, _) = snapshot.lineage_keys().sliced_row_address(class.group(), &table, key)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::SLICE_COORDINATE_MALFORMED,
+                "A sliced place requires a member beginning with eight lowercase hexadecimal digits"))?;
+        Cell::At(iid.cell())
+    } else {
+        declared_cell(head, &table, key)
+    };
     Ok((cell, head.meta.shard_placement().owner(cell).shard))
 }
 
@@ -257,5 +266,42 @@ mod tests {
         let after = before.with_meta(std::sync::Arc::new(moved));
         assert_eq!(place_row(&after, &table, &key).unwrap(), (Cell::At(cell), ShardId(1)));
         assert_eq!(place_row(&after, &table, b"bad").unwrap_err().code, rtdb_fold_persisted::errors::PLACEMENT_LOCALITY);
+    }
+
+    #[test]
+    fn a_sliced_place_hint_uses_the_member_cell_even_for_an_unwritten_row() -> Result<()> {
+        use rtdb_fold_persisted::{catalog::{PageCache, roots::host_inventory}, history::{DbHead, SlicedDefinitions}, meta::BranchTable};
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+        use rtdb_typed::{fence::FenceNamespace, model::TableName};
+        use rtdb_value::coord::{Cut, SpaceId, TimedCut};
+        use rtdb_value::timestamp::Timestamp;
+
+        let store = rtdb_unit_store::memory::writer();
+        let keys = LineageKeys::derive(&KEYS_SECRET)?;
+        let table = TableName::new("app", "custody").unwrap();
+        let table_ref = table.table_ref();
+        let inventory = host_inventory();
+        let meta = DbHead::genesis([1; 16]);
+        let admission = meta.admitted_schemas().lazy_admissions(&inventory)?.unwrap();
+        let sliced = SlicedDefinitions::new([(0, FenceNamespace([5; 32]))].into()).unwrap();
+        let meta = meta.admit_schemas(admission, &inventory)?
+            .advance(TimedCut { basis: Cut::new([1; 16], 1), system_time: Timestamp(10) })?
+            .with_table_definitions(&[(table_ref.clone(), BranchTable::default())], Some(&sliced), Timestamp::MIN)?;
+        let head = HeadState::empty(SpaceId([3; 32]), meta, &store,
+            PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)), rtdb_format::trie::TrieConfig::default(), keys.clone())
+            .with_declared_placements(&[(table_ref, PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() })].into())?;
+        let key = rtdb_value::place::row_key(b"custody\0deadbeef~member", b"unwritten");
+        let expected = Cell::in_place(Place::At(keys.slice_place("", b"custody")), 0xdead_beef);
+        let Cell::At(cell) = expected else { unreachable!() };
+        assert_eq!(place_row(&head, &table, &key)?, (expected, ShardId::HOME));
+        let moved = head.meta.fold_shard_record(&ShardRecord::Place {
+            places: vec![PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }],
+            shard: ShardId(1), epoch: 1, seat: None,
+        }, 2)?;
+        let head = head.with_meta(std::sync::Arc::new(moved));
+        assert_eq!(place_row(&head, &table, &key)?, (expected, ShardId(1)));
+        let malformed = rtdb_value::place::row_key(b"custody\0DEADBEEF", b"row");
+        assert_eq!(place_row(&head, &table, &malformed).unwrap_err().code, crate::errors::SLICE_COORDINATE_MALFORMED);
+        Ok(())
     }
 }

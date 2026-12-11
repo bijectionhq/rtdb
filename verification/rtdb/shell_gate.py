@@ -24754,6 +24754,10 @@ class ShellTests(unittest.TestCase):
         for law, original, mutants in (
             ("the hint derives the base row cell and its owner from one catalog (R87 R91)",
              "head.meta.shard_placement().owner(cell).shard))", ("rtdb_format::log_record::shard::ShardId::HOME))",)),
+            ("SL1 Place uses the sliced definition before choosing the base row cell",
+             "head.meta.index().tenancy_namespace(&table, head.meta.head().basis).is_some()", ("false",)),
+            ("SL1 Place uses the sliced definition before choosing the base row cell",
+             "sliced_row_address(class.group(), &table, key)", ("sliced_row_address(\"\", &table, key)",)),
             ("the place hint rechecks the caller around the catalog capture (R87 R91)",
              "self.bound_scope().await?;\n        Ok((cell, owner.0))", ("Ok((cell, owner.0))",)),
             ("the Place call checks the database binding before returning a hint (R87 R91)",

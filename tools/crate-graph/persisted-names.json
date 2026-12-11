@@ -1222,6 +1222,7 @@
    "rtdb.place/immutable",
    "rtdb.place/invalid",
    "rtdb.place/locality",
+   "rtdb.place/slice-coordinate-malformed",
    "rtdb.plan/ambiguous-column",
    "rtdb.plan/ambiguous-table",
    "rtdb.plan/catalog-size",

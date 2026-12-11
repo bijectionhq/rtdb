@@ -1,25 +1,34 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/tx/src/typed/placer.rs"],
+      "paths": [
+        "rust/crates/tx/src/typed/placer.rs"
+      ],
       "require": {
-        "the hint derives the base row cell and its owner from one catalog (R87 R91)": "let cell = declared_cell\\(head, &table, key\\);\\s*Ok\\(\\(cell, head\\.meta\\.shard_placement\\(\\)\\.owner\\(cell\\)\\.shard\\)\\)"
+        "the hint derives the base row cell and its owner from one catalog (R87 R91)": "let cell = if [^\\n]+ \\{[\\s\\S]*?\\} else \\{\\s*declared_cell\\(head,\\ \\&table,\\ key\\)\\s*\\};\\s*Ok\\(\\(cell,\\ head\\.meta\\.shard_placement\\(\\)\\.owner\\(cell\\)\\.shard\\)\\)",
+        "SL1 Place uses the sliced definition before choosing the base row cell": "let\\ cell\\ =\\ if\\ head\\.meta\\.index\\(\\)\\.tenancy_namespace\\(\\&table,\\ head\\.meta\\.head\\(\\)\\.basis\\)\\.is_some\\(\\)\\ \\{[\\s\\S]*?snapshot\\.lineage_keys\\(\\)\\.sliced_row_address\\(class\\.group\\(\\),\\ \\&table,\\ key\\)[\\s\\S]*?Cell::At\\(iid\\.cell\\(\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/data/adapter.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
       "require": {
         "the place hint rechecks the caller around the catalog capture (R87 R91)": "self\\.bound_scope\\(\\)\\.await\\?;\\s*let head = self\\.attachment\\(\\)\\.current_head\\(\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*let \\(cell, owner\\) = rtdb_tx::typed::placer::place_row\\(head\\.state\\(\\), table, key\\)\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*self\\.bound_scope\\(\\)\\.await\\?;"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/data/service.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
       "require": {
         "the Place call checks the database binding before returning a hint (R87 R91)": "crate::protocol::database::admit\\(call\\.database_id\\(\\), requested\\)\\.map_err\\(refused\\)\\?;\\s*\\}\\s*let \\(cell, owner_hint\\) = run\\(&admitted, call\\.place_row\\(&table, &body\\.key\\), RefusalEffect::NotApplied\\)\\.await\\?\\.map_err\\(refused\\)\\?;\\s*self\\.check_read\\(&admitted, call\\.database\\(\\)\\)\\?;"
       }
     },
     {
-      "paths": ["rust/proto/rtdb.data.v1.proto"],
+      "paths": [
+        "rust/proto/rtdb.data.v1.proto"
+      ],
       "require": {
         "Home and cell zero are distinct in the Place response (R87 R91)": "message PlaceReply \\{[^}]*optional fixed64 cell = 1;[^}]*uint32 owner_hint = 2;"
       }
