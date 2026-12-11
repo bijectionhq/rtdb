@@ -360,6 +360,9 @@ rule ErasedUnitsStayClosed {
     -- An exact incarnation reference requires a matching live binding, including after retirement of the erase record.
     -- A binding creation is create-only and commits together with the selected carrier's attachment.
     -- The live binding row carries its own unit, so a family erase masks it with its carriers.
+    -- The binding records its subject and original issuance position in the same commit that creates it.
+    -- A subject scan fixes its admitted place selection and upper issuance position at intake.
+    -- The exclusive row keyset remains a valid boundary if its row closes, and an incarnation issued later lies above the bound.
     -- Bound puts keep supplied wrapping-generation attachments subject to the same generation floor.
     -- The ordered read of a binding is internal to the selected arm and uses the binding write grant.
     -- A closed binding refusal exposes its mutation ordinal without returning the incumbent.

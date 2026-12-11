@@ -1,9 +1,15 @@
 //! Resolve a unit at its binding owner's ordered predecessor.
 
-use rtdb_value::{hash::Digest, unit_digest::{UnitAnchorKey, UnitDigest}};
+use std::collections::BTreeSet;
+
+use rtdb_value::{coord::Version, hash::Digest, unit_digest::{UnitAnchorKey, UnitDigest}};
 use sha2::{Digest as _, Sha256};
 
-use crate::model::{ColumnDef, ColumnType, IndexDef, IndexKind, PlaceBy, Row, TableDef, TableName, ValidTime, Value};
+use crate::{
+    filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect},
+    model::{ColumnDef, ColumnType, IndexDef, IndexKind, PlaceBy, Row, TableDef, TableName, ValidTime, Value},
+    query::{Projection, Query, Shape},
+};
 
 /// A point in the placed live-unit relation, optionally requiring an issued incarnation.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize)]
@@ -26,7 +32,7 @@ impl BindingRef {
         self.expected.map_or(BindingIntent::ResolveOrCreate, |digest| BindingIntent::Existing(UnitDigest(digest)))
     }
 
-    pub fn live_row(&self, unit: BoundUnit) -> Row {
+    pub fn live_row(&self, unit: BoundUnit, issued: i64) -> Row {
         let unit = unit.bytes();
         Row {
             id: self.subject.to_vec(),
@@ -34,12 +40,18 @@ impl BindingRef {
             units: [unit.clone()].into(),
             valid: ValidTime::ALWAYS,
             expires: None,
-            columns: [(UNIT.to_owned(), Value::Binary(unit))].into(),
+            columns: [
+                (UNIT.to_owned(), Value::Binary(unit)),
+                (SUBJECT.to_owned(), Value::Binary(self.subject.to_vec())),
+                (ISSUED.to_owned(), Value::Int64(issued)),
+            ].into(),
         }
     }
 }
 
 pub const UNIT: &str = "unit";
+pub const SUBJECT: &str = "subject";
+pub const ISSUED: &str = "issued";
 
 pub fn table() -> TableName {
     TableName::new("sys", "unit_bindings").expect("the binding table has a fixed name")
@@ -49,11 +61,50 @@ pub fn table() -> TableName {
 pub fn definition() -> TableDef {
     TableDef {
         table: table(),
-        columns: vec![ColumnDef { name: UNIT.into(), ty: ColumnType::Binary, nullable: false, backfill: None }],
-        indexes: vec![IndexDef { name: "by_unit".into(), kind: IndexKind::Ordered { columns: vec![UNIT.into()] } }],
+        columns: [(UNIT, ColumnType::Binary), (SUBJECT, ColumnType::Binary), (ISSUED, ColumnType::Int64)]
+            .into_iter().map(|(name, ty)| ColumnDef { name: name.into(), ty, nullable: false, backfill: None }).collect(),
+        indexes: vec![
+            IndexDef { name: "by_unit".into(), kind: IndexKind::Ordered { columns: vec![UNIT.into()] } },
+            IndexDef {
+                name: "by_subject_issued_unit".into(),
+                kind: IndexKind::Ordered { columns: vec![SUBJECT.into(), ISSUED.into(), UNIT.into()] },
+            },
+        ],
         valid_time: false,
         expires: false,
         place_by: Some(PlaceBy::place()),
+    }
+}
+
+/// One erase-by-name scan over fixed routes and an upper issuance position.
+/// Each page is an ordinary admitted read at a fresh cut. Keep the row keyset
+/// across cuts and use a section continuation only within the cut that issued it.
+#[derive(Clone, Debug)]
+pub struct SubjectScan {
+    predicate: Predicate,
+}
+
+impl SubjectScan {
+    pub fn new(places: BTreeSet<Vec<u8>>, families: BTreeSet<Vec<u8>>, subject: Digest, through: Version) -> Option<Self> {
+        if places.is_empty() && families.is_empty() { return None; }
+        let through = i64::try_from(through.0).ok()?;
+        let filter = Filter::And(vec![
+            Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(subject.to_vec()) },
+            Filter::Compare { column: Column::Field(SUBJECT.into()), op: Compare::Eq, value: Value::Binary(subject.to_vec()) },
+            Filter::Compare { column: Column::Field(ISSUED.into()), op: Compare::Le, value: Value::Int64(through) },
+        ]);
+        Some(Self { predicate: Predicate { table: table(), places, families, valid: ValidSelect::All, filter: Some(filter) } })
+    }
+
+    pub fn page(&self, limit: u32, after: Option<Keyset>) -> Query {
+        let order = [Column::Field(ISSUED.into()), Column::Field(UNIT.into()), Column::Id]
+            .into_iter().map(|column| OrderKey { column, descending: true }).collect();
+        Query {
+            predicate: self.predicate.clone(),
+            shape: Shape::Rows { project: Projection::All, order, limit, after },
+            staged: Default::default(),
+            section_after: None,
+        }
     }
 }
 
@@ -239,5 +290,39 @@ mod tests {
         let other_cell = BindingPoint { cell: POINT.cell + 1, ..POINT };
         assert_eq!(other_cell.decide(BindingIntent::ResolveOrCreate, BindingState::Live(successor), || panic!("wrong owner")),
             Err(BindingRefusal::WrongCell));
+    }
+
+    #[test]
+    fn subject_scan_resumes_after_closure_and_skips_a_later_incarnation() {
+        use crate::query::Answer;
+
+        let subject = [3; 32];
+        let binding = |place: &[u8], subject, random, issued| {
+            BindingRef { place: place.to_vec(), subject, expected: None }
+                .live_row(BoundUnit::mint(POINT, [random; 16]), issued)
+        };
+        let first = binding(b"held\0a", subject, 1, 7);
+        let second = binding(b"held\0b", subject, 2, 6);
+        let hidden = binding(b"private", subject, 3, 5);
+        let other_subject = binding(b"held\0c", [4; 32], 4, 5);
+        let successor = binding(b"held\0a", subject, 5, 8);
+        assert!(SubjectScan::new(BTreeSet::new(), BTreeSet::new(), subject, Version(7)).is_none());
+        let scan = SubjectScan::new(BTreeSet::new(), [b"held".to_vec()].into(), subject, Version(7)).unwrap();
+        let page = |query: Query, rows: &[&Row]| {
+            let def = definition();
+            query.check(&def).unwrap();
+            let Shape::Rows { order, after, .. } = &query.shape else { panic!("expected a row query") };
+            let plan = crate::seek::ordered_page(&def, &query.predicate, order, after.as_ref()).unwrap();
+            assert_eq!(plan.index, "by_subject_issued_unit");
+            crate::read::row_answer(&query, &def, true, rows.iter().map(|&row| (row, &())))
+        };
+        let Answer::Rows { rows, resume } = page(scan.page(1, None), &[&first, &second, &hidden, &other_subject])
+            else { panic!("expected subject rows") };
+        assert_eq!(rows, vec![(first, ())]);
+        let Answer::Rows { rows, resume } =
+            page(scan.page(1, Some(resume.unwrap())), &[&successor, &second, &hidden, &other_subject])
+            else { panic!("expected subject rows") };
+        assert_eq!(rows, vec![(second, ())]);
+        assert_eq!(resume, None);
     }
 }

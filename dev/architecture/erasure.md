@@ -40,7 +40,12 @@ A reference to a particular incarnation requires a matching live incumbent, even
 Store-minted units carry the binding's R97 cell and use an incarnation domain distinct from wrapping generation units.
 The create verdict requires a create-only live binding in the same decision as the carrier attachment.
 `typed.ordered-unit-bindings` advertises `Mutation.put_bound`.
-The database declares `sys.unit_bindings` with a binary `unit` column, an ordered `by_unit` index, key-place placement and `_place` visibility before its first bound put.
+The database declares `sys.unit_bindings` with binary `unit` and `subject` columns, an integer `issued` column, key-place placement and `_place` visibility before its first bound put.
+The create records the deciding position in `issued`.
+The declaration indexes both `by_unit` and `by_subject_issued_unit`.
+Erase-by-name scans the latter through the ordinary admitted row-read path with its original exact and family routes, opaque subject and an inclusive upper issuance position.
+Retain the exclusive ordered row keyset across cuts so a closed last row cannot reset the scan and a later same-name mint remains outside it.
+Use any section continuation only at the cut that issued it.
 Only the selected arm can read or create this point internally, under the write grant for its binding label.
 The carrier receives the resolved bytes in its ordinary unit set alongside its exact wrapping generations.
 The live binding row carries its own unit, so the existing R97 anchor registration and erase paths include it.

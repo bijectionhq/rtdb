@@ -1889,7 +1889,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
                 adapter::Branch::Primary => submit.ops.as_slice(),
                 adapter::Branch::Alternative => &submit.alternative.as_ref().ok_or_else(invalid_record)?.on_false,
             };
-            check_binding_writes(ops, writes, &tx.effects)?;
+            check_binding_writes(ops, writes, &tx.effects, receipt.basis.version())?;
             let operations = super::fences::selected_fence_operations(ops);
             match (tx.metadata.fence_edits(), frame.fences()) {
                 (Some(edits), Some(states)) if !operations.is_empty()
@@ -2119,7 +2119,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
     Ok(())
 }
 
-fn check_binding_writes(ops: &[adapter::Mutation], writes: &[adapter::Write], effects: &[Effect]) -> Result<()> {
+fn check_binding_writes(ops: &[adapter::Mutation], writes: &[adapter::Write], effects: &[Effect], position: Version) -> Result<()> {
     use rtdb_typed::erase::binding::{self, BoundUnit};
     let table = binding::table();
     let mut created = BTreeMap::new();
@@ -2129,12 +2129,13 @@ fn check_binding_writes(ops: &[adapter::Mutation], writes: &[adapter::Write], ef
         let Some(typed::Value::Binary(bytes)) = row.columns.get(binding::UNIT) else { return Err(invalid_record()); };
         let unit = BoundUnit::from_bytes(bytes).ok_or_else(invalid_record)?;
         let key = row.key();
-        let named = ops.iter().any(|op| match op {
+        let named = ops.iter().find_map(|op| match op {
             adapter::Mutation::PutBound { bindings, .. } =>
-                bindings.iter().any(|binding| binding.expected.is_none() && binding.key() == key),
-            _ => false,
-        });
-        if !named || created.insert(key.clone(), unit).is_some() || row.units.len() != 1 || !row.units.contains(bytes) {
+                bindings.iter().find(|binding| binding.expected.is_none() && binding.key() == key),
+            _ => None,
+        }).ok_or_else(invalid_record)?;
+        let position = i64::try_from(position.0).map_err(|_| invalid_record())?;
+        if *row != named.live_row(unit, position) || created.insert(key.clone(), unit).is_some() {
             return Err(invalid_record());
         }
         let stored = effects.iter().find_map(|effect| match effect {
@@ -2143,6 +2144,8 @@ fn check_binding_writes(ops: &[adapter::Mutation], writes: &[adapter::Write], ef
             _ => None,
         }).ok_or_else(invalid_record)?;
         if !matches!(stored.get(binding::UNIT), Some(Value::Binary(value)) if *value == unit.bytes())
+            || !matches!(stored.get(binding::SUBJECT), Some(Value::Binary(value)) if value.as_slice() == named.subject.as_slice())
+            || !matches!(stored.get(binding::ISSUED), Some(Value::I64(value)) if *value == position)
             || erased_units::row_units(stored.get(typed::UNITS)) != vec![unit.bytes()]
         {
             return Err(invalid_record());

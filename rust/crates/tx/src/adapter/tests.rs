@@ -1127,6 +1127,8 @@ fn ordered_binding_blindly_attaches_one_incarnation_and_preserves_generation_uni
         else { panic!("one create and two carriers") };
     assert_eq!(*live, binding::table());
     let bytes = binding_row.units.first().unwrap();
+    assert_eq!(binding_row.columns[binding::ISSUED], Value::Int64(6));
+    assert_eq!(binding_row.columns[binding::SUBJECT], Value::Binary(binding.subject.to_vec()));
     assert_eq!(first.units, BTreeSet::from([bytes.clone(), generation.clone()]));
     assert_eq!(second.units, first.units);
 

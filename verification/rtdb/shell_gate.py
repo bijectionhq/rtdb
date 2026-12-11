@@ -6224,7 +6224,7 @@ class ShellTests(unittest.TestCase):
              "if let Mutation::PutBound { bindings, .. } = op && !defer_bindings {",
              "if let Mutation::PutBound { bindings, .. } = op {"),
             ("a selected carrier attaches its resolved unit and may create its live binding in the same arm",
-             "bind_carrier(&overlay, table, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation)?;",
+             "bind_carrier(&overlay, table, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation, identity.position)?;",
              "let _ = bindings;"),
             ("a bound put neither creates twice in its overlay nor attaches a unit the same arm closes",
              "evidence.decide(binding.intent(), issued.get(&key).copied())",

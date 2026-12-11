@@ -873,6 +873,7 @@ fn bind_carrier(
     emitted: &mut Vec<Write>,
     verdicts: &mut Vec<crate::erase::binding::CarrierBinding>,
     mutation: usize,
+    position: Version,
 ) -> Result<(), Refusal> {
     use crate::erase::binding::{self, BindingDecision, BindingRefusal};
     let invalid = || Refusal::InvalidMutation { mutation };
@@ -901,8 +902,9 @@ fn bind_carrier(
         let unit = match decision {
             BindingDecision::Existing(unit) => unit,
             BindingDecision::Create(unit) => {
+                let position = i64::try_from(position.0).map_err(|_| invalid())?;
                 issued.insert(key, unit);
-                emitted.push(Write::Put { table: table.clone(), row: binding.live_row(unit) });
+                emitted.push(Write::Put { table: table.clone(), row: binding.live_row(unit, position) });
                 unit
             }
         };
@@ -1061,7 +1063,7 @@ fn materialize<'v, V: Predecessor>(
                 }
                 if let Mutation::PutBound { bindings, .. } = op && !defer_bindings {
                     if table.is_legal_hold() { return Err(Refusal::InvalidMutation { mutation }); }
-                    bind_carrier(&overlay, table, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation)?;
+                    bind_carrier(&overlay, table, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation, identity.position)?;
                 }
                 emitted.push(Write::Put { table: table.clone(), row });
             }
