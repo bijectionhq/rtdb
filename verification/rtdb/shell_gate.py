@@ -23035,6 +23035,15 @@ class ShellTests(unittest.TestCase):
             "            self.keyed_rows.get(receipt).map(|row| (*receipt, row.clone()))\n"
             "        }).collect();",
             ("let keyed_rows = self.keyed_rows.clone();",))
+        self.check_rejected_replacements(shell, "a split keeps the exact consumed prefixes in disjoint successor ranges (R74)",
+            "parent.clipped(right, at)", ("parent.clipped(left, at)", "Lane::new(right, parent.retained_after(), at)"))
+        merge = "a merge guards both lanes and keeps every predecessor frontier (R74)"
+        self.check_rejected_replacements(shell, merge, "let right = self.guarded(right, at)?;",
+            ("let right = self.lane(right.start).unwrap();",))
+        self.check_rejected_replacements(shell, merge, "left.windows().chain(right.windows())",
+            ("left.windows()", "[(range, left.retained_after().max(right.retained_after()))]"))
+        self.check_rejected_replacements(shell, "a lane guard compares the exact cursor revision before an ordered edit (R74)",
+            "lane.guard() == guard && lane.revised_at < at", ("lane.revised_at < at",))
 
     def test_shard_dynamic_family_witness_mutants(self):
         shell = "shard-dynamic-family-witness"

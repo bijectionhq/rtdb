@@ -1331,6 +1331,13 @@ value ReactionSlotTransition {
     -- R73 reuses the owner-scoped duty's deadline slot at the custody address of an interest and place or range.
     -- A matching owner commit while a wake is owed raises the greatest observed change position and preserves the exact event.
     -- A cursor commit consumes only the exact pending event it names.
+    -- R74 partitions an opted-in reaction place into disjoint hash ranges, with one guarded cursor per lane.
+    -- A split clips the parent frontiers to the successor ranges at one ordered version, preserving each key's consumed prefix.
+    -- A merge guards both adjacent lanes at the same predecessor and preserves each range's consumed prefix in the successor.
+    -- An advance extends a covered prefix and cannot lower the frontier of an already advanced range.
+    -- A replacement invalidates the old cursor guards even when a successor retains a predecessor's start hash.
+    -- HotKeySerialHandlerBound is one committed handler at a time for a single reaction, place and key.
+    -- Separate lanes give no ordering guarantee between their handlers.
     -- The authenticated enroller submits the advance in the selected write branch.
     -- A stale event ends the decision before the handler's writes are appended.
     -- If its position does not cover the greatest observed change position, the replacement is immediately eligible to fire.

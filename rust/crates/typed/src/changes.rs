@@ -10,6 +10,7 @@ use crate::{filter::ValidSelect, interest::Selection, model::{Row, TableName, Va
 
 mod hash_range;
 pub use hash_range::KeyedSelection;
+pub mod lanes;
 
 pub const CHANGE_WINDOW: u64 = 1 << 16;
 const MAX_GROUPS: usize = 1024;
@@ -43,16 +44,23 @@ impl ChangeCursor {
 
     /// Includes every event consumed by `earlier`.
     pub fn covers(self, earlier: Self) -> bool {
-        match self.version().cmp(&earlier.version()) {
-            std::cmp::Ordering::Less => false,
-            std::cmp::Ordering::Greater => true,
-            std::cmp::Ordering::Equal => match (self.ordinal(), earlier.ordinal()) {
-                (Some(ordinal), Some(before)) => ordinal >= before,
-                (Some(_), None) => false,
-                (None, _) => true,
-            },
-        }
+        self >= earlier
     }
+}
+
+impl Ord for ChangeCursor {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.version().cmp(&other.version()).then_with(|| match (self.ordinal(), other.ordinal()) {
+            (Some(left), Some(right)) => left.cmp(&right),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        })
+    }
+}
+
+impl PartialOrd for ChangeCursor {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) }
 }
 
 /// The committing writer's database and version, and this event's position in that commit.

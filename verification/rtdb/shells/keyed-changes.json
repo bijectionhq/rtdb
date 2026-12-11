@@ -1,13 +1,17 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/fold-persisted/src/history/address_history.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/history/address_history.rs"
+      ],
       "require": {
         "owner checkpoints rebuild keyed postings and drop them with their signed receipt (R74)": "(?s)for \\(table, row\\) in addresses\\.keyed_rows\\(\\).*?\\.insert\\(row\\.row_hash, \\(version, row\\.writer_receipt\\)\\);.*?postings\\.remove\\(row\\.row_hash, \\(version, row\\.writer_receipt\\)\\);.*?history\\.record\\(addresses\\);"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/sections/addresses.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/sections/addresses.rs"
+      ],
       "require": {
         "an owner share keeps only the keyed routes of its retained receipts (R74)": "(?s)pub fn retaining\\(.*?let keyed_rows = writer_receipts\\.iter\\(\\)\\.flatten\\(\\)\\.filter_map\\(\\|receipt\\| \\{\\s*self\\.keyed_rows\\.get\\(receipt\\)\\.map"
       }
@@ -17,7 +21,7 @@
         "rust/crates/index/src/change_positions.rs"
       ],
       "require": {
-        "the keyed feed seeks the disjoint hash cover in original receipt order (R74)": "(?s)Prefix::cover\\(range\\)\\s*\\.filter_map\\(\\|prefix\\| self\\.postings\\.get\\(&prefix\\)\\)\\s*\\.map\\(\\|postings\\| postings\\.range\\(\\(after, Bound::Included\\(through\\)\\)\\)\\.map\\(\\|\\(position, _\\)\\| \\*position\\)\\).*?while let Some\\(Reverse\\(\\(position, stream\\)\\)\\) = self\\.next\\.pop\\(\\).*?if self\\.delivered != Some\\(position\\)"
+        "the keyed feed seeks the disjoint hash cover in original receipt order (R74)": "(?s)for \\(range, after\\) in windows.*?Prefix::cover\\(range\\)\\s*\\.filter_map\\(\\|prefix\\| self\\.postings\\.get\\(&prefix\\)\\)\\s*\\.map\\(\\|postings\\| postings\\.range\\(\\(after, Bound::Included\\(through\\)\\)\\)\\.map\\(\\|\\(position, _\\)\\| \\*position\\)\\).*?while let Some\\(Reverse\\(\\(position, stream\\)\\)\\) = self\\.next\\.pop\\(\\).*?if self\\.delivered != Some\\(position\\)"
       }
     },
     {
@@ -25,7 +29,17 @@
         "rust/crates/embedded/src/memory.rs"
       ],
       "require": {
-        "keyed candidates use original positions and the ordinary visibility and mask projection (R74)": "(?s)FeedSelection::Keyed\\(keyed\\) => \\(keyed\\.rows\\(\\), Box::new\\(self\\.keyed_history\\.read\\(keyed, cursor, through\\).*?&entry\\.feed\\[\\(ordinal - 1\\) as usize\\]\\).*?stored\\.select\\(rows, valid, scope, &erased, time\\)"
+        "keyed candidates use original positions and the ordinary visibility and mask projection (R74)": "(?s)FeedSelection::Keyed\\(keyed, after\\) => \\(keyed\\.rows\\(\\), Box::new\\(self\\.keyed_history\\.read\\(keyed, after, through\\).*?&entry\\.feed\\[\\(ordinal - 1\\) as usize\\]\\).*?stored\\.select\\(rows, valid, scope, &erased, time\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/changes/lanes.rs"
+      ],
+      "require": {
+        "a split keeps the exact consumed prefixes in disjoint successor ranges (R74)": "(?s)let parent = self\\.guarded\\(lane, at\\)\\?;.*?lanes\\.insert\\(left\\.start\\(\\), parent\\.clipped\\(left, at\\)\\);\\s*lanes\\.insert\\(right\\.start\\(\\), parent\\.clipped\\(right, at\\)\\);",
+        "a merge guards both lanes and keeps every predecessor frontier (R74)": "(?s)let left = self\\.guarded\\(left, at\\)\\?;\\s*let right = self\\.guarded\\(right, at\\)\\?;.*?if left\\.range\\.end\\(\\) != u64::from\\(right\\.range\\.start\\(\\)\\).*?Lane::with_frontiers\\(range, at, left\\.windows\\(\\)\\.chain\\(right\\.windows\\(\\)\\)\\)",
+        "a lane guard compares the exact cursor revision before an ordered edit (R74)": "filter\\(\\|lane\\| lane\\.guard\\(\\) == guard && lane\\.revised_at < at\\)"
       }
     }
   ]

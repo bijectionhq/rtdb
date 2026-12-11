@@ -23,7 +23,7 @@ use rtdb_value::{
 use sha2::{Digest as _, Sha256};
 
 use rtdb_typed::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, KeyedSelection, ReceiptedChange, RowChange, feed_window, group_limit, prior_images, range_completeness, retain_latest_rows},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, KeyedSelection, ReceiptedChange, RowChange, feed_window, group_limit, lanes::Lane, prior_images, range_completeness, retain_latest_rows},
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{Predicate, ValidSelect, WitnessSelection},
@@ -207,11 +207,17 @@ impl KeyedHistory {
         }
     }
 
-    fn read(&self, selection: &KeyedSelection, after: ChangeCursor, through: u64) -> impl Iterator<Item = FeedPosition> + '_ {
-        let lower = (after.version().0, after.ordinal().map_or(u64::MAX, NonZeroU64::get));
-        let range = selection.range();
-        self.0.get(&selection.rows().table).and_then(|places| places.get(selection.place())).into_iter()
-            .flat_map(move |postings| postings.read(range, Excluded(lower), (through, u64::MAX)))
+    fn read<'a>(&'a self, selection: &KeyedSelection, after: KeyedAfter<'a>, through: u64) -> impl Iterator<Item = FeedPosition> + 'a {
+        let (one, lane) = match after {
+            KeyedAfter::Page(cursor) => (Some((selection.range(), cursor)), None),
+            KeyedAfter::Lane(lane) => (None, Some(lane)),
+        };
+        let windows = one.into_iter().chain(lane.into_iter().flat_map(Lane::windows)).map(|(range, cursor)| {
+            let lower = (cursor.version().0, cursor.ordinal().map_or(u64::MAX, NonZeroU64::get));
+            (range, Excluded(lower))
+        });
+        self.0.get(&selection.rows().table).and_then(|places| places.get(selection.place()))
+            .map(|postings| postings.read_windows(windows, (through, u64::MAX))).into_iter().flatten()
     }
 }
 
@@ -222,7 +228,13 @@ fn row_id_coordinate(keys: &RowIidKey, change: &RowChange) -> u32 {
 #[derive(Clone, Copy)]
 enum FeedSelection<'a> {
     Unkeyed(&'a Selection),
-    Keyed(&'a KeyedSelection),
+    Keyed(&'a KeyedSelection, KeyedAfter<'a>),
+}
+
+#[derive(Clone, Copy)]
+enum KeyedAfter<'a> {
+    Page(ChangeCursor),
+    Lane(&'a Lane<ChangeCursor>),
 }
 
 #[derive(Default)]
@@ -736,7 +748,20 @@ impl MemoryDatabase {
     pub fn keyed_changes(
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &KeyedSelection, scope: &ReaderScope,
     ) -> Result<Changes> {
-        self.read_change_page(cursor, through, limits, Some(FeedSelection::Keyed(selection)), ValidSelect::All, scope)
+        self.read_change_page(cursor, through, limits,
+            Some(FeedSelection::Keyed(selection, KeyedAfter::Page(cursor))), ValidSelect::All, scope)
+    }
+
+    /// A lane page seeks every constituent frontier of the guarded lane that will consume it.
+    pub fn keyed_lane_changes(
+        &self, lane: &Lane<ChangeCursor>, through: Option<u64>, limits: ChangeLimits, selection: &KeyedSelection, scope: &ReaderScope,
+    ) -> Result<Changes> {
+        if lane.range().start() < selection.range().start() || lane.range().end() > selection.range().end() {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "The reaction lane is outside the keyed feed range"));
+        }
+        self.read_change_page(lane.retained_after(), through, limits,
+            Some(FeedSelection::Keyed(selection, KeyedAfter::Lane(lane))), ValidSelect::All, scope)
     }
 
     /// The latest whole-row updates in the covered interval, under the ordinary change feed's authority and mask.
@@ -806,7 +831,7 @@ impl MemoryDatabase {
                     ((at, index as u64 + 1), entry.state.time.expect("a logged change has a system time"), event)
                 })
             }))),
-            FeedSelection::Keyed(keyed) => (keyed.rows(), Box::new(self.keyed_history.read(keyed, cursor, through)
+            FeedSelection::Keyed(keyed, after) => (keyed.rows(), Box::new(self.keyed_history.read(keyed, after, through)
                 .map(|(at, ordinal)| {
                     let entry = &self.history[&at];
                     ((at, ordinal), entry.state.time.expect("a logged change has a system time"), &entry.feed[(ordinal - 1) as usize])
@@ -850,7 +875,7 @@ impl MemoryDatabase {
         let through = next.version().0;
         let range_completeness = match selection {
             FeedSelection::Unkeyed(rows) => range_completeness(rows, next.version(), next.ordinal().is_some()).collect(),
-            FeedSelection::Keyed(_) => Vec::new(),
+            FeedSelection::Keyed(_, _) => Vec::new(),
         };
         Ok(Changes::Page { through: self.timed_cut(through, &self.history[&through].state), cursor: next, groups, range_completeness })
     }
@@ -3711,6 +3736,48 @@ mod tests {
         db.restore(2, Timestamp(4)).unwrap();
         assert!(matches!(db.keyed_changes(cursor, None, window, &keyed, &scope).unwrap(),
             Changes::Restored { cap: Version(2), at: Version(4), .. }));
+    }
+
+    #[test]
+    fn keyed_lane_pages_deliver_each_event_once_across_split_and_uneven_merge() {
+        use rtdb_typed::changes::lanes::{LaneEdit, LanePartition};
+        use rtdb_value::cell::{KeyHashRange, PLACE_CELLS};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        let hash = |id| db.row_iids.row_coordinate(&table().table_ref(), &rtdb_value::place::row_key(b"one", &[id]));
+        let (first, second) = (hash(1), hash(2));
+        assert_ne!(first, second);
+        let (left_id, right_id, pivot) = if first < second { (1, 2, second) } else { (2, 1, first) };
+        for (at, id) in [(2, left_id), (3, right_id), (4, left_id), (5, right_id), (6, left_id)] {
+            apply(&mut db, at, vec![put(id, &format!("change {at}"), b"fixture/a")]);
+        }
+        let full = KeyHashRange::new(0, PLACE_CELLS).unwrap();
+        let selection = KeyedSelection::row_id(table(), b"one".to_vec(), full, false).unwrap();
+        let read = |partition: &LanePartition<ChangeCursor>, start, through| {
+            let Changes::Page { groups, cursor, .. } = db.keyed_lane_changes(
+                partition.lane(start).unwrap(), Some(through), ChangeLimits::default(), &selection, &ReaderScope::Unrestricted,
+            ).unwrap() else { panic!("a retained lane page") };
+            (groups.into_iter().flat_map(|group| group.events)
+                .map(|event| (event.receipt.commit.version().0, event.change.id[0])).collect::<Vec<_>>(), cursor)
+        };
+        let partition = LanePartition::new(full, ChangeCursor::Commit(Version(1)), Version(1));
+        let (mut delivered, cursor) = read(&partition, 0, 2);
+        let partition = partition.decide(LaneEdit::Advance { lane: partition.lane(0).unwrap().guard(), through: cursor }, Version(7)).unwrap();
+        let partition = partition.decide(LaneEdit::Split { lane: partition.lane(0).unwrap().guard(), at_hash: pivot }, Version(8)).unwrap();
+        let (left, cursor) = read(&partition, 0, 4);
+        assert_eq!(left, [(4, left_id)]);
+        delivered.extend(left);
+        let partition = partition.decide(LaneEdit::Advance { lane: partition.lane(0).unwrap().guard(), through: cursor }, Version(9)).unwrap();
+        let partition = partition.decide(LaneEdit::Merge {
+            left: partition.lane(0).unwrap().guard(), right: partition.lane(pivot).unwrap().guard(),
+        }, Version(10)).unwrap();
+        let (remaining, _) = read(&partition, 0, 6);
+        assert_eq!(remaining, [(3, right_id), (5, right_id), (6, left_id)]);
+        delivered.extend(remaining);
+        assert_eq!(delivered.iter().filter(|(_, id)| *id == left_id).map(|(at, _)| *at).collect::<Vec<_>>(), [2, 4, 6]);
+        delivered.sort_unstable();
+        assert_eq!(delivered, [(2, left_id), (3, right_id), (4, left_id), (5, right_id), (6, left_id)]);
     }
 
     #[test]

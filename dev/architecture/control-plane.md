@@ -449,6 +449,12 @@ An enrollment observes changes at its applied version and later matching commits
 A withdrawal ends its pending or armed slots and returns its stock in the same root.
 A cursor advance names its member and pending event id and settles alongside the handler's guarded writes.
 A stale event refuses the append before any of those writes can land.
+A keyed lane uses the ordered version of its last cursor edit as a guard.
+Its split clips the parent cursor windows to the two disjoint successor ranges.
+A merge keeps the unequal predecessor windows in one successor cursor until a later advance aligns them.
+Both operations return a complete immutable successor partition for the owner append to install with its slot changes.
+HotKeySerialHandlerBound is one committing handler per reaction, logical place and key, because one key always lies wholly in one lane.
+There is no handler order across lanes.
 A reaction decision records its immutable slot root at its exact version as part of the same append reservation.
 Pool moves carry the roots those checkpoints name, copying shared pages once.
 Restore seeks the last reaction checkpoint through the selected version and reinstalls its enrollments, stock and outstanding wakes.

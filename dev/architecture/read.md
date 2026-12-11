@@ -470,6 +470,7 @@ The owner's radix postings map each disjoint hash prefix to original feed positi
 The read uses the ordinary feed's image masking, authorization, page limits, and restore markers.
 Collection removes a posting with its history entry.
 Keyed pages carry their exclusive cursor as progress and make no whole-place coverage claim.
+A lane with unequal constituent frontiers after a merge seeks each hash range at its own cursor before merging the receipts.
 Each hosted typed row event carries a writer receipt with its commit cut and an opaque event key.
 The hosted key uses the event's retained identity and ordinal, independently of any before or after image and the interest that reads it.
 A data.v1 stream can request event pages, which bound both delivered event count and encoded row-group bytes.

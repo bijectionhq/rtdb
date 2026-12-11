@@ -39,14 +39,20 @@ impl<P: Copy + Ord> HashRangeIndex<P> {
     /// Seek into the original receipt order at each prefix in the disjoint range cover.
     /// The iterator advances posting lists only as their receipts are taken.
     pub fn read(&self, range: KeyHashRange, after: Bound<P>, through: P) -> impl Iterator<Item = P> + '_ {
-        let streams = if matches!(after, Bound::Included(at) | Bound::Excluded(at) if at > through) {
-            Vec::new()
-        } else {
-            Prefix::cover(range)
+        self.read_windows([(range, after)], through)
+    }
+
+    /// Merge the windows of a lane whose hash ranges have independent consumed frontiers.
+    pub fn read_windows(
+        &self, windows: impl IntoIterator<Item = (KeyHashRange, Bound<P>)>, through: P,
+    ) -> impl Iterator<Item = P> + '_ {
+        let mut streams = Vec::new();
+        for (range, after) in windows {
+            if matches!(after, Bound::Included(at) | Bound::Excluded(at) if at > through) { continue; }
+            streams.extend(Prefix::cover(range)
                 .filter_map(|prefix| self.postings.get(&prefix))
-                .map(|postings| postings.range((after, Bound::Included(through))).map(|(position, _)| *position))
-                .collect()
-        };
+                .map(|postings| postings.range((after, Bound::Included(through))).map(|(position, _)| *position)));
+        }
         PostingMerge::new(streams)
     }
 }
