@@ -31,7 +31,7 @@ use rtdb_unit_store::reclaim_ledger::CollectionRecords;
 use rtdb_keys::StorageDomain;
 use rtdb_unit_store::keyrings::PublicationKeys;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, position::{TransactionKey, TxId}};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, position::{TransactionKey, TxId}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -348,7 +348,7 @@ impl DomainJobs {
         let Some(value) = self.root_partition(db_id, root, Some(std::slice::from_ref(table))).await? else { return Ok(None); };
         let head = self.root_head(db_id, &catalog).await?;
         let storage = self.section_storage();
-        let projections = self.maintained(&head, &storage).await?;
+        let projections = self.maintained(&head, &storage, Some(table)).await?;
         let compactor = SegmentCompactor::new(Arc::clone(store), Arc::new(AtRoot(value)),
             Arc::clone(&self.memory), MergeConfig::default())?
             .with_projections(projections, storage);
@@ -373,10 +373,9 @@ impl DomainJobs {
         Arc::new(BufferPool::new(Arc::clone(&self.store), SECTION_POOL_BYTES, Arc::clone(&self.monotonic)))
     }
 
-    async fn maintained(&self, head: &HeadState, storage: &Arc<BufferPool>) -> Result<Maintained> {
-        let expiry_at = self.wall.now().as_micros();
-        let maintained = self.derived_kinds.sections().maintained(head, storage).await?;
-        maintained.without_expired_stages(head, storage, expiry_at).await
+    async fn maintained(&self, head: &HeadState, storage: &Arc<BufferPool>, table: Option<&TableRef>) -> Result<Maintained> {
+        let now = Timestamp(self.wall.now().as_micros());
+        self.derived_kinds.sections().maintained(head, storage, now, table).await
     }
 
     /// The missing index sections at `root`, each published independently.
@@ -385,7 +384,7 @@ impl DomainJobs {
         let chain = self.catalog_chain(db_id, &catalog).await?;
         let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
         let head = self.root_head(db_id, &catalog).await?;
-        let maintained = self.maintained(&head, &self.section_storage()).await?;
+        let maintained = self.maintained(&head, &self.section_storage(), None).await?;
         let mut requests = Vec::new();
         for key in maintained.keys {
             for trie in unsectioned(head.snapshot(), &key) {
@@ -402,7 +401,7 @@ impl DomainJobs {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
         let head = self.root_head(db_id, &catalog).await?;
         let storage = self.section_storage();
-        let maintained = self.maintained(&head, &storage).await?;
+        let maintained = self.maintained(&head, &storage, Some(&key.table)).await?;
         if !maintained.keys.contains(key) { return Ok(None); }
         let snapshot = head.snapshot();
         let Some(input) = unsectioned(snapshot, key).into_iter().find(|input| input.key.to_string() == trie)

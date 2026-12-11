@@ -235,48 +235,6 @@ pub struct Maintained {
     pub declarations: Vec<IndexDeclaration>,
 }
 
-impl Maintained {
-    /// Drops typed projections whose lease expired after the root's decision time.
-    /// A declaration or another live stage of the same identity still maintains it.
-    pub async fn without_expired_stages(
-        mut self, head: &HeadState, storage: &Arc<BufferPool>, now_micros: i64,
-    ) -> Result<Self> {
-        use rtdb_format::event::StoredOperation;
-        use rtdb_typed::index_projection::{maintained_keys, staged_projection, staged_projections};
-        use crate::typed_definition::{decode_definition, definitions};
-        use crate::persisted::{ReadKey, read_with_limit};
-
-        let cut = head.cut();
-        let registry = definitions();
-        if self.keys.is_empty() || now_micros <= cut.system_time.0 || !head.snapshot().contains_table(&registry) {
-            return Ok(self);
-        }
-        let read = ReadKey::Range { table: registry.clone(), lo: Vec::new(), hi: Vec::new() };
-        let rows = read_with_limit(head, storage, &[read].into_iter().collect(), cut, 64 << 20).await?;
-        let invalid = || Anomaly::from_code(crate::errors::INVALID_ROW, "The typed registry holds an invalid definition");
-        let mut expired = std::collections::BTreeSet::new();
-        for (_, events) in rows.range(&registry, &[], &[])? {
-            let Some(StoredOperation::Put(cells)) = events.iter()
-                .max_by_key(|event| event.header().precedence()).map(|event| &event.operation)
-                else { continue };
-            let defined = decode_definition(cells)?;
-            let table = defined.def.table.table_ref();
-            let generation = head.meta.definition_at_version(&table, cut.basis.version()).map_or(0, |definition| definition.generation);
-            let retained = maintained_keys(&defined, generation, now_micros)
-                .map(|(.., key)| key).collect::<std::collections::BTreeSet<_>>();
-            for stage in defined.live_staged(cut.system_time.0).filter(|stage| stage.expires_at_micros <= now_micros) {
-                staged_projection(&defined.def, stage).ok_or_else(invalid)?;
-                for projection in staged_projections(&defined.def, stage) {
-                    let key = SectionKey { table: table.clone(), identity: projection.identity(), generation };
-                    if !retained.contains(&key) { expired.insert(key); }
-                }
-            }
-        }
-        self.keys.retain(|key| !expired.contains(key));
-        Ok(self)
-    }
-}
-
 /// The SQL side-index declarations of every table of `meta` as they stood at `version` (SHARD-v2 ix-cut): the
 /// table definitions in force then, whatever a later definition changed or dropped. Typed and SQL declarations are
 /// resolved together at one cut ([`Maintained`]); there is no second resolution.
@@ -289,7 +247,9 @@ pub fn declarations_at(meta: &crate::history::DbHead, version: rtdb_value::coord
 /// live file lacks: a staged generation's backfill, and the repair of a section a merge could not carry.
 #[async_trait::async_trait]
 pub trait Projections: Send + Sync {
-    async fn maintained(&self, head: &HeadState, storage: &Arc<BufferPool>) -> Result<Maintained>;
+    async fn maintained(
+        &self, head: &HeadState, storage: &Arc<BufferPool>, now: Timestamp, table: Option<&TableRef>,
+    ) -> Result<Maintained>;
 }
 
 /// The projections of a domain whose databases declare no index: it maintains no key.
@@ -297,7 +257,9 @@ pub struct NoIndexes;
 
 #[async_trait::async_trait]
 impl Projections for NoIndexes {
-    async fn maintained(&self, _head: &HeadState, _storage: &Arc<BufferPool>) -> Result<Maintained> {
+    async fn maintained(
+        &self, _head: &HeadState, _storage: &Arc<BufferPool>, _now: Timestamp, _table: Option<&TableRef>,
+    ) -> Result<Maintained> {
         Ok(Maintained { keys: Vec::new(), derivation: Box::new(NoIndexes), declarations: Vec::new() })
     }
 }

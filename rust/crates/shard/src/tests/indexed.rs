@@ -200,7 +200,7 @@ async fn a_pinned_shard_derives_a_section_again_through_the_head_s_definitions_a
     let reads = reads_of(&database, [home.reader()]);
     let cut = reads.pin_cut_for(&BTreeSet::from([Place::Home]), at).await.unwrap();
     let head = cut.part(ShardId::HOME).unwrap().head();
-    let maintained = rtdb_tx::typed::derive::TypedProjections.maintained(head, &buffers_of(&database)).await.unwrap();
+    let maintained = rtdb_tx::typed::derive::TypedProjections.maintained(head, &buffers_of(&database), head.cut().system_time, None).await.unwrap();
 
     let key = section_key(&parts_definition(), "by_part", generation_of(head)).unwrap();
     assert!(maintained.keys.contains(&key), "the head's definitions maintain the index the cut reads");

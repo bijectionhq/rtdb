@@ -932,8 +932,11 @@ pub struct TypedProjections;
 
 #[async_trait::async_trait]
 impl Projections for TypedProjections {
-    async fn maintained(&self, head: &HeadState, storage: &Arc<BufferPool>) -> Result<Maintained> {
-        self.maintained_at(head, storage, head.cut()).await
+    async fn maintained(
+        &self, head: &HeadState, storage: &Arc<BufferPool>, now: Timestamp, table: Option<&TableRef>,
+    ) -> Result<Maintained> {
+        let cut = head.cut();
+        self.maintained_for(head, storage, cut, now.max(cut.system_time), table).await
     }
 }
 
@@ -1023,13 +1026,30 @@ impl TypedProjections {
     /// routers and each table's generation are read at `cut` and its system time, never at the head's, so a definition
     /// changed after the cut cannot reach a section's derivation. `maintained` is this at the head's own cut.
     pub async fn maintained_at(&self, head: &HeadState, storage: &Arc<BufferPool>, cut: rtdb_value::coord::TimedCut) -> Result<Maintained> {
+        self.maintained_for(head, storage, cut, cut.system_time, None).await
+    }
+
+    async fn maintained_for(
+        &self, head: &HeadState, storage: &Arc<BufferPool>, cut: rtdb_value::coord::TimedCut,
+        lease_time: Timestamp, table: Option<&TableRef>,
+    ) -> Result<Maintained> {
         use crate::transact::db_writer::whole_table;
+        use rtdb_fold_persisted::persisted::ReadKey;
+        let registry = cells::definitions();
         let router_tables = [router_generations_table(), router_models_table()];
-        let mut keys = std::collections::BTreeSet::from([whole_table(&cells::definitions())]);
+        let point = table.and_then(|table| TableName::new(&table.schema, &table.table)).map(|table| {
+            let id = cells::definition_id(&table);
+            rtdb_columnar::EntityIdRef::Binary(&id).iid_in(&head.snapshot().lineage_keys().table(&registry))
+        });
+        let definition_read = point.map_or_else(|| whole_table(&registry), |iid| ReadKey::Point { table: registry.clone(), iid });
+        let mut keys = BTreeSet::from([definition_read]);
         let routed = head.snapshot().contains_table(&router_tables[0]);
         if routed { keys.extend(router_tables.iter().map(whole_table)); }
         let reads = rtdb_fold_persisted::persisted::read_with_limit(head, storage, &keys, cut, REGISTRY_READ_BYTES).await?;
-        let definitions = registry_definitions(reads.catalog_rows(&cells::definitions())?.into_iter().flatten().collect())?;
+        let definitions = match point {
+            Some(iid) => registry_definitions(reads.point(&registry, iid)?.to_vec())?,
+            None => registry_definitions(reads.catalog_rows(&registry)?.into_iter().flatten().collect())?,
+        };
         let routers = if routed {
             committed_routers(&reads.catalog_rows(&router_tables[0])?, &reads.catalog_rows(&router_tables[1])?, head.snapshot())?
         } else { Vec::new() };
@@ -1038,14 +1058,14 @@ impl TypedProjections {
             let table = defined.def.table.table_ref();
             let generation = head.meta.definition_at_version(&table, cut.basis.version()).map_or(0, |definition| definition.generation);
             std::iter::once(occupancy::key(table))
-                .chain(maintained_keys(defined, generation, time.0).map(|(.., key)| key)).collect::<Vec<_>>()
+                .chain(maintained_keys(defined, generation, lease_time.0).map(|(.., key)| key)).collect::<Vec<_>>()
         }).collect();
         for router in &routers {
             let scope = &router.generation.id().scope;
             let Some(name) = TableName::new(&scope.table.schema, &scope.table.table) else { continue };
             let Some(defined) = definitions.get(&name) else { continue };
             if head.meta.definition_at_version(&scope.table, cut.basis.version()).is_some_and(|definition| definition.generation == scope.table_generation)
-                && router_target(defined, router, time.0)?.is_some()
+                && router_target(defined, router, lease_time.0)?.is_some()
             {
                 keys.push(router.key.clone());
             }
@@ -1059,6 +1079,7 @@ impl TypedProjections {
                 keys.push(router.key.clone());
             }
         }
+        keys.retain(|key| table.is_none_or(|table| &key.table == table));
         let typed = RoutedDerivation { base: TypedDerivation { cut_time: time, definitions }, routers };
         Ok(Maintained { keys, derivation: Box::new(DatabaseDerivation { typed, sql }), declarations })
     }
