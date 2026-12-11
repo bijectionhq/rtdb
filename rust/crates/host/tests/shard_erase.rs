@@ -690,7 +690,7 @@ async fn an_erase_after_the_first_split_finds_the_rows_written_before_it() {
 
 /// The two-shard placed database of the tests above, scoped from its `Place`, with its table defined and one row of `UNIT`
 /// written: the writer, its binding and the database id its submits name.
-async fn scoped_placed(cell: &PlacedCell, clock: &AtomicI64) -> (rtdb_writer::WriterHandle, adapter::AdapterWriter, [u8; 16]) {
+async fn scoped_placed(cell: &PlacedCell, clock: &AtomicI64) -> (rtdb_writer::WriterHandle, adapter::AdapterWriter, [u8; 32]) {
     cell.create(DATABASE).await;
     let writer = cell.writer(DATABASE, 1).await;
     writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();

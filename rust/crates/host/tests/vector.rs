@@ -1,4 +1,5 @@
 #![recursion_limit = "256"]
+use rtdb_shard::WriterShards as _;
 use std::sync::Arc;
 
 use async_trait::async_trait;

@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 
 //! A side-index read whose object was collected mid-read fails `MissingObject`; the session restarts the read and the
 //! client sees the exact answer (Pass K K-18, owed back from the deleted `IndexAccess` port).

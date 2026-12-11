@@ -379,9 +379,13 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
 
     #[async_trait]
     impl rtdb_native_api::grpc::ExactReplicaRead for FencedExactDriver {
-        fn database_id(&self) -> [u8; 16] { self.inner.database_id() }
+        fn database_id(&self) -> [u8; 16] { self.inner.placed().database_id() }
         fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens {
-            rtdb_database::read_tokens::ReadTokens::new(self.database, Arc::clone(&self.tokens))
+            rtdb_database::read_tokens::ReadTokens::new(
+                self.database,
+                Arc::clone(&self.tokens),
+                Arc::clone(self.inner.placed().files().engine_files().object_store()),
+            )
         }
 
         async fn check_erased_since(
@@ -435,7 +439,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     let native = support::Native { exact_replicas: Some(resolver.clone()) };
     let running = Running::start_native(Some("secret"), FlightTransport::default(), native, &["writer-db"]).await;
     let inner = running.serving("writer-db");
-    assert_eq!(inner.database_id(), *database.as_bytes());
+    assert_eq!(inner.placed().database_id(), *database.as_bytes());
     let storage = inner.placed().files().clone();
     let fenced = Arc::new(FencedExactDriver {
         inner,

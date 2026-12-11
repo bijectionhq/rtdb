@@ -229,7 +229,7 @@ impl Running {
     pub async fn detach(&self, name: &str) {
         self.node.detach_local(name.to_owned()).await.unwrap();
         let placed = self.names.lock().unwrap().0.get_mut(name).and_then(|(_, attached)| attached.take()).expect("an attached name");
-        placed.serving.close_writer().await.unwrap();
+        placed.seat.shutdown().await.unwrap();
     }
 
     fn placed<T>(&self, name: &str, read: impl FnOnce(&Placed) -> T) -> T {
@@ -287,7 +287,7 @@ impl Running {
         assert!(self.server.status().stopped); assert_eq!(self.server.status().active_calls, 0);
         let names = self.names.into_inner().unwrap();
         for (_, attached) in names.0.values() {
-            if let Some(placed) = attached { placed.serving.close_writer().await.unwrap(); }
+            if let Some(placed) = attached { placed.seat.shutdown().await.unwrap(); }
         }
         self.node.shutdown(); tokio::time::timeout(Duration::from_secs(10), self.node_task).await.unwrap().unwrap().unwrap();
         (names, self.attachments.into_inner())

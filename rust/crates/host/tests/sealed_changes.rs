@@ -11,9 +11,9 @@ use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 use bytes::Bytes;
 use logkeeper_contract::{Ending, Head, Lsn, Next};
 use rtdb_adapter_server::{
-    cell::heads::route::NodeHeads,
+    cell::heads::route::{BoundHeads, NodeHeads},
     protocol::{
-        RowChangeResponse,
+        verbs,
         proto::{
             self, Empty,
             refusal::{BasisRetired, Reason, RetiredCause},
@@ -37,7 +37,8 @@ use rtdb_cell::{
 use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW}, placed_roots::ForkCut};
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor, writer_seal::VerifiedSeal};
 use rtdb_value::coord::TerminalCut;
-use rtdb_store::{register::{Cell, Db, Pool}, directory::registers::terminal::{ScopedTerminalRecord, TerminalDecision, TerminalRecord}};
+use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord};
+use rtdb_store::register::{Cell, Db, Pool};
 use fixtures::placed_cell::PlacedCell;
 use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, TableDef, TableName, Value}};
 use rtdb_unit_store::reclaim_ledger::CollectionRecords;
@@ -127,6 +128,7 @@ fn events(page: &proto::RowChangePage) -> Vec<(u64, Vec<u8>, &'static str)> {
             Some(Event::Delete(_)) => "delete",
             Some(Event::Erased(_)) => "erased",
             Some(Event::ErasedRange(_)) => "erased_range",
+            Some(Event::ErasedAddress(_)) => "erased_address",
             Some(Event::Touched(_)) => "touched",
             Some(Event::Schema(_)) => "schema",
             None => "none",
@@ -135,9 +137,27 @@ fn events(page: &proto::RowChangePage) -> Vec<(u64, Vec<u8>, &'static str)> {
     })).collect()
 }
 
-fn page(response: RowChangeResponse) -> proto::RowChangePage {
-    let RowChangeResponse::Page(page) = response else { panic!("expected a sealed changes page") };
-    page
+async fn sealed_changes(
+    heads: &BoundHeads,
+    request: proto::SealedChangesRequest,
+) -> std::result::Result<proto::RowChangePage, Reason> {
+    use proto::sealed_changes_reply::Outcome;
+    match verbs::sealed_changes(heads, request).await.unwrap().outcome.unwrap() {
+        Outcome::Page(page) => Ok(page),
+        Outcome::Refusal(refusal) => Err(refusal.reason.unwrap()),
+        Outcome::Restored(restored) => panic!("expected a sealed changes page or refusal, got {restored:?}"),
+    }
+}
+
+async fn sealed_read(
+    heads: &BoundHeads,
+    request: proto::SealedReadRequest,
+) -> std::result::Result<proto::ReadPage, Reason> {
+    use proto::sealed_read_reply::Outcome;
+    match verbs::sealed_read(heads, request).await.unwrap().outcome.unwrap() {
+        Outcome::Page(page) => Ok(page),
+        Outcome::Refusal(refusal) => Err(refusal.reason.unwrap()),
+    }
 }
 
 async fn register_database(registers: &Registers, name: &str, db: Db) {
@@ -301,64 +321,64 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
 
     // Page 1: starting at pinned floor, the erased batch is masked BEFORE paging, so page 1
     // skips the erased write without consuming a group slot and lands directly on `receipt_put`.
-    let page1 = page(authorized.sealed_changes(sealed_request(db, floor_pos, None, 1)).await.unwrap());
+    let page1 = sealed_changes(&authorized, sealed_request(db, floor_pos, None, 1)).await.unwrap();
     assert_exact_seal(&page1, receipt_put);
     assert_eq!(events(&page1), [(receipt_put, b"receipt".to_vec(), "put")]);
     assert_eq!(page1.groups[0].rows.len(), 1);
 
     // Page 2: the subsequent delete of `receipt` is delivered on its own page, without hiding page 1's write.
-    let page2 = page(authorized.sealed_changes(sealed_request(db, receipt_put, None, 1)).await.unwrap());
+    let page2 = sealed_changes(&authorized, sealed_request(db, receipt_put, None, 1)).await.unwrap();
     assert_exact_seal(&page2, receipt_del);
     assert_eq!(events(&page2), [(receipt_del, b"receipt".to_vec(), "delete")]);
 
     // Page 3: `tail_put`.
-    let page3 = page(authorized.sealed_changes(sealed_request(db, receipt_del, None, 1)).await.unwrap());
+    let page3 = sealed_changes(&authorized, sealed_request(db, receipt_del, None, 1)).await.unwrap();
     assert_exact_seal(&page3, tail_put);
     assert_eq!(events(&page3), [(tail_put, b"tail".to_vec(), "put")]);
 
     // Page 4: reaches the erase batch and terminal cut.
-    let page4 = page(authorized.sealed_changes(sealed_request(db, tail_put, None, 10)).await.unwrap());
+    let page4 = sealed_changes(&authorized, sealed_request(db, tail_put, None, 10)).await.unwrap();
     assert_exact_seal(&page4, terminal);
 
     // Dropping the sealed database during its retention hold keeps serving the same Exact pages.
     assert!(registers.shared().terminals().drop_terminal(&Cell::new("cell"), db).await.unwrap().is_some());
-    let after_drop = page(authorized.sealed_changes(sealed_request(db, floor_pos, None, 1)).await.unwrap());
+    let after_drop = sealed_changes(&authorized, sealed_request(db, floor_pos, None, 1)).await.unwrap();
     assert_exact_seal(&after_drop, receipt_put);
     assert_eq!(events(&after_drop), [(receipt_put, b"receipt".to_vec(), "put")]);
 
     // Refusals: below pinned floor (including cursor 0), above terminal, writer_epoch, unauthorized, live db.
     for below in [0, floor_pos - 1] {
-        let err = authorized.sealed_changes(sealed_request(db, below, None, 1)).await.err();
+        let err = sealed_changes(&authorized, sealed_request(db, below, None, 1)).await.err();
         let Some(Reason::CursorExpired(expired)) = err else {
             panic!("expected CursorExpired for after={below}, got {err:?}");
         };
         assert_eq!(expired.floor.unwrap().position, floor_pos);
     }
     assert!(matches!(
-        authorized.sealed_changes(sealed_request(db, terminal + 1, None, 1)).await.err(),
+        sealed_changes(&authorized, sealed_request(db, terminal + 1, None, 1)).await.err(),
         Some(Reason::CutUnsealable(_))
     ));
     assert!(matches!(
-        authorized.sealed_changes(sealed_request(db, floor_pos, Some(terminal + 1), 1)).await.err(),
+        sealed_changes(&authorized, sealed_request(db, floor_pos, Some(terminal + 1), 1)).await.err(),
         Some(Reason::CutUnsealable(_))
     ));
     assert_eq!(
-        route.bind(reader(&["orders"]).await, Some(1)).sealed_changes(sealed_request(db, floor_pos, None, 1)).await.err(),
+        sealed_changes(&route.bind(reader(&["orders"]).await, Some(1)), sealed_request(db, floor_pos, None, 1)).await.err(),
         Some(Reason::Forbidden(Empty {}))
     );
     assert_eq!(
-        route.bind(reader(&["other"]).await, None).sealed_changes(sealed_request(db, floor_pos, None, 1)).await.err(),
+        sealed_changes(&route.bind(reader(&["other"]).await, None), sealed_request(db, floor_pos, None, 1)).await.err(),
         Some(Reason::Unauthorized(Default::default()))
     );
     assert_eq!(
-        authorized.sealed_changes(sealed_request(live_db, 0, None, 1)).await.err(),
+        sealed_changes(&authorized, sealed_request(live_db, 0, None, 1)).await.err(),
         Some(Reason::NoDecision(Empty {}))
     );
 
     // Hold expired: keeper lower bound reaches retain_until.
     cell.logs().set_time(retain_until.0);
     assert_eq!(
-        authorized.sealed_changes(sealed_request(db, floor_pos, None, 1)).await.err(),
+        sealed_changes(&authorized, sealed_request(db, floor_pos, None, 1)).await.err(),
         Some(Reason::BasisRetired(BasisRetired {
             cause: RetiredCause::HoldExpired.into(),
             floor: None,
@@ -371,7 +391,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     cell.logs().replace_keeper(logkeeper_contract::KeeperId(1), 500_000_000);
     CollectionRecords::new(cell.store().as_ref()).write_tombstone(db.0, None, rtdb_unit_store::reclaim_ledger::DisposalEnd::Unborn).await.unwrap();
     assert_eq!(
-        authorized.sealed_changes(sealed_request(db, floor_pos, None, 1)).await.err(),
+        sealed_changes(&authorized, sealed_request(db, floor_pos, None, 1)).await.err(),
         Some(Reason::BasisRetired(BasisRetired {
             cause: RetiredCause::Disposed.into(),
             floor: None,
@@ -383,7 +403,8 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
 #[tokio::test]
 async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
     use rtdb_database::{DatabaseHandle, ReadConsistency};
-    use rtdb_session::{feeds::AdapterReadEvidence, serving::Attachment};
+    use rtdb_database::feeds::AdapterReadEvidence;
+    use rtdb_session::serving::Attachment;
     use tokio_util::sync::CancellationToken;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -441,7 +462,8 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
 #[tokio::test]
 async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     use rtdb_database::{DatabaseHandle, ReadConsistency, read_progress::{FeedAdvance, InflightBasis}};
-    use rtdb_session::{feeds::AdapterReadEvidence, serving::Attachment};
+    use rtdb_database::feeds::AdapterReadEvidence;
+    use rtdb_session::serving::Attachment;
     use rtdb_typed::query::Answer;
     use tokio_util::sync::CancellationToken;
 
@@ -557,10 +579,10 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     ).await;
 
     let authorized = route.bind(reader(&["child"]).await, None);
-    let after_erase = page(authorized.sealed_changes(sealed_request(child_db, fork_at, None, 1)).await.unwrap());
+    let after_erase = sealed_changes(&authorized, sealed_request(child_db, fork_at, None, 1)).await.unwrap();
     assert_exact_seal(&after_erase, kept_pos);
     assert_eq!(events(&after_erase), [(kept_pos, b"child_kept".to_vec(), "put")]);
-    assert_eq!(counted(&authorized.sealed_read(count_at(child_db, post_erased_pos)).await.unwrap()), 0);
+    assert_eq!(counted(&sealed_read(&authorized, count_at(child_db, post_erased_pos)).await.unwrap()), 0);
 
     clock.store(400, Ordering::SeqCst);
     let erased = parent.adapter_submit(parent_epoch, [4; 32], parent_submit(5, vec![erase(b"unit-kept")]),
@@ -569,9 +591,9 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let head = parent.current_head().await.unwrap();
     assert!(matches!(parent.erase_status(erased, &head, None).await.unwrap(),
         rtdb_typed::purge::ErasureState::Pending { family_masked: true, .. }));
-    let after_erase = page(authorized.sealed_changes(sealed_request(child_db, fork_at, None, 1)).await.unwrap());
+    let after_erase = sealed_changes(&authorized, sealed_request(child_db, fork_at, None, 1)).await.unwrap();
     assert!(events(&after_erase).iter().all(|(_, _, kind)| *kind != "put"));
-    assert_eq!(counted(&authorized.sealed_read(count_at(child_db, kept_pos)).await.unwrap()), 0);
+    assert_eq!(counted(&sealed_read(&authorized, count_at(child_db, kept_pos)).await.unwrap()), 0);
 }
 
 #[tokio::test]
@@ -656,7 +678,7 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
     let floor = newer.basis.position();
     assert!(older < floor);
     assert_eq!(writer.speculative_head().unwrap().1, generation);
-    let log = cell.logs().of(&Pool::new("pool")).unwrap().database(db.0);
+    let log = cell.logs().observer(db.0);
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor {
         position: floor, time_micros: Some(newer.system_time.0),
     }).await.unwrap();
@@ -874,11 +896,11 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
         restored_marker: Some(proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: marker, time_micros: Some(110) }),
         cap: Some(proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: cap_pos, time_micros: Some(110) }),
     });
-    assert_eq!(authorized.sealed_changes(sealed_request(db, undone_pos, None, 10)).await.err(), Some(expected.clone()));
-    assert_eq!(authorized.sealed_changes(sealed_request(db, 0, Some(undone_pos), 10)).await.err(), Some(expected));
+    assert_eq!(sealed_changes(&authorized, sealed_request(db, undone_pos, None, 10)).await.err(), Some(expected.clone()));
+    assert_eq!(sealed_changes(&authorized, sealed_request(db, 0, Some(undone_pos), 10)).await.err(), Some(expected));
 
     // Reading up to cap_pos stays readable.
-    let at_cap = page(authorized.sealed_changes(sealed_request(db, 0, Some(cap_pos), 10)).await.unwrap());
+    let at_cap = sealed_changes(&authorized, sealed_request(db, 0, Some(cap_pos), 10)).await.unwrap();
     assert_exact_seal(&at_cap, cap_pos);
     assert_eq!(events(&at_cap).last(), Some(&(cap_pos, b"k".to_vec(), "put")));
 }
@@ -1008,14 +1030,14 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     };
     let restricted = route.bind(access(read), None);
     let authorized = route.bind(access(read.with(Right::ReadProtected)), None);
-    let filtered = restricted.sealed_read(count_at(db, floor_pos)).await.unwrap();
+    let filtered = sealed_read(&restricted, count_at(db, floor_pos)).await.unwrap();
     assert_eq!(counted(&filtered), 0);
     assert_eq!((filtered.work[0].rows_examined, filtered.work[0].rows_returned), (0, 0));
-    let filtered = page(restricted.sealed_changes(sealed_request(db, floor_pos, None, 10)).await.unwrap());
+    let filtered = sealed_changes(&restricted, sealed_request(db, floor_pos, None, 10)).await.unwrap();
     assert!(events(&filtered).is_empty());
-    let visible = page(authorized.sealed_changes(sealed_request(db, floor_pos, None, 10)).await.unwrap());
+    let visible = sealed_changes(&authorized, sealed_request(db, floor_pos, None, 10)).await.unwrap();
     assert_eq!(events(&visible), [(second, b"c".to_vec(), "put")]);
-    let at_floor = authorized.sealed_read(count_at(db, floor_pos)).await.unwrap();
+    let at_floor = sealed_read(&authorized, count_at(db, floor_pos)).await.unwrap();
     assert_eq!(at_floor.cut.as_ref().unwrap().position, floor_pos);
     assert_eq!(counted(&at_floor), 2, "the snapshot at the floor holds the rows written through it");
     assert_eq!((at_floor.work[0].rows_examined, at_floor.work[0].rows_returned), (2, 0));
@@ -1028,26 +1050,26 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     VerifiedSeal::verify(&genesis, &seal).unwrap();
     assert!(seal.holds(Lsn(floor_pos)));
 
-    let at_terminal = authorized.sealed_read(count_at(db, through.0)).await.unwrap();
+    let at_terminal = sealed_read(&authorized, count_at(db, through.0)).await.unwrap();
     assert!(through.0 >= second);
     assert_eq!(counted(&at_terminal), 3);
 
     let below_floor = Reason::CutRetired(proto::refusal::CutRetired {
         cut: Some(proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: below, time_micros: None }),
     });
-    assert_eq!(authorized.sealed_read(count_at(db, below)).await.err(), Some(below_floor));
-    assert!(matches!(authorized.sealed_read(count_at(db, through.0 + 1)).await.err(), Some(Reason::CutUnsealable(_))));
+    assert_eq!(sealed_read(&authorized, count_at(db, below)).await.err(), Some(below_floor));
+    assert!(matches!(sealed_read(&authorized, count_at(db, through.0 + 1)).await.err(), Some(Reason::CutUnsealable(_))));
     let mut every_place = count_at(db, floor_pos);
     every_place.queries[0].predicate.as_mut().unwrap().places.clear();
-    assert_eq!(authorized.sealed_read(every_place).await.err(), Some(Reason::Unauthorized(Default::default())));
+    assert_eq!(sealed_read(&authorized, every_place).await.err(), Some(Reason::Unauthorized(Default::default())));
     assert_eq!(
-        route.bind(reader(&["other"]).await, None).sealed_read(count_at(db, floor_pos)).await.err(),
+        sealed_read(&route.bind(reader(&["other"]).await, None), count_at(db, floor_pos)).await.err(),
         Some(Reason::Unauthorized(Default::default()))
     );
 
     cell.logs().set_time(retain_until.0);
     assert_eq!(
-        authorized.sealed_read(count_at(db, floor_pos)).await.err(),
+        sealed_read(&authorized, count_at(db, floor_pos)).await.err(),
         Some(Reason::BasisRetired(BasisRetired { cause: RetiredCause::HoldExpired.into(), floor: None, guard_index: None }))
     );
 }

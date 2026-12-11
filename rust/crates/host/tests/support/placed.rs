@@ -2,6 +2,7 @@
 
 #![allow(dead_code)]
 
+use rtdb_shard::WriterShards as _;
 use rtdb_cell::seat::Seat;
 use std::{
     collections::BTreeMap,

@@ -116,7 +116,7 @@ impl Running {
     pub async fn stop(self) {
         self.server.shutdown(); tokio::time::timeout(Duration::from_secs(10), self.server_task).await.unwrap().unwrap().unwrap();
         assert!(self.server.status().stopped); assert_eq!(self.server.status().active_connections, 0);
-        self.multi.close_writer().await.unwrap();
+        self.seat.shutdown().await.unwrap();
         self.node.shutdown(); tokio::time::timeout(Duration::from_secs(10), self.node_task).await.unwrap().unwrap().unwrap();
     }
 }

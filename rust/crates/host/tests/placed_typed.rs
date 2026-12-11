@@ -6,6 +6,7 @@
 
 mod fixtures;
 
+use rtdb_shard::WriterShards as _;
 use std::{collections::BTreeSet, sync::{Arc, atomic::{AtomicI64, Ordering}}};
 
 use rtdb_database::{DatabaseHandle, feeds::AdapterReadEvidence::None as NoEvidence, serving::PlacedDatabase};

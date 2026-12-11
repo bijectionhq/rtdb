@@ -1,5 +1,6 @@
 #![recursion_limit = "256"]
 
+use rtdb_shard::WriterShards as _;
 use rtdb_cell::seat::Seat;
 use rtdb_database::serving::{PlacedDatabase, WriterWorkGate};
 mod fixtures;
