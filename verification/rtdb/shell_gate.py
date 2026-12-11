@@ -21193,7 +21193,7 @@ class ShellTests(unittest.TestCase):
              "passing.remove(&(partition, version, defined.def.valid_time.then_some(slice)))", "passing.remove(&(partition, version, None))"),
             ("signed ranked replay enumerates current unindexed family members only after the matcher flags the observation",
              "selection.with_members(members)", "selection.with_members([])"),
-            ("signed ranked replay enumerates current unindexed family members only after the matcher flags the observation",
+            ("signed replay enumerates current family members through the selected place index ranges",
              "seeks(view, &Index::Places.of(table), selection.family_ranges())?", "Vec::new()"),
             ("a denied or deleted version still covers earlier valid slices during rank hydration",
              "cover(&mut covered, lo, hi);", "let _ = (lo, hi);"),

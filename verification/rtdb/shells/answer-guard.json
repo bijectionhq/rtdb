@@ -180,7 +180,7 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/witness.rs"],
       "require": {
         "section replay hydrates candidates before the residual filter": "let mut selection = query\\.predicate\\.clone\\(\\);\\s*if answer\\.reads_ordered_candidates\\(&defined\\.def, access\\) \\{\\s*selection\\.filter = None;\\s*\\}",
         "a stable signed dependency skips re-evaluation": "(?s)let check = match judged \\{.*?None => witnessed_changes\\(view, definitions, answer\\.witness\\(\\), scope, answer\\.is_aggregate_page\\(\\)\\)\\?,\\s*\\};.*?if first\\.is_none\\(\\) && expiry\\.is_none_or\\(\\|expiry\\| answer\\.clock_at_ordering\\(time\\) < expiry\\) && !answer\\.staged_expired_at\\(time, access, label\\) \\{\\s*return Ok\\(WitnessCheck::Checked \\{ first: None, expiry: None \\}\\);.*?sought_rows\\(view, defined, &selection\\)\\?",
@@ -245,9 +245,17 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/witness.rs"],
       "require": {
-        "signed ranked replay enumerates current unindexed family members only after the matcher flags the observation": "(?s)if first\\.is_none\\(\\) && expiry.*?return Ok\\(WitnessCheck::Checked \\{ first: None, expiry: None \\}\\);.*?if answer\\.requires_local_signed_replay\\(\\) \\{.*?let places = match members \\{\\s*Some\\(places\\) => places,\\s*None => \\{\\s*let selection = PlaceSeeks::of\\(&query\\.predicate\\);\\s*let members = family_members\\(view, table, &selection\\)\\?;\\s*selection\\.with_members\\(members\\).*?fn family_members.*?seeks\\(view, &Index::Places\\.of\\(table\\), selection\\.family_ranges\\(\\)\\)\\?"
+        "signed ranked replay enumerates current unindexed family members only after the matcher flags the observation": "(?s)if first\\.is_none\\(\\) && expiry.*?return Ok\\(WitnessCheck::Checked \\{ first: None, expiry: None \\}\\);.*?if answer\\.requires_local_signed_replay\\(\\) \\{.*?let places = match members \\{\\s*Some\\(places\\) => places,\\s*None => \\{\\s*let selection = PlaceSeeks::of\\(&query\\.predicate\\);\\s*let members = family_members\\(view, table, &selection\\)\\?;\\s*selection\\.with_members\\(members\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "signed replay enumerates current family members through the selected place index ranges": "(?s)fn family_members.*?seeks\\(view, &Index::Places\\.of\\(table\\), selection\\.family_ranges\\(\\)\\)\\?"
       }
     },
     {
