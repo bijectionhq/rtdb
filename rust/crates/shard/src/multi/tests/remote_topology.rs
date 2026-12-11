@@ -124,17 +124,17 @@ async fn a_split_is_placed_once_and_adopted_once_by_a_receiver_on_another_machin
     let receiver = ShardId(2);
     let side = loopback.side(&loopback.database.home);
     prepare_own(&loopback.database.home, receiver, &*loopback.shards(), HOME_DATABASE).await.unwrap();
-    let handoff = split_remote(&loopback.database.home, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x60)], "node-b", None).await.unwrap();
-    let again = split_remote(&loopback.database.home, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x60)], "node-b", None).await.unwrap();
+    let handoff = split_remote(&loopback.database.home, loopback.database.log.as_ref(), &mut one, receiver, vec![prefixes(0x40, 0x60)], "node-b", None).await.unwrap();
+    let again = split_remote(&loopback.database.home, loopback.database.log.as_ref(), &mut one, receiver, vec![prefixes(0x40, 0x60)], "node-b", None).await.unwrap();
     assert_eq!(handoff, again, "asked again, home answers the Place it appended");
     assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Place { shard, .. } if *shard == receiver)), 1);
-    assert!(split_remote(&loopback.database.home, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x50)], "node-b", None).await.is_err(),
+    assert!(split_remote(&loopback.database.home, loopback.database.log.as_ref(), &mut one, receiver, vec![prefixes(0x40, 0x50)], "node-b", None).await.is_err(),
         "the receiver is not new to a different split");
-    assert!(split_remote(&loopback.database.home, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x60)], "node-c", None).await.is_err(),
+    assert!(split_remote(&loopback.database.home, loopback.database.log.as_ref(), &mut one, receiver, vec![prefixes(0x40, 0x60)], "node-c", None).await.is_err(),
         "a repeat that names another seat is not the Place appended");
     assert_eq!(loopback.database.home.placement().seat_of(receiver), Some("node-b"),
         "the Place that gave the receiver its ranges seated its writer, in one record");
-    assert!(split_remote(&loopback.database.home, loopback.database.log.as_ref(), giver, ShardId::HOME, vec![prefixes(0x40, 0x60)], "node-b", None).await.is_err());
+    assert!(split_remote(&loopback.database.home, loopback.database.log.as_ref(), &mut one, ShardId::HOME, vec![prefixes(0x40, 0x60)], "node-b", None).await.is_err());
 
     one.catch_up().await.unwrap();
     let receiver_port = loopback.node_of(2, Arc::clone(&side)).await;
@@ -168,7 +168,7 @@ async fn a_receiver_whose_giver_was_lost_after_the_place_adopts_with_a_lost_tail
     let receiver = ShardId(2);
     let side = loopback.side(&loopback.database.home);
     prepare_own(&loopback.database.home, receiver, &*loopback.shards(), HOME_DATABASE).await.unwrap();
-    let handoff = split_remote(&loopback.database.home, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x60)], "node-b", None).await.unwrap();
+    let handoff = split_remote(&loopback.database.home, loopback.database.log.as_ref(), &mut one, receiver, vec![prefixes(0x40, 0x60)], "node-b", None).await.unwrap();
     one.catch_up().await.unwrap();
     let home = &loopback.database.home;
     assert!(!crate::multi::own::own_log::giver_lost(&home.placement(), &handoff), "a giver that runs is not lost");
@@ -214,7 +214,7 @@ async fn an_epoch_set_follows_its_place_to_a_receiver_on_another_machine_and_sur
     let receiver = ShardId(2);
     let side = loopback.side(&loopback.database.home);
     prepare_own(&loopback.database.home, receiver, &*loopback.shards(), HOME_DATABASE).await.unwrap();
-    let handoff = split_remote(&loopback.database.home, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x60)], "node-b", None).await.unwrap();
+    let handoff = split_remote(&loopback.database.home, loopback.database.log.as_ref(), &mut one, receiver, vec![prefixes(0x40, 0x60)], "node-b", None).await.unwrap();
     one.catch_up().await.unwrap();
     with_epochs(&mut one, &[(b"moved", 640), (b"kept", 90)]);
     let receiver_port = loopback.node_of(2, Arc::clone(&side)).await;
@@ -269,28 +269,29 @@ impl crate::SeatIntents for Journal {
 #[tokio::test]
 async fn a_remote_split_records_the_seat_intent_before_its_place() {
     let loopback = Loopback::new();
-    let _ports = loopback.staged(2).await;
+    let ports = loopback.staged(2).await;
     let (giver, receiver) = (ShardId(1), ShardId(2));
+    let mut one = loopback.database.writer_on(giver, 1, Arc::clone(&ports[&giver]) as Arc<dyn ShardPort>).await;
     prepare_own(&loopback.database.home, receiver, &*loopback.shards(), HOME_DATABASE).await.unwrap();
     let journal = Journal::new(&loopback.database.home);
     let seating = || Some(crate::Seating { intents: &*journal as &dyn crate::SeatIntents, database: HOME_DATABASE, pool: None });
     let log = loopback.database.log.as_ref();
 
     journal.refuse.store(true, std::sync::atomic::Ordering::SeqCst);
-    assert!(split_remote(&loopback.database.home, log, giver, receiver, vec![prefixes(0x40, 0x60)], "node-b", seating()).await.is_err());
+    assert!(split_remote(&loopback.database.home, log, &mut one, receiver, vec![prefixes(0x40, 0x60)], "node-b", seating()).await.is_err());
     assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Place { shard, .. } if *shard == receiver)), 0,
         "a failed intent append commits no Place");
     assert_eq!(loopback.database.home.placement().seat_of(receiver), None);
 
     journal.refuse.store(false, std::sync::atomic::Ordering::SeqCst);
-    let handoff = split_remote(&loopback.database.home, log, giver, receiver, vec![prefixes(0x40, 0x60)], "node-b", seating()).await.unwrap();
+    let handoff = split_remote(&loopback.database.home, log, &mut one, receiver, vec![prefixes(0x40, 0x60)], "node-b", seating()).await.unwrap();
     assert_eq!(journal.rows(), 1);
     let (database, shard, places, node, epoch, placed) = journal.rows.lock().unwrap()[0].clone();
     assert_eq!((database, shard, node.as_str(), epoch), (HOME_DATABASE, receiver, "node-b", handoff.epoch));
     assert_eq!(places, vec![rtdb_fold_persisted::history::PlacedRange::from(&prefixes(0x40, 0x60))]);
     assert!(!placed, "the intent was durable while placement did not hold the seat yet");
 
-    let again = split_remote(&loopback.database.home, log, giver, receiver, vec![prefixes(0x40, 0x60)], "node-b", seating()).await.unwrap();
+    let again = split_remote(&loopback.database.home, log, &mut one, receiver, vec![prefixes(0x40, 0x60)], "node-b", seating()).await.unwrap();
     assert_eq!(again, handoff);
     assert_eq!(journal.rows(), 1, "a repeat answered from placement records nothing more");
 }
@@ -415,18 +416,19 @@ async fn a_split_repeated_after_a_home_restart_answers_the_same_place() {
     let loopback = Loopback::new();
     let ports = loopback.staged(2).await;
     let giver = ShardId(1);
+    let mut one = loopback.database.writer_on(giver, 1, Arc::clone(&ports[&giver]) as Arc<dyn ShardPort>).await;
     let receiver = ShardId(2);
     prepare_own(&loopback.database.home, receiver, &*loopback.shards(), HOME_DATABASE).await.unwrap();
-    let handoff = split_remote(&loopback.database.home, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x60)], "node-b", None).await.unwrap();
+    let handoff = split_remote(&loopback.database.home, loopback.database.log.as_ref(), &mut one, receiver, vec![prefixes(0x40, 0x60)], "node-b", None).await.unwrap();
     drop(ports);
 
     let reseated = reseat_in_memory_home(&loopback.database.home, &loopback.database.log, DbHead::genesis([1; 16])).unwrap();
-    let again = split_remote(&reseated, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x60)], "node-b", None).await.unwrap();
+    let again = split_remote(&reseated, loopback.database.log.as_ref(), &mut one, receiver, vec![prefixes(0x40, 0x60)], "node-b", None).await.unwrap();
     assert_eq!(again, handoff, "the restarted home answers the Place it appended");
     assert_eq!(reseated.placement().seat_of(receiver), Some("node-b"), "the seat is in the persisted map");
-    assert!(split_remote(&reseated, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x60)], "node-c", None).await.is_err());
+    assert!(split_remote(&reseated, loopback.database.log.as_ref(), &mut one, receiver, vec![prefixes(0x40, 0x60)], "node-c", None).await.is_err());
     assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Place { shard, .. } if *shard == receiver)), 1);
-    assert!(split_remote(&reseated, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x50)], "node-b", None).await.is_err());
+    assert!(split_remote(&reseated, loopback.database.log.as_ref(), &mut one, receiver, vec![prefixes(0x40, 0x50)], "node-b", None).await.is_err());
 }
 
 /// The repeat rests on records, not on the trail: a placement map restored from a root holds none, and home's stream
@@ -435,10 +437,11 @@ async fn a_split_repeated_after_a_home_restart_answers_the_same_place() {
 async fn a_split_repeated_over_a_restored_placement_map_is_answered_from_the_stream_or_refused_trimmed() {
     use rtdb_value::schema::Schema;
     let loopback = Loopback::new();
-    let _ports = loopback.staged(2).await;
+    let ports = loopback.staged(2).await;
     let (giver, receiver) = (ShardId(1), ShardId(2));
+    let mut one = loopback.database.writer_on(giver, 1, Arc::clone(&ports[&giver]) as Arc<dyn ShardPort>).await;
     prepare_own(&loopback.database.home, receiver, &*loopback.shards(), HOME_DATABASE).await.unwrap();
-    let handoff = split_remote(&loopback.database.home, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x60)], "node-b", None).await.unwrap();
+    let handoff = split_remote(&loopback.database.home, loopback.database.log.as_ref(), &mut one, receiver, vec![prefixes(0x40, 0x60)], "node-b", None).await.unwrap();
 
     let restored = rtdb_fold_persisted::history::ShardPlacement::try_decode(&loopback.database.home.placement().encode().unwrap()).unwrap();
     assert!(restored.changes(0, restored.version()).is_empty(), "a restored map holds no placement trail");

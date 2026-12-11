@@ -738,10 +738,9 @@ impl Sharded {
         // `Place` (SHARD-v2 R60 P1 §6).
         crate::multi::own::own_log::refer_to_giver(&self.home, self.own.as_ref(), giver, Some(database)).await?;
         let seating = self.seat_intents.as_deref().map(|intents| crate::Seating { intents, database: self.database, pool });
-        let handoff = split_remote(&self.home, self.log.as_ref(), giver, receiver, places, node, seating).await?;
-        if let Some(giving) = self.writers.get_mut(&giver) {
-            giving.catch_up().await?;
-        }
+        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;
+        let handoff = split_remote(&self.home, self.log.as_ref(), giving, receiver, places, node, seating).await?;
+        giving.catch_up().await?;
         self.publish().await?;
         self.serve_seated_elsewhere();
         self.due.notify_one();

@@ -3588,3 +3588,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: the giver returns headroom while it can still reach the parent at its pre-Place owner, and any re-borrow before the drain is conserved at every cut.
 - maps-to: R87 §2.7.3, SHARD-v2 R59, `verification/rtdb/shells/escrow-fold-split-before-place.json` (MOVED from `shard-quota`).
 - mutation-controls: `verification/rtdb/shell_gate.py::test_r87_escrow_folds_before_split_place`, `verification/tla/EscrowSplitR59AfterPlace.cfg`.
+
+## R87 step 6a: R59 escrow split to a seated receiver
+
+- status: todo
+- files: `rust/crates/shard/src/multi/remote/topology.rs`, `rust/crates/shard/src/multi/sharded.rs`, `rust/crates/shard/src/multi/tests/quota.rs`.
+- obligation: the seated receiver's Place follows the giver's fold and the seating intent, and a repeated split returns the original Place without folding again.
+- maps-to: R87 §2.7.3, SHARD-v2 R59 and R4, `verification/tla/EscrowSplitR59.tla`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_r87_remote_escrow_folds_before_seating_place`; move the fold below Place or remove it.
+- shell classifications: MOVED — shard-seat and shard-remote-run bind the same seating and journal laws through the borrowed giver writer. LOST — none.

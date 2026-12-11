@@ -142,3 +142,27 @@ async fn a_split_gives_the_givers_headroom_back_so_the_receiver_refuses_only_at_
     }
     assert!(denial(&spend(&mut one, 10, &far, b"over").await).is_some(), "the eighth row past the one at home holds the bound: refused");
 }
+
+#[tokio::test]
+async fn a_split_seated_on_another_node_folds_before_place_and_does_not_fold_again_on_retry() {
+    let loopback = super::remote_topology::Loopback::new();
+    let database = &loopback.database;
+    let receiver = ShardId(1);
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    assert!(applied_receipt(&home.system_xact(borrow(ShardId::HOME, 0, 1)).await.unwrap()));
+    assert!(quota_block(&mut home).await.is_some_and(|block| block.headroom > 0));
+    crate::prepare_own(&database.home, receiver, loopback.shards().as_ref(), super::remote_topology::HOME_DATABASE).await.unwrap();
+    let before = home.applied_through();
+    let handoff = crate::split_remote(&database.home, database.log.as_ref(), &mut home, receiver, vec![quarter(0x40)], "node-b", None)
+        .await.unwrap();
+    let first = database.log.stream_end(ShardId::HOME, before).await.unwrap();
+    let fold = first.iter().find(|frame| {
+        let tx = rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections).unwrap();
+        tx.is_some_and(|rtdb_tx::transact::TransactionRecord::Tx(tx)| tx.effects().iter().any(rtdb_tx::typed::bound_places::writes_parent))
+    }).expect("the giver folded headroom");
+    assert!(fold.version < handoff.place);
+    let again = crate::split_remote(&database.home, database.log.as_ref(), &mut home, receiver, vec![quarter(0x40)], "node-b", None)
+        .await.unwrap();
+    assert_eq!(again, handoff);
+    assert_eq!(database.log.stream_end(ShardId::HOME, before).await.unwrap().len(), first.len());
+}

@@ -23974,6 +23974,20 @@ class ShellTests(unittest.TestCase):
             fold + place, (place + fold, place),
         )
 
+    def test_r87_remote_escrow_folds_before_seating_place(self):
+        fold = "    giving.fold_own_headroom().await?;\n"
+        place = (
+            "    if let Some(seating) = seating {\n"
+            "        seating.record(receiver, named, seat, epoch).await?;\n"
+            "    }\n"
+            "    let Bound { through, .. } = home.place_seated(places.clone(), receiver, epoch, seat.to_owned()).await?;\n"
+        )
+        self.check_rejected_replacements(
+            "escrow-fold-split-before-place",
+            "a remote split only folds after checking for a repeated Place and before a new seating Place (R87 §2.7.3)",
+            fold + place, (place + fold, place),
+        )
+
     def test_r87_coordinator_trim_reads_every_durable_participant(self):
         shell = "coordinator-trim-x9"
         for law, original, mutants in (

@@ -132,7 +132,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "a split to another node goes through the seat journal when the node has one": "split_remote\\(&self\\.home,\\s*self\\.log\\.as_ref\\(\\),\\s*giver,\\s*receiver,\\s*places,\\s*node,\\s*seating\\)"
+        "a split to another node goes through the seat journal when the node has one": "split_remote\\(&self\\.home,\\s*self\\.log\\.as_ref\\(\\),\\s*giving,\\s*receiver,\\s*places,\\s*node,\\s*seating\\)"
       }
     },
     {

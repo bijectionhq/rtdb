@@ -186,8 +186,8 @@ pub(crate) async fn repeated_split_for_tests(
     repeated_split(placement, home_log, giver, receiver, named, 1).await
 }
 
-/// Gives `places`, which `giver` owns, to the new shard `receiver` (SHARD-v1 §9 steps 3 and 4) when the giver's writer is
-/// on another machine: home appends the `Place`, and the giver's node applies it from the globals it pulls, so it answers
+/// Gives `places`, which `giver` owns, to the new shard `receiver` (SHARD-v1 §9 steps 3 and 4) when the receiver's writer runs
+/// on another machine: home appends the `Place`, and the giver applies it from the globals it pulls, so it answers
 /// `Moved` for the moved places from the `Place`'s version on. Asked again for the same places and receiver it answers the
 /// `Place` already appended, from durable state ([`repeated_split`]), so a lost reply costs no second `Place`, and neither
 /// does a home that restarted in between.
@@ -200,9 +200,10 @@ pub(crate) async fn repeated_split_for_tests(
 /// `Place` records, so the seat's node finds it after a restart. A failed append stops the split before any `Place`, and a
 /// retry appends the same intent, which is idempotent. `None` where the process has no pool journal.
 pub async fn split_remote(
-    home: &Arc<Home>, home_log: &dyn StreamTail, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, seat: &str,
+    home: &Arc<Home>, home_log: &dyn StreamTail, giving: &mut ShardWriter, receiver: ShardId, places: Vec<PlaceRange>, seat: &str,
     seating: Option<Seating<'_>>,
 ) -> Result<Handoff> {
+    let giver = giving.shard();
     let placement = home.placement();
     let named: Vec<PlacedRange> = places.iter().map(PlacedRange::from).collect();
     let epoch = 1;
@@ -217,6 +218,8 @@ pub async fn split_remote(
     if places.is_empty() || !places.iter().all(|range| owns(&placement, giver, range)) {
         return Err(invalid("A split gives only cell ranges its giver owns"));
     }
+    giving.catch_up().await?;
+    giving.fold_own_headroom().await?;
     if let Some(seating) = seating {
         seating.record(receiver, named, seat, epoch).await?;
     }
