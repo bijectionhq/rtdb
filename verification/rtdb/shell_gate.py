@@ -9585,6 +9585,15 @@ class ShellTests(unittest.TestCase):
              "head.meta.visibility_at(&key.table, system_time)"),
         ):
             self.check_rejected_replacements(name, law, original, (mutant,))
+        for original, mutant in (
+            ("any(|removed| *removed > at)", "any(|removed| removed.time > at.time)"),
+            ("any(|removed| *removed > at)", "any(|removed| *removed >= at)"),
+            ("version: event.position.map(|position| position.transaction)", "version: None"),
+        ):
+            self.check_rejected_replacements(
+                shell, "folded deadlines distinguish the later commit at one time while keeping same-commit arms",
+                original, (mutant,),
+            )
         law = "a feed window over a version that records its position is a window over positions"
         window = "(after < position || (request.after_event.is_some() && after == position)) && position <= through;"
         self.check_rejected_replacements(shell, law, window, (

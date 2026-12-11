@@ -5,6 +5,8 @@
 -- Imports neither log nor storage; restorable_floor and head enter selection as parameters.
 -- The history kernel supplies fork selection, feed pin policy and physical erasure time bounds to both the durable fold and the portable typed engine.
 -- It also supplies their shared row-deadline slot transitions, restore reconciliation and fired-index keys.
+-- Reconstructing slots orders their arms and removals by commit version when system times tie.
+-- A removal within the arming commit takes effect before that commit's arms.
 -- The durable row-deadline slot root can hold an owner's automatic row expiries in time and row order (R69).
 -- Its time range nominates only deadlines at or below the witnessed cutoff.
 -- The row order locates the same deadlines when their rows or table are removed.

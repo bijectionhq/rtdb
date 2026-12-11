@@ -185,15 +185,27 @@ pub fn folded_table_range(table: &TableRef) -> (Vec<u8>, Vec<u8>) {
     (start, end)
 }
 
-/// The slots live in folded entries, each read at the system time it was written: an armed slot stays unless its row's
-/// or its table's removal marker was written after it. A removal and an arm of one batch share its time, and a batch's
-/// removals take effect before its own edits, so the arm stays. Each `(row, role)` entry is the latest visible one.
+/// The commit that wrote a folded slot or its removal marker.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SlotWrite {
+    pub(crate) time: Timestamp,
+    version: Option<rtdb_value::position::TxId>,
+}
+
+impl From<rtdb_value::time::EventHeader> for SlotWrite {
+    fn from(event: rtdb_value::time::EventHeader) -> Self {
+        Self { time: event.system_from, version: event.position.map(|position| position.transaction) }
+    }
+}
+
+/// An armed slot stays unless its row's or table's removal marker was committed later.
+/// Within one commit, removals take effect before its own arms.
 pub fn live_folded_slots(
-    entries: impl IntoIterator<Item = (Timestamp, FoldedRowDeadline)>,
+    entries: impl IntoIterator<Item = (SlotWrite, FoldedRowDeadline)>,
 ) -> BTreeMap<RowAddress, BTreeMap<String, Armed>> {
     let mut armed = Vec::new();
-    let mut rows: BTreeMap<RowAddress, Timestamp> = BTreeMap::new();
-    let mut tables: BTreeMap<TableRef, Timestamp> = BTreeMap::new();
+    let mut rows: BTreeMap<RowAddress, SlotWrite> = BTreeMap::new();
+    let mut tables: BTreeMap<TableRef, SlotWrite> = BTreeMap::new();
     for (at, entry) in entries {
         match entry {
             FoldedRowDeadline::Armed { row, role, armed: slot } => armed.push((at, row, role, slot)),
@@ -999,21 +1011,24 @@ mod tests {
     }
 
     #[test]
-    fn a_folded_slot_lives_until_a_later_removal_of_its_row_or_table_and_an_arm_beside_its_removal_stands() {
+    fn a_folded_slot_is_cancelled_by_a_later_version_even_at_the_same_time() {
+        use rtdb_value::position::TxId;
+
         let seats = TableRef::new("app", "seats");
         let arm = |key: &[u8], event: u128| FoldedRowDeadline::Armed {
             row: row_in(&seats, key), role: "expire".into(), armed: Armed { at_micros: 9, event_id: Uuid::from_u128(event) },
         };
         let cleared = |key: &[u8]| FoldedRowDeadline::Cleared(row_in(&seats, key));
+        let at = |version| SlotWrite { time: Timestamp(10), version: Some(TxId(version)) };
         let live = live_folded_slots([
-            (Timestamp(1), arm(b"deleted", 1)), (Timestamp(2), cleared(b"deleted")),
-            (Timestamp(2), arm(b"recreated", 2)), (Timestamp(2), cleared(b"recreated")),
-            (Timestamp(1), arm(b"kept", 3)), (Timestamp(3), cleared(b"other")),
+            (at(1), arm(b"deleted", 1)), (at(2), cleared(b"deleted")),
+            (at(2), arm(b"recreated", 2)), (at(2), cleared(b"recreated")),
+            (at(1), arm(b"kept", 3)), (at(3), cleared(b"other")),
         ]);
         assert_eq!(live.keys().map(|row| row.row_key.as_slice()).collect::<Vec<_>>(), vec![b"kept".as_slice(), b"recreated"]);
         let dropped = live_folded_slots([
-            (Timestamp(1), arm(b"a", 1)), (Timestamp(4), arm(b"b", 2)), (Timestamp(3), FoldedRowDeadline::TableCleared(seats.clone())),
-            (Timestamp(1), FoldedRowDeadline::Armed { row: row_in(&TableRef::new("app", "kept"), b"a"), role: "expire".into(), armed: Armed { at_micros: 9, event_id: Uuid::from_u128(3) } }),
+            (at(1), arm(b"a", 1)), (at(4), arm(b"b", 2)), (at(3), FoldedRowDeadline::TableCleared(seats.clone())),
+            (at(1), FoldedRowDeadline::Armed { row: row_in(&TableRef::new("app", "kept"), b"a"), role: "expire".into(), armed: Armed { at_micros: 9, event_id: Uuid::from_u128(3) } }),
         ]);
         assert_eq!(dropped.keys().cloned().collect::<Vec<_>>(), vec![row_in(&TableRef::new("app", "kept"), b"a"), row_in(&seats, b"b")]);
     }

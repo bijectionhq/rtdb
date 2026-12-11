@@ -1187,7 +1187,7 @@ pub async fn rebuild_census(
 pub async fn folded_row_deadlines(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut,
 ) -> Result<BTreeMap<rtdb_history::row_deadline::RowAddress, BTreeMap<String, rtdb_history::row_deadline::Armed>>> {
-    use crate::row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline, live_folded_slots, row_deadlines_table};
+    use crate::row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, SlotWrite, decode_folded_row_deadline, live_folded_slots, row_deadlines_table};
 
     let table = row_deadlines_table();
     if !head.catalog().tables().any(|existing| *existing == table) && !head.snapshot().contains_table(&table) {
@@ -1230,7 +1230,7 @@ pub async fn folded_row_deadlines(
             if !event.valid_time.contains(cut.system_time) { continue; }
             let StoredOperation::Put(cells) = &event.operation else { continue; };
             let Some(Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { continue; };
-            entries.push((event.system_from, decode_folded_row_deadline(bytes)?));
+            entries.push((SlotWrite::from(event.header()), decode_folded_row_deadline(bytes)?));
         }
     }
     let armed_at: BTreeMap<_, _> = entries.iter().filter_map(|(at, entry)| match entry {
@@ -1241,14 +1241,14 @@ pub async fn folded_row_deadlines(
     let census = head.meta.census_fold();
     for (row, mut slots) in live_folded_slots(entries) {
         if head.catalog().retirement(&row.table).is_some()
-            || head.meta.definition_at(&row.table, cut.system_time).is_some_and(|def| def.dropped)
+            || head.meta.index().definition(&row.table, cut.basis).is_some_and(|def| def.dropped)
         {
             continue;
         }
         let id = head.deadline_row_ids(&row)?;
-        if census.time() == cut.system_time && !census.visible_row(id) { continue; }
+        if cut.basis == head.cut().basis && census.time() == cut.system_time && !census.visible_row(id) { continue; }
         let masked = masks.table(&row.table).and_then(|erased| erased.t_e(id.1));
-        slots.retain(|role, _| !masked.is_some_and(|t_e| armed_at.get(&(row.clone(), role.clone())).is_some_and(|at| t_e >= *at)));
+        slots.retain(|role, _| !masked.is_some_and(|t_e| armed_at.get(&(row.clone(), role.clone())).is_some_and(|at| t_e >= at.time)));
         if !slots.is_empty() { rows.insert(row, slots); }
     }
     Ok(rows)

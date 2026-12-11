@@ -1309,9 +1309,9 @@ fn deadline_ranges(table: &TableRef, key: Option<&[u8]>) -> Vec<KeyRange> {
 
 /// The row deadlines armed at the view's head on the row at `key` of `table`, or with no key on every row of `table`:
 /// the slots its folded entries leave live ([`rtdb_fold_persisted::row_deadlines::live_folded_slots`]), each read at the
-/// system time it was written. A fire changes no folded entry, so a fired, unclaimed deadline is among them.
+/// commit that wrote it. A fire changes no folded entry, so a fired, unclaimed deadline is among them.
 fn held_deadlines(view: &View<'_>, table: &TableRef, key: Option<&[u8]>) -> Result<Vec<HeldDeadline>> {
-    use rtdb_fold_persisted::row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline, live_folded_slots, row_deadlines_table};
+    use rtdb_fold_persisted::row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, SlotWrite, decode_folded_row_deadline, live_folded_slots, row_deadlines_table};
     let folded = row_deadlines_table();
     if !view.head.catalog().tables().any(|existing| *existing == folded) && !view.head.snapshot().contains_table(&folded) {
         return Ok(Vec::new());
@@ -1321,7 +1321,7 @@ fn held_deadlines(view: &View<'_>, table: &TableRef, key: Option<&[u8]>) -> Resu
         for (_, events) in sought {
             let Some(StoredOperation::Put(cells)) = events.first().map(|event| &event.operation) else { continue };
             let Some(rtdb_value::value::Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { continue };
-            entries.push((events[0].system_from, decode_folded_row_deadline(bytes)?));
+            entries.push((SlotWrite::from(events[0].header()), decode_folded_row_deadline(bytes)?));
         }
     }
     Ok(live_folded_slots(entries).into_iter()
