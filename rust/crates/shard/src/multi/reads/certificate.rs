@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_fold_persisted::history::{MarkFoldState, MarkOpening, ShardPlacement, TrailOpening};
+use rtdb_fold_persisted::{catalog::BoundedCatalog, history::{MarkFoldState, MarkOpening, ShardPlacement, TrailOpening}};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{
     certificate::{self, Certificate, ClientState, HomeProof, OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, ReadKind, RowAtU,
@@ -12,6 +12,7 @@ use rtdb_history::{
     merkle::RangeProof,
 };
 use rtdb_value::{cell::CellRange, coord::Version, error::{Anomaly, Result}};
+use rtdb_writer::errors::INCOMPLETE;
 use uuid::Uuid;
 
 use crate::{CertificateFrames, ShardDatabases, errors::CERTIFICATE_REQUIRED};
@@ -126,10 +127,11 @@ impl crate::ShardReads {
     ) -> Result<Certificate> {
         let logs = self.certificate_logs.as_deref().ok_or_else(|| required(version))?;
         // A newly durable Mark can already be visible in the home writer's published state.
-        let placement = self.readers.get(&ShardId::HOME).and_then(|reader| reader.head())
-            .map(|head| head.meta.shard_placement().clone())
+        let home = self.readers.get(&ShardId::HOME).and_then(|reader| reader.head());
+        let placement = home.as_ref().map(|head| head.meta.shard_placement())
             .filter(|placement| placement.mark_w() > self.placement.mark_w());
-        build(logs, database, placement.as_ref().unwrap_or(&self.placement), version, selection, kind, incarnation_lsn).await
+        build(logs, database, placement.unwrap_or(&self.placement), home.as_ref().map(|head| head.catalog().as_ref()),
+            version, selection, kind, incarnation_lsn).await
     }
 }
 
@@ -208,13 +210,14 @@ pub async fn authenticate_retained_cut(
     let first = state.placed_from();
     if first == 0 || version.0 < first { return Ok(None); }
     let selection = Selection { tables: Vec::new(), windows: vec![CellRange::ALL] };
-    build(logs, database, placement, version, &selection, &ReadKind::Coverage, state.incarnation().marker_lsn)
+    build(logs, database, placement, None, version, &selection, &ReadKind::Coverage, state.incarnation().marker_lsn)
         .await.map(Box::new).map(Some)
 }
 
 /// Builds and verifies the certificate against the exact selection the caller used.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn build(
-    databases: &dyn CertificateFrames, database: Uuid, placement: &ShardPlacement, version: Version,
+    databases: &dyn CertificateFrames, database: Uuid, placement: &ShardPlacement, home: Option<&BoundedCatalog>, version: Version,
     selection: &Selection, kind: &ReadKind, incarnation_lsn: u64,
 ) -> Result<Certificate> {
     let missing = || required(version);
@@ -227,7 +230,13 @@ pub(crate) async fn build(
         _ => None,
     };
     let (opening, at_version) = trail_at(state, judge, version.0, feed_after).ok_or_else(missing)?;
-    let (tables, placement, selected) = selection_at(opening, selection, kind).ok_or_else(missing)?;
+    let (tables, placement_proof, selected) = selection_at(opening, selection, kind).ok_or_else(missing)?;
+    // The Place already contributes a fence. Until home adopts, a pre-Place grant can still land.
+    // Key this by shard since a succession can move the pending merge to another database.
+    let unadopted_givers: BTreeSet<_> = placement.merged_streams()
+        .filter(|(_, merge)| merge.ended().is_none() && !home.is_some_and(|home| home.merge_composed(Version(merge.place()))))
+        .map(|(_, merge)| merge.shard())
+        .collect();
     let mut owners = Vec::new();
     for shard in selected {
         let at_v = row(&opening.owners, shard).ok_or_else(missing)?;
@@ -235,8 +244,12 @@ pub(crate) async fn build(
         let owed = Version(at_j.row.last_grant.min(version.0));
         let owner_db = if shard == 0 { database } else { Uuid::from_bytes(at_v.row.database) };
         let fenced = shard != 0 && at_j.row.fenced_through != 0 && at_j.row.fenced_through >= owed.0;
+        let unadopted = unadopted_givers.contains(&ShardId(shard));
+        let incomplete = || Anomaly::from_code(INCOMPLETE, "A pending merge giver has no available sealed frame at or above its owed version")
+            .with_context("shard", shard.into()).with_context("version", owed.0.into());
         let exact = if matches!(kind, ReadKind::Exact) {
-            databases.certificate_frame(owner_db, ShardId(shard), version, version, None).await?
+            databases.certificate_frame(owner_db, ShardId(shard), version, version, None).await
+                .map_err(|error| if unadopted { incomplete() } else { error })?
         } else {
             None
         };
@@ -246,7 +259,8 @@ pub(crate) async fn build(
         };
         let evidence = match frame {
             Ok(Some(frame)) => OwnerEvidence::Sealed(Box::new(owner_opening(state, judge, at_j.row, frame).ok_or_else(missing)?)),
-            Ok(None) | Err(_) if fenced => OwnerEvidence::Fenced,
+            Ok(None) | Err(_) if fenced && !unadopted => OwnerEvidence::Fenced,
+            Ok(None) | Err(_) if unadopted => return Err(incomplete()),
             Ok(None) => return Err(missing()),
             Err(error) => return Err(error),
         };
@@ -254,10 +268,140 @@ pub(crate) async fn build(
     }
     let certificate = Certificate {
         version: version.0, judge: HomeProof { frame: judge_frame, fold: judge.fold.clone() },
-        at_version, tables, placement, owners, undone: judge.undone.clone(), tenancy: None,
+        at_version, tables, placement: placement_proof, owners, undone: judge.undone.clone(), tenancy: None,
     };
     let mut client = ClientState { incarnation_lsn, ..ClientState::default() };
     certificate::verify(&certificate, database.into_bytes(), version.0, selection, kind, &mut client)
         .map_err(|error| missing().with_context("verification", format!("{error:?}").into()))?;
     Ok(certificate)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU32;
+
+    use logkeeper_contract::{
+        BatchSeal, CellId, DbId, DbRef, DomainId, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PlainBatch,
+        PoolId, Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root,
+    };
+    use rtdb_format::log_record::shard::{AdoptedTail, LastGrant, MarkGrant, PlaceRange, ShardRecord};
+    use rtdb_history::{
+        certificate::SealedFrame,
+        frame_header::{ContinuingHeader, ContinuingTime, ControlCommitment, ControlKind, FrameCoordinates, FrameHeader,
+            FrameOpening, HeaderCommitment},
+        mark_fold::{SegmentEntry, segment_genesis_digest},
+    };
+
+    use super::*;
+
+    const HOME: Uuid = Uuid::from_u128(1);
+    const GIVER: Uuid = Uuid::from_u128(2);
+    const GIVER_SHARD: ShardId = ShardId(1);
+    const CUT: Version = Version(15);
+    const MERGE: u64 = 20;
+
+    fn sealed(database: Uuid, at: u64, version: u64, stream: FrameStream, commitment: Option<HeaderCommitment>) -> SealedFrame {
+        let signer = Signer::from_seed(&[1; 32]);
+        let db = DbId(database.as_u128());
+        let genesis = SegmentGenesis {
+            domain: DomainId::new("domain").unwrap(),
+            format: LOG_FORMAT,
+            db: DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db },
+            feed_key: FeedKey::for_database(db),
+            writer: [1; 32],
+            writer_node: NodeId(1),
+            segment_key: signer.public_key(),
+            base: Lsn(1),
+            predecessor: Predecessor::Empty,
+            members: (1..=3).map(|n| Member { keeper: KeeperId(n), zone: Zone::new(format!("zone-{n}")).unwrap() }).collect(),
+            masking_base: Lsn(0),
+            nonce: 1,
+        };
+        let opening = FrameOpening {
+            header: FrameHeader::Continuing(ContinuingHeader {
+                time: ContinuingTime::Untimed,
+                coordinates: FrameCoordinates { stream, offset: (version - at) as i64, ordinal: 0 },
+                digest: [0; 32], placed: true, commitment,
+            }),
+            record_leaf: [0; 32],
+        };
+        let commit = opening.commitment().unwrap();
+        let root = plain_root(Lsn(at), [commit].into_iter()).unwrap();
+        let chain = chain_base(genesis.id());
+        let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(at), Lsn(at - 1), chain, chain, root, Lsn(at));
+        let path = PlainBatch { seal, commits: vec![commit] }.path(Lsn(at)).unwrap();
+        SealedFrame { genesis, seal, opening, path }
+    }
+
+    fn mark(placement: &ShardPlacement, w: u64, last_grant: LastGrant) -> (ShardPlacement, [u8; 32]) {
+        let fold = placement.compose_mark_fold(w, 30, 0, 0, &last_grant, &[], 1, w).unwrap();
+        let marked = placement.fold_record(&ShardRecord::Mark {
+            w, lease_v: 30, lease_t: 0, lease_r: 0, last_grant, issued: Vec::new(), home_epoch: 1,
+            fold, time_floor: None, tenure_from: None,
+        }, w).unwrap();
+        (marked, fold)
+    }
+
+    struct Frames {
+        judge: SealedFrame,
+        home: SealedFrame,
+        giver: Option<SealedFrame>,
+    }
+
+    #[async_trait::async_trait]
+    impl CertificateFrames for Frames {
+        async fn certificate_frame(
+            &self, database: Uuid, shard: ShardId, from: Version, through: Version, judge: Option<[u8; 32]>,
+        ) -> Result<Option<SealedFrame>> {
+            let frame = match (database, shard, judge.is_some()) {
+                (HOME, ShardId::HOME, true) => Some(&self.judge),
+                (HOME, ShardId::HOME, false) => Some(&self.home),
+                (GIVER, GIVER_SHARD, false) => self.giver.as_ref(),
+                _ => panic!("Unexpected certificate frame request"),
+            };
+            Ok(frame.filter(|frame| (from.0..=through.0).contains(&frame.open().unwrap().version)).cloned())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_retained_cut_requires_the_givers_sealed_frame_between_place_and_adopted() {
+        let place = |shard, epoch, seat| ShardRecord::Place {
+            places: vec![PlaceRange::Prefixes { start: [5, 0, 0, 0], end: Some([6, 0, 0, 0]) }], shard, epoch, seat,
+        };
+        let placement = ShardPlacement::default().with_home_database(HOME.into_bytes())
+            .fold_record(&ShardRecord::Stream { shard: GIVER_SHARD, database: GIVER }, 5).unwrap();
+        let (placement, _) = mark(&placement, 8, LastGrant::Full(Vec::new()));
+        let giver = sealed(GIVER, 3, CUT.0, FrameStream::Shard { shard: NonZeroU32::MIN, epoch: 1, home_epoch: 1 }, None);
+        let placement = placement.fold_record(&place(GIVER_SHARD, 1, Some("giver".to_owned())), 10).unwrap()
+            .with_segment(SegmentEntry {
+                shard: GIVER_SHARD.0, epoch: 1, base_lsn: giver.genesis.base.0,
+                segment: giver.genesis.id().0.to_be_bytes(), genesis_digest: segment_genesis_digest(&giver.genesis.bytes()),
+            })
+            .fold_record(&place(ShardId::HOME, 1, None), MERGE).unwrap();
+        let (placement, fold) = mark(&placement, 21, LastGrant::Full(vec![
+            MarkGrant { shard: ShardId::HOME, version: 12, owed: None },
+            MarkGrant { shard: GIVER_SHARD, version: CUT.0, owed: None },
+        ]));
+        let mut frames = Frames {
+            judge: sealed(HOME, 21, 21, FrameStream::Home, Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold }))),
+            home: sealed(HOME, 12, 12, FrameStream::Home, None),
+            giver: None,
+        };
+        let refused = authenticate_retained_cut(&frames, HOME, &placement, CUT).await.unwrap_err();
+        assert_eq!(refused.code, INCOMPLETE);
+
+        frames.giver = Some(giver);
+        let proof = authenticate_retained_cut(&frames, HOME, &placement, CUT).await.unwrap().unwrap();
+        let owner = proof.owners.iter().find(|owner| owner.at_v.row.shard == GIVER_SHARD.0).unwrap();
+        let OwnerEvidence::Sealed(sealed) = &owner.evidence else { panic!("The giver must supply its sealed frame") };
+        assert_eq!(sealed.frame.open().unwrap().version, CUT.0);
+
+        let placement = placement.fold_record(&ShardRecord::Adopted {
+            place: MERGE, from: GIVER_SHARD, root: Some([1; 32]), tail: AdoptedTail::Copied(Vec::new()),
+        }, 22).unwrap().fold_record(&ShardRecord::Stream { shard: GIVER_SHARD, database: Uuid::nil() }, 23).unwrap();
+        frames.giver = None;
+        let proof = authenticate_retained_cut(&frames, HOME, &placement, CUT).await.unwrap().unwrap();
+        let owner = proof.owners.iter().find(|owner| owner.at_v.row.shard == GIVER_SHARD.0).unwrap();
+        assert_eq!(owner.evidence, OwnerEvidence::Fenced);
+    }
 }

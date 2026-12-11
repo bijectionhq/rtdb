@@ -193,7 +193,7 @@ entity ControlSlot {
 
 -- A read across shards, as the database layer sees it.
 -- R79 §3.5: a requested certificate at or beyond the first Place is verified against the read's tables and cell windows before serving.
--- The reply either carries that certificate or refuses CertificateRequired at the requested cut.
+-- The reply either carries that certificate or refuses retryably at the requested cut.
 -- Requested single-log evidence carries the anchor's opened Exact frame, whose header must be unplaced.
 -- Ordinary change pages end before a roster change.
 -- A dedicated boundary page covers exactly the roster-change version and authenticates it with the shared verifier.
@@ -204,6 +204,8 @@ entity ShardedRead {
     certificate_verifies: Boolean
     mark_reaches_cut: Boolean
     one_authentic_seal_per_owner: Boolean
+    unadopted_merge_givers: Set<ShardId>
+    fenced_evidence_owners: Set<ShardId>
 
     invariant OwnerScopedReadsWaitOnTheirOwnersOnly {
         -- SHARD-v2 R58: a typed read of a placed table, and a change feed over whole places, wait on the owners of the places they name.
@@ -221,6 +223,14 @@ entity ShardedRead {
         -- When requested, evidence for a placed cut proves exactly home and the owners of the selected cell windows.
         -- Each proved owner has a valid Exact frame that reaches its owed version, or a fence at or above that version.
         certificate_verifies == mark_reaches_cut and one_authentic_seal_per_owner
+    }
+
+    invariant CertificateFencesRequireMergeAdoption {
+        -- R79 CR2 and certified fork design §5.N8-a: a grant made to a giver before its merge Place can land until adoption.
+        -- The server recognizes adoption through Home's composed merge or the Stream that ended the giver.
+        -- A retained cut built from placement alone uses the giver's sealed frame, or refuses Busy incomplete, while the stream is unended.
+        for giver in unadopted_merge_givers:
+            not fenced_evidence_owners.contains(giver)
     }
 }
 

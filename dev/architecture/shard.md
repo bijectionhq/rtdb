@@ -53,6 +53,8 @@ Per-owner tails, deadline hints, and Home data witnesses select the versioned st
 The cut verifier accepts a signed Control Mark whose header version equals its fold's `w`, as well as a legacy Home Mark with the same commitment.
 The pinned verifier decodes Control before the writer emits it.
 Cut certificates require the R79 judge and trail, with each owner frame bound to its rows at the cut and at the judge.
+For a merge giver, the server uses its Place fence only after Home's catalog shows the merge composed at Adopted or the giver's stream has ended.
+A retained certificate built from placement alone requires a sealed frame for an unended merge giver or refuses Busy `rtdb.shard/incomplete`.
 The R58 field numbers and names are reserved, and a certificate carrying only that evidence refuses as certificate-invalid.
 Home serializes Lease, ScopedGrant, OwnerSegment and Mark in one Control slot without taking sequencer versions.
 The slot skips a Mark while a begun or lost global blocks its fold.

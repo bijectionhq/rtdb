@@ -1,0 +1,10 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/reads/certificate.rs"],
+      "require": {
+        "build requires adoption before using a merge giver's fence (R79 CR2, certified fork design §5.N8-a)": "let unadopted_givers: BTreeSet<_> = placement\\.merged_streams\\(\\)\\s*\\.filter\\(\\|\\(_, merge\\)\\| merge\\.ended\\(\\)\\.is_none\\(\\) && !home\\.is_some_and\\(\\|home\\| home\\.merge_composed\\(Version\\(merge\\.place\\(\\)\\)\\)\\)\\)\\s*\\.map\\(\\|\\(_, merge\\)\\| merge\\.shard\\(\\)\\)[\\s\\S]*?let unadopted = unadopted_givers\\.contains\\(&ShardId\\(shard\\)\\);[\\s\\S]*?Ok\\(None\\) \\| Err\\(_\\) if fenced && !unadopted => OwnerEvidence::Fenced,\\s*Ok\\(None\\) \\| Err\\(_\\) if unadopted => return Err\\(incomplete\\(\\)\\),"
+      }
+    }
+  ]
+}

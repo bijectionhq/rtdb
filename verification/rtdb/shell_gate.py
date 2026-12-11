@@ -25566,6 +25566,14 @@ class ShellTests(unittest.TestCase):
              "\n        _ if error.is(&Kind::Fault(FaultKind::Internal))",),
         )
 
+    def test_build_refuses_to_emit_fenced_for_an_unadopted_giver(self):
+        self.check_rejected_replacements(
+            "merge-fenced-at-adopted",
+            "build requires adoption before using a merge giver's fence (R79 CR2, certified fork design §5.N8-a)",
+            "Ok(None) | Err(_) if fenced && !unadopted => OwnerEvidence::Fenced,",
+            ("Ok(None) | Err(_) if fenced => OwnerEvidence::Fenced,",),
+        )
+
     def test_shell_exclusions_keep_only_the_bound_sources(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

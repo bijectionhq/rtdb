@@ -3432,6 +3432,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R79 §3.3, §3.5, CR1–CR7 and SHARD-v2 §3 V5′.
 - mutation-controls: skip saving a trail opening, verify a different selection, allow a placed Exact frame on the single-log path.
 
+### R79 N8-a certificate evidence during merge adoption
+
+- status: todo
+- files: `rust/crates/shard/src/multi/reads/certificate.rs`, `spec/shard.allium`.
+- obligation: Show that the server requires a sealed frame reaching the owed version for each pending merge giver, even if a pre-adoption Mark carries its Place fence or a succession changed the giver database.
+- maps-to: R79 CR2, certified fork design §5.N8-a, `RTDB.Shard` `CertificateFencesRequireMergeAdoption`, `merge-fenced-at-adopted`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_build_refuses_to_emit_fenced_for_an_unadopted_giver`.
+
 ## R87 §8(b) first-split lane admission and held catalog
 
 - status: todo
