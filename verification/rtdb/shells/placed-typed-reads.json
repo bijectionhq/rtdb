@@ -65,6 +65,14 @@
       "require": {
         "owner authority decodes the place from the signed key and propagates errors": "let Some\\(\\(place, _\\)\\) = split_ordered_place\\(&entry\\.key\\) else \\{\\s*failure = Some\\(Anomaly::from_code\\(rtdb_index::errors::CORRUPT_SECTION,[\\s\\S]*?match owns\\(&place\\) \\{\\s*Ok\\(keep\\) => \\{ last = Some\\(\\(ordered_place\\(&place\\), keep\\)\\); keep \\}\\s*Err\\(error\\) => \\{ failure = Some\\(error\\); false \\}[\\s\\S]*?failure\\.map_or\\(Ok\\(sections\\), Err\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "require": {
+        "a placed Count of named places is certified across its owners and, past the inline cap, is held or refused (ix-placeset)": "(?s)let placed_count = !read\\.local_sections && speculative\\.is_none\\(\\)\\s*&& counts\\[number\\]\\s*&& selection\\.as_ref\\(\\)\\.is_some_and\\(\\|\\(selection, _\\)\\| !selection\\.places\\.is_empty\\(\\) && selection\\.families\\.is_empty\\(\\)\\);.*?\\(indexed_members \\|\\| exact_destinations \\|\\| placed_count\\) && speculative\\.is_none\\(\\).*?tokens\\.seal_witness\\(&evidence\\).*?if \\(indexed_members \\|\\| placed_count\\) && witness\\.is_none\\(\\) && !recordable \\{\\s*return Err\\(Reason::InvalidReadWitness"
+      }
     }
   ]
 }

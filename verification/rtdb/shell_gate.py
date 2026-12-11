@@ -1868,9 +1868,10 @@ class ShellTests(unittest.TestCase):
         )
         for law, original, mutants in (
             ("a placed answer seals only eligible committed place-set evidence (R43, R66)",
-             "(read.local_sections || ((indexed_members || exact_destinations) && speculative.is_none()))",
-             ("true", "(read.local_sections || indexed_members || exact_destinations)", "read.local_sections",
-              "(read.local_sections || (indexed_members && speculative.is_none()))")),
+             "(read.local_sections || ((indexed_members || exact_destinations || placed_count) && speculative.is_none()))",
+             ("true", "(read.local_sections || indexed_members || exact_destinations || placed_count)", "read.local_sections",
+              "(read.local_sections || ((indexed_members || placed_count) && speculative.is_none()))",
+              "(read.local_sections || ((indexed_members || exact_destinations) && speculative.is_none()))")),
             ("a placed membership witness uses the certified line and the shared pin before judging its owners (R43)",
              "placed.reads.pin_cut_for_witness(&placed.source, witness, &locate, &mut registry, observed.cut.basis.version()).await?",
              ("placed.reads.pin_cut(&BTreeSet::from([ShardId::HOME]), observed.cut.basis.version()).await?",
@@ -19485,6 +19486,20 @@ class ShellTests(unittest.TestCase):
              "entries.extend(table.unit_keys.range(range.0.clone()..)", "entries.extend(table.rows.keys()"),
             ("recorded unit answers gather their erasure dependencies by the same unit seek (R75)",
              "if let Some(unit) = crate::read::query_unit(&self.query)", "if let Some(unit) = None"),
+        ):
+            self.check_rejected_replacements("placed-typed-reads", law, original, (replacement,))
+
+    def test_a_placed_count_is_certified_across_owners_and_held_past_the_inline_cap(self):
+        law = "a placed Count of named places is certified across its owners and, past the inline cap, is held or refused (ix-placeset)"
+        for original, replacement in (
+            ("let placed_count = !read.local_sections && speculative.is_none()", "let placed_count = false && speculative.is_none()"),
+            ("let placed_count = !read.local_sections && speculative.is_none()", "let placed_count = speculative.is_none()"),
+            ("&& selection.as_ref().is_some_and(|(selection, _)| !selection.places.is_empty() && selection.families.is_empty());",
+             "&& selection.as_ref().is_some_and(|(selection, _)| selection.families.is_empty());"),
+            ("(indexed_members || exact_destinations || placed_count) && speculative.is_none()",
+             "(indexed_members || exact_destinations) && speculative.is_none()"),
+            ("if (indexed_members || placed_count) && witness.is_none() && !recordable {",
+             "if indexed_members && witness.is_none() && !recordable {"),
         ):
             self.check_rejected_replacements("placed-typed-reads", law, original, (replacement,))
 

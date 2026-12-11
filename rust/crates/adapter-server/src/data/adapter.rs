@@ -365,6 +365,8 @@ impl ReadCall {
                 read_cut_refusal(database, at.exact(), &error)
             }
         };
+        let counts: Vec<bool> = queries.iter()
+            .map(|query| matches!(query.shape, rtdb_typed::query::Shape::Count | rtdb_typed::query::Shape::CompleteCount)).collect();
         let selections: Vec<_> = queries.iter().map(|query| {
             (query.staged.is_empty() && !query.predicate.every_place())
                 .then(|| (WitnessSelection::from(&query.predicate), query.predicate.exact_destinations().next().is_some()))
@@ -426,9 +428,14 @@ impl ReadCall {
                     let uses_text = matches!(&answer.answer, rtdb_typed::query::Answer::Ranked(_) | rtdb_typed::query::Answer::Fused { .. });
                     let indexed_members = answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
                         .is_some_and(|footprint| footprint.memberships().next().is_some());
+                    // A Count of named places across owners is certified like an indexed one (ix-placeset): every owner's part is
+                    // judged under one pinned cut (`adapter_live_witness`), so its contributor digest is as authenticated as a local one.
+                    let placed_count = !read.local_sections && speculative.is_none()
+                        && counts[number]
+                        && selection.as_ref().is_some_and(|(selection, _)| !selection.places.is_empty() && selection.families.is_empty());
                     let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
                         (Some((selection, exact_destinations)), Some(footprint))
-                            if (read.local_sections || ((indexed_members || exact_destinations) && speculative.is_none()))
+                            if (read.local_sections || ((indexed_members || exact_destinations || placed_count) && speculative.is_none()))
                                 && (!uses_text || !answer.def.valid_time || matches!(selection.valid, ValidSelect::At(_))) =>
                         {
                             let evidence = WitnessEvidence::new(read.cut, read.incarnation, &scope, selection, footprint, now);
@@ -436,7 +443,9 @@ impl ReadCall {
                         }
                         _ => None,
                     };
-                    if indexed_members && witness.is_none() && !recordable {
+                    // A footprint above the inline token's cap is held, never dropped: the placed answer's held handle retains it
+                    // across the owners, and a Count that can be neither sealed nor held is refused.
+                    if (indexed_members || placed_count) && witness.is_none() && !recordable {
                         return Err(Reason::InvalidReadWitness(proto::Empty {}));
                     }
                     witnesses.push(witness);
@@ -1567,6 +1576,74 @@ mod tests {
             assert!(at_home.get(handle).await.is_ok());
             let (lapsed, _) = send(7, Vec::new(), guard()).await;
             assert_eq!(lapsed.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness)));
+        }
+
+        /// ix-placeset: a Count of named places across two owners is certified: it returns a derived witness whose cardinality and
+        /// contributor digest every owner's part authenticates, beside its held handle. GUESSED fixture: the two-owner setup of the
+        /// guard test above, one row at each owner's place, read as one Count over both places.
+        #[tokio::test]
+        async fn a_count_of_places_across_two_owners_is_certified_with_its_contributor_digest() {
+            use rtdb_database::DatabaseHandle;
+            use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+            use rtdb_typed::{model::{PlaceBy, TableDef, TableName}, submit as typed};
+
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
+            cell.create(DATABASE).await;
+            let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
+                ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
+            }));
+            let raw = Arc::new(logs.writer(DATABASE, 1).await.unwrap());
+            raw.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+            raw.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
+                start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
+            }]).await.unwrap();
+            let epoch = raw.adapter_writer().await.unwrap().epoch;
+            let table = TableName::new("public", "rows").unwrap();
+            let send = |retry, ops| {
+                let raw = Arc::clone(&raw);
+                async move {
+                    let request = typed::Submit {
+                        database_id: rtdb_value::coord::LogId::of(TENANT).bytes(),
+                        retry_key: vec![retry; 16], guards: Vec::new(), ops, alternative: None, within: None,
+                    };
+                    raw.adapter_submit(epoch, [7; 32], request, typed::SubmitSeal::ReceiptOnly, None, ReaderScope::Unrestricted.for_decision())
+                        .await.unwrap()
+                }
+            };
+            send(1, vec![typed::Mutation::Define(TableDef {
+                table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false,
+                expires: false, place_by: Some(PlaceBy::place()),
+            })]).await;
+            let head = raw.confirmed_head().await.unwrap();
+            let placement = head.meta.shard_placement();
+            let by_owner: std::collections::BTreeMap<_, _> = (0..256).map(|id| format!("place-{id}").into_bytes())
+                .map(|name| {
+                    let key = rtdb_value::place::row_key(&name, b"row");
+                    let cell = rtdb_tx::typed::placer::declared_cell(&head, &table.table_ref(), &key);
+                    (placement.owner(cell).shard, name)
+                }).collect();
+            let (home, remote) = (by_owner[&ShardId::HOME].clone(), by_owner[&ShardId(1)].clone());
+            let put = |place: &Vec<u8>| typed::Mutation::Put {
+                table: table.clone(),
+                row: typed::PutRow {
+                    id: b"row".to_vec(), place: place.clone(), units: Default::default(), valid_from: None, valid_to: None,
+                    expires: None, columns: Default::default(),
+                },
+            };
+            send(2, vec![put(&home), put(&remote)]).await;
+            raw.flush().await.unwrap();
+            let writer = Arc::new(PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&raw))), Arc::clone(&cell.memory)));
+            let mut request = typed_read();
+            request.queries[0].predicate.as_mut().unwrap().places = vec![home.clone().into(), remote.clone().into()];
+            let mut replies = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
+            let page = replies.next().await.unwrap().unwrap();
+            assert!(matches!(page.answers[0].answer, Some(proto::answer::Answer::Count(2))), "one row at each owner");
+            let footprint = page.answers[0].summary_footprint.as_ref().expect("the Count's footprint");
+            assert!(matches!(footprint.dependency, Some(proto::read_footprint::Dependency::Derived(_))),
+                "a Count across owners is sealed as a derived witness");
+            assert_eq!(footprint.count_contributor_digest.as_ref().map(|digest| digest.len()), Some(32),
+                "its contributor digest is exposed beside the witness");
+            assert!(!page.answers[0].recorded_answer.is_empty(), "and its held handle is issued across the owners");
         }
 
         #[tokio::test]
