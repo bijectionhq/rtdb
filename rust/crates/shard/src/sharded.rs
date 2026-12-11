@@ -37,7 +37,7 @@ use rtdb_tx::transact::{Receipt, GuardedWrite, TransactState};
 use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Lsn, Version}, timestamp::Timestamp};
 
 use rtdb_fold_persisted::persisted::history::ForkFrom;
-use rtdb_writer::{ComposedChild, Parked, WriterCore, flush::Publications};
+use rtdb_writer::{ComposedChild, Parked, ShardedPoint, WriterCore, flush::Publications};
 use super::lane::{Job, Lane, Queue, Reply, Routes, Work};
 use super::own_log::stage_adoption;
 use super::runtime::{RuntimeCore as _, ShardFactory};
@@ -61,6 +61,7 @@ pub use loss::OwnerLoss;
 pub use restore::RestoredShards;
 #[cfg(test)]
 pub(crate) use restore::line_batch_at;
+pub(crate) use restore::line_cut;
 
 /// Whether a runtime on `node` starts the shard seated on `seat` (SHARD-v2 R4): a node starts exactly the shards seated on
 /// it. A shard no `Place` seated starts only in the in-process configuration, which names no node; a production node seats
@@ -1468,45 +1469,43 @@ impl Sharded {
         self.publish().await
     }
 
-    /// The birth of the fork child `child` at `from` (SHARD-v2 R60 P1 §4, `u = w`, the current placement version): every owner's rows
-    /// into files and home's root of roots published listing them ([`Sharded::flush_owners`]); the cut `c` resolved on the line,
-    /// at home's head for `Head`, a version's time from the owners' durable batch times, a time's batch from them; every `P*` owner's
-    /// root flushed to [`crate::fork_frontier`] ([`Sharded::fork_roots`]), which republishes the root of roots; then the child's head
-    /// composed from home's image and every owner's root at its share ([`child_catalog`], [`birth_head`]), and every owner database
-    /// of the parent, which the child references before its catalog is durable (§6).
-    pub async fn fork_birth(
-        &mut self, child: uuid::Uuid, from: ForkFrom, buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
-        limits: rtdb_fold_persisted::meta::HeadLimits,
-    ) -> Result<ComposedChild> {
+    /// The fork point at `from` (SHARD-v2 R60 S1, P1 §4): every owner's rows into files and home's root of roots published listing
+    /// them ([`Sharded::flush_owners`]); the cut `from` resolved on the version line over every owner's head ([`restore::line_cut`]);
+    /// every `P*` owner's root flushed to [`crate::fork_frontier`] ([`Sharded::fork_roots`]), which republishes the root of roots;
+    /// and home's head at rest at that root. What a retained root, a fork point, a fork root and a fork's birth read at N > 1.
+    pub async fn fork_point(&mut self, from: ForkFrom, buffers: &Arc<rtdb_unit_store::cache::BufferPool>) -> Result<ShardedPoint> {
         self.rest().await?;
         let placement = self.home.placement();
         let owners: BTreeSet<ShardId> = placement.shards()
             .filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty()).collect();
         let (_, heads) = self.flush_owners(&owners).await?;
-        let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        let (position, time) = match from {
-            ForkFrom::Head => (home_head.cut().basis.version(), home_head.cut().system_time),
-            ForkFrom::Exact { position, time } => (Version(position), time),
-            ForkFrom::Position(position) => (Version(position), restore::line_time(&heads, buffers, Version(position)).await?),
-            ForkFrom::AsOf(time) => {
-                let position = restore::line_batch_at(&heads, buffers, time).await?.unwrap_or(home_head.cut().basis.version());
-                (position, restore::line_time(&heads, buffers, position).await?)
-            }
-        };
-        if time == Timestamp::MIN {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION, "The fork's version has no time on the database's line"));
-        }
-        let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(*self.database.as_bytes(), position.0), system_time: time };
-        let home_root = self.fork_roots(position).await?;
+        let cut = restore::line_cut(self.database, from, &heads, buffers).await?;
+        // The line's time at the root: every owner's head is in its root once flushed, so a cap below it reads under the root.
+        let through = heads.iter().map(|(_, head)| head.cut().system_time).max().unwrap_or(cut.system_time);
+        let home_root = self.fork_roots(Version(cut.basis.position())).await?;
+        let home = self.writers.get(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?.head().clone();
+        Ok(ShardedPoint { at: home_root.through.0, root: home_root.root.digest, cut, through, home })
+    }
+
+    /// The birth of the fork child `child` at `from` (SHARD-v2 R60 P1 §4, `u = w`, the current placement version): the fork point
+    /// ([`Sharded::fork_point`]), then the child's head composed from home's image and every owner's root at its share
+    /// ([`child_catalog`], [`birth_head`]), and every owner database of the parent, which the child references before its catalog is
+    /// durable (§6).
+    pub async fn fork_birth(
+        &mut self, child: uuid::Uuid, from: ForkFrom, buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
+        limits: rtdb_fold_persisted::meta::HeadLimits,
+    ) -> Result<ComposedChild> {
+        let point = self.fork_point(from, buffers).await?;
+        let placement = self.home.placement();
         let home_writer = self.writers.get(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        let home_head = home_writer.head().clone();
         let locator = home_writer.locator();
-        let at = Version(home_root.through.0);
+        let home_head = point.home.clone();
+        let (at, position, cut) = (Version(point.at), Version(point.cut.basis.position()), point.cut);
         let listings = birth_listings(&home_head, &self.roots(), &placement, position).await?;
         let composed = child_catalog(home_head.catalog(), &listings, rtdb_fold_persisted::catalog::database_id(child), at).await?;
-        let point = crate::fork::BirthPoint { parent: self.database, at, root: home_root.root.digest, cut };
-        let head = birth_head(&home_head, &listings, composed, &placement, &locator, point, child, limits)?;
-        Ok(ComposedChild { at: at.0, root: home_root.root.digest, cut, head, owners: birth_owner_databases(&placement) })
+        let birth = crate::fork::BirthPoint { parent: self.database, at, root: point.root, cut };
+        let head = birth_head(&home_head, &listings, composed, &placement, &locator, birth, child, limits)?;
+        Ok(ComposedChild { at: at.0, root: point.root, cut, head, owners: birth_owner_databases(&placement) })
     }
 
     /// Sets the policy [`WriterCore::apply_placement_policy`] asks.
@@ -1679,8 +1678,18 @@ pub trait ShardedCore: Send + Sync {
     async fn merge_shard_remote(&mut self, shard: ShardId) -> Result<Version>;
     /// Fails over `shard`, whose writer on `failed` died ([`Sharded::fail_over`]).
     async fn fail_over_shard(&mut self, shard: ShardId, nodes: &[String], failed: &str) -> Result<FailedOver>;
-    /// The birth of the fork child `child` at `from`, composed at one `u = w` ([`Sharded::fork_birth`], SHARD-v2 R60 P1 §4).
+    /// The birth of the fork child `child` at `from`, composed at one `u = w` ([`Sharded::fork_birth`], SHARD-v2 R60 P1 §4), its root
+    /// of roots' object written on its checkpoint ([`Self::publish_home_checkpoint`]), which the child's basis names.
     async fn shard_fork_birth(&mut self, child: uuid::Uuid, from: ForkFrom) -> Result<ComposedChild>;
+    /// The fork point at `from` ([`Sharded::fork_point`], SHARD-v2 R60 S1), its root of roots' object written on its checkpoint
+    /// ([`Self::publish_home_checkpoint`]), which a child's basis names.
+    async fn shard_fork_point(&mut self, from: ForkFrom) -> Result<ShardedPoint>;
+    /// The cut at `from` on the line of the root this writer holds, loaded with no shard runtime (SHARD-v2 R60 P1 §8):
+    /// [`crate::fork::listed_cut`].
+    async fn shard_listed_cut(&self, from: ForkFrom) -> Result<rtdb_value::coord::TimedCut>;
+    /// The birth of `child` at `from` composed from the root this writer holds, published at `root`, loaded with no shard runtime
+    /// (SHARD-v2 R60 P1 §4, §8): [`crate::fork::compose_listed`].
+    async fn shard_compose_listed(&mut self, child: uuid::Uuid, from: ForkFrom, root: (u64, [u8; 32])) -> Result<ComposedChild>;
     /// Restores the database of shards in place to `time` (SHARD-v2 R60 §4, [`Sharded::restore_to_time`]): what
     /// [`rtdb_writer::Forks::restore_to`] answers at N = 1.
     async fn restore_shards(&mut self, time: rtdb_value::timestamp::Timestamp, keep_undone: Option<String>) -> Result<rtdb_writer::Restored>;
@@ -2297,7 +2306,29 @@ impl ShardedCore for WriterCore {
     async fn shard_fork_birth(&mut self, child: uuid::Uuid, from: ForkFrom) -> Result<ComposedChild> {
         let buffers = self.buffers();
         let limits = self.catalogs().fold_meta_limits;
-        self.sharded_or_refuse()?.fork_birth(child, from, &buffers, limits).await
+        let composed = self.sharded_or_refuse()?.fork_birth(child, from, &buffers, limits).await?;
+        let epoch = self.authority()?;
+        self.publish_home_checkpoint(epoch).await?;
+        Ok(composed)
+    }
+
+    async fn shard_fork_point(&mut self, from: ForkFrom) -> Result<ShardedPoint> {
+        let buffers = self.buffers();
+        let point = self.sharded_or_refuse()?.fork_point(from, &buffers).await?;
+        let epoch = self.authority()?;
+        self.publish_home_checkpoint(epoch).await?;
+        Ok(point)
+    }
+
+    async fn shard_listed_cut(&self, from: ForkFrom) -> Result<rtdb_value::coord::TimedCut> {
+        let home = self.state().transactions.head().clone();
+        crate::fork::listed_cut(&home, self.options().database, from, &self.buffers()).await
+    }
+
+    async fn shard_compose_listed(&mut self, child: uuid::Uuid, from: ForkFrom, root: (u64, [u8; 32])) -> Result<ComposedChild> {
+        let home = self.state().transactions.head().clone();
+        let limits = self.catalogs().fold_meta_limits;
+        crate::fork::compose_listed(&home, self.options().database, child, from, root, &self.buffers(), limits).await
     }
 
     async fn restore_shards(&mut self, time: rtdb_value::timestamp::Timestamp, keep_undone: Option<String>) -> Result<rtdb_writer::Restored> {

@@ -285,6 +285,28 @@ pub trait Plane: Send + Sync + 'static {
         &self, core: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom,
     ) -> Result<crate::multi::fork::ComposedChild>;
 
+    /// The fork point of a database of more than one shard at `from` (SHARD-v2 R60 S1, P1 §4): every owner flushed to its root at or
+    /// above the cut on the version line and its last adopted `Place`, and home's root of roots published listing them, its root
+    /// object written on its checkpoint. What a retained root, a fork point and a fork root read at N > 1, where home's writer is the
+    /// log's one appender. Never called at N = 1, where the writer flushes and publishes its own root.
+    async fn fork_point(
+        &self, core: &mut WriterCore, from: rtdb_fold_persisted::persisted::history::ForkFrom,
+    ) -> Result<crate::multi::fork::ShardedPoint>;
+
+    /// The cut on the version line at `from` of the root `core` holds, a root of roots no shard runtime here runs that still places
+    /// owners other than home (SHARD-v2 R60 P1 §8): resolved over home's image and every owner's root it lists.
+    async fn listed_cut(
+        &self, core: &WriterCore, from: rtdb_fold_persisted::persisted::history::ForkFrom,
+    ) -> Result<rtdb_value::coord::TimedCut>;
+
+    /// Composes the birth of `child` at `from` from the root `core` holds, a root of roots no shard runtime here runs, published at
+    /// `root` (its position and top-page digest), that still places owners other than home (SHARD-v2 R60 P1 §4, §8): home's image
+    /// and every owner's root it lists at its share, at one `u`, the root's placement version. Every listed root must reach the cut
+    /// and its owner's last adopted `Place`, or the fork is refused `rtdb.shard/fork-unflushed`: wake the database and fork again.
+    async fn compose_listed(
+        &self, core: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom, root: (u64, [u8; 32]),
+    ) -> Result<crate::multi::fork::ComposedChild>;
+
     /// A request of the runtime's handle, run between two of the writer's own requests.
     async fn call(&self, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer>;
 }
@@ -348,6 +370,15 @@ impl Plane for NoPlane {
     async fn restore(&self, _: &mut WriterCore, _: Timestamp, _: Option<String>) -> Result<super::restore::Restored> { Err(unsupported()) }
     async fn compose_fork(
         &self, _: &mut WriterCore, _: Uuid, _: rtdb_fold_persisted::persisted::history::ForkFrom,
+    ) -> Result<crate::multi::fork::ComposedChild> { Err(unsupported()) }
+    async fn fork_point(
+        &self, _: &mut WriterCore, _: rtdb_fold_persisted::persisted::history::ForkFrom,
+    ) -> Result<crate::multi::fork::ShardedPoint> { Err(unsupported()) }
+    async fn listed_cut(
+        &self, _: &WriterCore, _: rtdb_fold_persisted::persisted::history::ForkFrom,
+    ) -> Result<rtdb_value::coord::TimedCut> { Err(unsupported()) }
+    async fn compose_listed(
+        &self, _: &mut WriterCore, _: Uuid, _: rtdb_fold_persisted::persisted::history::ForkFrom, _: (u64, [u8; 32]),
     ) -> Result<crate::multi::fork::ComposedChild> { Err(unsupported()) }
     async fn call(&self, _: &mut WriterCore, _: PlaneRequest) -> Result<PlaneAnswer> { Err(unsupported()) }
 }

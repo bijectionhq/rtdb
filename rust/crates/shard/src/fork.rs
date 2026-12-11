@@ -211,6 +211,49 @@ pub fn birth_owner_databases(placement: &ShardPlacement) -> std::collections::BT
     owners.current.into_iter().chain(owners.retired).collect()
 }
 
+/// Every listing of `home`, a root of roots loaded with no shard runtime (SHARD-v2 R60 P1 §8): home's own head first, then each
+/// owner's root it lists, installed through it.
+async fn listed_heads(home: &HeadState) -> Result<Vec<(ShardId, HeadState)>> {
+    let mut heads = vec![(ShardId::HOME, home.clone())];
+    for root in home.catalog().shard_roots() {
+        heads.push((root.shard, home.shard_root_head(root).await?));
+    }
+    Ok(heads)
+}
+
+/// The cut at `from` on the version line of `database`, whose root `home` is a root of roots loaded with no shard runtime that still
+/// places owners other than home (SHARD-v2 R60 P1 §8): resolved over home's head and every owner's root it lists
+/// ([`crate::sharded::line_cut`]), as an awake fork resolves it over every owner's head.
+pub async fn listed_cut(
+    home: &HeadState, database: uuid::Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom,
+    buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
+) -> Result<TimedCut> {
+    crate::sharded::line_cut(database, from, &listed_heads(home).await?, buffers).await
+}
+
+/// The birth of `child` at `from` composed from `home`, the root of roots of `parent` published at `root` (its position and
+/// top-page digest), loaded with no shard runtime, that still places owners other than home (SHARD-v2 R60 P1 §4, §8): a database
+/// of shards whose writer runs on another node, or none. The cut is resolved on the line over every listed root ([`listed_cut`]);
+/// `P*` is the root's own placement, `u` its version, the last placement the root folded; each owner's listed root must reach
+/// its [`fork_frontier`], or the fork is refused [`FORK_UNFLUSHED`] ([`birth_listings`]), since the owner's rows above it lie
+/// only in its own log, which a woken runtime flushes. Composed as an awake fork's birth is ([`child_catalog`], [`birth_head`]),
+/// and the child references every owner database the root's trail names (§6).
+#[allow(clippy::too_many_arguments)]
+pub async fn compose_listed(
+    home: &HeadState, parent: uuid::Uuid, child: uuid::Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom,
+    root: (u64, [u8; 32]), buffers: &Arc<rtdb_unit_store::cache::BufferPool>, limits: HeadLimits,
+) -> Result<rtdb_writer::ComposedChild> {
+    let cut = listed_cut(home, parent, from, buffers).await?;
+    let placement = home.meta.shard_placement().clone();
+    let at = Version(root.0);
+    let listings = birth_listings(home, home.catalog().shard_roots(), &placement, Version(cut.basis.position())).await?;
+    let composed = child_catalog(home.catalog(), &listings, database_id(child), at).await?;
+    let locator = Locator::new(home, rtdb_tx::typed::placer::declared_place);
+    let point = BirthPoint { parent, at, root: root.1, cut };
+    let head = birth_head(home, &listings, composed, &placement, &locator, point, child, limits)?;
+    Ok(rtdb_writer::ComposedChild { at: at.0, root: root.1, cut, head, owners: birth_owner_databases(&placement) })
+}
+
 /// Judges every custody root's reaction state at `cut` before a restore of shards begins its record (SHARD-v2 R73 at N > 1, R60 §4),
 /// and answers the handoffs whose custody the restored checkpoints do not hold, which [`recarry_reaction_custody`] rebuilds once
 /// every root adopted its checkpoint. Refused `rtdb.shard/reaction-restore-inexact` where an enrollment applied at or below the cut

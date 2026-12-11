@@ -103,6 +103,35 @@ pub(crate) async fn line_time(
     Ok(time)
 }
 
+/// The cut of a fork at `from` on the version line of `database` (SHARD-v2 R60 §1 "Fork at c", P1 §4), over `heads`, home's first,
+/// every owner's head at rest: the line's head for `Head`, the greatest version and time any head holds; a version's time from the
+/// heads' durable batch times; a time's batch from them, the line's head where no head is later. A version inside an earlier
+/// restore's undone interval of home's is refused as at N = 1, and a version with no time on the line `FORK_POSITION`.
+pub(crate) async fn line_cut(
+    database: uuid::Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom, heads: &[(ShardId, HeadState)],
+    buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
+) -> Result<rtdb_value::coord::TimedCut> {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    let head_version = heads.iter().map(|(_, head)| head.cut().basis.version()).max().unwrap_or(Version(0));
+    let head_time = heads.iter().map(|(_, head)| head.cut().system_time).max().unwrap_or(Timestamp::MIN);
+    let (position, time) = match from {
+        ForkFrom::Head => (head_version, head_time),
+        ForkFrom::Exact { position, time } => (Version(position), time),
+        ForkFrom::Position(position) => (Version(position), line_time(heads, buffers, Version(position)).await?),
+        ForkFrom::AsOf(time) => {
+            let position = line_batch_at(heads, buffers, time).await?.unwrap_or(head_version);
+            (position, line_time(heads, buffers, position).await?)
+        }
+    };
+    if let (ForkFrom::Position(_) | ForkFrom::Exact { .. }, Some((_, home))) = (from, heads.first()) {
+        home.meta.check_not_undone(position.0)?;
+    }
+    if time == Timestamp::MIN {
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION, "The fork's version has no time on the database's line"));
+    }
+    Ok(rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(*database.as_bytes(), position.0), system_time: time })
+}
+
 /// `cut` snapped below the ties of the line (R60 RC6, `C := batch_at(t(C+1) − 1µs)`), over the durable batch times of `heads`: where
 /// a head holds a batch above `cut` at or before the line's time at `cut`, the cut goes to the last version of the line strictly
 /// before that time, so the time cap never keeps a frame above it (V11). Under strict times it is `cut`.

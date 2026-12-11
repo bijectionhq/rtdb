@@ -617,15 +617,18 @@ impl AfterCutControl {
             Self::ForkImage { child, from, window, window_cap, selection, staging, reply } => {
                 let result = async {
                     // SHARD-v2 R60 P1 §4: a database of more than one shard composes its child's birth at one u = w through its
-                    // shard runtime, which flushes every owner and publishes the root of roots first.
+                    // shard runtime, which flushes every owner and publishes the root of roots first. A filtered fork selects over
+                    // that composed head at the cut, so no owner's row is lost or read twice.
                     if db.is_sharded() {
-                        if selection.is_some() {
-                            return Err(Anomaly::from_code(crate::errors::RESTORE_UNSUPPORTED_SHARDED,
-                                "A filtered fork of a database of more than one shard is not supported yet"));
-                        }
                         let plane = db.plane();
                         let composed = plane.compose_fork(db, child, from).await?;
-                        return db.forks().composed_birth(child, composed, window, window_cap, staging.as_ref()).await;
+                        return match selection {
+                            Some((filter, cut)) => {
+                                let birth_time = db.keeper_time().await?.upper();
+                                db.forks().filtered_composed(child, composed, window, window_cap, birth_time, &filter, cut, staging.as_ref()).await
+                            }
+                            None => db.forks().composed_birth(child, composed, window, window_cap, staging.as_ref()).await,
+                        };
                     }
                     let mut forks = db.forks();
                     let origin = forks.fork_root(child, from).await?;

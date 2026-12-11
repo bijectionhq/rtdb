@@ -1,7 +1,8 @@
 //! SHARD-v2 R60 guard, lifted path by path (UNRUN; the fixtures follow `shard_erase.rs` and are guesses where marked): fork, restore and
 //! declared loss of a database of more than one shard are refused, finally, with `rtdb.shard/restore-unsupported-sharded`,
 //! until R60 wires the real path. At N = 1 the same calls are unchanged. Lifted: the restore in place (R60 §4), an owner's
-//! declared loss (S4), and a fork's birth, composed at one u = w through the shard runtime (R60 P1 §4).
+//! declared loss (S4), a fork's birth, composed at one u = w through the shard runtime (R60 P1 §4), its filtered form, and the
+//! fork root, fork point and retained root, home's root of roots chosen through the shard runtime (R60 S1).
 #![cfg(feature = "hosted")]
 
 mod fixtures;
@@ -89,20 +90,26 @@ async fn fork_restore_and_declared_loss_of_a_database_of_shards_are_refused() {
     writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), second_quarter()).await.unwrap();
 
-    // SHARD-v2 R60 P1 §4: a fork's birth is lifted; it composes at one u = w through the shard runtime. A filtered fork, the
-    // bare fork root, the fork point, the pin and the retained root still read home's root of roots alone, and stay refused.
+    // SHARD-v2 R60 P1 §4: a fork's birth is lifted; it composes at one u = w through the shard runtime.
     let image = writer.fork_image(CHILD, ForkFrom::Head, None, WINDOW, None, None).await.expect("a fork of a database of shards composes its birth");
     assert_composed(&image, CHILD);
-    refused(writer.fork_root(CHILD, ForkFrom::Head).await);
-    refused(writer.fork_point(defined).await);
+    // SHARD-v2 R60 S1: the bare fork root and the fork point are lifted; home's root of roots is chosen through the shard runtime,
+    // every owner flushed to it, and the basis names home's checkpoint of it at an exact cut on the line.
+    let other = Uuid::from_u128(0x5348_4152_4452_3633);
+    let basis = writer.fork_root(other, ForkFrom::Head).await.expect("a fork root of a database of shards is home's root of roots");
+    assert!(basis.exact.is_some(), "a fork root at N > 1 names an exact cut on the version line");
+    let point = writer.fork_point(defined).await.expect("a fork point of a database of shards is home's root of roots");
+    assert!(point.at >= basis.point.at, "the later point's root of roots is no older");
     // SHARD-v2 R60 §4: a restore in place now runs across every owner. Nothing is later than the definition, so it undoes nothing
     // (guess: the split's records take no time). Keeping the undone head is a fork of a database of shards: still refused.
     let restored = writer.restore_to(defined, None).await.expect("a restore of a database of shards runs through its runtime");
     assert_eq!(restored.cap, defined);
     refused(writer.restore_to(defined, Some("kept".to_owned())).await);
     refused(writer.fork_lost(&durable, CHILD, defined).await);
-    // G1: a retained root flushes and publishes on the one appender's own writer, so it refuses at N > 1 too.
-    refused(writer.retained_root(None).await);
+    // G1, lifted (R60 S1): a retained root flushes every owner and publishes home's root of roots through the shard runtime, the
+    // one appender, never on the database's own writer.
+    let (at, _) = writer.retained_root(None).await.expect("a retained root of a database of shards is home's root of roots");
+    assert!(at >= point.at, "the retained root of roots is no older than the fork point's");
     // G2: the durable point `durable` is the N = 1 checkpoint taken before the split, whose root names no placement. The
     // split's `Place` is in the log past it, so the tail scan alone refuses the loss that would orphan the shard databases.
     refused(writer.refuse_sharded_since(logkeeper_contract::Lsn(durable.through.0)).await);
@@ -211,9 +218,55 @@ async fn a_fork_after_a_split_a_merge_and_a_re_split_composes_every_owner_at_the
     let ColdRoot::Fork(fork) = image.decode().unwrap() else { panic!("a fork root") };
     assert!(matches!(fork.cut, ForkCut::Exact { time, .. } if time <= defined), "the child reads its parent at or below the time asked");
 
-    // A filtered fork of a database of shards reads home's root of roots alone: still refused.
+    // SHARD-v2 R60 P1 §4, lifted: a filtered fork of a database of shards selects over the composed head at the cut, so its birth
+    // is filtered and names the root of roots it composed (guess: the earlier birth's exact cut is still retained).
     let filtered = Uuid::from_u128(0x5348_4152_4452_3644);
     let filter = rtdb_history::fork_filter::ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), &[1]).unwrap();
-    let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(*DATABASE.as_bytes(), fork.at), system_time: defined };
-    refused(writer.fork_image(filtered, ForkFrom::Head, None, WINDOW, Some((filter, cut)), None).await);
+    let ForkCut::Exact { position, time, .. } = fork.cut else { panic!("a composed birth reads one exact cut") };
+    let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(*DATABASE.as_bytes(), position), system_time: time };
+    let image = writer.fork_image(filtered, ForkFrom::Exact { position, time }, None, WINDOW, Some((filter, cut)), None).await
+        .expect("a filtered fork of a database of shards selects over its composed head");
+    let ColdRoot::Fork(born) = image.decode().unwrap() else { panic!("a fork root") };
+    assert_eq!(born.parent, DATABASE);
+    assert!(born.filtered.as_ref().is_some_and(|selected| selected.position == position), "the filtered child is born at the cut");
+}
+
+/// SHARD-v2 R60 P1 §4, S1 (UNRUN; fixtures guessed: nothing is written between the retained root and the fork root, so both are
+/// the same root of roots): a filtered fork of a database of shards selects over the composed head, every owner's rows read once
+/// through its mask, and owns the rows it selected rather than a composed catalog.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_filtered_fork_of_a_database_of_shards_selects_over_every_owner() {
+    let clock = Arc::new(AtomicI64::new(100));
+    let (_cell, writer, _defined) = flushed(&clock).await;
+    writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), second_quarter()).await.unwrap();
+    let (retained, _) = writer.retained_root(None).await.unwrap();
+    let basis = writer.fork_root(Uuid::from_u128(0x5348_4152_4452_3650), ForkFrom::Head).await.unwrap();
+    assert_eq!(basis.point.at, retained, "with nothing written since, the fork root is the retained root of roots");
+    let (position, time) = basis.exact.unwrap();
+    let filter = rtdb_history::fork_filter::ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), &[1]).unwrap();
+    let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(*DATABASE.as_bytes(), position), system_time: time };
+    let child = Uuid::from_u128(0x5348_4152_4452_3651);
+    let image = writer.fork_image(child, ForkFrom::Exact { position, time }, None, WINDOW, Some((filter, cut)), None).await.unwrap();
+    let ColdRoot::Fork(born) = image.decode().unwrap() else { panic!("a fork root") };
+    assert!(born.filtered.is_some() && born.shared.is_none(), "a filtered child owns the rows it selected, never a composed catalog");
+}
+
+/// SHARD-v2 R60 P1 §8 (UNRUN; fixtures guessed: a reader opened on the database loads its newest root object, the root of roots the
+/// flush published, with the shard plane): a fork read from a root of roots no shard runtime here runs, whose placement still places
+/// shard 1, composes every owner's root it lists, its cut resolved on the line, and the child is born on its own composed root at an
+/// exact cut, never on home's root alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cold_fork_of_a_root_of_roots_composes_the_owners_it_lists() {
+    let clock = Arc::new(AtomicI64::new(100));
+    let (cell, writer, _defined) = flushed(&clock).await;
+    writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), second_quarter()).await.unwrap();
+    writer.flush().await.unwrap();
+    let reader = cell.reader(DATABASE).await;
+    let child = Uuid::from_u128(0x5348_4152_4452_3660);
+    let origin = reader.cold_fork_point(child, ForkFrom::Head).await.expect("a cold fork of a root of roots resolves its cut on the line");
+    assert!(origin.exact.is_some(), "a root placing owners forks at an exact cut on the version line");
+    let image = reader.shared_birth(child, &origin, WINDOW, None).await.expect("a cold fork of a root of roots composes its owners");
+    assert_composed(&image, child);
 }

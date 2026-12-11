@@ -19,7 +19,7 @@ pub use multi::{
 };
 pub use multi::page_cache;
 pub use multi::{ReadIndex, ReadIndexScope};
-pub use multi::fork::{FORK_UNCHECKPOINTED, ChildBasis, ComposedChild, PinnedRoot, require_unplaced_birth};
+pub use multi::fork::{FORK_UNCHECKPOINTED, ChildBasis, ComposedChild, PinnedRoot, ShardedPoint, require_unplaced_birth};
 pub use multi::seat::SeatStatus;
 pub use multi::suspension::{ReadTo, SegmentReading, UnreadSegment};
 pub use multi::{ColdParked, Roll};

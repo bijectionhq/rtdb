@@ -311,6 +311,24 @@ impl Plane for ShardPlane {
         core.shard_fork_birth(child, from).await
     }
 
+    async fn fork_point(
+        &self, core: &mut WriterCore, from: rtdb_fold_persisted::persisted::history::ForkFrom,
+    ) -> Result<rtdb_writer::ShardedPoint> {
+        core.shard_fork_point(from).await
+    }
+
+    async fn listed_cut(
+        &self, core: &WriterCore, from: rtdb_fold_persisted::persisted::history::ForkFrom,
+    ) -> Result<rtdb_value::coord::TimedCut> {
+        core.shard_listed_cut(from).await
+    }
+
+    async fn compose_listed(
+        &self, core: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom, root: (u64, [u8; 32]),
+    ) -> Result<rtdb_writer::ComposedChild> {
+        core.shard_compose_listed(child, from, root).await
+    }
+
     async fn publish_owner_job(
         &self, core: &mut WriterCore, owner: ShardId, request: rtdb_fold_persisted::catalog::PublicationRequest, horizon: Timestamp,
     ) -> Result<rtdb_fold_persisted::catalog::Decision> {

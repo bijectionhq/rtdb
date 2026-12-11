@@ -85,6 +85,47 @@ pub struct ComposedChild {
     pub owners: std::collections::BTreeSet<Uuid>,
 }
 
+/// A fork point of a database of more than one shard (SHARD-v2 R60 S1, P1 §4), which its shard runtime answers
+/// ([`super::plane::Plane::fork_point`]): every owner flushed to a root at or above the cut and its last adopted `Place`, and home's
+/// root of roots published listing them, at `at` with top-page digest `root`, its root object written on its checkpoint; `cut`, the
+/// cut on the version line `from` resolved to; `through`, the line's time at that root, the newest time any owner's head holds,
+/// which a cap below it reads under; and `home`, home's head at rest at that root. A birth from it composes every listed root by
+/// owned-cells masks ([`super::plane::Plane::compose_fork`]), never reading home's root alone.
+#[derive(Clone)]
+pub struct ShardedPoint {
+    pub at: u64,
+    pub root: [u8; 32],
+    pub cut: Cut,
+    pub through: Timestamp,
+    pub home: rtdb_fold_persisted::head::HeadState,
+}
+
+impl ShardedPoint {
+    /// The point pinned as a fork or a restore at `time` pins it: home's root of roots, capped at `time` where `time` is below the
+    /// line's time at that root, with the child's depth and home's history window in effect.
+    fn pinned(&self, time: Timestamp) -> Result<PinnedRoot> {
+        let meta = &self.home.meta;
+        Ok(PinnedRoot { at: self.at, root: self.root, cap: (time < self.through).then_some(time), depth: child_depth(meta)?, window: meta.readable_window() })
+    }
+}
+
+/// Whether `head` places a cell outside home or lists another owner's root (SHARD-v2 R60 P1 §8): its root holds the rows of every
+/// owner only by the roots it lists, so a fork of it composes them. A parked database merged every owner back and places none,
+/// though its placement keeps the trail of its `Place`s: it forks and restores as a database of one shard, its masks admitted.
+fn places_owners(head: &rtdb_fold_persisted::head::HeadState) -> bool {
+    let placement = head.meta.shard_placement();
+    placement.shards().any(|shard| shard != rtdb_format::log_record::shard::ShardId::HOME && !placement.ranges_of(shard).is_empty())
+        || !head.catalog().shard_roots().is_empty()
+}
+
+/// The fork cut a child born on `origin` reads: its exact cut, else its cap, else the head.
+fn origin_from(origin: &ChildBasis) -> ForkFrom {
+    match origin.exact {
+        Some((position, time)) => ForkFrom::Exact { position, time },
+        None => origin.point.cap.map_or(ForkFrom::Head, ForkFrom::AsOf),
+    }
+}
+
 pub struct Forks<'a> {
     pub(super) database: &'a mut WriterCore,
 }
@@ -139,25 +180,6 @@ impl Forks<'_> {
         Ok(())
     }
 
-    /// Refuses `rtdb.shard/restore-unsupported-sharded` for a fork of a parked database whose root still places a cell outside home
-    /// or lists another owner's root (SHARD-v2 R60 P1 §8). A parked database merged every owner back into home, so its root lists
-    /// none and home owns every cell: it is N = 1, though its placement keeps the trail of its `Place`s and its catalog keeps the
-    /// masks of its merges until they are materialized. Its fork clones that catalog, masks included, and references every owner
-    /// database the trail names ([`Forks::shared_birth`]). A root placing an owner other than home is a database of shards that
-    /// parked short of its merges, whose owners' rows its root alone does not hold.
-    pub(super) fn refuse_placed_owners(&self) -> Result<()> {
-        let head = self.database.state().transactions.head();
-        let placement = head.meta.shard_placement();
-        let placed = placement.shards().any(|shard| shard != rtdb_format::log_record::shard::ShardId::HOME && !placement.ranges_of(shard).is_empty());
-        if self.database.is_sharded() || placed || !head.catalog().shard_roots().is_empty() {
-            return Err(Anomaly::from_code(
-                crate::errors::RESTORE_UNSUPPORTED_SHARDED,
-                "A fork of a parked database whose root places cells outside home is not supported; wake it and fork again",
-            ));
-        }
-        Ok(())
-    }
-
     /// Refuses `rtdb.shard/restore-unsupported-sharded` when the log past `after` holds a record that a database of more than
     /// one shard appends: a frame of another shard's stream, or any shard record but a reservation event, which a database
     /// of one shard holds without a placement (SHARD-v2 R60 guard, G2). A declared loss continues the newest durable point
@@ -188,26 +210,69 @@ impl Forks<'_> {
         }
     }
 
-    /// Writes a fork's selected rows and catalog before its birth root can point at them.
+    /// Writes a fork's selected rows and catalog before its birth root can point at them. A parent whose root places owners other
+    /// than home selects over the composed head at the cut, every owner's rows read once through its mask (SHARD-v2 R60 P1 §4,
+    /// [`Forks::filtered_composed`]), never over home's root alone.
     pub async fn filtered_birth(
         &mut self, child: Uuid, origin: &ChildBasis, window: Duration, filter: &ForkFilter, cut: Cut,
         staging: Option<&rtdb_store::fork_upload::staging::WritingForkStaging>,
     ) -> Result<ColdImage> {
-        use rtdb_fold_persisted::catalog::roots::{ForkPin, open_fork, write_root};
-        use rtdb_fold_persisted::catalog::CatalogEvent;
-        use rtdb_value::coord::Version;
+        use rtdb_fold_persisted::catalog::roots::{ForkPin, open_fork};
 
         filter.check()?;
-        let window = rtdb_fold_persisted::placed_roots::birth_window(window)?;
-        let mut fork = origin.fork(origin.cut(), window);
-        if cut.basis.database_id() != *fork.parent.as_bytes() || cut.basis.position() > fork.at {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION, "The filtered cut must be covered by the parent root"));
+        if let Some(composed) = self.compose_basis(child, origin).await? {
+            return self.filtered_composed(child, composed, Some(window), window, origin.birth_time, filter, cut, staging).await;
         }
-        let store = Arc::clone(&self.database.store);
-        let parent_root = rtdb_fold_persisted::placed_roots::object_at(store.as_ref(), fork.parent, origin.parent.through).await?;
+        let window = rtdb_fold_persisted::placed_roots::birth_window(window)?;
+        let fork = origin.fork(origin.cut(), window);
+        check_filtered_cut(&fork, cut)?;
+        let parent_root = rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), fork.parent, origin.parent.through).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
         let pin = ForkPin { at: fork.at, root: fork.root, cap: fork.as_of(), exact: origin.exact };
         let head = open_fork(child, fork.parent, pin, fork.birth_time, &self.database.catalogs).await?;
+        self.filtered_root(child, fork, &origin.parent, parent_root, head, filter, cut, staging).await
+    }
+
+    /// [`Forks::filtered_birth`] of `child` from `composed`, the birth a database whose root places owners other than home composed at
+    /// one `u` (SHARD-v2 R60 P1 §4): the selection reads the composed head at the cut, home's image and every owner's root each
+    /// through its mask, so no owner's row is lost or read twice. The edge names the root of roots the child is born on. The
+    /// child's rows are written anew, so it references no owner database. Its window is `window`, or the parent's, at most
+    /// `window_cap`; `birth_time` its birth time.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn filtered_composed(
+        &mut self, child: Uuid, composed: ComposedChild, window: Option<Duration>, window_cap: Duration, birth_time: Timestamp,
+        filter: &ForkFilter, cut: Cut, staging: Option<&rtdb_store::fork_upload::staging::WritingForkStaging>,
+    ) -> Result<ColdImage> {
+        filter.check()?;
+        let ComposedChild { at, root, cut: composed_cut, head, owners: _ } = composed;
+        let database = self.database.options.database;
+        rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), database, child, self.database.options.wall.now().as_micros(), Some((at, root))).await?;
+        rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), database, child, at, root).await?;
+        let parent = self.root_checkpoint(Lsn(at)).await?;
+        let window = rtdb_fold_persisted::placed_roots::birth_window(window.unwrap_or(head.meta.readable_window()).min(window_cap))?;
+        let (position, time) = (composed_cut.basis.position(), composed_cut.system_time);
+        let fork = ForkRoot {
+            parent: database, at, root, cut: ForkCut::Exact { position, time, cap: Some(time) }, depth: head.meta.fork_depth(), window,
+            birth_time, filtered: None, shared: None,
+        };
+        check_filtered_cut(&fork, cut)?;
+        let parent_root = rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), database, parent.through).await?;
+        self.database.erasure_work().refresh_ledgers_now().await?;
+        self.filtered_root(child, fork, &parent, parent_root, head, filter, cut, staging).await
+    }
+
+    /// The filtered child's root over `head`, the parent's state at the cut: every selected row of `filter` at `cut` written into
+    /// the child's own files, before its birth root can point at them.
+    #[allow(clippy::too_many_arguments)]
+    async fn filtered_root(
+        &mut self, child: Uuid, mut fork: ForkRoot, parent: &Checkpoint, parent_root: ColdImage, head: rtdb_fold_persisted::head::HeadState,
+        filter: &ForkFilter, cut: Cut, staging: Option<&rtdb_store::fork_upload::staging::WritingForkStaging>,
+    ) -> Result<ColdImage> {
+        use rtdb_fold_persisted::catalog::roots::write_root;
+        use rtdb_fold_persisted::catalog::CatalogEvent;
+        use rtdb_value::coord::Version;
+
+        let store = Arc::clone(&self.database.store);
         let head = self.database.erasure().masked(&head);
         let through = Version(fork.at);
         let empty = head.catalog().empty_fork_image();
@@ -271,10 +336,10 @@ impl Forks<'_> {
             filter_digest, sealed_filter, parent_root: parent_root.root,
         });
         fork.depth = 0;
-        if let Some(parent) = fork.checkpoint_image(&origin.parent)? {
-            self.database.options.parent_roots.remember_object(origin.parent.db.clone(), &parent);
+        if let Some(image) = fork.checkpoint_image(parent)? {
+            self.database.options.parent_roots.remember_object(parent.db.clone(), &image);
         }
-        ColdImage::of(&ColdRoot::Fork(fork), origin.basis())
+        ColdImage::of(&ColdRoot::Fork(fork), RootBasis::Fork { parent: Box::new(parent.clone()), cap: parent.through })
     }
 
     pub async fn shared_birth(
@@ -284,6 +349,11 @@ impl Forks<'_> {
         use rtdb_fold_persisted::catalog::roots::{ForkPin, open_fork, write_root};
         use rtdb_value::coord::Cut as Basis;
 
+        // SHARD-v2 R60 P1 §4, §8: a parent whose root places owners other than home composes the child's birth from every owner's
+        // root, never cloning home's root alone.
+        if let Some(composed) = self.compose_basis(child, origin).await? {
+            return self.composed_root(child, composed, window, origin.birth_time, staging).await;
+        }
         let window = rtdb_fold_persisted::placed_roots::birth_window(window)?;
         let mut fork = origin.fork(origin.cut(), window);
         // SHARD-v2 R60 P1 §6, §8: a parked database that ran shards holds files of owner databases its merges composed by
@@ -329,6 +399,22 @@ impl Forks<'_> {
         ColdImage::of(&ColdRoot::Fork(fork), origin.basis())
     }
 
+    /// The birth of `child` from `origin` composed at one `u` when this database's root places owners other than home (SHARD-v2 R60
+    /// P1 §4, §8, S1): awake, through its shard runtime, which flushes every owner to the cut and publishes the root of roots
+    /// ([`super::plane::Plane::compose_fork`]); loaded from a root of roots no runtime here runs, from the owners' roots it lists,
+    /// each reaching the cut ([`super::plane::Plane::compose_listed`]). `None` for a root home holds whole, at N = 1 and for a
+    /// parked database that merged every owner back, which forks over its own root as today.
+    async fn compose_basis(&mut self, child: Uuid, origin: &ChildBasis) -> Result<Option<ComposedChild>> {
+        let plane = self.database.plane();
+        if self.database.is_sharded() {
+            return plane.compose_fork(self.database, child, origin_from(origin)).await.map(Some);
+        }
+        if !places_owners(self.database.state().transactions.head()) {
+            return Ok(None);
+        }
+        plane.compose_listed(self.database, child, origin_from(origin), (origin.point.at, origin.point.root)).await.map(Some)
+    }
+
     /// Writes the root of `child`, a fork child of this database of more than one shard, from `composed`, the birth its shard
     /// runtime composed at one `u = w` ([`super::plane::Plane::compose_fork`], SHARD-v2 R60 P1 §4), and answers its birth image.
     /// The edge goes into this database's lineage manifest first, naming the root of roots the child is born on, then the child
@@ -338,6 +424,17 @@ impl Forks<'_> {
     /// list. Its window is `window`, or the parent's, at most `window_cap`.
     pub async fn composed_birth(
         &mut self, child: Uuid, composed: ComposedChild, window: Option<Duration>, window_cap: Duration,
+        staging: Option<&rtdb_store::fork_upload::staging::WritingForkStaging>,
+    ) -> Result<ColdImage> {
+        let birth_time = self.database.keeper_time().await?.upper();
+        let window = window.unwrap_or(composed.head.meta.readable_window()).min(window_cap);
+        self.composed_root(child, composed, window, birth_time, staging).await
+    }
+
+    /// [`Forks::composed_birth`] with the child's `window` and `birth_time` chosen: the edge naming the root of roots, every owner
+    /// database referenced, then the child's own root, written before its birth image names it.
+    async fn composed_root(
+        &mut self, child: Uuid, composed: ComposedChild, window: Duration, birth_time: Timestamp,
         staging: Option<&rtdb_store::fork_upload::staging::WritingForkStaging>,
     ) -> Result<ColdImage> {
         use rtdb_fold_persisted::catalog::roots::write_root;
@@ -350,8 +447,7 @@ impl Forks<'_> {
         rtdb_unit_store::crypt::lineage::root_edge(store.as_ref(), database, child, at, root).await?;
         rtdb_unit_store::crypt::lineage::reference_owners(store.as_ref(), child, owners).await?;
         let parent = self.root_checkpoint(Lsn(at)).await?;
-        let birth_time = self.database.keeper_time().await?.upper();
-        let window = rtdb_fold_persisted::placed_roots::birth_window(window.unwrap_or(head.meta.readable_window()).min(window_cap))?;
+        let window = rtdb_fold_persisted::placed_roots::birth_window(window)?;
         let depth = head.meta.fork_depth();
         let (position, time) = (cut.basis.position(), cut.system_time);
         self.database.erasure_work().refresh_ledgers_now().await?;
@@ -384,9 +480,16 @@ impl Forks<'_> {
 
     /// The newest published root at or before `at` (the head, flushed, when `None`) that is still retained, and its
     /// top-page digest. Nothing holds it: a fork holds the root it reads through its edge.
+    /// A database of more than one shard flushes every owner and publishes home's root of roots through its shard runtime, home's
+    /// writer being the log's one appender (SHARD-v2 R60 S1, G1): the head's root is that root of roots, listing every owner's
+    /// root. A root at or before `at` is one home's log published, read as at N = 1.
     pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, [u8; 32])> {
         Box::pin(async move {
-            self.refuse_sharded("A retained root")?;
+            if self.database.is_sharded() && at.is_none() {
+                let plane = self.database.plane();
+                let point = plane.fork_point(self.database, ForkFrom::Head).await?;
+                return Ok((point.at, point.root));
+            }
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
             if at.is_none() {
@@ -406,9 +509,19 @@ impl Forks<'_> {
     /// and held as [`Forks::retained_root`] holds it, read as of `time` when `time` is below the root's head.
     /// A restore reads it to find the root it goes back over. Refuses `rtdb/history-window` below
     /// [`ForkHistory::restorable_range`].
+    /// A database of more than one shard pins home's root of roots, every owner flushed to it, through its shard runtime
+    /// (SHARD-v2 R60 S1, P1 §4): its history floor is home's, and the cap applies below the line's time at that root.
     pub async fn fork_point(&mut self, time: Timestamp) -> Result<PinnedRoot> {
         Box::pin(async move {
-            self.refuse_sharded("A fork point")?;
+            if self.database.is_sharded() {
+                let plane = self.database.plane();
+                let floor = plane.home_head(self.database).map_or(Timestamp::MIN, |home| home.catalog().fold().read_floor());
+                if time < floor {
+                    return Err(before_history(floor));
+                }
+                let point = plane.fork_point(self.database, ForkFrom::AsOf(time)).await?;
+                return point.pinned(time);
+            }
             let from = self.database.fork_history().restorable_range().await?.from;
             if time < from {
                 return Err(before_history(from));
@@ -592,9 +705,14 @@ impl Forks<'_> {
     /// The child's basis names the checkpoint the chosen root's object carries ([`ChildBasis`]).
     /// Refuses as [`Forks::cold_fork_point`] does, and [`FORK_UNCHECKPOINTED`] when the chosen root's object is
     /// uncheckpointed.
+    /// A database of more than one shard chooses home's root of roots through its shard runtime, every owner flushed to the cut and
+    /// its last adopted `Place` (SHARD-v2 R60 S1, P1 §4), and the child's basis names home's checkpoint of it at the exact cut on
+    /// the line; a birth from the basis composes every owner's root ([`Forks::shared_birth`], [`Forks::filtered_birth`]).
     pub async fn fork_root(&mut self, child: Uuid, from: ForkFrom) -> Result<ChildBasis> {
         Box::pin(async move {
-            self.refuse_sharded("A fork")?;
+            if self.database.is_sharded() {
+                return self.sharded_fork_root(child, from).await;
+            }
             let rolled = match self.database.seat_lifecycle().roll().await? {
                 super::seat::Roll::InPlace(end) => Some(end),
                 super::seat::Roll::NotDue | super::seat::Roll::Fenced => None,
@@ -630,6 +748,20 @@ impl Forks<'_> {
             let window = self.database.state().transactions.head().meta.readable_window();
             Ok(ChildBasis { point: PinnedRoot { at, root, cap: cap.filter(|cap| *cap < t_through), depth, window }, parent, exact, birth_time })
         }).await
+    }
+
+    /// [`Forks::fork_root`] of a database of more than one shard (SHARD-v2 R60 S1): the point its shard runtime chose, the edge to
+    /// `child` naming it, and home's checkpoint of it.
+    async fn sharded_fork_root(&mut self, child: Uuid, from: ForkFrom) -> Result<ChildBasis> {
+        let plane = self.database.plane();
+        let point = plane.fork_point(self.database, from).await?;
+        let database = self.database.options.database;
+        rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), database, child, self.database.options.wall.now().as_micros(), Some((point.at, point.root))).await?;
+        rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), database, child, point.at, point.root).await?;
+        let parent = self.root_checkpoint(Lsn(point.at)).await?;
+        let birth_time = self.database.keeper_time().await?.upper();
+        let (position, time) = (point.cut.basis.position(), point.cut.system_time);
+        Ok(ChildBasis { point: point.pinned(time)?, parent, exact: Some((position, time)), birth_time })
     }
 
     /// The checkpoint this database's root object at `through` carries: the one its flush took there.
@@ -691,13 +823,14 @@ impl Forks<'_> {
             let image = rtdb_fold_persisted::placed_roots::newest_object(self.database.store.as_ref(), self.database.options.database).await?.ok_or_else(unrooted)?;
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
             let parent = self.root_checkpoint(root.through).await?;
-            let (point, exact) = self.fork_over(root, child, from, |forks| forks.refuse_placed_owners()).await?;
+            let (point, exact) = self.fork_over(root, child, from, |_| Ok(())).await?;
             let birth_time = Timestamp(self.database.options.wall.now().as_micros());
             Ok(ChildBasis { point, parent, exact, birth_time })
         }).await
     }
 
-    /// The edge to `child` naming `root`, then `root` installed, judged by `admit`, and the point cut `from` over it.
+    /// The edge to `child` naming `root`, then `root` installed, judged by `admit`, and the point cut `from` over it: over home's
+    /// root, or, where the root places owners other than home, on the line over every root it lists.
     async fn fork_over(
         &mut self, root: RootRef, child: Uuid, from: ForkFrom, admit: fn(&Forks<'_>) -> Result<()>,
     ) -> Result<(PinnedRoot, Option<(u64, Timestamp)>)> {
@@ -723,7 +856,15 @@ impl Forks<'_> {
             rtdb_unit_store::crypt::lineage::close_edge(self.database.store.as_ref(), parent, child).await?;
             return Err(refused);
         }
-        let (cap, exact) = self.fork_cut(from).await?;
+        // SHARD-v2 R60 P1 §8: a root that still places owners other than home holds their rows only in the roots it lists, so the
+        // cut is resolved on the version line over every listed root, exact, and the child's birth composes them.
+        let (cap, exact) = if places_owners(self.database.state().transactions.head()) {
+            let plane = self.database.plane();
+            let cut = plane.listed_cut(self.database, from).await?;
+            (Some(cut.system_time), Some((cut.basis.position(), cut.system_time)))
+        } else {
+            self.fork_cut(from).await?
+        };
         let window = self.database.state().transactions.head().meta.readable_window();
         Ok((PinnedRoot { at: point.0, root: point.1, cap, depth, window }, exact))
     }
@@ -751,6 +892,14 @@ impl Forks<'_> {
         };
         Ok((cap, exact))
     }
+}
+
+/// Refuses a filtered cut `fork`'s parent root does not cover: another database's, or above the root.
+fn check_filtered_cut(fork: &ForkRoot, cut: Cut) -> Result<()> {
+    if cut.basis.database_id() != *fork.parent.as_bytes() || cut.basis.position() > fork.at {
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION, "The filtered cut must be covered by the parent root"));
+    }
+    Ok(())
 }
 
 /// How many forks deep a child of a database whose fold is `meta` is.
