@@ -9,15 +9,22 @@
         "the woken writer replays its stream with the global records, and home learns the replayed head": "writer\\.replay_stream\\(&frames,\\s*globals,\\s*globals_through\\)\\.await\\?;\\s*home\\.raise_time\\(writer\\.head\\(\\)\\.cut\\(\\)\\.system_time\\);\\s*home\\.raise_commit_ts\\(writer\\.head\\(\\)\\.meta\\.census_fold\\(\\)\\.moment_time\\(\\)\\);\\s*home\\.resumed_own\\(shard,\\s*writer\\.stream_through\\(\\)\\);",
         "a woken root above Stream is the own log's and one at or below it is home's log's": "if\\s+let\\s+Some\\(root\\)\\s*=\\s*listed\\.as_ref\\(\\)\\.filter\\(\\|root\\|\\s*root\\.frontier\\s*>\\s*since\\)\\s*\\{\\s*sharded\\.gate_of\\(shard\\)\\.rooted\\(root\\);\\s*\\}",
         "the wake ends with home's beacon": "home\\.beacon\\(\\)\\.await\\s*\\}",
+        "the one trim floor (a pin, the Stream, once per root) is shared by home's trim and a seated node's (SHARD-v2 R1)": "pub\\(crate\\)\\s+fn\\s+trim_due\\(root:\\s*&ShardRoot,\\s*since:\\s*Version,\\s*trimmed:\\s*Option<Lsn>,\\s*pinned:\\s*bool,\\s*open:\\s*Option<Version>\\)\\s*->\\s*bool\\s*\\{\\s*!pinned\\s*&&\\s*root\\.frontier\\s*>\\s*since\\s*&&\\s*root\\.through\\.0\\s*>\\s*0\\s*&&\\s*trimmed\\.is_none_or\\(\\|through\\|\\s*through\\s*<\\s*root\\.through\\)",
+        "every shard trim, home's and a seated node's, keeps a segment holding an Xact its shard coordinates until every participant's copy is durable (SHARD-v2 §4 X9)": "&&\\s*open\\.is_none_or\\(\\|v\\|\\s*root\\.frontier\\s*<=\\s*v\\)\\s*\\}",
+        "home's own log is not trimmed while home coordinates a transaction a participant has not copied (SHARD-v2 §4 X9)": "if let Some\\(sharded\\) = self\\.sharded\\(\\)\\s*&& let Err\\(error\\) = sharded\\.check_home_xact_trim\\(\\)\\.await\\s*\\{[^}]*return;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/roots.rs"
+      ],
+      "require": {
         "an own log is trimmed only after the root of roots listing its root is published": "let\\s+root\\s*=\\s*self\\.flush\\.publish_roots\\(home_writer,\\s*roots\\.clone\\(\\)\\)\\.await\\?;\\s*let placement = self\\.home\\.placement\\(\\);[\\s\\S]*?self\\.home\\.roots_listed\\(\\&roots\\);\\s*self\\.gate_of\\(ShardId::HOME\\)\\.rooted_at\\(root\\.through\\);\\s*self\\.trim_own\\(\\)\\.await;\\s*Ok\\(root\\)",
         "an own log's trimmed-through advances only after its drop succeeded": "match\\s+databases\\.trim\\(database,\\s*&root\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*\\{\\s*self\\.trimmed\\.insert\\(shard,\\s*root\\.through\\);\\s*\\}",
         "an own-log gate counts only frames its own log holds: a root names the own log only above Stream, and only such a root is the own gate's": "if\\s*!self\\.own_ports\\.contains_key\\(&shard\\)\\s*\\|\\|\\s*self\\.root_in_own_log\\(shard,\\s*&root\\)\\s*\\{\\s*self\\.gate_of\\(shard\\)\\.rooted\\(&root\\);\\s*\\}",
         "an own-log gate counts only frames its own log holds: the own log's root is one above the shard's Stream": "fn root_in_own_log\\(&self, shard: ShardId, root: &ShardRoot\\) -> bool \\{\\s*self\\.home\\.placement\\(\\)\\.stream_of\\(shard\\)\\.is_some_and\\(\\|stream\\| root\\.frontier > Version\\(stream\\.since\\)\\)\\s*\\}",
         "an own-log gate counts only frames its own log holds: a shard over U asks its own flush": "self\\.gates\\(\\)\\.iter\\(\\)\\.filter\\(\\|\\(_,\\s*gate\\)\\|\\s*gate\\.must_flush\\(\\)\\)\\.map\\(\\|\\(shard,\\s*_\\)\\|\\s*\\*shard\\)\\.collect\\(\\)",
-        "the one trim floor (a pin, the Stream, once per root) is shared by home's trim and a seated node's (SHARD-v2 R1)": "pub\\(crate\\)\\s+fn\\s+trim_due\\(root:\\s*&ShardRoot,\\s*since:\\s*Version,\\s*trimmed:\\s*Option<Lsn>,\\s*pinned:\\s*bool,\\s*open:\\s*Option<Version>\\)\\s*->\\s*bool\\s*\\{\\s*!pinned\\s*&&\\s*root\\.frontier\\s*>\\s*since\\s*&&\\s*root\\.through\\.0\\s*>\\s*0\\s*&&\\s*trimmed\\.is_none_or\\(\\|through\\|\\s*through\\s*<\\s*root\\.through\\)",
-        "every shard trim, home's and a seated node's, keeps a segment holding an Xact its shard coordinates until every participant's copy is durable (SHARD-v2 §4 X9)": "&&\\s*open\\.is_none_or\\(\\|v\\|\\s*root\\.frontier\\s*<=\\s*v\\)\\s*\\}",
-        "an own log is trimmed only through a listed root above Stream, once per root": "let \\(root, stream\\) = \\(self\\.roots\\.get\\(shard\\)\\?, placement\\.stream_of\\(\\*shard\\)\\?\\);\\s*let since = Version\\(stream\\.since\\);\\s*let last = self\\.trimmed\\.get\\(shard\\)\\.copied\\(\\);\\s*let pinned = self\\.pinned\\(\\*shard\\);\\s*\\(trim_due\\(root, since, last, pinned, None\\)",
-        "home's own log is not trimmed while home coordinates a transaction a participant has not copied (SHARD-v2 §4 X9)": "if let Some\\(sharded\\) = self\\.sharded\\(\\)\\s*&& let Err\\(error\\) = sharded\\.check_home_xact_trim\\(\\)\\.await\\s*\\{[^}]*return;"
+        "an own log is trimmed only through a listed root above Stream, once per root": "let \\(root, stream\\) = \\(self\\.roots\\.get\\(shard\\)\\?, placement\\.stream_of\\(\\*shard\\)\\?\\);\\s*let since = Version\\(stream\\.since\\);\\s*let last = self\\.trimmed\\.get\\(shard\\)\\.copied\\(\\);\\s*let pinned = self\\.pinned\\(\\*shard\\);\\s*\\(trim_due\\(root, since, last, pinned, None\\)"
       }
     },
     {

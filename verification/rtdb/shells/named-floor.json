@@ -5,7 +5,14 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "no owner trims below an admitted named floor: a trim waits while its root's frontier lies above the lowest cursor a named hold the owner keeps (R76)": "pub\\(crate\\)\\s+fn\\s+clears_named_floor\\(root:\\s*&ShardRoot,\\s*named:\\s*Option<Version>\\)\\s*->\\s*bool\\s*\\{\\s*named\\.is_none_or\\(\\|floor\\|\\s*root\\.frontier\\s*<=\\s*floor\\)\\s*\\}",
+        "no owner trims below an admitted named floor: a trim waits while its root's frontier lies above the lowest cursor a named hold the owner keeps (R76)": "pub\\(crate\\)\\s+fn\\s+clears_named_floor\\(root:\\s*&ShardRoot,\\s*named:\\s*Option<Version>\\)\\s*->\\s*bool\\s*\\{\\s*named\\.is_none_or\\(\\|floor\\|\\s*root\\.frontier\\s*<=\\s*floor\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/roots.rs"
+      ],
+      "require": {
         "home's trim of the owners it runs takes each owner's own named floor (R76)": "&& clears_named_floor\\(root, self\\.named_floor\\(\\*shard\\)\\)"
       }
     },

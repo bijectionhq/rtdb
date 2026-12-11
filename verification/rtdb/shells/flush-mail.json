@@ -45,9 +45,16 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "the flush pipeline flushes every writer it runs that home owes a flush and that applied what its root does not hold (SHARD-v2 R60 S3)": "for\\s*shard\\s*in\\s*owed\\s*\\{\\s*if\\s*!due\\.contains\\(\\&shard\\)\\s*\\&\\&\\s*self\\.unrooted\\(shard\\)\\s*\\{\\s*due\\.push\\(shard\\);\\s*\\}\\s*\\}",
-        "home's own root, durable once the pipeline published it, answers a flush home owes itself (SHARD-v2 R60 S3)": "let\\s*root\\s*=\\s*self\\.publish\\(\\)\\.await\\?;\\s*//\\s*Home's\\s*own\\s*root,\\s*durable\\s*now,\\s*answers\\s*a\\s*flush\\s*home\\s*owes\\s*itself\\s*\\(SHARD\\-v2\\s*R60\\s*S3\\)\\.\\s*self\\.home\\.roots_listed\\(std::slice::from_ref\\(\\&root\\)\\);\\s*Ok\\(Some\\(root\\)\\)",
         "home's durable root of roots seeds what it lists at the runtime's start (SHARD-v2 R60 S3)": "home\\.roots_listed\\(home_head\\.catalog\\(\\)\\.shard_roots\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/roots.rs"
+      ],
+      "require": {
+        "the flush pipeline flushes every writer it runs that home owes a flush and that applied what its root does not hold (SHARD-v2 R60 S3)": "for\\s*shard\\s*in\\s*owed\\s*\\{\\s*if\\s*!due\\.contains\\(\\&shard\\)\\s*\\&\\&\\s*self\\.unrooted\\(shard\\)\\s*\\{\\s*due\\.push\\(shard\\);\\s*\\}\\s*\\}",
+        "home's own root, durable once the pipeline published it, answers a flush home owes itself (SHARD-v2 R60 S3)": "let\\s*root\\s*=\\s*self\\.publish\\(\\)\\.await\\?;\\s*//\\s*Home's\\s*own\\s*root,\\s*durable\\s*now,\\s*answers\\s*a\\s*flush\\s*home\\s*owes\\s*itself\\s*\\(SHARD\\-v2\\s*R60\\s*S3\\)\\.\\s*self\\.home\\.roots_listed\\(std::slice::from_ref\\(\\&root\\)\\);\\s*Ok\\(Some\\(root\\)\\)"
       }
     },
     {
