@@ -6399,6 +6399,16 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_binding_decodes_its_anchor_before_judging_at_the_carrier_owner(self):
+        for law, original, mutant in (
+            ("a carrier-local binding consults an anchor only when its decoded owner is local",
+             "let evidence = if placement.owner_at(unit.anchor().cell(), position.saturating_sub(1))?.shard == local",
+             "let evidence = if placement.owner_at(Cell::At(cell), position.saturating_sub(1))?.shard == local"),
+            ("a binding at the numeric Home prefix needs Home anchor evidence for first attachment",
+             "cell == HOME_UNIT_PREFIX && owner != ShardId::HOME", "cell == HOME_UNIT_PREFIX && owner == ShardId::HOME"),
+        ):
+            self.check_rejected_replacements("erased-units", law, original, (mutant,))
+
     def test_blind_binding_freeze_stays_internal(self):
         shell = "erased-units"
         for law, original, mutant in (

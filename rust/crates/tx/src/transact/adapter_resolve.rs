@@ -467,7 +467,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     ) -> Result<()> {
         use rtdb_format::log_record::shard::ShardId;
         use rtdb_typed::erase::binding::{self, BindingEvidence, BindingState};
-        use rtdb_value::{cell::Cell, error::{Kind, UnsupportedKind}};
+        use rtdb_value::{cell::Cell, error::{Kind, UnsupportedKind}, unit_digest::HOME_UNIT_PREFIX};
 
         let table = binding::table();
         let table_ref = table.table_ref();
@@ -484,7 +484,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             && unit == proposed
             && !self.view.head.snapshot().lineage_erasures().closes(&unit.anchor().digest().0)
         {
-            let evidence = if placement.owner_at(Cell::At(cell), position.saturating_sub(1))?.shard == local {
+            let evidence = if placement.owner_at(unit.anchor().cell(), position.saturating_sub(1))?.shard == local {
                 match binding_unit_state(self.view, unit)? {
                     BindingUnitStatus::Open => BindingEvidence::Live { point, unit },
                     BindingUnitStatus::Freezing => BindingEvidence::Freezing,
@@ -498,9 +498,12 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             return Ok(());
         }
         let unsupported = || Anomaly::from_code(Kind::Unsupported(UnsupportedKind::Unsupported).code(),
-            "The binding cell needs its owner's ordered binding decision");
+            "The binding point and its R97 anchor need their owners' ordered decision");
         let owner = placement.owner_at(Cell::At(cell), position.saturating_sub(1))?.shard;
         if owner != deciding_owner.unwrap_or(ShardId::HOME) || deciding_owner.is_none() && placement.has_placed_owners() {
+            return Err(unsupported());
+        }
+        if placement.registers_units() && cell == HOME_UNIT_PREFIX && owner != ShardId::HOME {
             return Err(unsupported());
         }
 

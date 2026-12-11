@@ -408,6 +408,15 @@
         "the binding mint address write exception is limited to the exact admitted key": "if \\*table == rtdb_typed::erase::binding::table\\(\\)\\s*&& let Some\\(\\(place, subject\\)\\) = rtdb_value::place::split_key\\(key\\)\\s*&& \\(1\\.\\.=rtdb_typed::model::MAX_KEY_BYTES\\)\\.contains\\(&place\\.len\\(\\)\\)\\s*&& subject\\.len\\(\\) == 32\\s*&& visibility\\.admits_write_label\\(place\\)\\s*\\{\\s*Right::Write\\s*\\} else \\{\\s*Right::Read",
         "opening the minting cell reads only the captured catalog": "(?s)pub\\(crate\\) async fn place_row\\(.*?self\\.bound_scope\\(\\)\\.await\\?;\\s*let head = self\\.attachment\\(\\)\\.current_head\\(\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*let \\(cell, owner\\) = rtdb_tx::typed::placer::place_row\\(head\\.state\\(\\), table, key\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "a carrier-local binding consults an anchor only when its decoded owner is local": "let evidence = if placement\\.owner_at\\(unit\\.anchor\\(\\)\\.cell\\(\\), position\\.saturating_sub\\(1\\)\\)\\?\\.shard == local \\{\\s*match binding_unit_state\\(self\\.view, unit\\)\\?",
+        "a binding at the numeric Home prefix needs Home anchor evidence for first attachment": "if placement\\.registers_units\\(\\) && cell == HOME_UNIT_PREFIX && owner != ShardId::HOME \\{\\s*return Err\\(unsupported\\(\\)\\);"
+      }
     }
   ]
 }

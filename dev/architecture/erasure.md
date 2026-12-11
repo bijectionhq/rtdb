@@ -66,6 +66,7 @@ Embedded derives the binding key's numeric cell from the fork-shared row IID key
 The carrier share records the exact binding point and create or existing verdict after its marker.
 When the carrier has no positive premise and marker, the binding row's owner uses its cell at the deciding cut, including inside a split place.
 Cross-owner creation and first attachment require a shared Xact covering both owners and any binding creation.
+For a binding row at the numeric cell that equals `HOME_UNIT_PREFIX`, that Xact also needs Home's anchor evidence when the row is owned elsewhere.
 The carrier owner's placement snapshot preserves positive binding premises under the binding cell and a digest of the complete logical binding key.
 The carrier can reuse a premise with a marker for its own carrier place.
 An erase copy removes its unit's premise as it folds the closure, so closure retirement cannot restore liveness.

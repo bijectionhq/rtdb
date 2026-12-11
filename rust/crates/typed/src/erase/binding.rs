@@ -312,6 +312,18 @@ mod tests {
     }
 
     #[test]
+    fn a_binding_at_the_numeric_home_prefix_keeps_its_point_and_anchors_at_home() {
+        use rtdb_value::{cell::Cell, unit_digest::HOME_UNIT_PREFIX};
+
+        let unit = BoundUnit::new(HOME_UNIT_PREFIX, [1; 16]);
+        let point = BindingPoint { cell: HOME_UNIT_PREFIX, ..POINT };
+        assert_eq!(unit.anchor().cell(), Cell::Home);
+        assert_ne!(Cell::At(point.cell), unit.anchor().cell());
+        assert_eq!(point.decide(BindingIntent::Propose(unit), BindingState::Vacant),
+            Ok(BindingDecision::Create(unit)));
+    }
+
+    #[test]
     fn subject_scan_resumes_after_closure_and_skips_a_later_incarnation() {
         use crate::query::Answer;
 
