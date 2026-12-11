@@ -852,6 +852,18 @@ impl Committed {
                 let listed = head.catalog().shard_roots().iter().find(|root| root.shard == *from && root.root.digest == *digest).cloned()
                     .ok_or_else(|| invalid("An Adopted names a merged shard's root the root of roots does not list"))?;
                 let giver = head.shard_root_head(&listed).await?;
+                // An `Adopted` a merge appended before it knew the re-admission folds (R60 P1, before the merge guard) cannot
+                // be got past: home without the giver's files would serve the merged cells stale, so it stays closed and names
+                // the recovery, the giver's database the merge never disposed of.
+                if let Some(decision) = head.readmit_refusal(&giver).await? {
+                    return Err(Anomaly::from_code(crate::errors::MERGE_ADOPTED_UNREADMITTABLE, format!(
+                        "Home's log holds the Adopted at version {} of shard {}'s merge, whose files home's catalog refuses to \
+                         re-admit ({decision:?}): home stays closed rather than serve the merged cells without them. Recovery: \
+                         keep shard {}'s database, which home's placement still names and the merge never disposed of, and \
+                         reopen home with the masked-composition merge (R60 P1), which re-derives the merged catalog from it",
+                        version.0, from.0, from.0,
+                    )));
+                }
                 let readmitted = head.readmitted(version, &giver).await?;
                 self.transactions.rebase(readmitted)?;
             }

@@ -33,6 +33,11 @@ pub const DISPOSE_HEAD_MOVED: Code = Code::new("rtdb.shard/dispose-head-moved", 
 /// with no staging ground to read home's staged parts through. The first `Place` does not append; the split is run again.
 pub const FIRST_SPLIT_UNSCANNED: Code = Code::new("rtdb.shard/first-split-unscanned", Kind::Busy(BusyKind::Busy));
 pub const FORK_UNFLUSHED: Code = Code::new(super::FORK_UNFLUSHED, Kind::Busy(BusyKind::Busy));
+/// A merge whose re-admission of the giver's files home's catalog refuses (R60 P1): a receiver split off home lists home's
+/// files under home's names, and once it flushed a file of its own the flat re-admission refuses `OutputNotFresh`. The merge
+/// is refused before its `Place`, so nothing durable is written and the database stays sharded and serving; a park asked
+/// of it stays awake. Merging such a shard needs the masked composition of R60 P1.
+pub const MERGE_UNSUPPORTED_AFTER_FLUSH: Code = Code::new("rtdb.shard/merge-unsupported-after-flush", Kind::Busy(BusyKind::Busy));
 pub const GIVER_INCOMPLETE: Code = Code::new(super::GIVER_INCOMPLETE, Kind::Busy(BusyKind::Busy));
 pub const HOME_SLOT_HELD: Code = Code::new(super::home::HOME_SLOT_HELD, Kind::Busy(BusyKind::Busy));
 /// A call to home whose reply never arrived, or that the transport refused before home saw it: it may or may not have run,

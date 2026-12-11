@@ -1,0 +1,58 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/own_log.rs"
+      ],
+      "require": {
+        "an own merge judges home's re-admission of the giver's files before its Place, so a refused one writes nothing (R60 P1)": "require_readmittable\\(home_writer\\.head\\(\\),\\s*giver\\.head\\(\\),\\s*shard\\)\\.await\\?;\\s*let\\s+handoff\\s*=\\s*give_back\\(home,\\s*&mut\\s+giver,\\s*home_writer\\)\\.await\\?;",
+        "an own merge resumed past its Place judges the re-admission again before it appends its Adopted (R60 P1)": "let\\s+adopted\\s*=\\s*if\\s+home_writer\\.adopted\\(handoff\\.place\\)\\s*\\{\\s*None\\s*\\}\\s*else\\s*\\{\\s*(?://[^\\n]*\\s*)*require_readmittable\\(home_writer\\.head\\(\\),\\s*giver\\.head\\(\\),\\s*shard\\)\\.await\\?;[\\s\\S]*?home_writer\\.append_adopted\\(",
+        "the merge judgement refuses MERGE_UNSUPPORTED_AFTER_FLUSH on any refusal of the dry re-admission (R60 P1)": "match\\s+home\\.readmit_refusal\\(giver\\)\\.await\\?\\s*\\{\\s*None\\s*=>\\s*Ok\\(\\(\\)\\),\\s*Some\\(decision\\)\\s*=>\\s*Err\\(Anomaly::from_code\\(crate::errors::MERGE_UNSUPPORTED_AFTER_FLUSH,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/errors.rs"
+      ],
+      "require": {
+        "a merge home cannot re-admit is refused retryable Busy (R60 P1)": "pub\\s+const\\s+MERGE_UNSUPPORTED_AFTER_FLUSH:\\s*Code\\s*=\\s*Code::new\\(\"rtdb\\.shard/merge-unsupported-after-flush\",\\s*Kind::Busy\\(BusyKind::Busy\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/remote_topology.rs"
+      ],
+      "require": {
+        "a remote merge judges home's re-admission of the giver's files before its Place (R60 P1)": "if\\s+home\\.placement\\(\\)\\.stream_of\\(giver\\)\\.is_some\\(\\)\\s*\\{\\s*let\\s+giver_head\\s*=\\s*heads\\.durable_head\\(giver\\)\\.await\\?\\.head;\\s*super::own_log::require_readmittable\\(home_writer\\.head\\(\\),\\s*&giver_head,\\s*giver\\)\\.await\\?;\\s*\\}\\s*let\\s+handoff\\s*=\\s*give_back_remote\\(",
+        "a remote merge judges the re-admission again at the giver's fenced head before its Adopted (R60 P1)": "let\\s+log\\s*=\\s*databases\\.take_over\\(database\\)\\.await\\?;[\\s\\S]*?let\\s+fenced\\s*=\\s*heads\\.durable_head\\(giver\\)\\.await\\?\\.head;\\s*super::own_log::require_readmittable\\(home_writer\\.head\\(\\),\\s*&fenced,\\s*giver\\)\\.await\\?;[\\s\\S]*?adopted\\s*=\\s*home_writer\\.append_adopted\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "the operator merge judges the re-admission before it takes any writer or port out, so a refused one leaves the shard serving (R60 P1)": "self\\.rest\\(\\)\\.await\\?;\\s*self\\.require_mergeable\\(shard\\)\\.await\\?;\\s*let\\s+giver\\s*=\\s*self\\.writers\\.remove\\(&shard\\)",
+        "a park judges every merge after its flush and before any merge runs (R60 P1)": "if\\s*!unflushed\\.is_empty\\(\\)\\s*\\{\\s*self\\.publish\\(\\)\\.await\\?;\\s*\\}\\s*for\\s+shard\\s+in\\s+&shards\\s*\\{\\s*self\\.require_mergeable\\(\\*shard\\)\\.await\\?;\\s*\\}\\s*Ok\\(shards\\)",
+        "a park refused by its judgement reinstalls the shard runtime, so the database stays sharded and awake (R60 P1)": "let\\s+shards\\s*=\\s*match\\s+sharded\\.prepare_park\\(\\)\\.await\\s*\\{\\s*Ok\\(shards\\)\\s*=>\\s*shards,\\s*Err\\(error\\)\\s*=>\\s*\\{\\s*self\\.install_plane\\(sharded\\);\\s*return\\s+Err\\(error\\);\\s*\\}\\s*\\};\\s*sharded\\.merge_prepared\\(shards\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head.rs"
+      ],
+      "require": {
+        "the dry judgement runs the one re-admission fold the merge applies and answers its refusal (R60 P1)": "pub\\s+async\\s+fn\\s+readmit_refusal\\(&self,\\s*giver:\\s*&HeadState\\)\\s*->\\s*Result<Option<crate::catalog::Decision>>\\s*\\{\\s*Ok\\(match\\s+self\\.readmit_catalog\\(self\\.catalog\\(\\)\\.frontier\\(\\),\\s*giver\\)\\.await\\?\\s*\\{\\s*Readmission::Refused\\(decision\\)\\s*=>\\s*Some\\(decision\\),",
+        "the applied re-admission folds through the same fold the judgement runs (R60 P1)": "let\\s+\\(own,\\s*catalog,\\s*snapshot\\)\\s*=\\s*match\\s+self\\.readmit_catalog\\(at,\\s*giver\\)\\.await\\?\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "a replay refuses an Adopted home cannot re-admit, naming the recovery, instead of serving the merged cells stale (R60 P1)": "if\\s+let\\s+Some\\(decision\\)\\s*=\\s*head\\.readmit_refusal\\(&giver\\)\\.await\\?\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::MERGE_ADOPTED_UNREADMITTABLE,"
+      }
+    }
+  ]
+}

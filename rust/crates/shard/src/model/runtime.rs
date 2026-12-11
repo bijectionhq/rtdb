@@ -1096,6 +1096,14 @@ impl Runtime {
             self.slots.insert(ShardId::HOME, home);
             return;
         };
+        // A merge home's catalog cannot re-admit is refused before anything is durable (R60 P1): the giver keeps its
+        // places and its writer, as `Sharded::merge` leaves it.
+        if let Err(error) = crate::own_log::require_readmittable(home.writer.head(), giving.writer.head(), giver).await {
+            self.note(format!("shard {} was refused its merge into home before its Place: {error}", giver.0));
+            self.slots.insert(giver, giving);
+            self.slots.insert(ShardId::HOME, home);
+            return;
+        }
         let merged = merge_own_into_home(
             &self.home, &port, self.databases.as_ref(), giving.writer, &mut home.writer, None, UNPUBLISHED, None,
         ).await;

@@ -734,8 +734,28 @@ pub async fn merge_own_into_home(
     if own.database() != port.database() || home_writer.shard() != ShardId::HOME {
         return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A merge moves a shard's own stream into home's"));
     }
+    // Nothing durable before the re-admission is known to fold: a refused one after the `Place` or the `Adopted` leaves home
+    // serving the moved cells without the giver's flushed files (R60 P1).
+    require_readmittable(home_writer.head(), giver.head(), shard).await?;
     let handoff = give_back(home, &mut giver, home_writer).await?;
     finish_merge_own(home, port, databases, giver, home_writer, giver_root, unpublished, handoff, flush).await
+}
+
+/// Refuses [`MERGE_UNSUPPORTED_AFTER_FLUSH`](crate::errors::MERGE_UNSUPPORTED_AFTER_FLUSH) when home's catalog, `home`,
+/// would refuse to re-admit the files of `giver`, the head of `shard` merging into it ([`HeadState::readmit_refusal`]): run
+/// dry before a merge's first durable step, its `Place`, and again before its `Adopted`, so a merge whose re-admission
+/// cannot fold writes nothing and the database stays sharded and serving (R60 P1). The refusal names `OutputNotFresh`
+/// where a receiver split off home flushed a file beside the files it lists under home's names; any other refusal is
+/// refused the same way, since none may land after the `Adopted`.
+pub(super) async fn require_readmittable(home: &HeadState, giver: &HeadState, shard: ShardId) -> Result<()> {
+    match home.readmit_refusal(giver).await? {
+        None => Ok(()),
+        Some(decision) => Err(Anomaly::from_code(crate::errors::MERGE_UNSUPPORTED_AFTER_FLUSH, format!(
+            "Shard {} cannot merge into home: home's catalog refuses to re-admit its files ({decision:?}); it stays placed and \
+             serving until the masked composition of R60 P1 merges a receiver that flushed beside the files it inherited",
+            shard.0,
+        ))),
+    }
 }
 
 /// The merge's steps after the `Place` (SHARD-v1 §8 steps 2 to 5, SHARD-v2 §2), each skipped once durably done: the tail is
@@ -759,6 +779,8 @@ pub(super) async fn finish_merge_own(
     let adopted = if home_writer.adopted(handoff.place) {
         None
     } else {
+        // A merge resumed past its `Place` appends its `Adopted` only over a re-admission the catalog folds (R60 P1).
+        require_readmittable(home_writer.head(), giver.head(), shard).await?;
         let frames = own_tail(port.log().as_ref(), shard, giver.head().catalog().frontier(), handoff.place).await?;
         let tail = copied_within(&frames, unpublished)?;
         home_writer.note_census_before(handoff.place);

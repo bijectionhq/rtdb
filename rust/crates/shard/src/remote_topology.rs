@@ -289,6 +289,12 @@ pub async fn merge_remote(
             return Err(invalid("The shard's stream does not live in that database"));
         }
     }
+    // Nothing durable before the re-admission is known to fold (R60 P1): a giver still placed is judged at its head as a
+    // follower reads it, before the `Place`, so a merge the catalog would refuse writes nothing and the database stays sharded.
+    if home.placement().stream_of(giver).is_some() {
+        let giver_head = heads.durable_head(giver).await?.head;
+        super::own_log::require_readmittable(home_writer.head(), &giver_head, giver).await?;
+    }
     let handoff = give_back_remote(home, home_log, giver).await?;
     let mut adopted = None;
     // An `Adopted` a replay finds is one whose carries were published first (see `finish_merge_own`).
@@ -305,6 +311,10 @@ pub async fn merge_remote(
             home_writer.fold_blocks_of(giver, bounds).await?;
             let log = databases.take_over(database).await?;
             let listed = home_writer.head().catalog().shard_roots().iter().find(|root| root.shard == giver).cloned();
+            // Judged again at the giver's fenced head, before the `Adopted`: a flush the giver landed after the first
+            // judgement and before its fence leaves the `Place` alone durable, never an `Adopted` home cannot fold (R60 P1).
+            let fenced = heads.durable_head(giver).await?.head;
+            super::own_log::require_readmittable(home_writer.head(), &fenced, giver).await?;
             let frontier = listed.as_ref().map_or(Version(0), |root| root.frontier);
             let frames = own_tail(log.as_ref(), giver, frontier, handoff.place).await?;
             let tail = copied_within(&frames, unpublished)?;

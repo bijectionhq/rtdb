@@ -56,6 +56,14 @@ impl IndexRows {
     pub fn into_snapshot(self) -> Snapshot { self.snapshot }
 }
 
+/// What a merge's re-admission of a giver's files folds ([`HeadState::readmit_catalog`]): nothing, a refusal, or the
+/// catalog and snapshot it re-admits them into over the resident head `own`.
+enum Readmission {
+    Nothing,
+    Refused(crate::catalog::Decision),
+    Folded { own: HeadState, catalog: BoundedCatalog, snapshot: Snapshot },
+}
+
 #[derive(Debug)]
 pub enum CatalogApplyOutcome {
     Applied(HeadState),
@@ -500,11 +508,46 @@ impl HeadState {
     }
 
     pub async fn readmitted_with_census(&self, at: Version, giver: &HeadState, census: crate::census::CensusFold) -> Result<Self> {
+        let (own, catalog, snapshot) = match self.readmit_catalog(at, giver).await? {
+            Readmission::Nothing => return Ok(self.clone().with_census(census)),
+            Readmission::Refused(decision) => return Err(Anomaly::from_code(crate::errors::READMIT,
+                format!("The catalog refused to re-admit a merged shard's files: {decision:?}"))),
+            Readmission::Folded { own, catalog, snapshot } => (own, catalog, snapshot),
+        };
+        let mut view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
+        for table in catalog.tables() {
+            if catalog.retirement(table).is_some() { continue; }
+            if let Some(tries) = catalog.resident_tries(table) {
+                view = view.with_live_tries(table.clone(), scan_tries(&tries, &own.meta)?, own.meta.head().system_time)?;
+            }
+        }
+        let snapshot = snapshot.with_trie_catalog(Arc::new(view));
+        let meta = own.meta.as_ref().clone().with_census_fold(census);
+        Ok(Self::new(snapshot, Arc::new(catalog), Arc::new(meta)))
+    }
+
+    /// The refusal a merge's re-admission of `giver` into this head would meet ([`HeadState::readmitted`]), judged dry: the
+    /// same catalog checks, table by table, with nothing folded or written. `None` when the re-admission would fold, or
+    /// would change nothing (every table empty or already re-admitted). A merge asks it before its first durable step (its
+    /// `Place`, then its `Adopted`), so a re-admission the catalog refuses, such as a receiver's flushed files beside the
+    /// files it inherited from home under home's names (`OutputNotFresh`, R60 P1), refuses the merge with nothing durable
+    /// instead of after its `Adopted`. A replay asks it of an `Adopted` it folds, so it names the refusal it cannot get past.
+    pub async fn readmit_refusal(&self, giver: &HeadState) -> Result<Option<crate::catalog::Decision>> {
+        Ok(match self.readmit_catalog(self.catalog().frontier(), giver).await? {
+            Readmission::Refused(decision) => Some(decision),
+            Readmission::Nothing | Readmission::Folded { .. } => None,
+        })
+    }
+
+    /// The catalog a merge's re-admission of `giver` folds at `at` over this head, every table `giver` holds flushed and
+    /// unretired re-admitted in turn ([`BoundedCatalog::readmit`]), or the first refusal other than `Empty` or
+    /// `AlreadyApplied`. The one fold [`HeadState::readmitted_with_census`] applies and [`HeadState::readmit_refusal`] judges.
+    async fn readmit_catalog(&self, at: Version, giver: &HeadState) -> Result<Readmission> {
         let tables: Vec<TableRef> = giver.catalog().tables()
             .filter(|table| giver.catalog().flushed(table).is_some() && giver.catalog().retirement(table).is_none())
             .cloned().collect();
         if tables.is_empty() {
-            return Ok(self.clone().with_census(census));
+            return Ok(Readmission::Nothing);
         }
         let own = self.make_resident(&tables).await?;
         let given = giver.make_resident(&tables).await?;
@@ -522,20 +565,10 @@ impl HeadState {
             catalog = match catalog.readmit(at, table, given.catalog()) {
                 Ok(next) => next,
                 Err(CatalogRefusal(crate::catalog::Decision::Empty | crate::catalog::Decision::AlreadyApplied)) => continue,
-                Err(CatalogRefusal(decision)) => return Err(Anomaly::from_code(crate::errors::READMIT,
-                    format!("The catalog refused to re-admit a merged shard's files: {decision:?}"))),
+                Err(CatalogRefusal(decision)) => return Ok(Readmission::Refused(decision)),
             };
         }
-        let mut view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
-        for table in catalog.tables() {
-            if catalog.retirement(table).is_some() { continue; }
-            if let Some(tries) = catalog.resident_tries(table) {
-                view = view.with_live_tries(table.clone(), scan_tries(&tries, &own.meta)?, own.meta.head().system_time)?;
-            }
-        }
-        let snapshot = snapshot.with_trie_catalog(Arc::new(view));
-        let meta = own.meta.as_ref().clone().with_census_fold(census);
-        Ok(Self::new(snapshot, Arc::new(catalog), Arc::new(meta)))
+        Ok(Readmission::Folded { own, catalog, snapshot })
     }
 
     /// The tables whose leaves `step` needs resident to fold `event`.

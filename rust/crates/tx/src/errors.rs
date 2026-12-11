@@ -63,7 +63,13 @@ pub const KEPT_EVENT_FORGED: Code = Code::new("rtdb.shard/kept-event-forged", Ki
 pub const KEY_EXPIRED: Code = Code::new("rtdb/key-expired", Kind::NotFound(NotFoundKind::KeyExpired));
 pub const KEY_WINDOW_TOO_LONG: Code = Code::new("rtdb/key-window-too-long", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LABELLED_TIME: Code = Code::new("rtdb/labelled-time", Kind::Unsupported(UnsupportedKind::Unsupported));
-pub const METADATA_ERASURE_UNIT: Code =
+/// A replay found a merge's `Adopted` whose re-admission of the giver's files home's catalog refuses (R60 P1): the state a
+/// merge left that appended its `Adopted` before the merge guard judged the re-admission. Home does not open, since it would
+/// serve the merged cells without the giver's flushed files; the giver's database, never disposed of, holds them, and the
+/// text names it as the recovery.
+pub const MERGE_ADOPTED_UNREADMITTABLE: Code =
+    Code::new("rtdb.shard/merge-adopted-unreadmittable", Kind::Unavailable(UnavailableKind::Unavailable));
+
     Code::new("rtdb.tx/metadata-erasure-unit", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MIXED_ENTRY: Code = Code::new("rtdb.log/mixed-entry", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MIXED_VISIBILITY_LABELS: Code =

@@ -1619,6 +1619,8 @@
    "rtdb.shard/late",
    "rtdb.shard/lease-due",
    "rtdb.shard/mark-in-flight",
+   "rtdb.shard/merge-adopted-unreadmittable",
+   "rtdb.shard/merge-unsupported-after-flush",
    "rtdb.shard/misrouted",
    "rtdb.shard/moved",
    "rtdb.shard/no-part",

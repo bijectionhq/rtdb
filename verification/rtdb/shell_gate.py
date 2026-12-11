@@ -11739,6 +11739,55 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_no_merge_appends_its_place_or_adopted_before_its_readmission_is_judged(self):
+        """R60 P1 merge guard: no merge appends Place or Adopted before its catalog re-admission is judged."""
+        shell = "merge-guard"
+        own_place = ("an own merge judges home's re-admission of the giver's files before its Place, so a refused one writes "
+                     "nothing (R60 P1)")
+        own_adopted = "an own merge resumed past its Place judges the re-admission again before it appends its Adopted (R60 P1)"
+        refusal = "the merge judgement refuses MERGE_UNSUPPORTED_AFTER_FLUSH on any refusal of the dry re-admission (R60 P1)"
+        busy = "a merge home cannot re-admit is refused retryable Busy (R60 P1)"
+        remote_place = "a remote merge judges home's re-admission of the giver's files before its Place (R60 P1)"
+        remote_adopted = "a remote merge judges the re-admission again at the giver's fenced head before its Adopted (R60 P1)"
+        operator = ("the operator merge judges the re-admission before it takes any writer or port out, so a refused one leaves "
+                    "the shard serving (R60 P1)")
+        park = "a park judges every merge after its flush and before any merge runs (R60 P1)"
+        awake = "a park refused by its judgement reinstalls the shard runtime, so the database stays sharded and awake (R60 P1)"
+        dry = "the dry judgement runs the one re-admission fold the merge applies and answers its refusal (R60 P1)"
+        applied = "the applied re-admission folds through the same fold the judgement runs (R60 P1)"
+        replay = ("a replay refuses an Adopted home cannot re-admit, naming the recovery, instead of serving the merged cells "
+                  "stale (R60 P1)")
+        for law, original, replacement in (
+            (own_place, "    require_readmittable(home_writer.head(), giver.head(), shard).await?;\n    let handoff = give_back(",
+             "    let handoff = give_back("),
+            (own_place, "    require_readmittable(home_writer.head(), giver.head(), shard).await?;\n    let handoff = give_back(",
+             "    let handoff = give_back(home, &mut giver, home_writer).await?;\n    require_readmittable(home_writer.head(), giver.head(), shard).await?;\n    let _ = give_back("),
+            (own_adopted, "        require_readmittable(home_writer.head(), giver.head(), shard).await?;\n        let frames",
+             "        let frames"),
+            (refusal, "Some(decision) => Err(Anomaly::from_code(crate::errors::MERGE_UNSUPPORTED_AFTER_FLUSH",
+             "Some(decision) => Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID"),
+            (refusal, "match home.readmit_refusal(giver).await? {", "match None::<rtdb_fold_persisted::catalog::Decision> {"),
+            (busy, 'merge-unsupported-after-flush", Kind::Busy(BusyKind::Busy)',
+             'merge-unsupported-after-flush", Kind::Fault(FaultKind::Internal)'),
+            (remote_place, "        super::own_log::require_readmittable(home_writer.head(), &giver_head, giver).await?;\n", ""),
+            (remote_adopted, "            super::own_log::require_readmittable(home_writer.head(), &fenced, giver).await?;\n", ""),
+            (operator, "        self.require_mergeable(shard).await?;\n        let giver = self.writers.remove(&shard)",
+             "        let giver = self.writers.remove(&shard)"),
+            (park, "        for shard in &shards {\n            self.require_mergeable(*shard).await?;\n        }\n        Ok(shards)",
+             "        Ok(shards)"),
+            (awake, "                self.install_plane(sharded);\n                return Err(error);", "                return Err(error);"),
+            (dry, "Ok(match self.readmit_catalog(self.catalog().frontier(), giver).await? {",
+             "Ok(match Ok::<_, Anomaly>(Readmission::Nothing)? {"),
+            (dry, "Readmission::Refused(decision) => Some(decision),", "Readmission::Refused(_) => None,"),
+            (applied, "let (own, catalog, snapshot) = match self.readmit_catalog(at, giver).await? {",
+             "let (own, catalog, snapshot) = match Ok::<_, Anomaly>(Readmission::Nothing)? {"),
+            (replay, "if let Some(decision) = head.readmit_refusal(&giver).await? {",
+             "if let Some(decision) = None::<rtdb_fold_persisted::catalog::Decision> {"),
+            (replay, "return Err(Anomaly::from_code(crate::errors::MERGE_ADOPTED_UNREADMITTABLE,",
+             "return Err(Anomaly::from_code(crate::errors::MULTI_REPLAY,"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_place_folds_into_the_placement_map(self):
         shell = "shard-placement"
         ranges = "each range of a Place is skipped for home, refused as Home for another shard or empty, carved out and given to the shard"
