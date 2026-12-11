@@ -23,7 +23,7 @@ def sample():
         "schema_version": 1,
         "rtdb": {"revision": REVISION, "version": "0.1.0"},
         "node_image": {"reference": "registry.example/rtdb@sha256:" + "c" * 64, "digest": "sha256:" + "c" * 64,
-                       "platform": "linux/arm64", "capabilities": CAPABILITIES},
+                       "platform": "linux/arm64", "capabilities": copy.deepcopy(CAPABILITIES)},
         "issuer": {"file": "rtdb-identity-issuer-0.1.0-linux-arm64.zip", "sha256": "d" * 64},
         "modules": {"source": "git::https://github.com/bijectionhq/rtdb.git", "revision": REVISION,
                     "cell": {"path": "aws/terraform/rtdb-cell", "tree": "e" * 40},
@@ -40,7 +40,6 @@ class ManifestTest(unittest.TestCase):
         manifest = sample()
         quota = 2**53 + 1
         manifest["pool_classes"]["cell"]["limits"]["quota_bytes"] = quota
-        check(manifest)
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "out"
             address = release.write_manifest(output, manifest)
@@ -49,6 +48,15 @@ class ManifestTest(unittest.TestCase):
             self.assertEqual(address, "sha256:" + hashlib.sha256(payload).hexdigest())
             self.assertEqual(json.loads(payload)["pool_classes"]["cell"]["limits"]["quota_bytes"], quota)
             self.assertNotEqual(manifest_digest(payload + b"\n"), address)
+
+    def test_the_manifest_writer_refuses_an_invalid_document_before_creating_output(self):
+        manifest = sample()
+        manifest["node_image"]["capabilities"]["features"].reverse()
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "out"
+            with self.assertRaisesRegex(ValueError, "must be sorted"):
+                release.write_manifest(output, manifest)
+            self.assertFalse(output.exists())
 
     def test_the_schema_refuses_a_missing_unknown_or_malformed_entry(self):
         for mutate in [

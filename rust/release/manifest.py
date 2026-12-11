@@ -199,11 +199,11 @@ def assemble(repository, version, node_reference, node_inspection, issuer_path, 
             "keeper_image": keeper_image(keeper_digest, keeper_inspection, logkeeper),
         },
     }
-    check(manifest)
     return manifest
 
 
 def write_manifest(output, manifest):
+    check(manifest)
     payload = canonical(manifest)
     address = manifest_digest(payload)
     output.mkdir(parents=True, exist_ok=False)
