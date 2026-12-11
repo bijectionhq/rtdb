@@ -24,9 +24,9 @@ theorem logkeeper_chain_injective {params : Params} {env : Environment}
 /-- Instantiate the log port with shared keeper identities and hashing, given reachability and ordered reads for the same state. -/
 def logkeeperPort {params : Params} {env : Environment} [DecidableEq env.Keeper]
     {crashRestart storage objectStore deterministic : Prop}
-    (shared : Assumptions params env crashRestart storage objectStore deterministic) {Writer Record : Type}
+    (shared : Assumptions params env crashRestart storage objectStore deterministic) {Writer Record Key : Type}
     {encode : env.crypto.Digest × Record → env.crypto.TaggedInput}
-    (encoding : Function.Injective encode) {initial : env.crypto.Digest} {state : Sys env.Keeper Writer Record}
+    (encoding : Function.Injective encode) {initial : env.crypto.Digest} {state : Sys env.Keeper Writer Record Key}
     (execution : Reachable (logkeeperChainStep env.crypto encode) initial state)
     {last : Nat} (observations : Log.Logkeeper.Reads state last) : Log.Port Record :=
   Log.Logkeeper.port (logkeeper_chain_injective shared encoding) execution observations
@@ -34,9 +34,9 @@ def logkeeperPort {params : Params} {env : Environment} [DecidableEq env.Keeper]
 /-- Numbering a verified page from its first physical slot recovers the exact authenticated history on that interval. -/
 theorem logkeeper_replay_page_matches_history {params : Params} {env : Environment} [DecidableEq env.Keeper]
     {crashRestart storage objectStore deterministic : Prop}
-    (shared : Assumptions params env crashRestart storage objectStore deterministic) {Writer Record : Type}
+    (shared : Assumptions params env crashRestart storage objectStore deterministic) {Writer Record Key : Type}
     {encode : env.crypto.Digest × Record → env.crypto.TaggedInput}
-    (encoding : Function.Injective encode) {initial : env.crypto.Digest} {state : Sys env.Keeper Writer Record}
+    (encoding : Function.Injective encode) {initial : env.crypto.Digest} {state : Sys env.Keeper Writer Record Key}
     (execution : Reachable (logkeeperChainStep env.crypto encode) initial state)
     (response : Log.Logkeeper.VerifiedPage (logkeeperChainStep env.crypto encode) initial state)
     (position : Nat) (record : Record) :

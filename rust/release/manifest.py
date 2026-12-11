@@ -125,6 +125,28 @@ def composed_logkeeper_ref(repository):
     return match[1]
 
 
+def proof_logkeeper_ref(repository):
+    """The Logkeeper source that the RTDB proof package imports."""
+    proof = repository / "verification/rtdb"
+    manifest = json.loads((proof / "lake-manifest.json").read_bytes())
+    requirements = re.findall(
+        r'^require\s+logkeeper\s+from\s+git\s+"https://github\.com/bijectionhq/logkeeper"\s*'
+        r'@\s*"([0-9a-f]{40})"\s*/\s*"verification/lean"\s*$',
+        (proof / "lakefile.lean").read_text(), re.MULTILINE,
+    )
+    packages = [package for package in manifest["packages"] if package["name"] == "logkeeper"]
+    if len(packages) == 1:
+        package = packages[0]
+        revision = package.get("rev")
+        if (package.get("type") == "git"
+                and package.get("url") == "https://github.com/bijectionhq/logkeeper"
+                and package.get("subDir") == "verification/lean"
+                and requirements == [revision]
+                and revision == package.get("inputRev")):
+            return revision
+    raise ValueError("the RTDB proof declaration and manifest must select the same exact Logkeeper commit")
+
+
 def image_labels(inspection, platform=PLATFORM):
     """The OCI labels of an image config, as `docker buildx imagetools inspect --format '{{json .Image}}'` prints it:
     one config, or a map from platform to config for a multi-platform index."""
@@ -183,6 +205,8 @@ def assemble(repository, version, node_reference, node_inspection, issuer_path, 
     logkeeper = locked_logkeeper_revision(repository / "Cargo.lock")
     if composed_logkeeper_ref(repository) != logkeeper:
         raise ValueError("rtdb-cell composes another Logkeeper revision than Cargo.lock pins")
+    if proof_logkeeper_ref(repository) != logkeeper:
+        raise ValueError("the RTDB proof manifest pins another Logkeeper revision than Cargo.lock")
     capabilities = declared_capabilities(repository / "rust/release/capabilities.json")
     manifest = {
         "schema_version": 1,

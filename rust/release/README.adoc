@@ -96,6 +96,7 @@ It names:
 Use the manifest's `logkeeper.revision` to select the keeper contract for the cell, dependent runtimes, and proof inputs.
 
 `manifest.py` assembles it from a clean checkout of the revision, and checks that every entry comes from that one revision: the node image's `org.opencontainers.image.revision` and `io.rtdb.logkeeper-revision` labels, its `io.rtdb.capabilities` label against `capabilities.json`, the issuer's name against the version and its `.sha256`, the composed Logkeeper module's `ref` against `Cargo.lock`, and the keeper image's revision label against the same.
+It also requires the RTDB proof manifest to import Logkeeper at the revision in `Cargo.lock`.
 It writes `rtdb-release-manifest-<hex>.json` and prints the digest; assembling it publishes nothing.
 
 [source,shell]

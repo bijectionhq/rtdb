@@ -8,10 +8,10 @@ namespace RTDB.Log.Logkeeper
 
 open _root_.Logkeeper.Ideal
 
-variable {K W R D : Type} {H : D → R → D} {d0 : D} {s : Sys K W R}
+variable {K W R D X : Type} {H : D → R → D} {d0 : D} {s : Sys K W R X}
 
 /-- The ideal system numbers committed records from one. -/
-def view (s : Sys K W R) (through floor : Nat) (retained : floor ≤ through) : View R :=
+def view (s : Sys K W R X) (through floor : Nat) (retained : floor ≤ through) : View R :=
   ⟨List.ofFn (fun i : Fin through => history s (i.val + 1)), floor, by simpa⟩
 
 @[simp] theorem view_head (through floor : Nat) (retained : floor ≤ through) :
@@ -27,7 +27,7 @@ theorem view_grows {first last firstFloor lastFloor : Nat}
   simp [view]
 
 /-- Successful reads observed in real-time order, with the log's retained floor at each read. -/
-structure Reads (s : Sys K W R) (last : Nat) where
+structure Reads (s : Sys K W R X) (last : Nat) where
   id : Fin (last + 1) → Nat
   invoked : Fin (last + 1) → Nat
   returned : Fin (last + 1) → Nat
@@ -62,7 +62,7 @@ def port [DecidableEq K] (injective : ChainInjective H) (reachable : Reachable H
     · exact t2iii_fresh_reads_monotone injective reachable
         (reads.answers first) (reads.answers next) (reads.starts next) (reads.ordered before)
 
-def AckedBefore (s : Sys K W R) (invoked position : Nat) : Prop :=
+def AckedBefore (s : Sys K W R X) (invoked position : Nat) : Prop :=
   ∃ segment atTime, AckedAt s segment position atTime ∧ atTime < invoked
 
 def linearizableHead [DecidableEq K] (injective : ChainInjective H) (reachable : Reachable H d0 s)
@@ -76,7 +76,7 @@ def linearizableHead [DecidableEq K] (injective : ChainInjective H) (reachable :
     exact t2i_fresh_read_covers_acks injective reachable answered started acked before
 
 /-- A page response carries a proof walk for every returned position up to its checkpoint. -/
-structure VerifiedPage (H : D → R → D) (d0 : D) (s : Sys K W R) where
+structure VerifiedPage (H : D → R → D) (d0 : D) (s : Sys K W R X) where
   checkpoint : Checkpoint D R
   verified : checkpoint.Verified H d0 s
   after : Nat
@@ -122,7 +122,7 @@ theorem page_records [DecidableEq K]
 
 theorem dropped_segment_covered [DecidableEq K]
     (injective : ChainInjective H) (reachable : Reachable H d0 s)
-    {next : Sys K W R} (step : Step H d0 s next) {segment : Nat}
+    {next : Sys K W R X} (step : Step H d0 s next) {segment : Nat}
     (kept : s.dropped segment = false) (dropped : next.dropped segment = true) :
     ∃ checkpoint : Checkpoint D R, checkpoint.Verified H d0 s ∧
       ∀ position, 0 < position → Committed s segment position →

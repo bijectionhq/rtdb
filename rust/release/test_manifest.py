@@ -146,10 +146,23 @@ class ManifestTest(unittest.TestCase):
         check(manifest)
         self.assertEqual({entry["followers"]["min"] for entry in classes.values()}, {0})
 
-    def test_the_cell_module_and_observer_share_the_product_logkeeper_revision(self):
+    def test_the_cell_module_observer_and_proofs_share_the_product_logkeeper_revision(self):
         revision = release.locked_logkeeper_revision(release.REPOSITORY / "Cargo.lock")
         self.assertEqual(release.composed_logkeeper_ref(release.REPOSITORY), revision)
         self.assertEqual(release.locked_logkeeper_revision(release.REPOSITORY / "bench/Cargo.lock"), revision)
+        self.assertEqual(release.proof_logkeeper_ref(release.REPOSITORY), revision)
+
+    def test_the_proof_pin_checks_both_the_declaration_and_lock(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repository = Path(directory)
+            proof = repository / "verification/rtdb"
+            proof.mkdir(parents=True)
+            upstream_proof = release.REPOSITORY / "verification/rtdb"
+            revision = release.proof_logkeeper_ref(release.REPOSITORY)
+            (proof / "lake-manifest.json").write_bytes((upstream_proof / "lake-manifest.json").read_bytes())
+            (proof / "lakefile.lean").write_text((upstream_proof / "lakefile.lean").read_text().replace(revision, "1" * 40))
+            with self.assertRaisesRegex(ValueError, "proof declaration and manifest"):
+                release.proof_logkeeper_ref(repository)
 
 
 if __name__ == "__main__":
