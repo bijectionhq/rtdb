@@ -575,7 +575,7 @@ impl Sharded {
         let base = super::topology::split_receiver_base(&base, catalog_id(self.database, receiver), places)?;
         let durable = TransactState::new(base, Arc::clone(&self.memory));
         let parts = self.own_parts(receiver, handoff.epoch, durable, frontier, &port)?;
-        let mut writer = ShardWriter::new(parts)?;
+        let mut writer = ShardWriter::new(parts)?.with_scope_dues(self.scope_dues.clone());
         // The staged parts of the moved cells reach the receiver on the ground the writer supplied for this split (SHARD-v2 R57 §7).
         writer.supply_staging(self.staging.clone());
         // The giver hands over its tail read from the log its stream lives in: its own database's, or home's where home gives.
@@ -1131,7 +1131,7 @@ impl Sharded {
         }
         for (shard, writer) in std::mem::take(&mut self.writers) {
             let queue = self.queues.remove(&shard).unwrap_or_else(|| self.routes.open(shard));
-            let lane = Lane::spawn(writer.with_arming_clock(Arc::clone(&self.arming)).with_scope_dues(self.scope_dues.clone()), queue, Arc::clone(&self.routes), self.gate_of(shard), Arc::clone(&self.due));
+            let lane = Lane::spawn(writer.with_arming_clock(Arc::clone(&self.arming)), queue, Arc::clone(&self.routes), self.gate_of(shard), Arc::clone(&self.due));
             self.lanes.insert(shard, lane);
         }
         for (shard, mut queue) in std::mem::take(&mut self.queues) {
@@ -1227,10 +1227,13 @@ impl Sharded {
         if let Some(old) = old {
             let globals_through = old.globals_through();
             let parts = self.own_parts(shard, failed_over.epoch, old.end(), globals_through, &port)?;
-            let successor = ShardWriter::open(parts).await?;
+            let successor = ShardWriter::open(parts).await?.with_scope_dues(self.scope_dues.clone());
             self.writers.insert(shard, successor);
         }
         self.own_ports.insert(shard, port);
+        if let Some(successor) = self.writers.get(&shard) {
+            successor.arm_folded_freeze_clears().await?;
+        }
         Ok(failed_over)
     }
 
@@ -1733,6 +1736,8 @@ impl ShardedCore for WriterCore {
         let chain = self.flush_read().chain_from();
         let runtime = self.shard_runtime()?;
         let (home, log, mut home_writer, factory) = runtime.into_parts();
+        let scope_dues = self.options().due_reporter.clone().map(|reporter| crate::ScopeDues::new(reporter, self.options().database));
+        home_writer = home_writer.with_scope_dues(scope_dues.clone());
         // Home charges every grant against the deployment's live policy, read as the single-log writer reads it (SHARD-v2 R40).
         home.set_reservation_policy(self.reservation_limits_source());
         // What home's durable root of roots lists of each shard: a flush home owes is covered by it (SHARD-v2 R60 S3), and a seat
@@ -1755,7 +1760,7 @@ impl ShardedCore for WriterCore {
             roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
             memory: Arc::clone(&self.options().memory), arming: self.arming_clock(), limits: self.options().limits,
             reclaim: Arc::clone(&self.options().reclaim),
-            scope_dues: self.options().due_reporter.clone().map(|reporter| crate::ScopeDues::new(reporter, self.options().database)),
+            scope_dues,
             own: databases, own_ports: BTreeMap::new(), trimmed: BTreeMap::new(), carries_folded: Version(0), endpoint: std::sync::OnceLock::new(),
             node: config.node.clone(), serving: config.serving.clone(), front: None,
             seat_intents: config.seat_intents.clone(), seat_candidates: config.seat_candidates.clone(), _failover: None,
@@ -1780,6 +1785,7 @@ impl ShardedCore for WriterCore {
         // them into its own before it serves, so no block stays listed for a shard that does not exist here.
         if let Some(home_writer) = sharded.writers.get_mut(&ShardId::HOME) {
             home_writer.fold_absent_owners().await?;
+            home_writer.arm_folded_freeze_clears().await?;
         }
         // SHARD-v2 §4 X9, §7: home's writer drives the failover of a seat that stays silent or unregistered. Only above one
         // shard, which is the only place a runtime exists, and only where a node is named and the pool's live nodes are known
@@ -1830,7 +1836,7 @@ impl ShardedCore for WriterCore {
             let port = Arc::new(OwnLogPort::new(shard, Arc::clone(&home), Arc::clone(&databases), database, log));
             let durable = TransactState::new(head, Arc::clone(&self.options().memory));
             let parts = sharded.own_parts(shard, epoch, durable, frontier, &port)?;
-            let mut writer = ShardWriter::new(parts)?;
+            let mut writer = ShardWriter::new(parts)?.with_scope_dues(sharded.scope_dues.clone());
             if let Some(root) = &listed {
                 // Its next root resumes no earlier than this one.
                 writer.note_frame(root.frontier, logkeeper_contract::Lsn(root.through.0));
@@ -1841,6 +1847,7 @@ impl ShardedCore for WriterCore {
             home.raise_time(writer.head().cut().system_time);
             home.raise_commit_ts(writer.head().meta.census_fold().moment_time());
             home.resumed_own(shard, writer.stream_through());
+            writer.arm_folded_freeze_clears().await?;
             // A root above the shard's `Stream` covers frames of its own log, through a position of that log; one at or below
             // it names a position of home's log, which the own log's account does not count.
             if let Some(root) = listed.as_ref().filter(|root| root.frontier > since) {

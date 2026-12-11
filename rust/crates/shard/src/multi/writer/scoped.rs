@@ -30,10 +30,9 @@ use super::{ShardWriter, cross, entry::Ready, row_cells};
 
 impl ShardWriter {
     /// The units `ready` erases where this writer coordinates scoped erases (SHARD-v2 §5.1 K1): a typed submission that erases
-    /// by unit, in a placed database, scoped from its first `Place`, on a writer with peers to read the family through. `None` for
-    /// every other request, which runs as before.
+    /// by unit in a database that scopes erasure, including after a merge back to one owner.
     pub(super) fn scoped_erase_of(&self, ready: &Ready<'_>) -> Option<Result<BTreeSet<UnitAnchorKey>>> {
-        if self.peers.is_none() || !self.head().meta.shard_placement().scopes_erasure() {
+        if !self.head().meta.shard_placement().scopes_erasure() {
             return None;
         }
         let (_, submit) = ready.transact.adapter_submit()?;

@@ -435,6 +435,22 @@ async fn k1_k6_an_erase_by_unit_is_one_scoped_xact_over_the_family_and_closes_th
     assert!(matches!(receipt.adapter, Some(adapter::Evidence::Unrecorded(adapter::Refusal::Erased { .. }))), "{receipt:?}");
 }
 
+#[tokio::test]
+async fn a_merged_back_writer_uses_scoped_erasure_without_peers() {
+    let (database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    database.home.place(vec![quarter(0x80)], ShardId::HOME, HOME_EPOCH.0).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let unit = unit_anchored_at(&home, ShardId::HOME);
+    let key = UnitAnchorKey::of(&unit).unwrap();
+    let erase = typed(&home, 2, Vec::new(), vec![adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [unit].into(), permit: [1; 32], hold: None,
+    })]);
+    assert!(applied(&judged(&mut home, erase).await));
+    assert!(cross_frames(&database).iter().any(|(_, _, record)| matches!(record,
+        ShardRecord::Xact { outcome: XactOutcome::Commit, scoped: Some(scope), .. } if scope.units == [key])));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_erase_routes_to_the_r97_anchor_after_its_cell_moves() {
     let (database, mut home, mut two) = defined().await;

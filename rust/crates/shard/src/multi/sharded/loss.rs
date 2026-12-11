@@ -349,7 +349,7 @@ impl Sharded {
         let port = Arc::new(OwnLogPort::new(shard, Arc::clone(&self.home), Arc::clone(&self.own), successor, log));
         let durable = TransactState::new(base, Arc::clone(&self.memory));
         let parts = self.own_parts(shard, epoch, durable, frontier, &port)?;
-        let mut writer = ShardWriter::new(parts)?;
+        let mut writer = ShardWriter::new(parts)?.with_scope_dues(self.scope_dues.clone());
         writer.adopt_base();
         // The moved cells' staged parts reach the successor on the ground the writer supplied (SHARD-v2 R57 §7).
         writer.supply_staging(self.staging.clone());
@@ -376,6 +376,7 @@ impl Sharded {
         let successor = writer.head().clone();
         let fences = succession_fences(&successor.meta, &home_head.meta)?;
         writer.rebase(successor.with_meta(Arc::new(fences)))?;
+        writer.arm_folded_freeze_clears().await?;
         self.home.raise_time(writer.head().cut().system_time);
         self.home.raise_commit_ts(writer.head().meta.census_fold().moment_time());
         self.home.resumed_own(shard, writer.stream_through());
@@ -416,7 +417,7 @@ impl Sharded {
         let port = Arc::new(OwnLogPort::new(shard, Arc::clone(&self.home), Arc::clone(&self.own), successor, log));
         let durable = TransactState::new(head, Arc::clone(&self.memory));
         let parts = self.own_parts(shard, epoch, durable, root.frontier, &port)?;
-        let mut writer = ShardWriter::new(parts)?;
+        let mut writer = ShardWriter::new(parts)?.with_scope_dues(self.scope_dues.clone());
         // Every `Place` below the root's frontier was adopted before the root was written (SHARD-v2 R63). The root's `through` is a
         // position of the lost database's log, never the successor's, so no frame of the successor's own log is noted from it.
         writer.note_rooted(root.frontier);
@@ -424,6 +425,7 @@ impl Sharded {
         let successor = writer.head().clone();
         let fences = succession_fences(&successor.meta, &home_head.meta)?;
         writer.rebase(successor.with_meta(Arc::new(fences)))?;
+        writer.arm_folded_freeze_clears().await?;
         self.home.raise_time(writer.head().cut().system_time);
         self.home.raise_commit_ts(writer.head().meta.census_fold().moment_time());
         self.home.resumed_own(shard, writer.stream_through());

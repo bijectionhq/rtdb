@@ -1,0 +1,9 @@
+{
+  "defaults": {"tool": "tlc", "source": "verification/tla/ShardFreezeClearOwnership.tla"},
+  "cases": [
+    {"name": "tlc-shard-freeze-clear-ownership", "config": "verification/tla/ShardFreezeClearOwnership.cfg"},
+    {"name": "tlc-shard-freeze-clear-skip-adopt", "config": "verification/tla/ShardFreezeClearOwnershipSkipAdopt.cfg", "violation": "ClearArmedAtServingOwner"},
+    {"name": "tlc-shard-freeze-clear-skip-open", "config": "verification/tla/ShardFreezeClearOwnershipSkipOpen.cfg", "violation": "ClearArmedAtServingOwner"},
+    {"name": "tlc-shard-freeze-clear-require-peers", "config": "verification/tla/ShardFreezeClearOwnershipRequirePeers.cfg", "violation": "MergeBackStaysScoped"}
+  ]
+}

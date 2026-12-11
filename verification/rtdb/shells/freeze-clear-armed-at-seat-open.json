@@ -1,0 +1,52 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/remote/seated.rs"
+      ],
+      "require": {
+        "E.9 F2 an open remote seat rearms after replay and catch-up": "writer\\.replay_stream\\(&above, globals, globals_through\\)\\.await\\?;\\s*writer\\.catch_up\\(\\)\\.await\\?;\\s*writer\\.arm_folded_freeze_clears\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/remote/seated.rs"
+      ],
+      "require": {
+        "E.9 F2 a remote seat has its issuer due reporter before adoption": "let mut writer = ShardWriter::new\\(parts\\)\\?\\.with_scope_dues\\(factory\\.scope_dues\\.clone\\(\\)\\);[\\s\\S]*?adopt_received\\(&received, &mut writer,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "require": {
+        "E.9 F2 an open local owner rearms after replay": "writer\\.replay_stream\\(&frames, globals, globals_through\\)\\.await\\?;[\\s\\S]*?home\\.resumed_own\\(shard, writer\\.stream_through\\(\\)\\);\\s*writer\\.arm_folded_freeze_clears\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "require": {
+        "E.9 F2 an open Home rearms from its folded head": "home_writer\\.fold_absent_owners\\(\\)\\.await\\?;\\s*home_writer\\.arm_folded_freeze_clears\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "require": {
+        "E.9 F2 a failed-over local owner rearms before it runs": "if let Some\\(successor\\) = self\\.writers\\.get\\(&shard\\) \\{\\s*successor\\.arm_folded_freeze_clears\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/loss.rs"
+      ],
+      "require": {
+        "E.9 F2 both loss successor paths rearm when rebased": "(?=(?:[\\s\\S]*?writer\\.rebase\\(successor\\.with_meta\\(Arc::new\\(fences\\)\\)\\)\\?;\\s*writer\\.arm_folded_freeze_clears\\(\\)\\.await\\?;){2})"
+      }
+    }
+  ]
+}

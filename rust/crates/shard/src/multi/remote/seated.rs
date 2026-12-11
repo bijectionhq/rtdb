@@ -662,6 +662,7 @@ pub struct SeatedFactory {
     erasure_reader: Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader>,
     /// `domainStorage.legalErasureBound`, which every shard writer's decisions stamp an erase's deadline with.
     legal_erasure_bound: std::time::Duration,
+    scope_dues: Option<crate::ScopeDues>,
 }
 
 /// What a writer of a shard that runs on another node is built from.
@@ -693,6 +694,7 @@ impl SeatedCore for WriterCore {
             )),
             erasure_reader: Arc::clone(self.erasure_reader()),
             legal_erasure_bound: self.options().legal_erasure_bound,
+            scope_dues: self.options().due_reporter.clone().map(|reporter| crate::ScopeDues::new(reporter, database)),
         }
     }
 }
@@ -812,7 +814,7 @@ pub async fn start_seated(
     let port = Arc::new(OwnLogPort::over(shard, Arc::clone(&home), databases, seat.database, log).await?.at_seat(recorded_seat));
     let home_epoch = home.home_epoch().await?;
     let (parts, gate) = factory.parts(shard, seat.epoch, home_epoch, durable, frontier, port as Arc<dyn ShardPort>)?;
-    let mut writer = ShardWriter::new(parts)?;
+    let mut writer = ShardWriter::new(parts)?.with_scope_dues(factory.scope_dues.clone());
     if base.is_some() {
         writer.adopt_base();
     }
@@ -848,6 +850,7 @@ pub async fn start_seated(
     let above: Vec<CommittedFrame> = frames.iter().filter(|frame| frame.version > frontier).cloned().collect();
     writer.replay_stream(&above, globals, globals_through).await?;
     writer.catch_up().await?;
+    writer.arm_folded_freeze_clears().await?;
     // A base no root of the shard's own lists yet (an `Adopted` a start found, whose root never reached home) is published
     // now, so the files it references are reachable through the shard's root before the giver can be disposed of.
     if writer.take_unrooted_base() {

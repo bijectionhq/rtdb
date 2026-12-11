@@ -477,6 +477,37 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_r87_step1a_freeze_clear_handoff_and_reopen(self):
+        for shell, law, original, mutant in (
+            ('carried-freeze-cleared', 'E.9 carries arm a freeze clear before the receiver submits Adopted',
+             'self.require_placed()?;\n        self.arm_folded_freeze_clears().await?;\n        let floor = (self.clock)();',
+             'self.require_placed()?;\n        let floor = (self.clock)();'),
+            ('carried-freeze-cleared', 'E.9 a loss merge arms carried clears before Home appends Adopted',
+             'self.arm_folded_freeze_clears().await?;\n        let bound = home.adopt_lost_merge', 'let bound = home.adopt_lost_merge'),
+            ('carried-freeze-cleared', 'E.9 the current owner arms its earliest folded freeze',
+             'self.arm_scope_job(OwedScope::FreezeClear, self.shard, at).await?;',
+             'self.arm_scope_job(OwedScope::FreezeClear, ShardId::HOME, at).await?;'),
+            ('freeze-clear-armed-at-seat-open', 'E.9 F2 an open remote seat rearms after replay and catch-up',
+             'writer.catch_up().await?;\n    writer.arm_folded_freeze_clears().await?;', 'writer.catch_up().await?;'),
+            ('freeze-clear-armed-at-seat-open', 'E.9 F2 a remote seat has its issuer due reporter before adoption',
+             'ShardWriter::new(parts)?.with_scope_dues(factory.scope_dues.clone())', 'ShardWriter::new(parts)?'),
+            ('freeze-clear-armed-at-seat-open', 'E.9 F2 an open local owner rearms after replay',
+             'home.resumed_own(shard, writer.stream_through());\n            writer.arm_folded_freeze_clears().await?;',
+             'home.resumed_own(shard, writer.stream_through());'),
+            ('freeze-clear-armed-at-seat-open', 'E.9 F2 an open Home rearms from its folded head',
+             'home_writer.arm_folded_freeze_clears().await?;', ''),
+            ('freeze-clear-armed-at-seat-open', 'E.9 F2 a failed-over local owner rearms before it runs',
+             'successor.arm_folded_freeze_clears().await?;', ''),
+            ('freeze-clear-armed-at-seat-open', 'E.9 F2 both loss successor paths rearm when rebased',
+             'writer.rebase(successor.with_meta(Arc::new(fences)))?;\n        writer.arm_folded_freeze_clears().await?;\n        self.home.raise_time',
+             'writer.rebase(successor.with_meta(Arc::new(fences)))?;\n        self.home.raise_time'),
+            ('merged-back-erase-scoped', 'E.9 a placed erase stays scoped whether the owner has peers',
+             'if !self.head().meta.shard_placement().scopes_erasure() {',
+             'if self.peers.is_none() || !self.head().meta.shard_placement().scopes_erasure() {'),
+        ):
+            repeats = 2 if law == 'E.9 F2 both loss successor paths rearm when rebased' else 1
+            self.check_rejected_replacements(shell, law, original, (mutant,), occurrences=repeats)
+
     def test_terraform_cell_output_cannot_name_a_deleted_ram_association(self):
         manifest = RULES / "terraform-outputs.json"
         sources = {

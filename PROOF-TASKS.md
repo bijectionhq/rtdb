@@ -3763,3 +3763,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - Extend the ordered Submit refinement to bind the common point-absence guard, the staged role debit and the installation fit to the same decision.
 - Prove that a guard refusal or a failed installation fit leaves both the debit and the reservation absent, and that recovery checks the exact reserved image and role parent committed by the successful decision.
 - Mount the existing ordered receipt laws on the eventual cross-owner outcome and add missing-reservation, duplicate-debit and stale-tenure mutants.
+
+## R87 step 1a freeze-clear ownership and merged-back admission
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{writer/adoption.rs,writer/scope_jobs.rs,writer/scoped.rs,remote/seated.rs,sharded.rs,sharded/loss.rs}` and `verification/tla/ShardFreezeClearOwnership.tla`.
+- obligation: A receiver that adopts a carried freeze has armed it before Adopted, and a serving successor has rearmed each folded open freeze even after appointment loss.
+  A placed database that has merged back keeps scoped erasure when its only seat has no peers.
+- maps-to: R87 E.9 1a.6, F2 and 1a.7, SHARD-v2 §5.1 K1, K4 and K13, `spec/shard.allium`, `verification/rtdb/shells/{carried-freeze-cleared,freeze-clear-armed-at-seat-open,merged-back-erase-scoped}.json`.
+- mutation-controls: Omit the receiver's due, target Home instead of the anchor owner, arm only at Adopted, omit one successor's rearm, or route a peerless placed erase through the unscoped path.
+- shell classifications: MOVED — none. LOST — none.

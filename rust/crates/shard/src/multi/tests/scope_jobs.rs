@@ -282,6 +282,72 @@ impl DueReporter for Armed {
     }
 }
 
+#[derive(Default)]
+struct FailFirstArm {
+    failed: std::sync::atomic::AtomicBool,
+    armed: Armed,
+}
+
+impl DueReporter for FailFirstArm {
+    fn report<'a>(
+        &'a self, database: uuid::Uuid, position: ReportPosition, set: &'a DueSet,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
+        Box::pin(async move {
+            if !self.failed.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                return Err(Anomaly::from_code(TEST_UNREADABLE, "The due sink is temporarily unavailable"));
+            }
+            self.armed.report(database, position, set).await
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_receiver_arms_and_clears_a_carried_freeze_before_it_can_adopt() {
+    let (database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let moved = key(b"\xc0r97-cell/carried-freeze");
+    let since = home.head().cut().system_time.0 - 6_000_000;
+    inject(&mut home, &moved, AnchorChange::Erasing { plan: [7; 32], since_micros: since });
+    let handoff = split(&database.home, &mut home, ShardId(3), vec![quarter(0xc0)]).await.unwrap();
+    let reporter = Arc::new(FailFirstArm::default());
+    let issuer = uuid::Uuid::from_u128(0xd0);
+    let mut receiver = ShardWriter::new(super::topology::parts(&database, ShardId(3), 1).await)
+        .unwrap().with_scope_dues(Some(ScopeDues::new(reporter.clone(), issuer)));
+    let (tail, _) = crate::multi::own::own_log::stage_adoption(
+        database.home.complete_through(handoff.giver, handoff.place), database.log.as_ref(), database.log.as_ref(),
+        home.head(), &handoff, &mut receiver, Version(0), super::topology::ROOMY, &rtdb_writer::plane::NamedFloors::none(),
+    ).await.unwrap();
+
+    assert_eq!(receiver.append_adopted(handoff.place, handoff.giver, None, tail.clone()).await.unwrap_err().code, TEST_UNREADABLE);
+    assert!(!receiver.adopted(handoff.place));
+    receiver.append_adopted(handoff.place, handoff.giver, None, tail).await.unwrap().unwrap();
+    let jobs = reporter.armed.jobs();
+    let [(armed_issuer, due, at)] = jobs.as_slice() else { panic!("one clear due: {jobs:?}") };
+    assert_eq!((*armed_issuer, due.shard(), due.job, *at), (issuer, Some(ShardId(3)), OwedScope::FreezeClear, since + 5_000_000));
+    let report = receiver.run_scope_job(due, &jobs_over(Arc::new(Purges::default()))).await.unwrap();
+    assert_eq!((report.cleared, report.waiting), (1, false));
+    assert_eq!(anchor_of(&receiver, &moved).unwrap().erasing, None);
+}
+
+#[tokio::test]
+async fn a_seat_rearms_only_its_folded_open_freezes() {
+    let (_database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let local = key(&unit_anchored_at(&home, ShardId::HOME));
+    let remote = key(&unit_anchored_at(&home, ShardId(2)));
+    let time = home.head().cut().system_time.0;
+    inject(&mut home, &local, AnchorChange::Erasing { plan: [7; 32], since_micros: time });
+    inject(&mut home, &remote, AnchorChange::Erasing { plan: [8; 32], since_micros: time - 6_000_000 });
+    rooted(&mut home);
+    let reporter = Arc::new(Armed::default());
+    let issuer = uuid::Uuid::from_u128(0xd0);
+    let home = home.with_scope_dues(Some(ScopeDues::new(reporter.clone(), issuer)));
+    home.arm_folded_freeze_clears().await.unwrap();
+    let jobs = reporter.jobs();
+    let [(armed_issuer, due, at)] = jobs.as_slice() else { panic!("one clear due: {jobs:?}") };
+    assert_eq!((*armed_issuer, due.shard(), due.job, *at), (issuer, Some(ShardId::HOME), OwedScope::FreezeClear, time + 5_000_000));
+}
+
 fn jobs_over(purges: Arc<Purges>) -> ScopeJobs { ScopeJobs { receipts: purges } }
 
 /// SHARD-v2 §5.1 K4, X8, R56 (unrun): a coordinator arms the clear of a freeze at the owner of each anchor it is about to freeze, for

@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "E.9 a placed erase stays scoped whether the owner has peers": "fn scoped_erase_of\\([^\\n]*\\{\\s*if !self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.scopes_erasure\\(\\) \\{\\s*return None;\\s*\\}\\s*let \\(_, submit\\) = ready\\.transact\\.adapter_submit\\(\\)\\?;"
+      }
+    }
+  ]
+}

@@ -722,6 +722,10 @@ entity ShardAppendAtCut {
 
 -- SHARD-v2 §5.1 (R56) K4, §2: a shard's anchor table stays honest by two jobs run at the anchor's current owner.
 -- A freeze whose coordinator died is cleared by Clear{plan} once slot_window_max (X8) passed, only by the anchor's current owner, only for the named plan and only while the unit is open.
+-- R87 E.9 and F2: The receiver of a Place that carries an open freeze arms its clear before it appends Adopted.
+-- Every seat also arms a clear from its own folded freezes when it opens, including a seat that reopened after a merge, lost due or owner loss.
+-- In a database that scopes erasure, the availability of peers does not change scoped erase admission, including after a merge back to Home.
+-- Rust: ShardWriter::arm_folded_freeze_clears, ShardWriter::append_adopted_composing and ShardWriter::scoped_erase_of.
 -- Once a closed unit's purge receipt landed its anchor is reduced to {cell, digest, closed, plan history} in the live row, and the owner's next root names an anchor-table page holding the tombstone alone: the job writes that root before it answers wherever the owner's current root still holds an older row; a fork member compacts its inherited reference after its own purge.
 -- R87 §2.13.3 SJ1: a compaction due is specific to its erase.
 -- Its retry key and predecessor judgment both name that erase, so a stale compaction cannot compact an anchor now closed by another erase.

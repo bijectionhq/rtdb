@@ -2001,3 +2001,8 @@ verification/tla/OwnerCopyReseal.cfg	-	tla	keep	r87-x4-guards	X4 participant cop
 verification/tla/OwnerCopyReseal.tla	-	tla	keep	r87-x4-guards	X4 participant copy reseal and append ordering	design	active
 verification/tla/OwnerCopyResealPassUnknown.cfg	-	tla	keep	r87-x4-guards	X4 participant copy reseal and append ordering	design	active
 verification/tla/OwnerCopyResealRetryLanded.cfg	-	tla	keep	r87-x4-guards	X4 participant copy reseal and append ordering	design	active
+verification/tla/ShardFreezeClearOwnership.cfg	-	tla	keep	r87-step1a	Carried freeze clear and seat reopen	design	active
+verification/tla/ShardFreezeClearOwnership.tla	-	tla	keep	r87-step1a	Carried freeze clear and seat reopen	design	active
+verification/tla/ShardFreezeClearOwnershipRequirePeers.cfg	-	tla	keep	r87-step1a	Merged-back scoped erasure	design	active
+verification/tla/ShardFreezeClearOwnershipSkipAdopt.cfg	-	tla	keep	r87-step1a	Carried freeze clear before Adopted	design	active
+verification/tla/ShardFreezeClearOwnershipSkipOpen.cfg	-	tla	keep	r87-step1a	Folded freeze clear at seat reopen	design	active

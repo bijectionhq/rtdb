@@ -119,6 +119,15 @@ impl ShardWriter {
         Ok(())
     }
 
+    /// At adoption and seat open, re-arm the clear for the earliest freeze on an anchor this shard now owns.
+    /// The job handles all its due anchors and keeps an appointment for those that still stand.
+    pub(crate) async fn arm_folded_freeze_clears(&self) -> Result<()> {
+        if self.scope_dues.is_some() && let Some(at) = self.next_freeze_clear() {
+            self.arm_scope_job(OwedScope::FreezeClear, self.shard, at).await?;
+        }
+        Ok(())
+    }
+
     /// Runs `job`, which this shard owes (SHARD-v2 §5.1 R56), over `jobs`: what its due, fired by the due runner, asks. Answers
     /// what it did and whether work is left for a later fire ([`JobsReport::waiting`]).
     ///
