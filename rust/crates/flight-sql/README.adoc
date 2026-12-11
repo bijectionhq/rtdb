@@ -143,7 +143,7 @@ Zero columns mean an unbound execution; columns with zero rows preserve an empty
 Bulk ingestion supports append-on-exists and create-if-missing, a separate schema field, and one native document operation per input record batch.
 A transaction handle buffers those operations together; an ordinary auto-commit connection submits each batch separately.
 
-BeginTransaction, EndTransaction, ClosePreparedStatement, GetSessionOptions, SetSessionOptions, CloseSession, and `xtdb.CommitTransaction` are implemented.
+BeginTransaction, EndTransaction, ClosePreparedStatement, GetSessionOptions, SetSessionOptions, and CloseSession are implemented.
 The custom commit action sends the last submitted transaction result before a commit error and includes its await token.
 Catalogs, schemas, tables with optional IPC schemas, table types, and the five pinned SQL-info values are exposed.
 Schema and table patterns use the Arrow LIKE kernel, including escaped wildcard characters.

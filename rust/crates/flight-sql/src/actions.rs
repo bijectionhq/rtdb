@@ -4,34 +4,12 @@ use arrow_flight::{Action, Result as ActionResult, sql::{Any, ActionBeginTransac
 use arrow_schema::{DataType, Field, Schema};
 use bytes::Bytes;
 use prost::Message;
-use rtdb_session::session::LastSubmittedTx;
 use tonic::{Response, Status};
 use uuid::Uuid;
 use rtdb_grpc::status::{arrow, cancelled, invalid, flight_unsupported as unsupported};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc::arrow as wire;
-use rtdb_value::diagnostics::JsonAnomaly;
-use rtdb_value::error::Anomaly;
-use crate::{protocol, service::{CLOSE_SESSION, Call, Output, Service, found, action_result_stream}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}, ticket};
-
-/// The commit outcome's `error` field: the anomaly's plain JSON projection, with no XTDB keys.
-fn outcome_error(error: &Anomaly) -> Result<serde_json::Value, Status> {
-    serde_json::to_value(JsonAnomaly::from(error)).map_err(|error| Status::internal(error.to_string()))
-}
-fn outcome_error_bound(error: &Anomaly) -> Result<usize, Status> {
-    let text = wire::add(error.code.name.len(), error.message.as_deref().map_or(0, str::len))?;
-    let mut bytes = wire::add(4096, wire::mul(text, 16)?)?;
-    for (key, value) in &error.context { bytes = wire::add(bytes, wire::add(wire::mul(key.len(), 16)?, json_bound(value)?)?)?; }
-    Ok(bytes)
-}
-fn json_bound(value: &serde_json::Value) -> Result<usize, Status> {
-    match value {
-        serde_json::Value::String(value) => wire::add(256, wire::mul(value.len(), 16)?),
-        serde_json::Value::Array(values) => values.iter().try_fold(256, |bytes, value| wire::add(bytes, json_bound(value)?)),
-        serde_json::Value::Object(values) => values.iter().try_fold(256, |bytes, (key, value)| wire::add(bytes, wire::add(wire::mul(key.len(), 16)?, json_bound(value)?)?)),
-        _ => Ok(256),
-    }
-}
+use crate::{protocol, service::{CLOSE_SESSION, Call, Output, Service, found, action_result_stream}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}};
 
 impl Service {
     pub async fn action(&self, call: Call, action: Action) -> Result<Response<Output<ActionResult>>, Status> {
@@ -52,32 +30,23 @@ impl Service {
                 }
                 "EndTransaction" => {
                     let request: ActionEndTransactionRequest = unpack(&action.body)?;
+                    let end = match EndTransaction::try_from(request.action) {
+                        Ok(EndTransaction::Commit) => EndTransaction::Commit,
+                        Ok(EndTransaction::Rollback) => EndTransaction::Rollback,
+                        _ => return Err(invalid("EndTransaction requires Commit or Rollback")),
+                    };
                     let tx = self.claim_transaction(&call, &request.transaction_id)?;
-                    let mut native = tx.connection.borrow().await?;
-                    if request.action == EndTransaction::Commit as i32 { native.state_mut().commit().await.map_err(status)?; } else { native.state_mut().rollback().map_err(status)?; }
-                    drop(native); tx.close(); Ok(Vec::new())
-                }
-                "xtdb.CommitTransaction" => {
-                    let tx = self.claim_transaction(&call, &action.body)?;
-                    let mut native = tx.connection.borrow().await?;
-                    let committed = native.state_mut().commit().await;
-                    let mut results = Vec::new();
-                    if let Some(last) = native.state().last_submitted() {
-                        let error_bound = match last { LastSubmittedTx::Executed(tx) => tx.error().map(outcome_error_bound).transpose()?.unwrap_or(0), _ => 0 };
-                        let await_token = native.state().effective_await_token().map_err(status)?;
-                        let bound = wire::add(error_bound, wire::add(8192, wire::mul(await_token.as_deref().map_or(0, str::len), 16)?)?)?;
-                        let _scratch = self.memory().reserve(bound).map_err(status)?;
-                        let (tx_id, time, committed, error) = match last {
-                            LastSubmittedTx::Submitted(tx) => (tx.tx_id.0, None, None, None),
-                            LastSubmittedTx::Executed(tx) => (tx.tx_key().tx_id.0, Some(ticket::timestamp(tx.tx_key().system_time)?), Some(tx.committed()), tx.error().map(outcome_error).transpose()?),
-                        };
-                        let value = serde_json::json!({ "txId": tx_id, "systemTime": time, "committed": committed, "error": error, "awaitToken": await_token });
-                        let bytes = serde_json::to_vec(&value).map_err(arrow)?;
-                        let charge = self.memory().reserve(bytes.capacity()).map_err(status)?;
-                        results.push(Ok(ActionResult { body: wire::retain(bytes, charge) }));
-                    }
-                    if let Err(error) = committed { results.push(Err(status(error))); }
-                    drop(native); tx.close(); Ok(results)
+                    let result = async {
+                        let mut native = tx.connection.borrow().await?;
+                        if end == EndTransaction::Commit {
+                            native.state_mut().commit().await.map(drop).map_err(status)
+                        } else {
+                            native.state_mut().rollback().map_err(status)
+                        }
+                    }.await;
+                    tx.close();
+                    result?;
+                    Ok(Vec::new())
                 }
                 "CreatePreparedStatement" => {
                     let request: ActionCreatePreparedStatementRequest = unpack(&action.body)?;

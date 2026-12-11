@@ -1066,30 +1066,31 @@ async fn write_transaction_rejects_queries_and_sql_transaction_control_names_the
 }
 
 #[tokio::test]
-async fn custom_commit_sends_result_with_await_token_and_durable_transaction_identity() {
-    let running = Running::start(None, FlightTransport::default()).await; let mut client = Client::connect(&running.server, None).await;
-    let tx = client.begin().await; client.update("INSERT INTO docs (_id) VALUES (1)", Some(tx.clone())).await;
-    let results = client.action("xtdb.CommitTransaction", tx).await.unwrap(); assert_eq!(results.len(), 1);
-    let value: serde_json::Value = serde_json::from_slice(&results[0].body).unwrap(); assert_eq!(value["committed"], true); assert!(value["txId"].is_i64()); assert!(value["systemTime"].is_string()); assert!(value["awaitToken"].is_string()); assert!(value["error"].is_null()); running.stop().await;
+async fn malformed_end_transaction_leaves_the_handle_available_to_commit() {
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let tx = client.begin().await;
+    client.update("INSERT INTO docs (_id) VALUES (1)", Some(tx.clone())).await;
+    for action in [0, i32::MAX] {
+        let body = ActionEndTransactionRequest { transaction_id: tx.clone(), action }.as_any().encode_to_vec();
+        let error = client.action("EndTransaction", body.into()).await.unwrap_err();
+        assert_eq!(error.code(), tonic::Code::InvalidArgument);
+    }
+    client.end(tx, true).await.unwrap();
+    let page = client.query("SELECT _id::BIGINT FROM docs").await;
+    assert_eq!(integer(&page[0], 0, 0), 1);
+    running.stop().await;
 }
 
 #[tokio::test]
-async fn custom_commit_returns_the_aborted_outcome_before_the_transaction_error() {
+async fn end_transaction_returns_a_typed_error_for_a_refused_commit() {
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let tx = client.begin().await;
     client.update("ASSERT FALSE", Some(tx.clone())).await;
-    let request = client.request(Action { r#type: "xtdb.CommitTransaction".into(), body: tx.clone() });
-    let mut stream = client.client.do_action(request).await.unwrap().into_inner();
-    let outcome = stream.message().await.unwrap().unwrap();
-    let outcome: serde_json::Value = serde_json::from_slice(&outcome.body).unwrap();
-    assert_eq!(outcome["committed"], false);
-    assert_eq!(outcome["error"]["category"], "conflict");
-    let error = stream.message().await.unwrap_err();
+    let error = client.end(tx.clone(), true).await.unwrap_err();
     assert_eq!(error.code(), tonic::Code::Aborted);
-    let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error).unwrap();
-    assert!(outcome["error"]["code"].is_string(), "{outcome}");
-    assert_eq!(outcome["error"]["message"].as_str(), anomaly.message.as_deref());
+    assert!(rtdb_wire::grpc::decode_status_anomaly(&error).is_some());
     assert_eq!(client.end(tx, false).await.unwrap_err().code(), tonic::Code::NotFound);
     running.stop().await;
 }
