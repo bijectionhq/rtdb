@@ -976,6 +976,11 @@ impl Submit {
         use crate::filter::{Column, Compare, Filter, ValidSelect};
         match (self.ops.as_slice(), self.alternative.as_ref()) {
             ([Mutation::ExternalEscrow(movement)], None) => Some(Order::Standalone(movement)),
+            ([Mutation::ExternalEscrow(movement), Mutation::Delete { table, place, id }], None)
+                if matches!(movement.request.action, Action::Release { .. }) =>
+            {
+                Some(Order::Release { movement, table, place, id })
+            }
             ([Mutation::ExternalEscrow(movement), Mutation::Put { table, row }],
                 Some(Alternative { condition: Condition::FitsBound(fit), on_false }))
                 if matches!(movement.request.action, Action::Redeem { .. })

@@ -301,6 +301,17 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         }).collect();
         predecessor.coverage = definition_coverage(view, &predecessor.definitions, submit)?;
         predecessor.read_guards(request, submit.selection_guards(), assigned, answer_replays, submit.rows())?;
+        if let (Some(at), Some(rtdb_typed::escrow::Order::Release { table, place, id, .. })) = (assigned, submit.external_escrow()) {
+            let key = rtdb_value::place::row_key(place, id);
+            if predecessor.rows.get(&(table.clone(), key.clone())).is_some_and(|rows| rows.iter().any(|row| row.valid.contains(at.0))) {
+                let table_ref = table.table_ref();
+                let iid = view.reads.entity_iid(&table_ref, &entity_id(&key))?;
+                let events = unmasked(view, &table_ref, view.reads.point(&table_ref, iid)?);
+                let event = events.iter().find(|event| matches!(event.operation, StoredOperation::Erase) || event.valid_time.contains(at))
+                    .filter(|event| matches!(event.operation, StoredOperation::Put(_))).ok_or_else(invalid_record)?;
+                predecessor.expiry_versions.insert((table.clone(), key), expiry_event_version(event));
+            }
+        }
         // The parents of every bound of a table a definition names, read whole: the judge deletes those the definition ends, and every
         // block they list, in the same commit (SHARD-v2 R59).
         let parents = predecessor.definitions.get(&rtdb_typed::bound::bounds_table().table).ok_or_else(invalid_record)?;
@@ -953,10 +964,14 @@ pub(super) fn require_vacant_unit_binding(view: &View<'_>, id: &EntityId, time: 
 fn expired_put(key: &[u8], event: &StoredEvent, at: Timestamp) -> Result<Option<ExpiredEvent>> {
     let StoredOperation::Put(stored) = &event.operation else { return Ok(None); };
     let Some(deadline) = cells::expiry(stored)?.filter(|expiry| *expiry <= at.0) else { return Ok(None); };
-    let version = rtdb_index::projection::VersionId {
-        iid: event.iid.0, system_from: event.system_from.0, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),
-    };
+    let version = expiry_event_version(event);
     Ok(Some(ExpiredEvent { key: key.to_vec(), version, deadline, group: None }))
+}
+
+fn expiry_event_version(event: &StoredEvent) -> rtdb_index::projection::VersionId {
+    rtdb_index::projection::VersionId {
+        iid: event.iid.0, system_from: event.system_from.0, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),
+    }
 }
 
 /// Authenticates a fold against the current unmasked predecessor, including the original expiry deadline.
@@ -1851,7 +1866,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
                     && escrow_matches(order, result, writes, &tx.effects, cut, principal) => {}
                 (Some(rtdb_typed::escrow::Order::Reservation { fit, .. }), None)
                     if *branch == adapter::Branch::Alternative && fit_denials.as_slice() == std::slice::from_ref(&fit.bound)
-                        && writes.iter().all(|write| fit_write(write, &fit.bound.bound_key())) => {}
+                        && writes.iter().all(|write| bound_write(write, &fit.bound.bound_key().id())) => {}
                 (None, None) if submit.names_external_escrow().is_none() => {}
                 _ => return Err(invalid_record()),
             }
@@ -2164,6 +2179,10 @@ fn escrow_matches(
     use rtdb_typed::{bound, escrow::{Action, Order, Receipt}};
     let movement = order.movement();
     let Some((adapter::Write::Put { table, row }, other)) = writes.split_last() else { return false };
+    let parent_revision = match row.columns.get("external_accounts") {
+        Some(typed::Value::Binary(bytes)) => bytes.first().copied(),
+        _ => None,
+    };
     let key = movement.bound.bound_key();
     let Some(parent) = bound::read_parent(row) else { return false };
     if *table != bound::bounds_table().table || row.key() != key.parent_key()
@@ -2177,10 +2196,10 @@ fn escrow_matches(
         Order::Standalone(movement) if matches!(movement.request.action, Action::SettleCapacity { .. }) => {
             if !other.iter().all(|write| match write {
                 adapter::Write::Put { table, row } => *table == bound::bound_blocks_table().table
-                    && fit_write(write, &key)
+                    && bound_write(write, &key.id())
                     && bound::read_block(row).is_some_and(|block| block.headroom == 0 && block.lease_until == i64::MIN)
                     && escrow_put_matches(table, row, effects, cut),
-                adapter::Write::Delete { .. } => fit_write(write, &key),
+                adapter::Write::Delete { .. } => bound_write(write, &key.id()),
                 _ => false,
             }) {
                 return false;
@@ -2195,8 +2214,42 @@ fn escrow_matches(
             let expected = rtdb_typed::judge::escrow_reservation_row(row, cut.system_time, cut.basis.version());
             if actual_table != table || actual != &expected || !actual.live_at(cut.system_time.0)
                 || !escrow_put_matches(table, actual, effects, cut)
-                || !fit_writes.iter().all(|write| fit_write(write, &fit.bound.bound_key()))
+                || !fit_writes.iter().all(|write| bound_write(write, &fit.bound.bound_key().id()))
             {
+                return false;
+            }
+            if matches!(parent_revision, Some(4..)) {
+                let Action::Redeem { reservation, .. } = movement.request.action else { return false };
+                let Some(deadline) = actual.expires else { return false };
+                let address = rtdb_typed::escrow::reservation_address(table, &actual.key());
+                if reservation != address || parent.external.reservation(movement.request.account, movement.request.generation, reservation)
+                    != Some(rtdb_typed::escrow::Reservation {
+                        address, created_at: cut.system_time.0, deadline, installation_bound: fit.bound.bound_key().id(),
+                    })
+                {
+                    return false;
+                }
+            } else if !matches!(parent_revision, Some(1..=3)) {
+                return false;
+            }
+        }
+        Order::Release { table, place, id, .. } => {
+            let Action::Release { reservation } = movement.request.action else { return false };
+            let Some(binding) = parent.external.released_reservation(movement.request.account, movement.request.generation, reservation)
+                else { return false };
+            let key = rtdb_value::place::row_key(place, id);
+            if binding.address != rtdb_typed::escrow::reservation_address(table, &key) { return false; }
+            let remaining = match other.split_first() {
+                Some((adapter::Write::Delete { table: actual, key: deleted, valid: adapter::DeleteValidTime::FromCommit }, rest))
+                    if actual == table && deleted == &key => rest,
+                None if cut.system_time.0 >= binding.deadline => &[],
+                _ => return false,
+            };
+            if !remaining.iter().all(|write| match write {
+                adapter::Write::FoldExpired { table: folded, events, .. } => folded == table && events.iter()
+                    .all(|event| event.key == key && event.deadline == binding.deadline && event.version.system_from == binding.created_at),
+                _ => bound_write(write, &binding.installation_bound),
+            }) {
                 return false;
             }
         }
@@ -2210,7 +2263,7 @@ fn escrow_matches(
         (Action::Reclaim, Receipt::Reclaimed { seal: Some(_), .. }) => issuer
             && parent.external.reclaim_receipt(movement.request.account, movement.request.generation) == Some(result),
         (Action::Reclaim, Receipt::Reclaimed { seal: None, .. }) => issuer
-            && matches!(row.columns.get("external_accounts"), Some(typed::Value::Binary(bytes)) if bytes.first() == Some(&1)),
+            && parent_revision == Some(1),
         (Action::Release { reservation }, Receipt::Released { reservation: released, .. }) => reservation == released,
         (Action::SettleCapacity { units }, Receipt::CapacitySettled { fits }) => {
             use rtdb_budget::escrow::bound::Mode;
@@ -2230,18 +2283,18 @@ fn escrow_put_matches(table: &typed::TableName, row: &typed::Row, effects: &[Eff
         if *target == table && valid.lower() == cut.system_time && valid.upper() == Timestamp::MAX && *cells == expected))
 }
 
-fn fit_write(write: &adapter::Write, fit: &rtdb_typed::bound::BoundKey) -> bool {
+fn bound_write(write: &adapter::Write, id: &[u8; 32]) -> bool {
     use rtdb_typed::bound;
     match write {
         adapter::Write::Put { table, row } if *table == bound::bounds_table().table =>
-            row.key() == fit.parent_key() && bound::read_parent_key(row).as_ref() == Some(fit)
+            row.key() == bound::parent_key_of(id) && bound::read_parent_key(row).is_some_and(|key| key.id() == *id)
                 && bound::read_parent(row).is_some_and(|parent| parent.accounts().conserved()),
         adapter::Write::Put { table, row } if *table == bound::bound_blocks_table().table =>
-            bound::block_bound(row) == Some(fit.id()) && bound::block_owner(row).is_some_and(|owner| row.key() == fit.block_key(owner))
+            bound::block_bound(row) == Some(*id) && bound::block_owner(row).is_some_and(|owner| row.key() == bound::block_key_of(id, owner))
                 && bound::read_block(row).is_some(),
         adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::FromCommit }
             if *table == bound::bound_blocks_table().table =>
-            bound::block_owner_of_key(key).is_some_and(|owner| *key == fit.block_key(owner)),
+            bound::block_owner_of_key(key).is_some_and(|owner| *key == bound::block_key_of(id, owner)),
         _ => false,
     }
 }

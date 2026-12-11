@@ -140,6 +140,12 @@ Explicit reclaim, replacement issuance, and native bound settlement share this s
 Retrying reclaim for the sealed generation retrieves its original amount and digest with no second refund.
 A hosted escrow movement can retire released charge records once the generation can no longer debit and the release is older than the witnessed Submit receipt floor.
 The parent retains outstanding charges and the account generation watermark.
+With `typed.external-escrow-linked-reservation`, the reservation put must expire and the redemption ID is SHA-256 over `rtdb.escrow/reservation/v1\0`, the big-endian u64 table-name length, the UTF-8 qualified table name, and the typed storage key.
+The charge binds the exact installed row's creation time, expiry and installation bound.
+An authorized linked release supplies a Delete at the same address.
+The judge can settle a row that was already removed once its bound expiry is reached.
+A different row at that address cannot stand in for the charged version.
+The released charge continues blocking a new redemption of that address through its deadline.
 An issuing principal must clear the declared bound group and name itself as the account issuer.
 The recipient redeems as its authenticated RTDB principal and can release its own reservations after tenure loss.
 The issuer receives the number of unspent units returned in `Applied.escrow`, including on a retained retry.

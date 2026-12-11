@@ -46,6 +46,22 @@ pub struct ReclaimSeal {
     pub reservations: Identity,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Reservation {
+    pub address: Identity,
+    pub created_at: i64,
+    pub deadline: i64,
+    pub installation_bound: Identity,
+}
+
+/// Evidence from the ordered row judge, never an address or deadline trusted from the movement alone.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReservationEffect {
+    Standalone,
+    Create(Reservation),
+    End { address: Identity, stored: Option<Reservation> },
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Refusal {
     Unauthorized,
@@ -70,6 +86,7 @@ struct Charge {
     holder: Identity,
     units: u64,
     state: ChargeState,
+    reservation: Option<Reservation>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -105,7 +122,7 @@ impl Sealed {
 impl Account {
     fn seal(&mut self, id: AccountId) -> Sealed {
         let returned = self.lease.take().map_or(0, |lease| lease.remaining);
-        let mut reservations = Sha256::new_with_prefix(b"rtdb.escrow/reclaim/v1\0");
+        let mut reservations = Sha256::new_with_prefix(b"rtdb.escrow/reclaim/v2\0");
         reservations.update(id.issuer);
         reservations.update(id.account);
         reservations.update(self.generation.to_be_bytes());
@@ -114,6 +131,16 @@ impl Account {
                 reservations.update(reservation);
                 reservations.update(charge.holder);
                 reservations.update(charge.units.to_be_bytes());
+                match charge.reservation {
+                    Some(binding) => {
+                        reservations.update([1]);
+                        reservations.update(binding.address);
+                        reservations.update(binding.created_at.to_be_bytes());
+                        reservations.update(binding.deadline.to_be_bytes());
+                        reservations.update(binding.installation_bound);
+                    }
+                    None => reservations.update([0]),
+                }
             }
         }
         let sealed = Sealed { returned, reservations: reservations.finalize().into() };
@@ -147,6 +174,16 @@ impl Accounts {
         Some(self.0.get(&id)?.sealed.get(&generation)?.receipt(generation))
     }
 
+    pub fn reservation(&self, id: AccountId, generation: u64, reservation: Identity) -> Option<Reservation> {
+        let charge = self.0.get(&id)?.charges.get(&reservation)?;
+        (charge.generation == generation && charge.state == ChargeState::Held).then_some(charge.reservation).flatten()
+    }
+
+    pub fn released_reservation(&self, id: AccountId, generation: u64, reservation: Identity) -> Option<Reservation> {
+        let charge = self.0.get(&id)?.charges.get(&reservation)?;
+        (charge.generation == generation && charge.state != ChargeState::Held).then_some(charge.reservation).flatten()
+    }
+
     /// A released charge can be forgotten only after its retry horizon and once its generation can no longer debit.
     pub fn retire_released(&mut self, now: i64, retry_floor: i64) {
         for account in self.0.values_mut() {
@@ -158,14 +195,15 @@ impl Accounts {
                         charge.state = ChargeState::Released { at: now };
                         true
                     }
-                    ChargeState::Released { at } => at >= retry_floor || live_generation == Some(charge.generation),
+                    ChargeState::Released { at } => at >= retry_floor || live_generation == Some(charge.generation)
+                        || charge.reservation.is_some_and(|binding| now < binding.deadline),
                 }
             });
         }
     }
 
     pub fn encode(&self) -> Vec<u8> {
-        let mut bytes = vec![3];
+        let mut bytes = vec![4];
         for (id, account) in &self.0 {
             bytes.extend(id.issuer);
             bytes.extend(id.account);
@@ -195,6 +233,16 @@ impl Accounts {
                         bytes.extend(at.to_be_bytes());
                     }
                 }
+                match charge.reservation {
+                    Some(binding) => {
+                        bytes.push(1);
+                        bytes.extend(binding.address);
+                        bytes.extend(binding.created_at.to_be_bytes());
+                        bytes.extend(binding.deadline.to_be_bytes());
+                        bytes.extend(binding.installation_bound);
+                    }
+                    None => bytes.push(0),
+                }
             }
             bytes.extend((account.sealed.len() as u64).to_be_bytes());
             for (generation, sealed) in &account.sealed {
@@ -213,7 +261,7 @@ impl Accounts {
             Some(*field)
         }
 
-        let [version @ (1..=3)] = take::<1>(&mut bytes)? else { return None };
+        let [version @ (1..=4)] = take::<1>(&mut bytes)? else { return None };
         let mut accounts = BTreeMap::new();
         while !bytes.is_empty() {
             let id = AccountId { issuer: take(&mut bytes)?, account: take(&mut bytes)? };
@@ -242,7 +290,23 @@ impl Accounts {
                     [2] if version >= 3 => ChargeState::Released { at: i64::from_be_bytes(take(&mut bytes)?) },
                     _ => return None,
                 };
-                if generation == 0 || units == 0 || charges.insert(id, Charge { generation, holder, units, state }).is_some() {
+                let reservation = if version >= 4 {
+                    match take(&mut bytes)? {
+                        [0] => None,
+                        [1] => {
+                            let address = take(&mut bytes)?;
+                            let created_at = i64::from_be_bytes(take(&mut bytes)?);
+                            let deadline = i64::from_be_bytes(take(&mut bytes)?);
+                            let installation_bound = take(&mut bytes)?;
+                            if deadline <= created_at { return None; }
+                            Some(Reservation { address, created_at, deadline, installation_bound })
+                        }
+                        _ => return None,
+                    }
+                } else {
+                    None
+                };
+                if generation == 0 || units == 0 || charges.insert(id, Charge { generation, holder, units, state, reservation }).is_some() {
                     return None;
                 }
             }
@@ -273,7 +337,7 @@ impl Accounts {
 impl BoundRow {
     /// Applies a movement after the caller has authenticated its principal at the ordered predecessor.
     pub fn move_external(
-        &mut self, principal: Identity, incarnation: Identity, request: Request, now: i64,
+        &mut self, principal: Identity, incarnation: Identity, request: Request, now: i64, effect: ReservationEffect,
     ) -> Result<Receipt, Refusal> {
         let Request { account: id, generation, action } = request;
         let issuer = principal == id.issuer;
@@ -310,6 +374,11 @@ impl BoundRow {
             account.lease = Some(Lease { holder, incarnation, expires, lent_under: self.max, remaining: units });
             return Ok(Receipt::Issued { units, expires });
         }
+        if let ReservationEffect::Create(binding) = effect
+            && self.external.0.values().any(|account| account.charges.contains_key(&binding.address))
+        {
+            return Err(Refusal::Invalid);
+        }
         let account = self.external.0.get_mut(&id).ok_or(Refusal::Fenced)?;
         match action {
             Action::Redeem { reservation, units } => {
@@ -328,8 +397,16 @@ impl BoundRow {
                 if units > lease.remaining {
                     return Err(Refusal::LeaseUnavailable);
                 }
+                let binding = match effect {
+                    ReservationEffect::Standalone => None,
+                    ReservationEffect::Create(binding) if binding.address == reservation
+                        && binding.created_at == now && binding.deadline > now => Some(binding),
+                    _ => return Err(Refusal::Invalid),
+                };
                 lease.remaining -= units;
-                account.charges.insert(reservation, Charge { generation, holder: principal, units, state: ChargeState::Held });
+                account.charges.insert(reservation, Charge {
+                    generation, holder: principal, units, state: ChargeState::Held, reservation: binding,
+                });
                 Ok(Receipt::Redeemed { reservation, units })
             }
             Action::Reclaim => {
@@ -351,6 +428,15 @@ impl BoundRow {
                     .ok_or(Refusal::Fenced)?;
                 if !issuer && charge.holder != principal {
                     return Err(Refusal::Unauthorized);
+                }
+                match (charge.reservation, effect) {
+                    (None, ReservationEffect::Standalone) => {}
+                    (Some(binding), ReservationEffect::End { address, stored }) if address == binding.address
+                        && match stored {
+                            Some(stored) => stored == binding,
+                            None => now >= binding.deadline,
+                        } => {}
+                    _ => return Err(Refusal::Invalid),
                 }
                 let returned = match charge.state {
                     ChargeState::Held => {
@@ -388,28 +474,28 @@ mod tests {
         let mut parent = BoundRow::new(100);
         let issue = Action::Issue { holder: HOLDER, units: 70 };
         let redeem = Action::Redeem { reservation: [5; 32], units: 30 };
-        assert_eq!(parent.move_external(ISSUER, INCARNATION, request(1, issue), 0),
+        assert_eq!(parent.move_external(ISSUER, INCARNATION, request(1, issue), 0, ReservationEffect::Standalone),
             Ok(Receipt::Issued { units: 70, expires: LEASE_MICROS }));
-        assert_eq!(parent.move_external([7; 32], INCARNATION, request(1, redeem), 1), Err(Refusal::Unauthorized));
-        assert_eq!(parent.move_external(HOLDER, [8; 32], request(1, redeem), 1), Err(Refusal::Fenced));
-        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, redeem), 1),
+        assert_eq!(parent.move_external([7; 32], INCARNATION, request(1, redeem), 1, ReservationEffect::Standalone), Err(Refusal::Unauthorized));
+        assert_eq!(parent.move_external(HOLDER, [8; 32], request(1, redeem), 1, ReservationEffect::Standalone), Err(Refusal::Fenced));
+        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, redeem), 1, ReservationEffect::Standalone),
             Ok(Receipt::Redeemed { reservation: [5; 32], units: 30 }));
-        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, redeem), 1), Err(Refusal::Invalid));
-        let reclaim = parent.move_external(ISSUER, INCARNATION, request(1, Action::Reclaim), 2).unwrap();
+        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, redeem), 1, ReservationEffect::Standalone), Err(Refusal::Invalid));
+        let reclaim = parent.move_external(ISSUER, INCARNATION, request(1, Action::Reclaim), 2, ReservationEffect::Standalone).unwrap();
         assert!(matches!(reclaim, Receipt::Reclaimed { returned: 40, seal: Some(ReclaimSeal { generation: 1, .. }) }));
-        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, redeem), 2), Err(Refusal::Fenced));
-        assert_eq!(parent.move_external(ISSUER, INCARNATION, request(1, issue), 2), Err(Refusal::Fenced));
+        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, redeem), 2, ReservationEffect::Standalone), Err(Refusal::Fenced));
+        assert_eq!(parent.move_external(ISSUER, INCARNATION, request(1, issue), 2, ReservationEffect::Standalone), Err(Refusal::Fenced));
         assert_eq!((parent.free, parent.external.granted()), (70, 30));
         assert!(parent.accounts().conserved());
         assert_eq!(Accounts::decode(&parent.external.encode()), Some(parent.external.clone()));
-        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, Action::Release { reservation: [5; 32] }), 3),
+        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, Action::Release { reservation: [5; 32] }), 3, ReservationEffect::Standalone),
             Ok(Receipt::Released { reservation: [5; 32], returned: 30 }));
         assert_eq!((parent.free, parent.external.granted()), (100, 0));
-        assert_eq!(parent.move_external(ISSUER, INCARNATION, request(2, issue), 4),
+        assert_eq!(parent.move_external(ISSUER, INCARNATION, request(2, issue), 4, ReservationEffect::Standalone),
             Ok(Receipt::Issued { units: 70, expires: 4 + LEASE_MICROS }));
         parent.external = Accounts::decode(&parent.external.encode()).unwrap();
-        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, Action::Reclaim), 5), Err(Refusal::Unauthorized));
-        assert_eq!(parent.move_external(ISSUER, INCARNATION, request(1, Action::Reclaim), 5), Ok(reclaim));
+        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, Action::Reclaim), 5, ReservationEffect::Standalone), Err(Refusal::Unauthorized));
+        assert_eq!(parent.move_external(ISSUER, INCARNATION, request(1, Action::Reclaim), 5, ReservationEffect::Standalone), Ok(reclaim));
         assert_eq!((parent.free, parent.external.granted()), (30, 70));
         assert!(parent.accounts().conserved());
     }
@@ -417,12 +503,12 @@ mod tests {
     #[test]
     fn closing_lending_fences_external_headroom_and_preserves_a_redeemed_reservation() {
         let mut parent = BoundRow::new(10);
-        parent.move_external(ISSUER, INCARNATION, request(1, Action::Issue { holder: HOLDER, units: 10 }), 0).unwrap();
-        parent.move_external(HOLDER, INCARNATION, request(1, Action::Redeem { reservation: [5; 32], units: 7 }), 1).unwrap();
+        parent.move_external(ISSUER, INCARNATION, request(1, Action::Issue { holder: HOLDER, units: 10 }), 0, ReservationEffect::Standalone).unwrap();
+        parent.move_external(HOLDER, INCARNATION, request(1, Action::Redeem { reservation: [5; 32], units: 7 }), 1, ReservationEffect::Standalone).unwrap();
         parent.enter_exact(&mut BTreeMap::new()).unwrap();
         assert_eq!((parent.mode, parent.free, parent.external.granted()), (Mode::Exact, 3, 7));
         assert!(parent.accounts().conserved());
-        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, Action::Redeem { reservation: [6; 32], units: 1 }), 2),
+        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, Action::Redeem { reservation: [6; 32], units: 1 }), 2, ReservationEffect::Standalone),
             Err(Refusal::Fenced));
     }
 
@@ -432,27 +518,52 @@ mod tests {
         let issue = Action::Issue { holder: HOLDER, units: 7 };
         let released = [5; 32];
         let held = [6; 32];
-        parent.move_external(ISSUER, INCARNATION, request(1, issue), 0).unwrap();
+        parent.move_external(ISSUER, INCARNATION, request(1, issue), 0, ReservationEffect::Standalone).unwrap();
         for reservation in [released, held] {
-            parent.move_external(HOLDER, INCARNATION, request(1, Action::Redeem { reservation, units: 2 }), 1).unwrap();
+            parent.move_external(HOLDER, INCARNATION, request(1, Action::Redeem { reservation, units: 2 }), 1, ReservationEffect::Standalone).unwrap();
         }
         let release = Action::Release { reservation: released };
-        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, release), 2),
+        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, release), 2, ReservationEffect::Standalone),
             Ok(Receipt::Released { reservation: released, returned: 2 }));
         parent.external = Accounts::decode(&parent.external.encode()).unwrap();
 
         parent.external.retire_released(5, 3);
-        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, release), 5),
+        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, release), 5, ReservationEffect::Standalone),
             Ok(Receipt::Released { reservation: released, returned: 0 }));
-        parent.move_external(ISSUER, INCARNATION, request(1, Action::Reclaim), 6).unwrap();
+        parent.move_external(ISSUER, INCARNATION, request(1, Action::Reclaim), 6, ReservationEffect::Standalone).unwrap();
         parent.external.retire_released(7, 2);
-        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, release), 7),
+        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, release), 7, ReservationEffect::Standalone),
             Ok(Receipt::Released { reservation: released, returned: 0 }));
         parent.external.retire_released(8, 3);
-        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, release), 8), Err(Refusal::Fenced));
+        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, release), 8, ReservationEffect::Standalone), Err(Refusal::Fenced));
         assert_eq!(parent.external.spent(), 2);
-        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, Action::Redeem { reservation: released, units: 2 }), 8),
+        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, Action::Redeem { reservation: released, units: 2 }), 8, ReservationEffect::Standalone),
             Err(Refusal::Fenced));
+        assert!(parent.accounts().conserved());
+    }
+
+    #[test]
+    fn sealed_charge_requires_the_exact_reservation_or_its_deadline() {
+        let mut parent = BoundRow::new(10);
+        let address = [5; 32];
+        let reservation = Reservation { address, created_at: 1, deadline: 20, installation_bound: [7; 32] };
+        parent.move_external(ISSUER, INCARNATION, request(1, Action::Issue { holder: HOLDER, units: 7 }), 0,
+            ReservationEffect::Standalone).unwrap();
+        parent.move_external(HOLDER, INCARNATION, request(1, Action::Redeem { reservation: address, units: 2 }), 1,
+            ReservationEffect::Create(reservation)).unwrap();
+        parent.move_external(ISSUER, INCARNATION, request(1, Action::Reclaim), 2, ReservationEffect::Standalone).unwrap();
+        parent.external = Accounts::decode(&parent.external.encode()).unwrap();
+
+        let release = request(1, Action::Release { reservation: address });
+        let absent = ReservationEffect::End { address, stored: None };
+        assert_eq!(parent.move_external(ISSUER, INCARNATION, release, 19, absent), Err(Refusal::Invalid));
+        let different = ReservationEffect::End { address, stored: Some(Reservation { created_at: 3, ..reservation }) };
+        assert_eq!(parent.move_external(ISSUER, INCARNATION, release, 19, different), Err(Refusal::Invalid));
+        assert_eq!((parent.free, parent.external.spent()), (8, 2));
+        assert_eq!(parent.move_external(ISSUER, INCARNATION, release, 20, absent),
+            Ok(Receipt::Released { reservation: address, returned: 2 }));
+        assert_eq!(parent.move_external(ISSUER, INCARNATION, release, 20, absent),
+            Ok(Receipt::Released { reservation: address, returned: 0 }));
         assert!(parent.accounts().conserved());
     }
 
@@ -460,13 +571,13 @@ mod tests {
     fn a_native_reclaim_can_spend_revoked_credit_but_cannot_reclaim_a_reservation() {
         use super::super::bound::{BlockRow, Judged, OnFull, judge};
         let mut parent = BoundRow::new(10);
-        parent.move_external(ISSUER, INCARNATION, request(1, Action::Issue { holder: HOLDER, units: 8 }), 0).unwrap();
-        parent.move_external(HOLDER, INCARNATION, request(1, Action::Redeem { reservation: [5; 32], units: 2 }), 1).unwrap();
+        parent.move_external(ISSUER, INCARNATION, request(1, Action::Issue { holder: HOLDER, units: 8 }), 0, ReservationEffect::Standalone).unwrap();
+        parent.move_external(HOLDER, INCARNATION, request(1, Action::Redeem { reservation: [5; 32], units: 2 }), 1, ReservationEffect::Standalone).unwrap();
         let Judged::Borrowed { bound: mut parent, block } =
             judge(0, BlockRow::default(), 7, 10, 2, Some(&parent), None, OnFull::Refuse)
             else { panic!("the native charge fits once unspent credit is returned") };
         assert_eq!((parent.free, block.spent, parent.external.granted()), (1, 7, 2));
-        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, Action::Redeem { reservation: [7; 32], units: 1 }), 2),
+        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, Action::Redeem { reservation: [7; 32], units: 1 }), 2, ReservationEffect::Standalone),
             Err(Refusal::Fenced));
         assert!(parent.accounts().conserved());
     }

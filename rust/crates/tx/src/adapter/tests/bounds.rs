@@ -757,9 +757,9 @@ fn an_external_reclaim_receipt_survives_the_ordered_frame_and_fences_only_unspen
 #[test]
 fn external_redemption_and_installation_fit_share_the_create_once_decision() {
     use rtdb_typed::{
-        escrow::{AccountId, Action, Movement, Receipt, Request},
+        escrow::{AccountId, Action, Movement, Receipt, Request, reservation_address},
         filter::{Column, Compare, Filter, Predicate, ValidSelect},
-        submit::Guard,
+        submit::{Guard, Instant},
     };
 
     let role = TableName::new("app", "roles").unwrap();
@@ -775,24 +775,31 @@ fn external_redemption_and_installation_fit_share_the_create_once_decision() {
     });
     let setup = |max| {
         let mut predecessor = view(max, "", &[]);
+        predecessor.definitions.get_mut(&seats()).unwrap().def.expires = true;
         predecessor.definitions.insert(role.clone(), Defined::fresh(role_def.clone()));
         let BatchOutcome::Writes { writes, .. } = outcome(&predecessor, &submit(vec![movement(Action::Issue { holder, units: 7 })]))
             else { panic!("issued") };
         with_parent(&mut predecessor, &role_bound.bound_key(), &moved(&writes).0.unwrap());
         predecessor
     };
-    let order = |id: &[u8]| Submit {
-        guards: vec![Guard::Absent { predicate: Predicate {
-            table: seats(), places: BTreeSet::from([b"home".to_vec()]), families: BTreeSet::new(),
-            valid: ValidSelect::All, filter: Some(Filter::Compare {
-                column: Column::Id, op: Compare::Eq, value: Value::Id(id.to_vec()),
+    let order = |id: &[u8]| {
+        let reservation = reservation_address(&seats(), &rtdb_value::place::row_key(b"home", id));
+        let mut put = put_seat(id, 1);
+        let Mutation::Put { row, .. } = &mut put else { unreachable!() };
+        row.expires = Some(Instant::At(NOW + 100));
+        Submit {
+            guards: vec![Guard::Absent { predicate: Predicate {
+                table: seats(), places: BTreeSet::from([b"home".to_vec()]), families: BTreeSet::new(),
+                valid: ValidSelect::All, filter: Some(Filter::Compare {
+                    column: Column::Id, op: Compare::Eq, value: Value::Id(id.to_vec()),
+                }),
+            } }],
+            alternative: Some(Alternative {
+                condition: Condition::FitsBound(FitCondition { bound: installation.clone(), additional_bounds: Vec::new() }),
+                on_false: Vec::new(),
             }),
-        } }],
-        alternative: Some(Alternative {
-            condition: Condition::FitsBound(FitCondition { bound: installation.clone(), additional_bounds: Vec::new() }),
-            on_false: Vec::new(),
-        }),
-        ..submit(vec![movement(Action::Redeem { reservation: [5; 32], units: 2 }), put_seat(id, 1)])
+            ..submit(vec![movement(Action::Redeem { reservation, units: 2 }), put])
+        }
     };
     let judge = |view: &View, request: &Submit| {
         let visibility = DecisionVisibility::unrestricted().with_reader_scope_token(Some(CLEARED));
@@ -801,18 +808,41 @@ fn external_redemption_and_installation_fit_share_the_create_once_decision() {
             super::super::fingerprint, |_| Ok(at))
     };
     let request = order(b"attempt");
+    let reservation = reservation_address(&seats(), &rtdb_value::place::row_key(b"home", b"attempt"));
     for (max, expected, booked) in [(1, Branch::Primary, true), (0, Branch::Alternative, false)] {
         let Resolution::Append(batch) = judge(&setup(max), &request).unwrap() else { panic!("recorded decision") };
         let frame = crate::adapter::SubmitFrame::from_batch(batch);
         let frame = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();
         let BatchOutcome::Writes { branch, writes, fit_denials, .. } = frame.outcome() else { panic!("writes") };
         assert_eq!(*branch, expected);
-        assert_eq!(frame.escrow(), booked.then_some(Receipt::Redeemed { reservation: [5; 32], units: 2 }));
+        assert_eq!(frame.escrow(), booked.then_some(Receipt::Redeemed { reservation, units: 2 }));
         assert_eq!(writes.iter().any(|write| matches!(write, Write::Put { table, row } if *table == seats() && row.id == b"attempt")), booked);
         assert_eq!(writes.iter().any(|write| matches!(write, Write::Put { table, row }
             if *table == bound::bounds_table().table && row.key() == role_bound.bound_key().parent_key())), booked);
         assert_eq!(fit_denials.as_slice(), if booked { &[][..] } else { std::slice::from_ref(&installation) });
     }
+
+    let mut held = setup(1);
+    let Resolution::Append(batch) = judge(&held, &request).unwrap() else { panic!("booked reservation") };
+    let BatchOutcome::Writes { writes, .. } = batch.into_outcome() else { panic!("reserved rows") };
+    for write in writes {
+        let Write::Put { table, row } = write else { panic!("initial acquisition puts only") };
+        if table == seats() {
+            held.expiry_versions.insert((table.clone(), row.key()), rtdb_index::projection::VersionId {
+                iid: [1; 16], system_from: NOW, version: 6, ordinal: 1,
+            });
+        }
+        held.rows.insert((table, row.key()), vec![row]);
+    }
+    let release = movement(Action::Release { reservation });
+    assert_eq!(judge(&held, &submit(vec![release.clone()])), Err(Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Invalid)));
+    let end = submit(vec![release, delete_seat(b"attempt")]);
+    let Resolution::Append(batch) = judge(&held, &end).unwrap() else { panic!("ordered release") };
+    assert_eq!(batch.escrow(), Some(Receipt::Released { reservation, returned: 2 }));
+    assert!(matches!(batch.outcome(), BatchOutcome::Writes { writes, .. } if writes.iter()
+        .any(|write| matches!(write, Write::Delete { table, .. } if *table == seats()))));
+    held.expiry_versions.values_mut().next().unwrap().system_from += 1;
+    assert_eq!(judge(&held, &end), Err(Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Invalid)));
 
     let mut occupied = setup(1);
     let existing = seat(b"attempt", 1);

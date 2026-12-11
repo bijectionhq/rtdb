@@ -38,6 +38,7 @@ struct View {
     owners: BTreeMap<Vec<u8>, u64>,
     /// Bound rows (by storage key) this view has not read: the judge asks for them (SHARD-v2 R59).
     bounds_unread: BTreeSet<Vec<u8>>,
+    expiry_versions: BTreeMap<(TableName, Vec<u8>), rtdb_index::projection::VersionId>,
     bound_sections: BTreeMap<rtdb_index::section::SectionKey, rtdb_index::total::clearance::ClearanceSection>,
     bindings: BTreeMap<Vec<u8>, rtdb_typed::erase::binding::BindingEvidence>,
 }
@@ -80,8 +81,8 @@ impl Predecessor for View {
         Ok(Cow::Borrowed(self.rows.get(&(table.clone(), id.to_vec())).map_or(&[], Vec::as_slice)))
     }
 
-    fn expiry_version(&self, _: &TableName, _: &[u8], _: i64) -> Result<rtdb_index::projection::VersionId, Refusal> {
-        Err(Refusal::EvidenceUnavailable)
+    fn expiry_version(&self, table: &TableName, key: &[u8], _: i64) -> Result<rtdb_index::projection::VersionId, Refusal> {
+        self.expiry_versions.get(&(table.clone(), key.to_vec())).copied().ok_or(Refusal::EvidenceUnavailable)
     }
     fn unique_holders(&self, _: &rtdb_typed::submit::UniqueRead) -> Result<u64, Refusal> { Err(Refusal::EvidenceUnavailable) }
 

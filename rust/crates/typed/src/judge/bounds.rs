@@ -38,6 +38,7 @@ use rtdb_budget::escrow::bound::{self as ledger, BlockRow, Borrowed, BoundRow, J
 use super::{AtCommit, Overlay};
 use crate::{
     bound::{self, BoundKey},
+    escrow::{Reservation, ReservationEffect, reservation_address},
     model::{IndexKind, Row, TableDef, TableName, TotalBound, Value},
     submit::{BoundContributors, BoundCrossing, BoundGroup, Capacity, FitCondition, DeleteValidTime, Lineage, Predecessor, Refusal, SystemOrigin, Write},
 };
@@ -770,7 +771,7 @@ fn refusal(unread: Unread) -> Refusal {
 
 pub(super) fn require_reservation_fit<V: Predecessor>(
     view: &AtCommit<'_, V>, movement: &crate::escrow::Movement, fit: &BoundGroup, def: &TableDef, row: &Row,
-) -> Result<(), Refusal> {
+) -> Result<ReservationEffect, Refusal> {
     let invalid = || Refusal::InvalidMutation { mutation: 1 };
     if def.valid_time || view.stored_row(&def.table, &row.key())?.is_some() {
         return Err(invalid());
@@ -787,11 +788,36 @@ pub(super) fn require_reservation_fit<V: Predecessor>(
         contributes |= key == expected && units > 0;
     }
     if !contributes { return Err(invalid()); }
-    Ok(())
+    let deadline = row.expires.filter(|deadline| *deadline > view.time).ok_or_else(invalid)?;
+    Ok(ReservationEffect::Create(Reservation {
+        address: reservation_address(&def.table, &row.key()), created_at: view.time, deadline,
+        installation_bound: expected.id(),
+    }))
+}
+
+pub(super) fn reservation_end<V: Predecessor>(
+    view: &AtCommit<'_, V>, table: &TableName, key: &[u8],
+) -> Result<ReservationEffect, Refusal> {
+    let invalid = || Refusal::InvalidMutation { mutation: 1 };
+    let defined = view.definition(table)?.ok_or_else(invalid)?;
+    if defined.def.valid_time { return Err(invalid()); }
+    let address = reservation_address(table, key);
+    let Some(row) = view.stored_row(table, key)? else {
+        return Ok(ReservationEffect::End { address, stored: None });
+    };
+    view.require_visible(table, &row)?;
+    let mut bounds = bound::bounded(&defined.def).filter(|(_, total)| quantity(total, &row) != 0);
+    let (index, total) = bounds.next().ok_or_else(invalid)?;
+    if bounds.next().is_some() { return Err(invalid()); }
+    let deadline = row.expires.ok_or_else(invalid)?;
+    let created_at = view.view.expiry_version(table, key, view.time)?.system_from;
+    Ok(ReservationEffect::End { address, stored: Some(Reservation {
+        address, created_at, deadline, installation_bound: BoundKey::of(table, index, total, &row).id(),
+    }) })
 }
 
 pub(super) fn external<V: Predecessor>(
-    view: &AtCommit<'_, V>, principal: [u8; 32], movement: &crate::escrow::Movement,
+    view: &AtCommit<'_, V>, principal: [u8; 32], movement: &crate::escrow::Movement, effect: ReservationEffect,
 ) -> Result<(Vec<Write>, crate::escrow::Receipt), Refusal> {
     use crate::escrow::{Action, Receipt, Refusal as Denied};
     let key = movement.bound.bound_key();
@@ -830,7 +856,7 @@ pub(super) fn external<V: Predecessor>(
         }
         _ => {
             let incarnation = view.view.escrow_incarnation().ok_or(Refusal::EvidenceUnavailable)?;
-            let receipt = parent.move_external(principal, incarnation, movement.request, view.time).map_err(Refusal::ExternalEscrow)?;
+            let receipt = parent.move_external(principal, incarnation, movement.request, view.time, effect).map_err(Refusal::ExternalEscrow)?;
             (Vec::new(), receipt)
         }
     };

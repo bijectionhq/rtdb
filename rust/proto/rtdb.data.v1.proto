@@ -1148,6 +1148,9 @@ message Mutation {
     // With typed.external-escrow-reservation, a redeem followed by a Put can
     // share one primary arm. Submit a point Absent guard on that row and a
     // FitsBound condition naming the installation bound with an empty false arm.
+    // With typed.external-escrow-linked-reservation the put has an exclusive
+    // expiry and redeem.reservation is the digest of its canonical address.
+    // A linked release is followed by a Delete of that address in the same arm.
     EscrowTenure escrow_tenure = 19;
     SetGlobal set_global = 20;
     // Assert a guard at the ordered predecessor only if this arm is selected.

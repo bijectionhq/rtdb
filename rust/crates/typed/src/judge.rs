@@ -1069,7 +1069,11 @@ fn materialize<'v, V: Predecessor>(
                 if *table == crate::erase::binding::table() { return Err(Refusal::InvalidMutation { mutation }); }
                 let def = overlay.defined(table)?;
                 let key = row_key(place, id);
-                if overlay.row(table, &key)?.is_some() {
+                if matches!(submit.external_escrow(), Some(crate::escrow::Order::Release { .. })) {
+                    if overlay.stored(table, &key)?.is_some() {
+                        emitted.push(Write::Delete { table: table.clone(), key, valid: DeleteValidTime::FromCommit });
+                    }
+                } else if overlay.row(table, &key)?.is_some() {
                     let valid = if def.valid_time { DeleteValidTime::FromCommit } else { DeleteValidTime::All };
                     emitted.push(Write::Delete { table: table.clone(), key, valid });
                 }
@@ -1544,12 +1548,19 @@ impl SubmitJudge {
             return Ok(Resolution::Validated { head, branch });
         }
         let identity = BatchIdentity { fingerprint: &fingerprint, time, position };
-        if let Some(crate::escrow::Order::Reservation { movement, table, row, fit }) = &escrow_order {
-            let defined = judged.definition(table)?.ok_or_else(|| Refusal::UnknownTable { table: (*table).clone() })?;
-            let row = identity.row(&defined.def, row, 1)?;
-            bounds::require_reservation_fit(&judged, movement, &fit.bound, &defined.def, &row)?;
-        }
-        let movement = escrow_order.map(|order| bounds::external(&judged, principal, order.movement())).transpose()?;
+        use crate::escrow::{Order, ReservationEffect};
+        let movement = escrow_order.map(|order| {
+            let effect = match &order {
+                Order::Reservation { movement, table, row, fit } => {
+                    let defined = judged.definition(table)?.ok_or_else(|| Refusal::UnknownTable { table: (*table).clone() })?;
+                    let row = identity.row(&defined.def, row, 1)?;
+                    bounds::require_reservation_fit(&judged, movement, &fit.bound, &defined.def, &row)?
+                }
+                Order::Release { table, place, id, .. } => bounds::reservation_end(&judged, table, &row_key(place, id))?,
+                Order::Standalone(_) => ReservationEffect::Standalone,
+            };
+            bounds::external(&judged, principal, order.movement(), effect)
+        }).transpose()?;
         let mut reclaims = bounds::Reclaims::default();
         let mut outcome = judge_arm(&judged, submit, branch, writes, ops, identity, &mut reclaims)?;
         require_arm_observations(&judged, head, submit, &outcome)?;

@@ -83,7 +83,7 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "expiry evidence contains the predecessor version ordinal and its elapsed deadline": "(?s)fn expired_put.*?cells::expiry\\(stored\\)\\?\\.filter\\(\\|expiry\\| \\*expiry <= at\\.0\\).*?ordinal: event\\.header\\(\\)\\.ordinal\\(\\).*?ExpiredEvent \\{ key: key\\.to_vec\\(\\), version, deadline, group: None \\}"
+        "expiry evidence contains the predecessor version ordinal and its elapsed deadline": "(?s)fn expired_put.*?cells::expiry\\(stored\\)\\?\\.filter\\(\\|expiry\\| \\*expiry <= at\\.0\\).*?let version = expiry_event_version\\(event\\);\\s*Ok\\(Some\\(ExpiredEvent \\{ key: key\\.to_vec\\(\\), version, deadline, group: None \\}\\)\\).*?fn expiry_event_version\\(event: &StoredEvent\\).*?iid: event\\.iid\\.0, system_from: event\\.system_from\\.0, version: event\\.header\\(\\)\\.version\\(\\)\\.transaction_version\\(\\)\\.0, ordinal: event\\.header\\(\\)\\.ordinal\\(\\)"
       }
     },
     {
