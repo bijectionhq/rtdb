@@ -332,6 +332,14 @@ pub(super) async fn judge_witnessed(
     let evidence = witnessed.iter().map(|(sealed, witness)| (*sealed, *witness))
         .chain(answered.iter().map(|(sealed, answer)| (*sealed, answer.witness())));
     for (sealed, witness) in evidence {
+        // R77: a place census's premise is judged over every owner's postings, kept by cell custody and merged per place at the
+        // pin, under the deciding writer's family mask; never owner by owner.
+        if let Some(premise) = witness.footprint().place_census_premise() {
+            let family = Arc::clone(head.snapshot().lineage_erasures());
+            let judgment = crate::census::judge_placed_census(&heads, &placement, buffers, witness, premise, scope, &family, before).await?;
+            judged = judged.with_owner_judgment(sealed.to_vec(), judgment);
+            continue;
+        }
         let mut parts = Vec::with_capacity(heads.len());
         let mut unreadable = false;
         for (shard, owner_head) in &heads {

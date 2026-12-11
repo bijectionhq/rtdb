@@ -1167,3 +1167,91 @@ async fn a_sharded_inherited_mask_corrects_df_and_length_at_whole_and_split_plac
     let bystander = fold(&home, ShardId::HOME);
     assert!(bystander.meta.text_epochs(&key, b"home").is_some(), "an owner of none of the rows keeps what it holds");
 }
+
+// ---- R77 at N > 1: the place census of a placed database certifies every owner and merges occupancy by cell custody ----
+
+/// R77, SHARD-v2 R57 §4: a placed census pins every owner of the database and certifies that their cells tile the whole cell
+/// space at the cut; the owners' retained postings, each kept to the cells it holds there, are read together, so a place is
+/// listed once. An inventory an owner is missing from is refused incomplete, never answered short.
+/// GUESSED fixtures (unrun): `write_parts` writes place `home`, whose cells home owns while shard 1 owns quarter `0x40`.
+#[tokio::test]
+async fn a_placed_census_pins_every_owner_and_refuses_an_inventory_an_owner_is_missing_from() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let at = write_parts(&mut home).await;
+    let mut one = database.writer(ShardId(1), 1).await;
+    one.catch_up().await.unwrap();
+    let reads = reads_of(&database, [home.reader(), one.reader()]);
+
+    let cut = reads.census_cut(at).await.unwrap();
+    assert_eq!(cut.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1)], "every owner of the database is a part");
+    let parts: Vec<(ShardId, HeadState)> = cut.parts().map(|part| (part.shard(), part.head().clone())).collect();
+    let buffers = buffers_of(&database);
+    let (table, range) = (parts_table().table_ref(), rtdb_index::occupancy::after(None));
+    let merged = crate::merged_occupancy(&parts, &reads.placement, &buffers, buffers.read_memory(), &table, &range, at).await.unwrap();
+    let read = merged.read();
+    let places: Vec<Vec<u8>> = rtdb_index::occupancy::extents(&read, &range, 0).map(|extent| extent.unwrap().place).collect();
+    assert_eq!(places, [b"home".to_vec()], "the place is listed once across its owners");
+
+    let home_only = cut.parts().filter(|part| part.shard() == ShardId::HOME).map(|part| (part.shard(), part.head()));
+    let short = crate::census::certify_inventory(&reads.placement, home_only, at).unwrap_err();
+    assert_eq!(short.code, rtdb_writer::errors::INCOMPLETE, "the cells shard 1 owns are left uncovered");
+}
+
+/// R77, SHARD-v2 R43: the ordered guard of a placed census holds every owner at the predecessor and judges the premise once over
+/// their merged postings: a rewrite of a place the census listed is no new place, a first put of a place above the census cut
+/// conflicts at the predecessor, and a changed erasure binding is an invalid read witness.
+/// GUESSED fixtures (unrun): place `fresh` lies in home's cells, outside shard 1's quarter `0x40`.
+#[tokio::test]
+async fn a_placed_census_guard_merges_every_owner_at_the_predecessor_and_conflicts_on_a_new_place() {
+    use rtdb_index::witness::{DerivedFootprint, WitnessEvidence};
+    use rtdb_tx::transact::OwnerJudgment;
+    use rtdb_typed::filter::{ValidSelect, WitnessSelection};
+    use rtdb_value::labels::ReaderScope;
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let minted = write_parts(&mut home).await;
+    let mut one = database.writer(ShardId(1), 1).await;
+    one.catch_up().await.unwrap();
+    let family = Arc::clone(home.head().snapshot().lineage_erasures());
+    let heads = |home: &ShardWriter, one: &ShardWriter| vec![(ShardId::HOME, home.head().clone()), (ShardId(1), one.head().clone())];
+    let admitted: Vec<(ShardId, HeadState)> =
+        heads(&home, &one).into_iter().map(|(shard, head)| (shard, crate::admit_owner(&head, &family))).collect();
+    let census = |home: &ShardWriter, erasure: [u8; 32]| {
+        let cut = home.head().cut();
+        let selection = WitnessSelection { table: parts_table(), places: Default::default(), families: Default::default(), valid: ValidSelect::All };
+        let footprint = DerivedFootprint::place_census(parts_table().table_ref(), generation_of(home.head()), erasure);
+        WitnessEvidence::new(cut, home.head().meta.incarnation_at(cut.basis.position()), &ReaderScope::Unrestricted, selection, footprint, cut.system_time)
+    };
+    let witness = census(&home, crate::census_erasure(&family, &admitted, minted));
+    let stale = census(&home, [9; 32]);
+    let premise = witness.footprint().place_census_premise().unwrap().clone();
+    let (buffers, placement, scope) = (buffers_of(&database), database.home.placement(), ReaderScope::Unrestricted);
+
+    let judged = crate::census::judge_placed_census(&heads(&home, &one), &placement, &buffers, &witness, &premise, &scope, &family, minted)
+        .await.unwrap();
+    assert!(matches!(judged, OwnerJudgment::Checked { first: None, .. }), "nothing changed since the census");
+
+    let request = typed(&home, 4, vec![put_at(b"home", b"r1", b"c")]);
+    let reply = home.run(std::slice::from_ref(&request)).await;
+    let rewritten = Version(version(&reply[0]));
+    one.catch_up().await.unwrap();
+    let judged = crate::census::judge_placed_census(&heads(&home, &one), &placement, &buffers, &witness, &premise, &scope, &family, rewritten)
+        .await.unwrap();
+    assert!(matches!(judged, OwnerJudgment::Checked { first: None, .. }), "a later put of a listed place is no new place");
+
+    let request = typed(&home, 5, vec![put_at(b"fresh", b"r2", b"c")]);
+    let reply = home.run(std::slice::from_ref(&request)).await;
+    let created = Version(version(&reply[0]));
+    one.catch_up().await.unwrap();
+    let judged = crate::census::judge_placed_census(&heads(&home, &one), &placement, &buffers, &witness, &premise, &scope, &family, created)
+        .await.unwrap();
+    assert!(matches!(judged, OwnerJudgment::Checked { first: Some(first), .. } if first == created), "a new place conflicts at the predecessor");
+
+    let stale_premise = stale.footprint().place_census_premise().unwrap().clone();
+    let judged = crate::census::judge_placed_census(&heads(&home, &one), &placement, &buffers, &stale, &stale_premise, &scope, &family, created)
+        .await.unwrap();
+    assert!(matches!(judged, OwnerJudgment::Invalid), "evidence under another erasure state is never judged");
+}

@@ -13,7 +13,9 @@
 -- A change to the captured inventory or lineage mask requires a fresh census.
 -- The final page mints the whole selection's publication witness under the derived read-token key, even for an empty selection.
 -- The hosted and embedded paths share capture and plaintext delivery admission.
--- The census refuses placed databases pending complete cell-owner occupancy and publication admission.
+-- At a placed database the census pins every owner of the database at one cut, whose cells must tile the whole cell space by each owner's own pinned map, or the census refuses incomplete.
+-- Each owner contributes only the postings of the cells it owns at the cut, and one place's postings at several owners merge into one extent whose first surviving put is the earliest of any owner's.
+-- A placed continuation and witness also bind every owner's cells at the cut, its retained files, the committed family mask's closed units and each owner's erases at or below the cut.
 
 use "./history.allium" as history
 

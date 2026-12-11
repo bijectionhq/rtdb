@@ -1,41 +1,133 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/tx/src/typed/derive.rs"],
+      "paths": [
+        "rust/crates/tx/src/typed/derive.rs"
+      ],
       "require": {
         "every retained put contributes even when its table declares no indexes (R77)": "(?s)let postings = delta\\.entry\\(occupancy::key\\(table\\.clone\\(\\)\\)\\)\\.or_default\\(\\);.*?postings\\.extend\\(occupancy_posting\\(&event, Some\\(at\\)\\)\\?\\);\\s*}\\s*if indexes\\.is_empty\\(\\) && !track_expiry",
         "a filtered fork derives occupancy from all retained birth versions (R77)": "(?s)pub fn derive_fork_rows.*?let postings = occupancy_section\\(&events\\)\\?\\.into_entries\\(\\);.*?sections\\.insert\\(occupancy::key\\(defined\\.def\\.table\\.table_ref\\(\\)\\), postings\\);"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/index.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/index.rs"
+      ],
       "require": {
         "a census admits only retained versions at its cut under lineage erasure (R77)": "entry\\.at <= cut && snapshot\\.admits_index_version\\(entry\\.at, Timestamp\\(entry\\.time\\)\\)\\s*&& !hidden\\(erased, table, &entry\\.version\\) && !occupancy::closed\\(entry, \\|unit\\| erased\\.closes\\(unit\\)\\)\\?",
         "an uncovered persisted occupancy run refuses the complete census (R77)": "(?s)pub async fn occupancy_sections_at.*?Beside::Missing => return Err\\(uncovered\\(\\)\\),.*?read_section\\(storage\\.object_store\\(\\), object, trie\\.fork_cap, budget\\)\\.await\\?\\s*\\.ok_or_else\\(uncovered\\)\\?;"
       }
     },
     {
-      "paths": ["rust/crates/index/src/occupancy.rs"],
+      "paths": [
+        "rust/crates/index/src/occupancy.rs"
+      ],
       "require": {
         "the publication premise observes a place's first retained write after the census (R77)": "pub fn count_new[^}]*extent\\?\\.first > since"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
       "require": {
         "the ordered witnessed guard refuses newly occupied places over its predecessor (R77)": "(?s)let new = view\\.reads\\.count\\(ReadKey::Count \\{\\s*table, range: CountRange::NewlyOccupiedPlaces \\{ generation: premise\\.generation, since \\},\\s*\\}\\)\\?;.*?conflict: \\(new != 0\\)\\.then_some\\(head\\.basis\\.version\\(\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/persisted/read_set.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
       "require": {
         "the place premise uses complete indexed evidence at the prefetched predecessor (R77)": "(?s)if let CountRange::NewlyOccupiedPlaces \\{ generation, since \\} = range \\{.*?occupancy_sections_at\\(\\s*&self\\.snapshot, self\\.storage, table, &range, self\\.cut\\.basis\\.position\\(\\), &self\\.memory,\\s*\\)\\.await\\?;\\s*return rtdb_index::occupancy::count_new\\(&sections\\.read\\(\\), &range, \\*generation, \\*since\\);"
       }
     },
     {
-      "paths": ["rust/crates/database/src/place_census.rs"],
+      "paths": [
+        "rust/crates/database/src/place_census.rs"
+      ],
       "require": {
         "a continuation must name the same cut and retained selection (R77)": "cursor\\.cut != cut \\|\\| cursor\\.context != context"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/census.rs"
+      ],
+      "require": {
+        "a placed census pins every owner of the database and certifies their cells at the cut (R77, SHARD-v2 R57 §4)": "let\\s*cut\\s*=\\s*self\\.pin_cut\\(\\&self\\.every_shard\\(\\),\\s*at\\)\\.await\\?;\\s*certify_inventory\\(\\&self\\.placement,\\s*cut\\.parts\\(\\)\\.map\\(\\|part\\|\\s*\\(part\\.shard\\(\\),\\s*part\\.head\\(\\)\\)\\),\\s*at\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/census.rs"
+      ],
+      "require": {
+        "the owners of a census tile every cell of the database, each named by its own pinned map (R77, SHARD-v2 R57 §4)": "let\\s*answers\\s*=\\s*owners\\.map\\(\\|\\(shard,\\s*head\\)\\|\\s*Answer::at_cut\\(placement,\\s*head\\.meta\\.shard_placement\\(\\),\\s*shard,\\s*at\\.0\\)\\)\\s*\\.collect::<Result<Vec<_>>>\\(\\)\\?;\\s*require_tiling\\(placement,\\s*at\\.0,\\s*\\&CellRange::ALL,\\s*\\&answers\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/census.rs"
+      ],
+      "require": {
+        "a posting counts only at the owner of its row's cell at the cut (R77, SHARD-v2 R57 §1)": "if\\s*custody\\(entry\\)\\?\\s*==\\s*shard\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/census.rs"
+      ],
+      "require": {
+        "the custody of an occupancy posting is its row's cell (R77, SHARD-v2 R57 §1)": "let\\s*cell\\s*=\\s*if\\s*by_cell\\s*\\{\\s*Cell::At\\(Iid\\(entry\\.version\\.iid\\)\\.cell\\(\\)\\)\\s*\\}\\s*else\\s*\\{\\s*Cell::Home\\s*\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/census.rs"
+      ],
+      "require": {
+        "the ordered census guard is judged under the census's erasure state (R77)": "\\|\\|\\s*census_erasure\\(family,\\s*\\&owners,\\s*before\\)\\s*!=\\s*premise\\.erasure"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/census.rs"
+      ],
+      "require": {
+        "the ordered census guard certifies every owner at the predecessor (R77, SHARD-v2 R43)": "certify_inventory\\(placement,\\s*owners\\.iter\\(\\)\\.map\\(\\|\\(shard,\\s*head\\)\\|\\s*\\(\\*shard,\\s*head\\)\\),\\s*before\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/census.rs"
+      ],
+      "require": {
+        "the ordered census guard merges every owner's custody and conflicts on a place first put above the census (R77, SHARD-v2 R43)": "let\\s*merged\\s*=\\s*merged_occupancy\\(\\&owners,\\s*placement,\\s*buffers,\\s*buffers\\.read_memory\\(\\),\\s*\\&table,\\s*\\&range,\\s*before\\)\\.await\\?;\\s*let\\s*new\\s*=\\s*occupancy::count_new\\(\\&merged\\.read\\(\\),\\s*\\&range,\\s*premise\\.generation,\\s*since\\)\\?;\\s*Ok\\(OwnerJudgment::Checked\\s*\\{\\s*first:\\s*\\(new\\s*!=\\s*0\\)\\.then_some\\(before\\),\\s*expiry:\\s*None\\s*\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/cross.rs"
+      ],
+      "require": {
+        "a placed census witness is judged over every owner at the ordered predecessor, never owner by owner (R77, SHARD-v2 R43)": "let\\s*judgment\\s*=\\s*crate::census::judge_placed_census\\(\\&heads,\\s*\\&placement,\\s*buffers,\\s*witness,\\s*premise,\\s*scope,\\s*\\&family,\\s*before\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/place_census.rs"
+      ],
+      "require": {
+        "a placed census reads every owner on a certified cut and merges their postings by cell custody (R77)": "let\\s*pinned\\s*=\\s*reads\\.census_cut\\(cut\\.basis\\.version\\(\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/place_census.rs"
+      ],
+      "require": {
+        "a placed census continuation binds the owners' cell inventory and the erasure state (R77)": "let\\s*context\\s*=\\s*retained_context\\(head,\\s*\\&name,\\s*scope,\\s*erasure,\\s*inventory\\);"
       }
     }
   ]

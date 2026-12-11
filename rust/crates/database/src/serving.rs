@@ -563,7 +563,9 @@ impl PlacedDatabase {
                         let storage = self.storage.with_read_context(&read_ctx);
                         let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, at).await?;
                         admission.require_cut(cut.basis.position())?;
-                        place_census::page(&head, &storage, &self.tokens, scope, request.table, cut, cursor, request.limit).await
+                        // R77 at N > 1: a placed database's census is read across every owner under one pinned cut.
+                        let owners = if head.shard_placement().is_absent() { None } else { self.handle.shard_reads().await? };
+                        place_census::page(&head, &storage, &self.tokens, scope, request.table, cut, cursor, request.limit, owners.as_ref()).await
                     }).await?;
                 Ok((page, delivery as Arc<dyn crate::feeds::AdapterReadDelivery>))
             }).await.ok_or_else(interrupted)?

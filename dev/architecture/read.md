@@ -11,8 +11,10 @@ The continuation is authenticated under a database read-token key and binds the 
 A change to that inventory, including a flush of the table, requires a fresh census.
 A continuation may choose a new page size between 1 and 256 places.
 The final page, including an empty one, returns a seal for the whole table selection that Submit and Publish accept in `Guard.witnessed`.
-The RPC currently serves single-owner databases.
-Placed databases require a cut that covers all relevant cells and a shared ordered judgment over those owners' occupancy parts.
+A placed database's census pins every owner on one cut (`ShardReads::census_cut`) and certifies that their cells tile the whole cell space there.
+Each owner's postings are kept to the cells it owns at the cut and merged per place (`rtdb_shard::merged_occupancy`), and the cut's time is the version line's.
+The continuation and witness bind every owner's cells and files and the census erasure state (`rtdb_shard::census_erasure`).
+Submit and Publish judge a placed census witness once over every owner held at the ordered predecessor (`shard::census::judge_placed_census`).
 
 ## Scope and invariants
 

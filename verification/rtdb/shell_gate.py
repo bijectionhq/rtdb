@@ -800,6 +800,42 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("place-census", law, original, mutants)
 
+    def test_placed_place_census(self):
+        """R77 at N > 1: a placed census certifies every owner's cells and merges occupancy by cell custody."""
+        for law, original, mutants in (
+            ('a placed census pins every owner of the database and certifies their cells at the cut (R77, SHARD-v2 R57 §4)',
+             'let cut = self.pin_cut(&self.every_shard(), at).await?;\n        certify_inventory(&self.placement, cut.parts().map(|part| (part.shard(), part.head())), at)?;',
+             ('let cut = self.pin_cut(&self.every_shard(), at).await?;', 'let cut = self.pin_cut(&BTreeSet::from([ShardId::HOME]), at).await?;\n        certify_inventory(&self.placement, cut.parts().map(|part| (part.shard(), part.head())), at)?;',)),
+            ('the owners of a census tile every cell of the database, each named by its own pinned map (R77, SHARD-v2 R57 §4)',
+             'let answers = owners.map(|(shard, head)| Answer::at_cut(placement, head.meta.shard_placement(), shard, at.0))\n        .collect::<Result<Vec<_>>>()?;\n    require_tiling(placement, at.0, &CellRange::ALL, &answers)',
+             ('let answers = owners.map(|(shard, head)| Answer::at_cut(placement, head.meta.shard_placement(), shard, at.0))\n        .collect::<Result<Vec<_>>>()?;\n    let _ = answers; Ok(())', 'let answers = owners.map(|(shard, _)| Answer::named_by(placement, shard, at.0))\n        .collect::<Result<Vec<_>>>()?;\n    require_tiling(placement, at.0, &CellRange::ALL, &answers)',)),
+            ("a posting counts only at the owner of its row's cell at the cut (R77, SHARD-v2 R57 §1)",
+             'if custody(entry)? == shard {',
+             ('if custody(entry).is_ok() {', 'if custody(entry)? != shard {',)),
+            ("the custody of an occupancy posting is its row's cell (R77, SHARD-v2 R57 §1)",
+             'let cell = if by_cell { Cell::At(Iid(entry.version.iid).cell()) } else { Cell::Home };',
+             ('let cell = Cell::Home;',)),
+            ("the ordered census guard is judged under the census's erasure state (R77)",
+             '|| census_erasure(family, &owners, before) != premise.erasure',
+             ('|| false',)),
+            ('the ordered census guard certifies every owner at the predecessor (R77, SHARD-v2 R43)',
+             'certify_inventory(placement, owners.iter().map(|(shard, head)| (*shard, head)), before)?;',
+             ('let _ = before;',)),
+            ("the ordered census guard merges every owner's custody and conflicts on a place first put above the census (R77, SHARD-v2 R43)",
+             'let merged = merged_occupancy(&owners, placement, buffers, buffers.read_memory(), &table, &range, before).await?;\n    let new = occupancy::count_new(&merged.read(), &range, premise.generation, since)?;\n    Ok(OwnerJudgment::Checked { first: (new != 0).then_some(before), expiry: None })',
+             ('let merged = merged_occupancy(&owners[..1], placement, buffers, buffers.read_memory(), &table, &range, before).await?;\n    let new = occupancy::count_new(&merged.read(), &range, premise.generation, since)?;\n    Ok(OwnerJudgment::Checked { first: (new != 0).then_some(before), expiry: None })', 'let merged = merged_occupancy(&owners, placement, buffers, buffers.read_memory(), &table, &range, before).await?;\n    let new = occupancy::count_new(&merged.read(), &range, premise.generation, since)?;\n    Ok(OwnerJudgment::Checked { first: None, expiry: None })',)),
+            ('a placed census witness is judged over every owner at the ordered predecessor, never owner by owner (R77, SHARD-v2 R43)',
+             'let judgment = crate::census::judge_placed_census(&heads, &placement, buffers, witness, premise, scope, &family, before).await?;',
+             ('let judgment = crate::census::judge_placed_census(&heads[..1], &placement, buffers, witness, premise, scope, &family, before).await?;',)),
+            ('a placed census reads every owner on a certified cut and merges their postings by cell custody (R77)',
+             'let pinned = reads.census_cut(cut.basis.version()).await?;',
+             ('let pinned = reads.pin_cut(&std::collections::BTreeSet::from([ShardId::HOME]), cut.basis.version()).await?;',)),
+            ("a placed census continuation binds the owners' cell inventory and the erasure state (R77)",
+             'let context = retained_context(head, &name, scope, erasure, inventory);',
+             ('let context = retained_context(head, &name, scope, erasure, [0; 32]);', 'let context = retained_context(head, &name, scope, [0; 32], inventory);',)),
+        ):
+            self.check_rejected_replacements("place-census", law, original, mutants)
+
     def check_rejected_replacements(self, shell, law, original, replacements, *, source_root=ROOT, manifest=None,
                                     control_id=None, occurrences=1):
         manifest = manifest or RULES / f"{shell}.json"
