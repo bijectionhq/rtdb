@@ -985,6 +985,28 @@ async fn an_idle_shard_appends_no_marker_and_home_writes_a_mark_listing_its_last
     assert_eq!(marks(&database).len(), written_marks, "a Mark that covers the ask answers it: no second Mark");
 }
 
+#[tokio::test]
+async fn the_mark_time_floor_is_the_last_timed_grant_and_survives_the_checkpoint() {
+    use rtdb_value::schema::Schema;
+
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await;
+    let receipt = one.transact(&[delete(b"mark-time", ONE)]).await.remove(0).unwrap();
+    let written = Version(receipt.basis.position());
+
+    let w = database.home.mark_through(written).await.unwrap();
+    let frames = database.log.stream_end(ShardId::HOME, Version(0)).await.unwrap();
+    let live = Marks::read(&frames, None);
+    assert_eq!(live.at(w).unwrap().time_floor, Some(receipt.system_time));
+
+    let placement = database.home.placement();
+    let checkpoint = rtdb_fold_persisted::history::ShardPlacement::try_decode(&placement.encode().unwrap()).unwrap();
+    let restored = MarkVector::of_placement(&checkpoint).unwrap();
+    assert_eq!(restored.w, w);
+    assert_eq!(restored.time_floor, Some(receipt.system_time));
+}
+
 /// SHARD-v2 §3: the backstop writes a Mark every `mark_backstop`, but only while a follower or feed registration is live and
 /// some grant is unaccounted for; a registration that ends stops it, and an idle database is never marked.
 #[tokio::test]

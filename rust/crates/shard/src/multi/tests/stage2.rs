@@ -373,7 +373,7 @@ fn a_follower_merges_streams_across_logs_up_to_the_lowest_complete_version() {
             }
         }).collect();
         // Home's Mark at 40 lists each stream's last grant: the lagging stream was granted up to 25 and wrote only to 10.
-        let marks = Marks::newest(Some(MarkVector { w: Version(40), last_grant: reads.iter().map(|read| {
+        let marks = Marks::newest(Some(MarkVector { time_floor: None, w: Version(40), last_grant: reads.iter().map(|read| {
             let last = read.frames.last().map_or(Version(0), |frame| frame.version);
             (read.shard, if read.shard.0 == shards - 1 { Version(25) } else { last })
         }).collect() }));

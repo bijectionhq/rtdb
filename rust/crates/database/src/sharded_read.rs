@@ -381,6 +381,7 @@ mod tests {
         let files = DatabaseFiles::from(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())));
         let marks = Arc::new(Marks::newest(Some(MarkVector {
             w: Version(9),
+            time_floor: None,
             last_grant: [(ShardId::HOME, Version(9)), (ShardId(2), Version(7))].into(),
         })));
         let parts = |home: u64, two: u64| {

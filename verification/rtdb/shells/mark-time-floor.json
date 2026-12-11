@@ -1,0 +1,36 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/mark.rs"
+      ],
+      "require": {
+        "a Mark carries the timed grant at its own cut (R87 \u00a72.3 R96)": "let w = state\\.sequencer\\.last\\(\\);[\\s\\S]*?let time_floor = state\\.times\\.at\\(w\\)\\.map\\(\\|time\\| time\\.0\\);\\s*let record = Record::Shard\\(ShardRecord::Mark \\{\\s*w: w\\.0, lease_v, lease_t, lease_r, last_grant, issued, home_epoch: epoch\\.0, fold, time_floor,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/log_record/wire/shard.rs"
+      ],
+      "require": {
+        "the optional time floor has an additive wire tag and round-trips (R87 \u00a72.3 R96)": "#\\[prost\\(int64, optional, tag = \"10\"\\)\\]\\s*time_floor: Option<i64>,[\\s\\S]*?fold: fold\\.to_vec\\(\\), time_floor: \\*time_floor,[\\s\\S]*?fold, time_floor: mark\\.time_floor,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "the checkpoint keeps the floor only for its own Mark (R87 \u00a72.3 R96)": "if next\\.mark_w == Some\\(\\*w\\) \\{\\s*next\\.mark_time_floor = \\*time_floor;\\s*\\}[\\s\\S]*?mark_w: self\\.mark_w,\\s*mark_time_floor: self\\.mark_time_floor,[\\s\\S]*?if snapshot\\.mark_time_floor\\.is_some\\(\\) && snapshot\\.mark_w\\.is_none\\(\\)[\\s\\S]*?mark_w: snapshot\\.mark_w,\\s*mark_time_floor: snapshot\\.mark_time_floor,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/marks.rs"
+      ],
+      "require": {
+        "log and checkpoint readers use the floor of the vector's own Mark (R87 \u00a72.3 R96)": "time_floor: placement\\.mark_time_floor\\(\\)\\.map\\(Timestamp\\),[\\s\\S]*?ShardRecord::Mark \\{ w, last_grant, time_floor, \\.\\. \\}[\\s\\S]*?w: Version\\(\\*w\\), last_grant: held\\.clone\\(\\), time_floor: time_floor\\.map\\(Timestamp\\),"
+      }
+    }
+  ]
+}

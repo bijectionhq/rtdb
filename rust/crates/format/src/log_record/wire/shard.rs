@@ -274,6 +274,8 @@ pub(super) struct Mark {
     /// R79 §3.1: the digest of the Mark's fold of home's log, exactly 32 bytes. Hard cut (R79 §8): every Mark carries it.
     #[prost(bytes = "vec", tag = "9")]
     fold: Vec<u8>,
+    #[prost(int64, optional, tag = "10")]
+    time_floor: Option<i64>,
 }
 
 #[derive(Message)]
@@ -362,13 +364,13 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
         }),
         ShardRecord::Prepare { shard, database } => Kind::Prepare(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
         ShardRecord::Stream { shard, database } => Kind::Stream(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
-        ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued, home_epoch, fold } => Kind::Mark(Mark {
+        ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued, home_epoch, fold, time_floor } => Kind::Mark(Mark {
             w: *w, lease_v: *lease_v, lease_t: *lease_t, lease_r: *lease_r, full: last_grant.is_full(),
             last_grant: last_grant.grants().iter().map(|grant| WireMarkGrant {
                 shard: grant.shard.0, version: grant.version, owed: grant.owed.map(|coordinator| coordinator.0),
             }).collect(),
             issued: issued.iter().map(|issued| WireMarkIssued { shard: issued.shard.0, version: issued.version }).collect(),
-            home_epoch: *home_epoch, fold: fold.to_vec(),
+            home_epoch: *home_epoch, fold: fold.to_vec(), time_floor: *time_floor,
         }),
     }
 }
@@ -631,7 +633,7 @@ pub(super) fn mark(mark: Mark) -> Result<ShardRecord> {
     Ok(ShardRecord::Mark {
         w: mark.w, lease_v: mark.lease_v, lease_t: mark.lease_t, lease_r: mark.lease_r,
         last_grant: if mark.full { LastGrant::Full(grants) } else { LastGrant::Delta(grants) },
-        issued, home_epoch: mark.home_epoch, fold,
+        issued, home_epoch: mark.home_epoch, fold, time_floor: mark.time_floor,
     })
 }
 
@@ -664,7 +666,7 @@ mod tests {
         ShardRecord::Mark {
             w: 41, lease_v: 100, lease_t: 150, lease_r: 12,
             last_grant: LastGrant::Full(vec![MarkGrant { shard: ShardId(1), version: 9, owed: Some(ShardId(2)) }]), issued,
-            home_epoch: 3, fold: [5; 32],
+            home_epoch: 3, fold: [5; 32], time_floor: None,
         }
     }
 
@@ -682,6 +684,22 @@ mod tests {
         let mut short = Mark::decode(mark.encode_to_vec().as_slice()).unwrap();
         short.fold.pop();
         assert!(super::mark(short).is_err(), "a fold of 31 bytes");
+    }
+
+    #[test]
+    fn mark_time_floor_is_additive_and_keeps_a_zero_timestamp() {
+        let old = record(Vec::new());
+        let Kind::Mark(mut wire) = encode(&old) else { panic!("a Mark encodes as a Mark") };
+        let old_bytes = wire.encode_to_vec();
+        assert_eq!(super::mark(Mark::decode(old_bytes.as_slice()).unwrap()).unwrap(), old);
+
+        wire.time_floor = Some(0);
+        let new_bytes = wire.encode_to_vec();
+        assert_eq!(new_bytes.strip_prefix(old_bytes.as_slice()), Some([0x50, 0].as_slice()));
+        let new = super::mark(Mark::decode(new_bytes.as_slice()).unwrap()).unwrap();
+        assert!(matches!(new, ShardRecord::Mark { time_floor: Some(0), .. }));
+        let Kind::Mark(encoded) = encode(&new) else { panic!("a Mark encodes as a Mark") };
+        assert_eq!(encoded.encode_to_vec(), new_bytes);
     }
 
     /// SHARD-v2 R60 §1 F1: the issued bounds round-trip, and a Mark naming a shard twice, or home, is refused.

@@ -956,7 +956,7 @@ mod tests {
             ).unwrap()
         };
         let mark = Record::Shard(ShardRecord::Mark {
-            issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: LastGrant::Delta(Vec::new()), home_epoch: 2, fold: [7; 32],
+            time_floor: None, issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: LastGrant::Delta(Vec::new()), home_epoch: 2, fold: [7; 32],
         });
         let control = |kind, digest| Some(HeaderCommitment::Control(ControlCommitment { kind, digest }));
         assert_eq!(control_of(&mark), Some(ControlCommitment { kind: ControlKind::Mark, digest: [7; 32] }));
@@ -1012,7 +1012,7 @@ mod tests {
         for retention in [
             section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }),
             entry_of(Record::Beacon),
-            entry_of(Record::Shard(ShardRecord::Mark { issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] })),
+            entry_of(Record::Shard(ShardRecord::Mark { time_floor: None, issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] })),
             entry_of(Record::Shard(ShardRecord::Copy { v: 2, kind: rtdb_format::log_record::shard::CopyKind::Void })),
         ] {
             assert!(!gates_shard_grants(&retention).unwrap());
@@ -1050,7 +1050,7 @@ mod tests {
         let database = uuid::Uuid::from_u128(1);
         for record in [
             ShardRecord::Prepare { shard: ShardId(1), database }, ShardRecord::Stream { shard: ShardId(1), database },
-            ShardRecord::Mark { issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] },
+            ShardRecord::Mark { time_floor: None, issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] },
         ] {
             let entry = entry_of(Record::Shard(record));
             assert!(!masking(&entry.record).unwrap());

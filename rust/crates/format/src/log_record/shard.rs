@@ -246,7 +246,12 @@ pub enum ShardRecord {
     /// R79 §3.1: `home_epoch` is the writer epoch of the home that wrote it, and `fold` the digest of the canonical
     /// `rtdb_history::mark_fold::MarkFold` of home's log at it, which its frame's `HEADER_CONTROL` commitment carries and a
     /// follower recomputes during replay. Every Mark carries both (R79 §8: no placed database predates R79).
-    Mark { w: u64, lease_v: u64, lease_t: i64, lease_r: u64, last_grant: LastGrant, issued: Vec<MarkIssued>, home_epoch: u64, fold: [u8; 32] },
+    ///
+    /// R96: `time_floor` is the latest timed grant's time at or below `w`, when the composer knows it.
+    Mark {
+        w: u64, lease_v: u64, lease_t: i64, lease_r: u64, last_grant: LastGrant,
+        issued: Vec<MarkIssued>, home_epoch: u64, fold: [u8; 32], time_floor: Option<i64>,
+    },
     /// SHARD-v2 R63: home's record that `shard`'s durable stream holds the `Adopted` of the `Place` at version `place`.
     /// Home appends it once the receiver's `Adopted` is durable (it learns that as the receiver's batch lands), and the
     /// placement map folds it as the durable adoption evidence a deadline holder is judged by, which no shard's own stream

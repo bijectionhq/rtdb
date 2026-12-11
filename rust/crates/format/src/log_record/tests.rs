@@ -146,10 +146,10 @@ fn shard_records() -> Vec<shard::ShardRecord> {
         ShardRecord::Adopted { place: 11, from: ShardId(2), root: Some([7; 32]), tail: AdoptedTail::Reference { first: 5, last: 10 } },
         ShardRecord::Prepare { shard: ShardId(3), database: Uuid::from_u128(12) },
         ShardRecord::Stream { shard: ShardId(3), database: Uuid::from_u128(12) },
-        ShardRecord::Mark { issued: Vec::new(), w: 40, lease_v: u64::MAX, lease_t: 150, lease_r: 0, last_grant: LastGrant::Delta(vec![
+        ShardRecord::Mark { time_floor: None, issued: Vec::new(), w: 40, lease_v: u64::MAX, lease_t: 150, lease_r: 0, last_grant: LastGrant::Delta(vec![
             MarkGrant { shard: ShardId(1), version: 31, owed: None }, MarkGrant { shard: ShardId(2), version: 38, owed: Some(ShardId(3)) },
         ]), home_epoch: 2, fold: [9; 32] },
-        ShardRecord::Mark { issued: Vec::new(), w: 41, lease_v: 100, lease_t: 150, lease_r: 12, last_grant: LastGrant::Full(vec![MarkGrant { shard: ShardId(0), version: 9, owed: None }]), home_epoch: 2, fold: [8; 32] },
+        ShardRecord::Mark { time_floor: None, issued: Vec::new(), w: 41, lease_v: 100, lease_t: 150, lease_r: 12, last_grant: LastGrant::Full(vec![MarkGrant { shard: ShardId(0), version: 9, owed: None }]), home_epoch: 2, fold: [8; 32] },
         ShardRecord::Adoption { place: 11, shard: ShardId(2) },
         ShardRecord::ShardLossDeclared { shard: ShardId(2), lost: Uuid::from_u128(12), successor: Uuid::from_u128(13), c0: 40 },
         ShardRecord::ShardSuccession { shard: ShardId(2), database: Uuid::from_u128(13), epoch: 6, cut: 38 },
@@ -287,7 +287,7 @@ fn malformed_shard_records_are_refused() {
     let mut bytes = RECORD_HEADER.to_vec();
     prost::encoding::bytes::encode(59, &bare, &mut bytes);
     assert_eq!(Record::decode(&bytes).unwrap_err().code.name, code, "a reservation that is none of a reserve, an end and a lapse");
-    assert_eq!(refused(ShardRecord::Mark { issued: Vec::new(), w: 5, lease_v: 9, lease_t: 0, lease_r: 0, last_grant: LastGrant::Delta(vec![
+    assert_eq!(refused(ShardRecord::Mark { time_floor: None, issued: Vec::new(), w: 5, lease_v: 9, lease_t: 0, lease_r: 0, last_grant: LastGrant::Delta(vec![
         MarkGrant { shard: ShardId(1), version: 6, owed: None },
     ]), home_epoch: 1, fold: [0; 32] }), code, "a Mark lists no grant above its w");
 

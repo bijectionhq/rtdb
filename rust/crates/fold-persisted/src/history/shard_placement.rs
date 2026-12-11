@@ -168,6 +168,9 @@ pub struct ShardPlacement {
     /// The `w` of the newest durable `Mark` (SHARD-v2 §3): every grant at or below it is accounted for in `last_grants`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mark_w: Option<u64>,
+    /// The newest Mark's R96 line time, persisted in the placement snapshot.
+    #[serde(skip)]
+    mark_time_floor: Option<i64>,
     /// The last version granted to each shard at which it owes a record, as the durable Marks list them, by shard
     /// number. A full Mark replaces it, a delta sets the shards it lists.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -409,7 +412,8 @@ impl ShardPlacement {
     /// them on a page of its own, SHARD-v2 §5.1 §2), and none exists without the registration it does record.
     pub fn is_absent(&self) -> bool {
         self.version == 0 && self.ranges.is_empty() && self.epochs.is_empty() && self.streams.is_empty() && self.prepared.is_empty()
-            && self.lease.is_none() && self.mark_w.is_none() && self.last_grants.is_empty() && self.issued.is_empty() && self.fences.is_empty()
+            && self.lease.is_none() && self.mark_w.is_none() && self.mark_time_floor.is_none()
+            && self.last_grants.is_empty() && self.issued.is_empty() && self.fences.is_empty()
             && self.erased_units.is_empty()
             && self.seats.is_empty() && self.retired.is_empty() && self.merged.is_empty() && self.adoptions.is_empty()
             && self.scopes.snapshot_is_empty() && self.mark_fold.is_empty()
@@ -604,6 +608,9 @@ impl ShardPlacement {
 
     /// The `w` of the newest durable Mark (SHARD-v2 §3), `None` before the first.
     pub fn mark_w(&self) -> Option<u64> { self.mark_w }
+
+    /// The system time of the line at the newest Mark's `w`, when carried.
+    pub fn mark_time_floor(&self) -> Option<i64> { self.mark_time_floor }
 
     /// The last version granted to each shard at which it owes a record, as the durable Marks list them (SHARD-v2 §3):
     /// the full vector a reader starting at a home root takes.
@@ -1316,7 +1323,7 @@ impl ShardPlacement {
                 next.stream(*shard, database.into_bytes(), at)?;
                 next.push_trail(rtdb_history::mark_fold::TrailKind::Stream, at);
             }
-            ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued, home_epoch, fold } => {
+            ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued, home_epoch, fold, time_floor } => {
                 let lease = VersionLease { through_version: *lease_v, through_micros: *lease_t, through_reservation: *lease_r };
                 next.mark_step(*w, lease, last_grant, issued, *home_epoch, at)?;
                 // R79 §3.1, CR6: the fold is a function of home's log; a Mark whose digest is not the one this replay
@@ -1326,6 +1333,9 @@ impl ShardPlacement {
                     return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH, format!(
                         "The Mark at version {at} commits to a fold this replay of home's log does not compute",
                     )));
+                }
+                if next.mark_w == Some(*w) {
+                    next.mark_time_floor = *time_floor;
                 }
                 if opening.placed_from > 0 {
                     next.retain_mark_opening(opening);
@@ -1416,6 +1426,7 @@ impl Schema for ShardPlacement {
                 through_reservation: (lease.through_reservation > 0).then_some(lease.through_reservation),
             }),
             mark_w: self.mark_w,
+            mark_time_floor: self.mark_time_floor,
             last_grants: self.last_grants.iter().map(|(&shard, &version)| proto::LastGrantEntry { shard: Some(shard), version: Some(version) }).collect(),
             issued: self.issued.iter().map(|(&shard, &version)| proto::LastGrantEntry { shard: Some(shard), version: Some(version) }).collect(),
             fences: self.fences.iter().map(|(&shard, &version)| proto::ShardFenceEntry { shard: Some(shard), version: Some(version) }).collect(),
@@ -1593,6 +1604,9 @@ impl ShardPlacement {
         if reservation_fence.is_some_and(|fence| reservations.keys().next().is_some_and(|&first| first <= fence.through)) {
             return Err(invalid_snapshot("No live reservation lies at or below the restore fence"));
         }
+        if snapshot.mark_time_floor.is_some() && snapshot.mark_w.is_none() {
+            return Err(invalid_snapshot("The Mark time floor requires a Mark version"));
+        }
         Ok(Self {
             version: snapshot.version.ok_or_else(|| field("its version"))?,
             ranges,
@@ -1605,6 +1619,7 @@ impl ShardPlacement {
                 through_reservation: lease.through_reservation.unwrap_or(0),
             })).transpose()?,
             mark_w: snapshot.mark_w,
+            mark_time_floor: snapshot.mark_time_floor,
             last_grants: versions_by_shard(snapshot.last_grants.into_iter().map(|entry| (entry.shard, entry.version)), "a last grant")?,
             issued: versions_by_shard(snapshot.issued.into_iter().map(|entry| (entry.shard, entry.version)), "an issued bound")?,
             fences: versions_by_shard(snapshot.fences.into_iter().map(|entry| (entry.shard, entry.version)), "a fence")?,
@@ -2072,7 +2087,7 @@ mod tests {
     }
 
     fn mark(w: u64, lease_v: u64, last_grant: LastGrant) -> ShardRecord {
-        ShardRecord::Mark { issued: Vec::new(), w, lease_v, lease_t: 50, lease_r: 0, last_grant, home_epoch: 1, fold: [0; 32] }
+        ShardRecord::Mark { time_floor: None, issued: Vec::new(), w, lease_v, lease_t: 50, lease_r: 0, last_grant, home_epoch: 1, fold: [0; 32] }
     }
 
     impl ShardPlacement {
@@ -2083,8 +2098,8 @@ mod tests {
     /// `record` with the fold digest `placement` computes for it at `at`, where it is a Mark.
     fn sealed(placement: &ShardPlacement, record: &ShardRecord, at: u64) -> ShardRecord {
         match record {
-            ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued, home_epoch, .. } => ShardRecord::Mark {
-                w: *w, lease_v: *lease_v, lease_t: *lease_t, lease_r: *lease_r, last_grant: last_grant.clone(), issued: issued.clone(),
+            ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued, home_epoch, time_floor, .. } => ShardRecord::Mark {
+                time_floor: *time_floor, w: *w, lease_v: *lease_v, lease_t: *lease_t, lease_r: *lease_r, last_grant: last_grant.clone(), issued: issued.clone(),
                 home_epoch: *home_epoch,
                 fold: placement.compose_mark_fold(*w, *lease_v, *lease_t, *lease_r, last_grant, issued, *home_epoch, at).unwrap(),
             },
@@ -2102,7 +2117,7 @@ mod tests {
             .fold_sealed(&mark(5, 0, LastGrant::Delta(vec![])), 5).unwrap();
         assert_eq!(placement.lease(), None, "a Mark written before any lease carries none");
         let placement = placement.fold_sealed(&mark(9, 100, LastGrant::Delta(vec![])), 9).unwrap()
-            .fold_sealed(&ShardRecord::Mark { issued: Vec::new(), w: 12, lease_v: 90, lease_t: 70, lease_r: 0, last_grant: LastGrant::Delta(vec![]), home_epoch: 1, fold: [0; 32] }, 12).unwrap();
+            .fold_sealed(&ShardRecord::Mark { time_floor: None, issued: Vec::new(), w: 12, lease_v: 90, lease_t: 70, lease_r: 0, last_grant: LastGrant::Delta(vec![]), home_epoch: 1, fold: [0; 32] }, 12).unwrap();
         assert_eq!(placement.lease(), Some(VersionLease { through_version: 100, through_micros: 70, through_reservation: 0 }));
     }
 
@@ -2113,7 +2128,7 @@ mod tests {
     fn issued_bounds_only_rise_and_survive_a_snapshot() {
         use rtdb_format::log_record::shard::MarkIssued;
         let issued = |w: u64, last_grant: LastGrant, bounds: &[(u32, u64)]| ShardRecord::Mark {
-            w, lease_v: 0, lease_t: 50, lease_r: 0, last_grant,
+            time_floor: None, w, lease_v: 0, lease_t: 50, lease_r: 0, last_grant,
             issued: bounds.iter().map(|&(shard, version)| MarkIssued { shard: ShardId(shard), version }).collect(),
             home_epoch: 1, fold: [0; 32],
         };
@@ -2250,7 +2265,7 @@ mod tests {
         let wire = proto::ShardPlacementSnapshot::decode(placed.shard_placement().encode().unwrap().as_slice()).unwrap();
         assert!(wire.streams.is_empty() && wire.prepared.is_empty() && wire.lease.is_none() && wire.last_grants.is_empty(), "stage 1 writes no stage-2 entry");
         let streamed = placed.fold_shard_record(&ShardRecord::Stream { shard: ShardId(1), database: uuid::Uuid::from_u128(5) }, 6).unwrap();
-        let mark = ShardRecord::Mark { issued: Vec::new(), w: 7, lease_v: 1_000, lease_t: 2_000, lease_r: 30, last_grant: LastGrant::Full(vec![grant(1, 6)]), home_epoch: 1, fold: [0; 32] };
+        let mark = ShardRecord::Mark { time_floor: None, issued: Vec::new(), w: 7, lease_v: 1_000, lease_t: 2_000, lease_r: 30, last_grant: LastGrant::Full(vec![grant(1, 6)]), home_epoch: 1, fold: [0; 32] };
         let moved = streamed.fold_shard_record(&sealed(streamed.shard_placement(), &mark, 7), 7).unwrap();
         let decoded = DbHead::restore(&moved.snapshots().unwrap(), &crate::catalog::roots::host_inventory()).unwrap();
         assert_eq!(decoded.shard_placement(), moved.shard_placement());
@@ -2270,7 +2285,7 @@ mod tests {
         assert_eq!(owner(&placed, at(0x4000_0000)), Owner { shard: ShardId(1), epoch: Some(2) });
         let staged = placed.fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(7) }, 6).unwrap()
             .fold_record(&ShardRecord::Stream { shard: ShardId(1), database: uuid::Uuid::from_u128(7) }, 7).unwrap()
-            .fold_sealed(&ShardRecord::Mark { issued: Vec::new(), w: 8, lease_v: 9, lease_t: 10, lease_r: 0, last_grant: LastGrant::Delta(vec![]), home_epoch: 1, fold: [0; 32] }, 8).unwrap()
+            .fold_sealed(&ShardRecord::Mark { time_floor: None, issued: Vec::new(), w: 8, lease_v: 9, lease_t: 10, lease_r: 0, last_grant: LastGrant::Delta(vec![]), home_epoch: 1, fold: [0; 32] }, 8).unwrap()
             .fold_record(&ShardRecord::Copy { v: 3, kind: rtdb_format::log_record::shard::CopyKind::Void }, 9).unwrap();
         assert_eq!(staged.stream_of(ShardId(1)).map(|stream| stream.since), Some(7));
         assert_eq!(ShardPlacement::try_decode(&staged.encode().unwrap()).unwrap(), staged);
@@ -2777,11 +2792,11 @@ mod tests {
         assert_eq!(placed.mark_fold_state().placed_from(), 5);
         assert_eq!(placed.mark_fold_state().trail_hashes().len(), 1, "the Place is a trail leaf");
         let marked = placed.fold_sealed(&mark(6, 0, LastGrant::Full(vec![grant(1, 6)])), 6).unwrap();
-        let forged = ShardRecord::Mark { issued: Vec::new(), w: 7, lease_v: 0, lease_t: 50, lease_r: 0, last_grant: LastGrant::Delta(vec![]), home_epoch: 1, fold: [1; 32] };
+        let forged = ShardRecord::Mark { time_floor: None, issued: Vec::new(), w: 7, lease_v: 0, lease_t: 50, lease_r: 0, last_grant: LastGrant::Delta(vec![]), home_epoch: 1, fold: [1; 32] };
         assert_eq!(marked.fold_record(&forged, 7).unwrap_err().code, crate::errors::FOLD_MISMATCH, "a forged fold");
         let stale = sealed(&placed, &mark(7, 0, LastGrant::Delta(vec![])), 7);
         assert_eq!(marked.fold_record(&stale, 7).unwrap_err().code, crate::errors::FOLD_MISMATCH, "a fold composed over an older prefix");
-        let resumed = marked.fold_sealed(&ShardRecord::Mark { issued: Vec::new(), w: 8, lease_v: 0, lease_t: 50, lease_r: 0, last_grant: LastGrant::Delta(vec![]), home_epoch: 2, fold: [0; 32] }, 8).unwrap();
+        let resumed = marked.fold_sealed(&ShardRecord::Mark { time_floor: None, issued: Vec::new(), w: 8, lease_v: 0, lease_t: 50, lease_r: 0, last_grant: LastGrant::Delta(vec![]), home_epoch: 2, fold: [0; 32] }, 8).unwrap();
         assert_eq!(resumed.mark_fold_state().tenures().len(), 2, "a new home epoch opens a tenure row");
         let zombie = mark(9, 0, LastGrant::Delta(vec![]));
         assert_eq!(resumed.compose_mark_fold(9, 0, 50, 0, &LastGrant::Delta(vec![]), &[], 1, 9).unwrap_err().code, crate::errors::FOLD_MISMATCH);

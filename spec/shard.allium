@@ -660,3 +660,16 @@ entity OwnerCensusAppend {
         appended implies earliest_commit_time >= checked_fence_time
     }
 }
+
+-- R87 §2.3 R96: the Mark records the line time at w when Home holds a timed grant at or below it.
+-- The placement snapshot keeps the optional time floor at the same w as its folded last-grant vector.
+-- A reader of an older Mark or a Mark lacking a known line time has no time evidence from it.
+-- MOVED (mark-fold-replay, shard-records): the fold and record admission binding includes the extra field and still verifies the same R79 digest.
+entity DurableMarkTime {
+    recorded_time: Integer?
+    latest_timed_grant_at_or_below_w: Integer?
+
+    invariant MarkCarriesItsLineTime {
+        recorded_time == latest_timed_grant_at_or_below_w
+    }
+}

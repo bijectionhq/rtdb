@@ -153,6 +153,8 @@ message ShardPlacementSnapshot {
   // R79 §3.1, additive: the fold a home Mark commits to (the trail, the tenures, the owner segment index, the placed tables,
   // the incarnation, the undone intervals and the restoring bound), in its canonical encoding. A database never placed writes none.
   optional bytes mark_fold = 24;
+  // R96, additive: the time of the line at mark_w, if the Mark supplies it.
+  optional int64 mark_time_floor = 25;
 }
 
 // SHARD-v2 R60 P1 §4 P2′: `database` held `shard`'s stream from the record at `since`; the merge whose `Place` is at `place` gave

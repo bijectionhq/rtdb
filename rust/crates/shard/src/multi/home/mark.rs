@@ -308,7 +308,10 @@ impl Home {
                 return Err(error);
             }
         };
-        let record = Record::Shard(ShardRecord::Mark { w: w.0, lease_v, lease_t, lease_r, last_grant, issued, home_epoch: epoch.0, fold });
+        let time_floor = state.times.at(w).map(|time| time.0);
+        let record = Record::Shard(ShardRecord::Mark {
+            w: w.0, lease_v, lease_t, lease_r, last_grant, issued, home_epoch: epoch.0, fold, time_floor,
+        });
         drop(guard);
         Ok(PendingGlobal::of(Arc::clone(self), version, record))
     }

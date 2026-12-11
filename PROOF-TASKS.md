@@ -3475,3 +3475,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Plain and coordinator batches use their earliest committed row time, and an append refused before sending settles its versions.
 - maps-to: R87 §2.1 M5a, SHARD-v2 §3 V5′, `spec/shard.allium` `NoDecisionBelowTheCheckedCensusFence`, `verification/tla/OwnerCensusFence.tla`.
 - mutation-controls: Check the grant-time fence, bypass the fresh read, bind the register to the wrong log, or refuse a time equal to the fence.
+
+## R87 step 3 durable Mark time floor
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/mark.rs` (`Home::begin_mark`), `rust/crates/shard/src/multi/marks.rs` (`MarkVector`, `Marks::read`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`ShardPlacement::fold_record`, snapshot codec).
+- obligation: A Mark composed from observed timed grants carries the time at its own cut, and a checkpoint never reassociates a floor with a different cut.
+  No reader invents a time where a legacy Mark or a resumed composer lacks a timed grant.
+- maps-to: R87 §2.3 R96 and V11, `spec/shard.allium` `MarkCarriesItsLineTime`, `verification/tla/MarkTimeFloor.tla`.
+- mutation-controls: Substitute the lease bound, drop the persisted time, or move an older floor to the current Mark.

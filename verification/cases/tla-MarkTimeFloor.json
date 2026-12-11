@@ -1,0 +1,17 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/MarkTimeFloor.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-mark-time-floor",
+      "config": "verification/tla/MarkTimeFloor.cfg"
+    },
+    {
+      "name": "tlc-mark-time-floor-use-lease",
+      "config": "verification/tla/MarkTimeFloorUseLease.cfg",
+      "violation": "MarkCarriesItsLineTime"
+    }
+  ]
+}

@@ -15,15 +15,16 @@
 use std::collections::BTreeMap;
 
 use rtdb_format::log_record::{Record, shard::{LastGrant, ShardId, ShardRecord}};
-use rtdb_value::coord::Version;
+use rtdb_value::{coord::Version, timestamp::Timestamp};
 
 use crate::CommittedFrame;
 
-/// One Mark as a reader folds it: its `w`, and the last grant of every shard it stands for.
+/// One Mark as a reader folds it: its `w`, the last grant of each shard and the line time at that cut if known.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MarkVector {
     pub w: Version,
     pub last_grant: BTreeMap<ShardId, Version>,
+    pub time_floor: Option<Timestamp>,
 }
 
 impl MarkVector {
@@ -31,7 +32,11 @@ impl MarkVector {
     /// before the first Mark.
     pub fn of_placement(placement: &rtdb_fold_persisted::history::ShardPlacement) -> Option<Self> {
         let w = Version(placement.mark_w()?);
-        Some(Self { w, last_grant: placement.last_grants().map(|(shard, version)| (shard, Version(version))).collect() })
+        Some(Self {
+            w,
+            last_grant: placement.last_grants().map(|(shard, version)| (shard, Version(version))).collect(),
+            time_floor: placement.mark_time_floor().map(Timestamp),
+        })
     }
 }
 
@@ -49,7 +54,7 @@ impl Marks {
         let mut vectors: Vec<MarkVector> = Vec::new();
         let mut vector: Option<BTreeMap<ShardId, Version>> = None;
         for frame in home {
-            let Record::Shard(ShardRecord::Mark { w, last_grant, .. }) = &frame.record else { continue };
+            let Record::Shard(ShardRecord::Mark { w, last_grant, time_floor, .. }) = &frame.record else { continue };
             if last_grant.is_full() {
                 vector = Some(BTreeMap::new());
             }
@@ -61,7 +66,9 @@ impl Marks {
                 let entry = held.entry(grant.shard).or_insert(Version(0));
                 *entry = (*entry).max(Version(grant.version));
             }
-            vectors.push(MarkVector { w: Version(*w), last_grant: held.clone() });
+            vectors.push(MarkVector {
+                w: Version(*w), last_grant: held.clone(), time_floor: time_floor.map(Timestamp),
+            });
         }
         if let Some(newest) = newest
             && vectors.last().is_none_or(|last| last.w < newest.w)
@@ -112,7 +119,7 @@ mod tests {
     fn owed(shard: u32, version: u64, coordinator: u32) -> MarkGrant { MarkGrant { shard: ShardId(shard), version, owed: Some(ShardId(coordinator)) } }
 
     fn mark(version: u64, w: u64, last_grant: LastGrant) -> CommittedFrame {
-        CommittedFrame::record(Version(version), Lsn(version), Record::Shard(ShardRecord::Mark { issued: Vec::new(), w, lease_v: 0, lease_t: 0, lease_r: 0, last_grant, home_epoch: 0, fold: [0; 32] }))
+        CommittedFrame::record(Version(version), Lsn(version), Record::Shard(ShardRecord::Mark { time_floor: None, issued: Vec::new(), w, lease_v: 0, lease_t: 0, lease_r: 0, last_grant, home_epoch: 0, fold: [0; 32] }))
     }
 
     fn reached(shards: &[(u32, u64)]) -> BTreeMap<ShardId, Version> { shards.iter().map(|(shard, v)| (ShardId(*shard), Version(*v))).collect() }
@@ -159,7 +166,7 @@ mod tests {
 
     #[test]
     fn a_log_trimmed_below_its_first_full_mark_starts_from_the_root_s_vector() {
-        let newest = MarkVector { w: Version(40), last_grant: reached(&[(1, 30), (2, 31)]) };
+        let newest = MarkVector { w: Version(40), time_floor: None, last_grant: reached(&[(1, 30), (2, 31)]) };
         let marks = Marks::read(&[mark(35, 35, LastGrant::Delta(vec![grant(1, 33)]))], Some(newest.clone()));
         assert_eq!(marks.at(Version(35)), Some(&newest), "a delta before any full Mark has no vector to apply to");
         assert_eq!(marks.at(Version(41)), None);

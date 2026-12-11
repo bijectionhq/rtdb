@@ -17572,6 +17572,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("mark-fold-header", law, original, mutants)
 
+    def test_mark_time_floor_uses_the_line_and_survives_replay(self):
+        for law, original, replacement in (
+            ("a Mark carries the timed grant at its own cut (R87 §2.3 R96)",
+             "let time_floor = state.times.at(w).map(|time| time.0);", "let time_floor = Some(lease_t);"),
+            ("the optional time floor has an additive wire tag and round-trips (R87 §2.3 R96)",
+             "fold, time_floor: mark.time_floor,", "fold, time_floor: None,"),
+            ("the checkpoint keeps the floor only for its own Mark (R87 §2.3 R96)",
+             "if next.mark_w == Some(*w) {", "if true {"),
+            ("the checkpoint keeps the floor only for its own Mark (R87 §2.3 R96)",
+             "mark_time_floor: snapshot.mark_time_floor,", "mark_time_floor: None,"),
+            ("log and checkpoint readers use the floor of the vector's own Mark (R87 §2.3 R96)",
+             "time_floor: placement.mark_time_floor().map(Timestamp),", "time_floor: None,"),
+        ):
+            self.check_rejected_replacements("mark-time-floor", law, original, (replacement,))
+
     def test_owners_feed_their_seal_archive_before_replying(self):
         """R79 §3.2 "Sources of seals" 4: every owner writer feeds its own database's seal archive with home's code."""
         for law, original, mutants in (
