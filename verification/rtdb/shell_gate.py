@@ -16947,6 +16947,22 @@ class ShellTests(unittest.TestCase):
             "Ok(MemoryRead { cut, result, witnesses, recorded_answers, evidence: CutEvidence::Embedded })",
             ("Ok(MemoryRead { cut, result, witnesses, recorded_answers, evidence: CutEvidence::SingleLog(Box::new(todo!())) })",))
 
+    def test_placed_and_control_headers_follow_home_s_log_and_the_record(self):
+        """R79 §3.1, CR8: PLACED from home's log prefix or an owner database; CONTROL only on Mark and Xact frames."""
+        for law, original, mutants in (
+            ("PLACED comes from home's log prefix, or marks an owner database's frame (R79 §3.1)",
+             "let placed = coordinates.stream != rtdb_history::frame_header::FrameStream::Home || self.placed();",
+             ("let placed = self.placed();", "let placed = true;")),
+            ("PLACED comes from home's log prefix, or marks an owner database's frame (R79 §3.1)",
+             "            self.mark_placed();\n        }", ("        }",)),
+            ("CONTROL appears only on Mark and Xact frames and commits to the record (R79 §3.1)",
+             "&& next.commitment == control_of(record).map(rtdb_history::frame_header::HeaderCommitment::Control),",
+             ("&& true,",)),
+            ("a writer whose replay folded a Place seals every later home frame PLACED (R79 §3.1)",
+             "self.db_log.mark_placed();", ("",)),
+        ):
+            self.check_rejected_replacements("mark-fold-header", law, original, mutants)
+
     def test_the_mark_fold_trees_proofs_and_header_bits(self):
         """R79 §3.1, §3.3: the Merkle trees, the range proof, the fold's one encoding, PLACED and HEADER_CONTROL."""
         for law, original, mutants in (
@@ -17667,8 +17683,8 @@ class ShellTests(unittest.TestCase):
     def test_a_shard_record_folds_only_into_the_placement_register(self):
         self.check_rejected_replacements(
             "shard-placement", "a database head folds a SHARD-v1 record into its placement register only, leaving its cut",
-            "        next.rest.2 = self.rest.2.fold_record(record, version)?;\n        Ok(next)",
-            ("        next.rest.2 = self.rest.2.fold_record(record, version)?;\n"
+            "        next.rest.2 = placement.fold_record(record, version)?;\n        Ok(next)",
+            ("        next.rest.2 = placement.fold_record(record, version)?;\n"
              "        Arc::make_mut(&mut next.index).cut.basis = Cut::new(self.index.cut.basis.database_id(), version);\n        Ok(next)",),
         )
         self.check_rejected_replacements(

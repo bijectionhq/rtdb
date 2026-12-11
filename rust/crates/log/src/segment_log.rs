@@ -154,6 +154,9 @@ pub struct SegmentLog {
     seat: Option<SeatedLog>,
     protection: Option<Arc<dyn commitment::RecordProtection>>,
     fork_birth: Option<(rtdb_history::lineage::ForkedBirth, Option<Bytes>)>,
+    /// R79 §3.1 `PLACED`: whether a `Place` precedes the next home frame in this log. Set once the writer's replay finds the
+    /// database placed, or a `Place` frame of this log is sealed; never cleared, so every later home frame carries it.
+    placed: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// A writer's seat: its capability, whose stand names the only segment its appends go to and the fenced segments
@@ -270,8 +273,14 @@ pub struct Framed {
 
 impl SegmentLog {
     pub fn new(database: Uuid) -> Self {
-        Self { database, tail: Arc::default(), seat: None, protection: None, fork_birth: None }
+        Self { database, tail: Arc::default(), seat: None, protection: None, fork_birth: None, placed: Arc::default() }
     }
+
+    /// R79 §3.1: whether a `Place` precedes the next home frame this log seals.
+    pub fn placed(&self) -> bool { self.placed.load(std::sync::atomic::Ordering::Acquire) }
+
+    /// R79 §3.1: a `Place` precedes every later home frame of this log.
+    pub fn mark_placed(&self) { self.placed.store(true, std::sync::atomic::Ordering::Release); }
 
     pub fn with_record_protection(self, protection: Arc<dyn commitment::RecordProtection>) -> Self {
         Self { protection: Some(protection), ..self }

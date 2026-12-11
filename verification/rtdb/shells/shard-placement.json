@@ -42,7 +42,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "a database head folds a SHARD-v1 record into its placement register only, leaving its cut": "pub\\s+fn\\s+fold_shard_record\\(&self,\\s+record:\\s+&ShardRecord,\\s+version:\\s+u64\\)\\s+->\\s+Result<Self>\\s+\\{\\s+let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s+next\\.rest\\.2\\s+=\\s+self\\.rest\\.2\\.fold_record\\(record,\\s+version\\)\\?;\\s+Ok\\(next\\)\\s+\\}"
+        "a database head folds a SHARD-v1 record into its placement register only, leaving its cut": "pub\\s+fn\\s+fold_shard_record\\(&self,\\s+record:\\s+&ShardRecord,\\s+version:\\s+u64\\)\\s+->\\s+Result<Self>\\s+\\{\\s+let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);(?:\\s*//[^\\n]*)*\\s*let\\s+placement\\s+=\\s+if\\s+matches!\\(record,\\s+ShardRecord::Place\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s*self\\.rest\\.2\\.with_home_database\\(self\\.index\\.cut\\.basis\\.database_id\\(\\)\\)\\s*\\}\\s+else\\s+\\{\\s*self\\.rest\\.2\\.clone\\(\\)\\s*\\};\\s+next\\.rest\\.2\\s+=\\s+placement\\.fold_record\\(record,\\s+version\\)\\?;\\s+Ok\\(next\\)\\s+\\}"
       }
     },
     {

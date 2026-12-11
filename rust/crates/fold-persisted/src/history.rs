@@ -747,7 +747,13 @@ impl Head<HostRegisters> {
     /// stay. A refusal leaves this head standing.
     pub fn fold_shard_record(&self, record: &ShardRecord, version: u64) -> Result<Self> {
         let mut next = self.clone();
-        next.rest.2 = self.rest.2.fold_record(record, version)?;
+        // R79 §3.1: home's owner row names the database itself, which the head knows and the map learns at a `Place`.
+        let placement = if matches!(record, ShardRecord::Place { .. }) {
+            self.rest.2.with_home_database(self.index.cut.basis.database_id())
+        } else {
+            self.rest.2.clone()
+        };
+        next.rest.2 = placement.fold_record(record, version)?;
         Ok(next)
     }
 

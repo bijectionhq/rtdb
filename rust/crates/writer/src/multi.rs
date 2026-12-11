@@ -765,6 +765,10 @@ impl WriterCore {
     }
 
     fn install_committed(&mut self, state: Committed) {
+        // R79 §3.1: a database whose replay folded a `Place` seals every later home frame `PLACED`.
+        if state.transactions.head().meta.shard_placement().mark_fold_state().placed_from() > 0 {
+            self.db_log.mark_placed();
+        }
         let head = state.head.0;
         let advanced = self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
         self.write_state.unpublished.set_live(state.transactions.head().live().live_batch_bytes());

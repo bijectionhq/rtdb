@@ -49,6 +49,8 @@ pub struct MarkFoldState {
     undone: Vec<UndoneLeaf>,
     restoring: Option<Restoring>,
     placed_from: u64,
+    /// The database's own id, which home's owner row names (R79 §3.1): set by the head that folds the first `Place`.
+    home: [u8; 16],
 }
 
 impl MarkFoldState {
@@ -118,6 +120,7 @@ impl MarkFoldState {
             }
         }
         put_u64(&mut bytes, self.placed_from);
+        bytes.extend(self.home);
         bytes
     }
 
@@ -164,8 +167,9 @@ impl MarkFoldState {
             _ => return None,
         };
         let placed_from = take_u64(&mut cursor)?;
+        let home = take::<16>(&mut cursor)?;
         cursor.is_empty().then_some(Self {
-            trail_hashes, trail, tenures, epoch_from, merge_fences, segments, tables, incarnation, undone, restoring, placed_from,
+            trail_hashes, trail, tenures, epoch_from, merge_fences, segments, tables, incarnation, undone, restoring, placed_from, home,
         })
     }
 }
@@ -195,13 +199,13 @@ impl ShardPlacement {
         leaves
     }
 
-    /// The current owner rows (R79 §3.1), by shard, home's first: home's row is shard 0 with the all-zero database (home is
-    /// the database whose genesis names `D`, R79 §3.3 step 4), epoch 0 and no fence; every other placed shard's row names its
+    /// The current owner rows (R79 §3.1), by shard, home's first: home's row is shard 0 naming the database's own id
+    /// ([`ShardPlacement::with_home_database`]), epoch 0 and no fence; every other placed shard's row names its
     /// own database (all-zero while none holds its stream), its epoch, the version that epoch began at, the version it is
     /// fenced through (a failover's or succession's fence, or a merged giver's final version) and its last grant.
     pub fn owner_rows(&self) -> Vec<OwnerRow> {
         let mut rows = vec![OwnerRow {
-            shard: ShardId::HOME.0, database: [0; 16], epoch: 0, epoch_from: 0, fenced_through: 0,
+            shard: ShardId::HOME.0, database: self.mark_fold.home, epoch: 0, epoch_from: 0, fenced_through: 0,
             last_grant: self.last_grants.get(&ShardId::HOME.0).copied().unwrap_or(0),
         }];
         let shards: BTreeSet<u32> = self.epochs.keys().copied().chain(self.mark_fold.merge_fences.keys().copied()).collect();
@@ -289,6 +293,14 @@ impl ShardPlacement {
         if next.mark_fold.placed_from > 0 {
             next.push_trail(TrailKind::Tables, at);
         }
+        next
+    }
+
+    /// This map naming `database` as the database home's owner row stands for (R79 §3.1). The head that folds a `Place`
+    /// sets it, so a database never placed holds none.
+    pub fn with_home_database(&self, database: [u8; 16]) -> Self {
+        let mut next = self.clone();
+        next.mark_fold.home = database;
         next
     }
 
@@ -400,6 +412,7 @@ mod tests {
         state.undone.push(UndoneLeaf { cap_version: 4, marker_version: 9 });
         state.restoring = Some(Restoring { c0: 8, declared_at: 10 });
         state.placed_from = 5;
+        state.home = [9; 16];
         state
     }
 

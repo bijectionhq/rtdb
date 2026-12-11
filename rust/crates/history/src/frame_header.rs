@@ -6,18 +6,20 @@ use crate::lineage::Birth;
 use crate::fork_filter::ForkFilter;
 use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Version}, timestamp::Timestamp};
 
-/// Public facts supplied by the appender before committing to the opaque record payload.
+/// Public facts supplied by the appender before committing to the opaque record payload. `placed` is R79 §3.1's `PLACED`,
+/// fixed at append from the log prefix the frame follows; `control` is the commitment of a Mark's or a coordinator's
+/// `Xact`'s frame, derived from its record.
 pub enum HeaderInput<'a> {
     Genesis { birth: Birth, filter: Option<&'a ForkFilter> },
-    Continuing(ContinuingTime),
-    Restored(RestoredControlFields),
+    Continuing { time: ContinuingTime, placed: bool, control: Option<ControlCommitment> },
+    Restored { fields: RestoredControlFields, placed: bool },
 }
 
 impl<'a> HeaderInput<'a> {
     pub fn filter(&self) -> Option<&'a ForkFilter> {
         match self {
             Self::Genesis { filter, .. } => *filter,
-            Self::Continuing(_) | Self::Restored(_) => None,
+            Self::Continuing { .. } | Self::Restored { .. } => None,
         }
     }
 }

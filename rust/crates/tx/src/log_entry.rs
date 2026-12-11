@@ -69,6 +69,9 @@ impl RecordLog for SegmentLog {
         &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>,
     ) -> Result<PreparedFrame> {
         coordinates.version(lsn)?;
+        // R79 §3.1: a frame of an owner's own database is always placed; a home frame is placed once a `Place` precedes it in
+        // home's log, fixed here at append from the prefix the frame follows.
+        let placed = coordinates.stream != rtdb_history::frame_header::FrameStream::Home || self.placed();
         let (payload, folds_witness, masks, header) = if !entry.sections.is_empty() {
             if !matches!(entry.record, Record::Beacon) {
                 return Err(Anomaly::from_code(crate::errors::MIXED_ENTRY, "An entry cannot carry both sections and a legacy record"));
@@ -77,16 +80,21 @@ impl RecordLog for SegmentLog {
                 .section(<rtdb_fold_persisted::sections::RootPublish as Schema>::NAME)
                 .is_none();
             let header = match restored_control_fields(lsn, coordinates, &entry.sections)? {
-                Some(restore) => HeaderInput::Restored(restore),
-                None => HeaderInput::Continuing(sections_time(&entry.sections)?),
+                Some(restore) => HeaderInput::Restored { fields: restore, placed },
+                None => HeaderInput::Continuing { time: sections_time(&entry.sections)?, placed, control: None },
             };
             (entry.sections.encode()?, folds_witness, sections_masking(&entry.sections)?, header)
         } else {
             let masks = masking(&entry.record)?;
-            let header = HeaderInput::Continuing(ContinuingTime::Untimed);
+            let header = HeaderInput::Continuing { time: ContinuingTime::Untimed, placed, control: control_of(&entry.record) };
             (entry.record.encode()?, true, masks, header)
         };
         let frame = self.frame(lsn, coordinates, entry.epoch, &payload, folds_witness, masks, header).await?;
+        if coordinates.stream == rtdb_history::frame_header::FrameStream::Home
+            && matches!(entry.record, Record::Shard(rtdb_format::log_record::shard::ShardRecord::Place { .. }))
+        {
+            self.mark_placed();
+        }
         entry.witnessed = frame.witnessed.clone();
         entry.coordinates = coordinates;
         Ok(frame)
@@ -216,6 +224,21 @@ pub fn restored_control_fields(
     }))
 }
 
+/// R79 §3.1: the `HEADER_CONTROL` commitment `record`'s frame carries: a home Mark's fold digest, or a coordinator's `Xact`
+/// digest over its version, its coordinator and its participants (the coordinator among them). Every other record's
+/// frame carries none.
+pub fn control_of(record: &Record) -> Option<rtdb_history::frame_header::ControlCommitment> {
+    use rtdb_history::frame_header::{ControlCommitment, ControlKind, xact_control_digest};
+    match record {
+        Record::Shard(ShardRecord::Mark { fold, .. }) => Some(ControlCommitment { kind: ControlKind::Mark, digest: *fold }),
+        Record::Shard(ShardRecord::Xact { v, coordinator, writes, .. }) => Some(ControlCommitment {
+            kind: ControlKind::Xact,
+            digest: xact_control_digest(rtdb_value::coord::Version(*v), coordinator.0, &writes.iter().map(|share| share.shard.0).collect::<Vec<_>>()),
+        }),
+        _ => None,
+    }
+}
+
 pub fn agrees_with_header(
     database: uuid::Uuid, at: u64, epoch: WriterEpoch, body: &OpenedBody, header: &FrameHeader,
     fork_salt: impl FnOnce() -> [u8; 32],
@@ -242,8 +265,10 @@ pub fn agrees_with_header(
             }
             Ok(next.commitment.is_none())
         }
-        (OpenedBody::Continuing(_), FrameHeader::Continuing(next)) => Ok(
-            next.time == ContinuingTime::Untimed && next.commitment.is_none(),
+        // R79 §3.1: CONTROL appears only on a Mark's and a coordinator's `Xact`'s frame, and commits to its record.
+        (OpenedBody::Continuing(record), FrameHeader::Continuing(next)) => Ok(
+            next.time == ContinuingTime::Untimed
+                && next.commitment == control_of(record).map(rtdb_history::frame_header::HeaderCommitment::Control),
         ),
         _ => Ok(false),
     }
@@ -832,6 +857,61 @@ mod tests {
             sections: HistoryEntry::new(vec![rtdb_value::schema::Framed::encode(section).unwrap().into_untyped()]).unwrap(),
             coordinates: FrameCoordinates::default(),
         }
+    }
+
+    /// R79 §7, CR8: a database never placed seals today's bytes: its log was never preceded by a `Place`, none of its
+    /// records carries a control commitment, and its continuing header is version 8, variant 1, with no `PLACED` bit and no
+    /// trailer.
+    #[test]
+    fn a_database_never_placed_seals_today_s_header_bytes() {
+        use rtdb_history::frame_header::ContinuingHeader;
+        let log = SegmentLog::new(uuid::Uuid::from_u128(1));
+        assert!(!log.placed(), "no Place precedes a fresh log's frames");
+        assert_eq!(control_of(&Record::Beacon), None);
+        let header = FrameHeader::Continuing(ContinuingHeader {
+            time: ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(5)), coordinates: FrameCoordinates::default(),
+            digest: [3; 32], placed: log.placed(), commitment: None,
+        });
+        let mut today = vec![8_u8, 1];
+        today.extend([3; 32]);
+        today.push(1);
+        today.extend(5_i64.to_be_bytes());
+        assert_eq!(header.encode().unwrap(), today);
+    }
+
+    /// R79 §3.1: CONTROL appears only on a Mark's and a coordinator's `Xact`'s frame, and commits to its record: a Mark frame
+    /// whose commitment is absent or names another fold, a plain record's frame that carries one, and an `Xact` frame naming
+    /// other participants are each refused by the opener.
+    #[test]
+    fn control_appears_only_on_mark_and_xact_frames_and_commits_to_the_record() {
+        use rtdb_format::log_record::shard::{LastGrant, Share, ShardId, XactOutcome};
+        use rtdb_history::frame_header::{ContinuingHeader, ControlCommitment, ControlKind, HeaderCommitment, xact_control_digest};
+        let header = |commitment| FrameHeader::Continuing(ContinuingHeader {
+            time: ContinuingTime::Untimed, coordinates: FrameCoordinates::default(), digest: [3; 32], placed: true, commitment,
+        });
+        let agrees = |record: Record, header: &FrameHeader| agrees_with_header(
+            uuid::Uuid::from_u128(1), 5, WriterEpoch(1), &OpenedBody::Continuing(record), header, || [0; 32], |_| Ok([0; 32]),
+        ).unwrap();
+        let mark = Record::Shard(ShardRecord::Mark {
+            issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: LastGrant::Delta(Vec::new()), home_epoch: 2, fold: [7; 32],
+        });
+        let control = |kind, digest| Some(HeaderCommitment::Control(ControlCommitment { kind, digest }));
+        assert_eq!(control_of(&mark), Some(ControlCommitment { kind: ControlKind::Mark, digest: [7; 32] }));
+        assert!(agrees(mark.clone(), &header(control(ControlKind::Mark, [7; 32]))));
+        assert!(!agrees(mark.clone(), &header(None)), "a Mark frame without its control commitment");
+        assert!(!agrees(mark.clone(), &header(control(ControlKind::Mark, [8; 32]))), "a forged fold digest");
+        assert!(!agrees(mark, &header(control(ControlKind::Xact, [7; 32]))), "another control kind");
+        let xact = Record::Shard(ShardRecord::Xact {
+            v: 7, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Refuse,
+            writes: vec![Share { shard: ShardId(1), payload: Vec::new() }, Share { shard: ShardId(2), payload: Vec::new() }], scoped: None,
+        });
+        let digest = xact_control_digest(Version(7), 1, &[1, 2]);
+        assert!(agrees(xact.clone(), &header(control(ControlKind::Xact, digest))));
+        assert!(!agrees(xact, &header(control(ControlKind::Xact, xact_control_digest(Version(7), 1, &[1])))), "other participants");
+        let copy = Record::Shard(ShardRecord::Copy { v: 7, kind: rtdb_format::log_record::shard::CopyKind::Void });
+        assert_eq!(control_of(&copy), None);
+        assert!(agrees(copy.clone(), &header(None)));
+        assert!(!agrees(copy, &header(control(ControlKind::Mark, [7; 32]))), "CONTROL on a frame that is neither a Mark nor an Xact");
     }
 
     #[test]
