@@ -249,10 +249,18 @@
     },
     {
       "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
+      ],
+      "require": {
+        "a typed proof checks an erase after its basis on the receiving line even before reflection": "(?s)fn ledger_erase_after\\(.*?meta\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\.is_none_or\\(\\|at\\| at > since\\).*?fn inherited_erase_since\\(.*?boundary\\.issuer != meta\\.head\\(\\)\\.basis\\.database_id\\(\\)\\s*&& ledger_erase_after\\(meta, boundary, since\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "a typed proof checks an erase after its basis on the receiving line even before reflection": "(?s)fn ledger_erase_after\\(.*?meta\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\.is_none_or\\(\\|at\\| at > since\\).*?if inherited_erase_since\\(view, &table, predicate, since\\) \\{\\s*return Ok\\(Err\\(ChangeError::Unavailable\\)\\);"
+        "a typed proof refuses an intersecting inherited erase before using row changes": "(?s)if inherited_erase_since\\(view, &table, predicate, since\\) \\{\\s*return Ok\\(Err\\(ChangeError::Unavailable\\)\\);"
       }
     },
     {

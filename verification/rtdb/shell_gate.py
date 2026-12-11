@@ -1818,6 +1818,11 @@ class ShellTests(unittest.TestCase):
             "let context = witness.check_context(head.basis.database_id(), incarnation, scope);",
             ("let context = Ok(());",),
         )
+        self.check_rejected_replacements(
+            "derived-read-footprint", "the ordered decision routes authenticated witness evidence to its complete-commit judge",
+            "Some(Ok(witness)) => witnessed_changes(view, &predecessor.definitions, witness, request.visibility.read_scope(), false)?,",
+            ("Some(Ok(_)) => WitnessCheck::Checked { first: None, expiry: None },",),
+        )
 
     def test_witness_admission_requires_its_cut_above_both_floors(self):
         law = "both witness modes require a retained floor and the authenticated exact cut"
@@ -7376,6 +7381,9 @@ class ShellTests(unittest.TestCase):
              "meta.erase_on_history(boundary.issuer, boundary.version.0).is_none_or(|at| at > since)",
              ("boundary.version > since", "meta.erase_on_history(boundary.issuer, boundary.version.0).is_some_and(|at| at > since)")),
             ("a typed proof checks an erase after its basis on the receiving line even before reflection",
+             "&& ledger_erase_after(meta, boundary, since)",
+             ("&& boundary.version > since",)),
+            ("a typed proof refuses an intersecting inherited erase before using row changes",
              "if inherited_erase_since(view, &table, predicate, since) {", ("if false {",)),
             ("only a positioned whole ledger mask cancels a covered deadline arm",
              "head.meta.ledger_erase_slot(boundary, source) == Some(rtdb_fold_core::erasure::Slot::Erased)",

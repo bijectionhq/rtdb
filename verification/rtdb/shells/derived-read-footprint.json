@@ -145,13 +145,21 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
       ],
       "note": "MOVED, not weakened: the ordered-judge law was moved from Effect::Recheck to Matched::Recheck in f376076117 and rebound across first_recheck and witness_part_at; its text and strength are unchanged.",
       "require": {
-        "the ordered judge matches authenticated witness evidence from complete commits": "(?s)Some\\(Ok\\(witness\\)\\) => witnessed_changes\\(view, [^\\n]+\\)\\?,.*?witness_part_at\\(view, definitions, witness, scope, Use::Unchanged, None, aggregate_page\\).*?judge_unchanged_witness_parts\\(witness, vec!\\[part\\], view\\.cut\\.basis\\.version\\(\\)\\)\\?.*?let context = witness\\.check_context\\(head\\.basis\\.database_id\\(\\), incarnation, scope\\);\\s*if context\\.is_err\\(\\).*?let new_member = !predicate\\.families\\.is_empty\\(\\).*?!witness\\.footprint\\(\\)\\.covers_place\\(&place\\)",
+        "the ordered judge matches authenticated witness evidence from complete commits": "(?s)pub\\(super\\) fn witnessed_changes\\(.*?witness_part_at\\(view, definitions, witness, scope, Use::Unchanged, None, aggregate_page\\).*?judge_unchanged_witness_parts\\(witness, vec!\\[part\\], view\\.cut\\.basis\\.version\\(\\)\\)\\?.*?let context = witness\\.check_context\\(head\\.basis\\.database_id\\(\\), incarnation, scope\\);\\s*if context\\.is_err\\(\\).*?let new_member = !predicate\\.families\\.is_empty\\(\\).*?!witness\\.footprint\\(\\)\\.covers_place\\(&place\\)",
         "one matcher judges every complete signed commit in version order (SHARD-v2 ix-guard)": "(?s)let mut matcher = witness\\.footprint\\(\\)\\.matcher\\(use_as\\);\\s*commits\\.into_iter\\(\\)\\.find_map\\(\\|\\(position, \\(writes, new_member\\)\\)\\| \\{\\s*\\(matcher\\.commit\\(&writes, new_member, \\|_, _\\| true, \\|_\\| true\\) == Matched::Recheck\\)\\.then_some\\(Version\\(position\\)\\)",
         "both witness modes require a retained floor and the authenticated exact cut": "(?s)let context = witness\\.check_context\\(head\\.basis\\.database_id\\(\\), incarnation, scope\\);\\s*if context\\.is_err\\(\\).*?meta\\.raised_floor\\(\\)\\.is_some_and\\(\\|floor\\| since < floor\\.position\\).*?within_floor\\(at, view\\.head\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\)\\)\\.is_err\\(\\).*?meta\\.check_not_undone\\(since\\)\\.is_err\\(\\).*?return Ok\\(None\\);.*?match view\\.exact\\(at\\.basis\\).*?if confirmed != at \\{\\s*return Ok\\(None\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "the ordered decision routes authenticated witness evidence to its complete-commit judge": "Some\\(Ok\\(witness\\)\\) => witnessed_changes\\(view, &predecessor\\.definitions, witness, request\\.visibility\\.read_scope\\(\\), false\\)\\?,"
       }
     },
     {
@@ -189,7 +197,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
       ],
       "require": {
         "a witness part is judged by the caller's pinned cut, not by the owner's own batch (SHARD-v2 ix-guard)": "let part = owns\\.is_some\\(\\);",
