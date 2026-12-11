@@ -288,6 +288,7 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
                     mutation_index: crossing.mutation_index,
                     headroom: crossing.headroom,
                 }),
+                exact_bound: disclosure.exact_bound,
             }),
         ),
         Refusal::HistoryRegressed { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness | Refusal::ErasedAggregateField
@@ -371,6 +372,7 @@ pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refus
                         index: required(capacity.index, "a refused bound's index")?,
                         scope: capacity.scope.into_iter().map(|value| family::typed::value_of(Some(value))).collect::<Result<_>>()?,
                         full,
+                        exact_bound: capacity.exact_bound,
                         contributors: BoundContributors {
                             mutations: capacity.contributing_mutation_indices.into_iter().collect(),
                             condition_adds: capacity.contributing_condition_add_indices.into_iter().collect(),

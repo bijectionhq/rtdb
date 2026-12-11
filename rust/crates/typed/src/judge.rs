@@ -46,9 +46,13 @@ pub struct PreparedBatch {
     retry_key: Vec<u8>,
     fingerprint: Digest,
     outcome: BatchOutcome,
+    reclaimed_bounds: Vec<Write>,
 }
 
 impl PreparedBatch {
+    /// Escrow-only maintenance committed with a capacity refusal.
+    pub fn reclaimed_bounds(&self) -> &[Write] { &self.reclaimed_bounds }
+
     /// Binds the decided batch to its reserved log position without changing the cut its guards observed.
     pub fn at_log_position(mut self, position: Version) -> Option<Self> {
         if position < self.position { return None; }
@@ -756,16 +760,16 @@ fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write,
 
 fn judge_arm<V: Predecessor>(
     judged: &AtCommit<'_, V>, submit: &Submit, branch: Branch, initial: Vec<Write>, ops: &[Mutation],
-    identity: BatchIdentity<'_>,
+    identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims,
 ) -> Result<BatchOutcome, Refusal> {
-    materialize(judged, submit, branch, initial, ops, identity).map_err(|cause| {
+    materialize(judged, submit, branch, initial, ops, identity, reclaims).map_err(|cause| {
         if submit.alternative.is_some() { cause.at(branch.into()) } else { cause }
     })
 }
 
 fn materialize<'v, V: Predecessor>(
     judged: &'v AtCommit<'v, V>, submit: &Submit, branch: Branch, initial: Vec<Write>, ops: &[Mutation],
-    identity: BatchIdentity<'_>,
+    identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims,
 ) -> Result<BatchOutcome, Refusal> {
     let condition = submit.selected_adds(branch);
     let view = judged.view;
@@ -1030,7 +1034,7 @@ fn materialize<'v, V: Predecessor>(
         }
         if !unread.is_empty() { return Err(Refusal::UniqueUnread(unread)); }
         if duplicate {
-            return judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity);
+            return judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity, reclaims);
         }
     }
     let mut unread_unique = BTreeSet::new();
@@ -1061,17 +1065,17 @@ fn materialize<'v, V: Predecessor>(
     // The escrowed bounds the batch's rows spend against, judged at its commit (SHARD-v2 R59, R45): their rows join its writes.
     let ordered = bounds::OrderedWrites { writes: &writes, initial: initial_writes, mutation_ends: &mutation_ends };
     let fit = submit.fit_condition().filter(|_| branch == Branch::Primary);
-    let bounded = match bounds::spend(judged, &overlay, &bound_changes, &ordered, fit) {
+    let bounded = match bounds::spend(judged, &overlay, &bound_changes, &ordered, fit, reclaims) {
         Ok(bounds::Spend::DoesNotFit(failed)) => {
             let on_false = submit.selected_ops(Branch::Alternative).expect("a fit condition has an alternative");
-            let mut outcome = judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity)?;
+            let mut outcome = judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity, reclaims)?;
             if let BatchOutcome::Writes { fit_denials, .. } = &mut outcome {
                 *fit_denials = failed;
             }
             return Ok(outcome);
         }
         Ok(bounds::Spend::Writes(bounded)) => bounded,
-        Err(cause @ Refusal::CapacityExceeded(_)) => return Ok(BatchOutcome::Refused(cause.at(branch.into()))),
+        Ok(bounds::Spend::Refused(cause)) => return Ok(BatchOutcome::Refused(cause.at(branch.into()))),
         Err(cause) => return Err(cause),
     };
     writes.extend(bounded);
@@ -1311,6 +1315,7 @@ impl SubmitJudge {
                 retry_key: submit.retry_key.clone(),
                 fingerprint,
                 outcome: BatchOutcome::Refused(Refusal::OutsideWindow(side.into())),
+                reclaimed_bounds: Vec::new(),
             }));
         }
         if let Err(cause) = fences() {
@@ -1319,6 +1324,7 @@ impl SubmitJudge {
                 predecessor: head, position, time, observed, principal,
                 retry_key: submit.retry_key.clone(), fingerprint,
                 outcome: BatchOutcome::Refused(refusal),
+                reclaimed_bounds: Vec::new(),
             }));
         }
         // Every row the batch's guards, adds, condition and writes read is judged live or expired at its own time.
@@ -1346,13 +1352,19 @@ impl SubmitJudge {
             return Ok(Resolution::Validated { head, branch });
         }
         let identity = BatchIdentity { fingerprint: &fingerprint, time, position };
-        let outcome = judge_arm(&judged, submit, branch, writes, ops, identity)?;
+        let mut reclaims = bounds::Reclaims::default();
+        let outcome = judge_arm(&judged, submit, branch, writes, ops, identity, &mut reclaims)?;
         if let BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures, fit_denials, .. } = &outcome
             && ops.iter().all(may_validate_without_append)
             && writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()
         {
             return Ok(Resolution::Validated { head, branch: *branch });
         }
+        let reclaimed_bounds = if matches!(outcome, BatchOutcome::Refused(_)) {
+            reclaims.writes().cloned().collect()
+        } else {
+            Vec::new()
+        };
         Ok(Resolution::Append(PreparedBatch {
             predecessor: head,
             position,
@@ -1362,6 +1374,7 @@ impl SubmitJudge {
             retry_key: submit.retry_key.clone(),
             fingerprint,
             outcome,
+            reclaimed_bounds,
         }))
     }
 }

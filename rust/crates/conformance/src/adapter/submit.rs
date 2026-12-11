@@ -233,6 +233,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
                     index: reason.index,
                     scope: reason.scope.iter().map(|value| typed::value(Some(value))).collect::<std::result::Result<_, _>>()?,
                     full,
+                    exact_bound: reason.exact_bound,
                     contributors: BoundContributors {
                         mutations: reason.contributing_mutation_indices.into_iter().collect(),
                         condition_adds: reason.contributing_condition_add_indices.into_iter().collect(),

@@ -299,6 +299,13 @@ rule CommitTransaction {
 -- The scope token does not change the principal's row-read authority.
 -- The judge compares the admitted token by equality against the cleared tokens of the exact bound group whose quantity changed.
 -- A spend that does not fit after the reclaim is refused CapacityExceeded with the fit/full bit when the token is cleared.
+-- R95 orders the first failed reclaim of a declared bound with the refusal or selected alternative.
+-- That transition keeps the committed spend, returns every leased headroom, and sets the parent to Exact.
+-- A refused arm contributes no application writes to that transition.
+-- While Exact, the parent is sufficient for a cleared denial and only the exact charge is taken on success.
+-- Exact credits pay parent debt before adding to free capacity.
+-- A credit leaving debt zero and more than one eighth of the maximum free reopens lending.
+-- Cleared CapacityExceeded evidence identifies an exact bound, including on receipt replay.
 -- Receipt retries bind the admitted token and, for Publish, the admitted assertion and exact manifest that determine it.
 -- A writer the bound is above is never refused on fit: its debit commits, taking what is free and owing the rest as the parent's debt, and no fit or full bit reaches it.
 -- A debt lapses the lease of every block at its cut, so a refund's headroom is spent only once re-lent, and the lend pays the debt first: a later cleared spend is refused until the bounded quantity is back under the maximum, as after a lowering.

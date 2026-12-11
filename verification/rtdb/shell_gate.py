@@ -15544,7 +15544,7 @@ class ShellTests(unittest.TestCase):
         shell = "bound-judge"
         for law, original, mutants in (
             ("a write that changes a bounded total is judged against its bound at the commit, in the same batch (SHARD-v2 R59, R45)",
-             "let bounded = match bounds::spend(judged, &overlay, &bound_changes, &ordered, fit) {",
+             "let bounded = match bounds::spend(judged, &overlay, &bound_changes, &ordered, fit, reclaims) {",
              ("let bounded = match Ok::<_, Refusal>(bounds::Spend::Writes(Vec::new())) {",)),
             ("only the commit judge writes the tables a bound is held in (SHARD-v2 R59)",
              "if writes_bounds(op) {", ("if false {",)),
@@ -15556,8 +15556,8 @@ class ShellTests(unittest.TestCase):
             ("a batch's refunds are judged before its spends, so a refund in the batch funds them (SHARD-v2 R59)",
              "spends.sort_by_key(|(_, delta)| *delta);", ("spends.sort_by_key(|(_, delta)| -*delta);",)),
             ("a cleared debit within one owner's live block settles without a total guard or parent read (R85)",
-             "if peak <= i128::from(live) && let Ok(net) = i64::try_from(net)",
-             ("if let Ok(net) = i64::try_from(net)",)),
+             "if peak <= i128::from(live) && let Some(block) = block && let Ok(net) = i64::try_from(net)",
+             ("if let Some(block) = block && let Ok(net) = i64::try_from(net)",)),
             ("a cleared debit within one owner's live block settles without a total guard or parent read (R85)",
              "state.settle_block(owner, block, after);\n                    return Ok(None);",
              ("state.headroom(view, key)?;\n                    state.settle_block(owner, block, after);\n                    return Ok(None);",
@@ -15571,8 +15571,8 @@ class ShellTests(unittest.TestCase):
              'tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: disclosure.scope.iter().map(typed_wire::value_to_wire).collect(),\n                full: Some(disclosure.full),',
              ('tx::Refusal::CapacityExceeded(ref capacity) => Reason::IncompleteHistory(\n            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: disclosure.scope.iter().map(typed_wire::value_to_wire).collect(),\n                full: Some(disclosure.full),', 'tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: disclosure.scope.iter().map(typed_wire::value_to_wire).collect(),\n                full: Some(true),', 'tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: Vec::new(),\n                full: Some(disclosure.full),')),
             ("a single shard's write that moves a bound row another shard holds stages nothing, for its writer to re-plan as an Xact (SHARD-v2 R59)",
-             "if let Some(own) = single_shard.filter(|_| decided.metadata.defines().is_empty()) {",
-             ("if let Some(own) = single_shard.filter(|_| false) {", "if let Some(own) = single_shard.filter(|_| decided.metadata.defines().is_empty() && false) {")),
+             "if let Some(own) = single_shard.filter(|_| metadata.defines().is_empty()) {",
+             ("if let Some(own) = single_shard.filter(|_| false) {", "if let Some(own) = single_shard.filter(|_| metadata.defines().is_empty() && false) {")),
             ("a shard keeps an escrowed bound's block only where its key names that shard, never by placement (SHARD-v2 R59)",
              "if owns.shard_local(shard) {", ("if true {",)),
             ("a shard's own write is decided as a single shard's, so a bound row another shard holds is never staged there (SHARD-v2 R59)",
@@ -15649,11 +15649,11 @@ class ShellTests(unittest.TestCase):
              "if !coverage.map_err(unavailable)?.complete() { return Err(Refusal::EvidenceUnavailable); }",
              ("let _ = coverage;",)),
             (commits, "| Judged::Owed { bound: lent, block, others: folded } => {", (" => {",)),
-            (no_bit, "disclosure: cleared.then_some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing }),", ("disclosure: Some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing }),", "disclosure: (!cleared).then_some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing }),")),
+            (no_bit, "disclosure: cleared.then_some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),", ("disclosure: Some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),", "disclosure: (!cleared).then_some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),")),
             (never, "OnFull::Owe => {\n            parent.overdraw(owner, &mut block, add);",
              ("OnFull::Owe => {\n            return Judged::Refused(refusal(&parent, &block, add));",)),
-            (lapse, "block.lapse(now);\n            others.values_mut().for_each(|other| other.lapse(now));",
-             ("let _ = now;", "block.lapse(now);\n            let _ = &mut others;")),
+            (lapse, "block.lapse(i64::MIN);\n            others.values_mut().for_each(|other| other.lapse(i64::MIN));",
+             ("let _ = &mut block;", "block.lapse(i64::MIN);\n            let _ = &mut others;")),
             (owed, "self.debt = self.debt.saturating_add(add - taken);\n        self.credit(owner, add);",
              ("self.debt = self.debt;\n        self.credit(owner, add);", "self.debt = self.debt.saturating_add(add - taken);\n        self.credit(owner, taken);")),
             (bit, "pub const fn full(&self) -> bool { self.spent >= self.max }",
@@ -15800,7 +15800,7 @@ class ShellTests(unittest.TestCase):
              "self.parent = Some(BoundRow::new(self.max));\n            return Ok(BoundRow::new(self.max));",
              ("self.parent = None;\n            return Ok(BoundRow::new(self.max));",)),
             ("an emptied block is deleted, never written empty, so a parent lists every block row there is (SHARD-v2 R59)",
-             "moved.push(if block.granted() == 0 {", ("moved.push(if false {",)),
+             "let write = if block.granted() == 0 {", ("let write = if false {",)),
             ("a redefine ends each bound it no longer declares under the same sum and scope, and moving the maximum ends none (SHARD-v2 R59)",
              "kept == *index && bound.evolves_to(now)", ("kept == *index", "bound.evolves_to(now)")),
             ("a table's bound parents are one key range: a bound's identity starts with its table's prefix (SHARD-v2 R59)",
@@ -20529,7 +20529,7 @@ class ShellTests(unittest.TestCase):
     def test_an_adapter_submission_commits_only_inside_its_window_on_its_assigned_time(self):
         judged = "a history window refuses an assigned time below not_before as Early and at or past before as Late"
         appended = "a submission's window is judged on its assigned time, and a time outside it is an appended refusal"
-        recorded = "an appended submission is recorded at its judged time with its receipt, and a refused one writes nothing"
+        recorded = "an appended submission is recorded at its judged time and a refusal writes only its ordered escrow maintenance"
         for law, original, replacement in (
             (judged, "            if assigned < not_before {\n                Err(WindowViolation::Early)\n            } else {\n                Ok(())\n            }",
              "            if false {\n                Err(WindowViolation::Early)\n            } else {\n                Ok(())\n            }"),
@@ -20543,8 +20543,8 @@ class ShellTests(unittest.TestCase):
             ("a selected arm attributes its materialization refusal",
              "if submit.alternative.is_some() { cause.at(branch.into()) } else { cause }", "cause"),
             (recorded, "position), system_time: batch.time() };", "position), system_time: now };"),
-            (recorded, "BatchOutcome::Refused(cause) => (Outcome::Refused { error: recorded_refusal(cause) }, Decided::default()),",
-             "BatchOutcome::Refused(cause) => return Err(recorded_refusal(cause)),"),
+            (recorded, "let effects = reclaim_effects(batch.reclaimed_bounds(), cut)?;",
+             "let effects = Vec::new();"),
         ):
             self.check_rejected_replacements("adapter-window", law, original, (replacement,))
 
@@ -22411,8 +22411,8 @@ class ShellTests(unittest.TestCase):
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
              "match check_unique(&overlay, tuple, 0) {", "match Ok::<(), Refusal>(()) {"),
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
-             "if duplicate {\n            return judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity);",
-             "if duplicate {\n            return judge_arm(judged, submit, Branch::Primary, Vec::new(), on_false, identity);"),
+             "if duplicate {\n            return judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity, reclaims);",
+             "if duplicate {\n            return judge_arm(judged, submit, Branch::Primary, Vec::new(), on_false, identity, reclaims);"),
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
              "Err(cause) => return Err(cause.at(SubmitSite::Condition)),", "Err(cause) => return Err(cause),"),
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",

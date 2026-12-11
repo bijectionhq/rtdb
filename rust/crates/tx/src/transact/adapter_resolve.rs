@@ -1437,17 +1437,6 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
             if let Some(edits) = fence_edits {
                 decided.metadata = decided.metadata.with_fence_edits(edits);
             }
-            // A single shard's write that borrows from a bound's parent or reclaims another owner's block moves a row another
-            // shard holds (SHARD-v2 R59): it stages nothing here, and its writer re-plans it as an `Xact` with those shards. A
-            // definition is a global record every shard folds at its version, each deleting the blocks of the bounds it ends that lie
-            // there ([`ResolvedTransact::bound_blocks_at`]): it is re-planned for none.
-            if let Some(own) = single_shard.filter(|_| decided.metadata.defines().is_empty()) {
-                let elsewhere = crate::typed::bound_places::bound_shards(&decided.effects, view.meta().shard_placement(), own);
-                if let Some(shard) = elsewhere.first() {
-                    return Err(Anomaly::from_code(crate::errors::BOUND_ELSEWHERE, "A spend of an escrowed bound moves a row another shard holds")
-                        .with_context("shard", shard.0.into()));
-                }
-            }
             let digests = closed.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect();
             decided.effects.extend(super::decide::router::erase_models(view, &digests, Version(position))?);
             if let Some(settlement) = &adapter.publication_settlement {
@@ -1455,8 +1444,20 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
             }
             (Outcome::Then, decided)
         }
-        BatchOutcome::Refused(cause) => (Outcome::Refused { error: recorded_refusal(cause) }, Decided::default()),
+        BatchOutcome::Refused(cause) => {
+            let effects = reclaim_effects(batch.reclaimed_bounds(), cut)?;
+            (Outcome::Refused { error: recorded_refusal(cause) }, Decided { effects, ..Decided::default() })
+        }
     };
+    // A movement whose escrow rows span owners is replanned as an Xact.
+    // Definitions already fold globally and delete each owner's ended blocks there.
+    if let Some(own) = single_shard.filter(|_| metadata.defines().is_empty()) {
+        let elsewhere = crate::typed::bound_places::bound_shards(&effects, view.meta().shard_placement(), own);
+        if let Some(shard) = elsewhere.first() {
+            return Err(Anomaly::from_code(crate::errors::BOUND_ELSEWHERE, "A spend of an escrowed bound moves a row another shard holds")
+                .with_context("shard", shard.0.into()));
+        }
+    }
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure: None, adapter: Some(evidence), reservation_guard: None, cancelled_deadlines: Vec::new(), not_after: None,
@@ -1636,6 +1637,69 @@ pub(super) fn lower(
         }
     }
     Ok(ops)
+}
+
+/// Lower the escrow maintenance of a refused arm, whose complete effect set is bound by the frame.
+fn reclaim_effects(writes: &[adapter::Write], cut: Cut) -> Result<Vec<Effect>> {
+    if writes.is_empty() {
+        return Ok(Vec::new());
+    }
+    use rtdb_budget::escrow::bound::Mode;
+    use rtdb_typed::bound;
+    let parents = bound::bounds_table().table;
+    let blocks = bound::bound_blocks_table().table;
+    let valid = rtdb_value::time::Interval::new(cut.system_time, Timestamp::MAX)?;
+    let mut keys = BTreeSet::new();
+    let mut accounts = BTreeMap::new();
+    for write in writes {
+        if let adapter::Write::Put { table, row } = write && *table == parents {
+            let key = bound::read_parent_key(row).ok_or_else(invalid_record)?;
+            let parent = bound::read_parent(row).ok_or_else(invalid_record)?;
+            if row.key() != key.parent_key() || bound::block_bound(row) != Some(key.id())
+                || parent.mode != Mode::Exact || !parent.asked.is_empty() || !parent.accounts().conserved()
+                || accounts.insert(key.id(), parent).is_some()
+            {
+                return Err(invalid_record());
+            }
+        }
+    }
+    let account = |key: &[u8]| {
+        let (place, id) = rtdb_value::place::split_key(key)?;
+        let owner = u64::from_be_bytes(place.try_into().ok()?);
+        u32::try_from(owner).ok()?;
+        let id = <[u8; 32]>::try_from(id).ok()?;
+        Some((id, owner, accounts.get(&id)?.granted(owner)))
+    };
+    writes.iter().map(|write| match write {
+        adapter::Write::Put { table, row } => {
+            let id = row.key();
+            if *table != parents {
+                let (bound_id, owner, granted) = account(&id).ok_or_else(invalid_record)?;
+                let block = bound::read_block(row).ok_or_else(invalid_record)?;
+                if *table != blocks || bound::block_bound(row) != Some(bound_id) || bound::block_owner(row) != Some(owner)
+                    || block.headroom != 0 || block.lease_until != i64::MIN || block.spent != granted || granted == 0
+                {
+                    return Err(invalid_record());
+                }
+            }
+            if row.valid != typed::ValidTime::ALWAYS || row.expires.is_some() || !row.units.is_empty()
+                || !keys.insert((table.clone(), id.clone()))
+            {
+                return Err(invalid_record());
+            }
+            let mut cells = cells::cells(row)?;
+            cells.insert("_id".to_owned(), entity_id(&id).as_value());
+            cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
+            Ok(Effect::Put { table: table.table_ref(), valid, cells })
+        }
+        adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::FromCommit } if *table == blocks
+            && account(key).is_some_and(|(_, _, granted)| granted == 0)
+            && keys.insert((table.clone(), key.clone())) =>
+        {
+            Ok(Effect::Delete { table: table.table_ref(), id: entity_id(key), valid })
+        }
+        _ => Err(invalid_record()),
+    }).collect()
 }
 
 /// The system columns every typed table declares, which redeclare a dropped table.
@@ -1914,8 +1978,16 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut, meta: &rtdb_fold_pe
             }
         }
         BatchOutcome::Refused(cause) => {
+            let mut effects = reclaim_effects(frame.reclaimed_bounds(), Cut { basis: receipt.basis, system_time: receipt.system_time })?;
+            if let Some(shard) = tx.kept_owner {
+                let placement = meta.shard_placement();
+                effects.retain(|effect| crate::typed::bound_places::block_shard(effect).map_or_else(
+                    || placement.owner(rtdb_value::cell::Cell::Home).shard == shard,
+                    |owner| crate::typed::bound_places::block_holder(placement, owner) == shard,
+                ));
+            }
             if !matches!(&receipt.outcome, Outcome::Refused { error } if error.code == recorded_refusal(cause).code)
-                || !tx.effects.is_empty() || !tx.metadata.is_empty()
+                || tx.effects != effects || !tx.metadata.is_empty()
             {
                 return Err(invalid_record());
             }

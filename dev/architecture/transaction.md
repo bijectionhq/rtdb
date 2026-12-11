@@ -97,7 +97,13 @@ The principal's row authority continues to govern reads and guards, independentl
 The Stage part digest authenticates its admitted token, and Publish evaluates with the token only when it matches every staged part.
 Embedded typed append takes explicit admitted decision visibility, which has least bound clearance until given an admitted token.
 The typed receipt fingerprint binds the effective token, and a Publish retry also binds the assertion against its exact manifest.
-A cleared total-bound denial has its own ordered receipt and ledger entry with no row effects.
+A cleared total-bound denial has its own ordered receipt and ledger entry.
+R95 allows that record to close the bound's leases and reclaim their unspent headroom at the ordered predecessor.
+The same reclaim is retained when a failed fit selects an alternative, whose application writes are evaluated at that predecessor.
+After the reclaim, the parent alone can deny further charges.
+Accepted charges withdraw the exact amount, and credits repay parent debt before increasing free capacity.
+A credit that leaves more than one eighth of the maximum free with no debt reopens lending.
+Cleared `CapacityExceeded.exact_bound` reports the persisted exact mode.
 `SubmitReply.refusal_site` identifies the selected arm.
 `CapacityExceeded.contributing_mutation_indices` names the zero-based operations in that arm that contribute to the refused net debit.
 `CapacityExceeded.contributing_condition_add_indices` addresses a successful condition's add group separately.

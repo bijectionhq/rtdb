@@ -473,6 +473,7 @@ message AdapterRefusal {
     repeated uint32 contributing_mutation_indices = 5;
     repeated uint32 contributing_condition_add_indices = 6;
     Crossing first_crossing = 7;
+    bool exact_bound = 8;
     message Crossing {
       uint32 mutation_index = 1;
       uint64 headroom = 2;
@@ -1632,6 +1633,8 @@ message SubmitFrame {
   optional bytes fingerprint = 9;
   optional bytes publication_manifest = 13;
   FenceOutcome fences = 16;
+  // Escrow-only effects ordered with a capacity refusal.
+  repeated Write reclaimed_bounds = 17;
   oneof outcome {
     Writes writes = 10;
     TimeRefusal refused = 11;

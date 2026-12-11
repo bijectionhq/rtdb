@@ -20,7 +20,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_budget::escrow::bound::{BlockRow, BoundRow, decode_blocks, decode_owners, encode_blocks, encode_owners};
+use rtdb_budget::escrow::bound::{BlockRow, BoundRow, Mode, decode_blocks, decode_owners, encode_blocks, encode_owners};
 use rtdb_value::{labels::{DecisionVisibility, ReaderScopeToken}, place::row_key, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 
@@ -53,6 +53,7 @@ pub fn bounds_table() -> TableDef {
         column("debt", ColumnType::Int64),
         column("blocks", ColumnType::Binary),
         column("asked", ColumnType::Binary),
+        column("mode", ColumnType::Int64),
     ])
 }
 
@@ -306,6 +307,7 @@ pub fn parent_row(key: &BoundKey, bound: &BoundRow) -> Row {
         ("debt", int(bound.debt)),
         ("blocks", Value::Binary(encode_blocks(&bound.blocks))),
         ("asked", Value::Binary(encode_owners(&bound.asked))),
+        ("mode", Value::Int64(match bound.mode { Mode::Lending => 0, Mode::Exact => 1 })),
     ])
 }
 
@@ -319,7 +321,12 @@ pub fn read_parent(row: &Row) -> Option<BoundRow> {
         Some(Value::Binary(bytes)) => decode_owners(bytes)?,
         _ => return None,
     };
-    Some(BoundRow { max: read_int(row, "max")?, free: read_int(row, "free")?, debt: read_int(row, "debt")?, blocks, asked })
+    let mode = match row.columns.get("mode") {
+        None | Some(Value::Null | Value::Int64(0)) => Mode::Lending,
+        Some(Value::Int64(1)) => Mode::Exact,
+        _ => return None,
+    };
+    Some(BoundRow { mode, max: read_int(row, "max")?, free: read_int(row, "free")?, debt: read_int(row, "debt")?, blocks, asked })
 }
 
 /// The bound a stored parent row is the parent of, `None` for a row that is not one.
@@ -374,7 +381,7 @@ mod tests {
 
     #[test]
     fn a_parent_and_a_block_round_trip_through_their_rows_and_conform_to_their_tables() {
-        let bound = BoundRow { max: 10, free: 4, debt: 0, blocks: BTreeMap::from([(0, 6)]), asked: BTreeSet::from([0]) };
+        let bound = BoundRow { mode: Mode::Lending, max: 10, free: 4, debt: 0, blocks: BTreeMap::from([(0, 6)]), asked: BTreeSet::from([0]) };
         let parent = parent_row(&key(), &bound);
         parent.conforms(&bounds_table()).expect("a parent row conforms");
         assert_eq!(read_parent(&parent), Some(bound));

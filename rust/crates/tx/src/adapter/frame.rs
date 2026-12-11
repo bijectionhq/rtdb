@@ -3,7 +3,7 @@ use rtdb_value::{coord::{LogCut, LogId, Version}, hash::Digest};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use rtdb_typed::judge::{BatchOutcome, PreparedBatch};
-use rtdb_typed::submit::{Evidence, Head, Refusal, RetainedReceipt, WindowSide};
+use rtdb_typed::submit::{Evidence, Head, Refusal, RetainedReceipt, WindowSide, Write};
 use crate::family::{proto, typed};
 use crate::system_time::{self, TimeReq};
 
@@ -21,6 +21,7 @@ pub struct SubmitFrame {
     publication_manifest: Option<Digest>,
     fences: Option<Vec<rtdb_typed::fence::FenceState>>,
     outcome: BatchOutcome,
+    reclaimed_bounds: Vec<Write>,
 }
 
 impl SubmitFrame {
@@ -35,6 +36,7 @@ impl SubmitFrame {
             fingerprint: *batch.fingerprint(),
             publication_manifest: None,
             fences: None,
+            reclaimed_bounds: batch.reclaimed_bounds().to_vec(),
             outcome: batch.into_outcome(),
         }
     }
@@ -67,6 +69,7 @@ impl SubmitFrame {
             predecessor, position, time, observed, principal: submission.principal, retry_key: submission.submit.retry_key.clone(),
             publication_manifest: submission.publication_manifest,
             fences: None,
+            reclaimed_bounds: Vec::new(),
             fingerprint: super::submission_fingerprint(&submission.submit, submission.publication_manifest, submission.publication_intent)
                 .map(|digest| super::bind_fence_fingerprint(digest, &submission.fences))
                 .map(|digest| submission.visibility.bind_submit_fingerprint(digest))
@@ -115,6 +118,7 @@ impl SubmitFrame {
             fences: self.fences.as_ref().map(|states| proto::FenceOutcome {
                 states: states.iter().map(crate::family::fences::state).collect(),
             }),
+            reclaimed_bounds: self.reclaimed_bounds.iter().map(typed::write).collect(),
             outcome: Some(outcome),
         }.encode_to_vec())
     }
@@ -211,6 +215,12 @@ impl SubmitFrame {
         {
             return Err(invalid_frame());
         }
+        let reclaimed_bounds = frame.reclaimed_bounds.into_iter().map(typed::write_of).collect::<Result<Vec<_>>>()?;
+        if !reclaimed_bounds.is_empty()
+            && !matches!(&outcome, BatchOutcome::Refused(cause) if cause.bound_denial().is_some())
+        {
+            return Err(invalid_frame());
+        }
         Ok(Self {
             predecessor,
             position: Version(position),
@@ -222,6 +232,7 @@ impl SubmitFrame {
             publication_manifest,
             fences,
             outcome,
+            reclaimed_bounds,
         })
     }
 
@@ -252,6 +263,8 @@ impl SubmitFrame {
     }
 
     pub(crate) fn publication_manifest(&self) -> Option<Digest> { self.publication_manifest }
+
+    pub(crate) fn reclaimed_bounds(&self) -> &[Write] { &self.reclaimed_bounds }
 
     /// The receipt evidence this frame's record carries, its batch named by `frame_digest`.
     pub fn evidence(&self, frame_digest: Digest) -> Evidence {
@@ -316,7 +329,7 @@ fn invalid_frame() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed::submit::{AddResult, Branch, Lineage, Write};
+    use rtdb_typed::submit::{AddResult, Branch, Lineage};
     use rtdb_typed::model::{TableDef, TableName};
 
     fn valid() -> proto::SubmitFrame {
@@ -332,6 +345,7 @@ mod tests {
             fingerprint: Some(vec![4; 32]),
             publication_manifest: None,
             fences: None,
+            reclaimed_bounds: Vec::new(),
             outcome: Some(proto::submit_frame::Outcome::Refused(proto::TimeRefusal::ClockExhausted as i32)),
         }
     }

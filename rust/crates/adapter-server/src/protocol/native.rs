@@ -255,6 +255,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
                     mutation_index: crossing.mutation_index,
                     headroom: crossing.headroom,
                 }),
+                exact_bound: disclosure.exact_bound,
             }),
         ),
         // A bound row the judge had not read is re-read and judged again before any answer; one that reaches here is evidence

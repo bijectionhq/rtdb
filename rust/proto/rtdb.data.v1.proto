@@ -3259,6 +3259,8 @@ message Refusal {
     repeated uint32 contributing_condition_add_indices = 6;
     // Present only in a cleared disclosure with a single submitted order.
     Crossing first_crossing = 7;
+    // The ordered refusal left the cleared bound in exact mode.
+    bool exact_bound = 8;
     message Crossing {
       uint32 mutation_index = 1;
       uint64 headroom = 2;

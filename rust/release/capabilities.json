@@ -18,6 +18,7 @@
     "route.moved",
     "typed.aggregate-contributor-witness",
     "typed.answer-guards",
+    "typed.bound-exact-after-reclaim",
     "typed.bound-first-crossing",
     "typed.bound-fit-condition",
     "typed.bound-group-clearance",

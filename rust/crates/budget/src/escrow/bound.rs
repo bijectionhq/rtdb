@@ -104,9 +104,20 @@ impl BlockRow {
     }
 }
 
+/// How a bound admits charges.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// Blocks may hold leased headroom.
+    #[default]
+    Lending,
+    /// All blocks hold spent amounts only. The parent orders every charge and credit.
+    Exact,
+}
+
 /// The parent of a bound, as its row holds it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BoundRow {
+    pub mode: Mode,
     pub max: u64,
     /// What the parent can lend now.
     pub free: u64,
@@ -162,7 +173,7 @@ pub enum OnFull {
 
 impl BoundRow {
     /// The parent of a bound never lent: all of `max` is free.
-    pub fn new(max: u64) -> Self { Self { max, free: max, debt: 0, blocks: BTreeMap::new(), asked: BTreeSet::new() } }
+    pub fn new(max: u64) -> Self { Self { max, free: max, ..Self::default() } }
 
     /// The parent's account at this cut.
     pub fn accounts(&self) -> Accounts {
@@ -226,6 +237,9 @@ impl BoundRow {
     /// so what it holds after is one fresh lease under the current maximum. `None` when what is free after that fold cannot cover
     /// `need`, and then nothing moves.
     pub fn lend(&mut self, owner: u64, block: &mut BlockRow, need: u64, now: i64) -> Option<u64> {
+        if self.mode != Mode::Lending {
+            return None;
+        }
         let (mut parent, mut held) = (self.clone(), *block);
         parent.fold(owner, &mut held);
         if parent.free < need {
@@ -258,6 +272,32 @@ impl BoundRow {
         if missing.is_empty() { Ok(back) } else { Err(Missing { owners: missing }) }
     }
 
+    /// Close all leases of a committed total after a failed reclaim at this cut.
+    /// The caller must supply the complete predecessor, including the requesting owner's block.
+    pub fn enter_exact(&mut self, blocks: &mut BTreeMap<u64, BlockRow>) -> Result<(), Missing> {
+        let owners: Vec<_> = self.owners().filter(|owner| !blocks.contains_key(owner)).collect();
+        if !owners.is_empty() {
+            return Err(Missing { owners });
+        }
+        for (&owner, block) in blocks {
+            self.fold(owner, block);
+            block.lapse(i64::MIN);
+        }
+        self.mode = Mode::Exact;
+        Ok(())
+    }
+
+    /// Credits pay the parent first. Reopen after a credit leaves more than one eighth free.
+    fn credit_exact(&mut self, owner: u64, block: &mut BlockRow, credit: u64) {
+        let returned = credit.min(block.spent);
+        block.spent -= returned;
+        self.debit(owner, returned);
+        self.returned(returned);
+        if self.debt == 0 && self.free > self.max / 8 {
+            self.mode = Mode::Lending;
+        }
+    }
+
     /// A merge, a retirement or a restore that ends `from`'s ownership in favour of `to`: `from`'s headroom goes back to the parent
     /// and what it spent moves to `to`'s block, in the one commit, so no block is orphaned and no spent amount is dropped or counted
     /// twice. `from` holds nothing after.
@@ -270,6 +310,9 @@ impl BoundRow {
         self.debit(from, moved);
         self.credit(to, moved);
         receiver.spent = receiver.spent.saturating_add(moved);
+        if self.mode == Mode::Exact {
+            receiver.lapse(i64::MIN);
+        }
         ended.spent = 0;
         self.asked.remove(&from);
         returned
@@ -425,6 +468,23 @@ pub fn judge(
     owner: u64, block: BlockRow, delta: i64, max: u64, now: i64, bound: Option<&BoundRow>, others: Option<&BTreeMap<u64, BlockRow>>,
     on_full: OnFull,
 ) -> Judged {
+    if let Some(bound) = bound.filter(|bound| bound.mode == Mode::Exact) {
+        let mut parent = bound.clone();
+        parent.set_max(max);
+        let mut block = block;
+        if delta < 0 {
+            parent.credit_exact(owner, &mut block, delta.unsigned_abs());
+        } else if delta as u64 > parent.free && on_full == OnFull::Refuse {
+            return Judged::Refused(refusal(&parent, &block, delta as u64));
+        } else {
+            parent.overdraw(owner, &mut block, delta as u64);
+            block.lapse(i64::MIN);
+        }
+        return Judged::Borrowed { bound: parent, block };
+    }
+    if delta < 0 && block.spent != 0 && block.lease_until == i64::MIN && bound.is_none() {
+        return Judged::NeedsParent;
+    }
     if let Ok(spent) = block.spend(delta, max, now) {
         return Judged::Local(spent);
     }
@@ -440,7 +500,7 @@ pub fn judge(
     let Some(others) = others else {
         let owners: Vec<_> = parent.owners().filter(|other| *other != owner).collect();
         if owners.is_empty() {
-            return past_full(on_full, owner, parent, block, add, now, BTreeMap::new());
+            return past_full(on_full, owner, parent, block, add, BTreeMap::new());
         }
         return Judged::NeedsBlocks(Missing { owners });
     };
@@ -452,22 +512,23 @@ pub fn judge(
         let spent = block.spend(delta, max, now).expect("a block lent the spend holds it");
         return Judged::Reclaimed { bound: parent, block: spent, others: folded };
     }
-    past_full(on_full, owner, parent, block, add, now, folded)
+    past_full(on_full, owner, parent, block, add, folded)
 }
 
 /// A spend that does not fit once every other block was folded back at one cut: refused to a writer cleared for the bound, every
 /// other block then holding only what it spent, so all the blocks hold but the asker's own headroom is spent; committed and owed
-/// as debt for a writer the bound is above, which is never refused on fit. A debt lapses every block's lease at the cut, its own
-/// and every other the reclaim read: no refund's headroom is spent locally while the debt stands.
+/// as debt for a writer the bound is above, which is never refused on fit.
+/// The debt closes every lease and subsequent credits settle against the parent.
 fn past_full(
-    on_full: OnFull, owner: u64, mut parent: BoundRow, mut block: BlockRow, add: u64, now: i64, mut others: BTreeMap<u64, BlockRow>,
+    on_full: OnFull, owner: u64, mut parent: BoundRow, mut block: BlockRow, add: u64, mut others: BTreeMap<u64, BlockRow>,
 ) -> Judged {
     match on_full {
         OnFull::Refuse => Judged::Refused(refusal(&parent, &block, add)),
         OnFull::Owe => {
             parent.overdraw(owner, &mut block, add);
-            block.lapse(now);
-            others.values_mut().for_each(|other| other.lapse(now));
+            parent.mode = Mode::Exact;
+            block.lapse(i64::MIN);
+            others.values_mut().for_each(|other| other.lapse(i64::MIN));
             Judged::Owed { bound: parent, block, others }
         }
     }
@@ -765,6 +826,26 @@ mod tests {
         let owners = BTreeSet::from([1, 9]);
         assert_eq!(decode_owners(&encode_owners(&owners)), Some(owners));
         assert_eq!(decode_owners(&[BLOCKS_VERSION, 0]), None);
+    }
+
+    #[test]
+    fn exact_spends_take_only_the_charge_and_returns_reopen_after_the_threshold() {
+        let mut parent = BoundRow::new(80);
+        let block = lent(&mut parent, 1, 69).spend(69, 80, NOW).unwrap();
+        let mut blocks = BTreeMap::from([(1, block)]);
+        parent.enter_exact(&mut blocks).unwrap();
+        let mut block = blocks[&1];
+        assert_eq!(parent.lend(1, &mut block, 1, NOW), None);
+        let Judged::Borrowed { bound: parent, block } = judge(1, block, 2, 80, NOW, Some(&parent), None, OnFull::Refuse)
+            else { panic!("the exact charge fits") };
+        assert_eq!((parent.free, block.spent, block.headroom), (9, 71, 0));
+        let Judged::Borrowed { bound: parent, block } = judge(1, block, -1, 80, NOW, Some(&parent), None, OnFull::Refuse)
+            else { panic!("credit") };
+        assert_eq!(parent.mode, Mode::Exact);
+        let Judged::Borrowed { bound: parent, block } = judge(1, block, -1, 80, NOW, Some(&parent), None, OnFull::Refuse)
+            else { panic!("credit") };
+        assert_eq!((parent.mode, parent.free, block.spent, block.headroom), (Mode::Lending, 11, 69, 0));
+        assert!(parent.accounts().conserved());
     }
 
     #[test]
