@@ -150,6 +150,8 @@ async fn a_staged_publish_takes_its_turn_and_settles_it_with_its_receipt() {
         "a lost reply replays the original grant, not a second turn");
     assert_eq!(turns.redeem_conflict(conflict(4, 7), class, Timestamp(i64::MAX)).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_REDEEMED,
         "a ticket is single use: another caller of the identity is refused");
+    assert_eq!(turns.redeem_conflict(conflict(3, 11), class, Timestamp(i64::MAX)).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_REDEEMED,
+        "the same caller with a different attempt is refused");
     let stranger = turns.redeem_conflict(conflict(9, 8), class, Timestamp(i64::MAX)).await.unwrap();
 
     let refused = writer.publish_publication_ordered(

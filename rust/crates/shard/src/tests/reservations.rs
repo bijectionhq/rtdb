@@ -215,8 +215,10 @@ async fn concurrent_redemptions_of_one_conflict_have_exactly_one_winner() {
     assert_eq!(won.len() + refused, 8);
     assert!(won.iter().all(|grant| grant.ticket.sequence() == won[0].ticket.sequence()), "every success is the one turn: a replay is never a second");
     assert_eq!(database.home.live_turns(), vec![won[0].ticket.sequence()], "the one winner holds the one turn");
-    let other = database.home.redeem_conflict(deciding(1, b"a", 8), class, Timestamp(11), Timestamp(500)).await.unwrap();
-    assert!(other.ticket.sequence() > won[0].ticket.sequence(), "another conflict of the same principal is its own redemption");
+    let again = database.home.redeem_conflict(deciding(1, b"a", 8), class, Timestamp(11), Timestamp(500)).await.unwrap_err();
+    assert_eq!(again.code, rtdb_tx::errors::RESERVATION_REDEEMED, "the same caller with a different attempt is refused");
+    let other = database.home.redeem_conflict(deciding(3, b"a", 8), class, Timestamp(11), Timestamp(500)).await.unwrap();
+    assert!(other.ticket.sequence() > won[0].ticket.sequence(), "another caller's conflict is its own redemption");
     let plain = database.home.redeem_conflict(conflict(1, b"a"), class, Timestamp(12), Timestamp(500)).await.unwrap_err();
     assert_eq!(plain.code, rtdb_tx::errors::RESERVATION_INVALID, "a conflict with no deciding identity cannot be redeemed");
 }
@@ -243,111 +245,6 @@ async fn a_redeemed_conflict_stays_redeemed_across_a_failover() {
         assert_eq!(stranger.code, rtdb_tx::errors::RESERVATION_REDEEMED, "another caller of the identity is refused");
     }
     assert_eq!(resumed.live_turns(), vec![first.ticket.sequence()], "a replay reopens no settled turn and issues no turn");
-    let honoured = Turn { attempt: Some(first.ticket.clone()), yields_to: [late].into() };
-    let order = resumed.order_turn(DATABASE, [1; 32], &honoured, Timestamp(20), &at_a, &delta).unwrap();
-    assert_eq!((order.turn, order.defer), (Some(first.ticket.sequence()), None), "the old ticket is honoured, first in line");
-    let queued = Turn { attempt: Some(second.ticket.clone()), yields_to: [early].into() };
-    let behind = resumed.order_turn(DATABASE, [2; 32], &queued, Timestamp(20), &at_a, &delta).unwrap();
-    assert_eq!(behind.defer, Some(Timestamp(500)), "the later holder still waits behind the earlier turn, as before the failover");
-    let stranger = Turn { attempt: Some(first.ticket.clone()), yields_to: Default::default() };
-    let refused = resumed.order_turn(DATABASE, [9; 32], &stranger, Timestamp(20), &BTreeMap::new(), &delta).unwrap_err();
-    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "another principal's claim on the ticket is refused");
-
-    let new = resumed.reserve(conflict(3, b"a"), late, Timestamp(21), Timestamp(500)).await.unwrap();
-    assert!(new.ticket.sequence() > second.ticket.sequence(), "every turn issued after the takeover is ordered after every one before it");
-}
-
-/// SHARD-v2 R40: a turn that lapsed, and a turn that settled, are gone after a replay: home records each, once it learns of it,
-/// and the book a later home rebuilds holds neither. A lapse is judged on the time the caller witnessed. (Guessed fixture.)
-#[tokio::test]
-async fn a_lapsed_or_settled_reservation_is_gone_after_replay() {
-    let database = booked().await;
-    let early = ClassToken([1; 32]);
-    let lapsing = database.home.reserve(conflict(1, b"a"), early, Timestamp(10), Timestamp(500)).await.unwrap();
-    let settling = database.home.reserve(conflict(2, b"b"), early, Timestamp(11), Timestamp(900)).await.unwrap();
-    let port = database.port(ShardId::HOME).await;
-    port.finish_turn(&settling.ticket).await.unwrap();
-    recorded(&database, |event| matches!(event, ReservationEvent::Ended)).await;
-    let ticket = Turn { attempt: Some(lapsing.ticket.clone()), yields_to: Default::default() };
-    let late = database.home.order_turn(DATABASE, [1; 32], &ticket, Timestamp(600), &BTreeMap::new(), &IndexDelta::new()).unwrap_err();
-    assert_eq!(late.code, rtdb_tx::errors::RESERVATION_EXPIRED, "a lapsed attempt ends Expired");
-    recorded(&database, |event| matches!(event, ReservationEvent::Lapsed)).await;
-    let resumed = taken_over(&database).await;
-    assert!(resumed.live_turns().is_empty(), "neither the lapsed turn nor the settled one is replayed");
-    let stale = Turn { attempt: Some(lapsing.ticket.clone()), yields_to: Default::default() };
-    let gone = resumed.order_turn(DATABASE, [1; 32], &stale, Timestamp(11), &BTreeMap::new(), &IndexDelta::new()).unwrap_err();
-    assert_eq!(gone.code, rtdb_tx::errors::RESERVATION_INVALID, "the new home holds no turn for the ticket");
-}
-
-/// SHARD-v2 R40: a turn whose `Lapsed` record no home wrote (home stopped first) still lapses on replay at its own instant, judged
-/// on the time the new home's callers witnessed, so no holder is requeued indefinitely. (Guessed fixture.)
-#[tokio::test]
-async fn an_unrecorded_lapse_ends_on_replay_at_the_turns_own_instant() {
-    let database = booked().await;
-    let held = database.home.reserve(conflict(1, b"a"), ClassToken([1; 32]), Timestamp(10), Timestamp(500)).await.unwrap();
-    let resumed = taken_over(&database).await;
-    assert_eq!(resumed.live_turns(), vec![held.ticket.sequence()]);
-    let turn = Turn { attempt: Some(held.ticket.clone()), yields_to: Default::default() };
-    let lapsed = resumed.order_turn(DATABASE, [1; 32], &turn, Timestamp(500), &BTreeMap::new(), &IndexDelta::new()).unwrap_err();
-    assert_eq!(lapsed.code, rtdb_tx::errors::RESERVATION_EXPIRED);
-    assert!(resumed.live_turns().is_empty(), "the replayed turn lapsed at its own instant");
-}
-
-/// The conflict of `principal`'s attempt as a hosted redemption: the deciding identity `(predecessor 0, attempt)` its seal authenticates.
-fn deciding(principal: u8, place: &[u8], attempt: u8) -> AfterConflict {
-    conflict(principal, place).redeeming(rtdb_typed::reservation::ConflictId { predecessor: 0, attempt: [attempt; 32] })
-}
-
-/// SHARD-v2 R40: a ticket is single use across concurrent requests. Eight requests redeem one deciding conflict at home at once:
-/// exactly one wins and holds the one turn; every other is either refused `reservation-redeemed` while the record is in flight or,
-/// once it is durable, replays the winner's own grant (same attempt, same caller), and none issues a second turn. (Guessed
-/// fixture: predecessor 0 is of the database's one incarnation, 0.)
-#[tokio::test]
-async fn concurrent_redemptions_of_one_conflict_have_exactly_one_winner() {
-    let database = booked().await;
-    let class = ClassToken([1; 32]);
-    let racers: Vec<_> = (0..8).map(|_| {
-        let home = Arc::clone(&database.home);
-        tokio::spawn(async move { home.redeem_conflict(deciding(1, b"a", 7), class, Timestamp(10), Timestamp(500)).await })
-    }).collect();
-    let mut won = Vec::new();
-    let mut refused = 0;
-    for racer in racers {
-        match racer.await.unwrap() {
-            Ok(grant) => won.push(grant),
-            Err(error) => {
-                assert_eq!(error.code, rtdb_tx::errors::RESERVATION_REDEEMED, "a loser is refused with the typed code");
-                refused += 1;
-            }
-        }
-    }
-    assert_eq!(won.len() + refused, 8);
-    assert!(won.iter().all(|grant| grant.ticket.sequence() == won[0].ticket.sequence()), "every success is the one turn: a replay is never a second");
-    assert_eq!(database.home.live_turns(), vec![won[0].ticket.sequence()], "the one winner holds the one turn");
-    let other = database.home.redeem_conflict(deciding(1, b"a", 8), class, Timestamp(11), Timestamp(500)).await.unwrap();
-    assert!(other.ticket.sequence() > won[0].ticket.sequence(), "another conflict of the same principal is its own redemption");
-    let plain = database.home.redeem_conflict(conflict(1, b"a"), class, Timestamp(12), Timestamp(500)).await.unwrap_err();
-    assert_eq!(plain.code, rtdb_tx::errors::RESERVATION_INVALID, "a conflict with no deciding identity cannot be redeemed");
-}
-
-/// SHARD-v2 R40, V9′: the consumption is home's record. A home that takes over replays the same attempt's original grant (a lost
-/// reply), whether its turn is still live, settled or lapsed, never a fresh one, refuses a different caller of the identity, and
-/// honours the winner's ticket in its original place. (Guessed fixture: `taken_over`.)
-#[tokio::test]
-async fn a_redeemed_conflict_stays_redeemed_across_a_failover() {
-    let database = booked().await;
-    let class = ClassToken([1; 32]);
-    let first = database.home.redeem_conflict(deciding(1, b"a", 7), class, Timestamp(10), Timestamp(500)).await.unwrap();
-    let settled = database.home.redeem_conflict(deciding(2, b"b", 9), class, Timestamp(11), Timestamp(900)).await.unwrap();
-    database.port(ShardId::HOME).await.finish_turn(&settled.ticket).await.unwrap();
-    recorded(&database, |event| matches!(event, ReservationEvent::Ended)).await;
-
-    let resumed = taken_over(&database).await;
-    assert_eq!(resumed.live_turns(), vec![first.ticket.sequence()], "the winner's turn is replayed, the settled one is not");
-    for (principal, attempt, place) in [(1, 7, b"a"), (2, 9, b"b")] {
-        let again = resumed.redeem_conflict(deciding(principal, place, attempt), class, Timestamp(20), Timestamp(500)).await.unwrap_err();
-        assert_eq!(again.code, rtdb_tx::errors::RESERVATION_REDEEMED, "the new home replays the consumption, live turn or settled");
-    }
     let honoured = Turn { attempt: Some(first.ticket.clone()), yields_to: Default::default() };
     let order = resumed.order_turn(DATABASE, [1; 32], &honoured, Timestamp(21), &BTreeMap::new(), &IndexDelta::new()).unwrap();
     assert_eq!(order.turn, Some(first.ticket.sequence()), "the winner's ticket is honoured by the new home");
@@ -375,12 +272,16 @@ async fn a_lost_reply_replays_the_original_grant_and_another_caller_is_refused()
     assert_eq!(database.home.live_turns(), vec![first.ticket.sequence()], "a replay holds no second turn");
     let stranger = database.home.redeem_conflict(deciding(2, b"a", 7), class, Timestamp(11), Timestamp(900)).await.unwrap_err();
     assert_eq!(stranger.code, rtdb_tx::errors::RESERVATION_REDEEMED, "a different caller of the identity is refused");
+    let new_attempt = database.home.redeem_conflict(deciding(1, b"a", 8), class, Timestamp(11), Timestamp(900)).await.unwrap_err();
+    assert_eq!(new_attempt.code, rtdb_tx::errors::RESERVATION_REDEEMED, "the same caller with a different attempt is refused");
 
     database.port(ShardId::HOME).await.finish_turn(&first.ticket).await.unwrap();
     recorded(&database, |event| matches!(event, ReservationEvent::Ended)).await;
     let settled = database.home.redeem_conflict(deciding(1, b"a", 7), class, Timestamp(12), Timestamp(900)).await.unwrap();
     assert_eq!(settled.ticket.sequence(), first.ticket.sequence(), "a settled turn replays its grant, never a fresh one");
     assert!(database.home.live_turns().is_empty(), "the replay does not reopen the settled turn");
+    let after_settle = database.home.redeem_conflict(deciding(1, b"a", 8), class, Timestamp(13), Timestamp(900)).await.unwrap_err();
+    assert_eq!(after_settle.code, rtdb_tx::errors::RESERVATION_REDEEMED, "a settled turn does not free the caller for a new attempt");
 }
 
 /// SHARD-v2 R40: a redemption that home refuses before it grants (an incarnation that is not the database's, a footprint of more

@@ -641,13 +641,23 @@ impl ShardPlacement {
     pub fn reservations(&self) -> impl Iterator<Item = (u64, &LiveReservation)> { self.reservations.iter().map(|(&sequence, turn)| (sequence, turn)) }
 
     /// Judges a redemption of `conflict` by `principal` against the durable book. The one rule of the single-log writer and of
-    /// home: the same attempt replays its original grant, any other caller is refused.
+    /// home: the same attempt of the same caller replays its original grant; a different caller of the identity is refused, and
+    /// so is the same caller with a different attempt at the same predecessor (one grant per caller and conflict).
     pub fn redemption_state(&self, conflict: rtdb_typed::reservation::ConflictId, principal: [u8; 32]) -> RedemptionState {
         match self.reservation_redemptions.get(&conflict) {
+            None if self.redeemed_by_another_attempt(conflict, principal) => RedemptionState::Refused,
             None => RedemptionState::Fresh,
             Some(receipt) if receipt.principal == Some(principal) => RedemptionState::Replay(*receipt),
             Some(_) => RedemptionState::Refused,
         }
+    }
+
+    /// Whether `principal` was granted a turn at `conflict`'s predecessor by a different attempt.
+    fn redeemed_by_another_attempt(&self, conflict: rtdb_typed::reservation::ConflictId, principal: [u8; 32]) -> bool {
+        use rtdb_typed::reservation::ConflictId;
+
+        let at = |attempt| ConflictId { predecessor: conflict.predecessor, attempt };
+        self.reservation_redemptions.range(at([0; 32])..=at([u8::MAX; 32])).any(|(_, receipt)| receipt.principal == Some(principal))
     }
 
     /// The original grant of a conflict, even if its turn has finished or lapsed.
@@ -2358,7 +2368,10 @@ mod tests {
             let receipt = ReservationRedemption { sequence: 3, lapse: 900, lease_micros: 300, principal: Some([1; 32]) };
             assert_eq!(reopened.redemption_state(conflict, [1; 32]), RedemptionState::Replay(receipt), "the same caller replays, ended or lapsed");
             assert_eq!(reopened.redemption_state(conflict, [2; 32]), RedemptionState::Refused, "another caller is refused");
-            assert_eq!(reopened.redemption_state(ConflictId { predecessor: 8, attempt: [5; 32] }, [1; 32]), RedemptionState::Fresh);
+            assert_eq!(reopened.redemption_state(ConflictId { predecessor: 8, attempt: [5; 32] }, [1; 32]), RedemptionState::Refused,
+                "the same caller with a new attempt at the same predecessor is refused");
+            assert_eq!(reopened.redemption_state(ConflictId { predecessor: 8, attempt: [5; 32] }, [2; 32]), RedemptionState::Fresh);
+            assert_eq!(reopened.redemption_state(ConflictId { predecessor: 9, attempt: [5; 32] }, [1; 32]), RedemptionState::Fresh);
             assert_eq!(reopened.fold_record(&reserve(3), 15).unwrap().reservations().count(), 0);
             assert!(reopened.fold_record(&reserve(4), 15).is_err());
         }

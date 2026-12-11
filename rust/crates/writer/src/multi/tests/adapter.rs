@@ -1183,8 +1183,15 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
     }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
     let refused = writer.redeem_local_conflict(epoch, foreign(4), class, deadline).await.unwrap_err();
     assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_REDEEMED, "another caller of the identity is refused, as at home");
+    let new_attempt = writer.redeem_local_conflict(epoch, conflict_at(5), class, deadline).await.unwrap_err();
+    assert_eq!(new_attempt.code, rtdb_tx::errors::RESERVATION_REDEEMED, "the same caller with a different attempt is refused, as at home");
     let before = writer.head().cut();
-    let full = writer.redeem_local_conflict(epoch, conflict_at(6), class, deadline).await.unwrap_err();
+    // GUESSED fixture: the head is past genesis, so a retained predecessor one below it is a different conflict of the same caller.
+    let earlier = AfterConflict::admitted(DecidingConflict {
+        database: basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
+        incarnation, position: basis.position().saturating_sub(1), attempt: [6; 32], guard: 0,
+    }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
+    let full = writer.redeem_local_conflict(epoch, earlier, class, deadline).await.unwrap_err();
     assert_eq!(full.code, rtdb_value::error::Anomaly::capacity_exceeded().code);
     assert_eq!(writer.head().cut(), before);
     let competing = GuardedWrite::adapter(

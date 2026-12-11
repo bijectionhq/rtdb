@@ -316,7 +316,12 @@ async fn a_remote_redemption_is_single_use_over_the_wire() {
     let refused = one.reserve(stranger).await.unwrap_err();
     assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_REDEEMED, "a different caller of the identity is refused in-band");
     assert_eq!(endpoint.home().live_turns(), vec![granted.ticket.sequence()], "a replay or a refusal issues no turn");
-    let other = one.reserve(redeem(8)).await.unwrap();
+    let new_attempt = one.reserve(redeem(8)).await.unwrap_err();
+    assert_eq!(new_attempt.code, rtdb_tx::errors::RESERVATION_REDEEMED, "the same caller with a different attempt is refused");
+    let mut other_caller = redeem(8);
+    other_caller.conflict = AfterConflict::new([1; 16], [8; 32], 0, Ok(vec![Footprint::Predicate(predicate.clone())]))
+        .redeeming(ConflictId { predecessor: 0, attempt: [8; 32] });
+    let other = one.reserve(other_caller).await.unwrap();
     assert!(other.ticket.sequence() > granted.ticket.sequence());
 }
 

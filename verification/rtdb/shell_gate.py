@@ -17695,6 +17695,8 @@ class ShellTests(unittest.TestCase):
             ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", "None => RedemptionState::Fresh,", "None => RedemptionState::Refused,"),
             ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", "Ticket::new(database, self.sequence, lapse)", "Ticket::new(database, 0, lapse)"),
             ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", "lease_micros: *lease_micros, principal: Some(*principal) };", "lease_micros: *lease_micros, principal: None };"),
+            ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", "None if self.redeemed_by_another_attempt(conflict, principal) => RedemptionState::Refused,\n            ", ""),
+            ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", ".any(|(_, receipt)| receipt.principal == Some(principal))", ".any(|_| false)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
