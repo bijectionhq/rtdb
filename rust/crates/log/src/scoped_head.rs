@@ -313,8 +313,19 @@ pub struct ScopedHeadRegisters {
     scopes: Arc<Mutex<ActiveScopes>>,
 }
 
+/// The scoped register reads cut evidence and asks the receiving client to take over a live log.
+trait TakeOver: SegmentReads {
+    fn take_over<'a>(&'a self, source: &'a DbRef, expected: HeadVersion) -> BoxFuture<'a, WriteResult<Sealed>>;
+}
+
+impl TakeOver for Log {
+    fn take_over<'a>(&'a self, source: &'a DbRef, expected: HeadVersion) -> BoxFuture<'a, WriteResult<Sealed>> {
+        Box::pin(Log::take_over(self, source, expected))
+    }
+}
+
 struct BoundLog {
-    client: Weak<Log>,
+    client: Weak<dyn TakeOver>,
     scope: Scope,
     root_time: Option<RootTime>,
 }
@@ -345,7 +356,8 @@ impl ScopedHeadRegisters {
     }
 
     pub fn bind_log(&self, log: &Arc<Log>, scope: Scope, root_time: Option<RootTime>) {
-        let _ = self.source.set(BoundLog { client: Arc::downgrade(log), scope, root_time });
+        let client: Arc<dyn TakeOver> = log.clone();
+        let _ = self.source.set(BoundLog { client: Arc::downgrade(&client), scope, root_time });
     }
 
     pub(crate) async fn take_over(&self, source: &DbRef, target: &DbRef, expected: HeadVersion) -> WriteResult<Sealed> {
@@ -900,12 +912,12 @@ impl ScopedHeadRegisters {
                 let segment = log.predecessor(&SegmentRef::new(genesis.clone())).await.map_err(unreadable)?;
                 let segment = segment.ok_or_else(malformed)?;
                 if current.head.segment().is_none_or(|old| old.id != segment.id) { return Err(malformed()); }
-                recovered_cut(&log, &segment, at, *cut).await
+                recovered_cut(log.as_ref(), &segment, at, *cut).await
             }
             (Head::End { cause: EndCause::Split { .. } | EndCause::Moved { last: Some(_), .. }, root: None, .. }, Some((current, _, cut, _))) => {
                 let log = log.upgrade().ok_or_else(malformed)?;
                 let segment = current.head.segment().ok_or_else(malformed)?;
-                recovered_cut(&log, &segment, at, *cut).await
+                recovered_cut(log.as_ref(), &segment, at, *cut).await
             }
             (Head::Cold(logkeeper_contract::ColdImage { root, .. }), _) => {
                 let time_micros = root_time(root).map_err(|error| RegisterError::Failed(error.to_string()))?;
@@ -920,7 +932,7 @@ fn unreadable(error: Refusal) -> RegisterError {
     RegisterError::Failed(format!("Cannot record the fenced head cut: {error:?}"))
 }
 
-async fn recovered_cut(log: &Log, segment: &SegmentRef, at: Lsn, previous: RecordedCut) -> Result<RecordedCut, RegisterError> {
+async fn recovered_cut(log: &dyn SegmentReads, segment: &SegmentRef, at: Lsn, previous: RecordedCut) -> Result<RecordedCut, RegisterError> {
     const PAGE: u64 = 32;
     let frame = |bytes: &[u8]| frame_evidence(bytes).map_err(|error| RegisterError::Failed(error.to_string()));
     let mut cut = RecordedCut { time_micros: previous.time_micros, ..RecordedCut::default() };

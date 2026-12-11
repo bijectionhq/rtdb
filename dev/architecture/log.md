@@ -10,9 +10,12 @@ Every genesis and segment header commits to its storage domain.
 Each node holds one Logkeeper client for its certificate's pool and the domain bound by the pool's `PoolDomain` record.
 Genesis, append, beacon and prefix trim require the authenticated owning pool.
 Segment queries, reads, descriptions, plaintext commitments, fences, repairs and covered drops may cross pools in the same cell and storage domain.
+Logkeeper owner keepers extend pool-feed read, tail, held tail, replay, replay cursor and route admission to data pools in the same cell and storage domain.
+An owner persists the attested pool-to-domain binding and restores it before serving a feed after restart.
+An unknown or conflicting binding denies cross-pool feed access, and the client checks the genesis domain of every advance page entry.
 A rootless live move keeps the final genesis and its sealed checkpoint in the source head.
 `rtdb.cell.v1.PoolWatchEnded.Moved.last_segment` carries that genesis in a watch cursor.
-`DatabaseLog::take_over_from` calls Logkeeper as the receiving pool and resumes an interrupted live move from its source end.
+`DatabaseLog::take_over_from` uses the scoped register's passive `TakeOver` port to call Logkeeper as the receiving pool and resumes an interrupted live move from its source end.
 The scoped head register checks the source end's destination, epoch and fenced predecessor before it lets the receiving pool create the successor.
 The successor carries the source feed key, annex, recorded cut and birth and restore evidence in that same create-only CAS.
 An empty head annex is encoded as zero bytes.
