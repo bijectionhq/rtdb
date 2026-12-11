@@ -3749,6 +3749,13 @@ mod tests {
                 database_id, retry_key: vec![retry; 16], guards: vec![guard], alternative: None, within: None, ops: Vec::new(),
             }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(5)), Err(Refusal::AssertFailed { guard: 0 }));
         }
+        let before = read(&db);
+        let count = db.register_witness(before.witnesses[0].as_ref().unwrap(), &scope).unwrap();
+        apply(&mut db, 8, vec![Mutation::Delete { table: table(), place: a.to_vec(), id: vec![1] }, member(8, exact)]);
+        let after = read(&db);
+        assert_eq!(before.result.answers[0].answer, Answer::Count(4));
+        assert_eq!(after.result.answers[0].answer, Answer::Count(4));
+        assert_eq!(db.witness_changes(&count, &scope, Timestamp(8)).unwrap(), Some(db.cut().basis.version()));
     }
 
     #[test]
@@ -3825,7 +3832,7 @@ mod tests {
     }
 
     #[test]
-    fn signed_replacements_wake_only_the_summary_answers_that_change() {
+    fn signed_replacements_wake_the_count_when_its_contributors_change() {
         use crate::query::Measure;
 
         let scope = ReaderScope::Unrestricted;
@@ -3838,12 +3845,12 @@ mod tests {
             on_expire: Default::default(), bound: None,
         } });
         apply(&mut db, 1, vec![Mutation::Define(def)]);
-        let put_n = |id, n| {
-            let Mutation::Put { table, mut row } = put(id, "fox", b"one") else { unreachable!() };
+        let put_n = |id, n, unit: &[u8]| {
+            let Mutation::Put { table, mut row } = put(id, "fox", unit) else { unreachable!() };
             row.columns.insert("n".into(), Term::Value(Value::Int64(n)));
             Mutation::Put { table, row }
         };
-        apply(&mut db, 2, vec![put_n(1, 1), put_n(2, 5), put_n(3, 10)]);
+        apply(&mut db, 2, vec![put_n(1, 1, b"one"), put_n(2, 5, b"one"), put_n(3, 10, b"one")]);
         let queries = [
             Shape::Count,
             Shape::Total { index: "total".into(), group: Vec::new(), frame: None },
@@ -3854,18 +3861,23 @@ mod tests {
         let register = |sealed: &Option<Vec<u8>>| db.register_witness(sealed.as_ref().unwrap(), &scope).unwrap();
         let [count, total, groups] = [count, total, groups].map(register);
 
-        apply(&mut db, 3, vec![put_n(2, 6), put_n(3, 9)]);
-        for held in [&count, &total, &groups] {
-            assert_eq!(db.witness_changes(held, &scope, Timestamp(3)).unwrap(), None);
+        apply(&mut db, 3, vec![put_n(2, 5, b"new unit")]);
+        assert_eq!(db.witness_changes(&count, &scope, Timestamp(3)).unwrap(), Some(db.cut().basis.version()));
+        let reread = complete(db.read(&queries, None, &scope, 1 << 20, Timestamp(3), None)).unwrap();
+        let contributor_digest = |read: &MemoryRead| read.result.answers[0].read_footprint().unwrap().count_contributor_digest.unwrap();
+        assert_eq!(read.result.answers[0].answer, Answer::Count(3));
+        assert_eq!(reread.result.answers[0].answer, Answer::Count(3));
+        assert_ne!(contributor_digest(&read), contributor_digest(&reread));
+        let renewed_count = db.register_witness(reread.witnesses[0].as_ref().unwrap(), &scope).unwrap();
+        apply(&mut db, 4, vec![put_n(2, 6, b"new unit"), put_n(3, 9, b"one")]);
+        assert_eq!(db.witness_changes(&renewed_count, &scope, Timestamp(4)).unwrap(), Some(db.cut().basis.version()));
+        for held in [&total, &groups] {
+            assert_eq!(db.witness_changes(held, &scope, Timestamp(4)).unwrap(), None);
         }
-        apply(&mut db, 4, vec![put_n(1, 2)]);
+        apply(&mut db, 5, vec![put_n(1, 2, b"one")]);
         let changed = Some(db.cut().basis.version());
-        assert_eq!(db.witness_changes(&count, &scope, Timestamp(4)).unwrap(), None);
-        assert_eq!(db.witness_changes(&total, &scope, Timestamp(4)).unwrap(), changed);
-        assert_eq!(db.witness_changes(&groups, &scope, Timestamp(4)).unwrap(), changed);
-
-        apply(&mut db, 5, vec![put_n(4, 7)]);
-        assert_eq!(db.witness_changes(&count, &scope, Timestamp(5)).unwrap(), Some(db.cut().basis.version()));
+        assert_eq!(db.witness_changes(&total, &scope, Timestamp(5)).unwrap(), changed);
+        assert_eq!(db.witness_changes(&groups, &scope, Timestamp(5)).unwrap(), changed);
     }
 
     #[test]

@@ -301,7 +301,14 @@ The unsharded evaluator starts from the witness cut, so registration includes ch
 It evaluates admitted signed commits with the shared matcher in live mode and arms the feed for the next relevant row expiry.
 `Answer.summary_footprint` seals complete section-served counts, groups and totals under the same dependency envelope.
 The live matcher combines all admitted signs in each commit before comparing its answer.
-Counts compare their net change, totals compare the returned count and sums under the declared overflow policy, and grouped summaries fold signed multiplicities of covered inputs through the query's aggregate evaluator.
+A complete signed count witnesses the count and a fixed 32-byte digest of its admitted occurrences.
+Each occurrence binds its place, immutable originating version and effective slice when present.
+The originating write binds the occurrence's release provenance and erasure unit attachments, so changing those attachments or replacing the release changes the counted occurrence.
+The digest combines signed block summaries under the same retained cut, scope, ranges, valid window and erasure mask as the count.
+An equal count invalidates the live witness when its contributor digest changes.
+The capability `typed.count-contributor-witness` advertises `ReadFootprint.count_contributor_digest` alongside the authenticating derived witness.
+R77 occupancy describes retained puts, which can include superseded versions, so it cannot enumerate a live count's contributors.
+Totals compare the returned count and sums under the declared overflow policy, and grouped summaries fold signed multiplicities of covered inputs through the query's aggregate evaluator.
 When expiry removal transfers an event into a kept count, the live total judges the admitted count and its signed retractions in the same commit.
 For a fixed valid window, the live evaluator starts with the admitted expirations at the sealed cut and updates those boundaries as signed commits replace their contributions.
 A moving total also seeds admissions and removals from the selected version slices and kept counts at the sealed cut.

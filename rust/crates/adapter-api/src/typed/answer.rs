@@ -356,6 +356,11 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
             }
         }
     };
+    if !matches!(&answer, Answer::Count(_))
+        && section_footprint.as_ref().is_some_and(|footprint| footprint.count_contributor_digest.is_some())
+    {
+        return Err(invalid("a contributor digest belongs to a complete count"));
+    }
     Ok(DecodedAnswer {
         answer,
         section_footprint,
@@ -415,6 +420,12 @@ fn footprint_from_wire(footprint: &proto::ReadFootprint) -> Result<ReadFootprint
         Some(Dependency::Derived(sealed)) if !sealed.is_empty() => Some(sealed.clone()),
         _ => return Err(invalid("a read footprint requires a dependency")),
     };
+    let count_contributor_digest = footprint.count_contributor_digest.as_deref().map(|digest| {
+        if derived.is_none() {
+            return Err(invalid("a count contributor digest requires an authenticated dependency"));
+        }
+        digest.try_into().map_err(|_| invalid("a count contributor digest must have 32 bytes"))
+    }).transpose()?;
     Ok(ReadFootprint {
         table: typed_wire::table(footprint.table.as_ref())?,
         places: footprint
@@ -429,6 +440,7 @@ fn footprint_from_wire(footprint: &proto::ReadFootprint) -> Result<ReadFootprint
             .collect(),
         derived,
         text_statistics_partition_limit: footprint.text_statistics_partition_limit,
+        count_contributor_digest,
     })
 }
 
@@ -558,6 +570,7 @@ mod tests {
                         families: BTreeSet::new(),
                         derived: None,
                         text_statistics_partition_limit: false,
+                        count_contributor_digest: None,
                     },
                 },
                 served: VectorServed {
@@ -667,6 +680,7 @@ mod tests {
                 families: BTreeSet::new(),
                 derived: None,
                 text_statistics_partition_limit: false,
+                count_contributor_digest: None,
             },
         };
         let ipc = fused_ipc(&def, &page).unwrap();

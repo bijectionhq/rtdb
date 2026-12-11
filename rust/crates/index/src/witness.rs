@@ -24,10 +24,10 @@ pub struct WitnessEvidence<S, A> {
 }
 
 impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + DeserializeOwned> WitnessEvidence<S, A> {
-    const ENCODING: &'static [u8] = b"rtdb.witness\x05";
-    const COMPACT_ENCODING: &'static [u8] = b"rtdb.witness.compact\x01";
-    const MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.witness.membership\x02";
-    const COMPACT_MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.witness.membership.compact\x02";
+    const ENCODING: &'static [u8] = b"rtdb.witness\x06";
+    const COMPACT_ENCODING: &'static [u8] = b"rtdb.witness.compact\x02";
+    const MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.witness.membership\x03";
+    const COMPACT_MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.witness.membership.compact\x03";
 
     pub fn new(
         cut: TimedCut, incarnation: u64, scope: &ReaderScope, selection: S,

@@ -1488,15 +1488,32 @@ class ShellTests(unittest.TestCase):
 
     def test_live_summaries_bind_the_exact_scope_and_net_the_whole_commit(self):
         live = "live summaries use the signed answer matcher on their exact candidate ranges"
-        arithmetic = "counts and groups compare the value after the complete commit"
+        count = "counts compare cardinality and occurrence evidence after the complete commit"
+        groups = "groups compare the value after the complete commit and totals use their own matcher"
         totals = "totals compare the value after the complete commit"
         for law, original, mutants in (
             (live, "(Sections::Summary(_, summary), Use::Live)", ("(Sections::Summary(_, summary), Use::Unchanged)",)),
             (live, "keys.contains_candidate(&entry.key) && residual(entry)", ("residual(entry)",)),
-            (arithmetic, "delta += i128::from(entry.signed_summary().rows);", ("delta += i128::from(entry.summary.rows);",)),
-            (arithmetic, "answer(inputs) != before", ("true",)),
-            (arithmetic, "Self::Total(total) => return total.commit(entries)", ("Self::Total(_) => return Effect::Stable",)),
+            (count, "delta += i128::from(entry.signed_summary().rows);", ("delta += i128::from(entry.summary.rows);",)),
+            (count, "after = after.combine(ContributorDigest::signed(entry));", ("after = *contributors;",)),
+            (count, "(i128::from(*count) + delta, after) != (i128::from(*count), *contributors)", ("delta != 0", "after != *contributors")),
+            (groups, "answer(inputs) != before", ("true",)),
+            (groups, "Self::Total(total) => return total.commit(entries)", ("Self::Total(_) => return Effect::Stable",)),
             (totals, "crate::total::observed_sum(before, *overflow) != crate::total::observed_sum(after, *overflow)", ("before != after",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
+    def test_count_contributors_bind_the_admitted_signed_occurrence(self):
+        identity = "count contributors bind their places and immutable originating versions with both signs"
+        capture = "the complete signed count captures and seals the digest of its admitted summary"
+        for law, original, mutants in (
+            (identity, "digest.update(place);", ("digest.update([]);",)),
+            (identity, "digest.update(entry.version.system_from.to_be_bytes());", ("digest.update(entry.time.to_be_bytes());",)),
+            (identity, "digest.update(entry.version.ordinal.to_be_bytes());", ("digest.update(0u64.to_be_bytes());",)),
+            (identity, "Sign::Minus => i256::ZERO.wrapping_sub(contribution)", ("Sign::Minus => contribution",)),
+            (capture, "let (rows, selected) = read.count(range, window);", ("let (rows, selected) = read.count(range, None);",)),
+            (capture, "contributors = contributors.combine(selected);", ("contributors = selected;",)),
+            (capture, "count, contributors,", ("count, contributors: Default::default(),",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 

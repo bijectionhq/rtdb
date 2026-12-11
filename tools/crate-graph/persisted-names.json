@@ -3824,6 +3824,7 @@
    "rtdb.data.v1.ReadCutEvidence.genesis=2",
    "rtdb.data.v1.ReadCutEvidence.record=1",
    "rtdb.data.v1.ReadCutEvidence.sealed=3",
+   "rtdb.data.v1.ReadFootprint.count_contributor_digest=7",
    "rtdb.data.v1.ReadFootprint.derived=4",
    "rtdb.data.v1.ReadFootprint.families=3",
    "rtdb.data.v1.ReadFootprint.place_wide=5",

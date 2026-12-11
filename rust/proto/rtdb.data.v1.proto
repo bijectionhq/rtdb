@@ -1706,6 +1706,8 @@ message ReadFootprint {
   }
   // The text ranking used exact admitted statistics after exceeding the epoch partition limit.
   bool text_statistics_partition_limit = 6;
+  // The fixed 32-byte contributor digest authenticated by a complete signed Count's derived witness.
+  optional bytes count_contributor_digest = 7;
 }
 
 message VectorServed {

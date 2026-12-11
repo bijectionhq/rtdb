@@ -26,6 +26,7 @@
     "typed.bound-zero-maximum",
     "typed.change-cursor-pin",
     "typed.change-erased-address",
+    "typed.count-contributor-witness",
     "typed.describe",
     "typed.family-admission",
     "typed.held-answer",

@@ -1041,14 +1041,22 @@ fn aggregate_page(
         _ => unreachable!(),
     };
     let mut count = 0u64;
+    let mut contributors = rtdb_index::section::ContributorDigest::default();
+    let count_page = groups.is_none();
     let mut resume = None;
     let mut group_inputs = GroupInputs::new();
     if let Some(read) = read {
-        let rows_in = |range: &KeyRange| {
-            if ordered_slices(def) {
-                read.summary_slices(range, query.predicate.valid.section_window(), cut.system_time.0, 0).rows
+        let window = ordered_slices(def).then(|| (query.predicate.valid.section_window(), cut.system_time.0));
+        let mut rows_in = |range: &KeyRange| {
+            if count_page {
+                let (rows, selected) = read.count(range, window);
+                contributors = contributors.combine(selected);
+                rows
             } else {
-                read.summary(range, 0).rows
+                match window {
+                    Some((valid, now)) => read.summary_slices(range, valid, now, 0).rows,
+                    None => read.summary(range, 0).rows,
+                }
             }
         };
         let invalid_count = || Anomaly::from_code(crate::errors::ORDERED_SUMMARY, "The ordered sections have an invalid row count");
@@ -1106,6 +1114,7 @@ fn aggregate_page(
     }
     let residual = if plan.predicate_in_ranges { None } else { query.predicate.row_filter().cloned() };
     let covered = || CoveredInputs::new(plan.fields(), residual);
+    let mut count_contributor_digest = None;
     let (answer, dependency) = if query.section_after.is_some() || resume.is_some() {
         let fragment = match groups {
             Some(groups) => AggregateFragment::Groups(groups.finish_fragment()),
@@ -1117,14 +1126,17 @@ fn aggregate_page(
             (Shape::Aggregate { group_by, measures }, Some(groups)) => (Answer::Groups(groups.finish()), SummaryWitness::Groups {
                 covered: covered(), keys: group_by.clone(), measures: measures.clone(), inputs: group_inputs,
             }),
-            (Shape::Count, None) => (Answer::Count(count), SummaryWitness::Count {
-                covered: (!plan.predicate_in_ranges).then(covered),
-            }),
+            (Shape::Count, None) => {
+                count_contributor_digest = Some(contributors.bytes());
+                (Answer::Count(count), SummaryWitness::Count {
+                    covered: (!plan.predicate_in_ranges).then(covered), count, contributors,
+                })
+            }
             _ => unreachable!("only an aggregate or count uses this section"),
         };
         (answer, DerivedFootprint::summary(key, ranges, summary))
     };
-    Ok((answer, ReadFootprint { derived: Some(dependency), ..(&query.predicate).into() }))
+    Ok((answer, ReadFootprint { derived: Some(dependency), count_contributor_digest, ..(&query.predicate).into() }))
 }
 
 /// A recorded aggregate page's normal signed read, reopened at its ordered predecessor.

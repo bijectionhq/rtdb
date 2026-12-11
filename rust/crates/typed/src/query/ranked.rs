@@ -35,13 +35,14 @@ pub struct ReadFootprint<D = rtdb_index::witness::DerivedFootprint<SummaryWitnes
     pub families: BTreeSet<Vec<u8>>,
     pub derived: Option<D>,
     pub text_statistics_partition_limit: bool,
+    pub count_contributor_digest: Option<[u8; 32]>,
 }
 
 impl From<&Predicate> for ReadFootprint {
     fn from(predicate: &Predicate) -> Self {
         Self {
             table: predicate.table.clone(), places: predicate.places.clone(), families: predicate.families.clone(),
-            derived: None, text_statistics_partition_limit: false,
+            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None,
         }
     }
 }
@@ -295,7 +296,7 @@ mod tests {
         let project = Projection::All;
         let footprint = ReadFootprint {
             table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
-            derived: None, text_statistics_partition_limit: false,
+            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None,
         };
         let mut window = RankedWindow::<()>::new(
             RankOrder::Fused, Cut::new([1; 16], 5), GENERATION, RANKING, after, &project, limit, footprint,
@@ -314,7 +315,7 @@ mod tests {
         let row = row("p", "id", 0);
         let footprint = ReadFootprint {
             table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
-            derived: None, text_statistics_partition_limit: false,
+            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None,
         };
         let page = |after| {
             let mut window = RankedWindow::new(

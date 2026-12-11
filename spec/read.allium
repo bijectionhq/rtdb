@@ -199,8 +199,11 @@ entity TypedRead {
     -- The unsharded live evaluator begins at the witness cut, including changes before registration that the feed cursor already passed.
     -- The shared live matcher may invalidate the witness after a complete signed commit or when a matching row expires.
     -- Complete section-served counts, groups and totals seal their summary dependency for registration on Changes.
-    -- For each complete admitted signed commit, the live matcher compares the returned summary value after combining every selected sign.
-    -- An equal count, total or grouped result stays quiet across that commit, including a clamped sum that stays at its bound or an extremum unaffected by replacement.
+    -- For each complete admitted signed commit, the live matcher combines every selected sign before comparing the summary dependency.
+    -- A complete signed count binds the cardinality and a fixed-width contributor digest under its derived seal.
+    -- Each admitted occurrence contributes its place and immutable originating version, including that write's release provenance and erasure dependencies, within the selected valid window.
+    -- Changing the count or its contributing occurrences invalidates the witness, including a replacement that leaves the count equal.
+    -- Equal total and grouped results remain stable, including a clamped sum that stays at its bound or an extremum unaffected by replacement.
     -- For a total that folds expiry, ordered removal and its admitted kept count contribute to the same commit, so the transfer alone stays quiet.
     -- For a fixed valid window the live summary combines expirations at the same instant, including the signed writes ordered at that instant.
     -- For a moving valid instant the live total also combines the admissions and removals of visible valid slices and the admissions of kept counts at that instant.

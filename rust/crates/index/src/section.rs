@@ -15,8 +15,9 @@ use std::{
 };
 
 use arrow_buffer::i256;
-use rtdb_value::index_key::KeyRange;
+use rtdb_value::index_key::{KeyRange, split_ordered_place};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
+use sha2::{Digest, Sha256};
 
 use super::projection::VersionId;
 
@@ -124,6 +125,60 @@ impl SignedEntry {
     fn order(&self) -> (&[u8], VersionId, u64, Sign) { (&self.key, self.version, self.at, self.sign) }
 }
 
+/// A fixed-width, additive fingerprint of the admitted count occurrences.
+/// The immutable version identifies the write, including its release and unit attachments.
+/// Retractions name the original version and subtract its contribution.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ContributorDigest([u8; 32]);
+
+impl ContributorDigest {
+    pub fn bytes(self) -> [u8; 32] { self.0 }
+
+    pub fn combine(self, other: Self) -> Self {
+        Self(i256::from_le_bytes(self.0).wrapping_add(i256::from_le_bytes(other.0)).to_le_bytes())
+    }
+
+    pub fn signed(entry: &SignedEntry) -> Self {
+        if entry.summary.rows == 0 { return Self::default(); }
+        let place = split_ordered_place(&entry.key).map_or(entry.key.as_slice(), |(_, rest)| {
+            &entry.key[..entry.key.len() - rest.len()]
+        });
+        let mut digest = Sha256::new_with_prefix(b"rtdb.index/count-contributor/v1\0");
+        digest.update(entry.version.iid);
+        digest.update(entry.version.system_from.to_be_bytes());
+        digest.update(entry.version.ordinal.to_be_bytes());
+        if let Some((slice, _)) = entry.temporal_bounds() {
+            digest.update([1]);
+            digest.update(slice.from.to_be_bytes());
+            digest.update(slice.to.to_be_bytes());
+        } else {
+            digest.update([0]);
+        }
+        digest.update(place);
+        let contribution = i256::from_le_bytes(digest.finalize().into());
+        Self(match entry.sign {
+            Sign::Plus => contribution,
+            Sign::Minus => i256::ZERO.wrapping_sub(contribution),
+        }.to_le_bytes())
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+struct SectionSummary {
+    values: WideSummary,
+    contributors: ContributorDigest,
+}
+
+impl SectionSummary {
+    fn signed(entry: &SignedEntry) -> Self {
+        Self { values: entry.signed_summary(), contributors: ContributorDigest::signed(entry) }
+    }
+
+    fn add(&self, other: &Self) -> Self {
+        Self { values: self.values.add(&other.values), contributors: self.contributors.combine(other.contributors) }
+    }
+}
+
 /// The valid-time slice over which a ranked entry asserts or retracts its version.
 /// The slice is a key suffix, so compaction can cancel entries only over the same slice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
@@ -216,7 +271,7 @@ impl Section {
             .saturating_add(self.blocks.capacity().saturating_mul(std::mem::size_of::<OnceLock<SummaryBlock>>()));
         self.entries.iter().fold(structures, |bytes, entry| {
             let sums = entry.summary.sums.capacity().saturating_mul(std::mem::size_of::<i128>() + 2 * std::mem::size_of::<i256>());
-            let prefixes = 2 * std::mem::size_of::<(u64, WideSummary)>() + std::mem::size_of::<(ValidSlice, i64, CutSummary)>();
+            let prefixes = 2 * std::mem::size_of::<(u64, SectionSummary)>() + std::mem::size_of::<(ValidSlice, i64, CutSummary)>();
             bytes.saturating_add(entry.key.capacity()).saturating_add(entry.payload.capacity())
                 .saturating_add(sums).saturating_add(prefixes)
                 .saturating_add(4 * std::mem::size_of::<VersionId>())
@@ -310,7 +365,7 @@ impl Section {
         start..start + length
     }
 
-    fn summarize(&self, range: &KeyRange, read: &IndexRead<'_>, window: Option<(ValidSlice, i64)>, total: &mut WideSummary) {
+    fn summarize(&self, range: &KeyRange, read: &IndexRead<'_>, window: Option<(ValidSlice, i64)>, total: &mut SectionSummary) {
         let range = self.indexes_in_range(range);
         if range.is_empty() { return; }
         for index in range.start / SUMMARY_BLOCK_ENTRIES..=(range.end - 1) / SUMMARY_BLOCK_ENTRIES {
@@ -326,7 +381,7 @@ impl Section {
             }
             for entry in &self.entries[start.max(range.start)..end.min(range.end)] {
                 if read.counted(entry) && window.is_none_or(|(window, now)| valid_weight(entry, window, now) > 0) {
-                    *total = total.add(&entry.signed_summary());
+                    *total = total.add(&SectionSummary::signed(entry));
                 }
             }
         }
@@ -360,13 +415,13 @@ const SUMMARY_BLOCK_ENTRIES: usize = 128;
 
 /// Signed prefix sums by commit position, including all signs written by a commit before publishing its prefix.
 #[derive(Clone, Debug, Default)]
-struct CutSummary(Vec<(u64, WideSummary)>);
+struct CutSummary(Vec<(u64, SectionSummary)>);
 
 impl CutSummary {
-    fn from_deltas(mut deltas: Vec<(u64, WideSummary)>) -> Self {
+    fn from_deltas(mut deltas: Vec<(u64, SectionSummary)>) -> Self {
         deltas.sort_unstable_by_key(|(at, _)| *at);
-        let mut total = WideSummary::default();
-        let mut prefixes: Vec<(u64, WideSummary)> = Vec::new();
+        let mut total = SectionSummary::default();
+        let mut prefixes: Vec<(u64, SectionSummary)> = Vec::new();
         for (at, delta) in deltas {
             total = total.add(&delta);
             if let Some((previous, summary)) = prefixes.last_mut() && *previous == at {
@@ -378,7 +433,7 @@ impl CutSummary {
         Self(prefixes)
     }
 
-    fn add_at(&self, cut: u64, total: &mut WideSummary) {
+    fn add_at(&self, cut: u64, total: &mut SectionSummary) {
         let end = self.0.partition_point(|(at, _)| *at <= cut);
         if end > 0 {
             *total = total.add(&self.0[end - 1].1);
@@ -402,7 +457,7 @@ impl SummaryBlock {
         let mut temporal: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for entry in entries {
             versions.insert(entry.version);
-            let summary = entry.signed_summary();
+            let summary = SectionSummary::signed(entry);
             if let Some(bounds) = temporal_bounds(entry) {
                 temporal.entry(bounds).or_default().push((entry.at, summary.clone()));
             }
@@ -415,7 +470,7 @@ impl SummaryBlock {
         }
     }
 
-    fn add_at(&self, cut: u64, window: Option<(ValidSlice, i64)>, total: &mut WideSummary) {
+    fn add_at(&self, cut: u64, window: Option<(ValidSlice, i64)>, total: &mut SectionSummary) {
         if let Some((window, now)) = window {
             for (slice, expiry, summary) in &self.temporal {
                 if now < *expiry && slice.within(window) > 0 {
@@ -643,13 +698,13 @@ impl<'a> IndexRead<'a> {
     /// The exact summary of the entries in `range` visible at the cut: the sum of every counted entry's signed
     /// contribution, with no netting needed.
     pub fn summary(&self, range: &KeyRange, sums: usize) -> WideSummary {
-        self.summarize(range, sums, None)
+        self.summarize(range, sums, None).values
     }
 
     /// Exact signed totals for ranked entries at the same system cut and valid instant as `scan_valid`.
     pub fn summary_valid(&self, range: &KeyRange, window: ValidSlice, now: i64) -> WideSummary {
         if window.width() == 1 {
-            return self.summarize(range, 0, Some((window, now)));
+            return self.summarize(range, 0, Some((window, now))).values;
         }
         self.scan_valid(range, window, now).fold(WideSummary::default(), |total, entry| total.add(&entry.summary.widen()))
     }
@@ -657,11 +712,17 @@ impl<'a> IndexRead<'a> {
     /// Totals whose retractions name the whole asserted slice.
     /// At any valid window a retraction removes exactly the contribution of the slice it names.
     pub fn summary_slices(&self, range: &KeyRange, window: ValidSlice, now: i64, sums: usize) -> WideSummary {
-        self.summarize(range, sums, Some((window, now)))
+        self.summarize(range, sums, Some((window, now))).values
     }
 
-    fn summarize(&self, range: &KeyRange, sums: usize, window: Option<(ValidSlice, i64)>) -> WideSummary {
-        let mut total = WideSummary::zero(sums);
+    /// Count and contributor evidence use the same cut, validity and erase admission.
+    pub fn count(&self, range: &KeyRange, window: Option<(ValidSlice, i64)>) -> (i64, ContributorDigest) {
+        let summary = self.summarize(range, 0, window);
+        (summary.values.rows, summary.contributors)
+    }
+
+    fn summarize(&self, range: &KeyRange, sums: usize, window: Option<(ValidSlice, i64)>) -> SectionSummary {
+        let mut total = SectionSummary { values: WideSummary::zero(sums), ..SectionSummary::default() };
         for section in self.sections {
             section.summarize(range, self, window, &mut total);
         }
@@ -785,10 +846,14 @@ mod tests {
                 for mask in &masks {
                     for window in windows {
                         for now in [expired - 1, expired] {
-                            let expected = sections.iter().flat_map(|section| section.in_range(range))
-                                .filter(|entry| entry.at <= cut && !mask.hides(&entry.version) && valid_weight(entry, window, now) > 0)
-                                .fold(WideSummary::zero(1), |sum, entry| sum.add(&entry.signed_summary()));
+                            let admitted = sections.iter().flat_map(|section| section.in_range(range))
+                                .filter(|entry| entry.at <= cut && !mask.hides(&entry.version) && valid_weight(entry, window, now) > 0);
+                            let expected = admitted.clone().fold(WideSummary::zero(1), |sum, entry| sum.add(&entry.signed_summary()));
+                            let contributors = admitted.fold(ContributorDigest::default(), |digest, entry| {
+                                digest.combine(ContributorDigest::signed(entry))
+                            });
                             assert_eq!(read(&sections, cut, mask).summary_slices(range, window, now, 1), expected);
+                            assert_eq!(read(&sections, cut, mask).count(range, Some((window, now))), (expected.rows, contributors));
                         }
                     }
                 }

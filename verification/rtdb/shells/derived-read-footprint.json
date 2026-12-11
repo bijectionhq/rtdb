@@ -14,7 +14,20 @@
         "rust/crates/typed/src/summary_witness.rs"
       ],
       "require": {
-        "counts and groups compare the value after the complete commit": "(?s)delta \\+= i128::from\\(entry\\.signed_summary\\(\\)\\.rows\\);\\s*\\}\\s*delta != 0.*?answer\\(inputs\\) != before.*?Self::Total\\(total\\) => return total\\.commit\\(entries\\)"
+        "counts compare cardinality and occurrence evidence after the complete commit": "(?s)let mut after = \\*contributors;.*?delta \\+= i128::from\\(entry\\.signed_summary\\(\\)\\.rows\\);\\s*after = after\\.combine\\(ContributorDigest::signed\\(entry\\)\\);\\s*\\}\\s*\\(i128::from\\(\\*count\\) \\+ delta, after\\) != \\(i128::from\\(\\*count\\), \\*contributors\\)",
+        "groups compare the value after the complete commit and totals use their own matcher": "(?s)Self::Groups.*?let before = answer\\(inputs\\);.*?answer\\(inputs\\) != before.*?Self::Total\\(total\\) => return total\\.commit\\(entries\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/index/src/section.rs"],
+      "require": {
+        "count contributors bind their places and immutable originating versions with both signs": "(?s)pub fn signed\\(entry: &SignedEntry\\) -> Self.*?let place = split_ordered_place\\(&entry\\.key\\).*?digest\\.update\\(entry\\.version\\.iid\\);\\s*digest\\.update\\(entry\\.version\\.system_from\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(entry\\.version\\.ordinal\\.to_be_bytes\\(\\)\\);.*?digest\\.update\\(place\\);.*?Sign::Plus => contribution,\\s*Sign::Minus => i256::ZERO\\.wrapping_sub\\(contribution\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/read.rs"],
+      "require": {
+        "the complete signed count captures and seals the digest of its admitted summary": "(?s)let \\(rows, selected\\) = read\\.count\\(range, window\\);\\s*contributors = contributors\\.combine\\(selected\\);.*?\\(Shape::Count, None\\) => \\{\\s*count_contributor_digest = Some\\(contributors\\.bytes\\(\\)\\);\\s*\\(Answer::Count\\(count\\), SummaryWitness::Count \\{\\s*covered: \\(!plan\\.predicate_in_ranges\\)\\.then\\(covered\\), count, contributors,"
       }
     },
     {

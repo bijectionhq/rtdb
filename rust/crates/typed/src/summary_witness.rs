@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use rtdb_index::{
     footprint::Effect,
-    section::{SignedEntry, WideSummary},
+    section::{ContributorDigest, SignedEntry, WideSummary},
     total::Overflow,
     witness::{SummaryMatch, TotalWitness},
 };
@@ -31,7 +31,7 @@ impl CoveredInputs {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SummaryWitness {
-    Count { covered: Option<CoveredInputs> },
+    Count { covered: Option<CoveredInputs>, count: u64, contributors: ContributorDigest },
     Groups { covered: CoveredInputs, keys: Vec<String>, measures: Vec<Measure>, inputs: GroupInputs },
     Total(TotalWitness),
 }
@@ -47,16 +47,18 @@ impl SummaryMatch for SummaryWitness {
 
     fn commit<'a>(&mut self, entries: impl Iterator<Item = &'a SignedEntry>) -> Effect {
         let changed = match self {
-            Self::Count { covered } => {
+            Self::Count { covered, count, contributors } => {
                 let mut delta = 0i128;
+                let mut after = *contributors;
                 for entry in entries {
                     if let Some(covered) = covered {
                         let Some(prefix) = covered.fields.prefix(&entry.key) else { return Effect::Recheck; };
                         if covered.residual.as_ref().is_some_and(|filter| !prefix.matches(filter)) { continue; }
                     }
                     delta += i128::from(entry.signed_summary().rows);
+                    after = after.combine(ContributorDigest::signed(entry));
                 }
-                delta != 0
+                (i128::from(*count) + delta, after) != (i128::from(*count), *contributors)
             }
             Self::Groups { covered, keys, measures, inputs } => {
                 let mut deltas = GroupInputs::new();
