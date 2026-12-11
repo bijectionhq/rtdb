@@ -23,6 +23,7 @@
     "typed.bound-multi-fit-condition",
     "typed.bound-non-key-clearance",
     "typed.bound-prefix-judgement",
+    "typed.bound-zero-maximum",
     "typed.change-cursor-pin",
     "typed.change-erased-address",
     "typed.describe",

@@ -5,7 +5,8 @@
         "rust/crates/typed/src/model.rs"
       ],
       "require": {
-        "a total's bound is validated against the total it is declared on: an Int64 sum or the count, a scope inside the group, a positive i64 maximum (SHARD-v2 R59, R45)": "bound\\.as_ref\\(\\)\\.is_none_or\\(\\|bound\\|\\s+bound\\.fits\\(group_by,\\s+sums,",
+        "a total's bound is validated against the total it is declared on (SHARD-v2 R59, R45)": "bound\\.as_ref\\(\\)\\.is_none_or\\(\\|bound\\|\\s+bound\\.fits\\(group_by,\\s+sums,",
+        "a declared total bound admits an Int64 sum or the count, a distinct scope within the group and any nonnegative Int64 maximum (R59)": "pub fn fits\\(&self, group_by: &\\[String\\], sums: &\\[String\\], column: impl Fn\\(&str\\) -> Option<ColumnType>\\) -> bool \\{\\s*\\(self\\.sum\\.is_empty\\(\\) \\|\\| \\(sums\\.contains\\(&self\\.sum\\) && column\\(&self\\.sum\\) == Some\\(ColumnType::Int64\\)\\)\\)\\s*&& i64::try_from\\(self\\.max\\)\\.is_ok\\(\\)\\s*&& self\\.scope\\.iter\\(\\)\\.collect::<BTreeSet<_>>\\(\\)\\.len\\(\\) == self\\.scope\\.len\\(\\)\\s*&& self\\.scope\\.iter\\(\\)\\.all\\(\\|scoped\\| group_by\\.contains\\(scoped\\)\\)",
         "a redefine moves a bound's maximum and never its sum or its scope, which its parents are keyed by (SHARD-v2 R59)": "if\\s+!was\\.evolves_to\\(now\\)\\s+\\{\\s+return\\s+Err\\(format!\\(\"Index\\s+\\{\\}\\s+of\\s+\\{table\\}\\s+cannot\\s+change\\s+the\\s+sum\\s+or\\s+the\\s+scope",
         "a bound's sum and scope are the whole of what a redefine keeps fixed: the maximum is free, so lowering it reclaims (SHARD-v2 R59)": "pub\\s+fn\\s+evolves_to\\(&self,\\s+next:\\s+&Self\\)\\s+->\\s+bool\\s+\\{\\s+self\\.sum\\s+==\\s+next\\.sum\\s+&&\\s+self\\.scope\\s+==\\s+next\\.scope\\s+\\}",
         "a total without a bound encodes as it did before (SHARD-v2 R59, additive)": "#\\[serde\\(default,\\s+skip_serializing_if\\s+=\\s+\"Option::is_none\"\\)\\]\\s+bound:\\s+Option<TotalBound>"

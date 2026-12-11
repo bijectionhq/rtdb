@@ -48,6 +48,9 @@ A token update first influences subsequent decisions and leaves the escrow ident
 Submit, Stage and Publish carry an optional `reader_scope_token` under the database's explicit `assert-reader-scope` right.
 An absent assertion, a principal without that right, or a token outside the declared set receives least bound clearance.
 An uncleared debit that exceeds the bound commits using escrow debt and discloses no fit bit.
+A total can declare `IndexDef.Total.Bound.max = 0`, which gives its groups zero reclaimable headroom.
+A positive spend then fails fit, a nonpositive spend fits, and a cleared refusal records zero headroom at the first positive prefix.
+The judge uses the ordinary clearance, escrow and arm selection rules at zero, including if a redefine lowered the maximum to zero.
 `Alternative.fits_bound` selects the primary arm only when every named bound group fits at the ordered cut.
 Each target names the table, index and exact scope tuple.
 Because the arm reveals fit, admission checks every target's clearance from committed definitions and row evidence before evaluating guards or reading balances.

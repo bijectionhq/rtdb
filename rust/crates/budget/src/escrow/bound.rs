@@ -552,6 +552,17 @@ mod tests {
     }
 
     #[test]
+    fn a_zero_maximum_accepts_a_zero_lend_without_registering_a_block() {
+        let mut parent = BoundRow::new(0);
+        let mut block = BlockRow::default();
+        assert_eq!(parent.lend(1, &mut block, 0, NOW), Some(0));
+        assert_eq!(parent.lend(1, &mut block, 1, NOW), None);
+        assert_eq!(block.granted(), 0);
+        assert!(parent.blocks.is_empty());
+        assert!(parent.accounts().conserved());
+    }
+
+    #[test]
     fn a_spend_within_the_block_is_local_and_moves_headroom_into_spent() {
         let mut bound = BoundRow::new(100);
         let block = lent(&mut bound, 1, 10);

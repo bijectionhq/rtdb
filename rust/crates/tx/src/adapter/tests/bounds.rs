@@ -147,6 +147,67 @@ fn writes(view: &View, ops: Vec<Mutation>) -> Vec<Write> {
     writes
 }
 
+#[test]
+fn a_zero_maximum_survives_the_ordered_definition_and_catalog() {
+    use crate::typed::cells::{DEFINITION_CELL, decode_definition, encode_definition};
+    use rtdb_value::ordered::StructFields;
+
+    let def = bounded(0, "amount");
+    let request = submit(vec![Mutation::Define(def.clone())]);
+    let Resolution::Append(batch) = decide(&View::default(), &request).unwrap() else { panic!("appended definition") };
+    let frame = crate::adapter::SubmitFrame::from_batch(batch);
+    let replayed = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();
+    let BatchOutcome::Writes { writes, .. } = replayed.outcome() else { panic!("replayed definition") };
+    let [Write::Define { def: recorded, .. }] = writes.as_slice() else { panic!("one ordered definition") };
+    assert_eq!(recorded, &def);
+
+    let defined = Defined::fresh(recorded.clone());
+    let catalog = StructFields::from([(DEFINITION_CELL.to_owned(), encode_definition(&defined).unwrap())]);
+    let restored = decode_definition(&catalog).unwrap();
+    assert_eq!(restored, defined);
+    restored.def.validate().unwrap();
+    let view = View { definitions: [(seats(), restored)].into(), ..View::default() };
+    let request = submit(vec![put_seat(b"zero", 0), put_seat(b"debit", 1), delete_seat(b"debit")]);
+    assert_eq!(denied(decide(&view, &request)), capacity(true, &[], (1, 0)).at(SubmitSite::Primary));
+}
+
+#[test]
+fn a_zero_maximum_selects_the_cleared_fit_arm_without_allocating_a_block() {
+    let empty = view(0, "amount", &[]);
+    let group = BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] };
+    for (amount, expected_branch, expected_row, expected_denials) in [
+        (1, Branch::Alternative, b"denied".as_slice(), vec![group.clone()]),
+        (0, Branch::Primary, b"debit".as_slice(), Vec::new()),
+        (-1, Branch::Primary, b"debit".as_slice(), Vec::new()),
+    ] {
+        let request = Submit {
+            alternative: Some(Alternative {
+                condition: Condition::FitsBound(FitCondition { bound: group.clone(), additional_bounds: Vec::new() }),
+                on_false: vec![put_seat(b"denied", 0)],
+            }),
+            ..submit(vec![put_seat(b"debit", amount)])
+        };
+        let BatchOutcome::Writes { branch, writes, fit_denials, .. } = outcome(&empty, &request) else { panic!("selected arm") };
+        assert_eq!((branch, fit_denials), (expected_branch, expected_denials));
+        let [Write::Put { table, row }] = writes.as_slice() else { panic!("one row and no escrow writes") };
+        assert_eq!(table, &seats());
+        assert_eq!(row.id.as_slice(), expected_row);
+    }
+}
+
+#[test]
+fn a_zero_maximum_records_uncleared_spend_as_debt() {
+    let empty = view(0, "amount", &[]);
+    let visibility = DecisionVisibility::unrestricted();
+    let writes = committed(&empty, &visibility, vec![put_seat(b"debit", 1)]);
+    assert!(writes.iter().any(|write| matches!(write, Write::Put { table, row } if *table == seats() && row.id == b"debit")));
+    let (parent, blocks) = moved(&writes);
+    let parent = parent.unwrap();
+    assert_eq!((parent.max, parent.free, parent.debt, parent.granted(0)), (0, 0, 1, 1));
+    assert!(parent.accounts().conserved());
+    assert_eq!((blocks[&0].spent, blocks[&0].headroom, blocks[&0].live_headroom(0, NOW)), (1, 0, 0));
+}
+
 fn group_clearance_definition() -> TableDef {
     let mut def = bounded(2, "amount");
     def.columns.push(ColumnDef { name: "scopes".into(), ty: ColumnType::Binary, nullable: true, backfill: None });
@@ -292,6 +353,26 @@ fn lowering_the_maximum_owes_debt_and_refuses_new_spends_until_the_total_is_back
     let parent = parent.expect("the spend re-lends under the lowered maximum");
     assert_eq!((parent.max, parent.debt, blocks[&0].spent), (3, 0, 3), "the debt was paid back first");
     assert!(parent.accounts().conserved());
+}
+
+#[test]
+fn lowering_to_zero_invalidates_a_live_lease_and_refunds_still_fit() {
+    let existing = seat(b"existing", 1);
+    let mut held = view(4, "amount", &[existing]);
+    let key = key(4, "amount");
+    with_parent(&mut held, &key, &BoundRow { max: 4, free: 2, debt: 0, blocks: [(0, 2)].into(), asked: Default::default() });
+    with_block(&mut held, &key, 0, &BlockRow { spent: 1, headroom: 1, lease_until: ALIVE, lent_under: 4 });
+
+    let redefine = writes(&held, vec![Mutation::Define(bounded(0, "amount"))]);
+    let [Write::Define { def, .. }] = redefine.as_slice() else { panic!("a redefine with no escrow writes") };
+    held.definitions.get_mut(&seats()).unwrap().def = def.clone();
+    let debit = submit(vec![put_seat(b"debit", 1)]);
+    assert_eq!(denied(decide(&held, &debit)), capacity(true, &[0], (0, 0)).at(SubmitSite::Primary));
+
+    let refund = writes(&held, vec![delete_seat(b"existing")]);
+    let (parent, blocks) = moved(&refund);
+    assert_eq!(parent, None);
+    assert_eq!((blocks[&0].spent, blocks[&0].live_headroom(0, NOW)), (0, 0));
 }
 
 #[test]

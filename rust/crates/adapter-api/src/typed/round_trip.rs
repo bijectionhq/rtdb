@@ -557,19 +557,16 @@ fn a_totals_bound_round_trips_through_its_declaration() {
             on_expire: Default::default(), bound,
         },
     };
-    def.indexes.push(total(Some(rtdb_typed::model::TotalBound {
-        cleared_reader_scopes: [rtdb_value::labels::ReaderScopeToken([9; 32])].into(),
-        ..rtdb_typed::model::TotalBound::new("amount".into(), 500, Vec::new())
-    })));
-    let wire = protobuf(definition_to_wire(&def, None));
-    assert_eq!(definition(&wire).unwrap().def, def);
-    let Some(proto::index_def::Kind::Total(total_wire)) = &wire.indexes[0].kind else { unreachable!() };
-    assert_eq!(total_wire.bound.as_ref().map(|bound| bound.max), Some(500));
-    let mut unbounded = def.clone();
-    unbounded.indexes = vec![total(None)];
-    let wire = protobuf(definition_to_wire(&unbounded, None));
-    let Some(proto::index_def::Kind::Total(total_wire)) = &wire.indexes[0].kind else { unreachable!() };
-    assert_eq!(total_wire.bound, None, "a total without a bound sends none");
+    for max in [None, Some(0), Some(500)] {
+        def.indexes = vec![total(max.map(|max| rtdb_typed::model::TotalBound {
+            cleared_reader_scopes: [rtdb_value::labels::ReaderScopeToken([9; 32])].into(),
+            ..rtdb_typed::model::TotalBound::new("amount".into(), max, Vec::new())
+        }))];
+        let wire = protobuf(definition_to_wire(&def, None));
+        let Some(proto::index_def::Kind::Total(total_wire)) = &wire.indexes[0].kind else { unreachable!() };
+        assert_eq!(total_wire.bound.as_ref().map(|bound| bound.max), max);
+        assert_eq!(definition(&wire).unwrap().def, def);
+    }
 }
 
 #[test]

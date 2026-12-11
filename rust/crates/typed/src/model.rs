@@ -369,7 +369,8 @@ pub struct TotalBound {
     /// The `Int64` sum the bound limits, one of the total's `sums`; empty bounds the total's row count.
     #[serde(default)]
     pub sum: String,
-    /// The most the bounded quantity may reach, at most `i64::MAX`. Lowering it on a redefine reclaims every block above it.
+    /// The maximum the ordinary capacity judge applies, from zero through `i64::MAX`.
+    /// Lowering it on a redefine reclaims every block above it.
     pub max: u64,
     /// The `group_by` columns that scope the bound: each distinct value of them is its own bound, one parent each. Empty is one bound over
     /// the whole total. It is a subset of the total's `group_by`, and a redefine cannot change it.
@@ -401,10 +402,9 @@ impl TotalBound {
     }
 
     /// Whether the bound fits the total it is declared on: its sum is one of `sums` with an `Int64` type (or the row count), its scope
-    /// is distinct columns of `group_by`, and its maximum is a positive `i64`.
+    /// is distinct columns of `group_by`, and its maximum is a nonnegative `i64`.
     pub fn fits(&self, group_by: &[String], sums: &[String], column: impl Fn(&str) -> Option<ColumnType>) -> bool {
         (self.sum.is_empty() || (sums.contains(&self.sum) && column(&self.sum) == Some(ColumnType::Int64)))
-            && self.max > 0
             && i64::try_from(self.max).is_ok()
             && self.scope.iter().collect::<BTreeSet<_>>().len() == self.scope.len()
             && self.scope.iter().all(|scoped| group_by.contains(scoped))
@@ -993,8 +993,10 @@ mod tests {
         assert!(bounded(&[], bound("", 100, &[])).validate().is_ok(), "a bound on the count");
         assert!(bounded(&["count"], bound("count", 100, &["count"])).validate().is_ok(), "a scope inside the group");
         assert!(bounded(&[], bound("missing", 100, &[])).validate().is_err(), "a sum the total does not keep");
-        assert!(bounded(&[], bound("count", 0, &[])).validate().is_err(), "a bound of nothing");
-        assert!(bounded(&[], bound("count", u64::MAX, &[])).validate().is_err(), "a bound above i64::MAX");
+        assert!(bounded(&[], bound("count", 0, &[])).validate().is_ok());
+        assert!(bounded(&[], bound("", 0, &[])).validate().is_ok());
+        assert!(bounded(&[], bound("count", i64::MAX as u64, &[])).validate().is_ok());
+        assert!(bounded(&[], bound("count", i64::MAX as u64 + 1, &[])).validate().is_err());
         assert!(bounded(&[], bound("count", 100, &["count"])).validate().is_err(), "a scope outside the group");
     }
 

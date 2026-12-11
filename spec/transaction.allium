@@ -195,6 +195,9 @@ rule CommitTransaction {
 -- Unavailable evidence or an invalid condition provides no verdict and refuses the submission.
 -- The resulting receipt identifies the arm that commits, and a refusal of the condition identifies the condition site.
 -- A declared total's bound (SHARD-v2 R59, R45) uses the cleared group's signed mutation prefixes at commit and settles the selected arm's net change by row owner.
+-- A declared maximum is an integer from zero through Int64 maximum, inclusive.
+-- At a zero maximum a positive spend fails to fit, while a zero spend or refund fits under the ordinary ordered judgement.
+-- A bound at zero has zero reclaimable headroom, lends no positive amount, and records an uncleared overdraw as debt with the usual escrow rows.
 -- The judge spends each owner's escrowed block in the same batch: within its live headroom a local add, past it a borrow from the bound's parent, past what is free a reclaim of every other owner's headroom at the same cut.
 -- A capacity denial uses reclaimable headroom at the ordered cut, accounting for every listed owner's committed spend.
 -- Signed refunds and credits contribute to later prefixes.

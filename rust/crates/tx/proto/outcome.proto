@@ -709,6 +709,7 @@ message TypedIndexDef {
     Bound bound = 6;
     message Bound {
       string sum = 1;
+      // Zero is a valid maximum. Only an absent Bound means unbounded.
       uint64 max = 2;
       repeated string scope = 3;
       repeated bytes cleared_reader_scopes = 4;
