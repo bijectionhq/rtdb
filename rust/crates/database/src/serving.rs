@@ -1285,6 +1285,21 @@ impl PlacedDatabase {
     pub async fn linearizable_head(&self) -> Result<CapturedHead> {
         self.handle.linearizable_head().await
     }
+
+    /// The committed fence register and incarnation at one certified head on the database line.
+    pub async fn confirmed_fences(&self) -> Result<(
+        Cut, rtdb_typed::fence::FenceIncarnation, rtdb_typed::fence::FenceRegister,
+    )> {
+        let head = self.linearizable_head().await?;
+        let (cut, head) = if head.shard_placement().is_absent() {
+            (head.cut(), head)
+        } else {
+            let witnessed = self.adapter_witness_head().await?;
+            (witnessed.cut, witnessed.head)
+        };
+        let meta = &head.state().meta;
+        Ok((cut, meta.fence_incarnation(), meta.fence_floors().clone()))
+    }
 }
 
 /// The follower read API of an attachment whose database is followed: reads admitted at the replica's applied head.

@@ -2,6 +2,13 @@
 
 Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-embedded`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
 
+## Tenure fences
+
+`Data.ReadFences` routes Read to the current writer and captures the committed register at a single head.
+On a placed database it certifies that head with the home owner's read cut.
+Each page reports the head, incarnation, sealed ranges, current confirmations, stamp floor and highest retained stamp.
+Point entries in the selected namespace resume strictly after the previous page's last key.
+
 ## Retained place census
 
 `Data.PlaceCensus` selects one typed table and requires complete row-read authority for that table.

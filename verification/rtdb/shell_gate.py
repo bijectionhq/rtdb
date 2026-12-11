@@ -19410,6 +19410,20 @@ class ShellTests(unittest.TestCase):
             occurrences = 2 if original.startswith("fence_enrollment:") else 1
             self.check_rejected_replacements("shard-tenure-fences", law, original, (mutant,), occurrences=occurrences)
 
+    def test_a_fence_read_captures_the_committed_head_and_current_incarnation(self):
+        for law, original, mutant in (
+            ("the fence page captures one committed home head (R84 Section 3.1)",
+             "let head = self.linearizable_head().await?;\n        let (cut, head)",
+             "let head = self.current_head().await?;\n        let (cut, head)"),
+            ("the fence page captures one committed home head (R84 Section 3.1)",
+             "let witnessed = self.adapter_witness_head().await?;\n            (witnessed.cut, witnessed.head)",
+             "(head.cut(), head)"),
+            ("the fence page ignores confirmations from earlier incarnations (R84 Section 3.1)",
+             "confirmation.range.namespace == namespace && confirmation.incarnation == incarnation",
+             "confirmation.range.namespace == namespace"),
+        ):
+            self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
+
     def test_shard_enrollment_lands_before_it_enables_grants(self):
         for law, original, mutant in (
             ("home admits the queued fence enrollment under the drain and incarnation then in force (R84 Appendix F S1)",

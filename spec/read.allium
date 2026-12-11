@@ -7,6 +7,9 @@
 -- Row identities derived in a read use the captured table name, placement class and recorded lineage.
 -- Names no RTDB.Query item; RTDB.Query imports RTDB.Read.Snapshot, visible and names (X2'(d')).
 -- Database serving owns captured file reads and change feeds consumed by the native protocol.
+-- ReadFences under Read observes one committed head and returns its incarnation, sealed ranges and current confirmations in the selected namespace.
+-- Point entries are named with their last-change version and page in ascending key order strictly after the cursor.
+-- The stamp floor and highest retained stamp come from the same head as the point entries.
 -- R77 PlaceCensus admits one typed table under its writer's epoch and authority over every row of that table.
 -- An initial page selects the confirmed head or a retained exact cut, and a continuation binds the database, table, authority, incarnation, retained inventory and that same cut.
 -- Each page returns distinct occupied places in ascending byte order, starting strictly after the last place in the continuation.

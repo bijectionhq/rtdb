@@ -966,6 +966,35 @@ message FenceState {
   uint64 raised_at = 3;
 }
 
+message FenceRange {
+  bytes namespace = 1;
+  bytes from = 2;
+  // An empty upper endpoint means the end of the ledger.
+  bytes to = 3;
+  uint64 raised_at = 4;
+  optional bytes incarnation = 5;
+}
+
+message ReadFencesRequest {
+  string database = 1;
+  bytes database_id = 2;
+  optional uint64 writer_epoch = 3;
+  bytes namespace = 4;
+  optional bytes after = 5;
+  uint32 limit = 6;
+}
+
+message FencePage {
+  Cut head = 1;
+  bytes incarnation = 2;
+  repeated FenceRange confirmed = 3;
+  repeated FenceRange sealed = 4;
+  repeated FenceState fences = 5;
+  optional bytes next = 6;
+  uint64 stamp_floor = 7;
+  LineageStamp highest_stamp = 8;
+}
+
 message Mutation {
   oneof op {
     TableDef define = 1;
@@ -3936,6 +3965,7 @@ message Refusal {
 }
 
 service Data {
+  rpc ReadFences(ReadFencesRequest) returns (FencePage);
   rpc Read(ReadRequest) returns (stream ReadReply);
   rpc ReadIndex(ReadIndexRequest) returns (ReadIndexReply);
   rpc PlaceCensus(PlaceCensusRequest) returns (PlaceCensusReply);

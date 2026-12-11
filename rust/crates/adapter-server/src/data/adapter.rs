@@ -328,6 +328,17 @@ pub(crate) struct AdapterRead {
 }
 
 impl ReadCall {
+    pub(crate) async fn confirmed_fences(&self) -> Outcome<(
+        rtdb_value::coord::TimedCut,
+        rtdb_typed::fence::FenceIncarnation,
+        rtdb_typed::fence::FenceRegister,
+    )> {
+        self.bound_scope().await?;
+        let state = self.attachment().confirmed_fences().await.map_err(|error| refusal_of(&error))?;
+        self.bound_scope().await?;
+        Ok(state)
+    }
+
     pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {
         self.check_reader_authority().await?;
         let scope = self.writer_epoch.map(|epoch| rtdb_writer::ReadIndexScope {

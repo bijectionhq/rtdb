@@ -1,6 +1,22 @@
 {
   "checks": [
     {
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "the fence page captures one committed home head (R84 Section 3.1)": "pub async fn confirmed_fences\\([\\s\\S]*?let head = self\\.linearizable_head\\(\\)\\.await\\?;\\s*let \\(cut, head\\) = if head\\.shard_placement\\(\\)\\.is_absent\\(\\) \\{\\s*\\(head\\.cut\\(\\), head\\)\\s*\\} else \\{\\s*let witnessed = self\\.adapter_witness_head\\(\\)\\.await\\?;\\s*\\(witnessed\\.cut, witnessed\\.head\\)\\s*\\};\\s*let meta = &head\\.state\\(\\)\\.meta;\\s*Ok\\(\\(cut, meta\\.fence_incarnation\\(\\), meta\\.fence_floors\\(\\)\\.clone\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/fences.rs"
+      ],
+      "require": {
+        "the fence page ignores confirmations from earlier incarnations (R84 Section 3.1)": "confirmed: register\\.confirmations\\(\\)\\.filter\\(\\|confirmation\\| \\{\\s*confirmation\\.range\\.namespace == namespace && confirmation\\.incarnation == incarnation"
+      }
+    },
+    {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
         "a fence-only no-op reads its values from the committed head (R84 Section 3.1)": "if !folded\\.changed && submit\\.fence_only\\(\\) && adapter\\.fences\\.claims\\.is_empty\\(\\)\\s*&& adapter\\.publication_manifest\\.is_none\\(\\)\\s*\\{\\s*let \\(committed, states\\) = super::fences::committed_fence_noop\\(&edits, committed_fence_head, Version\\(position\\)\\)\\?;"
