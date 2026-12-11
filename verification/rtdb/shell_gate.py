@@ -18353,6 +18353,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
+    def test_every_held_put_requires_its_hold_and_accepts_only_image_generations(self):
+        shell = "held-copy-subject-erase"
+        self.check_rejected_replacements(
+            shell, "every judged held put checks attachment membership before its unit closures",
+            "if table.is_held() && !valid_held_attachments(row)", ("if false",),
+        )
+        law = "held attachment membership requires the hold and permits only exact image generations alongside it"
+        self.check_rejected_replacements(shell, law, "row.units.contains(&owner) && ", ("",))
+        self.check_rejected_replacements(
+            shell, law, "GenerationUnit::from_unit(unit).is_some() && image.units.contains(unit)",
+            ("image.units.contains(unit)", "GenerationUnit::from_unit(unit).is_some()"),
+        )
+
     def test_no_subject_erase_masks_purges_or_refuses_a_held_copy(self):
         shell, law = "held-copy-subject-erase", "no subject erase masks, purges or refuses a held copy"
         put = "let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));"

@@ -1,6 +1,22 @@
 {
   "checks": [
     {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "every judged held put checks attachment membership before its unit closures": "fn unerased\\([^\\n]*\\n\\s*let Write::Put \\{ table, row \\} = write else \\{ return Ok\\(\\(\\)\\) \\};\\s*if table\\.is_held\\(\\) && !valid_held_attachments\\(row\\) \\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);\\s*\\}\\s*if let Some\\(unit\\) = row\\.units\\.intersection\\(closing\\)\\.next\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/erase.rs"
+      ],
+      "require": {
+        "held attachment membership requires the hold and permits only exact image generations alongside it": "let owner = hold_unit\\(hold\\);\\s*!hold\\.is_empty\\(\\) && row\\.units\\.contains\\(&owner\\) && row\\.units\\.iter\\(\\)\\.all\\(\\|unit\\| \\{\\s*unit == &owner \\|\\| GenerationUnit::from_unit\\(unit\\)\\.is_some\\(\\) && image\\.units\\.contains\\(unit\\)\\s*\\}\\)"
+      }
+    },
+    {
       "note": "A held copy stores its hold unit and any exact generations the decision leaves open (R75, K3, K6, K9, K11, X12).",
       "paths": [
         "rust/crates/tx/src/transact/candidate.rs"

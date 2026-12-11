@@ -546,6 +546,32 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_vers
 }
 
 #[test]
+fn an_add_cannot_create_a_held_copy_attached_to_a_subject() {
+    use rtdb_typed::submit::SubmitSite;
+
+    let held = held_table();
+    let table = held.table.clone();
+    let mut view = defined();
+    view.definitions.insert(table.clone(), Defined::fresh(held));
+    let add = BoundedAdd {
+        table,
+        column: "origin".to_owned(),
+        units_on_create: [b"subject".to_vec()].into(),
+        ..counter(1, None)
+    };
+    let invalid = Refusal::InvalidMutation { mutation: 0 };
+    let ordinary = submit(vec![Mutation::Add(add.clone())]);
+    assert_eq!(decide(&view, &ordinary).unwrap_err(), invalid);
+
+    let mut conditional = submit(vec![]);
+    conditional.alternative = Some(Alternative {
+        condition: Condition::Adds(BoundedAddGroup::new(vec![add]).unwrap()),
+        on_false: vec![],
+    });
+    assert_eq!(decide(&view, &conditional).unwrap_err(), invalid.at(SubmitSite::Condition));
+}
+
+#[test]
 fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
     let mut view = defined();
     for place in [b"alpha".as_slice(), b"beta".as_slice()] {

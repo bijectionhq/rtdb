@@ -32,7 +32,7 @@ pub fn row_units<'a>(table: &TableName, row: &'a Row) -> Cow<'a, BTreeSet<Vec<u8
     Cow::Owned([hold_unit(hold)].into())
 }
 
-/// An authored held row belongs to its hold and may carry exact generations from its canonical image.
+/// A held put belongs to its hold and may carry exact generations from its canonical image.
 pub(crate) fn valid_held_attachments(row: &Row) -> bool {
     let (Some(Value::Id(hold)), Some(Value::Binary(image))) = (row.columns.get(HOLD_ID), row.columns.get(HELD_IMAGE)) else {
         return false;

@@ -254,6 +254,8 @@ rule EraseByUnit {
     -- The held row's stored attachments are its hold unit and the source version's exact generations that this decision leaves open.
     -- A scoped reader of sys.held must have the copy's hold ID in its admitted read labels.
     -- An explicit typed put to sys.held supplies the destination hold unit and may attach exact generations present in the image.
+    -- Every put to sys.held, including one emitted by a mutation or a condition, requires its hold unit and admits only exact generation attachments from its image alongside it.
+    -- A subject erase cannot mask, purge or refuse a held copy.
     -- Erasing the hold unit selects and removes every copy under that hold.
     -- An exact generation purge selects existing copies still attached to that generation.
     -- The judge, unit postings, captured mask and physical purge use the stored attachments.

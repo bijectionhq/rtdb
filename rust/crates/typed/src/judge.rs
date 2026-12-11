@@ -689,10 +689,13 @@ impl Cancellations {
     }
 }
 
-/// Refuses `Erased` for a put of operation `mutation` that carries a unit this batch's own erases close, in either
-/// order, or one an erase ordered at or before the predecessor closed ([`crate::erased_units`]).
+/// Admits the stored attachments of each put, including puts produced by adds and by capture into a hold.
+/// Refuses `Erased` for a unit this batch closes in either order, or that an earlier erase closed.
 fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write, mutation: usize) -> Result<(), Refusal> {
-    let Write::Put { row, .. } = write else { return Ok(()) };
+    let Write::Put { table, row } = write else { return Ok(()) };
+    if table.is_held() && !valid_held_attachments(row) {
+        return Err(Refusal::InvalidMutation { mutation });
+    }
     if let Some(unit) = row.units.intersection(closing).next() {
         return Err(Refusal::Erased { mutation, unit: unit.clone() });
     }
@@ -836,7 +839,6 @@ fn materialize<'v, V: Predecessor>(
             Mutation::Put { table, row } => {
                 let def = overlay.defined(table)?;
                 let row = identity.row(&def, row, mutation)?;
-                if table.is_held() && !valid_held_attachments(&row) { return Err(Refusal::InvalidMutation { mutation }); }
                 if !row.live_at(identity.time.0) { return Err(Refusal::Expired { mutation }); }
                 emitted.push(Write::Put { table: table.clone(), row });
             }

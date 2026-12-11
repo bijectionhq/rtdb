@@ -125,6 +125,7 @@ The erase writes each selected source version's canonical image to sys.held befo
 A held copy stores its hold unit and the source version's exact generations that the decision leaves open.
 The canonical image retains every original unit.
 The judge, unit index, read masks and physical purge select held copies by their stored attachments.
+The ordered judge validates those attachments on every put, including puts emitted by adds in either a mutation or a condition.
 Erasing the hold unit removes all its copies, and closing an attached generation removes any existing copy that still carries it.
 Flush and compaction publish hold and generation filter evidence.
 Older evidence keeps a held file eligible for purge.
