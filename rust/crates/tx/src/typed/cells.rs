@@ -201,6 +201,14 @@ pub fn row(defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<
 /// The versions of one row visible at the head of system time, newest first: each version's valid interval less what
 /// newer versions cover, a delete covering without showing, and nothing before the newest erase.
 pub fn visible_rows<'e>(defined: &Defined, id: &[u8], events: impl Iterator<Item = &'e StoredEvent>) -> Result<Vec<Row>> {
+    Ok(visible_versions(defined, id, events, |_| true)?.into_iter().map(|(_, row)| row).collect())
+}
+
+/// Visible slices and the versions that supplied them, omitting puts outside the caller's admission.
+pub(crate) fn visible_versions<'e>(
+    defined: &Defined, id: &[u8], events: impl Iterator<Item = &'e StoredEvent>,
+    admits: impl Fn(&StructFields<Stored>) -> bool,
+) -> Result<Vec<(&'e StoredEvent, Row)>> {
     let mut covered = Vec::new();
     let mut rows = Vec::new();
     for event in events {
@@ -210,9 +218,9 @@ pub fn visible_rows<'e>(defined: &Defined, id: &[u8], events: impl Iterator<Item
             StoredOperation::Erase => break,
         };
         let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
-        if let Some(stored) = stored {
+        if let Some(stored) = stored.filter(|stored| admits(stored)) {
             for (from, to) in uncovered(&covered, lo, hi) {
-                rows.push(row(defined, id, Interval::from_micros(from, to)?, stored)?);
+                rows.push((event, row(defined, id, Interval::from_micros(from, to)?, stored)?));
             }
         }
         cover(&mut covered, lo, hi);

@@ -13,7 +13,7 @@ use rtdb_index::{projection::VersionId, router::CommittedRouter, section::Sectio
 use rtdb_typed::{model::Defined, read::{self, AdapterOrigin, AdapterRow, LocalRankedSections, RankedPageSource, VectorRouting}};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
-    coord::{TimedCut, Version}, error::Result, id::TableRef, index_key::KeyRange, labels::{ReaderScope, RowAccess}, time::Interval,
+    coord::{TimedCut, Version}, error::Result, id::TableRef, index_key::KeyRange, labels::{ReaderScope, RowAccess},
     timestamp::Timestamp,
 };
 
@@ -24,8 +24,10 @@ use super::Observation;
 pub(super) async fn compare(
     observation: Observation, head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, admission: &mut Admission,
 ) -> Result<bool> {
-    if observation.defined.def.valid_time { return Ok(false); }
     let query = observation.answer.query();
+    if observation.defined.def.valid_time && !matches!(query.predicate.valid, rtdb_typed::filter::ValidSelect::At(_)) {
+        return Ok(false);
+    }
     let table = query.predicate.table.table_ref();
     let resident = head.make_resident(std::slice::from_ref(&table)).await?;
     let source = SignedRanks {
@@ -83,18 +85,18 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
         let cut = self.head.cut();
         let rows = prefetch(self.head, self.buffers, &keys, cut, budget.0).await?;
         let access = self.scope.for_table(self.visibility.is_some());
+        let generation = self.generation(&table);
+        let admitted = |stored: &rtdb_value::ordered::StructFields<rtdb_value::value::Value>| {
+            cells::written_position(stored).is_none_or(|position| position >= generation)
+                && access.admits_cell(self.visibility.and_then(|column| stored.get(column)))
+        };
+        let slices = if def.def.valid_time { usize::MAX } else { 1 };
         ranges.into_iter().map(|(lo, hi)| {
             let mut found = Vec::new();
             for (id, history) in rows.seek(&table, &lo, &hi)? {
-                let Some(event) = history.first() else { continue; };
-                let StoredOperation::Put(stored) = &event.operation else { continue; };
-                if cells::written_position(stored).is_some_and(|position| position < self.generation(&table))
-                    || !access.admits_cell(self.visibility.and_then(|column| stored.get(column)))
-                {
-                    continue;
-                }
-                let row = cells::row(def, id, Interval::from_micros(event.valid_time.lower().0, event.valid_time.upper().0)?, stored)?;
-                if row.live_at(self.clock.0) {
+                for (event, row) in cells::visible_versions(def, id, history.iter().take(slices), admitted)? {
+                    if !row.live_at(self.clock.0) { continue; }
+                    let StoredOperation::Put(stored) = &event.operation else { unreachable!("visible versions hold puts"); };
                     let position = cells::written_position(stored).or_else(|| event.position.and_then(|at| u64::try_from(at.transaction.0).ok()))
                         .ok_or_else(crate::transact::invalid_record)?;
                     budget.0.charge(row.charged_bytes() as u64)?;

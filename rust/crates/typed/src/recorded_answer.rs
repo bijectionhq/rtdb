@@ -130,14 +130,16 @@ impl RecordedAnswer {
         if !Self::can_record(query) { return Ok(None); }
         let footprint = answer.read_footprint().and_then(|footprint| footprint.derived.clone())
             .unwrap_or_else(DerivedFootprint::place_selection);
+        let fixed_rank = matches!(query.predicate.valid, crate::filter::ValidSelect::At(_));
         if matches!(query.shape, Shape::Spatial { .. } | Shape::Vector { .. } | Shape::Text { .. } | Shape::Fuse { .. })
-            && (answer.def.valid_time || footprint.is_place_selection())
+            && (answer.def.valid_time && (!fixed_rank || matches!(query.shape, Shape::Spatial { .. })) || footprint.is_place_selection())
         {
             return Ok(None);
         }
         let access = scope.for_table(answer.visibility_column.is_some());
         let indexed = query.predicate.has_membership();
-        let signed_vector = Self::is_signed_vector_query(query, indexed) && access == RowAccess::All;
+        let signed_vector = Self::is_signed_vector_query(query, indexed) && (access == RowAccess::All || fixed_rank);
+        if answer.def.valid_time && matches!(query.shape, Shape::Vector { .. }) && !signed_vector { return Ok(None); }
         if !signed_vector && !Self::admits_vector_mode(query, access) { return Ok(None); }
         if !Self::admits_dependency(query, &footprint, cut.system_time) { return Ok(None); }
         let aggregate_page = matches!(answer.answer, Answer::SectionAggregate { .. });
@@ -165,11 +167,13 @@ impl RecordedAnswer {
     }
 
     pub fn uses_rank_routers(&self) -> bool {
-        self.signed_vector || matches!(self.query.shape, Shape::Fuse { ref vector, .. } if vector.near != Some(Nearness::Exact))
+        (self.signed_vector && matches!(self.query.shape, Shape::Vector { near, .. } if near != Some(Nearness::Exact)))
+            || matches!(self.query.shape, Shape::Fuse { ref vector, .. } if vector.near != Some(Nearness::Exact))
     }
 
     fn is_signed_vector_query(query: &Query, indexed: bool) -> bool {
-        matches!(query.shape, Shape::Vector { near, .. } if near != Some(Nearness::Exact)) && Self::bounded_places(query, indexed)
+        matches!(query.shape, Shape::Vector { near, .. } if near != Some(Nearness::Exact)
+            || matches!(query.predicate.valid, crate::filter::ValidSelect::At(_))) && Self::bounded_places(query, indexed)
     }
 
     fn admits_aggregate_page(query: &Query, indexed: bool) -> bool {

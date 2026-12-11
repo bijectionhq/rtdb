@@ -3025,10 +3025,20 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
 
 #[tokio::test]
 async fn a_text_answer_guard_replays_the_signed_ranked_continuation() {
+    check_text_answer_guard_ranked_continuation(false).await;
+}
+
+#[tokio::test]
+async fn a_text_answer_guard_replays_the_signed_ranked_continuation_at_a_fixed_valid_instant() {
+    check_text_answer_guard_ranked_continuation(true).await;
+}
+
+async fn check_text_answer_guard_ranked_continuation(uses_valid_time: bool) {
     use rtdb_database::feeds::AdapterReadEvidence;
     use rtdb_typed::{
+        filter::ValidSelect,
         model::{IndexDef, IndexKind}, query::{Answer, Projection, Shape}, recorded_answer::RecordedAnswer,
-        submit::{Evidence, Mutation, Refusal, SubmitSeal},
+        submit::{Evidence, Instant, Mutation, Refusal, SubmitSeal},
     };
     use rtdb_value::labels::ReaderScope;
 
@@ -3042,16 +3052,26 @@ async fn a_text_answer_guard_replays_the_signed_ranked_continuation() {
     let writer = cell.writer(id, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.valid_time = uses_valid_time;
     definition.indexes = vec![IndexDef {
         name: "words".into(), kind: IndexKind::Text { analyzer: Default::default(), column: "text".into(), filter_fields: Vec::new() },
     }];
+    let note = |id: &[u8], text: &str, from| {
+        let Mutation::Put { table, mut row } = note_write(id, Some(text)) else { unreachable!() };
+        if uses_valid_time {
+            row.valid_from = Some(Instant::At(from));
+            row.valid_to = Some(Instant::At(from + 10));
+        }
+        Mutation::Put { table, row }
+    };
     let installed = submit_typed!(&writer, epoch, 1, vec![Mutation::Define(definition),
-        note_write(b"a", Some("fox")), note_write(b"b", Some("fox")), note_write(b"c", Some("fox"))]);
+        note(b"a", "fox", 10), note(b"b", "fox", 10), note(b"c", "fox", 10)]);
     assert!(matches!(installed.adapter, Some(Evidence::Applied { .. })));
     let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
     let scope = ReaderScope::Unrestricted;
     let cancel = CancellationToken::new();
     let mut query = notes_query(Shape::Text { index: "words".into(), query: "fox".into(), project: Projection::All, limit: 1, after: None });
+    if uses_valid_time { query.predicate.valid = ValidSelect::At(15); }
     let (page, _) = driver.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
     let Answer::Ranked(first) = &page.answers[0].answer else { panic!("expected a ranked text page") };
     assert_eq!((first.rows[0].0).0.id.as_slice(), b"a");
@@ -3069,9 +3089,12 @@ async fn a_text_answer_guard_replays_the_signed_ranked_continuation() {
         request.guards.push(sealed.clone().guard());
         request
     };
-    submit(typed_submit(driver.database_id(), 2, vec![note_write(b"a", Some("fox")), note_write(b"b", Some("fox"))])).await.unwrap();
+    submit(typed_submit(driver.database_id(), 2, vec![note(b"a", "fox", 10), note(b"b", "fox", 10)])).await.unwrap();
+    if uses_valid_time {
+        submit(typed_submit(driver.database_id(), 6, vec![note(b"b", "owl", 20)])).await.unwrap();
+    }
     assert!(matches!(submit(check(3)).await.unwrap().0.adapter, Some(Evidence::Validated { .. })));
-    submit(typed_submit(driver.database_id(), 4, vec![note_write(b"outside", Some("owl"))])).await.unwrap();
+    submit(typed_submit(driver.database_id(), 4, vec![note(b"outside", "owl", 10)])).await.unwrap();
     assert!(matches!(submit(check(5)).await.unwrap().0.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
 }
 

@@ -137,6 +137,8 @@ rule CommitTransaction {
 -- Ordered replay uses the predecessor's system cut and the membership valid window fixed by the observation.
 -- Replay derives each destination from the declared member column used by the signed dependency.
 -- Signed ranked and aggregate pages replay their original logical continuation over those resolved members.
+-- Signed text, vector and fused observations at a fixed valid-time instant hydrate the predecessor's visible slice at that instant.
+-- A newer put or delete covers the earlier slice even when the newer payload is outside the reader's scope.
 -- Re-evaluation uses the predecessor and the assigned time, and conflicts only when the logical answer differs.
 -- A staged row, count or group answer replays its sealed query overlay at the assigned time.
 -- An edited key suppresses its committed timeline, and a staged addition contributes only while live and admitted to the recorded reader scope.

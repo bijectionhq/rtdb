@@ -17553,6 +17553,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
+    def test_temporal_signed_rank_replays_only_one_valid_instant_with_full_slice_evidence(self):
+        for law, original, replacement in (
+            ("temporal ranked replay requires one valid instant and loads the admitted predecessor slices",
+             "!matches!(query.predicate.valid, rtdb_typed::filter::ValidSelect::At(_))", "false"),
+            ("temporal ranked replay requires one valid instant and loads the admitted predecessor slices",
+             "let slices = if def.def.valid_time { usize::MAX } else { 1 };", "let slices = 1;"),
+            ("a denied or deleted version still covers earlier valid slices during rank hydration",
+             "cover(&mut covered, lo, hi);", "let _ = (lo, hi);"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
     def test_signed_answer_guard_reads_every_sealed_place_set_before_replaying(self):
         law = "signed comparison uses the current members from every sealed registry dependency"
         for original, replacement in (
