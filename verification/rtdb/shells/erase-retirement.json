@@ -21,6 +21,12 @@
         "the signed floor covers recursive forks and applies the least checked published floor": "members\\.extend\\(lineage::descendants\\(store, root\\)\\.await\\?\\);[\\s\\S]*?for &member in &family[\\s\\S]*?checkpoint\\.verify_evidence\\(log\\.verifier\\.as_ref\\(\\)\\)\\.is_err\\(\\)[\\s\\S]*?registry\\.root_published\\(\\)\\.any[\\s\\S]*?floor = floor\\.min\\(root\\.root_publish\\.writer_history_floor\\);[\\s\\S]*?if family_members\\(store, issuer\\)\\.await\\? != family",
         "the collector reads an archived receipt and publishes the retirement before deleting its entry": "let archived = archive\\.read\\(issuer, position\\)\\.await\\?;\\s*let Some\\(eligible\\) = retirement::retire_through\\(issuer, position, &entry, &subjects, floor, archived\\.as_ref\\(\\), windows, now, previous\\) else[\\s\\S]*?let record = retirement::publish\\(store, domain, eligible\\)\\.await\\?;\\s*retirement::remove\\(store, objects, domain, issuer, position\\)\\.await\\?;"
       }
+    },
+    {
+      "paths": ["rust/crates/database/src/adapter.rs"],
+      "require": {
+        "the hosted archive precedes arming collection on every settled status retry": "if receipt\\.is_settled\\(\\) \\{\\s*archive\\.archive\\(site\\.database, position, receipt\\)\\.await\\?;\\s*site\\.arm_erase_collection\\(\\)\\.await\\?;"
+      }
     }
   ]
 }

@@ -222,6 +222,7 @@ pub struct EraseSite {
     pub erase_backlog: usize,
     pub erase_inflight: rtdb_fold_core::erasure::EraseInflight,
     masking_marks: Option<rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks>,
+    retirement_due: Option<std::sync::Arc<dyn crate::due::DueReporter>>,
 }
 
 /// An erase whose ledger entry is covered by its issuer's publication boundary.
@@ -234,6 +235,13 @@ impl CommittedErase {
 impl EraseSite {
     pub fn purge_archive(&self) -> Option<rtdb_fold_persisted::ledger::purge_archive::PurgeArchive<'_>> {
         self.masking_marks.as_ref().map(|marks| marks.purge_archive())
+    }
+
+    pub async fn arm_erase_collection(&self) -> Result<()> {
+        if let Some(reporter) = &self.retirement_due {
+            reporter.arm_erase_collection(self.database).await?;
+        }
+        Ok(())
     }
 
     /// Reads the erase named by the receipt, after checking publication where the domain has masking registers.
@@ -256,6 +264,11 @@ impl super::erasure::ErasureView<'_> {
             erase_backlog: self.database.options.erase_backlog,
             erase_inflight: self.database.options.erase_inflight,
             masking_marks: self.database.options.masking_marks.clone(),
+            retirement_due: if self.database.options.reclaim.retires_erase_ledger() && !self.database.is_sharded() {
+                self.database.options.due_reporter.clone()
+            } else {
+                None
+            },
         }
     }
 }

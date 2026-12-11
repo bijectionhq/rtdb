@@ -730,6 +730,12 @@ pub trait DueReporter: Send + Sync {
         set: &'a DueSet,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;
 
+    /// Arms collection now after archiving a purge receipt.
+    fn arm_erase_collection(&self, issuer: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        let set = DueSet::from_iter([DuePurpose::Collect { due_at_micros: None }]);
+        Box::pin(async move { self.report(issuer, ReportPosition::cover(0), &set).await })
+    }
+
     /// Arms `after`, a follow-up the erase of `issuer` owes, as a due of `issuer` targeted at its owner (SHARD-v2 R52,
     /// R53). Arming it again arms the same due.
     fn arm_after_erase(&self, issuer: Uuid, after: AfterErase) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {

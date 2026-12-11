@@ -1161,6 +1161,9 @@ class ShellTests(unittest.TestCase):
             ("the collector reads an archived receipt and publishes the retirement before deleting its entry",
              "let record = retirement::publish(store, domain, eligible).await?;\n            retirement::remove(store, objects, domain, issuer, position).await?;",
              "retirement::remove(store, objects, domain, issuer, position).await?;\n            let record = retirement::publish(store, domain, eligible).await?;"),
+            ("the hosted archive precedes arming collection on every settled status retry",
+             "archive.archive(site.database, position, receipt).await?;\n                site.arm_erase_collection().await?;",
+             "site.arm_erase_collection().await?;\n                archive.archive(site.database, position, receipt).await?;"),
         ):
             self.check_rejected_replacements("erase-retirement", law, original, (mutant,))
         self.check_rejected_replacements(

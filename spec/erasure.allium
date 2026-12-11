@@ -211,6 +211,8 @@ entity EraseStatusAnswer {
     -- An erasure id naming a batch whose ledger holds no entry names no erase, and is answered no decision.
     -- A purged answer carries a receipt built only from what the erase job recorded.
     -- Hosted status archives the first complete, durable receipt under the issuer and exact erase cut.
+    -- In a single-owner domain with retirement policy, the archive write precedes a request for the existing collection due.
+    -- An occupied archive from a retry still requests collection, and the due remains live while an eligibility boundary holds the entry.
     -- Later observations cannot overwrite it, and an answer with a pending surface supplies no archive evidence.
     -- Retirement records advance one committed prefix in issuer order, with a digest chained to the preceding record.
     -- The exact record is create-only and the monotone retirement head admits it before an entry or selector page is removed.

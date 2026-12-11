@@ -161,6 +161,10 @@ impl DomainCollection {
 
 #[async_trait::async_trait]
 impl DomainReclaim for DomainCollection {
+    fn retires_erase_ledger(&self) -> bool {
+        self.retirement_windows.is_some()
+    }
+
     async fn collect(&self, opener: &DatabaseOpener, log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> {
         self.reach.collect(&self.erasure(opener), log, head).await
     }

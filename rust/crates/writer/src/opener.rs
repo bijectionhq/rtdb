@@ -462,6 +462,10 @@ impl DatabaseOpener {
 /// which collection reads a parked database's floor.
 #[async_trait::async_trait]
 impl crate::reclaim::WriterReclaim for DatabaseOpener {
+    fn retires_erase_ledger(&self) -> bool {
+        self.reclaim.retires_erase_ledger()
+    }
+
     async fn collect(
         &self, log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()> {

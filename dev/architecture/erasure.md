@@ -8,6 +8,7 @@ See [the erasure specification](../../spec/erasure.allium).
 Hosted EraseStatus archives the first complete R53 receipt at the issuer's erase cut.
 The archive requires the committed family-mask digest, the issuer's durable settlement and every surface settled.
 The create-only record preserves the evidence and its original observation time across repeated requests.
+Hosted status arms the ordinary collection due after archiving, including on a retry after the archive already landed.
 Each retirement commits the issuer, erase cut, family mask and sorted closed-unit digests to a SHA-256 chain.
 A create-only record and a compare-and-swap on the issuer's retirement head precede deletion of the ledger entry and its selector pages.
 Exact reads distinguish retirement from absence even before a retried collector finishes deletion.

@@ -1098,6 +1098,12 @@ impl std::fmt::Debug for CellDueReporter {
 }
 
 impl DueReporter for CellDueReporter {
+    fn arm_erase_collection(&self, issuer: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        Box::pin(async move {
+            self.registers.timers().arm(&DueMarker::of_db(self.pool.clone(), 0, DueKind::Collect, Db(issuer)), &self.armed_by).await
+        })
+    }
+
     fn arm_after_erase(&self, issuer: Uuid, after: crate::due::AfterErase) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move { arm_after_erase(&self.registers, &self.pool, Db(issuer), &after, &self.armed_by).await })
     }
@@ -1688,6 +1694,21 @@ mod tests {
             panic!("expected applied dropped report");
         };
         assert_eq!(record.set.by_key().get(&DueKey::Dispose), Some(&DuePurpose::Dispose { at_micros: 900 }));
+    }
+
+    #[tokio::test]
+    async fn an_archived_erase_receipt_arms_the_existing_collection_chain() {
+        let exec = Arc::new(MockExecutor::default());
+        let (registers, _) = runner(exec);
+        let pool = Pool::new("p");
+        let database = Db(Uuid::from_u128(90));
+        let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "node");
+        reporter.arm_erase_collection(database.0).await.unwrap();
+        reporter.arm_erase_collection(database.0).await.unwrap();
+        assert_eq!(
+            registers.timers().markers_of(&pool, &database.to_string()).await.unwrap(),
+            vec![DueMarker::of_db(pool, 0, DueKind::Collect, database)],
+        );
     }
 
     #[tokio::test]

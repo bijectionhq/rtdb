@@ -300,6 +300,7 @@ impl DatabaseHandle {
             let receipt = ArchivedPurge { erased, observed, target, erase_by, evidence: evidence.clone() };
             if receipt.is_settled() {
                 archive.archive(site.database, position, receipt).await?;
+                site.arm_erase_collection().await?;
             }
         }
         Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence })
