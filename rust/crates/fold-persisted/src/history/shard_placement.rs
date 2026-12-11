@@ -1154,6 +1154,14 @@ impl ShardPlacement {
     /// Whether a non-home shard currently owns any place prefix.
     pub fn has_placed_owners(&self) -> bool { !self.ranges.is_empty() }
 
+    /// Whether home holds every cell and every stream (SHARD-v2 §2, R46, R60 P1 §4): no shard owns a range and no shard's stream
+    /// lies in a database of its own, so each merge's `Adopted` composed its giver's root into home's, and home's log answers the
+    /// whole version line, the history every past owner wrote included. A parked database holds this, and so a sealed one does. A
+    /// database never placed holds it trivially; the placement trail of a merged one remains.
+    pub fn held_by_home(&self) -> bool {
+        self.independent_streams().next().is_none() && self.shards().all(|shard| self.ranges_of(shard).is_empty())
+    }
+
     /// The ranges `shard` owns, in cell order, each in its canonical form ([`PlacedRange::of_cells`]): `Prefixes` where a range
     /// moves whole places, `Cells` where a boundary falls inside one. Home's are every cell no other shard's range covers.
     pub fn ranges_of(&self, shard: ShardId) -> Vec<PlacedRange> {
@@ -1785,6 +1793,22 @@ mod tests {
         assert!(placement.is_absent());
         assert_eq!(owner(&placement, Place::Home), Owner { shard: ShardId::HOME, epoch: None });
         assert_eq!(owner(&placement, at(7)).shard, ShardId::HOME);
+    }
+
+    /// ix-placeset SHARD handoff (SHARD-v2 §2, R46, R60 P1 §4): home holds every cell and stream only once each shard gave both
+    /// back, while the placement trail remains. Fixtures are guesses (unrun): shard 1's stream lies in database `[7; 16]`.
+    #[test]
+    fn home_holds_every_cell_and_stream_once_each_shard_merged_back() {
+        let mut placement = ShardPlacement::default();
+        assert!(placement.held_by_home(), "a database never placed");
+        placement.place(&[prefixes(0x4000_0000, Some(0x8000_0000))], ShardId(1), 1, 10).unwrap();
+        placement.stream(ShardId(1), [7; 16], 11).unwrap();
+        assert!(!placement.held_by_home(), "shard 1 owns a range in its own database");
+        placement.place(&[prefixes(0x4000_0000, Some(0x8000_0000))], ShardId::HOME, 0, 12).unwrap();
+        assert!(!placement.held_by_home(), "shard 1's stream still lies in its own database");
+        placement.stream(ShardId(1), [0; 16], 13).unwrap();
+        assert!(placement.held_by_home(), "the merge gave the range and the stream back to home");
+        assert!(!placement.is_absent(), "the placement trail remains");
     }
 
     // Fixtures are guesses (unrun): the prefix range [0, 0x1000) goes to shard 1 at version 10 and to shard 2 at 14.

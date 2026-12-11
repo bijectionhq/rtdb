@@ -19069,6 +19069,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
 
+    def test_placed_indexed_sealed_changes_certify_home_history(self):
+        certified = ("placed indexed sealed changes read home alone only after certifying that home holds every owner's cells, "
+                     "streams and roots (SHARD-v2 §2, R46, R60 P1 §4)")
+        capture = "every registry cut of a sealed window is read from home's sections after home's history is certified"
+        held = "home holds a database's history only when no shard owns a range and no shard's stream lies in its own database"
+        for law, original, replacement in (
+            (certified, "    certify_home_history(head)?;\n    let through = match", "    let through = match"),
+            (certified, "if !head.shard_placement().held_by_home() || !head.shard_roots().is_empty() {",
+             "if !head.shard_placement().held_by_home() {"),
+            (certified, "if !head.shard_placement().held_by_home() || !head.shard_roots().is_empty() {",
+             "if head.shard_placement().has_placed_owners() || !head.shard_roots().is_empty() {"),
+            (capture, "    super::adapter_changes::certify_home_history(head)?;\n", ""),
+            (held, "self.independent_streams().next().is_none() && ", ""),
+        ):
+            self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
+
     def test_control_reports_the_matching_file_and_line(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

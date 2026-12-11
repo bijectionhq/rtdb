@@ -152,14 +152,16 @@ pub async fn read_adapter_changes_from_floor(
 
 /// Indexed SealedChanges uses the same floor and restore bounds as the row page.
 /// A stopped window carries the ordinary history response before any registry seeks.
+///
+/// A sealed history with a placement trail is read from home alone, once home is certified to hold the whole window
+/// ([`certify_home_history`]): every registry cell at every retained cut, under the interest's R18 scope and the current R52
+/// family mask, and every data-cell owner's rows, which the merge composed into home's. The window's frontier and its
+/// terminal registry pin are then home's complete cuts, which the row page and its Exact seal share.
 pub async fn read_sealed_registry_window(
     head: &CapturedHead, storage: &DatabaseFiles, after: u64, through: u64, min_floor: u64,
     selections: &BTreeMap<u64, IndexedSelection>, scope: &ReaderScope, expected: Option<[u8; 32]>,
 ) -> Result<std::result::Result<(IndexedChangeWindow, ReadBudget), AdapterChanges>> {
-    if !head.shard_placement().is_absent() {
-        return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,
-            "Indexed sealed changes need the historical registry and row owners at the same Home cut"));
-    }
+    certify_home_history(head)?;
     let through = match change_window(head, storage, after, false, Some(through), min_floor, None).await? {
         ChangeWindow::Stopped(stopped) => return Ok(Err(stopped)),
         ChangeWindow::Open { through, .. } => through,
@@ -167,6 +169,20 @@ pub async fn read_sealed_registry_window(
     let mut history = SealedRegistryHistory { head, storage, scope, selections, budget: storage.read_budget()? };
     let window = indexed_change_window(after, through, expected, &mut history).await?;
     Ok(Ok((window, history.budget)))
+}
+
+/// Certifies that home's log answers a sealed history's whole version line (SHARD-v2 §2, R46, R60 P1 §4): a sealed database was
+/// parked first, as one head and one root, so every shard merged into home and each merge's `Adopted` composed its giver's root
+/// into home's. Home then holds, at every retained cut, the registry cells and the rows every past owner wrote, and its batch
+/// times are the version line's. A head whose placement still names an owner outside home, or whose catalog still lists a shard's
+/// root, keeps history this reader cannot open: refused as unretained, never answered from home's part alone. At one shard home
+/// holds everything, as before.
+pub(crate) fn certify_home_history(head: &CapturedHead) -> Result<()> {
+    if !head.shard_placement().held_by_home() || !head.shard_roots().is_empty() {
+        return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED,
+            "The sealed history's shards were not merged into home, which holds no other owner's registry or rows"));
+    }
+    Ok(())
 }
 
 struct SealedRegistryHistory<'a> {
@@ -1164,5 +1180,34 @@ mod tests {
         let rows = row_iids(PlacementClass::Home);
         let (lo, hi) = place_key_range(b"a").unwrap();
         assert_eq!(possible_erasure_iids(&rows, &lo, hi.as_deref()), Iid::MIN..=Iid::MAX);
+    }
+
+    /// ix-placeset SHARD handoff (SHARD-v2 §2, R46, R60 P1 §4): indexed SealedChanges reads a sealed history from home alone only
+    /// while home holds every owner's cells and streams. A trail that still names another owner is unretained, never read short,
+    /// and a trail merged back into home is home's history. Fixtures are guesses (unrun): prefixes `[0x4000_0000, 0x8000_0000)` go
+    /// to shard 1 at version 4 and back to home at 5, with no stream of its own named.
+    #[test]
+    fn a_sealed_history_is_read_from_home_only_once_every_owner_merged_back() {
+        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+
+        let empty = CapturedHead::empty_in_memory([1; 16]);
+        let under = |placement: ShardPlacement| {
+            let state = empty.state().clone();
+            let meta = state.meta.with_shard_placement(placement);
+            CapturedHead::from(state.with_meta(Arc::new(meta)))
+        };
+        let place = |shard: ShardId, epoch: u64| ShardRecord::Place {
+            places: vec![PlaceRange::Prefixes { start: 0x4000_0000u32.to_be_bytes(), end: Some(0x8000_0000u32.to_be_bytes()) }],
+            shard, epoch, seat: None,
+        };
+        assert!(certify_home_history(&under(ShardPlacement::default())).is_ok(), "one shard: home holds everything");
+
+        let placed = ShardPlacement::default().fold_record(&place(ShardId(1), 1), 4).unwrap();
+        let refused = certify_home_history(&under(placed.clone())).expect_err("shard 1 still owns a range");
+        assert_eq!(refused.code, crate::errors::BASIS_UNRETAINED);
+
+        let merged = placed.fold_record(&place(ShardId::HOME, 0), 5).unwrap();
+        assert!(!merged.is_absent(), "the placement trail remains");
+        assert!(certify_home_history(&under(merged)).is_ok(), "a trail merged back into home is home's history");
     }
 }

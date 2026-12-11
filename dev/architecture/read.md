@@ -540,7 +540,11 @@ The first changed registry observation closes the old window before any rows fro
 The terminal frame carries the covered prefix, the new registry pin and that position's Exact seal.
 The client reopens from that position under the new registry, and can supply its digest to check that the new admission still matches the pin.
 The capability is `typed.indexed-sealed-changes`.
-Sealed histories with a placement trail need Home's complete historical frontier, the scoped registry cells, and the held data-cell owners across the same row window.
+A sealed history with a placement trail is read from Home alone, after Home is certified to hold it whole.
+A sealed database was parked first, so every shard merged into Home, and each merge's `Adopted` composed the giver's root into Home's.
+Home then holds every registry cell at every retained cut, the rows of every past data-cell owner, and the version line's batch times.
+The certification requires that no shard owns a range, no shard's stream lies in its own database, and Home's catalog lists no shard root.
+A head that fails it is refused as unretained (`rtdb/basis-unretained`) and is never answered from Home's part alone.
 A follower reads under the original caller's scope at its own admitted cut.
 Filtering preserves the existing wire shapes and cut evidence.
 

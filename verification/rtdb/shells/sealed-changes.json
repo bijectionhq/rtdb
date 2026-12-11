@@ -75,6 +75,30 @@
       "require": {
         "hosted registry windows use the retained floor and restore bound before opening the registry": "let through = match change_window\\(head, storage, after, false, Some\\(through\\), min_floor, None\\)\\.await\\? \\{\\s*ChangeWindow::Stopped\\(stopped\\) => return Ok\\(Err\\(stopped\\)\\),[\\s\\S]*?indexed_change_window\\(after, through, expected, &mut history\\)\\.await"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "placed indexed sealed changes read home alone only after certifying that home holds every owner's cells, streams and roots (SHARD-v2 §2, R46, R60 P1 §4)": "(?s)pub async fn read_sealed_registry_window\\(.*?\\{\\s*certify_home_history\\(head\\)\\?;\\s*let through = match change_window.*?pub\\(crate\\) fn certify_home_history\\(head: &CapturedHead\\) -> Result<\\(\\)> \\{\\s*if !head\\.shard_placement\\(\\)\\.held_by_home\\(\\) \\|\\| !head\\.shard_roots\\(\\)\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::BASIS_UNRETAINED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_read.rs"
+      ],
+      "require": {
+        "every registry cut of a sealed window is read from home's sections after home's history is certified": "(?s)pub\\(super\\) async fn capture_indexed_registry\\(.*?super::adapter_changes::certify_home_history\\(head\\)\\?;.*?open_typed_sections\\(head, storage, cut, scope, None, &names, false, admission\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "home holds a database's history only when no shard owns a range and no shard's stream lies in its own database": "pub fn held_by_home\\(&self\\) -> bool \\{\\s*self\\.independent_streams\\(\\)\\.next\\(\\)\\.is_none\\(\\) && self\\.shards\\(\\)\\.all\\(\\|shard\\| self\\.ranges_of\\(shard\\)\\.is_empty\\(\\)\\)\\s*\\}"
+      }
     }
   ]
 }

@@ -268,12 +268,17 @@ pub(crate) async fn capture_indexed_interest(
     Ok((witness, source.placed.map(|placed| placed.pin)))
 }
 
+/// The scoped registry selections at a sealed history's complete cut `cut`, read from home alone. The caller certified that home
+/// holds the whole version line ([`super::adapter_changes::certify_home_history`]) and timed `cut` by home's own batch record, so no
+/// owner is pinned for the membership clock and every registry cell is home's at every cut of the window.
 pub(super) async fn capture_indexed_registry(
     head: &CapturedHead, storage: &DatabaseFiles, cut: Cut, scope: &ReaderScope,
     selections: &BTreeMap<u64, IndexedSelection>, admission: &mut ReadBudget,
 ) -> Result<RegistrySnapshot> {
+    super::adapter_changes::certify_home_history(head)?;
     let names = selection_tables(selections.values().map(IndexedSelection::predicate));
-    let (source, definitions, _) = open_typed_sections(head, storage, cut, scope, None, &names, true, admission).await?;
+    // `cut` already carries home's batch time, the version line's: no owner is pinned for the membership clock.
+    let (source, definitions, _) = open_typed_sections(head, storage, cut, scope, None, &names, false, admission).await?;
     let mut registry = BTreeMap::new();
     for (&id, selection) in selections {
         registry.insert(id, selection.registry_at(&source, &definitions, cut, scope, admission).await?);
