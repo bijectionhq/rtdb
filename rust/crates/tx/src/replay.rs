@@ -1129,8 +1129,9 @@ impl Committed {
                             previous_marker: previous_marker.map(|marker| marker.0),
                         };
                         // R79 §6: the incarnation is the marker's home log position, the one its header's control fields name.
-                        let restored = self.transactions.head().restored(restore)?.restored_at_position(frame_version.0, lsn.0);
-                        self.install_restore_census(frame_version, restored).await?;
+                        let restored = self.transactions.head().restored(restore)?;
+                        let meta = restored.meta.restored_at_position(frame_version.0, lsn.0);
+                        self.install_restore_census(frame_version, restored.with_meta(Arc::new(meta))).await?;
                     }
                 }
                 <rtdb_fold_persisted::sections::CensusSnapshot as rtdb_value::schema::Schema>::NAME => {

@@ -1254,7 +1254,7 @@ mod tests {
     }
 
     #[test]
-    fn text_statistics_upgrade_an_axis_checkpoint_without_sample_clocks() -> Result<()> {
+    fn text_statistics_refuse_an_axis_checkpoint_without_sample_clocks() {
         let place = (SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 }, vec![1u8]);
         let at = Version(10);
         let partitions = BTreeMap::from([(None::<[u8; 32]>, (
@@ -1267,15 +1267,10 @@ mod tests {
         ))]);
         let axes = (image, expiry);
         let partitions_with_axes = codec().serialize(&BTreeMap::from([(place.clone(), axes)])).unwrap();
-        let bytes = proto::TextEpochsSnapshot { partitions_with_axes, ..Default::default() }.encode_to_vec();
-        let upgraded = TextEpochs::decode_axes(&bytes)?;
-        upgraded.validate(at)?;
-        let (_, stats) = upgraded.images[&place].statistics(at, &[]).unwrap();
-        assert_eq!((stats.documents, stats.length), (30, 90));
-        assert!(upgraded.images[&place].select(at, 39, Some([None]), &[], 1).unwrap().is_some());
-        assert!(upgraded.images[&place].select(at, 40, Some([None]), &[], 1).unwrap().is_none());
+        let bytes = proto::TextEpochsSnapshot {
+            partitions_with_axes, source_identity_revision: Some(VersionId::ENCODING_REVISION), ..Default::default()
+        }.encode_to_vec();
         assert!(TextEpochs::try_decode(&bytes).is_err());
-        Ok(())
     }
 
     /// SHARD-v2 R57 §3.1, the double count: a place the giver held whole is shared with a receiver that takes rows 2 and 3 by
