@@ -168,9 +168,9 @@ pub struct SqlDerivation {
 }
 
 impl SqlDerivation {
-    pub fn at(meta: &DbHead, snapshot: &Snapshot, time: Timestamp) -> Result<Self> {
+    pub fn at(meta: &DbHead, snapshot: &Snapshot, version: rtdb_value::coord::Version) -> Result<Self> {
         let mut targets = BTreeMap::new();
-        for (table, definition) in meta.tables_at(time) {
+        for (table, definition) in meta.tables_at_version(version) {
             let class = snapshot.placement(table);
             for declaration in definition.maintained_sql_indexes() {
                 for target in self::targets(declaration, definition.generation)? {
@@ -534,7 +534,7 @@ mod tests {
     }
 
     #[test]
-    fn sql_stages_are_maintained_but_only_activated_declarations_resolve_at_a_cut() {
+    fn sql_activation_at_a_tied_time_is_only_visible_at_its_version() {
         use std::sync::Arc;
 
         use crate::{index::declarations_at, live::LiveIndex, meta::BranchTable};
@@ -556,14 +556,14 @@ mod tests {
             staged_side_indexes: BTreeMap::from([(declaration.name.clone(), declaration.clone())]),
             ..BranchTable::default()
         };
-        let at = |version| TimedCut { basis: Cut::new(database, version), system_time: Timestamp(10 * version as i64) };
+        let at = |version| TimedCut { basis: Cut::new(database, version), system_time: Timestamp(10) };
         let head = DbHead::genesis(database).advance(at(1)).unwrap()
             .define(table.clone(), definition.clone(), Timestamp::MIN).unwrap();
         let live = Arc::new(LiveIndex::new(None, TrieConfig::default()));
         let snapshot = Snapshot::new(Arc::default(), Arc::default(), live, rtdb_keys::memory::lineage_keys());
         let key = targets(&declaration, 0).unwrap().pop().unwrap().key;
-        assert!(SqlDerivation::at(&head, &snapshot, at(1).system_time).unwrap().maintains(&key));
-        assert!(declarations_at(&head, at(1).system_time).is_empty());
+        assert!(SqlDerivation::at(&head, &snapshot, at(1).basis.version()).unwrap().maintains(&key));
+        assert!(declarations_at(&head, at(1).basis.version()).is_empty());
 
         let activated = IndexDeclaration { generation: 2, ..declaration };
         let definition = BranchTable {
@@ -571,10 +571,13 @@ mod tests {
             staged_side_indexes: BTreeMap::new(),
             ..definition
         };
-        let head = head.advance(at(2)).unwrap().define(table, definition, Timestamp::MIN).unwrap();
-        assert!(SqlDerivation::at(&head, &snapshot, at(2).system_time).unwrap().maintains(&key));
-        assert!(declarations_at(&head, at(1).system_time).is_empty());
-        assert_eq!(declarations_at(&head, at(2).system_time), [activated]);
+        let head = head.apply_global(2, at(2).system_time, |stamped| {
+            stamped.define(table, definition, Timestamp::MIN)
+        }).unwrap();
+        assert_eq!(head.head().basis, at(1).basis);
+        assert!(SqlDerivation::at(&head, &snapshot, at(2).basis.version()).unwrap().maintains(&key));
+        assert!(declarations_at(&head, at(1).basis.version()).is_empty());
+        assert_eq!(declarations_at(&head, at(2).basis.version()), [activated]);
     }
 
     #[test]

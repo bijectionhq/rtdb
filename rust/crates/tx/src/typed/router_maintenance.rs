@@ -101,10 +101,10 @@ impl VectorProjection<'_> {
 }
 
 fn sql_vectors<'a>(head: &HeadState) -> Result<Vec<VectorProjection<'a>>> {
-    let time = head.cut().system_time;
+    let version = head.cut().basis.version();
     let mut vectors = Vec::new();
-    for declaration in declarations_at(&head.meta, time).into_iter().filter(|declaration| declaration.kind == VECTOR_KIND) {
-        let Some(definition) = head.meta.definition_at(&declaration.table, time) else { continue; };
+    for declaration in declarations_at(&head.meta, version).into_iter().filter(|declaration| declaration.kind == VECTOR_KIND) {
+        let Some(definition) = head.meta.definition_at_version(&declaration.table, version) else { continue; };
         for target in rtdb_fold_persisted::index::sql::targets(&declaration, definition.generation)? {
             let Kind::Vector { column, dimensions, .. } = target.projection.kind else { return Err(invalid_router_record()); };
             vectors.push(VectorProjection { section: target.key, image: SampleImage::Sql, column, dimensions: usize::from(dimensions) });
@@ -222,14 +222,14 @@ pub async fn plan_router_maintenance_for(
     };
     let projections: Vec<_> = typed.definitions.values().flat_map(|defined| {
         let table = defined.def.table.table_ref();
-        head.meta.definition_at(&table, cut.system_time).into_iter().flat_map(move |definition| {
+        head.meta.definition_at_version(&table, cut.basis.version()).into_iter().flat_map(move |definition| {
             section_keys(&defined.def, definition.generation).filter_map(move |(_, projection, section)| {
                 let Kind::Vector { column, dimensions, .. } = projection.kind else { return None; };
                 Some(VectorProjection { section, column, dimensions: usize::from(dimensions), image: SampleImage::Typed(defined) })
             })
         })
     }).chain(sql).collect();
-    let sql = SqlDerivation::at(&head.meta, snapshot, cut.system_time)?;
+    let sql = SqlDerivation::at(&head.meta, snapshot, cut.basis.version())?;
     let commit = |change| {
         Some(RouterMaintenance::Commit(RouterCommit {
             basis: cut.basis,
@@ -242,7 +242,7 @@ pub async fn plan_router_maintenance_for(
         if !owns(&scope.table, &scope.place) { continue; }
         // A calibration another owner measured is a seed here: this owner measures its own (SHARD-v2 R57 §3).
         if router.calibrated_by(cut.basis.database_id()) || activation_retired(head, router, activated_at)
-            || head.meta.definition_at(&scope.table, cut.system_time).map(|definition| definition.generation) != Some(scope.table_generation)
+            || head.meta.definition_at_version(&scope.table, cut.basis.version()).map(|definition| definition.generation) != Some(scope.table_generation)
         {
             continue;
         }

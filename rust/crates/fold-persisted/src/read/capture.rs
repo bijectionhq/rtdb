@@ -116,6 +116,11 @@ impl Partition {
 
     /// This partition reading under `pin`, the evidence its owner holds the cut.
     pub fn pinned(mut self, pin: PartitionPin) -> Self {
+        if let PartitionPin::Owner(owner) = &pin {
+            let columns = super::label_columns_at(&self.read.head.meta, owner.cut.basis.version());
+            let snapshot = self.read.snapshot().clone().with_label_columns(columns);
+            self.read.head = self.read.head.clone().with_snapshot(snapshot);
+        }
         self.pin = pin;
         self
     }
@@ -185,7 +190,7 @@ impl Partition {
     /// The table incarnation at the same admitted cut as its declarations.
     pub fn definition(&self, table: &TableRef) -> Option<&crate::meta::BranchTable> {
         match &self.pin {
-            PartitionPin::Owner(_) => self.read.head().meta.definition_at(table, self.cut_time())
+            PartitionPin::Owner(_) => self.read.head().meta.definition_at_version(table, self.cut().basis.version())
                 .filter(|definition| !definition.dropped),
             PartitionPin::Whole | PartitionPin::Missing(_) => self.read.definition(table),
         }
@@ -201,7 +206,7 @@ impl Partition {
     }
 
     /// The SQL declarations of `table` in force at the cut (SHARD-v2 ix-cut): for an owner of a read across shards, those of
-    /// its pinned head at [`Self::cut_time`], resolved by the one path the typed definitions resolve through
+    /// its pinned head at [`Self::cut`], resolved by the one path the typed definitions resolve through
     /// ([`crate::index::declarations_at`]), never a declaration a later version changed; a read of one shard reads its own
     /// definition as before.
     pub fn declarations(&self, table: &TableRef) -> Vec<rtdb_format::derived::IndexDeclaration> {
@@ -211,7 +216,7 @@ impl Partition {
     /// Active SQL declarations in this partition's catalog at its cut.
     pub fn index_declarations(&self) -> Vec<rtdb_format::derived::IndexDeclaration> {
         match &self.pin {
-            PartitionPin::Owner(_) => crate::index::declarations_at(&self.read.head().meta, self.cut_time()),
+            PartitionPin::Owner(_) => crate::index::declarations_at(&self.read.head().meta, self.cut().basis.version()),
             PartitionPin::Whole | PartitionPin::Missing(_) => self.read.definitions()
                 .flat_map(|(_, definition)| definition.side_indexes.values().cloned()).collect(),
         }
@@ -774,14 +779,13 @@ mod tests {
         assert_eq!(whole.owner(), None);
     }
 
-    /// SHARD-v2 ix-cut (unrun, guessed fixture): an owner's declarations are those of its pinned head at the cut's time.
     #[test]
-    fn an_owner_partition_resolves_its_declarations_at_the_cut_time() {
+    fn an_owner_partition_resolves_its_declarations_at_the_pinned_version() {
         let (head, _storage, table) = placed_head();
         let lease: Arc<dyn HeldOwner> = Arc::new(Lease(std::sync::atomic::AtomicBool::new(true)));
         let pins = CapturePins::new(head.cut(), BTreeMap::from([(ShardId(1), lease)]));
         let owner = partition_of(&head, pins.of(ShardId(1)));
-        assert_eq!(owner.declarations(&table), crate::index::declarations_at(&head.meta, head.cut().system_time)
+        assert_eq!(owner.declarations(&table), crate::index::declarations_at(&head.meta, head.cut().basis.version())
             .into_iter().filter(|declaration| declaration.table == table).collect::<Vec<_>>());
         assert!(owner.declaration(&table, "absent").is_none());
     }

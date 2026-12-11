@@ -205,12 +205,12 @@ impl Maintained {
         let mut expired = std::collections::BTreeSet::new();
         for (_, events) in rows.range(&registry, &[], &[])? {
             let Some(StoredOperation::Put(cells)) = events.iter()
-                .max_by_key(|event| (event.system_from, event.header().ordinal())).map(|event| &event.operation)
+                .max_by_key(|event| event.header().precedence()).map(|event| &event.operation)
                 else { continue };
             let Some(Value::Utf8(json)) = cells.get("def") else { return Err(invalid()) };
             let defined: Defined = serde_json::from_str(json).map_err(|_| invalid())?;
             let table = defined.def.table.table_ref();
-            let generation = head.meta.definition_at(&table, cut.system_time).map_or(0, |definition| definition.generation);
+            let generation = head.meta.definition_at_version(&table, cut.basis.version()).map_or(0, |definition| definition.generation);
             let retained = maintained_keys(&defined, generation, now_micros)
                 .map(|(.., key)| key).collect::<std::collections::BTreeSet<_>>();
             for stage in defined.live_staged(cut.system_time.0).filter(|stage| stage.expires_at_micros <= now_micros) {
@@ -224,11 +224,11 @@ impl Maintained {
     }
 }
 
-/// The SQL side-index declarations of every table of `meta` as they stood at system time `time` (SHARD-v2 ix-cut): the
+/// The SQL side-index declarations of every table of `meta` as they stood at `version` (SHARD-v2 ix-cut): the
 /// table definitions in force then, whatever a later definition changed or dropped. Typed and SQL declarations are
 /// resolved together at one cut ([`Maintained`]); there is no second resolution.
-pub fn declarations_at(meta: &crate::history::DbHead, time: Timestamp) -> Vec<IndexDeclaration> {
-    meta.tables_at(time).flat_map(|(_, table)| table.side_indexes.values().cloned()).collect()
+pub fn declarations_at(meta: &crate::history::DbHead, version: rtdb_value::coord::Version) -> Vec<IndexDeclaration> {
+    meta.tables_at_version(version).flat_map(|(_, table)| table.side_indexes.values().cloned()).collect()
 }
 
 /// The owner of a database's projections as maintenance reads it (wave 46 I1, I5): which indexes the database maintains

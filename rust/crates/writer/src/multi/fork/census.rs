@@ -24,8 +24,7 @@ impl MaterializedCensus {
     pub(super) fn add(&mut self, meta: &DbHead, keys: &LineageKeys, rows: &LiveTable, memory: &Arc<MemoryBudget>) -> Result<()> {
         let table = rows.table();
         if !census::includes(table) { return Ok(()); }
-        let basis = rtdb_value::coord::Cut::new(meta.head().basis.database_id(), self.cut.basis.position());
-        let definition = meta.index().definition(table, basis);
+        let definition = meta.definition_at_version(table, self.cut.basis.version());
         let generation = match definition {
             Some(definition) if definition.dropped => return Ok(()),
             Some(definition) => definition.generation,

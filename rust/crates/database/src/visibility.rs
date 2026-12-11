@@ -82,7 +82,7 @@ pub fn visibility_at<'a>(head: &'a CapturedHead, table: &TableRef, at: Timestamp
 }
 
 pub(crate) fn visibility_at_cut<'a>(head: &'a CapturedHead, table: &TableRef, basis: Basis) -> Option<&'a Visibility> {
-    Visibility::builtin(table).or_else(|| head.fold().meta.definition(table, basis)?.visibility.as_ref())
+    Visibility::builtin(table).or_else(|| head.fold().meta.definition_at_version(table, basis.version())?.visibility.as_ref())
 }
 
 /// The bytes reading a hold's publication row may take.

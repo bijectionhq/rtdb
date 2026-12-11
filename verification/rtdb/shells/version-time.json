@@ -45,13 +45,13 @@
     {
       "paths": ["rust/crates/database/src/visibility.rs"],
       "require": {
-        "typed exact visibility selects the declaration by version": "meta\\.definition\\(table, basis\\)\\?\\.visibility\\.as_ref\\(\\)"
+        "typed exact visibility selects the declaration by version": "meta\\.definition_at_version\\(table, basis\\.version\\(\\)\\)\\?\\.visibility\\.as_ref\\(\\)"
       }
     },
     {
       "paths": ["rust/crates/database/src/ordered_reads.rs"],
       "require": {
-        "typed exact generation selects the declaration by version": "self\\.head\\.meta\\.definition\\(table, self\\.cut\\.basis\\)\\.map_or\\(0, \\|definition\\| definition\\.generation\\)"
+        "typed exact generation selects the declaration by version": "self\\.head\\.meta\\.definition_at_version\\(table, self\\.cut\\.basis\\.version\\(\\)\\)\\.map_or\\(0, \\|definition\\| definition\\.generation\\)"
       }
     },
     {
@@ -200,7 +200,7 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "a captured read carries the exact version into the primary snapshot and its label declarations": "(?s)with_system_time_cap\\(Some\\(cut\\.system_time\\)\\)\\?\\.with_position_cap\\(cut\\.basis\\.version\\(\\)\\).*?let label_basis = if reads_suffix \\{ meta\\.head\\(\\)\\.basis \\} else \\{ cut\\.basis \\};.*?\\.tables\\(label_basis\\)",
+        "a captured read carries the exact version into the primary snapshot and its label declarations": "(?s)with_system_time_cap\\(Some\\(cut\\.system_time\\)\\)\\?\\.with_position_cap\\(cut\\.basis\\.version\\(\\)\\).*?let label_version = if reads_suffix \\{ meta\\.head\\(\\)\\.basis\\.version\\(\\) \\} else \\{ cut\\.basis\\.version\\(\\) \\};.*?label_columns_at\\(&meta, label_version\\).*?meta\\.tables_at_version\\(version\\)",
         "published text epochs cannot cover an exact erase later than the selected version": "if erasures\\.exact_boundaries\\(&key\\.table\\)\\.is_some_and\\(\\|rows\\| \\{\\s*rows\\.values\\(\\)\\.flatten\\(\\)\\.any\\(\\|\\(erased_at, _\\)\\| \\*erased_at > at\\)\\s*\\}\\) \\{\\s*return Ok\\(None\\);"
       }
     },

@@ -1140,7 +1140,7 @@ pub async fn rebuild_census(
     let tables = head.catalog().tables().chain(head.snapshot().table_names()).collect::<BTreeSet<_>>();
     for table in tables {
         if !census::includes(table) || head.catalog().retirement(table).is_some() { continue; }
-        let definition = head.meta.index().definition(table, cut.basis);
+        let definition = head.meta.definition_at_version(table, cut.basis.version());
         if definition.is_some_and(|definition| definition.dropped) { continue; }
         let generation = definition.map_or(0, |definition| definition.generation);
         let resident = head.make_resident(std::slice::from_ref(table)).await?;
@@ -1241,7 +1241,7 @@ pub async fn folded_row_deadlines(
     let census = head.meta.census_fold();
     for (row, mut slots) in live_folded_slots(entries) {
         if head.catalog().retirement(&row.table).is_some()
-            || head.meta.index().definition(&row.table, cut.basis).is_some_and(|def| def.dropped)
+            || head.meta.definition_at_version(&row.table, cut.basis.version()).is_some_and(|def| def.dropped)
         {
             continue;
         }

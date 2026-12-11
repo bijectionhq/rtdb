@@ -313,6 +313,7 @@ entity TypedRead {
     -- Every older version is superseded at the cut in each valid instant, or erased, so it changes no answer.
     -- At one system time, a later transaction version takes precedence over every ordinal of an earlier transaction.
     -- A primary scan admits assertions through the captured version and selects its label declaration at that version.
+    -- Index generation, index declarations and label declarations for a pinned owner use the same pinned version.
     -- Rows and their own-write overlays keep separate admission from later committed assertions at the same time.
     -- A version a newer one already read settles out is neither decoded from the live index nor held nor charged to
     -- the read's budget, so a key written many times costs its visible timeline, one version for a table without valid

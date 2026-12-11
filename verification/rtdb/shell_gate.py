@@ -6463,10 +6463,10 @@ class ShellTests(unittest.TestCase):
              ("",)),
             ("the SQL declarations at a cut resolve through the one path the typed definitions do (SHARD-v2 ix-cut)",
              "Ok(self.maintained_at(head, cut).await?.declarations)", ("Ok(head.meta.tables_at(Timestamp::MAX).flat_map(|(_, table)| table.side_indexes.values().cloned()).collect())",)),
-            ("the SQL declarations at a cut are those of the table definitions in force at its time (SHARD-v2 ix-cut)",
-             "meta.tables_at(time).flat_map(", ("meta.tables_at(Timestamp::MAX).flat_map(",)),
+            ("the SQL declarations at a cut are those of the table definitions in force at its version (SHARD-v2 ix-cut)",
+             "meta.tables_at_version(version).flat_map(", ("meta.tables_at(Timestamp::MAX).flat_map(",)),
             ("typed and SQL declarations are resolved together at the same cut (SHARD-v2 ix-cut)",
-             "rtdb_fold_persisted::index::declarations_at(&head.meta, time)", ("rtdb_fold_persisted::index::declarations_at(&head.meta, Timestamp::MAX)",)),
+             "rtdb_fold_persisted::index::declarations_at(&head.meta, cut.basis.version())", ("rtdb_fold_persisted::index::declarations_at(&head.meta, Timestamp::MAX)",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
         self.check_forbidden_replacements(
@@ -9573,7 +9573,7 @@ class ShellTests(unittest.TestCase):
             (shell, "a captured read carries the exact version into the primary snapshot and its label declarations",
              ".with_position_cap(cut.basis.version())", ""),
             (shell, "a captured read carries the exact version into the primary snapshot and its label declarations",
-             ".tables(label_basis)", ".tables_at(cut.system_time)"),
+             "meta.tables_at_version(version)", "meta.tables_at(meta.head().system_time)"),
             (shell, "both scan and covered-page pruning respect the selected position",
              " && self.read.snapshot.admits_event_position(&anchor)", ""),
             (shell, "both scan and covered-page pruning respect the selected position",
@@ -9581,7 +9581,7 @@ class ShellTests(unittest.TestCase):
             (shell, "published text epochs cannot cover an exact erase later than the selected version",
              "rows.values().flatten().any(|(erased_at, _)| *erased_at > at)", "false"),
             ("text-statistics-epoch", "an unapplied ancestor mask refuses the old text statistics",
-             "head.meta.index().definition(&key.table, basis)?.visibility.as_ref()",
+             "head.meta.definition_at_version(&key.table, at)?.visibility.as_ref()",
              "head.meta.visibility_at(&key.table, system_time)"),
         ):
             self.check_rejected_replacements(name, law, original, (mutant,))
@@ -9617,12 +9617,12 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "typed exact visibility selects the declaration by version",
-            "meta.definition(table, basis)?.visibility.as_ref()",
+            "meta.definition_at_version(table, basis.version())?.visibility.as_ref()",
             ("meta.table(table)?.visibility.as_ref()", "meta.definition_at(table, head.cut().system_time)?.visibility.as_ref()"),
         )
         self.check_rejected_replacements(
             shell, "typed exact generation selects the declaration by version",
-            "self.head.meta.definition(table, self.cut.basis).map_or(0, |definition| definition.generation)",
+            "self.head.meta.definition_at_version(table, self.cut.basis.version()).map_or(0, |definition| definition.generation)",
             ("self.head.meta.definition_at(table, self.cut.system_time).map_or(0, |definition| definition.generation)",),
         )
         self.check_rejected_replacements(
@@ -12653,10 +12653,10 @@ class ShellTests(unittest.TestCase):
              "partition.require_pinned(&scan.table.name.table)?;", ("", "partition.require_pinned(&scan.table.name.table).ok();")),
             ("an owner partition is judged at the pinned cut and its one time, never its head's (SHARD-v2 ix-cut)",
              'PartitionPin::Owner(owner) => owner.cut,', ('PartitionPin::Owner(_) => self.read.cut(),',)),
-            ("an owner's declarations are those of its pinned head at the cut's time (SHARD-v2 ix-cut)",
-             'declarations_at(&self.read.head().meta, self.cut_time())', ('declarations_at(&self.read.head().meta, Timestamp::MAX)', 'declarations_at(&self.read.head().meta, self.read.cut().system_time)')),
+            ("an owner's declarations are those of its pinned head at the cut's version (SHARD-v2 ix-cut)",
+             'declarations_at(&self.read.head().meta, self.cut().basis.version())', ('declarations_at(&self.read.head().meta, Timestamp::MAX)', 'declarations_at(&self.read.head().meta, self.read.cut().system_time)')),
             ("an owner validates the table incarnation at the pin before resolving its declaration",
-             "self.read.head().meta.definition_at(table, self.cut_time())",
+             "self.read.head().meta.definition_at_version(table, self.cut().basis.version())",
              ("self.read.definition(table)", "self.read.head().meta.definition_at(table, self.read.cut().system_time)")),
             ('a side-index scan resolves its declaration from the pinned owner at the cut (SHARD-v2 ix-cut)',
              'partition.declaration(&scan.table.name.table, &claim.declaration_name)', ('partition.read().definition(&scan.table.name.table).and_then(|definition| definition.side_indexes.get(&claim.declaration_name)).cloned()',)),

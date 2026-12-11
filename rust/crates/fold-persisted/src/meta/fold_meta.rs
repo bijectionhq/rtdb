@@ -580,6 +580,15 @@ impl DbHead {
         self.index.definitions.definition_at(table, time)
     }
 
+    /// Definition at an explicit version, including at a shard's own head when it has folded later global metadata.
+    pub fn definition_at_version(&self, table: &TableRef, version: rtdb_value::coord::Version) -> Option<&BranchTable> {
+        self.index.definitions.definition(table, Basis::new(self.head().basis.database_id(), version.0))
+    }
+
+    pub fn tables_at_version(&self, version: rtdb_value::coord::Version) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
+        self.index.definitions.tables(Basis::new(self.head().basis.database_id(), version.0))
+    }
+
     pub fn group_count_epoch(&self, table: &TableRef, constraint: &str) -> Option<u64> {
         self.index.definitions.group_count_epoch(table, constraint)
     }

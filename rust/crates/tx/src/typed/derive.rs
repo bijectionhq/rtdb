@@ -798,22 +798,22 @@ impl TypedProjections {
         let time = cut.system_time;
         let mut keys: Vec<_> = definitions.values().flat_map(|defined| {
             let table = defined.def.table.table_ref();
-            let generation = head.meta.definition_at(&table, time).map_or(0, |definition| definition.generation);
+            let generation = head.meta.definition_at_version(&table, cut.basis.version()).map_or(0, |definition| definition.generation);
             maintained_keys(defined, generation, time.0).map(|(.., key)| key).collect::<Vec<_>>()
         }).collect();
         for router in &routers {
             let scope = &router.generation.id().scope;
             let Some(name) = TableName::new(&scope.table.schema, &scope.table.table) else { continue };
             let Some(defined) = definitions.get(&name) else { continue };
-            if head.meta.definition_at(&scope.table, time).is_some_and(|definition| definition.generation == scope.table_generation)
+            if head.meta.definition_at_version(&scope.table, cut.basis.version()).is_some_and(|definition| definition.generation == scope.table_generation)
                 && router_target(defined, router, time.0)?.is_some()
             {
                 keys.push(router.key.clone());
             }
         }
         // The SQL declarations resolve here beside the typed definitions, at the same cut: one resolution path.
-        let declarations = rtdb_fold_persisted::index::declarations_at(&head.meta, time);
-        let sql = SqlDerivation::at(&head.meta, head.snapshot(), time)?;
+        let declarations = rtdb_fold_persisted::index::declarations_at(&head.meta, cut.basis.version());
+        let sql = SqlDerivation::at(&head.meta, head.snapshot(), cut.basis.version())?;
         keys.extend(sql.keys().cloned());
         for router in &routers {
             if sql.router_target(router)?.is_some() {

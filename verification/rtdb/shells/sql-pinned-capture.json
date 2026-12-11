@@ -13,9 +13,9 @@
         "an owner part never reads above the cut its pin holds (SHARD-v2 ix-cut)": "if\\s+self\\.read\\.cut\\(\\)\\.basis\\.position\\(\\)\\s+>\\s+owner\\.cut\\.basis\\.position\\(\\)\\s+\\{",
         "a SQL system-time cap keeps the partition's owner pin (SHARD-v2 ix-cut)": "pub fn with_system_time_cap\\(self, cap: Option<Timestamp>\\) -> Result<Self> \\{\\s*Ok\\(Self \\{\\s*read: self\\.read\\.with_system_time_cap\\(cap\\)\\?,\\s*share: self\\.share,\\s*pin: self\\.pin,",
         "an owner partition is judged at the pinned cut and its one time, never its head's (SHARD-v2 ix-cut)": "PartitionPin::Owner\\(owner\\)\\s+=>\\s+owner\\.cut,",
-        "an owner's declarations are those of its pinned head at the cut's time (SHARD-v2 ix-cut)": "declarations_at\\(\\&self\\.read\\.head\\(\\)\\.meta,\\s+self\\.cut_time\\(\\)\\)",
+        "an owner's declarations are those of its pinned head at the cut's version (SHARD-v2 ix-cut)": "declarations_at\\(\\&self\\.read\\.head\\(\\)\\.meta,\\s+self\\.cut\\(\\)\\.basis\\.version\\(\\)\\)",
         "every partition uses its owner's prefix shares at the pinned version": "let shares = PartitionShare::shares_at\\(shard, placement, cut\\.basis\\.position\\(\\)\\)\\?;\\s*parts\\.extend\\(shares\\.into_iter\\(\\)\\.map\\(\\|share\\| Partition::new\\(read\\.clone\\(\\), share\\)\\.pinned\\(pin\\.clone\\(\\)\\)\\)\\);",
-        "an owner validates the table incarnation at the pin before resolving its declaration": "PartitionPin::Owner\\(_\\) => self\\.read\\.head\\(\\)\\.meta\\.definition_at\\(table, self\\.cut_time\\(\\)\\)\\s*\\.filter\\(\\|definition\\| !definition\\.dropped\\)[\\s\\S]*?self\\.definition\\(table\\)\\?\\.side_indexes\\.get\\(name\\)\\.cloned\\(\\)"
+        "an owner validates the table incarnation at the pin before resolving its declaration": "PartitionPin::Owner\\(_\\) => self\\.read\\.head\\(\\)\\.meta\\.definition_at_version\\(table, self\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\s*\\.filter\\(\\|definition\\| !definition\\.dropped\\)[\\s\\S]*?self\\.definition\\(table\\)\\?\\.side_indexes\\.get\\(name\\)\\.cloned\\(\\)"
       }
     },
     {

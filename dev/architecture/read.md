@@ -8,6 +8,7 @@ Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Cr
 `rtdb-database` owns the placed serving handle, read selectors, change feeds and the `DatabaseFiles` contract used by native reads, including reads of enrolled exact-basis replicas.
 Temporal resolution and index derivation order row events at one system time by transaction version, then by ordinal within the transaction.
 A primary SQL scan takes its label declaration and committed assertions from the captured version, while continuing to apply admitted erases.
+SQL and typed index declarations, generations and router projections use that version when reading a pinned owner.
 A statement reads a `rtdb-query::capture::ReadCapture`: `Committed`, a default database present by construction beside any others, or `Overlaid`, exactly one database read with a writer suffix or a transaction's own writes (a session's read-write transaction holds one as its `TransactionCapture`).
 The SQL database capture retains each partition's admitted read and owner share together through scan execution.
 A scan reader receives that partition and reads its row snapshot at the admitted cut.

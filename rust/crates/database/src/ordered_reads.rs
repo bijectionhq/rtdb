@@ -69,7 +69,7 @@ impl<'a> OrderedRanges<'a> {
 
     /// The generation of `table` at the cut: the one its index sections are keyed under.
     pub fn generation(&self, table: &TableRef) -> u64 {
-        self.head.meta.definition(table, self.cut.basis).map_or(0, |definition| definition.generation)
+        self.head.meta.definition_at_version(table, self.cut.basis.version()).map_or(0, |definition| definition.generation)
     }
 
     /// The residue is part of the authenticated head at the same cut as the row sections.

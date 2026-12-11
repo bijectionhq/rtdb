@@ -76,15 +76,18 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Re
         }
     };
     let masks = Arc::clone(snapshot.lineage_erasures());
-    let label_basis = if reads_suffix { meta.head().basis } else { cut.basis };
-    let label_columns = meta
-        .tables(label_basis)
+    let label_version = if reads_suffix { meta.head().basis.version() } else { cut.basis.version() };
+    let label_columns = label_columns_at(&meta, label_version);
+    let snapshot = snapshot.with_lineage_erasures(masks).with_label_columns(label_columns);
+    Ok(Read { head: HeadState::new(snapshot, Arc::clone(root.catalog()), meta), cut })
+}
+
+fn label_columns_at(meta: &DbHead, version: rtdb_value::coord::Version) -> std::collections::BTreeMap<TableRef, String> {
+    meta.tables_at_version(version)
         .filter_map(|(table, definition)| {
             definition.visibility.as_ref().map(|visibility| (table.clone(), visibility.column.clone()))
         })
-        .collect();
-    let snapshot = snapshot.with_lineage_erasures(masks).with_label_columns(label_columns);
-    Ok(Read { head: HeadState::new(snapshot, Arc::clone(root.catalog()), meta), cut })
+        .collect()
 }
 
 /// Refuses `rtdb/erased-since-basis` where any table in `tables` was erased after `cut` by an erase the read's
@@ -189,9 +192,8 @@ pub fn published_text_statistics_at_clock(
     }) {
         return Ok(None);
     }
-    let basis = rtdb_value::coord::Cut::new(head.cut().basis.database_id(), at.0);
     let visibility = rtdb_value::labels::Visibility::builtin(&key.table)
-        .or_else(|| head.meta.index().definition(&key.table, basis)?.visibility.as_ref())
+        .or_else(|| head.meta.definition_at_version(&key.table, at)?.visibility.as_ref())
         .map(|held| held.column.as_str());
     let Some(epochs) = head.meta.text_epochs(key, place).filter(|epochs| epochs.matches_visibility(visibility)) else {
         return Ok(None);
