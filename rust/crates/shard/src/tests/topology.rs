@@ -405,12 +405,12 @@ async fn a_birth_lists_every_p_star_owner_and_refuses_one_whose_root_falls_short
 
     // GUESSED fixture: a root of shard 2, which P* does not place (a merged giver's last root), and shard 1's root below its frontier.
     let merged = ShardRoot { shard: ShardId(2), places: vec![quarter(0xc0)], ..listed_root(one.head(), ShardId(1), c) };
-    let refused = birth_listings(home.head(), &[merged], &placement, c).await.unwrap_err();
+    let refused = birth_listings(home.head(), &[merged], &placement, c).await.err().expect("a merged owner is refused");
     assert_eq!(refused.code, crate::errors::FORK_UNFLUSHED, "a P* owner with no listed root is refused; another shard's root stands for none");
     let behind = ShardRoot { frontier: Version(0), ..listed_root(one.head(), ShardId(1), c) };
-    let refused = birth_listings(home.head(), &[behind], &placement, c).await.unwrap_err();
+    let refused = birth_listings(home.head(), &[behind], &placement, c).await.err().expect("an owner behind the cut is refused");
     assert_eq!(refused.code, crate::errors::FORK_UNFLUSHED, "every P* owner lists a root at or above its fork frontier");
-    let refused = birth_listings(home.head(), &[], &placement, c).await.unwrap_err();
+    let refused = birth_listings(home.head(), &[], &placement, c).await.err().expect("a missing owner is refused");
     assert_eq!(refused.code, crate::errors::FORK_UNFLUSHED, "a placed owner with no listed root is refused");
 }
 
