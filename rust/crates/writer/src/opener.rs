@@ -100,12 +100,22 @@ pub enum ReservationPolicy {
 #[async_trait::async_trait]
 pub trait OwnerPoolResolver: Send + Sync {
     async fn owner_pool(&self, db: Db, owner: Uuid) -> Result<PoolLog>;
+
+    /// Records the node’s pool as the initial address before the first head is created.
+    async fn bind_owner_birth(&self, db: Db, owner: Uuid) -> Result<PoolLog>;
+
+    /// The authenticated pool in which this node can install a writer.
+    fn seat_pool(&self) -> PoolLog;
 }
 
 /// A standalone database's owners all use its one pool.
 #[async_trait::async_trait]
 impl OwnerPoolResolver for PoolLog {
     async fn owner_pool(&self, _db: Db, _owner: Uuid) -> Result<PoolLog> { Ok(self.clone()) }
+
+    async fn bind_owner_birth(&self, _db: Db, _owner: Uuid) -> Result<PoolLog> { Ok(self.clone()) }
+
+    fn seat_pool(&self) -> PoolLog { self.clone() }
 }
 
 /// The pool's ports a database's writer reports through and reads from; a test opener may leave any of them out.

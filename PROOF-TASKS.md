@@ -3393,3 +3393,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve the owner calls, their coordinated extensions, and the forwarding from the flush gate to its wrapped port.
 - maps-to: certified-cut, funded-clock-range, group-commit, home-mark, refused-holes, shard-fence, shard-quota, time-window, write-kinds and xact-grouped.
 - mutation-controls: Replay the existing call and forwarding controls under the split traits.
+
+## R88 owner address and installed end (SHARD-v2 §2)
+
+- status: todo
+- files: `rust/crates/shard/src/multi/own/{own_db,own_log}.rs`.
+- obligation: Preserve the final-end and copied-tail correspondence when the receiver authenticates through a different pool and finishes an interrupted live move from its durable source end.
+- maps-to: RTDB.Multi.CopiedTail, RTDB.Multi.LostOwn, owner-pool-resolution.
+- mutation-controls: skip the persisted owner address, accept an end without a last segment, or let a different pool complete the move.

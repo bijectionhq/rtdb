@@ -208,6 +208,12 @@ impl rtdb_writer::OwnerPoolResolver for MovedPools {
         self.lookups.lock().unwrap().push((stage, db, owner));
         Ok(self.pool.clone())
     }
+
+    async fn bind_owner_birth(&self, db: rtdb_store::register::Db, owner: uuid::Uuid) -> rtdb_value::error::Result<rtdb_log::PoolLog> {
+        self.owner_pool(db, owner).await
+    }
+
+    fn seat_pool(&self) -> rtdb_log::PoolLog { self.pool.clone() }
 }
 
 /// SHARD-v2 R1, rt-movedues R46 (unrun; fixtures guessed, see VERIFY-DEBT): a retired owner database is disposed of across

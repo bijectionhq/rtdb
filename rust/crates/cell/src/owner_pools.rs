@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rtdb_log::{KeeperTime, PoolLog, Verdict};
 use rtdb_store::register::{CasOutcome, Db, Pool, Register, RegisterKey, Tagged};
 use rtdb_unit_store::{reclaim_ledger::CollectionRecords, unit_store::UnitStore};
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use crate::{PoolLogs, records::ControlFamily, registers::Registers};
@@ -83,6 +83,21 @@ impl rtdb_writer::OwnerPoolResolver for OwnerPools {
     async fn owner_pool(&self, db: Db, owner: Uuid) -> Result<PoolLog> {
         OwnerPools::owner_pool(self, db, owner).await
     }
+
+    async fn bind_owner_birth(&self, db: Db, owner: Uuid) -> Result<PoolLog> {
+        let pool = Pool::new(self.home.scope.pool.as_str());
+        let key = self.key(db, owner)?;
+        match self.locations.create(&key, &pool).await? {
+            CasOutcome::Applied(_) => Ok(self.home.clone()),
+            CasOutcome::Conflict => match self.locations.read(&key).await? {
+                Some(existing) if existing.value == pool => Ok(self.home.clone()),
+                _ => Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT,
+                    "The owner database already has a different birth pool")),
+            },
+        }
+    }
+
+    fn seat_pool(&self) -> PoolLog { self.home.clone() }
 }
 
 #[cfg(test)]

@@ -563,3 +563,9 @@ entity AnchorAtCut {
     stale_freezes_left_past_x8: Integer
     purged_places_kept: Integer
 }
+
+-- SHARD-v2 §2, R88: Bind an owner database's initial pool before creating its first head.
+-- An owner address follows the same database's durable rootless Moved ends to its current physical head.
+-- Only the receiving pool named by an incomplete live move can complete it and install its writer.
+-- A reader of the giver uses its physical log and carries its copied tail through Adopted.
+-- A prefix trim uses the current writer's own-pool seat.

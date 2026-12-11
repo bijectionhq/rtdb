@@ -1,12 +1,13 @@
 //! Stage 2's shard databases on Logkeeper (SHARD-v1 §9 "Moving a shard to stage 2", split step 1, §8 merge step 4):
 //! [`LogShardDatabases`] is the [`ShardDatabases`] a database that opted into stage 2 runs, through Logkeeper's existing
-//! API only.
+//! API.
 //!
-//! - **Create:** the shard's database is a sibling of home's in the same pool (`DatabaseLog::sibling`), born `Cold` on
+//! - **Create:** the initial pool is bound before the shard database is born `Cold` on
 //!   the empty root (`RootBasis::Empty`, `DatabaseLog::create`), never a fork, so no fork depth is spent. Its birth
 //!   root object is written first, as a node writes a database's before `Log::create`: a takeover walks down to it.
 //!   Its first writer is seated by a `Hot` seal.
-//! - **Take over:** a `Hot` seal over the current head, which fences every earlier seat's segment: an append in flight
+//! - **Take over:** a `Hot` seal in the current pool or a live move into the receiving pool fences the earlier seat.
+//!   An append in flight
 //!   through an earlier seat lands before the new segment's base, or never, so what the new seat reads back is final.
 //!   The new seat reads the fenced segments below it ([`Won::failover`]).
 //! - **Dispose:** `Ending::Terminal` with an empty memo, a drop (TERM-v1), at the end the head reports.
@@ -24,7 +25,8 @@ use rtdb_unit_store::{reclaim_ledger::CollectionRecords, unit_store::UnitStore};
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use logkeeper_contract::{
-    EndCause, FetchedRoot, Head, Lsn, Next, Refusal, RootBasis, RootFetch, Sealed, SegmentId, WriteError, root_digest,
+    EndCause, FetchedRoot, Head, HeadVersion, Lsn, Next, Refusal, RootBasis, RootFetch, Sealed, SegmentId, Versioned,
+    WriteError, root_digest,
 };
 use rtdb_fold_persisted::catalog::publish::RootPublish;
 use rtdb_fold_persisted::catalog::ShardRoot;
@@ -51,11 +53,11 @@ fn archive_source(core: &rtdb_writer::WriterCore) -> rtdb_writer::cut_evidence::
 /// How many times a disposal reads the head again after it moved or reported another end.
 const DISPOSE_ATTEMPTS: usize = 4;
 
-/// The shards' own databases on Logkeeper, siblings of home's database in its pool.
+/// The shards' own databases on Logkeeper, above their recorded pool addresses.
 pub struct LogShardDatabases {
-    /// Home's database log: each shard database born here is its sibling.
+    /// Home's database log, which may be foreign to the node serving an owner.
     home: DatabaseLog,
-    /// Where each owner database lies now: home's pool, or the earlier pool a move left it in (rt-movedues 6993ff71c6).
+    /// Where each owner database was bound before birth, or was left by a move of home.
     owners: Arc<dyn OwnerPoolResolver>,
     /// Where each shard database's birth root object goes, and where a takeover's walk finds it.
     store: Arc<UnitStore>,
@@ -159,10 +161,42 @@ impl LogShardDatabases {
         self.home_log(database, seat, head, false)
     }
 
-    /// `database`'s log in the pool it lies in now: a sibling of home's where it was born under this home, the earlier
-    /// pool's where a move of the database's home left it (a retired owner awaiting disposal).
+    /// The active physical address, following only durable live moves of this same database.
     pub async fn log_of(&self, database: Uuid) -> Result<DatabaseLog> {
-        Ok(self.owners.owner_pool(Db(self.home.database()), database).await?.database(database))
+        let (log, head) = self.owner_head(database).await?;
+        if head.as_ref().and_then(live_move).is_some() {
+            return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
+                "The receiving pool has not yet installed the shard database's moved head"));
+        }
+        Ok(log)
+    }
+
+    /// During an interrupted move the source end still supplies the resume point to its designated receiver.
+    async fn owner_head(&self, database: Uuid) -> Result<(DatabaseLog, Option<Versioned<Head>>)> {
+        let mut log = self.owners.owner_pool(Db(self.home.database()), database).await?.database(database);
+        let mut head = match log.head().await {
+            Ok(head) => head,
+            Err(Refusal::NotFound) => return Ok((log, None)),
+            Err(error) => return Err(log_anomaly(error)),
+        };
+        while let Some((pool, moved_db)) = live_move(&head) {
+            if *moved_db != log.db.db || *pool == log.db.pool {
+                return Err(log_anomaly(Refusal::InvalidBasis));
+            }
+            rtdb_log::checked_head(&log, &head.value)?;
+            let mut receiver = log.clone();
+            receiver.db.pool = pool.clone();
+            let next = match receiver.head().await {
+                Ok(next) => next,
+                Err(Refusal::NotFound) => break,
+                Err(error) => return Err(log_anomaly(error)),
+            };
+            if next.version <= head.version {
+                return Err(log_anomaly(Refusal::InvalidBasis));
+            }
+            (log, head) = (receiver, next);
+        }
+        Ok((log, Some(head)))
     }
 
     /// The capacity estimator the seat on `database` feeds: the node's, shared with home's and every other shard's seat.
@@ -224,10 +258,21 @@ impl LogShardDatabases {
     }
 
     /// A `Hot` seal over `log`'s head at `expected`, and the writer it installs, with the fenced segments below it.
-    async fn seal_hot(&self, log: DatabaseLog, expected: logkeeper_contract::HeadVersion) -> Result<Won> {
+    async fn seal_hot(&self, log: DatabaseLog, expected: HeadVersion) -> Result<Won> {
         let sealed = log.seal(expected, Next::Hot { checkpoint: None }).await.map_err(write_anomaly)?;
+        self.won(log, sealed).await
+    }
+
+    async fn won(&self, log: DatabaseLog, sealed: Sealed) -> Result<Won> {
         let Sealed::Hot { head, writer } = sealed else { return Err(rtdb_log::no_writer()) };
         Won::failover(log, writer, self.store.as_ref(), head).await
+    }
+}
+
+fn live_move(head: &Versioned<Head>) -> Option<&(logkeeper_contract::PoolId, logkeeper_contract::DbId)> {
+    match &head.value {
+        Head::End { root: None, cause: EndCause::Moved { to, last: Some(_) }, .. } => Some(to),
+        _ => None,
     }
 }
 
@@ -241,19 +286,26 @@ impl ShardDatabases for LogShardDatabases {
         let cold = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW)?;
         // Before the head: a takeover finds the birth root only in this object.
         put_birth_root(self.store.as_ref(), database, &cold).await?;
-        let log = self.log_of(database).await?;
+        let log = self.owners.bind_owner_birth(Db(self.home.database()), database).await?.database(database);
         let born = log.create(cold.root.clone()).await.map_err(write_anomaly)?;
         let won = self.seal_hot(log, born.version).await?;
         self.seated(database, won)
     }
 
     async fn take_over(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
-        let log = self.log_of(database).await?;
-        let current = log.head().await.map_err(log_anomaly)?;
-        if matches!(current.value, Head::End { .. }) {
-            return Err(ended());
-        }
-        let won = self.seal_hot(log, current.version).await?;
+        let (source, current) = self.owner_head(database).await?;
+        let current = current.ok_or_else(|| log_anomaly(Refusal::NotFound))?;
+        let receiver = self.owners.seat_pool().database(database);
+        let moving_here = live_move(&current).is_some_and(|(pool, db)| *pool == receiver.db.pool && *db == receiver.db.db);
+        let won = match &current.value {
+            Head::End { .. } if !moving_here => return Err(ended()),
+            _ if source.db == receiver.db => self.seal_hot(receiver, current.version).await?,
+            Head::Hot { .. } | Head::End { .. } => {
+                let sealed = receiver.take_over_from(&source.db, current.version).await.map_err(write_anomaly)?;
+                self.won(receiver, sealed).await?
+            }
+            Head::Cold(..) => return Err(rtdb_log::no_writer()),
+        };
         self.seated(database, won)
     }
 
@@ -326,7 +378,7 @@ impl ShardDatabases for LogShardDatabases {
         }
         // The successor first, as an N = 1 loss's: the `End` names a database that exists. Born empty like every owner database,
         // since its shard opens from the root home lists, which is the durable state the loss continues (R60 L4).
-        let successor_log = self.log_of(successor).await?;
+        let successor_log = self.owners.bind_owner_birth(Db(self.home.database()), successor).await?.database(successor);
         let cold = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW)?;
         put_birth_root(self.store.as_ref(), successor, &cold).await?;
         match successor_log.create(cold.root.clone()).await {
@@ -376,7 +428,7 @@ impl ShardDatabases for LogShardDatabases {
     /// A read-only seat on the segment the head names, above the fenced segments down to its newest root object: it
     /// reads the stream back and appends nothing (`Seat::reading`).
     async fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
-        let log = self.log_of(database).await?;
+        let log = if database == self.home.database() { self.home.clone() } else { self.log_of(database).await? };
         self.reader_of(database, log).await
     }
 
@@ -476,5 +528,92 @@ impl OwnDbCore for rtdb_writer::WriterCore {
 impl crate::HeldParts for LogShardDatabases {
     fn held(&self, database: Uuid) -> Option<rtdb_unit_store::held_answers::HeldAnswers> {
         Some(rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(&self.store), database))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{num::NonZeroU32, time::Duration};
+
+    use logkeeper::{LogConfig, MemoryRegisters};
+    use logkeeper_contract::{CellId, Ending, NoRoots, NodeId, PoolId, Scope};
+    use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
+    use rtdb_format::log_record::{Record, shard::{AdoptedTail, ShardId}};
+    use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
+    use rtdb_log::{CellLimits, PoolLog, keeper::{LogTier, Placement}};
+    use rtdb_value::coord::Version;
+
+    use super::*;
+    use crate::{multi::own::own_log::{copied_within, own_tail}, owner::home::log::LoggedFrame, test_support::{Cell, DATABASE}};
+
+    struct Pools { birth: PoolLog, seat: PoolLog }
+
+    #[async_trait::async_trait]
+    impl OwnerPoolResolver for Pools {
+        async fn owner_pool(&self, _: Db, _: Uuid) -> Result<PoolLog> { Ok(self.birth.clone()) }
+        async fn bind_owner_birth(&self, _: Db, _: Uuid) -> Result<PoolLog> { Ok(self.birth.clone()) }
+        fn seat_pool(&self) -> PoolLog { self.seat.clone() }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn r88_receiver_reads_and_copies_a_foreign_givers_tail_after_resuming_its_seat() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let core = cell.writer(DATABASE, 1).await;
+        let cell_id = CellId::new("cell").unwrap();
+        let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell_id.clone()).unwrap();
+        let registers = Arc::new(MemoryRegisters::new());
+        let keys = Arc::new(MemorySegmentKeys::new());
+        let open = |node: u8, name| {
+            let pool = PoolId::new(name).unwrap();
+            let tier = LogTier::new(
+                keepers.port([node; 32], NodeId(node.into()), cell_id.clone(), pool.clone()), registers.clone(),
+                Placement::Static(keepers.members()), cell_id.clone(), logkeeper_testkit::test_domain(), pool.clone(),
+                1000, LogConfig::new(Duration::from_secs(1)), keepers.identities(), keys.clone(), Arc::new(NoRoots),
+            ).unwrap();
+            PoolLog::new(tier.log().unwrap(), keepers.identities(), CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool })
+                .with_scoped_heads(tier.scoped_heads())
+        };
+        let source = open(1, "source");
+        let databases = |seat: PoolLog| {
+            let mut databases = LogShardDatabases::new(
+                source.database(DATABASE), Arc::new(Pools { birth: source.clone(), seat }), Arc::clone(core.unit_store()),
+                core.segment_log().protection().unwrap(), Arc::new(std::time::Instant::now),
+                core.options().limits.unpublished_bytes, archive_source(&core),
+            );
+            databases.registering = false;
+            databases
+        };
+        let giver = Uuid::from_u128(41);
+        let receiver = Uuid::from_u128(42);
+        let home = databases(source.clone());
+        let giver_log = home.create(giver).await.unwrap();
+        home.create(receiver).await.unwrap();
+        let coordinates = FrameCoordinates {
+            stream: FrameStream::Shard { shard: NonZeroU32::new(1).unwrap(), epoch: 1, home_epoch: 1 },
+            offset: 5, ordinal: 0,
+        };
+        giver_log.append(vec![LoggedFrame::record(coordinates, Record::Beacon)]).await.unwrap();
+
+        let mut interrupted = open(2, "target").database(receiver);
+        let target_pool = interrupted.db.pool.clone();
+        interrupted.db.pool = source.scope.pool.clone();
+        let source_head = interrupted.head().await.unwrap();
+        interrupted.seal(source_head.version, Next::End(Ending::Moved {
+            to: (target_pool.clone(), interrupted.db.db), checkpoint: None,
+        })).await.unwrap();
+        drop(interrupted);
+        assert_eq!(home.log_of(receiver).await.err().unwrap().code, rtdb_log::errors::LOG_UNAVAILABLE);
+        assert_eq!(open(3, "target").database(receiver).head().await, Err(Refusal::NotFound));
+
+        let receiving = databases(open(3, "target"));
+        receiving.take_over(receiver).await.unwrap();
+        let active = home.log_of(receiver).await.unwrap();
+        assert_eq!(active.db.pool, target_pool);
+        assert_eq!(active.head().await.unwrap().version.0, source_head.version.0 + 2);
+        let foreign = receiving.reader(giver).await.unwrap();
+        let frames = own_tail(foreign.as_ref(), ShardId(1), Version(0), Version(6)).await.unwrap();
+        assert_eq!(frames.iter().map(|frame| frame.version).collect::<Vec<_>>(), vec![Version(6)]);
+        assert!(matches!(copied_within(&frames, 1 << 20).unwrap(), AdoptedTail::Copied(copies) if copies.len() == 1));
     }
 }
