@@ -9677,11 +9677,11 @@ class ShellTests(unittest.TestCase):
             ("an own log is trimmed only after the root of roots listing its root is published", published,
              "        self.trim_own().await;\n        let root = self.flush.publish_roots(home_writer, roots.clone()).await?;\n"
              "        self.home.roots_listed(&roots);\n        self.gate_of(ShardId::HOME).rooted_at(root.through);\n"),
-            (listed, "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard), self.home.xact_floor(*shard))",
-             "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), false, self.home.xact_floor(*shard))"),
-            (listed, "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard), self.home.xact_floor(*shard))",
-             "trim_due(root, Version(stream.since), None, self.pinned(*shard), self.home.xact_floor(*shard))"),
-            (listed, "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard), self.home.xact_floor(*shard))",
+            (listed, "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard), self.home.trim_floor(*shard))",
+             "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), false, self.home.trim_floor(*shard))"),
+            (listed, "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard), self.home.trim_floor(*shard))",
+             "trim_due(root, Version(stream.since), None, self.pinned(*shard), self.home.trim_floor(*shard))"),
+            (listed, "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard), self.home.trim_floor(*shard))",
              "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard), None)"),
             ("every shard trim, home's and a seated node's, keeps a segment holding an Xact its shard coordinates until every participant's copy is durable (SHARD-v2 §4 X9)",
              "        && open.is_none_or(|v| root.frontier <= v)\n}", "}"),
@@ -19559,6 +19559,22 @@ class ShellTests(unittest.TestCase):
              'issued: self.issued.iter().map(|(&shard, &version)| proto::LastGrantEntry { shard: Some(shard), version: Some(version) }).collect(),', ('issued: Vec::new(),',)),
             ("a Mark names each shard's issued bound once, and none of home's (SHARD-v2 R60 §1 F1)",
              'if named.len() != issued.len() || named.contains(&ShardId::HOME) {', ('if false {',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_a_giver_trims_its_handed_tail_only_once_the_receiver_s_checkpoint_covers_its_adopted(self):
+        # SHARD-v2 R60 §1 F1 (review R6): a giver's own-log trim waits until every placed receiver's durable checkpoint covers
+        # the Adopted of the Place it received, home's trim and a seated node's alike.
+        shell = "handed-trim"
+        for law, original, mutants in (
+            ("no own log is trimmed while a placed receiver's durable checkpoint does not cover the Adopted of a Place it received (SHARD-v2 R60 §1 F1, R6)",
+             'if state.handed_uncovered() {\n            return Some(Version(0));\n        }', ('if false {\n            return Some(Version(0));\n        }',)),
+            ("a receiver's checkpoint covers its Adopted only with a listed root above the Place (SHARD-v2 R60 §1 F1, R63)",
+             'listed.is_none_or(|frontier| frontier.0 <= place)', ('listed.is_none()',)),
+            ("a seated node's trim reads home's whole trim floor, the giver's bound with X9's (SHARD-v2 R60 §1 F1)",
+             'Ok(self.0.trim_floor(shard))', ('Ok(self.0.xact_floor(shard))',)),
+            ("home's trim of the own logs it runs reads the whole trim floor, the giver's bound with X9's (SHARD-v2 R60 §1 F1)",
+             'self.pinned(*shard), self.home.trim_floor(*shard))', ('self.pinned(*shard), self.home.xact_floor(*shard))',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

@@ -1209,7 +1209,7 @@ impl Sharded {
         let placement = self.home.placement();
         let due: Vec<(ShardId, uuid::Uuid, ShardRoot)> = self.own_ports.iter().filter_map(|(shard, port)| {
             let (root, stream) = (self.roots.get(shard)?, placement.stream_of(*shard)?);
-            trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard), self.home.xact_floor(*shard))
+            trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard), self.home.trim_floor(*shard))
                 .then(|| (*shard, port.database(), root.clone()))
                 // An admitted named history hold is the owner's own durable floor (R76): no trim drops a frame it keeps.
                 .filter(|_| clears_named_floor(root, self.named_floor(*shard)))

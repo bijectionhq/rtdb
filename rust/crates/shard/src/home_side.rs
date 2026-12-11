@@ -10,7 +10,7 @@
 //! |---|---|---|
 //! | `grant`, `grant_xact` | grants per batch, X1 hold | keyed by [`CallKey`]; [`HomeEndpoint`] answers a repeated key from its memo |
 //! | `ack_holds` | X1 hold-ack | a hold acknowledged twice is acknowledged once |
-//! | `xact_floor` | X9 the trim bound: the oldest transaction a coordinator's participants have not all copied | a read |
+//! | `xact_floor` | the trim bound: X9, the oldest transaction a coordinator's participants have not all copied, and R60 F1, a receiver whose checkpoint does not cover its `Adopted` | a read |
 //! | `owed`, `mail`, `landed`, `refused`, `remail`, `lost_mail` | X3/X4/X6 decision delivery: the copies home owes | a mail batch is pending at the endpoint until a report settles it; a repeated report finds it settled |
 //! | `admit`, `release`, `lost`, `landed` (own frames), `reopened`, `resolve_lost` | frame admission, V1, V9 | keyed by version; home's handlers are idempotent |
 //! | `xact_ready`, `xact_end` | X2 durable-prefix answer, X7 end | level-triggered reads of home's ledger |
@@ -227,8 +227,9 @@ pub trait HomeSide: Send + Sync {
     async fn home_epoch(&self) -> Result<WriterEpoch>;
     /// Acknowledges every hold home sent `shard` (X1); whether any was new.
     async fn ack_holds(&self, shard: ShardId) -> Result<bool>;
-    /// The version of the oldest transaction `shard` coordinates whose participants' copies are not all durable (X9,
-    /// [`Home::xact_floor`]): the shard's trim keeps the `Xact` above it. `None` where none is open.
+    /// The floor of `shard`'s own-log trim ([`Home::trim_floor`]): the version of the oldest transaction `shard` coordinates whose
+    /// participants' copies are not all durable (X9), and version 0 while a receiver's durable checkpoint does not cover the
+    /// `Adopted` of a `Place` it received (SHARD-v2 R60 §1 F1). `None` where nothing holds the trim.
     async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>>;
     /// The lowest version a live read lease holds on `shard` ([`Home::read_floor`]): a pinned cut whose reader cannot pin the shard
     /// in memory keeps the shard's own log from being trimmed while its lease lives. `None` where none is held. A home that does
@@ -356,7 +357,7 @@ impl HomeSide for LocalHome {
     }
     async fn home_epoch(&self) -> Result<WriterEpoch> { Ok(self.0.home_epoch()) }
     async fn ack_holds(&self, shard: ShardId) -> Result<bool> { Ok(self.0.ack_holds(shard)) }
-    async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>> { Ok(self.0.xact_floor(shard)) }
+    async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>> { Ok(self.0.trim_floor(shard)) }
     async fn read_floor(&self, shard: ShardId) -> Result<Option<Version>> { Ok(self.0.read_floor(shard)) }
     async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
         ShardPort::take_read_lease(&*self.0, shards, at).await

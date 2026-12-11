@@ -1,0 +1,36 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/home/handed.rs"
+      ],
+      "require": {
+        "no own log is trimmed while a placed receiver's durable checkpoint does not cover the Adopted of a Place it received (SHARD-v2 R60 §1 F1, R6)": "if\\s*state\\.handed_uncovered\\(\\)\\s*\\{\\s*return\\s*Some\\(Version\\(0\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home/handed.rs"
+      ],
+      "require": {
+        "a receiver's checkpoint covers its Adopted only with a listed root above the Place (SHARD-v2 R60 §1 F1, R63)": "listed\\.is_none_or\\(\\|frontier\\|\\s*frontier\\.0\\s*<=\\s*place\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home_side.rs"
+      ],
+      "require": {
+        "a seated node's trim reads home's whole trim floor, the giver's bound with X9's (SHARD-v2 R60 §1 F1)": "Ok\\(self\\.0\\.trim_floor\\(shard\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "home's trim of the own logs it runs reads the whole trim floor, the giver's bound with X9's (SHARD-v2 R60 §1 F1)": "self\\.pinned\\(\\*shard\\),\\s*self\\.home\\.trim_floor\\(\\*shard\\)\\)"
+      }
+    }
+  ]
+}
