@@ -3604,3 +3604,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: SHARD-v2 R60 P1 §3, R87 §2.7.3, `verification/rtdb/shells/escrow-merge-completion.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_r87_merge_completion_comes_from_durable_retirement`, `verification/tla/EscrowMergeCompletionR59AtPlace.cfg`.
 - shell classifications: MOVED — shard-seat covers the same remote-first rule alongside pending local merges. LOST — none.
+
+## R87 step 6a: a split does not transfer the giver's escrow blocks
+
+- status: todo
+- files: `rust/crates/shard/src/multi/topology.rs`, `rust/crates/fold-persisted/src/head.rs`, `rust/crates/fold-persisted/src/snapshot/snapshot.rs`, `verification/tla/EscrowSplitR59.tla`.
+- obligation: the catalog taken by reference and all live row views exclude the giver's owner-local block rows; the receiver's tail admits only blocks it holds itself.
+- maps-to: R87 §2.7.3 and SHARD-v2 R59, `verification/rtdb/shells/escrow-fold-split-before-place.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_r87_a_split_receiver_keeps_no_giver_block_rows`, `verification/tla/EscrowSplitR59CopyBlock.cfg`.

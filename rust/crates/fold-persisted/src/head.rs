@@ -2,6 +2,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::trie::TrieConfig;
+use rtdb_typed::bound;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis, position::{TransactionKey, TxId}},
     rtdb_keys::lineage::LineageKeys,
@@ -364,6 +365,14 @@ impl HeadState {
 
     pub fn census_for_split_receiver(&self, keep: impl Fn(rtdb_value::cell::Cell) -> bool) -> Result<Self> {
         Ok(self.census_for_places(keep)?.with_zero_census_moments())
+    }
+
+    /// The receiver of a split takes the giver's data cells and starts its own blocks of escrow (R87 §2.7.3).
+    pub fn without_giver_blocks_for_split(&self) -> Self {
+        let table = bound::bound_blocks_table().table.table_ref();
+        let catalog = self.catalog().without_split_table(&table);
+        let snapshot = self.snapshot().without_split_table(&table);
+        Self::new(snapshot, Arc::new(catalog), Arc::clone(&self.meta))
     }
 
     /// The census of a birth's child (SHARD-v2 R60 P1 §4, "Other head-meta at birth"): each of `listings`, home's image's head

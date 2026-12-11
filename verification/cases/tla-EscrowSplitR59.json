@@ -12,6 +12,11 @@
       "name": "tlc-escrow-split-r59-after-place",
       "config": "verification/tla/EscrowSplitR59AfterPlace.cfg",
       "violation": "SplitFoldAtGiver"
+    },
+    {
+      "name": "tlc-escrow-split-r59-copy-block",
+      "config": "verification/tla/EscrowSplitR59CopyBlock.cfg",
+      "violation": "SplitKeepsGiverBlock"
     }
   ]
 }

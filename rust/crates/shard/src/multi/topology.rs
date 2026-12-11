@@ -112,6 +112,7 @@ pub(crate) fn split_receiver_base(
 ) -> Result<rtdb_fold_persisted::head::HeadState> {
     let ranges = places.iter().map(PlacedRange::from).collect::<Vec<_>>();
     let base = base.census_for_split_receiver(|cell| ranges.iter().any(|range| range.holds(cell)))?;
+    let base = base.without_giver_blocks_for_split();
     let catalog = base.catalog().with_catalog_id(catalog).with_places(Some(places))?.with_shard_roots(Vec::new())?;
     // The receiver holds no staged publication of its giver's: its parts reach it by the range-filtered handoff, those whose
     // cells moved and no others (SHARD-v2 R37, R57 §7).

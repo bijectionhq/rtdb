@@ -265,6 +265,15 @@ impl Snapshot {
         self
     }
 
+    pub(crate) fn without_split_table(&self, table: &TableRef) -> Self {
+        let mut snapshot = self.clone();
+        let visible = Arc::make_mut(&mut snapshot.visible);
+        visible.trie_catalog = Arc::new(visible.trie_catalog.without_split_table(table));
+        visible.durable = Arc::new(visible.durable.without_split_table(table));
+        visible.layered.remove(table);
+        snapshot
+    }
+
     /// The same snapshot over an updated table catalog registry.
     pub(crate) fn with_table_catalog(mut self, table_catalog: Arc<TableCatalog>) -> Self {
         self.visible = Arc::new(VisibleState { table_catalog, ..(*self.visible).clone() });

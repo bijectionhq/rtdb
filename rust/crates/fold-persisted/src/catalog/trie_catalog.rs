@@ -550,6 +550,12 @@ impl TrieCatalog {
     fn table_mut(&mut self, table: &TableRef) -> Option<&mut TableTries> {
         self.tables.get_mut(table).map(Arc::make_mut)
     }
+    pub(crate) fn without_split_table(&self, table: &TableRef) -> Self {
+        let mut next = self.clone();
+        next.tables.remove(table);
+        next
+    }
+
     pub fn tables(&self) -> impl Iterator<Item = &TableRef> { self.tables.keys() }
     pub fn holds(&self, table: &TableRef) -> bool { self.tables.contains_key(table) }
 

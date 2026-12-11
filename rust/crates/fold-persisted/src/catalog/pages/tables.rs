@@ -58,6 +58,8 @@ impl TopTables {
 
     pub(super) fn get_mut(&mut self, table: &TableRef) -> Option<&mut TableSlot> { self.0.get_mut(table) }
 
+    pub(super) fn remove(&mut self, table: &TableRef) { self.0.remove(table); }
+
     pub(super) fn from_wire(entries: Vec<TopTable>, by_oid: &BTreeMap<u32, TableRef>) -> Result<Self> {
         let tables = entries.into_iter().map(|wire| {
             let table = by_oid.get(&wire.oid).cloned().ok_or_else(|| corrupt("A catalog table's oid is not in its schema page"))?;

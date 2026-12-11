@@ -144,6 +144,24 @@ async fn a_split_gives_the_givers_headroom_back_so_the_receiver_refuses_only_at_
 }
 
 #[tokio::test]
+async fn a_split_receiver_base_keeps_the_parent_and_excludes_the_givers_blocks() {
+    let database = Database::new();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    assert!(applied_receipt(&home.system_xact(borrow(ShardId::HOME, 0, 1)).await.unwrap()));
+    let parents = rtdb_typed::bound::bounds_table().table.table_ref();
+    let blocks = rtdb_typed::bound::bound_blocks_table().table.table_ref();
+    assert!(home.head().snapshot().iter_segments(&blocks).next().is_some());
+
+    let receiver = crate::multi::topology::split_receiver_base(
+        home.head(), rtdb_value::coord::SpaceId([9; 32]), vec![quarter(0x40)],
+    ).unwrap();
+    assert!(receiver.snapshot().iter_segments(&parents).next().is_some());
+    assert!(receiver.snapshot().iter_segments(&blocks).next().is_none());
+    assert!(receiver.catalog().tables().all(|table| *table != blocks));
+    assert!(home.head().snapshot().iter_segments(&blocks).next().is_some());
+}
+
+#[tokio::test]
 async fn a_split_seated_on_another_node_folds_before_place_and_does_not_fold_again_on_retry() {
     let loopback = super::remote_topology::Loopback::new();
     let database = &loopback.database;

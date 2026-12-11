@@ -497,6 +497,7 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- R60 P1 and R87 §2.7.3: a merge reply confirms retirement only once the giver's Stream has ended durably.
 -- A retry while the giver's stream still exists resumes the pending merge from the durable placement, including when the giver was colocated.
 -- SHARD-v2 R59 and R87 §2.7.3: a split's giver folds its headroom back to the parent by a system Xact before the Place, while the parent is still at its pre-Place owner.
+-- A split receiver's base excludes the giver's escrow blocks from its catalog and live rows.
 -- The giver alone can state its spent-in-memory headroom, and it may borrow again before the drain; that borrow commits below the Place and stays counted in its block.
 -- An unplaced fork child folds the blocks of the owners it inherited into home's in its open, before any write is admitted.
 -- An unplaced writer awaits the inherited fold after installing its writer and before starting fence enrollment or returning from open.

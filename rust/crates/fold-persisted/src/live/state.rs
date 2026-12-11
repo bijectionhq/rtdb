@@ -999,6 +999,13 @@ struct LiveSection {
 }
 
 impl LiveSegment {
+    fn remove_split_table(&mut self, table: &TableRef) {
+        if let Some(rows) = self.tables.remove(table) {
+            self.rows -= u64::from(rows.row_count());
+        }
+        self.last_rows_at.remove(table);
+    }
+
     fn covers(&self, key: &rtdb_index::section::SectionKey) -> bool {
         self.last_rows_at.get(&key.table).is_none_or(|last| *last < key.generation)
             || self.sections.get(key).is_some_and(|section| section.complete)
@@ -1082,6 +1089,16 @@ impl LiveIndex {
     }
     pub fn flushed(&self) -> Option<TransactionKey> { self.flushed }
     pub fn latest_completed_tx(&self) -> Option<TransactionKey> { self.latest_completed_tx }
+    pub(crate) fn without_split_table(&self, table: &TableRef) -> Self {
+        let mut next = self.clone();
+        for segment in next.sealed.iter_mut() {
+            segment.remove_split_table(table);
+        }
+        next.active.remove_split_table(table);
+        next.last_writes.remove(table);
+        next
+    }
+
     pub fn row_count(&self) -> u64 {
         self.segments().fold(0u64, |rows, segment| rows.saturating_add(segment.rows))
     }

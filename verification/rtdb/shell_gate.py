@@ -23845,6 +23845,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_a_split_receiver_keeps_no_giver_block_rows(self):
+        shell = "escrow-fold-split-before-place"
+        for law, original, mutants in (
+            ("both split receiver paths exclude the giver escrow blocks from their base (R87 §2.7.3)",
+             "    let base = base.without_giver_blocks_for_split();\n", ("",)),
+            ("only the owner-local block relation is excluded from both catalog and snapshot (R87 §2.7.3)",
+             "let catalog = self.catalog().without_split_table(&table);", ("let catalog = self.catalog().as_ref().clone();",)),
+            ("only the owner-local block relation is excluded from both catalog and snapshot (R87 §2.7.3)",
+             "let snapshot = self.snapshot().without_split_table(&table);", ("let snapshot = self.snapshot().clone();",)),
+            ("the split image drops the owner-local block relation from all row views (R87 §2.7.3)",
+             "visible.durable = Arc::new(visible.durable.without_split_table(table));", ("",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_coordinator_trim_reads_every_durable_participant(self):
         shell = "coordinator-trim-x9"
         for law, original, mutants in (

@@ -15,6 +15,30 @@
       "require": {
         "a remote split only folds after checking for a repeated Place and before a new seating Place (R87 §2.7.3)": "\\n        return Ok\\(Handoff \\{ giver, receiver, places, epoch, place \\}\\);[\\s\\S]*?giving\\.catch_up\\(\\)\\.await\\?;\\s+giving\\.fold_own_headroom\\(\\)\\.await\\?;\\s+if let Some\\(seating\\) = seating \\{\\s+seating\\.record\\(receiver, named, seat, epoch\\)\\.await\\?;\\s+\\}\\s+let Bound \\{ through, \\.\\. \\} = home\\.place_seated"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/topology.rs"
+      ],
+      "require": {
+        "both split receiver paths exclude the giver escrow blocks from their base (R87 §2.7.3)": "let base = base\\.without_giver_blocks_for_split\\(\\);\\s+let catalog = base\\.catalog\\(\\)\\.with_catalog_id"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head.rs"
+      ],
+      "require": {
+        "only the owner-local block relation is excluded from both catalog and snapshot (R87 §2.7.3)": "let table = bound::bound_blocks_table\\(\\)\\.table\\.table_ref\\(\\);\\s+let catalog = self\\.catalog\\(\\)\\.without_split_table\\(&table\\);\\s+let snapshot = self\\.snapshot\\(\\)\\.without_split_table\\(&table\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
+      ],
+      "require": {
+        "the split image drops the owner-local block relation from all row views (R87 §2.7.3)": "visible\\.trie_catalog = Arc::new\\(visible\\.trie_catalog\\.without_split_table\\(table\\)\\);\\s+visible\\.durable = Arc::new\\(visible\\.durable\\.without_split_table\\(table\\)\\);\\s+visible\\.layered\\.remove\\(table\\);"
+      }
     }
   ]
 }

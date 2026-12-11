@@ -608,6 +608,13 @@ impl BoundedCatalog {
         next
     }
 
+    /// Excludes an owner-local table's files from a split receiver's copy of this catalog.
+    pub(crate) fn without_split_table(&self, table: &TableRef) -> Self {
+        let mut next = self.clone();
+        next.tables.remove(table);
+        next
+    }
+
     /// The same image, whose [`BoundedCatalog::tries`] follows `successors` for the reading database.
     pub fn with_successors(&self, successors: Arc<dyn super::Successors>) -> Self { Self { successors, ..self.clone() } }
 
