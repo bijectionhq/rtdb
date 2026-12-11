@@ -100,7 +100,7 @@
         "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
-        "a live owner folds home's CarriesFolded at its version (SHARD-v2 R60 P1 K-a)": "<rtdb_fold_persisted::history::CarriesFolded\\s*as\\s*Schema>::NAME\\s*=>\\s*\\{\\s*self\\.pipeline\\.fold_control\\(\\|owner\\|\\s*owner\\.fold_control\\(section,\\s*global\\.version\\.0\\)\\)\\?;\\s*\\}"
+        "a live owner folds home's CarriesFolded at its version (SHARD-v2 R60 P1 K-a)": "<rtdb_fold_persisted::history::FencesEnrolled\\s*as\\s*Schema>::NAME\\s*\\|\\s*<rtdb_fold_persisted::history::CarriesFolded\\s*as\\s*Schema>::NAME\\s*=>\\s*\\{\\s*self\\.pipeline\\.fold_control\\(\\|owner\\|\\s*owner\\.fold_control\\(section,\\s*global\\.version\\.0\\)\\)\\?;\\s*\\}"
       }
     },
     {
@@ -108,7 +108,7 @@
         "rust/crates/shard/src/owner/reads/exact.rs"
       ],
       "require": {
-        "an owner's replay folds home's CarriesFolded at its version, as the live owner does (SHARD-v2 R60 P1 K-a)": "<rtdb_fold_persisted::history::CarriesFolded\\s*as\\s*Schema>::NAME\\s*=>\\s*\\{\\s*state\\.fold_control\\(\\|owner\\|\\s*owner\\.fold_control\\(section,\\s*global\\.version\\.0\\)\\)\\?;\\s*\\}"
+        "an owner's replay folds home's CarriesFolded at its version, as the live owner does (SHARD-v2 R60 P1 K-a)": "<rtdb_fold_persisted::history::FencesEnrolled\\s*as\\s*Schema>::NAME\\s*\\|\\s*<rtdb_fold_persisted::history::CarriesFolded\\s*as\\s*Schema>::NAME\\s*=>\\s*\\{\\s*state\\.fold_control\\(\\|owner\\|\\s*owner\\.fold_control\\(section,\\s*global\\.version\\.0\\)\\)\\?;\\s*\\}"
       }
     },
     {

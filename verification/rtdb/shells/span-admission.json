@@ -18,6 +18,14 @@
     },
     {
       "paths": [
+        "rust/crates/shard/src/owner/writer/cross.rs"
+      ],
+      "require": {
+        "every cross attempt, including a scoped erase, extends SPAN participants before asking for a grant (R79 S4, SHARD-v2 §5.1 K5)": "loop \\{\\s*if work\\.write\\(\\)\\.and_then\\(\\|ready\\| ready\\.transact\\.span_grant\\(\\)\\)\\.is_some\\(\\) \\{\\s*participants\\.extend\\(super::custody_owners\\(self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\)\\);\\s*\\}\\s*match self\\.cross_attempt\\(work, &participants, &mut alone\\)\\.await[\\s\\S]*?span: work\\.write\\(\\)\\.and_then\\(\\|ready\\| ready\\.transact\\.span_grant\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/multi/home/span.rs"
       ],
       "require": {
