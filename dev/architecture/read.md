@@ -380,6 +380,7 @@ An exact mirror rechecks each live masking mark, including the marks of its ance
 The captured head binds ledger subjects to its ancestry and recorded reflections before a scan or signed-section read applies them.
 An inherited exact mark matches only sources within the common fork prefix.
 A whole-subject mask on a diverged history orders a tied source before the receiving reflection.
+Read revocation compares captured issuer boundaries, so distinct issuers with equal numeric marks still contribute their own recorded deadlines.
 A read applies the committed family mask even when the member has no resolving entry.
 Across shards each owner admits the read under the committed mask it reads afresh at the family's publication boundary (`ShardReads::admit_family`), joined with its own folded erases (`rtdb_shard::admit_owner`), on every path the shard runtime serves: fresh, pinned, ranked, witness, certified, coverage and followed parts (SHARD-v2 R52).
 SQL sessions (pgwire, Flight SQL) read only a database attached to this node's catalog, which this node writes; on any other node they are refused `lost_placement`, to be routed to the writer, so they never read a replica.

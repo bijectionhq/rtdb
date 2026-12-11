@@ -520,6 +520,13 @@ impl LineageErasures {
         if self.own_read_through == held.own_read_through && self.read_through == held.read_through {
             return missed_units.min();
         }
+        let missed_ledger = self.boundaries.iter().flat_map(|(table, rows)| {
+            let known = held.boundaries(table);
+            rows.iter().flat_map(move |(iid, boundaries)| {
+                let known = known.and_then(|rows| rows.get(iid));
+                boundaries.iter().filter(move |boundary| known.is_none_or(|known| !known.contains(*boundary)))
+            })
+        }).map(|boundary| self.inflight_until.get(&boundary.time).copied().unwrap_or_else(|| unrecorded(boundary.time)));
         let mut missed: BTreeSet<(Option<Timestamp>, Timestamp)> = self.tables.iter().flat_map(|(table, iids)| {
             let held = held.tables.get(table);
             iids.marks().filter_map(move |(iid, mark)| {
@@ -537,7 +544,7 @@ impl LineageErasures {
             let from = through.map_or(Unbounded, Excluded);
             let retained = self.inflight_until.get(&t_e).copied().unwrap_or_else(|| unrecorded(t_e));
             self.inflight_until.range((from, Included(t_e))).map(|(_, until)| *until).chain([retained]).min()
-        }).chain(missed_units).min()
+        }).chain(missed_units).chain(missed_ledger).min()
     }
 
     /// Whether these masks hold the erase at `at` of the reading database's history, which before each fork of
@@ -743,6 +750,24 @@ mod tests {
         let mut own = LineageErasures::default();
         own.extend(&root);
         assert!(own.closes(&gone), "the issuer's own ledger closes it too");
+    }
+
+    #[test]
+    fn a_new_issuer_boundary_carries_its_deadline_at_an_already_masked_coordinate() {
+        let table = TableRef::new("public", "docs");
+        let issuer = |id| [id; 16];
+        let subjects = erase(20, &table, &[1]);
+        let mut held = LineageErasures::default();
+        held.record_boundaries(issuer(1), &subjects);
+        held.read_through(issuer(1), Some(0));
+        held.record_inflight_until(Timestamp(20), Timestamp(60));
+        let mut current = held.clone();
+        current.record_boundaries(issuer(2), &subjects);
+        current.read_through(issuer(2), Some(0));
+        current.record_inflight_until(Timestamp(20), Timestamp(50));
+        let unrecorded = |_| panic!("a committed boundary carries a recorded deadline");
+        assert_eq!(current.earliest_unheld_deadline(&held, unrecorded), Some(Timestamp(50)));
+        assert_eq!(current.earliest_unheld_deadline(&current, unrecorded), None);
     }
 
     #[test]

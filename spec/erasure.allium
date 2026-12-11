@@ -297,6 +297,7 @@ rule ErasedUnitsStayClosed {
     -- For a shared mask reader, the observed masking mark is the commit boundary of the ledger prefix.
     -- An entry listed beyond that mark supplies no mask, and a missing marked entry refuses admission.
     -- An admitted unit closure keeps the recorded in-flight deadline even when the issuer's erase reached no versions.
+    -- An issuer boundary carries its own deadline when a captured read missed it, including when a different issuer has the same numeric source coordinate.
     -- A capture missing the closure is held to that deadline even if its member has no local erase position.
     -- Concurrent refreshes of one ledger cannot replace its cached prefix with a shorter one.
     -- Inherited text correction planning reads the exact subject marks strictly after the reflected prefix, through the captured ancestor entry.

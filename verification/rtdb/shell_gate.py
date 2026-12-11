@@ -17244,7 +17244,15 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "the deadline spans all recorded admissions above the held mask",
-            "}).chain(missed_units).min()", ("}).min()",),
+            "}).chain(missed_units).chain(missed_ledger).min()", ("}).chain(missed_ledger).min()",),
+        )
+        self.check_rejected_replacements(
+            shell, "a missed ledger boundary contributes the recorded deadline even when its coordinate is already masked",
+            "!known.contains(*boundary)", ("!known.iter().any(|entry| entry.time == boundary.time)",),
+        )
+        self.check_rejected_replacements(
+            shell, "a missed ledger boundary contributes the recorded deadline even when its coordinate is already masked",
+            ".chain(missed_ledger).min()", (".min()",),
         )
         self.check_rejected_replacements(
             shell, "an erase closed above the work basis forces the earliest timestamp",
