@@ -1499,8 +1499,10 @@ class ShellTests(unittest.TestCase):
              ("if let Some(previous) = seen_metadata.get(&view) {",)),
             ("the rewrite uses the retained file source before locating and patching exact matches",
              "let subjects = source.subjects(subjects);", ("let subjects = subjects.clone();",)),
+            ("the rewrite uses the retained file source before locating and patching exact matches",
+             "sources.bind(file.source_catalog)?", ("sources.bind(catalog.database_id())?",)),
             ("the catalog source line selects the authenticated common prefix",
-             "self.bind(source)", ("self.bind(tries.database_id())",)),
+             "self.through.get(&line)", ("self.through.values().next()",)),
             ("an exact physical source only matches within the common version prefix",
              "marks.retain(|mark| mark.version <= through);", ("marks.retain(|_| true);", "marks.retain(|mark| mark.version < through);")),
             ("the data and section audits cache content under the authenticated source cut",
@@ -1511,6 +1513,20 @@ class ShellTests(unittest.TestCase):
              ("let name = audited_name(&key);\n            let found",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_purge_audit_checks_the_original_and_followed_file_sources(self):
+        law = "the raw scan skips shared objects and the subtree scan checks each overlaid view"
+        self.check_rejected_replacements(
+            "page-successors", law,
+            "if outside.contains(&key) { continue; }\n                        let source = sources.bind(file.source_catalog)?;",
+            ("let source = sources.bind(file.source_catalog)?;",
+             "if outside.contains(&key) { continue; }\n                        let source = sources.bind(catalog.database_id())?;"),
+        )
+        self.check_rejected_replacements(
+            "page-successors", law,
+            "let descriptor = &file.descriptor;\n                        let source = sources.bind(file.source_catalog)?;",
+            ("let descriptor = &file.descriptor;\n                        let source = sources.bind(catalog.database_id())?;",),
+        )
 
     def test_the_hosted_purge_stays_behind_the_family_masking_mark(self):
         shell = "captured-erasure"
