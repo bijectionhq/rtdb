@@ -669,19 +669,18 @@ mod tests {
     }
 
     #[test]
-    fn only_a_mark_fold_with_a_time_floor_uses_the_new_envelope() {
+    fn both_mark_floors_use_the_same_envelope() {
         let without_floor = state();
-        let old = without_floor.encode();
-        assert_eq!(old[0], STATE_VERSION);
-        assert_eq!(MarkFoldState::decode(&old), Some(without_floor.clone()));
+        let absent = without_floor.encode();
+        assert_eq!(absent[0], STATE_VERSION);
+        assert_eq!(MarkFoldState::decode(&absent), Some(without_floor.clone()));
 
         let with_floor = MarkFoldState { time_floor: Some(-1), ..without_floor };
-        let new = with_floor.encode();
-        assert_eq!(new[0], STATE_VERSION_TIME_FLOOR);
-        assert_eq!(&new[1..old.len()], &old[1..]);
-        assert_eq!(&new[old.len()..], &(-1i64).to_be_bytes());
-        assert_eq!(MarkFoldState::decode(&new), Some(with_floor));
-        assert_eq!(MarkFoldState::decode(&new[..new.len() - 1]), None);
+        let present = with_floor.encode();
+        assert_eq!(present[0], STATE_VERSION);
+        assert_eq!(present.len(), absent.len() + 8);
+        assert_eq!(MarkFoldState::decode(&present), Some(with_floor));
+        assert_eq!(MarkFoldState::decode(&present[..present.len() - 1]), None);
     }
 
     #[test]
@@ -691,9 +690,9 @@ mod tests {
             cells: CellMask::of([CellRange::new(0, Some(42)).unwrap(), CellRange::new(75, None).unwrap()]),
         };
         for time_floor in [None, Some(-1)] {
-            let covered = MarkFoldState { time_floor, first_split_coverage: Some(coverage.clone()), ..state() };
+            let covered = MarkFoldState { time_floor, first_split_coverage: coverage.clone(), ..state() };
             let bytes = covered.encode();
-            assert_eq!(bytes[0], STATE_VERSION_SCAN_COVERAGE);
+            assert_eq!(bytes[0], STATE_VERSION);
             assert_eq!(MarkFoldState::decode(&bytes), Some(covered));
             assert_eq!(MarkFoldState::decode(&bytes[..bytes.len() - 1]), None);
         }

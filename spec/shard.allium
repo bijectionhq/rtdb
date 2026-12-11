@@ -85,6 +85,8 @@ entity LeaseUnderCeiling {
 -- Control requires non-absent folded placement at its predecessor (P_state), from the opening root or the applied prefix.
 -- The first durable Prepare makes the fold non-absent, and a checkpoint preserves that preparation across trim.
 -- Every prepared placement checkpoint encodes the Mark time floor, first-split scan coverage and first judge in one payload format.
+-- A superseded payload version refuses as an invalid placement snapshot.
+-- Coverage is the union of durable scan records, and a Mark time floor belongs to the checkpoint's own Mark version.
 -- Absent coverage evidence cannot establish that a range has been scanned.
 -- Home's data versions increase in their own stream; Control addresses increase by (version, ordinal) independently.
 -- Replay folds Control in append order into placement and takes the sequencer's starting bound over both streams.

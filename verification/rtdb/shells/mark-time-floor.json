@@ -21,7 +21,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "the checkpoint keeps the floor only for its own Mark (R87 §2.3 R96)": "if next\\.mark_w == Some\\(\\*w\\) \\{\\s*next\\.mark_fold\\.time_floor = \\*time_floor;\\s*\\}[\\s\\S]*?mark_fold: \\(!self\\.mark_fold\\.is_empty\\(\\)\\)\\.then\\(\\|\\| self\\.mark_fold\\.encode\\(\\)\\),[\\s\\S]*?if mark_fold\\.time_floor\\.is_some\\(\\) && snapshot\\.mark_w\\.is_none\\(\\)"
+        "the checkpoint keeps the floor only for its own Mark (R87 §2.3 R96)": "(?s)if next\\.mark_w == Some\\(\\*w\\) \\{\\s*next\\.mark_fold\\.time_floor = \\*time_floor;\\s*\\}.*?mark_fold: \\(self\\.registers_units\\(\\) \\|\\| !self\\.mark_fold\\.is_empty\\(\\)\\)\\.then\\(\\|\\| self\\.mark_fold\\.encode\\(\\)\\),.*?if mark_fold\\.time_floor\\.is_some\\(\\) && snapshot\\.mark_w\\.is_none\\(\\) \\{\\s*return Err\\(invalid_snapshot"
       }
     },
     {
@@ -37,8 +37,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs"
       ],
       "require": {
-        "a checkpoint without a floor keeps the original Mark fold bytes (R87 \u00a79)": "\\} else if self\\.time_floor\\.is_some\\(\\) \\{\\s*STATE_VERSION_TIME_FLOOR\\s*\\} else \\{\\s*STATE_VERSION\\s*\\};\\s*let mut bytes = if self\\.first_judge\\.is_some\\(\\) \\{\\s*vec!\\[STATE_VERSION_FIRST_JUDGE, version\\]\\s*\\} else \\{\\s*vec!\\[version\\]\\s*\\};[\\s\\S]*?if let Some\\(time_floor\\) = self\\.time_floor \\{\\s*bytes\\.extend\\(time_floor\\.to_be_bytes\\(\\)\\);\\s*\\}",
-        "a checkpoint decodes a floor only with the extended Mark fold envelope (R87 \u00a72.3 R96)": "let \\[version @ \\(STATE_VERSION \\| STATE_VERSION_TIME_FLOOR \\| STATE_VERSION_SCAN_COVERAGE\\)\\] = take::<1>\\(&mut cursor\\)\\?[\\s\\S]*?let has_time_floor = version == STATE_VERSION_TIME_FLOOR\\s*\\|\\| \\(version == STATE_VERSION_SCAN_COVERAGE && take_present\\(&mut cursor\\)\\?\\);\\s*let time_floor = if has_time_floor \\{\\s*Some\\(i64::from_be_bytes\\(take\\(&mut cursor\\)\\?\\)\\)\\s*\\} else \\{\\s*None\\s*\\};"
+        "the current Mark-fold envelope records the presence and signed value of the time floor (R87 \u00a72.3 R96)": "(?s)let mut bytes = vec!\\[STATE_VERSION\\];.*?bytes\\.push\\(u8::from\\(self\\.time_floor\\.is_some\\(\\)\\)\\);\\s*if let Some\\(time_floor\\) = self\\.time_floor \\{\\s*bytes\\.extend\\(time_floor\\.to_be_bytes\\(\\)\\);\\s*\\}.*?if take::<1>\\(&mut cursor\\)\\? != \\[STATE_VERSION\\] \\{\\s*return None;\\s*\\}.*?let time_floor = if take_present\\(&mut cursor\\)\\? \\{\\s*Some\\(i64::from_be_bytes\\(take\\(&mut cursor\\)\\?\\)\\)\\s*\\} else \\{\\s*None\\s*\\};"
       }
     }
   ]

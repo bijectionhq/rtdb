@@ -40,7 +40,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "scan coverage grows by union and survives placement snapshots (R87 §8(b))": "coverage\\.home \\|= added\\.home;\\s*coverage\\.cells = coverage\\.cells\\.union\\(&added\\.cells\\);[\\s\\S]*?mark_fold: \\(!self\\.mark_fold\\.is_empty\\(\\)\\)\\.then\\(\\|\\| self\\.mark_fold\\.encode\\(\\)\\),[\\s\\S]*?let mark_fold = snapshot\\.mark_fold\\.map\\(\\|bytes\\| MarkFoldState::decode\\(&bytes\\)"
+        "scan coverage grows by union and survives placement snapshots (R87 §8(b))": "(?s)coverage\\.home \\|= added\\.home;\\s*coverage\\.cells = coverage\\.cells\\.union\\(&added\\.cells\\);.*?mark_fold: \\(self\\.registers_units\\(\\) \\|\\| !self\\.mark_fold\\.is_empty\\(\\)\\)\\.then\\(\\|\\| self\\.mark_fold\\.encode\\(\\)\\),.*?let mark_fold = match snapshot\\.mark_fold \\{\\s*Some\\(bytes\\) => MarkFoldState::decode\\(&bytes\\)\\s*\\.ok_or_else\\(\\|\\| invalid_snapshot\\([^\\n]*\\)\\)\\?,\\s*None if snapshot\\.registration\\.is_some\\(\\) => return Err\\(invalid_snapshot"
       }
     },
     {
@@ -65,7 +65,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs"
       ],
       "require": {
-        "the coverage payload is written and read only within its new envelope (R87 §8(b), §9)": "let version = if self\\.first_split_coverage\\.is_some\\(\\) \\{\\s*STATE_VERSION_SCAN_COVERAGE\\s*\\} else if self\\.time_floor\\.is_some\\(\\) \\{[\\s\\S]*?if let Some\\(coverage\\) = &self\\.first_split_coverage \\{\\s*coverage\\.put\\(&mut bytes\\);[\\s\\S]*?let first_split_coverage = if version == STATE_VERSION_SCAN_COVERAGE \\{\\s*Some\\(FirstSplitCoverage::take\\(&mut cursor\\)\\?\\)\\s*\\} else \\{\\s*None\\s*\\};"
+        "scan coverage is mandatory in the sole Mark-fold envelope (R87 §8(b), §9)": "(?s)let mut bytes = vec!\\[STATE_VERSION\\];.*?self\\.first_split_coverage\\.put\\(&mut bytes\\);.*?if take::<1>\\(&mut cursor\\)\\? != \\[STATE_VERSION\\] \\{\\s*return None;\\s*\\}.*?let first_split_coverage = FirstSplitCoverage::take\\(&mut cursor\\)\\?;"
       }
     }
   ]

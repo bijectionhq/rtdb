@@ -44,6 +44,9 @@ Only a clock-based commit wait could repair it, and no safety decision reads a c
 
 The non-absent placement fold authorizes Control frames in home's log, starting with the first durable `Prepare`.
 The placement image carries this preparation through checkpoint and trim.
+A prepared placement image uses one Mark-fold payload version and carries explicit scan coverage, including the empty coverage before its first scan.
+The same payload records optional floor and first-judge evidence.
+A snapshot with a retired Mark-fold payload version or with a time floor and no Mark version is refused as an invalid placement snapshot.
 Replay folds Control entries in append order and keeps their version and ordinal order independent of the Home stream.
 The sequencer resume bound covers both streams.
 Per-owner tails, deadline hints, and Home data witnesses select the versioned stream.

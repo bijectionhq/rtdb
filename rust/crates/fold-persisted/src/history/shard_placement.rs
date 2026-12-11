@@ -2266,6 +2266,26 @@ mod tests {
         assert_eq!(placement.lease(), Some(VersionLease { through_version: 100, through_micros: 70, through_reservation: 0 }));
     }
 
+    #[test]
+    fn checkpoint_retains_only_the_current_mark_floor() -> Result<()> {
+        let with_floor = |w, time_floor| ShardRecord::Mark {
+            w, lease_v: 0, lease_t: 50, lease_r: 0, last_grant: LastGrant::Delta(vec![]),
+            issued: Vec::new(), home_epoch: 1, fold: [0; 32], time_floor, tenure_from: None,
+        };
+        let placement = ShardPlacement::default().fold_sealed(&with_floor(10, Some(40)), 10)?
+            .fold_sealed(&with_floor(9, Some(30)), 11)?;
+        let bytes = placement.encode()?;
+        assert_eq!(ShardPlacement::try_decode(&bytes)?.mark_time_floor(), Some(40));
+
+        let mut wire = proto::ShardPlacementSnapshot::decode(bytes.as_slice()).unwrap();
+        wire.mark_w = None;
+        assert_eq!(ShardPlacement::try_decode(&wire.encode_to_vec()).unwrap_err().code,
+            crate::errors::INVALID_PLACEMENT_SNAPSHOT);
+        let next = placement.fold_sealed(&with_floor(12, None), 12)?;
+        assert_eq!(ShardPlacement::try_decode(&next.encode()?)?.mark_time_floor(), None);
+        Ok(())
+    }
+
     /// SHARD-v2 R60 §1 F1: a Mark's issued bounds raise each shard's, full or delta, and never lower one, so a release that
     /// lowers a last grant leaves the bound; the bounds survive a root snapshot, and a map no Mark issued anything in writes no byte
     /// of them.
@@ -2336,10 +2356,13 @@ mod tests {
 
         let mut wire = proto::ShardPlacementSnapshot::decode(bytes.as_slice()).unwrap();
         let mut fold = wire.mark_fold.take().unwrap();
-        assert!(ShardPlacement::try_decode(&wire.encode_to_vec()).is_err());
+        assert_eq!(ShardPlacement::try_decode(&wire.encode_to_vec()).unwrap_err().code,
+            crate::errors::INVALID_PLACEMENT_SNAPSHOT);
         for retired in 1..=4 {
             fold[0] = retired;
-            assert!(MarkFoldState::decode(&fold).is_none());
+            wire.mark_fold = Some(fold.clone());
+            assert_eq!(ShardPlacement::try_decode(&wire.encode_to_vec()).unwrap_err().code,
+                crate::errors::INVALID_PLACEMENT_SNAPSHOT);
         }
     }
 
@@ -2350,8 +2373,9 @@ mod tests {
         let prepared = ShardPlacement::default().fold_record(
             &ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(1) }, 1,
         ).unwrap();
-        let placement = prepared.fold_record(&ShardRecord::ScanCovered { places: vec![moving.clone()] }, 2).unwrap()
-            .fold_record(&ShardRecord::Place { places: vec![moving.clone()], shard: ShardId(1), epoch: 1, seat: None }, 3).unwrap();
+        let placement = prepared.fold_record(&ShardRecord::ScanCovered { places: vec![PlaceRange::of_cells(10, 20)] }, 2).unwrap()
+            .fold_record(&ShardRecord::ScanCovered { places: vec![PlaceRange::of_cells(20, 30)] }, 3).unwrap()
+            .fold_record(&ShardRecord::Place { places: vec![moving.clone()], shard: ShardId(1), epoch: 1, seat: None }, 4).unwrap();
         let reopened = ShardPlacement::try_decode(&placement.encode().unwrap()).unwrap();
         assert!(reopened.first_split_incomplete());
         assert!(reopened.first_split_unscanned(&[moving]).unwrap().is_empty());
