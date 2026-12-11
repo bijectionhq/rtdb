@@ -16,6 +16,7 @@ use std::{
 use futures::{Future, StreamExt};
 use rtdb_net::NetStream;
 use crate::admin::grant_roots::{self, GrantRootAdmin};
+use crate::protocol::status::{RefusalEffect, internal_status};
 
 use rtdb_adapter_api::admin_paths;
 use rtdb_wire::admin::v1 as proto;
@@ -83,7 +84,7 @@ impl Service<http::Request<Body>> for RootAdminService {
                             let body = prost::Message::encode_to_vec(&request.into_inner());
                             let reply = grant_roots::dispatch(backend.as_ref(), "rtdb.admin.v1.RegisterGrantRoot", body.into()).await?;
                             let edited = prost::Message::decode(reply.as_slice())
-                                .map_err(|error| Status::internal(error.to_string()))?;
+                                .map_err(|error| internal_status(error.to_string(), RefusalEffect::MayHaveApplied))?;
                             Ok(Response::new(edited))
                         })
                     }
@@ -104,7 +105,7 @@ impl Service<http::Request<Body>> for RootAdminService {
                             let body = prost::Message::encode_to_vec(&request.into_inner());
                             let reply = grant_roots::dispatch(backend.as_ref(), "rtdb.admin.v1.WidenGrantRoot", body.into()).await?;
                             let edited = prost::Message::decode(reply.as_slice())
-                                .map_err(|error| Status::internal(error.to_string()))?;
+                                .map_err(|error| internal_status(error.to_string(), RefusalEffect::MayHaveApplied))?;
                             Ok(Response::new(edited))
                         })
                     }
@@ -125,7 +126,7 @@ impl Service<http::Request<Body>> for RootAdminService {
                             let body = prost::Message::encode_to_vec(&request.into_inner());
                             let reply = grant_roots::dispatch(backend.as_ref(), "rtdb.admin.v1.RemoveGrantRoot", body.into()).await?;
                             let edited = prost::Message::decode(reply.as_slice())
-                                .map_err(|error| Status::internal(error.to_string()))?;
+                                .map_err(|error| internal_status(error.to_string(), RefusalEffect::MayHaveApplied))?;
                             Ok(Response::new(edited))
                         })
                     }

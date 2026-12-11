@@ -156,8 +156,7 @@ fn codec_round_trips_an_indexed_place_set_and_its_residual() {
     assert!(predicate(Some(&missing_column)).is_err());
     let selection = proto::Selection { table: wire.table, filter: wire.filter, ..Default::default() };
     assert!(super::selection(&selection).is_err());
-    let ChangeSelection::Indexed(interest) = super::change_selection(&selection).unwrap() else { panic!("expected indexed selection") };
-    assert_eq!(interest.predicate(), &Predicate { valid: ValidSelect::All, ..selected.clone() });
+    assert!(super::change_selection(&selection).is_err());
     for selector in [
         MembershipSelector::Prefix(vec![Value::Int64(1)]),
         MembershipSelector::Range { lower: None, upper: Some(vec![Value::Int64(3), Value::Utf8("clear".into())]) },
@@ -220,6 +219,9 @@ fn codec_round_trips_a_place_set_union_and_refuses_malformed_selectors() {
     };
     let wire = protobuf(predicate_to_wire(&selected));
     assert_eq!(predicate(Some(&wire)).unwrap(), selected);
+    let selection = proto::Selection { table: wire.table.clone(), filter: wire.filter.clone(), ..Default::default() };
+    let ChangeSelection::Indexed(interest) = super::change_selection(&selection).unwrap() else { panic!("expected indexed selection") };
+    assert_eq!(interest.predicate(), &Predicate { valid: ValidSelect::All, ..selected.clone() });
     for bad in ["empty", "no family", "inner residual", "mixed arms"] {
         let mut malformed = wire.clone();
         let Some(proto::filter::Filter::PlaceSetUnion(union)) = malformed.filter.as_mut().unwrap().filter.as_mut()

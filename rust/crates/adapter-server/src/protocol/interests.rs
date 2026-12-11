@@ -348,7 +348,7 @@ mod tests {
 
     fn table(name: &str) -> TableName {
         typed_wire::selection(&proto::Selection {
-            table: Some(proto::Table { schema: "public".into(), name: name.into() }), ..Default::default()
+            table: Some(proto::Table { schema: "app".into(), name: name.into() }), ..Default::default()
         }).unwrap().table
     }
 
@@ -524,7 +524,7 @@ mod tests {
     fn a_request_reusing_an_interest_id_is_refused() {
         let interest = |id| proto::Interest {
             id,
-            target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(proto::Table { schema: "public".into(), name: "items".into() }), ..Default::default() })),
+            target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(proto::Table { schema: "app".into(), name: "items".into() }), ..Default::default() })),
         };
         assert_eq!(SealedInterests::decode(&[interest(1), interest(2)]).unwrap().admit(ReaderScope::Unrestricted).0.len(), 2);
         assert!(SealedInterests::decode(&[interest(1), interest(1)]).is_err());

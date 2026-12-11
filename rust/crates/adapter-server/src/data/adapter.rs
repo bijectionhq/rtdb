@@ -1041,7 +1041,7 @@ mod tests {
         let unbound = call(None).await;
         assert!(matches!(unbound.admit_every_place(true), Err(Reason::Unauthorized(_))));
         assert!(unbound.admit_every_place(false).is_ok(), "named places need no writer epoch");
-        let every = proto::Selection { table: Some(proto::Table { schema: "public".into(), name: "rows".into() }), ..Default::default() };
+        let every = proto::Selection { table: Some(proto::Table { schema: "app".into(), name: "rows".into() }), ..Default::default() };
         let follows_every_place = |selection: &proto::Selection| typed_wire::selection(selection).unwrap().every_place();
         assert!(follows_every_place(&every));
         assert!(!follows_every_place(&proto::Selection { places: vec![bytes::Bytes::from_static(b"home")], ..every.clone() }));
@@ -1105,10 +1105,10 @@ mod tests {
         }
 
         fn table() -> proto::Table {
-            proto::Table { schema: "public".into(), name: "rows".into() }
+            proto::Table { schema: "app".into(), name: "rows".into() }
         }
 
-        /// Defines the typed table `public.rows` through the writer's own typed submit.
+        /// Defines the typed table `app.rows` through the writer's own typed submit.
         async fn define(writer: &PlacedDatabase) {
             let cancellation = CancellationToken::new();
             let bound = writer.adapter_writer(&cancellation).await.unwrap();
@@ -1130,7 +1130,7 @@ mod tests {
             ReadRequest { database_id: Some(to_wire(TENANT)), ..Default::default() }
         }
 
-        /// A typed read: one count query over `public.rows`.
+        /// A typed read: one count query over `app.rows`.
         fn typed_read() -> ReadRequest {
             let count = proto::Query {
                 predicate: Some(proto::Predicate { table: Some(table()), places: vec![bytes::Bytes::from_static(b"public")], ..Default::default() }),
@@ -1167,7 +1167,7 @@ mod tests {
                 start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
             }]).await.unwrap();
             let epoch = raw.adapter_writer().await.unwrap().epoch;
-            let table = TableName::new("public", "rows").unwrap();
+            let table = TableName::new("app", "rows").unwrap();
             let send = |retry, ops, guard: Option<typed::Guard>| {
                 let raw = Arc::clone(&raw);
                 async move {
@@ -1256,7 +1256,7 @@ mod tests {
                 start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
             }]).await.unwrap();
             let epoch = raw.adapter_writer().await.unwrap().epoch;
-            let table = TableName::new("public", "rows").unwrap();
+            let table = TableName::new("app", "rows").unwrap();
             let send = |retry, ops| {
                 let raw = Arc::clone(&raw);
                 async move {
@@ -1345,8 +1345,8 @@ mod tests {
                     guards, ops, alternative: None, within: None },
                 typed::SubmitSeal::ReceiptOnly, None, ReaderScope::Unrestricted.for_decision(),
             );
-            let table = TableName::new("public", "rows").unwrap();
-            let registry = TableName::new("public", "grants").unwrap();
+            let table = TableName::new("app", "rows").unwrap();
+            let registry = TableName::new("app", "grants").unwrap();
             let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: false, backfill: None };
             send(1, vec![typed::Mutation::Define(TableDef {
                 table: table.clone(),
@@ -1649,7 +1649,7 @@ mod tests {
             assert!(matches!(family_changed.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 }))));
         }
 
-        /// A selection of every place of `public.rows`, which only an interest bound to the writer epoch follows.
+        /// A selection of every place of `app.rows`, which only an interest bound to the writer epoch follows.
         fn every_row() -> rtdb_typed::interest::Selection {
             typed_wire::selection(&proto::Selection { table: Some(table()), ..Default::default() }).unwrap()
         }
@@ -1810,7 +1810,7 @@ mod tests {
         }
 
         /// A typed change page read of `writer`'s database by a feed opened under no writer epoch, whose one interest
-        /// (id 1) follows every place of `public.rows` under its own call bound to the writer epoch `epoch`, held at
+        /// (id 1) follows every place of `app.rows` under its own call bound to the writer epoch `epoch`, held at
         /// `pause` once its page is captured.
         async fn paused_poll(writer: &Arc<PlacedDatabase>, epoch: u64, pause: &Arc<Pause>) -> tokio::task::JoinHandle<Outcome<FeedPage>> {
             let opened = call(None).await.paused_after_capture(Arc::clone(pause));

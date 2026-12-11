@@ -1185,7 +1185,7 @@ impl DataService {
 
 /// The answer to a path this service does not serve.
 fn unimplemented() -> http::Response<Body> {
-    status_from_external(Status::unimplemented("Unknown rtdb.data.v1.Data method"), RefusalEffect::NotApplied).into_http()
+    crate::protocol::status::unsupported_status("rtdb.data.v1.Data", "Unknown rtdb.data.v1.Data method").into_http()
 }
 
 macro_rules! unary {

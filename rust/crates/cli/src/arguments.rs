@@ -214,8 +214,10 @@ mod tests {
 
     #[test]
     fn a_grant_root_action_takes_only_its_own_flags() {
+        let ca_file = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
         let register = parsed("grant-root register", &[
-            "--trust", "/t.pem", "--identity-url", "https://issuer", "--control", "c:1", "--version", "4",
+            "--trust", "/t.pem", "--identity-url", "https://issuer", "--identity-ca", ca_file,
+            "--control", "c:1", "--version", "4",
             "--root", "gateway", "--rule", "/rule.json", "--ceiling", "/ceiling.json",
         ]).unwrap();
         assert_eq!(register.required_number::<u64>("version").unwrap(), 4);

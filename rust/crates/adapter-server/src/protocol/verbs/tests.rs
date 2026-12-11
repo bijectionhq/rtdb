@@ -869,7 +869,7 @@ async fn adapter_control_replies_reject_handoffs_for_another_database_or_epoch()
 
 fn items() -> proto::Table {
     proto::Table {
-        schema: "public".into(),
+        schema: "app".into(),
         name: "items".into(),
     }
 }
@@ -1578,7 +1578,7 @@ async fn a_refused_registration_leaves_the_feed_and_its_other_interests_live() {
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
     register(&commands, 1, at_home());
     assert!(matches!(refusal(next_outcome(&mut replies).await), Reason::InvalidRequest(_)), "a live id");
-    register(&commands, 2, proto::Selection { table: Some(proto::Table { schema: "public".into(), name: "undefined".into() }), ..Default::default() });
+    register(&commands, 2, proto::Selection { table: Some(proto::Table { schema: "app".into(), name: "undefined".into() }), ..Default::default() });
     assert!(matches!(refusal(next_outcome(&mut replies).await), Reason::UnknownTable(_)));
     register(&commands, 3, proto::Selection::default());
     assert!(matches!(refusal(next_outcome(&mut replies).await), Reason::InvalidRequest(_)), "a selection with no table");
@@ -1877,7 +1877,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
     page.through = Some(cut(7));
     let event = |interest, table: &str, event| proto::RowEvent {
         interest,
-        table: Some(proto::Table { schema: "public".into(), name: table.into() }),
+        table: Some(proto::Table { schema: "app".into(), name: table.into() }),
         place: Bytes::from_static(b"public"),
         id: Bytes::from_static(b"a"),
         event: Some(event),
@@ -3298,7 +3298,7 @@ async fn an_unrefused_watch_registration_persists_across_many_events_until_unsub
 #[test]
 fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal() {
     use crate::protocol::SealedChangeResponse;
-    let table = proto::Table { schema: "public".into(), name: "bytes".into() };
+    let table = proto::Table { schema: "app".into(), name: "bytes".into() };
     let request = proto::SealedChangesRequest {
         database_id: to_wire(BOUND),
         after: 1,

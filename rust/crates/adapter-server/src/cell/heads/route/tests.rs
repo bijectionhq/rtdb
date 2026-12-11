@@ -811,7 +811,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     let db = fixture.create("orders", 1).await;
     let db_address = address(db);
     let pool = Pool::new("pool");
-    let store = rtdb_unit_store::memory::writer();
+    let store = rtdb_unit_store::memory::writer_for(db.0);
     fixture.heads.attach_seal_history(SealHistory::new(store.clone(), "domain".into()));
     let archive = Archive::new(store.as_ref(), "domain", db.0);
 
@@ -1884,7 +1884,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
             writer_epoch: parked.version.0, sealed: kept.bytes().unwrap(),
         }).await.unwrap();
     fixture.log.drop_segment(&segment, checkpoint).await.unwrap();
-    let store = rtdb_unit_store::memory::writer();
+    let store = rtdb_unit_store::memory::writer_for(db.0);
     fixture.heads.attach_seal_history(SealHistory::new(store.clone(), "domain".into()));
     let record = evidence_record(&bytes);
     let opening = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap().opening;
@@ -2173,7 +2173,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     let db = fixture.create("orders", 41).await;
     let db_address = address(db);
     let pool = Pool::new("pool");
-    let store = rtdb_unit_store::memory::writer();
+    let store = rtdb_unit_store::memory::writer_for(db.0);
     fixture.heads.attach_seal_history(SealHistory::new(store, "domain".into()));
 
     let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
@@ -2466,7 +2466,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     let db = fixture.create("orders", 42).await;
     let db_address = address(db);
     let pool = Pool::new("pool");
-    let store = rtdb_unit_store::memory::writer();
+    let store = rtdb_unit_store::memory::writer_for(db.0);
     fixture.heads.attach_seal_history(SealHistory::new(store, "domain".into()));
 
     let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
@@ -2556,7 +2556,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     let db = fixture.create("orders", 43).await;
     let db_address = address(db);
     let pool = Pool::new("pool");
-    let store = rtdb_unit_store::memory::writer();
+    let store = rtdb_unit_store::memory::writer_for(db.0);
     fixture.heads.attach_seal_history(SealHistory::new(store.clone(), "domain".into()));
 
     let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
@@ -2769,7 +2769,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     let db = fixture.create("orders", 43).await;
     let db_address = address(db);
     let pool = Pool::new("pool");
-    let store = rtdb_unit_store::memory::writer();
+    let store = rtdb_unit_store::memory::writer_for(db.0);
     fixture.heads.attach_seal_history(SealHistory::new(store.clone(), "domain".into()));
 
     let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })

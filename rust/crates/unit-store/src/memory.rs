@@ -37,7 +37,12 @@ pub const WRITER_LINEAGE: LineageId = LineageId([0x5a; 16]);
 /// A genesis-tagged writer of a fresh memory leaf's units, sealing under a new publication keyring of
 /// [`WRITER_LINEAGE`]: the unit store a test both writes and reads its units through.
 pub fn writer() -> Arc<UnitStore> {
-    publisher(&units(), WRITER_LINEAGE)
+    writer_for(uuid::Uuid::nil())
+}
+
+/// The memory writer for an explicit database's exclusive unit names.
+pub fn writer_for(database: uuid::Uuid) -> Arc<UnitStore> {
+    publisher_for(&units(), WRITER_LINEAGE, database)
 }
 
 /// Publishes the plaintext `bytes` as unit `key` using the caller's pager.
@@ -89,7 +94,11 @@ impl Default for MemoryUnits {
 /// A writer of `units` confined to the fork family `lineage`, sealing under a new publication keyring of it and
 /// tagging its uploads as the genesis writer of the nil database.
 pub fn publisher(units: &UnitStore, lineage: LineageId) -> Arc<UnitStore> {
-    let tag = UploadTag::writer(Arc::new(units.clone()), uuid::Uuid::nil(), WriterEpoch::GENESIS);
+    publisher_for(units, lineage, uuid::Uuid::nil())
+}
+
+fn publisher_for(units: &UnitStore, lineage: LineageId, database: uuid::Uuid) -> Arc<UnitStore> {
+    let tag = UploadTag::writer(Arc::new(units.clone()), database, WriterEpoch::GENESIS);
     units.clone().confined_to(lineage).publication(tag).1
 }
 

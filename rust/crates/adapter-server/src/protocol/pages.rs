@@ -544,7 +544,7 @@ mod tests {
 
     fn selection(name: &str, places: &[&[u8]]) -> rtdb_typed::interest::Selection {
         rtdb_typed::interest::Selection {
-            table: TableName::new("public", name).unwrap(),
+            table: TableName::new("app", name).unwrap(),
             places: places.iter().map(|place| place.to_vec()).collect(),
             families: Default::default(),
             filter: None,
@@ -614,7 +614,7 @@ mod tests {
         assert_eq!(point.id.as_ref(), b"id");
         assert!(matches!(point.event, Some(proto::row_event::Event::Erased(_))));
 
-        let table = TableName::new("public", "items").unwrap();
+        let table = TableName::new("app", "items").unwrap();
         let decoded = typed_wire::changes::from_wire(&page.groups[0], &BTreeMap::new()).unwrap();
         assert_eq!(decoded.events[0].change, HostedChange::ErasedRange {
             table, place: place.to_vec(), id: Vec::new(), end,
@@ -744,7 +744,7 @@ mod tests {
         interests.register(3, selection("items", &[b"home"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
         let marker = rtdb_shard::Marker {
             position: rtdb_shard::EventPosition { at: Version(1), key: [7; 32] },
-            table: TableRef::new("public", "items"),
+            table: TableRef::new("app", "items"),
         };
         let source = Recording(Mutex::default(), Vec::new(), vec![marker]);
         let limits = ChangeLimits { events: 1, ..Default::default() };

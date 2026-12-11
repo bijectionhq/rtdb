@@ -8,6 +8,7 @@ use tonic::Status;
 use rtdb_wire::admin::v1 as proto;
 
 use super::installation::decode_admin_body;
+use crate::protocol::status::{RefusalEffect, internal_status};
 
 const REGISTER: &str = "rtdb.admin.v1.RegisterGrantRoot";
 const REMOVE: &str = "rtdb.admin.v1.RemoveGrantRoot";
@@ -34,7 +35,7 @@ pub async fn read(backend: &dyn GrantRootAdmin, _: proto::ReadGrantRootsRequest)
 }
 
 fn published(roots: &RootSet) -> Result<proto::GrantRootSet, Status> {
-    let encode = |_| Status::internal("A grant root does not encode");
+    let encode = |_| internal_status("A grant root does not encode", RefusalEffect::NotApplied);
     let mut published = Vec::with_capacity(roots.roots().len());
     for (id, root) in roots.roots() {
         published.push(proto::GrantRoot {

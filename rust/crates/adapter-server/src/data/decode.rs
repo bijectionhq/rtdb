@@ -16,6 +16,7 @@ use tonic_prost::{ProstCodec, ProstEncoder};
 
 use crate::protocol::verbs::{directory::MAX_HEADS, fields::{require, require_limit, table}};
 use crate::protocol::interests::SealedInterests;
+use crate::protocol::status::{RefusalEffect, internal_status};
 use rtdb_adapter_api::data::v1 as proto;
 
 pub(crate) fn require_read_request_budget(bytes: usize) -> std::result::Result<(), Status> {
@@ -55,7 +56,7 @@ impl<Request: ReadFrame> Decoder for ReadDecoder<Request> {
 fn decode_read_frame<M: ReadFrame>(frame: impl Buf) -> std::result::Result<M, Status> {
     let bytes = frame.remaining();
     require_read_frame_budget(bytes, M::resume_budget())?;
-    let request = M::decode(frame).map_err(|error| Status::internal(error.to_string()))?;
+    let request = M::decode(frame).map_err(|error| internal_status(error.to_string(), RefusalEffect::NotApplied))?;
     request.check_bytes(bytes)?;
     Ok(request)
 }
