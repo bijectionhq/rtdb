@@ -107,6 +107,7 @@ Cleared `CapacityExceeded.exact_bound` reports the persisted exact mode.
 External tenure accounts draw from the same parent balance as native blocks.
 Their ordered redemption binds the issuer's account, holder, tenure and database incarnation.
 Reclaim fences the tenure before returning its unspent credit.
+If a native charge needs a reclaim, the judge fences external leases before using their unspent credit.
 Reservations already redeemed remain charged through tenure loss, and their release pays the parent.
 The native `Mutation.escrow_tenure` operation uses the usual ordered Submit receipt.
 An issuing principal must clear the declared bound group and name itself as the account issuer.

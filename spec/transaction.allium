@@ -316,6 +316,8 @@ rule CommitTransaction {
 -- Redemption checks the tenure, database incarnation, holder, lease deadline, bound maximum and remaining units at ordering.
 -- A reservation identity can be redeemed once within its account.
 -- Sealing returns only unredeemed units and leaves redeemed reservations charged until release.
+-- A declared Total that cannot borrow for its ordered charge first fences external leases and tries their unredeemed units.
+-- The cleared group's exact available headroom subtracts redeemed reservations along with native spent amounts.
 -- A transition into Exact seals the parent's external leases along with its native leases.
 -- An external tenure operation submits alone through the normal guarded receipt path.
 -- Every successful movement returns its durable ordered receipt, including the unspent units a reclaim returned.

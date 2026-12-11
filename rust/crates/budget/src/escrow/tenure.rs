@@ -73,12 +73,14 @@ struct Account {
 pub struct Accounts(BTreeMap<AccountId, Account>);
 
 impl Accounts {
+    pub fn spent(&self) -> u64 {
+        self.0.values().flat_map(|account| account.charges.values()).filter(|charge| !charge.released)
+            .fold(0u64, |total, charge| total.saturating_add(charge.units))
+    }
+
     pub fn granted(&self) -> u64 {
-        self.0.values().fold(0u64, |total, account| {
-            let leased = account.lease.map_or(0, |lease| lease.remaining);
-            account.charges.values().filter(|charge| !charge.released)
-                .fold(total.saturating_add(leased), |total, charge| total.saturating_add(charge.units))
-        })
+        self.0.values().filter_map(|account| account.lease)
+            .fold(self.spent(), |total, lease| total.saturating_add(lease.remaining))
     }
 
     pub(super) fn seal_all(&mut self) -> u64 {
@@ -302,5 +304,20 @@ mod tests {
         assert!(parent.accounts().conserved());
         assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, Action::Redeem { reservation: [6; 32], units: 1 }), 2),
             Err(Refusal::Fenced));
+    }
+
+    #[test]
+    fn a_native_reclaim_can_spend_revoked_credit_but_cannot_reclaim_a_reservation() {
+        use super::super::bound::{BlockRow, Judged, OnFull, judge};
+        let mut parent = BoundRow::new(10);
+        parent.move_external(ISSUER, INCARNATION, request(1, Action::Issue { holder: HOLDER, units: 8 }), 0).unwrap();
+        parent.move_external(HOLDER, INCARNATION, request(1, Action::Redeem { reservation: [5; 32], units: 2 }), 1).unwrap();
+        let Judged::Borrowed { bound: mut parent, block } =
+            judge(0, BlockRow::default(), 7, 10, 2, Some(&parent), None, OnFull::Refuse)
+            else { panic!("the native charge fits once unspent credit is returned") };
+        assert_eq!((parent.free, block.spent, parent.external.granted()), (1, 7, 2));
+        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, Action::Redeem { reservation: [7; 32], units: 1 }), 2),
+            Err(Refusal::Fenced));
+        assert!(parent.accounts().conserved());
     }
 }

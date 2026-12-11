@@ -520,6 +520,13 @@ pub fn judge(
         let spent = block.spend(delta, max, now).expect("a block lent the spend holds it");
         return Judged::Borrowed { bound: parent, block: spent };
     }
+    if parent.external.has_leases() {
+        parent.seal_external();
+        if parent.lend(owner, &mut block, add, now).is_some() {
+            let spent = block.spend(delta, max, now).expect("a block lent the spend holds it");
+            return Judged::Borrowed { bound: parent, block: spent };
+        }
+    }
     let Some(others) = others else {
         let owners: Vec<_> = parent.owners().filter(|other| *other != owner).collect();
         if owners.is_empty() {

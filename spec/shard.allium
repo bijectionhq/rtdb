@@ -428,10 +428,11 @@ invariant AnEscrowLeaseNeverDecidesCorrectness {
 
 -- SHARD-v2 R59, a bound held in committed rows: the parent row (sys.bounds) holds max, free, debt and every owner's outstanding block; each owner's block row (sys.bound_blocks) holds spent, headroom and a lease.
 -- spent is committed data that changes only through committed spends and refunds and never expires; headroom is leased, and lease expiry returns headroom only.
--- Conservation at every cut: the sum of every block's spent plus headroom, plus free, equals max plus debt.
+-- Conservation at every cut includes native and external accounts: the sum of spent plus headroom, plus free, equals max plus debt.
 -- A spend within live headroom moves headroom into spent at its owner alone; a refund or credit moves spent into headroom and is never refused.
 -- A borrow, refill or reclaim writes the parent row and the block rows in the same commit as the spend: an Xact between the block's owner and the parent's, local where they are one shard.
--- A refusal comes only after every other owner's headroom is folded back at one cut, so it holds exactly when the bounded quantity plus the spend exceeds max.
+-- The first declared-bound refusal folds back every other owner's headroom at one cut.
+-- Later Exact refusals use the parent's settled headroom and hold exactly when the bounded quantity plus the spend exceeds max.
 -- Lowering max sets debt, which folds pay back first; a block lent under a higher max is not spendable until re-lent; spent above max is never refused retroactively.
 -- A spend by a writer the bound is above (R45) never refuses on fit: past the reclaim at one cut it commits, the remainder owed as debt, and every block's lease lapses at that cut so no refunded headroom is spent while the debt stands.
 -- Lease time is the commit's history time, so a lease decision is a pure function of the rows and the commit, judged alike by every replay.
@@ -456,7 +457,9 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- It runs through the client's path: the same commit judge, the same grant, the same Xact record (X1 to X10) and the same receipt key, so a movement whose outcome was lost resolves as any transaction does.
 -- It writes sys.bounds and sys.bound_blocks alone, which no label reads: a client sees it only through ordinary reads of the totals the bounds govern, which it leaves unchanged.
 -- At N = 1 every row it moves lies at Home, and it is a local commit there.
--- A volatile bound (a runtime bound such as U, whose spends are admissions and whose refunds are publishes) is held in the same rows: each movement restates its owner's block at what the owner holds, a reclaim at one cut folds back only lapsed headroom, an owner holding live headroom is asked and gives it back at its next movement, and a refusal comes only once no other owner holds headroom, exact over what every owner stated.
+-- A volatile bound such as U uses the same rows and each owner restates its admitted quantity on movement.
+-- A successful reclaim folds back only lapsed headroom.
+-- A failed multi-holder reclaim closes lending and keeps every other account pending its restatement.
 -- Implemented in rtdb-budget escrow::bound (borrow, restate, reclaim_lapsed, give_back), the typed judge (judge::bounds::system) and the shard writer (writer::system); the shell is system-xact.
 -- SHARD-v2 R59, a refusal means the database reached its bound: a split's giver folds its headroom back to the parent in the handoff (by a system Xact it issues itself, since only an owner gives a spent-in-memory headroom back), so the receiver finds it free; an unplaced fork child folds the blocks of the owners it inherited into home's in its open, before any write is admitted.
 invariant ASystemXactMovesOnlyTheEscrow {
