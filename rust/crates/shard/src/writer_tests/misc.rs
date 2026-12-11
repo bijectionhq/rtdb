@@ -235,3 +235,42 @@ async fn a_receiver_lost_before_any_root_of_it_was_listed_re_adopts_from_its_giv
     assert!(successor_writer.head().live().row_count() == 0 || successor_writer.applied_through() > handoff.place,
         "the successor holds the giver's state through the Place");
 }
+
+/// SHARD-v2 R60 L4, L5, S4, an owner seated on another node (unrun; GUESSED fixtures: a runtime on `node-a` with no peer front,
+/// seat journal or candidates; a split to `node-b` leaves shard 1 seated there, started nowhere in this test, and unrooted; the
+/// replaced keepers leave its database without a quorum): its loss is no longer refused. Home runs the procedure with a transient
+/// successor seat, which re-adopts and lists its root, and hands it back to `node-b` once the `Restored` committed: the succession
+/// raised the shard's epoch and moved its stream, its seat stays `node-b`, and no writer of it runs here.
+#[tokio::test]
+async fn an_owner_seated_on_another_node_is_succeeded_here_and_handed_back_to_its_seat_after_the_restore() {
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    ShardPlane { node: Some("node-a".to_owned()), ..ShardPlane::default() }
+        .start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
+    let handoff = writer.sharded_or_refuse().unwrap().split_to_node(ShardId::HOME, ShardId(1), places, "node-b").await.unwrap();
+    let epoch = writer.sharded().unwrap().home().placement().epoch(ShardId(1)).expect("shard 1 is placed");
+
+    cell.logs.replace_keepers(2_000_000);
+    let successor = Uuid::from_u128(0x5348_4152_4452_3639);
+    let evidence = logkeeper_contract::LossEvidence {
+        keepers: vec![logkeeper_contract::KeeperId(1), logkeeper_contract::KeeperId(2)],
+        statement: bytes::Bytes::from_static(b"terminated by the operator"),
+    };
+    let restored = writer.declare_owners_lost(vec![crate::OwnerLoss { shard: ShardId(1), successor, evidence }]).await
+        .expect("an owner seated on another node is declared lost, never refused unsupported");
+    assert!(restored.cut.is_some(), "the receipt names the cut");
+
+    let sharded = writer.sharded().unwrap();
+    let placement = sharded.home().placement();
+    assert_eq!(placement.epoch(ShardId(1)), Some(epoch + 1), "the successor's authority is the next epoch");
+    assert_eq!(placement.stream_of(ShardId(1)).map(|stream| stream.database()), Some(successor), "and its database");
+    assert_eq!(placement.seat_of(ShardId(1)), Some("node-b"), "the seat that starts the successor is unchanged");
+    assert!(sharded.writer(ShardId(1)).is_none(), "the transient successor seat was handed back to node-b");
+    assert!(sharded.roots().iter().any(|root| root.shard == ShardId(1) && root.frontier > handoff.place),
+        "node-b starts the successor from the root listed above its Place");
+    assert!(sharded.home().declared_losses().is_empty(), "the loss ended with its Restored");
+}

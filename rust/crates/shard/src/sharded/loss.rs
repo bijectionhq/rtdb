@@ -28,6 +28,9 @@
 //!    is never abandoned after its `Place` ([`Sharded::complete_lost_merge`]).
 //! 7. **L6, restore.** `Restored{cap: t(C), position: C}` with its `RestoreCause` naming every lost owner; the losses end and
 //!    *Restoring* with them.
+//! 8. **S4, an owner seated on another node.** Its successor takes part in the procedure through a transient seat here, opened as
+//!    every successor is, and is handed back to its seat once the `Restored` committed: the seat's node starts it from its listed
+//!    root under the successor's (database, epoch), the only authority home credits ([`Sharded::release_to_seats`], L5).
 //!
 //! A step that fails leaves the declaration standing and home *Restoring*: a repeat of the declaration, or a restore to a time,
 //! joins the procedure and finishes it (L7). At N = 1 no home runs, and nothing here exists.
@@ -72,9 +75,6 @@ pub struct OwnerLoss {
     pub successor: uuid::Uuid,
     pub evidence: logkeeper_contract::LossEvidence,
 }
-
-/// The refusal of a loss path this build does not take yet, before any effect.
-fn unsupported(message: &str) -> Anomaly { Anomaly::from_code(rtdb_writer::errors::RESTORE_UNSUPPORTED_SHARDED, message.to_owned()) }
 
 impl Sharded {
     /// The durable state `shard`'s successor continues: the newest root of it that home's durable root of roots lists. An owner's
@@ -121,9 +121,6 @@ impl Sharded {
             }
             let lost = placement.stream_of(loss.shard).map(|stream| stream.database())
                 .ok_or_else(|| Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "Only an owner writing a database of its own is declared lost"))?;
-            if self.runs_elsewhere(&placement, loss.shard) {
-                return Err(unsupported("An owner seated on another node is declared lost by a successor seat there, which is not supported yet"));
-            }
             let durable = self.durable_state(&home_head, loss.shard).await?;
             let bound = self.loss_bound(loss.shard, durable.frontier())?;
             planned.push((loss.clone(), lost, bound));
@@ -236,7 +233,29 @@ impl Sharded {
         };
         let restored = self.commit_restore(context, cut, cap, &home_root, &heads, causes, &above).await?;
         self.home.end_losses();
+        self.release_to_seats(&lost);
         Ok(restored)
+    }
+
+    /// Hands each successor of `lost` seated on another node back to its seat once the `Restored` committed (R60 L4, L5, S4).
+    ///
+    /// The procedure is home's, and its successor seat for an owner seated elsewhere is a transient one here: home took the successor's
+    /// database over and opened it through the writer path a failover opens a shard's own database with, so the successor took part
+    /// in the restore and its root, listed in the root of roots, holds the `Restored`. The successor's authority is (database, epoch):
+    /// the succession moved the shard's stream to the successor's database under epoch `e + 1`, so the lost seat, whose database is
+    /// sealed `End{Lost}` and whose epoch `e` home's grants and root publications refuse as stale, is never credited. Its node's seat,
+    /// which the succession left in place, starts the successor from its listed root under the new epoch ([`crate::start_seated`]),
+    /// taking the database over from this transient seat, which serves nothing more here.
+    fn release_to_seats(&mut self, lost: &BTreeSet<ShardId>) {
+        let placement = self.home.placement();
+        let seated: Vec<ShardId> = lost.iter().copied().filter(|shard| self.runs_elsewhere(&placement, *shard)).collect();
+        for shard in seated {
+            self.writers.remove(&shard);
+            self.own_ports.remove(&shard);
+            self.trimmed.remove(&shard);
+            self.gates().remove(&shard);
+        }
+        self.serve_seated_elsewhere();
     }
 
     /// Completes the merge of `shard`, a giver lost between its merge's `Place` and its `Adopted`, through its successor, whose

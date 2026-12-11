@@ -4669,6 +4669,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_an_owner_seated_elsewhere_is_succeeded_through_a_transient_seat_and_handed_back(self):
+        """SHARD-v2 R60 L4, L5, S4: a remote owner's loss runs at home; its successor returns to its seat after the Restored."""
+        shell = "owner-loss-l8"
+        handed = "an owner seated on another node is succeeded through a transient seat here and handed back to its seat only once the Restored committed (SHARD-v2 R60 L4, S4)"
+        for law, original, replacement in (
+            (handed, "        self.release_to_seats(&lost);\n        Ok(restored)", "        Ok(restored)"),
+            # Handed back before the Restored: the seat would open a successor the restore never capped.
+            (handed, "        let restored = self.commit_restore(context, cut, cap, &home_root, &heads, causes, &above).await?;\n        self.home.end_losses();\n        self.release_to_seats(&lost);",
+             "        self.release_to_seats(&lost);\n        let restored = self.commit_restore(context, cut, cap, &home_root, &heads, causes, &above).await?;\n        self.home.end_losses();"),
+            ("a released successor leaves this process whole: writer, port, trim and gate, so its seat's start is the only writer of it (SHARD-v2 R60 L4, L5)",
+             "            self.writers.remove(&shard);\n            self.own_ports.remove(&shard);\n            self.trimmed.remove(&shard);\n            self.gates().remove(&shard);\n        }\n        self.serve_seated_elsewhere();",
+             "            self.own_ports.remove(&shard);\n            self.trimmed.remove(&shard);\n            self.gates().remove(&shard);\n        }\n        self.serve_seated_elsewhere();"),
+            ("a successor's authority is (database, epoch): home answers a shard's ask only at the epoch placement holds for it, so a lost seat at e is never credited (SHARD-v2 R60 L5)",
+             "meta.shard_placement().epoch(shard) == Some(epoch)", "meta.shard_placement().epoch(shard) >= Some(epoch)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_declared_loss_pauses_and_its_succession_undoes_by_cut(self):
         # SHARD-v2 R60 L1, L2, L3, R1: the records of a declared loss of an owner while home survives.
         shell = "shard-loss"
