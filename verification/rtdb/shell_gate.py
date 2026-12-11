@@ -17658,7 +17658,11 @@ class ShellTests(unittest.TestCase):
             ("a local conflict receipt follows the durable redemption append after a first-grant lookup",
              "self.writes().append_group(writer, records).await?;", "let _ = records;"),
             ("a local conflict receipt follows the durable redemption append after a first-grant lookup",
-             "if let Some(grant) = placement.reservation_redemption(deciding)", "if let Some(grant) = None::<ReservationRedemption>"),
+             "match placement.redemption_state(deciding, conflict.principal()) {", "match RedemptionState::Fresh {"),
+            ("a single-log redemption is judged by the one rule home shares: the same attempt of the same caller replays its original grant and any other caller is refused (SHARD-v2 R40)",
+             "RedemptionState::Replay(receipt) => return Ok(receipt.grant(basis.database_id())),", "RedemptionState::Replay(_) => {}"),
+            ("a single-log redemption is judged by the one rule home shares: the same attempt of the same caller replays its original grant and any other caller is refused (SHARD-v2 R40)",
+             "RedemptionState::Refused => return Err(Anomaly::from_code(", "RedemptionState::Refused => return Ok(receipt.grant(basis.database_id())), RedemptionState::Fresh => return Err(Anomaly::from_code("),
             ("a local ordering snapshot is kept when its book or redemptions are present even without placement",
              "&& self.reservation_redemptions.is_empty()", ""),
             ("a ticket must carry the authority issued lapse",
@@ -17686,6 +17690,11 @@ class ShellTests(unittest.TestCase):
              "if let Some(granted) = self.reservation_redemptions.get(&conflict)", "if let Some(granted) = None::<&ReservationRedemption>"),
             ("a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens",
              "for entry in snapshot.reservation_redemptions", "for entry in Vec::<proto::ReservationRedemptionEntry>::new()"),
+            ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", "if receipt.principal == Some(principal) =>", "if true =>"),
+            ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", "Some(_) => RedemptionState::Refused,", "Some(_) => RedemptionState::Fresh,"),
+            ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", "None => RedemptionState::Fresh,", "None => RedemptionState::Refused,"),
+            ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", "Ticket::new(database, self.sequence, lapse)", "Ticket::new(database, 0, lapse)"),
+            ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", "lease_micros: *lease_micros, principal: Some(*principal) };", "lease_micros: *lease_micros, principal: None };"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -17693,12 +17702,17 @@ class ShellTests(unittest.TestCase):
         shell = "reservation-order"
         for law, original, mutants in (
             ("a deciding conflict is consumed under home's lock before anything is recorded, so a ticket redeems once across concurrent requests and failover (SHARD-v2 R40, V9′)",
-             "if state.meta.shard_placement().reservation_redemption(id).is_some() || !state.reservations.redeeming.insert(id) {",
-             ("if state.meta.shard_placement().reservation_redemption(id).is_some() {",
-              "if !state.reservations.redeeming.insert(id) {",
-              "if false {")),
+             "if !state.reservations.redeeming.insert(id) {",
+             ("if false {",)),
             ("a deciding conflict is consumed under home's lock before anything is recorded, so a ticket redeems once across concurrent requests and failover (SHARD-v2 R40, V9′)",
-             "return Err(already_redeemed());", ("{}",)),
+             "if !state.reservations.redeeming.insert(id) {\n                            return Err(already_redeemed());", ("if !state.reservations.redeeming.insert(id) {\n                            {}",)),
+            ("a redemption is judged by the one rule the single-log writer shares: the same attempt of the same caller replays its original grant, live, settled or lapsed, and any other caller is refused, before any limit or lease (SHARD-v2 R40)",
+             "match state.meta.shard_placement().redemption_state(id, caller) {", ("match RedemptionState::Fresh {",)),
+            ("a redemption is judged by the one rule the single-log writer shares: the same attempt of the same caller replays its original grant, live, settled or lapsed, and any other caller is refused, before any limit or lease (SHARD-v2 R40)",
+             "RedemptionState::Replay(receipt) => return Ok(receipt.grant(cut.basis.database_id())),", ("RedemptionState::Replay(_) => {}",)),
+            ("a redemption is judged by the one rule the single-log writer shares: the same attempt of the same caller replays its original grant, live, settled or lapsed, and any other caller is refused, before any limit or lease (SHARD-v2 R40)",
+             "RedemptionState::Refused => return Err(already_redeemed()),", ("RedemptionState::Refused => {}",)),
+
             ("a redemption is one Redeemed record that grants the turn and consumes the identity together (SHARD-v2 R40)",
              "Some(id) => ReservationEvent::Redeemed {",
              ("Some(id) if false => ReservationEvent::Redeemed {",)),

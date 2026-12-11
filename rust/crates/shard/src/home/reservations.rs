@@ -29,7 +29,8 @@
 //! **Redemption (single use).** A hosted caller's guard conflict is redeemed for its turn once ([`Home::redeem_conflict`]): the
 //! turn and the consumption of the conflict's identity are one [`ReservationEvent::Redeemed`] of home's log, so across concurrent
 //! requests exactly one wins (the identity is claimed under home's lock before anything is recorded) and across a failover the
-//! placement map replays the consumption, which a second redemption is refused against ([`rtdb_tx::errors::RESERVATION_REDEEMED`]).
+//! placement map replays the consumption: the same attempt of the same caller gets the original grant again (a lost reply, even once
+//! the turn settled or lapsed), and any other caller is refused against ([`rtdb_tx::errors::RESERVATION_REDEEMED`]).
 //! Locally, over the remote `Reserve` verb (which carries the identity) and through the writer's turn authority it is one path.
 //!
 //! **Settlement and lapse.** An attempt's turn ends when its decision settles ([`Home::finish_turn`]) or when it lapses; either
@@ -41,7 +42,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_fold_persisted::history::{LiveReservation, ShardPlacement};
+use rtdb_fold_persisted::history::{LiveReservation, RedemptionState, ShardPlacement};
 use rtdb_format::log_record::{Record, shard::{ReservationEvent, ShardRecord}};
 use rtdb_index::section::IndexDelta;
 use rtdb_typed::{
@@ -153,8 +154,11 @@ impl Home {
     /// **Redemption (SHARD-v2 R40).** A conflict that carries its deciding identity ([`AfterConflict::deciding`]) is a hosted
     /// redemption: its turn is recorded as one [`ReservationEvent::Redeemed`], which consumes the identity and grants the turn
     /// in the same record of home's log, so the identity is single use across concurrent requests (the first to take home's lock
-    /// wins, every other is refused [`rtdb_tx::errors::RESERVATION_REDEEMED`]) and across a failover (the placement map replays
-    /// the consumption, V9′). Home revalidates the retained conflict (its database, incarnation, one guard footprint) and
+    /// wins, every other is refused [`rtdb_tx::errors::RESERVATION_REDEEMED`] while its record is in flight) and across a failover
+    /// (the placement map replays the consumption, V9′). Once the record is durable the same attempt of the same caller, whose
+    /// reply was lost, gets the original grant again, whether its turn is live, settled or lapsed (a fresh grant is never issued:
+    /// the ticket is judged on its own, a settled attempt replays its receipt and a lapsed one ends `Expired`); any other caller is
+    /// refused. The single-log writer judges it by the same [`ShardPlacement::redemption_state`]. Home revalidates the retained conflict (its database, incarnation, one guard footprint) and
     /// charges the turn against its own limits before it records anything. A refused or failed redemption that left no record
     /// consumes nothing.
     pub async fn reserve(
@@ -169,12 +173,28 @@ impl Home {
             Err(_) => None,
         };
         let redeeming = conflict.deciding();
+        let caller = conflict.principal();
         let mut committed = self.globals_committed.subscribe();
         let mut conflict = Some(conflict);
         let (lapsed, granted, principal): (Vec<u64>, std::result::Result<Grant, Refusal>, Option<Digest>) = loop {
             {
                 let mut guard = self.lock();
                 let state = &mut *guard;
+                if let Some(id) = redeeming {
+                    // Under home's lock, before any limit or lease: a redemption is judged against the durable book once, in the
+                    // order the lock is taken in. The same attempt of the same caller replays its original grant, live, settled or
+                    // lapsed (a lost reply); any other caller is refused. Both are the single-log writer's rule.
+                    let cut = state.meta.head();
+                    let incarnation = state.meta.incarnation_at(cut.basis.position());
+                    if state.meta.incarnation_at(id.predecessor) != incarnation {
+                        return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket));
+                    }
+                    match state.meta.shard_placement().redemption_state(id, caller) {
+                        RedemptionState::Replay(receipt) => return Ok(receipt.grant(cut.basis.database_id())),
+                        RedemptionState::Refused => return Err(already_redeemed()),
+                        RedemptionState::Fresh => {}
+                    }
+                }
                 let Some(limits) = state.reservations.limits else {
                     return Err(rtdb_tx::transact::reservation_refused(Refusal::Disabled));
                 };
@@ -184,11 +204,8 @@ impl Home {
                     let database = cut.basis.database_id();
                     let incarnation = state.meta.incarnation_at(cut.basis.position());
                     if let Some(id) = redeeming {
-                        // Under home's lock: the consumption is decided here, once, in the order the lock is taken in.
-                        if state.meta.incarnation_at(id.predecessor) != incarnation {
-                            return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket));
-                        }
-                        if state.meta.shard_placement().reservation_redemption(id).is_some() || !state.reservations.redeeming.insert(id) {
+                        // A record in flight (or landed unanswered) consumed the identity in memory: its replay waits for the record.
+                        if !state.reservations.redeeming.insert(id) {
                             return Err(already_redeemed());
                         }
                     }

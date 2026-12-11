@@ -93,6 +93,8 @@ message ReservationRedemptionEntry {
   optional uint64 sequence = 3;
   optional sint64 lapse = 4;
   optional uint64 lease_micros = 5;
+  // The principal the grant went to: the same attempt of the same principal replays it (additive).
+  optional bytes principal = 6;
 }
 
 // SHARD-v2 §5.1, R56: one row of the anchor table, `a(unit)`, at the shard that owns its cell. Units are named only by digest

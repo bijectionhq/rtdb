@@ -146,8 +146,10 @@ async fn a_staged_publish_takes_its_turn_and_settles_it_with_its_receipt() {
     let conflict = |principal: u8, attempt: u8| AfterConflict::new(*DATABASE.as_bytes(), [principal; 32], 0, Ok(vec![Footprint::Predicate(predicate.clone())]))
         .redeeming(ConflictId { predecessor: 0, attempt: [attempt; 32] });
     let holder = turns.redeem_conflict(conflict(3, 7), class, Timestamp(i64::MAX)).await.expect("home redeems the deciding conflict");
-    assert_eq!(turns.redeem_conflict(conflict(3, 7), class, Timestamp(i64::MAX)).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_REDEEMED,
-        "a ticket is single use");
+    assert_eq!(turns.redeem_conflict(conflict(3, 7), class, Timestamp(i64::MAX)).await.unwrap().ticket.sequence(), holder.ticket.sequence(),
+        "a lost reply replays the original grant, not a second turn");
+    assert_eq!(turns.redeem_conflict(conflict(4, 7), class, Timestamp(i64::MAX)).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_REDEEMED,
+        "a ticket is single use: another caller of the identity is refused");
     let stranger = turns.redeem_conflict(conflict(9, 8), class, Timestamp(i64::MAX)).await.unwrap();
 
     let refused = writer.publish_publication_ordered(

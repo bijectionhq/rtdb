@@ -109,6 +109,8 @@ impl super::WriterCore {
     ) -> Result<Grant> {
         use rtdb_format::log_record::{Record, shard::{ReservationEvent, ShardRecord}};
         use rtdb_typed::reservation::{Footprint, LiveCharge};
+        use rtdb_fold_persisted::history::RedemptionState;
+        use rtdb_value::error::Anomaly;
 
         self.refresh_for_write().await?;
         self.write_view().require_adapter_epoch(epoch)?;
@@ -125,9 +127,10 @@ impl super::WriterCore {
             return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket));
         }
         let placement = head.meta.shard_placement();
-        if let Some(grant) = placement.reservation_redemption(deciding) {
-            let lapse = Timestamp(grant.lapse);
-            return Ok(Grant { ticket: Ticket::new(basis.database_id(), grant.sequence, lapse), lapse, count: 1, lease_micros: grant.lease_micros });
+        match placement.redemption_state(deciding, conflict.principal()) {
+            RedemptionState::Replay(receipt) => return Ok(receipt.grant(basis.database_id())),
+            RedemptionState::Refused => return Err(Anomaly::from_code(rtdb_tx::errors::RESERVATION_REDEEMED, "The deciding conflict was redeemed already for another caller")),
+            RedemptionState::Fresh => {}
         }
 
         let limits = self.options.reservation_limits.ok_or_else(|| rtdb_tx::transact::reservation_refused(Refusal::Disabled))?;

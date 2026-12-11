@@ -207,7 +207,7 @@
   "rtdb.fold.ShardPlacementSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "ShardPlacement",
-   "schema_id": "proto:a1d353dc91fc3ba9b5fbbd84229e4df4945a54270a4f02908394544a4be24c69",
+   "schema_id": "proto:10133c72280ee066de24c5d47c78c31aa69ac7fbbb45421854e592867da1233c",
    "ancestors": [
     "expr:PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID",
     "expr:PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID"
@@ -4380,6 +4380,7 @@
    "rtdb.fold.ReservationRedemptionEntry.lapse=4",
    "rtdb.fold.ReservationRedemptionEntry.lease_micros=5",
    "rtdb.fold.ReservationRedemptionEntry.predecessor=1",
+   "rtdb.fold.ReservationRedemptionEntry.principal=6",
    "rtdb.fold.ReservationRedemptionEntry.sequence=3",
    "rtdb.fold.RestoreEntry.at=3",
    "rtdb.fold.RestoreEntry.cap=2",

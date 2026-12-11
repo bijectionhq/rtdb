@@ -18,7 +18,7 @@ use rtdb_history::{Register, Section};
 use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::Place, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::{proto, schemas::{PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID, PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME}};
+use crate::{proto, schemas::{PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID, PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME, UNNAMED_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID}};
 use super::unit_scope::{AnchorChange, CarriedScopes, Erasing, ScopedGrantEntry, UnitAnchor, UnitScopes};
 
 /// The refusal of a `Place` record that the placement map cannot fold: an empty cell range, `Home` given to a shard
@@ -304,6 +304,33 @@ pub struct ReservationRedemption {
     pub sequence: u64,
     pub lapse: i64,
     pub lease_micros: u64,
+    /// The principal the grant was issued to; `None` for a receipt that predates the field, which is never replayed.
+    #[serde(default)]
+    pub principal: Option<[u8; 32]>,
+}
+
+impl ReservationRedemption {
+    /// The original grant this receipt records, as the redeemer's reply: the ticket, never a fresh turn. A turn that has since
+    /// settled or lapsed is not reopened, because the ticket is judged on its own (a settled attempt replays its receipt, a
+    /// lapsed one ends `Expired`).
+    pub fn grant(&self, database: [u8; 16]) -> rtdb_typed::reservation::Grant {
+        let lapse = Timestamp(self.lapse);
+        rtdb_typed::reservation::Grant {
+            ticket: rtdb_typed::reservation::Ticket::new(database, self.sequence, lapse), lapse, count: 1, lease_micros: self.lease_micros,
+        }
+    }
+}
+
+/// What the durable book says of a redeeming conflict identity (SHARD-v2 R40).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RedemptionState {
+    /// The identity was never redeemed: a first grant may be recorded.
+    Fresh,
+    /// The same attempt of the same principal redeems again, its reply having been lost: the original grant, whether its turn is
+    /// live, settled or lapsed.
+    Replay(ReservationRedemption),
+    /// The identity was redeemed for another principal (or by a receipt that cannot say): refused `reservation-redeemed`.
+    Refused,
 }
 
 /// V7: home grants no version above `through_version` and no system time above `through_micros` to a shard that writes
@@ -586,7 +613,7 @@ impl ShardPlacement {
                 use rtdb_typed::reservation::{ConflictId, Footprint, MAX_FOOTPRINT_BYTES};
 
                 let conflict = ConflictId { predecessor: *predecessor, attempt: *attempt };
-                let receipt = ReservationRedemption { sequence, lapse: *lapse, lease_micros: *lease_micros };
+                let receipt = ReservationRedemption { sequence, lapse: *lapse, lease_micros: *lease_micros, principal: Some(*principal) };
                 if let Some(granted) = self.reservation_redemptions.get(&conflict) {
                     return if *granted == receipt { Ok(()) } else {
                         Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "A conflict can fund only its first reservation"))
@@ -612,6 +639,16 @@ impl ShardPlacement {
 
     /// The live turns of home's reservation book, in sequence order: what a home that takes over rebuilds it from.
     pub fn reservations(&self) -> impl Iterator<Item = (u64, &LiveReservation)> { self.reservations.iter().map(|(&sequence, turn)| (sequence, turn)) }
+
+    /// Judges a redemption of `conflict` by `principal` against the durable book. The one rule of the single-log writer and of
+    /// home: the same attempt replays its original grant, any other caller is refused.
+    pub fn redemption_state(&self, conflict: rtdb_typed::reservation::ConflictId, principal: [u8; 32]) -> RedemptionState {
+        match self.reservation_redemptions.get(&conflict) {
+            None => RedemptionState::Fresh,
+            Some(receipt) if receipt.principal == Some(principal) => RedemptionState::Replay(*receipt),
+            Some(_) => RedemptionState::Refused,
+        }
+    }
 
     /// The original grant of a conflict, even if its turn has finished or lapsed.
     pub fn reservation_redemption(&self, conflict: rtdb_typed::reservation::ConflictId) -> Option<ReservationRedemption> {
@@ -1062,6 +1099,8 @@ impl Schema for ShardPlacement {
     const ANCESTORS: &'static [Ancestor<Self>] = &[
         Ancestor { id: PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID, decode_and_upgrade: Self::decode_prefixes },
         Ancestor { id: PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode },
+        // A receipt that names no principal is never replayed to anyone, only refused (SHARD-v2 R40).
+        Ancestor { id: UNNAMED_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode },
     ];
 
     fn encode(&self) -> Result<Vec<u8>> {
@@ -1120,7 +1159,7 @@ impl Schema for ShardPlacement {
             }).collect(),
             reservation_redemptions: self.reservation_redemptions.iter().map(|(conflict, receipt)| proto::ReservationRedemptionEntry {
                 predecessor: Some(conflict.predecessor), attempt: Some(conflict.attempt.to_vec()), sequence: Some(receipt.sequence),
-                lapse: Some(receipt.lapse), lease_micros: Some(receipt.lease_micros),
+                lapse: Some(receipt.lapse), lease_micros: Some(receipt.lease_micros), principal: receipt.principal.map(|principal| principal.to_vec()),
             }).collect(),
         }.encode_to_vec())
     }
@@ -1248,6 +1287,7 @@ impl ShardPlacement {
                 sequence: entry.sequence.filter(|sequence| *sequence > 0).ok_or_else(|| field("a redemption's sequence above 0"))?,
                 lapse: entry.lapse.ok_or_else(|| field("a redemption's lapse"))?,
                 lease_micros: entry.lease_micros.filter(|lease| *lease > 0).ok_or_else(|| field("a redemption's positive lease"))?,
+                principal: entry.principal.map(|bytes| bytes.try_into().map_err(|_| field("a 32-byte redemption principal"))).transpose()?,
             };
             if !redeemed_turns.insert(receipt.sequence) || reservation_redemptions.insert(conflict, receipt).is_some() {
                 return Err(invalid_snapshot("A conflict and its turn can be redeemed only once"));
@@ -2313,8 +2353,12 @@ mod tests {
         for event in [ReservationEvent::Ended, ReservationEvent::Lapsed] {
             let ended = held.fold_record(&ShardRecord::Reservation { sequence: 3, event }, 14).unwrap();
             let reopened = ShardPlacement::try_decode(&ended.encode().unwrap()).unwrap();
-            assert_eq!(reopened.reservation_redemption(conflict), Some(ReservationRedemption { sequence: 3, lapse: 900, lease_micros: 300 }));
+            assert_eq!(reopened.reservation_redemption(conflict), Some(ReservationRedemption { sequence: 3, lapse: 900, lease_micros: 300, principal: Some([1; 32]) }));
             assert!(reopened.reservation_charges(Timestamp(899)).next().is_none());
+            let receipt = ReservationRedemption { sequence: 3, lapse: 900, lease_micros: 300, principal: Some([1; 32]) };
+            assert_eq!(reopened.redemption_state(conflict, [1; 32]), RedemptionState::Replay(receipt), "the same caller replays, ended or lapsed");
+            assert_eq!(reopened.redemption_state(conflict, [2; 32]), RedemptionState::Refused, "another caller is refused");
+            assert_eq!(reopened.redemption_state(ConflictId { predecessor: 8, attempt: [5; 32] }, [1; 32]), RedemptionState::Fresh);
             assert_eq!(reopened.fold_record(&reserve(3), 15).unwrap().reservations().count(), 0);
             assert!(reopened.fold_record(&reserve(4), 15).is_err());
         }

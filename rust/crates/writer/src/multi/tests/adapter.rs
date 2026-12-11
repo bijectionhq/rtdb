@@ -1177,6 +1177,12 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
     let repeated = writer.redeem_local_conflict(epoch, conflict_at(4), ClassToken([9; 32]), deadline).await.unwrap();
     assert_eq!(issued.ticket, repeated.ticket);
     assert_eq!((issued.count, issued.lease_micros), (repeated.count, repeated.lease_micros));
+    let foreign = |attempt| AfterConflict::admitted(DecidingConflict {
+        database: basis.database_id(), principal: [7; 32], scope: [1; 32],
+        incarnation, position: basis.position(), attempt: [attempt; 32], guard: 0,
+    }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
+    let refused = writer.redeem_local_conflict(epoch, foreign(4), class, deadline).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_REDEEMED, "another caller of the identity is refused, as at home");
     let before = writer.head().cut();
     let full = writer.redeem_local_conflict(epoch, conflict_at(6), class, deadline).await.unwrap_err();
     assert_eq!(full.code, rtdb_value::error::Anomaly::capacity_exceeded().code);
@@ -1200,6 +1206,10 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
     let replayed = writer.apply_transaction(&own).await.unwrap();
     assert!(replayed.replayed);
     assert_eq!(replayed.basis, settled.basis);
+    // A lost reply after the turn settled and lapsed replays the original grant, never a fresh turn (as at home).
+    let again = writer.redeem_local_conflict(epoch, conflict_at(4), class, deadline).await.unwrap();
+    assert_eq!(again.ticket, issued.ticket);
+    assert_eq!(writer.head().meta.shard_placement().reservations().count(), 0, "the replay reopens no turn");
 }
 
 #[tokio::test]
