@@ -207,6 +207,14 @@ impl HeadAccess {
 
     pub fn cell(&self) -> &str { self.cell.as_str() }
 
+    pub async fn swap_fence_lineage(
+        &self, namespace: rtdb_typed::fence::FenceNamespace, proposal: &crate::fences::FenceLineageProposal,
+        units: &rtdb_unit_store::unit_store::UnitStore,
+    ) -> Result<crate::fences::FenceLineageSwap> {
+        crate::fences::FenceLineages::new(self.registers.shared().objects().clone(), self.cell.clone())
+            .swap(namespace, proposal, crate::fences::FenceSwapAuthority::Installation(units)).await
+    }
+
     pub async fn fence_enrollments(
         &self, namespace: rtdb_typed::fence::FenceNamespace, after: Option<crate::fences::FenceEnrollment>, limit: usize,
     ) -> Result<Vec<crate::fences::FenceEnrollmentStatus>> {

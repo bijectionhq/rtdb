@@ -169,6 +169,23 @@ pub struct BoundHeads {
 }
 
 impl BoundHeads {
+    pub(crate) async fn fence_ledger_name(&self, ledger: DatabaseId) -> Reply<String> {
+        self.heads.access.binding(ledger.uuid(), self.principal.user_id(), |name| {
+            name.is_some_and(|name| self.principal.authorize_right(name, Right::Write).is_ok())
+        }).await.map_err(|error| refusal(&error))?
+            .map_err(|error| match error {
+                BindingRefusal::Gone(gone) => super::name_gone(gone),
+                BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
+            })?.name.ok_or(Reason::Forbidden(Empty {}))
+    }
+
+    pub(crate) async fn swap_fence_lineage(
+        &self, proposal: &rtdb_cell::fences::FenceLineageProposal, units: &rtdb_unit_store::unit_store::UnitStore,
+    ) -> Result<rtdb_cell::fences::FenceLineageSwap> {
+        let namespace = rtdb_typed::fence::FenceNamespace(crate::data::adapter::submit_principal(&self.principal));
+        self.heads.access.swap_fence_lineage(namespace, proposal, units).await
+    }
+
     pub(crate) async fn fence_enrollments(
         &self, after: Option<rtdb_cell::fences::FenceEnrollment>, limit: usize,
     ) -> Result<Vec<rtdb_cell::fences::FenceEnrollmentStatus>> {

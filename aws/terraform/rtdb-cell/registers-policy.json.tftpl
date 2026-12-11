@@ -19,7 +19,9 @@
     {"Sid": "ControlCellAdminWrite", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/cell/${cell}/cell-admin/*"])}},
     {"Sid": "ControlRegistersBucketProfile", "Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"], "Resource": ${jsonencode([registers])}},
     {"Sid": "ReadPoolDomain", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/*/pool-create/rtdb-cell/pool-domain/domain"])}},
-    {"Sid": "BindPoolDomain", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/*/pool-create/rtdb-cell/pool-domain/domain"])}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}}
+    {"Sid": "BindPoolDomain", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/*/pool-create/rtdb-cell/pool-domain/domain"])}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}},
+    {"Sid": "ControlFenceLineage", "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/cell/${cell}/cell-mutable/rtdb-cell/fence-lineage/*"])}},
+    {"Sid": "ControlFenceInstallationRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/cell/${cell}/cell-mutable/rtdb-cell/fence-installation/*"])}}
   ],
   "control_break_glass": [
     {"Sid": "BreakGlassDomainRebind", "Effect": "Allow", "Action": ["s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/*/pool-create/rtdb-cell/pool-domain/domain"])}}

@@ -132,7 +132,7 @@ impl AdmittedRoutes for DataService {
         match path {
             data_paths::SUBMIT | data_paths::ADMIT_PUBLICATION_PART | data_paths::PUBLISH | data_paths::PUBLISH_PAGES | data_paths::ABANDON
             | data_paths::CHANGES | data_paths::ERASE_STATUS | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
-            | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX => Some(Route::Writer),
+            | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE => Some(Route::Writer),
             data_paths::READ | data_paths::PLACE_CENSUS | data_paths::READ_FENCES => Some(Route::Read),
             data_paths::SEALED_CHANGES | data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
@@ -1316,6 +1316,7 @@ impl Service<http::Request<Body>> for DataService {
             data_paths::READ_INDEX => unary!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
             data_paths::READ_FENCES => unary!(service, request, read_fences, proto::ReadFencesRequest, proto::FencePage),
             data_paths::LIST_FENCE_ENROLLMENTS => unary!(service, request, list_fence_enrollments, proto::ListFenceEnrollmentsRequest, proto::ListFenceEnrollmentsReply),
+            data_paths::SWAP_FENCE_LINEAGE => unary!(service, request, swap_fence_lineage, proto::SwapFenceLineageRequest, proto::SwapFenceLineageReply),
             data_paths::PLACE_CENSUS => unary!(service, request, place_census, proto::PlaceCensusRequest, proto::PlaceCensusReply),
             data_paths::SEALED_READ => {
                 unary!(service, request, sealed_read, proto::SealedReadRequest, proto::SealedReadReply, ReadCodec::default())

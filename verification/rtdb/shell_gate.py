@@ -19593,6 +19593,16 @@ class ShellTests(unittest.TestCase):
             occurrences = 2 if original.startswith("fence_enrollment:") else 1
             self.check_rejected_replacements("shard-tenure-fences", law, original, (mutant,), occurrences=occurrences)
 
+    def test_fence_lineage_swap_cannot_escalate_or_reinstall_after_loss(self):
+        for law, original, mutant in (
+            ("the public lineage swap refuses force and explicit namespace (R84 Section 3.1)",
+             "if body.force || body.namespace.is_some()", "if false"),
+            ("first installation cannot recreate a lost lineage object (R84 Appendix F TH10)",
+             "Some(Tagged { value: InstallationState::Installed, .. }) => {\n                    return self.current(namespace).await;",
+             "Some(Tagged { value: InstallationState::Installed, tag }) => {\n                    break tag;"),
+        ):
+            self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
+
     def test_fence_enrollment_listing_is_bound_to_the_authenticated_namespace(self):
         self.check_rejected_replacements(
             "tenure-fences", "the enrollment directory lists only the authenticated namespace (R84 Section 3.1)",

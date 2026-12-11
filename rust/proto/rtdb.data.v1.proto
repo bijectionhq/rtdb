@@ -1012,6 +1012,24 @@ message ListFenceEnrollmentsReply {
   optional bytes next = 2;
 }
 
+message SwapFenceLineageRequest {
+  bytes next = 1;
+  repeated bytes sealed_ids = 2;
+  bytes sealed_below = 3;
+  bool force = 4;
+  // Required only on the control listener for an operator's forced swap.
+  optional bytes namespace = 5;
+}
+
+message SwapFenceLineageReply {
+  oneof outcome {
+    uint64 swapped = 1;
+    Lineage current = 2;
+  }
+  // The full content the winner must stamp in its ledger before acting.
+  LineageStamp stamp = 3;
+}
+
 message Mutation {
   oneof op {
     TableDef define = 1;
@@ -3984,6 +4002,7 @@ message Refusal {
 service Data {
   rpc ReadFences(ReadFencesRequest) returns (FencePage);
   rpc ListFenceEnrollments(ListFenceEnrollmentsRequest) returns (ListFenceEnrollmentsReply);
+  rpc SwapFenceLineage(SwapFenceLineageRequest) returns (SwapFenceLineageReply);
   rpc Read(ReadRequest) returns (stream ReadReply);
   rpc ReadIndex(ReadIndexRequest) returns (ReadIndexReply);
   rpc PlaceCensus(PlaceCensusRequest) returns (PlaceCensusReply);

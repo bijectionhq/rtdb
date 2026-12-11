@@ -431,6 +431,19 @@ impl ControlPlane {
     pub fn desk(&self) -> &LifecycleDesk { &self.desk }
     fn registers(&self) -> &Registers { &self.control.registers }
 
+    /// Performs a forced lineage switch for the cell operator, within this cell.
+    pub async fn force_swap_fence_lineage(
+        &self, namespace: rtdb_typed::fence::FenceNamespace, proposal: &crate::fences::FenceLineageProposal,
+    ) -> Result<crate::fences::FenceLineageSwap> {
+        let cell = self.desk.cell();
+        let records = self.desk.records();
+        if records.read_route(cell, Db(proposal.next.ledger.uuid())).await?.is_none() {
+            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "The proposed fence ledger is outside this cell"));
+        }
+        crate::fences::FenceLineages::new(records.store().clone(), cell.clone())
+            .swap(namespace, proposal, crate::fences::FenceSwapAuthority::Operator).await
+    }
+
     fn admin_caller(&self) -> CallerScope {
         CallerScope::Control { principal: "operator".into() }
     }

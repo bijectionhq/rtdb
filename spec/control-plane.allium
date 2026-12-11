@@ -17,6 +17,10 @@
 -- A dropped database is identified by its terminal evidence until disposal removes its directory entries.
 -- The directory is ordered by ledger and database within the namespace, and terminal database disposal removes its entries.
 -- The cell lineage register changes by tagged CAS on a dominant lineage or an authorized operator switch.
+-- An ordinary lineage swap is bound to the authenticated installation namespace and the proposed ledger's in-cell write authority.
+-- An operator names the namespace and forces a non-dominant swap only on the control listener for that cell.
+-- The first lineage becomes visible only after a separate installation record is settled, and loss of its lineage object never authorizes fresh installation.
+-- A successful swap returns the entire register content for the winning ledger to stamp before it acts.
 -- Every successful non-idempotent swap advances generation once and retains the sealed ledger identities and any applicable sealed-prefix floor.
 -- No swap, including an operator switch, can reintroduce a sealed ledger identity.
 -- Fork and loss births enroll the inherited ledger scopes before adopting the cold head.

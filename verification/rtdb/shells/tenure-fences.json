@@ -2,6 +2,22 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-server/src/data/service/fences.rs"
+      ],
+      "require": {
+        "the public lineage swap refuses force and explicit namespace (R84 Section 3.1)": "async fn swap_fence_lineage\\([\\s\\S]*?if body\\.force \\|\\| body\\.namespace\\.is_some\\(\\)\\s*\\{\\s*return Err\\(forbidden_status\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/fences.rs"
+      ],
+      "require": {
+        "first installation cannot recreate a lost lineage object (R84 Appendix F TH10)": "Some\\(Tagged \\{ value: InstallationState::Installed, \\.\\. \\}\\) => \\{\\s*return self\\.current\\(namespace\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/cell/heads/route.rs"
       ],
       "require": {

@@ -12,6 +12,39 @@ const MAX_FENCE_PAGE: usize = 1024;
 const MAX_ENROLLMENT_PAGE: usize = 256;
 
 impl DataService {
+    pub(super) async fn swap_fence_lineage(
+        &self, request: Request<proto::SwapFenceLineageRequest>,
+    ) -> Result<Response<proto::SwapFenceLineageReply>, Status> {
+        require_features(request.metadata())?;
+        let admitted = Admitted::of(&request)?;
+        let (metadata, _, body) = request.into_parts();
+        if body.force || body.namespace.is_some() {
+            return Err(forbidden_status("A forced lineage swap requires the cell operator listener"));
+        }
+        let _charged = charge(admitted.memory(), body.encoded_len(), 2)?;
+        let proposal = crate::protocol::fences::proposal(&body)?;
+        let heads = self.heads(&admitted, None)?;
+        let refused = |reason| status_from_refusal(
+            proto::Refusal::new(reason, RefusalEffect::NotApplied), "Fence lineage swap refused",
+        );
+        let name = run(&admitted, heads.fence_ledger_name(proposal.next.ledger), RefusalEffect::NotApplied)
+            .await?.map_err(refused)?;
+        let (call, _held) = match self.writer(&admitted, &name, None, Right::Write, WriterPurpose::Serving).await? {
+            Placed::Here(call, held) => (call, held),
+            Placed::Peer(peer) => {
+                let mut client = relay(peer).await?;
+                return relayed_reply(run(&admitted, client.swap_fence_lineage(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
+            }
+        };
+        crate::protocol::database::admit(call.database_id(), &proposal.next.ledger.0).map_err(refused)?;
+        self.check(&admitted, call.database(), RefusalEffect::NotApplied)?;
+        run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
+        let units = call.database().placed().files().engine_files().object_store();
+        let swap = run(&admitted, heads.swap_fence_lineage(&proposal, units.as_ref()), RefusalEffect::MayHaveApplied)
+            .await?.map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
+        Ok(Response::new(crate::protocol::fences::reply(swap)))
+    }
+
     pub(super) async fn list_fence_enrollments(
         &self, request: Request<proto::ListFenceEnrollmentsRequest>,
     ) -> Result<Response<proto::ListFenceEnrollmentsReply>, Status> {

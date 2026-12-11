@@ -29,6 +29,7 @@ impl FenceLineages {
     }
 
     async fn start_rebuild(&self, namespace: FenceNamespace, rebuild: Uuid) -> Result<Tagged<RebuildStatus>> {
+        self.require_installed_or_unseen(namespace).await?;
         let key = self.rebuilds.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
         loop {
             let held = self.rebuilds.read(&key).await.map_err(register_error)?;

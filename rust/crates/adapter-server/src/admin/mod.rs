@@ -8,6 +8,7 @@
 
 pub mod root_admin;
 mod cell_operator;
+mod operator_fences;
 
 pub mod installation;
 pub mod grant_roots;

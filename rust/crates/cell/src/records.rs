@@ -149,12 +149,14 @@ pub enum ControlFamily {
     FenceEnrollment,
     /// One installation's current fence lineage and its sealed predecessors.
     FenceLineage,
+    /// The one-time installation admission, outside the lost lineage objects.
+    FenceInstallation,
     /// Control's loss admission, outside the fence installation's lost prefix.
     FenceRebuild,
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 44] = [
+    pub const ALL: [Self; 45] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -198,6 +200,7 @@ impl ControlFamily {
         Self::LifecycleRetry,
         Self::FenceEnrollment,
         Self::FenceLineage,
+        Self::FenceInstallation,
         Self::FenceRebuild,
     ];
 
@@ -263,6 +266,7 @@ impl ControlFamily {
             Self::LifecycleRetry => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "lifecycle-retry", 5),
             Self::FenceEnrollment => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "fence-enrollment", 1),
             Self::FenceLineage => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "fence-lineage", 1),
+            Self::FenceInstallation => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "fence-installation", 1),
             Self::FenceRebuild => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "fence-rebuild", 1),
         }
     }

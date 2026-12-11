@@ -557,4 +557,8 @@ Home enrolls before admitting a first fence mutation, and a fork or loss birth e
 Terminal disposal removes the database's entries after checking that no other pool still owns it.
 An enrolled database stays in its cell when moved.
 The cell lineage register admits swaps by compare-and-set over the observed edition and keeps superseded ledger identities sealed.
+`Data.SwapFenceLineage` binds ordinary requests to the authenticated namespace and the proposed ledger's write authority.
+The cell-control mTLS listener admits a forced sibling switch for an explicit namespace.
+The installation record outside the lineage key distinguishes a new namespace from one whose lineage register has disappeared.
+The reply gives the winning store edition and sealed sets to stamp before a sweep continues.
 The writer records a ledger stamp in its own history and marks its head annex so cell recovery can find ledger databases.

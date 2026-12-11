@@ -310,6 +310,14 @@ pub fn role_statements(principal: Principal) -> Vec<Statement> {
         statements.push(Statement::allow(
             "BindPoolDomain".into(), vec!["s3:PutObject"], vec![pool_domain()], Some(Condition::CreateOnly),
         ));
+        statements.push(Statement::allow(
+            "ControlFenceLineage".into(), vec!["s3:GetObject", "s3:PutObject"],
+            vec![cell_fence_family(ControlFamily::FenceLineage)], None,
+        ));
+        statements.push(Statement::allow(
+            "ControlFenceInstallationRead".into(), vec!["s3:GetObject"],
+            vec![cell_fence_family(ControlFamily::FenceInstallation)], None,
+        ));
     }
     statements
 }
@@ -324,6 +332,12 @@ fn pool_domain() -> Resource {
     let binding = ControlFamily::PoolDomain.declaration();
     let tail = format!("{}/{}/{}/domain", binding.grant_class().as_str(), binding.owner().as_str(), binding.family());
     Resource::Scoped { kind: binding.scope_kind(), reach: Reach::EveryPool, tail }
+}
+
+fn cell_fence_family(family: ControlFamily) -> Resource {
+    let declaration = family.declaration();
+    let tail = format!("{}/{}/{}/*", declaration.grant_class().as_str(), declaration.owner().as_str(), declaration.family());
+    Resource::Scoped { kind: declaration.scope_kind(), reach: Reach::Scope, tail }
 }
 
 /// The break-glass statement letting the control role delete a pool's storage-domain binding, rendered only when the

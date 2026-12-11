@@ -10,6 +10,7 @@ pub mod proto {
 
 mod anomaly;
 pub(crate) mod database;
+pub(crate) mod fences;
 pub mod interests;
 pub mod pages;
 mod native;

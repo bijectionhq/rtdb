@@ -250,12 +250,14 @@ pub async fn serve_operator(
     cancellation: CancellationToken,
 ) -> rtdb_value::error::Result<()> {
     let incoming = ReceiverStream::new(incoming).map(|stream| Ok::<_, io::Error>(OperatorConnection(stream)));
+    let fence_control = cell.as_ref().map(|(plane, _)| Arc::clone(plane));
     Server::builder()
         .http2_max_header_list_size(8192)
         .max_concurrent_streams(16)
         .concurrency_limit_per_connection(16)
         .add_service(RootAdminService(backend))
         .add_service(super::cell_operator::CellOperatorService(cell))
+        .add_service(super::operator_fences::OperatorFences(fence_control))
         .serve_with_incoming_shutdown(incoming, cancellation.cancelled_owned())
         .await
         .map_err(|error| {
