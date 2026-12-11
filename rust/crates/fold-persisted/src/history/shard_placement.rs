@@ -2438,7 +2438,7 @@ mod tests {
         assert!(redeemed.reservation_redemption(conflict).is_some() && redeemed.reservations().count() == 0,
             "the conflict is consumed but its pre-restore turn is never live");
 
-        let book = restored.reservation_book(Timestamp(20), 0).unwrap();
+        let mut book = restored.reservation_book(Timestamp(20), 0).unwrap();
         assert_eq!(book.sequence(), 9, "the book resumes above the fence");
         assert_eq!(book.admit([1; 16], [1; 32], Some(&Ticket::new([1; 16], 3, Timestamp(900))), Timestamp(20)),
             Err(Refusal::Restored { database: [1; 16], fence }));

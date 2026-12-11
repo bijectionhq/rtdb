@@ -449,7 +449,7 @@ mod tests {
             let carry = admitted.contribution(&EventRow { place, group: 7, amount }).unwrap();
             let event = KeptEvent {
                 database, ended_at: 1, owner: 1, table: table.clone(), generation: section.generation,
-                projection: section.identity, place: place.to_vec(), row: [row; 16], version: (1, 0), deadline: None,
+                projection: section.identity, place: place.to_vec(), row: [row; 16], version: (1, 0, 0), deadline: None,
             };
             head.settle_erased_contribution(&event, &carry, Timestamp::MIN).unwrap()
         };

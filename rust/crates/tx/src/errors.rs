@@ -70,6 +70,7 @@ pub const LABELLED_TIME: Code = Code::new("rtdb/labelled-time", Kind::Unsupporte
 pub const MERGE_ADOPTED_UNREADMITTABLE: Code =
     Code::new("rtdb.shard/merge-adopted-unreadmittable", Kind::Unavailable(UnavailableKind::Unavailable));
 
+pub const METADATA_ERASURE_UNIT: Code =
     Code::new("rtdb.tx/metadata-erasure-unit", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MIXED_ENTRY: Code = Code::new("rtdb.log/mixed-entry", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MIXED_VISIBILITY_LABELS: Code =

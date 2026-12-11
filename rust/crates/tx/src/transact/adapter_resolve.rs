@@ -1055,6 +1055,8 @@ fn witness_part_at(
         .filter(|key| matches!(sections.get(*key), Some(rtdb_index::projection::Kind::Vector { .. })))
         .collect();
     let lifecycle = crate::typed::routers::router_generations_table();
+    let snapshot = view.head.snapshot();
+    let erasures = snapshot.lineage_erasures();
     let router = if !data_empty && !learned.is_empty() && snapshot.contains_table(&lifecycle) {
         let rows = view.reads.range(&lifecycle, &[], &[])?;
         first_router_change(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at, &owned)?

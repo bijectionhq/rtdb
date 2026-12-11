@@ -331,7 +331,7 @@ mod tests {
         original.extend_from_slice(&[5; 32]);
         original.extend_from_slice(&[0x18, 19]);
         let part = StagingPartRef { body: PartBody::Tree(root), digest: [5; 32], body_bytes: 19, units: BTreeSet::new(),
-            unchanged_prefix: None, decision_fold_set: None };
+            unchanged_prefix: None, decision_fold_set: None, lease_until: None };
         assert_eq!(StagingPartRef::decode(&original).unwrap(), part);
         assert_eq!(part.encode(), original);
     }
@@ -343,7 +343,7 @@ mod tests {
                 address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
                 digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
             }),
-            digest: [5; 32], body_bytes: 19, units: BTreeSet::new(), unchanged_prefix: None, decision_fold_set: None,
+            digest: [5; 32], body_bytes: 19, units: BTreeSet::new(), unchanged_prefix: None, decision_fold_set: None, lease_until: None,
         };
         let prefix = StagedUnchangedPrefix { through: 7, mask: [8; 32], guards: [0, 7, 192].into(), absent_guards: [2, 6].into() };
         let with_prefix = StagingPartRef { unchanged_prefix: Some(prefix.clone()), ..part.clone() };
@@ -365,7 +365,7 @@ mod tests {
                 address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
                 digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
             }),
-            digest: [5; 32], body_bytes: 19, units: BTreeSet::new(), unchanged_prefix: None, decision_fold_set: None,
+            digest: [5; 32], body_bytes: 19, units: BTreeSet::new(), unchanged_prefix: None, decision_fold_set: None, lease_until: None,
         };
         let placement = crate::history::ShardPlacement::default().close_units(&[[1; 32]], 12);
         let fold_set = StagedFoldSet::capture(&placement, Some(11), rtdb_fold_core::erasure::LedgerMark(vec![([6; 16], None)])).unwrap();
