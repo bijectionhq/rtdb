@@ -65,8 +65,8 @@ pub trait JobWriter: Send + Sync {
     /// into the catalog of the shard `root` lies in, by that shard's writer ([`JobRoot::owner`]).
     async fn publish_job(&self, root: &JobRoot, record: PublishRecord, planned: LedgerMark) -> Result<Decision>;
 
-    /// Advances a place's ordered router lifecycle from a fresh cut after section publications.
-    async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<()>;
+    /// Advances the ordered router lifecycle and reports whether it made progress or is still waiting on work.
+    async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<bool>;
 }
 
 /// The database whose removal standing the files of `catalog`, which `root` of `db_id` names, are judged under (SHARD-v2 §5.1 K11,
@@ -459,20 +459,22 @@ impl DomainJobs {
     /// view, of a superseded format, or of a retired SQL pack kind. A retirement builds
     /// nothing, so the writer publishes it itself, planned against the chain's ledgers as they stand now like any job.
     pub async fn retire_artefacts(&self, db_id: Uuid, root: JobRoot, db_writer: &dyn JobWriter,
-        _cancellation: &CancellationToken) -> Result<()>
+        _cancellation: &CancellationToken) -> Result<bool>
     {
-        let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(()); };
+        let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(false); };
         let head = value.head()?;
         let base = head.catalog().at();
         let chain = self.catalog_chain(db_id, head.catalog()).await?;
         let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
         let publisher = &Planned { writer: db_writer, root, planned: ledger };
+        let mut replan = false;
         for (table, retirements) in uncovered_records(&value) {
             if retirements.is_empty() { continue; }
+            replan = true;
             let entry = value.table_catalog().require_entry(&table)?;
             rtdb_fold_persisted::io::retire_derived(publisher, entry, base, retirements).await?;
         }
-        Ok(())
+        Ok(replan)
     }
 
     async fn build_artefact(

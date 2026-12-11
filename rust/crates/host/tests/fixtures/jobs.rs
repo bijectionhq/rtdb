@@ -27,7 +27,7 @@ pub fn without_workers(jobs: &Arc<DomainJobs>) -> JobDispatcher {
     JobDispatcher::new(Arc::clone(jobs), Arc::new(NoWorkers))
 }
 
-/// A pacing that runs a database's jobs every 30 seconds, with a 10-minute backstop.
+/// A 30-second pass spacing and a 10-minute outstanding-work retry.
 pub fn pacing() -> JobPacing {
-    JobPacing { every: Duration::from_secs(30), backstop: Duration::from_secs(600) }
+    JobPacing { every: Duration::from_secs(30), retry: Duration::from_secs(600) }
 }

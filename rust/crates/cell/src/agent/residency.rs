@@ -9,7 +9,7 @@ use rtdb_tx::ingest::SourceRuntime;
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Kind, Result, UnsupportedKind}}, rtdb_effects::Monotonic};
 use crate::residency::ResidencyOverload;
 use rtdb_database::attached::{LocalAttachments, PlacedOpenPermit, PlacementAt};
-use rtdb_maintenance::jobs::{JobDispatcher, JobPacing};
+use rtdb_maintenance::jobs::{JobDispatcher, JobPacing, JobRoot};
 use tokio::{sync::{Notify, watch::Receiver}, time::Instant};
 
 #[cfg(test)]
@@ -32,7 +32,7 @@ use super::{
     NodePresence,
 };
 
-pub(super) const JOB_BACKSTOP: u32 = 20;
+pub(super) const JOB_RETRY_INTERVALS: u32 = 20;
 
 /// What the serving region of a writer just seated here starts from.
 struct ServingRegion {
@@ -68,12 +68,17 @@ impl Tenancy {
     }
 }
 
-type PlannedRoot = (u64, [u8; 32]);
+#[derive(PartialEq, Eq)]
+struct JobInputs {
+    home: JobRoot,
+    owners: Vec<JobRoot>,
+    appended: Option<Instant>,
+}
 
 /// The job demand and its root belong to the same attachment.
 enum JobPlan {
     Deferred { recovering: bool },
-    Running { root: PlannedRoot, demand: Arc<Notify> },
+    Running { inputs: JobInputs, demand: Arc<Notify> },
 }
 
 impl JobPlan {
@@ -81,16 +86,16 @@ impl JobPlan {
         !matches!(self, Self::Deferred { recovering: false }) || wrote
     }
 
-    fn observe(&mut self, root: PlannedRoot) -> Option<Arc<Notify>> {
+    fn observe(&mut self, inputs: JobInputs) -> Option<Arc<Notify>> {
         match self {
             Self::Deferred { .. } => {
                 let demand = Arc::new(Notify::new());
-                *self = Self::Running { root, demand: Arc::clone(&demand) };
+                *self = Self::Running { inputs, demand: Arc::clone(&demand) };
                 Some(demand)
             }
-            Self::Running { root: planned, demand } => {
-                if *planned != root {
-                    *planned = root;
+            Self::Running { inputs: planned, demand } => {
+                if *planned != inputs {
+                    *planned = inputs;
                     demand.notify_one();
                 }
                 None
@@ -302,7 +307,7 @@ impl Residency {
             rescheduled: Notify::new(),
             admission,
             cover_failures: AtomicU64::new(0),
-            job_pacing: JobPacing { every: options.job_every, backstop: options.job_every * JOB_BACKSTOP },
+            job_pacing: JobPacing { every: options.job_every, retry: options.job_every * JOB_RETRY_INTERVALS },
             source_park_after: options.source_park_after,
             tick: options.reseal_every.max(MIN_TICK),
         }
@@ -772,15 +777,16 @@ impl Residency {
 
     /// Starts job planning once a writer makes progress or takes over an unparked segment with a root.
     async fn plan_jobs(&self, db_id: DatabaseId) -> Result<()> {
-        let serving = self.holdings.lock().get(&db_id).filter(|tenancy| tenancy.jobs.wants_root(tenancy.appended.is_some()))
-            .map(|tenancy| Arc::clone(&tenancy.serving));
-        let Some(serving) = serving else { return Ok(()); };
-        let Some(root) = serving.writer().job_root().await? else { return Ok(()); };
-        let root = (root.through, root.digest);
+        let held = self.holdings.lock().get(&db_id).filter(|tenancy| tenancy.jobs.wants_root(tenancy.appended.is_some()))
+            .map(|tenancy| (Arc::clone(&tenancy.serving), tenancy.appended));
+        let Some((serving, appended)) = held else { return Ok(()); };
+        let Some(home) = serving.writer().job_root().await? else { return Ok(()); };
+        let mut owners = serving.writer().owner_job_roots().await?;
+        owners.sort_unstable_by_key(|root| root.owner());
         let demand = {
             let mut holdings = self.holdings.lock();
             holdings.get_mut(&db_id).filter(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving))
-                .and_then(|tenancy| tenancy.jobs.observe(root))
+                .and_then(|tenancy| tenancy.jobs.observe(JobInputs { home, owners, appended }))
         };
         let Some(demand) = demand else {
             return Ok(());
@@ -855,11 +861,13 @@ async fn a_cold_read_only_wake_leaves_job_planning_dormant() {
     assert!(!plan.wants_root(false));
     assert!(JobPlan::Deferred { recovering: true }.wants_root(false));
     assert!(plan.wants_root(true));
-    let first = (1, [1; 32]);
-    let demand = plan.observe(first).expect("the first root after a write starts the planner");
-    assert!(plan.observe(first).is_none());
+    let inputs = |digest| JobInputs {
+        home: JobRoot::covering(1, 1, [digest; 32], Timestamp::MIN, 1), owners: Vec::new(), appended: None,
+    };
+    let demand = plan.observe(inputs(1)).expect("the first root after a write starts the planner");
+    assert!(plan.observe(inputs(1)).is_none());
     assert!(tokio::time::timeout(Duration::ZERO, demand.notified()).await.is_err());
-    assert!(plan.observe((1, [2; 32])).is_none());
+    assert!(plan.observe(inputs(2)).is_none());
     tokio::time::timeout(Duration::ZERO, demand.notified()).await.unwrap();
 }
 

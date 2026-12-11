@@ -76,6 +76,7 @@ value PurgeLine {
 -- The registry stores one versioned typed definition encoding per table identity.
 -- The writer, maintenance planner and retained row lookup share its key and decoder.
 -- Each maintenance projection pass evaluates stage expiry once using its injected process clock.
+-- A resident writer plans again on observed progress, or retries a pass that discovered unresolved maintenance work.
 -- Section planning point-reads the definition of each table with retained files at the owner's root.
 -- Activation requires complete section coverage at the same planned basis and admitted training units.
 -- Taint precludes activation and retirement requires removal of the learned model.

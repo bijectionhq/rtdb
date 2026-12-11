@@ -52,23 +52,24 @@ impl JobDispatcher {
 
     /// One pass over `db_id`'s retirements, compactions, missing sections and artefacts: at home's root, then at the newest root
     /// of each shard whose writer runs under `db_writer`, each shard's jobs planned over its own catalog and published into it by
-    /// its own writer (SHARD-v2 §2, §5.1 K11). Reports each publication decision, planning sections only after compaction.
-    pub async fn pass(&self, db_id: Uuid, db_writer: &dyn JobWriter, cancellation: &CancellationToken) -> Result<Vec<Decision>> {
-        let Some(root) = db_writer.job_root().await? else {
-            db_writer.maintain_routers(cancellation).await?;
-            return Ok(Vec::new());
-        };
-        let mut decisions = self.pass_at(db_id, db_writer, root, cancellation).await?;
-        for owned in db_writer.owner_roots().await? {
-            if cancellation.is_cancelled() { break; }
-            match self.pass_at(db_id, db_writer, owned, cancellation).await {
-                Ok(done) => decisions.extend(done),
-                // One shard's failed pass leaves every other shard's to run; the next pass plans it again.
-                Err(error) => tracing::warn!(shard = owned.owner().0, code = %error.code.name, "A shard's job pass failed"),
+    /// its own writer (SHARD-v2 §2, §5.1 K11). Returns whether any observed work needs another pass.
+    async fn pass(&self, db_id: Uuid, db_writer: &dyn JobWriter, cancellation: &CancellationToken) -> Result<bool> {
+        let mut replan = false;
+        if let Some(root) = db_writer.job_root().await? {
+            replan = self.pass_at(db_id, db_writer, root, cancellation).await?;
+            for owned in db_writer.owner_roots().await? {
+                if cancellation.is_cancelled() { break; }
+                match self.pass_at(db_id, db_writer, owned, cancellation).await {
+                    Ok(owed) => replan |= owed,
+                    Err(error) => {
+                        replan = true;
+                        tracing::warn!(shard = owned.owner().0, code = %error.code.name, "A shard's job pass failed");
+                    }
+                }
             }
         }
-        db_writer.maintain_routers(cancellation).await?;
-        Ok(decisions)
+        let router_work = db_writer.maintain_routers(cancellation).await?;
+        Ok(replan || router_work)
     }
 
     /// The newest root of the catalog `root` lies in: home's, or that of the shard `root` names.
@@ -80,24 +81,29 @@ impl JobDispatcher {
     }
 
     /// One pass over the catalog `root` lies in.
-    async fn pass_at(&self, db_id: Uuid, db_writer: &dyn JobWriter, root: JobRoot, cancellation: &CancellationToken) -> Result<Vec<Decision>> {
-        if let Err(error) = self.jobs.retire_artefacts(db_id, root, db_writer, cancellation).await {
-            tracing::warn!(code = %error.code.name, "Retiring derived files failed; the next pass retries");
-        }
+    async fn pass_at(&self, db_id: Uuid, db_writer: &dyn JobWriter, root: JobRoot, cancellation: &CancellationToken) -> Result<bool> {
+        let mut replan = self.jobs.retire_artefacts(db_id, root, db_writer, cancellation).await
+            .unwrap_or_else(|error| {
+                tracing::warn!(code = %error.code.name, "Retiring derived files failed; the next pass retries");
+                true
+            });
         let requests = self.jobs.compaction_requests(db_id, root).await?;
-        let mut decisions = self.publish_requests(db_writer, requests, cancellation).await?;
+        replan |= !requests.is_empty();
+        let decisions = self.publish_requests(db_writer, requests, cancellation).await?;
         // A writer with an unflushed tail can defer publishing the root of an applied compaction.
         if let Some(after) = Self::current_root(db_writer, &root).await?
             && (after.through != root.through || after.digest != root.digest || !decisions.contains(&Decision::Applied))
         {
             let requests = self.jobs.section_requests(db_id, after).await?;
-            decisions.extend(self.publish_requests(db_writer, requests, cancellation).await?);
+            replan |= !requests.is_empty();
+            self.publish_requests(db_writer, requests, cancellation).await?;
         }
         if let Some(root) = Self::current_root(db_writer, &root).await? {
             let requests = self.jobs.artefact_requests(db_id, root, cancellation).await?;
-            decisions.extend(self.publish_requests(db_writer, requests, cancellation).await?);
+            replan |= !requests.is_empty();
+            self.publish_requests(db_writer, requests, cancellation).await?;
         }
-        Ok(decisions)
+        Ok(replan)
     }
 
     /// Drives the complete-table rewrites owed by an explicit floor raise.
@@ -129,44 +135,42 @@ impl JobDispatcher {
         Ok(decisions)
     }
 
-    /// Runs a pass now, then one each time `demand` is notified, at most one per `pacing.every`, and one
-    /// `pacing.backstop` after the last when nothing asked, until `cancellation`. A demand during a pass or its spacing is
-    /// kept, so the next pass covers it.
+    /// Runs a pass now and on demand. Only a pass that found work or failed to decide it arms a retry.
     pub async fn run(&self, db_id: Uuid, db_writer: &dyn JobWriter, pacing: JobPacing, demand: &Notify, cancellation: CancellationToken) {
         let cancellation = &cancellation;
         paced(pacing, demand, cancellation, || async move {
-            if let Err(error) = self.pass(db_id, db_writer, cancellation).await {
+            self.pass(db_id, db_writer, cancellation).await.unwrap_or_else(|error| {
                 tracing::warn!(code = %error.code.name, "A job pass failed");
-            }
+                true
+            })
         }).await;
     }
 }
 
-/// The job loop's schedule ([`JobDispatcher::run`]): `pass` now, then after each demand or backstop, never two within
-/// `pacing.every`.
-async fn paced<F: std::future::Future<Output = ()>>(
+/// A clean pass parks until demand. A demand received during a pass or its spacing is retained by `Notify`.
+async fn paced<F: std::future::Future<Output = bool>>(
     pacing: JobPacing, demand: &Notify, cancellation: &CancellationToken, mut pass: impl FnMut() -> F,
 ) {
     loop {
-        pass().await;
-        tokio::select! {
-            () = cancellation.cancelled() => return,
-            () = tokio::time::sleep(pacing.every) => {}
-        }
+        let replan = pass().await;
+        let since = tokio::time::Instant::now();
         tokio::select! {
             () = cancellation.cancelled() => return,
             () = demand.notified() => {}
-            () = tokio::time::sleep(pacing.backstop.saturating_sub(pacing.every)) => {}
+            () = tokio::time::sleep_until(since + pacing.retry), if replan => {}
+        }
+        tokio::select! {
+            () = cancellation.cancelled() => return,
+            () = tokio::time::sleep_until(since + pacing.every) => {}
         }
     }
 }
 
-/// When a writer's job loop plans: on demand, a flushed root that may offer work, at most one pass per `every`, and
-/// `backstop` after the last pass when nothing asked, which retries a pass a worker or a failure left short.
+/// The spacing of admitted passes and the retry delay for an outstanding pass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JobPacing {
     pub every: Duration,
-    pub backstop: Duration,
+    pub retry: Duration,
 }
 
 async fn dispatch_remote(workers: &dyn JobWorkers, candidates: Vec<NodeId>, request: &JobRequest) -> Result<Option<JobReply>> {
@@ -194,34 +198,43 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
     #[test]
-    fn a_started_job_loop_plans_on_demand_or_at_the_backstop() {
+    fn quiet_passes_park_and_only_outstanding_passes_retry() {
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
             rtdb_effects::deterministic::Seed(0),
             rtdb_effects::deterministic::FaultPlan::empty(),
         ).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
         det.block_on(async move {
-            let pacing = JobPacing { every: Duration::from_secs(30), backstop: Duration::from_secs(600) };
+            let pacing = JobPacing { every: Duration::from_secs(30), retry: Duration::from_secs(600) };
             let demand = Arc::new(Notify::new());
             let passes = Arc::new(AtomicUsize::new(0));
             let cancellation = CancellationToken::new();
             let task = tokio::spawn({
                 let (demand, passes, cancellation) = (Arc::clone(&demand), Arc::clone(&passes), cancellation.clone());
-                async move { paced(pacing, &demand, &cancellation, || { passes.fetch_add(1, SeqCst); async {} }).await }
+                async move {
+                    paced(pacing, &demand, &cancellation, || {
+                        let pass = passes.fetch_add(1, SeqCst);
+                        async move { pass == 1 }
+                    }).await
+                }
             });
-            monotonic.sleep(Duration::from_secs(599)).await;
-            assert_eq!(passes.load(SeqCst), 1, "the loop plans on start and waits for demand or the backstop");
+            monotonic.sleep(Duration::from_secs(601)).await;
+            assert_eq!(passes.load(SeqCst), 1);
             demand.notify_one();
             monotonic.sleep(Duration::from_secs(1)).await;
-            assert_eq!(passes.load(SeqCst), 2, "a flushed root is planned at once once the spacing has passed");
+            assert_eq!(passes.load(SeqCst), 2);
+            monotonic.sleep(Duration::from_secs(600)).await;
+            assert_eq!(passes.load(SeqCst), 3);
+            monotonic.sleep(Duration::from_secs(601)).await;
+            assert_eq!(passes.load(SeqCst), 3);
+            demand.notify_one();
+            monotonic.sleep(Duration::from_secs(1)).await;
             demand.notify_one();
             demand.notify_one();
             monotonic.sleep(Duration::from_secs(28)).await;
-            assert_eq!(passes.load(SeqCst), 2, "no two passes within the spacing");
+            assert_eq!(passes.load(SeqCst), 4);
             monotonic.sleep(Duration::from_secs(2)).await;
-            assert_eq!(passes.load(SeqCst), 3, "the demands during the spacing make one pass after it");
-            monotonic.sleep(Duration::from_secs(600)).await;
-            assert_eq!(passes.load(SeqCst), 4, "the backstop retries once nothing asked");
+            assert_eq!(passes.load(SeqCst), 5);
             cancellation.cancel();
             task.await.unwrap();
         });

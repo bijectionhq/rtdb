@@ -1334,24 +1334,24 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
         }
     }
 
-    async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<()> {
+    async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<bool> {
         use rtdb_tx::typed::router_maintenance::{RouterMaintenance, plan_router_maintenance};
         if cancellation.is_cancelled() {
-            return Ok(());
+            return Ok(false);
         }
         // A database of shards: each owner plans, measures and publishes its own places' calibrations through its own router port
         // (SHARD-v2 ix-routers); staging and activation of generations at N > 1 are not scheduled here.
         if self.sharded.load(std::sync::atomic::Ordering::Acquire) {
-            return self.calibrate_shard_routers().await.map(drop);
+            return self.calibrate_shard_routers().await.map(|count| count > 0);
         }
-        let Role::Writer(epoch) = self.status().role else { return Ok(()) };
+        let Role::Writer(epoch) = self.status().role else { return Ok(false) };
         let mut activation_pin = None;
         loop {
             let (head, publisher) = self.planned_head().await?;
             let action = plan_router_maintenance(&head, &self.buffers, &self.memory, || cancellation.is_cancelled()).await?;
-            if cancellation.is_cancelled() { return Ok(()); }
+            if cancellation.is_cancelled() { return Ok(false); }
             match action {
-                Some(RouterMaintenance::AwaitingFlush) => return self.flush().await.map(drop),
+                Some(RouterMaintenance::AwaitingFlush) => return self.flush().await.map(|_| true),
                 Some(RouterMaintenance::Commit(request)) => {
                     let activating = matches!(&request.change, RouterChange::Activate { .. });
                     if activating && activation_pin.is_none() {
@@ -1359,7 +1359,7 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
                         self.commit_router(epoch.0, publisher.planned, request).await?;
                         continue;
                     }
-                    return self.commit_router(epoch.0, publisher.planned, request).await.map(drop);
+                    return self.commit_router(epoch.0, publisher.planned, request).await.map(|_| true);
                 }
                 Some(RouterMaintenance::Calibrate(target)) => {
                     let (_pin, held) = self.pin_read(target.activation()).await?;
@@ -1367,9 +1367,9 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
                     if let Some(calibration) = calibration {
                         self.commit_router_calibration(epoch.0, publisher.planned, calibration).await?;
                     }
-                    return Ok(());
+                    return Ok(true);
                 }
-                None => return Ok(()),
+                None => return Ok(activation_pin.is_some()),
             }
         }
     }

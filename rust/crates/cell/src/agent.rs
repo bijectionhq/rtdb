@@ -50,7 +50,7 @@ use disposal::DisposalRunner;
 use mover::Mover;
 use pool_acts::PoolActs;
 use rtdb_database::attached::LocalAttachments;
-use residency::{JOB_BACKSTOP, Residency, ServingEnd};
+use residency::{JOB_RETRY_INTERVALS, Residency, ServingEnd};
 
 const DISPLACED_PARK_DEADLINE: Duration = Duration::from_secs(30);
 /// How long a node waits to reach one control replica before it tries the next.
@@ -316,7 +316,7 @@ pub struct AgentOptions {
     /// How often, before jitter, the node considers an audit of its storage domain's collection.
     pub collection_every: Duration,
     /// The least time between job passes once a recovered or written attachment has a job root.
-    /// The planner retries after [`JOB_BACKSTOP`] intervals without a new root.
+    /// An outstanding pass retries after [`JOB_RETRY_INTERVALS`] intervals without new demand.
     pub job_every: Duration,
     /// How often the node repairs its pool timer shards.
     /// The writer tick's step: how soon after an append, a use or a failed chore the tick visits a database.
