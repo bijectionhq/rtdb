@@ -19011,6 +19011,22 @@ class ShellTests(unittest.TestCase):
             ("if false {",),
         )
 
+    def test_tenure_fence_directory_and_swaps_use_conditional_writes(self):
+        for law, original, mutant in (
+            ("a database enrollment uses a create-only directory entry (R84 F5)",
+             "self.store.create(&key, &()).await.map_err(register_error)?;",
+             "let _ = key;"),
+            ("a later swap never reintroduces a sealed ledger id (R84 Appendix E)",
+             "if current.value.sealed_ids().contains(&proposal.next.ledger) {", "if false {"),
+            ("a dominant lineage swap replaces the observed tag and increments generation (R84 L1, D1)",
+             "if !dominant {", "if false {"),
+            ("a dominant lineage swap replaces the observed tag and increments generation (R84 L1, D1)",
+             "Some(&current.tag), &HeldFenceLineage::from(&next)", "None, &HeldFenceLineage::from(&next)"),
+            ("a dominant lineage swap replaces the observed tag and increments generation (R84 L1, D1)",
+             "generation.get().checked_add(1)", "generation.get().checked_add(0)"),
+        ):
+            self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
+
     def test_tenure_fence_noops_read_back_only_committed_states(self):
         self.check_rejected_replacements(
             "tenure-fences", "a fence-only no-op reads its values from the committed head (R84 Section 3.1)",

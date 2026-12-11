@@ -35,6 +35,7 @@ pub(crate) fn wall_millis(wall: &dyn rtdb_effects::WallClock) -> i64 {
 }
 
 pub mod errors;
+pub mod fences;
 pub mod admin;
 pub mod agent;
 pub mod control;

@@ -1,0 +1,313 @@
+//! Cell-owned enrollment directory and conditional lineage register for tenure fences.
+
+use std::{collections::BTreeSet, num::NonZeroU64};
+
+use rtdb_store::register::{CasOutcome, Cell, Register, RegisterStore, Tagged};
+use rtdb_typed::fence::{FenceIssuer, FenceLineage, FenceNamespace, LineageStamp};
+use rtdb_unit_store::{crypt::lineage, unit_store::UnitStore};
+use rtdb_value::{
+    coord::DatabaseId,
+    error::{Anomaly, FaultKind, IncorrectKind, Kind, Result},
+    ordered_hex::hex_bytes,
+};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::records::ControlFamily;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FenceEnrollment {
+    pub ledger: DatabaseId,
+    pub database: DatabaseId,
+}
+
+impl FenceEnrollment {
+    fn parse(suffix: &str) -> Option<Self> {
+        let (ledger, database) = suffix.split_once('/')?;
+        Some(Self { ledger: parse_database(ledger)?, database: parse_database(database)? })
+    }
+}
+
+/// A passive directory over the cell's conditional register store.
+#[derive(Clone)]
+pub struct FenceEnrollments {
+    store: Register<()>,
+    cell: Cell,
+}
+
+impl FenceEnrollments {
+    pub fn new(store: RegisterStore, cell: Cell) -> Self {
+        Self { store: Register::new(store, ControlFamily::FenceEnrollment.declaration()), cell }
+    }
+
+    pub async fn enroll(&self, namespace: FenceNamespace, enrollment: FenceEnrollment) -> Result<()> {
+        let key = self.store.key(
+            self.cell.as_str(),
+            &[&hex_bytes(&namespace.0), &enrollment.ledger.hex(), &enrollment.database.hex()],
+        )?;
+        self.store.create(&key, &()).await.map_err(register_error)?;
+        Ok(())
+    }
+
+    pub async fn list(
+        &self, namespace: FenceNamespace, after: Option<FenceEnrollment>, limit: usize,
+    ) -> Result<Vec<FenceEnrollment>> {
+        let namespace = hex_bytes(&namespace.0);
+        let prefix = self.store.prefix(self.cell.as_str(), &[&namespace])?;
+        let after = after.map(|after| self.store.key(
+            self.cell.as_str(), &[&namespace, &after.ledger.hex(), &after.database.hex()],
+        )).transpose()?;
+        self.store.list_page(&prefix, after.as_ref().map(|key| key.as_str()), limit).await
+            .map_err(register_error)?.iter().map(|key| {
+                key.strip_prefix(prefix.as_str()).and_then(FenceEnrollment::parse).ok_or_else(invalid_record)
+            }).collect()
+    }
+
+    /// The caller has proved disposal at the terminal head, so no writer can enroll the database again.
+    pub(crate) async fn remove_disposed(&self, database: DatabaseId) -> Result<()> {
+        let prefix = self.store.prefix(self.cell.as_str(), &[])?;
+        let mut continuation = None;
+        loop {
+            let (page, next) = self.store.scan_page(&prefix, continuation.as_ref(), 128).await?;
+            for key in page {
+                let (_, enrollment) = key.as_str().strip_prefix(prefix.as_str())
+                    .and_then(|suffix| suffix.split_once('/')).ok_or_else(invalid_record)?;
+                let enrollment = FenceEnrollment::parse(enrollment).ok_or_else(invalid_record)?;
+                if enrollment.database == database {
+                    self.store.delete(&key).await?;
+                }
+            }
+            let Some(next) = next else { return Ok(()) };
+            continuation = Some(next);
+        }
+    }
+}
+
+fn parse_database(text: &str) -> Option<DatabaseId> {
+    let id = DatabaseId::from_uuid(Uuid::parse_str(text).ok()?);
+    (id.hex() == text).then_some(id)
+}
+
+#[derive(Clone, Debug)]
+pub struct FenceLineageProposal {
+    pub next: FenceLineage,
+    pub sealed_ids: BTreeSet<DatabaseId>,
+    pub sealed_below: FenceLineage,
+}
+
+/// Force is selected by the authenticated operator route.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FenceSwapAuthority {
+    Installation,
+    Operator,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum FenceLineageSwap {
+    Swapped(LineageStamp),
+    Current(FenceIssuer),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HeldFenceLineage {
+    generation: NonZeroU64,
+    lineage: FenceLineage,
+    sealed_ids: BTreeSet<DatabaseId>,
+    sealed_below: FenceLineage,
+}
+
+impl HeldFenceLineage {
+    fn stamp(self) -> Result<LineageStamp> {
+        LineageStamp::new(
+            FenceIssuer { generation: self.generation, lineage: self.lineage },
+            self.sealed_ids,
+            self.sealed_below,
+        ).ok_or_else(invalid_record)
+    }
+}
+
+impl From<&LineageStamp> for HeldFenceLineage {
+    fn from(stamp: &LineageStamp) -> Self {
+        let issuer = stamp.issuer();
+        Self {
+            generation: issuer.generation,
+            lineage: issuer.lineage,
+            sealed_ids: stamp.sealed_ids().clone(),
+            sealed_below: stamp.sealed_below(),
+        }
+    }
+}
+
+/// A passive register. Each admission returns the full register from a fresh conditional-store read.
+#[derive(Clone)]
+pub struct FenceLineages {
+    store: Register<HeldFenceLineage>,
+    cell: Cell,
+}
+
+impl FenceLineages {
+    pub fn new(store: RegisterStore, cell: Cell) -> Self {
+        Self { store: Register::new(store, ControlFamily::FenceLineage.declaration()), cell }
+    }
+
+    pub async fn current(&self, namespace: FenceNamespace) -> Result<LineageStamp> {
+        Ok(self.tagged(namespace).await?.value)
+    }
+
+    async fn tagged(&self, namespace: FenceNamespace) -> Result<Tagged<LineageStamp>> {
+        let key = self.store.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
+        let Tagged { value, tag } = self.store.read(&key).await.map_err(register_error)?
+            .ok_or_else(registers_unavailable)?;
+        Ok(Tagged { value: value.stamp()?, tag })
+    }
+
+    /// Registers the first lineage during installation of a fresh identity.
+    pub async fn install(&self, namespace: FenceNamespace, first: FenceLineage) -> Result<LineageStamp> {
+        let key = self.store.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
+        let initial = LineageStamp::new(
+            FenceIssuer { generation: NonZeroU64::MIN, lineage: first },
+            BTreeSet::new(),
+            FenceLineage::first(first.ledger),
+        ).ok_or_else(invalid_proposal)?;
+        match self.store.create(&key, &HeldFenceLineage::from(&initial)).await.map_err(register_error)? {
+            CasOutcome::Applied(_) => Ok(initial),
+            CasOutcome::Conflict => self.current(namespace).await,
+        }
+    }
+
+    pub async fn swap(
+        &self, namespace: FenceNamespace, proposal: &FenceLineageProposal, authority: FenceSwapAuthority,
+        units: &UnitStore,
+    ) -> Result<FenceLineageSwap> {
+        let key = self.store.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
+        loop {
+            let current = self.tagged(namespace).await?;
+            let issuer = current.value.issuer();
+            if proposal.next == issuer.lineage {
+                return Ok(FenceLineageSwap::Swapped(current.value));
+            }
+            if current.value.sealed_ids().contains(&proposal.next.ledger) {
+                return Ok(FenceLineageSwap::Current(issuer));
+            }
+            let dominant = if proposal.next.ledger == issuer.lineage.ledger {
+                proposal.next > issuer.lineage
+            } else {
+                authority == FenceSwapAuthority::Operator
+                    || descends_from(units, proposal.next.ledger, issuer.lineage.ledger).await?
+            };
+            if !dominant {
+                return Ok(FenceLineageSwap::Current(issuer));
+            }
+            let next = successor(&current.value, proposal)?;
+            if let CasOutcome::Applied(_) = self.store.cas(
+                &key, Some(&current.tag), &HeldFenceLineage::from(&next),
+            ).await.map_err(register_error)? {
+                return Ok(FenceLineageSwap::Swapped(next));
+            }
+        }
+    }
+}
+
+fn successor(current: &LineageStamp, proposal: &FenceLineageProposal) -> Result<LineageStamp> {
+    let previous = current.issuer().lineage;
+    let mut sealed_ids = current.sealed_ids().clone();
+    sealed_ids.extend(&proposal.sealed_ids);
+    let sealed_below = if previous.ledger == proposal.next.ledger {
+        if proposal.sealed_below.ledger != previous.ledger {
+            return Err(invalid_proposal());
+        }
+        current.sealed_below().max(proposal.sealed_below)
+    } else {
+        sealed_ids.insert(previous.ledger);
+        proposal.sealed_below
+    };
+    let generation = current.issuer().generation.get().checked_add(1)
+        .and_then(NonZeroU64::new).ok_or_else(|| {
+            Anomaly::from_code(Kind::Fault(FaultKind::Internal).code(), "Fence lineage generation exhausted")
+        })?;
+    LineageStamp::new(
+        FenceIssuer { generation, lineage: proposal.next }, sealed_ids, sealed_below,
+    ).ok_or_else(invalid_proposal)
+}
+
+async fn descends_from(units: &UnitStore, mut child: DatabaseId, ancestor: DatabaseId) -> Result<bool> {
+    let mut seen = BTreeSet::new();
+    while seen.insert(child) {
+        let Some(parent) = lineage::lineage(units, child.uuid()).await?.parent() else { return Ok(false) };
+        child = DatabaseId::from_uuid(parent);
+        if child == ancestor {
+            return Ok(true);
+        }
+    }
+    Err(invalid_record())
+}
+
+fn invalid_proposal() -> Anomaly {
+    Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid fence lineage proposal")
+}
+
+fn invalid_record() -> Anomaly {
+    Anomaly::from_code(Kind::Fault(FaultKind::Internal).code(), "Invalid cell fence register")
+}
+
+fn registers_unavailable() -> Anomaly {
+    Anomaly::from_code(rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE, "The cell fence registers are unavailable")
+}
+
+fn register_error(error: Anomaly) -> Anomaly {
+    if matches!(error.kind, Kind::Unavailable(_) | Kind::Busy(_)) {
+        registers_unavailable()
+    } else {
+        error
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_log::terminal_register::Registers;
+
+    #[tokio::test]
+    async fn fence_directory_pages_one_namespace_and_disposes_idempotently() {
+        let registers = Registers::in_memory();
+        let enrollments = FenceEnrollments::new(registers.objects().clone(), Cell::new("cell"));
+        let namespace = FenceNamespace([5; 32]);
+        let other_namespace = FenceNamespace([7; 32]);
+        let first = FenceEnrollment { ledger: DatabaseId([1; 16]), database: DatabaseId([2; 16]) };
+        let second = FenceEnrollment { ledger: DatabaseId([3; 16]), ..first };
+        let kept = FenceEnrollment { database: DatabaseId([4; 16]), ..first };
+        for (ns, entry) in [(namespace, first), (namespace, first), (namespace, second), (other_namespace, kept)] {
+            enrollments.enroll(ns, entry).await.unwrap();
+        }
+        assert_eq!(enrollments.list(namespace, None, 1).await.unwrap(), vec![first]);
+        assert_eq!(enrollments.list(namespace, Some(first), 1).await.unwrap(), vec![second]);
+        for _ in 0..2 {
+            enrollments.remove_disposed(first.database).await.unwrap();
+        }
+        assert!(enrollments.list(namespace, None, 10).await.unwrap().is_empty());
+        assert_eq!(enrollments.list(other_namespace, None, 10).await.unwrap(), vec![kept]);
+    }
+
+    #[tokio::test]
+    async fn fence_swap_increments_once_and_operator_cannot_resurrect_a_sealed_ledger() {
+        let registers = Registers::in_memory();
+        let lineages = FenceLineages::new(registers.objects().clone(), Cell::new("cell"));
+        let namespace = FenceNamespace([5; 32]);
+        let original = FenceLineage::first(DatabaseId([1; 16]));
+        let first = lineages.install(namespace, original).await.unwrap();
+        let units = rtdb_unit_store::memory::units();
+        let next = FenceLineage::first(DatabaseId([2; 16]));
+        let proposal = FenceLineageProposal { next, sealed_ids: BTreeSet::new(), sealed_below: next };
+        let FenceLineageSwap::Swapped(swapped) = lineages.swap(
+            namespace, &proposal, FenceSwapAuthority::Operator, &units,
+        ).await.unwrap() else { panic!("operator swap refused") };
+        assert_eq!(swapped.issuer().generation.get(), first.issuer().generation.get() + 1);
+        assert!(swapped.sealed_ids().contains(&original.ledger));
+        assert_eq!(lineages.swap(namespace, &proposal, FenceSwapAuthority::Installation, &units).await.unwrap(),
+                   FenceLineageSwap::Swapped(swapped.clone()));
+        let resurrection = FenceLineageProposal { next: original, sealed_below: original, ..proposal };
+        assert_eq!(lineages.swap(namespace, &resurrection, FenceSwapAuthority::Operator, &units).await.unwrap(),
+                   FenceLineageSwap::Current(swapped.issuer()));
+    }
+}

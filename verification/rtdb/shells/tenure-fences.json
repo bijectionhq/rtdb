@@ -48,6 +48,14 @@
       "require": {
         "an untouched database writes no fence snapshot (R84 F4)": "if !self\\.fence_floors\\.0\\.is_empty\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(&self\\.fence_floors\\)\\?\\.into_untyped\\(\\)\\);\\s*\\}"
       }
+    },
+    {
+      "paths": ["rust/crates/cell/src/fences.rs"],
+      "require": {
+        "a database enrollment uses a create-only directory entry (R84 F5)": "self\\.store\\.create\\(&key, &\\(\\)\\)\\.await\\.map_err\\(register_error\\)\\?;",
+        "a later swap never reintroduces a sealed ledger id (R84 Appendix E)": "if current\\.value\\.sealed_ids\\(\\)\\.contains\\(&proposal\\.next\\.ledger\\) \\{\\s*return Ok\\(FenceLineageSwap::Current\\(issuer\\)\\);\\s*\\}",
+        "a dominant lineage swap replaces the observed tag and increments generation (R84 L1, D1)": "if !dominant \\{\\s*return Ok\\(FenceLineageSwap::Current\\(issuer\\)\\);\\s*\\}\\s*let next = successor\\(&current\\.value, proposal\\)\\?;\\s*if let CasOutcome::Applied\\(_\\) = self\\.store\\.cas\\(\\s*&key, Some\\(&current\\.tag\\), &HeldFenceLineage::from\\(&next\\),[\\s\\S]*?generation\\.get\\(\\)\\.checked_add\\(1\\)"
+      }
     }
   ]
 }

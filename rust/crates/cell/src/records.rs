@@ -144,10 +144,14 @@ pub enum ControlFamily {
     PoolSigner,
     /// Pool-scoped lifecycle request retry receipt.
     LifecycleRetry,
+    /// One installation's enrollment of a database for a ledger identity.
+    FenceEnrollment,
+    /// One installation's current fence lineage and its sealed predecessors.
+    FenceLineage,
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 40] = [
+    pub const ALL: [Self; 42] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -188,6 +192,8 @@ impl ControlFamily {
         Self::GrantRoots,
         Self::PoolSigner,
         Self::LifecycleRetry,
+        Self::FenceEnrollment,
+        Self::FenceLineage,
     ];
 
     /// Constructs a node-create-only [`RegisterFamily`] whose [`GrantClass`] is structurally
@@ -249,6 +255,8 @@ impl ControlFamily {
             Self::GrantRoots => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "grant-roots", 5),
             Self::PoolSigner => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "pool-signer", 1),
             Self::LifecycleRetry => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "lifecycle-retry", 5),
+            Self::FenceEnrollment => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "fence-enrollment", 1),
+            Self::FenceLineage => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "fence-lineage", 1),
         }
     }
 

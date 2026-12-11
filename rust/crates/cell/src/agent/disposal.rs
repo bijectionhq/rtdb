@@ -360,6 +360,8 @@ impl Registers {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::REGISTER_DISPOSAL,
                 format!("{db} ended by a drop in {pool} but {elsewhere} still names it; its cell registers are kept")));
         }
+        crate::fences::FenceEnrollments::new(records.store().clone(), cell.clone())
+            .remove_disposed(rtdb_value::coord::DatabaseId::from_uuid(db.0)).await?;
         if let Some(route) = records.read_route(cell, db).await?
             && route.value.pool == *pool
         {
