@@ -365,15 +365,19 @@ fn unflushed(shard: ShardId) -> Anomaly {
 struct TransientPort;
 
 fn transient() -> Anomaly {
-    crate::port::stale("A transient seat of a lost home's survivor grants, appends and serves nothing")
+    crate::stale("A transient seat of a lost home's survivor grants, appends and serves nothing")
 }
 
 #[async_trait::async_trait]
-impl ShardPort for TransientPort {
+impl crate::OwnerPort for TransientPort {
     async fn grant(&self, _: GrantAsk) -> Result<Granted> { Err(transient()) }
     async fn submit(&self, _: FrameBatch) -> Result<Option<Bound>> { Err(transient()) }
     async fn forwarded(&self, _: ShardId, _: Version, _: Version) -> Result<Forwarded> { Ok(Forwarded { frames: Vec::new(), globals: Vec::new() }) }
     async fn stream_round(&self, _: ShardId, _: u64, _: WriterEpoch) -> Result<StreamRound> { Err(transient()) }
+}
+
+#[async_trait::async_trait]
+impl ShardPort for TransientPort {
     async fn completeness(&self, _: ShardId, _: Version) -> Result<bool> { Ok(true) }
 }
 

@@ -25,7 +25,7 @@ use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use super::{Home, HomeState};
-use crate::port::FrameBatch;
+use crate::FrameBatch;
 
 /// The pause home is in, if any.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/home/own.rs"
       ],
       "require": {
-        "home accepts a published shard root only from the seated writer at the current seat epoch, and refuses any other stale (SHARD-v2 R4, V9)": "placement\\.epoch\\(shard\\)\\s*!=\\s*Some\\(epoch\\)\\s*\\|\\|\\s*placement\\.seat_of\\(shard\\)\\.is_none\\(\\)\\s*\\{\\s*return\\s+Err\\(crate::port::stale\\(",
+        "home accepts a published shard root only from the seated writer at the current seat epoch, and refuses any other stale (SHARD-v2 R4, V9)": "placement\\.epoch\\(shard\\)\\s*!=\\s*Some\\(epoch\\)\\s*\\|\\|\\s*placement\\.seat_of\\(shard\\)\\.is_none\\(\\)\\s*\\{\\s*return\\s+Err\\(crate::stale\\(",
         "a published root is keyed and monotone: only a root newer than the one held is recorded, so a repeat after a lost reply changes nothing (SHARD-v2 R4)": "let\\s+newer\\s*=\\s*state\\.own\\.published\\.get\\(&shard\\)\\.is_none_or\\(\\|held\\|\\s*\\(held\\.frontier,\\s*held\\.through\\)\\s*<\\s*key\\);",
         "a published root is listed only once home's root of roots, durable, lists a root at least as new (SHARD-v2 R4)": "let\\s+listed\\s*=\\s*state\\.own\\.listed\\.get\\(&shard\\)\\.is_some_and\\(\\|listed\\|\\s*\\*listed\\s*>=\\s*key\\);"
       }

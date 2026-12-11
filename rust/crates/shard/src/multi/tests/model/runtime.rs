@@ -53,6 +53,7 @@ use rtdb_tx::transact::{
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
+use crate::OwnerPort as _;
 use crate::errors::testkit;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::id::{EntityId, Place, PlacementClass, TableRef};
@@ -311,7 +312,7 @@ fn lost() -> Anomaly {
 }
 
 #[async_trait::async_trait]
-impl ShardPort for Link {
+impl crate::OwnerPort for Link {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> {
         let granted = self.inner.grant(ask).await;
         self.travel().await;
@@ -344,28 +345,11 @@ impl ShardPort for Link {
         self.inner.stream_round(shard, epoch, home_epoch).await
     }
 
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
-
 
     fn witnessed_lower(&self) -> Timestamp { self.inner.witnessed_lower() }
 
-    /// Forwarded, so the slots a handoff carries reach the database the port appends to (SHARD-v2 R12).
-    async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots) -> Result<()> { self.inner.adopt_slots(moved, slots).await }
-
-    async fn adopt_expiries(&self, moved: &crate::MovedPlaces, expiries: crate::HandedExpiries) -> Result<()> {
-        self.inner.adopt_expiries(moved, expiries).await
-    }
-
     async fn custody_firing(&self, custodian: Option<uuid::Uuid>, interest: uuid::Uuid, place: &[u8]) -> Result<Option<uuid::Uuid>> {
         self.inner.custody_firing(custodian, interest, place).await
-    }
-
-    async fn reaction_enrollments(&self) -> Result<Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>> { self.inner.reaction_enrollments().await }
-
-    async fn moved_slots(&self, moved: &crate::MovedPlaces) -> Result<crate::DeadlineSlots> { self.inner.moved_slots(moved).await }
-
-    async fn adopt_reaction_enrollments(&self, enrollments: Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>) -> Result<()> {
-        self.inner.adopt_reaction_enrollments(enrollments).await
     }
 
     async fn stage_erased_reactions(&self, shard: ShardId, erased: Vec<rtdb_writer::writer::row_deadlines::ErasedReactions>) -> Result<()> {
@@ -383,6 +367,27 @@ impl ShardPort for Link {
     async fn next_automatic_expiry(&self) -> Result<Option<i64>> { self.inner.next_automatic_expiry().await }
 
     async fn keeper_lower(&self) -> Result<rtdb_value::timestamp::Timestamp> { self.inner.keeper_lower().await }
+}
+
+#[async_trait::async_trait]
+impl ShardPort for Link {
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
+
+    /// Forwarded, so the slots a handoff carries reach the database the port appends to (SHARD-v2 R12).
+    async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots) -> Result<()> { self.inner.adopt_slots(moved, slots).await }
+
+    async fn adopt_expiries(&self, moved: &crate::MovedPlaces, expiries: crate::HandedExpiries) -> Result<()> {
+        self.inner.adopt_expiries(moved, expiries).await
+    }
+
+    async fn reaction_enrollments(&self) -> Result<Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>> { self.inner.reaction_enrollments().await }
+
+    async fn moved_slots(&self, moved: &crate::MovedPlaces) -> Result<crate::DeadlineSlots> { self.inner.moved_slots(moved).await }
+
+    async fn adopt_reaction_enrollments(&self, enrollments: Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>) -> Result<()> {
+        self.inner.adopt_reaction_enrollments(enrollments).await
+    }
 }
 
 /// How often each fault is drawn, as weights against the ordinary actions.

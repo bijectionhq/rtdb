@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/home/staging_mail.rs"
       ],
       "require": {
-        "a seat pulls and acknowledges staging edits only under the epoch home's placement seats it at, and any other seat is refused stale (SHARD-v2 R37, V9)": "if shard == ShardId::HOME \\|\\| placement\\.epoch\\(shard\\) != Some\\(epoch\\) \\|\\| placement\\.seat_of\\(shard\\)\\.is_none\\(\\) \\{\\s*return Err\\(crate::port::stale",
+        "a seat pulls and acknowledges staging edits only under the epoch home's placement seats it at, and any other seat is refused stale (SHARD-v2 R37, V9)": "if shard == ShardId::HOME \\|\\| placement\\.epoch\\(shard\\) != Some\\(epoch\\) \\|\\| placement\\.seat_of\\(shard\\)\\.is_none\\(\\) \\{\\s*return Err\\(crate::stale",
         "an edit posted twice is pending once: its delivery is named by the digest of its entry (SHARD-v2 R37)": "if !queue\\.iter\\(\\)\\.any\\(\\|held\\| held\\.id == work\\.id\\) \\{\\s*queue\\.push\\(work\\);",
         "a seat's acknowledgement settles only the edits it names, and an id already settled is settled again (SHARD-v2 R37)": "queue\\.retain\\(\\|held\\| !ids\\.contains\\(&held\\.id\\)\\);",
         "a verb that waits for its seat is released only when no pending edit carries its id, and refuses busy after the wait (SHARD-v2 R37)": "self\\.staging_mail\\.until\\(shard, \\|pending\\| !pending\\.iter\\(\\)\\.any\\(\\|held\\| held\\.id == id\\)\\)\\.await",

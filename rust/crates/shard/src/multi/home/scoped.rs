@@ -22,7 +22,7 @@ use rtdb_fold_persisted::history::{ShardPlacement, anchor_cell};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_writer::sequencer::{GlobalGate, GrantRequest, Seat};
 
-use crate::{port::ScopedAsk, multi::xacts::XactEnd};
+use crate::{ScopedAsk, multi::xacts::XactEnd};
 use super::{Home, PendingGlobal};
 
 /// The owners a scoped erase's grant holds besides those of its transaction's own cells (SHARD-v2 §5.1 K5): every owner of each

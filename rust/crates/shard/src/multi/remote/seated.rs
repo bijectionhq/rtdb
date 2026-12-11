@@ -36,7 +36,7 @@ use uuid::Uuid;
 use crate::catalog_flush::CatalogFlush;
 use super::home_side::HomeSide;
 use crate::multi::own::own_log::{OwnLogPort, ShardDatabases, own_tail};
-use crate::port::CommittedFrame;
+use crate::CommittedFrame;
 use crate::multi::remote::peers::{DatabaseHeads, HomeView, ParticipantHead, ParticipantHeads};
 use crate::multi::remote::topology::{adopt_over, adopt_over_lost, received_handoff};
 use crate::multi::sharded::{clears_named_floor, starts_on, trim_due};
@@ -616,7 +616,7 @@ impl SeatedFlush {
 impl ShardFlush for SeatedFlush {
     async fn flush(&self, writer: &mut ShardWriter, through: Version) -> Result<ShardRoot> {
         if writer.shard() != self.shard || writer.epoch() != self.epoch {
-            return Err(crate::port::stale("This flush publishes the root of another shard or epoch"));
+            return Err(crate::stale("This flush publishes the root of another shard or epoch"));
         }
         let flush = self.flush_now().await?;
         let root = flush.flush(writer, through).await?;
@@ -762,7 +762,7 @@ pub async fn start_seated(
 ) -> Result<RunningShard> {
     let (home_head, home_tail) = view.view().await?;
     if home_head.meta.shard_placement().epoch(shard) != Some(seat.epoch) {
-        return Err(crate::port::stale("Home's placement no longer seats the shard under this epoch"));
+        return Err(crate::stale("Home's placement no longer seats the shard under this epoch"));
     }
     let (durable, listed) = factory.durable(&home_head, shard).await?;
     let mut frontier = listed.as_ref().map_or(Version(0), |root| root.frontier);

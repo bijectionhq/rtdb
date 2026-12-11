@@ -41,7 +41,7 @@ impl Held {
 }
 
 #[async_trait::async_trait]
-impl ShardPort for Held {
+impl crate::OwnerPort for Held {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> {
         let hold = self.grants && ask.shard == self.shard;
         let granted = self.port.grant(ask).await?;
@@ -65,9 +65,12 @@ impl ShardPort for Held {
     async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
         self.port.stream_round(shard, epoch, home_epoch).await
     }
+}
+
+#[async_trait::async_trait]
+impl ShardPort for Held {
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
-
 }
 
 /// Places a quarter of the prefix space at shard 1 and the next at shard 2.

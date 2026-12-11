@@ -14,7 +14,8 @@
     {
       "paths": [
         "rust/crates/shard/src/owner/writer/entry.rs",
-        "rust/crates/shard/src/port.rs"
+        "rust/crates/shard/src/owner/port.rs",
+        "rust/crates/shard/src/multi/port.rs"
       ],
       "forbid": {
         "no request kind runs alone in its batch, and no batch asks home for an append of its own (SHARD-v2 GroupCommitQueuedWrites)": "fn\\s+alone\\(|fn\\s+adapter\\(&self\\)|pub\\s+alone:"

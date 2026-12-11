@@ -141,7 +141,7 @@ async fn home_s_writer_reopens_after_a_lost_append(lands: bool) {
     let lost = submit_one(&database.home, ShardId::HOME, HOME_EPOCH.0, first).await.unwrap_err();
     assert_eq!(lost.code, super::TEST_LOST_APPEND);
 
-    let reopened = ShardPort::reopen(database.home.as_ref(), ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH, Version(0), vec![second]).await.unwrap();
+    let reopened = OwnerPort::reopen(database.home.as_ref(), ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH, Version(0), vec![second]).await.unwrap();
     assert_eq!(reopened.landed.iter().any(|frame| frame.version == first), lands, "a frame that landed is read, one that did not never is");
     let marker = reopened.landed.last().expect("the marker is above every granted version");
     assert!(marker.version > second, "home's marker settled the end above every version home's writer was granted");

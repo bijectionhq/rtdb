@@ -48,7 +48,7 @@ Production correspondence (`shells/lost-resolution.json`; the definite set and t
 `shells/refused-holes.json`, the fence's drop in `shells/shard-fence.json`, the held epoch in `shells/reader-epoch.json`):
 - `rust/crates/shard/src/owner/writer.rs`: `ShardWriter::{transact_batch, attempt, append_control_frame,
   reopen_lost, stream_applied}`.
-- `rust/crates/shard/src/port.rs`: `is_definite`.
+- `rust/crates/shard/src/owner/port.rs`: `is_definite`.
 - `rust/crates/shard/src/multi/home.rs`: `<Home as ShardPort>::reopen`, `Home::fence`, `Home::append_marker`,
   `Home::release`.
 - `rust/crates/shard/src/multi/tests/lost_global.rs`: `home_s_reopen_*`.

@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/port.rs"
+        "rust/crates/shard/src/owner/port.rs"
       ],
       "require": {
         "an ask carries the window of its own submission to home": "Self\\s+\\{\\s+floor,\\s+time:\\s+TimeReq::Observed\\(floor\\.0\\),\\s+window:\\s+TimeWindow::of\\(request\\),\\s+global\\s+\\}"

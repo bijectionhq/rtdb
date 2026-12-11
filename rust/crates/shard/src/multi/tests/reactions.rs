@@ -332,7 +332,7 @@ struct CustodyReads {
 }
 
 #[async_trait::async_trait]
-impl ShardPort for CustodyReads {
+impl crate::OwnerPort for CustodyReads {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.inner.grant(ask).await }
 
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> { self.inner.submit(batch).await }
@@ -345,17 +345,28 @@ impl ShardPort for CustodyReads {
         self.inner.stream_round(shard, epoch, home_epoch).await
     }
 
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
-
     fn witnessed_lower(&self) -> Timestamp { self.inner.witnessed_lower() }
 
     fn carried_witness(&self) -> Option<Timestamp> { self.inner.carried_witness() }
 
-    async fn mark(&self, through: Version) -> Result<Version> { self.inner.mark(through).await }
-
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.inner.reopen(shard, epoch, home_epoch, after, owed).await
     }
+
+    async fn custody_firing(&self, custodian: Option<uuid::Uuid>, interest: uuid::Uuid, place: &[u8]) -> Result<Option<uuid::Uuid>> {
+        Ok(match custodian {
+            None => self.home.custody_firing_here(interest, place),
+            Some(database) => self.databases.custody_firing(database, interest, place),
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl ShardPort for CustodyReads {
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
+
+    async fn mark(&self, through: Version) -> Result<Version> { self.inner.mark(through).await }
 
     async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> { self.inner.grant_xact(ask).await }
 
@@ -365,13 +376,6 @@ impl ShardPort for CustodyReads {
 
     async fn adopt_reaction_enrollments(&self, enrollments: Vec<ReactionEnrollment>) -> Result<()> {
         self.inner.adopt_reaction_enrollments(enrollments).await
-    }
-
-    async fn custody_firing(&self, custodian: Option<uuid::Uuid>, interest: uuid::Uuid, place: &[u8]) -> Result<Option<uuid::Uuid>> {
-        Ok(match custodian {
-            None => self.home.custody_firing_here(interest, place),
-            Some(database) => self.databases.custody_firing(database, interest, place),
-        })
     }
 }
 

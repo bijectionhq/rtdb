@@ -16,7 +16,7 @@ use super::{expiring::{applied, judged, typed}, *};
 use rtdb_format::log_record::shard::XactOutcome;
 
 use super::executor::{cross_frames, first_xact, streams_of};
-use crate::port::is_moved;
+use crate::is_moved;
 
 pub(super) fn placed() -> TableName { TableName::new("app", "placed").unwrap() }
 

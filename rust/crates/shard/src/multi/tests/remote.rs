@@ -257,7 +257,7 @@ async fn a_follower_port_reads_reaction_custody_through_home() {
     let port = RemoteShardPort::new(remote.home_side());
     let interest = uuid::Uuid::from_u128(0x7e);
     let codes = |answer: Result<Option<uuid::Uuid>>| answer.map_err(|error| error.code.name.to_owned());
-    let at_home = codes(ShardPort::custody_firing(remote.database.home.as_ref(), None, interest, b"home").await);
+    let at_home = codes(OwnerPort::custody_firing(remote.database.home.as_ref(), None, interest, b"home").await);
     let through_follower = codes(port.custody_firing(None, interest, b"home").await);
     assert_eq!(through_follower, at_home, "the follower reads home's answer");
     assert_eq!(remote.plan.calls("custody_firing"), 1, "the read crossed the transport once");

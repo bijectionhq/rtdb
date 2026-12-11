@@ -41,7 +41,7 @@ use rtdb_format::log_record::{Record, shard::{LastGrant, MarkGrant, ShardId, Sha
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 use rtdb_writer::sequencer::{GlobalGate, GrantRequest, Seat};
-use crate::port::Registration;
+use crate::Registration;
 use super::super::xacts::XactLedger;
 use super::{Bound, Home, HomeState, PendingGlobal, own::Lease};
 

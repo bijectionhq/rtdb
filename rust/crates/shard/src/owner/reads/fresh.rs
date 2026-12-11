@@ -4,7 +4,7 @@
 //!   or is fenced past it (SHARD-v2 §3). Here, in the process that runs home, the stream case is local to the shard and
 //!   the grant case is one query to home's own accounting ([`ShardPort::completeness`]), which is what its Marks list; a
 //!   reader that sees only logs takes the same from the Marks themselves (`marks.rs`).
-//! - **One shard.** A fresh read applies the one reader rule to the shard's stream (home's [`ShardPort::stream_round`],
+//! - **One shard.** A fresh read applies the one reader rule to the shard's stream (home's [`OwnerPort::stream_round`],
 //!   which only a current `(shard, epoch)` passes), then waits until every grant the shard requested before the read
 //!   is committed or voided ([`ShardProgress`]). It answers at the shard's head, or at `max(head, basis)` once the shard
 //!   is complete through the client's basis.
@@ -23,7 +23,7 @@ use tokio::sync::watch;
 
 use rtdb_fold_core::erasure::LineageErasures;
 
-use crate::port::ShardPort;
+use crate::ShardPort;
 
 #[path = "../../multi/reads/reader_lease.rs"]
 mod reader_lease;
@@ -283,7 +283,7 @@ impl ShardReader {
     /// The port this reader reaches home by: what a follower with no writer of its own takes a read lease through.
     pub fn port(&self) -> Arc<dyn ShardPort> { Arc::clone(&self.port) }
 
-    /// The system time of the version line at `cut`, as home answers it through this reader's port ([`ShardPort::cut_time`]).
+    /// The system time of the version line at `cut`, as home answers it through this reader's port ([`OwnerPort::cut_time`]).
     pub async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { self.port.cut_time(cut).await }
 
     /// A cut of the version line home certifies under its current tenure, through this reader's port ([`ShardPort::certify_cut`]).

@@ -60,7 +60,7 @@ use sha2::{Digest, Sha256};
 use rtdb_writer::writer::{FEATURES, resolve_prefetched, resolve_rounds};
 use rtdb_writer::writer::row_deadlines::{CursorFiring, GuardedElsewhere};
 use crate::claims::SHARD_CROSS_SHARD;
-use crate::port::{AppendTerms, Ask, FrameBatch, Granted, ScopedAsk, ShardFrame, ShardPort, XactAsk, is_definite, is_stale, late, moved, stale};
+use crate::{AppendTerms, Ask, FrameBatch, Granted, ScopedAsk, ShardFrame, ShardPort, XactAsk, is_definite, is_stale, late, moved, stale};
 use crate::owner::reads::{fresh::retired_below, peers::{PeerContext, PeerReads, not_running, peer_context}};
 use crate::multi::xacts::XactEnd;
 use super::entry::{Kind, Ready};
@@ -1320,7 +1320,7 @@ impl ShardWriter {
     /// a shard outside `participants` is a miss. The transaction's receipt row is in the share of the shard owning its
     /// anchor, this one, which always has a share.
     async fn decide_cross(
-        &mut self, ready: &Ready<'_>, grant: crate::port::ShardGrant, admission: &mut Admission, floor: Timestamp,
+        &mut self, ready: &Ready<'_>, grant: crate::ShardGrant, admission: &mut Admission, floor: Timestamp,
         opened: &dyn ClaimVerifier, participants: &BTreeSet<ShardId>,
     ) -> Result<Decided> {
         let request: &GuardedWrite = &ready.transact;
@@ -1434,7 +1434,7 @@ impl ShardWriter {
     /// owner at the one version `v` of the `Xact`, or on none. The decision reads this shard's own copy of the generation,
     /// which every owner holds alike, since every earlier change of it was the same `Xact`.
     async fn decide_router_cross(
-        &mut self, kernel: &Request, grant: crate::port::ShardGrant, admission: &mut Admission, participants: &BTreeSet<ShardId>,
+        &mut self, kernel: &Request, grant: crate::ShardGrant, admission: &mut Admission, participants: &BTreeSet<ShardId>,
     ) -> Result<Decided> {
         let buffers = Arc::clone(&self.buffers);
         let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();

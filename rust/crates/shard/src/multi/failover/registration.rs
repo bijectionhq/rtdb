@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Duration};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::error::Result;
 
-use crate::port::ShardPort;
+use crate::ShardPort;
 use super::{ShardReader, ShardReads, not_running};
 
 /// A follower's or a feed's registration with home (SHARD-v2 §3), opened through a [`ShardPort`], so that it reaches

@@ -15798,7 +15798,8 @@ class ShellTests(unittest.TestCase):
         for original, mutants in (
             ("pub mod bound;", ("pub mod bound;\npub struct Parent<K> { max: K }",)),
             ("    quota: Mutex<Share>,", ("    quota: Mutex<Share>,\n    parent: rtdb_budget::escrow::Parent<u32>,",)),
-            ("pub trait ShardPort: Send + Sync {", ("pub trait ShardPort: Send + Sync {\n    async fn escrow(&self, ask: EscrowAsk) -> Result<()>;",)),
+            ("pub trait OwnerPort: Send + Sync {", ("pub trait OwnerPort: Send + Sync {\n    async fn escrow(&self, ask: EscrowAsk) -> Result<()>;",)),
+            ("pub trait CoordinationPort: OwnerPort {", ("pub trait CoordinationPort: OwnerPort {\n    async fn escrow(&self, ask: EscrowAsk) -> Result<()>;",)),
         ):
             self.check_forbidden_replacements(shell, one, original, mutants)
         nodirect = 'no admission of a shard writer bypasses its block (SHARD-v2 R59)'

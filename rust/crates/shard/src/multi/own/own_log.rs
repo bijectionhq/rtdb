@@ -25,7 +25,7 @@ use uuid::Uuid;
 use crate::multi::home::{admit_terms, coordinates};
 use crate::owner::home::log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog};
 use crate::multi::remote::home_side::{BatchGranted, CallKey, HomeSide, LocalHome, Report, SubmitAnswer, is_peer_lost};
-use crate::port::{Bound, CommittedFrame, FrameBatch, Forwarded, GrantAsk, Granted, Registration, Reopened, ShardPort, StreamRound, XactAsk};
+use crate::{Bound, CommittedFrame, FrameBatch, Forwarded, GrantAsk, Granted, Registration, Reopened, ShardPort, StreamRound, XactAsk};
 use crate::multi::xacts::XactEnd;
 use crate::{FailedOver, Home, Merged, ShardFlush, ShardWriter, StreamTail, give_back, retire, successor_node};
 use crate::owner::writer::MergeRoot;
@@ -414,16 +414,7 @@ impl OwnLogPort {
 }
 
 #[async_trait::async_trait]
-impl ShardPort for OwnLogPort {
-    /// Carries the moved places' deadline slots into this shard's own database (SHARD-v2 R12).
-    async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots) -> Result<()> {
-        self.log().adopt_slots(moved, slots).await
-    }
-
-    /// Adds the moved rows' automatic expiries to this shard's own database's index (SHARD-v2 R69).
-    async fn adopt_expiries(&self, moved: &crate::MovedPlaces, expiries: crate::HandedExpiries) -> Result<()> {
-        self.log().adopt_expiries(moved, expiries).await
-    }
+impl crate::OwnerPort for OwnLogPort {
 
     async fn stage_erased_reactions(&self, shard: ShardId, erased: Vec<rtdb_writer::writer::row_deadlines::ErasedReactions>) -> Result<()> {
         self.log().stage_erased_reactions(shard, erased).await
@@ -444,32 +435,9 @@ impl ShardPort for OwnLogPort {
         Ok(self.log().commit_window(Timestamp::MAX).await?.0)
     }
 
-    /// Joins a giver's reaction enrollments into this shard's own custody root (SHARD-v2 R73).
-    async fn adopt_reaction_enrollments(&self, enrollments: Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>) -> Result<()> {
-        self.log().adopt_reaction_enrollments(enrollments).await
-    }
-
-    async fn reaction_enrollments(&self) -> Result<Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>> { self.log().reaction_enrollments().await }
-
-    async fn moved_slots(&self, moved: &crate::MovedPlaces) -> Result<crate::DeadlineSlots> { self.log().moved_slots(moved).await }
-
     /// Reads the owner database's custody through this shard's own seat of the pool (SHARD-v2 R73).
     async fn custody_firing(&self, custodian: Option<Uuid>, interest: Uuid, place: &[u8]) -> Result<Option<Uuid>> {
         self.log().custody_firing(custodian, interest, place).await
-    }
-
-    /// This shard's own custody root's basis for an exact restore (SHARD-v2 R73 at N > 1, R60 §4).
-    async fn reaction_restore_basis(&self, cut: Version) -> Result<Option<rtdb_fold_persisted::row_deadlines::ReactionBasis>> {
-        self.log().reaction_restore_basis(cut).await
-    }
-
-    async fn restore_row_deadlines(&self, restore: &crate::RowRestore<'_>) -> Result<()> {
-        self.log().restore_row_deadlines(restore).await
-    }
-
-    /// Rewinds this shard's own custody root to its exact checkpoint at `cut` (SHARD-v2 R73 at N > 1, R60 §4).
-    async fn restore_reactions(&self, cut: Version, cap: Timestamp, marker: Version, shard: ShardId) -> Result<()> {
-        self.log().restore_reactions(cut, cap, marker, shard).await
     }
 
     /// One call to home per ask: the reports not yet sent, the hold acknowledgement and the grant travel together, and
@@ -490,24 +458,6 @@ impl ShardPort for OwnLogPort {
                 self.deliver_held(&home, Some(mail)).await?;
             }
         }
-    }
-
-    async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> {
-        loop {
-            self.deliver().await?;
-            let home = self.home();
-            if let Some(granted) = self.keyed(|key| home.grant_xact(key, ask.clone())).await? {
-                return Ok(granted);
-            }
-        }
-    }
-
-    async fn xact_ready(&self, v: Version) -> Result<()> {
-        self.delivering(|home| async move { home.xact_ready(v).await }).await
-    }
-
-    async fn xact_end(&self, v: Version) -> Result<XactEnd> {
-        self.delivering(|home| async move { home.xact_end(v).await }).await
     }
 
     /// Admits `batch` with home, appends it to the shard's own log and reports it landed. Home's refusal appends
@@ -561,35 +511,19 @@ impl ShardPort for OwnLogPort {
         self.home().stream_round(shard, epoch, home_epoch).await
     }
 
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home().completeness(shard, through).await }
-
     /// The keepers' witness at the shard's own appends, where its checks that stay with the appender are decided (§5).
     fn witnessed_lower(&self) -> Timestamp { self.log().witnessed_lower() }
 
-    async fn mark(&self, through: Version) -> Result<Version> { self.home().mark(through).await }
 
-    async fn register(&self, held: Option<u64>) -> Result<Registration> { self.home().register(held).await }
+    async fn order_turn(&self, ask: crate::TurnAsk<'_>) -> Result<crate::TurnOrder> { self.home().order_turn(ask).await }
 
-    async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<crate::port::ReadLeaseGrant> {
-        self.home().take_read_lease(shards, at).await
-    }
+    async fn check_turn(&self, ask: crate::TurnCheckAsk<'_>) -> Result<rtdb_typed::reservation::Check> { self.home().check_turn(ask).await }
 
-
-    async fn order_turn(&self, ask: crate::port::TurnAsk<'_>) -> Result<crate::TurnOrder> { self.home().order_turn(ask).await }
-
-    async fn check_turn(&self, ask: crate::port::TurnCheckAsk<'_>) -> Result<rtdb_typed::reservation::Check> { self.home().check_turn(ask).await }
-
-    async fn reserve(&self, ask: crate::port::ReserveAsk) -> Result<rtdb_typed::reservation::Grant> { self.home().reserve(ask).await }
+    async fn reserve(&self, ask: crate::ReserveAsk) -> Result<rtdb_typed::reservation::Grant> { self.home().reserve(ask).await }
 
     async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> { self.home().finish_turn(ticket).await }
 
-    async fn renew_read_lease(&self, id: u64) -> Result<crate::port::ReadLeaseGrant> { self.home().renew_read_lease(id).await }
-
-    async fn release_read_lease(&self, id: u64) -> Result<()> { self.home().release_read_lease(id).await }
-
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { self.home().cut_time(cut).await }
-
-    async fn certify_cut(&self) -> Result<Version> { self.home().certify_cut().await }
 
     /// Takes the shard's own database over, so nothing appended through the old seat lands after this, reads its
     /// stream's frames above `after` where they lie, and reports them to home with the versions it is granted again.
@@ -611,6 +545,76 @@ impl ShardPort for OwnLogPort {
         home.resolve_lost(shard, read, Some(after)).await?;
         Ok(Reopened { epoch, landed })
     }
+}
+
+#[async_trait::async_trait]
+impl ShardPort for OwnLogPort {
+    /// Carries the moved places' deadline slots into this shard's own database (SHARD-v2 R12).
+    async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots) -> Result<()> {
+        self.log().adopt_slots(moved, slots).await
+    }
+
+    /// Adds the moved rows' automatic expiries to this shard's own database's index (SHARD-v2 R69).
+    async fn adopt_expiries(&self, moved: &crate::MovedPlaces, expiries: crate::HandedExpiries) -> Result<()> {
+        self.log().adopt_expiries(moved, expiries).await
+    }
+
+    /// Joins a giver's reaction enrollments into this shard's own custody root (SHARD-v2 R73).
+    async fn adopt_reaction_enrollments(&self, enrollments: Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>) -> Result<()> {
+        self.log().adopt_reaction_enrollments(enrollments).await
+    }
+
+    async fn reaction_enrollments(&self) -> Result<Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>> { self.log().reaction_enrollments().await }
+
+    async fn moved_slots(&self, moved: &crate::MovedPlaces) -> Result<crate::DeadlineSlots> { self.log().moved_slots(moved).await }
+
+    /// This shard's own custody root's basis for an exact restore (SHARD-v2 R73 at N > 1, R60 §4).
+    async fn reaction_restore_basis(&self, cut: Version) -> Result<Option<rtdb_fold_persisted::row_deadlines::ReactionBasis>> {
+        self.log().reaction_restore_basis(cut).await
+    }
+
+    async fn restore_row_deadlines(&self, restore: &crate::RowRestore<'_>) -> Result<()> {
+        self.log().restore_row_deadlines(restore).await
+    }
+
+    /// Rewinds this shard's own custody root to its exact checkpoint at `cut` (SHARD-v2 R73 at N > 1, R60 §4).
+    async fn restore_reactions(&self, cut: Version, cap: Timestamp, marker: Version, shard: ShardId) -> Result<()> {
+        self.log().restore_reactions(cut, cap, marker, shard).await
+    }
+
+    async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> {
+        loop {
+            self.deliver().await?;
+            let home = self.home();
+            if let Some(granted) = self.keyed(|key| home.grant_xact(key, ask.clone())).await? {
+                return Ok(granted);
+            }
+        }
+    }
+
+    async fn xact_ready(&self, v: Version) -> Result<()> {
+        self.delivering(|home| async move { home.xact_ready(v).await }).await
+    }
+
+    async fn xact_end(&self, v: Version) -> Result<XactEnd> {
+        self.delivering(|home| async move { home.xact_end(v).await }).await
+    }
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home().completeness(shard, through).await }
+
+    async fn mark(&self, through: Version) -> Result<Version> { self.home().mark(through).await }
+
+    async fn register(&self, held: Option<u64>) -> Result<Registration> { self.home().register(held).await }
+
+    async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<crate::ReadLeaseGrant> {
+        self.home().take_read_lease(shards, at).await
+    }
+
+    async fn renew_read_lease(&self, id: u64) -> Result<crate::ReadLeaseGrant> { self.home().renew_read_lease(id).await }
+
+    async fn release_read_lease(&self, id: u64) -> Result<()> { self.home().release_read_lease(id).await }
+
+    async fn certify_cut(&self) -> Result<Version> { self.home().certify_cut().await }
 }
 
 /// Records that `referrer`'s catalog, a split receiver's own database, or home's for `None`, is about to name the files of

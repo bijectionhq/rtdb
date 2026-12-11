@@ -27,7 +27,7 @@ Production correspondence (`shells/shard-fence.json`):
   (`Placement.place`), `ShardPlacement::epoch`.
 - `rust/crates/shard/src/owner/writer.rs`: `ShardWriter::transact_batch`'s re-admission (`readmits`),
   `ShardWriter::fenced` (`writerFenced`).
-- `rust/crates/shard/src/port.rs`: `is_definite` (`isDefinite`).
+- `rust/crates/shard/src/owner/port.rs`: `is_definite` (`isDefinite`).
 - `rust/crates/shard/src/multi/sharded.rs`: `WriterCore::shard_dispatch` (`dispatch`).
 
 Shards, epochs and versions are naturals; home is shard 0. A batch's frames are its versions; the `Place` records among

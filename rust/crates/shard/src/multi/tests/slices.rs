@@ -13,7 +13,7 @@ use super::{
     topology::{ROOMY, own_log_of, parts},
     *,
 };
-use crate::port::is_moved;
+use crate::is_moved;
 
 /// The first coordinate of the upper half of a place.
 const MIDDLE: u32 = 0x8000_0000;

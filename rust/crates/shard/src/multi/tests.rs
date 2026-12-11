@@ -616,7 +616,7 @@ struct LoseBatch {
 }
 
 #[async_trait::async_trait]
-impl ShardPort for LoseBatch {
+impl crate::OwnerPort for LoseBatch {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.port.grant(ask).await }
 
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
@@ -638,12 +638,16 @@ impl ShardPort for LoseBatch {
         self.port.stream_round(shard, epoch, home_epoch).await
     }
 
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
-
 
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.port.reopen(shard, epoch, home_epoch, after, owed).await
     }
+}
+
+#[async_trait::async_trait]
+impl ShardPort for LoseBatch {
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
 }
 
 #[tokio::test]
@@ -685,7 +689,7 @@ struct Together {
 }
 
 #[async_trait::async_trait]
-impl ShardPort for Together {
+impl crate::OwnerPort for Together {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.port.grant(ask).await }
 
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
@@ -702,9 +706,12 @@ impl ShardPort for Together {
     async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
         self.port.stream_round(shard, epoch, home_epoch).await
     }
+}
+
+#[async_trait::async_trait]
+impl ShardPort for Together {
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
-
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -892,7 +899,7 @@ struct LoseFirst {
 }
 
 #[async_trait::async_trait]
-impl ShardPort for LoseFirst {
+impl crate::OwnerPort for LoseFirst {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.port.grant(ask).await }
 
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
@@ -910,12 +917,16 @@ impl ShardPort for LoseFirst {
         self.port.stream_round(shard, epoch, home_epoch).await
     }
 
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
-
 
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.port.reopen(shard, epoch, home_epoch, after, owed).await
     }
+}
+
+#[async_trait::async_trait]
+impl ShardPort for LoseFirst {
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
 }
 
 #[tokio::test]

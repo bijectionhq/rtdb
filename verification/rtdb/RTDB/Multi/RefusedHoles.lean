@@ -32,7 +32,7 @@ Production correspondence (`shells/refused-holes.json`):
   stream's last), `Home::release`.
 - `rust/crates/shard/src/owner/writer.rs`: `ShardWriter::{transact_batch, attempt, settle, catch_up,
   close_holes}`, the `uncertain` flag (`onSubmitError`, `settle`).
-- `rust/crates/shard/src/port.rs`: `is_definite`.
+- `rust/crates/shard/src/owner/port.rs`: `is_definite`.
 -/
 
 namespace RTDB.Multi.RefusedHoles

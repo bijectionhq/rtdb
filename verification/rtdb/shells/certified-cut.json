@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/port.rs"
+        "rust/crates/shard/src/multi/port.rs"
       ],
       "require": {
         "a port that cannot reach home's tenure certifies nothing": "async fn certify_cut\\(&self\\) -> Result<Version> \\{\\s*Err\\(Anomaly::from_code\\(rtdb_writer::errors::SHARD_UNSUPPORTED"

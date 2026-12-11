@@ -35,7 +35,7 @@ use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 use crate::owner::home::log::HomeLog;
-use crate::port::{CommittedFrame, FrameBatch};
+use crate::{CommittedFrame, FrameBatch};
 use super::{Home, HomeState};
 
 /// The code of home's answer to a grant that would pass the version lease (V7) while its renewal is in flight; home's
@@ -152,7 +152,7 @@ impl Home {
         let mut state = self.lock();
         let placement = state.meta.shard_placement();
         if placement.epoch(shard) != Some(epoch) || placement.seat_of(shard).is_none() {
-            return Err(crate::port::stale("Home's placement no longer seats the shard's writer under this epoch"));
+            return Err(crate::stale("Home's placement no longer seats the shard's writer under this epoch"));
         }
         let key = (root.frontier, root.through);
         let newer = state.own.published.get(&shard).is_none_or(|held| (held.frontier, held.through) < key);

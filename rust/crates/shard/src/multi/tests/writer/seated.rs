@@ -17,7 +17,8 @@ use rtdb_value::error::AnomalyCategory;
 use rtdb_value::id::RowIids;
 
 use super::*;
-use crate::{owner::flush::ShardFlush as _, port::ShardPort as _};
+use crate::OwnerPort as _;
+use crate::{owner::flush::ShardFlush as _, ShardPort as _};
 use rtdb_fold_persisted::placed_roots::recovery::Won;
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_writer::ColdParked;

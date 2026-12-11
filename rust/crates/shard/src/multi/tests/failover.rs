@@ -47,7 +47,7 @@ struct Zombie {
 }
 
 #[async_trait::async_trait]
-impl ShardPort for Zombie {
+impl crate::OwnerPort for Zombie {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> {
         let ask = GrantAsk { home_epoch: self.old.home_epoch(), ..ask };
         loop {
@@ -67,12 +67,16 @@ impl ShardPort for Zombie {
         self.inner.stream_round(shard, epoch, home_epoch).await
     }
 
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
-
 
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.inner.reopen(shard, epoch, home_epoch, after, owed).await
     }
+}
+
+#[async_trait::async_trait]
+impl ShardPort for Zombie {
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
 }
 
 /// §7 step 4: the new home grants nothing while a shard has neither registered nor been failed over; a shard that does

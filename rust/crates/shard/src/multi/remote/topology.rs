@@ -34,7 +34,7 @@ use crate::owner::writer::MergeRoot;
 use crate::owner::home::log::HomeLog;
 use super::home_side::HomeSide;
 use crate::multi::own::own_log::{ShardDatabases, adopt_lost_tail, adopt_tail, copied_within, own_tail};
-use crate::port::CommittedFrame;
+use crate::CommittedFrame;
 use super::seat_intents::Seating;
 use crate::multi::remote::peers::ParticipantHeads;
 use crate::multi::topology::{FailedOver, Handoff, StreamTail, drop_shard_root, invalid, owns, place_range, successor_node};

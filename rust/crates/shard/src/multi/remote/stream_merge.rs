@@ -17,7 +17,7 @@ use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
 use crate::multi::marks::{MarkVector, Marks};
 use crate::multi::own::own_db::OwnDbCore as _;
-use crate::port::CommittedFrame;
+use crate::CommittedFrame;
 
 /// One stream as a follower read it, in version order, and the highest fence of its epochs that home's stream holds.
 #[derive(Clone, Debug, PartialEq, Eq)]

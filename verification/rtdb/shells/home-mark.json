@@ -285,7 +285,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/flush.rs"
+        "rust/crates/shard/src/multi/flush_port.rs"
       ],
       "require": {
         "the unpublished gate passes a registration through to its port": "async\\s+fn\\s+register\\(&self,\\s*held:\\s*Option<u64>\\)\\s*->\\s*Result<Registration>\\s*\\{\\s*self\\.port\\.register\\(held\\)\\.await\\s*\\}"

@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/port.rs"
+        "rust/crates/shard/src/multi/port.rs"
       ],
       "require": {
         "a transaction's ask carries the asks of the writes ahead of it": "pub\\s+joined:\\s+Vec<Ask>,"

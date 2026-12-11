@@ -35,7 +35,6 @@ mod claims;
 mod kept_owner;
 mod errors;
 mod plane;
-mod port;
 mod multi;
 mod owner;
 mod placement;
@@ -66,16 +65,18 @@ pub use multi::remote::serving::ShardServing;
 pub use multi::topology::handoff::{DeadlineSlots, HandedExpiries, MovedPlaces};
 pub use multi::row_restore::RowRestore;
 pub use owner::home::log::{DeadlineSink, HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
-pub use port::{
-    AppendTerms, Ask, Bound, CommittedFrame, ReserveAsk, TurnAsk, TurnCheckAsk, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, ReadLeaseGrant, Registration, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
-    SHARD_STALE, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, StagingGround, StreamRound, ScopedAsk, XactAsk, is_database_gone, is_definite, is_fenced, is_moved, is_stale, is_unsupported,
+pub use owner::port::{
+    OwnerPort,
+    AppendTerms, Ask, Bound, CommittedFrame, ReserveAsk, TurnAsk, TurnCheckAsk, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
+    SHARD_STALE, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, StagingGround, StreamRound, is_database_gone, is_definite, is_fenced, is_moved, is_stale, is_unsupported,
 };
 /// The reservation types a shard port's reserve and turn calls speak, which a transport carries without a dependency of its own on
 /// the typed layer.
 pub mod reservation {
     pub use rtdb_typed::reservation::{AfterConflict, Check, ConflictId, Footprint, Grant, InvalidDescriptor, Refusal, Requirement, Rival, Standing, Ticket, Turn};
 }
-pub(crate) use port::late;
+pub(crate) use owner::port::{home_only_anchor_elsewhere, late, misrouted, moved, stale};
+pub use multi::port::{CoordinationPort as ShardPort, ReadLeaseGrant, Registration, ScopedAsk, XactAsk};
 pub use multi::xacts::XactEnd;
 pub use multi::marks::{MarkVector, Marks};
 pub use owner::reads::evidence::{CutCertificate, LogSealers, MarkEvidence, OwnerEvidence, OwnerSeal, OwnerSealer, SealedHead};
@@ -90,7 +91,9 @@ pub use owner::family::{FamilyClosure, MaskFence, admit_owner};
 pub use placement::cell_owner::CellOwnerEvidence;
 pub use kept_owner::{ InheritedSettlement, settle_inherited, settle_masked_rows};
 pub use owner::reads::exact::{SHARD_EXACT_ROOT_MISSING, fold_exact};
-pub use owner::flush::{ShardFlush, Unpublished, UnpublishedGate};
+pub use owner::flush::{ShardFlush, Unpublished};
+/// Accounts for unpublished bytes on a coordinated shard port.
+pub type UnpublishedGate = owner::flush::UnpublishedGate<dyn ShardPort>;
 pub use multi::fork::{
     BirthPoint, FORK_UNFLUSHED, OwnerListing, birth_head, birth_head_at, birth_listings, birth_listings_at, birth_owner_databases, child_catalog, fork_frontier,
     fork_frontier_at, restore,

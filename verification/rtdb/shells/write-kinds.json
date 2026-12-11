@@ -44,7 +44,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/port.rs"
+        "rust/crates/shard/src/owner/port.rs"
       ],
       "require": {
         "every write asks the observed time and no terminal": "pub\\s+fn\\s+of\\(request:\\s*&rtdb_tx::transact::GuardedWrite,\\s*floor:\\s*Timestamp,\\s*global:\\s*bool\\)\\s*->\\s*Self\\s*\\{\\s*Self\\s*\\{\\s*floor,\\s*time:\\s*TimeReq::Observed\\(floor\\.0\\),\\s*window:\\s*TimeWindow::of\\(request\\),\\s*global\\s*\\}\\s*\\}"
@@ -138,7 +138,8 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/port.rs",
+        "rust/crates/shard/src/owner/port.rs",
+        "rust/crates/shard/src/multi/port.rs",
         "rust/crates/shard/src/multi/remote/peers.rs",
         "rust/crates/shard-api/src/*.rs",
         "rust/proto/rtdb.shard.v1.proto"

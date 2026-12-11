@@ -10,7 +10,7 @@ use super::remote_topology::{HOME_DATABASE, Loopback, prefixes};
 use super::stage2b::parts_on;
 use super::*;
 use crate::multi::own::own_log::own_tail;
-use crate::port::CommittedFrame;
+use crate::CommittedFrame;
 use crate::multi::remote::seated::{Received, adopt_received};
 use crate::{
     Assigned, Bound, Handoff, HomeSide, ParticipantHead, ParticipantHeads, RunningShard, SeatedHost, ShardFlush, ShardNode, prepare_own,

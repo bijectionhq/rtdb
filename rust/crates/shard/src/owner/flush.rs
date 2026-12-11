@@ -15,7 +15,7 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::coord::WriterEpoch;
 use rtdb_value::{error::Result, coord::{Lsn, Version}};
 
-use crate::{Bound, FrameBatch, Forwarded, GrantAsk, Granted, Registration, Reopened, ShardPort, ShardWriter, StreamRound};
+use crate::{Bound, FrameBatch, Forwarded, GrantAsk, Granted, Reopened, ShardWriter, StreamRound};
 
 /// Flushes one shard writer into its own catalog (SHARD-v1 §8 "Flush").
 #[async_trait::async_trait]
@@ -63,8 +63,8 @@ impl Unpublished {
 
 /// A shard's port with its own-log account in front of it: every batch the shard submits is entered in the account once
 /// it landed. Nothing is refused here.
-pub struct UnpublishedGate {
-    port: Arc<dyn ShardPort>,
+pub struct UnpublishedGate<P: crate::OwnerPort + ?Sized> {
+    port: Arc<P>,
     account: Mutex<Unpublished>,
 }
 
@@ -73,8 +73,8 @@ pub(crate) fn frame_bytes(record: &rtdb_format::log_record::Record, sections: &r
     rtdb_tx::log_entry::encode_continuing(record, sections).map_or(0, |bytes| bytes.len() as u64)
 }
 
-impl UnpublishedGate {
-    pub fn new(port: Arc<dyn ShardPort>, limit: u64) -> Self { Self { port, account: Mutex::new(Unpublished::new(limit)) } }
+impl<P: crate::OwnerPort + ?Sized> UnpublishedGate<P> {
+    pub fn new(port: Arc<P>, limit: u64) -> Self { Self { port, account: Mutex::new(Unpublished::new(limit)) } }
 
     /// The account as it stands.
     pub fn account(&self) -> Unpublished { self.lock().clone() }
@@ -93,8 +93,11 @@ impl UnpublishedGate {
     }
 }
 
+#[path = "../multi/flush_port.rs"]
+mod coordination;
+
 #[async_trait::async_trait]
-impl ShardPort for UnpublishedGate {
+impl<P: crate::OwnerPort + ?Sized> crate::OwnerPort for UnpublishedGate<P> {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.port.grant(ask).await }
 
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
@@ -114,16 +117,7 @@ impl ShardPort for UnpublishedGate {
         self.port.stream_round(shard, epoch, home_epoch).await
     }
 
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
-
     fn witnessed_lower(&self) -> rtdb_value::timestamp::Timestamp { self.port.witnessed_lower() }
-
-    /// Forwarded, so the slots a handoff carries reach the database the port appends to (SHARD-v2 R12).
-    async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots) -> Result<()> { self.port.adopt_slots(moved, slots).await }
-
-    async fn adopt_expiries(&self, moved: &crate::MovedPlaces, expiries: crate::HandedExpiries) -> Result<()> {
-        self.port.adopt_expiries(moved, expiries).await
-    }
 
     async fn stage_erased_reactions(&self, shard: ShardId, erased: Vec<rtdb_writer::writer::row_deadlines::ErasedReactions>) -> Result<()> {
         self.port.stage_erased_reactions(shard, erased).await
@@ -133,36 +127,11 @@ impl ShardPort for UnpublishedGate {
         self.port.stage_automatic_expiries(edits).await
     }
 
-    /// Forwarded, so a handoff's enrollments, and a restore's reading and rewinding of the reaction custody, reach the database
-    /// the port appends to (SHARD-v2 R73, R60 §4).
-    async fn adopt_reaction_enrollments(&self, enrollments: Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>) -> Result<()> {
-        self.port.adopt_reaction_enrollments(enrollments).await
-    }
-
-    async fn reaction_restore_basis(&self, cut: rtdb_value::coord::Version) -> Result<Option<rtdb_fold_persisted::row_deadlines::ReactionBasis>> {
-        self.port.reaction_restore_basis(cut).await
-    }
-
-    async fn restore_row_deadlines(&self, restore: &crate::RowRestore<'_>) -> Result<()> {
-        self.port.restore_row_deadlines(restore).await
-    }
-
-    async fn restore_reactions(
-        &self, cut: rtdb_value::coord::Version, cap: rtdb_value::timestamp::Timestamp, marker: rtdb_value::coord::Version, shard: ShardId,
-    ) -> Result<()> {
-        self.port.restore_reactions(cut, cap, marker, shard).await
-    }
-
     async fn fired_automatic_expiries(&self, through: i64, limit: std::num::NonZeroUsize) -> Result<Vec<rtdb_fold_persisted::row_deadlines::ExpiryDeadline>> {
         self.port.fired_automatic_expiries(through, limit).await
     }
 
     async fn next_automatic_expiry(&self) -> Result<Option<i64>> { self.port.next_automatic_expiry().await }
-
-    /// Forwarded, so a coordinator behind the gate places a cursor's guard at the custody slot holding its firing (SHARD-v2 R73).
-    async fn reaction_enrollments(&self) -> Result<Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>> { self.port.reaction_enrollments().await }
-
-    async fn moved_slots(&self, moved: &crate::MovedPlaces) -> Result<crate::DeadlineSlots> { self.port.moved_slots(moved).await }
 
     async fn custody_firing(&self, custodian: Option<uuid::Uuid>, interest: uuid::Uuid, place: &[u8]) -> Result<Option<uuid::Uuid>> {
         self.port.custody_firing(custodian, interest, place).await
@@ -170,38 +139,20 @@ impl ShardPort for UnpublishedGate {
 
     async fn keeper_lower(&self) -> Result<rtdb_value::timestamp::Timestamp> { self.port.keeper_lower().await }
 
-    async fn mark(&self, through: Version) -> Result<Version> { self.port.mark(through).await }
 
-    async fn register(&self, held: Option<u64>) -> Result<Registration> { self.port.register(held).await }
+    async fn order_turn(&self, ask: crate::TurnAsk<'_>) -> Result<crate::TurnOrder> { self.port.order_turn(ask).await }
 
-    async fn take_read_lease(&self, shards: std::collections::BTreeSet<ShardId>, at: Version) -> Result<crate::port::ReadLeaseGrant> {
-        self.port.take_read_lease(shards, at).await
-    }
+    async fn check_turn(&self, ask: crate::TurnCheckAsk<'_>) -> Result<rtdb_typed::reservation::Check> { self.port.check_turn(ask).await }
 
-    async fn renew_read_lease(&self, id: u64) -> Result<crate::port::ReadLeaseGrant> { self.port.renew_read_lease(id).await }
-
-
-    async fn order_turn(&self, ask: crate::port::TurnAsk<'_>) -> Result<crate::TurnOrder> { self.port.order_turn(ask).await }
-
-    async fn check_turn(&self, ask: crate::port::TurnCheckAsk<'_>) -> Result<rtdb_typed::reservation::Check> { self.port.check_turn(ask).await }
-
-    async fn reserve(&self, ask: crate::port::ReserveAsk) -> Result<rtdb_typed::reservation::Grant> { self.port.reserve(ask).await }
+    async fn reserve(&self, ask: crate::ReserveAsk) -> Result<rtdb_typed::reservation::Grant> { self.port.reserve(ask).await }
 
     async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> { self.port.finish_turn(ticket).await }
-
-    async fn release_read_lease(&self, id: u64) -> Result<()> { self.port.release_read_lease(id).await }
 
     async fn cut_time(&self, cut: Version) -> Result<Option<rtdb_value::timestamp::Timestamp>> { self.port.cut_time(cut).await }
 
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.port.reopen(shard, epoch, home_epoch, after, owed).await
     }
-
-    async fn grant_xact(&self, ask: crate::XactAsk) -> Result<Granted> { self.port.grant_xact(ask).await }
-
-    async fn xact_ready(&self, v: Version) -> Result<()> { self.port.xact_ready(v).await }
-
-    async fn xact_end(&self, v: Version) -> Result<crate::XactEnd> { self.port.xact_end(v).await }
 }
 
 #[cfg(test)]

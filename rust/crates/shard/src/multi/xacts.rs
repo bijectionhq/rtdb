@@ -29,7 +29,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_format::log_record::{Record, shard::{CopyKind, MarkGrant, ScopedErase, Share, ShardId, ShardRecord, XactOutcome}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
-use crate::port::stale;
+use crate::stale;
 
 /// How many ended transactions the ledger remembers the end of, for a coordinator that asks after its participants ended.
 const REMEMBERED: usize = 4096;

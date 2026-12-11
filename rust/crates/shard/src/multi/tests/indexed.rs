@@ -12,7 +12,7 @@ use rtdb_value::coord::SpaceId;
 use rtdb_typed::{submit as adapter, index_projection::section_key, seek::ordered_prefix, model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value}};
 
 use super::*;
-use crate::{SectionSource, fold_exact, port::CommittedFrame};
+use crate::{SectionSource, fold_exact, CommittedFrame};
 
 const PRINCIPAL: [u8; 32] = [4; 32];
 

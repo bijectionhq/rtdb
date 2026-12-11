@@ -47,12 +47,13 @@ use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Kind, Result, U
 use tokio::sync::OnceCell;
 use uuid::Uuid;
 
+use crate::OwnerPort;
 use crate::multi::home::{Home, StagingWork};
 use crate::JobsReport;
 use rtdb_writer::due::ScopeJobDue;
 use crate::owner::home::log::HomeLog;
 use crate::multi::own::own_log::ShardDatabases;
-use crate::port::{
+use crate::{
     CommittedFrame, Forwarded, FrameBatch, GrantAsk, Granted, ReadLeaseGrant, Registration, ReserveAsk, ShardPort, StreamRound, TurnAsk,
     TurnCheckAsk, XactAsk,
 };
@@ -179,7 +180,7 @@ pub async fn submit_over<H: HomeSide + ?Sized>(home: &H, batch: FrameBatch, repo
         if batch.frames.iter().any(|frame| {
             rtdb_writer::writer::record_min_commit_ts(&frame.record, &frame.sections).is_some_and(|ts| ts < fence)
         }) {
-            return Err(crate::port::stale("The census read fence advanced past the grant's commit time"));
+            return Err(crate::stale("The census read fence advanced past the grant's commit time"));
         }
     }
     home.admit(&batch, false).await?;
@@ -241,7 +242,7 @@ pub trait HomeSide: Send + Sync {
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant>;
     /// Releases the read lease `id` ([`ShardPort::release_read_lease`]).
     async fn release_read_lease(&self, id: u64) -> Result<()>;
-    /// Reserves the next turn of home's durable book ([`ShardPort::reserve`], SHARD-v2 R40). Not idempotent: a transport makes the call
+    /// Reserves the next turn of home's durable book ([`OwnerPort::reserve`], SHARD-v2 R40). Not idempotent: a transport makes the call
     /// once, and a reply it loses leaves the turn to lapse. A transport that carries no book refuses `SHARD_UNSUPPORTED`.
     async fn reserve(&self, ask: ReserveAsk) -> Result<rtdb_typed::reservation::Grant> {
         let _ = ask;
@@ -255,21 +256,21 @@ pub trait HomeSide: Send + Sync {
         let _ = ask;
         Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This home's transport carries no reservation book"))
     }
-    /// Orders one decision that carries a reservation turn by home's book ([`ShardPort::order_turn`], SHARD-v2 R40): what home's book
+    /// Orders one decision that carries a reservation turn by home's book ([`OwnerPort::order_turn`], SHARD-v2 R40): what home's book
     /// answers ([`HomeSide::check_turn`]) judged against the decision's candidate by its owner, wherever home is.
     async fn order_turn(&self, ask: TurnAsk<'_>) -> Result<crate::TurnOrder> {
         let check = self.check_turn(ask.check()).await?;
         Ok(crate::TurnOrder { turn: check.turn, defer: check.defer(ask.changes, ask.delta) })
     }
-    /// Ends a settled attempt's turn ([`ShardPort::finish_turn`]).
+    /// Ends a settled attempt's turn ([`OwnerPort::finish_turn`]).
     async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> {
         let _ = ticket;
         Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This home's transport carries no reservation book"))
     }
-    /// The system time of the version line at `cut` ([`ShardPort::cut_time`]).
+    /// The system time of the version line at `cut` ([`OwnerPort::cut_time`]).
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>>;
     /// The event of the pending firing the custody slot of the cursor of `interest` at `place` holds in `custodian` (home's own where
-    /// `None`), read through home's seat of the pool ([`ShardPort::custody_firing`], SHARD-v2 R73): how a port that reaches home and
+    /// `None`), read through home's seat of the pool ([`OwnerPort::custody_firing`], SHARD-v2 R73): how a port that reaches home and
     /// reads no pool learns which custody owner holds a cursor's firing. A transport that carries no custody read refuses
     /// `SHARD_UNSUPPORTED`, and the caller keeps the guard where it is (fails closed).
     async fn custody_firing(&self, custodian: Option<Uuid>, interest: Uuid, place: &[u8]) -> Result<Option<Uuid>> {
@@ -355,10 +356,10 @@ impl HomeSide for LocalHome {
     async fn xact_ready(&self, v: Version) -> Result<()> { ShardPort::xact_ready(&*self.0, v).await }
     async fn xact_end(&self, v: Version) -> Result<XactEnd> { ShardPort::xact_end(&*self.0, v).await }
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
-        ShardPort::forwarded(&*self.0, shard, after, globals_after).await
+        OwnerPort::forwarded(&*self.0, shard, after, globals_after).await
     }
     async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
-        ShardPort::stream_round(&*self.0, shard, epoch, home_epoch).await
+        OwnerPort::stream_round(&*self.0, shard, epoch, home_epoch).await
     }
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { ShardPort::completeness(&*self.0, shard, through).await }
     async fn mark(&self, through: Version) -> Result<Version> { ShardPort::mark(&*self.0, through).await }
@@ -383,11 +384,11 @@ impl HomeSide for LocalHome {
     async fn check_turn(&self, ask: TurnCheckAsk<'_>) -> Result<rtdb_typed::reservation::Check> {
         self.0.check_turn(ask.database, ask.principal, ask.turn, ask.now)
     }
-    async fn order_turn(&self, ask: TurnAsk<'_>) -> Result<crate::TurnOrder> { ShardPort::order_turn(&*self.0, ask).await }
-    async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> { ShardPort::finish_turn(&*self.0, ticket).await }
+    async fn order_turn(&self, ask: TurnAsk<'_>) -> Result<crate::TurnOrder> { OwnerPort::order_turn(&*self.0, ask).await }
+    async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> { OwnerPort::finish_turn(&*self.0, ticket).await }
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { Ok(self.0.cut_time(cut)) }
     async fn custody_firing(&self, custodian: Option<Uuid>, interest: Uuid, place: &[u8]) -> Result<Option<Uuid>> {
-        ShardPort::custody_firing(&*self.0, custodian, interest, place).await
+        OwnerPort::custody_firing(&*self.0, custodian, interest, place).await
     }
     async fn certify_cut(&self) -> Result<Version> { self.0.certified_cut().await }
     async fn owed(&self, shard: ShardId) -> Result<Owing> {
@@ -848,15 +849,25 @@ fn owns_no_stream() -> Anomaly {
 }
 
 #[async_trait::async_trait]
-impl ShardPort for RemoteShardPort {
+impl crate::OwnerPort for RemoteShardPort {
     async fn grant(&self, _ask: GrantAsk) -> Result<Granted> { Err(owns_no_stream()) }
-    async fn submit(&self, _batch: FrameBatch) -> Result<Option<crate::port::Bound>> { Err(owns_no_stream()) }
+    async fn submit(&self, _batch: FrameBatch) -> Result<Option<crate::Bound>> { Err(owns_no_stream()) }
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
         self.home.forwarded(shard, after, globals_after).await
     }
     async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
         self.home.stream_round(shard, epoch, home_epoch).await
     }
+    async fn reserve(&self, ask: ReserveAsk) -> Result<rtdb_typed::reservation::Grant> { self.home.reserve(ask).await }
+    async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { self.home.cut_time(cut).await }
+    /// Read through home's seat of the pool (SHARD-v2 R73): a node that runs no writer reads no pool of its own.
+    async fn custody_firing(&self, custodian: Option<Uuid>, interest: Uuid, place: &[u8]) -> Result<Option<Uuid>> {
+        self.home.custody_firing(custodian, interest, place).await
+    }
+}
+
+#[async_trait::async_trait]
+impl ShardPort for RemoteShardPort {
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home.completeness(shard, through).await }
     async fn mark(&self, through: Version) -> Result<Version> { self.home.mark(through).await }
     async fn register(&self, held: Option<u64>) -> Result<Registration> { self.home.register(held).await }
@@ -865,12 +876,6 @@ impl ShardPort for RemoteShardPort {
     }
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { self.home.renew_read_lease(id).await }
     async fn release_read_lease(&self, id: u64) -> Result<()> { self.home.release_read_lease(id).await }
-    async fn reserve(&self, ask: ReserveAsk) -> Result<rtdb_typed::reservation::Grant> { self.home.reserve(ask).await }
-    async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { self.home.cut_time(cut).await }
-    /// Read through home's seat of the pool (SHARD-v2 R73): a node that runs no writer reads no pool of its own.
-    async fn custody_firing(&self, custodian: Option<Uuid>, interest: Uuid, place: &[u8]) -> Result<Option<Uuid>> {
-        self.home.custody_firing(custodian, interest, place).await
-    }
     async fn certify_cut(&self) -> Result<Version> { self.home.certify_cut().await }
     async fn xact_ready(&self, v: Version) -> Result<()> { self.home.xact_ready(v).await }
     async fn xact_end(&self, v: Version) -> Result<XactEnd> { self.home.xact_end(v).await }

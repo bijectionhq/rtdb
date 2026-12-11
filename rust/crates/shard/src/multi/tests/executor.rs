@@ -260,7 +260,7 @@ impl Interposed {
 }
 
 #[async_trait::async_trait]
-impl ShardPort for Interposed {
+impl crate::OwnerPort for Interposed {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.inner.grant(ask).await }
 
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
@@ -286,12 +286,16 @@ impl ShardPort for Interposed {
         self.inner.stream_round(shard, epoch, home_epoch).await
     }
 
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
-
 
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.inner.reopen(shard, epoch, home_epoch, after, owed).await
     }
+}
+
+#[async_trait::async_trait]
+impl ShardPort for Interposed {
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
 
     async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> { self.inner.grant_xact(ask).await }
 
@@ -787,7 +791,7 @@ struct PoisonedGrant {
 }
 
 #[async_trait::async_trait]
-impl ShardPort for PoisonedGrant {
+impl crate::OwnerPort for PoisonedGrant {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.inner.grant(ask).await }
 
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> { self.inner.submit(batch).await }
@@ -800,12 +804,16 @@ impl ShardPort for PoisonedGrant {
         self.inner.stream_round(shard, epoch, home_epoch).await
     }
 
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
-
 
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.inner.reopen(shard, epoch, home_epoch, after, owed).await
     }
+}
+
+#[async_trait::async_trait]
+impl ShardPort for PoisonedGrant {
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
 
     async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> {
         let mut granted = self.inner.grant_xact(ask).await?;
@@ -1348,7 +1356,7 @@ impl EraseAtGrant {
 }
 
 #[async_trait::async_trait]
-impl ShardPort for EraseAtGrant {
+impl crate::OwnerPort for EraseAtGrant {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> {
         let granted = self.inner.grant(ask).await?;
         Ok(self.granted(granted).await)
@@ -1364,17 +1372,21 @@ impl ShardPort for EraseAtGrant {
         self.inner.stream_round(shard, epoch, home_epoch).await
     }
 
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
-
     fn witnessed_lower(&self) -> Timestamp { self.inner.witnessed_lower() }
 
     fn carried_witness(&self) -> Option<Timestamp> { self.inner.carried_witness() }
 
-    async fn mark(&self, through: Version) -> Result<Version> { self.inner.mark(through).await }
-
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.inner.reopen(shard, epoch, home_epoch, after, owed).await
     }
+}
+
+#[async_trait::async_trait]
+impl ShardPort for EraseAtGrant {
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
+
+    async fn mark(&self, through: Version) -> Result<Version> { self.inner.mark(through).await }
 
     async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> {
         let granted = self.inner.grant_xact(ask).await?;

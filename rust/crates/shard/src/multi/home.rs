@@ -54,8 +54,9 @@ use tokio::sync::{Notify, oneshot, watch};
 
 use rtdb_writer::sequencer::{GlobalGate, GrantRequest, Predecessor, Seat, Sequencer, Slots};
 use super::gate::{Armed, Reach};
+use crate::OwnerPort as _;
 use crate::owner::home::log::{HomeAppended, HomeLog, LoggedFrame};
-use crate::port::{
+use crate::{
     Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, ReadLeaseGrant, Registration, Reopened, ShardFrame, ShardGrant, ShardPort,
     XactAsk, StreamRound, stale,
 };
@@ -96,7 +97,7 @@ pub use staging_mail::{STAGING_WAIT, StagingWork};
 
 /// Home's runtime for one database: shard 0, the owner of `HOME` and of every global record.
 pub struct Home {
-    /// Home itself, for the port's calls that begin a global record ([`ShardPort::reopen`]'s fence).
+    /// Home itself, for the port's calls that begin a global record ([`OwnerPort::reopen`]'s fence).
     this: Weak<Home>,
     log: Arc<dyn HomeLog>,
     stream: FrameCoordinates,
@@ -404,7 +405,7 @@ impl PendingGlobal {
         let epoch = self.home.home_epoch();
         let batch = FrameBatch { terms: Default::default(),
             shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch,
-            frames: vec![crate::port::ShardFrame::record(self.version, record).with_sections(sections)], released: Vec::new(),
+            frames: vec![crate::ShardFrame::record(self.version, record).with_sections(sections)], released: Vec::new(),
         };
         let landed = self.home.submit(batch).await.and_then(|bound| bound
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A global record's submission appends it")));
@@ -987,7 +988,7 @@ impl Home {
     }
 
     /// Recovers the endings whose append's outcome home lost (SHARD-v1 §6.3 step 6, §6.6), as a shard writer recovers a
-    /// lost append ([`ShardPort::reopen`]), without waiting for a reseat. Home is the one appender of its log, so once a
+    /// lost append ([`OwnerPort::reopen`]), without waiting for a reseat. Home is the one appender of its log, so once a
     /// later append of its own commits, the lost one has landed or never will: home appends a Mark ([`Self::write_mark`])
     /// on its own stream, which folds no row and takes no time, then reads each participant's stream back above its head before
     /// the lost append. An ending found there ends its slot on that participant, and the participant folds it; one not
@@ -1177,7 +1178,7 @@ impl Home {
         result
     }
 
-    /// The newest keeper-witnessed lower bound a frame of home's log carries ([`ShardPort::carried_witness`]).
+    /// The newest keeper-witnessed lower bound a frame of home's log carries ([`OwnerPort::carried_witness`]).
     pub(crate) fn carried_witness(&self) -> Option<Timestamp> { self.log.carried_witness() }
 
     /// The newest lower bound the next frame home appends carries. Read inside [`Self::append_exclusive`]'s build, with the
@@ -1804,7 +1805,7 @@ fn take_group(queue: &mut Vec<Queued>) -> Vec<Queued> {
 /// once the keepers' witnessed `lower` has reached it, appending nothing.
 pub(crate) fn admit_terms(batch: &FrameBatch, lower: Timestamp) -> Result<()> {
     if !batch.frames.is_empty() && batch.terms.admit_before.is_some_and(|cutoff| lower >= cutoff) {
-        return Err(crate::port::late());
+        return Err(crate::late());
     }
     Ok(())
 }
@@ -1840,7 +1841,7 @@ fn place_range(range: &PlacedRange) -> PlaceRange {
 }
 
 impl Home {
-    /// Grants `ask`'s batch ([`ShardPort::grant`]). For a shard writing its own log (`own`, stage 2) it answers `None`
+    /// Grants `ask`'s batch ([`OwnerPort::grant`]). For a shard writing its own log (`own`, stage 2) it answers `None`
     /// rather than wait while home owes that shard a frame its own writer appends (§6.8, V7's beacon): the shard's
     /// port appends it and asks again, since a participant's grant may wait on its own ending.
     pub(crate) async fn grant_for(&self, ask: GrantAsk, own: bool) -> Result<Option<Granted>> {
@@ -2142,16 +2143,7 @@ impl Home {
 }
 
 #[async_trait::async_trait]
-impl ShardPort for Home {
-    /// Carries the moved places' deadline slots into home's own database (SHARD-v2 R12): a merge into home.
-    async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots) -> Result<()> {
-        self.log.adopt_slots(moved, slots).await
-    }
-
-    /// Adds the moved rows' automatic expiries to home's own database's index (SHARD-v2 R69): a merge into home.
-    async fn adopt_expiries(&self, moved: &crate::MovedPlaces, expiries: crate::HandedExpiries) -> Result<()> {
-        self.log.adopt_expiries(moved, expiries).await
-    }
+impl crate::OwnerPort for Home {
 
     async fn stage_erased_reactions(&self, shard: ShardId, erased: Vec<rtdb_writer::writer::row_deadlines::ErasedReactions>) -> Result<()> {
         self.log.stage_erased_reactions(shard, erased).await
@@ -2170,66 +2162,14 @@ impl ShardPort for Home {
     /// A fresh keeper round of home's own log (SHARD-v2 R69, §6).
     async fn keeper_lower(&self) -> Result<Timestamp> { Ok(self.log.commit_window(Timestamp::MAX).await?.0) }
 
-    /// Joins a giver's reaction enrollments into home's own custody root (SHARD-v2 R73): a merge into home.
-    async fn adopt_reaction_enrollments(&self, enrollments: Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>) -> Result<()> {
-        self.log.adopt_reaction_enrollments(enrollments).await
-    }
-
-    async fn reaction_enrollments(&self) -> Result<Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>> { self.log.reaction_enrollments().await }
-
-    async fn moved_slots(&self, moved: &crate::MovedPlaces) -> Result<crate::DeadlineSlots> { self.log.moved_slots(moved).await }
-
     /// Reads the owner database's custody through home's own seat of the pool (SHARD-v2 R73).
     async fn custody_firing(&self, custodian: Option<uuid::Uuid>, interest: uuid::Uuid, place: &[u8]) -> Result<Option<uuid::Uuid>> {
         self.log.custody_firing(custodian, interest, place).await
     }
 
-    /// Home's own custody root's basis for an exact restore (SHARD-v2 R73 at N > 1, R60 §4).
-    async fn reaction_restore_basis(&self, cut: Version) -> Result<Option<rtdb_fold_persisted::row_deadlines::ReactionBasis>> {
-        self.log.reaction_restore_basis(cut).await
-    }
-
-    async fn restore_row_deadlines(&self, restore: &crate::RowRestore<'_>) -> Result<()> {
-        self.log.restore_row_deadlines(restore).await
-    }
-
-    /// Rewinds home's own custody root to its exact checkpoint at `cut` (SHARD-v2 R73 at N > 1, R60 §4).
-    async fn restore_reactions(&self, cut: Version, cap: Timestamp, marker: Version, shard: ShardId) -> Result<()> {
-        self.log.restore_reactions(cut, cap, marker, shard).await
-    }
-
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> {
         self.grant_for(ask, false).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant through home's log answers every ask"))
-    }
-
-    async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> {
-        self.grant_xact_for(ask, false).await?
-            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant through home's log answers every ask"))
-    }
-
-    async fn xact_ready(&self, v: Version) -> Result<()> {
-        let mut committed = self.globals_committed.subscribe();
-        loop {
-            if let Some(ready) = self.lock().xacts.ready(v) {
-                return ready;
-            }
-            if committed.changed().await.is_err() {
-                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a coordinator waited on its participants"));
-            }
-        }
-    }
-
-    async fn xact_end(&self, v: Version) -> Result<XactEnd> {
-        let mut committed = self.globals_committed.subscribe();
-        loop {
-            if let Some(end) = self.lock().xacts.end(v) {
-                return Ok(end);
-            }
-            if committed.changed().await.is_err() {
-                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a cross-shard transaction waited on its end"));
-            }
-        }
     }
 
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
@@ -2277,37 +2217,16 @@ impl ShardPort for Home {
 
     fn carried_witness(&self) -> Option<Timestamp> { self.log.carried_witness() }
 
-    async fn mark(&self, through: Version) -> Result<Version> {
-        let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a reader asked for a Mark"))?;
-        home.mark_through(through).await
-    }
 
-    async fn register(&self, held: Option<u64>) -> Result<Registration> {
-        let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a reader registered"))?;
-        Ok(home.register_lease(held))
-    }
-
-    async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
-        Ok(self.take_read_lease_at(shards, at, std::time::Instant::now()))
-    }
-
-    async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { self.lock().read_leases.renew(id, std::time::Instant::now()) }
-
-    async fn release_read_lease(&self, id: u64) -> Result<()> {
-        self.lock().read_leases.release(id);
-        Ok(())
-    }
-
-
-    async fn order_turn(&self, ask: crate::port::TurnAsk<'_>) -> Result<TurnOrder> {
+    async fn order_turn(&self, ask: crate::TurnAsk<'_>) -> Result<TurnOrder> {
         Home::order_turn(self, ask.database, ask.principal, ask.turn, ask.now, ask.changes, ask.delta)
     }
 
-    async fn check_turn(&self, ask: crate::port::TurnCheckAsk<'_>) -> Result<rtdb_typed::reservation::Check> {
+    async fn check_turn(&self, ask: crate::TurnCheckAsk<'_>) -> Result<rtdb_typed::reservation::Check> {
         Home::check_turn(self, ask.database, ask.principal, ask.turn, ask.now)
     }
 
-    async fn reserve(&self, ask: crate::port::ReserveAsk) -> Result<rtdb_typed::reservation::Grant> {
+    async fn reserve(&self, ask: crate::ReserveAsk) -> Result<rtdb_typed::reservation::Grant> {
         let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a reservation asked it"))?;
         home.reserve(ask.conflict, ask.requirement, ask.now, ask.deadline).await
     }
@@ -2318,27 +2237,6 @@ impl ShardPort for Home {
     }
 
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { Ok(Home::cut_time(self, cut)) }
-
-    async fn certify_cut(&self) -> Result<Version> {
-        let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a reader asked for a certified cut"))?;
-        home.certified_cut().await
-    }
-
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> {
-        let state = self.lock();
-        // A frame at or above `through` makes every lower version of the stream final: home appends a stream's frames
-        // only above its last (V1), so an unwritten lower grant can only be a hole.
-        let streamed = state.streams.get(&shard).is_some_and(|head| *head >= through);
-        let unwritten = state.outstanding.get(&shard).is_some_and(|outstanding| outstanding.range(..=through).next().is_some());
-        // A participant of a transaction at or below `through` is complete through it only once its copy lands (X4, V5).
-        let slotted = state.xacts.open_through(shard, through);
-        // Stage 2: an append to the shard's own log whose outcome was lost may still land until it is resolved.
-        if Self::below_lost_lease(&state, shard, through) || state.own.lost_through(shard, through) {
-            return Ok(false);
-        }
-        // A version not yet taken may still be granted at or below `through`.
-        Ok(!slotted && (streamed || (through <= state.sequencer.last() && !unwritten)))
-    }
 
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         {
@@ -2374,6 +2272,113 @@ impl ShardPort for Home {
             outstanding.insert(version);
         }
         Ok(Reopened { epoch, landed })
+    }
+}
+
+#[async_trait::async_trait]
+impl ShardPort for Home {
+    /// Carries the moved places' deadline slots into home's own database (SHARD-v2 R12): a merge into home.
+    async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots) -> Result<()> {
+        self.log.adopt_slots(moved, slots).await
+    }
+
+    /// Adds the moved rows' automatic expiries to home's own database's index (SHARD-v2 R69): a merge into home.
+    async fn adopt_expiries(&self, moved: &crate::MovedPlaces, expiries: crate::HandedExpiries) -> Result<()> {
+        self.log.adopt_expiries(moved, expiries).await
+    }
+
+    /// Joins a giver's reaction enrollments into home's own custody root (SHARD-v2 R73): a merge into home.
+    async fn adopt_reaction_enrollments(&self, enrollments: Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>) -> Result<()> {
+        self.log.adopt_reaction_enrollments(enrollments).await
+    }
+
+    async fn reaction_enrollments(&self) -> Result<Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>> { self.log.reaction_enrollments().await }
+
+    async fn moved_slots(&self, moved: &crate::MovedPlaces) -> Result<crate::DeadlineSlots> { self.log.moved_slots(moved).await }
+
+    /// Home's own custody root's basis for an exact restore (SHARD-v2 R73 at N > 1, R60 §4).
+    async fn reaction_restore_basis(&self, cut: Version) -> Result<Option<rtdb_fold_persisted::row_deadlines::ReactionBasis>> {
+        self.log.reaction_restore_basis(cut).await
+    }
+
+    async fn restore_row_deadlines(&self, restore: &crate::RowRestore<'_>) -> Result<()> {
+        self.log.restore_row_deadlines(restore).await
+    }
+
+    /// Rewinds home's own custody root to its exact checkpoint at `cut` (SHARD-v2 R73 at N > 1, R60 §4).
+    async fn restore_reactions(&self, cut: Version, cap: Timestamp, marker: Version, shard: ShardId) -> Result<()> {
+        self.log.restore_reactions(cut, cap, marker, shard).await
+    }
+
+    async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> {
+        self.grant_xact_for(ask, false).await?
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant through home's log answers every ask"))
+    }
+
+    async fn xact_ready(&self, v: Version) -> Result<()> {
+        let mut committed = self.globals_committed.subscribe();
+        loop {
+            if let Some(ready) = self.lock().xacts.ready(v) {
+                return ready;
+            }
+            if committed.changed().await.is_err() {
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a coordinator waited on its participants"));
+            }
+        }
+    }
+
+    async fn xact_end(&self, v: Version) -> Result<XactEnd> {
+        let mut committed = self.globals_committed.subscribe();
+        loop {
+            if let Some(end) = self.lock().xacts.end(v) {
+                return Ok(end);
+            }
+            if committed.changed().await.is_err() {
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a cross-shard transaction waited on its end"));
+            }
+        }
+    }
+
+    async fn mark(&self, through: Version) -> Result<Version> {
+        let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a reader asked for a Mark"))?;
+        home.mark_through(through).await
+    }
+
+    async fn register(&self, held: Option<u64>) -> Result<Registration> {
+        let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a reader registered"))?;
+        Ok(home.register_lease(held))
+    }
+
+    async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
+        Ok(self.take_read_lease_at(shards, at, std::time::Instant::now()))
+    }
+
+    async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { self.lock().read_leases.renew(id, std::time::Instant::now()) }
+
+    async fn release_read_lease(&self, id: u64) -> Result<()> {
+        self.lock().read_leases.release(id);
+        Ok(())
+    }
+
+    async fn certify_cut(&self) -> Result<Version> {
+        let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a reader asked for a certified cut"))?;
+        home.certified_cut().await
+    }
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> {
+        let state = self.lock();
+        // A frame at or above `through` makes every lower version of the stream final: home appends a stream's frames
+        // only above its last (V1), so an unwritten lower grant can only be a hole.
+        let streamed = state.streams.get(&shard).is_some_and(|head| *head >= through);
+        let unwritten = state.outstanding.get(&shard).is_some_and(|outstanding| outstanding.range(..=through).next().is_some());
+        // A participant of a transaction at or below `through` is complete through it only once its copy lands (X4, V5).
+        let slotted = state.xacts.open_through(shard, through);
+        // Stage 2: an append to the shard's own log whose outcome was lost may still land until it is resolved.
+        if Self::below_lost_lease(&state, shard, through) || state.own.lost_through(shard, through) {
+            return Ok(false);
+        }
+        // A version not yet taken may still be granted at or below `through`.
+        Ok(!slotted && (streamed || (through <= state.sequencer.last() && !unwritten)))
     }
 }
 

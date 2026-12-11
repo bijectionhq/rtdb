@@ -26,7 +26,7 @@ use std::{collections::{BTreeMap, BTreeSet}, time::{Duration, Instant}};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
-use crate::port::ReadLeaseGrant;
+use crate::ReadLeaseGrant;
 
 /// How long a lease lives past the last call that named it.
 pub const READ_LEASE_TTL: Duration = Duration::from_secs(30);

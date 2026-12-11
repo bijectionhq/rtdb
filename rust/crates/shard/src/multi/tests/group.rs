@@ -25,7 +25,7 @@ struct Counting {
 }
 
 #[async_trait::async_trait]
-impl ShardPort for Counting {
+impl crate::OwnerPort for Counting {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> {
         self.tally.grants.lock().unwrap().push(ask.asks.len());
         self.port.grant(ask).await
@@ -38,6 +38,23 @@ impl ShardPort for Counting {
         self.port.submit(batch).await
     }
 
+    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
+        self.port.forwarded(shard, after, globals_after).await
+    }
+
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
+        self.port.stream_round(shard, epoch, home_epoch).await
+    }
+
+
+    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
+        self.port.reopen(shard, epoch, home_epoch, after, owed).await
+    }
+}
+
+#[async_trait::async_trait]
+impl ShardPort for Counting {
+
     async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> {
         self.tally.joined.lock().unwrap().push(ask.joined.len());
         self.port.grant_xact(ask).await
@@ -47,20 +64,7 @@ impl ShardPort for Counting {
 
     async fn xact_end(&self, v: Version) -> Result<XactEnd> { self.port.xact_end(v).await }
 
-    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
-        self.port.forwarded(shard, after, globals_after).await
-    }
-
-    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
-        self.port.stream_round(shard, epoch, home_epoch).await
-    }
-
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
-
-
-    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
-        self.port.reopen(shard, epoch, home_epoch, after, owed).await
-    }
 }
 
 /// A database whose shard 1 owns the second quarter, and a writer of `shard` reaching home through a counting port.

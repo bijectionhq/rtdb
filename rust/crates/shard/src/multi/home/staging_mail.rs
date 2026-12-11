@@ -166,7 +166,7 @@ impl Home {
         let state = self.lock();
         let placement = state.meta.shard_placement();
         if shard == ShardId::HOME || placement.epoch(shard) != Some(epoch) || placement.seat_of(shard).is_none() {
-            return Err(crate::port::stale("Home's placement no longer seats the shard's writer under this epoch"));
+            return Err(crate::stale("Home's placement no longer seats the shard's writer under this epoch"));
         }
         Ok(())
     }

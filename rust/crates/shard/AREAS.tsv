@@ -24,6 +24,7 @@ rust/crates/shard/src/exact.rs	rust/crates/shard/src/owner/reads/exact.rs	owner
 rust/crates/shard/src/failover_driver.rs	rust/crates/shard/src/multi/failover/driver.rs	multi
 rust/crates/shard/src/family.rs	rust/crates/shard/src/owner/family.rs	owner
 rust/crates/shard/src/flush.rs	rust/crates/shard/src/owner/flush.rs	owner
+rust/crates/shard/src/flush.rs	rust/crates/shard/src/multi/flush_port.rs	multi
 rust/crates/shard/src/fork.rs	rust/crates/shard/src/multi/fork.rs	multi
 rust/crates/shard/src/gate.rs	rust/crates/shard/src/multi/gate.rs	multi
 rust/crates/shard/src/held.rs	rust/crates/shard/src/owner/reads/held.rs	owner

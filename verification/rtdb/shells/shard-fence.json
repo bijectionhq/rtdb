@@ -33,7 +33,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/port.rs"
+        "rust/crates/shard/src/owner/port.rs"
       ],
       "require": {
         "a stale refusal is definite": "pub\\s+fn\\s+is_definite\\(error:\\s*\\&Anomaly\\)\\s*\\->\\s*bool\\s*\\{\\s*is_stale\\(error\\)\\s*\\|\\|"

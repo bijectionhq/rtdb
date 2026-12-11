@@ -23,7 +23,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/port.rs"
+        "rust/crates/shard/src/owner/port.rs"
       ],
       "require": {
         "only a stale, late or home-only-anchor refusal is definite": "pub\\s*fn\\s*is_definite\\(error:\\s*\\&Anomaly\\)\\s*\\->\\s*bool\\s*\\{\\s*is_stale\\(error\\)\\s*\\|\\|\\s*error\\.is\\(\\&Kind::Conflict\\(ConflictKind::ShardLate\\)\\)\\s*\\|\\|\\s*error\\.is\\(\\&Kind::Conflict\\(ConflictKind::ShardAnchorElsewhere\\)\\)\\s*\\}"
@@ -34,7 +34,7 @@
         "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
-        "an unknown outcome is settled by catching up on what home holds of the stream, and no frame is appended for it (SHARD-v2 §3)": "pub\\s+async\\s+fn\\s+settle\\(&mut\\s+self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+self\\.uncertain\\s*\\{\\s*self\\.catch_up\\(\\)\\.await\\?;\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
+        "an unknown outcome is settled by catching up on what home holds of the stream, and no frame is appended for it (SHARD-v2 \u00a73)": "pub\\s+async\\s+fn\\s+settle\\(&mut\\s+self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+self\\.uncertain\\s*\\{\\s*self\\.catch_up\\(\\)\\.await\\?;\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
       }
     }
   ]

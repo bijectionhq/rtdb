@@ -4,7 +4,7 @@
 //! any other, at its granted version on the speculative head, by its owner or, across owners, by its `Xact`'s coordinator over
 //! every owner's rows at `v - 1`. Before anything of a decision that appends is submitted or shared, its candidate changes
 //! (each written row's image at the basis and the image it writes, every table it defines or drops; and its index delta) are
-//! ordered by home's book ([`ShardPort::order_turn`](crate::ShardPort::order_turn)). The book admits the attempt (a lapsed
+//! ordered by home's book ([`OwnerPort::order_turn`](crate::OwnerPort::order_turn)). The book admits the attempt (a lapsed
 //! one ends `Expired`) and defers a submission that would change an earlier live turn it yields to: its decision is withdrawn
 //! and its versions released, so it holds no effect, and it is answered `rtdb.tx/reservation-deferred` with the instant to be
 //! ordered again. A decision that answers without appending (a replayed receipt above all) is never asked about, so a retry of
@@ -25,7 +25,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}
 use rtdb_writer::speculation::SpeculativeHead;
 
 use super::{ShardRequest, ShardWriter};
-use crate::port::TurnAsk;
+use crate::TurnAsk;
 
 /// What a decision that appends would change: what a reservation's footprint is judged against.
 pub(super) struct Candidate {
@@ -52,11 +52,11 @@ impl ShardWriter {
     /// on, or the error it is answered with (deferred behind an earlier turn, or its own attempt lapsed or unknown). A request
     /// that carries no turn is not asked about.
     ///
-    /// R81: the owner reads the book ([`ShardPort::check_turn`](crate::ShardPort::check_turn)) and judges its candidate
+    /// R81: the owner reads the book ([`OwnerPort::check_turn`](crate::OwnerPort::check_turn)) and judges its candidate
     /// itself, with the certified predecessor occupancy of every candidate put inside an earlier turn's census interval
     /// ([`Self::certified_occupancy`]): a put at a place already occupied at the predecessor creates no place the rival's census
     /// missed, so it is not held behind it. A port that reaches no book this way orders through
-    /// [`ShardPort::order_turn`](crate::ShardPort::order_turn), which holds every such put (no occupancy evidence).
+    /// [`OwnerPort::order_turn`](crate::OwnerPort::order_turn), which holds every such put (no occupancy evidence).
     pub(super) async fn order_turn(&self, request: &GuardedWrite, candidate: &Candidate, now: Timestamp) -> Result<()> {
         let (Some(turn), Some((principal, _))) = (request.turn(), request.adapter_submit()) else { return Ok(()) };
         let ask = TurnAsk {

@@ -22,7 +22,7 @@ struct Counting {
 }
 
 #[async_trait::async_trait]
-impl ShardPort for Counting {
+impl crate::OwnerPort for Counting {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.port.grant(ask).await }
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> { self.port.submit(batch).await }
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
@@ -31,6 +31,10 @@ impl ShardPort for Counting {
     async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
         self.port.stream_round(shard, epoch, home_epoch).await
     }
+}
+
+#[async_trait::async_trait]
+impl ShardPort for Counting {
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
     async fn certify_cut(&self) -> Result<Version> {
         self.certified.fetch_add(1, Ordering::SeqCst);
@@ -43,7 +47,7 @@ impl ShardPort for Counting {
 struct Mute(Arc<dyn ShardPort>);
 
 #[async_trait::async_trait]
-impl ShardPort for Mute {
+impl crate::OwnerPort for Mute {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.0.grant(ask).await }
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> { self.0.submit(batch).await }
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
@@ -52,6 +56,10 @@ impl ShardPort for Mute {
     async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
         self.0.stream_round(shard, epoch, home_epoch).await
     }
+}
+
+#[async_trait::async_trait]
+impl ShardPort for Mute {
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.0.completeness(shard, through).await }
 }
 

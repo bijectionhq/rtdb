@@ -23,7 +23,7 @@ use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_history::mark_fold::SegmentEntry;
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::port::Bound;
+use crate::Bound;
 use super::Home;
 use crate::errors::SEGMENT_REFUSED;
 

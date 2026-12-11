@@ -6,7 +6,7 @@
 //! [`SHARD_STALE`](crate::SHARD_STALE) refusal re-admits the batch after catching up on what home forwards, unless the
 //! catch-up shows this writer's epoch fenced, in which case the refusal is final. A submission whose outcome the writer
 //! did not learn may have landed: the writer resolves it at once, as today's writer recovers after an `Unknown`. Home
-//! fences the writer's epoch and reads its stream's end ([`ShardPort::reopen`]), the writer applies what landed and
+//! fences the writer's epoch and reads its stream's end ([`OwnerPort::reopen`]), the writer applies what landed and
 //! answers it, and a timed original that landed without its terminal is decided with no witness, the witness having
 //! been lost with the answer. A port that cannot reopen leaves the outcome unknown: the writer catches up on what home
 //! holds of its stream before it decides its next batch, and home keeps the submission's versions outstanding until
@@ -95,7 +95,7 @@ use entry::{Kind, Ready};
 use super::family::FamilyClosure;
 use crate::owner::reads::fresh::{ShardProgress, ShardReader};
 use rtdb_fold_core::erasure::LineageErasures;
-use crate::port::{
+use crate::{
     AppendTerms, Ask, FrameBatch, GlobalRecord, GrantAsk, Granted, ShardFrame, ShardGrant, ShardPort, is_definite, is_stale,
     home_only_anchor_elsewhere, misrouted, moved, stale,
 };
@@ -1040,7 +1040,7 @@ impl ShardWriter {
 
     /// Resolves a submission whose outcome this writer did not learn, as today's writer recovers after an `Unknown`
     /// (SHARD-v1 §3, §5, V5, V9): home fences this writer's epoch and reads its stream's frames above `before`
-    /// ([`ShardPort::reopen`]), so nothing of the submission lands later; the writer applies what landed, takes the
+    /// ([`OwnerPort::reopen`]), so nothing of the submission lands later; the writer applies what landed, takes the
     /// fence's epoch, and catches up. Returns the receipts what landed releases. A failed reopen leaves the writer as
     /// the failure left it, its outcome unknown.
     async fn reopen_lost(&mut self, before: Version) -> Result<Vec<Receipt>> {

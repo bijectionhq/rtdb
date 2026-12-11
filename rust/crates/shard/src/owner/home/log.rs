@@ -14,7 +14,7 @@ use rtdb_tx::log_entry::RecordLog;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
-use crate::port::CommittedFrame;
+use crate::CommittedFrame;
 use crate::multi::topology::handoff::{DeadlineSlots, HandedExpiries, MovedPlaces};
 use crate::{StreamTail, stream_shard};
 use rtdb_writer::writer::row_deadlines::{AutomaticExpiryEdits, ErasedReactions, GuardedElsewhere, DeadlineBatch, DeadlineEdits, DeadlineWriter, MemoryDeadlines, attempt_anomaly, settle as settle_deadlines};
@@ -151,7 +151,7 @@ pub trait HomeLog: Send + Sync {
     }
 
     /// `shard`'s frames above `after` that the log holds, read where they lie, in version order: what home reads when a
-    /// writer reopens its stream after a submission whose outcome is unknown ([`crate::ShardPort::reopen`]). A log that
+    /// writer reopens its stream after a submission whose outcome is unknown ([`crate::OwnerPort::reopen`]). A log that
     /// reads no frame back refuses.
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
         let _ = (shard, after);
