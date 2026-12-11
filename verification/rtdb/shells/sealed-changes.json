@@ -2,6 +2,22 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/node_heads.rs"
+      ],
+      "require": {
+        "a terminal seal certifies merged home history at the parked version it seals": "let version = self\\.parked_version\\(db, expected_version\\)\\.await\\?;[\\s\\S]*?if matches!\\(&decision, TerminalDecision::Sealed \\{ \\.\\. \\} \\| TerminalDecision::Split \\{ \\.\\. \\}\\) \\{\\s*self\\.seats\\.require_parked_home_history\\(db, version\\)\\.await\\?;\\s*\\}[\\s\\S]*?self\\.heads\\.end_parked\\(db, version, &decision\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/terminal.rs"
+      ],
+      "require": {
+        "terminal certification checks the exact Cold head and refuses any outside history": "if head\\.version\\.0 != version \\|\\| !matches!\\(&head\\.value, Head::Cold\\(_\\)\\) \\{\\s*return Err\\(head_moved\\(db, [^\\n]+\\)\\);\\s*\\}\\s*let reader = self\\.databases\\.opener\\(\\)\\.recorded_reader_at_head\\(log, head\\)\\.await\\?;\\s*let folded = reader\\.applied_head\\(\\)\\.await\\?;\\s*if !folded\\.meta\\.shard_placement\\(\\)\\.held_by_home\\(\\) \\|\\| !folded\\.catalog\\(\\)\\.shard_roots\\(\\)\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_database::errors::BASIS_UNRETAINED,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/head_access.rs"
       ],
       "require": {

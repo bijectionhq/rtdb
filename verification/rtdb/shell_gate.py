@@ -2615,7 +2615,29 @@ class ShellTests(unittest.TestCase):
              "Ok(_) => Err(Anomaly::from_code(\n            crate::errors::MOVE_OWNER_UNENDED",
              ("Ok(_) => Ok(()),\n        Err(Anomaly::from_code(\n            crate::errors::MOVE_OWNER_UNENDED",)),
             ("a park leaves no independent stream for a move to carry",
-             "if placement.independent_streams().next().is_some()", ("if false",)),
+             "if !home.placement().held_by_home() || !home_writer.head().catalog().shard_roots().is_empty()",
+             ("if false", "if !home_writer.head().catalog().shard_roots().is_empty()")),
+            ("home history for a park excludes independent streams and non-home ranges",
+             "self.independent_streams().next().is_none() && self.shards().all(|shard| self.ranges_of(shard).is_empty())",
+             ("self.shards().all(|shard| self.ranges_of(shard).is_empty())", "self.independent_streams().next().is_none()")),
+            ("a Cold park merges and certifies home history before cutting or fencing",
+             "let writer_epoch = match self.database.prepare_park().await {",
+             ("let writer_epoch = match self.database.authority() {",)),
+            ("park preparation merges a running plane and refuses a head home does not hold",
+             "self.plane().merge_for_park(self).await?;",
+             ("self.refresh().await?;",)),
+            ("park preparation merges a running plane and refuses a head home does not hold",
+             "if !head.meta.shard_placement().held_by_home() || !head.catalog().shard_roots().is_empty() {",
+             ("if false {",)),
+            ("the writer park uses the same merge and home-history certification as the Cold park",
+             "let writer_epoch = self.database.prepare_park().await?;",
+             ("let writer_epoch = self.database.authority()?;",)),
+            ("a park merges remote owners and checks the local merge before dropping the shard runtime",
+             "for shard in remote {\n            self.merge_shard_remote(shard).await?;",
+             ("for shard in remote {\n            let _ = shard;",)),
+            ("a park merges remote owners and checks the local merge before dropping the shard runtime",
+             "self.sharded_or_refuse()?.merge_for_park().await?;",
+             ("let _ = self.sharded_or_refuse()?;",)),
             ("a pool move seals only a parked head with no independent streams",
              "self.seats.require_moved_shards(db, version, &Pool::new(to_pool), Arc::clone(&self.pools)).await?;", ("let _ = to_pool;",)),
             ("a pool move seals only a parked head with no independent streams",
@@ -6496,11 +6518,11 @@ class ShellTests(unittest.TestCase):
              "self.erasure_work().finish_owed_erasure().await\n    }\n\n    async fn shard_enforce_flush",
              "Ok(())\n    }\n\n    async fn shard_enforce_flush"),
             ("a park resolves its family erases while the shard runtime runs, before it merges the shards",
-             "            self.resolve_family_before_flush().await?;\n        }\n        let mut sharded = self.take_plane()",
-             "        }\n        let mut sharded = self.take_plane()"),
+             "self.erasure_work().refresh_ledgers_now().await?;\n        self.resolve_family_before_flush().await?;\n\n        let staging",
+             "self.erasure_work().refresh_ledgers_now().await?;\n\n        let staging"),
             ("a park resolves its family erases while the shard runtime runs, before it merges the shards",
-             "        if self.is_sharded() {\n            self.erasure_work().refresh_ledgers_now().await?;\n            self.resolve_family_before_flush().await?;\n        }\n        let mut sharded = self.take_plane()",
-             "        let mut sharded = self.sharded.take()"),
+             "self.erasure_work().refresh_ledgers_now().await?;\n        self.resolve_family_before_flush().await?;\n\n        let staging",
+             "let staging"),
             ("a shard's rows are frozen over writers at rest, so no resolution lands between its freeze and its fold",
              "        self.rest().await?;\n        for shard in owed {", "        for shard in owed {"),
             ("a shard's rows are frozen over writers at rest, so no resolution lands between its freeze and its fold",
@@ -19220,6 +19242,20 @@ class ShellTests(unittest.TestCase):
              "false, Some(through), 0, None).await?"),
         ):
             self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
+
+    def test_terminal_seals_require_a_parked_head_with_merged_history(self):
+        for law, original, mutants in (
+            ("a terminal seal certifies merged home history at the parked version it seals",
+             "self.seats.require_parked_home_history(db, version).await?;",
+             ("let _ = version;", "self.seats.require_parked_home_history(db, expected_version).await?;")),
+            ("terminal certification checks the exact Cold head and refuses any outside history",
+             "if head.version.0 != version || !matches!(&head.value, Head::Cold(_)) {",
+             ("if head.version.0 != version {", "if !matches!(&head.value, Head::Cold(_)) {")),
+            ("terminal certification checks the exact Cold head and refuses any outside history",
+             "if !folded.meta.shard_placement().held_by_home() || !folded.catalog().shard_roots().is_empty() {",
+             ("if !folded.meta.shard_placement().held_by_home() {", "if !folded.catalog().shard_roots().is_empty() {")),
+        ):
+            self.check_rejected_replacements("sealed-changes", law, original, mutants)
 
     def test_placed_indexed_sealed_changes_certify_home_history(self):
         certified = ("placed indexed sealed changes read home alone only after certifying that home holds every owner's cells, "

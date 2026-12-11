@@ -9,7 +9,7 @@ use logkeeper_contract::{Digest32, Head, Lsn, Refusal, Versioned, WriteError};
 use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 
 use super::{
-    AppendAuthority,
+    AppendAuthority, WriterCore,
     flush::Trigger,
     seat::SeatLifecycle,
 };
@@ -30,6 +30,24 @@ pub struct ColdParked {
     pub(super) recorded: RecordedCut,
 }
 
+impl WriterCore {
+    /// Returns the single writer's authority once home holds the full history for a park.
+    pub(super) async fn prepare_park(&mut self) -> Result<AppendAuthority> {
+        if self.is_sharded() {
+            self.plane().merge_for_park(self).await?;
+        } else {
+            self.refresh().await?;
+        }
+        let writer_epoch = self.authority()?;
+        let head = self.state().transactions.head();
+        if !head.meta.shard_placement().held_by_home() || !head.catalog().shard_roots().is_empty() {
+            return Err(Anomaly::from_code(crate::errors::PARK_UNSETTLED,
+                "Parking waits until home holds every shard's history"));
+        }
+        Ok(writer_epoch)
+    }
+}
+
 impl SeatLifecycle<'_> {
     /// What a park makes of `error`. A round that finds records above the log's commit names no head, which any read
     /// answers [`UnavailableKind::LogUnavailable`]; to a park, before its fence, that is the tail moving, and it refuses
@@ -47,10 +65,10 @@ impl SeatLifecycle<'_> {
     /// An end past the root, which an append that timed out yet reached a keeper causes, refuses
     /// `rtdb/park-tail-moving`: the fenced writer cannot fold it, so the database fails over instead.
     pub async fn park_cold(&mut self) -> Result<ColdParked> {
-        if let Err(error) = self.database.refresh().await {
-            return Err(self.tail_moving_or(error).await);
-        }
-        let writer_epoch = self.database.authority()?;
+        let writer_epoch = match self.database.prepare_park().await {
+            Ok(writer_epoch) => writer_epoch,
+            Err(error) => return Err(self.tail_moving_or(error).await),
+        };
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
         let opened = self.begin_parking()?;
         let parked = async {

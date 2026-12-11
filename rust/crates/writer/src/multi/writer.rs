@@ -1814,12 +1814,6 @@ impl Writer {
                         let _ = reply.send(result);
                         continue;
                     }
-                    Submission::Park(reply) => {
-                        let result = Box::pin(database.plane().park(&mut database)).await;
-                        status.publish(&database);
-                        let _ = reply.send(result);
-                        continue;
-                    }
                     submission => submission,
                 }
             } else {

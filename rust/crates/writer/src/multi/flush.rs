@@ -673,8 +673,7 @@ impl FlushWriter<'_> {
     /// Flushes until `image_complete` holds, then publishes a root covering the first publication.
     /// Admission refuses new batches with `rtdb/parking` until this returns.
     pub async fn park(&mut self) -> Result<Parked> {
-        self.database.refresh().await?;
-        let writer_epoch = self.database.authority()?;
+        let writer_epoch = self.database.prepare_park().await?;
         self.database.seat_lifecycle().begin_parking()?;
         let parked = self.park_as(writer_epoch).await;
         self.database.seat_lifecycle().end_parking(false);

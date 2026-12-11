@@ -381,7 +381,7 @@ async fn a_database_of_shards_resolves_a_family_erase_before_its_flush_and_befor
         assert_eq!(resolution_of(&member, CHILD, DATABASE, position).await, None);
 
         if park {
-            member.park_shards().await.unwrap();
+            member.flush_writer().park().await.unwrap();
         } else {
             member.shard_flush().await.unwrap();
         }

@@ -27,7 +27,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}
 use tokio::sync::{Notify, mpsc};
 use uuid::Uuid;
 
-use super::{Parked, WriterCore, writer::{Origin, SealJob}};
+use super::{WriterCore, writer::{Origin, SealJob}};
 use super::turns::TurnAuthority;
 use crate::reclaim::{ShardEvidence, WriterReclaim};
 
@@ -203,8 +203,8 @@ pub trait Plane: Send + Sync + 'static {
     /// The flush a shard over its `U` asks.
     async fn enforce_flush(&self, core: &mut WriterCore) -> Result<()>;
 
-    /// Parks the database: every shard merges into home and the runtime is dropped.
-    async fn park(&self, core: &mut WriterCore) -> Result<Parked>;
+    /// Merges every shard into home and hands the log back to the single writer before either park.
+    async fn merge_for_park(&self, core: &mut WriterCore) -> Result<()>;
 
     async fn edit_census(&self, core: &mut WriterCore, declaration: rtdb_format::census::CensusRegister) -> Result<()>;
 
@@ -400,7 +400,7 @@ impl Plane for NoPlane {
     async fn seal(&self, _: &mut WriterCore, _: Receipt) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> { Err(unsupported()) }
     async fn flush(&self, _: &mut WriterCore) -> Result<Option<Lsn>> { Err(unsupported()) }
     async fn enforce_flush(&self, _: &mut WriterCore) -> Result<()> { Err(unsupported()) }
-    async fn park(&self, _: &mut WriterCore) -> Result<Parked> { Err(unsupported()) }
+    async fn merge_for_park(&self, _: &mut WriterCore) -> Result<()> { Err(unsupported()) }
     async fn edit_census(&self, _: &mut WriterCore, _: rtdb_format::census::CensusRegister) -> Result<()> { Err(unsupported()) }
     async fn resolve_family(&self, _: &mut WriterCore, _: &FamilyResolution) -> Result<Receipt> { Err(unsupported()) }
     async fn lineage_mask(

@@ -37,7 +37,7 @@ use rtdb_tx::transact::{Receipt, GuardedWrite, TransactState};
 use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Lsn, Version}, timestamp::Timestamp};
 
 use rtdb_fold_persisted::persisted::history::ForkFrom;
-use rtdb_writer::{ComposedChild, Parked, ShardedPoint, WriterCore, flush::Publications};
+use rtdb_writer::{ComposedChild, ShardedPoint, WriterCore, flush::Publications};
 use super::lane::{Job, Lane, Queue, Reply, Routes, Work};
 use super::own_log::stage_adoption;
 use super::runtime::{RuntimeCore as _, ShardFactory};
@@ -1708,10 +1708,9 @@ pub trait ShardedCore: Send + Sync {
     async fn declare_owners_lost(&mut self, losses: Vec<OwnerLoss>) -> Result<RestoredShards>;
     /// Makes the split the placement policy proposes, if any ([`Sharded::apply_placement_policy`]).
     async fn apply_placement_policy(&mut self) -> Result<Option<Handoff>>;
-    /// Parks a database of more than one shard (SHARD-v1 §8 "Park"): every shard merges into home and home publishes
-    /// its root listing none, the runtime is dropped and the database's own writer takes the log back over the merged
-    /// head, at N = 1, and parks today's way. Its next wake is at N = 1 too, with the stream offset its last frame names.
-    async fn park_shards(&mut self) -> Result<Parked>;
+    /// Ends the shard runtime for either park (SHARD-v1 §8, SHARD-v2 §2).
+    /// Home merges every shard and publishes its root listing none before the single writer takes the log back.
+    async fn merge_shards_for_park(&mut self) -> Result<()>;
 }
 
 /// What a restore of the database of shards reads off its writer before it takes the runtime (SHARD-v2 R60 §4).
@@ -2409,21 +2408,26 @@ impl ShardedCore for WriterCore {
         self.sharded_or_refuse()?.apply_placement_policy().await
     }
 
-    async fn park_shards(&mut self) -> Result<Parked> {
+    async fn merge_shards_for_park(&mut self) -> Result<()> {
         let writer_epoch = self.seated_authority().ok_or_else(rtdb_log::no_writer)?;
-        // Resolved while the shard runtime runs: once it is dropped, the merged head parks at one stream, which resolves
-        // nothing while the database is configured for shards, and refuses a park that owes a resolution.
-        if self.is_sharded() {
-            self.erasure_work().refresh_ledgers_now().await?;
-            self.resolve_family_before_flush().await?;
+        // Once the runtime is dropped, the single writer cannot resolve an owed shard erasure.
+        self.erasure_work().refresh_ledgers_now().await?;
+        self.resolve_family_before_flush().await?;
+
+        let staging = self.staging_ground().ok();
+        let sharded = self.sharded_or_refuse()?;
+        sharded.staging = staging;
+        let remote: Vec<ShardId> = sharded.placement().own_streams()
+            .map(|(shard, _)| shard)
+            .filter(|&shard| sharded.seated_elsewhere(shard))
+            .collect();
+        for shard in remote {
+            self.merge_shard_remote(shard).await?;
         }
-        let mut sharded = self.take_plane().and_then(|state| state.downcast::<Sharded>().ok())
-            .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "The database runs one shard: no shard runtime is running"))?;
-        sharded.merge_for_park().await?;
-        drop(sharded);
+        self.sharded_or_refuse()?.merge_for_park().await?;
+        drop(self.take_plane());
         self.refresh().await?;
-        self.writes().install_writer(writer_epoch)?;
-        self.flush_writer().park().await
+        self.writes().install_writer(writer_epoch)
     }
 }
 

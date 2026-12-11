@@ -22,7 +22,7 @@ use tokio::sync::{Notify, mpsc, oneshot};
 use uuid::Uuid;
 
 use rtdb_writer::{
-    DatabaseOpener, Parked, WriterCore, WriterHandle,
+    DatabaseOpener, WriterCore, WriterHandle,
     plane::{CursorCover, CursorPinOrder, HoldBound, NamedFloors, Plane, PlaneAnswer, PlaneRequest},
     reclaim::{ShardEvidence, WriterReclaim},
     turns::TurnAuthority,
@@ -146,7 +146,7 @@ impl Plane for ShardPlane {
 
     async fn enforce_flush(&self, core: &mut WriterCore) -> Result<()> { core.shard_enforce_flush().await }
 
-    async fn park(&self, core: &mut WriterCore) -> Result<Parked> { core.park_shards().await }
+    async fn merge_for_park(&self, core: &mut WriterCore) -> Result<()> { core.merge_shards_for_park().await }
 
     async fn edit_census(&self, core: &mut WriterCore, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
         core.edit_sharded_census(declaration).await

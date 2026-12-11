@@ -395,21 +395,21 @@ async fn a_restore_of_shards_keeping_its_undone_head_and_a_pin_keep_the_root_of_
     assert!(restored.at >= at, "the kept fork is pinned on the pre-restore root of roots, at or above the earlier one");
 }
 
-/// SHARD-v2 R60 P1 §8 (UNRUN; fixtures guessed: merging the only placed shard back, then parking cold, seals a Cold head whose root
-/// places no owner other than home and lists no shard root, and a reader opened on it forks and restores it cold): a parked database
-/// that merged every owner back keeps only the trail of its `Place`s and the masks of its merges, and forks and restores cold as a
-/// database of one shard, never refused.
+/// Unrun fixture assumption: the local split can merge during the same cold park (SHARD-v2 §2, R60 P1 §8).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_parked_database_that_merged_every_owner_back_forks_and_restores_cold_as_one_shard() {
     let clock = Arc::new(AtomicI64::new(100));
     let (cell, writer, defined) = flushed(&clock).await;
     writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), second_quarter()).await.unwrap();
-    writer.merge_shard(ShardId(1)).await.unwrap();
     let parked = writer.park_cold().await.unwrap();
-    writer.seal_parked(parked).await.unwrap();
+    let sealed = writer.seal_parked(parked).await.unwrap();
+    assert!(matches!(sealed.value, logkeeper_contract::Head::Cold(_)));
 
     let reader = cell.reader(DATABASE).await;
+    let folded = reader.applied_head().await.unwrap();
+    assert!(folded.meta.shard_placement().held_by_home());
+    assert!(folded.catalog().shard_roots().is_empty());
     let child = Uuid::from_u128(0x5348_4152_4452_3680);
     let origin = reader.cold_fork_point(child, ForkFrom::Head).await.expect("a parked database merged back forks cold");
     assert!(origin.exact.is_none(), "a root home holds whole forks at its head as one shard's, its cut resolved over its own root");

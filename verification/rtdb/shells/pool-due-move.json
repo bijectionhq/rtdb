@@ -46,8 +46,42 @@
       "paths": [
         "rust/crates/shard/src/park.rs"
       ],
+      "note": "SHARD-v2 §2 and R46: the park uses the same home-history predicate as SealedChanges.",
       "require": {
-        "a park leaves no independent stream for a move to carry": "if placement\\.independent_streams\\(\\)\\.next\\(\\)\\.is_some\\(\\)"
+        "a park leaves no independent stream for a move to carry": "if !home\\.placement\\(\\)\\.held_by_home\\(\\) \\|\\| !home_writer\\.head\\(\\)\\.catalog\\(\\)\\.shard_roots\\(\\)\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::TOPOLOGY_INVALID,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "home history for a park excludes independent streams and non-home ranges": "pub fn held_by_home\\(&self\\) -> bool \\{\\s*self\\.independent_streams\\(\\)\\.next\\(\\)\\.is_none\\(\\) && self\\.shards\\(\\)\\.all\\(\\|shard\\| self\\.ranges_of\\(shard\\)\\.is_empty\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/park.rs"
+      ],
+      "require": {
+        "a Cold park merges and certifies home history before cutting or fencing": "pub async fn park_cold\\(&mut self\\) -> Result<ColdParked> \\{\\s*let writer_epoch = match self\\.database\\.prepare_park\\(\\)\\.await \\{\\s*Ok\\(writer_epoch\\) => writer_epoch,\\s*Err\\(error\\) => return Err\\(self\\.tail_moving_or\\(error\\)\\.await\\),\\s*\\};\\s*let seat =",
+        "park preparation merges a running plane and refuses a head home does not hold": "pub\\(super\\) async fn prepare_park\\(&mut self\\) -> Result<AppendAuthority> \\{\\s*if self\\.is_sharded\\(\\) \\{\\s*self\\.plane\\(\\)\\.merge_for_park\\(self\\)\\.await\\?;\\s*\\} else \\{\\s*self\\.refresh\\(\\)\\.await\\?;\\s*\\}\\s*let writer_epoch = self\\.authority\\(\\)\\?;\\s*let head = self\\.state\\(\\)\\.transactions\\.head\\(\\);\\s*if !head\\.meta\\.shard_placement\\(\\)\\.held_by_home\\(\\) \\|\\| !head\\.catalog\\(\\)\\.shard_roots\\(\\)\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::PARK_UNSETTLED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/flush.rs"
+      ],
+      "require": {
+        "the writer park uses the same merge and home-history certification as the Cold park": "pub async fn park\\(&mut self\\) -> Result<Parked> \\{\\s*let writer_epoch = self\\.database\\.prepare_park\\(\\)\\.await\\?;\\s*self\\.database\\.seat_lifecycle\\(\\)\\.begin_parking\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "a park merges remote owners and checks the local merge before dropping the shard runtime": "let remote: Vec<ShardId> = sharded\\.placement\\(\\)\\.own_streams\\(\\)\\s*\\.map\\(\\|\\(shard, _\\)\\| shard\\)\\s*\\.filter\\(\\|&shard\\| sharded\\.seated_elsewhere\\(shard\\)\\)\\s*\\.collect\\(\\);\\s*for shard in remote \\{\\s*self\\.merge_shard_remote\\(shard\\)\\.await\\?;\\s*\\}\\s*self\\.sharded_or_refuse\\(\\)\\?\\.merge_for_park\\(\\)\\.await\\?;\\s*drop\\(self\\.take_plane\\(\\)\\);"
       }
     },
     {

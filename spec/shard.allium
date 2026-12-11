@@ -151,9 +151,11 @@ rule ShardAppendRequiresCurrentEpoch {
 }
 
 rule ParkHandsBackToSingleWriter {
-    -- SHARD-v1 §9: parking hands back to the single aligned writer on stream 0 at the last frame's offset.
-    when: ShardsParked(writer)
+    -- SHARD-v1 §8, SHARD-v2 §2 and R46: both the writer park and the Cold seal merge every local or remote shard into home first.
+    -- Home owns every cell and stream and lists no shard root before the single aligned writer takes back stream 0 at the last frame's offset.
+    when: ShardsParked(writer, home_holds_every_cell_and_stream, no_listed_shard_root)
     requires: writer.base.active and writer.shard_count > 1 and not writer.global_gate_armed
+        and home_holds_every_cell_and_stream and no_listed_shard_root
 
     ensures:
         writer.shard_count = 1

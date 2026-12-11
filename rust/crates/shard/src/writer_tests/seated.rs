@@ -910,7 +910,7 @@ async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_s
     assert_eq!(totals.logical_value_bytes, logical_value_bytes("on shard 1") + logical_value_bytes("at home"));
 
     // A park merges shard 1 into home, hands the log back to today's writer and parks at one shard.
-    writer.park_shards().await.unwrap();
+    writer.flush_writer().park().await.unwrap();
     assert!(writer.sharded().is_none());
     assert!(matches!(writer.role(), rtdb_writer::Role::Writer(_)), "today's writer took the log back");
     assert_eq!(super::visible_docs(&writer).await, 2, "home holds both shards' rows after the merge");
@@ -927,7 +927,7 @@ async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_s
 
 /// A database split in two and written on both shards, merged back into home by its park, parked and woken: the state of every
 /// database that was ever split and then merged back (N = 1 design review G7). The two writes' receipts come with it. GUESSED
-/// fixtures (unrun): that a flush before the park leaves nothing for `park_shards` to refuse.
+/// fixtures (unrun): that a flush before the park leaves nothing for the park to refuse.
 async fn merged_back_woken(cell: &Cell, log: &Mem) -> (WriterCore, Receipt, Receipt) {
     use rtdb_format::log_record::shard::ShardId;
     use rtdb_value::id::Place;
@@ -939,7 +939,7 @@ async fn merged_back_woken(cell: &Cell, log: &Mem) -> (WriterCore, Receipt, Rece
     let placed = writer.shard_transact(&placed_put(1, 1, "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap();
     let homed = writer.shard_transact(&placed_put(2, 2, "at home", Place::Home)).await.unwrap();
     writer.shard_flush().await.unwrap();
-    writer.park_shards().await.unwrap();
+    writer.flush_writer().park().await.unwrap();
     assert!(writer.sharded().is_none(), "the park merged shard 1 into home and handed the log back");
     writer.set_shards(std::num::NonZeroU32::new(1).unwrap());
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
@@ -1014,7 +1014,7 @@ async fn a_park_of_a_receiver_that_flushed_beside_home_s_files_merges_it_back() 
     let cell = Cell::new();
     let log = Mem::new();
     let (_handle, mut writer) = split_with_a_flushed_receiver(&cell, &log).await;
-    writer.park_shards().await.unwrap();
+    writer.flush_writer().park().await.unwrap();
     assert!(writer.sharded().is_none(), "the park merged shard 1 into home and handed the log back");
     assert_eq!(super::visible_docs(&writer).await, 2);
 }
@@ -1363,7 +1363,7 @@ async fn today_s_writer_resumes_after_a_park_as_stream_zero_at_the_last_frame_s_
     };
     let top = sharded.home.last().unwrap().1;
 
-    writer.park_shards().await.unwrap();
+    writer.flush_writer().park().await.unwrap();
     writer.set_shards(std::num::NonZeroU32::new(1).unwrap());
     let Ok(parked) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None).await else {
         panic!("the parked log replays");
@@ -2503,7 +2503,7 @@ async fn a_file_the_receiver_compacts_away_after_a_split_is_still_read_through_h
     assert!(stored(&cell, &through_home).await, "every object a read through home fetches is still stored");
 }
 
-/// SHARD-v2 §2, K11 (unrun; GUESSED fixtures: `park_shards` merges shard 1 into home, re-admitting its files under their own
+/// SHARD-v2 §2, K11 (unrun; GUESSED fixtures: parking merges shard 1 into home, re-admitting its files under their own
 /// names, and the root of roots it publishes lists no shard; two N = 1 cuts after it leave no retained root naming what the
 /// merge replaced): a merge drops shard 1's image from the root of roots while home re-admits its files. Collection takes the
 /// merged shard's root and never a re-admitted file, so a read at home still finds every row. Deleted them before
@@ -2525,7 +2525,7 @@ async fn the_files_a_merge_readmits_are_still_read_at_home_after_collection() {
     let merged = live_files(&writer.sharded().unwrap().owner_head(ShardId(1)).unwrap()).await;
     assert!(!merged.is_empty(), "shard 1 flushed files of its own");
 
-    writer.park_shards().await.unwrap();
+    writer.flush_writer().park().await.unwrap();
     assert!(writer.sharded().is_none(), "the park merged shard 1 into home and handed the log back");
     let readmitted = live_files(&writer.head()).await;
     assert!(merged.iter().all(|file| readmitted.contains(file)), "home re-admitted every file of shard 1");

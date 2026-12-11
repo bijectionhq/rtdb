@@ -425,6 +425,7 @@ entity PoolFeedShardHorizon {
 -- A shard peer connection holds the home writer through admission and until the connection ends.
 -- After the last admitted use ends, a writer with no running source is due to park without an idle grace period.
 -- A writer supervising a running source keeps the configured source quiet policy.
+-- A Cold head can be installed only after every shard has merged into home and the parked root lists no other owner (SHARD-v2 §2, R46).
 -- A serving seat's next visit is driven by progress, a required segment roll, or a retry of outstanding work.
 
 -- The cell plane is served by the gRPC service rtdb.cell.v1.Cell on the pool's one listener, routed by path.

@@ -7,11 +7,27 @@ use rtdb_store::register::Db;
 use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_value::error::{Anomaly, Result};
 
-use super::Seats;
+use super::{Seats, head_moved};
 use crate::decide::{self, SuccessorFork};
 use crate::records::TerminalSealEvidenceRecord;
 
 impl Seats {
+    /// Checks the same Cold head the terminal seal expects, including heads parked by earlier writers.
+    pub(in crate::lifecycle) async fn require_parked_home_history(&self, db: Db, version: u64) -> Result<()> {
+        let log = self.log(db);
+        let head = log.head().await.map_err(log_error)?;
+        if head.version.0 != version || !matches!(&head.value, Head::Cold(_)) {
+            return Err(head_moved(db, "the terminal seal's parked head changed"));
+        }
+        let reader = self.databases.opener().recorded_reader_at_head(log, head).await?;
+        let folded = reader.applied_head().await?;
+        if !folded.meta.shard_placement().held_by_home() || !folded.catalog().shard_roots().is_empty() {
+            return Err(Anomaly::from_code(rtdb_database::errors::BASIS_UNRETAINED,
+                "Terminal sealing requires a parked head whose full shard history is held by home"));
+        }
+        Ok(())
+    }
+
     /// Verifies that the successor or ordered filtered split children named in `evidence` were
     /// directly forked from `db` (or `evidence.split_source`) at the exact cut and filter digests.
     pub async fn verify_terminal_children(

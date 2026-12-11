@@ -715,6 +715,8 @@ entity TypedChangeFeed {
 
 entity IndexedSealedChangesWindow {
     -- SealedChanges admits indexed PlaceSet and PlaceSetUnion selections at its retained complete cursor under the request's scope.
+    -- The terminal seal requires a Cold root whose cells, streams and shard histories are all held by home (SHARD-v2 §2, R46).
+    -- The indexed read certifies that property again before opening registry history.
     -- The hosted and embedded windows compare the same ordered, scoped, erasure-masked membership projections at every complete cut, for at most 64 further positions per window.
     -- Each selector contributes its admitted ordered member stream before destinations are deduplicated across the union.
     -- Explicit valid-time selections stay fixed, and an omitted valid instant uses the system time of each exact cut.

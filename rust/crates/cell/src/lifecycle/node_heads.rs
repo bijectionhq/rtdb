@@ -111,6 +111,9 @@ impl HeadAuthority for NodeHeads {
                 if let TerminalDecision::Moved { to_pool, .. } = &decision {
                     self.seats.require_moved_shards(db, version, &Pool::new(to_pool), Arc::clone(&self.pools)).await?;
                 }
+                if matches!(&decision, TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. }) {
+                    self.seats.require_parked_home_history(db, version).await?;
+                }
                 if matches!(decision, TerminalDecision::Dropped { .. }) {
                     let due = self.seats.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
                     self.seats.report_due(db, ReportPosition::cover(version + 1), &due).await?;
