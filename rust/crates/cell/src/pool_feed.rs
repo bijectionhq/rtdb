@@ -461,8 +461,8 @@ pub enum ReadRangeError {
     CursorExpired { keeper_floor: Vec<u8> },
     /// Malformed keeper frame that ends the subscription immediately.
     MalformedFrame { detail: String },
-    /// Transient keeper unavailability (subject to bounded backoff).
-    Unavailable(Refusal),
+    /// The keeper refused the request.
+    KeeperRefused(Refusal),
 }
 
 /// Answer of a bounded [`KeeperAdvanceSource::await_advance`].
@@ -500,7 +500,7 @@ pub trait KeeperAdvanceSource: Send + Sync {
     /// `cursor`'s range at `cursor`'s owner passes `cursor` (or the owner left the range), or
     /// [`AdvanceWait::Elapsed`] once `bound` elapses with nothing past it. The owner holds the
     /// read and wakes it on its own append. An owner at its cap of held reads answers
-    /// [`ReadRangeError::Unavailable`] with `Busy`, which the subscriber's bounded backoff absorbs.
+    /// [`ReadRangeError::KeeperRefused`] with `Busy`, which the subscriber's bounded backoff absorbs.
     async fn await_advance(
         &self,
         cursor: &RangeCursor,
@@ -568,7 +568,7 @@ impl PoolFeed {
             // An expired cursor is repaired by the next read.
             Err(ReadRangeError::CursorExpired { .. }) => Ok(AdvanceWait::Advanced),
             Err(ReadRangeError::MalformedFrame { detail }) => Err(FeedPollError::MalformedFrame { detail }),
-            Err(ReadRangeError::Unavailable(refusal)) => Err(FeedPollError::Unavailable(refusal)),
+            Err(ReadRangeError::KeeperRefused(refusal)) => Err(FeedPollError::KeeperRefused(refusal)),
         }
     }
 
@@ -577,7 +577,7 @@ impl PoolFeed {
         &self,
         selection: &[FeedInterval],
     ) -> std::result::Result<FeedPosition, FeedPollError> {
-        let ranges = self.source.lookup(selection).await.map_err(FeedPollError::Unavailable)?;
+        let ranges = self.source.lookup(selection).await.map_err(FeedPollError::KeeperRefused)?;
         initial_position_from_lookup(selection, &ranges)
             .map_err(|detail| FeedPollError::MalformedFrame { detail })
     }
@@ -652,8 +652,8 @@ impl PoolFeed {
                         Err(ReadRangeError::MalformedFrame { detail }) => {
                             return Err(FeedPollError::MalformedFrame { detail });
                         }
-                        Err(ReadRangeError::Unavailable(r)) => {
-                            return Err(FeedPollError::Unavailable(r));
+                        Err(ReadRangeError::KeeperRefused(r)) => {
+                            return Err(FeedPollError::KeeperRefused(r));
                         }
                         Err(ReadRangeError::CursorExpired { .. }) => {
                             return Err(FeedPollError::MalformedFrame {
@@ -665,8 +665,8 @@ impl PoolFeed {
                 Err(ReadRangeError::MalformedFrame { detail }) => {
                     return Err(FeedPollError::MalformedFrame { detail });
                 }
-                Err(ReadRangeError::Unavailable(r)) => {
-                    return Err(FeedPollError::Unavailable(r));
+                Err(ReadRangeError::KeeperRefused(r)) => {
+                    return Err(FeedPollError::KeeperRefused(r));
                 }
             };
 
@@ -711,13 +711,15 @@ impl PoolFeed {
 /// Error from a single [`PoolFeed::read_page`] attempt.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FeedPollError {
-    Unavailable(Refusal),
+    KeeperRefused(Refusal),
     MalformedFrame { detail: String },
 }
 
 /// Typed terminal end of a [`FeedSubscription`] (Pass C §2, §3.3, I05-16, I05-18, I09-51).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FeedEnd {
+    /// The keeper denied the feed scope.
+    NotInScope,
     /// Bounded backoff exhausted; carries the resumable [`FeedPosition`].
     Unavailable { position: Option<FeedPosition> },
     /// Malformed keeper frame ended the subscription immediately (never loops forever).
@@ -729,6 +731,7 @@ pub enum FeedEnd {
 impl FeedEnd {
     pub fn into_anomaly(self) -> Anomaly {
         match self {
+            Self::NotInScope => rtdb_log::log_error(Refusal::NotInScope),
             Self::Unavailable { .. } => Anomaly::from_code(crate::errors::UNAVAILABLE, "Pool feed subscription ended after bounded backoff"),
             Self::MalformedFrame { detail } => Anomaly::from_code(crate::errors::POOL_FEED_MALFORMED_FRAME, detail),
             Self::Cancelled => Anomaly::from_code(crate::errors::CANCELLED, "Pool feed subscription cancelled"),
@@ -780,14 +783,15 @@ impl FeedSubscription {
 
     pub fn position(&self) -> Option<&FeedPosition> { self.position.as_ref() }
 
-    /// Runs the subscription until bounded unavailability, malformed frame, or cancellation,
+    /// Runs the subscription until a scope denial, bounded unavailability, malformed frame, or cancellation,
     /// delivering each page with changes, new completeness evidence, or a continuity reset.
     ///
     /// Inline lossless repair runs inside [`PoolFeed::read_page`]. When a continuous page carries
     /// backlog, the next page is read immediately; once caught up or after a `Reset`,
     /// the loop awaits cancellation or the keeper's
-    /// bounded [`PoolFeed::await_advance`] on the page's position, then reads again. A failed wait
-    /// counts toward the same bounded backoff as a failed read.
+    /// bounded [`PoolFeed::await_advance`] on the page's position, then reads again.
+    /// A scope refusal immediately ends a read, replay, or wait.
+    /// Other keeper refusals from waits count toward the same bounded backoff as a failed read.
     pub async fn run<F, Fut>(
         mut self,
         cancellation: CancellationToken,
@@ -833,7 +837,8 @@ impl FeedSubscription {
                 Err(FeedPollError::MalformedFrame { detail }) => {
                     return FeedEnd::MalformedFrame { detail };
                 }
-                Err(FeedPollError::Unavailable(_)) => {
+                Err(FeedPollError::KeeperRefused(Refusal::NotInScope)) => return FeedEnd::NotInScope,
+                Err(FeedPollError::KeeperRefused(_)) => {
                     consecutive_failures = consecutive_failures.saturating_add(1);
                     if consecutive_failures >= self.config.max_consecutive_failures {
                         return FeedEnd::Unavailable { position: self.position };
@@ -1263,7 +1268,7 @@ mod tests {
             let ranges = self.ranges.lock();
             let range = ranges
                 .get(&cur.range_id)
-                .ok_or(ReadRangeError::Unavailable(Refusal::NotFound))?;
+                .ok_or(ReadRangeError::KeeperRefused(Refusal::NotFound))?;
             if seq < range.live_floor {
                 return Err(ReadRangeError::CursorExpired {
                     keeper_floor: range.live_floor.to_be_bytes().to_vec(),
@@ -1283,7 +1288,7 @@ mod tests {
             let ranges = self.ranges.lock();
             let range = ranges
                 .get(&cur.range_id)
-                .ok_or(ReadRangeError::Unavailable(Refusal::NotFound))?;
+                .ok_or(ReadRangeError::KeeperRefused(Refusal::NotFound))?;
             if seq < range.replay_floor {
                 return Ok(ReplayOutcome::ReplayRefused {
                     gap: ReplayGap {
@@ -1308,7 +1313,7 @@ mod tests {
                 appended.as_mut().enable();
                 let tail = self
                     .tail(&cur.range_id)
-                    .ok_or(ReadRangeError::Unavailable(Refusal::NotFound))?;
+                    .ok_or(ReadRangeError::KeeperRefused(Refusal::NotFound))?;
                 if tail > cursor_seq(&cur.at) {
                     return Ok(AdvanceWait::Advanced);
                 }
@@ -1785,6 +1790,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn subscription_denies_keeper_scope_without_retrying() {
+        let p = range_id(b"", None, 1);
+        let src = Arc::new(MockSource::new(vec![range_ref(&p, 1)], BTreeMap::new()));
+        src.scripted_errors.lock().extend([
+            ReadRangeError::KeeperRefused(Refusal::NotInScope),
+            ReadRangeError::MalformedFrame { detail: "second read".into() },
+        ]);
+        let feed = Arc::new(PoolFeed::new(src.clone()));
+        let sub = FeedSubscription::new(
+            feed,
+            vec![interval(b"", None)],
+            Some(FeedPosition::new(vec![cursor(&p, 1)])),
+            SubscriptionConfig::default(),
+        );
+        let end = sub.run(CancellationToken::new(), |_| async { panic!("no page was admitted") }).await;
+        assert_eq!(end, FeedEnd::NotInScope);
+        assert_eq!(end.into_anomaly().code, rtdb_log::errors::LOG_SCOPE);
+        assert_eq!(src.scripted_errors.lock().len(), 1);
+    }
+
+    #[tokio::test]
     async fn subscription_ends_in_typed_unavailable_or_malformed_frame() {
         let client_interval = interval(b"", None);
         let p = range_id(b"", None, 1);
@@ -1794,8 +1820,8 @@ mod tests {
         let mut map = BTreeMap::new();
         map.insert(p.clone(), MockRange::new(1, Vec::new()));
         let src = Arc::new(MockSource::new(vec![range_ref(&p, 1)], map));
-        src.scripted_errors.lock().push_back(ReadRangeError::Unavailable(Refusal::Unreachable));
-        src.scripted_errors.lock().push_back(ReadRangeError::Unavailable(Refusal::Unreachable));
+        src.scripted_errors.lock().push_back(ReadRangeError::KeeperRefused(Refusal::Unreachable));
+        src.scripted_errors.lock().push_back(ReadRangeError::KeeperRefused(Refusal::Unreachable));
         let feed = Arc::new(PoolFeed::new(src));
         let sub = FeedSubscription::new(
             feed,

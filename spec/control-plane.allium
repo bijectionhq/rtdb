@@ -335,6 +335,7 @@ entity PoolFeed {
 
 entity FeedSubscription {
     -- One subscriber of the pool feed (Pass C T29): no broker, notice or node-local signal wakes it.
+    -- NotInScope from keeper discovery, reading, replay or a held wait ends the subscription as permission denied without retry.
     caught_up: Boolean
     cancelled: Boolean
     waiting_on_keeper: Boolean

@@ -359,14 +359,14 @@ impl KeeperAdvanceSource for LogkeeperLogs {
         if let Some(replay) = replay {
             return Err(ReadRangeError::CursorExpired { keeper_floor: replay.through });
         }
-        let log = self.tier.log().map_err(|_| ReadRangeError::Unavailable(Refusal::Unreachable))?;
+        let log = self.tier.log().map_err(|_| ReadRangeError::KeeperRefused(Refusal::Unreachable))?;
         let range = keeper_range(&cursor.range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
             detail: "Invalid feed key interval".into(),
         })?;
         let routing = log
             .advance_routes(&range, std::slice::from_ref(&owner_cursor.stream))
             .await
-            .map_err(ReadRangeError::Unavailable)?;
+            .map_err(ReadRangeError::KeeperRefused)?;
         let route = routing
             .routes
             .into_iter()
@@ -395,7 +395,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                     keeper_floor: encode_cursor_token(&floor, &floor_vec),
                 });
             }
-            Err(error) => return Err(ReadRangeError::Unavailable(error)),
+            Err(error) => return Err(ReadRangeError::KeeperRefused(error)),
         };
 
         let scoped_heads = self.tier.scoped_heads();
@@ -408,7 +408,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
             let observed = self.advances.head(advance, || {
                 let (heads, db) = (Arc::clone(&scoped_heads), db.clone());
                 async move { heads.read(&db, None).await.map(Arc::new) }.boxed()
-            }).await.map_err(ReadRangeError::Unavailable)?;
+            }).await.map_err(ReadRangeError::KeeperRefused)?;
             let birth = observed
                 .birth(&db)
                 .ok()
@@ -436,7 +436,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                 let succ_vec = if succ.seq != 0 {
                     log.advance_replay_vector(&succ)
                         .await
-                        .map_err(ReadRangeError::Unavailable)?
+                        .map_err(ReadRangeError::KeeperRefused)?
                 } else {
                     AdvanceVector::new()
                 };
@@ -457,7 +457,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                 let local = log
                     .advance_replay_vector(&page.next)
                     .await
-                    .map_err(ReadRangeError::Unavailable)?;
+                    .map_err(ReadRangeError::KeeperRefused)?;
                 for (source, seq) in local {
                     delivered.entry(source).and_modify(|s| *s = (*s).max(seq)).or_insert(seq);
                 }
@@ -495,14 +495,14 @@ impl KeeperAdvanceSource for LogkeeperLogs {
             let (keeper, generation, seq) = replay.point;
             AdvanceReplayPoint::new(KeeperId(keeper), generation, seq)
         });
-        let log = self.tier.log().map_err(|_| ReadRangeError::Unavailable(Refusal::Unreachable))?;
+        let log = self.tier.log().map_err(|_| ReadRangeError::KeeperRefused(Refusal::Unreachable))?;
         let range = keeper_range(&cursor.range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
             detail: "Invalid feed key interval".into(),
         })?;
         let routing = log
             .advance_routes(&range, std::slice::from_ref(&after_cursor.stream))
             .await
-            .map_err(ReadRangeError::Unavailable)?;
+            .map_err(ReadRangeError::KeeperRefused)?;
         let Some(route) = routing.routes.into_iter().find(|r| r.stream == after_cursor.stream) else {
             return Ok(ReplayOutcome::ReplayRefused {
                 gap: ReplayGap {
@@ -535,7 +535,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                     },
                 });
             }
-            Err(error) => return Err(ReadRangeError::Unavailable(error)),
+            Err(error) => return Err(ReadRangeError::KeeperRefused(error)),
         };
 
         let next = if page.more {
@@ -565,7 +565,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                         },
                     });
                 }
-                Err(error) => return Err(ReadRangeError::Unavailable(error)),
+                Err(error) => return Err(ReadRangeError::KeeperRefused(error)),
             };
             let birth = observed
                 .birth(&db)
@@ -612,7 +612,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
         })?;
         let deadline = tokio::time::Instant::now() + bound;
         loop {
-            let log = self.tier.log().map_err(|_| ReadRangeError::Unavailable(Refusal::Unreachable))?;
+            let log = self.tier.log().map_err(|_| ReadRangeError::KeeperRefused(Refusal::Unreachable))?;
             let held = self.advances.wait(log, range.clone(), owner_cursor.clone());
             match tokio::time::timeout_at(deadline, held).await {
                 Err(_) => return Ok(AdvanceWait::Elapsed),

@@ -81,7 +81,7 @@ impl OwnerTails for logkeeper::Log {
 pub(super) async fn held_wait<T: OwnerTails + ?Sized>(tails: Arc<T>, range: FeedKeyRange, cursor: OwnerCursor) -> HeldWait {
     let mut refused_on = None;
     loop {
-        let routing = tails.routes(&range, &cursor.stream).await.map_err(ReadRangeError::Unavailable)?;
+        let routing = tails.routes(&range, &cursor.stream).await.map_err(ReadRangeError::KeeperRefused)?;
         let Some(route) = routing.routes.into_iter().find(|route| route.stream == cursor.stream) else {
             return Ok(AdvanceWait::Advanced);
         };
@@ -90,13 +90,13 @@ pub(super) async fn held_wait<T: OwnerTails + ?Sized>(tails: Arc<T>, range: Feed
         }
         let routed = (routing.view, route.owners);
         if refused_on.as_ref() == Some(&routed) {
-            return Err(ReadRangeError::Unavailable(Refusal::Busy));
+            return Err(ReadRangeError::KeeperRefused(Refusal::Busy));
         }
         match tails.hold(routed.0, &cursor, HOLD).await {
             Ok(HeldAdvance::Advanced { .. }) => return Ok(AdvanceWait::Advanced),
             Ok(HeldAdvance::Elapsed) => return Ok(AdvanceWait::Elapsed),
             Err(Refusal::Busy) => refused_on = Some(routed),
-            Err(refusal) => return Err(ReadRangeError::Unavailable(refusal)),
+            Err(refusal) => return Err(ReadRangeError::KeeperRefused(refusal)),
         }
     }
 }

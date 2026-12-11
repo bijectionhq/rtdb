@@ -3423,11 +3423,11 @@ class ShellTests(unittest.TestCase):
             "pool-feed", successors, "if !intersects_selection(&cursor.range_id.interval, selection) {", ("if true {",))
         merge = "a merged successor is activated only once no live cursor overlaps it"
         self.check_rejected_replacements("pool-feed", merge, "if blocked_by_live {", ("if false {",))
-        busy = "an unavailable or malformed keeper answer fails the page"
+        busy = "a keeper refusal or malformed answer fails the page"
         self.check_rejected_replacements(
-            "pool-feed", busy, "\n                    return Err(FeedPollError::Unavailable(r));", ("\n                    break;",))
+            "pool-feed", busy, "\n                    return Err(FeedPollError::KeeperRefused(r));", ("\n                    break;",))
         self.check_rejected_replacements(
-            "pool-feed", busy, "\n                            return Err(FeedPollError::Unavailable(r));",
+            "pool-feed", busy, "\n                            return Err(FeedPollError::KeeperRefused(r));",
             ("\n                            break;",),
         )
 

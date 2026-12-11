@@ -127,6 +127,9 @@ impl PoolWatch {
                 })
                 .await;
             match end {
+                end @ FeedEnd::NotInScope => {
+                    let _ = tx.send(Err(refusal(&end.into_anomaly()))).await;
+                }
                 FeedEnd::Unavailable { .. } => {
                     let _ = tx.send(Err(Reason::Unavailable(Empty {}))).await;
                 }

@@ -900,7 +900,7 @@ fn expired() -> Reason {
 
 fn feed_poll_refusal(error: FeedPollError) -> Reason {
     match error {
-        FeedPollError::Unavailable(r) => refusal(&rtdb_log::log_error(r)),
+        FeedPollError::KeeperRefused(r) => refusal(&rtdb_log::log_error(r)),
         FeedPollError::MalformedFrame { .. } => incomplete(),
     }
 }
@@ -911,6 +911,17 @@ mod subscription;
 #[cfg(test)]
 mod page_changes_tests {
     use super::*;
+
+    #[test]
+    fn keeper_scope_denials_use_the_existing_forbidden_refusal() {
+        let scope = logkeeper_contract::Refusal::NotInScope;
+        assert!(matches!(
+            feed_poll_refusal(FeedPollError::KeeperRefused(scope)),
+            Reason::Forbidden(_),
+        ));
+        let scope = rtdb_cell::pool_feed::FeedEnd::NotInScope.into_anomaly();
+        assert!(matches!(refusal(&scope), Reason::Forbidden(_)));
+    }
 
     #[test]
     fn page_budget_counts_accumulated_lifecycle_and_preserves_the_previous_change() {

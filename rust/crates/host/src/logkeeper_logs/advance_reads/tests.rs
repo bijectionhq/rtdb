@@ -138,9 +138,20 @@ async fn a_busy_owner_that_moved_out_of_the_stream_hands_the_subscriber_to_its_n
 #[tokio::test]
 async fn a_busy_owner_on_unchanged_routes_is_its_cap_and_goes_to_the_subscribers_backoff() {
     let tails = ScriptedTails::new(vec![routing(3, &[7])], vec![Err(Refusal::Busy)], None);
-    assert_eq!(held_wait(Arc::clone(&tails), stream().range, cursor()).await, Err(ReadRangeError::Unavailable(Refusal::Busy)));
+    assert_eq!(held_wait(Arc::clone(&tails), stream().range, cursor()).await, Err(ReadRangeError::KeeperRefused(Refusal::Busy)));
     assert_eq!(tails.held_views(), vec![3], "the capped owner is not asked again by this read");
     assert_eq!(tails.routed.load(Ordering::SeqCst), 2, "the routes were looked up again before refusing");
+}
+
+#[tokio::test]
+async fn a_denied_scope_ends_the_held_tail_without_rerouting() {
+    let tails = ScriptedTails::new(vec![routing(3, &[7])], vec![Err(Refusal::NotInScope)], None);
+    assert_eq!(
+        held_wait(Arc::clone(&tails), stream().range, cursor()).await,
+        Err(ReadRangeError::KeeperRefused(Refusal::NotInScope)),
+    );
+    assert_eq!(tails.held_views(), vec![3]);
+    assert_eq!(tails.routed.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
