@@ -74,6 +74,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
+        "a fork birth installs its prospective slots against the exact child root before the create-only put (R73)": "condition == Condition::Absent\\s*&& let Head::Cold\\(image\\) = &next\\.head[\\s\\S]*?self\\.fork_row_deadlines_for\\(&next\\.db, logkeeper_contract::root_digest\\(&image\\.root\\)\\)[\\s\\S]*?annex\\.row_deadlines = roots;\\s*next\\.annex = annex\\.encode\\(\\);\\s*Bytes::from\\(next\\.bytes\\(\\)\\)[\\s\\S]*?self\\.write_head\\(key, encode_with_birth\\(epoch, cut, &bytes, birth, next\\.version\\), condition\\)\\.await",
         "the seal clears active slots, freezes pending slots and removes the append reservation": "annex\\.row_deadlines = RowDeadlineRoots \\{ slots: None, fired: roots\\.fired \\};\\s+annex\\.row_deadline_append = None;\\s+next\\.annex = annex\\.encode\\(\\);",
         "the frozen row deadline root is written by the terminal head CAS": "let bytes = if let Some\\(through\\) = terminal_end\\(\\&next\\.head\\) \\{\\s+let \\(current, \\.\\.\\) = before\\.as_ref\\(\\)\\.ok_or_else\\(malformed\\)\\?;\\s+self\\.retire_row_deadlines\\(\\&mut next, current, through\\)\\.await\\?;\\s+Bytes::from\\(next\\.bytes\\(\\)\\)\\s+\\}[\\s\\S]*?self\\.write_head\\(key, encode_with_birth\\(epoch, cut, \\&bytes, birth, next\\.version\\), condition\\)\\.await"
       }

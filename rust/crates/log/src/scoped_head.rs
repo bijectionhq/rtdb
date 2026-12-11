@@ -37,6 +37,7 @@ struct ActiveScopes {
     park_cuts: Vec<(u64, DbRef, HeadVersion, Lsn, RecordedCut)>,
     adoptions: Vec<(u64, AdoptedHead)>,
     restore_row_deadlines: Vec<(u64, DbRef, RowDeadlineRoots)>,
+    fork_row_deadlines: Vec<(u64, DbRef, Digest32, RowDeadlineRoots)>,
     seal_read_heads: Vec<(u64, ObservedRegister)>,
 }
 
@@ -46,6 +47,7 @@ enum ScopeKind {
     ParkCut,
     Adoption,
     RestoreRowDeadlines,
+    ForkRowDeadlines,
     SealReadHead,
 }
 
@@ -65,6 +67,7 @@ impl Drop for ScopedHeadGuard {
             ScopeKind::ParkCut => scopes.park_cuts.retain(|(id, _, _, _, _)| *id != self.id),
             ScopeKind::Adoption => scopes.adoptions.retain(|(id, _)| *id != self.id),
             ScopeKind::RestoreRowDeadlines => scopes.restore_row_deadlines.retain(|(id, _, _)| *id != self.id),
+            ScopeKind::ForkRowDeadlines => scopes.fork_row_deadlines.retain(|(id, _, _, _)| *id != self.id),
             ScopeKind::SealReadHead => scopes.seal_read_heads.retain(|(id, _)| *id != self.id),
         }
     }
@@ -348,6 +351,19 @@ impl ScopedHeadRegisters {
         let id = Self::alloc_scope_id(&mut scopes);
         scopes.restore_row_deadlines.push((id, db, roots));
         ScopedHeadGuard { scopes: Arc::clone(&self.scopes), kind: ScopeKind::RestoreRowDeadlines, id }
+    }
+
+    pub(crate) fn scope_fork_row_deadlines(&self, db: DbRef, birth: Digest32, roots: RowDeadlineRoots) -> ScopedHeadGuard {
+        let mut scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let id = Self::alloc_scope_id(&mut scopes);
+        scopes.fork_row_deadlines.push((id, db, birth, roots));
+        ScopedHeadGuard { scopes: Arc::clone(&self.scopes), kind: ScopeKind::ForkRowDeadlines, id }
+    }
+
+    fn fork_row_deadlines_for(&self, db: &DbRef, birth: Digest32) -> Option<RowDeadlineRoots> {
+        let scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        scopes.fork_row_deadlines.iter().rev().find(|(_, scoped, digest, _)| scoped == db && *digest == birth)
+            .map(|(_, _, _, roots)| *roots)
     }
 
     fn scope_seal_read_head(&self, head: ObservedRegister) -> ScopedHeadGuard {
@@ -776,6 +792,7 @@ impl ScopedHeadRegisters {
             }
             _ => annex.row_deadlines,
         };
+        annex.retained_deadline_slots = roots.slots;
         annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };
         annex.row_deadline_append = None;
         next.annex = annex.encode();
@@ -969,6 +986,15 @@ impl RegisterStore for ScopedHeadRegisters {
                 && matches!(next.head, Head::Cold(_) | Head::Hot { .. } | Head::End { cause: logkeeper_contract::EndCause::Moved { .. }, .. })
                 && self.settle_row_deadline_reservation(&mut next, current).await?
             {
+                Bytes::from(next.bytes())
+            } else if condition == Condition::Absent
+                && let Head::Cold(image) = &next.head
+                && matches!(image.basis, logkeeper_contract::RootBasis::Fork { .. })
+                && let Some(roots) = self.fork_row_deadlines_for(&next.db, logkeeper_contract::root_digest(&image.root))
+            {
+                let mut annex = HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;
+                annex.row_deadlines = roots;
+                next.annex = annex.encode();
                 Bytes::from(next.bytes())
             } else {
                 bytes

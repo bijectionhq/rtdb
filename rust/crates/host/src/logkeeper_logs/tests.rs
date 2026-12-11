@@ -170,13 +170,17 @@ async fn the_pool_log_uses_the_shared_parent_root_cache_for_fork_adoption() {
         .await.unwrap().into_head();
     let checkpoint = parked.value.checkpoint().cloned().expect("a park from Hot carries a checkpoint");
     let basis = RootBasis::Fork { parent: Box::new(checkpoint.clone()), cap: checkpoint.through };
-    let adopt = || child.adopt_fork(Bytes::from_static(b"child root"), basis.clone());
+    let deadlines = rtdb_log::deadline::RowDeadlineRoots { slots: Some([73; 32]), fired: None };
+    let adopt = || child.adopt_fork_with_deadlines(Bytes::from_static(b"child root"), basis.clone(), deadlines);
 
     assert_eq!(adopt().await.unwrap_err(), WriteError::Definite(Refusal::RootUnavailable), "the parent's root is fetched to check the basis");
     assert_eq!(child.head().await.unwrap_err(), Refusal::NotFound);
     roots.remember(parent.db.clone(), &parked.value, parent.verifier.as_ref());
 
     let born = adopt().await.unwrap();
+    let observed = child.head().await.unwrap();
+    assert_eq!(observed.version, born.version);
+    assert_eq!(child.read_row_deadline_head(&observed).await.unwrap(), rtdb_log::deadline::RowDeadlineHead::Open(deadlines));
     let (woken, _writer) = wake_as(&child, born.version).await;
     assert_eq!(woken.value.segment().unwrap().genesis.base, Lsn(checkpoint.through.0 + 1));
 }

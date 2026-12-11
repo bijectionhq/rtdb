@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_history::row_deadline::{RowAddress, Slots};
+use rtdb_history::{fork_filter::ForkFilter, row_deadline::{RowAddress, Slots}};
+use rtdb_typed::submit::reaction::ReactionAddress;
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::register::{decode_envelope, encode_envelope};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
@@ -45,6 +46,34 @@ impl RowDeadlineIndex<'_> {
             }).await?;
         }
         Ok(checkpoints)
+    }
+
+    /// Projects the active reaction state through a parent's exact cap into the child's slot index.
+    /// A filtered fork inherits an owed wake only for a place admitted by its materialization.
+    pub async fn stage_fork_reactions(
+        &self, parent: &Self, roots: RowDeadlineRoots, position: Version, birth: [u8; 32], filter: Option<&ForkFilter>,
+    ) -> Result<RowDeadlineRoots> {
+        let Some((_, source)) = parent.reaction_cut(roots, position).await? else { return Ok(RowDeadlineRoots::default()); };
+        let mut child = RowDeadlineRoots::default();
+        let mut slots = BTreeMap::new();
+        for entry in parent.reaction_enrollments(source).await? {
+            let table = entry.interest.table.table_ref();
+            let intersects = filter.is_none_or(|filter| filter.entries().iter().any(|selected| {
+                selected.table == table
+                    && entry.interest.members.as_ref().is_none_or(|members| members.overlaps(&selected.selector))
+            }));
+            if !intersects { continue; }
+            for (row, archived) in parent.reaction_slots(source, &entry).await? {
+                let (place, _) = ReactionAddress::parts(&row.row_key).ok_or_else(|| invalid("Invalid fork reaction address"))?;
+                if filter.is_none_or(|filter| filter.entries().iter().any(|selected| selected.table == table && selected.selector.admits(place))) {
+                    slots.insert(row, archived.fork_reaction(birth));
+                }
+            }
+            child = self.stage_reaction_enroll(child, entry.principal, entry.interest, entry.enrolled_at).await?;
+        }
+        if child.slots.is_none() { return Ok(child); }
+        let child = self.stage_rows(child, slots).await?;
+        self.record_reaction_cut(child, position).await
     }
 
     /// True if the selected restore has durable reaction history and its marker has yet to reclaim it.
@@ -96,8 +125,43 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot, restored_deadline_event_id};
     use rtdb_store::register::{Db, Pool, RegisterStore};
-    use rtdb_typed::{model::TableName, submit::reaction::{ReactionAddress, ReactionInterest}};
+    use rtdb_typed::{model::TableName, submit::reaction::ReactionInterest};
     use uuid::Uuid;
+
+    #[tokio::test]
+    async fn a_filtered_fork_inherits_only_its_selected_reaction_wakes() {
+        use rtdb_history::fork_filter::ForkFilterEntry;
+        use rtdb_value::place::Selector;
+
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 22);
+        let pool = Pool::new("pool");
+        let parent = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(1)));
+        let child = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(2)));
+        let id = Uuid::from_u128(73);
+        let event = Uuid::from_u128(74);
+        let table = TableName::new("app", "jobs").unwrap();
+        let interest = ReactionInterest::new(id, table.clone(), None, None).unwrap();
+        let roots = parent.stage_reaction_enroll(RowDeadlineRoots::default(), [1; 32], interest, Version(2)).await.unwrap();
+        let row = |place| ReactionAddress::new(table.table_ref(), place, id).unwrap().row().clone();
+        let selected = row(b"a");
+        let mut slots = Slots::default();
+        slots.observe_reaction(3, || event).unwrap();
+        let roots = parent.stage_rows(roots, BTreeMap::from([(selected.clone(), slots.clone()), (row(b"b"), slots)])).await.unwrap();
+        let roots = parent.record_reaction_cut(roots, Version(3)).await.unwrap();
+        let (roots, _) = parent.stage_fire(roots, selected.clone(), REACTION_PURPOSE, event, 20).await.unwrap().unwrap();
+        let roots = parent.record_reaction_cut(roots, Version(4)).await.unwrap();
+        let filter = ForkFilter::new(vec![ForkFilterEntry::new(table.table_ref(),
+            Selector::Places([b"a".to_vec()].into()), None).unwrap()]).unwrap();
+        let inherited = child.stage_fork_reactions(&parent, roots, Version(4), [2; 32], Some(&filter)).await.unwrap();
+        let child_slots = child.all_slots(inherited).await.unwrap();
+        assert_eq!(child_slots.len(), 1);
+        let Some(Slot::Armed(armed)) = child_slots[&selected].get(REACTION_PURPOSE) else { panic!("expected an inherited wake"); };
+        assert_ne!(armed.event_id, event);
+        assert!(inherited.fired.is_none());
+        assert_eq!(child.reaction_enrollment(inherited, id).await.unwrap().unwrap().principal, [1; 32]);
+        assert_eq!(child.reaction_cut(inherited, Version(4)).await.unwrap().unwrap().0, Version(4));
+    }
 
     #[tokio::test]
     async fn a_moved_reaction_index_rewinds_enrollment_and_slot_to_the_exact_version() {

@@ -19,6 +19,8 @@ pub struct HeadAnnex {
     pub collection_candidate: Option<(u64, WitnessedDeadline)>,
     pub row_deadlines: RowDeadlineRoots,
     pub row_deadline_append: Option<RowDeadlineAppend>,
+    /// The final slot root of a terminal or split head, available only as retained fork evidence.
+    pub retained_deadline_slots: Option<[u8; 32]>,
     /// Opaque control-plane section owned by `rtdb-cell` (encodes `Standing`).
     pub control: Bytes,
 }
@@ -49,6 +51,13 @@ impl HeadAnnex {
         let (control_len, rest) = remaining.split_first_chunk::<2>()?;
         let control_len = u16::from_be_bytes(*control_len) as usize;
         let (control, rest) = rest.split_at_checked(control_len)?;
+        let (rest, retained_deadline_slots) = match rest.len() {
+            32 | 40 | 56 => {
+                let (tail, retained) = rest.split_at(rest.len() - 32);
+                (tail, Some(retained.try_into().ok()?))
+            }
+            _ => (rest, None),
+        };
         let (collected_before, collection_candidate) = match rest {
             [] => (0, None),
             bytes if bytes.len() == 8 => {
@@ -74,6 +83,7 @@ impl HeadAnnex {
             collection_candidate,
             row_deadlines,
             row_deadline_append,
+            retained_deadline_slots,
             control: Bytes::copy_from_slice(control),
         };
         ((position != 0 || time_micros.is_none()) && value != Self::default()).then_some(value)
@@ -102,6 +112,9 @@ impl HeadAnnex {
         if let Some((candidate, until)) = self.collection_candidate {
             bytes.extend_from_slice(&candidate.to_be_bytes());
             bytes.extend_from_slice(&until.as_micros().to_be_bytes());
+        }
+        if let Some(retained) = self.retained_deadline_slots {
+            bytes.extend_from_slice(&retained);
         }
         bytes.into()
     }
@@ -153,6 +166,7 @@ mod tests {
                 [3; 32],
                 RowDeadlineRoots { slots: Some([4; 32]), fired: Some([5; 32]) },
             ),
+            retained_deadline_slots: Some([6; 32]),
             control: Bytes::from_static(b"standing-payload"),
         };
         let encoded = value.encode();

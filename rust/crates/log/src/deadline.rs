@@ -129,6 +129,16 @@ impl DatabaseLog {
         Ok(RowDeadlineHead::at_head(&observed.value, roots))
     }
 
+    /// Historical slot evidence for a fork, including at a retained terminal cut.
+    pub async fn retained_deadline_slots(&self, observed: &Versioned<Head>) -> ReadResult<Option<Digest32>> {
+        self.check_head(&observed.value)?;
+        let annex = HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?;
+        if let Some(slots) = annex.retained_deadline_slots {
+            return Ok(Some(slots));
+        }
+        Ok(self.decided_row_deadline_roots(&observed.value, &annex).await?.slots)
+    }
+
     pub async fn settle_row_deadline_append(&self, observed: Versioned<Head>) -> WriteResult<Versioned<Head>> {
         self.check_head(&observed.value)?;
         if matches!(observed.value, Head::End { .. }) {

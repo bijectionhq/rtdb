@@ -201,6 +201,21 @@ impl Slots {
         Self(BTreeMap::from([(REACTION_PURPOSE.to_owned(), IndexedSlot::Reaction { slot: at_cap, observed_through })]))
     }
 
+    /// A fork owns its inherited wake under a generation scoped to the child birth.
+    pub fn fork_reaction(&self, birth: [u8; 32]) -> Self {
+        let Some(IndexedSlot::Reaction { slot, observed_through }) = self.0.get(REACTION_PURPOSE).copied() else {
+            return Self::default();
+        };
+        let armed = slot.schedule();
+        let digest = Sha256::new_with_prefix(b"rtdb/forked-reaction/v1\0")
+            .chain_update(birth).chain_update(armed.event_id.as_bytes()).finalize();
+        let mut bytes = [0; 16];
+        bytes.copy_from_slice(&digest[..16]);
+        let event_id = uuid::Builder::from_custom_bytes(bytes).into_uuid();
+        let slot = Slot::Armed(Armed { event_id, ..armed });
+        Self(BTreeMap::from([(REACTION_PURPOSE.to_owned(), IndexedSlot::Reaction { slot, observed_through })]))
+    }
+
     /// Apply one matching commit at the reaction's custody address. Once a wake is owed, only its
     /// observed position changes, including while its original firing is pending.
     pub fn observe_reaction(

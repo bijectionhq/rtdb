@@ -411,6 +411,9 @@ A reaction decision records its immutable slot root at its exact version as part
 Pool moves carry the roots those checkpoints name, copying shared pages once.
 Restore seeks the last reaction checkpoint through the selected version and reinstalls its enrollments, stock and outstanding wakes.
 A firing that survives the target cut stays pending, and a wake undone above the cut is eligible again under the restore-derived event id.
+A retained terminal head keeps the inactive slot-root reference for forks.
+A fork projects the capped registry and its outstanding wakes, restricting inherited wakes to selected places for a filtered birth.
+Each inherited wake has a child-specific generation, and the Cold birth CAS installs its slots before the pool reconciles their invitations.
 An enrolled member selector uses explicit places or a place family.
 An optional half-open hash range uses the typed storage key's existing, lineage-keyed placement coordinate.
 The matcher sweeps sorted changed hashes and enrolled range starts, visiting each candidate interest once per affected place and emitting at most one observation.

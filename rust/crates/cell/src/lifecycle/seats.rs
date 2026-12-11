@@ -1108,7 +1108,10 @@ impl Seats {
         let log = self.log(db);
         let created = match basis {
             RootBasis::Empty => log.create(root).await,
-            basis => log.adopt_fork(root, basis).await,
+            basis => {
+                let deadlines = self.fork_reaction_roots(db, &root).await?;
+                log.adopt_fork_with_deadlines(root, basis, deadlines).await
+            }
         };
         match created {
             Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}
@@ -1121,6 +1124,14 @@ impl Seats {
 
     async fn born(&self, db: Db, observed: HeadObservation) -> Result<super::acts::Born> {
         let log = self.log(db);
+        if matches!(&observed.head.value, Head::Cold(image) if matches!(image.basis, RootBasis::Fork { .. }))
+            && let rtdb_log::deadline::RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed.head).await.map_err(log_error)?
+            && roots.slots.is_some()
+        {
+            crate::due_runner::row_deadlines::arm_fork(
+                &self.registers, &self.pool, db, roots, self.node.as_str(),
+            ).await?;
+        }
         let birth_bytes = log.birth_evidence(&observed.head.value).await?.map(|birth| birth.encode()).transpose()?.unwrap_or_default();
         Ok(super::acts::Born {
             version: observed.head.version.0,

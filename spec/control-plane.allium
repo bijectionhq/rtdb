@@ -1241,6 +1241,8 @@ value ReactionSlotTransition {
     -- The ordinary fired index and slot handoff carry the same event, including its observed position.
     -- A checkpoint at the deciding version authenticates the slot and the enrollment stock under that same reserved root.
     -- Restore selects the latest checkpoint no later than its exact retained version.
+    -- A fork inherits from its exact retained version and publishes its projected slots with its Cold birth.
+    -- A filtered birth inherits owed wakes only for selected places and gives each a child generation.
     changed_at: Integer
     observed_before: Integer
     observed_after: Integer

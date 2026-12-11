@@ -201,7 +201,8 @@ impl Seats {
 
     async fn adopt_fork_head(&self, child: Db, root: Bytes, basis: RootBasis) -> Result<()> {
         let log = self.log(child);
-        match log.adopt_fork(root.clone(), basis.clone()).await {
+        let roots = self.fork_reaction_roots(child, &root).await?;
+        match log.adopt_fork_with_deadlines(root.clone(), basis.clone(), roots).await {
             Ok(_) => Ok(()),
             Err(error @ WriteError::Unknown(_)) => {
                 self.observe(child).await?.ok_or_else(|| write_error(error))?;
@@ -219,6 +220,39 @@ impl Seats {
             }
             Err(error) => Err(write_error(error)),
         }
+    }
+
+    pub(super) async fn fork_reaction_roots(&self, child: Db, root: &[u8]) -> Result<rtdb_log::deadline::RowDeadlineRoots> {
+        use rtdb_fold_persisted::{placed_roots::ForkCut, row_deadlines::RowDeadlineIndex};
+        use rtdb_log::deadline::RowDeadlineRoots;
+        use rtdb_store::register::Pool;
+
+        let storage = self.databases.opener();
+        let Some(objects) = storage.row_deadline_store() else { return Ok(RowDeadlineRoots::default()); };
+        let ColdRoot::Fork(fork) = ColdRoot::decode(root)? else { return Ok(RowDeadlineRoots::default()); };
+        let (parent, position) = match fork.cut {
+            ForkCut::DeclaredLoss { lost } => (Db(lost), fork.at),
+            ForkCut::Exact { position, .. } => (Db(fork.parent), position),
+            ForkCut::Head | ForkCut::AsOf(_) => (Db(fork.parent), fork.at),
+        };
+        let position = Version(fork.filtered_child(fork.parent, child.0).map_or(position, |image| image.position));
+        let parent_log = self.log(parent);
+        let observed = parent_log.head().await.map_err(log_error)?;
+        let Some(slots) = parent_log.retained_deadline_slots(&observed).await.map_err(log_error)? else {
+            return Ok(RowDeadlineRoots::default());
+        };
+        let filter = storage.record_keys().open_staged_fork_filter(child.0, &fork).await?;
+        if filter.is_none() && fork.filtered_child(fork.parent, child.0).is_some() {
+            return Err(rtdb_log::seal_pack::malformed());
+        }
+        let memory = &storage.settings().memory;
+        let parent_pool = Pool::new(parent_log.db.pool.as_str());
+        let source = RowDeadlineIndex::new(objects, memory, &parent_pool, parent);
+        let target = RowDeadlineIndex::new(objects, memory, &self.pool, child);
+        target.stage_fork_reactions(
+            &source, RowDeadlineRoots { slots: Some(slots), fired: None },
+            position, logkeeper_contract::root_digest(root), filter.as_ref().map(|opening| &opening.filter),
+        ).await
     }
 
     async fn matches_existing_fork(

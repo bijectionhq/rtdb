@@ -49,6 +49,14 @@ pub(crate) async fn reconcile_restored(
     registers.fired_dues().reconcile(pool, db, &pending).await
 }
 
+pub(crate) async fn arm_fork(
+    registers: &Registers, pool: &Pool, db: Db, roots: RowDeadlineRoots, armed_by: &str,
+) -> Result<()> {
+    let memory = MemoryBudget::new(1 << 20);
+    let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, pool, db);
+    index.visit_armed(roots, |row| async move { arm(registers, pool, db, &row, armed_by).await }).await
+}
+
 pub(crate) async fn stage_move(
     registers: &Registers, from: &Pool, to: &Pool, db: Db, roots: RowDeadlineRoots, armed_by: &str,
 ) -> Result<()> {

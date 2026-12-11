@@ -342,7 +342,20 @@ impl DatabaseLog {
 
     /// Creates a fork child or declared-loss successor as Cold at its parent checkpoint's cap.
     pub async fn adopt_fork(&self, root: Bytes, basis: RootBasis) -> WriteResult<Versioned<Head>> {
+        self.adopt_fork_with_deadlines(root, basis, crate::deadline::RowDeadlineRoots::default()).await
+    }
+
+    /// The inherited slot roots and the Cold birth become visible in the same create-only head put.
+    pub async fn adopt_fork_with_deadlines(
+        &self, root: Bytes, basis: RootBasis, roots: crate::deadline::RowDeadlineRoots,
+    ) -> WriteResult<Versioned<Head>> {
         let RootBasis::Fork { parent, cap } = &basis else { return Err(Refusal::InvalidBasis.into()) };
+        let _deadlines = if roots == crate::deadline::RowDeadlineRoots::default() {
+            None
+        } else {
+            let registers = self.scoped_heads.as_ref().ok_or(Refusal::Unreachable)?;
+            Some(registers.scope_fork_row_deadlines(self.db.clone(), logkeeper_contract::root_digest(&root), roots))
+        };
         let cut = fork_child(parent, *cap);
         let birth = Birth { image: ColdImage { root, cut, basis }, feed_key: self.birth_feed_key().await?, after: HeadVersion(0) };
         self.heads.birth(&self.db, birth).await

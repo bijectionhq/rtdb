@@ -17122,6 +17122,14 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
+    def test_a_fork_inherits_slots_through_its_create_only_head_put(self):
+        law = "a fork birth installs its prospective slots against the exact child root before the create-only put (R73)"
+        self.check_rejected_replacements(
+            "row-deadline-head", law,
+            "self.fork_row_deadlines_for(&next.db, logkeeper_contract::root_digest(&image.root))",
+            ("self.fork_row_deadlines_for(&next.db, [0; 32])", "None"),
+        )
+
     def test_a_reaction_interest_matches_a_group_of_changes_once(self):
         law = "a reaction interest is considered once per changed table and member after grouping its rows (R73)"
         for original, mutants in (
