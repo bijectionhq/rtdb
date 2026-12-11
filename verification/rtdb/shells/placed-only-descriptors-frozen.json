@@ -30,7 +30,7 @@
       ],
       "frozen_proto": {
         "rust/crates/fold-persisted/proto/address_history.proto": "b7d44f32b3b68b882eb568c40dceb031d1a3b3f2fac458a670d17fd006496fbf",
-        "rust/crates/fold-persisted/proto/addresses.proto": "0c1095632e7fc7b581f5422c4fc556c16bfc7447e000856fc8a6c53cf0018ddd",
+        "rust/crates/fold-persisted/proto/addresses.proto": "1396dd24be288199409dcbfce05d0fc9c65cd722d0ad96c88a3e4ce512546fae",
         "rust/crates/fold-persisted/proto/catalog.proto": "bc5356ea3cfeccffbcc18dfc8518256ef3663189c749c999ab74aeb4c23ea4ff",
         "rust/crates/fold-persisted/proto/census.proto": "2562293ebbc1b662556220475b352aabdc35fd3b1a1236dbe18dc0e9ad99dd68",
         "rust/crates/fold-persisted/proto/edits.proto": "4af55e94f285a2d1d2927d4a948cd003591b79f1f86289a87f624732b7f74485",
@@ -53,7 +53,7 @@
         "rust/crates/history/proto/entry.proto": "ae009f5e40a08886d3edf326fe5cea1b80281987af3df71b46d812ee215a9818",
         "rust/crates/history/proto/fork_entry.proto": "ec3e26ca0842c238061a777d0f2ecaea6537e07fc089ac915ccd905c7795bc7a",
         "rust/crates/history/proto/lineage.proto": "1f170431484ab1c7526cbf6be03b92e0c5bfe4a2d94adbc6626028d7e5b7f759",
-        "rust/crates/tx/proto/outcome.proto": "d6f53e1e09535ebe6e18ab616f2d0cb51bac62744627a7e209e5b67212720508"
+        "rust/crates/tx/proto/outcome.proto": "dc34b39d0edb0c16c0f9c1f2e908ba57e5d3dcaf095d3b2005eef84988656c44"
       },
       "note": "Frozen non-lazy descriptor source closures, including TxBatch through outcome.proto (PO-1)."
     },
@@ -135,7 +135,7 @@
     "rtdb.fold.RetentionSnapshot": "155b0d88999d6480b915753a69554146bc4d40d55bb84be2304382dc689199fa",
     "rtdb.fold.RootPublish": "213752c4ffdfb904aefdef0fed5683667cee09d85765ce774f1bb3004f90b821",
     "rtdb.fold.RowAddressHistory": "0c7b27723693066d48977413cd829b49acd9b62b19cf12a0898eea484a3e2eaa",
-    "rtdb.fold.RowAddresses": "981082868c9e4170d79c3269a278615362424cc1bc1ceb616962d4797d35cf48",
+    "rtdb.fold.RowAddresses": "a048c26eb1a144e1d7e7e32e37185487f0044df110c8aa35ccc0f5605da12eb8",
     "rtdb.fold.ScopedHoldEdit": "30ed0383ea4eaf0abaac426e1458df86b4391a5eeb7ae1f302128215e3d0154c",
     "rtdb.fold.SketchesDropped": "213752c4ffdfb904aefdef0fed5683667cee09d85765ce774f1bb3004f90b821",
     "rtdb.fold.StagingRoot": "26275ffd43b7e6875592428b19b486976bf6ad418c08bda0d8921e6f3eedb3a4",
@@ -145,7 +145,7 @@
     "rtdb.fold.TextEraseCorrections": "ca3e5f7eb13f623a02ddac581a500b46daf46b586f18c340813ffb02db4de253",
     "rtdb.fold.TextSamplePublished": "5373b075182c575f8dac9a203fa9ac3b86a47bc03b8909894185f682994cec93",
     "rtdb.fold.TextWriteUpdates": "d8300c1a792d68f9e0c24eaf6280604c8809db26f04cb448263e5aadf9b5d14c",
-    "rtdb.fold.TxBatch": "021e20c475012f85657ac784ee372d557ce044413fb307b06368c3b741861ecc",
+    "rtdb.fold.TxBatch": "6bb1b5bf7a2a2e828b9ea7d1e8116eb938a53973057dde877a27c1ed4f0e39bf",
     "rtdb.history.Birth": "b481c8f491f12d0b77d8ca1ffb8735858ae537f8a072dcadceeb39271b887011",
     "rtdb.history.Entry": "320c5266cdd30ee27e571752e957a5f45993bea1a153361185489fff5afc38df",
     "rtdb.history.ForkCatalog": "db008146d447c8e7d4eee5a21c58e798e3b6dd92855e25d23ff524a9173bea15",
@@ -155,5 +155,9 @@
     "rtdb.history.ForkReleased": "b2d6f0d10fd8ae23da8a7a5d080ee2691afdff78af560de15d92bf849030a64b",
     "rtdb.history.Restored": "b2d6f0d10fd8ae23da8a7a5d080ee2691afdff78af560de15d92bf849030a64b",
     "rtdb.history.SchemaAdmitted": "e2ddbe5ba1dd1aff9d459a3d6403658dea742c88f11c2d36d4539a54cae8c649"
+  },
+  "open_schema_id_comments": {
+    "rtdb.fold.RowAddresses": "intended N = 1 format change: 43f70b2064 (R74 keyed lanes), ab6212c87a (A-13 binding verdicts); old IDs refused by 890d30b4a5",
+    "rtdb.fold.TxBatch": "intended N = 1 format change: 43f70b2064 (R74 keyed lanes), ab6212c87a (A-13 binding verdicts); old IDs refused by 890d30b4a5"
   }
 }
