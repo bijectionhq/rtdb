@@ -13,7 +13,7 @@ use arrow_array::RecordBatch;
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{
-    catalog::{erasure_units_of, held_copy_source, is_held_posting, require_hold_selected},
+    catalog::{erasure_units_of, held_copy_source, is_held_units, require_hold_selected},
     io::{open_input, read_page},
 };
 use rtdb_format::{batch::EventBatch, event::PageEvent};
@@ -54,7 +54,7 @@ impl FileAttachments {
     pub fn observe(&mut self, events: &[PageEvent], table: &TableRef, locate: Locate<'_>, memory: &Arc<MemoryBudget>) -> Result<()> {
         for event in events.iter().filter(|event| event.op == EventOp::Put) {
             require_hold_selected(table, event, memory)?;
-            if is_held_posting(table) {
+            if is_held_units(table) {
                 continue;
             }
             let cell = match locate {
@@ -194,22 +194,13 @@ mod tests {
     /// source row's cell, where a live write of the copy registers them: never at the copy's own iid's cell, never at `Home`.
     #[test]
     fn a_held_file_registers_each_copy_by_its_hold_and_generation_units_at_its_source_cell() {
-        let hold = hold_unit_of(b"hold-1");
+        let hold = rtdb_fold_persisted::catalog::hold_unit(b"hold-1");
         let page = held_page(COPY, b"hold-1", &[hold.clone(), generation()], &[b"plain".to_vec(), generation()]);
         let memory = MemoryBudget::new(1 << 20);
         let mut found = FileAttachments::default();
         found.observe_page(&page, &held(), Locate::HeldSource(&locate_source), &memory).unwrap();
         assert_eq!(found.attaches, BTreeSet::from([(UnitDigest::of(&hold).0, SOURCE), (UnitDigest::of(&generation()).0, SOURCE)]),
             "the hold's unit and the one generation unit, at the source row's cell and no other");
-    }
-
-    /// The unit every copy under `hold` carries, as its digest names it.
-    fn hold_unit_of(hold: &[u8]) -> Vec<u8> {
-        // The plaintext unit is never stored: only its digest is known here, so the copy's `_units` carries a unit whose digest is the
-        // hold's. GUESSED: a copy's `_units` cell holds the unit's plaintext (`hold:` and a digest), as `hold_unit` builds it.
-        use sha2::Digest as _;
-        let digest = sha2::Sha256::new_with_prefix(b"bijection/store/hold-unit/v1\0").chain_update(hold).finalize();
-        [b"hold:".as_slice(), digest.as_slice()].concat()
     }
 
     /// Legal-hold contract over R75: a held posting attaches nothing of its own, its copy registers the units it carries, so the

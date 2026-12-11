@@ -302,6 +302,7 @@ rule EraseByUnit {
     -- An explicit typed put to sys.held supplies the destination hold unit and may attach exact generations present in the image.
     -- Every put to sys.held, including one emitted by a mutation or a condition, requires its hold unit and admits only exact generation attachments from its image alongside it.
     -- A subject erase cannot mask, purge or refuse a held copy.
+    -- The hold unit is derived from the hold ID in the RTDB legal-hold unit domain.
     -- Erasing the hold unit selects and removes every copy under that hold.
     -- An exact generation purge selects existing copies still attached to that generation.
     -- The judge, unit postings, captured mask and physical purge use the stored attachments.

@@ -122,7 +122,7 @@ impl FirstSplitFiles for HomeFiles {
                 "A held file predates the evidence of its holds' units, and the first split backfills no held state"));
         }
         let at_source = |source: &rtdb_value::id::TableRef, key: &[u8]| rtdb_tx::typed::placer::declared_cell(head, source, key);
-        let locate = if rtdb_fold_persisted::catalog::is_held_copy(&table) {
+        let locate = if rtdb_typed::erase::is_held_row(&table) {
             Locate::HeldSource(&at_source)
         } else if head.snapshot().placement(&table).is_home() {
             Locate::Home

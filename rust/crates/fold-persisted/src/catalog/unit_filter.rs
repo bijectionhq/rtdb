@@ -123,7 +123,7 @@ fn read_put_column(
 /// `source_*` columns name, which locate the copy at its source row's cell. `None` for a put of any other table, an event that is
 /// no put, and a put whose source columns are absent or malformed.
 pub fn held_copy_source(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<Option<(TableRef, Vec<u8>)>> {
-    if !is_held_copy(table) || event.header().op != EventOp::Put { return Ok(None); }
+    if !is_held_row(table) || event.header().op != EventOp::Put { return Ok(None); }
     let bytes = |read: Option<(Value, Arc<MemoryReservation>)>| match read {
         Some((Value::Binary(bytes) | Value::FixedSizeBinary(bytes), _)) => Some(bytes),
         _ => None,
@@ -135,17 +135,6 @@ pub fn held_copy_source(table: &TableRef, event: &impl EncodedEvent, memory: &Ar
     Ok(place.zip(id).map(|(place, id)| (source.table_ref(), rtdb_value::place::row_key(&place, &id))))
 }
 
-/// The digest of the unit every copy under `hold` carries (R75): what an erase of the hold, a lift, a close or a redistribution
-/// selects its copies by.
-pub fn hold_unit_digest(hold: &[u8]) -> UnitDigest { UnitDigest::of(&hold_unit(hold)) }
-
-/// Whether `table` is `sys.held`, whose rows are legal-hold copies (R75).
-pub fn is_held_copy(table: &TableRef) -> bool { is_held_row(table) }
-
-/// Whether `table` is `sys.held$units`, whose rows are the postings of a held copy's erasure attachments (R75): each carries the
-/// same units its copy's own row does, which the copy registers, so a posting registers nothing of its own.
-pub fn is_held_posting(table: &TableRef) -> bool { is_held_units(table) }
-
 /// Refuses [`PRE_CUTOVER_HELD`](crate::errors::PRE_CUTOVER_HELD) a put of a held copy or a held posting that predates its hold's
 /// unit (legal-hold contract, SHARD-v2 R75): no state is read through a shim, and there is no backfill (hard cutover). A held
 /// copy is current when its stored attachments (`_units`) name its hold's unit; a posting is current when its
@@ -153,13 +142,13 @@ pub fn is_held_posting(table: &TableRef) -> bool { is_held_units(table) }
 /// event that is no put, passes.
 pub fn require_hold_selected(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<()> {
     if event.header().op != EventOp::Put { return Ok(()); }
-    let current = if is_held_copy(table) {
+    let current = if is_held_row(table) {
         let hold = match read_put_column(event, HOLD_ID, memory)? {
             Some((Value::Binary(hold) | Value::FixedSizeBinary(hold), _)) => hold,
             _ => return Err(pre_cutover("A held copy names no hold")),
         };
-        encoded_unit_digests(event, &[UNITS], memory)?.contains(&hold_unit_digest(&hold))
-    } else if is_held_posting(table) {
+        encoded_unit_digests(event, &[UNITS], memory)?.contains(&UnitDigest::of(&hold_unit(&hold)))
+    } else if is_held_units(table) {
         !encoded_unit_digests(event, &[HELD_POSTING_UNITS], memory)?.is_empty()
     } else {
         true

@@ -24,7 +24,7 @@ pub fn unit_columns(table: &TableRef) -> &'static [&'static str] {
 /// Every copy under a hold has the same independently erasable attachment.
 pub fn hold_unit(hold: &[u8]) -> Vec<u8> {
     use sha2::Digest as _;
-    let digest = sha2::Sha256::new_with_prefix(b"bijection/store/hold-unit/v1\0").chain_update(hold).finalize();
+    let digest = sha2::Sha256::new_with_prefix(b"rtdb.legal-hold.unit/v1\0").chain_update(hold).finalize();
     [b"hold:".as_slice(), digest.as_slice()].concat()
 }
 

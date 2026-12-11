@@ -38,8 +38,9 @@ pub use registry::{
 };
 pub use successors::{NoSuccessors, Successors};
 pub use anchor_table::AnchorTable;
+pub use rtdb_typed::{erase::hold_unit, seek::is_held_units};
 pub use unit_filter::{
-    SegmentUnits, UnitEvidence, erasure_units_of, event_units, held_copy_source, hold_unit_digest, is_held_copy, is_held_posting, require_hold_selected,
+    SegmentUnits, UnitEvidence, erasure_units_of, event_units, held_copy_source, require_hold_selected,
 };
 pub(crate) use unit_filter::{attachment_digests, encoded_unit_digests};
 pub use unit_set::{UNIT_SET_ENCODING, UNIT_SET_KIND, UnitSet, fingerprint as unit_fingerprint, put_unit_set, read_unit_set};

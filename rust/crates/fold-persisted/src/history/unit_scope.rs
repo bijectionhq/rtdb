@@ -486,7 +486,7 @@ mod tests {
     /// by digest, each registered at the place of the copy's source row and no other, as a live write of the copy marks them.
     fn held_registered(source: Place) -> (UnitScopes, [u8; 32], [u8; 32], [u8; 32]) {
         use rtdb_value::unit_digest::{GenerationUnit, UnitDigest};
-        let hold = crate::catalog::hold_unit_digest(b"legal").0;
+        let hold = rtdb_value::unit_digest::UnitDigest::of(&rtdb_typed::erase::hold_unit(b"legal")).0;
         let generation = UnitDigest::of(&GenerationUnit { protection: [3; 32], generation: 2 }.to_unit()).0;
         let subject = UnitDigest::of(b"subject").0;
         let scopes = UnitScopes::default()
@@ -519,7 +519,7 @@ mod tests {
     /// still reaches the owners of every place its copies are at.
     #[test]
     fn a_hold_s_anchor_moves_with_its_cell_and_keeps_every_place_its_copies_lie_at() {
-        let hold = crate::catalog::hold_unit_digest(b"legal").0;
+        let hold = rtdb_value::unit_digest::UnitDigest::of(&rtdb_typed::erase::hold_unit(b"legal")).0;
         let scopes = UnitScopes::default()
             .fold_anchor(&hold, &AnchorChange::Register { place: place(0x20) }).unwrap()
             .fold_anchor(&hold, &AnchorChange::Register { place: place(0x70) }).unwrap();
@@ -538,7 +538,7 @@ mod tests {
     #[test]
     fn a_restore_installs_a_hold_s_registrations_as_they_stood_at_the_cut() {
         let (at_cut, hold, generation, _) = held_registered(place(0x20));
-        let later = crate::catalog::hold_unit_digest(b"later").0;
+        let later = rtdb_value::unit_digest::UnitDigest::of(&rtdb_typed::erase::hold_unit(b"later")).0;
         let above = at_cut.fold_anchor(&later, &AnchorChange::Register { place: place(0x20) }).unwrap().fold_marker(&later, place(0x20));
         let installed = UnitScopes::from_snapshot(at_cut.registration(), at_cut.markers().clone(), at_cut.grants().clone())
             .with_anchors(at_cut.anchors().clone());
