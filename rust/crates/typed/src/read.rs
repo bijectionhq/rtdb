@@ -193,6 +193,7 @@ pub trait SectionSource: OwnerSectionSource {
     ) -> Result<(rtdb_index::section::WideSummary, Option<Timestamp>)>;
 
     fn prepare_units(&mut self, tables: &BTreeSet<TableRef>) -> impl Future<Output = Result<()>> + Send;
+    /// With a limit, `Places` must either return a complete selection or refuse.
     fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, wanted: Option<usize>, budget: &mut Self::Budget)
         -> impl Future<Output = Result<Vec<Vec<u8>>>> + Send;
     fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, budget: &mut Self::Budget)
@@ -720,7 +721,20 @@ async fn answer_at<S: SectionSource>(
                 let mut telemetry = work.get_mut(number);
                 let started = clock.map(|now| now());
                 let mut erasure = AnswerErasure::default();
-                let destinations = indexed[number].as_ref().map(|(places, _)| places);
+                let mut family_destinations = None;
+                if indexed[number].is_none() && !query.predicate.families.is_empty()
+                    && let Shape::Rows { limit, order, .. } = &query.shape
+                    && order.iter().all(|key| key.column == crate::filter::Column::Id)
+                    && !units.contains_key(&number)
+                {
+                    let wanted = effective_limit(*limit).saturating_add(1025);
+                    let ranges = query.predicate.families.iter().map(|family| index::family_entries(family)).collect();
+                    let keys = captured.keys(KeyIndex::Places, name, ranges, Some(wanted), admission).await?;
+                    family_destinations = Some(query.predicate.places.iter().cloned()
+                        .chain(keys.iter().filter_map(|key| split_ordered_place(key).map(|(place, _)| place))
+                            .filter(|place| query.predicate.admits_place(place))).collect());
+                }
+                let destinations = indexed[number].as_ref().map(|(places, _)| places).or(family_destinations.as_ref());
                 let result = primary::answer(
                     captured, defined, query, destinations, &staged_additions[number], &mut erasure, admission, telemetry.as_deref_mut(),
                 ).await;
@@ -729,7 +743,7 @@ async fn answer_at<S: SectionSource>(
                 }
                 let (answer, expiry) = result?;
                 section_answers.insert(number, (answer, None));
-                if destinations.is_some() { unit_expiries.insert(number, expiry); }
+                if indexed[number].is_some() { unit_expiries.insert(number, expiry); }
                 if matches!(query.shape, Shape::Rows { .. }) { row_erasures.insert(number, erasure); }
                 continue;
             }

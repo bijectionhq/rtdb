@@ -130,6 +130,9 @@ impl SectionSource for MemorySections<'_> {
                     let entry = places_key(place);
                     if ranges.iter().any(|range| inside(range, &entry)) {
                         entries.insert(entry);
+                        if wanted.is_some_and(|wanted| entries.len() >= wanted) {
+                            return Err(Anomaly::from_code(rtdb_value::errors::ROW_PAGE_UNBOUNDED, "The place family exceeds one primary row window"));
+                        }
                     }
                 }
             }

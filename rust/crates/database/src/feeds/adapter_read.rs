@@ -734,6 +734,14 @@ impl SectionSource for DurableSections<'_> {
     async fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, wanted: Option<usize>, budget: &mut ReadBudget)
         -> Result<Vec<Vec<u8>>>
     {
+        // Check the raw range length before ownership filtering. A truncated
+        // owner range cannot certify the set of places at the captured cut.
+        let complete_places = |length| {
+            if index == KeyIndex::Places && wanted.is_some_and(|wanted| length >= wanted) {
+                return Err(Anomaly::from_code(rtdb_value::errors::ROW_PAGE_UNBOUNDED, "The place family exceeds one primary row window"));
+            }
+            Ok(())
+        };
         let table = index.table(table);
         if let Some(placed) = self.placed.as_ref().filter(|_| self.placed_read(&table)) {
             // Each owner answers for the places it owned at the cut: an entry of a place that moved away stays in the giver's head.
@@ -742,6 +750,7 @@ impl SectionSource for DurableSections<'_> {
             for (owner, head) in &placed.heads {
                 let captured = OrderedRanges::open(head, self.storage, at_owner(head, self.cut), &tables).await?;
                 let seek = seek_limited_ranges(&captured, &table, ranges.clone(), wanted, budget).await?;
+                for range in &seek { complete_places(range.len())?; }
                 for (id, history) in seek.into_iter().flatten() {
                     if wanted.is_some() && index == KeyIndex::Units {
                         // Keep the owner's full key prefix. Row hydration checks current cell ownership before delivery.
@@ -780,6 +789,7 @@ impl SectionSource for DurableSections<'_> {
             KeyIndex::Units => self.units.as_ref().expect("the typed reader opens the unit indexes it seeks"),
         };
         let found = seek_limited_ranges(captured, &table, ranges, wanted, budget).await?;
+        for range in &found { complete_places(range.len())?; }
         let entries = found.into_iter().flatten()
             .filter(|(_, history)| index == KeyIndex::Places || captured.visible(&table, history).is_some())
             .filter_map(|(id, _)| match id { EntityId::Binary(bytes) => Some(bytes), _ => None })
