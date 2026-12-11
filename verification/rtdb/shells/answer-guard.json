@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/embedded/src/memory.rs"
+        "rust/crates/embedded/src/memory/reads.rs"
       ],
       "require": {
         "embedded count redemption uses the same page and checks the family before delivery": "(?s)let observation = self\\.open_recorded_answer\\(&request\\.handle, &request\\.answer_recipe, &erased\\)\\?;.*?count_contributors::query_at\\(.*?count_contributors::page\\(\\s*&source, defined, &mut budget, scope, query, cut, answer, observation, request,.*?let current = family\\.closed_units\\(DatabaseId\\(self\\.id\\)\\);\\s*observation\\.erasure\\(\\)\\.check\\(\\|unit\\| current\\.contains\\(unit\\), \\|_, _\\| false\\)\\?;"
@@ -272,10 +272,15 @@
       }
     },
     {
+      "paths": ["rust/crates/embedded/src/memory/reads.rs"],
+      "require": {
+        "embedded held custody binds its address to its own unit dependencies": "(?s)let Some\\(answer\\) = RecordedAnswer::record\\(&source, &mut budget, &definitions, cut, self\\.state\\.incarnation, scope, query, answer\\)\\.await\\? else \\{.*?continue;\\s*\\};\\s*let \\(handle, body, recipe\\) = answer\\.record_parts\\(\\)\\?;.*?let erasure = answer\\.erasure\\(\\)\\.clone\\(\\);\\s*self\\.answers.*?insert\\(handle, HeldAnswer \\{ body, erasure \\}\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/embedded/src/memory.rs"],
       "require": {
-        "embedded held answers refuse a closure intersecting the admitted digests": "(?s)fn open_recorded_answer.*?let held = answers\\.get\\(&handle\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?;\\s*held\\.erasure\\.check\\(\\|unit\\| erased\\.contains\\(unit\\), \\|_, _\\| false\\)\\?;\\s*RecordedAnswer::open_recorded\\(handle, &held\\.body, &recipe\\)",
-        "embedded held custody binds its address to its own unit dependencies": "(?s)let Some\\(answer\\) = RecordedAnswer::record\\(&source, &mut budget, &definitions, cut, self\\.state\\.incarnation, scope, query, answer\\)\\.await\\? else \\{.*?continue;\\s*\\};\\s*let \\(handle, body, recipe\\) = answer\\.record_parts\\(\\)\\?;.*?let erasure = answer\\.erasure\\(\\)\\.clone\\(\\);\\s*self\\.answers.*?insert\\(handle, HeldAnswer \\{ body, erasure \\}\\)"
+        "embedded held answers refuse a closure intersecting the admitted digests": "(?s)fn open_recorded_answer.*?let held = answers\\.get\\(&handle\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?;\\s*held\\.erasure\\.check\\(\\|unit\\| erased\\.contains\\(unit\\), \\|_, _\\| false\\)\\?;\\s*RecordedAnswer::open_recorded\\(handle, &held\\.body, &recipe\\)"
       }
     },
     {

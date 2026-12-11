@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/embedded/src/memory.rs"
+        "rust/crates/embedded/src/memory/submissions.rs"
       ],
       "require": {
         "embedded conflict overlap uses the deciding guard scope": "submit\\.conflict_guards\\(failed\\)\\.map\\(\\|guard\\| match guard"

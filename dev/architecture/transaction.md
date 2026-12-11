@@ -31,6 +31,8 @@ The native adapter binds fence premises in Submit and staged admission, and expo
 A fence-only no-op carries the committed cut and fence values without allocating a log position or providing a frame seal.
 The embedded database is a Passive Object that owns its current state, receipts, retained history, fork and restore state and family erase ledger.
 Its submit methods complete on the caller's task and use the caller's supplied time.
+The embedded submission module supplies the reflected family state to the shared judge and checks a retained retry before admitting a reservation turn.
+The embedded read module captures the closed units and grouped carries under one family ledger lock.
 
 `rtdb-session` owns connection state, transaction begin/buffer/commit/rollback, access mode (`read_only` | `read_write`), read basis, and prepared-statement caching.
 A session's transaction is one `rtdb_session::session::TxnState` value (`Idle | Reading | Writing | Failed`), swapped whole: a failed transaction is its own phase holding no reads or writes, there is no closed phase (`Session::close(self)` consumes the session; pgwire's `ProtocolSession::close(self)` consumes its frontend, and Flight's `ConnectionResource` and ffi's `SessionHandle` hold `Option<Session>`, taken on close), and only a writing transaction carries a client retry key, fixed before its first statement.

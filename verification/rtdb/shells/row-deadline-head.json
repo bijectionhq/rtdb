@@ -107,7 +107,7 @@
     },
     {
       "paths": [
-        "rust/crates/embedded/src/memory.rs"
+        "rust/crates/embedded/src/memory/submissions.rs"
       ],
       "require": {
         "the embedded decision validates the reaction before publishing its rows and receipt (R73)": "let evidence = state\\.apply\\(self\\.id, request, &prepared, head, &erased, &mut effects\\)\\?;[\\s\\S]*?let BatchOutcome::Writes \\{ branch, writes, \\.\\. \\} = prepared\\.outcome\\(\\)[\\s\\S]*?request\\.selected_ops\\(\\*branch\\)[\\s\\S]*?state\\.apply_reactions\\(prepared\\.position\\(\\), selected, writes, &self\\.row_iids\\)\\s*\\.map_err\\(\\|error\\| Refusal::Reaction\\(Box::new\\(error\\)\\)\\)\\?;[\\s\\S]*?self\\.receipts\\.insert\\(\\(principal, request\\.retry_key\\.clone\\(\\)\\)[\\s\\S]*?self\\.publish\\(position, state, effects\\)"

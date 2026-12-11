@@ -364,7 +364,7 @@
     },
     {
       "paths": [
-        "rust/crates/embedded/src/memory.rs"
+        "rust/crates/embedded/src/memory/submissions.rs"
       ],
       "require": {
         "embedded ordering checks retained occupancy in the predecessor before publishing the candidate (R81)": "(?s)for probe in check\\.occupancy_probes\\(&effects\\.delta\\) \\{\\s*if self\\.state\\.retains_occupancy\\(probe, self\\.head, &erased\\)\\.map_err\\(\\|_\\| Refusal::EvidenceUnavailable\\)\\? \\{\\s*occupied\\.insert\\(probe\\);\\s*\\}\\s*\\}\\s*if let Some\\(until\\) = check\\.defer_with_occupancy\\(&effects\\.changes, &effects\\.delta, &occupied\\)"

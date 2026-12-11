@@ -1994,7 +1994,8 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     assert_eq!(db.cut(), predecessor);
     assert!(matches!(db.submit_ordered(&write(6), writer, &visibility, Timestamp(6), &neither), SubmitOrder::Settled(_)));
     assert!(matches!(db.submit_ordered(&write(7), writer, &visibility, Timestamp(7), &later_yield), SubmitOrder::Settled(_)));
-    assert!(matches!(db.submit_ordered(&write(5), writer, &visibility, Timestamp(8), &early_yield), SubmitOrder::Settled(_)));
+    let SubmitOrder::Settled(original) = db.submit_ordered(&write(5), writer, &visibility, Timestamp(8), &early_yield)
+    else { panic!("the deferred submission settles after the earlier turn finishes"); };
     let previous = conflict(&mut db, 9);
     let lapsed = db.reserve_after_conflict(previous, Requirement::Public, Timestamp(9), Timestamp(11)).unwrap();
     assert!(matches!(db.submit(&write(11), writer, &visibility, Timestamp(10)),
@@ -2004,7 +2005,12 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     assert!(matches!(db.submit_ordered(&write(10), writer, &visibility, Timestamp(11), &order),
         SubmitOrder::ReservationRefused(reservation::Refusal::Expired)));
     assert_eq!(db.cut(), predecessor);
-    assert!(matches!(db.submit_ordered(&write(5), writer, &visibility, Timestamp(15), &early_yield), SubmitOrder::Settled(_)));
+    let SubmitOrder::Settled(replay) = db.submit_ordered(&write(5), writer, &visibility, Timestamp(15), &early_yield)
+    else { panic!("the settled submission replays after its turn lapses"); };
+    assert_eq!(replay, original);
+    let changed = Submit { ops: vec![put(1, "different request", b"unit/subject")], ..write(5) };
+    assert!(matches!(db.submit_ordered(&changed, writer, &visibility, Timestamp(15), &early_yield),
+        SubmitOrder::Refused(Refusal::KeyConflict)));
     assert_eq!(db.cut(), predecessor);
 }
 

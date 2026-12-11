@@ -344,6 +344,8 @@ rule CommitTransaction {
 -- An embedded guard conflict issues reservation evidence for the common guards it judged.
 -- A signed observation supplies its authenticated dependency, including membership where present.
 -- A submission that yields to a live intersecting earlier turn can be deferred before it publishes effects.
+-- Embedded ordering checks a retained retry receipt before admitting the attempt's reservation ticket.
+-- The original admitted request replays at its recorded cut, and a different request under the same retained key conflicts even after the turn lapses.
 -- Hosted Submit, Stage, and unary and paged Publish admit a bounded standing with one nonempty opaque token set per writer clause.
 -- AdmitPublicationPart binds standing to the staged part digest; Publish supplies standing for the assembled decision.
 -- Empty standing denotes a public writer and still reaches the reservation book.
