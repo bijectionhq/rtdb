@@ -32,8 +32,12 @@ use rtdb_typed::{filter::WitnessSelection, summary_witness::SummaryWitness};
 use crate::placement::tiling::{Answer, require_tiling};
 use super::index_read::{IndexSections, SectionSource};
 use crate::owner::reads::fresh::{ShardReader, ShardReads, not_running};
-use crate::multi::reads::read_lease::ReadLease;
 use rtdb_writer::read_pins::ReadPin;
+
+/// A held read cut can confirm that retention still covers its parts.
+pub(crate) trait RetentionHold: Send + Sync {
+    fn require_held(&self) -> Result<()>;
+}
 
 /// One shard's part of a [`PinnedCut`]: its reader, pinned at the cut's version, and the state the shard published once
 /// it was complete through it. The state holds every frame of the shard's stream at or below the version, and may hold
@@ -45,7 +49,7 @@ pub struct PinnedShard {
     reader: Option<ShardReader>,
     _pin: ReadPin,
     /// The lease holding the cut's retention on shards this process cannot pin ([`PinnedCut::require_held`]).
-    lease: Option<Arc<ReadLease>>,
+    lease: Option<Arc<dyn RetentionHold>>,
 }
 
 impl PinnedShard {
@@ -62,7 +66,7 @@ impl PinnedShard {
     pub fn reader(&self) -> Option<&ShardReader> { self.reader.as_ref() }
 
     /// Refuses [`rtdb_writer::errors::CUT_RETIRED`] once the lease that holds this part's retention is no longer shown held
-    /// ([`ReadLease::require_held`]): a part of a shard this process pins in memory is held while the cut lives.
+    /// ([`RetentionHold::require_held`]): a part of a shard this process pins in memory is held while the cut lives.
     pub fn require_held(&self) -> Result<()> { self.lease.as_ref().map_or(Ok(()), |lease| lease.require_held()) }
 
     /// The sections of `key` within `range` the part reads at the cut's version: the head sections and the section of
@@ -94,7 +98,7 @@ pub struct PinnedCut {
     parts: BTreeMap<ShardId, PinnedShard>,
     /// The lease at home that holds the retention of the parts this process cannot pin in memory, `None` when every owner is
     /// pinned here.
-    lease: Option<Arc<ReadLease>>,
+    lease: Option<Arc<dyn RetentionHold>>,
     /// The system time of the version line at the cut, as home answered it once the cut was complete: the one time every read at
     /// this version takes, whichever owners it touches. `None` for a cut of one shard, and where home holds none for the cut.
     time: Option<Timestamp>,
@@ -109,7 +113,7 @@ pub struct PinnedCut {
 struct Line {
     heads: Vec<HeadState>,
     _pins: Vec<ReadPin>,
-    lease: Option<Arc<ReadLease>>,
+    lease: Option<Arc<dyn RetentionHold>>,
 }
 
 impl std::fmt::Debug for PinnedCut {
@@ -196,7 +200,7 @@ impl ShardReads {
         // their seats' trim and the history floor raise read; the lease is dropped, and so released, if the cut is refused.
         let remote: BTreeSet<ShardId> = readers.iter().filter(|reader| reader.is_remote()).map(ShardReader::shard).collect();
         let lease = match readers.iter().find(|reader| reader.is_remote()) {
-            Some(reader) => Some(Arc::new(reader.lease(remote.clone(), at).await?)),
+            Some(reader) => Some(reader.hold_retention(remote.clone(), at).await?),
             None => None,
         };
         let pins: Vec<ReadPin> = readers.iter().map(|reader| reader.pin(at)).collect();
@@ -241,7 +245,7 @@ impl ShardReads {
         }
         let remote: BTreeSet<ShardId> = others.iter().filter(|reader| reader.is_remote()).map(|reader| reader.shard()).collect();
         let lease = match others.iter().find(|reader| reader.is_remote()) {
-            Some(reader) => Some(Arc::new(reader.lease(remote, at).await?)),
+            Some(reader) => Some(reader.hold_retention(remote, at).await?),
             None => None,
         };
         let pins: Vec<ReadPin> = others.iter().map(|reader| reader.pin(at)).collect();

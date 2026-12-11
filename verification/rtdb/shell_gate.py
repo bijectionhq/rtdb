@@ -7050,12 +7050,12 @@ class ShellTests(unittest.TestCase):
             "let mut pins = self.home.read_floors();", ("let mut pins = BTreeMap::new();",))
         self.check_rejected_replacements(
             shell, "a cut holds the owners its reader cannot pin in memory by one read lease at home",
-            "Some(reader) => Some(Arc::new(reader.lease(remote.clone(), at).await?)),", ("Some(_) => None,",))
+            "Some(reader) => Some(reader.hold_retention(remote.clone(), at).await?),", ("Some(_) => None,",))
         self.check_rejected_replacements(
             shell, "the lease is taken before the cut waits for completeness",
             "        let remote: BTreeSet<ShardId> = readers.iter().filter(|reader| reader.is_remote()).map(ShardReader::shard).collect();\n"
             "        let lease = match readers.iter().find(|reader| reader.is_remote()) {\n"
-            "            Some(reader) => Some(Arc::new(reader.lease(remote.clone(), at).await?)),\n"
+            "            Some(reader) => Some(reader.hold_retention(remote.clone(), at).await?),\n"
             "            None => None,\n"
             "        };\n"
             "        let pins: Vec<ReadPin> = readers.iter().map(|reader| reader.pin(at)).collect();\n"
@@ -7064,7 +7064,7 @@ class ShellTests(unittest.TestCase):
              "        let pins: Vec<ReadPin> = readers.iter().map(|reader| reader.pin(at)).collect();\n"
              "        futures::future::try_join_all(readers.iter().map(|reader| reader.await_complete(at))).await?;\n"
              "        let lease = match readers.iter().find(|reader| reader.is_remote()) {\n"
-             "            Some(reader) => Some(Arc::new(reader.lease(remote.clone(), at).await?)),\n"
+             "            Some(reader) => Some(reader.hold_retention(remote.clone(), at).await?),\n"
              "            None => None,\n"
              "        };\n",))
         self.check_rejected_replacements(
@@ -22076,9 +22076,9 @@ class ShellTests(unittest.TestCase):
              ("ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } | ReadKey::Count { table, .. } if placed(table) => vec![own],",
               "ReadKey::Range { table, .. } | ReadKey::Count { table, .. } if placed(table) => every.iter().copied().collect(),")),
             ("a single shard's decision reads each owner's clearance counts through its grant's peers (SHARD-v2 R64, R85)",
-             "let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, memory, BTreeSet::from([self.shard]));",
+             "let peers = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, memory, BTreeSet::from([self.shard]));",
              ("let peers = None;",
-              "let peers = cross::peer_context(None, &self.port, self.shard, grant.version, memory, BTreeSet::from([self.shard]));")),
+              "let peers = peer_context(None, &self.port, self.shard, grant.version, memory, BTreeSet::from([self.shard]));")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -23063,6 +23063,13 @@ class ShellTests(unittest.TestCase):
             tested.write_text("")
             placement.write_text("use crate::owner::Owner;\n")
             self.assertTrue(check_shell(root, manifest))
+
+    def test_a_reader_holds_the_lease_it_took_through_home(self):
+        self.check_rejected_replacements(
+            "read-lease", "a reader's retention hold owns the same lease it takes through its home port",
+            "Ok(Arc::new(self.lease(shards, at).await?))",
+            ("Ok(Arc::new(self.lease(BTreeSet::new(), at).await?))",),
+        )
 
     def test_shell_exclusions_keep_only_the_bound_sources(self):
         with tempfile.TemporaryDirectory() as directory:

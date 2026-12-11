@@ -7,7 +7,7 @@ impl Sharded {
     /// and each owner's part in that owner's own.
     pub fn held_custody(&self, home: uuid::Uuid) -> crate::HeldCustody {
         let owners = self.home.placement().own_streams().map(|(shard, stream)| (shard, stream.database())).collect();
-        crate::HeldCustody::new(Arc::clone(&self.own), home, owners)
+        crate::HeldCustody::new(self.own.clone(), home, owners)
     }
 
     /// Retires the held answers of `home`'s database and of every owner's below `floor`, the authoritative history floor a

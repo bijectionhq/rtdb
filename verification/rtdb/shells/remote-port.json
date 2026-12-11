@@ -173,7 +173,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/writer/cross.rs"
+        "rust/crates/shard/src/owner/reads/peers.rs"
       ],
       "require": {
         "a cross-shard decision asks X2 through home's Mark and completeness, as for a participant on another machine": "while !crate::multi::remote::peers::answers\\(self\\.port\\.as_ref\\(\\), shard, self\\.before\\)\\.await\\?"

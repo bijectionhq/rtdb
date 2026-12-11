@@ -88,6 +88,10 @@ impl ReadLease {
     pub fn require_held(&self) -> Result<()> { self.held.require_held(self.id, Instant::now()) }
 }
 
+impl crate::owner::reads::pinned::RetentionHold for ReadLease {
+    fn require_held(&self) -> Result<()> { ReadLease::require_held(self) }
+}
+
 impl Held {
     fn require_held(&self, id: u64, now: Instant) -> Result<()> {
         let until = *self.until.lock().unwrap_or_else(|error| error.into_inner());

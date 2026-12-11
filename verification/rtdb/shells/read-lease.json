@@ -44,7 +44,7 @@
         "rust/crates/shard/src/owner/reads/pinned.rs"
       ],
       "require": {
-        "a cut holds the owners its reader cannot pin in memory by one read lease at home": "let remote: BTreeSet<ShardId> = readers\\.iter\\(\\)\\.filter\\(\\|reader\\| reader\\.is_remote\\(\\)\\)\\.map\\(ShardReader::shard\\)\\.collect\\(\\);\\s*let lease = match readers\\.iter\\(\\)\\.find\\(\\|reader\\| reader\\.is_remote\\(\\)\\) \\{\\s*Some\\(reader\\) => Some\\(Arc::new\\(reader\\.lease\\(remote\\.clone\\(\\), at\\)\\.await\\?\\)\\),",
+        "a cut holds the owners its reader cannot pin in memory by one read lease at home": "let remote: BTreeSet<ShardId> = readers\\.iter\\(\\)\\.filter\\(\\|reader\\| reader\\.is_remote\\(\\)\\)\\.map\\(ShardReader::shard\\)\\.collect\\(\\);\\s*let lease = match readers\\.iter\\(\\)\\.find\\(\\|reader\\| reader\\.is_remote\\(\\)\\) \\{\\s*Some\\(reader\\) => Some\\(reader\\.hold_retention\\(remote\\.clone\\(\\), at\\)\\.await\\?\\),",
         "the lease is taken before the cut waits for completeness": "let lease = match readers[\\s\\S]*?let pins: Vec<ReadPin> = readers[\\s\\S]*?try_join_all\\(readers\\.iter\\(\\)\\.map\\(\\|reader\\| reader\\.await_complete\\(at\\)\\)\\)\\.await\\?;",
         "a cut whose lease lapsed while it waited is refused": "if let Some\\(lease\\) = &lease \\{\\s*lease\\.require_held\\(\\)\\?;\\s*\\}",
         "a part is read only while its lease is held": "pub async fn index\\([^)]*\\) -> Result<IndexSections> \\{\\s*self\\.require_held\\(\\)\\?;"
@@ -94,6 +94,14 @@
       ],
       "require": {
         "only a shard's own writer asks its read floor": "async fn read_floor\\([^)]*\\) -> Result<pb::ReadFloorReply> \\{\\s*role\\.owns\\(q\\.shard\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/reader_lease.rs"
+      ],
+      "require": {
+        "a reader's retention hold owns the same lease it takes through its home port": "pub async fn lease\\([^\\n]*\\n\\s*ReadLease::take\\(Arc::clone\\(&self\\.port\\), shards, at\\)\\.await\\s*\\}[\\s\\S]*?pub\\(crate\\) async fn hold_retention\\([^\\n]*\\n\\s*Ok\\(Arc::new\\(self\\.lease\\(shards, at\\)\\.await\\?\\)\\)"
       }
     }
   ]

@@ -25,7 +25,8 @@ committed iff the committed `Settle` landed before it; a committed attempt whose
 writer's published head only. This is bound in the shell, not modelled.
 
 Production correspondence (`shells/cross-coordinator.json`):
-- `shard/src/owner/writer/cross.rs`: `PeerContext::state_at`, `peer_context`, `resolve_across`,
+- `shard/src/owner/reads/peers.rs`: `PeerContext::state_at`, `peer_context`.
+- `shard/src/owner/writer/cross.rs`: `resolve_across`,
   `ShardWriter::{admit_cross, cross_attempt, decide_cross, fold_own_ending}`.
 - `shard/src/owner/writer.rs`: `run` (a write on several shards runs alone through `transact_cross`) and the
   granted decision's `peer_context` and `resolve_across`.

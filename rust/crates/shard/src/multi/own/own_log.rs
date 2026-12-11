@@ -32,7 +32,7 @@ use crate::owner::writer::MergeRoot;
 
 /// Creates, takes over and disposes of the shards' own Logkeeper databases (SHARD-v1 §9 stage 2).
 #[async_trait::async_trait]
-pub trait ShardDatabases: Send + Sync {
+pub trait ShardDatabases: crate::HeldParts {
     /// Creates `database`, born empty (`RootBasis::Empty`), and seats its first writer: the log a shard moving to
     /// stage 2 appends its stream to.
     async fn create(&self, database: Uuid) -> Result<Arc<dyn HomeLog>>;
@@ -99,13 +99,6 @@ pub trait ShardDatabases: Send + Sync {
     async fn declare_lost(&self, lost: Uuid, successor: Uuid, evidence: logkeeper_contract::LossEvidence) -> Result<()> {
         let _ = (lost, successor, evidence);
         Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "These shard databases declare no loss"))
-    }
-
-    /// The held answers `database` keeps (SHARD-v2 R42, R66): the payload-free dependency parts of the reads it answered at a
-    /// cut, which lapse with the authoritative floor and are purged with an erase. `None` where the database keeps none.
-    fn held(&self, database: Uuid) -> Option<rtdb_unit_store::held_answers::HeldAnswers> {
-        let _ = database;
-        None
     }
 }
 
@@ -1115,7 +1108,9 @@ impl ShardDatabases for MemoryShardDatabases {
         self.database(database)?.log.trim_through(Lsn(root.through.0));
         Ok(())
     }
+}
 
+impl crate::HeldParts for MemoryShardDatabases {
     fn held(&self, database: Uuid) -> Option<rtdb_unit_store::held_answers::HeldAnswers> {
         let store = self.held.get_or_init(|| Arc::new(rtdb_unit_store::memory::units()));
         Some(rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(store), database))

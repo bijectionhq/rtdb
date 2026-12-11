@@ -26,13 +26,20 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "a cross-shard decision reads every other shard at the version below its own": "before:\\s*Version\\(version\\.0\\.saturating_sub\\(1\\)\\)",
         "one doing anything but row work is refused across shards": "if\\s*home_only\\(request\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::SHARD_CROSS_SHARD,",
         "a cross-shard decision judges its window as a shard's does": "let\\s+floor\\s*=\\s*floor\\.max\\(grant\\.witnessed_lo\\);[^;]*?let\\s+floor\\s*=\\s*if\\s+request\\.window\\.not_before\\.is_some\\(\\)\\s*\\{\\s*grant\\.witnessed_lo\\s*\\}\\s*else\\s*\\{\\s*floor\\s*\\};",
         "each participant's share holds the decision's effects at the cells it owns": "let\\s+share\\s*=\\s*tx\\.retaining_places_and_routers\\(head,\\s*&rtdb_tx::transact::OwnedBy\\s*\\{\\s*placement:\\s*&placement,\\s*shard\\s*\\},\\s*self\\.typed_places\\)\\?;[\\s\\S]*?if\\s*!participants\\.contains\\(&shard\\)\\s*\\{\\s*missed\\.insert\\(shard\\);\\s*continue;\\s*\\}"
       },
       "forbid": {
         "a timed write is refused across shards": "if\\s+request\\.window\\.before\\.is_some\\(\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::SHARD_CROSS_SHARD"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/reads/peers.rs"
+      ],
+      "require": {
+        "a cross-shard decision reads every other shard at the version below its own": "before:\\s*Version\\(version\\.0\\.saturating_sub\\(1\\)\\)"
       }
     },
     {

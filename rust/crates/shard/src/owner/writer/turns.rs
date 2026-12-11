@@ -95,7 +95,7 @@ impl ShardWriter {
         let mut heads = vec![(self.shard, base.clone())];
         if !placement.is_absent() {
             let memory = Arc::clone(self.pipeline.durable().memory());
-            let peers = super::cross::peer_context(self.peers.as_ref(), &self.port, self.shard, candidate.version, memory, BTreeSet::from([self.shard]));
+            let peers = crate::owner::reads::peers::peer_context(self.peers.as_ref(), &self.port, self.shard, candidate.version, memory, BTreeSet::from([self.shard]));
             for shard in placement.placed_table_owners(self.shard).into_iter().filter(|shard| *shard != self.shard) {
                 let Some(peers) = peers.as_ref() else { break };
                 match peers.state_at(shard, &self.buffers).await {

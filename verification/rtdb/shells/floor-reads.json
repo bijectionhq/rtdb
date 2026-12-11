@@ -15,8 +15,15 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "a cross-shard decision refuses a participant read at v-1 below the floor, before the wait and on the head it reads (SHARD-v2 R1, X2)": "reader\\.require_not_retired\\(self\\.before\\)\\?;[\\s\\S]*?retired_below\\(head\\.meta\\.raised_floor\\(\\),\\s+self\\.before\\)\\?;",
         "a coordinator refuses a decision whose v-1 lies below the floor it folded (SHARD-v2 R1, X2)": "retired_below\\(head\\.meta\\.raised_floor\\(\\),\\s+peers\\.before\\)\\?;\\s+let\\s+cut\\s+=\\s+head\\.cut\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/reads/peers.rs"
+      ],
+      "require": {
+        "a cross-shard decision refuses a participant read at v-1 below the floor, before the wait and on the head it reads (SHARD-v2 R1, X2)": "reader\\.require_not_retired\\(self\\.before\\)\\?;[\\s\\S]*?retired_below\\(head\\.meta\\.raised_floor\\(\\),\\s+self\\.before\\)\\?;"
       }
     },
     {

@@ -65,11 +65,17 @@
       "paths": [
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
-      "require": {
-        "a peer read below an owner's head takes the version line's time at its predecessor by version, never the grant's time less one microsecond (SHARD-v2 V11, R70)": "system_time: self\\.predecessor_time\\(&state, buffers\\)\\.await\\?[\\s\\S]*?if let Some\\(time\\) = self\\.port\\.cut_time\\(self\\.before\\)\\.await\\? \\{\\s*return Ok\\(time\\);\\s*\\}\\s*Ok\\(rtdb_fold_persisted::persisted::recorded_time\\(state\\.head\\(\\), buffers, self\\.before\\.0\\)\\.await\\?\\.unwrap_or\\(Timestamp::MIN\\)\\)"
-      },
+      "require": {},
       "forbid": {
         "a predecessor time derived from the grant (SHARD-v2 V11, R70)": "saturating_sub\\(1\\)\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/reads/peers.rs"
+      ],
+      "require": {
+        "a peer read below an owner's head takes the version line's time at its predecessor by version, never the grant's time less one microsecond (SHARD-v2 V11, R70)": "system_time: self\\.predecessor_time\\(&state, buffers\\)\\.await\\?[\\s\\S]*?if let Some\\(time\\) = self\\.port\\.cut_time\\(self\\.before\\)\\.await\\? \\{\\s*return Ok\\(time\\);\\s*\\}\\s*Ok\\(rtdb_fold_persisted::persisted::recorded_time\\(state\\.head\\(\\), buffers, self\\.before\\.0\\)\\.await\\?\\.unwrap_or\\(Timestamp::MIN\\)\\)"
       }
     }
   ]

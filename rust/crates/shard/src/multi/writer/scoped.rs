@@ -139,7 +139,7 @@ impl ShardWriter {
         let placement = self.head().meta.shard_placement().clone();
         let memory = Arc::clone(self.pipeline.durable().memory());
         let buffers = Arc::clone(&self.buffers);
-        let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, Version(frozen.0.saturating_add(1)), memory, BTreeSet::from([self.shard]));
+        let peers = crate::owner::reads::peers::peer_context(self.peers.as_ref(), &self.port, self.shard, Version(frozen.0.saturating_add(1)), memory, BTreeSet::from([self.shard]));
         let (mut places, mut anchors) = (BTreeSet::new(), BTreeSet::new());
         for unit in units {
             let cell = anchor_cell(unit);

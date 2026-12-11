@@ -51,7 +51,7 @@ pub use multi::own::own_log::{
     merge_own_into_home, own_tail,
 };
 pub use multi::own::own_db::{LogShardDatabases, OwnDbCore};
-pub use owner::reads::held::{HeldCustody, judge_held_record};
+pub use owner::reads::held::{HeldCustody, HeldParts, judge_held_record};
 pub use owner::home::turns::HomeTurns;
 pub use owner::reads::text_sum::{anchor_sample, owner_text_corrections, owner_text_sum, sample_due};
 pub use multi::remote::peers::{Adoption, DatabaseHeads, HomeView, ParticipantHead, ParticipantHeads, RemotePeers};
@@ -105,6 +105,7 @@ pub use owner::reads::fresh::{
 pub use multi::reads::certified::CertifiedRounds;
 pub use placement::custody::{EventAddress, EventPosition, admits_historical, historical_owners};
 pub use owner::reads::change_scan::{Access, AddressEvents, Marker, address_events, admits_reader, MergedPage, OwnerPage, PageLimits, ScanEvent, merge as merge_change_pages, scan_historical_owner as scan_historical_change_owner, scan_owner as scan_change_owner};
+pub use owner::reads::peers::PeerReads;
 pub use owner::reads::pinned::{PinnedCut, PinnedShard, RegistryAdmission};
 pub use owner::reads::ranked::{OwnerStatistics, RankedCut, observed_epochs};
 pub use multi::reads::read_lease::ReadLease;
@@ -125,7 +126,7 @@ pub use multi::topology::{
 /// A scoped-erase job's due, which the scope mail of `rtdb.shard.v1` carries to a seat (SHARD-v2 §5.1 R56).
 pub use rtdb_writer::due::{DueTarget, OwedScope, ScopeJobDue};
 pub use owner::writer::{
-    FREEZE_CLEAR_AFTER, FileScan, FirstSplitFiles, FirstSplitScan, HomeFiles, JobsReport, PeerReads, PurgeReceipts, REGISTRATION_BATCH,
+    FREEZE_CLEAR_AFTER, FileScan, FirstSplitFiles, FirstSplitScan, HomeFiles, JobsReport, PurgeReceipts, REGISTRATION_BATCH,
     SHARD_TAIL_BELOW_HEAD, STAGED_PAGE, ScopeDues, ScopeJobs, assemble_unique_claims, cross_shard, row_cell, row_cell_by, ShardRequest, ShardWriter,
     ShardWriterParts,
 };

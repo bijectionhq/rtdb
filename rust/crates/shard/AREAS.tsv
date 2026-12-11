@@ -27,6 +27,7 @@ rust/crates/shard/src/flush.rs	rust/crates/shard/src/owner/flush.rs	owner
 rust/crates/shard/src/fork.rs	rust/crates/shard/src/multi/fork.rs	multi
 rust/crates/shard/src/gate.rs	rust/crates/shard/src/multi/gate.rs	multi
 rust/crates/shard/src/held.rs	rust/crates/shard/src/owner/reads/held.rs	owner
+rust/crates/shard/src/held.rs	rust/crates/shard/src/multi/tests/held_custody.rs	multi
 rust/crates/shard/src/home.rs	rust/crates/shard/src/owner/home.rs	owner
 rust/crates/shard/src/home.rs	rust/crates/shard/src/multi/home.rs	multi
 rust/crates/shard/src/home/adoption.rs	rust/crates/shard/src/multi/home/adoption.rs	multi
@@ -87,6 +88,7 @@ rust/crates/shard/src/port.rs	rust/crates/shard/src/owner/port.rs	owner
 rust/crates/shard/src/port.rs	rust/crates/shard/src/multi/port.rs	multi
 rust/crates/shard/src/ranked.rs	rust/crates/shard/src/owner/reads/ranked.rs	owner
 rust/crates/shard/src/read.rs	rust/crates/shard/src/owner/reads/fresh.rs	owner
+rust/crates/shard/src/read.rs	rust/crates/shard/src/multi/reads/reader_lease.rs	multi
 rust/crates/shard/src/read.rs	rust/crates/shard/src/multi/failover/registration.rs	multi
 rust/crates/shard/src/read_lease.rs	rust/crates/shard/src/multi/reads/read_lease.rs	multi
 rust/crates/shard/src/remote_peers.rs	rust/crates/shard/src/multi/remote/peers.rs	multi

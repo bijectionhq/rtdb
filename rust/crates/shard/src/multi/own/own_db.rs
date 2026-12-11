@@ -351,10 +351,6 @@ impl ShardDatabases for LogShardDatabases {
         }
     }
 
-    fn held(&self, database: Uuid) -> Option<rtdb_unit_store::held_answers::HeldAnswers> {
-        Some(rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(&self.store), database))
-    }
-
     /// Ends `database` if its merge left it open ([`Self::dispose`], idempotent), then runs the disposal every ended database
     /// takes (`WriterReclaim::dispose_ended`): the checked end drives each segment through the drop-intent journal, cleanup
     /// and the receipt. A database whose log is already erased is settled by RTDB's own records ([`Self::disposal_settled`]).
@@ -474,5 +470,11 @@ impl OwnDbCore for rtdb_writer::WriterCore {
             objects, Arc::clone(&self.options().memory), self.options().due_reporter.clone(), rtdb_store::register::Db(self.segment_log().database),
             self.durable_transactions().head().snapshot().lineage_keys().clone(),
         ))
+    }
+}
+
+impl crate::HeldParts for LogShardDatabases {
+    fn held(&self, database: Uuid) -> Option<rtdb_unit_store::held_answers::HeldAnswers> {
+        Some(rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(&self.store), database))
     }
 }

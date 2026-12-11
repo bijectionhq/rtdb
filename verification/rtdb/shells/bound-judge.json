@@ -107,7 +107,7 @@
         "a shard without peers never reads a bound's parent, which lies at home's owner, as absent (SHARD-v2 R59)": "\\|\\|\\s+\\*table\\s+==\\s+deadlines\\s+\\|\\|\\s+\\*table\\s+==\\s+parents;",
         "a reclaim that reads an owner outside the transaction is a miss, and the retry names every shard (SHARD-v2 R59)": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+&decided\\s+&&\\s+error\\.code\\s+==\\s+rtdb_tx::errors::BOUND_ELSEWHERE\\s+\\{[\\s\\S]*?return\\s+Ok\\(Decided::Missed\\(owners\\)\\);",
         "a bound group's clearance counts reach every owner at their common predecessor (SHARD-v2 R64, R85)": "ReadKey::Range\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+\\|\\s+ReadKey::Seek\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+\\|\\s+ReadKey::Count\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+if\\s+placed\\(table\\)\\s+=>\\s+every\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),",
-        "a single shard's decision reads each owner's clearance counts through its grant's peers (SHARD-v2 R64, R85)": "let\\s+peers\\s+=\\s+cross::peer_context\\(self\\.peers\\.as_ref\\(\\),\\s+&self\\.port,\\s+self\\.shard,\\s+grant\\.version,\\s+memory,\\s+BTreeSet::from\\(\\[self\\.shard\\]\\)\\);"
+        "a single shard's decision reads each owner's clearance counts through its grant's peers (SHARD-v2 R64, R85)": "let\\s+peers\\s+=\\s+peer_context\\(self\\.peers\\.as_ref\\(\\),\\s+&self\\.port,\\s+self\\.shard,\\s+grant\\.version,\\s+memory,\\s+BTreeSet::from\\(\\[self\\.shard\\]\\)\\);"
       }
     },
     {

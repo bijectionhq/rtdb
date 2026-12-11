@@ -185,6 +185,10 @@ struct LosingSeat {
     next: Arc<Mutex<Option<bool>>>,
 }
 
+impl HeldParts for Losing {
+    fn held(&self, _: Uuid) -> Option<rtdb_unit_store::held_answers::HeldAnswers> { None }
+}
+
 #[async_trait::async_trait]
 impl ShardDatabases for Losing {
     async fn create(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {

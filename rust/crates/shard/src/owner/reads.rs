@@ -6,6 +6,7 @@ pub(crate) mod fresh;
 pub(crate) mod held;
 pub(crate) mod index_read;
 pub(crate) mod key_frontier;
+pub(crate) mod peers;
 pub(crate) mod pinned;
 pub(crate) mod ranked;
 pub(crate) mod text_sum;

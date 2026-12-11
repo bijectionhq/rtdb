@@ -81,13 +81,14 @@ mod turns;
 
 pub use adoption::SHARD_TAIL_BELOW_HEAD;
 pub(crate) use adoption::MergeRoot;
-pub use cross::{PeerReads, SLOT_WINDOW_MAX, assemble_unique_claims};
+pub use cross::{SLOT_WINDOW_MAX, assemble_unique_claims};
+use crate::owner::reads::peers::{PeerReads, peer_context};
 #[cfg(test)]
 pub(crate) use cross::select_indexed_guard;
 pub use first_split::{FileScan, FirstSplitFiles, FirstSplitScan, HomeFiles, REGISTRATION_BATCH, STAGED_PAGE};
 pub use scope_jobs::{FREEZE_CLEAR_AFTER, JobsReport, PurgeReceipts, ScopeDues, ScopeJobs};
 #[cfg(test)]
-pub(in crate) use cross::{OwnerPartials, PeerContext};
+pub(in crate) use cross::OwnerPartials;
 pub use entry::ShardRequest;
 use entry::{Kind, Ready};
 
@@ -1117,7 +1118,7 @@ impl ShardWriter {
                 continue;
             }
             let memory = Arc::clone(self.pipeline.durable().memory());
-            let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, memory, BTreeSet::from([self.shard]));
+            let peers = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, memory, BTreeSet::from([self.shard]));
             // SHARD-v2 R43: a witnessed guard is judged once over every owner's part at the ordered predecessor before the branch.
             let judged = match cross::judge_witnessed(&mut self.pipeline, &buffers, peers.as_ref(), self.shard, request, self.typed_places).await {
                 Ok(judged) => judged,
