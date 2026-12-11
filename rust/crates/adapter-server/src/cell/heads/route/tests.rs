@@ -487,7 +487,7 @@ async fn the_root_set_is_answered_to_any_caller_and_carries_only_public_verifica
     use rtdb_trust::access::{ASSIGNMENT_ROOT, AssignmentRoot};
     use rtdb_trust::capability::{PoolSigner, RootCeiling, RootRule, RootVersions};
 
-    let store = rtdb_store::register::Objects::in_memory().space().clone();
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let grants = GrantRoots::new(store, Cell::new("cell"));
     let watch = fixture.heads.pool_watch.get().unwrap();
@@ -539,7 +539,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     };
     use rtdb_value::names::{CellName, RootId};
 
-    let store = rtdb_store::register::Objects::in_memory().space().clone();
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let allowed = fixture.bind("orders", 1).await;
     let denied = fixture.bind("other", 2).await;
@@ -586,7 +586,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     assert!(principal.authorize_right("orders", Right::Read).is_err());
     let route = fixture.heads.clone();
     let bound = route.bind(principal.clone(), None);
-    let table = proto::Table { schema: "public".into(), name: "orders".into() };
+    let table = proto::Table { schema: "app".into(), name: "orders".into() };
     let heads_reply = bound.heads(vec![DatabaseId(allowed.0.into_bytes()).into()]).await.unwrap();
     assert!(matches!(
         heads_reply[0].head.as_ref(),
@@ -954,7 +954,7 @@ fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
     use rtdb_trust::capability::PoolSigner;
     use rtdb_value::names::{CellName, PoolName};
 
-    let store = rtdb_store::register::Objects::in_memory().space().clone();
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let db = fixture.create("idle", 29).await;
     let pool = Pool::new("pool");
@@ -1045,7 +1045,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     };
     use rtdb_value::{key_range::KeyRange, names::{CellName, RootId}};
 
-    let store = rtdb_store::register::Objects::in_memory().space().clone();
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let roots = GrantRoots::new(store, Cell::new("cell"));
     let pool = Pool::new("pool");
@@ -1198,7 +1198,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
         }
     }
 
-    let store = rtdb_store::register::Objects::in_memory().space().clone();
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let range_id = RangeId {
         interval: rtdb_log::feed_key::FeedInterval { start: b"a".to_vec(), end: Some(b"b".to_vec()) },
         birth_view: 3,
@@ -1409,7 +1409,7 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     use rtdb_trust::capability::{Coverage, LabelCoverage};
     use rtdb_value::key_range::KeyRange;
 
-    let store = rtdb_store::register::Objects::in_memory().space().clone();
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let first = fixture.bind("first", 61).await;
     fixture.bind("second", 62).await;
@@ -2158,7 +2158,7 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
         interests: vec![proto::Interest {
             id: 1,
             target: Some(proto::interest::Target::Selection(proto::Selection {
-                table: Some(proto::Table { schema: "public".into(), name: "rows".into() }),
+                table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
                 places: vec![Bytes::from_static(b"home")],
                 ..Default::default()
             })),
@@ -2357,7 +2357,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     };
     use rtdb_value::{key_range::KeyRange, names::{CellName, RootId}};
 
-    let store = rtdb_store::register::Objects::in_memory().space().clone();
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let moved = fixture.bind("moved", 101).await;
     let other = fixture.bind("other", 102).await;
@@ -3105,7 +3105,7 @@ use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlin
     use rtdb_history::row_deadline::{Edit, Slots};
     use rtdb_value::id::TableRef;
 
-    let store = rtdb_store::register::Objects::in_memory().space().clone();
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let pool = Pool::new("pool");
     let purpose = "owner";
@@ -3206,7 +3206,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
     use proto::pool_head_replay_page::Remainder;
     use rtdb_cell::pool_feed::{FeedPosition, PoolFeedVerifier, SealStep};
 
-    let store = rtdb_store::register::Objects::in_memory().space().clone();
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let source = Arc::new(ScriptedRanges::new(5));
     let fixture = Fixture::with_advance_source(Registers::new(store.clone()), None, source.clone());
     let db = fixture.create("orders", u128::from(b'a') << 120).await;
@@ -3293,7 +3293,7 @@ async fn pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses
     use proto::pool_head_replay_page::Remainder;
     use rtdb_cell::pool_feed::FeedPosition;
 
-    let store = rtdb_store::register::Objects::in_memory().space().clone();
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let source = Arc::new(ScriptedRanges::new(5));
     let fixture = Fixture::with_advance_source(Registers::new(store.clone()), None, source.clone());
     let db = fixture.create("orders", u128::from(b'a') << 120).await;

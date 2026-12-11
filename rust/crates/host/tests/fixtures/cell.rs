@@ -570,7 +570,11 @@ fn sealed_certificate(head: &mut Head) -> Option<&mut FenceCertificate> {
 #[cfg(test)]
 fn forged_signature(mut head: Head) -> Head {
     if let Some(certificate) = sealed_certificate(&mut head) {
-        certificate.replies[0].signature.signature[0] ^= 1;
+        let reply = &mut certificate.replies[0];
+        let signature = &reply.signature;
+        let mut bytes = signature.signature().to_vec();
+        bytes[0] ^= 1;
+        reply.signature = logkeeper_contract::IdentitySignature::new(signature.chain().to_vec(), signature.scheme, bytes).unwrap();
     }
     head
 }

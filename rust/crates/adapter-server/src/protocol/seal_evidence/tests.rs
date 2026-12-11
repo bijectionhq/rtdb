@@ -81,7 +81,7 @@ fn without_genesis(mut evidence: proto::SealEvidence) -> proto::SealEvidence {
 
 #[test]
 fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
-    let first_writer = Signer::generate();
+    let first_writer = Signer::generate().unwrap();
     let first = genesis(&first_writer, 1, Predecessor::Empty);
     let base = chain_base(first.id());
     let two = leaves(base, &[1, 2]);
@@ -102,7 +102,7 @@ fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
     let replies = first.members.iter().take(2).map(|member| {
         SignedFenced::sign(&identities.issue(member.keeper), first.id(), Lsn(3), three, 0).unwrap()
     }).collect();
-    let second_writer = Signer::generate();
+    let second_writer = Signer::generate().unwrap();
     let second = genesis(&second_writer, 4, Predecessor::Segment {
         id: first.id(), base: Lsn(1), end: Lsn(3), members: members(), chain: three, seal: Some(sealed_three),
         fence: FenceCertificate { replies }, checkpoint: None,
@@ -117,7 +117,7 @@ fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
 
 #[test]
 fn an_equivocating_seal_is_detectable() {
-    let writer = Signer::generate();
+    let writer = Signer::generate().unwrap();
     let segment = genesis(&writer, 1, Predecessor::Empty);
     let base = chain_base(segment.id());
     let two = leaves(base, &[1, 2]);
@@ -140,7 +140,7 @@ fn an_equivocating_seal_is_detectable() {
     assert!(three.equivocates_with(&detached), "a batch starting where another ends names that end's chain");
     assert!(!floor.end().reaches(&[three, detached], &detached.end()));
 
-    let forger = Signer::generate();
+    let forger = Signer::generate().unwrap();
     assert_eq!(VerifiedSeal::verify(&segment, &seal(&forger, &segment, 2, 3, two, leaves(two, &[3]), 3)), Err(SealVerificationError::BadSignature));
     assert!(three.committed());
     assert!(!VerifiedSeal::verify(&segment, &seal(&writer, &segment, 2, 3, two, leaves(two, &[3]), 2)).unwrap().committed(), "an append's seal carries the commit before its batch");
@@ -148,7 +148,7 @@ fn an_equivocating_seal_is_detectable() {
 
 #[test]
 fn a_reseal_of_the_same_batch_end_under_another_previous_is_equivocation() {
-    let writer = Signer::generate();
+    let writer = Signer::generate().unwrap();
     let segment = genesis(&writer, 1, Predecessor::Empty);
     let base = chain_base(segment.id());
     let one = leaves(base, &[1]);
@@ -167,7 +167,7 @@ fn a_reseal_of_the_same_batch_end_under_another_previous_is_equivocation() {
 
 #[test]
 fn a_cut_inside_a_batch_has_the_exact_seal_of_that_batch_and_a_malformed_span_is_refused() {
-    let writer = Signer::generate();
+    let writer = Signer::generate().unwrap();
     let segment = genesis(&writer, 4, Predecessor::Empty);
     let start = chain_base(segment.id());
     let batch = VerifiedSeal::verify(&segment, &seal(&writer, &segment, 3, 7, start, leaves(start, &[4, 5, 6, 7]), 7)).unwrap();
@@ -198,7 +198,7 @@ pub(crate) fn created_birth_evidence(
 ) -> proto::CreatedBirthEvidence {
     use rtdb_history::frame_header::{FrameHeader, FrameOpening};
     use rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
-    let signer = Signer::generate();
+    let signer = Signer::generate().unwrap();
     let mut genesis = genesis(&signer, 1, Predecessor::Empty);
     genesis.db = DbRef {
         cell: CellId::new(cell).unwrap(),
@@ -226,7 +226,7 @@ pub(crate) fn birth_evidence(
     use rtdb_history::lineage::fork_filter_digest;
     use rtdb_history::frame_header::{FrameHeader, FrameOpening};
     use rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
-    let signer = Signer::generate();
+    let signer = Signer::generate().unwrap();
     let mut genesis = genesis(&signer, 1, Predecessor::Empty);
     genesis.db.db = DbId(u128::from_be_bytes(child));
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
@@ -327,7 +327,7 @@ fn succession_birth_evidence(child: [u8; 16], first: u64) -> proto::ForkBirthEvi
     use rtdb_history::lineage::{ForkOrigin, ForkPoint, LossStart};
     use rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
     use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
-    let signer = Signer::generate();
+    let signer = Signer::generate().unwrap();
     let mut genesis = genesis(&signer, 1, Predecessor::Empty);
     genesis.db.db = DbId(u128::from_be_bytes(child));
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
@@ -352,7 +352,7 @@ fn a_loss_successor_restore_chain_ends_at_its_signed_birth_at_its_first_version(
     use proto::restore_chain_page::End;
     use rtdb_history::frame_header::RestoredControlFields;
 
-    let writer = Signer::generate();
+    let writer = Signer::generate().unwrap();
     let seg = genesis(&writer, 1, Predecessor::Empty);
     let db_id = seg.db.db.0.to_be_bytes();
     let fields = RestoredControlFields {
@@ -462,7 +462,7 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
     use proto::restore_chain_page::End;
     use rtdb_history::frame_header::RestoredControlFields;
 
-    let writer = Signer::generate();
+    let writer = Signer::generate().unwrap();
     let seg = genesis(&writer, 1, Predecessor::Empty);
     let db_id = seg.db.db.0.to_be_bytes();
 
@@ -535,7 +535,7 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
     use proto::restore_chain_page::End;
     use rtdb_history::frame_header::RestoredControlFields;
 
-    let writer = Signer::generate();
+    let writer = Signer::generate().unwrap();
     let seg = genesis(&writer, 1, Predecessor::Empty);
     let db_id = seg.db.db.0.to_be_bytes();
 

@@ -339,7 +339,7 @@ mod restore_tests {
         assert!(restore_done(&done, asked.scope, asked.target, false).is_err());
         use crate::protocol::seal_evidence::{seal_evidence, tests::{genesis, seal}};
         use logkeeper_contract::{CellId, DbId, Lsn, PoolId, Predecessor, Signer, chain_base, chain_link};
-        let signer = Signer::generate();
+        let signer = Signer::generate().unwrap();
         let mut segment = genesis(&signer, 9, Predecessor::Empty);
         segment.db.db = DbId(u128::from_be_bytes([1; 16]));
         segment.db.pool = PoolId::new("p").unwrap();
@@ -474,7 +474,7 @@ mod seal_terminal_tests {
         use crate::protocol::seal_evidence::{self, tests::{genesis, seal}};
         use logkeeper_contract::{Predecessor, Signer, chain_base, chain_link};
 
-        let writer = Signer::generate();
+        let writer = Signer::generate().unwrap();
         let segment = genesis(&writer, 1, Predecessor::Empty);
         let two = chain_link(&chain_base(segment.id()), &[2; 32]);
         let five = chain_link(&two, &[5; 32]);
@@ -539,7 +539,7 @@ mod seal_terminal_tests {
         use crate::protocol::seal_evidence::{self, tests::{genesis, seal}};
         use logkeeper_contract::{Predecessor, Signer, chain_base, chain_link};
 
-        let writer = Signer::generate();
+        let writer = Signer::generate().unwrap();
         let segment = genesis(&writer, 1, Predecessor::Empty);
         let previous = chain_base(segment.id());
         let mut batch = seal(&writer, &segment, 0, 4, previous, chain_link(&previous, &[4; 32]), 4);
@@ -585,11 +585,11 @@ mod seal_terminal_tests {
             }
         }
 
-        let first = Signer::generate();
-        let second = Signer::generate();
+        let first = Signer::generate().unwrap();
+        let second = Signer::generate().unwrap();
         let verifier = TrustedKeepers([first.public_key(), second.public_key()]);
         let mut asked = request();
-        let mut segment = genesis(&Signer::generate(), 5, Predecessor::Empty);
+        let mut segment = genesis(&Signer::generate().unwrap(), 5, Predecessor::Empty);
         segment.db.db = logkeeper_contract::DbId(u128::from_be_bytes(asked.database_id.as_ref().try_into().unwrap()));
         let at = Lsn(4);
         let chain = chain_base(segment.id());
@@ -620,7 +620,11 @@ mod seal_terminal_tests {
         assert!(terminal_sealed(&proto::TerminalSealed { evidence: None, ..receipt.clone() }, &asked).is_err());
         let mut damaged = checkpoint.clone();
         let CheckpointEvidence::Sealed { fence_certificate, .. } = &mut damaged.evidence else { unreachable!() };
-        fence_certificate.replies[0].signature.signature[0] ^= 1;
+        let reply = &mut fence_certificate.replies[0];
+        let signature = &reply.signature;
+        let mut bytes = signature.signature().to_vec();
+        bytes[0] ^= 1;
+        reply.signature = logkeeper_contract::IdentitySignature::new(signature.chain().to_vec(), signature.scheme, bytes).unwrap();
         assert!(seal_evidence::verify_terminal_fence(&proto::TerminalSealed {
             evidence: Some(Evidence::FenceBacked(fence(&damaged))), ..receipt.clone()
         }, &verifier).is_err());
@@ -667,7 +671,7 @@ mod suspension_tests {
 
     #[test]
     fn a_suspension_receipts_exact_seal_verifies_standalone() {
-        let writer = Signer::generate();
+        let writer = Signer::generate().unwrap();
         let key = vec![9; 16];
         assert!(suspension_receipt(&receipt(7, Some(exact(&writer, 3, 7))), Some(&scope(4)), Some(key.as_slice())).is_ok());
         assert!(suspension_receipt(&receipt(5, Some(exact(&writer, 3, 7))), Some(&scope(4)), Some(key.as_slice())).is_ok(),
@@ -675,7 +679,7 @@ mod suspension_tests {
         assert!(suspension_receipt(&receipt(8, Some(exact(&writer, 3, 7))), Some(&scope(4)), Some(key.as_slice())).is_err(),
             "a seal of a batch below the fence does not fix it");
         let mut forged = exact(&writer, 3, 7);
-        forged.genesis = seal_evidence(&genesis(&Signer::generate(), 1, Predecessor::Empty), None, proto::SealKind::Exact).genesis;
+        forged.genesis = seal_evidence(&genesis(&Signer::generate().unwrap(), 1, Predecessor::Empty), None, proto::SealKind::Exact).genesis;
         assert!(suspension_receipt(&receipt(7, Some(forged)), Some(&scope(4)), Some(key.as_slice())).is_err(),
             "a seal under another segment key does not verify");
         let mut covering = exact(&writer, 3, 7);
@@ -692,7 +696,7 @@ mod suspension_tests {
 
     #[test]
     fn a_resumption_names_a_later_epoch_at_or_past_the_fence_with_its_own_exact_seal() {
-        let writer = Signer::generate();
+        let writer = Signer::generate().unwrap();
         let asked_at = |at: u64| proto::ResumeRequest {
             scope: Some(scope(4)), retry_key: vec![8; 16].into(), expected_head: Some(cut(at)),
         };
@@ -742,7 +746,7 @@ mod suspension_tests {
     #[test]
     fn fork_request_validation_enforces_typed_disjoint_entries_and_the_entry_cap() {
         use crate::cell::decode::DecodedFork;
-        let writer = Signer::generate();
+        let writer = Signer::generate().unwrap();
         let parent_seal = exact(&writer, 0, 4);
         let base = |filter| proto::ForkRequest {
             retry_key: [1_i64.to_be_bytes().as_slice(), &[9; 24]].concat().into(),

@@ -254,7 +254,7 @@ mod tests {
             batch.push((seal, name, stored, header, commit, leaf));
         }
 
-        let signer = Signer::generate();
+        let signer = Signer::generate().unwrap();
         let db = DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(1) };
         let genesis = SegmentGenesis {
             domain: logkeeper_contract::DomainId::new("domain").unwrap(),

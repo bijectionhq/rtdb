@@ -347,7 +347,7 @@ struct SealedSubmits {
 impl SealedSubmits {
     fn new(segments: usize) -> Self {
         let segments = (0..segments).map(|index| {
-            let signer = logkeeper_contract::Signer::generate();
+            let signer = logkeeper_contract::Signer::generate().unwrap();
             let mut genesis = crate::protocol::seal_evidence::tests::genesis(&signer, 1 + index as u64 * 10, logkeeper_contract::Predecessor::Empty);
             genesis.db.db = logkeeper_contract::DbId(u128::from_be_bytes(DATABASE));
             genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
@@ -846,7 +846,7 @@ async fn adapter_handoff_reports_exhaustion_as_a_typed_refusal() {
 }
 
 #[tokio::test]
-async fn adapter_control_replies_reject_a_hold_at_or_before_its_cursor() {
+async fn adapter_control_replies_reject_a_feed_pin_at_or_before_its_cursor() {
     let mut backend = TestBackend::new();
     backend.recorded_hold = cut(1);
     let request = proto::PinFeedRequest {
@@ -858,7 +858,7 @@ async fn adapter_control_replies_reject_a_hold_at_or_before_its_cursor() {
     };
     let error = backend.pin_feed_verb(request).await.err().unwrap();
     assert_eq!(error.code(), tonic::Code::Internal);
-    assert_eq!(error.message(), "adapter hold did not follow its cursor");
+    assert_eq!(error.message(), "adapter feed pin did not follow its cursor");
 }
 
 #[tokio::test]
