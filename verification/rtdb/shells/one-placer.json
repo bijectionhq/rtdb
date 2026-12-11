@@ -39,7 +39,7 @@
         "rust/crates/crypto/src/row_iid.rs"
       ],
       "require": {
-        "a row's coordinate is the first four bytes of its keyed digest, which a placed iid carries at iid[4..8]": "let id = EntityId::Binary\\(key\\.to_vec\\(\\)\\);[\\s\\S]*?let digest = self\\.iid\\(table, tag, payload\\);\\s*u32::from_be_bytes\\(\\[digest\\.0\\[0\\], digest\\.0\\[1\\], digest\\.0\\[2\\], digest\\.0\\[3\\]\\]\\)"
+        "a row's coordinate is the first four bytes of its keyed digest, which a placed iid carries at iid[4..8]": "self\\.derive_iid\\(Self::IID_DOMAIN,\\ table,\\ tag,\\ payload\\)[\\s\\S]*?let\\ digest\\ =\\ self\\.derive_digest\\(domain,\\ table,\\ tag,\\ payload\\);\\s+Iid\\(digest\\[\\.\\.16\\][\\s\\S]*?let\\ id\\ =\\ EntityId::Binary\\(key\\.to_vec\\(\\)\\);\\s+let\\ \\(tag,\\ payload\\)\\ =\\ id\\.handle_parts\\(\\&mut\\ integer\\);\\s+self\\.derive_digest\\(Self::IID_DOMAIN,\\ table,\\ tag,\\ payload\\)[\\s\\S]*?let\\ digest\\ =\\ self\\.row_digest\\(table,\\ key\\);\\s+u32::from_be_bytes\\(digest\\[\\.\\.4\\]\\.try_into\\(\\)\\.expect\\(\"a\\ row\\ digest\\ contains\\ four\\ bytes\"\\)\\)"
       }
     },
     {

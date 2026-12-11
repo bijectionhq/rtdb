@@ -1,13 +1,17 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/value/src/schema.rs"],
+      "paths": [
+        "rust/crates/value/src/schema.rs"
+      ],
       "require": {
         "a framed payload opens only at its current schema identity": "if self\\.schema != T::ID \\{\\s*return Err\\(behind_schema\\(&self\\.family, self\\.schema\\)\\);\\s*\\}\\s*T::try_decode\\(&self\\.bytes\\)"
       }
     },
     {
-      "paths": ["rust/crates/history/src/admission.rs"],
+      "paths": [
+        "rust/crates/history/src/admission.rs"
+      ],
       "require": {
         "admission refuses a family whose signed identity differs from its current one": "schemas\\.write == id[\\s\\S]*?for \\(family, schema\\) in admission\\.schemas\\(\\) \\{\\s*if !self\\.reads\\(family, schema\\) \\{\\s*return Err\\(behind_schema\\(family, schema\\)\\);"
       }
@@ -67,7 +71,7 @@
         "rust/crates/tx/src/transact/entry.rs"
       ],
       "require": {
-        "a transaction's metadata folds its definitions and then its hold over its write's addresses": "pub\\(crate\\)\\s+fn\\s+fold\\(&self,\\s+head:\\s+&DbHead,\\s+floor:\\s+Timestamp,\\s+addresses:\\s+&Addresses<'_>\\)\\s+->\\s+Result<DbHead>\\s+\\{\\s*let\\s+mut\\s+head\\s+=\\s+self\\.defines\\.iter\\(\\)\\s*\\.try_fold\\(head\\.clone\\(\\),\\s+\\|head,\\s+\\(table,\\s+definition\\)\\|\\s+head\\.define\\(table\\.clone\\(\\),\\s+definition\\.clone\\(\\),\\s+floor\\)\\)\\?;\\s*if\\s+let\\s+Some\\(HoldStep\\s+\\{\\s+command,\\s+observed_at,\\s+floor\\s+\\}\\)\\s+=\\s+&self\\.hold\\s+\\{\\s*head\\s+=\\s+head\\.hold\\(command\\.clone\\(\\),\\s+\\*observed_at,\\s+\\*floor,\\s+Some\\(addresses\\)\\)\\?;\\s*\\}\\s*if let Some\\(raised\\) = self\\.generation_floors\\(\\) \\{\\s*head = head\\.with_generation_floors\\(raised\\);\\s*\\}\\s*if let Some\\(edits\\) = self\\.fence_edits\\(\\) \\{\\s*let folded = edits\\.fold\\(head\\.fence_floors\\(\\), head\\.head\\(\\)\\.basis\\.version\\(\\)\\)\\?;\\s*head = head\\.with_fence_floors\\(folded\\.register\\);\\s*\\}\\s*if let Some\\(changes\\) = &self\\.set_globals \\{\\s*head = head\\.with_set_globals\\(changes\\)\\?;\\s*\\}\\s*Ok\\(head\\)\\s*\\}"
+        "a transaction's metadata folds its definitions and then its hold over its write's addresses": "pub\\(crate\\)\\s+fn\\s+fold\\(&self,\\s+head:\\s+&DbHead,\\s+floor:\\s+Timestamp,\\s+addresses:\\s+&Addresses<'_>\\)\\s+->\\s+Result<DbHead>\\s+\\{\\s*let\\s+mut\\s+head\\s+=\\s+head\\.with_table_definitions\\(\\&self\\.defines,\\ self\\.sliced\\.as_ref\\(\\),\\ floor\\)\\?;\\s*if\\s+let\\s+Some\\(HoldStep\\s+\\{\\s+command,\\s+observed_at,\\s+floor\\s+\\}\\)\\s+=\\s+&self\\.hold\\s+\\{\\s*head\\s+=\\s+head\\.hold\\(command\\.clone\\(\\),\\s+\\*observed_at,\\s+\\*floor,\\s+Some\\(addresses\\)\\)\\?;\\s*\\}\\s*if let Some\\(raised\\) = self\\.generation_floors\\(\\) \\{\\s*head = head\\.with_generation_floors\\(raised\\);\\s*\\}\\s*if let Some\\(edits\\) = self\\.fence_edits\\(\\) \\{\\s*let folded = edits\\.fold\\(head\\.fence_floors\\(\\), head\\.head\\(\\)\\.basis\\.version\\(\\)\\)\\?;\\s*head = head\\.with_fence_floors\\(folded\\.register\\);\\s*\\}\\s*if let Some\\(changes\\) = &self\\.set_globals \\{\\s*head = head\\.with_set_globals\\(changes\\)\\?;\\s*\\}\\s*Ok\\(head\\)\\s*\\}"
       }
     },
     {
@@ -84,6 +88,14 @@
       ],
       "require": {
         "a raise of the history floor folds only above the floor raised last, at its position and its time": "if\\s+self\\.raised\\.is_some_and\\(\\|current\\|\\s+raised\\.position\\s+<=\\s+current\\.position\\s+\\|\\|\\s+raised\\.time\\s+<\\s+current\\.time\\)\\s+\\{\\s+return\\s+Err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+      ],
+      "require": {
+        "the transaction folds each definition in order and checks the register limits after each definition": "for\\ \\(ordinal,\\ \\(table,\\ definition\\)\\)\\ in\\ defines\\.iter\\(\\)\\.enumerate\\(\\)\\ \\{\\s+next\\.index_mut\\(\\)\\.fold_table_definition\\(ordinal,\\ table\\.clone\\(\\),\\ definition\\.clone\\(\\),\\ sliced,\\ floor\\)\\?;\\s+next\\.require_limits\\(\\)\\?;"
       }
     }
   ]

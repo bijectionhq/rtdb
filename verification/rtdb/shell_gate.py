@@ -10564,8 +10564,11 @@ class ShellTests(unittest.TestCase):
              "Place::At(_) => Cell::in_place(place, coordinate_of(keys, table, key)),",
              ("Place::At(_) => Cell::in_place(place, 0),", "Place::At(_) => Cell::in_place(place, coordinate_of(keys, table, b\"\")),")),
             ("a row's coordinate is the first four bytes of its keyed digest, which a placed iid carries at iid[4..8]",
-             "u32::from_be_bytes([digest.0[0], digest.0[1], digest.0[2], digest.0[3]])",
-             ("u32::from_be_bytes([digest.0[4], digest.0[5], digest.0[6], digest.0[7]])", "u32::from_be_bytes([digest.0[3], digest.0[2], digest.0[1], digest.0[0]])")),
+             'u32::from_be_bytes(digest[..4].try_into().expect("a row digest contains four bytes"))',
+             ('u32::from_be_bytes(digest[4..8].try_into().expect("a row digest contains four bytes"))',
+              "u32::from_be_bytes([digest[3], digest[2], digest[1], digest[0]])")),
+            ("a row's coordinate is the first four bytes of its keyed digest, which a placed iid carries at iid[4..8]",
+             "self.derive_digest(Self::IID_DOMAIN, table, tag, payload)", ("[0; 32]",)),
             ("the typed placer uses the shared lineage row coordinate",
              "keys.row_coordinate(table, key)", ("0",)),
             ("the lineage row coordinate and stored iid use the same derived key",
@@ -19450,6 +19453,12 @@ class ShellTests(unittest.TestCase):
              retain.replace("observed_at, floor, addresses", "observed_at, Timestamp::MIN, addresses")),
         )
         order = "a transaction's metadata folds its definitions and then its hold over its write's addresses"
+        self.check_rejected_replacements(
+            "fold-meta", "the transaction folds each definition in order and checks the register limits after each definition",
+            "            next.index_mut().fold_table_definition(ordinal, table.clone(), definition.clone(), sliced, floor)?;\n            next.require_limits()?;",
+            ("            next.require_limits()?;",
+             "            next.index_mut().fold_table_definition(ordinal, table.clone(), definition.clone(), sliced, floor)?;"),
+        )
         self.check_rejected_replacements(
             "fold-meta", order, "head = head.hold(command.clone(), *observed_at, *floor, Some(addresses))?;",
             ("head = head.hold(command.clone(), *observed_at, Timestamp::MIN, Some(addresses))?;",),
