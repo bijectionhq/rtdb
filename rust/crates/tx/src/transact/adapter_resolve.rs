@@ -1280,6 +1280,16 @@ pub(super) struct AdapterResolve<'a> {
 pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
     let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention, typed_places, single_shard, answer_replays } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
+    let placed = view.meta().shard_placement().has_placed_owners()
+        || single_shard.is_some_and(|shard| shard != rtdb_format::log_record::shard::ShardId::HOME);
+    let fence_gate = super::FenceGate::for_predecessor(view.meta(), adapter.fence_gate, placed);
+    if let Err(refusal) = fence_gate.require_incarnation(adapter.fences.expected_incarnation) {
+        return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
+    }
+    if let Some(claim) = adapter.fences.claims.first().filter(|_| !fence_gate.enrolled) {
+        let refusal = Refusal::Fence(rtdb_typed::fence::FenceRefusal::FencesUnenrolled { fence: claim.fence });
+        return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
+    }
     // A publication settles its staged parts: at its one owner by `publication_settlement`, or, across the owners of a database
     // of shards, by each owner's edit, which the shard runtime judges at that owner and installs in its share (SHARD-v2 R37).
     if stored.is_none() && adapter.publication_manifest.is_some() && adapter.publication_settlement.is_none() && adapter.owner_settlements.is_none() {
@@ -1317,12 +1327,14 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     };
     let assigned = assign(head(view).time.map(|time| time.0)).ok();
     let mut predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, assigned, typed_places, answer_replays)?;
-    let fingerprint = |submit: &adapter::Submit| crate::adapter::submission_fingerprint(submit, adapter.publication_manifest, adapter.publication_intent);
+    let fingerprint = |submit: &adapter::Submit| crate::adapter::submission_fingerprint(submit, adapter.publication_manifest, adapter.publication_intent)
+        .map(|digest| crate::adapter::bind_fence_fingerprint(digest, &adapter.fences));
     // A batch whose bounds need rows the judge has not read re-plans at the same view (SHARD-v2 R59): the block, then the parent,
     // then every other block for a reclaim at one cut, each judged over the whole batch again, so a commit-time refusal is the
     // serial one. A row this view cannot reach lies at another shard, whose writer the decision must take part in.
     let resolved = loop {
-        match SubmitJudge::judge_at_reporting(&predecessor, visibility, *principal, submit, now, fingerprint, assign, adapter.work.as_ref()) {
+        match SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, assign,
+            adapter.work.as_ref(), || fence_gate.judge(view.meta(), &adapter.fences.claims)) {
             Err(Refusal::BoundUnread { keys }) => {
                 if !predecessor.read_bound_rows(view, keys)? {
                     return Err(Anomaly::from_code(crate::errors::BOUND_ELSEWHERE, "A spend of an escrowed bound needs a row another shard holds"));
@@ -1438,7 +1450,11 @@ fn clock_refused() -> Anomaly {
 }
 
 fn recorded_refusal(cause: &Refusal) -> Anomaly {
-    if cause.bound_denial().is_some() { Anomaly::capacity_exceeded() } else { clock_refused() }
+    match cause {
+        Refusal::Fence(cause) => cause.anomaly(),
+        cause if cause.bound_denial().is_some() => Anomaly::capacity_exceeded(),
+        _ => clock_refused(),
+    }
 }
 
 fn index_building() -> Anomaly {
@@ -1629,8 +1645,9 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
         || request.key != crate::adapter::submission_key(principal, &submit.retry_key, manifest) || receipt.key != request.key
         || frame.publication_manifest() != manifest
         || tx.metadata.staging().is_some_and(|edit| manifest.is_none() || edit.next.charged_bytes() >= edit.predecessor.charged_bytes())
-        || ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some())
+        || ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty())
             && crate::adapter::submission_fingerprint(submit, manifest, adapter.publication_intent)
+                .map(|digest| crate::adapter::bind_fence_fingerprint(digest, &adapter.fences))
                 .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))
         || frame.principal() != principal || frame.retry_key() != submit.retry_key.as_slice()
         || frame.fingerprint() != &tx.fingerprint
@@ -1856,6 +1873,11 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
         BatchOutcome::Refused(cause) => {
             if !matches!(&receipt.outcome, Outcome::Refused { error } if error.code == recorded_refusal(cause).code)
                 || !tx.effects.is_empty() || !tx.metadata.is_empty()
+            {
+                return Err(invalid_record());
+            }
+            if let Refusal::Fence(cause) = cause
+                && !adapter.fences.claims.iter().any(|claim| claim.fence == cause.fence())
             {
                 return Err(invalid_record());
             }

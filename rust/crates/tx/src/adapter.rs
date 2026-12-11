@@ -48,6 +48,13 @@ pub(crate) fn submission_fingerprint(
     })
 }
 
+pub(crate) fn bind_fence_fingerprint(base: Digest, fences: &crate::transact::FencePremises) -> Digest {
+    use prost::Message as _;
+    let Some(fences) = crate::family::fences::premises(fences) else { return base; };
+    Sha256::new_with_prefix(b"rtdb.data.v1/tenure-fences\0")
+        .chain_update(base).chain_update(fences.encode_to_vec()).finalize().into()
+}
+
 pub(crate) fn submission_key(principal: &Digest, key: &[u8], publication_manifest: Option<Digest>) -> Vec<u8> {
     match publication_manifest {
         Some(_) => crate::publication::receipt_key(principal, key),

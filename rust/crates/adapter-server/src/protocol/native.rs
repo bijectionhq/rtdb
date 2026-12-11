@@ -259,6 +259,10 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         // the resolver could not gather, as `EvidenceUnavailable` is.
         tx::Refusal::ReservationDeferred { .. } => Reason::Unavailable(Empty {}),
         tx::Refusal::Reaction(ref error) => super::status::reason_for_anomaly(error),
+        tx::Refusal::Fence(cause) => super::status::reason_for_anomaly(&cause.anomaly()),
+        tx::Refusal::IncarnationChanged => super::status::reason_for_anomaly(&rtdb_value::error::Anomaly::from_code(
+            rtdb_typed::errors::INCARNATION_CHANGED, "The database incarnation changed",
+        )),
         tx::Refusal::InvalidKey | tx::Refusal::EvidenceUnavailable | tx::Refusal::BoundUnread { .. } | tx::Refusal::UniqueUnread(_) => {
             Reason::IncompleteHistory(Empty {})
         }

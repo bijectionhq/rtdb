@@ -95,6 +95,7 @@ pub struct Part {
     pub(crate) primary: Vec<Mutation>,
     pub(crate) condition: Option<Condition>,
     pub(crate) on_false: Vec<Mutation>,
+    fence_claims: Vec<rtdb_typed::fence::FenceClaim>,
     reader_scope_token: Option<ReaderScopeToken>,
     standing: rtdb_typed::reservation::Standing,
     stage_lease: Option<StageLease>,
@@ -150,7 +151,16 @@ impl Part {
         }
         for guard in &mut guards { guard.resolve_literal_union(); }
         if let Some(condition) = &mut condition { condition.resolve_literal_unions(); }
-        Ok(Self { guards, primary, condition, on_false, reader_scope_token: None, standing: Default::default(), stage_lease: None })
+        Ok(Self { guards, primary, condition, on_false, fence_claims: Vec::new(), reader_scope_token: None, standing: Default::default(), stage_lease: None })
+    }
+
+    pub fn with_fence_claims(mut self, claims: Vec<rtdb_typed::fence::FenceClaim>) -> Self {
+        self.fence_claims = claims;
+        self
+    }
+
+    pub fn fence_claims(&self) -> &[rtdb_typed::fence::FenceClaim] {
+        &self.fence_claims
     }
 
     pub fn with_stage_lease(mut self, lease: Option<StageLease>) -> Self {

@@ -44,6 +44,7 @@ pub(crate) fn guarded_write(request: &GuardedWrite) -> proto::GuardedWrite {
             publication_manifest: adapter.publication_manifest.map(|digest| digest.to_vec()),
             publication_intent: adapter.publication_intent.map(|digest| digest.to_vec()),
             reader_scope_token: adapter.visibility.reader_scope_token().map(|token| token.0.to_vec()),
+            fences: super::fences::premises(&adapter.fences),
         }),
     }
 }
@@ -66,6 +67,8 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 principal: array(required(adapter.principal, "a submission's principal")?, "principal")?,
                 work: None,
                 submit: typed::submit_of(adapter.submit)?,
+                fences: super::fences::premises_of(adapter.fences)?,
+                fence_gate: None,
                 publication_manifest: adapter.publication_manifest.map(|digest| array(digest, "publication manifest")).transpose()?,
                 publication_intent: adapter.publication_intent.map(|digest| array(digest, "publication intent")).transpose()?,
                 publication_settlement: None, publication_live_until: None, owner_settlements: None,

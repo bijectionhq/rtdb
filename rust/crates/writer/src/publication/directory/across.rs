@@ -135,6 +135,7 @@ impl Directory<'_> {
         });
         let mut request = GuardedWrite::publication_admitted(id.principal, submit, expected, tail, visibility)
             .restrict_to_staged_reader_scope(&parts)
+            .with_publication_fence_claims(parts.iter().chain(tail))?
             .reuse_staged_guards(prefixes)?
             .settle_publication_across(settlements)?
             .with_publication_lease(live_until)?;

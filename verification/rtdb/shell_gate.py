@@ -15132,8 +15132,8 @@ class ShellTests(unittest.TestCase):
                    "is a Refuse every participant copies (SHARD-v2 X3)")
         for law, original, replacement in (
             (judged, "Some(Ok(granted)) => Ok(granted),", "Some(Ok(_)) => Ok(now),"),
-            (judged, "SubmitJudge::judge_at_reporting(&predecessor, visibility, *principal, submit, now, fingerprint, assign, adapter.work.as_ref()) {",
-             "SubmitJudge::judge_at_reporting(&predecessor, visibility, *principal, submit, now, fingerprint, |_| Ok(now), adapter.work.as_ref()) {"),
+            (judged, "SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, assign,\n            adapter.work.as_ref(), || fence_gate.judge(view.meta(), &adapter.fences.claims)) {",
+             "SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, |_| Ok(now),\n            adapter.work.as_ref(), || fence_gate.judge(view.meta(), &adapter.fences.claims)) {"),
             (answered,
              "return Ok(Decision::Answer(Receipt { reservation_guard, ..receipt }));",
              "return Err(invalid_record());"),
@@ -18889,6 +18889,19 @@ class ShellTests(unittest.TestCase):
             "if !self.fence_floors.0.is_empty() {", ("if true {",),
         )
 
+    def test_tenure_fences_gate_both_arms_at_the_same_ordered_predecessor(self):
+        for law, original, mutant in (
+            ("a definite fence refusal writes only its receipt before either arm (R84 TH2)",
+             "if let Err(cause) = fences() {", "if let Err(cause) = Ok(()) {"),
+            ("the expected incarnation precedes the submit judge (R84 F2)",
+             "fence_gate.require_incarnation(adapter.fences.expected_incarnation)",
+             "fence_gate.require_incarnation(None)"),
+            ("claims wait for the ordered enrollment of the current open (R84 F5)",
+             "adapter.fences.claims.first().filter(|_| !fence_gate.enrolled)",
+             "adapter.fences.claims.first().filter(|_| false)"),
+        ):
+            self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
+
     def test_multi_recovery_rejects_a_substituted_catalog_or_fold_digest(self):
         shell = "multi-replay"
         top = "head.catalog().top_digest().map_err(|error| refused(&error))? != root_publish.root"
@@ -20140,8 +20153,8 @@ class ShellTests(unittest.TestCase):
             (judged, "} else if assigned >= before {", "} else if false {"),
             (appended, "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::submit::HistoryWindow::bounds),\n            time.0,\n        ) {",
              "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::submit::HistoryWindow::bounds),\n            observed.0,\n        ) {"),
-            (appended, "            return Ok(Resolution::Append(PreparedBatch {",
-             "            return Err(Refusal::OutsideWindow(side.into()));\n            #[allow(unreachable_code)]\n            return Ok(Resolution::Append(PreparedBatch {"),
+            (appended, "            time.0,\n        ) {\n            return Ok(Resolution::Append(PreparedBatch {",
+             "            time.0,\n        ) {\n            return Err(Refusal::OutsideWindow(side.into()));\n            #[allow(unreachable_code)]\n            return Ok(Resolution::Append(PreparedBatch {"),
             ("a selected arm attributes its materialization refusal",
              "if submit.alternative.is_some() { cause.at(branch.into()) } else { cause }", "cause"),
             (recorded, "position), system_time: batch.time() };", "position), system_time: now };"),

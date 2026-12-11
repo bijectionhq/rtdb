@@ -13,6 +13,11 @@
 -- A claim requires enrollment for this writer open, a confirmation in this incarnation, and the exact nonzero value it names.
 -- A raise joins at the greater value and a sealed range dominates every slot of each lineage it contains.
 -- A repeated raise or seal keeps the recorded change position.
+-- A Submit's claims and expected database incarnation enter its retry fingerprint.
+-- Each PublicationPart's claims enter the authenticated part body and apply to both arms of the assembled publication.
+-- A different expected incarnation refuses the request before a retained outcome can answer it.
+-- A fence whose value differs or whose lineage is unconfirmed produces one refused receipt and no branch writes.
+-- An owner without the current open's enrollment confirmation returns a retryable refusal without allocating a receipt.
 -- Transaction subsystem: connection-level begin, buffer, commit, rollback, access mode,
 -- read basis, typed RowEffect and CatalogEffect write resolution, HistoryWindow checks,
 -- generic Guard::{Unchanged, Absent}, keyed retry receipts, and definite apply-status outcomes

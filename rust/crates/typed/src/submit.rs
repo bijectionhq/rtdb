@@ -962,6 +962,9 @@ pub enum Refusal {
     /// An embedded reaction was refused before its rows or receipt were published.
     #[serde(skip)]
     Reaction(Box<rtdb_value::error::Anomaly>),
+    Fence(crate::fence::FenceRefusal),
+    #[serde(skip)]
+    IncarnationChanged,
 }
 
 impl Refusal {

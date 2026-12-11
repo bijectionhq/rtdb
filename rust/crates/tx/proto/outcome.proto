@@ -506,6 +506,7 @@ message AdapterRefusal {
     CapacityExceeded capacity_exceeded = 25;
     Duplicate duplicate = 26;
     GenerationBelowFloor generation_below_floor = 27;
+    FenceRefusal fence = 28;
   }
   optional SubmitSite site = 23;
 }
@@ -1193,6 +1194,7 @@ message PublicationPart {
   optional Alternative alternative = 3;
   optional bytes reader_scope_token = 4;
   bytes standing = 5;
+  repeated FenceClaim fence_claims = 6;
 }
 
 // One edit admitted against the current manifest of a database-local publication.
@@ -1420,6 +1422,38 @@ message AdapterSubmission {
   optional bytes publication_manifest = 3;
   optional bytes publication_intent = 4;
   optional bytes reader_scope_token = 5;
+  FencePremises fences = 6;
+}
+
+message FenceId {
+  optional bytes namespace = 1;
+  optional bytes key = 2;
+}
+
+message FenceClaim {
+  FenceId fence = 1;
+  uint64 value = 2;
+}
+
+message FencePremises {
+  repeated FenceClaim claims = 1;
+  optional bytes expected_incarnation = 2;
+}
+
+message FenceRefusal {
+  message Fenced {
+    oneof current {
+      uint64 at = 1;
+      Empty sealed = 2;
+    }
+    optional uint64 raised_at = 3;
+  }
+  FenceId fence = 1;
+  oneof cause {
+    Fenced fenced = 2;
+    Empty unconfirmed = 3;
+    Empty unenrolled = 4;
+  }
 }
 
 // A transaction's request as its canonical bytes encode it (Pass E): its key first, then its required features
@@ -1584,6 +1618,7 @@ message SubmitFrame {
     Writes writes = 10;
     TimeRefusal refused = 11;
     AdapterRefusal capacity_refused = 14;
+    FenceRefusal fence_refused = 15;
   }
 }
 

@@ -57,6 +57,7 @@ impl SubmitFrame {
             predecessor, position, time, observed, principal: submission.principal, retry_key: submission.submit.retry_key.clone(),
             publication_manifest: submission.publication_manifest,
             fingerprint: super::submission_fingerprint(&submission.submit, submission.publication_manifest, submission.publication_intent)
+                .map(|digest| super::bind_fence_fingerprint(digest, &submission.fences))
                 .map(|digest| submission.visibility.bind_submit_fingerprint(digest))
                 .map_err(|_| invalid_frame())?,
             outcome: BatchOutcome::Writes {
@@ -86,6 +87,7 @@ impl SubmitFrame {
             BatchOutcome::Refused(Refusal::ClockExhausted) => refused(proto::TimeRefusal::ClockExhausted),
             BatchOutcome::Refused(cause) if cause.bound_denial().is_some() =>
                 Outcome::CapacityRefused(crate::transact::adapter_refusal(cause)?),
+            BatchOutcome::Refused(Refusal::Fence(cause)) => Outcome::FenceRefused(crate::family::fences::refusal(*cause)),
             BatchOutcome::Refused(_) => return Err(invalid_frame()),
         };
         Ok(proto::SubmitFrame {
@@ -186,6 +188,7 @@ impl SubmitFrame {
                 }
                 BatchOutcome::Refused(cause)
             }
+            Outcome::FenceRefused(refusal) => BatchOutcome::Refused(Refusal::Fence(crate::family::fences::refusal_of(refusal)?)),
         };
         Ok(Self {
             predecessor,

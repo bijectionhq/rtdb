@@ -1222,6 +1222,21 @@ impl SubmitJudge {
         assign_time: impl FnOnce(Option<i64>) -> Result<Timestamp, Refusal>,
         work: Option<&SubmitWork>,
     ) -> Result<Resolution, Refusal> {
+        Self::judge_at_with_fences(view, visibility, principal, submit, observed, fingerprint, assign_time, work, || Ok(()))
+    }
+
+    /// Judge the common fence claims before either arm's row guards and mutations.
+    pub fn judge_at_with_fences(
+        view: &impl Predecessor,
+        visibility: &DecisionVisibility,
+        principal: Digest,
+        submit: &Submit,
+        observed: Timestamp,
+        fingerprint: impl Fn(&Submit) -> Result<Digest, Refusal>,
+        assign_time: impl FnOnce(Option<i64>) -> Result<Timestamp, Refusal>,
+        work: Option<&SubmitWork>,
+        fences: impl FnOnce() -> Result<(), crate::fence::FenceRefusal>,
+    ) -> Result<Resolution, Refusal> {
         let fingerprint = |submit: &Submit| fingerprint(submit).map(|digest| visibility.bind_submit_fingerprint(digest));
         let head = view.head();
         if submit.database_id != head.cut.log.bytes() {
@@ -1295,6 +1310,14 @@ impl SubmitJudge {
                 retry_key: submit.retry_key.clone(),
                 fingerprint,
                 outcome: BatchOutcome::Refused(Refusal::OutsideWindow(side.into())),
+            }));
+        }
+        if let Err(cause) = fences() {
+            let refusal = Refusal::Fence(cause);
+            return Ok(Resolution::Append(PreparedBatch {
+                predecessor: head, position, time, observed, principal,
+                retry_key: submit.retry_key.clone(), fingerprint,
+                outcome: BatchOutcome::Refused(refusal),
             }));
         }
         // Every row the batch's guards, adds, condition and writes read is judged live or expired at its own time.

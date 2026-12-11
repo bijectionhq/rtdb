@@ -50,7 +50,7 @@ impl StoredReceipt {
         let publication_intent = if tx.metadata.staging().is_some() {
             tx.canonical_request().ok_or_else(invalid_record)?.decode()?.adapter
                 .ok_or_else(invalid_record)?.publication_intent
-        } else if tx.kept_owner.is_some() || tx.is_recorded_total_bound_refusal() {
+        } else if tx.kept_owner.is_some() || tx.is_recorded_total_bound_refusal() || tx.is_recorded_fence_refusal() {
             // The share of a publication settled across the owners of a database of shards (SHARD-v2 R37) writes its receipt at
             // the anchor's owner, which may hold no part: the intent is the request's, whatever this owner settles.
             match tx.canonical_request() {

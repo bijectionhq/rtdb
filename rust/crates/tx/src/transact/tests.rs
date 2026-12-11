@@ -169,6 +169,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
         requires: Vec::new(),
         adapter: Some(AdapterSubmission { principal: [6; 32], visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
+            fences: FencePremises::default(), fence_gate: None,
             work: None,
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
             owner_settlements: None, staged_unchanged: Default::default(),
@@ -1470,4 +1471,38 @@ fn a_restored_or_succeeded_reservation_refusal_names_its_marker_or_successor() {
     assert_eq!(succeeded.context.get("database").and_then(|database| database.as_str()), Some("02".repeat(16).as_str()), "it names the successor");
     assert_eq!(succeeded.context.get("cap-position").and_then(|cut| cut.as_u64()), Some(7), "and the cut");
     assert_eq!(succeeded.context.get("predecessor").and_then(|database| database.as_str()), Some("01".repeat(16).as_str()));
+}
+
+#[test]
+fn fence_premises_round_trip_and_bind_the_retry_and_the_publication_part() {
+    use std::num::NonZeroU64;
+    use rtdb_typed::fence::{FenceClaim, FenceId, FenceIncarnation, FenceKey, FenceLineage, FenceNamespace};
+    use rtdb_value::coord::{DatabaseId, Version};
+    use crate::publication::{Part, publish_intent};
+
+    let claim = FenceClaim {
+        fence: FenceId { namespace: FenceNamespace([5; 32]),
+            key: FenceKey { lineage: FenceLineage::first(DatabaseId([6; 16])), slot: 9 } },
+        value: NonZeroU64::new(4).unwrap(),
+    };
+    let empty = Part::new(Vec::new(), Vec::new(), None).unwrap();
+    let claimed = empty.clone().with_fence_claims(vec![claim]);
+    assert_ne!(publish_intent([1; 32], Some(&empty), None), publish_intent([1; 32], Some(&claimed), None));
+    let part = Part::decode(&claimed.encode()).unwrap();
+    let fences = FencePremises { claims: part.fence_claims().to_vec(), expected_incarnation: Some(FenceIncarnation {
+        database: DatabaseId([6; 16]), marker: Version(10),
+    }) };
+    let request = request_value(vec![4; 16]).with_fence_premises(fences.clone()).unwrap();
+    let decoded = request.canonical_request().unwrap().decode().unwrap();
+    assert_eq!(decoded.fence_premises(), Some(&fences));
+    let retry = |fences: &FencePremises| crate::adapter::bind_fence_fingerprint([7; 32], fences);
+    assert_eq!(retry(&FencePremises::default()), [7; 32]);
+    assert_ne!(retry(&fences), retry(&FencePremises { expected_incarnation: None, ..fences.clone() }));
+    let other = FencePremises { claims: vec![FenceClaim { value: NonZeroU64::new(5).unwrap(), ..claim }], ..fences.clone() };
+    assert_ne!(retry(&fences), retry(&other));
+
+    let head = rtdb_fold_persisted::history::DbHead::genesis([6; 16]);
+    let gate = FenceGate::for_predecessor(&head, None, false);
+    assert_eq!(gate.require_incarnation(fences.expected_incarnation), Err(rtdb_typed::submit::Refusal::IncarnationChanged));
+    assert_eq!(gate.require_incarnation(Some(head.fence_incarnation())), Ok(()));
 }

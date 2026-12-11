@@ -1171,6 +1171,7 @@ pub(crate) fn publication_part(part: &crate::publication::Part) -> proto::Public
         }),
         reader_scope_token: part.reader_scope_token().map(|token| token.0.to_vec()),
         standing: if part.standing().sets().is_empty() { Vec::new() } else { part.standing().encode() },
+        fence_claims: part.fence_claims().iter().map(super::fences::claim).collect(),
     }
 }
 
@@ -1192,7 +1193,10 @@ pub(crate) fn publication_part_of(wire: proto::PublicationPart) -> std::result::
     } else {
         rtdb_typed::reservation::Standing::decode(&wire.standing).map_err(|_| PartError::InvalidEncoding)?
     };
-    Ok(Part::fragment(guards, ops, condition, on_false)?.with_reader_scope_token(token).with_standing(standing))
+    let fence_claims = wire.fence_claims.into_iter().map(super::fences::claim_of)
+        .collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?;
+    Ok(Part::fragment(guards, ops, condition, on_false)?.with_reader_scope_token(token).with_standing(standing)
+        .with_fence_claims(fence_claims))
 }
 
 pub(crate) fn branch(branch: Branch) -> i32 {

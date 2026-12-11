@@ -239,8 +239,10 @@ impl StagedPublication {
         let parts = self.parts.values().map(|part| &part.body).chain(tail);
         let submit = publication::join(self.id.database, self.id.key.clone(), within, parts)
             .map_err(PublicationError::InvalidPart)?;
-        Ok(GuardedWrite::publication_admitted(self.id.principal, submit, manifest, tail, visibility)
-            .restrict_to_staged_reader_scope(self.parts.values().map(|part| &part.body)))
+        GuardedWrite::publication_admitted(self.id.principal, submit, manifest, tail, visibility)
+            .restrict_to_staged_reader_scope(self.parts.values().map(|part| &part.body))
+            .with_publication_fence_claims(self.parts.values().map(|part| &part.body).chain(tail))
+            .map_err(|_| PublicationError::InvalidPart(PartError::InvalidEncoding))
     }
 }
 

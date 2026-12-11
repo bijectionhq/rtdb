@@ -20,6 +20,9 @@ Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RT
 `rtdb_typed::fence::FenceRegister` is a passive fold value keyed by namespace, ledger lineage and slot.
 It shares unchanged ledgers with retained heads, joins durable values and receipt floors, and compacts entries covered by half-open seals.
 The tenure claim judge uses the ordered predecessor and requires open-time enrollment, current-incarnation confirmation and exact equality with the claimed nonzero value.
+The ordered request binds fence claims and the expected incarnation in its retry fingerprint.
+Staged part bytes bind their fence claims, which Publish joins into the common premises of its single decision.
+On a placed database the deciding owner supplies the home enrollment gate at the grant predecessor.
 The embedded database is a Passive Object that owns its current state, receipts, retained history, fork and restore state and family erase ledger.
 Its submit methods complete on the caller's task and use the caller's supplied time.
 

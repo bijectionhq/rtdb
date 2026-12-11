@@ -1504,3 +1504,29 @@ fn a_sweep_cancels_deadlines_of_removed_rows_and_keeps_re_extended_rows_deadline
     let Resolution::Append(batch) = sweep(&view, page).unwrap() else { panic!("applied sweep") };
     assert_eq!(cancelled(batch.into_outcome()), vec![(0, row_key(b"home", b"gone"), "owner".to_owned(), 1)]);
 }
+
+#[test]
+fn a_fence_refusal_records_before_either_arm_and_replays_its_current_value() {
+    use rtdb_typed::fence::{FenceId, FenceKey, FenceLineage, FenceNamespace, FenceRefusal, FenceState, FenceValue};
+    use rtdb_value::coord::DatabaseId;
+
+    let fence = FenceId {
+        namespace: FenceNamespace(PRINCIPAL),
+        key: FenceKey { lineage: FenceLineage::first(DatabaseId([4; 16])), slot: 2 },
+    };
+    let cause = FenceRefusal::Fenced { fence, current: Some(FenceState {
+        fence, value: FenceValue::Sealed, raised_at: Version(4),
+    }) };
+    let request = submit(Vec::new());
+    let decide = |cause| SubmitJudge::judge_at_with_fences(
+        &View::default(), &DecisionVisibility::unrestricted(), PRINCIPAL, &request,
+        Timestamp(105), super::fingerprint, |_| Ok(Timestamp(105)), None, || Err(cause),
+    );
+    let Resolution::Append(batch) = decide(cause).unwrap() else { panic!("a definite refusal must be recorded") };
+    let frame = SubmitFrame::from_batch(batch).encode().unwrap();
+    let opened = SubmitFrame::decode(&frame).unwrap();
+    let expected = Refusal::Fence(cause);
+    assert!(matches!(opened.outcome(), BatchOutcome::Refused(cause) if *cause == expected));
+    assert_eq!(opened.evidence([9; 32]), rtdb_typed::submit::Evidence::Refused(expected));
+    assert!(matches!(decide(FenceRefusal::FencesUnenrolled { fence }), Ok(Resolution::Append(_))));
+}

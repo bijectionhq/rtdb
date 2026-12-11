@@ -9,6 +9,7 @@ use rtdb_value::{
     coord::{DatabaseId, Version},
     hash::Digest,
 };
+use serde::{Deserialize, Serialize};
 
 /// Identifies the database incarnation even when a name has moved to a different history line.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -36,7 +37,7 @@ impl FenceIncarnation {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct FenceNamespace(pub Digest);
 
 impl FenceNamespace {
@@ -46,7 +47,7 @@ impl FenceNamespace {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct FenceLineage {
     pub ledger: DatabaseId,
     pub marker: u64,
@@ -96,7 +97,7 @@ impl FenceLineage {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct FenceKey {
     pub lineage: FenceLineage,
     pub slot: u32,
@@ -119,13 +120,13 @@ impl FenceKey {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct FenceId {
     pub namespace: FenceNamespace,
     pub key: FenceKey,
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub enum FenceValue {
     At(NonZeroU64),
     Sealed,
@@ -143,7 +144,7 @@ pub struct FenceClaim {
     pub value: NonZeroU64,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct FenceState {
     pub fence: FenceId,
     pub value: FenceValue,
@@ -238,7 +239,7 @@ impl FenceMutation {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum FenceRefusal {
     FencesUnenrolled {
         fence: FenceId,
@@ -250,6 +251,34 @@ pub enum FenceRefusal {
         fence: FenceId,
         current: Option<FenceState>,
     },
+}
+
+impl FenceRefusal {
+    pub fn fence(self) -> FenceId {
+        match self {
+            Self::FencesUnenrolled { fence }
+            | Self::FencesUnconfirmed { fence }
+            | Self::Fenced { fence, .. } => fence,
+        }
+    }
+
+    pub fn anomaly(self) -> rtdb_value::error::Anomaly {
+        let (code, message) = match self {
+            Self::FencesUnenrolled { .. } => (
+                crate::errors::FENCES_UNENROLLED,
+                "Fence enrollment has not been installed",
+            ),
+            Self::FencesUnconfirmed { .. } => (
+                crate::errors::FENCES_UNCONFIRMED,
+                "The fence lineage is unconfirmed in this incarnation",
+            ),
+            Self::Fenced { .. } => (
+                crate::errors::FENCED,
+                "The current fence does not equal the claimed value",
+            ),
+        };
+        rtdb_value::error::Anomaly::from_code(code, message)
+    }
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

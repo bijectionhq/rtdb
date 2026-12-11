@@ -29,6 +29,8 @@ pub use adapter_resolve::{
 };
 pub use rtdb_index::footprint::Use;
 mod candidate;
+mod fences;
+pub use fences::{FenceGate, FencePremises};
 mod outcome;
 pub(crate) use outcome::{adapter_refusal, adapter_refusal_of};
 mod unique_claims;
@@ -81,6 +83,9 @@ pub struct Window {
 pub struct AdapterSubmission {
     pub principal: [u8; 32],
     pub submit: rtdb_typed::submit::Submit,
+    pub(crate) fences: FencePremises,
+    /// Ordered enrollment evidence supplied by an owner of a placed database.
+    pub(crate) fence_gate: Option<FenceGate>,
     pub(crate) work: Option<rtdb_typed::submit::SubmitWork>,
     /// The exact ordered parts of a publication, when it is this submission's source.
     pub(crate) publication_manifest: Option<[u8; 32]>,
@@ -335,6 +340,25 @@ pub async fn open_adapter_answer(
 }
 
 impl GuardedWrite {
+    pub fn with_fence_premises(mut self, fences: FencePremises) -> Result<Self> {
+        self.adapter.as_mut().ok_or_else(invalid_record)?.fences = fences;
+        Ok(self)
+    }
+
+    pub fn with_fence_gate(mut self, gate: FenceGate) -> Result<Self> {
+        self.adapter.as_mut().ok_or_else(invalid_record)?.fence_gate = Some(gate);
+        Ok(self)
+    }
+
+    pub fn fence_premises(&self) -> Option<&FencePremises> {
+        self.adapter.as_ref().map(|adapter| &adapter.fences)
+    }
+
+    pub fn with_publication_fence_claims<'a>(mut self, parts: impl IntoIterator<Item = &'a crate::publication::Part>) -> Result<Self> {
+        let adapter = self.adapter.as_mut().filter(|adapter| adapter.publication_manifest.is_some()).ok_or_else(invalid_record)?;
+        adapter.fences.claims = parts.into_iter().flat_map(|part| part.fence_claims().iter().copied()).collect();
+        Ok(self)
+    }
     /// The reader-scope token the caller was admitted under (SHARD-v2 R64), `None` for the least clearance.
     pub fn reader_scope_token(&self) -> Option<rtdb_value::labels::ReaderScopeToken> {
         self.adapter.as_ref().and_then(|adapter| adapter.visibility.reader_scope_token())
@@ -472,6 +496,7 @@ impl GuardedWrite {
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
                 principal, submit, work: None, publication_manifest, publication_intent, publication_settlement: None,
+                fences: FencePremises::default(), fence_gate: None,
                 publication_live_until: None, owner_settlements: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
                 witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None,
@@ -1148,6 +1173,12 @@ impl ResolvedTransact {
     /// The denial is a terminal typed receipt and needs its owner's receipt share even when it has no row effects.
     pub fn is_recorded_total_bound_refusal(&self) -> bool {
         recorded_total_bound_refusal(&self.receipt)
+    }
+
+    /// A definitive fence claim refusal needs a receipt share at its anchor.
+    pub fn is_recorded_fence_refusal(&self) -> bool {
+        use rtdb_typed::submit::{Evidence, Refusal};
+        matches!(&self.receipt.adapter, Some(Evidence::Refused(Refusal::Fence(_))))
     }
 
     /// The place its receipt row is anchored at: the one its request named, else `Home`.

@@ -270,6 +270,7 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
             })
         }
         Refusal::Erased { mutation, ref unit } => Kind::Erased(proto::adapter_refusal::Erased { mutation: Some(mutation as u64), unit: Some(unit.clone()) }),
+        Refusal::Fence(cause) => Kind::Fence(family::fences::refusal(cause)),
         Refusal::Duplicate { table: ref name, ref index } => Kind::Duplicate(proto::adapter_refusal::Duplicate {
             table: Some(table(name)), index: Some(index.clone()),
         }),
@@ -288,7 +289,7 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
             }),
         ),
         Refusal::HistoryRegressed { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness | Refusal::ErasedAggregateField
-        | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::ConstraintAboveWriter | Refusal::Reaction(_) => {
+        | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::ConstraintAboveWriter | Refusal::Reaction(_) | Refusal::IncarnationChanged => {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admission refusal is answered without a record"));
         }
         Refusal::At { .. } => return Err(family::invalid("A refusal has more than one submission site")),
@@ -352,6 +353,7 @@ pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refus
         Kind::KeyConflict(_) => Refusal::KeyConflict,
         Kind::KeyExpired(_) => Refusal::KeyExpired,
         Kind::InvalidKey(_) => Refusal::InvalidKey,
+        Kind::Fence(cause) => Refusal::Fence(family::fences::refusal_of(cause)?),
         Kind::EvidenceUnavailable(_) => Refusal::EvidenceUnavailable,
         Kind::Duplicate(duplicate) => Refusal::Duplicate {
             table: table_name_of(duplicate.table)?,
