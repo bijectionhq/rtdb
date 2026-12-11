@@ -65,7 +65,7 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "a single-log Publish is decided under its turn, as a submission is (SHARD-v2 R40)": "\\.open_adapter_witnesses\\(self\\.options\\.database, self\\.tokens\\.as_ref\\(\\), self\\.buffers\\.object_store\\(\\)\\)\\.await\\s*\\.with_turn\\(turn\\);",
+        "a single-log Publish is decided under its turn, as a submission is (SHARD-v2 R40)": "\\.open_adapter_witnesses\\(self\\.options\\.database, self\\.tokens\\.as_ref\\(\\), &holds\\)\\.await\\s*\\.with_turn\\(turn\\);",
         "a sharded Publish hands the shard runtime its turn (SHARD-v2 R40)": "PublicationOp::Publish \\{ id: id\\.clone\\(\\), manifest, tail: tail\\.cloned\\(\\), within, visibility, expiry, turn \\}"
       }
     },

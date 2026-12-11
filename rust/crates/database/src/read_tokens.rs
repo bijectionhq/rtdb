@@ -1,6 +1,6 @@
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::WitnessSelection;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use {
     rtdb_keys::{claims::{Claim, ClaimEvidence}, tokens::TokenKeyRing},
@@ -13,12 +13,16 @@ use rtdb_unit_store::{crypt::tokens::{self, TokenIssuer}, held_answers::HeldAnsw
 use rtdb_value::{coord::{Cut as Basis, PageToken}, error::Result, labels::{LabelScope, ReaderScope}, timestamp::Timestamp};
 use uuid::Uuid;
 
+mod custody;
+pub(crate) use custody::AnswerOwners;
+use custody::AnswerCustody;
+
 /// A database's paging and claim evidence, bound to its [`TokenKeyRing`] port.
 #[derive(Clone)]
 pub struct ReadTokens {
     database_id: Uuid,
     keys: Arc<dyn TokenKeyRing>,
-    answers: HeldAnswers,
+    answers: AnswerCustody,
 }
 
 struct ReservationConflictToken;
@@ -34,7 +38,13 @@ impl TokenPayload for ReservationConflictToken {
 
 impl ReadTokens {
     pub fn new(database_id: Uuid, keys: Arc<dyn TokenKeyRing>, store: Arc<UnitStore>) -> Self {
-        Self { database_id, keys, answers: HeldAnswers::new(store, database_id) }
+        Self { database_id, keys, answers: AnswerCustody { home: HeldAnswers::new(store, database_id), writer: Weak::new() } }
+    }
+
+    pub(crate) fn with_writer(mut self, writer: &Arc<rtdb_writer::WriterHandle>) -> Self {
+        self.answers.writer = Arc::downgrade(writer);
+        writer.bind_answer_holds(Arc::new(self.answers.clone()));
+        self
     }
 
     pub async fn seal_claim(&self, evidence: &ClaimEvidence) -> Result<Claim> {
@@ -66,14 +76,18 @@ impl ReadTokens {
     }
 
     pub async fn seal_answer(&self, evidence: &RecordedAnswer) -> Result<AnswerObservation> {
+        self.seal_answer_at(evidence, None).await
+    }
+
+    pub(crate) async fn seal_answer_at(&self, evidence: &RecordedAnswer, owners: Option<&AnswerOwners>) -> Result<AnswerObservation> {
         if evidence.witness().cut().basis.database_id() != *self.database_id.as_bytes() {
             return Err(AnswerReadToken::invalid());
         }
         let (handle, body, recipe) = evidence.hold()?;
         let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
-        let sealed = issuer.seal_read_token::<AnswerReadToken>(&handle.to_bytes())?;
         let recipe = issuer.seal_read_token::<AnswerRecipeToken>(&recipe)?;
-        self.answers.put(handle, body).await?;
+        let handle = self.answers.hold(handle, body, owners).await?;
+        let sealed = issuer.seal_read_token::<AnswerReadToken>(&handle.to_bytes())?;
         issuer.check_readable().await?;
         Ok(AnswerObservation { sealed, recipe })
     }

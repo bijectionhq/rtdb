@@ -37,7 +37,6 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 
 use rtdb_fold_persisted::exact_mirror::ExactQuorumMirror;
-use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::error::{Anomaly, Kind, RouteRefusal, Result};
 use rtdb_writer::{Role, WriterHandle};
@@ -74,7 +73,7 @@ pub struct DatabaseHandle {
     database_id: [u8; 16],
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
     wall: Arc<dyn rtdb_effects::WallClock>,
-    tokens: Arc<dyn TokenKeyRing>,
+    tokens: self::read_tokens::ReadTokens,
     features: &'static [&'static str],
     buffers: Arc<BufferPool>,
     exact_mirror: ExactQuorumMirror,
@@ -156,9 +155,11 @@ impl DatabaseHandle {
         let database_id = writes.database_id();
         let monotonic = writes.monotonic();
         let wall = writes.wall();
-        let tokens = writes.token_keys();
         let features = writes.write_features();
         let buffers = writes.buffers();
+        let tokens = self::read_tokens::ReadTokens::new(
+            Uuid::from_bytes(database_id), writes.token_keys(), Arc::clone(buffers.object_store()),
+        ).with_writer(&writes);
         let exact_mirror = writes.exact_mirror();
         Self {
             writes, database_id, tokens, features, buffers, monotonic, wall, exact_mirror, reader, follower,
@@ -174,9 +175,7 @@ impl DatabaseHandle {
 
     pub(crate) fn buffers(&self) -> Arc<BufferPool> { Arc::clone(&self.buffers) }
     pub fn read_tokens(&self) -> self::read_tokens::ReadTokens {
-        self::read_tokens::ReadTokens::new(
-            Uuid::from_bytes(self.database_id), Arc::clone(&self.tokens), Arc::clone(self.buffers.object_store()),
-        )
+        self.tokens.clone()
     }
     pub fn write_features(&self) -> &'static [&'static str] { self.features }
     pub fn status(&self) -> AttachmentHealth {

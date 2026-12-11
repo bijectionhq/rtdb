@@ -145,7 +145,10 @@ The client echoes `Answer.answer_recipe` in `Guard.answer_recipe` with the handl
 The recipe carries the residual, shape, cursor and staged operands under its own token purpose.
 Place selectors and registry intervals are represented once in held evidence.
 Ordered redemption authenticates the handle and recipe and checks the held cut before accepting the guard.
-A missing or retired record is refused as `InvalidReadWitness`.
+For a placed read, home holds a manifest that binds every participating owner's extent at the captured cut.
+Each extent is stored in its owner's database and the manifest binds the erase certificate of the heads that answered the read.
+Both ordinary guards and failed-guard conflict evidence open the same authenticated handle through database custody.
+A missing extent, a retired cut or a superseded erase certificate is refused as `InvalidReadWitness`.
 The single-log floor and restore retire expired records, and the R53 family purge retires held records before recording settlement.
 Live subscription summary inputs may contain grouped values and are kept on the live witness path.
 The adapter advertises the handle as `typed.held-answer`.

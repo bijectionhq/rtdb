@@ -47,7 +47,7 @@
     {
       "paths": ["rust/crates/adapter-server/src/data/adapter.rs"],
       "require": {
-        "placed and local answers both seal the combined observation at the captured cut": "(?s)let mut page = typed_read_page\\(cut, &read, evidence, &witnesses, &tokens\\)\\.await\\?;\\s*if speculative\\.is_none\\(\\) \\{\\s*for \\(\\(query, answer\\), wire\\) in answer_queries\\.into_iter\\(\\)\\.zip\\(&read\\.answers\\)\\.zip\\(&mut page\\.answers\\).*?RecordedAnswer::capture\\(read\\.cut, read\\.incarnation, &scope, read\\.erasure_fingerprint, &query, answer\\).*?let observation = tokens\\.seal_answer\\(&recorded\\)\\.await.*?wire\\.recorded_answer = observation\\.sealed\\.into\\(\\);\\s*wire\\.answer_recipe = observation\\.recipe\\.into\\(\\);"
+        "placed and local answers both seal the combined observation at the captured cut": "(?s)let mut page = typed_read_page\\(cut, &read, evidence, &witnesses, &tokens\\)\\.await\\?;\\s*if speculative\\.is_none\\(\\) \\{\\s*for \\(\\(query, answer\\), wire\\) in answer_queries\\.into_iter\\(\\)\\.zip\\(&read\\.answers\\)\\.zip\\(&mut page\\.answers\\).*?RecordedAnswer::capture\\(read\\.cut, read\\.incarnation, &scope, read\\.erasure_fingerprint, &query, answer\\).*?let observation = read\\.hold_answer\\(&tokens, &recorded\\)\\.await.*?wire\\.recorded_answer = observation\\.sealed\\.into\\(\\);\\s*wire\\.answer_recipe = observation\\.recipe\\.into\\(\\);"
       }
     },
     {
@@ -73,7 +73,7 @@
     {
       "paths": ["rust/crates/database/src/read_tokens.rs"],
       "require": {
-        "the database publishes the held ranges and seals only their authenticated address": "(?s)let \\(handle, body, recipe\\) = evidence\\.hold\\(\\)\\?;.*?issuer\\.seal_read_token::<AnswerReadToken>\\(&handle\\.to_bytes\\(\\)\\)\\?;.*?issuer\\.seal_read_token::<AnswerRecipeToken>\\(&recipe\\)\\?;.*?self\\.answers\\.put\\(handle, body\\)\\.await\\?;\\s*issuer\\.check_readable\\(\\)\\.await\\?;"
+        "the database publishes the held ranges and seals only their authenticated address": "(?s)let \\(handle, body, recipe\\) = evidence\\.hold\\(\\)\\?;.*?issuer\\.seal_read_token::<AnswerRecipeToken>\\(&recipe\\)\\?;\\s*let handle = self\\.answers\\.hold\\(handle, body, owners\\)\\.await\\?;\\s*let sealed = issuer\\.seal_read_token::<AnswerReadToken>\\(&handle\\.to_bytes\\(\\)\\)\\?;\\s*issuer\\.check_readable\\(\\)\\.await\\?;"
       }
     },
     {
@@ -81,6 +81,13 @@
       "require": {
         "an absent held address lapses as an invalid read witness": "Err\\(Error::MissingObject\\(_\\)\\) => return Err\\(AnswerReadToken::invalid\\(\\)\\)",
         "history collection preserves only held addresses in retained cuts": "self\\.retire\\(\\|position\\| position < floor\\)\\.await"
+      }
+    },
+    {
+      "paths": ["rust/crates/database/src/read_tokens/custody.rs"],
+      "require": {
+        "placed issuance holds the captured owner set and its erase certificate before returning the address": "(?s)let pin = placed\\.reads\\.pin_cut\\(&owners\\.owners, at\\)\\.await\\.map_err\\(retired_as_invalid\\)\\?;.*?erase_certificate\\(pin\\.parts\\(\\)\\.map\\(\\|part\\| \\(part\\.shard\\(\\), part\\.head\\(\\)\\)\\)\\) != owners\\.certificate.*?let handle = placed\\.custody\\.hold\\(handle\\.position, owners\\.certificate, parts\\)\\.await\\?;\\s*pin\\.require_held\\(\\)\\.map_err\\(retired_as_invalid\\)\\?;",
+        "placed redemption uses the authoritative floor and the current certificate of each named owner": "(?s)let set = HeldSet::decode\\(handle, &body\\)\\?;.*?let owners = set\\.owners\\(\\)\\.collect\\(\\);\\s*let certificate = placed\\.certificate_at\\(at, &owners\\)\\.await\\?;\\s*let parts = placed\\.custody\\.redeem\\(handle, certificate\\)\\.await\\?;\\s*if placed\\.certificate_at\\(at, &owners\\)\\.await\\? != certificate.*?self\\.reads\\.require_not_retired\\(at\\)\\.map_err\\(retired_as_invalid\\)\\?;\\s*let fresh = self\\.reads\\.fresh\\(owners, Some\\(at\\)\\)\\.await\\.map_err\\(retired_as_invalid\\)\\?;.*?Ok\\(erase_certificate\\(fresh\\.heads\\.iter\\(\\)\\.map\\(\\|part\\| \\(part\\.shard, &part\\.head\\)\\)\\)\\)"
       }
     },
     {
@@ -98,7 +105,7 @@
     {
       "paths": ["rust/crates/tx/src/transact.rs"],
       "require": {
-        "the recorder authenticates the answer-purpose seal before decoding evidence": "(?s)open_read_token::<AnswerReadToken>\\(database, keys, sealed\\)\\.await\\?;\\s*let handle = AnswerHandle::from_bytes\\(&address\\)\\?;\\s*let recipe = .*?open_read_token::<AnswerRecipeToken>\\(database, keys, recipe\\)\\.await\\?;\\s*let held = answers\\.get\\(handle\\)\\.await\\?;\\s*rtdb_typed::recorded_answer::RecordedAnswer::open_held\\(handle, &held, &recipe\\)"
+        "the recorder authenticates the answer-purpose seal before decoding evidence": "(?s)open_read_token::<AnswerReadToken>\\(database, keys, sealed\\)\\.await\\?;\\s*let handle = AnswerHandle::from_bytes\\(&address\\)\\?;\\s*let recipe = .*?open_read_token::<AnswerRecipeToken>\\(database, keys, recipe\\)\\.await\\?;\\s*let held = answers\\.redeem\\(handle\\)\\.await\\?;\\s*let body_handle = AnswerHandle::from_body\\(handle\\.position, &held\\);\\s*rtdb_typed::recorded_answer::RecordedAnswer::open_held\\(body_handle, &held, &recipe\\)"
       }
     },
     {

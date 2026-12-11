@@ -187,6 +187,10 @@ entity TypedRead {
     -- The caller echoes the separately authenticated replay recipe, whose digest the held record binds.
     -- Membership replay reads the held registry ranges under their original valid window and effective authority.
     -- The held record stores no query operands, grouped values, row images or key material.
+    -- Across owners, home holds the authenticated manifest and each pinned owner holds an extent of the dependency record at the same cut.
+    -- The manifest binds the erase certificate computed from the owner heads that answered the read.
+    -- Redemption requires every named extent under the current certificate and the authoritative floor.
+    -- A missing extent or a superseded erase certificate refuses the entire handle as InvalidReadWitness.
     -- The guard refuses a lapsed handle as InvalidReadWitness and preserves answer equality after re-evaluation.
     -- Collection releases held records below the authoritative floor.
     -- A restore retires prior-incarnation records and a family erase retires held records under its purge work.

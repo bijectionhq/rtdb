@@ -418,8 +418,9 @@ impl WriterCore {
         }
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let current = self.state().transactions.head();
+        let holds = rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), self.options.database);
         let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot()).await?
-            .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), self.buffers.object_store()).await
+            .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds).await
             .with_turn(turn);
         pages.finish().await?;
         let resolved = self.apply_serial_transaction(&request, order, None).await?;
@@ -659,6 +660,7 @@ pub struct WriterHandle {
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
     wall: Arc<dyn rtdb_effects::WallClock>,
     tokens: Arc<dyn TokenKeyRing>,
+    answer_holds: std::sync::OnceLock<Arc<dyn rtdb_tx::transact::AnswerHolds>>,
     write_features: &'static [&'static str],
     buffers: Arc<rtdb_unit_store::cache::BufferPool>,
     exact_mirror: Arc<std::sync::RwLock<Option<rtdb_fold_persisted::exact_mirror::VerifiedExactState>>>,
@@ -840,8 +842,11 @@ impl WriterHandle {
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, speculation: SpeculativeSubmit,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+        let database = Uuid::from_bytes(self.database_id);
+        let local = rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), database);
+        let holds: &dyn rtdb_tx::transact::AnswerHolds = self.answer_holds.get().map_or(&local as &dyn rtdb_tx::transact::AnswerHolds, Arc::as_ref);
         let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn)
-            .open_adapter_witnesses(Uuid::from_bytes(self.database_id), self.tokens.as_ref(), self.buffers.object_store()).await;
+            .open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;
         if request.turn().is_none() {
             let claims = self.verify_claims(&request, None).await;
             return self.order(request, claims, |reply| Origin::Typed { epoch, grant, seal, speculation, reply }).await;
@@ -924,6 +929,7 @@ impl WriterHandle {
             monotonic,
             wall,
             tokens,
+            answer_holds: Default::default(),
             write_features,
             buffers,
             exact_mirror,
@@ -936,6 +942,11 @@ impl WriterHandle {
             restorable_floor,
             sharded,
         }
+    }
+
+    /// Installs the read side that issued this database's answer handles, once per attachment.
+    pub fn bind_answer_holds(&self, holds: Arc<dyn rtdb_tx::transact::AnswerHolds>) {
+        let _ = self.answer_holds.set(holds);
     }
 
     /// Whether the database runs a shard runtime: the flag the shard runtime's handle sets once it started, which keeps a

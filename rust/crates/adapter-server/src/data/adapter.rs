@@ -437,7 +437,7 @@ impl ReadCall {
                         .map_err(|error| refusal_of(&error))?;
                     if let Some(recorded) = recorded {
                         if recorded.requires_local_signed_replay() && !read.local_sections { continue; }
-                        let observation = tokens.seal_answer(&recorded).await.map_err(|error| refusal_of(&error))?;
+                        let observation = read.hold_answer(&tokens, &recorded).await.map_err(|error| refusal_of(&error))?;
                         wire.recorded_answer = observation.sealed.into();
                         wire.answer_recipe = observation.recipe.into();
                     }
@@ -1371,11 +1371,13 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn a_count_answer_from_two_owners_can_guard_a_later_submit() {
+        async fn a_count_answer_from_two_owners_guards_a_submit_until_an_owner_part_lapses() {
             use rtdb_database::DatabaseHandle;
             use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-            use rtdb_shard::WriterShards;
+            use rtdb_index::read_token::{AnswerHandle, AnswerReadToken};
+            use rtdb_shard::{HeldSet, WriterShards};
             use rtdb_typed::{model::{PlaceBy, TableDef, TableName}, submit as typed};
+            use rtdb_unit_store::{crypt::tokens::open_read_token, held_answers::HeldAnswers};
 
             let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
             cell.create(DATABASE).await;
@@ -1431,7 +1433,15 @@ mod tests {
             let mut replies = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
             let page = replies.next().await.unwrap().unwrap();
             let sealed = page.answers[0].recorded_answer.to_vec();
-            assert!(!sealed.is_empty());
+            let address = open_read_token::<AnswerReadToken>(DATABASE, raw.token_keys().as_ref(), &sealed).await.unwrap();
+            let handle = AnswerHandle::from_bytes(&address).unwrap();
+            let at_home = HeldAnswers::new(Arc::clone(cell.store()), DATABASE);
+            let manifest = HeldSet::decode(handle, &at_home.get(handle).await.unwrap()).unwrap();
+            assert_eq!(manifest.owners().collect::<Vec<_>>(), vec![ShardId::HOME, ShardId(1)]);
+            let reads = raw.shard_reads().await.unwrap().unwrap();
+            let owner_database = reads.placement.own_streams().find(|(shard, _)| *shard == ShardId(1)).unwrap().1.database();
+            let at_owner = HeldAnswers::new(Arc::clone(cell.store()), owner_database);
+            assert!(!at_owner.get(manifest.part(ShardId(1)).unwrap()).await.unwrap().is_empty());
             let guard = || Some(typed::Guard::Answer {
                 sealed: sealed.clone(), recipe: page.answers[0].answer_recipe.to_vec(),
             });
@@ -1442,6 +1452,10 @@ mod tests {
             send(5, vec![put(home)], None).await;
             let (stale, _) = send(6, Vec::new(), guard()).await;
             assert_eq!(stale.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 })));
+            at_owner.purge().await.unwrap();
+            assert!(at_home.get(handle).await.is_ok());
+            let (lapsed, _) = send(7, Vec::new(), guard()).await;
+            assert_eq!(lapsed.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness)));
         }
 
         #[tokio::test]

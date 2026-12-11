@@ -14802,7 +14802,7 @@ class ShellTests(unittest.TestCase):
              "self.order(request, claims, |reply| Origin::Typed { epoch, grant, seal, speculation, reply }).await",
              "self.order(request, claims, |reply| Origin::Typed { epoch: 0, grant, seal, speculation, reply }).await"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
-             ".open_adapter_witnesses(Uuid::from_bytes(self.database_id), self.tokens.as_ref(), self.buffers.object_store()).await;",
+             ".open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;",
              ";"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
              "self.input\n            .send(Submission::Write(work))",
@@ -17474,6 +17474,10 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
     def test_held_answer_lifetime_and_authentication(self):
+        self.check_rejected_replacements(
+            "view-cache", "the cell captures the buffer pool of the same residence as the writer",
+            "let buffers = writes.buffers();", ("let buffers = another_residence();",),
+        )
         for law, original, mutants in (
             ("an answer handle from before the admitted erase mask is invalid",
              "if answer.erasure_fingerprint() != view.head.erasure_fingerprint() {", ("if false {",)),
@@ -17482,9 +17486,15 @@ class ShellTests(unittest.TestCase):
             ("the answer token is bounded by the fixed handle and has a distinct replay purpose",
              "const MAX_BYTES: usize = AnswerHandle::WIDTH;", ("const MAX_BYTES: usize = 16 * 1024;",)),
             ("the database publishes the held ranges and seals only their authenticated address",
-             "self.answers.put(handle, body).await?;", ("drop(body);",)),
+             "let handle = self.answers.hold(handle, body, owners).await?;", ("drop(body);",)),
             ("the database publishes the held ranges and seals only their authenticated address",
              "seal_read_token::<AnswerReadToken>(&handle.to_bytes())", ("seal_read_token::<AnswerReadToken>(&body)",)),
+            ("placed issuance holds the captured owner set and its erase certificate before returning the address",
+             "placed.custody.hold(handle.position, owners.certificate, parts).await?", ("handle",)),
+            ("placed redemption uses the authoritative floor and the current certificate of each named owner",
+             "let certificate = placed.certificate_at(at, &owners).await?;", ("let certificate = set.certificate();",)),
+            ("placed redemption uses the authoritative floor and the current certificate of each named owner",
+             "let parts = placed.custody.redeem(handle, certificate).await?;", ("let parts = BTreeMap::new();",)),
             ("an absent held address lapses as an invalid read witness",
              "Err(Error::MissingObject(_)) => return Err(AnswerReadToken::invalid()),", ("Err(Error::MissingObject(_)) => return Ok(bytes::Bytes::new()),",)),
             ("history collection preserves only held addresses in retained cuts",
@@ -17561,6 +17571,8 @@ class ShellTests(unittest.TestCase):
             ("placed and local answers both seal the combined observation at the captured cut",
              "if speculative.is_none() {\n            for ((query, answer), wire)",
              "if true {\n            for ((query, answer), wire)"),
+            ("placed and local answers both seal the combined observation at the captured cut",
+             "read.hold_answer(&tokens, &recorded)", "tokens.seal_answer(&recorded)"),
             ("spatial replay scores admitted rows after applying the staged overlay",
              "probe.row_score(row)", "Some(F64(0.0))"),
             ("spatial observations compare logical positions and scores",

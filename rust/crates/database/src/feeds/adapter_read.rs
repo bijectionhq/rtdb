@@ -62,6 +62,15 @@ pub struct AdapterRows {
     pub memory: Arc<ReadBudget>,
     pub(crate) _ranked_pins: Vec<RankedPin>,
     _placed_pin: Option<PinnedCut>,
+    answer_owners: Option<crate::read_tokens::AnswerOwners>,
+}
+
+impl AdapterRows {
+    pub async fn hold_answer(
+        &self, tokens: &crate::read_tokens::ReadTokens, answer: &rtdb_typed::recorded_answer::RecordedAnswer,
+    ) -> Result<rtdb_typed::recorded_answer::AnswerObservation> {
+        tokens.seal_answer_at(answer, self.answer_owners.as_ref()).await
+    }
 }
 
 /// Answers `queries` at the head, or at the applied position `at` within the history window.
@@ -158,12 +167,18 @@ pub(crate) async fn read_typed_at(
         (Some(placed), Some((reads, _))) => reads.certificate(&placed.pin).await.ok().flatten(),
         _ => None,
     };
+    let answer_owners = if let Some(placed) = &source.placed {
+        Some(crate::read_tokens::AnswerOwners::at(placed.heads.iter().map(|(shard, head)| (*shard, head.fold()))))
+    } else {
+        placed_database.then(|| crate::read_tokens::AnswerOwners::at(std::iter::once((ShardId::HOME, head.fold()))))
+    };
     Ok(AdapterRows {
         erasure_fingerprint,
         cut, incarnation: head.incarnation_at(cut.basis.position()), local_sections: head.shard_placement().is_absent(),
         register, answers: result.answers, frame_digest: None, exact_seal: None, certificate, work: result.work,
         memory: Arc::new(admission), _ranked_pins: source.ranked_pins,
         _placed_pin: source.placed.map(|placed| placed.pin),
+        answer_owners,
     })
 }
 

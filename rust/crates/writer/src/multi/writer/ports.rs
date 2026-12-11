@@ -53,6 +53,10 @@ pub(super) enum WriterControl {
     TxStatusScoped { key: Vec<u8>, labels: LabelScope, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
     AppliedHead(Reply<HeadState>),
     PinRead { at: Version, reply: Reply<(super::super::read_pins::ReadPin, HeadState)> },
+    AnswerCustody {
+        capture: Box<dyn FnOnce(&super::super::WriterCore) -> Result<Box<dyn std::any::Any + Send>> + Send>,
+        reply: Reply<Box<dyn std::any::Any + Send>>,
+    },
     ReplayedHead(Reply<HeadState>),
     AssignFollower { owner: Arc<()>, reply: Reply<super::super::FollowerSeed> },
     EraseInflight {
@@ -260,6 +264,10 @@ impl WriterControl {
             }
             Self::PinRead { at, reply } => {
                 let result = db.pin_read(at);
+                finish(db, status, reply, result);
+            }
+            Self::AnswerCustody { capture, reply } => {
+                let result = capture(db);
                 finish(db, status, reply, result);
             }
             Self::AppliedHead(reply) => {
@@ -753,6 +761,18 @@ impl WriterHandle {
     /// ([`WriterCore::pin_read`](super::super::WriterCore::pin_read)).
     pub async fn pin_read(&self, at: Version) -> Result<(super::super::read_pins::ReadPin, HeadState)> {
         self.call_control(|reply| WriterControl::PinRead { at, reply }).await
+    }
+
+    /// Captures the read side's answer custody from the seated runtime between its requests.
+    /// The returned value owns its ports and does its I/O on the caller's task.
+    pub async fn capture_answer_custody<T: Send + 'static>(
+        &self, capture: fn(&super::super::WriterCore) -> Result<T>,
+    ) -> Result<T> {
+        let capture = Box::new(move |core: &super::super::WriterCore| {
+            capture(core).map(|custody| Box::new(custody) as Box<dyn std::any::Any + Send>)
+        });
+        let custody = self.call_control(|reply| WriterControl::AnswerCustody { capture, reply }).await?;
+        Ok(*custody.downcast::<T>().expect("the custody capture and its reply use the same type"))
     }
 
     pub async fn applied_head(&self) -> Result<HeadState> {

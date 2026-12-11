@@ -222,17 +222,31 @@ pub const ANCHOR_UNSUPPORTED: &str = "rtdb.place/anchor-unsupported";
 /// names wire type 7, which no protobuf key takes, so no `rtdb.tx.GuardedWrite` encoding begins with it.
 const ANCHOR_CANONICAL: &[u8] = b"\xffrtdb.place.anchor.v1\0";
 
+/// Custody of the authenticated address presented by an answer guard.
+#[async_trait::async_trait]
+pub trait AnswerHolds: Send + Sync {
+    async fn redeem(&self, handle: rtdb_index::read_token::AnswerHandle) -> Result<bytes::Bytes>;
+}
+
+#[async_trait::async_trait]
+impl AnswerHolds for rtdb_unit_store::held_answers::HeldAnswers {
+    async fn redeem(&self, handle: rtdb_index::read_token::AnswerHandle) -> Result<bytes::Bytes> {
+        self.get(handle).await
+    }
+}
+
 /// Authenticate the fixed-width handle before reading its named ranges.
 pub async fn open_adapter_answer(
     database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
-    answers: &rtdb_unit_store::held_answers::HeldAnswers, sealed: &[u8], recipe: &[u8],
+    answers: &dyn AnswerHolds, sealed: &[u8], recipe: &[u8],
 ) -> Result<rtdb_typed::recorded_answer::RecordedAnswer> {
     use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken};
     let address = rtdb_unit_store::crypt::tokens::open_read_token::<AnswerReadToken>(database, keys, sealed).await?;
     let handle = AnswerHandle::from_bytes(&address)?;
     let recipe = rtdb_unit_store::crypt::tokens::open_read_token::<AnswerRecipeToken>(database, keys, recipe).await?;
-    let held = answers.get(handle).await?;
-    rtdb_typed::recorded_answer::RecordedAnswer::open_held(handle, &held, &recipe)
+    let held = answers.redeem(handle).await?;
+    let body_handle = AnswerHandle::from_body(handle.position, &held);
+    rtdb_typed::recorded_answer::RecordedAnswer::open_held(body_handle, &held, &recipe)
 }
 
 impl GuardedWrite {
@@ -380,9 +394,8 @@ impl GuardedWrite {
 
     pub async fn open_adapter_witnesses(
         mut self, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
-        objects: &std::sync::Arc<rtdb_unit_store::unit_store::UnitStore>,
+        answers: &dyn AnswerHolds,
     ) -> Self {
-        let answers = rtdb_unit_store::held_answers::HeldAnswers::new(std::sync::Arc::clone(objects), database);
         if let Some(adapter) = &mut self.adapter {
             for guard in adapter.submit.all_guards() {
                 use rtdb_typed::submit::Guard;
@@ -395,7 +408,7 @@ impl GuardedWrite {
                     Guard::Answer { sealed, recipe } => {
                         let key = (sealed.clone(), rtdb_typed::recorded_answer::recipe_digest(recipe));
                         if !adapter.answers.contains_key(&key) {
-                            let opened = open_adapter_answer(database, keys, &answers, sealed, recipe).await;
+                            let opened = open_adapter_answer(database, keys, answers, sealed, recipe).await;
                             adapter.answers.insert(key, opened);
                         }
                     }

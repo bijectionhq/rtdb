@@ -365,6 +365,11 @@ impl RecordedAnswer {
         Ok((handle, bytes, recipe))
     }
 
+    /// The body stored directly by a single log, or reassembled from a placed set.
+    pub fn is_held_body(body: &[u8]) -> bool {
+        [HELD_ENCODING, AGGREGATE_PAGE_ENCODING, SIGNED_VECTOR_ENCODING].iter().any(|tag| body.starts_with(tag))
+    }
+
     pub fn open_held(handle: AnswerHandle, body: &[u8], recipe: &[u8]) -> Result<Self> {
         if AnswerHandle::from_body(handle.position, body) != handle || recipe.len() > AnswerRecipeToken::MAX_BYTES {
             return Err(AnswerReadToken::invalid());
