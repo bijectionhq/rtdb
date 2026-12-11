@@ -157,3 +157,5 @@ The hosted receipt authenticates that digest together with member discharges, au
 Coverage from an earlier selector cannot certify a mask until a new audit passes.
 
 The family purge retires held answer dependency records for the issuer, its members and their owner databases before it records settlement.
+The purge retires recognized answers issued under the obsolete held-image attachment premise.
+Recognized evidence that fails decoding or violates its declared current premise aborts the purge before settlement.

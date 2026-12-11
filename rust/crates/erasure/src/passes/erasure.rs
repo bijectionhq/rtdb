@@ -772,7 +772,7 @@ impl Collector {
                             .purge_matching(|body| {
                                 // A placed record is judged whole through its manifest; an unrecognised body is retired.
                                 if !RecordedAnswer::is_recorded_body(body) { return Ok(true); }
-                                let (cut, erasure) = RecordedAnswer::recorded_erasure(body)?;
+                                let Some((cut, erasure)) = RecordedAnswer::recorded_erasure_for_purge(body)? else { return Ok(true); };
                                 let source = source_cuts.bind(rtdb_value::coord::SpaceId::catalog(cut.basis.database))?;
                                 let subjects = source.subjects(&subjects);
                                 Ok(erasure.intersects(

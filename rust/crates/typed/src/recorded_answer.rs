@@ -623,11 +623,26 @@ impl RecordedAnswer {
         let (held, _) = decode_recorded_body(body)?;
         Ok((held.witness.cut(), held.erasure))
     }
+
+    /// A recognized answer with obsolete hold attachments must be retired during purge.
+    pub fn recorded_erasure_for_purge(body: &[u8]) -> Result<Option<(TimedCut, AnswerErasure)>> {
+        if body.starts_with(HELD_ERASURE_PREMISE) {
+            return Self::recorded_erasure(body).map(Some);
+        }
+        let (held, _) = decode_tagged_recorded_body(body)?;
+        if held.reads_held_images() { return Ok(None); }
+        Ok(Some((held.witness.cut(), held.erasure)))
+    }
 }
 
 fn decode_recorded_body(body: &[u8]) -> Result<(RecordedBody, RecordedKind)> {
     let recorded_erasure = body.strip_prefix(HELD_ERASURE_PREMISE);
-    let body = recorded_erasure.unwrap_or(body);
+    let (held, kind) = decode_tagged_recorded_body(recorded_erasure.unwrap_or(body))?;
+    if recorded_erasure.is_some() != held.reads_held_images() { return Err(AnswerReadToken::invalid()); }
+    Ok((held, kind))
+}
+
+fn decode_tagged_recorded_body(body: &[u8]) -> Result<(RecordedBody, RecordedKind)> {
     let (body, kind) = [
         (HELD_ENCODING, RecordedKind::Ordinary),
         (AGGREGATE_PAGE_ENCODING, RecordedKind::AggregatePage),
@@ -636,7 +651,6 @@ fn decode_recorded_body(body: &[u8]) -> Result<(RecordedBody, RecordedKind)> {
     ].into_iter().find_map(|(tag, kind)| body.strip_prefix(tag).map(|body| (body, kind)))
         .ok_or_else(AnswerReadToken::invalid)?;
     let held: RecordedBody = witness_encoding().with_limit(body.len() as u64).deserialize(body).map_err(|_| AnswerReadToken::invalid())?;
-    if recorded_erasure.is_some() != held.reads_held_images() { return Err(AnswerReadToken::invalid()); }
     Ok((held, kind))
 }
 
@@ -723,6 +737,8 @@ mod tests {
         let mut old = HELD_ENCODING.to_vec();
         witness_encoding().serialize_into(&mut old, &answer).unwrap();
         assert!(RecordedAnswer::recorded_erasure(&old).is_err());
+        assert!(RecordedAnswer::is_recorded_body(&old));
+        assert!(RecordedAnswer::recorded_erasure_for_purge(&old).unwrap().is_none());
         let former = [b"rtdb.held-answer.hold-generation\x01".as_slice(), &old].concat();
         assert!(!RecordedAnswer::is_recorded_body(&former));
         assert!(RecordedAnswer::recorded_erasure(&former).is_err());
@@ -731,5 +747,14 @@ mod tests {
         assert!(RecordedAnswer::is_recorded_body(&current));
         let (_, erasure) = RecordedAnswer::recorded_erasure(&current).unwrap();
         assert!(erasure.intersects(|closed| *closed == unit, |_, _| false));
+        assert_eq!(RecordedAnswer::recorded_erasure_for_purge(&current).unwrap(), Some((cut, erasure)));
+    }
+
+    #[test]
+    fn purge_refuses_malformed_recognized_answer_bodies() {
+        for body in [HELD_ENCODING.to_vec(), [HELD_ERASURE_PREMISE, HELD_ENCODING].concat()] {
+            assert!(RecordedAnswer::is_recorded_body(&body));
+            assert!(RecordedAnswer::recorded_erasure_for_purge(&body).is_err());
+        }
     }
 }

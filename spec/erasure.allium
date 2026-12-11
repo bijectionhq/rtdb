@@ -580,5 +580,7 @@ rule NoPrePurgeInheritanceAtManyShards {
 }
 
 -- The family purge retires held answer range records before it records the covered erase as settled.
+-- Recognizable answers issued under the obsolete held-image attachment premise are retired before settlement.
+-- Malformed recognized answer evidence aborts the purge.
 -- The held body or its placed manifest authenticates the answer's source cut.
 -- The purge compares its exact version dependencies only within the prefix shared with the erase issuer.
