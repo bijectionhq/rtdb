@@ -46,6 +46,13 @@ pub trait ShardDatabases: Send + Sync {
     /// shard it was prepared for.
     async fn dispose(&self, database: Uuid) -> Result<()>;
 
+    /// Records, before the `Place` that makes a catalog name them, that the catalog of `referrer`, a shard's own database, or
+    /// home's for `None`, names objects whose collection `owner`, a giver's own database, governs (SHARD-v2 R60 P1 §6): a split's
+    /// receiver lists its giver's files by reference, and a merge composes the giver's files into home's catalog. The owner's
+    /// collection, which runs outside home, keeps what the referrer's current roots reach, and what home's do for a shard's
+    /// database home's root of roots lists, while the reference stands ([`refer_to_giver`]).
+    async fn reference(&self, referrer: Option<Uuid>, owner: Uuid) -> Result<()>;
+
     /// A read-only seat on `database`'s log, as a follower opens one (SHARD-v1 §4): it reads the stream back, and
     /// appends nothing.
     async fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>>;
@@ -580,6 +587,18 @@ impl ShardPort for OwnLogPort {
     }
 }
 
+/// Records that `referrer`'s catalog, a split receiver's own database, or home's for `None`, is about to name the files of
+/// `giver` (SHARD-v2 R60 P1 §6), before the `Place` that makes it so: the reference from the referrer to the giver's own
+/// database. Nothing where the giver's stream lives in home's log: home's own collection reaches every image its root of roots
+/// lists (SHARD-v2 §2), so a reference to home is never consulted, and a database never placed writes none.
+pub(super) async fn refer_to_giver(home: &Home, databases: &dyn ShardDatabases, giver: ShardId, referrer: Option<Uuid>) -> Result<()> {
+    let Some(own) = home.placement().stream_of(giver) else { return Ok(()) };
+    if referrer == Some(own.database()) {
+        return Ok(());
+    }
+    databases.reference(referrer, own.database()).await
+}
+
 /// Home's side of the birth of `shard`'s database, the receiver of a split (SHARD-v1 §9 split step 1, SHARD-v2 §2):
 /// `Prepare`, the database created born empty, a version lease (V7), and `Stream`. Answers its port.
 pub(super) async fn stream_to_own(home: &Arc<Home>, shard: ShardId, databases: Arc<dyn ShardDatabases>, database: Uuid) -> Result<OwnLogPort> {
@@ -749,6 +768,8 @@ pub async fn merge_own_into_home(
         return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A merge moves a shard's own stream into home's"));
     }
     let giver_root = merge_root(home, shard, giver_root.as_ref())?.clone();
+    // Home's catalog composes the giver's files at the `Adopted`: its reference to the giver's database stands first (R60 P1 §6).
+    refer_to_giver(home, databases, shard, None).await?;
     let handoff = give_back(home, &mut giver, home_writer).await?;
     finish_merge_own(home, port, databases, giver, home_writer, giver_root, unpublished, handoff, flush).await
 }
@@ -848,6 +869,8 @@ pub async fn dispose_prepared(home: &Home, databases: &dyn ShardDatabases) -> Re
 #[derive(Default)]
 pub struct MemoryShardDatabases {
     databases: Mutex<BTreeMap<Uuid, Arc<MemoryShardDatabase>>>,
+    /// Each reference between databases recorded, in order: its referrer (`None` for home's database) and its owner.
+    references: Mutex<Vec<(Option<Uuid>, Uuid)>>,
     /// The one memory store every database's held answers lie in, each under its own prefix.
     held: std::sync::OnceLock<Arc<rtdb_unit_store::unit_store::UnitStore>>,
 }
@@ -918,6 +941,12 @@ impl MemoryShardDatabases {
         }
     }
 
+    /// Each reference between databases recorded, in order (SHARD-v2 R60 P1 §6): its referrer, `None` for home's database,
+    /// and the giver's database it names.
+    pub fn references(&self) -> Vec<(Option<Uuid>, Uuid)> {
+        self.references.lock().unwrap_or_else(|error| error.into_inner()).clone()
+    }
+
     /// Whether `database` exists and has not been disposed of.
     pub fn live(&self, database: Uuid) -> bool {
         self.database(database).is_ok_and(|database| !*database.disposed.lock().unwrap_or_else(|error| error.into_inner()))
@@ -963,6 +992,11 @@ impl ShardDatabases for MemoryShardDatabases {
     }
 
     async fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> { MemoryShardDatabases::reader(self, database) }
+
+    async fn reference(&self, referrer: Option<Uuid>, owner: Uuid) -> Result<()> {
+        self.references.lock().unwrap_or_else(|error| error.into_inner()).push((referrer, owner));
+        Ok(())
+    }
 
     /// The successor is born, then the lost database ends as a sealed loss does: its seat is fenced and nothing appends again.
     async fn declare_lost(&self, lost: Uuid, successor: Uuid, _evidence: logkeeper_contract::LossEvidence) -> Result<()> {

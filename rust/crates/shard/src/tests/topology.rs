@@ -121,6 +121,21 @@ async fn a_split_gives_places_to_a_new_shard_which_adopts_the_giver_s_tail_once(
     assert!(served > adopted.through.0, "the receiver serves the moved places");
 }
 
+/// SHARD-v2 R60 P1 §6 (unrun): a split receiver refers to its giver's own database, through home's root of roots; a giver whose
+/// stream lives in home's log, every giver of a database's first split, is referred to by nothing, so N = 1 writes no reference.
+#[tokio::test]
+async fn a_split_receiver_refers_to_a_giver_with_a_database_of_its_own_and_to_no_giver_in_home_s_log() {
+    let database = Database::new();
+    let receiver = uuid::Uuid::from_u128(0x5ec0);
+    crate::own_log::refer_to_giver(&database.home, database.databases.as_ref(), ShardId::HOME, Some(receiver)).await.unwrap();
+    assert!(database.databases.references().is_empty(), "home's files are home's own collection's: no reference to home");
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let _one = database.writer(ShardId(1), 1).await;
+    let _port = own_port(&database, ShardId(1)).await;
+    crate::own_log::refer_to_giver(&database.home, database.databases.as_ref(), ShardId(1), Some(receiver)).await.unwrap();
+    assert_eq!(database.databases.references(), vec![(Some(receiver), shard_database(ShardId(1)))]);
+}
+
 #[tokio::test]
 async fn a_receiver_does_not_adopt_before_the_giver_is_complete_through_the_place() {
     let database = Database::new();
@@ -166,6 +181,8 @@ async fn a_merge_gives_a_shard_s_places_back_and_home_adopts_its_tail_before_it_
     assert!(home.adopted(merged.handoff.place));
     assert_eq!(merged.ended.cut().basis.position(), written);
     assert!(!database.databases.live(shard_database(ShardId(1))), "the merged shard's database is disposed of");
+    assert_eq!(database.databases.references(), vec![(None, shard_database(ShardId(1)))],
+        "home's reference to the giver's database stands before the Place, so the giver's disposal keeps what home composed (R60 P1 §6)");
     let adopted = merged.adopted.unwrap();
     let (_, frame) = database.log.frames().into_iter().find(|(lsn, _)| *lsn == adopted.lsn).unwrap();
     assert_eq!(frame.coordinates.stream, FrameStream::Home, "home appends its Adopted on its own stream");
@@ -1132,6 +1149,7 @@ impl crate::ShardDatabases for JournalDatabases<'_> {
         self.inner.dispose(database).await
     }
     async fn reader(&self, database: uuid::Uuid) -> Result<Arc<dyn HomeLog>> { self.inner.reader(database).await }
+    async fn reference(&self, referrer: Option<uuid::Uuid>, owner: uuid::Uuid) -> Result<()> { self.inner.reference(referrer, owner).await }
 }
 
 /// The carries a giver holds below its root, as its head holds them: the places `moved` and `kept` of `slot_places`.

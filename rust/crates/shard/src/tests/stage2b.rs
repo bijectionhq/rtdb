@@ -198,6 +198,8 @@ impl ShardDatabases for Losing {
     async fn dispose(&self, database: Uuid) -> Result<()> { self.inner.dispose(database).await }
 
     async fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> { MemoryShardDatabases::reader(&self.inner, database) }
+
+    async fn reference(&self, referrer: Option<Uuid>, owner: Uuid) -> Result<()> { self.inner.reference(referrer, owner).await }
 }
 
 #[async_trait::async_trait]

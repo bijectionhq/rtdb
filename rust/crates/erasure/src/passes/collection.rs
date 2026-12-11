@@ -23,7 +23,7 @@ use crate::storage::{DisposalStep, ErasureStorage};
 use rtdb_store::ObjectRead;
 use super::reach::{BirthEdges, CatalogRoot};
 use rtdb_reclaim::{
-    BirthReference, ClaimEvidence, ClaimantKind, Claims, Coverage, KeepReason, MissingEvidence, ReachEvidence,
+    BirthReference, ClaimEvidence, ClaimantKind, Claims, Coverage, DatabaseReference, KeepReason, MissingEvidence, ReachEvidence,
     ReachReaders, RemovalDecision, RootSet,
 };
 use std::{
@@ -403,6 +403,7 @@ impl<'a> Reachability<'a> {
         self.evidence.member_roots.clear();
         self.evidence.incoming_birth.clear();
         self.evidence.outgoing_births.clear();
+        self.evidence.incoming_refs.clear();
         let roots = self.roots.clone();
         self.project_member(db, self.disposed, roots).await
     }
@@ -413,10 +414,15 @@ impl<'a> Reachability<'a> {
         self.evidence.birth_historical_objects.clear();
     }
 
-    /// Projects one member: its birth references both ways and whether it is disposed, then its current roots, which
-    /// mark it projected for the kernel.
+    /// Projects one member: its birth references both ways, the references between databases to it (SHARD-v2 R60 P1 §6) and
+    /// whether it is disposed, then its current roots, which mark it projected for the kernel.
     async fn project_member(&mut self, member: Uuid, disposed: bool, roots: BTreeSet<CatalogRoot>) -> Result<()> {
         let store = self.reclamation.storage.store().as_ref();
+        let references: Vec<DatabaseReference> = lineage::incoming_references(store, member).await?.into_iter()
+            .map(|(reference, _)| DatabaseReference { referrer: reference.referrer, via: reference.via }).collect();
+        if !references.is_empty() {
+            self.evidence.incoming_refs.insert(member, references);
+        }
         if let Some((owner, (at, digest))) = lineage::incoming_birth_catalog(store, member).await? {
             self.evidence.incoming_birth.insert(member, BirthReference { database: owner, root: (owner, at, digest) });
         }
@@ -1222,6 +1228,8 @@ impl Reclamation<'_> {
             return Ok((Collected::default(), DisposalProgress::Remaining { until: self.next_disposal_pass() }));
         }
         collection.delete_root_register(db_id).await?;
+        // A reference between databases that reaches nothing this database governs no longer holds it (SHARD-v2 R60 P1 §6).
+        self.retire_references(db_id).await?;
         let mut family = Reachability::of(self, db_id).await?;
         let mut collected = self.settle_records(&mut family, db_id, collection.retirements(db_id).await?, false).await?;
         if let Some(final_record) = collection.final_retirement(db_id).await? {
@@ -1266,6 +1274,49 @@ impl Reclamation<'_> {
             ancestor = rtdb_unit_store::crypt::lineage::lineage(store, live).await?.parent();
         }
         Ok((collected, progress))
+    }
+
+    /// Everything `owner`'s collection governs (SHARD-v2 R60 P1 §6): what its own current roots reach, every object its pending
+    /// retirement records retire, and every object its final retirement retires. Nothing is judged by object space: a file's
+    /// space is the random allocation of the job that wrote it, never its database.
+    pub(crate) async fn governed_objects(&self, owner: Uuid) -> Result<BTreeSet<ObjectKey>> {
+        let store = self.storage.store().as_ref();
+        let collection = CollectionRecords::new(store);
+        let roots = current_roots(store, owner, collection.is_disposed(owner).await?).await?;
+        let mut governed = BTreeSet::new();
+        self.reach(&roots.iter().map(|(db, through, digest)| db_root(*db, *through, *digest)).collect::<Vec<_>>(), &mut governed).await?;
+        for (_, record) in collection.retirements(owner).await? {
+            governed.extend(record.retired_keys());
+        }
+        if let Some(final_record) = collection.final_retirement(owner).await? {
+            governed.extend(final_record.retired_keys());
+        }
+        Ok(governed)
+    }
+
+    /// Retires each reference to `owner` that no longer holds anything (SHARD-v2 R60 P1 §6): one whose referrer's current roots,
+    /// and those of the root of roots that lists the referrer, reach none of [`Self::governed_objects`] of `owner`. It is deleted
+    /// under the tag it was read with, so a reference a split, merge or birth wrote again since this judgement stands. A pass
+    /// over a database no reference names reads nothing more, which is every database at N = 1.
+    async fn retire_references(&self, owner: Uuid) -> Result<()> {
+        let store = self.storage.store().as_ref();
+        let references = lineage::incoming_references(store, owner).await?;
+        if references.is_empty() {
+            return Ok(());
+        }
+        let collection = CollectionRecords::new(store);
+        let governed = self.governed_objects(owner).await?;
+        for (reference, tag) in references {
+            let mut reached = BTreeSet::new();
+            for reader in reference.readers() {
+                let roots = current_roots(store, reader, collection.is_disposed(reader).await?).await?;
+                self.reach(&roots.iter().map(|(db, through, digest)| db_root(*db, *through, *digest)).collect::<Vec<_>>(), &mut reached).await?;
+            }
+            if reached.is_disjoint(&governed) {
+                lineage::retire_reference(store, owner, reference.referrer, &tag).await?;
+            }
+        }
+        Ok(())
     }
 
     async fn certified_leaf_birth_release(

@@ -589,6 +589,59 @@ async fn a_record_that_retires_an_object_it_also_adds_keeps_it_and_settles() {
     assert!(collection.retirements(CHILD).await.unwrap().is_empty());
 }
 
+/// SHARD-v2 R60 P1 §6 (unrun; the referrers' roots are projected by hand, a guessed fixture, since no catalog is published
+/// here): a collection of an owner database reads the references to it, and keeps what a merge's home, a split receiver (and
+/// the root of roots listing it) or a birth's child reaches; a collection of a database no reference names reads none.
+#[tokio::test]
+async fn an_owner_s_collection_keeps_what_each_reference_to_it_reaches() {
+    use rtdb_reclaim::ReachReaders;
+    use lineage::DatabaseReference;
+
+    let (cell, store) = fixture();
+    let store = store.as_ref();
+    let [giver, receiver, child] = [21, 22, 23].map(Uuid::from_u128);
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+    let unreferenced = super::Reachability::of(&reclamation, giver).await.unwrap();
+    assert!(unreferenced.evidence.incoming_refs.is_empty(), "N = 1: no reference is read");
+
+    lineage::reference(store, giver, DatabaseReference { referrer: DATABASE, via: None }).await.unwrap();
+    lineage::reference(store, giver, DatabaseReference { referrer: receiver, via: Some(DATABASE) }).await.unwrap();
+    lineage::reference_owners(store, child, [giver]).await.unwrap();
+    let mut family = super::Reachability::of(&reclamation, giver).await.unwrap();
+    assert_eq!(family.evidence.incoming_refs.get(&giver).map(Vec::len), Some(3));
+    let key = |name: &str| ObjectKey::new(format!("~objects/{}/{name}", giver.simple())).unwrap();
+    for (reader, name) in [(DATABASE, "composed"), (receiver, "split"), (child, "born")] {
+        let root = (reader, 9, [reader.as_bytes()[15]; 32]);
+        family.evidence.member_roots.insert(reader, std::collections::BTreeSet::from([root]));
+        family.evidence.root_objects.insert(root, std::collections::BTreeSet::from([key(name)]));
+    }
+    for (reader, name) in [(DATABASE, "composed"), (receiver, "split"), (child, "born")] {
+        assert_eq!(family.reader(giver, &key(name), ReachReaders::OtherThan(giver)).await.unwrap(), Some(reader), "{name}");
+    }
+    assert_eq!(family.reader(giver, &key("unreached"), ReachReaders::OtherThan(giver)).await.unwrap(), None);
+}
+
+/// SHARD-v2 R60 P1 §6 (unrun): an owner's disposal retires a reference whose referrer's roots reach nothing the owner governs.
+/// (A reference written again after the judgement is kept: `lineage`'s own test covers the tag.)
+#[tokio::test]
+async fn a_disposal_retires_a_reference_that_reaches_nothing_its_owner_governs() {
+    use lineage::DatabaseReference;
+
+    let (cell, store) = fixture();
+    let store = store.as_ref();
+    let giver = Uuid::from_u128(21);
+    let collection = CollectionRecords::new(store);
+    let governed = ObjectKey::new(format!("~objects/{}/governed", giver.simple())).unwrap();
+    collection.write_final_retirement(&FinalRetirement::from_keys(giver, DisposalEnd::Unborn, [governed.clone()]).unwrap()).await.unwrap();
+    lineage::reference(store, giver, DatabaseReference { referrer: DATABASE, via: None }).await.unwrap();
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+    assert!(reclamation.governed_objects(giver).await.unwrap().contains(&governed), "a final retirement's objects are governed");
+
+    reclamation.retire_references(giver).await.unwrap();
+    assert!(lineage::incoming_references(store, giver).await.unwrap().is_empty(),
+        "home has no root reaching what the merged giver governs: the reference holds nothing");
+}
+
 // Generation-range coverage over the stored roots and sealed packs (Pass D law 5).
 #[test]
 fn a_root_at_the_end_covers_the_whole_range() {

@@ -1870,6 +1870,8 @@
    "rtdb/database-closed",
    "rtdb/database-ended",
    "rtdb/database-exists",
+   "rtdb/database-reference",
+   "rtdb/database-reference-format",
    "rtdb/date-time-parse",
    "rtdb/decimal-metadata",
    "rtdb/decimal-precision",

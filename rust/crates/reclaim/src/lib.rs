@@ -17,7 +17,7 @@ pub use disposal::{
 };
 pub use due::{DueEvidence, DueItem, due_items};
 pub use evidence::{
-    BirthReference, CatalogRoot, CertifiedGenerations, CheckedEnding, ClaimEvidence, ClaimantKind,
+    BirthReference, CatalogRoot, CertifiedGenerations, DatabaseReference, CheckedEnding, ClaimEvidence, ClaimantKind,
     Claims, Coverage, EndingKind, LineageEvidence, RetirementEvidence, Retirements,
     RootObjectInfo, RootSet, TombstoneEvidence, Witness,
 };

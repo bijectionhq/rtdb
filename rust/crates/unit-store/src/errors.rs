@@ -14,6 +14,11 @@ pub const MAINTENANCE_CLOSED: Code =
     Code::new("rtdb.maintenance/closed", Kind::Interrupted(InterruptedKind::Cancelled));
 pub const COLLECTION_KEY: Code = Code::new("rtdb/collection-key", Kind::Fault(FaultKind::Internal));
 pub const CURSOR_EXPIRED: Code = Code::new("rtdb/cursor-expired", Kind::NotFound(NotFoundKind::NotFound));
+/// A reference between databases names its own owner (SHARD-v2 R60 P1 §6).
+pub const DATABASE_REFERENCE: Code = Code::new("rtdb/database-reference", Kind::Fault(FaultKind::Internal));
+/// A stored reference between databases is of a format this node does not read (SHARD-v2 R60 P1 §6).
+pub const DATABASE_REFERENCE_FORMAT: Code =
+    Code::new("rtdb/database-reference-format", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const DISPOSAL_TOMBSTONE: Code = Code::new("rtdb/disposal-tombstone", Kind::Fault(FaultKind::Internal));
 pub const EMPTY_RECORD: Code = Code::new("rtdb.unit-store/empty-record", Kind::Fault(FaultKind::Internal));
 pub const FILE_SIZE: Code = Code::new("rtdb.store/file-size", Kind::Unsupported(UnsupportedKind::Unsupported));

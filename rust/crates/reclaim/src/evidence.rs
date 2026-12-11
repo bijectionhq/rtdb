@@ -90,6 +90,20 @@ pub struct Retirements {
     pub final_retirement: Option<Vec<ObjectKey>>,
 }
 
+/// A reference between databases to the member that governs the objects it names (SHARD-v2 R60 P1 §6): `referrer`'s catalog
+/// names them, and `via`, where present, is the database whose root of roots lists `referrer`'s catalog. While it stands, the
+/// owner's collection keeps every object either one's current roots reach.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DatabaseReference {
+    pub referrer: Uuid,
+    pub via: Option<Uuid>,
+}
+
+impl DatabaseReference {
+    /// The databases whose current roots the reference consults.
+    pub fn readers(&self) -> impl Iterator<Item = Uuid> + '_ { std::iter::once(self.referrer).chain(self.via) }
+}
+
 /// A birth-catalog reference between a parent (catalog owner) and child database.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BirthReference {

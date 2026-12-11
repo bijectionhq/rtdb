@@ -631,6 +631,9 @@ impl Sharded {
         // The database's first split registers home's rows before its first `Place` (SHARD-v2 §5.1 X12), and the receiver adopts
         // the giver's tail above the root that holds the scan's registrations.
         let frontier = self.register_before_first_place(giver).await?.unwrap_or(frontier);
+        // The receiver's base lists the giver's files by reference: its reference to the giver's own database stands before the
+        // `Place` (SHARD-v2 R60 P1 §6).
+        super::own_log::refer_to_giver(&self.home, self.own.as_ref(), giver, Some(database)).await?;
         let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;
         let base = giving.head().clone();
         let handoff = split_seated(&self.home, giving, receiver, places.clone(), self.node.clone()).await?;
@@ -725,9 +728,12 @@ impl Sharded {
         }
         // The giver's tail the receiver adopts stays at most `U`: it flushes first, as a split here does.
         if giver == ShardId::HOME { self.publish().await?; } else { self.flush_shard(giver).await?; }
-        prepare_own(&self.home, receiver, self.own.as_ref(), self.database).await?;
+        let database = prepare_own(&self.home, receiver, self.own.as_ref(), self.database).await?;
         // The database's first split registers home's rows before its first `Place` (SHARD-v2 §5.1 X12).
         self.register_before_first_place(giver).await?;
+        // The receiver's base lists the giver's files by reference: its reference to the giver's own database stands before the
+        // `Place` (SHARD-v2 R60 P1 §6).
+        super::own_log::refer_to_giver(&self.home, self.own.as_ref(), giver, Some(database)).await?;
         let seating = self.seat_intents.as_deref().map(|intents| super::Seating { intents, database: self.database });
         let handoff = split_remote(&self.home, self.log.as_ref(), giver, receiver, places, node, seating).await?;
         if let Some(giving) = self.writers.get_mut(&giver) {

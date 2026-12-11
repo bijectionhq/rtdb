@@ -296,6 +296,8 @@ pub async fn merge_remote(
     if home.placement().stream_of(giver).is_some() {
         let listed = home_writer.head().catalog().shard_roots().iter().find(|root| root.shard == giver).cloned();
         super::own_log::merge_root(home, giver, listed.as_ref())?;
+        // Home's catalog composes the giver's files at the `Adopted`: its reference to the giver's database stands first (R60 P1 §6).
+        super::own_log::refer_to_giver(home, databases, giver, None).await?;
     }
     let handoff = give_back_remote(home, home_log, giver).await?;
     let mut adopted = None;

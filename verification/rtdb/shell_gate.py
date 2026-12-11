@@ -7968,8 +7968,8 @@ class ShellTests(unittest.TestCase):
              "        let frontier = self.register_before_first_place(giver).await?.unwrap_or(frontier);\n",
              ("",)),
             ("a first split to another node registers home's rows between its Prepare and its seating Place (SHARD-v2 §5.1 X12, R56)",
-             "        self.register_before_first_place(giver).await?;\n        let seating",
-             ("        let seating",)),
+             "        self.register_before_first_place(giver).await?;\n        // The receiver's base",
+             ("        // The receiver's base",)),
             ("only a database never placed scans, and only home's places are given at its first split (SHARD-v2 §5.1 X12, R56)",
              "if giver != ShardId::HOME || !self.home.placement().registers_units() {",
              ("if !self.home.placement().registers_units() {", "if giver != ShardId::HOME {")),
@@ -12047,6 +12047,51 @@ class ShellTests(unittest.TestCase):
              'ReactionAddress::place_selected(filter, &table, place)) && selector.selects(&row) {', 'ReactionAddress::place_selected(filter, &table, place)) {'),
             ('a birth records one reaction cut, once every listing is folded (SHARD-v2 R60 P1 §4)',
              '        self.stage_rows(child, slots).await\n    }\n\n    /// The one reaction cut', '        self.record_reaction_cut(self.stage_rows(child, slots).await?, position).await\n    }\n\n    /// The one reaction cut'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_references_between_databases_keep_what_their_referrers_reach_outside_home(self):
+        """SHARD-v2 R60 P1 §6: references written at split and merge, consulted by collections outside home, retired by tag."""
+        shell = "db-references"
+        for law, original, replacement in (
+            ("a reference between databases never names its own owner (SHARD-v2 R60 P1 §6)",
+             "if reference.readers().any(|reader| reader == owner) {", "if false {"),
+            ("every write of a reference is a tag-CAS with a fresh nonce, so a stale retirement never deletes it (SHARD-v2 R60 P1 §6)",
+             "nonce: Uuid::new_v4() })", "nonce: Uuid::nil() })"),
+            ("every write of a reference is a tag-CAS with a fresh nonce, so a stale retirement never deletes it (SHARD-v2 R60 P1 §6)",
+             "Some((_, tag)) => matches!(store.replace(entry.key(), &tag, bytes).await?, ReplaceOutcome::Replaced(_)),",
+             "Some(_) => true,"),
+            ("a reference is retired only under the tag it was judged at (SHARD-v2 R60 P1 §6)",
+             "Ok(store.delete_tagged(child_entry(owner, REFERENCES, referrer)?.key(), tag).await?)",
+             "crate::passthrough::delete_missing_ok(store, child_entry(owner, REFERENCES, referrer)?.key()).await.map(|()| true)"),
+            ("a birth refers its child to every owner database of the parent but itself (SHARD-v2 R60 P1 §4, §6)",
+             "reference(store, owner, DatabaseReference { referrer: child, via: None }).await?;", "let _ = owner;"),
+            ("a removed owner's lineage keeps no reference to it (SHARD-v2 R60 P1 §6)",
+             "for index in [CHILDREN, LOSSES, BIRTH_ROOTS, REFERENCES] {", "for index in [CHILDREN, LOSSES, BIRTH_ROOTS] {"),
+            ("a reference keeps what its referrer and the root of roots listing it reach, consulted only outside home (SHARD-v2 R60 P1 §6)",
+             "filter(|reference| reference.via != Some(member))", "filter(|reference| reference.via.is_none())"),
+            ("a reference keeps what its referrer and the root of roots listing it reach, consulted only outside home (SHARD-v2 R60 P1 §6)",
+             "                        successors.push(id);\n                    }\n                }\n            }\n        }\n",
+             "                    }\n                }\n            }\n        }\n"),
+            ("a reference consults its referrer and the database listing it (SHARD-v2 R60 P1 §6)",
+             "std::iter::once(self.referrer).chain(self.via) }", "std::iter::once(self.referrer).chain(None) }"),
+            ("every collection projects the references to each member it reads (SHARD-v2 R60 P1 §6)",
+             "self.evidence.incoming_refs.insert(member, references);", "drop(references);"),
+            ("a disposal retires a reference only once its readers reach nothing the owner governs, its final retirement included (SHARD-v2 R60 P1 §6)",
+             "if reached.is_disjoint(&governed) {", "if true {"),
+            ("a disposal retires a reference only once its readers reach nothing the owner governs, its final retirement included (SHARD-v2 R60 P1 §6)",
+             "            governed.extend(final_record.retired_keys());\n        }\n        Ok(governed)", "        }\n        Ok(governed)"),
+            ("a reference names a giver's own database, and none for a giver in home's log (SHARD-v2 R60 P1 §6)",
+             "databases.reference(referrer, own.database()).await", "Ok(())"),
+            ("a merge's reference from home to the giver stands before its Place (SHARD-v2 R60 P1 §6)",
+             "    refer_to_giver(home, databases, shard, None).await?;\n", ""),
+            ("a remote merge's reference from home to the giver stands before its Place (SHARD-v2 R60 P1 §6)",
+             "        super::own_log::refer_to_giver(home, databases, giver, None).await?;\n", ""),
+            ("a split's receiver refers to its giver before the Place, here and on another node (SHARD-v2 R60 P1 §6)",
+             "        super::own_log::refer_to_giver(&self.home, self.own.as_ref(), giver, Some(database)).await?;\n        let giving",
+             "        let giving"),
+            ("a shard database refers through home's root of roots, home's alone (SHARD-v2 R60 P1 §6)",
+             "Some(referrer) => DatabaseReference { referrer, via: Some(home) },", "Some(referrer) => DatabaseReference { referrer, via: None },"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
