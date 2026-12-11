@@ -325,6 +325,18 @@ impl ShardWriter {
         }
     }
 
+    /// Records that this shard's stream, fenced by a transient seat of a lost home's successor (SHARD-v2 R60 §2 H2), holds nothing
+    /// above its last frame through `cut`: the takeover fenced every earlier seat, so no frame of it lands in `(last, cut]` ever,
+    /// and the root its flush writes next covers the stream through `cut` at the last frame's log position. A stream with no frame
+    /// noted names none, and is left as it is.
+    pub(crate) fn close_through(&mut self, cut: Version) {
+        if let Some((last, lsn)) = self.last_frame
+            && last < cut
+        {
+            self.last_frame = Some((cut, lsn));
+        }
+    }
+
     /// Whether the placement map this shard applied names another epoch for it: its writer was fenced (V9).
     pub fn fenced(&self) -> bool {
         self.shard != ShardId::HOME && self.head().meta.shard_placement().epoch(self.shard) != Some(self.epoch)

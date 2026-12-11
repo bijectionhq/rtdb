@@ -13,12 +13,7 @@
         "rust/crates/writer/src/multi/fork.rs"
       ],
       "require": {
-        "a database of more than one shard, running or loaded with a placement, is refused as unsupported": "if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\|\\|\\s+!self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.is_absent\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(\\s+crate::errors::RESTORE_UNSUPPORTED_SHARDED,",
-        "a declared-loss successor of a running database of shards is refused before any read": "if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+self\\.refuse_sharded\\(\"A\\s+declared\\-loss\\s+successor\"\\)\\?;\\s+\\}",
-        "a parked database's fork and loss successor are judged once its root is loaded, and a refusal closes the opened edge": "if\\s*let\\s*Err\\(refused\\)\\s*=\\s*admit\\(self\\)\\s*\\{\\s*rtdb_unit_store::crypt::lineage::close_edge\\(self\\.database\\.store\\.as_ref\\(\\),\\s*parent,\\s*child\\)\\.await\\?;\\s*return\\s*Err\\(refused\\);",
-        "a declared loss reads the log past its newest checkpoint before the fork over its root (G2)": "self\\.refuse_sharded_since\\(Lsn\\(durable\\.through\\.0\\)\\)\\.await\\?;\\s*let\\s*\\(point,\\s*_\\)\\s*=\\s*self\\.fork_over\\(root,\\s*child,\\s*ForkFrom::Head,",
-        "the tail scan refuses any frame of another stream and any shard record but a reservation event": "!matches!\\(entry\\.coordinates\\.stream,\\s+FrameStream::Home\\)\\s+\\|\\|\\s+matches!\\(&entry\\.record,\\s+Record::Shard\\(record\\)\\s+if\\s+!matches!\\(record,\\s+ShardRecord::Reservation\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)",
-        "a parked database's loss successor refuses any database of shards, and its fork admits every root, a root placing owners composed (SHARD-v2 R60 P1 §8)": "let\\s*\\(point,\\s*_\\)\\s*=\\s*self\\.fork_over\\(root,\\s*child,\\s*ForkFrom::Head,\\s*\\|forks\\|\\s*forks\\.refuse_sharded\\(\\\"A\\s*declared\\-loss\\s*successor\\\"\\)\\)\\.await\\?;[\\s\\S]*?let\\s*\\(point,\\s*exact\\)\\s*=\\s*self\\.fork_over\\(root,\\s*child,\\s*from,\\s*\\|_\\|\\s*Ok\\(\\(\\)\\)\\)\\.await\\?;"
+        "a parked database's fork and loss successor are judged once its root is loaded, and a refusal closes the opened edge": "if\\s*let\\s*Err\\(refused\\)\\s*=\\s*admit\\(self\\)\\s*\\{\\s*rtdb_unit_store::crypt::lineage::close_edge\\(self\\.database\\.store\\.as_ref\\(\\),\\s*parent,\\s*child\\)\\.await\\?;\\s*return\\s*Err\\(refused\\);"
       }
     },
     {
@@ -27,23 +22,6 @@
       ],
       "require": {
         "an awake restore of a running database of shards goes through the shard runtime's restore before it reads the head (SHARD-v2 R60 §4)": "pub\\s+async\\s+fn\\s+restore_to\\(\\&mut\\s+self,\\s+time:\\s+Timestamp,\\s+keep_undone:\\s+Option<String>\\)\\s+\\->\\s+Result<Restored>\\s+\\{\\s+self\\.database\\.require_admitted\\(rtdb_tx::request::RequestKind::Write\\)\\?;\\s+(?://[^\\n]*\\n\\s+)*if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+let\\s+plane\\s+=\\s+self\\.database\\.plane\\(\\);\\s+return\\s+plane\\.restore\\(self\\.database,\\s+time,\\s+keep_undone\\)\\.await;\\s+\\}\\s+Box::pin\\(async\\s+move\\s+\\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/multi/fork.rs"
-      ],
-      "require": {
-        "a never-flushed birth root is admitted as the base of a loss successor only when it names no placement, any full root is refused": "match\\s+ColdRoot::decode\\(root\\)\\?\\s+\\{\\s+ColdRoot::Empty\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+ColdRoot::Fork\\(_\\)\\s+=>\\s+Ok\\(\\(\\)\\),\\s+ColdRoot::Root\\(_\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(\\s+crate::errors::RESTORE_UNSUPPORTED_SHARDED,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
-      ],
-      "require": {
-        "a loss successor of a Fork or Empty durable point passes the birth root through the placement proof before its successor root is written": "DurablePoint::Fork\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+DurablePoint::Empty\\s+=>\\s+\\{[^\\n]*\\n[^\\n]*\\n\\s*rtdb_writer::require_unplaced_birth\\(\\&durable_root\\)\\?;\\s*//[^\\n]*\\n\\s*let\\s+born_at\\s+=[^\\n]*\\n\\s*self\\.databases\\.reader_database\\(DatabaseId::from\\(lost\\.0\\)\\)\\.await\\?\\.refuse_sharded_since\\(born_at\\)\\.await\\?;\\s*let\\s+buffers\\s+=\\s+self\\.databases\\.opener\\(\\)\\.buffers\\(\\);",
-        "a never-flushed loss reads the log past its birth for a shard record before its successor root is written (a split after birth, G2)": "refuse_sharded_since\\(born_at\\)\\.await\\?;"
       }
     },
     {
@@ -68,6 +46,32 @@
       ],
       "require": {
         "an owner's declared loss is lifted from the guard: it takes the shard runtime's in-place procedure, never the one-log loss successor (SHARD-v2 R60 S4)": "pub\\s+async\\s+fn\\s+declare_owner_lost\\([\\s\\S]*?let\\s+restored\\s+=\\s+serving\\.writer\\(\\)\\.declare_owners_lost\\(vec!\\[loss\\]\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/fork.rs"
+      ],
+      "require": {
+        "a declared-loss successor of a database whose shard runtime runs here is refused RESTORE_AWAKE before any read: a home declared lost runs nowhere (SHARD-v2 R60 §2 H1)": "Box::pin\\(async\\s+move\\s+\\{\\s+if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::RESTORE_AWAKE,",
+        "a loss successor's placement decides its path: the shard runtime composes D′ where the lost root or its log places a cell, and a refusal closes the opened edge (SHARD-v2 R60 §2 H3, S5)": "let\\s+composed\\s+=\\s+match\\s+plane\\.compose_successor\\(self\\.database,\\s+ask\\)\\.await\\s+\\{\\s+Ok\\(composed\\)\\s+=>\\s+composed,\\s+Err\\(refused\\)\\s+=>\\s+\\{\\s+rtdb_unit_store::crypt::lineage::close_edge\\([^;]*;\\s+return\\s+Err\\(refused\\);\\s+\\}\\s+\\};\\s+if\\s+let\\s+Some\\(successor\\)\\s+=\\s+composed\\s+\\{\\s+return\\s+self\\.successor_birth\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home_loss/successor.rs"
+      ],
+      "require": {
+        "the lost head's placement is the checkpoint's plus the placement records its log holds past it, and a database never placed has the N = 1 successor (SHARD-v2 R60 H3, G2)": "let\\s+tail\\s+=\\s+home_log\\.stream_end\\(ShardId::HOME,\\s+lost\\.frontier\\)\\.await\\?;\\s+let\\s+past\\s+=\\s+PlacementPast::fold\\(home\\.meta\\.shard_placement\\(\\),\\s+&tail\\)\\?;\\s+if\\s+!past\\.placed\\(\\)\\s+\\{\\s+return\\s+Ok\\(None\\);",
+        "a never-flushed loss whose log places a cell past its birth is refused successor-unrooted, retryably, before its successor root is written; a reservation event places nothing (SHARD-v2 R60 H3, G2)": "let\\s+placed\\s+=\\s+tail\\.iter\\(\\)\\.find\\(\\|frame\\|\\s+matches!\\(&frame\\.record,\\s+Record::Shard\\(record\\)\\s+if\\s+!matches!\\(record,\\s+ShardRecord::Reservation\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\);\\s+match\\s+placed\\s+\\{\\s+None\\s+=>\\s+Ok\\(\\(\\)\\),\\s+Some\\(frame\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::SUCCESSOR_UNROOTED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
+      "require": {
+        "a loss successor of a Fork or Empty durable point passes the lost log through the unplaced proof before its successor root is written (SHARD-v2 R60 H3)": "DurablePoint::Fork\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+DurablePoint::Empty\\s+=>\\s+\\{[\\s\\S]*?\\.require_unplaced_since\\(&lost_log,\\s+born_at\\)\\.await\\?;\\s+let\\s+buffers\\s+=[^;]*;\\s+rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor\\("
       }
     }
   ]

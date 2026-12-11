@@ -718,6 +718,29 @@ impl SeatedFactory {
         };
         Ok((parts, gate))
     }
+
+    /// The parts of a transient seat's writer of `shard` (SHARD-v2 R60 §2 H2) over `durable`, submitting through `port`, which
+    /// grants nothing: the seat of a lost home's survivor replays its stream to the successor's cut and flushes, and serves nothing.
+    pub(crate) fn transient_parts(
+        &self, shard: ShardId, epoch: u64, home_epoch: rtdb_value::coord::WriterEpoch, durable: TransactState, globals_through: Version,
+        port: Arc<dyn ShardPort>,
+    ) -> Result<ShardWriterParts> {
+        self.parts(shard, epoch, home_epoch, durable, globals_through, port).map(|(parts, _)| parts)
+    }
+
+    /// The flush of a transient seat's writer (SHARD-v2 R60 §2 H2): a shard's flush into its own catalog with no home to publish
+    /// to, its publications sealed under `home_epoch`, the lost home's last, and its files masked under the lineage chain's
+    /// erase ledgers and fenced against the family's committed mask, as every seated flush is.
+    pub(crate) fn transient_flush(&self, home_epoch: rtdb_value::coord::WriterEpoch) -> CatalogFlush {
+        let flush = CatalogFlush::seated(self.database, (self.publications)(home_epoch), Arc::clone(&self.memory));
+        flush.erasures(self.erasure_reader.current(), self.erasure_reader.read_mark());
+        let family = Arc::clone(&self.family);
+        flush.fence_family(family);
+        flush
+    }
+
+    /// The memory a transient seat's state charges.
+    pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
 }
 
 /// Starts the writer of `shard` on this node under `seat` (SHARD-v2 R4): the seated side of home's wake, for one shard

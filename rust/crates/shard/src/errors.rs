@@ -37,6 +37,11 @@ pub const FORK_UNFLUSHED: Code = Code::new(super::FORK_UNFLUSHED, Kind::Busy(Bus
 /// R60 P1 §3, M0): the merge's `Adopted` composes the giver's files from that root, so it is refused before its `Place`, with
 /// nothing durable; the giver flushes, home publishes the root of roots, and the merge is asked again.
 pub const MERGE_GIVER_UNROOTED: Code = Code::new("rtdb.shard/merge-giver-unrooted", Kind::Busy(BusyKind::Busy));
+/// The declared loss of a home whose durable point is still its birth, while its log past the birth places a cell (SHARD-v2 R60
+/// H3): its successor `D′` is composed from a checkpointed root of roots listing every owner, which the split published before its
+/// first `Place`, and a durable point at the birth names none. Retryable: the declaration is repeated once the split's root
+/// object is the lost database's durable point.
+pub const SUCCESSOR_UNROOTED: Code = Code::new("rtdb.shard/successor-unrooted", Kind::Busy(BusyKind::Busy));
 pub const GIVER_INCOMPLETE: Code = Code::new(super::GIVER_INCOMPLETE, Kind::Busy(BusyKind::Busy));
 pub const HOME_SLOT_HELD: Code = Code::new(super::home::HOME_SLOT_HELD, Kind::Busy(BusyKind::Busy));
 /// A call to home whose reply never arrived, or that the transport refused before home saw it: it may or may not have run,

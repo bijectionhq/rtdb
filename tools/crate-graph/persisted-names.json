@@ -1672,6 +1672,7 @@
    "rtdb.shard/split-too-soon",
    "rtdb.shard/staging-undelivered",
    "rtdb.shard/stale",
+   "rtdb.shard/successor-unrooted",
    "rtdb.shard/system-xact-answer",
    "rtdb.shard/tail-below-head",
    "rtdb.shard/tail-over-u",

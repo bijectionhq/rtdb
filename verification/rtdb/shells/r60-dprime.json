@@ -154,6 +154,26 @@
       "require": {
         "D′ carries every live cursor hold of the lost database at or below C, and none above it (SHARD-v2 R60 §3, R62)": "for\\s+\\(name,\\s+pin\\)\\s+in\\s+lost\\.live_pins\\(None\\)\\s+\\{\\s+if\\s+pin\\.cursor_started\\.is_some\\(\\)\\s+\\&\\&\\s+pin\\.after\\.is_none_or\\(\\|after\\|\\s+after\\s+<=\\s+cut\\)\\s+\\{\\s+pins\\.insert\\(name\\.clone\\(\\),\\s+pin\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home_loss/successor.rs"
+      ],
+      "require": {
+        "every survivor's database is taken over, fencing its orphaned writer, before any frame of it is read (SHARD-v2 R60 §2 H2)": "for\\s+survivor\\s+in\\s+&bound\\.survivors\\s+\\{\\s+match\\s+databases\\.take_over\\(survivor\\.database\\)\\.await\\s+\\{[\\s\\S]*?for\\s+seat\\s+in\\s+&mut\\s+seats\\s+\\{[\\s\\S]*?seat\\.frames\\s+=\\s+own_tail\\(",
+        "a survivor's transient seat flushes to a root at or above C, replaying only its frames through C (SHARD-v2 R60 §2 H2)": "filter\\(\\|frame\\|\\s+frame\\.version\\s+>\\s+base\\.frontier\\s+\\&\\&\\s+frame\\.version\\s+<=\\s+cut\\)[\\s\\S]*?writer\\.close_through\\(cut\\);[\\s\\S]*?if\\s+root\\.shard\\s+!=\\s+shard\\s+\\|\\|\\s+root\\.frontier\\s+<\\s+cut\\s+\\{",
+        "a transient seat settles only committed decisions naming it above its own last frame and at or below C (SHARD-v2 R60 H2, X6)": "Record::Shard\\(ShardRecord::Xact\\s+\\{\\s+v,\\s+coordinator,\\s+outcome:\\s+XactOutcome::Commit,\\s+writes,\\s+\\.\\.\\s+\\}\\)[\\s\\S]*?if\\s+\\*coordinator\\s+==\\s+participant\\s+\\|\\|\\s+v\\s+<=\\s+end\\s+\\|\\|\\s+v\\s+>\\s+cut\\s+\\{",
+        "F′ lies above the lost head's version ceiling and every version a surviving stream holds (SHARD-v2 R60 RV2)": "highest\\s+=\\s+highest\\.max\\(seat\\.frames\\.iter\\(\\)\\.map\\(\\|frame\\|\\s+frame\\.version\\)\\.max\\(\\)[\\s\\S]*?let\\s+ceiling\\s+=\\s+lost\\.log\\.version_ceiling\\(\\)\\.await[^;]*;\\s+let\\s+first\\s+=\\s+plan\\.first_version\\(ceiling,\\s+highest\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/fork.rs"
+      ],
+      "require": {
+        "D′ references every owner database and retires every prepared one before its catalog is durable (SHARD-v2 R60 §6, H5)": "reference_owners\\(store\\.as_ref\\(\\),\\s+child,\\s+owners\\.iter\\(\\)\\.copied\\(\\)\\)\\.await\\?;\\s+rtdb_unit_store::crypt::lineage::retire_lost_owners\\([^;]*;[\\s\\S]*?let\\s+\\(written,\\s+_\\)\\s+=\\s+write_root\\(",
+        "D′'s inherited files are re-purged against every listing's predecessor before it serves (SHARD-v2 R60 RE5(b))": "put_birth_root\\(store\\.as_ref\\(\\),\\s+child,\\s+&cold\\)\\.await\\?;[\\s\\S]*?for\\s+predecessor\\s+in\\s+predecessors\\s+\\{[\\s\\S]*?self\\.database\\.options\\.reclaim\\.repurge_inherited\\(&time,\\s+&inherited\\)\\.await\\?;\\s+\\}\\s+Ok\\(\\(cold,\\s+basis\\)\\)"
+      }
     }
   ]
 }

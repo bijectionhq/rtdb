@@ -4421,46 +4421,35 @@ class ShellTests(unittest.TestCase):
     def test_no_n_greater_than_one_fork_restore_or_loss_path_runs_the_n_equal_one_code(self):
         # SHARD-v2 R60 guard: home's `Forks` reads home's root of roots alone, so every entry refuses a database of shards.
         shell = "shard-lifecycle-guard"
-        sharded = "a database of more than one shard, running or loaded with a placement, is refused as unsupported"
         for law, original, replacements in (
             ("the sharded refusal is the final unsupported code rtdb.shard/restore-unsupported-sharded",
              'Code::new("rtdb.shard/restore-unsupported-sharded", Kind::Unsupported(UnsupportedKind::Unsupported));',
              ('Code::new("rtdb.shard/restore-unsupported-sharded", Kind::Busy(BusyKind::Busy));',
               'Code::new("rtdb.shard/restore-unsupported-sharded-renamed", Kind::Unsupported(UnsupportedKind::Unsupported));')),
-            (sharded, "        if self.database.is_sharded()\n            || !self.database.state()",
-             ("        if false\n            || !self.database.state()",
-              "        if self.database.is_sharded()\n            && !self.database.state()")),
-            (sharded, "|| !self.database.state().transactions.head().meta.shard_placement().is_absent()",
-             ("|| false",)),
-            ("a declared-loss successor of a running database of shards is refused before any read",
-             '            if self.database.is_sharded() { self.refuse_sharded("A declared-loss successor")?; }\n', ("",)),
             ("a parked database's fork and loss successor are judged once its root is loaded, and a refusal closes the opened edge",
              "        if let Err(refused) = admit(self) {", ("        if let Ok(()) = admit(self) {",)),
-            ("a parked database's loss successor refuses any database of shards, and its fork admits every root, a root placing owners composed (SHARD-v2 R60 P1 §8)",
-             '|forks| forks.refuse_sharded("A declared-loss successor")', ("|_| Ok(())",)),
             ("an awake restore of a running database of shards goes through the shard runtime's restore before it reads the head (SHARD-v2 R60 §4)",
              "        if self.database.is_sharded() {\n            let plane = self.database.plane();\n            return plane.restore(",
              ("        if false {\n            let plane = self.database.plane();\n            return plane.restore(",)),
-            ("a never-flushed birth root is admitted as the base of a loss successor only when it names no placement, any full root is refused",
-             "        ColdRoot::Root(_) => Err(Anomaly::from_code(", ("        ColdRoot::Root(_) => Ok(()),\n        ColdRoot::Never(_) => Err(Anomaly::from_code(",)),
-            ("a never-flushed birth root is admitted as the base of a loss successor only when it names no placement, any full root is refused",
-             "ColdRoot::Empty { .. } | ColdRoot::Fork(_) => Ok(()),", ("ColdRoot::Empty { .. } | ColdRoot::Fork(_) | ColdRoot::Root(_) => Ok(()),",)),
-            ("a loss successor of a Fork or Empty durable point passes the birth root through the placement proof before its successor root is written",
-             "                rtdb_writer::require_unplaced_birth(&durable_root)?;\n", ("",)),
-            ("a declared loss reads the log past its newest checkpoint before the fork over its root (G2)",
-             "            self.refuse_sharded_since(Lsn(durable.through.0)).await?;\n", ("",)),
-            ("a never-flushed loss reads the log past its birth for a shard record before its successor root is written (a split after birth, G2)",
-             "                self.databases.reader_database(DatabaseId::from(lost.0)).await?.refuse_sharded_since(born_at).await?;\n", ("",)),
-            ("the tail scan refuses any frame of another stream and any shard record but a reservation event",
-             "!matches!(entry.coordinates.stream, FrameStream::Home)\n                || matches!", ("matches!",)),
-            ("the tail scan refuses any frame of another stream and any shard record but a reservation event",
-             "Record::Shard(record) if !matches!(record, ShardRecord::Reservation { .. })", ("Record::Shard(_)", "Record::Shard(record) if matches!(record, ShardRecord::Reservation { .. })")),
             ("a fork child drops the parent's shard placement, born at one shard, which is why a Fork durable point is never sharded",
              "_, // (2) the shard placement: the child is born at one shard (SHARD-v1 §8)", ("placement, // (1) the shard placement is inherited",)),
             ("a birth root is Empty without any placement field or a Fork root, and the loss successor of any other birth is refused",
              "Empty { window: Duration, lost: Option<Uuid>, census: CensusRegister },", ("Empty { window: Duration, lost: Option<Uuid>, census: CensusRegister, placement: Vec<u8> },",)),
             ("a birth root is Empty without any placement field or a Fork root, and the loss successor of any other birth is refused",
              '        _ => return Err(malformed("a birth root object is not on its birth basis")),', ('        _ => return Ok((birth, RootBasis::Empty)),',)),
+            ('a declared-loss successor of a database whose shard runtime runs here is refused RESTORE_AWAKE before any read: a home declared lost runs nowhere (SHARD-v2 R60 §2 H1)',
+             "            if self.database.is_sharded() {\n                return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE,",
+             ("            if false {\n                return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE,",)),
+            ("a loss successor's placement decides its path: the shard runtime composes D′ where the lost root or its log places a cell, and a refusal closes the opened edge (SHARD-v2 R60 §2 H3, S5)",
+             "                    rtdb_unit_store::crypt::lineage::close_edge(self.database.store.as_ref(), self.database.options.database, child).await?;\n",
+             ("",)),
+            ("a loss successor's placement decides its path: the shard runtime composes D′ where the lost root or its log places a cell, and a refusal closes the opened edge (SHARD-v2 R60 §2 H3, S5)", "            if let Some(successor) = composed {", ("            if let Some(successor) = composed.filter(|_| false) {",)),
+            ("the lost head's placement is the checkpoint's plus the placement records its log holds past it, and a database never placed has the N = 1 successor (SHARD-v2 R60 H3, G2)", "        return Ok(None);\n    }\n    let checkpoint_map", ("    }\n    let checkpoint_map",)),
+            ('a never-flushed loss whose log places a cell past its birth is refused successor-unrooted, retryably, before its successor root is written; a reservation event places nothing (SHARD-v2 R60 H3, G2)', "if !matches!(record, ShardRecord::Reservation { .. })));", ("if matches!(record, ShardRecord::Reservation { .. })));",)),
+            ('a never-flushed loss whose log places a cell past its birth is refused successor-unrooted, retryably, before its successor root is written; a reservation event places nothing (SHARD-v2 R60 H3, G2)', "        None => Ok(()),\n        Some(frame) =>", ("        _ if true => Ok(()),\n        Some(frame) =>",)),
+            ('a loss successor of a Fork or Empty durable point passes the lost log through the unplaced proof before its successor root is written (SHARD-v2 R60 H3)',
+             "                self.databases.reader_database(DatabaseId::from(lost.0)).await?.require_unplaced_since(&lost_log, born_at).await?;\n",
+             ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
@@ -12619,6 +12608,24 @@ class ShellTests(unittest.TestCase):
              "        self.succeeds_loss()?;\n        match self.index.lineage.restores() {", "        match self.index.lineage.restores() {"),
             (carried, "pin.after.is_none_or(|after| after <= cut)", "pin.after.is_none_or(|_| true)"),
             (carried, "if pin.cursor_started.is_some() && ", "if "),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_lost_homes_successor_seats_fences_flushes_and_repurges(self):
+        """SHARD-v2 R60 §2 H2–H5, RV2, RE5(b), S5: the D′ procedure end to end."""
+        shell = "r60-dprime"
+        for law, original, replacement in (
+            # The frames read before the fence.
+            ("every survivor's database is taken over, fencing its orphaned writer, before any frame of it is read (SHARD-v2 R60 §2 H2)", "        match databases.take_over(survivor.database).await {", "        match Ok::<_, Anomaly>(Arc::clone(&home_log)) {"),
+            ("a survivor's transient seat flushes to a root at or above C, replaying only its frames through C (SHARD-v2 R60 §2 H2)", "frame.version > base.frontier && frame.version <= cut)", "frame.version > base.frontier)"),
+            ("a survivor's transient seat flushes to a root at or above C, replaying only its frames through C (SHARD-v2 R60 §2 H2)", "        writer.close_through(cut);\n", ""),
+            ("a survivor's transient seat flushes to a root at or above C, replaying only its frames through C (SHARD-v2 R60 §2 H2)", "if root.shard != shard || root.frontier < cut {", "if root.shard != shard {"),
+            ('a transient seat settles only committed decisions naming it above its own last frame and at or below C (SHARD-v2 R60 H2, X6)', "outcome: XactOutcome::Commit, writes, ..", "writes, .."),
+            ('a transient seat settles only committed decisions naming it above its own last frame and at or below C (SHARD-v2 R60 H2, X6)', "|| v <= end || v > cut {", "|| v <= end {"),
+            ("F′ lies above the lost head's version ceiling and every version a surviving stream holds (SHARD-v2 R60 RV2)", "let first = plan.first_version(ceiling, highest)?;", "let first = plan.first_version(None, highest)?;"),
+            ("F′ lies above the lost head's version ceiling and every version a surviving stream holds (SHARD-v2 R60 RV2)", "let first = plan.first_version(ceiling, highest)?;", "let first = plan.first_version(ceiling, Version(0))?;"),
+            ('D′ references every owner database and retires every prepared one before its catalog is durable (SHARD-v2 R60 §6, H5)', "        rtdb_unit_store::crypt::lineage::reference_owners(store.as_ref(), child, owners.iter().copied()).await?;\n", ""),
+            ("D′'s inherited files are re-purged against every listing's predecessor before it serves (SHARD-v2 R60 RE5(b))", "            self.database.options.reclaim.repurge_inherited(&time, &inherited).await?;\n", "            let _ = (&time, &inherited);\n"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

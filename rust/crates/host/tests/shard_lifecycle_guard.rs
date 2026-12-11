@@ -20,7 +20,6 @@ use fixtures::placed_cell::PlacedCell;
 
 const DATABASE: Uuid = Uuid::from_u128(0x5348_4152_4452_3630);
 const CHILD: Uuid = Uuid::from_u128(0x5348_4152_4452_3631);
-const REFUSED: &str = "rtdb.shard/restore-unsupported-sharded";
 const WINDOW: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 
 /// The places shard 1 takes at the split: the second quarter of the cell space.
@@ -70,22 +69,18 @@ async fn flushed(clock: &Arc<AtomicI64>) -> (PlacedCell, rtdb_writer::WriterHand
     (cell, writer, receipt.system_time)
 }
 
-fn refused<T: std::fmt::Debug>(result: rtdb_value::error::Result<T>) {
-    let error = result.unwrap_err();
-    assert_eq!(error.code.name, REFUSED, "{error:?}");
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fork_restore_and_declared_loss_of_a_database_of_shards_are_refused() {
     let clock = Arc::new(AtomicI64::new(100));
-    let (_cell, writer, defined) = flushed(&clock).await;
+    let (cell, writer, defined) = flushed(&clock).await;
+    let log = cell.logs().observer(DATABASE);
 
     // N = 1 is unchanged: the fork root is chosen, and its checkpoint is the durable point a loss would continue.
     let basis = writer.fork_root(CHILD, ForkFrom::Head).await.unwrap();
     let durable = basis.parent.clone();
 
     // A database of one shard holds no shard record past its durable point (guess: the fixture's tail is readable).
-    writer.refuse_sharded_since(logkeeper_contract::Lsn(durable.through.0)).await.expect("N = 1 has no shard record in its tail");
+    writer.require_unplaced_since(&log, logkeeper_contract::Lsn(durable.through.0)).await.expect("N = 1 has no shard record in its tail");
 
     writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), second_quarter()).await.unwrap();
@@ -107,14 +102,18 @@ async fn fork_restore_and_declared_loss_of_a_database_of_shards_are_refused() {
     assert_eq!(restored.cap, defined);
     let kept = writer.restore_to(defined, Some("kept".to_owned())).await.expect("a restore keeping its undone head runs at N > 1");
     assert!(kept.kept.is_none(), "a restore that undoes nothing keeps no fork");
-    refused(writer.fork_lost(&durable, CHILD, defined).await);
+    // SHARD-v2 R60 §2 H1–H5: a declared loss of home composes D′ on a reader of the lost database; this writer is the database's live
+    // home, whose runtime runs, so it is refused before any read (D′ itself: `shard_home_loss.rs`).
+    let awake = writer.fork_lost(&log, &durable, CHILD, defined).await.unwrap_err();
+    assert_eq!(awake.code, rtdb_writer::errors::RESTORE_AWAKE, "{awake:?}");
     // G1, lifted (R60 S1): a retained root flushes every owner and publishes home's root of roots through the shard runtime, the
     // one appender, never on the database's own writer.
     let (at, _) = writer.retained_root(None).await.expect("a retained root of a database of shards is home's root of roots");
     assert!(at >= point.at, "the retained root of roots is no older than the fork point's");
-    // G2: the durable point `durable` is the N = 1 checkpoint taken before the split, whose root names no placement. The
-    // split's `Place` is in the log past it, so the tail scan alone refuses the loss that would orphan the shard databases.
-    refused(writer.refuse_sharded_since(logkeeper_contract::Lsn(durable.through.0)).await);
+    // G2, R60 H3: past a durable point taken before the split, the split's `Place` is in the log: a never-flushed home with such a
+    // tail is a D′ whose checkpointed root of roots is not yet its durable point, refused retryably, never as unsupported.
+    let unrooted = writer.require_unplaced_since(&log, logkeeper_contract::Lsn(durable.through.0)).await.unwrap_err();
+    assert_eq!(unrooted.code.name, "rtdb.shard/successor-unrooted", "{unrooted:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

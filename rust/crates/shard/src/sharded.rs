@@ -53,7 +53,7 @@ use super::{
 pub(crate) mod owner_jobs;
 mod publication;
 pub(crate) use publication::GuardKeys;
-mod restore;
+pub(crate) mod restore;
 mod retention;
 mod loss;
 

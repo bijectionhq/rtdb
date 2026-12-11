@@ -108,8 +108,8 @@ pub(super) enum WriterControl {
     ColdForkPoint { child: Uuid, from: ForkFrom, reply: Reply<ChildBasis> },
     FilteredBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, filter: ForkFilter, cut: Cut, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
     SharedBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
-    RefuseShardedSince { after: Lsn, reply: Reply<()> },
-    ForkLost { durable: Checkpoint, child: Uuid, birth_time: Timestamp, reply: Reply<(ColdImage, RootBasis)> },
+    RequireUnplacedSince { log: DatabaseLog, after: Lsn, reply: Reply<()> },
+    ForkLost { log: DatabaseLog, durable: Checkpoint, child: Uuid, birth_time: Timestamp, reply: Reply<(ColdImage, RootBasis)> },
     ResolveRestoreTime { log: DatabaseLog, time: Timestamp, reply: Reply<TerminalCut> },
     RecordedRestore { retry: [u8; 32], reply: Reply<Option<RecordedRestore>> },
     CheckRestoreAtHead { log: DatabaseLog, to: TerminalCut, reply: Reply<bool> },
@@ -512,12 +512,12 @@ impl WriterControl {
                 let result = db.forks().shared_birth(child, &origin, window, staging.as_ref()).await;
                 finish(db, status, reply, result);
             }
-            Self::RefuseShardedSince { after, reply } => {
-                let result = db.forks().refuse_sharded_since(after).await;
+            Self::RequireUnplacedSince { log, after, reply } => {
+                let result = db.forks().require_unplaced_since(&log, after).await;
                 finish(db, status, reply, result);
             }
-            Self::ForkLost { durable, child, birth_time, reply } => {
-                let result = db.forks().fork_lost(&durable, child, birth_time).await;
+            Self::ForkLost { log, durable, child, birth_time, reply } => {
+                let result = db.forks().fork_lost(&log, &durable, child, birth_time).await;
                 finish(db, status, reply, result);
             }
             Self::ResolveRestoreTime { log, time, reply } => {
@@ -1065,15 +1065,19 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::SharedBirth { child, origin, window, staging, reply }).await
     }
 
-    /// Refuses `rtdb.shard/restore-unsupported-sharded` when this parked database's log past `after` holds a shard record
-    /// (SHARD-v2 R60 guard, G2): the proof a never-flushed declared loss is of a database of one shard.
-    pub async fn refuse_sharded_since(&self, after: Lsn) -> Result<()> {
-        self.call_control(|reply| WriterControl::RefuseShardedSince { after, reply }).await
+    /// The proof a never-flushed declared loss of `log`'s database is of a database of one shard (SHARD-v2 R60 H3): its log past
+    /// `after`, its birth position, holds no record a database of shards appends. One that split after its birth is refused,
+    /// retryably, until the checkpointed root of roots its split published is its durable point ([`crate::Forks::require_unplaced_since`]).
+    pub async fn require_unplaced_since(&self, log: &DatabaseLog, after: Lsn) -> Result<()> {
+        let log = log.clone();
+        self.call_control(|reply| WriterControl::RequireUnplacedSince { log, after, reply }).await
     }
 
-    pub async fn fork_lost(&self, durable: &Checkpoint, child: Uuid, birth_time: Timestamp) -> Result<(ColdImage, RootBasis)> {
-        let durable = durable.clone();
-        self.call_control(|reply| WriterControl::ForkLost { durable, child, birth_time, reply }).await
+    /// The declared-loss successor `child` of `log`'s database, born on `durable`, its newest checkpoint ([`crate::Forks::fork_lost`]):
+    /// at N = 1 the checkpoint's root inherited whole, and for a lost home of a database of shards `D′`, composed at its cut.
+    pub async fn fork_lost(&self, log: &DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp) -> Result<(ColdImage, RootBasis)> {
+        let (log, durable) = (log.clone(), durable.clone());
+        self.call_control(|reply| WriterControl::ForkLost { log, durable, child, birth_time, reply }).await
     }
 
     pub async fn resolve_restore_time(&self, log: &DatabaseLog, time: Timestamp) -> Result<TerminalCut> {

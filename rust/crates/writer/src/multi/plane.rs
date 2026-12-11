@@ -117,6 +117,38 @@ impl HoldBound {
     pub fn local() -> Self { Self { certified: None, time: None } }
 }
 
+/// A declared loss of the home of a database of shards, as the shard runtime composes its successor `D′` (SHARD-v2 R60 §2 H1–H5, §6
+/// RV2, seam S5): the lost database's log, whose sibling owner databases the procedure seats, its newest durable checkpoint, the
+/// root of roots that checkpoint names, installed in the reader core the hook is asked on, at log position `at` with top-page digest
+/// `root` and version frontier `frontier` (`f_H`), and `child`, the successor's database.
+#[derive(Clone)]
+pub struct LostHome {
+    pub log: rtdb_log::DatabaseLog,
+    pub durable: logkeeper_contract::Checkpoint,
+    pub at: u64,
+    pub root: [u8; 32],
+    pub frontier: Version,
+    pub child: Uuid,
+}
+
+/// `D′`'s birth as the shard runtime composed it (SHARD-v2 R60 §2 H2–H5, R60 P1 §4, u = C), which [`crate::Forks::fork_lost`] writes
+/// as `D′`'s own root, cut `DeclaredLoss`:
+///
+/// - `composed`: the root of roots `D′` is born on (the lost checkpoint's), the cut `C` and its time, the head composed from home's
+///   durable image and every owner's root at `C` with no shard root, its line starting at `first` and the lost database's cursor
+///   holds at or below `C` carried, and every owner database it references before its catalog is durable (§6);
+/// - `first`: `F′` (RV2), above the lost head's version ceiling and every version a surviving stream holds;
+/// - `retired`: every database a `Prepare` of the lost database created (H5), recorded for disposal once `D′` materialized its
+///   ancestry and every carried hold passed `C` or lapsed;
+/// - `predecessors`: the databases whose roots `D′`'s files are inherited from, home's and each listing's, each of whose K11
+///   completions `D′`'s re-purge reads before it serves (RE5(b)).
+pub struct ComposedSuccessor {
+    pub composed: super::fork::ComposedChild,
+    pub first: Version,
+    pub retired: BTreeSet<Uuid>,
+    pub predecessors: BTreeSet<Uuid>,
+}
+
 /// What a writer's pipeline asks of the shard runtime. The runtime's state lives in the writer core
 /// ([`WriterCore::plane_state`]) from [`Plane::start`] until a park; every method but [`Plane::start`], [`Plane::call`],
 /// [`Plane::shard_heads_through`] and [`Plane::follower_shard_heads`] is called only while it runs.
@@ -313,6 +345,20 @@ pub trait Plane: Send + Sync + 'static {
     /// called at N = 1, where the writer appends its own pin.
     async fn pin_fork(&self, core: &mut WriterCore, pinned: rtdb_history::lineage::ForkPinned) -> Result<()>;
 
+    /// Composes `D′`, the successor of `lost`'s home, on the reader core that installed the lost checkpoint's root (SHARD-v2 R60 §2
+    /// H1–H5, §6 RV2, S5; R60 P1 §4, u = C): the placement at the lost head (the checkpoint's, then the log's `Place`, `Prepare` and
+    /// `Stream` records past it); the cut `C`; a transient seat on every surviving owner's database, a giver merged above `C`
+    /// included, which fences its orphaned writer, settles the decisions it is owed at or below `C` (X6) and flushes it to a root at
+    /// or above `C` (H2); `D′`'s head composed from home's durable image and every owner's root at `C`; and `F′`. `None` where the
+    /// lost database never placed a cell: its successor is the N = 1 one.
+    async fn compose_successor(&self, core: &mut WriterCore, lost: LostHome) -> Result<Option<ComposedSuccessor>>;
+
+    /// Refuses where the log of `log`'s database past `after`, the birth position of a database no checkpoint covers, holds a record
+    /// that a database of shards appends (SHARD-v2 R60 H3): its successor composes from a checkpointed root of roots, which every
+    /// split publishes first, and a durable point still at the birth names none. Retryable: the declaration is repeated once the
+    /// split's root object is the lost database's durable point.
+    async fn require_unplaced_since(&self, core: &WriterCore, log: &rtdb_log::DatabaseLog, after: Lsn) -> Result<()>;
+
     /// A request of the runtime's handle, run between two of the writer's own requests.
     async fn call(&self, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer>;
 }
@@ -387,6 +433,13 @@ impl Plane for NoPlane {
         &self, _: &mut WriterCore, _: Uuid, _: rtdb_fold_persisted::persisted::history::ForkFrom, _: (u64, [u8; 32]),
     ) -> Result<crate::multi::fork::ComposedChild> { Err(unsupported()) }
     async fn pin_fork(&self, _: &mut WriterCore, _: rtdb_history::lineage::ForkPinned) -> Result<()> { Err(unsupported()) }
+
+    /// A writer with no shard runtime configured never ran shards: a lost root with no placement succeeds at N = 1, and one that
+    /// places a cell was not written by it.
+    async fn compose_successor(&self, core: &mut WriterCore, _: LostHome) -> Result<Option<ComposedSuccessor>> {
+        if core.state().transactions.head().meta.shard_placement().is_absent() { Ok(None) } else { Err(unsupported()) }
+    }
+    async fn require_unplaced_since(&self, _: &WriterCore, _: &rtdb_log::DatabaseLog, _: Lsn) -> Result<()> { Ok(()) }
     async fn call(&self, _: &mut WriterCore, _: PlaneRequest) -> Result<PlaneAnswer> { Err(unsupported()) }
 }
 

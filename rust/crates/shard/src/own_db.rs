@@ -95,6 +95,46 @@ impl LogShardDatabases {
     /// These databases, each settling the row deadlines its frames edit into `deadlines` (SHARD-v2 R12).
     pub fn with_deadlines(self, deadlines: Option<super::DeadlineSink>) -> Self { Self { deadlines, ..self } }
 
+    /// The shards' own databases of `home`, a lost home of a database of shards, over `core`, a reader of it that holds no seat
+    /// (SHARD-v2 R60 §2 H2): the successor's transient seats take each surviving owner's database over through them. Every frame is
+    /// sealed under the lost database's record protection, which the reader's log carries; no row deadline is settled from them,
+    /// since the owners they seat are retired with the lost database (H5).
+    pub fn over_reader(core: &rtdb_writer::WriterCore, home: DatabaseLog) -> Result<Self> {
+        let protection = core.segment_log().protection().ok_or_else(rtdb_log::no_writer)?;
+        let monotonic = core.monotonic();
+        let owners = core.owner_pool_resolver().cloned().unwrap_or_else(|| Arc::new(home.pool()));
+        Ok(Self::new(
+            home, owners, Arc::clone(core.unit_store()), protection, Arc::new(move || monotonic.now().into_std()),
+            core.options().limits.unpublished_bytes,
+        ))
+    }
+
+    /// A read-only seat on `home`'s own log, the lost database's, which reads its frames above its newest root object back
+    /// (SHARD-v2 R60 §2 H3): the placement records past its durable checkpoint, and the decisions it coordinated there.
+    pub async fn home_reader(&self) -> Result<Arc<dyn HomeLog>> {
+        self.reader_of(self.home.database(), self.home.clone()).await
+    }
+
+    /// A read-only seat on the segment `log`'s head names, `database`'s, above the fenced segments down to its newest root object:
+    /// it reads the stream back and appends nothing (`Seat::reading`).
+    async fn reader_of(&self, database: Uuid, log: DatabaseLog) -> Result<Arc<dyn HomeLog>> {
+        let current = log.head().await.map_err(log_anomaly)?;
+        let segment = match &current.value {
+            Head::Hot { .. } => current.value.segment().ok_or_else(rtdb_log::no_writer)?,
+            Head::End { .. } => return Err(ended()),
+            Head::Cold(..) => return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
+                "The shard's database has no writer's segment to read")),
+        };
+        let (_, tail) = walk(&log, self.store.as_ref(), &segment).await?;
+        let head = Lsn(segment.genesis.base.0.saturating_sub(1));
+        let now = Arc::clone(&self.runtime_now);
+        let seat = SeatedLog {
+            log, writer: Arc::new(Seat::reading(segment, tail, move || now())), epoch: WriterEpoch(current.version.0),
+            witnessed: self.witnessed(),
+        };
+        self.home_log(database, seat, head)
+    }
+
     /// `database`'s log in the pool it lies in now: a sibling of home's where it was born under this home, the earlier
     /// pool's where a move of the database's home left it (a retired owner awaiting disposal).
     pub async fn log_of(&self, database: Uuid) -> Result<DatabaseLog> {
@@ -309,21 +349,7 @@ impl ShardDatabases for LogShardDatabases {
     /// reads the stream back and appends nothing (`Seat::reading`).
     async fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
         let log = self.log_of(database).await?;
-        let current = log.head().await.map_err(log_anomaly)?;
-        let segment = match &current.value {
-            Head::Hot { .. } => current.value.segment().ok_or_else(rtdb_log::no_writer)?,
-            Head::End { .. } => return Err(ended()),
-            Head::Cold(..) => return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
-                "The shard's database has no writer's segment to read")),
-        };
-        let (_, tail) = walk(&log, self.store.as_ref(), &segment).await?;
-        let head = Lsn(segment.genesis.base.0.saturating_sub(1));
-        let now = Arc::clone(&self.runtime_now);
-        let seat = SeatedLog {
-            log, writer: Arc::new(Seat::reading(segment, tail, move || now())), epoch: WriterEpoch(current.version.0),
-            witnessed: self.witnessed(),
-        };
-        self.home_log(database, seat, head)
+        self.reader_of(database, log).await
     }
 
     /// Writes `root` as a root object of `database` on the checkpoint the newest writer's seat takes at its `through`,

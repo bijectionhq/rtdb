@@ -25,9 +25,6 @@ use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_fold_per
 use uuid::Uuid;
 
 use super::{Lsn, WriterCore, AppendAuthority, flush::Trigger};
-use rtdb_format::log_record::{Record, shard::ShardRecord};
-use rtdb_tx::log_entry::RecordLog;
-use rtdb_log::{frame_header::FrameStream, segment_log::{FindTxError, segment_log_error}};
 use rtdb_fold_persisted::placed_roots::{CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot, RootRef};
 
 mod census;
@@ -146,69 +143,15 @@ impl WriterCore {
     }
 }
 
-/// Admits the birth root of a never-flushed database as the base of a declared-loss successor, and refuses
-/// `rtdb.shard/restore-unsupported-sharded` for any other root (SHARD-v2 R60 guard).
-/// A database whose durable point is `Fork` or `Empty` has never been flushed, so its durable placement is that of its
-/// birth root, which cannot name a shard: `ColdRoot::Empty` has no placement, and `ColdRoot::Fork` is a fork child born
-/// at one shard (`DbHead::fork_child` drops the parent's placement). The successor continues exactly that N = 1 state,
-/// and whatever a `Place` appended after it is beyond the durable point, which the loss discards. Only a full
-/// `ColdRoot::Root` can carry a placement, and a birth object holds none, so one here is refused rather than read as N = 1.
-pub fn require_unplaced_birth(root: &[u8]) -> Result<()> {
-    match ColdRoot::decode(root)? {
-        ColdRoot::Empty { .. } | ColdRoot::Fork(_) => Ok(()),
-        ColdRoot::Root(_) => Err(Anomaly::from_code(
-            crate::errors::RESTORE_UNSUPPORTED_SHARDED,
-            "A birth root that holds a catalog may hold a placement; a declared-loss successor of it is not supported yet",
-        )),
-    }
-}
-
 impl Forks<'_> {
-    /// Refuses `rtdb.shard/restore-unsupported-sharded` for a database of more than one shard, awake with the runtime
-    /// or loaded from a root whose placement holds a `Place` (SHARD-v2 R60): the declared-loss successor here reads home's
-    /// root of roots alone, so at N > 1 it would drop the other shards' data and in-flight Xacts. A parked database's
-    /// state must be loaded first. Every fork and restore path routes through the shard runtime or composes instead
-    /// (R60 S1).
-    pub(super) fn refuse_sharded(&self, operation: &str) -> Result<()> {
-        if self.database.is_sharded()
-            || !self.database.state().transactions.head().meta.shard_placement().is_absent()
-        {
-            return Err(Anomaly::from_code(
-                crate::errors::RESTORE_UNSUPPORTED_SHARDED,
-                format!("{operation} of a database of more than one shard is not supported yet"),
-            ));
-        }
-        Ok(())
-    }
-
-    /// Refuses `rtdb.shard/restore-unsupported-sharded` when the log past `after` holds a record that a database of more than
-    /// one shard appends: a frame of another shard's stream, or any shard record but a reservation event, which a database
-    /// of one shard holds without a placement (SHARD-v2 R60 guard, G2). A declared loss continues the newest durable point
-    /// `after`, and the placement at the head is that point's plus what the log appended past it: a database that split
-    /// after its newest checkpoint is sharded though the checkpoint's root names no placement, and its successor would
-    /// orphan the shard databases outside the R53 window and the K11 erase plan. A tail that cannot be read proves nothing,
-    /// so it refuses with the read's own error.
-    pub async fn refuse_sharded_since(&self, after: Lsn) -> Result<()> {
-        let log = &self.database.db_log;
-        let end = log.head().await.map_err(segment_log_error)?;
-        let from = Lsn(after.0.saturating_add(1));
-        if from > end {
-            return Ok(());
-        }
-        let placed = log.find_tx(from..=end, |lsn, bytes| {
-            let entry = log.decode(lsn, bytes)?;
-            Ok(!matches!(entry.coordinates.stream, FrameStream::Home)
-                || matches!(&entry.record, Record::Shard(record) if !matches!(record, ShardRecord::Reservation { .. })))
-        }).await;
-        match placed {
-            Ok(None) => Ok(()),
-            Ok(Some(at)) => Err(Anomaly::from_code(
-                crate::errors::RESTORE_UNSUPPORTED_SHARDED,
-                format!("The log holds a shard record at {} past the durable point; a declared-loss successor of a database of more than one shard is not supported yet", at.0),
-            )),
-            Err(FindTxError::Scan(error)) => Err(super::flush::flush_chain_scan_error(error)),
-            Err(FindTxError::Predicate(error)) => Err(error),
-        }
+    /// The proof a never-flushed declared loss is of a database of one shard (SHARD-v2 R60 H3): the log of `log`'s database past
+    /// `after`, its birth position, holds no record a database of shards appends, as the shard runtime reads it
+    /// ([`super::plane::Plane::require_unplaced_since`]). A database that split after its birth is the successor of a lost home of
+    /// shards, composed from the checkpointed root of roots its split published, and is refused until that root is its durable
+    /// point.
+    pub async fn require_unplaced_since(&self, log: &rtdb_log::DatabaseLog, after: Lsn) -> Result<()> {
+        let plane = self.database.plane();
+        plane.require_unplaced_since(&*self.database, log, after).await
     }
 
     /// Writes a fork's selected rows and catalog before its birth root can point at them. A parent whose root places owners other
@@ -797,14 +740,23 @@ impl Forks<'_> {
         Ok((self.shared_birth(child, &basis, window, None).await?, basis.basis()))
     }
 
-    /// Writes the declared-loss successor's fork root before the cell adopts its head: it inherits, whole, the lost
-    /// database's root object that `durable`, the lost database's newest checkpoint, names, and its basis is
-    /// `Fork { durable, cap: durable.through }`.
-    pub async fn fork_lost(&mut self, durable: &Checkpoint, child: Uuid, birth_time: Timestamp) -> Result<(ColdImage, RootBasis)> {
+    /// Writes the declared-loss successor's fork root before the cell adopts its head: it inherits the lost database's root object
+    /// that `durable`, the lost database's newest checkpoint, names, and its basis is `Fork { durable, cap: durable.through }`.
+    ///
+    /// The placement at the lost head is the checkpoint's plus what `lost`, the lost database's log, appended past it (SHARD-v2 R60
+    /// H3, G2). Where it places a cell the lost database was the home of a database of shards, and its successor `D′` is composed by
+    /// the shard runtime ([`super::plane::Plane::compose_successor`]) and written by [`Forks::successor_birth`]; otherwise it inherits
+    /// the root whole, at N = 1, as it always did. A writer whose shard runtime runs here is the database's live home, and is refused
+    /// [`RESTORE_AWAKE`](crate::errors::RESTORE_AWAKE) before any read.
+    pub async fn fork_lost(
+        &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp,
+    ) -> Result<(ColdImage, RootBasis)> {
         Box::pin(async move {
-            // A running runtime refuses before any read; a parked database refuses in `fork_over`, once its root is loaded.
-            if self.database.is_sharded() { self.refuse_sharded("A declared-loss successor")?; }
-            if Uuid::from_u128(durable.db.db.0) != self.database.options.database {
+            if self.database.is_sharded() {
+                return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE,
+                    "A declared-loss successor continues a home that runs nowhere; this writer runs the database's shards"));
+            }
+            if Uuid::from_u128(durable.db.db.0) != self.database.options.database || lost.database() != self.database.options.database {
                 return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "A loss successor inherits another database's root"));
             }
             let image = rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), self.database.options.database, durable.through).await?;
@@ -812,15 +764,92 @@ impl Forks<'_> {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The lost database's root object is not the root its checkpoint names"));
             }
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
-            // The durable placement is the head's: the checkpoint's root and the log past it (SHARD-v2 R60 guard, G2).
-            self.refuse_sharded_since(Lsn(durable.through.0)).await?;
-            let (point, _) = self.fork_over(root, child, ForkFrom::Head, |forks| forks.refuse_sharded("A declared-loss successor")).await?;
+            let (at, digest, frontier) = (root.root_publish.through.0, root.root_publish.root, root.root_publish.frontier);
+            let (point, _) = self.fork_over(root, child, ForkFrom::Head, |_| Ok(())).await?;
+            // SHARD-v2 R60 §2 H1–H5, S5: the lost database's placement decides which successor it has. The edge is open and the root
+            // read: a refusal closes the edge, as `fork_over`'s own does.
+            let plane = self.database.plane();
+            let ask = super::plane::LostHome { log: lost.clone(), durable: durable.clone(), at, root: digest, frontier, child };
+            let composed = match plane.compose_successor(self.database, ask).await {
+                Ok(composed) => composed,
+                Err(refused) => {
+                    rtdb_unit_store::crypt::lineage::close_edge(self.database.store.as_ref(), self.database.options.database, child).await?;
+                    return Err(refused);
+                }
+            };
+            if let Some(successor) = composed {
+                return self.successor_birth(lost, durable, child, point, successor, birth_time).await;
+            }
             let basis = ChildBasis { point, parent: durable.clone(), exact: None, birth_time };
             // The successor continues the lost database's history, so it keeps its window.
             let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database }, point.window)?;
             rtdb_fold_persisted::placed_roots::put_birth_root(self.database.store.as_ref(), child, &cold).await?;
             Ok((cold, basis.basis()))
         }).await
+    }
+
+    /// Writes the birth root of `child`, `D′`, the successor of this lost home of a database of shards, from `successor`, the birth
+    /// its shard runtime composed at `u = C` (SHARD-v2 R60 §2 H3–H5, §6 RV2, R60 P1 §4), on `point`, the lost checkpoint's root of
+    /// roots whose edge [`Forks::fork_lost`] opened:
+    ///
+    /// 1. `D′` references every owner database of the lost database, and each database a `Prepare` of it created is recorded as its
+    ///    retired owner for disposal (H5), before any catalog naming their files is durable (§6);
+    /// 2. its census at `C` is rebuilt over the composed head, every file read through its mask, and its catalog is written as its
+    ///    own root at the root of roots' position, named by a capped shared fork cut `DeclaredLoss`, so the cell finds the lost home
+    ///    and `D′` serves only once the lost head's `End` names it; its line starts at `F′` (RV2), which its replay reads off its head;
+    /// 3. before anything of `D′` serves, its inherited files are re-purged against the K11 completions of every database a listing
+    ///    of it comes from, home's included (RE5(b)): the composed head records, per closed unit, the lowest purge frontier of its
+    ///    listings, and each predecessor's completions are judged against it. While a re-purge fails, `D′`'s birth is refused.
+    async fn successor_birth(
+        &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, point: PinnedRoot,
+        successor: super::plane::ComposedSuccessor, birth_time: Timestamp,
+    ) -> Result<(ColdImage, RootBasis)> {
+        use rtdb_fold_persisted::catalog::roots::write_root;
+        use rtdb_value::coord::Cut as Basis;
+
+        let super::plane::ComposedSuccessor { composed, first: _, retired, predecessors } = successor;
+        let ComposedChild { at, root, cut, head, owners } = composed;
+        if (at, root) != (point.at, point.root) {
+            return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "A lost home's successor is born on the root of roots its edge names"));
+        }
+        let store = Arc::clone(&self.database.store);
+        let lost_database = self.database.options.database;
+        let (position, time) = (cut.basis.position(), cut.system_time);
+        // §6, H5: the references stand, and the retired owners are recorded, before the catalog naming their files is durable.
+        rtdb_unit_store::crypt::lineage::reference_owners(store.as_ref(), child, owners.iter().copied()).await?;
+        rtdb_unit_store::crypt::lineage::retire_lost_owners(store.as_ref(), lost_database, child, position, retired).await?;
+        self.database.erasure_work().refresh_ledgers_now().await?;
+        let head = self.database.erasure().masked(&head);
+        let at_cut = Cut { basis: Basis::new(*child.as_bytes(), position), system_time: time };
+        let mut census = rtdb_fold_persisted::persisted::rebuild_census(
+            &head, &self.database.buffers, &self.database.options.memory, at_cut, head.meta.census_register().clone(),
+        ).await?;
+        census.start_moments(birth_time);
+        let head = head.with_census(census);
+        let chain: Vec<Uuid> = std::iter::once(lost_database)
+            .chain(head.meta.ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)))
+            .collect();
+        let tag = rtdb_unit_store::publication::UploadTag::writer(Arc::clone(&store), child, rtdb_unit_store::publication::WriterEpoch::GENESIS);
+        let (keys, output) = self.database.options.units.publication(tag);
+        let (written, _) = write_root(&head.image()?, head.catalog(), rtdb_value::coord::Lsn(at), &output).await?;
+        keys.publish().await?;
+        let fork = ForkRoot {
+            parent: lost_database, at, root, cut: ForkCut::DeclaredLoss { lost: lost_database }, depth: point.depth, window: point.window,
+            birth_time, filtered: None, shared: Some(CappedFork { owner: child, time, digest: written.digest }),
+        };
+        let basis = RootBasis::Fork { parent: Box::new(durable.clone()), cap: durable.through };
+        let cold = ColdImage::of(&ColdRoot::Fork(fork), basis.clone())?;
+        rtdb_fold_persisted::placed_roots::put_birth_root(store.as_ref(), child, &cold).await?;
+        // RE5(b): before `D′` serves anything, every listing's inherited files are re-purged at the lowest purge frontier any listing
+        // records, against each predecessor's K11 completions. `D′` is born at N = 1, where RE5(a) is not adopted.
+        let time = rtdb_log::KeeperTime::new(lost);
+        for predecessor in predecessors {
+            let inherited = crate::reclaim::InheritedRoot {
+                predecessor, successor: child, root: written.clone(), keys: lost_database, chain: chain.clone(), placed: false,
+            };
+            self.database.options.reclaim.repurge_inherited(&time, &inherited).await?;
+        }
+        Ok((cold, basis))
     }
 
     /// [`Forks::fork_cold`] up to the child's root: the edge and the point over this parked database's newest

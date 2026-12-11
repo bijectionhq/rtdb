@@ -702,6 +702,15 @@ impl Head<HostRegisters> {
     /// The SHARD-v1 placement map, absent in a database of one shard.
     pub fn shard_placement(&self) -> &ShardPlacement { &self.rest.2 }
 
+    /// This head under `placement`, the map of the database it is an owner of as some other durable head holds it: a transient
+    /// seat of a lost home's survivor replays its stream to the successor's cut under the map of home's durable checkpoint, every
+    /// `Place` at or below the cut folded, since the global records below that checkpoint are not read back (SHARD-v2 R60 §2 H2).
+    pub fn with_shard_placement(&self, placement: ShardPlacement) -> Self {
+        let mut next = self.clone();
+        next.rest.2 = placement;
+        next
+    }
+
     /// The census recount hook: this head counting `census`, the live rows its fold driver recounted from the
     /// persisted census pages an entry names (a declaration edit, a lineage mask, a restore) or carried through a
     /// transaction. Refuses a census counted under another declaration than the one in force at the head.

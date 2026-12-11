@@ -1244,22 +1244,25 @@ impl Seats {
         Ok(staged)
     }
 
-    /// The root a declared-loss successor is born on: a fork of `lost`'s newest checkpoint, or an unflushed
-    /// successor of its birth basis.
+    /// The root a declared-loss successor is born on: a fork of `lost`'s newest checkpoint, which for the lost home of a database
+    /// of shards is its successor `D′` composed at its cut (SHARD-v2 R60 §2 H1–H5, S5), or an unflushed successor of its birth
+    /// basis.
     async fn loss_successor_root(&self, lost: Db, successor: Db) -> Result<(Bytes, RootBasis)> {
-        let (durable, durable_root) = self.durable(lost).await?
+        let (durable, _) = self.durable(lost).await?
             .ok_or_else(|| Anomaly::from_code(crate::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
-        let birth_time = rtdb_log::KeeperTime::new(&self.own.database(lost.0)).witness(rtdb_log::time::fresh_nonce()).await?.upper();
+        let lost_log = self.own.database(lost.0);
+        let birth_time = rtdb_log::KeeperTime::new(&lost_log).witness(rtdb_log::time::fresh_nonce()).await?.upper();
         let (cold, basis) = match &durable {
             DurablePoint::Checkpoint(checkpoint) => {
-                self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(checkpoint, successor.0, birth_time).await?
+                self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(&lost_log, checkpoint, successor.0, birth_time).await?
             }
             DurablePoint::Fork { .. } | DurablePoint::Empty => {
-                // Never flushed: its durable placement is the birth root's, which names no shard (`require_unplaced_birth`).
-                rtdb_writer::require_unplaced_birth(&durable_root)?;
-                // A split after the birth is in the log past it, which the birth root cannot show (SHARD-v2 R60 guard, G2).
+                // Never flushed: its durable state is its birth root, at one shard. A split after the birth is in the log past it,
+                // which the birth root cannot show: such a database's successor is composed from the checkpointed root of roots
+                // its split published, and is refused, retryably, until that root is its durable point (SHARD-v2 R60 H3, G2).
+                // A birth root that is a full root is refused by the unflushed successor's own read of it.
                 let born_at = match &durable { DurablePoint::Fork { cap, .. } => logkeeper_contract::Lsn(cap.0), _ => logkeeper_contract::Lsn(0) };
-                self.databases.reader_database(DatabaseId::from(lost.0)).await?.refuse_sharded_since(born_at).await?;
+                self.databases.reader_database(DatabaseId::from(lost.0)).await?.require_unplaced_since(&lost_log, born_at).await?;
                 let buffers = self.databases.opener().buffers();
                 rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(buffers.object_store().as_ref(), lost.0, successor.0, birth_time).await?
             }

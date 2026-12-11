@@ -333,6 +333,16 @@ impl Plane for ShardPlane {
         core.shard_compose_listed(child, from, root).await
     }
 
+    async fn compose_successor(
+        &self, core: &mut WriterCore, lost: rtdb_writer::plane::LostHome,
+    ) -> Result<Option<rtdb_writer::plane::ComposedSuccessor>> {
+        crate::home_loss::compose_successor(core, lost).await
+    }
+
+    async fn require_unplaced_since(&self, core: &WriterCore, log: &rtdb_log::DatabaseLog, after: logkeeper_contract::Lsn) -> Result<()> {
+        crate::home_loss::require_unplaced_since(core, log, after).await
+    }
+
     async fn publish_owner_job(
         &self, core: &mut WriterCore, owner: ShardId, request: rtdb_fold_persisted::catalog::PublicationRequest, horizon: Timestamp,
     ) -> Result<rtdb_fold_persisted::catalog::Decision> {

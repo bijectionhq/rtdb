@@ -26,6 +26,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+mod successor;
+pub(crate) use successor::{compose as compose_successor, require_unplaced_since};
+
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{catalog::ShardRoot, history::{PlacedRange, ShardPlacement}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
