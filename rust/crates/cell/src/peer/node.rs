@@ -151,6 +151,11 @@ impl Handler for NodeHandler {
                 }
             }
             Request::SealHandoff { .. } => Answer::refused(&Anomaly::from_code(crate::errors::TAKEOVER_POOL, "Only a node of this pool seals over a handoff")),
+            Request::Drain => {
+                let node = Arc::clone(&self.node);
+                tokio::spawn(async move { node.mover().drain().await });
+                Answer::Done
+            }
             // Control dispatches any act or read; a same-pool node forwards only pool-hosted acts and reads.
             Request::Act(act) if peer.scope.is_control() || (self.node.admits_pool_node(&peer).await && act.follows_pool_writer()) => {
                 match self.node.acts().act(act).await {

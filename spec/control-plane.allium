@@ -474,6 +474,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A zone's peer-cache roster carries the live member's advertised address on the same transport as the other node listeners.
 
 -- The peer listener offers adapter relay and shard carriage through distinct ALPN protocols, each with a separate opening frame.
+-- A control peer's Drain request starts the node's normal drain and acknowledges the request without waiting for that drain to finish.
 -- A verified current node can open an adapter relay to its own pool, and followers may receive relayed reads until they drain.
 -- Followers issue no cell acts and open only read-only shard streams in their pool.
 -- A verified pool member opens a remote shard stream only where home seats that node on the claimed shard.

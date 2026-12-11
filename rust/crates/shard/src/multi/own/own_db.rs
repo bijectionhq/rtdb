@@ -34,6 +34,7 @@ use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, RootRef, publicatio
 use rtdb_log::{DatabaseLog, seat::Seat, WitnessedTime, log_anomaly, write_anomaly};
 use rtdb_log::segment_log::{DropCoveredError, FreshHead, SeatedLog, SegmentLog, commitment::RecordProtection, log_error, segment_log_error};
 use rtdb_store::register::Db;
+use rtdb_tx::log_entry::RecordLog;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::WriterEpoch};
 use rtdb_writer::OwnerPoolResolver;
 use uuid::Uuid;

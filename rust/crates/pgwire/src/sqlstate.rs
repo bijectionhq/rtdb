@@ -89,7 +89,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             ConflictKind::ReservationStockExhausted(_) => SqlState("53400"),
             ConflictKind::PreparedQueryOutOfDate => SqlState("0A000"),
             ConflictKind::FenceValueChanged | ConflictKind::FencesUnconfirmed
-            | ConflictKind::IncarnationChanged | ConflictKind::FenceLineageSuperseded => SqlState("55000"),
+            | ConflictKind::IncarnationChanged | ConflictKind::FenceLineageSuperseded
+            | ConflictKind::GlobalChanged => SqlState("55000"),
             ConflictKind::Conflict
             | ConflictKind::Suspended
             | ConflictKind::HeadMoved
@@ -243,6 +244,7 @@ mod tests {
         assert_eq!(sqlstate(&Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter)), SqlState("42501"));
         assert_eq!(sqlstate(&Kind::NotFound(NotFoundKind::Database)), SqlState("3D000"));
         assert_eq!(sqlstate(&Kind::Conflict(ConflictKind::SerializationFailure)), SqlState("40001"));
+        assert_eq!(sqlstate(&Kind::Conflict(ConflictKind::GlobalChanged)), SqlState("55000"));
         assert_eq!(sqlstate(&Kind::Conflict(ConflictKind::AssertFailed)), SqlState("P0004"));
         assert_eq!(sqlstate(&Kind::Conflict(ConflictKind::CapacityExceeded)), SqlState("23514"));
         use rtdb_value::error::{ReservationLimit, ReservationStock, ReservationStockExhaustion};

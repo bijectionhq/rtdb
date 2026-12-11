@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use rtdb_index::projection::RouterScheme;
 use rtdb_value::labels::{ReaderScopeToken, Visibility};
-use rtdb_value::{error::Result, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
 use rtdb_typed::{bound::RuntimeBound, escrow};

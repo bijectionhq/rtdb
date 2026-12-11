@@ -10,6 +10,7 @@ Every genesis and segment header commits to its storage domain.
 Each node holds one Logkeeper client for its certificate's pool and the domain bound by the pool's `PoolDomain` record.
 Genesis, append, beacon and prefix trim require the authenticated owning pool.
 Segment queries, reads, descriptions, plaintext commitments, fences, repairs and covered drops may cross pools in the same cell and storage domain.
+After a covered drop deletes the segment key, Logkeeper attempts to fence any keeper that returns `NotFenced` and retries that keeper's ciphertext drop once if fencing succeeds.
 Logkeeper owner keepers extend pool-feed read, tail, held tail, replay, replay cursor and route admission to data pools in the same cell and storage domain.
 An owner persists the attested pool-to-domain binding and restores it before serving a feed after restart.
 An unknown or conflicting binding denies cross-pool feed access, and the client checks the genesis domain of every advance page entry.

@@ -10,6 +10,7 @@
 -- Logkeeper admits log format 22 and keeper segment wire version 0xDB exclusively.
 -- The authenticated pool determines genesis, append, beacon and prefix trim authority within its storage domain.
 -- A caller of another pool of the same cell and domain may read, describe, fence, repair and drop a segment.
+-- After a covered drop deletes the segment key, Logkeeper makes a best-effort attempt to fence any keeper that refuses to drop the bytes because it is unfenced, and retries the drop once if fencing succeeds.
 -- The pool feed admits its own data pool and data pools of the same cell and storage domain.
 -- The keeper learns the pool's binding from an authenticated own-pool caller or a forwarded genesis and persists it before using it for cross-pool admission.
 -- An owner restores its known bindings before serving and refuses cross-pool reads when the binding is unknown or conflicting.

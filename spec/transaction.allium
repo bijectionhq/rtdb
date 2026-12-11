@@ -935,5 +935,6 @@ rule RefuseIncompatibleDefinition {
 -- R87 R94: an optional common guard names a definition version or a named global's Home generation.
 -- The deciding writer resolves the guard at the ordered predecessor of its own decision.
 -- A stale or absent generation refuses GlobalChanged before staging a record.
+-- The PostgreSQL wire protocol reports GlobalChanged as SQLSTATE 55000, object_not_in_prerequisite_state.
 -- A selected SetGlobal on Home installs the decision version as the key's generation.
 -- A refused or unselected SetGlobal installs no generation.

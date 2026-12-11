@@ -886,7 +886,6 @@ impl LifecycleDesk {
                     window,
                     class: *class,
                     census: census.clone(),
-                    source: source.clone(),
                     claim: IdClaim::First,
                 }
             }

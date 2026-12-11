@@ -496,7 +496,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         let mut closed = erased_unit(self.view, &bytes)?;
         if placement.registers_units() {
             let anchor = self.view.reads.anchor(&unit.anchor())?;
-            closed |= anchor.is_some_and(|anchor| anchor.closed.is_some());
+            closed |= anchor.as_ref().is_some_and(|anchor| anchor.closed.is_some());
             if anchor.is_some_and(|anchor| anchor.erasing.is_some()) {
                 if !closed && binding.expected.is_none() {
                     return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,

@@ -95,7 +95,7 @@ impl crate::CertificateFrames for LossCertificateFrames<'_> {
         if shard == ShardId::HOME {
             self.databases.archived_home_certificate_frame(self.home_through, from, through, judge).await
         } else {
-            self.databases.certificate_frame(database, shard, from, through, judge).await
+            crate::CertificateFrames::certificate_frame(self.databases, database, shard, from, through, judge).await
         }
     }
 }
