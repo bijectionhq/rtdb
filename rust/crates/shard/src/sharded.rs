@@ -1974,6 +1974,10 @@ impl ShardedCore for WriterCore {
                 }
             };
             let image = Arc::clone(head.catalog());
+            // SHARD-v2 R85: the owner's Total clearance image is installed from its admitted root before its tail replays, so
+            // every owner edit the replay folds advances the exact image at the root's placement, which each `Place` of the
+            // tail then re-seats (`ShardWriter::hand_total_clearance`).
+            let head = rtdb_tx::typed::derive::TypedProjections.restore_total_clearance(&head, &self.buffers(), &self.options().memory).await?;
             let frontier = listed.as_ref().map_or(Version(0), |root| root.frontier);
             let log = databases.take_over(database).await?;
             let frames = own_tail(log.as_ref(), shard, frontier, Version(u64::MAX)).await?;

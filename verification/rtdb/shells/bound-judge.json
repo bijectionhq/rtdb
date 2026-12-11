@@ -257,7 +257,7 @@
       "require": {
         "the owner image is masked before judgement (R85)": "for unit in erasures\\.closed_units\\(\\) \\{ next\\.close_unit\\(&unit\\)\\?; \\}[\\s\\S]*?masks\\.erases\\(iid, Timestamp\\(version\\.system_from\\), version\\.version, version\\.ordinal\\)[\\s\\S]*?\\(held\\.system_from, held\\.version, held\\.ordinal\\) == \\(version\\.time\\.0, version\\.version, version\\.ordinal\\)",
         "a prior placement cannot supply clearance for a new owner cut (R85)": "if held\\.placement == self\\.shard_placement\\(\\)\\.version\\(\\) \\{ &held\\.index \\}",
-        "an admitted clearance view can be reused only for its own mask capture (R85)": "if held\\.placement == self\\.shard_placement\\(\\)\\.version\\(\\)\\s*&& let Some\\(admitted\\) = &held\\.admitted\\s*&& Arc::ptr_eq\\(&admitted\\.mask, erasures\\)\\s*\\{\\s*return Ok\\(admitted\\.index\\.clone\\(\\)\\);"
+        "an admitted clearance view can be reused only for its own mask capture (R85)": "if held\\.placement == self\\.shard_placement\\(\\)\\.version\\(\\)(?: && held\\.receiving\\.is_empty\\(\\))?\\s*&& let Some\\(admitted\\) = &held\\.admitted\\s*&& Arc::ptr_eq\\(&admitted\\.mask, erasures\\)\\s*\\{\\s*return Ok\\(admitted\\.index\\.clone\\(\\)\\);"
       }
     }
   ]

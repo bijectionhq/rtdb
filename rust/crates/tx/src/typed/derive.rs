@@ -104,7 +104,7 @@ pub(crate) fn total_clearance_seeds(
             continue;
         }
         for key in clearance_keys(&defined.def, current.generation) {
-            if before.total_clearance().section(&key).is_none() {
+            if before.maintained_total_clearance().section(&key).is_none() {
                 keys.insert(ReadKey::Count { table: key.table, range: CountRange::TotalClearanceSeed {
                     identity: key.identity, generation: key.generation,
                 }});
@@ -172,7 +172,7 @@ pub(crate) fn fold_total_clearance(
         Ok(())
     };
 
-    let mut image = next.total_clearance().clone();
+    let mut image = next.maintained_total_clearance().clone();
     fold(&mut image, None)?;
     let mask = base.snapshot().lineage_erasures();
     let admitted = if mask.is_empty() {

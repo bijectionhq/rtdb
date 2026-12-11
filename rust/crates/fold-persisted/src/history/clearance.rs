@@ -13,6 +13,13 @@ pub(crate) struct TotalClearance {
     placement: u64,
     index: ClearanceIndex,
     admitted: Option<Admitted>,
+    /// SHARD-v2 R85: the exact contributions a `Place` moved off this owner, by the `Place`'s version, kept for the receiver's
+    /// carry until the `Adopted` releases them. Never persisted: a giver reopened hands nothing, and its receiver fails closed.
+    handed: std::collections::BTreeMap<u64, ClearanceIndex>,
+    /// SHARD-v2 R85: the `Place`s that give this owner cells whose contributions its carry has not installed yet. While any is
+    /// pending the image answers no reader; the commits in between still maintain it ([`DbHead::maintained_total_clearance`]).
+    /// Each is marked whether this owner held no cell before it (`fresh`): its own share of every section was then exactly zero.
+    receiving: std::collections::BTreeMap<u64, bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -21,9 +28,18 @@ struct Admitted {
     index: ClearanceIndex,
 }
 
+static EMPTY: std::sync::OnceLock<ClearanceIndex> = std::sync::OnceLock::new();
+
 impl DbHead {
+    /// The owner image a reader may judge: recorded at the current placement, with no received contribution still owed.
     pub fn total_clearance(&self) -> &ClearanceIndex {
-        static EMPTY: std::sync::OnceLock<ClearanceIndex> = std::sync::OnceLock::new();
+        let held = &self.index.total_clearance;
+        if held.placement == self.shard_placement().version() && held.receiving.is_empty() { &held.index } else { EMPTY.get_or_init(Default::default) }
+    }
+
+    /// The owner image a commit maintains: recorded at the current placement, received contributions owed or not, so the
+    /// edits between a receiving `Place` and its carry are not lost (SHARD-v2 R85). Never a reader's answer.
+    pub fn maintained_total_clearance(&self) -> &ClearanceIndex {
         let held = &self.index.total_clearance;
         if held.placement == self.shard_placement().version() { &held.index } else { EMPTY.get_or_init(Default::default) }
     }
@@ -42,19 +58,85 @@ impl DbHead {
         &mut held.index
     }
 
+    /// Records the image a commit maintained. The contributions handed for a receiver and the receptions still owed stand.
     pub fn record_total_clearance(
         &mut self, index: ClearanceIndex, admitted: Option<(Arc<LineageErasures>, ClearanceIndex)>,
     ) {
         let placement = self.shard_placement().version();
-        self.index_mut().total_clearance = TotalClearance {
-            placement, index, admitted: admitted.map(|(mask, index)| Admitted { mask, index }),
+        let held = &mut self.index_mut().total_clearance;
+        let (handed, receiving) = (std::mem::take(&mut held.handed), std::mem::take(&mut held.receiving));
+        *held = TotalClearance {
+            placement, index, admitted: admitted.map(|(mask, index)| Admitted { mask, index }), handed, receiving,
         };
+    }
+
+    /// Re-seats the owner image across the `Place` at `place`, already folded, which moved this owner's placement from version
+    /// `before` (SHARD-v2 R85): the exact contributions of every entity `moved` names (one this owner no longer owns) are
+    /// removed from the image and handed under the `Place` for the receiver's carry, and the rest is this owner's image at the
+    /// new placement. Where the `Place` gives this owner cells (`receives`), the image answers no reader until its carry
+    /// installs the giver's contributions ([`Self::receive_total_clearance`]). An image not recorded at `before` was unavailable
+    /// already and stays so (fail closed) until the admitted catalog restores it; it hands nothing. The one exception is an
+    /// owner that held no cell at `before` (`fresh`): its image there was exactly empty whatever it recorded, so it starts empty.
+    pub fn hand_total_clearance(
+        &mut self, before: u64, place: u64, receives: bool, fresh: bool, moved: impl Fn(&SectionKey, [u8; 16]) -> bool,
+    ) -> Result<()> {
+        let placement = self.shard_placement().version();
+        if placement == before {
+            return Ok(());
+        }
+        let held = &mut self.index_mut().total_clearance;
+        if held.placement != before {
+            if !fresh {
+                return Ok(());
+            }
+            let (handed, receiving) = (std::mem::take(&mut held.handed), std::mem::take(&mut held.receiving));
+            *held = TotalClearance { placement: before, handed, receiving, ..TotalClearance::default() };
+        }
+        let given = held.index.split_off(moved)?;
+        held.placement = placement;
+        held.admitted = None;
+        held.handed.insert(place, given);
+        if receives {
+            held.receiving.insert(place, fresh);
+        }
+        Ok(())
+    }
+
+    /// The exact contributions the `Place` at `place` moved off this owner, for its receiver's carry; `None` where this owner's
+    /// image was unavailable at the `Place` (or the owner reopened since), which its receiver must not take as empty.
+    pub fn handed_total_clearance(&self, place: u64) -> Option<&ClearanceIndex> { self.index.total_clearance.handed.get(&place) }
+
+    /// Releases what the `Place` at `place` handed, once its `Adopted` installed it at the receiver.
+    pub fn release_handed_total_clearance(&mut self, place: u64) {
+        if self.index.total_clearance.handed.contains_key(&place) {
+            self.index_mut().total_clearance.handed.remove(&place);
+        }
+    }
+
+    /// Installs, at the receiver of the `Place` at `place`, the contributions its giver handed (`given`) of the entities this
+    /// owner now owns (`owned`), exactly and once (SHARD-v2 R85), and lets the image answer again once no other reception is
+    /// owed. With `given` absent the giver's image was unavailable: the reception stays owed and the image answers no reader
+    /// until the admitted catalog restores it. Answers whether it installed the reception.
+    pub fn receive_total_clearance(
+        &mut self, place: u64, given: Option<&ClearanceIndex>, owned: impl Fn(&SectionKey, [u8; 16]) -> bool,
+    ) -> Result<bool> {
+        let placement = self.shard_placement().version();
+        let held = &self.index.total_clearance;
+        let Some(&fresh) = held.receiving.get(&place).filter(|_| held.placement == placement) else { return Ok(false) };
+        let Some(given) = given else { return Ok(false) };
+        let mut taken = given.clone();
+        let received = taken.split_off(owned)?;
+        let held = &mut self.index_mut().total_clearance;
+        held.index.absorb(&received, fresh)?;
+        held.admitted = None;
+        held.receiving.remove(&place);
+        Ok(true)
     }
 
     /// Apply exact and whole-entity versions and unit attachments through their update indexes.
     pub(crate) fn mask_total_clearance(&self, erasures: &Arc<LineageErasures>) -> Result<ClearanceIndex> {
         let held = &self.index.total_clearance;
-        if held.placement == self.shard_placement().version()
+        if held.placement == self.shard_placement().version() && held.receiving.is_empty()
             && let Some(admitted) = &held.admitted
             && Arc::ptr_eq(&admitted.mask, erasures)
         {

@@ -21433,6 +21433,46 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_shard_total_clearance_transfer_mutants(self):
+        shell = "shard-total-clearance-transfer"
+        for law, original, replacements in (
+            ("a split hands every moved contribution exactly once and keeps every held section on both sides (R85)",
+             "section.remove(&slice)?;\n                    given.insert(slice, contribution)?;",
+             ("given.insert(slice, contribution)?;",)),
+            ("a split hands every moved contribution exactly once and keeps every held section on both sides (R85)",
+             ".filter(|slice| moved(&key, slice.version.iid))", (".filter(|slice| !moved(&key, slice.version.iid))",)),
+            ("a receiver never claims a section it did not hold unless it held no entity (R85)",
+             "if !fresh && !self.sections.contains_key(key) { continue; }", ("if false { continue; }", "if !fresh { continue; }")),
+            ("a carried slice is counted once with its unit attachments (R85)",
+             "if self.slices.contains_key(&key) { return Ok(()); }", ("",)),
+            ("a reader never judges an owner image with a reception owed (R85)",
+             "if held.placement == self.shard_placement().version() && held.receiving.is_empty() { &held.index }",
+             ("if held.placement == self.shard_placement().version() { &held.index }",)),
+            ("a receiving Place leaves the owner image owed until its carry (R85)",
+             "if receives {\n            held.receiving.insert(place, fresh);", ("if false {\n            held.receiving.insert(place, fresh);",)),
+            ("an image unavailable before the Place hands nothing unless its owner held no cell (R85)",
+             "            if !fresh {\n                return Ok(());", ("            if false {\n                return Ok(());",)),
+            ("a reception installs the moved contributions the receiver owns and only then answers again (R85)",
+             "held.index.absorb(&received, fresh)?;", ("held.index.absorb(given, fresh)?;", "held.index.absorb(&received, true)?;")),
+            ("a commit maintains the owner image across an owed reception (R85)",
+             "let mut image = next.maintained_total_clearance().clone();", ("let mut image = next.total_clearance().clone();",)),
+            ("every owner re-seats its clearance image at each Place it folds (R85)",
+             "self.hand_total_clearance(before, global.version)?;", ("let _ = before;",)),
+            ("a receiver installs the giver's handed contributions before its Adopted (R85)",
+             "self.receive_total_clearance(giver, place)?;", ("",)),
+            ("a Place hands exactly the entities whose row cell the owner no longer holds (R85)",
+             "|key, iid| !owns.cell(entity_cell(head.snapshot(), key, iid)))?;", ("|key, iid| owns.cell(entity_cell(head.snapshot(), key, iid)))?;",)),
+            ("a receiver installs only the handed entities whose row cell it now holds (R85)",
+             "meta.receive_total_clearance(place.0, given, |key, iid| owns.cell(entity_cell(head.snapshot(), key, iid)))?",
+             ("meta.receive_total_clearance(place.0, given, |_, _| true)?",)),
+            ("an entry of a table placed at Home stays with home (R85)",
+             "if snapshot.placement(&key.table).is_home() { RowCell::Home }", ("if false { RowCell::Home }",)),
+            ("an owner's clearance image is installed from its root before its tail replays (R85)",
+             "let head = rtdb_tx::typed::derive::TypedProjections.restore_total_clearance(&head, &self.buffers(), &self.options().memory).await?;",
+             ("",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
     def test_shard_generation_floor_mutants(self):
         shell = "shard-generation-floor"
         self.check_rejected_replacements(

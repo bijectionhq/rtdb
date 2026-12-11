@@ -332,9 +332,61 @@ impl ShardWriter {
     /// what its caller flushes for.
     ///
     /// The giver's generation floors travel in the same step too (R80, [`Self::carry_generation_floors`]).
+    ///
+    /// So do the exact Total clearance contributions of the moved entities (SHARD-v2 R85, [`Self::receive_total_clearance`]).
     pub(crate) fn carry_kept_totals(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {
         let floors = self.carry_generation_floors(giver, place)?;
+        self.receive_total_clearance(giver, place)?;
         Ok(self.carry_moved_state(giver, place, places)? || floors)
+    }
+
+    /// Re-seats this owner's Total clearance image across the `Place` at `place` it just folded, whose predecessor placement
+    /// was version `before` (SHARD-v2 R85): the exact contributions of every entity whose row cell it no longer owns leave its
+    /// image and are handed under the `Place` for the receiver; where the `Place` gives it cells, the image answers no reader
+    /// until the carry installs the giver's ([`Self::receive_total_clearance`]). A table placed at `Home` keeps its rows at
+    /// home whatever the `Place` moves. Inert at N = 1, which folds no `Place`.
+    pub(crate) fn hand_total_clearance(&mut self, before: u64, place: Version) -> Result<()> {
+        let head = self.pipeline.durable().head().clone();
+        let placement = head.meta.shard_placement().clone();
+        let receives = placement.changes(place.0.saturating_sub(1), place.0).iter()
+            .any(|change| change.to.shard == self.shard && change.from.iter().any(|from| *from != self.shard));
+        // An owner that held no cell before the `Place` held no contribution: its image there is exactly empty. A trail trimmed
+        // below `before` proves nothing, so it is not taken as fresh.
+        let fresh = self.shard != ShardId::HOME && placement.cells_of_at(self.shard, before).is_ok_and(|cells| cells.is_empty());
+        let owns = OwnedBy { placement: &placement, shard: self.shard };
+        let mut meta = head.meta.as_ref().clone();
+        meta.hand_total_clearance(before, place.0, receives, fresh, |key, iid| !owns.cell(entity_cell(head.snapshot(), key, iid)))?;
+        self.rebase(head.with_meta(Arc::new(meta)))
+    }
+
+    /// Installs at this receiver, before the `Adopted` of the `Place` at `place`, the exact Total clearance contributions
+    /// `giver` handed under it of the entities this owner now owns (SHARD-v2 R85), so the owner image answers again with each
+    /// moved contribution counted once, here, with its expiry instant and its row-version and unit-mask dependencies. Where the
+    /// giver handed nothing under the `Place` (its image was unavailable, or it reopened since), the image stays unavailable
+    /// (fail closed) until the admitted catalog restores it. Keyed by the `Place`: a repeat finds no reception owed.
+    fn receive_total_clearance(&mut self, giver: &HeadState, place: Version) -> Result<bool> {
+        let head = self.pipeline.durable().head().clone();
+        let placement = head.meta.shard_placement().clone();
+        let owns = OwnedBy { placement: &placement, shard: self.shard };
+        let mut meta = head.meta.as_ref().clone();
+        let given = giver.meta.handed_total_clearance(place.0);
+        if !meta.receive_total_clearance(place.0, given, |key, iid| owns.cell(entity_cell(head.snapshot(), key, iid)))? {
+            return Ok(false);
+        }
+        self.rebase(head.with_meta(Arc::new(meta)))?;
+        Ok(true)
+    }
+
+    /// Releases the Total clearance contributions this giver handed under the `Place` at `place`, once home's `Adoption`
+    /// records the receiver's `Adopted` durable (SHARD-v2 R85).
+    pub(crate) fn release_handed_clearance(&mut self, place: u64) -> Result<()> {
+        let head = self.pipeline.durable().head().clone();
+        if head.meta.handed_total_clearance(place).is_none() {
+            return Ok(());
+        }
+        let mut meta = head.meta.as_ref().clone();
+        meta.release_handed_total_clearance(place);
+        self.rebase(head.with_meta(Arc::new(meta)))
     }
 
     /// The per-place part of [`Self::carry_kept_totals`]: the moved places' kept counts, text epochs and unit scopes.
@@ -764,4 +816,10 @@ impl ShardWriter {
     /// Ends this shard once it has merged into another (SHARD-v1 §8 step 4): its writer stops, and its state is handed
     /// back for disposal. In stage 1 its frames stay in home's log, read where they lie.
     pub fn end(self) -> TransactState { self.pipeline.into_durable() }
+}
+
+/// The cell of the row an index entry of `key`'s table at `iid` stands for (SHARD-v2 R85): `Home` for a table placed at `Home`,
+/// otherwise the cell its iid starts with, whose one owner holds the row and the entry with it.
+fn entity_cell(snapshot: &rtdb_fold_persisted::snapshot::Snapshot, key: &rtdb_index::section::SectionKey, iid: [u8; 16]) -> RowCell {
+    if snapshot.placement(&key.table).is_home() { RowCell::Home } else { RowCell::At(rtdb_value::id::Iid(iid).cell()) }
 }

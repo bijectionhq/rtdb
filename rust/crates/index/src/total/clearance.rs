@@ -60,6 +60,43 @@ impl ClearanceIndex {
         for key in keys { self.section_mut(key).close_unit(unit)?; }
         Ok(())
     }
+
+    /// Removes and answers, exactly, every contribution of an entity `moved` names in a section (SHARD-v2 R85 transfer): each
+    /// slice keeps its group, token, expiry instant and unit attachments, so the answer installed elsewhere by [`Self::absorb`]
+    /// counts what this image counted for those entities, and this image no longer counts them. The answer holds a section, empty
+    /// or not, for every section this image holds: a held section is exact, so the moved share of it is exact too, zero included.
+    /// Both sides keep every section they held: an absent section is an unavailable one, never an empty one.
+    pub fn split_off(&mut self, moved: impl Fn(&SectionKey, [u8; 16]) -> bool) -> Result<Self> {
+        let mut taken = Self::default();
+        let keys: Vec<_> = self.sections.keys().cloned().collect();
+        for key in keys {
+            let section = self.section_mut(key.clone());
+            let slices: Vec<SliceKey> = section.slices.keys().filter(|slice| moved(&key, slice.version.iid)).cloned().collect();
+            let given = taken.section_mut(key.clone());
+            for slice in slices {
+                if let Some(contribution) = section.slices.get(&slice).cloned() {
+                    section.remove(&slice)?;
+                    given.insert(slice, contribution)?;
+                }
+            }
+        }
+        Ok(taken)
+    }
+
+    /// Installs every contribution of `other` this image does not hold yet, exactly as `other` holds it: the receiving side of
+    /// [`Self::split_off`]. A slice already held is kept once, so absorbing the same image twice counts it once. A section this
+    /// image does not hold is unavailable here, and stays so unless `fresh` (this image held no entity before, so its own share
+    /// of every section is exactly zero): absorbing into it would otherwise claim an exact sum this owner cannot vouch for.
+    pub fn absorb(&mut self, other: &Self, fresh: bool) -> Result<()> {
+        for (key, given) in other.sections.iter() {
+            if !fresh && !self.sections.contains_key(key) { continue; }
+            let section = self.section_mut(key.clone());
+            for (slice, contribution) in given.slices.iter() {
+                section.insert(slice.clone(), Arc::clone(contribution))?;
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -113,16 +150,20 @@ impl ClearanceSection {
         match entry.sign {
             Sign::Minus => self.remove(&key),
             Sign::Plus if self.slices.contains_key(&key) => Ok(()),
-            Sign::Plus => {
-                let contribution = Arc::new(Contribution::decode(entry)?);
-                self.update(&contribution, Sign::Plus)?;
-                for unit in contribution.units.iter() {
-                    self.by_unit.entry(*unit).or_default().insert(key.clone());
-                }
-                self.slices.insert(key, contribution);
-                Ok(())
-            }
+            Sign::Plus => self.insert(key, Arc::new(Contribution::decode(entry)?)),
         }
+    }
+
+    /// Counts `contribution` once under `key`, with its unit attachments: an asserted slice, or one carried whole from another
+    /// image ([`ClearanceIndex::absorb`]). A slice already held is counted once.
+    fn insert(&mut self, key: SliceKey, contribution: Arc<Contribution>) -> Result<()> {
+        if self.slices.contains_key(&key) { return Ok(()); }
+        self.update(&contribution, Sign::Plus)?;
+        for unit in contribution.units.iter() {
+            self.by_unit.entry(*unit).or_default().insert(key.clone());
+        }
+        self.slices.insert(key, contribution);
+        Ok(())
     }
 
     pub fn close_unit(&mut self, unit: &[u8; 32]) -> Result<()> {
@@ -282,6 +323,56 @@ mod tests {
         assert_eq!(deadlines.after(Timestamp(i64::MAX)), 0);
         assert_eq!(before.after(Timestamp(21)), 3);
         assert_eq!(before.after(Timestamp::MIN), 5);
+        Ok(())
+    }
+
+    /// SHARD-v2 R85: a split hands the exact contributions of the moved entities, expiry and unit attachments included, and the
+    /// two images then sum to the image before the split; absorbing twice counts once.
+    #[test]
+    fn split_off_and_absorb_transfer_exact_contributions() -> Result<()> {
+        use rtdb_value::{id::TableRef, index_key::ordered_place};
+        use crate::section::Summary;
+        let key = SectionKey { table: TableRef::new("app", "seats"), identity: [7; 32], generation: 1 };
+        let token = [9; 32];
+        let entry = |iid: u8, slot: Vec<u8>, unit: [u8; 32], expires: i64| SignedEntry {
+            key: [ordered_place(b"group"), slot].concat(),
+            version: VersionId { iid: [iid; 16], system_from: 100, version: 5, ordinal: 0 },
+            at: 5, time: 100, sign: Sign::Plus,
+            payload: [unit.to_vec(), expires.to_be_bytes().to_vec()].concat(),
+            summary: Summary { rows: 1, length: 0, sums: Vec::new() },
+        };
+        let mut whole = ClearanceIndex::default();
+        for (iid, unit, expires) in [(1, [1; 32], i64::MAX), (2, [2; 32], 50)] {
+            whole.section_mut(key.clone()).apply(&entry(iid, vec![0], unit, expires))?;
+            whole.section_mut(key.clone()).apply(&entry(iid, [vec![1], token.to_vec()].concat(), unit, expires))?;
+        }
+        let at = |index: &ClearanceIndex, time| index.section(&key).map_or(GroupSupport::default(),
+            |section| section.support(b"group", ReaderScopeToken(token), Timestamp(time)));
+        assert_eq!(at(&whole, 0), GroupSupport { presence: 2, support: 2 });
+
+        let mut kept = whole.clone();
+        let moved = kept.split_off(|_, iid| iid == [2; 16])?;
+        assert_eq!(at(&kept, 0), GroupSupport { presence: 1, support: 1 }, "the giver no longer counts the moved entity");
+        assert_eq!(at(&moved, 0), GroupSupport { presence: 1, support: 1 });
+        assert_eq!(at(&moved, 60), GroupSupport::default(), "the moved contribution keeps its expiry instant");
+        let mut closed = moved.clone();
+        closed.close_unit(&[2; 32])?;
+        assert_eq!(at(&closed, 0), GroupSupport::default(), "the moved contribution keeps its unit attachment");
+
+        let mut unavailable = ClearanceIndex::default();
+        unavailable.absorb(&moved, false)?;
+        assert!(unavailable.section(&key).is_none(), "an owner that held entities never claims a section it did not hold");
+        let mut everything = whole.clone();
+        let nothing = everything.split_off(|_, _| false)?;
+        assert!(nothing.section(&key).is_some_and(|section| section.support(b"group", ReaderScopeToken(token), Timestamp(0)) == GroupSupport::default()),
+            "a held section's moved share is exact, zero included");
+
+        let mut received = ClearanceIndex::default();
+        received.absorb(&moved, true)?;
+        received.absorb(&moved, false)?;
+        received.absorb(&kept, false)?;
+        assert_eq!(at(&received, 0), at(&whole, 0), "giver and receiver together count what the owner counted, once");
+        assert_eq!(at(&received, 60), at(&whole, 60));
         Ok(())
     }
 }

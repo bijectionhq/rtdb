@@ -1,0 +1,60 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/index/src/total/clearance.rs"
+      ],
+      "require": {
+        "a split hands every moved contribution exactly once and keeps every held section on both sides (R85)": "pub fn split_off\\(&mut self, moved: impl Fn\\(&SectionKey, \\[u8; 16\\]\\) -> bool\\) -> Result<Self> \\{[\\s\\S]*?let slices: Vec<SliceKey> = section\\.slices\\.keys\\(\\)\\.filter\\(\\|slice\\| moved\\(&key, slice\\.version\\.iid\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*let given = taken\\.section_mut\\(key\\.clone\\(\\)\\);\\s*for slice in slices \\{\\s*if let Some\\(contribution\\) = section\\.slices\\.get\\(&slice\\)\\.cloned\\(\\) \\{\\s*section\\.remove\\(&slice\\)\\?;\\s*given\\.insert\\(slice, contribution\\)\\?;",
+        "a receiver never claims a section it did not hold unless it held no entity (R85)": "pub fn absorb\\(&mut self, other: &Self, fresh: bool\\) -> Result<\\(\\)> \\{\\s*for \\(key, given\\) in other\\.sections\\.iter\\(\\) \\{\\s*if !fresh && !self\\.sections\\.contains_key\\(key\\) \\{ continue; \\}",
+        "a carried slice is counted once with its unit attachments (R85)": "fn insert\\(&mut self, key: SliceKey, contribution: Arc<Contribution>\\) -> Result<\\(\\)> \\{\\s*if self\\.slices\\.contains_key\\(&key\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*self\\.update\\(&contribution, Sign::Plus\\)\\?;\\s*for unit in contribution\\.units\\.iter\\(\\) \\{\\s*self\\.by_unit\\.entry\\(\\*unit\\)\\.or_default\\(\\)\\.insert\\(key\\.clone\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/clearance.rs"
+      ],
+      "require": {
+        "a reader never judges an owner image with a reception owed (R85)": "pub fn total_clearance\\(&self\\) -> &ClearanceIndex \\{\\s*let held = &self\\.index\\.total_clearance;\\s*if held\\.placement == self\\.shard_placement\\(\\)\\.version\\(\\) && held\\.receiving\\.is_empty\\(\\) \\{ &held\\.index \\}",
+        "a receiving Place leaves the owner image owed until its carry (R85)": "if receives \\{\\s*held\\.receiving\\.insert\\(place, fresh\\);",
+        "an image unavailable before the Place hands nothing unless its owner held no cell (R85)": "if held\\.placement != before \\{\\s*if !fresh \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}",
+        "a reception installs the moved contributions the receiver owns and only then answers again (R85)": "let received = taken\\.split_off\\(owned\\)\\?;\\s*let held = &mut self\\.index_mut\\(\\)\\.total_clearance;\\s*held\\.index\\.absorb\\(&received, fresh\\)\\?;\\s*held\\.admitted = None;\\s*held\\.receiving\\.remove\\(&place\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/derive.rs"
+      ],
+      "require": {
+        "a commit maintains the owner image across an owed reception (R85)": "let mut image = next\\.maintained_total_clearance\\(\\)\\.clone\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "every owner re-seats its clearance image at each Place it folds (R85)": "let before = self\\.pipeline\\.durable\\(\\)\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.version\\(\\);\\s*self\\.pipeline\\.withdraw\\(\\);\\s*self\\.pipeline\\.durable_mut\\(\\)\\.fold_place\\(place, global\\.version\\.0, self\\.shard\\)\\?;\\s*self\\.pipeline\\.withdraw\\(\\);\\s*//[^\\n]*\\n\\s*self\\.hand_total_clearance\\(before, global\\.version\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/adoption.rs"
+      ],
+      "require": {
+        "a receiver installs the giver's handed contributions before its Adopted (R85)": "pub\\(crate\\) fn carry_kept_totals\\([^)]*\\) -> Result<bool> \\{[^{}]*?self\\.receive_total_clearance\\(giver, place\\)\\?;[^{}]*?Ok\\(",
+        "a Place hands exactly the entities whose row cell the owner no longer holds (R85)": "meta\\.hand_total_clearance\\(before, place\\.0, receives, fresh, \\|key, iid\\| !owns\\.cell\\(entity_cell\\(head\\.snapshot\\(\\), key, iid\\)\\)\\)\\?;",
+        "a receiver installs only the handed entities whose row cell it now holds (R85)": "meta\\.receive_total_clearance\\(place\\.0, given, \\|key, iid\\| owns\\.cell\\(entity_cell\\(head\\.snapshot\\(\\), key, iid\\)\\)\\)\\?",
+        "an entry of a table placed at Home stays with home (R85)": "fn entity_cell\\([^)]*\\) -> RowCell \\{\\s*if snapshot\\.placement\\(&key\\.table\\)\\.is_home\\(\\) \\{ RowCell::Home \\} else \\{ RowCell::At\\(rtdb_value::id::Iid\\(iid\\)\\.cell\\(\\)\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "an owner's clearance image is installed from its root before its tail replays (R85)": "let head = rtdb_tx::typed::derive::TypedProjections\\.restore_total_clearance\\(&head, &self\\.buffers\\(\\), &self\\.options\\(\\)\\.memory\\)\\.await\\?;[\\s\\S]*?writer\\.replay_stream\\(&frames, globals, globals_through\\)\\.await\\?;"
+      }
+    }
+  ]
+}
