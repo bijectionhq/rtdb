@@ -1159,11 +1159,11 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    writer.options.reservation_limits = Some(ChargingLimits {
+    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits {
         attempt_lease_micros: NonZeroU64::new(1_000).unwrap(),
         holder: StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(1_000).unwrap() },
         tier: StockLimit { count: NonZeroU32::new(4).unwrap(), lease_micros: NonZeroU64::new(1_000).unwrap() },
-    });
+    }));
     let head = writer.head();
     let basis = head.cut().basis;
     let class = ClassToken([5; 32]);
@@ -1229,7 +1229,7 @@ async fn a_restore_fences_a_live_ticket_before_the_same_attempt_can_replay() {
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let stock = StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(100_000).unwrap() };
-    writer.options.reservation_limits = Some(ChargingLimits { attempt_lease_micros: stock.lease_micros, holder: stock, tier: stock });
+    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits { attempt_lease_micros: stock.lease_micros, holder: stock, tier: stock }));
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"kept")]);
     let kept = submit(&mut writer, epoch, write.clone()).await;
     let class = ClassToken([5; 32]);
@@ -1256,6 +1256,63 @@ async fn a_restore_fences_a_live_ticket_before_the_same_attempt_can_replay() {
     let without_ticket = writer.apply_transaction(&rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, write)).await.unwrap();
     assert!(without_ticket.replayed);
     assert_eq!(without_ticket.basis, kept.basis);
+}
+
+#[tokio::test]
+async fn the_open_writer_uses_current_control_limits_for_first_grants() {
+    use std::{num::{NonZeroU32, NonZeroU64}, sync::Mutex};
+    use rtdb_store::register::{Cell as CellName, Db};
+    use rtdb_typed::reservation::{AfterConflict, ChargingLimits, ClassToken, DecidingConflict, Footprint, StockLimit};
+
+    #[derive(Default)]
+    struct Policy(Mutex<Option<ChargingLimits>>);
+
+    #[async_trait::async_trait]
+    impl crate::ReservationLimitsReader for Policy {
+        async fn read(&self, _: &CellName, db: Db) -> rtdb_value::error::Result<Option<ChargingLimits>> {
+            assert_eq!(db, Db(DATABASE));
+            Ok(*self.0.lock().unwrap())
+        }
+    }
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let policy = Arc::new(Policy::default());
+    let logs = cell.logs.with_storage(cell.storage.reattached(|ports| ports.reservation_limits = Some(policy.clone())));
+    let mut writer = logs.writer(DATABASE, 1).await.unwrap();
+    let epoch = define_rows(&cell, &mut writer).await;
+    let conflict_at = |writer: &crate::multi::WriterCore, attempt| {
+        let basis = writer.head().cut().basis;
+        AfterConflict::admitted(DecidingConflict {
+            database: basis.database_id(), principal: PRINCIPAL, scope: [1; 32], incarnation: 0,
+            position: basis.position(), attempt: [attempt; 32], guard: 0,
+        }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())])
+    };
+    let first = conflict_at(&writer, 1);
+    let class = ClassToken([5; 32]);
+    let deadline = Timestamp(writer.head().cut().system_time.0 + 100_000);
+    let disabled = writer.redeem_local_conflict(epoch, first.clone(), class, deadline).await.unwrap_err();
+    assert_eq!(disabled.code, rtdb_tx::errors::RESERVATION_DISABLED);
+
+    let stock = StockLimit { count: NonZeroU32::new(4).unwrap(), lease_micros: NonZeroU64::new(100_000).unwrap() };
+    let enabled = ChargingLimits { attempt_lease_micros: NonZeroU64::new(10_000).unwrap(), holder: stock, tier: stock };
+    *policy.0.lock().unwrap() = Some(enabled);
+    let grant = writer.redeem_local_conflict(epoch, first.clone(), class, deadline).await.unwrap();
+    assert_eq!(grant.lease_micros, 10_000);
+
+    let next = conflict_at(&writer, 2);
+    let tier = StockLimit { lease_micros: enabled.attempt_lease_micros, ..stock };
+    *policy.0.lock().unwrap() = Some(ChargingLimits { tier, ..enabled });
+    let before = writer.head().cut();
+    let full = writer.redeem_local_conflict(epoch, next.clone(), ClassToken([6; 32]), deadline).await.unwrap_err();
+    assert_eq!(full.code, rtdb_value::error::Anomaly::capacity_exceeded().code);
+    assert_eq!(writer.head().cut(), before);
+
+    *policy.0.lock().unwrap() = None;
+    let replayed = writer.redeem_local_conflict(epoch, first, class, deadline).await.unwrap();
+    assert_eq!(replayed.ticket, grant.ticket);
+    let disabled = writer.redeem_local_conflict(epoch, next, class, deadline).await.unwrap_err();
+    assert_eq!(disabled.code, rtdb_tx::errors::RESERVATION_DISABLED);
 }
 
 #[tokio::test]

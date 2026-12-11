@@ -8,6 +8,10 @@
 -- Heads decodes up to 1024 distinct database identities and answers in request order.
 -- A fork-filter opening is addressed by the child database's identity.
 -- Intra-database shard placement and seat hints are specified in shard.allium.
+-- The cell operator sets absolute reservation limits for one routed database at an expected policy revision.
+-- The control record retains the admitted revision and the enabled limits or disabled state under the database identity.
+-- A stale revision cannot overwrite a later policy.
+-- Nodes have read access to this register and the owning control plane can write it.
 
 use "./history.allium" as history
 use "./log.allium" as log

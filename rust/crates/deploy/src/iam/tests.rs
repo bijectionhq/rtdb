@@ -41,7 +41,7 @@ fn only_control_can_write_route_state_and_name_bindings_remain_cell_create_only(
     assert!(ControlFamily::NameBinding.key("c1", &["k"]).unwrap().as_str().starts_with("rtdb/cell/c1/cell-create/"));
 
     for family in [ControlFamily::Route, ControlFamily::RouteName, ControlFamily::RouteJournal, ControlFamily::RouteJournalBounds,
-        ControlFamily::RoutePoolClosure, ControlFamily::RoutePoolReference]
+        ControlFamily::RoutePoolClosure, ControlFamily::RoutePoolReference, ControlFamily::ReservationLimits]
     {
         let declaration = family.declaration();
         assert_eq!((declaration.scope_kind(), declaration.grant_class()), (ScopeKind::Cell, GrantClass::CellAdmin), "{family:?}");

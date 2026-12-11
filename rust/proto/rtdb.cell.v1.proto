@@ -27,6 +27,7 @@ import "rtdb.data.v1.proto";
 // by the signatures in its request.
 // SetMemberAccount, GetMemberAccount and ListMemberAccounts run only on the
 // control listener, under a certificate of this cell's control pool.
+// SetReservationLimits uses the same operator connection.
 // A directory request bound to a writer epoch names it in its writer_epoch
 // field. A watch session needs a direct TLS client certificate and binds no
 // writer epoch. The lifecycle actions require a named principal.
@@ -1902,10 +1903,40 @@ message ListMemberAccountsReply {
   optional string next_after_account_id = 2;
 }
 
+message ReservationLimits {
+  // All five values are positive absolute amounts from the database owner's tier.
+  uint64 attempt_lease_micros = 1;
+  uint32 holder_count = 2;
+  uint64 holder_lease_micros = 3;
+  uint32 tier_count = 4;
+  uint64 tier_lease_micros = 5;
+}
+
+message ReservationLimitRecord {
+  uint64 revision = 1;
+  // Absent while fresh reservations are disabled.
+  ReservationLimits limits = 2;
+}
+
+message SetReservationLimitsRequest {
+  bytes database_id = 1;
+  // Zero creates the database's first policy. Other values compare to the live revision.
+  uint64 expected_revision = 2;
+  // Omit to disable fresh reservations. Existing reservations keep their original lease.
+  ReservationLimits limits = 3;
+}
+
+message SetReservationLimitsReply {
+  // The recorded policy or the current policy on a revision conflict.
+  ReservationLimitRecord current = 1;
+  bool recorded = 2;
+}
+
 service Cell {
   rpc SetMemberAccount(SetMemberAccountRequest) returns (SetMemberAccountReply);
   rpc GetMemberAccount(GetMemberAccountRequest) returns (GetMemberAccountReply);
   rpc ListMemberAccounts(ListMemberAccountsRequest) returns (ListMemberAccountsReply);
+  rpc SetReservationLimits(SetReservationLimitsRequest) returns (SetReservationLimitsReply);
   rpc WatchSession(stream WatchSessionRequest) returns (stream WatchSessionReply);
   rpc Heads(HeadsRequest) returns (HeadsReply);
   rpc SealsAfter(SealsAfterRequest) returns (SealsAfterReply);

@@ -2626,7 +2626,7 @@ class ShellTests(unittest.TestCase):
              "let incoming = ReceiverStream::new(incoming).map(|stream| Ok::<_, io::Error>(OperatorConnection(stream)));",
              ("let incoming = listener.incoming();",)),
             ("the operator server registers the member account service",
-             ".add_service(super::member_accounts::MemberAccountsService(accounts))", ("",)),
+             ".add_service(super::cell_operator::CellOperatorService(cell))", ("",)),
             ("Get dispatches through the same lifecycle desk as Set",
              "plane.desk().get_member_account(home, &account).await", ("Ok(None)",)),
             ("List dispatches through the same lifecycle desk as Set",
@@ -2646,6 +2646,29 @@ class ShellTests(unittest.TestCase):
             self.check_forbidden_replacements(shell, "the pool cell service never routes member account operations",
                 "cell_paths::GRANT_ROOTS => Some(Route::Public)",
                 (f"cell_paths::GRANT_ROOTS | cell_paths::{path} => Some(Route::Public)",))
+
+    def test_live_reservation_limits_come_from_control_for_each_fresh_grant(self):
+        shell = "reservation-order"
+        for law, original, replacement in (
+            ("the cell operator routes reservation limit edits through the lifecycle desk",
+             "plane.desk().set_reservation_limits(database, body.expected_revision, limits).await", "Ok(ReservationLimitEdit::Conflict(None))"),
+            ("only Control may write the database reservation policy register",
+             'GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "reservation-limits"', 'GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "reservation-limits"'),
+            ("a stale reservation policy edit cannot replace the current revision",
+             "revision != expected || current.copied().is_some_and(is_repeat)", "current.copied().is_some_and(is_repeat)"),
+            ("the hosted opener receives the control records as its reservation policy reader",
+             "reservation_limits: Some(Arc::new(registers.control_records())),", "reservation_limits: None,"),
+            ("opening a hosted writer binds the control reader instead of a fixed reservation policy",
+             "Some(reader) => ReservationPolicy::Controlled(Arc::clone(reader)),", "Some(_) => ReservationPolicy::Fixed(self.reservation_limits),"),
+            ("a fresh single-log grant reads its own database policy after deciding replay",
+             "let limits = self.reservation_limits().await?", "let limits = None"),
+            ("a fresh single-log grant reads its own database policy after deciding replay",
+             "reader.read(&cell, Db(self.options.database)).await", "reader.read(&cell, Db(other)).await"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(shell, "the pool cell service never routes the reservation limit edit",
+            "cell_paths::GRANT_ROOTS => Some(Route::Public)",
+            ("cell_paths::GRANT_ROOTS | cell_paths::SET_RESERVATION_LIMITS => Some(Route::Public)",))
 
     def test_member_storage_authority_stays_with_the_cell_and_account(self):
         for law, original, mutant in (

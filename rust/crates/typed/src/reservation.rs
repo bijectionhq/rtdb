@@ -23,7 +23,8 @@ pub struct Limits {
 }
 
 /// Absolute stock limits for live attempts and the sum of their admitted lease durations.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct StockLimit {
     pub count: NonZeroU32,
     pub lease_micros: NonZeroU64,
@@ -32,7 +33,8 @@ pub struct StockLimit {
 /// Policy supplied by the deployment for one ordering authority.
 /// Holder stock is keyed by the authenticated principal and its opaque class.
 /// Tier stock is shared by every live turn of this authority.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ChargingLimits {
     pub attempt_lease_micros: NonZeroU64,
     pub holder: StockLimit,

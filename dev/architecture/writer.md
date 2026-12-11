@@ -17,7 +17,8 @@ A reserved attempt defers only to an earlier turn whose footprint its writes wou
 Lapse is the earlier of the caller deadline and the configured attempt lease.
 Deferred work has no effects, and lapse settles the attempt as `Expired`.
 The grant reports the reservation count and admitted lease duration for charging.
-A deployment enables single-log issuance with `DatabaseOpener::with_reservation_limits`.
+The hosted opener reads the database's Control policy on each fresh reservation decision.
+Standalone openers can set a fixed policy with `DatabaseOpener::with_reservation_limits`.
 The policy caps the attempt lease and gives each holder-label stock and the ordering authority's tier stock absolute limits for live count and total admitted lease duration.
 The holder key combines the authenticated principal with the opaque class token the application supplies.
 The original lease duration occupies stock until settlement, lapse or an incarnation change, including after a checkpoint or take-over.

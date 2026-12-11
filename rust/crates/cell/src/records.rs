@@ -30,9 +30,11 @@ use crate::standing::{SuspensionCut, SuspensionId};
 use crate::pool_envelope::PoolClass;
 
 mod names;
+mod reservation_limits;
 mod routes;
 pub mod suspension;
 pub use names::{Departure, RouteClaim};
+pub use reservation_limits::{ReservationLimitEdit, ReservationLimitRecord};
 pub use routes::{
     ClosedRoutePool, ROUTE_JOURNAL_RETAINED, RouteChange, RouteChanges, RouteEntry, RouteEvent, RouteJournalBounds, RouteJournalPage, RoutePosition,
     RouteSlot, RouteSnapshot,
@@ -124,6 +126,8 @@ pub enum ControlFamily {
     PoolDomain,
     /// Cell-scoped monotone keeper-witnessed census read fence.
     CensusFence,
+    /// Control's absolute R40 charging policy for one database, read by its writer.
+    ReservationLimits,
     /// Cell-scoped evidence of a database's newest parked end.
     ParkedSeal,
     /// Physical pools of owner databases left behind by a move, keyed by home database and owner database.
@@ -175,6 +179,7 @@ impl ControlFamily {
         Self::ForkDisposition,
         Self::PoolDomain,
         Self::CensusFence,
+        Self::ReservationLimits,
         Self::ParkedSeal,
         Self::OwnerPool,
         Self::NameIndex,
@@ -235,6 +240,7 @@ impl ControlFamily {
             Self::ForkDisposition => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 2),
             Self::PoolDomain => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateOnly, "pool-domain", 1),
             Self::CensusFence => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
+            Self::ReservationLimits => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "reservation-limits", 1),
             Self::ParkedSeal => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
             Self::OwnerPool => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CreateThenDelete, OWNER, "owner-pool", 1),
             Self::NameIndex => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-index", 1),

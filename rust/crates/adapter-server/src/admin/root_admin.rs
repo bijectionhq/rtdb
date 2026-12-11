@@ -244,7 +244,7 @@ fn refusal(status: Status) -> rtdb_value::error::Anomaly {
 /// Serves operator RPCs on the connections admitted by the control listener's mTLS boundary.
 pub async fn serve_operator(
     backend: Arc<dyn GrantRootAdmin>,
-    accounts: Option<(Arc<rtdb_cell::control::ControlPlane>, rtdb_identity::accounts::AccountId)>,
+    cell: Option<(Arc<rtdb_cell::control::ControlPlane>, Option<rtdb_identity::accounts::AccountId>)>,
     incoming: mpsc::Receiver<NetStream>,
     cancellation: CancellationToken,
 ) -> rtdb_value::error::Result<()> {
@@ -254,7 +254,7 @@ pub async fn serve_operator(
         .max_concurrent_streams(16)
         .concurrency_limit_per_connection(16)
         .add_service(RootAdminService(backend))
-        .add_service(super::member_accounts::MemberAccountsService(accounts))
+        .add_service(super::cell_operator::CellOperatorService(cell))
         .serve_with_incoming_shutdown(incoming, cancellation.cancelled_owned())
         .await
         .map_err(|error| {

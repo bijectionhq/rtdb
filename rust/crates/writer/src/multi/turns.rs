@@ -134,7 +134,7 @@ impl super::WriterCore {
             RedemptionState::Fresh => {}
         }
 
-        let limits = self.options.reservation_limits.ok_or_else(|| rtdb_tx::transact::reservation_refused(Refusal::Disabled))?;
+        let limits = self.reservation_limits().await?.ok_or_else(|| rtdb_tx::transact::reservation_refused(Refusal::Disabled))?;
         let now = self.reservation_now();
         let mut book = placement.reservation_book(now, incarnation)?;
         book.resume_above(basis.position());
@@ -160,6 +160,19 @@ impl super::WriterCore {
         let writer = self.authority()?;
         self.writes().append_group(writer, records).await?;
         Ok(grant)
+    }
+
+    async fn reservation_limits(&self) -> Result<Option<rtdb_typed::reservation::ChargingLimits>> {
+        use rtdb_store::register::{Cell, Db};
+
+        match &self.options.reservation_policy {
+            crate::ReservationPolicy::Fixed(limits) => Ok(*limits),
+            crate::ReservationPolicy::Controlled(reader) => {
+                let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+                let cell = Cell::new(seat.log.db.cell.as_str());
+                reader.read(&cell, Db(self.options.database)).await
+            }
+        }
     }
 
     pub(super) fn check_local_turn(&self, request: &rtdb_tx::transact::GuardedWrite, now: Timestamp) -> Result<Option<Check>> {

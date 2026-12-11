@@ -426,3 +426,10 @@ The issuer follows the account register on demand for each eligible member reque
 Membership performs constant work for each account edit or issuance and has no whole-cell materialization or restart dependency.
 An unreadable member record fails admission closed.
 The cell CA and issuer, the control identity and the KMS administration authority stay in home.
+
+## Reservation limits
+
+The same-cell operator connection serves `Cell.SetReservationLimits` for a routed database.
+Control records the owner's absolute tier and holder policy by database identity and revision in the cell-admin `reservation-limits` family.
+Single-log serving nodes read the policy when admitting a new grant, so an open writer uses a new limit without reseating.
+Clearing the policy disables new grants and leaves already admitted leases and their charges in place until the turns end.

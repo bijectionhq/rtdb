@@ -2,6 +2,62 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/writer/src/multi/turns.rs"
+      ],
+      "require": {
+        "a fresh single-log grant reads its own database policy after deciding replay": "(?s)RedemptionState::Replay\\(receipt\\) => return Ok\\(receipt\\.grant\\(basis\\.database_id\\(\\)\\)\\),.*?RedemptionState::Fresh => \\{\\}\\s*\\}\\s*let limits = self\\.reservation_limits\\(\\)\\.await\\?\\.ok_or_else\\(\\|\\| rtdb_tx::transact::reservation_refused\\(Refusal::Disabled\\)\\)\\?;.*?crate::ReservationPolicy::Controlled\\(reader\\) => \\{.*?reader\\.read\\(&cell, Db\\(self\\.options\\.database\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/opener.rs"
+      ],
+      "require": {
+        "opening a hosted writer binds the control reader instead of a fixed reservation policy": "(?s)reservation_policy: match &self\\.ports\\.reservation_limits \\{\\s*Some\\(reader\\) => ReservationPolicy::Controlled\\(Arc::clone\\(reader\\)\\),\\s*None => ReservationPolicy::Fixed\\(self\\.reservation_limits\\),\\s*\\},"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/databases.rs"
+      ],
+      "require": {
+        "the hosted opener receives the control records as its reservation policy reader": "reservation_limits: Some\\(Arc::new\\(registers\\.control_records\\(\\)\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/records/reservation_limits.rs"
+      ],
+      "require": {
+        "a stale reservation policy edit cannot replace the current revision": "(?s)self\\.reservation_limits\\(\\)\\.cas_update\\(&key, DEFAULT_CAS_BUDGET, \\|current\\| \\{\\s*let revision = current\\.map_or\\(0, \\|record\\| record\\.revision\\.get\\(\\)\\);\\s*if revision != expected \\|\\| current\\.copied\\(\\)\\.is_some_and\\(is_repeat\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*Ok\\(successor\\.map\\(\\|revision\\| ReservationLimitRecord \\{ revision, limits \\}\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/records.rs"
+      ],
+      "require": {
+        "only Control may write the database reservation policy register": "Self::ReservationLimits => RegisterFamily::new\\(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, \"reservation-limits\", 1\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/admin/cell_operator.rs"
+      ],
+      "require": {
+        "the cell operator routes reservation limit edits through the lifecycle desk": "(?s)let limits = body\\.limits\\.map\\(decode_limits\\)\\.transpose\\(\\)\\?;.*?plane\\.desk\\(\\)\\.set_reservation_limits\\(database, body\\.expected_revision, limits\\)\\.await.*?cell_paths::SET_RESERVATION_LIMITS =>\\s*unary!\\(self\\.clone\\(\\), request, set_reservation_limits,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/service.rs"
+      ],
+      "forbid": {
+        "the pool cell service never routes the reservation limit edit": "\\bSET_RESERVATION_LIMITS\\b"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {

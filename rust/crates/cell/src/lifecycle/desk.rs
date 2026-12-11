@@ -811,6 +811,16 @@ impl LifecycleDesk {
 
     pub fn cell(&self) -> &Cell { &self.cell }
     pub fn records(&self) -> &ControlRecords { &self.records }
+
+    /// Sets the absolute policy of a routed database on the cell's operator connection.
+    pub async fn set_reservation_limits(
+        &self, db: Db, expected: u64, limits: Option<rtdb_typed::reservation::ChargingLimits>,
+    ) -> Result<crate::records::ReservationLimitEdit> {
+        if self.records.read_route(&self.cell, db).await?.is_none() {
+            return Err(Anomaly::gone("The database has no route in this cell"));
+        }
+        self.records.set_reservation_limits(&self.cell, db, expected, limits).await
+    }
     pub fn policy(&self) -> HistoryPolicy { self.policy }
 
     /// Records account admission after the same-cell control listener admitted the operator.

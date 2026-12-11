@@ -10,6 +10,7 @@ use rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks;
 use rtdb_log::{PoolLog, segment_log::SegmentLog};
 use rtdb_maintenance::jobs::SuccessorSource;
 use rtdb_store::register::{Cell, Db, RegisterStore};
+use rtdb_typed::reservation::ChargingLimits;
 use rtdb_unit_store::cache::BufferPool;
 use {rtdb_keys::{KeyService, StorageDomain, database_keys::DatabaseKeys}, rtdb_unit_store::crypt::lineage_secrets};
 use rtdb_unit_store::unit_store::UnitStore;
@@ -83,6 +84,17 @@ pub trait CensusFenceReader: Send + Sync {
     async fn read(&self, cell: &Cell, db: Db) -> Result<Option<i64>>;
 }
 
+/// Reads the absolute stock policy assigned by the cell's control authority to one database.
+#[async_trait::async_trait]
+pub trait ReservationLimitsReader: Send + Sync {
+    async fn read(&self, cell: &Cell, db: Db) -> Result<Option<ChargingLimits>>;
+}
+
+pub enum ReservationPolicy {
+    Fixed(Option<ChargingLimits>),
+    Controlled(Arc<dyn ReservationLimitsReader>),
+}
+
 /// Resolves the pool of an owner database, including one left in a preceding home pool.
 #[async_trait::async_trait]
 pub trait OwnerPoolResolver: Send + Sync {
@@ -105,6 +117,8 @@ pub struct PoolPorts {
     pub masking_marks: Option<MaskingMarks>,
     /// The census read fence the writers honour.
     pub census_fence_reader: Option<Arc<dyn CensusFenceReader>>,
+    /// Control's live reservation charging limits, read when the writer admits a new grant.
+    pub reservation_limits: Option<Arc<dyn ReservationLimitsReader>>,
     /// Where the writers stage Amendment 7 row-deadline index pages.
     pub row_deadline_store: Option<RegisterStore>,
     /// Where hosted owner databases live after a pool move.
@@ -271,7 +285,10 @@ impl DatabaseOpener {
             wall: Arc::clone(&self.settings.wall),
             limits: self.settings.limits,
             staging_stock_bytes: self.staging_stock_bytes,
-            reservation_limits: self.reservation_limits,
+            reservation_policy: match &self.ports.reservation_limits {
+                Some(reader) => ReservationPolicy::Controlled(Arc::clone(reader)),
+                None => ReservationPolicy::Fixed(self.reservation_limits),
+            },
             fold_meta_limits: self.settings.fold_meta_limits,
             flush_max_age: self.settings.flush_max_age,
             memory: Arc::clone(&self.settings.memory),

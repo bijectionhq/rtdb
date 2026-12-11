@@ -57,6 +57,7 @@ pub mod cell_paths {
     pub const SET_MEMBER_ACCOUNT: &str = "/rtdb.cell.v1.Cell/SetMemberAccount";
     pub const GET_MEMBER_ACCOUNT: &str = "/rtdb.cell.v1.Cell/GetMemberAccount";
     pub const LIST_MEMBER_ACCOUNTS: &str = "/rtdb.cell.v1.Cell/ListMemberAccounts";
+    pub const SET_RESERVATION_LIMITS: &str = "/rtdb.cell.v1.Cell/SetReservationLimits";
     pub const ROTATE_GRANT_ROOT: &str = "/rtdb.cell.v1.Cell/RotateGrantRoot";
     pub const FEED_POSITION: &str = "/rtdb.cell.v1.Cell/FeedPosition";
     pub const POOL_WATCH: &str = "/rtdb.cell.v1.Cell/PoolWatch";
@@ -249,6 +250,7 @@ where
     unary!(set_member_account, cell_paths::SET_MEMBER_ACCOUNT, cell::SetMemberAccountRequest, cell::SetMemberAccountReply);
     unary!(get_member_account, cell_paths::GET_MEMBER_ACCOUNT, cell::GetMemberAccountRequest, cell::GetMemberAccountReply);
     unary!(list_member_accounts, cell_paths::LIST_MEMBER_ACCOUNTS, cell::ListMemberAccountsRequest, cell::ListMemberAccountsReply);
+    unary!(set_reservation_limits, cell_paths::SET_RESERVATION_LIMITS, cell::SetReservationLimitsRequest, cell::SetReservationLimitsReply);
     unary!(rotate_grant_root, cell_paths::ROTATE_GRANT_ROOT, cell::RotateGrantRootRequest, cell::RotateGrantRootReply);
     unary!(feed_position, cell_paths::FEED_POSITION, cell::FeedPositionRequest, cell::FeedPositionReply);
     unary!(
@@ -407,6 +409,7 @@ mod tests {
         client.set_member_account(cell::SetMemberAccountRequest::default()).await.unwrap_err();
         client.get_member_account(cell::GetMemberAccountRequest::default()).await.unwrap_err();
         client.list_member_accounts(cell::ListMemberAccountsRequest::default()).await.unwrap_err();
+        client.set_reservation_limits(cell::SetReservationLimitsRequest::default()).await.unwrap_err();
         client.rotate_grant_root(cell::RotateGrantRootRequest::default()).await.unwrap_err();
         client.feed_position(cell::FeedPositionRequest::default()).await.unwrap_err();
         client.pool_watch(cell::PoolWatchRequest::default()).await.unwrap_err();
@@ -436,6 +439,7 @@ mod tests {
             cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
             cell_paths::FORK_FILTER_OPENING, cell_paths::GRANT_ROOTS, cell_paths::SET_MEMBER_ACCOUNT,
             "/rtdb.cell.v1.Cell/GetMemberAccount", "/rtdb.cell.v1.Cell/ListMemberAccounts",
+            cell_paths::SET_RESERVATION_LIMITS,
             cell_paths::ROTATE_GRANT_ROOT, cell_paths::FEED_POSITION, cell_paths::POOL_WATCH,
             cell_paths::POOL_HEAD_REPLAY, cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE, cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE, cell_paths::RETIRE_POOL, cell_paths::CONFIRM_SCOPES,
             cell_paths::CREATE,

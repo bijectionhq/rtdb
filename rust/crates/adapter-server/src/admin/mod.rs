@@ -7,7 +7,7 @@
 //! ([`root_admin`]), so this listener answers them `UNIMPLEMENTED`.
 
 pub mod root_admin;
-mod member_accounts;
+mod cell_operator;
 
 pub mod deployment;
 pub mod grant_roots;

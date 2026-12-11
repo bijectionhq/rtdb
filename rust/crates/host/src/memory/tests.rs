@@ -587,6 +587,70 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
 }
 
 #[tokio::test]
+async fn control_operator_sets_absolute_database_reservation_limits_over_cell_v1() {
+    use rtdb_adapter_api::{CellClient, cell::v1 as proto};
+    use rtdb_cell::records::{Db, Pool};
+    use rtdb_writer::ReservationLimitsReader;
+
+    let media = media();
+    let cell = Cell::new(MEMORY_CELL);
+    let database = Db(uuid::Uuid::from_u128(123));
+    let records = rtdb_cell::registers::Registers::new(media.registers.clone()).control_records();
+    records.claim_route(&cell, "orders", &Pool::new("p"), database, true).await.unwrap();
+
+    let Providers::Control(operator) = media.control_providers().await.unwrap() else { panic!("expected control") };
+    let dialer = rtdb_cell::peer::Dialer::new(
+        operator.network.clone(), operator.identity.clone(), Duration::from_secs(5), operator.effects.wall().clone(),
+    ).unwrap();
+    let spec = ProcessSpec {
+        role: Role::Control(ControlSections {
+            listen: "127.0.0.1:0".parse().unwrap(), advertise_host: None, home_account: None, assignment_root: None,
+            genesis_databases: Vec::new(), legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
+        }),
+    };
+    let (handle, driver) = assemble(spec, media.control_providers().await.unwrap()).await.unwrap();
+    let mut lifecycle = handle.lifecycle();
+    let run = tokio::spawn(driver.run());
+    let address = tokio::time::timeout(Duration::from_secs(10), lifecycle.serving()).await.unwrap().unwrap().peer.unwrap();
+    let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &address.to_string()).await.unwrap();
+    let mut client = CellClient::new(channel);
+    let limits = proto::ReservationLimits {
+        attempt_lease_micros: 10_000, holder_count: 7, holder_lease_micros: 30_000,
+        tier_count: 15, tier_lease_micros: 100_000,
+    };
+    let edit = proto::SetReservationLimitsRequest {
+        database_id: database.0.as_bytes().to_vec().into(), expected_revision: 0, limits: Some(limits.clone()),
+    };
+    let invalid = proto::SetReservationLimitsRequest {
+        limits: Some(proto::ReservationLimits { tier_count: 0, ..limits.clone() }), ..edit.clone()
+    };
+    let refused = client.set_reservation_limits(invalid).await.unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::InvalidArgument);
+    let first = client.set_reservation_limits(edit.clone()).await.unwrap().into_inner();
+    assert!(first.recorded);
+    assert_eq!(first.current, Some(proto::ReservationLimitRecord { revision: 1, limits: Some(limits) }));
+    let applied = records.read(&cell, database).await.unwrap().unwrap();
+    assert_eq!(applied.holder.count.get(), 7);
+    assert_eq!(applied.tier.lease_micros.get(), 100_000);
+    assert_eq!(client.set_reservation_limits(edit.clone()).await.unwrap().into_inner(), first);
+
+    let disabled = client.set_reservation_limits(proto::SetReservationLimitsRequest {
+        expected_revision: 1, limits: None, ..edit.clone()
+    }).await.unwrap().into_inner();
+    assert!(disabled.recorded);
+    assert_eq!(disabled.current, Some(proto::ReservationLimitRecord { revision: 2, limits: None }));
+    let late = client.set_reservation_limits(edit).await.unwrap().into_inner();
+    assert!(!late.recorded);
+    assert_eq!(late.current, disabled.current);
+    assert!(rtdb_cell::registers::Registers::new(media.registers.clone()).control_records().read(&cell, database).await.unwrap().is_none());
+
+    drop(client);
+    handle.shutdown();
+    assert_eq!(lifecycle.stopped().await, HostExit::Drained);
+    run.await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn control_operator_records_member_accounts_over_cell_v1() {
     use rtdb_adapter_api::{CellClient, cell::v1 as proto};
     use rtdb_identity::accounts::AccountId;

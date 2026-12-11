@@ -98,9 +98,8 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
             Ok(())
         });
     }
-    let accounts = home_account.map(|home| (Arc::clone(&plane), home));
     driver.spawn(rtdb_adapter_server::admin::root_admin::serve_operator(
-        Arc::new(RootAdmin(plane.clone())), accounts, incoming, cancellation.clone(),
+        Arc::new(RootAdmin(plane.clone())), Some((Arc::clone(&plane), home_account)), incoming, cancellation.clone(),
     ));
     driver.spawn(peer::serve(listener, effects.monotonic().clone(), identity, peer_wall, Arc::new(ControlHandler {
         plane: Arc::clone(&plane), operator_http2,
