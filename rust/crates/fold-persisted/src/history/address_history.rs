@@ -1,11 +1,11 @@
 use std::{ops::RangeInclusive, sync::Arc};
 
 use prost::Message;
-use rtdb_value::{coord::{Cut, Version}, error::Result, schema::{Schema, SchemaId}};
+use rtdb_value::{coord::{Cut, Version}, error::Result, schema::{Ancestor, Schema, SchemaId}};
 
 use crate::{
     meta::Map, proto,
-    schemas::{ROW_ADDRESS_HISTORY_ID, ROW_ADDRESS_HISTORY_NAME},
+    schemas::{POSITIONED_ROW_ADDRESS_HISTORY_ID, ROW_ADDRESS_HISTORY_ID, ROW_ADDRESS_HISTORY_NAME},
     sections::RowAddresses,
 };
 
@@ -51,12 +51,12 @@ impl RowAddressHistory {
         }
         Ok(())
     }
-    fn decode(bytes: &[u8]) -> Result<Self> {
+    fn decode(bytes: &[u8], admits_slots: bool) -> Result<Self> {
         let frame = proto::RowAddressHistory::decode(bytes).map_err(|_| super::invalid("Invalid row address checkpoint"))?;
         let mut history = Self::default();
         let mut previous = Version(0);
         for commit in frame.commits {
-            let addresses = RowAddresses::from_proto(commit)?;
+            let addresses = RowAddresses::from_proto(commit, admits_slots)?;
             let version = addresses.version();
             if version <= previous {
                 return Err(super::invalid("The row address checkpoint is out of version order"));
@@ -71,6 +71,9 @@ impl RowAddressHistory {
 impl Schema for RowAddressHistory {
     const NAME: &'static str = ROW_ADDRESS_HISTORY_NAME;
     const ID: SchemaId = ROW_ADDRESS_HISTORY_ID;
+    const ANCESTORS: &'static [Ancestor<Self>] = &[
+        Ancestor { id: POSITIONED_ROW_ADDRESS_HISTORY_ID, decode_and_upgrade: |bytes| Self::decode(bytes, false) },
+    ];
 
     fn encode(&self) -> Result<Vec<u8>> {
         let commits = self.0.values().map(|record| record.to_proto()).collect::<Result<_>>()?;
@@ -78,6 +81,6 @@ impl Schema for RowAddressHistory {
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        Self::decode(bytes)
+        Self::decode(bytes, true)
     }
 }

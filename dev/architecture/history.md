@@ -42,6 +42,7 @@ RestoreChain receives the typed database and an optional positive starting marke
 
 Recovery selects the newest complete published root image at or above `restorable_floor` and at or below `head`, installs that image, and replays the remaining suffix through a chain-verifying cursor so `fold(prefix) = install(image) ⊕ replay(suffix)`.
 For R61, the head folds signed `RowAddresses` from the transaction's entry into a version-ordered owner register.
+The routing-only ancestor rejects receipts and local slots, and serves no event positions.
 Single-owner commits record the table and original writer receipt at that commit, with the key, label and ownership cell absent.
 The name-bearing checkpoint section `RowAddressHistory` keeps those records after their log entries are collected.
 The register keeps the floor commit for within-commit resume, removes earlier commits at a floor raise, and drops the undone suffix on restore.

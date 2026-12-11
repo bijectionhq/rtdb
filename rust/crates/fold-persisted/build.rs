@@ -75,6 +75,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let id: [u8; 32] = Sha256::digest(canonical.encode_to_vec()).into();
         writeln!(schemas, "pub const {symbol}_NAME: &str = {name:?};")?;
         writeln!(schemas, "pub const {symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+        if matches!(symbol, "ROW_ADDRESSES" | "ROW_ADDRESS_HISTORY") {
+            let mut positioned = canonical.clone();
+            let file = positioned.file.iter_mut().find(|file| file.name() == "addresses.proto")
+                .ok_or("the address file is absent")?;
+            file.message_type.retain(|message| message.name() != "RowSlot");
+            remove_address_field(file, 5, "slots")?;
+            let id: [u8; 32] = Sha256::digest(positioned.encode_to_vec()).into();
+            writeln!(schemas, "pub const POSITIONED_{symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+            if symbol == "ROW_ADDRESSES" {
+                remove_address_field(&mut positioned.file[0], 4, "writer_receipts")?;
+                let id: [u8; 32] = Sha256::digest(positioned.encode_to_vec()).into();
+                writeln!(schemas, "pub const ROUTING_ROW_ADDRESSES_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+            }
+        }
         if canonical.file.iter().any(|file| file.name() == "retention.proto") {
             let named_pins = before_cursor_pins(&canonical)?;
             let id: [u8; 32] = Sha256::digest(named_pins.encode_to_vec()).into();
@@ -125,4 +139,14 @@ fn before_cursor_pins(canonical: &FileDescriptorSet) -> Result<FileDescriptorSet
     pins.field.pop();
     pins.oneof_decl.pop();
     Ok(previous)
+}
+
+fn remove_address_field(file: &mut FileDescriptorProto, number: i32, name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let addresses = file.message_type.iter_mut().find(|message| message.name() == "RowAddresses")
+        .ok_or("the address descriptor is absent")?;
+    if addresses.field.last().is_none_or(|field| field.number() != number || field.name() != name) {
+        return Err(format!("{name} must be the final row-address descriptor addition").into());
+    }
+    addresses.field.pop();
+    Ok(())
 }

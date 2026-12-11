@@ -433,6 +433,7 @@ rule RestoreEntryRewindsSource {
 }
 
 -- The owner head folds each signed RowAddresses section at its own commit.
+-- The routing-only ancestor refuses writer receipts and local slots and authenticates no event positions.
 -- A single-owner commit records only the table and opaque writer receipt of each addressable event.
 -- Its checkpoint keeps those positions independently of the row images and of log entry collection.
 -- A raised floor discards positions strictly below it, and restore discards the suffix beyond its cap.
@@ -527,6 +528,7 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- A fork starts with an empty staging directory, and a restore discards the restored database's pending directory.
     -- Checkpoints preserve retained abandonment receipts with the staged directory and its charge.
     -- Replay and recovery accept staged-directory edits and snapshots signed before abandonment receipts were introduced.
+    -- Replay opens transaction batches from the retained publication descriptor transitions and hands their original record bytes to the transaction decoder.
     -- Both sides of a staging edit obey its schema identity.
     -- A pre-receipt identity cannot carry an abandonment tree, and a pre-custody identity cannot carry a unit custody tree.
     -- A current checkpoint reaches its directory pages, the body pages named by its part references, and retained receipt pages.
