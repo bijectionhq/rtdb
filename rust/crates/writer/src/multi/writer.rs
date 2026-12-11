@@ -1349,6 +1349,7 @@ pub(super) struct Append {
     pub(super) entry: Entry<Record>,
     /// Rows removed by this control decision's head transition.
     head_removals: rtdb_fold_persisted::row_deadlines::RowRemovals,
+    automatic_expiries: BTreeMap<rtdb_fold_persisted::row_deadlines::ExpiryDeadline, bool>,
     /// An earlier automatic deadline armed by the exact acknowledged record.
     armed_expiry_micros: Option<i64>,
     pub(super) admit_before: Option<Timestamp>,
@@ -2904,7 +2905,7 @@ impl Writes<'_> {
             |pipeline, reads| into_tx_decision(pipeline.decide_router_kernel(&kernel, reads, context, &resident)?),
         ).await?;
         writer.took(stream, grant, &decision)?;
-        let write = match plan(decision, authority, stream)?.holding(admission) {
+        let write = match plan(decision, authority, stream, writer.pipeline.newest_staged())?.holding(admission) {
             Planned::Answer(receipt) => return Ok(receipt),
             Planned::Append(write) => write,
         };
@@ -2967,7 +2968,7 @@ impl Writes<'_> {
             |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
         ).await?;
         writer.took(stream, grant, &decision)?;
-        let planned = plan(decision, authority, stream)?.holding(admission);
+        let planned = plan(decision, authority, stream, writer.pipeline.newest_staged())?.holding(admission);
         match planned {
             Planned::Answer(receipt) => Ok(receipt),
             Planned::Append(write) => {
@@ -3016,7 +3017,7 @@ impl Writes<'_> {
         ).await?;
         writer.took(stream, grant, &decision)?;
         let (key, _) = resolution.retry();
-        match plan(decision, authority, stream)?.holding(admission) {
+        match plan(decision, authority, stream, writer.pipeline.newest_staged())?.holding(admission) {
             Planned::Answer(receipt) => Ok(receipt),
             Planned::Append(write) => {
                 let position = stream.version(write.at)?.0;
@@ -3126,7 +3127,7 @@ impl Writes<'_> {
             },
         ).await?;
         writer.took(stream, grant, &decision)?;
-        let mut planned = plan(decision, writer_epoch, stream)?.holding(admission);
+        let mut planned = plan(decision, writer_epoch, stream, writer.pipeline.newest_staged())?.holding(admission);
         if let Planned::Append(write) = &mut planned
             && let Some(ticket) = request.turn().and_then(|turn| turn.attempt.as_ref())
         {
@@ -3196,7 +3197,7 @@ impl Writes<'_> {
                     |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
                 ).await?;
                 writer.took(stream, grant, &decision)?;
-                plan(decision, writer_epoch, stream).map(|planned| planned.holding(admission))
+                plan(decision, writer_epoch, stream, writer.pipeline.newest_staged()).map(|planned| planned.holding(admission))
             }.await;
             decisions.push(decision);
         }
@@ -3776,6 +3777,7 @@ impl Writes<'_> {
             admit_before: None,
             _admission: None,
             head_removals: Default::default(),
+            automatic_expiries: BTreeMap::new(),
             armed_expiry_micros: None,
             entry: Entry {
                 epoch: writer_epoch.epoch,
@@ -3890,7 +3892,10 @@ pub fn into_tx_decision(decision: SpeculationDecision) -> Result<Decision> {
 
 /// The append a decision plans. The entry carries the version the grant gave it (SHARD-v1 A17); its log position is
 /// where the stream holds that version, which at N = 1 is the next one the writer reserved.
-pub(super) fn plan(decision: Decision, writer_epoch: AppendAuthority, stream: FrameCoordinates) -> Result<Planned> {
+fn plan(
+    decision: Decision, writer_epoch: AppendAuthority, stream: FrameCoordinates,
+    staged: Option<(u64, &rtdb_fold_persisted::live::StagedWrite)>,
+) -> Result<Planned> {
     Ok(match decision {
         Decision::Answer(receipt) => Planned::Answer(receipt),
         Decision::NotYet { retry_after } => return Err(rtdb_tx::decide::window_pending(retry_after)),
@@ -3902,6 +3907,9 @@ pub(super) fn plan(decision: Decision, writer_epoch: AppendAuthority, stream: Fr
             admit_before: None,
             _admission: None,
             head_removals: Default::default(),
+            automatic_expiries: staged.filter(|(staged, _)| *staged == position)
+                .ok_or_else(|| order_error("The decided append has no staged write at its version"))?.1
+                .automatic_expiries().clone(),
             armed_expiry_micros: None,
             entry: Entry {
                 epoch: writer_epoch.epoch,
@@ -4706,11 +4714,12 @@ mod waiting_tests {
         let Planned::Append(sample) = writer.writes().decide_one(&put(1, 1, "planned"), None, None, &VerifiedClaims::default(), None, None).await.unwrap()
         else { panic!("decide_one plans an append") };
         assert!(sample.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some());
+        let (_, staged) = writer.write_state.writer.as_ref().unwrap().pipeline.newest_staged().unwrap();
         let epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(4) };
         for offset in [0, 9] {
             let stream = FrameCoordinates::aligned_at(Lsn(7), Version(7 + offset)).unwrap();
             let decided = Decision::Append { position: 7 + offset, entry: sample.entry.sections.clone() };
-            let Planned::Append(write) = plan(decided, epoch, stream).unwrap()
+            let Planned::Append(write) = plan(decided, epoch, stream, Some((7 + offset, staged))).unwrap()
             else { panic!("an append decision plans an append") };
             assert_eq!(write.version, Version(7 + offset));
             assert_eq!(write.at, Lsn(7), "at N = 1 the position is the stream's position of the version");

@@ -124,6 +124,44 @@ async fn row_expiry_deadlines_follow_the_exact_keeper_append() {
 }
 
 #[tokio::test]
+async fn row_expiry_deadlines_retire_superseded_slices_in_the_replacement_append() {
+    use rtdb_fold_persisted::row_deadlines::RowDeadlineIndex;
+    use rtdb_log::deadline::RowDeadlineHead;
+    use rtdb_store::register::{Db, Pool};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut definition = adapter_definition();
+    definition.valid_time = true;
+    definition.expires = true;
+    let slice = |expires| {
+        let adapter::Mutation::Put { table, mut row } = expiring_put(ADAPTER_PLACE, b"k", expires) else { unreachable!() };
+        row.valid_from = Some(adapter::Instant::At(0));
+        row.valid_to = Some(adapter::Instant::At(100));
+        adapter::Mutation::Put { table, row }
+    };
+    let first = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition), slice(2_000)]);
+    submit(&mut writer, epoch, first).await;
+    cell.at(1_500);
+    let replacement = submission(&cell, &writer, 2, vec![], vec![slice(4_000)]);
+    submit(&mut writer, epoch, replacement).await;
+
+    let log = cell.logs.observer(DATABASE);
+    let pool = Pool::new(log.db.pool.as_str());
+    let observed = log.head().await.unwrap();
+    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
+    let index = RowDeadlineIndex::new(writer.options.row_deadline_store.as_ref().unwrap(), &writer.options.memory, &pool, Db(DATABASE));
+    assert_eq!(index.next_automatic_expiry(roots).await.unwrap(), Some(4_000));
+    cell.at(2_000);
+    let cut = writer.head().cut();
+    assert!(!writer.sweep_row_expiry_page().await.unwrap());
+    assert_eq!(writer.head().cut(), cut);
+}
+
+#[tokio::test]
 async fn row_expiry_sweep_pages_and_arms_the_earliest_remaining_place() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

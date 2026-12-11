@@ -881,7 +881,9 @@ fn stage_over(
         RecordTextWrites::Carried(Some(updates)) => TextPublication::Replay(updates),
         RecordTextWrites::Author | RecordTextWrites::AuthorOwner(_) | RecordTextWrites::Carried(None) => TextPublication::Derived,
     };
-    let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication)?;
+    let mut automatic_expiries = BTreeMap::new();
+    let local_expiries = before.shard_placement().is_absent().then_some(&mut automatic_expiries);
+    let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication, local_expiries)?;
     sections.text_writes = match text_writes {
         RecordTextWrites::Carried(updates) => updates.cloned(),
         RecordTextWrites::Author if !authored.is_empty() || !sql.is_empty() => Some(TextWriteUpdates::new(cut, authored, sql)?),
@@ -926,7 +928,7 @@ fn stage_over(
     }
     sections.text_erase = evidence.cloned();
     let write = write.with_index(index);
-    Ok(Staged { write: Arc::new(write), meta: Arc::new(meta), sections })
+    Ok(Staged { write: Arc::new(write.with_automatic_expiries(automatic_expiries)), meta: Arc::new(meta), sections })
 }
 
 /// The payload-free address and original writer identity of the row event just staged by this effect.

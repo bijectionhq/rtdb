@@ -23,7 +23,9 @@ use std::sync::Arc;
 
 use rtdb_fold_persisted::{head::HeadState, index::{Maintained, Projections, SectionDerivation, derive::{derive_event, derive_events, derive_file, version_of}, sql::SqlDerivation}, live::StagedWrite, snapshot::Snapshot};
 use rtdb_fold_persisted::sections::{SqlTextWriteProjections, TextEraseSources, TextWriteEdit, TextWriteProjections, TextWriteUpdates};
+use rtdb_fold_persisted::row_deadlines::ExpiryDeadline;
 use rtdb_index::section::IndexDelta;
+use rtdb_history::row_deadline::RowAddress;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_index::read_token::TokenPayload;
 use rtdb_format::event::{StoredEvent, StoredOperation};
@@ -247,6 +249,7 @@ pub(crate) fn derive_write(
     base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
     text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
     mut text_publication: TextPublication<'_>,
+    mut automatic_expiries: Option<&mut BTreeMap<ExpiryDeadline, bool>>,
 ) -> Result<IndexDelta> {
     let snapshot = base.snapshot();
     let typed: Vec<&TableRef> = write.tables().keys().filter(|table| TableName::new(&table.schema, &table.table).is_some()).collect();
@@ -285,15 +288,17 @@ pub(crate) fn derive_write(
         // Each owner publishes the epochs of the places it holds in its own head, placed or not (SHARD-v2 ix-stats, R36).
         let epoch_eligible = !defined.def.valid_time;
         let visibility = meta.visibility(table).cloned();
+        let track_expiry = defined.def.expires && automatic_expiries.is_some();
 
         let mut indexes: Vec<_> = index_targets(defined, generation, time).collect();
         for router in routers.iter().filter(|router| router.key.generation == generation && router.key.table == *table) {
             indexes.extend(router_target(defined, router, time)?);
         }
-        if indexes.is_empty() { continue; }
+        if indexes.is_empty() && !track_expiry { continue; }
         for target in &indexes { delta.entry(target.key.clone()).or_default(); }
         let Some(batch) = write.tables().get(table).and_then(|written| written.batch()) else { continue };
         let mut rows: BTreeMap<Iid, Vec<Asserted<Image>>> = BTreeMap::new();
+        let mut scheduled = BTreeSet::new();
         let mut labels = BTreeMap::new();
         for row in 0..batch.len() {
             let event = batch.view().read_event(row)?;
@@ -302,7 +307,11 @@ pub(crate) fn derive_write(
                 if epoch_eligible {
                     labels.extend(history.iter().filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)));
                 }
-                rows.insert(event.iid, asserted(defined, table, generation, &history, erasures)?);
+                let held = asserted(defined, table, generation, &history, erasures)?;
+                if track_expiry {
+                    scheduled.extend(expiry_deadlines(table, &held));
+                }
+                rows.insert(event.iid, held);
             }
             if epoch_eligible {
                 labels.extend(statistics_label(&event, visibility.as_ref(), snapshot));
@@ -313,6 +322,11 @@ pub(crate) fn derive_write(
                 _ => None,
             };
             derive_event(held, &event, put, Some((at, time)), &indexes, &mut delta);
+        }
+        if track_expiry && let Some(changes) = automatic_expiries.as_deref_mut() {
+            let remaining: BTreeSet<_> = rows.values().flat_map(|held| expiry_deadlines(table, held)).collect();
+            changes.extend(scheduled.difference(&remaining).cloned().map(|deadline| (deadline, false)));
+            changes.extend(remaining.difference(&scheduled).cloned().map(|deadline| (deadline, true)));
         }
         if epoch_eligible {
             let visibility_column = visibility.as_ref().map(|held| held.column.as_str());
@@ -375,6 +389,16 @@ pub(crate) fn derive_write(
         return Err(crate::transact::invalid_record());
     }
     Ok(delta)
+}
+
+fn expiry_deadlines<'a>(table: &'a TableRef, held: &'a [Asserted<Image>]) -> impl Iterator<Item = ExpiryDeadline> + 'a {
+    held.iter().filter_map(|version| {
+        let row = &version.image.row;
+        Some(ExpiryDeadline {
+            row: RowAddress { table: table.clone(), row_key: row.key() },
+            at_micros: row.expires?,
+        })
+    })
 }
 
 /// The candidate changes of `write`, decided at `at` over the read set `histories` at its basis `base` (SHARD-v2 R40): for every

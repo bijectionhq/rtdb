@@ -709,6 +709,8 @@ pub struct StagedWrite {
     index_changes: BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
     /// The signed index entries this write derives, which applying it adds to the head sections.
     index: rtdb_index::section::IndexDelta,
+    /// The automatic row deadline changes for this ordered write's head reservation.
+    automatic_expiries: BTreeMap<crate::row_deadlines::ExpiryDeadline, bool>,
     segments: OnceLock<BTreeMap<TableRef, Arc<LiveTable>>>,
 }
 impl StagedWrite {
@@ -734,6 +736,7 @@ impl StagedWrite {
             renewed: Default::default(),
             index_changes: BTreeMap::new(),
             index: BTreeMap::new(),
+            automatic_expiries: BTreeMap::new(),
             segments: OnceLock::new(),
         })
     }
@@ -778,6 +781,15 @@ impl StagedWrite {
     }
 
     pub fn index(&self) -> &rtdb_index::section::IndexDelta { &self.index }
+
+    pub fn with_automatic_expiries(mut self, expiries: BTreeMap<crate::row_deadlines::ExpiryDeadline, bool>) -> Self {
+        self.automatic_expiries = expiries;
+        self
+    }
+
+    pub fn automatic_expiries(&self) -> &BTreeMap<crate::row_deadlines::ExpiryDeadline, bool> {
+        &self.automatic_expiries
+    }
 
     /// `catalog` with the oids, placements, and side-index declarations applying this batch updates.
     pub fn register_tables(&self, catalog: &crate::catalog::TableCatalog) -> Result<crate::catalog::TableCatalog> {

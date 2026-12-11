@@ -680,6 +680,7 @@ entity ExpirySweep {
 
 rule SweepExpiredRows {
     -- With one owner, the ordered append retires its accepted nominations from the R48 automatic deadline index.
+    -- A row write removes an automatic expiry when its last asserted valid-time slice for that deadline ends.
     -- A page nominates at most 64 entries of the expires index and reads the stored versions of their rows.
     -- The embedded database enumerates the expiry index at a retained cut through a caller-supplied witnessed cutoff, with an exclusive continuation.
     -- Its snapshots record the same expiry entry puts and ends so the sweep can nominate an old expiry on a re-extended row without deleting the live row.

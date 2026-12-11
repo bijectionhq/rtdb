@@ -1759,7 +1759,7 @@ class ShellTests(unittest.TestCase):
 
         self.check_rejected_replacements(
             "text-statistics-epoch", "transaction staging and replay fold statistics and signed sections together",
-            "let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication)?;",
+            "let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication, local_expiries)?;",
             ("let index = IndexDelta::new();",),
         )
         self.check_rejected_replacements(

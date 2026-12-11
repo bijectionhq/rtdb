@@ -16,7 +16,7 @@ use {
     rtdb_typed::{judge::BatchOutcome, submit::{Mutation, RowDeadlineEdit, RowDeadlineEdited}},
     rtdb_tx::{adapter::SubmitFrame, transact::TransactionRecord},
 };
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{EntityId, TableRef}, time::Interval, timestamp::Timestamp, value::Value};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::{Append, AttemptError, Authority};
@@ -43,7 +43,7 @@ impl DeadlineEdits {
                 .then(|| Self { removals: write.head_removals.clone(), transition: DeadlineTransition::LineageMask, ..Self::transaction(RowRemovals::default(), Vec::new()) }));
         };
         let application = Self::of_transaction(&tx)?;
-        let automatic = AutomaticExpiryEdits::of_transaction(&tx, restore)?;
+        let automatic = AutomaticExpiryEdits::of_transaction(&tx, write.automatic_expiries.clone(), restore)?;
         if automatic.is_empty() { return Ok(application); }
         Ok(Some(Self {
             automatic,
@@ -189,37 +189,14 @@ struct AutomaticExpiryEdits {
 impl AutomaticExpiryEdits {
     fn is_empty(&self) -> bool { self.removals.is_empty() && self.entries.is_empty() }
 
-    fn of_transaction(tx: &rtdb_tx::transact::ResolvedTransact, restore: u64) -> Result<Self> {
-        use rtdb_tx::transact::Effect;
-        use rtdb_typed::seek::{expiry_table, split_expires_key};
-
+    fn of_transaction(
+        tx: &rtdb_tx::transact::ResolvedTransact, entries: BTreeMap<ExpiryDeadline, bool>, restore: u64,
+    ) -> Result<Self> {
         let mut edits = Self {
             removals: RowRemovals { rows: Default::default(), tables: tx.row_removals().tables },
-            entries: BTreeMap::new(),
+            entries,
             restore,
         };
-        for effect in tx.effects() {
-            let (index, key, armed) = match effect {
-                Effect::Put { table, cells, .. } if expiry_table(table).is_some() => {
-                    let Some(Value::Binary(key)) = cells.get("_id") else { return Err(invalid_frame()); };
-                    (table, key, true)
-                }
-                Effect::Delete { table, id: EntityId::Binary(key), .. }
-                | Effect::DeletePlaced { table, id: EntityId::Binary(key), .. } if expiry_table(table).is_some() => (table, key, false),
-                Effect::Delete { table, id: EntityId::Binary(key), valid }
-                | Effect::DeletePlaced { table, id: EntityId::Binary(key), valid, .. }
-                    if *valid == Interval::ALL && rtdb_typed::model::typed_table(&table.schema, &table.table) =>
-                {
-                    edits.removals.rows.insert(RowAddress { table: table.clone(), row_key: key.clone() });
-                    continue;
-                }
-                _ => continue,
-            };
-            let table = expiry_table(index).ok_or_else(invalid_frame)?.table_ref();
-            let (place, at_micros, id) = split_expires_key(key).ok_or_else(invalid_frame)?;
-            let row = RowAddress { table, row_key: rtdb_value::place::row_key(&place, id) };
-            edits.entries.insert(ExpiryDeadline { row, at_micros }, armed);
-        }
         if let Some(request) = tx.canonical_request()
             && let Some(frame) = tx.adapter_frame().map(SubmitFrame::decode).transpose()?
             && matches!(frame.outcome(), BatchOutcome::Writes { .. })
