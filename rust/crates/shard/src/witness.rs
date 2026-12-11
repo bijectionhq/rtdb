@@ -32,7 +32,7 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_index::witness::WitnessEvidence;
 use rtdb_tx::transact::{LiveWitness, Use, WitnessPart, judge_witness_parts, witness_part_for_tables};
 use rtdb_typed::{filter::WitnessSelection, summary_witness::SummaryWitness};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Place, TableRef}, labels::ReaderScope};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Place, TableRef}, labels::ReaderScope, timestamp::Timestamp};
 
 use super::index_read::SectionSource;
 use super::pinned::PinnedCut;
@@ -108,10 +108,21 @@ impl ShardReads {
         &self, cut: &PinnedCut, source: &SectionSource, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, scope: &ReaderScope,
         locate: &(dyn Fn(&TableRef, &[u8]) -> Place + Sync),
     ) -> Result<LiveWitness> {
+        self.live_witness_at(cut, source, witness, scope, locate, Timestamp::MIN).await
+    }
+
+    /// [`Self::live_witness`] with the clock boundary `clock` admitted beside the cut's line time (R86): row expiry is judged at
+    /// the later of the two, one instant for every owner, so a contributor whose only change is its expiry at a time no newer commit
+    /// has advanced the pinned line to is still seen across owners. A clock below the cut's time changes nothing; a later one can
+    /// only expose more expiries, each of which the judge walks as its own boundary, so it never makes a changed witness stable.
+    pub async fn live_witness_at(
+        &self, cut: &PinnedCut, source: &SectionSource, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, scope: &ReaderScope,
+        locate: &(dyn Fn(&TableRef, &[u8]) -> Place + Sync), clock: Timestamp,
+    ) -> Result<LiveWitness> {
         // A cut whose lease at home lapsed is never read: what its parts held may have been trimmed.
         cut.require_held()?;
-        // Row expiry is judged at the cut's one time, as a ranked read judges it (SHARD-v2 R36), not at a caller's instant.
-        let now = cut.time(source).await?;
+        // Row expiry is judged at the cut's one time (SHARD-v2 R36), or at the admitted clock boundary where it is later (R86).
+        let now = cut.time(source).await?.max(clock);
         let version: Version = cut.version();
         self.require_witness_cut(cut, source, witness).await?;
         self.require_cut_tiles(cut, &named_places(witness, locate))?;

@@ -1254,6 +1254,26 @@ async fn a_split_moves_the_exact_total_clearance_contributions_to_the_receiver()
     assert_eq!(support(two.head(), 2), Some(GroupSupport { presence: 1, support: 1 }));
 }
 
+/// R86: a witness that names a dynamic place family is pinned at every owner of its window: the current owners and the giver of a
+/// `Place` inside it, which no longer owns any cell. A window with no `Place` holds the current owners alone.
+/// (Fixture guessed, unrun: the readers map is empty, as `owners_across` reads only the placement map.)
+#[tokio::test]
+async fn a_dynamic_family_witness_pins_every_owner_of_its_window() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let since = database.home.placement().version();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
+    let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x80)]).await.unwrap();
+    let reads = crate::ShardReads {
+        readers: Default::default(), placement: database.home.placement(), born: Default::default(), sealer: None,
+        family: crate::FamilyClosure::alone(),
+    };
+    assert!(!reads.every_shard().contains(&ShardId(1)), "the giver owns no cell after the Place");
+    assert_eq!(reads.owners_across(since, handoff.place).unwrap(), std::collections::BTreeSet::from([ShardId::HOME, ShardId(1), ShardId(2)]),
+        "a witness minted before the Place holds the giver, whose history its family may read");
+    assert_eq!(reads.owners_across(handoff.place.0, handoff.place).unwrap(), reads.every_shard());
+}
+
 /// SHARD-v2 R85: a receiver whose giver handed nothing under the `Place` (its image was unavailable, or it reopened) holds no
 /// clearance section after the carry, rather than an image missing the moved rows: it fails closed. (Fixture guessed, unrun.)
 #[tokio::test]

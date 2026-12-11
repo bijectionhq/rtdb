@@ -884,9 +884,9 @@ impl PlacedDatabase {
             let Some(placed) = &observed.placed else {
                 return head.live_witness(&self.storage, witness, scope, now).await;
             };
-            if memberships.peek().is_none()
-                && (witness.selection().places.is_empty() || !witness.selection().families.is_empty())
-            {
+            // R86: a selection that names a dynamic place family is judged over every owner of the family's window
+            // (`ShardReads::pin_cut_for_witness`), never at home's head alone.
+            if memberships.peek().is_none() && witness.selection().places.is_empty() && witness.selection().families.is_empty() {
                 return head.live_witness(&self.storage, witness, scope, now).await;
             }
             witness.check_context(observed.cut.basis.database_id(), observed.incarnation(), scope)?;
@@ -912,7 +912,9 @@ impl PlacedDatabase {
                 let cut = Cut { basis: Basis::new(part.cut().basis.database_id(), pin.version().0), ..observed.cut };
                 rtdb_fold_persisted::read::check_erasure_pending(part, cut, &tables).await?;
             }
-            let judged = placed.reads.live_witness(&pin, &placed.source, witness, scope, &locate).await?;
+            // R86: clock-only expiry across owners is judged at the caller's admitted instant where no newer commit advanced the
+            // pinned line past it.
+            let judged = placed.reads.live_witness_at(&pin, &placed.source, witness, scope, &locate, now).await?;
             self.handle.require_current_family(&InflightBasis::of(head)).await?;
             Ok(judged)
         }).await

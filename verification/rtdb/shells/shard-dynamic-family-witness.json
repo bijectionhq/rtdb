@@ -1,0 +1,39 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/pinned.rs"
+      ],
+      "require": {
+        "a witness naming a dynamic place family pins every owner of its window (R86)": "if !predicate\\.families\\.is_empty\\(\\) \\{[\\s\\S]*?return self\\.pin_cut\\(&self\\.owners_across\\(since, at\\)\\?, at\\)\\.await;",
+        "a family beside a membership group is refused rather than judged without a family owner (R86)": "if !predicate\\.families\\.is_empty\\(\\) \\{\\s*if witness\\.footprint\\(\\)\\.membership\\(\\)\\.is_some\\(\\) \\{\\s*return Err\\(",
+        "the window's owners are the current owners and every giver and receiver of a Place in it (R86)": "pub fn owners_across\\(&self, since: u64, at: Version\\) -> Result<BTreeSet<ShardId>> \\{\\s*self\\.placement\\.owner_at\\(rtdb_value::cell::Cell::Home, since\\.min\\(at\\.0\\)\\)\\?;\\s*let mut shards = self\\.every_shard\\(\\);\\s*for change in self\\.placement\\.changes\\(since\\.min\\(at\\.0\\), at\\.0\\) \\{\\s*shards\\.extend\\(change\\.from\\.iter\\(\\)\\.copied\\(\\)\\);\\s*shards\\.insert\\(change\\.to\\.shard\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/witness.rs"
+      ],
+      "require": {
+        "a live witness judges expiry at the later of the cut's time and the admitted clock (R86)": "pub async fn live_witness_at\\([\\s\\S]*?let now = cut\\.time\\(source\\)\\.await\\?\\.max\\(clock\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "a dynamic family witness is judged over its owners, never at home's head alone (R86)": "if memberships\\.peek\\(\\)\\.is_none\\(\\) && witness\\.selection\\(\\)\\.places\\.is_empty\\(\\) && witness\\.selection\\(\\)\\.families\\.is_empty\\(\\) \\{\\s*return head\\.live_witness\\(&self\\.storage, witness, scope, now\\)\\.await;",
+        "clock-only expiry across owners is judged at the caller's admitted instant (R86)": "placed\\.reads\\.live_witness_at\\(&pin, &placed\\.source, witness, scope, &locate, now\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "require": {
+        "a placed summary over dynamic families is certified across owners, never beside a membership group (R86)": "if selection\\.families\\.is_empty\\(\\) \\{ !selection\\.places\\.is_empty\\(\\) \\} else \\{ !indexed_members \\}"
+      }
+    }
+  ]
+}

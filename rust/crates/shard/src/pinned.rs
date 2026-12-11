@@ -293,9 +293,32 @@ impl ShardReads {
     ) -> Result<PinnedCut> {
         let since = witness.cut().basis.position().min(at.0);
         let predicate = witness.selection().predicate();
+        // R86: a dynamic place family names places it cannot list before it reads, at any cell of the table, so its witness holds
+        // every owner of the window: each current owner and every shard a `Place` in `(since, at]` moved cells from or to, a retired
+        // giver included. A family beside a membership group is not narrowed by the group's discovery; it is refused rather than
+        // judged without an owner of the family.
+        if !predicate.families.is_empty() {
+            if witness.footprint().membership().is_some() {
+                return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
+                    "A witness that names a place family beside a membership group cannot pin every owner of the family"));
+            }
+            return self.pin_cut(&self.owners_across(since, at)?, at).await;
+        }
         self.pin_cut_for_membership(
             source, &predicate.table.table_ref(), &predicate.places, witness.footprint().membership(), locate, registry, since, at,
         ).await
+    }
+
+    /// Every shard that owned any cell at `since` or at any version up to `at` (R86): the current owners and each giver and
+    /// receiver of a `Place` in `(since, at]`. A trail trimmed below `since` is refused `PLACEMENT_TRIMMED`, never judged without it.
+    pub fn owners_across(&self, since: u64, at: Version) -> Result<BTreeSet<ShardId>> {
+        self.placement.owner_at(rtdb_value::cell::Cell::Home, since.min(at.0))?;
+        let mut shards = self.every_shard();
+        for change in self.placement.changes(since.min(at.0), at.0) {
+            shards.extend(change.from.iter().copied());
+            shards.insert(change.to.shard);
+        }
+        Ok(shards)
     }
 
     /// The one pinned cut a read of a table's places and a membership group is admitted under (SHARD-v2 R41/R43, ix-placeset): the

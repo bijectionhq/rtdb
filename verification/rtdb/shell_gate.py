@@ -7497,7 +7497,7 @@ class ShellTests(unittest.TestCase):
             ("a ranked read takes the cut's one time",
              "let time = cut.time(source).await?;", ("let time = Timestamp::MIN;",)),
             ("a witness is judged at the cut's one time",
-             "let now = cut.time(source).await?;", ("let now = Timestamp(1);",)),
+             "let now = cut.time(source).await?.max(clock);", ("let now = Timestamp(1);", "let now = clock;")),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
         self.check_forbidden_replacements(
@@ -20868,8 +20868,10 @@ class ShellTests(unittest.TestCase):
         for original, replacement in (
             ("let placed_summary = !read.local_sections && speculative.is_none()", "let placed_summary = false && speculative.is_none()"),
             ("let placed_summary = !read.local_sections && speculative.is_none()", "let placed_summary = speculative.is_none()"),
-            ("&& selection.as_ref().is_some_and(|(selection, _)| !selection.places.is_empty() && selection.families.is_empty());",
-             "&& selection.as_ref().is_some_and(|(selection, _)| selection.families.is_empty());"),
+            ("if selection.families.is_empty() { !selection.places.is_empty() } else { !indexed_members }",
+             "if selection.families.is_empty() { true } else { !indexed_members }"),
+            ("if selection.families.is_empty() { !selection.places.is_empty() } else { !indexed_members }",
+             "if selection.families.is_empty() { !selection.places.is_empty() } else { true }"),
             ("(indexed_members || exact_destinations || placed_summary) && speculative.is_none()",
              "(indexed_members || exact_destinations) && speculative.is_none()"),
             ("if (indexed_members || placed_summary || complete_groups[number]) && witness.is_none() && !recordable {",
@@ -21524,6 +21526,31 @@ class ShellTests(unittest.TestCase):
              "grouped_expiry_carries: grouped_expiry_carries.through(selected),", "grouped_expiry_carries: grouped_expiry_carries.clone(),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_shard_dynamic_family_witness_mutants(self):
+        shell = "shard-dynamic-family-witness"
+        for law, original, replacements in (
+            ("a witness naming a dynamic place family pins every owner of its window (R86)",
+             "return self.pin_cut(&self.owners_across(since, at)?, at).await;", ("return self.pin_cut(&self.every_shard(), at).await;",)),
+            ("a family beside a membership group is refused rather than judged without a family owner (R86)",
+             "            if witness.footprint().membership().is_some() {\n                return Err(",
+             ("            if false {\n                return Err(",)),
+            ("the window's owners are the current owners and every giver and receiver of a Place in it (R86)",
+             "shards.extend(change.from.iter().copied());", ("",)),
+            ("the window's owners are the current owners and every giver and receiver of a Place in it (R86)",
+             "self.placement.owner_at(rtdb_value::cell::Cell::Home, since.min(at.0))?;", ("",)),
+            ("a live witness judges expiry at the later of the cut's time and the admitted clock (R86)",
+             "let now = cut.time(source).await?.max(clock);", ("let now = cut.time(source).await?;",)),
+            ("a dynamic family witness is judged over its owners, never at home's head alone (R86)",
+             "&& witness.selection().places.is_empty() && witness.selection().families.is_empty() {",
+             ("&& (witness.selection().places.is_empty() || !witness.selection().families.is_empty()) {",)),
+            ("clock-only expiry across owners is judged at the caller's admitted instant (R86)",
+             "placed.reads.live_witness_at(&pin, &placed.source, witness, scope, &locate, now).await?;",
+             ("placed.reads.live_witness_at(&pin, &placed.source, witness, scope, &locate, Timestamp::MIN).await?;",)),
+            ("a placed summary over dynamic families is certified across owners, never beside a membership group (R86)",
+             "} else { !indexed_members }", ("} else { true }",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
 
     def test_shard_turn_occupancy_mutants(self):
         shell = "shard-turn-occupancy"

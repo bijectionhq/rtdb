@@ -433,11 +433,14 @@ impl ReadCall {
                     let uses_text = matches!(&answer.answer, rtdb_typed::query::Answer::Ranked(_) | rtdb_typed::query::Answer::Fused { .. });
                     let indexed_members = answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
                         .is_some_and(|footprint| footprint.memberships().next().is_some());
-                    // A summary of named places uses the same pinned witness judgment across owners as an indexed selection.
+                    // A summary of named places uses the same pinned witness judgment across owners as an indexed selection. One that names
+                    // dynamic place families (with no membership group) does too: its witness pins every owner of the family's window (R86).
                     let aggregate = answer.read_footprint().is_some_and(|footprint| footprint.aggregate_contributor_digest.is_some());
                     let placed_summary = !read.local_sections && speculative.is_none()
                         && (counts[number] || aggregate)
-                        && selection.as_ref().is_some_and(|(selection, _)| !selection.places.is_empty() && selection.families.is_empty());
+                        && selection.as_ref().is_some_and(|(selection, _)| {
+                            if selection.families.is_empty() { !selection.places.is_empty() } else { !indexed_members }
+                        });
                     if complete_groups[number] && !(read.local_sections || indexed_members || selection.as_ref().is_some_and(|(_, exact)| *exact) || placed_summary) {
                         return Err(Reason::InvalidReadWitness(proto::Empty {}));
                     }

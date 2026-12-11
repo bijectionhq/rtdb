@@ -47,7 +47,7 @@
         "rust/crates/shard/src/witness.rs"
       ],
       "require": {
-        "a witness is judged at the cut's one time": "let now = cut\\.time\\(source\\)\\.await\\?;"
+        "a witness is judged at the cut's one time": "let now = cut\\.time\\(source\\)\\.await\\?\\.max\\(clock\\);"
       },
       "forbid": {
         "no witness read takes a time of its own": "source\\.cut_time\\(|\\.system_time\\b|\\bnow:\\s*Timestamp"
