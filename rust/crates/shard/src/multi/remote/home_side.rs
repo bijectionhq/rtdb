@@ -155,9 +155,9 @@ impl SubmitAnswer {
 }
 
 /// The one call per submitted batch (SHARD-v2 R4): `reports` are applied in order, then home answers what it owes the
-/// shard first (the lowest lost append, or the mail that lands below the batch), and otherwise reads the census fence,
-/// refuses a frame decided below it, and admits the batch. Every step is idempotent (reports settle once, the owed reads
-/// and the fence are reads, an admission before the append is the same verdict), so the call needs no key and a repeat
+/// shard first (the lowest lost append, or the mail that lands below the batch), and otherwise admits the batch.
+/// The owner checks the durable census fence before its append (R87 §2.1 M5a).
+/// Every step is idempotent, so the call needs no key and a repeat
 /// after a lost reply answers what the first did.
 pub async fn submit_over<H: HomeSide + ?Sized>(home: &H, batch: FrameBatch, reports: Vec<Report>) -> Result<SubmitAnswer> {
     let shard = batch.shard;
@@ -174,13 +174,6 @@ pub async fn submit_over<H: HomeSide + ?Sized>(home: &H, batch: FrameBatch, repo
         let mail = home.mail(shard).await?;
         if !mail.is_empty() {
             return Ok(SubmitAnswer { mail, ..SubmitAnswer::default() });
-        }
-    }
-    if let Some(fence) = home.census_fence().await? {
-        if batch.frames.iter().any(|frame| {
-            rtdb_writer::writer::record_min_commit_ts(&frame.record, &frame.sections).is_some_and(|ts| ts < fence)
-        }) {
-            return Err(crate::stale("The census read fence advanced past the grant's commit time"));
         }
     }
     home.admit(&batch, false).await?;
@@ -208,7 +201,7 @@ pub trait HomeSide: Send + Sync {
         grant_batch_over(self, key, ask, reports, None).await
     }
     /// A shard batch's whole exchange with home before it appends, in one call: the queued `reports`, what home owes the
-    /// shard first, the census fence and the admission ([`submit_over`]). A refusal is the call's error, definite.
+    /// shard first and the admission ([`submit_over`]). A refusal is the call's error, definite.
     async fn submit_batch(&self, batch: FrameBatch, reports: Vec<Report>) -> Result<SubmitAnswer> {
         submit_over(self, batch, reports).await
     }

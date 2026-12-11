@@ -36,8 +36,11 @@ impl Remote {
 /// A database whose shards `1..shards` own one quarter each from `0x40` and write their own log, each through a port
 /// whose home is across the seam.
 async fn staged_remote(shards: u32) -> Remote {
+    staged_remote_over(shards, Arc::new(MemoryShardDatabases::new())).await
+}
+
+async fn staged_remote_over(shards: u32, databases: Arc<MemoryShardDatabases>) -> Remote {
     let database = Database::new();
-    let databases = Arc::new(MemoryShardDatabases::new());
     let endpoint = Arc::new(HomeEndpoint::new(Arc::clone(&database.home), Arc::clone(&databases) as Arc<dyn ShardDatabases>));
     let plan = DropReplies::new();
     let mut remote = Remote { database, databases, endpoint, plan, ports: BTreeMap::new() };
@@ -329,8 +332,7 @@ async fn a_report_carried_by_a_repeated_batch_is_applied_once() {
     assert!(remote.endpoint.mail(shard).await.unwrap().is_empty());
 }
 
-/// A submit is one call to home before its append: the reports, what home owes first, the census fence and the admission
-/// ride in `submit_batch`, so a batch of N submits makes N such calls and none of the calls they used to be.
+/// A submit is one Home call before its append. The owner reads the census fence through its log.
 #[tokio::test]
 async fn a_batch_of_submits_makes_one_home_call_each_and_none_of_the_separate_ones() {
     let remote = staged_remote(2).await;
@@ -367,4 +369,37 @@ async fn a_submit_whose_reply_was_lost_is_repeated_and_lands_once() {
     }).await.unwrap();
     assert_eq!(remote.plan.calls("submit_batch"), 2, "the call was repeated once");
     assert_eq!(own_records(&remote.databases, 1).iter().filter(|(version, _)| *version == v).count(), 1);
+}
+
+#[tokio::test]
+async fn the_owner_rereads_the_census_fence_after_receiving_its_grant() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    let fence = Arc::new(AtomicI64::new(i64::MIN));
+    let register = Arc::clone(&fence);
+    let databases = Arc::new(MemoryShardDatabases::new().with_census_fence(
+        Arc::new(move || Some(Timestamp(register.load(Ordering::SeqCst)))),
+    ));
+    let remote = staged_remote_over(2, databases).await;
+    let shard = ShardId(1);
+    let port = Arc::clone(&remote.ports[&shard]);
+    let mut writer = remote.database.writer_on(shard, 1, Arc::clone(&port) as Arc<dyn ShardPort>).await;
+    let committed = Version(version(&writer.transact(&[delete(b"census", ONE)]).await[0]));
+    let (_, frame) = remote.databases.frames(database_of(shard.0)).unwrap().into_iter()
+        .find(|(lsn, frame)| frame.version(*lsn).unwrap() == committed).unwrap();
+    let stamp = rtdb_writer::writer::record_min_commit_ts(&frame.record, &frame.sections).unwrap();
+    let grant = port.grant(ask(shard, 1, HOME_EPOCH)).await.unwrap().grants[0];
+    fence.store(stamp.0 + 1, Ordering::SeqCst);
+    let mut append = ShardFrame::record(grant.version, frame.record);
+    append.sections = frame.sections;
+    let refusal = port.submit(FrameBatch {
+        terms: Default::default(), shard, epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(), frames: vec![append],
+    }).await.unwrap_err();
+
+    assert!(crate::is_stale(&refusal));
+    assert_eq!(remote.database.home.stream_head(shard), Some(committed));
+    assert!(remote.databases.frames(database_of(shard.0)).unwrap().into_iter()
+        .all(|(lsn, frame)| frame.version(lsn).unwrap() != grant.version));
+    assert!(remote.database.home.completeness(shard, grant.version).await.unwrap());
+    assert_eq!(remote.plan.calls("census_fence"), 0);
 }

@@ -1,0 +1,17 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/OwnerCensusFence.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-owner-census-fence",
+      "config": "verification/tla/OwnerCensusFence.cfg"
+    },
+    {
+      "name": "tlc-owner-census-fence-use-grant",
+      "config": "verification/tla/OwnerCensusFenceUseGrant.cfg",
+      "violation": "NoDecisionBelowTheCheckedCensusFence"
+    }
+  ]
+}

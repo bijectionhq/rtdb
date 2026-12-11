@@ -369,6 +369,9 @@ impl DatabaseOpener {
         Ok(Arc::new(self.record_keys().protection(db_id, founder)))
     }
 
+    /// The durable census fence reader an independently seated owner uses before appending.
+    pub fn census_fence_reader(&self) -> Option<&Arc<dyn CensusFenceReader>> { self.ports.census_fence_reader.as_ref() }
+
     /// Where the writers stage row-deadline index pages.
     pub fn row_deadline_store(&self) -> Option<&RegisterStore> { self.ports.row_deadline_store.as_ref() }
 

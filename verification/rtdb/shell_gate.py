@@ -6985,7 +6985,7 @@ class ShellTests(unittest.TestCase):
 
     def test_a_submit_is_one_call_to_home_before_its_append(self):
         shell = "remote-port"
-        one_call = "a submit's owed, epoch, fence and admission are one call: the reports first, then what home owes, the fence, the admission"
+        one_call = "a submit applies reports, settles owed work and admits under the current epoch (R87 §2.1, census moved to owner)"
         for law, original, replacement in (
             ("a lost submit is repeated",
              "resending(self.attempts, || self.inner.submit_batch(batch.clone(), reports.clone())).await",
@@ -6994,11 +6994,31 @@ class ShellTests(unittest.TestCase):
              "    let owing = home.owed(shard).await?;\n    if owing.lost_floor.is_some() {\n        return Ok(SubmitAnswer",
              "    let owing = Owing::default();\n    if owing.lost_floor.is_some() {\n        return Ok(SubmitAnswer"),
             (one_call,
-             "    if let Some(fence) = home.census_fence().await? {", "    if let Some(fence) = None::<Timestamp> {"),
+             "batch.home_epoch >= home.home_epoch().await?", "true"),
             (one_call,
              "    home.admit(&batch, false).await?;\n    Ok(SubmitAnswer::default())", "    Ok(SubmitAnswer::default())"),
             ("a port submits through the one call and asks again after what home owes first",
              "match self.submitting(&home, &batch).await {", "match Ok::<SubmitAnswer, Anomaly>(SubmitAnswer::default()) {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_the_owner_checks_the_durable_census_fence(self):
+        shell = "owner-census-fence"
+        for law, original, replacement in (
+            ("the owner reads the durable census fence in its append round, releasing rejected versions (R87 §2.1 M5a)",
+             "Ok(_) => break self.admit_append(&batch).await,", "Ok(_) => break Ok(()),"),
+            ("the owner refuses commit times strictly below the freshly read fence (R87 §2.1 M5a)",
+             "if let Some(fence) = log.census_fence().await?", "if let Some(fence) = None::<Timestamp>"),
+            ("the owner refuses commit times strictly below the freshly read fence (R87 §2.1 M5a)",
+             "is_some_and(|ts| ts < fence)", "is_some_and(|ts| ts <= fence)"),
+            ("the owner uses the logical Home database's fence (R87 §2.1 M5a)",
+             ".with_census_fence_reader(&self.home, self.census_fence_reader.clone());",
+             ".with_census_fence_reader(&self.home, None);"),
+            ("the log reads the configured fence at its durable logical address (R87 §2.1 M5a)",
+             "fence.reader.read(&fence.cell, fence.database).await?", "None::<i64>"),
+            ("the remote owner receives the opener's durable census fence reader (R87 §2.1 M5a)",
+             ".with_census_fence_reader(opener.census_fence_reader().cloned())",
+             ".with_census_fence_reader(None)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -17547,9 +17567,9 @@ class ShellTests(unittest.TestCase):
              ("if let Some(archive) = &self.archive {\n            let _ = archive.keep_committed(seat, Lsn(first.0 - 1), last);\n        }",
               "if let Some(archive) = &self.archive {\n            archive.keep_committed(seat, last, last).await?;\n        }")),
             ("every owner writer's seat feeds its own database's seal archive (R79 §3.2)",
-             "segment = segment.with_archive(self.archive.feed(database, epoch));",
-             ("let _ = self.archive.feed(database, epoch);",
-              "segment = segment.with_archive(self.archive.feed(self.home.database(), epoch));")),
+             "segment = segment.with_archive(self.archive.feed(database, epoch))",
+             ("segment = segment",
+              "segment = segment.with_archive(self.archive.feed(self.home.database(), epoch))")),
             ("every owner writer's seat feeds its own database's seal archive (R79 §3.2)",
              "let (db_log, log) = self.segment_home_log(database, seat, head, true)?;",
              ("let (db_log, log) = self.segment_home_log(database, seat, head, false)?;",)),

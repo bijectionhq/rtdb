@@ -3466,3 +3466,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: a background turn enters the ordered owner queue only with a capacity reservation, ordinary grants never wait for capacity, and an in-flight turn holds its reservation until home records the decision or a restore undoes it.
 - maps-to: `spec/shard.allium` `SpanAdmission.SpanBoundsOnlyBackgroundTurns`, `spec/transaction.allium` `RefuseEveryPlaceGuardWithoutAuthority`.
 - mutation-controls: enqueue before reserving, omit an owner, release on grant, or keep the reservation after decision.
+
+## R87 step 3 census fence at the owner's append
+
+- status: todo
+- files: `rust/crates/shard/src/multi/own/own_log.rs` (`OwnLogPort::submit`, `admit_append`), `rust/crates/shard/src/multi/own/own_db.rs` (`LogShardDatabases::segment_home_log`), `rust/crates/shard/src/owner/home/log.rs` (`SegmentHomeLog::census_fence`).
+- obligation: Preserve the census read fence check and the V5′ wait through its version across grant, owner append, and a fence advance during that interval.
+  Plain and coordinator batches use their earliest committed row time, and an append refused before sending settles its versions.
+- maps-to: R87 §2.1 M5a, SHARD-v2 §3 V5′, `spec/shard.allium` `NoDecisionBelowTheCheckedCensusFence`, `verification/tla/OwnerCensusFence.tla`.
+- mutation-controls: Check the grant-time fence, bypass the fresh read, bind the register to the wrong log, or refuse a time equal to the fence.

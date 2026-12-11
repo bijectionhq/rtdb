@@ -67,6 +67,7 @@ pub struct LogShardDatabases {
     runtime_now: Arc<dyn Fn() -> std::time::Instant + Send + Sync>,
     /// Where the row deadlines a shard database's frames edit settle (SHARD-v2 R12).
     deadlines: Option<crate::DeadlineSink>,
+    census_fence_reader: Option<Arc<dyn rtdb_writer::CensusFenceReader>>,
     /// The database's unpublished-bytes bound U, which each shard database's Logkeeper quota backstops (SHARD-v2 R59).
     unpublished: u64,
     /// The newest writer's seat on each shard database, which a trim drops that database's segments through.
@@ -111,12 +112,16 @@ impl LogShardDatabases {
     ) -> Self {
         Self {
             home, owners, store, protection, runtime_now, deadlines: None, unpublished, seats: Mutex::new(BTreeMap::new()), registering: true,
-            archive,
+            archive, census_fence_reader: None,
         }
     }
 
     /// These databases, each settling the row deadlines its frames edit into `deadlines` (SHARD-v2 R12).
     pub fn with_deadlines(self, deadlines: Option<crate::DeadlineSink>) -> Self { Self { deadlines, ..self } }
+
+    pub(crate) fn with_census_fence_reader(self, census_fence_reader: Option<Arc<dyn rtdb_writer::CensusFenceReader>>) -> Self {
+        Self { census_fence_reader, ..self }
+    }
 
     /// The shards' own databases of `home`, a lost home of a database of shards, over `core`, a reader of it that holds no seat
     /// (SHARD-v2 R60 §2 H2): the successor's transient seats take each surviving owner's database over through them. Every frame is
@@ -219,7 +224,8 @@ impl LogShardDatabases {
         let db_log = SegmentLog::new(database).with_record_protection(Arc::clone(&self.protection)).seated(seat);
         let mut segment = SegmentHomeLog::new(db_log.clone(), epoch, head)?;
         if writes && self.registering {
-            segment = segment.with_archive(self.archive.feed(database, epoch));
+            segment = segment.with_archive(self.archive.feed(database, epoch))
+                .with_census_fence_reader(&self.home, self.census_fence_reader.clone());
         }
         if let Some(deadlines) = &self.deadlines {
             segment = segment.with_deadlines(deadlines.clone());
@@ -581,7 +587,8 @@ impl OwnDbCore for rtdb_writer::WriterCore {
         Ok(Arc::new(LogShardDatabases::new(
             seat.log.clone(), owners, Arc::clone(self.unit_store()), protection, Arc::new(move || monotonic.now().into_std()),
             self.options().limits.unpublished_bytes, archive_source(self),
-        ).with_deadlines(self.shard_deadlines())))
+        ).with_deadlines(self.shard_deadlines())
+            .with_census_fence_reader(self.options().census_fence_reader.clone())))
     }
 
     fn shard_deadlines(&self) -> Option<crate::DeadlineSink> {

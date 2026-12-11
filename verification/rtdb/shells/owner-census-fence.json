@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/own/own_log.rs"
+      ],
+      "require": {
+        "the owner reads the durable census fence in its append round, releasing rejected versions (R87 §2.1 M5a)": "Ok\\(_\\) => break self\\.admit_append\\(&batch\\)\\.await,[\\s\\S]*?if let Err\\(error\\) = admitted \\{\\s*drop\\(self\\.report\\(Report::Release\\(versions\\)\\)\\.await\\);\\s*return Err\\(error\\);[\\s\\S]*?match self\\.append\\(&batch\\)\\.await",
+        "the owner refuses commit times strictly below the freshly read fence (R87 §2.1 M5a)": "if let Some\\(fence\\) = log\\.census_fence\\(\\)\\.await\\?\\s*&& batch\\.frames\\.iter\\(\\)\\.any\\(\\|frame\\| \\{\\s*rtdb_writer::writer::record_min_commit_ts\\(&frame\\.record, &frame\\.sections\\)\\.is_some_and\\(\\|ts\\| ts < fence\\)\\s*\\}\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::SHARD_STALE,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/own/own_db.rs"
+      ],
+      "require": {
+        "the owner uses the logical Home database's fence (R87 §2.1 M5a)": "if writes && self\\.registering \\{\\s*segment = segment\\.with_archive\\(self\\.archive\\.feed\\(database, epoch\\)\\)\\s*\\.with_census_fence_reader\\(&self\\.home, self\\.census_fence_reader\\.clone\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/home/log.rs"
+      ],
+      "require": {
+        "the log reads the configured fence at its durable logical address (R87 §2.1 M5a)": "let Some\\(fence\\) = &self\\.census_fence else \\{ return Ok\\(None\\); \\};\\s*Ok\\(fence\\.reader\\.read\\(&fence\\.cell, fence\\.database\\)\\.await\\?\\.map\\(Timestamp\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/plane.rs"
+      ],
+      "require": {
+        "the remote owner receives the opener's durable census fence reader (R87 §2.1 M5a)": "\\.with_census_fence_reader\\(opener\\.census_fence_reader\\(\\)\\.cloned\\(\\)\\)"
+      }
+    }
+  ]
+}

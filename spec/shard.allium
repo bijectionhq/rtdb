@@ -643,3 +643,19 @@ entity SpanAdmission {
             and ordinary_grants_waiting_for_span_capacity == 0
     }
 }
+
+-- R87 §2.1 M5a: a placed owner's append judges the logical database's durable census read fence after Home admits the batch.
+-- Each append round reads the fence afresh if configured, and the owner releases the rejected batch's versions.
+-- A frame passes this check when its earliest commit time is at or above the fence, including the times of committed Xact shares.
+-- A census reader still waits for V5' completeness through the fence's version, including a frame that lands after the check.
+-- MOVED (owner-seal-archive): the R79 seal feed still uses the owner database and epoch when configuring its census reader.
+-- MOVED (remote-port): the durable fence check binds to the owner append round, and the submission checks for owed work and admission remain bound.
+entity OwnerCensusAppend {
+    checked_fence_time: Integer
+    earliest_commit_time: Integer
+    appended: Boolean
+
+    invariant NoDecisionBelowTheCheckedCensusFence {
+        appended implies earliest_commit_time >= checked_fence_time
+    }
+}

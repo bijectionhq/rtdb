@@ -574,7 +574,8 @@ pub async fn shard_databases(opener: &DatabaseOpener, db_id: Uuid, home: rtdb_lo
     Ok(Arc::new(LogShardDatabases::new(
         home, owners, Arc::clone(opener.store()), protection, Arc::new(move || monotonic.now().into_std()), settings.limits.unpublished_bytes,
         archive,
-    ).with_deadlines(deadlines)))
+    ).with_deadlines(deadlines)
+        .with_census_fence_reader(opener.census_fence_reader().cloned())))
 }
 
 /// [`WriterCore::raise_floor`] of a database of more than one shard. Over writers at rest: clamps `requested` by every

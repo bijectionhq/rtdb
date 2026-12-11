@@ -371,6 +371,23 @@ impl OwnLogPort {
         }
     }
 
+    /// Checks the owner's append round after Home's admission (R87 §2.1 M5a).
+    async fn admit_append(&self, batch: &FrameBatch) -> Result<()> {
+        if batch.frames.is_empty() {
+            return Ok(());
+        }
+        let log = self.log();
+        if let Some(fence) = log.census_fence().await?
+            && batch.frames.iter().any(|frame| {
+                rtdb_writer::writer::record_min_commit_ts(&frame.record, &frame.sections).is_some_and(|ts| ts < fence)
+            })
+        {
+            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_STALE,
+                "The census read fence advanced past the grant's commit time"));
+        }
+        admit_terms(batch, log.witnessed_lower())
+    }
+
     /// Appends `batch`'s frames to the own log as one group at consecutive positions, each sealed under the shard's
     /// epochs with its version as its offset (§11 F2), and answers the frames as committed and the append's seal.
     async fn append(&self, batch: &FrameBatch) -> Result<(Vec<CommittedFrame>, HomeAppended)> {
@@ -473,14 +490,14 @@ impl crate::OwnerPort for OwnLogPort {
         let _appending = self.appending.lock().await;
         let home = self.home();
         let versions: Vec<Version> = batch.frames.iter().map(|frame| frame.version).chain(batch.released.iter().copied()).collect();
-        // One call to home carries what the port owes it, and answers what home owes the shard first, the census fence
-        // and the admission; the lost appends and the mail it names are dealt with here, and the batch is asked again.
+        // One call carries what the port owes Home, and answers with any outstanding work before admission.
+        // Settle any lost appends and mail, then admit the final round before appending locally.
         let admitted = loop {
             match self.submitting(&home, &batch).await {
                 Err(error) => break Err(error),
                 Ok(answer) if answer.lost_floor.is_some() => self.recover_held(&home).await?,
                 Ok(answer) if !answer.mail.is_empty() => self.deliver_held(&home, Some(answer.mail)).await?,
-                Ok(_) => break admit_terms(&batch, self.log().witnessed_lower()),
+                Ok(_) => break self.admit_append(&batch).await,
             }
         };
         if let Err(error) = admitted {
@@ -961,6 +978,8 @@ pub struct MemoryShardDatabases {
     references: Mutex<Vec<(Option<Uuid>, Uuid)>>,
     /// The one memory store every database's held answers lie in, each under its own prefix.
     held: std::sync::OnceLock<Arc<rtdb_unit_store::unit_store::UnitStore>>,
+    #[cfg(test)]
+    census_fence: Option<Arc<dyn Fn() -> Option<Timestamp> + Send + Sync>>,
 }
 
 struct MemoryShardDatabase {
@@ -984,6 +1003,11 @@ struct MemorySeat {
 
 impl MemoryShardDatabases {
     pub fn new() -> Self { Self::default() }
+
+    #[cfg(test)]
+    pub(crate) fn with_census_fence(self, census_fence: Arc<dyn Fn() -> Option<Timestamp> + Send + Sync>) -> Self {
+        Self { census_fence: Some(census_fence), ..self }
+    }
 
     /// Every frame `database` holds, at its log position; `None` for a database never created.
     pub fn frames(&self, database: Uuid) -> Option<Vec<(Lsn, LoggedFrame)>> {
@@ -1057,8 +1081,14 @@ impl ShardDatabases for MemoryShardDatabases {
             return Err(Anomaly::from_code(rtdb_log::errors::DATABASE_EXISTS,
                 "A shard database is created once"));
         }
+        let log = MemoryHomeLog::starting_at(Lsn(1));
+        #[cfg(test)]
+        let log = match &self.census_fence {
+            Some(fence) => log.with_census_fence(Arc::clone(fence)),
+            None => log,
+        };
         let created = Arc::new(MemoryShardDatabase {
-            log: MemoryHomeLog::starting_at(Lsn(1)), seat: tokio::sync::Mutex::new(1), disposed: Mutex::new(false),
+            log, seat: tokio::sync::Mutex::new(1), disposed: Mutex::new(false),
             collected: Mutex::new(0), erased: Mutex::new(false),
         });
         databases.insert(database, Arc::clone(&created));
@@ -1158,6 +1188,8 @@ impl HomeLog for MemorySeat {
     }
 
     fn witnessed_lower(&self) -> Timestamp { self.database.log.witnessed_lower() }
+
+    async fn census_fence(&self) -> Result<Option<Timestamp>> { self.database.log.census_fence().await }
 
     /// Appends through this seat, or refuses `rtdb/writer-fenced`, appending nothing, once a later seat took over or the
     /// database was disposed of, or if home has not registered this segment for the appended owner.

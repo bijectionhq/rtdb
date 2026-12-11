@@ -296,7 +296,7 @@ pub trait HomeLog: Send + Sync {
 pub struct SegmentHomeLog {
     db_log: SegmentLog,
     epoch: WriterEpoch,
-    census_fence_reader: Option<Arc<dyn rtdb_writer::CensusFenceReader>>,
+    census_fence: Option<CensusFence>,
     /// Where the row deadlines the frames edit settle (R12); `None` settles none.
     deadlines: Option<DeadlineSink>,
     /// Whether this database's custody root holds a reaction enrollment (SHARD-v2 R73), as last read: `None` until read,
@@ -311,11 +311,17 @@ pub struct SegmentHomeLog {
     archive: Option<rtdb_writer::cut_evidence::ArchiveFeed>,
 }
 
+struct CensusFence {
+    reader: Arc<dyn rtdb_writer::CensusFenceReader>,
+    cell: rtdb_store::register::Cell,
+    database: rtdb_store::register::Db,
+}
+
 impl SegmentHomeLog {
     /// Home's log over `db_log`, seated under the writer epoch `epoch`, whose acknowledged head is `head`.
     pub fn new(db_log: SegmentLog, epoch: WriterEpoch, head: Lsn) -> Result<Self> {
         Ok(Self {
-            db_log, epoch, census_fence_reader: None, deadlines: None, enrolled: Mutex::new(None), next: Mutex::new(next(head)?),
+            db_log, epoch, census_fence: None, deadlines: None, enrolled: Mutex::new(None), next: Mutex::new(next(head)?),
             carried: Mutex::new(None), archive: None,
         })
     }
@@ -326,9 +332,16 @@ impl SegmentHomeLog {
         Self { archive: Some(archive), ..self }
     }
 
-    /// Attaches a census fence reader so grants and appends honor the database's durable census read fence.
-    pub fn with_census_fence_reader(self, census_fence_reader: Option<Arc<dyn rtdb_writer::CensusFenceReader>>) -> Self {
-        Self { census_fence_reader, ..self }
+    /// Attaches the logical database's durable census read fence to this log.
+    pub fn with_census_fence_reader(
+        self, logical: &rtdb_log::DatabaseLog, reader: Option<Arc<dyn rtdb_writer::CensusFenceReader>>,
+    ) -> Self {
+        let census_fence = reader.map(|reader| CensusFence {
+            reader,
+            cell: rtdb_store::register::Cell::new(logical.db.cell.as_str()),
+            database: rtdb_store::register::Db(logical.database()),
+        });
+        Self { census_fence, ..self }
     }
 
     /// This log, settling the row deadlines its frames edit into `deadlines` in the append that holds them (R12).
@@ -781,11 +794,8 @@ impl HomeLog for SegmentHomeLog {
     }
 
     async fn census_fence(&self) -> Result<Option<Timestamp>> {
-        let Some(reader) = &self.census_fence_reader else { return Ok(None); };
-        let Some(seat) = self.db_log.seat() else { return Ok(None); };
-        let cell = rtdb_store::register::Cell::new(seat.log.db.cell.as_str());
-        let db = rtdb_store::register::Db(self.db_log.database);
-        Ok(reader.read(&cell, db).await?.map(Timestamp))
+        let Some(fence) = &self.census_fence else { return Ok(None); };
+        Ok(fence.reader.read(&fence.cell, fence.database).await?.map(Timestamp))
     }
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {

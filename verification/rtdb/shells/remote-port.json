@@ -17,8 +17,8 @@
         "a batch grant makes its grant under its key": "granted: home\\.grant\\(key, ask\\)\\.await\\?",
         "a lost batch grant is repeated with the same key": "resending\\(self\\.attempts, \\|\\| self\\.inner\\.grant_batch\\(key, ask\\.clone\\(\\), reports\\.clone\\(\\)\\)\\)",
         "a lost submit is repeated": "resending\\(self\\.attempts, \\|\\| self\\.inner\\.submit_batch\\(batch\\.clone\\(\\), reports\\.clone\\(\\)\\)\\)",
-        "a submit's owed, epoch, fence and admission are one call: the reports first, then what home owes, the fence, the admission": "report\\.send\\(home, shard\\)\\.await\\?;\\s*\\}\\s*let owing = home\\.owed\\(shard\\)\\.await\\?;[\\s\\S]*?home\\.census_fence\\(\\)\\.await\\?[\\s\\S]*?home\\.admit\\(&batch, false\\)\\.await\\?;",
-        "only a lost call is repeated": "Err\\(error\\) if is_peer_lost\\(&error\\) && tried < attempts"
+        "only a lost call is repeated": "Err\\(error\\) if is_peer_lost\\(&error\\) && tried < attempts",
+        "a submit applies reports, settles owed work and admits under the current epoch (R87 §2.1, census moved to owner)": "report\\.send\\(home, shard\\)\\.await\\?;\\s*\\}\\s*let owing = home\\.owed\\(shard\\)\\.await\\?;[\\s\\S]*?if owing\\.owes && batch\\.home_epoch >= home\\.home_epoch\\(\\)\\.await\\? \\{\\s*let mail = home\\.mail\\(shard\\)\\.await\\?;[\\s\\S]*?home\\.admit\\(&batch, false\\)\\.await\\?;"
       }
     },
     {
