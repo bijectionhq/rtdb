@@ -5,6 +5,10 @@ See [the erasure specification](../../spec/erasure.allium).
 
 ## Retirement evidence
 
+Hosted EraseStatus archives the first complete R53 receipt at the issuer's erase cut.
+The archive requires the committed family-mask digest, the issuer's durable settlement and every surface settled.
+The create-only record preserves the evidence and its original observation time across repeated requests.
+
 Once an erase retires, EraseStatus returns the family purge receipt with the minimum signed lineage floor and a digest committing to the retired ledger entries and closed-unit digests.
 The pool signature covers both values.
 Receipts issued before retirement retain their existing canonical encoding.

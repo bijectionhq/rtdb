@@ -231,6 +231,10 @@ impl CommittedErase {
 }
 
 impl EraseSite {
+    pub fn purge_archive(&self) -> Option<rtdb_fold_persisted::ledger::purge_archive::PurgeArchive<'_>> {
+        self.masking_marks.as_ref().map(|marks| marks.purge_archive())
+    }
+
     /// Reads the erase named by the receipt, after checking publication where the domain has masking registers.
     pub async fn committed_entry(&self, issuer: uuid::Uuid, position: u64) -> Result<Option<CommittedErase>> {
         let entry = match &self.masking_marks {

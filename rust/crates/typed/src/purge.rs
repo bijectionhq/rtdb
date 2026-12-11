@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::coord::{DatabaseId, TimedCut as Cut};
 use rtdb_value::timestamp::Timestamp;
+use serde::{Deserialize, Serialize};
 
 /// Where an erase a typed submit recorded stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,7 +21,7 @@ pub enum ErasureState {
 }
 
 /// One surface RTDB keeps copies of an erased version on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum StoreSurface {
     /// Table and index files at every level.
     Pages,
@@ -43,7 +44,7 @@ pub enum StoreSurface {
 }
 
 /// What became of one surface's copies.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SurfaceState {
     Pending,
     Deleted,
@@ -51,7 +52,7 @@ pub enum SurfaceState {
 }
 
 /// One surface's line of the purge evidence.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SurfaceLine {
     pub surface: StoreSurface,
     pub state: SurfaceState,
@@ -67,7 +68,7 @@ pub struct SurfaceLine {
 }
 
 /// The durable position that discharged a member database.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MemberDischarge {
     /// The issuer's completed rewrite claim at this erase position.
     RewrittenAt(u64),
@@ -80,7 +81,7 @@ pub enum MemberDischarge {
 }
 
 /// Durable evidence for the issuer's erase and the databases it reached.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DurableSettlement {
     pub members: BTreeMap<DatabaseId, MemberDischarge>,
     /// Issuer erase positions whose punctured keyrings settled in both regions.
@@ -88,14 +89,14 @@ pub struct DurableSettlement {
 }
 
 /// Commitment to erase entries removed below a signed lineage floor.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Retirement {
     pub floor: u64,
     pub digest: [u8; 32],
 }
 
 /// What the erase job recorded for a purged erase.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PurgeEvidence {
     /// One line per store surface.
     pub surfaces: Vec<SurfaceLine>,
@@ -113,6 +114,7 @@ pub struct PurgeEvidence {
     pub durable_settlement: Option<DurableSettlement>,
     /// Digest of the committed family mask authenticated alongside hosted settlement.
     pub family_mask_digest: Option<[u8; 32]>,
+    #[serde(skip)]
     pub retired: Option<Retirement>,
 }
 

@@ -258,6 +258,13 @@ impl DatabaseHandle {
                 keyrings: evidence.keyrings_digest(), landings_judged: purge.landings_judged, settlement,
             }),
         }.evidence();
+        if let Some(archive) = site.purge_archive() {
+            use rtdb_fold_persisted::ledger::purge_archive::ArchivedPurge;
+            let receipt = ArchivedPurge { erased, observed, target, erase_by, evidence: evidence.clone() };
+            if receipt.is_settled() {
+                archive.archive(site.database, position, receipt).await?;
+            }
+        }
         Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence })
     }
 }

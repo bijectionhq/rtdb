@@ -210,6 +210,10 @@ impl MaskingMarks {
         Self { registers, domain, clock, held: Arc::default() }
     }
 
+    pub fn purge_archive(&self) -> super::purge_archive::PurgeArchive<'_> {
+        super::purge_archive::PurgeArchive::new(self.registers.objects(), &self.domain)
+    }
+
     /// `db`'s mark as read within [`L_KEY`], else read afresh: what a descendant reads of an ancestor's masking.
     pub async fn leased(&self, db: Uuid) -> Result<MaskingMark> {
         let held = self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&db).copied();
