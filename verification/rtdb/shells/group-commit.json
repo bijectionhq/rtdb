@@ -6,13 +6,20 @@
       ],
       "require": {
         "a group holds at most today's group size": "const\\s+GROUP_FRAMES:\\s*usize\\s*=\\s*64;",
-        "a group's frames are laid out by version": "frames\\.sort_by_key\\(\\|\\(version,\\s*\\.\\.\\)\\|\\s*\\*version\\);\\s*let\\s+first\\s*=\\s*self\\.log\\.next\\(\\);",
         "a group is a prefix of the queue in arrival order: the first batch always, then batches within GROUP_FRAMES": "fn\\s+take_group\\(queue:\\s*&mut\\s+Vec<Queued>\\)\\s*->\\s*Vec<Queued>\\s*\\{\\s*let\\s+mut\\s+taken\\s*=\\s*0;\\s*let\\s+mut\\s+frames\\s*=\\s*0;\\s*for\\s+queued\\s+in\\s+queue\\.iter\\(\\)\\s*\\{\\s*if\\s+taken\\s*>\\s*0\\s*&&\\s*frames\\s*\\+\\s*queued\\.batch\\.frames\\.len\\(\\)\\s*>\\s*GROUP_FRAMES\\s*\\{\\s*break;\\s*\\}\\s*taken\\s*\\+=\\s*1;\\s*frames\\s*\\+=\\s*queued\\.batch\\.frames\\.len\\(\\);\\s*\\}\\s*queue\\.drain\\(\\.\\.taken\\)\\.collect\\(\\)\\s*\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/appender.rs"
+      ],
+      "require": {
+        "a group's frames are laid out by version": "frames\\.sort_by_key\\(\\|\\(version,\\s*\\.\\.\\)\\|\\s*\\*version\\);\\s*let\\s+first\\s*=\\s*self\\.log\\.next\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/appender.rs"
       ],
       "require": {
         "home drains its queue one group at a time, appending each before taking the next": "async\\s+fn\\s+lead\\(\\&self\\)\\s+\\{[\\s\\S]*?Round::Control\\(state\\.take_controls\\(\\)\\)[\\s\\S]*?Round::Home\\(take_group\\(\\&mut\\s+state\\.queue\\)\\)[\\s\\S]*?self\\.append_group\\(queued\\)\\.await;[\\s\\S]*?self\\.append_control_round\\(queued\\)\\.await;"

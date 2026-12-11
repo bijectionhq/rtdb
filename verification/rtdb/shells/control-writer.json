@@ -82,7 +82,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/appender.rs"
       ],
       "require": {
         "Versioned retries start with the suffix after E (R87 SL′)": "if\\s+recovered\\.end\\s+>=\\s+last\\s+\\{[\\s\\S]*?let\\s+landed\\s+=\\s+recovered\\.end\\.0\\.saturating_add\\(1\\)\\.saturating_sub\\(first\\.0\\)\\s+as\\s+usize;[\\s\\S]*?frames\\.drain\\(\\.\\.landed\\);"

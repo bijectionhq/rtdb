@@ -19,7 +19,14 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "home ships every stage-2 record to the shards": "pub\\(crate\\)\\s*fn\\s*ships_to_shards\\(record:\\s*&Record,\\s*sections:\\s*&rtdb_history::Entry\\)\\s*->\\s*bool\\s*\\{\\s*if\\s*matches!\\(record,\\s*Record::Shard\\(ShardRecord::Prepare\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Stream\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Mark\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adoption\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Reservation\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)",
+        "home ships every stage-2 record to the shards": "pub\\(crate\\)\\s*fn\\s*ships_to_shards\\(record:\\s*&Record,\\s*sections:\\s*&rtdb_history::Entry\\)\\s*->\\s*bool\\s*\\{\\s*if\\s*matches!\\(record,\\s*Record::Shard\\(ShardRecord::Prepare\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Stream\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Mark\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adoption\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Reservation\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/appender.rs"
+      ],
+      "require": {
         "home's committed globals ship through ships_to_shards": "let\\s*ships\\s*=\\s*ships_to_shards\\(&record,\\s*&sections\\);\\s*committed_globals\\s*\\|=\\s*armed\\s*\\|\\|\\s*ships;\\s*if\\s*ships\\s*\\{\\s*state\\.globals\\.push\\(GlobalRecord\\s*\\{\\s*version,\\s*record:\\s*record\\.clone\\(\\),\\s*sections:\\s*sections\\.clone\\(\\)\\s*\\}\\);\\s*\\}"
       }
     },
