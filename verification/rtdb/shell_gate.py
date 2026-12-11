@@ -16274,6 +16274,12 @@ class ShellTests(unittest.TestCase):
             ("replay binds the fit bit to a parent with its external leases sealed",
              "fits == (units <= parent.free) && !parent.external.has_leases()",
              ("fits == (units <= parent.free)", "!parent.external.has_leases()",)),
+            ("a negative verdict waits until due reservations settle",
+             "if !fits && parent.external.has_due_reservations(view.time) {",
+             ("if false {",)),
+            ("replay binds the fit bit to a parent with its external leases sealed",
+             "&& (fits || !parent.external.has_due_reservations(cut.system_time.0))",
+             ("",)),
         ):
             self.check_rejected_replacements("external-escrow-capacity", law, original, mutants)
 

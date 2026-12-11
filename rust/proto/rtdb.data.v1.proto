@@ -3600,6 +3600,7 @@ message Refusal {
       KIND_INVALID = 4;
       KIND_LEASE_UNAVAILABLE = 5;
       KIND_RECEIPT_UNKNOWN = 6;
+      KIND_SETTLEMENT_REQUIRED = 7;
     }
     Kind kind = 1;
   }

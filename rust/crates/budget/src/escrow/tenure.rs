@@ -70,6 +70,7 @@ pub enum Refusal {
     Invalid,
     LeaseUnavailable,
     ReceiptUnknown,
+    SettlementRequired,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -170,6 +171,12 @@ impl Accounts {
     }
 
     pub fn has_leases(&self) -> bool { self.0.values().any(|account| account.lease.is_some()) }
+
+    pub fn has_due_reservations(&self, now: i64) -> bool {
+        self.0.values().flat_map(|account| account.charges.values()).any(|charge| {
+            charge.state == ChargeState::Held && charge.reservation.is_some_and(|binding| now >= binding.deadline)
+        })
+    }
 
     pub fn reclaim_receipt(&self, id: AccountId, generation: u64) -> Option<Receipt> {
         Some(self.0.get(&id)?.sealed.get(&generation)?.receipt(generation))

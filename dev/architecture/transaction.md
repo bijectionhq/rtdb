@@ -152,6 +152,8 @@ Issue authorizes the attested holder and bounds the new lease by the attestation
 Hold and Recover have distinct authority, and recovery acts as the stable issuer only for the signed generation.
 With `typed.external-escrow-recovery-replay`, a recovery proof on the original redemption opens its holder-scoped receipt through ordered status.
 This recovery form accepts a Covering seal request and returns the original receipt or a typed unknown-receipt outcome.
+With `typed.external-escrow-settle-due`, an overdue linked charge leaves an otherwise failing capacity request pending settlement.
+The issuer must obtain the ordered release of each due charge before retrying for a negative capacity verdict.
 An issuing principal must clear the declared bound group and name itself as the account issuer.
 The recipient redeems as its authenticated RTDB principal and can release its own reservations after tenure loss.
 The issuer receives the number of unspent units returned in `Applied.escrow`, including on a retained retry.

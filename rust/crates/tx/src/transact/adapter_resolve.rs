@@ -2271,6 +2271,7 @@ fn escrow_matches(
         (Action::SettleCapacity { units }, Receipt::CapacitySettled { fits }) => {
             use rtdb_budget::escrow::bound::Mode;
             issuer && units != 0 && fits == (units <= parent.free) && !parent.external.has_leases()
+                && (fits || !parent.external.has_due_reservations(cut.system_time.0))
                 && (parent.mode == Mode::Exact || fits && parent.mode == Mode::Lending)
         }
         _ => false,

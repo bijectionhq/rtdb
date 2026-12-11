@@ -354,6 +354,7 @@ rule CommitTransaction {
 -- A separate recovery authority for the retired account generation uses the stable issuer for reclaim and linked release.
 -- Recovery of a redemption reads the old holder's ordered receipt by its anchored retry key without entering the ordering queue.
 -- An absent retained outcome is distinguishable from an unavailable read and does not run redemption.
+-- An overdue linked charge blocks a negative capacity verdict until its reservation is settled in order.
 -- Every successful movement returns its durable ordered receipt, including the unspent units a reclaim returned.
 -- Issuance requires the admitted token to clear the bound's scope and the authenticated principal to match its issuer.
 -- A definition cannot delete a bound while it holds external credit or live reservations.

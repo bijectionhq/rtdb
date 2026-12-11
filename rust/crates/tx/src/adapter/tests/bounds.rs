@@ -891,6 +891,35 @@ fn escrow_capacity_decides_after_settling_all_headroom() {
 }
 
 #[test]
+fn escrow_capacity_defers_a_negative_verdict_for_overdue_reservations() {
+    use rtdb_typed::escrow::{AccountId, Action, Movement, Receipt, Refusal as Denied, Request, Reservation, ReservationEffect};
+    let mut predecessor = view(10, "", &[]);
+    let bound = BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] };
+    let account = AccountId { issuer: super::PRINCIPAL, account: [6; 32] };
+    let request = |action| Request { account, generation: 1, action };
+    let holder = [7; 32];
+    let reservation = [8; 32];
+    let incarnation = [9; 32];
+    let mut parent = BoundRow::new(10);
+    parent.move_external(account.issuer, incarnation, request(Action::Issue { holder, units: 7 }), 0,
+        ReservationEffect::Standalone).unwrap();
+    parent.move_external(holder, incarnation, request(Action::Redeem { reservation, units: 2 }), 1,
+        ReservationEffect::Create(Reservation { address: reservation, created_at: 1, deadline: 10,
+            installation_bound: [5; 32] })).unwrap();
+    let settle = submit(vec![Mutation::ExternalEscrow(Movement {
+        bound: bound.clone(), request: request(Action::SettleCapacity { units: 9 }),
+    })]);
+    with_parent(&mut predecessor, &bound.bound_key(), &parent);
+    assert_eq!(decide(&predecessor, &settle), Err(Refusal::ExternalEscrow(Denied::SettlementRequired)));
+
+    parent.move_external(account.issuer, incarnation, request(Action::Release { reservation }), NOW,
+        ReservationEffect::End { address: reservation, stored: None }).unwrap();
+    with_parent(&mut predecessor, &bound.bound_key(), &parent);
+    let Resolution::Append(batch) = decide(&predecessor, &settle).unwrap() else { panic!("settled demand") };
+    assert_eq!(batch.escrow(), Some(Receipt::CapacitySettled { fits: true }));
+}
+
+#[test]
 fn a_fit_condition_spends_or_records_the_denial_arm_at_the_same_cut() {
     let empty = view(2, "amount", &[]);
     let condition = FitCondition {

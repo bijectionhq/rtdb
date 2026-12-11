@@ -849,6 +849,9 @@ pub(super) fn external<V: Predecessor>(
                 writes = moved_blocks(&key, &before, &blocks);
             }
             let fits = units <= parent.free;
+            if !fits && parent.external.has_due_reservations(view.time) {
+                return Err(Refusal::ExternalEscrow(Denied::SettlementRequired));
+            }
             if fits && was_lending {
                 parent.mode = Mode::Lending;
             }
