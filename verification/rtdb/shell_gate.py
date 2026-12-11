@@ -21377,6 +21377,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
+    def test_embedded_total_replay_uses_current_cleared_members(self):
+        for law, original, replacement in (
+            ("embedded total replay admits carries only from current cleared members",
+             " && members.as_ref().is_none_or(|members| members.contains(place))", ""),
+            ("embedded total replay admits carries only from current cleared members",
+             "\n                        && *at <= through", ""),
+            ("embedded total replay admits carries only from current cleared members",
+             "registry.visible(events, |event| event.erased(self.erased))",
+             "registry.visible(events, |_| false)"),
+            ("embedded total replay admits carries only from current cleared members",
+             "&& rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place)", ""),
+            ("embedded total replay admits carries only from current cleared members",
+             "places.into_iter().filter(|place| rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place))",
+             "places.into_iter()"),
+            ("embedded total replay admits carries only from current cleared members",
+             "self.reflected.grouped_carries_at(section, &prefix, through, until, width)?",
+             "self.reflected.grouped_carries_at(section, &prefix, Timestamp::MAX, until, width)?"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
     def test_signed_answer_guard_reads_every_sealed_place_set_before_replaying(self):
         law = "signed comparison uses the current members from every sealed registry dependency"
         for original, replacement in (
@@ -21460,10 +21480,6 @@ class ShellTests(unittest.TestCase):
              "if false {\n                let (suffix, place) = previous"),
             ("ordered total replay admits carries only from current cleared members",
              " && members.as_ref().is_none_or(|members| members.contains(place))", ""),
-            ("embedded total replay admits carries only from current cleared members",
-             " && members.as_ref().is_none_or(|members| members.contains(place))", ""),
-            ("embedded total replay admits carries only from current cleared members",
-             "\n                        && *at <= through", ""),
             ("only a different logical answer conflicts after re-evaluation",
              "Ok(conflict(!answer.agrees(&defined.def, rows.iter(), time, access, label)?))",
              "Ok(conflict(true))"),
