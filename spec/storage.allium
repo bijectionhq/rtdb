@@ -68,6 +68,7 @@ entity PublicationReceipt {
 
 -- Every unit publisher supplies a pager explicitly.
 -- Arrow IPC data uses schema, dictionary, record-batch and footer boundaries.
+-- Event-page operation unions use delete, erase, then put when declared, then redacted when declared, in live, flushed and compacted pages.
 -- A malformed Arrow IPC file is refused before publication.
 -- Opaque byte streams use fixed pages.
 rule PublishSealedUnit {

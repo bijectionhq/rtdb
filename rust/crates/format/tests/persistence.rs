@@ -250,7 +250,7 @@ fn operation_legs(batch: &arrow_array::RecordBatch) -> Vec<String> {
 }
 
 #[test]
-fn live_pages_carry_the_put_leg_last_and_only_once_a_document_is_written() {
+fn live_and_compacted_pages_share_the_operation_union_order() {
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
     let fields = || Some(StructFields::from([("price".into(), LogicalType::Scalar(ScalarType::I64))]));
     let live = rtdb_format::batch::owned_event_batch(&events(), fields(), false, &memory).unwrap();
@@ -262,7 +262,10 @@ fn live_pages_carry_the_put_leg_last_and_only_once_a_document_is_written() {
     let without_puts = rtdb_format::batch::owned_event_batch(&deletes, Some(StructFields::new()), false, &memory).unwrap();
     assert_eq!(operation_legs(without_puts.as_record_batch()), ["delete", "erase"]);
 
-    assert_eq!(operation_legs(&build_event_batch(&events(), fields(), None).unwrap()), ["put", "delete", "erase"], "compacted pages declare put first");
+    let compacted = build_event_batch(&events(), fields(), None).unwrap();
+    assert_eq!(operation_legs(&compacted), operation_legs(live.as_record_batch()));
+    let decoded = EventBatch::new(compacted).unwrap();
+    for (row, event) in events().iter().enumerate() { assert_eq!(&decoded.read_event(row).unwrap(), event); }
 }
 
 #[test]

@@ -152,17 +152,25 @@ impl EventBatch {
             return Err(invalid("Event operations must use a dense Arrow union"));
         }
         let DataType::Union(op_fields, _) = schema.field(op).data_type() else { return Err(invalid("Missing operation fields")); };
-        let mut seen = std::collections::BTreeSet::new();
-        for (_, field) in op_fields.iter() {
-            if !seen.insert(field.name()) { return Err(invalid("Event operation names must be unique")); }
-            match (field.name().as_str(), field.data_type()) {
-                ("put", DataType::Struct(_)) | ("delete" | "erase", DataType::Null) => {}
-                ("redacted", DataType::Null) if entity_keys.is_some() && origins.is_some() => {}
-                ("redacted", _) => return Err(invalid("Redacted operations require an owned identity and a null payload")),
-                ("put", _) => return Err(invalid("Put operations must contain document structs")),
-                ("delete" | "erase", _) => return Err(invalid("Delete and erase operations must contain null values")),
-                (name, _) => return Err(invalid(format!("Unknown event operation: {name}"))),
+        let mut operations = op_fields.iter().peekable();
+        for (tag, name) in [(0, "delete"), (1, "erase")] {
+            if !operations.next().is_some_and(|(id, field)| id == tag && field.name() == name && field.data_type() == &DataType::Null) {
+                return Err(invalid("Event operation unions start with delete and erase"));
             }
+        }
+        let mut next_tag = 2;
+        if operations.peek().is_some_and(|(_, field)| field.name() == "put") {
+            let (id, field) = operations.next().expect("a put field was found");
+            if id != next_tag || !matches!(field.data_type(), DataType::Struct(_)) {
+                return Err(invalid("A put operation requires the canonical tag and a document struct"));
+            }
+            next_tag += 1;
+        }
+        if let Some((id, field)) = operations.next()
+            && (id != next_tag || field.name() != "redacted" || field.data_type() != &DataType::Null
+                || entity_keys.is_none() || origins.is_none() || operations.next().is_some())
+        {
+            return Err(invalid("The final operation can only be redacted with an owned identity and null payload"));
         }
         Ok(Self { batch, iid, system_from, valid_from, valid_to, op, recency, entity_keys, commit_positions, origins, event_positions, put_type: Default::default() })
     }
@@ -643,11 +651,6 @@ pub fn copy_event_batch(events: &[StoredEvent], put_fields: Option<StructFields<
     event_batch(events, put_fields, iid_encoding, true, None, EventLayout::compaction(false))
 }
 
-/// Where the `put` leg sits in the operation union.
-/// The reference's live relation starts with `delete` and `erase` and gains `put` with its first document, so live and L0 pages carry it last; compaction declares it first.
-#[derive(Clone, Copy)]
-enum PutLeg { First, Last }
-
 #[derive(Clone, Copy)]
 enum EventOrder {
     Legacy,
@@ -655,20 +658,18 @@ enum EventOrder {
 }
 
 struct EventLayout {
-    put_leg: PutLeg,
     redacted_leg: bool,
     order: EventOrder,
 }
 
 impl EventLayout {
     const LIVE: Self = Self {
-        put_leg: PutLeg::Last,
         redacted_leg: false,
         order: EventOrder::Legacy,
     };
 
     const fn compaction(redacted_leg: bool) -> Self {
-        Self { put_leg: PutLeg::First, redacted_leg, order: EventOrder::Legacy }
+        Self { redacted_leg, order: EventOrder::Legacy }
     }
 
     const fn canonical_compaction(redacted_leg: bool) -> Self {
@@ -754,7 +755,7 @@ pub fn owned_live_event_schema(
 ) -> Result<(Schema, Arc<MemoryReservation>)> {
     let put_fields = Some(put_fields);
     let reservation = memory.reserve(event_schema_bytes(put_fields)?)?;
-    let schema = event_schema(put_fields, None, recency, PutLeg::Last, false)?;
+    let schema = event_schema(put_fields, None, recency, false)?;
     Ok((schema, reservation))
 }
 
@@ -806,7 +807,7 @@ fn build_tombstone_batch(
     };
     let offsets = (0..rows).map(|offset| i32::try_from(offset).map_err(invalid)).collect::<Result<Vec<_>>>()?;
     let op = UnionArray::try_new(
-        operation_fields(None, PutLeg::Last, false), ScalarBuffer::from(vec![tag; rows]),
+        operation_fields(None, false), ScalarBuffer::from(vec![tag; rows]),
         Some(ScalarBuffer::from(offsets)), vec![Arc::new(NullArray::new(deletes)), Arc::new(NullArray::new(erases))],
     ).map_err(invalid)?;
     let fields = event_fields(DataType::FixedSizeBinary(16), op.data_type().clone(), false);
@@ -879,7 +880,7 @@ fn put_batch(
         if bound > lease.bytes() { lease.grow_to(bound)?; } else { lease.shrink_to(bound)?; }
         reservation
     } else { memory.reserve(bound)? };
-    let fields = operation_fields(Some(documents.data_type().clone()), PutLeg::Last, false);
+    let fields = operation_fields(Some(documents.data_type().clone()), false);
     let offsets = (0..headers.len()).map(|offset| i32::try_from(offset).map_err(invalid)).collect::<Result<Vec<_>>>()?;
     let operations = UnionArray::try_new(fields, ScalarBuffer::from(vec![2; headers.len()]), Some(ScalarBuffer::from(offsets)),
         vec![Arc::new(NullArray::new(0)), Arc::new(NullArray::new(0)), documents]).map_err(invalid)?;
@@ -941,7 +942,6 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
     let mut offsets = Vec::with_capacity(events.len());
     let put_fields = put_fields.filter(|fields| !fields.is_empty() || events.iter().any(|event| event.header().op == EventOp::Put));
     let has_put = put_fields.is_some();
-    let (put_id, delete_id, erase_id) = match (has_put, layout.put_leg) { (true, PutLeg::First) => (0, 1, 2), (true, PutLeg::Last) => (2, 0, 1), (false, _) => (0, 0, 1) };
     let redacted_id = if has_put { 3 } else { 2 };
     let headers: Vec<EventHeader> = events.iter().map(EncodedEvent::header).collect();
     if matches!(layout.order, EventOrder::Ordinal)
@@ -955,10 +955,10 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
                 if !has_put { return Err(invalid("Put event has no declared put schema")); }
                 let offset = puts.len();
                 puts.push(event);
-                (put_id, offset)
+                (2, offset)
             }
-            EventOp::Delete => { let offset = deletes; deletes += 1; (delete_id, offset) }
-            EventOp::Erase => { let offset = erases; erases += 1; (erase_id, offset) }
+            EventOp::Delete => { let offset = deletes; deletes += 1; (0, offset) }
+            EventOp::Erase => { let offset = erases; erases += 1; (1, offset) }
             EventOp::Redacted => {
                 if event.entity_key().is_none() {
                     return Err(invalid("A redacted assertion requires a complete owned identity"));
@@ -976,8 +976,7 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
     let put_type = if let Some(fields) = put_fields {
         let documents = put_columns(&puts, fields, copy, memory)?;
         let data_type = documents.data_type().clone();
-        let index = usize::try_from(put_id).map_err(invalid)?;
-        children.insert(index, documents);
+        children.push(documents);
         Some(data_type)
     } else {
         None
@@ -986,7 +985,7 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
     if include_redacted {
         children.push(Arc::new(NullArray::new(redacted)));
     }
-    let op_fields = operation_fields(put_type, layout.put_leg, include_redacted);
+    let op_fields = operation_fields(put_type, include_redacted);
     let op: ArrayRef = Arc::new(UnionArray::try_new(op_fields, ScalarBuffer::from(ids), Some(ScalarBuffer::from(offsets)), children).map_err(invalid)?);
     let recencies = events.iter().any(|event| event.recency().is_some()).then(|| {
         events.iter().map(|event| event.recency().map(|time| time.0).ok_or_else(|| invalid("Mixed recency presence in one event batch"))).collect::<Result<Vec<_>>>()
@@ -1131,11 +1130,10 @@ pub fn append_event_positions(
     }
 }
 
-fn operation_fields(put: Option<DataType>, put_leg: PutLeg, redacted: bool) -> UnionFields {
+fn operation_fields(put: Option<DataType>, redacted: bool) -> UnionFields {
     let mut fields = vec![Field::new("delete", DataType::Null, true), Field::new("erase", DataType::Null, true)];
     if let Some(put) = put {
-        let index = match put_leg { PutLeg::First => 0, PutLeg::Last => 2 };
-        fields.insert(index, Field::new("put", put, false));
+        fields.push(Field::new("put", put, false));
     }
     if redacted { fields.push(Field::new("redacted", DataType::Null, true)); }
     UnionFields::from_fields(fields)
@@ -1166,13 +1164,13 @@ fn put_column_field(name: &str, ty: &LogicalType) -> Result<Arc<Field>> {
 
 fn event_schema(
     put_fields: Option<&StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, recency: bool,
-    put_leg: PutLeg, redacted: bool,
+    redacted: bool,
 ) -> Result<Schema> {
     let put = put_fields.filter(|fields| !fields.is_empty()).map(|fields| {
         fields.iter().map(|(name, ty)| put_column_field(name, ty)).collect::<Result<Vec<_>>>()
             .map(|fields| DataType::Struct(fields.into()))
     }).transpose()?;
-    let op = DataType::Union(operation_fields(put, put_leg, redacted), UnionMode::Dense);
+    let op = DataType::Union(operation_fields(put, redacted), UnionMode::Dense);
     Ok(Schema::new(event_fields(iid_data_type(iid_encoding)?, op, recency)))
 }
 
@@ -1275,7 +1273,7 @@ pub fn copy_encoded_batch_with_recency<E: EncodedEvent>(events: &[E], put_fields
 pub fn compacted_event_schema(
     put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, recency: bool, redacted_leg: bool,
 ) -> Result<SchemaRef> {
-    event_schema(put_fields.as_ref(), iid_encoding, recency, PutLeg::First, redacted_leg).map(Arc::new)
+    event_schema(put_fields.as_ref(), iid_encoding, recency, redacted_leg).map(Arc::new)
 }
 
 /// Copies a compaction page under the declared operation layout and memory budget.
