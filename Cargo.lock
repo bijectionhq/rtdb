@@ -2945,8 +2945,6 @@ name = "logkeeper"
 version = "0.2.0"
 source = "git+https://github.com/bijectionhq/logkeeper.git?rev=7e393cd363ec1752e689b1e38281f456090098bb#7e393cd363ec1752e689b1e38281f456090098bb"
 dependencies = [
- "aws-config",
- "aws-sdk-s3",
  "bytes",
  "futures",
  "logkeeper-contract",
@@ -2954,7 +2952,6 @@ dependencies = [
  "logkeeper-net",
  "logkeeper-proto",
  "parking_lot",
- "serde",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
@@ -2988,6 +2985,7 @@ dependencies = [
  "logkeeper-law",
  "logkeeper-proto",
  "parking_lot",
+ "tokio",
 ]
 
 [[package]]
@@ -3023,7 +3021,6 @@ version = "0.1.0"
 source = "git+https://github.com/bijectionhq/logkeeper.git?rev=7e393cd363ec1752e689b1e38281f456090098bb#7e393cd363ec1752e689b1e38281f456090098bb"
 dependencies = [
  "bytes",
- "crc32fast",
  "logkeeper-contract",
  "logkeeper-law",
  "sha2 0.10.9",
