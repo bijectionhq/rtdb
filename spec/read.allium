@@ -526,6 +526,9 @@ entity TypedFeedPage {
     -- per place (the place's length and bytes as the key prefix).
     -- It reads the whole table only when an interest on it follows every place or a place family, whose places hold
     -- no single key range.
+    -- Ledger erases become feed events at their version on the receiving history, including a recorded local reflection of an ancestor erase.
+    -- An unreflected ancestor erase already masks admitted reads and has no ordered event on the receiving feed yet.
+    -- A reflected erase can re-send a surviving image at its local cut.
     -- A ledger erasure with no readable key counts as unnamed in an interest when the ledger proves the key lies inside that interest's half-open range.
     -- An erasure known to lie outside the interest's range triggers no range erase for that interest.
     -- When the ledger cannot resolve membership and the key may lie in the range, the feed still emits an erase of the requested range.

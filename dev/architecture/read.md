@@ -239,6 +239,9 @@ A label-scoped approximate request on a non-bitemporal table can record its exac
 After the signed dependency signals a possible change, the guard compares the projected rows and scores, logical continuation, recall, distance bound and examined count under the same row authority.
 A row whose `_expires` has passed at the cut (`Row::live_at`, the one expiry rule the writer's judge also applies at its commit time), and a version an erase masked, reads as absent.
 The typed change feed (`rtdb.data.v1.Changes`) is one bidirectional stream per client process and database, served where the database's writer applies and holding the database awake while open.
+The ledger preserves each erase's issuer and source version.
+The feed reads its own history prefix directly and emits other ledger erases at the receiving version that first reflected them.
+Range repairs and surviving images use the declarations and row versions of that receiving cut.
 An expired Changes cursor reports the first version that satisfies both the position and time floors.
 The time floor includes the first version at its timestamp, and a positional floor can retire a prefix of that tie.
 A positioned range erase rebuilds its images using the erasing version and its visibility declaration.

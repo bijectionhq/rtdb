@@ -188,8 +188,10 @@ pub fn published_text_statistics_at_clock(
     }) {
         return Ok(None);
     }
-    if erasures.exact_boundaries(&key.table).is_some_and(|rows| {
-        rows.values().flatten().any(|(erased_at, _)| *erased_at > at)
+    if erasures.boundaries(&key.table).is_some_and(|rows| {
+        rows.values().flatten().any(|boundary| {
+            head.meta.erase_on_history(boundary.issuer, boundary.version.0).is_none_or(|erased_at| erased_at > at)
+        })
     }) {
         return Ok(None);
     }

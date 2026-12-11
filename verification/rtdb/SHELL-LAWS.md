@@ -245,3 +245,9 @@ Rebound in place (same law, new code): `first-split.json` (the node's and each s
 | --- | --- | --- | --- |
 | `text-partials`, `text-statistics-epoch` | Owner and single-log lineage corrections reflect the same admitted prefix as their census fold | MOVED | Both correction paths record the applying control version. The original owner, replay, and evidence omission mutants remain mounted. |
 | `fold-subfolds` | A fork keeps shared state through its exact cut and starts its own deadline and settlement registers fresh | MOVED | Reflected prefixes count as shared state at their receiving cut. The existing fork assembly mutants stay, and new mutants remove the cut or exclude its final reflection. |
+
+| Shell | Rebound law | Disposition | Binding and mutants |
+| --- | --- | --- | --- |
+| `erased-units` | Each ledger contributes masks and closures, while only this database's own ledger resolves its obligation | MOVED | The common merge now preserves the issuer of each boundary. The original dropped-closure and dropped-own-resolution controls remain. |
+| `version-time` | Exact repair and text epoch admission read only the ordered erasure cut | MOVED | Both paths project the issuer position through the receiving history. Mutants remove the position from a repair or use the issuer's numeric version without projecting it. |
+| `change-feed` | The routed page frontier bounds image materialization on all owner parts | MOVED | The same frontier reaches each owner with the shared line clock and order. The existing dropped-frontier mutant remains. |

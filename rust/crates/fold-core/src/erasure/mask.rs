@@ -92,14 +92,25 @@ pub struct FamilyErase {
     pub units: BTreeSet<[u8; 32]>,
 }
 
+/// A ledger erase keeps its issuer and source position until it is projected onto a receiving history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LedgerBoundary {
+    pub issuer: [u8; 16],
+    pub version: Version,
+    pub kind: BoundaryKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BoundaryKind {
+    Whole,
+    Exact,
+}
+
 /// Every erased `(table, iid)` of a lineage chain, with the latest admission time of an erase that named it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LineageErasures {
     tables: BTreeMap<TableRef, ErasedIids>,
-    /// This database's feed boundaries for its exact erases, including its resolutions of ancestor erases.
-    exact_boundaries: BTreeMap<TableRef, BTreeMap<Iid, BTreeSet<(Version, Timestamp)>>>,
-    /// This database's feed boundaries for its whole-subject erases.
-    whole_boundaries: BTreeMap<TableRef, BTreeMap<Iid, BTreeSet<(Version, Timestamp)>>>,
+    boundaries: BTreeMap<TableRef, BTreeMap<Iid, BTreeSet<LedgerBoundary>>>,
     /// The erases by unit another database of the chain issued, by issuer and position, each with its units: what the
     /// reading database owes a resolution of its own history.
     family: BTreeMap<([u8; 16], u64), BTreeSet<[u8; 32]>>,
@@ -233,29 +244,25 @@ impl LineageErasures {
         }
     }
 
-    /// A ledger entry's feed events are ordered by its own position, separately from the visibility masks.
-    pub fn record_boundaries(&mut self, subjects: &ErasedSubjects) {
-        let at = Version(subjects.version);
+    /// Keeps the issuer's recorded version separately from every receiving history's reflection.
+    pub fn record_boundaries(&mut self, issuer: [u8; 16], subjects: &ErasedSubjects) {
+        let version = Version(subjects.version);
         for (table, iids) in &subjects.tables {
-            let boundaries = self.whole_boundaries.entry(table.clone()).or_default();
+            let boundaries = self.boundaries.entry(table.clone()).or_default();
             for &iid in iids.keys() {
-                boundaries.entry(iid).or_default().insert((at, subjects.t_e));
+                boundaries.entry(iid).or_default().insert(LedgerBoundary { issuer, version, kind: BoundaryKind::Whole });
             }
         }
         for (table, iids) in &subjects.versions {
-            let boundaries = self.exact_boundaries.entry(table.clone()).or_default();
+            let boundaries = self.boundaries.entry(table.clone()).or_default();
             for &iid in iids.keys() {
-                boundaries.entry(iid).or_default().insert((at, subjects.t_e));
+                boundaries.entry(iid).or_default().insert(LedgerBoundary { issuer, version, kind: BoundaryKind::Exact });
             }
         }
     }
 
-    pub fn whole_boundaries(&self, table: &TableRef) -> Option<&BTreeMap<Iid, BTreeSet<(Version, Timestamp)>>> {
-        self.whole_boundaries.get(table)
-    }
-
-    pub fn exact_boundaries(&self, table: &TableRef) -> Option<&BTreeMap<Iid, BTreeSet<(Version, Timestamp)>>> {
-        self.exact_boundaries.get(table)
+    pub fn boundaries(&self, table: &TableRef) -> Option<&BTreeMap<Iid, BTreeSet<LedgerBoundary>>> {
+        self.boundaries.get(table)
     }
 
     /// Closes `units` under the bound recorded on the erase that closed them.
@@ -353,17 +360,6 @@ impl LineageErasures {
     /// Adds every erase `other`, the reading database's own ledger, holds, and every family erase it resolved.
     pub fn extend(&mut self, other: &Self) {
         self.merge(other);
-        for (own, added) in [
-            (&mut self.whole_boundaries, &other.whole_boundaries),
-            (&mut self.exact_boundaries, &other.exact_boundaries),
-        ] {
-            for (table, rows) in added {
-                let boundaries = own.entry(table.clone()).or_default();
-                for (&iid, positions) in rows {
-                    boundaries.entry(iid).or_default().extend(positions.iter().copied());
-                }
-            }
-        }
         self.resolved.extend(other.resolved.iter().copied());
     }
 
@@ -377,6 +373,12 @@ impl LineageErasures {
         }
         for (t_e, until) in &other.inflight_until {
             self.record_inflight_until(*t_e, *until);
+        }
+        for (table, rows) in &other.boundaries {
+            let boundaries = self.boundaries.entry(table.clone()).or_default();
+            for (&iid, positions) in rows {
+                boundaries.entry(iid).or_default().extend(positions.iter().copied());
+            }
         }
         for (table, iids) in &other.tables {
             let erased = self.tables.entry(table.clone()).or_default();
@@ -516,8 +518,7 @@ impl LineageErasures {
     /// How many subjects, exact versions, feed boundaries and closed units the ledger view holds.
     pub fn subjects(&self) -> usize {
         let masked: usize = self.tables.values().map(|iids| iids.erased.len() + iids.versions.values().map(BTreeMap::len).sum::<usize>()).sum();
-        let boundaries: usize = self.exact_boundaries.values().chain(self.whole_boundaries.values())
-            .flat_map(BTreeMap::values).map(BTreeSet::len).sum();
+        let boundaries: usize = self.boundaries.values().flat_map(BTreeMap::values).map(BTreeSet::len).sum();
         masked + boundaries + self.closed.len()
     }
 
@@ -599,15 +600,16 @@ mod tests {
                 versions: BTreeMap::new(),
             };
             own.add(&subjects);
-            own.record_boundaries(&subjects);
+            own.record_boundaries([1; 16], &subjects);
         }
         let mut masks = LineageErasures::default();
         masks.extend(&own);
-        assert_eq!(masks.whole_boundaries(&table).unwrap()[&iid], BTreeSet::from([(Version(5), time), (Version(6), time)]));
+        let expected = [5, 6].map(|version| LedgerBoundary { issuer: [1; 16], version: Version(version), kind: BoundaryKind::Whole });
+        assert_eq!(masks.boundaries(&table).unwrap()[&iid], BTreeSet::from(expected));
         assert_eq!(masks.subjects(), 3);
         let mut descendant = LineageErasures::default();
         descendant.extend_inherited(&own);
-        assert!(descendant.whole_boundaries(&table).is_none());
+        assert_eq!(descendant.boundaries(&table).unwrap()[&iid], BTreeSet::from(expected));
     }
 
     #[test]
@@ -621,19 +623,21 @@ mod tests {
         };
         let mut ancestor = LineageErasures::default();
         ancestor.add(&subjects);
-        ancestor.record_boundaries(&subjects);
+        ancestor.record_boundaries([1; 16], &subjects);
 
         let mut child = LineageErasures::default();
         child.extend_inherited(&ancestor);
-        assert!(child.exact_boundaries(&table).is_none());
+        let inherited = LedgerBoundary { issuer: [1; 16], version: Version(8), kind: BoundaryKind::Exact };
+        assert_eq!(child.boundaries(&table).unwrap()[&iid], BTreeSet::from([inherited]));
         assert_eq!(child.table(&table).unwrap().tombstoned_at(iid, version.time, version.version, version.ordinal), Some((Timestamp(20), 8)));
 
         let resolution = ErasedSubjects { t_e: Timestamp(30), version: 11, ..subjects };
         let mut local = LineageErasures::default();
         local.add(&resolution);
-        local.record_boundaries(&resolution);
+        local.record_boundaries([2; 16], &resolution);
         child.extend(&local);
-        assert_eq!(child.exact_boundaries(&table).unwrap()[&iid], BTreeSet::from([(Version(11), Timestamp(30))]));
+        let own = LedgerBoundary { issuer: [2; 16], version: Version(11), kind: BoundaryKind::Exact };
+        assert_eq!(child.boundaries(&table).unwrap()[&iid], BTreeSet::from([inherited, own]));
         assert_eq!(child.table(&table).unwrap().tombstoned_at(iid, version.time, version.version, version.ordinal), Some((Timestamp(20), 8)));
     }
 

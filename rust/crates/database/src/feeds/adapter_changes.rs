@@ -2,8 +2,7 @@
 //! by position (`dev/architecture/transaction.md`). A put carries its stored cells and valid time, which the feed reads
 //! under the table's definition.
 //!
-//! A put names its position by its written basis; a delete or an erase by the batch its system time belongs to. An
-//! erase in the lineage's erase ledgers touches each key whose iid it names at the batch its admission time belongs to,
+//! Row events use their recorded versions. An erase in the lineage's ledgers touches each named key at its version on the receiving history,
 //! and the puts any erase hides are never delivered. An erase that hides every put of its key is delivered without the
 //! key's bytes, which no erased version is read for: as the erase of a requested range of that one key, or as the erase
 //! of a wider requested range with the keys it still holds put again beside it. Exact version erasures of a named key
@@ -137,7 +136,7 @@ pub async fn read_adapter_changes_from_floor(
         through = position.at.0;
         through_time = time(through).await?;
     }
-    let touches = collect_touches(head, storage, request, &mut budget, after, after_time, through, through_time, frontier).await?;
+    let touches = collect_touches(head, storage, request, &mut budget, after, after_time, through, through_time, frontier, &time, &head.fold().meta).await?;
     let markers = read_address_markers([(ShardId::HOME, index)], request, through, frontier, &touches, &mut budget)?;
     let mut times = BTreeMap::from([(through, through_time)]);
     for at in touches.iter().map(|touch| touch.at).chain(markers.iter().map(|marker| marker.position.at.0)) {
@@ -248,7 +247,7 @@ pub async fn read_adapter_changes_merged(
     let through_time = line_time(&source, owners, line, through).await?;
     let mut touches = Vec::new();
     for owner in owners {
-        for touch in collect_touches(owner.head, storage, request, &mut budget, after, after_time, through, through_time, frontier).await? {
+        for touch in collect_touches(owner.head, storage, request, &mut budget, after, after_time, through, through_time, frontier, &time, &home.fold().meta).await? {
             if owns(owner.shard, &touch)? { touches.push(touch); }
         }
     }
@@ -427,12 +426,12 @@ fn admits_local_marker(head: &IndexHead, commit: &RowAddresses, request: &Adapte
 async fn collect_touches(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, budget: &mut ReadBudget,
     after: u64, after_time: Timestamp, through: u64, through_time: Timestamp, frontier: Option<EventPosition>,
+    time_at: &impl AsyncFn(u64) -> Result<Timestamp>, order: &rtdb_fold_persisted::history::DbHead,
 ) -> Result<Vec<AdapterTouch>> {
     let AdapterChangesRequest { table, ranges, scope, .. } = request;
     let includes = |position| (after < position || (request.after_event.is_some() && after == position)) && position <= through;
     let includes_time = |time| (after_time < time || (request.after_event.is_some() && after_time == time)) && time <= through_time;
     let within_frontier = |at, key| frontier.is_none_or(|end| (EventPosition { at: Version(at), key }) <= end);
-    let first = if request.after_event.is_some() { after } else { after.saturating_add(1) };
     let current = head.cut();
     let from = rtdb_value::coord::TimedCut { basis: Basis::new(current.basis.database_id(), after), system_time: after_time };
     head.check_erasure_pending(from, &[table.clone()]).await?;
@@ -445,9 +444,10 @@ async fn collect_touches(
     let named = ranges.iter().flat_map(|(_, _, held)| held.iter())
         .filter_map(|(_, events)| events.first().map(|event| event.iid)).collect::<BTreeSet<_>>();
     let mut positions = BTreeMap::<Timestamp, u64>::new();
+    let mut erase_times = BTreeMap::new();
     let mut touches = Vec::new();
     let mut seen_keys = BTreeSet::new();
-    let erasures = RangeErasures::new(head, table);
+    let erasures = RangeErasures::new(head, order, table);
     let row_iids = head.row_iids(table);
     let withheld = false;
     for (lo, hi, held) in ranges {
@@ -457,7 +457,6 @@ async fn collect_touches(
             let Some(newest) = events.first() else { continue };
             let erase_end = || Some([key.as_slice(), &[0u8][..]].concat());
             // The latest erase of the key at or below the head: its own erase events and the lineage's erase ledgers.
-            let inherited_erase = erasures.inherited_time(newest.iid);
             let mut latest = None;
             for event in events.iter().filter(|event| matches!(event.operation, StoredOperation::Erase)) {
                 let at = match recorded_position(event) {
@@ -466,15 +465,15 @@ async fn collect_touches(
                 };
                 latest = latest.max(Some(at).filter(|at| *at <= through));
             }
-            if let Some(time) = inherited_erase {
-                let at = position_at(head, storage, &mut positions, time).await?;
-                latest = latest.max(Some(at).filter(|at| *at <= through));
+            let mut boundaries = BTreeMap::<u64, bool>::new();
+            for (at, repair) in erasures.boundaries_of(newest.iid) {
+                if at > through { continue; }
+                latest = latest.max(Some(at));
+                if includes(at) {
+                    boundaries.entry(at).and_modify(|held| *held |= repair).or_insert(repair);
+                }
             }
-            let latest_exact = erasures.exact_boundaries_of(newest.iid)
-                .map(|(at, _)| at.0).filter(|at| *at <= through).max();
-            let latest_whole = erasures.whole_boundaries_of(newest.iid)
-                .map(|(at, _)| at.0).filter(|at| *at <= through).max();
-            let latest_erasure = latest.max(latest_exact).max(latest_whole);
+            let latest_erasure = latest;
             latest_erasures.insert(key.as_slice(), latest_erasure);
             // Newest first: an erase hides every put at or below it, and a scoped delete is delivered only after a put
             // the scope could read.
@@ -512,52 +511,35 @@ async fn collect_touches(
                 };
                 changes.push((index, event, at, receipt, change));
             }
-            for (at, time) in erasures.whole_boundaries_of(newest.iid).filter(|(at, _)| includes(at.0)) {
-                if events.iter().any(|event| matches!(event.operation, StoredOperation::Erase) && recorded_position(event) == Some(at.0)) {
+            for (at, repair) in boundaries {
+                if !repair && events.iter().any(|event| {
+                    matches!(event.operation, StoredOperation::Erase) && recorded_position(event) == Some(at)
+                }) {
                     continue;
                 }
-                let receipt = change_event_key(table, ChangeEventOrder::Ledger, &[&newest.iid.0]);
-                if request.retains_event(at.0, receipt) && within_frontier(at.0, receipt) {
-                    touches.push(AdapterTouch {
-                        at: at.0, event_key: receipt, key: key.clone(), change: AdapterChange::Erase { end: erase_end() },
-                        visible: readable_before(head, table, events, time, Some(at.0), scope),
-                        before: Vec::new(), withheld, latest_erasure,
-                    });
-                }
-            }
-            if let Some(t_e) = inherited_erase.filter(|t_e| includes_time(*t_e)) {
-                if !events.iter().any(|event| matches!(event.operation, StoredOperation::Erase) && event.system_from == t_e) {
-                    let at = position_at(head, storage, &mut positions, t_e).await?.max(first);
-                    let receipt = change_event_key(table, ChangeEventOrder::Ledger, &[&newest.iid.0]);
-                    if request.retains_event(at, receipt) && within_frontier(at, receipt) {
-                        touches.push(AdapterTouch {
-                            at, event_key: receipt, key: key.clone(), change: AdapterChange::Erase { end: erase_end() },
-                            visible: readable_before(head, table, events, t_e, None, scope), before: Vec::new(), withheld, latest_erasure,
-                        });
-                    }
-                }
-            }
-            for (at, time) in erasures.exact_boundaries_of(newest.iid).filter(|(at, _)| includes(at.0)) {
-                let visible = readable_address(head, table, key, time, Some(at.0), scope)
-                    || readable_before(head, table, events, time, Some(at.0), scope);
+                let time = erase_time(&mut erase_times, time_at, at).await?;
+                let position = Some(at);
+                let visible = (repair && readable_address(head, table, key, time, position, scope))
+                    || readable_before(head, table, events, time, position, scope);
                 let erase_receipt = change_event_key(table, ChangeEventOrder::Ledger, &[&newest.iid.0]);
-                if request.retains_event(at.0, erase_receipt) && within_frontier(at.0, erase_receipt) {
+                if request.retains_event(at, erase_receipt) && within_frontier(at, erase_receipt) {
                     touches.push(AdapterTouch {
-                        at: at.0, event_key: erase_receipt, key: key.clone(),
+                        at, event_key: erase_receipt, key: key.clone(),
                         change: AdapterChange::Erase { end: erase_end() }, visible,
                         before: Vec::new(), withheld, latest_erasure,
                     });
                 }
                 let image_receipt = change_event_key(table, ChangeEventOrder::ExactImage, &[&newest.iid.0]);
-                let at_cut = |event: &StoredEvent| event_at_or_before(event, time, Some(at.0));
-                if request.retains_event(at.0, image_receipt) && within_frontier(at.0, image_receipt) && visible
+                let at_cut = |event: &StoredEvent| event_at_or_before(event, time, position);
+                if repair && request.retains_event(at, image_receipt)
+                    && within_frontier(at, image_receipt) && visible
                     && let Some(survivor) = erasures.visible_at(events, time, at_cut)
-                    && readable_at(head, table, survivor, time, Some(at.0), scope)
+                    && readable_at(head, table, survivor, time, position, scope)
                     && let StoredOperation::Put(cells) = &survivor.operation
                 {
                     budget.charge(Value::document_retained_bytes(cells)? as u64)?;
                     touches.push(AdapterTouch {
-                        at: at.0, event_key: image_receipt, key: key.clone(),
+                        at, event_key: image_receipt, key: key.clone(),
                         change: AdapterChange::Put { cells: cells.clone(), valid: survivor.valid_time },
                         before: Vec::new(), visible: true, withheld, latest_erasure,
                     });
@@ -599,21 +581,12 @@ async fn collect_touches(
         let possible_iids = possible_erasure_iids(&row_iids, lo, hi.as_deref());
         let point = possible_iids.start() == possible_iids.end();
         let needs_range_erase = |iid: &Iid| possible_iids.contains(iid) && !named.contains(iid);
-        let unnamed = erasures.inherited_entries()
-            .filter(|(iid, t_e)| includes_time(*t_e) && needs_range_erase(iid))
-            .map(|(_, t_e)| t_e).collect::<BTreeSet<_>>();
-        let mut range_erases = BTreeMap::new();
-        for t_e in unnamed {
-            let at = position_at(head, storage, &mut positions, t_e).await?.max(first);
-            range_erases.insert(at, (t_e, None));
-        }
-        for (_, whole) in erasures.whole_boundaries().filter(|(iid, _)| needs_range_erase(iid)) {
-            range_erases.extend(whole.iter().filter(|(at, _)| includes(at.0)).map(|(at, time)| (at.0, (*time, Some(at.0)))));
-        }
-        for (_, exact) in erasures.exact_boundaries().filter(|(iid, _)| needs_range_erase(iid)) {
-            range_erases.extend(exact.iter().filter(|(at, _)| includes(at.0)).map(|(at, time)| (at.0, (*time, Some(at.0)))));
-        }
-        for (at, (t_e, position)) in range_erases {
+        let range_erases: BTreeSet<_> = erasures.boundaries()
+            .filter_map(|(iid, at)| (needs_range_erase(&iid) && includes(at)).then_some(at))
+            .collect();
+        for at in range_erases {
+            let t_e = erase_time(&mut erase_times, time_at, at).await?;
+            let position = Some(at);
             let latest_erasure = Some(at).filter(|position| *position <= through);
             let range_end = hi.as_deref().unwrap_or_default();
             let visible = match (scope, split_key(lo)) {
@@ -881,6 +854,16 @@ async fn expired_floor(
     Ok(AdapterChanges::Expired { floor, floor_time, last_restore })
 }
 
+/// Reads the receiving line's time for the positioned cut once per page.
+async fn erase_time(
+    times: &mut BTreeMap<u64, Timestamp>, time_at: &impl AsyncFn(u64) -> Result<Timestamp>, at: u64,
+) -> Result<Timestamp> {
+    match times.entry(at) {
+        std::collections::btree_map::Entry::Occupied(held) => Ok(*held.get()),
+        std::collections::btree_map::Entry::Vacant(slot) => Ok(*slot.insert(time_at(at).await?)),
+    }
+}
+
 /// The position of the batch whose system time is `time`, bisected once per distinct time.
 async fn position_at(
     head: &CapturedHead, storage: &DatabaseFiles, positions: &mut BTreeMap<Timestamp, u64>, time: Timestamp,
@@ -931,6 +914,36 @@ mod tests {
         let line = async |at: u64| Ok(Timestamp([0, 10, 20, 20, 30][at as usize]));
         assert_eq!(merged_floor(&line, 4, 0, Timestamp(20)).await.unwrap(), 2);
         assert_eq!(merged_floor(&line, 4, 3, Timestamp(20)).await.unwrap(), 3);
+    }
+
+    #[test]
+    fn an_inherited_erase_uses_its_receiving_version_before_resuming_the_feed() {
+        use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
+        use rtdb_fold_persisted::history::DbHead;
+
+        let (issuer, child) = ([1; 16], [2; 16]);
+        let table = TableRef::new("app", "docs");
+        let iid = Iid([4; 16]);
+        let mut ledger = LineageErasures::default();
+        for version in [3, 5, 6] {
+            let subjects = ErasedSubjects {
+                version, t_e: Timestamp(30),
+                tables: BTreeMap::from([(table.clone(), BTreeMap::from([(iid, 0)]))]),
+                versions: BTreeMap::new(),
+            };
+            ledger.add(&subjects);
+            ledger.record_boundaries(issuer, &subjects);
+        }
+        let mut masks = LineageErasures::default();
+        masks.extend_inherited(&ledger);
+        let meta = DbHead::genesis(child).with_ancestors(issuer, 4, &DbHead::genesis(issuer))
+            .record_lineage_masks(Version(8), &[(issuer, 5)]);
+        let base = CapturedHead::empty_in_memory(child);
+        let head = CapturedHead::from(base.fold().with_lineage_erasures(Arc::new(masks)));
+        let erasures = RangeErasures::new(&head, &meta, &table);
+
+        assert_eq!(erasures.boundaries_of(iid).collect::<Vec<_>>(), vec![(3, false), (8, true)]);
+        assert_eq!(erasures.boundaries().collect::<Vec<_>>(), vec![(iid, 3), (iid, 8)]);
     }
 
     #[test]

@@ -176,7 +176,7 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "a range repair uses the positioned erase boundary for row and declaration reads": "(?s)for \\(at, \\(t_e, position\\)\\) in range_erases \\{.*?readable_address\\(head, table, lo, t_e, position, scope\\).*?visibility_at_change\\(head, table, t_e, position\\).*?events\\.iter\\(\\)\\.find\\(\\|event\\| event_at_or_before\\(event, t_e, position\\)\\).*?visible: readable_at\\(head, table, event, t_e, position, scope\\),.*?\\(Some\\(written\\), Some\\(boundary\\)\\) => written <= boundary,"
+        "a range repair uses the positioned erase boundary for row and declaration reads": "(?s)for at in range_erases \\{\\s*let t_e = erase_time\\(&mut erase_times, time_at, at\\)\\.await\\?;\\s*let position = Some\\(at\\);.*?readable_address\\(head, table, lo, t_e, position, scope\\).*?visibility_at_change\\(head, table, t_e, position\\).*?events\\.iter\\(\\)\\.find\\(\\|event\\| event_at_or_before\\(event, t_e, position\\)\\).*?visible: readable_at\\(head, table, event, t_e, position, scope\\),.*?\\(Some\\(written\\), Some\\(boundary\\)\\) => written <= boundary,"
       }
     },
     {
@@ -184,7 +184,8 @@
         "rust/crates/database/src/ordered_reads.rs"
       ],
       "require": {
-        "a row erase covers versions by full event precedence": "(?s)self\\.0 = self\\.0\\.max\\(Some\\(event\\.header\\(\\)\\.precedence\\(\\)\\)\\);.*?event\\.header\\(\\)\\.precedence\\(\\) <= mark"
+        "a row erase covers versions by full event precedence": "(?s)self\\.0 = self\\.0\\.max\\(Some\\(event\\.header\\(\\)\\.precedence\\(\\)\\)\\);.*?event\\.header\\(\\)\\.precedence\\(\\) <= mark",
+        "both named and unnamed ledger boundaries project the issuer's version onto the receiving history": "(?s)pub fn boundaries\\(&self\\).*?self\\.order\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\.map\\(\\|at\\| \\(iid, at\\.0\\)\\).*?pub fn boundaries_of\\(&self, iid: Iid\\).*?let at = self\\.order\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\?;"
       }
     },
     {
@@ -201,7 +202,7 @@
       ],
       "require": {
         "a captured read carries the exact version into the primary snapshot and its label declarations": "(?s)with_system_time_cap\\(Some\\(cut\\.system_time\\)\\)\\?\\.with_position_cap\\(cut\\.basis\\.version\\(\\)\\).*?let label_version = if reads_suffix \\{ meta\\.head\\(\\)\\.basis\\.version\\(\\) \\} else \\{ cut\\.basis\\.version\\(\\) \\};.*?label_columns_at\\(&meta, label_version\\).*?meta\\.tables_at_version\\(version\\)",
-        "published text epochs cannot cover an exact erase later than the selected version": "if erasures\\.exact_boundaries\\(&key\\.table\\)\\.is_some_and\\(\\|rows\\| \\{\\s*rows\\.values\\(\\)\\.flatten\\(\\)\\.any\\(\\|\\(erased_at, _\\)\\| \\*erased_at > at\\)\\s*\\}\\) \\{\\s*return Ok\\(None\\);"
+        "published text epochs cannot cover an exact erase later than the selected version": "if erasures\\.boundaries\\(&key\\.table\\)\\.is_some_and\\(\\|rows\\| \\{\\s*rows\\.values\\(\\)\\.flatten\\(\\)\\.any\\(\\|boundary\\| \\{\\s*head\\.meta\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\.is_none_or\\(\\|erased_at\\| erased_at > at\\)\\s*\\}\\)\\s*\\}\\) \\{\\s*return Ok\\(None\\);"
       }
     },
     {

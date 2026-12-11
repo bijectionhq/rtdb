@@ -136,46 +136,35 @@ pub(crate) fn text_statistics(
 
 /// Lineage erase observations for one table on the held head.
 pub struct RangeErasures<'a> {
-    head: &'a HeadState,
+    order: &'a rtdb_fold_persisted::history::DbHead,
     table: &'a TableRef,
     masks: Arc<LineageErasures>,
 }
 
 impl<'a> RangeErasures<'a> {
-    pub fn new(head: &'a CapturedHead, table: &'a TableRef) -> Self {
-        let head = head.fold();
-        Self { head, table, masks: rtdb_fold_persisted::read::masks(head) }
+    pub fn new(head: &CapturedHead, order: &'a rtdb_fold_persisted::history::DbHead, table: &'a TableRef) -> Self {
+        Self { order, table, masks: rtdb_fold_persisted::read::masks(head.fold()) }
     }
 
-    pub fn iid(&self, id: &EntityId) -> Iid {
-        self.head.snapshot().iids(self.table).of(id)
+    pub fn boundaries(&self) -> impl Iterator<Item = (Iid, u64)> + '_ {
+        self.masks.boundaries(self.table).into_iter().flatten().flat_map(|(&iid, boundaries)| {
+            boundaries.iter().filter_map(move |boundary| {
+                self.order.erase_on_history(boundary.issuer, boundary.version.0).map(|at| (iid, at.0))
+            })
+        })
     }
 
-    pub fn inherited_time(&self, iid: Iid) -> Option<Timestamp> {
-        let mark = self.masks.table(self.table)?.mark(iid)?;
-        let positioned = (rtdb_value::coord::Version(mark.version), mark.time);
-        (!self.whole_boundaries_of(iid).any(|boundary| boundary == positioned)).then_some(mark.time)
-    }
+    /// The receiving version and whether a surviving image must follow the erase notification.
+    pub fn boundaries_of(&self, iid: Iid) -> impl Iterator<Item = (u64, bool)> + '_ {
+        use rtdb_fold_core::erasure::BoundaryKind;
 
-    pub fn inherited_entries(&self) -> impl Iterator<Item = (Iid, Timestamp)> + '_ {
-        self.masks.table(self.table).into_iter().flat_map(|erased| erased.marks())
-            .filter_map(|(iid, _)| self.inherited_time(iid).map(|time| (iid, time)))
-    }
-
-    pub fn whole_boundaries(&self) -> impl Iterator<Item = (Iid, &BTreeSet<(rtdb_value::coord::Version, Timestamp)>)> + '_ {
-        self.masks.whole_boundaries(self.table).into_iter().flatten().map(|(&iid, positions)| (iid, positions))
-    }
-
-    pub fn whole_boundaries_of(&self, iid: Iid) -> impl Iterator<Item = (rtdb_value::coord::Version, Timestamp)> + '_ {
-        self.masks.whole_boundaries(self.table).and_then(|boundaries| boundaries.get(&iid)).into_iter().flatten().copied()
-    }
-
-    pub fn exact_boundaries(&self) -> impl Iterator<Item = (Iid, &BTreeSet<(rtdb_value::coord::Version, Timestamp)>)> + '_ {
-        self.masks.exact_boundaries(self.table).into_iter().flatten().map(|(&iid, positions)| (iid, positions))
-    }
-
-    pub fn exact_boundaries_of(&self, iid: Iid) -> impl Iterator<Item = (rtdb_value::coord::Version, Timestamp)> + '_ {
-        self.masks.exact_boundaries(self.table).and_then(|boundaries| boundaries.get(&iid)).into_iter().flatten().copied()
+        self.masks.boundaries(self.table).and_then(|boundaries| boundaries.get(&iid)).into_iter().flatten()
+            .filter_map(|boundary| {
+                let at = self.order.erase_on_history(boundary.issuer, boundary.version.0)?;
+                let on_shared_line = boundary.issuer == self.order.head().basis.database_id()
+                    || self.order.shared_ancestor_through(boundary.issuer).is_some_and(|through| boundary.version.0 <= through);
+                Some((at.0, boundary.kind == BoundaryKind::Exact || !on_shared_line))
+            })
     }
 
     pub fn hides(&self, event: &StoredEvent) -> bool {

@@ -128,7 +128,7 @@ impl Entry {
     fn read_into(&self, erased: &mut LineageErasures, issuer: Uuid, position: u64, subjects: &ErasedSubjects) -> Result<()> {
         let deadline = self.inflight()?.deadline(self.t_e);
         erased.add(subjects);
-        erased.record_boundaries(subjects);
+        erased.record_boundaries(*issuer.as_bytes(), subjects);
         erased.record_inflight_until(self.t_e, deadline);
         erased.close_units(self.units.iter().copied(), deadline);
         erased.due_units(self.units.iter().copied(), self.erase_by);
