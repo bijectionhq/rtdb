@@ -302,6 +302,23 @@ async fn a_failover_fences_the_dead_writer_and_ranks_its_successor_s_node_on_the
 }
 
 #[tokio::test]
+async fn a_fork_below_a_shard_s_last_adopted_place_flushes_it_to_that_place() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await;
+    ok(one.transact(&[delete(b"a", ONE)]).await);
+    let placement = database.home.placement();
+    // GUESSED fixture: the receiver's writer adopted its Place as it opened, so the placement names it among its adopted places.
+    let last = Version(placement.adopted_places(ShardId(1)).max().expect("the receiver adopted its Place"));
+    let c = Version(last.0.saturating_sub(1));
+    assert_eq!(crate::fork_frontier(&placement, ShardId(1), c), last, "R60 P1 §4: a fork below the last Place needs the root at it");
+    assert_eq!(crate::fork_frontier(&placement, ShardId(1), Version(last.0 + 5)), Version(last.0 + 5), "and the fork's version above it");
+    assert_eq!(shards_to_flush(&placement, &[listed_root(one.head(), ShardId(1), c)], c), vec![ShardId(1)],
+        "a root at the fork's version but below the shard's last adopted Place is flushed first");
+    assert!(shards_to_flush(&placement, &[listed_root(one.head(), ShardId(1), last)], c).is_empty());
+}
+
+#[tokio::test]
 async fn a_fork_of_two_shards_is_born_at_one_shard_listing_each_shard_s_root() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();

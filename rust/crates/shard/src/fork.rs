@@ -26,17 +26,25 @@ use super::{Bound, Home, ShardFlush, ShardWriter};
 /// shard was given to flush it.
 pub const FORK_UNFLUSHED: &str = "rtdb.shard/fork-unflushed";
 
-/// The shards other than home that own a place and whose root `listed` names no frontier at or above `c`: those a fork
-/// at `c` flushes first.
+/// The frontier a fork at `c` needs of `shard`'s root (SHARD-v2 R60 P1 §4): `c`, or the shard's last adopted `Place` where that
+/// is later. A root below the `Place` that gave the shard its cells lists the files of its giver's base by reference without
+/// the cells' rows the shard adopted since, so Lemma A answers those cells from it only at or above that `Place`.
+pub fn fork_frontier(placement: &ShardPlacement, shard: ShardId, c: Version) -> Version {
+    Version(placement.adopted_places(shard).max().unwrap_or(0).max(c.0))
+}
+
+/// The shards other than home that own a place and whose root `listed` names no frontier at or above [`fork_frontier`]: those a
+/// fork at `c` flushes first.
 pub fn shards_to_flush(placement: &ShardPlacement, listed: &[ShardRoot], c: Version) -> Vec<ShardId> {
     placement.shards()
         .filter(|&shard| !placement.ranges_of(shard).is_empty())
-        .filter(|&shard| !listed.iter().any(|root| root.shard == shard && root.frontier >= c))
+        .filter(|&shard| !listed.iter().any(|root| root.shard == shard && root.frontier >= fork_frontier(placement, shard, c)))
         .collect()
 }
 
-/// Every placed shard's root a fork at `c` lists (SHARD-v1 §8 "Fork at c"): its listed root where that reaches `c`,
-/// otherwise the root `flush` publishes for its writer in `writers` through `c`. Refuses [`FORK_UNFLUSHED`] where a
+/// Every placed shard's root a fork at `c` lists (SHARD-v1 §8 "Fork at c"): its listed root where that reaches [`fork_frontier`],
+/// `c` or the shard's last adopted `Place` (SHARD-v2 R60 P1 §4), otherwise the root `flush` publishes for its writer in `writers`
+/// through it. Refuses [`FORK_UNFLUSHED`] where a
 /// shard's root falls short and no writer of it is given, or its flush did not reach `c`.
 pub async fn roots_for_fork(
     placement: &ShardPlacement, flush: &dyn ShardFlush, writers: &mut [ShardWriter], listed: &[ShardRoot], c: Version,
@@ -51,8 +59,9 @@ pub async fn roots_for_fork(
             continue;
         }
         let writer = writers.iter_mut().find(|writer| writer.shard() == shard).ok_or_else(unflushed)?;
-        let root = flush.flush(writer, c).await?;
-        if root.shard != shard || root.frontier < c {
+        let needed = fork_frontier(placement, shard, c);
+        let root = flush.flush(writer, needed).await?;
+        if root.shard != shard || root.frontier < needed {
             return Err(unflushed());
         }
         roots.push(root);

@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/fork.rs"
+      ],
+      "require": {
+        "a fork needs each owner's root at the fork's version or the owner's last adopted Place, whichever is later (SHARD-v2 R60 P1 §4)": "Version\\(placement\\.adopted_places\\(shard\\)\\.max\\(\\)\\.unwrap_or\\(0\\)\\.max\\(c\\.0\\)\\)",
+        "a fork flushes every owner whose listed root is below that frontier, and refuses a flush that falls short of it (SHARD-v2 R60 P1 §4)": "\\.filter\\(\\|\\&shard\\|\\s*!listed\\.iter\\(\\)\\.any\\(\\|root\\|\\s*root\\.shard\\s*==\\s*shard\\s*\\&\\&\\s*root\\.frontier\\s*>=\\s*fork_frontier\\(placement,\\s*shard,\\s*c\\)\\)\\)[\\s\\S]*?let\\s*needed\\s*=\\s*fork_frontier\\(placement,\\s*shard,\\s*c\\);\\s*let\\s*root\\s*=\\s*flush\\.flush\\(writer,\\s*needed\\)\\.await\\?;\\s*if\\s*root\\.shard\\s*!=\\s*shard\\s*\\|\\|\\s*root\\.frontier\\s*<\\s*needed\\s*\\{"
+      }
+    }
+  ]
+}

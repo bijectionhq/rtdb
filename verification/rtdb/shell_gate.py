@@ -12095,6 +12095,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_fork_flushes_each_owner_to_its_last_adopted_place(self):
+        """SHARD-v2 R60 P1 §4: a fork at c needs each owner's root at max(c, its last adopted Place)."""
+        shell = "r60-birth"
+        flush = "a fork flushes every owner whose listed root is below that frontier, and refuses a flush that falls short of it (SHARD-v2 R60 P1 §4)"
+        for law, original, replacement in (
+            ("a fork needs each owner's root at the fork's version or the owner's last adopted Place, whichever is later (SHARD-v2 R60 P1 §4)",
+             "Version(placement.adopted_places(shard).max().unwrap_or(0).max(c.0))", "c"),
+            (flush, "root.frontier >= fork_frontier(placement, shard, c)))", "root.frontier >= c))"),
+            (flush, "let root = flush.flush(writer, needed).await?;", "let root = flush.flush(writer, c).await?;"),
+            (flush, "if root.shard != shard || root.frontier < needed {", "if root.shard != shard || root.frontier < c {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_place_folds_into_the_placement_map(self):
         shell = "shard-placement"
         ranges = "each range of a Place is skipped for home, refused as Home for another shard or empty, carved out and given to the shard"
