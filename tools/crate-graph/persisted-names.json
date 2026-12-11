@@ -386,21 +386,21 @@
   "rtdb.history.ForkMaterialized": {
    "crate": "rtdb-history",
    "type": "ForkMaterialized",
-   "schema_id": "proto:ac7b297d9a4d420c4f42cc38caa9c734d6067d0de02cd0dc74848f9116c75763",
+   "schema_id": "proto:6901823f3be2b26c922dafead7ccb4290150e8a0d9f7f9b113eb981a8f0b3697",
    "ancestors": [],
    "proto_scope": "rtdb.history.ForkMaterialized"
   },
   "rtdb.history.ForkPinned": {
    "crate": "rtdb-history",
    "type": "ForkPinned",
-   "schema_id": "proto:ac7b297d9a4d420c4f42cc38caa9c734d6067d0de02cd0dc74848f9116c75763",
+   "schema_id": "proto:6901823f3be2b26c922dafead7ccb4290150e8a0d9f7f9b113eb981a8f0b3697",
    "ancestors": [],
    "proto_scope": "rtdb.history.ForkPinned"
   },
   "rtdb.history.ForkReleased": {
    "crate": "rtdb-history",
    "type": "ForkReleased",
-   "schema_id": "proto:ac7b297d9a4d420c4f42cc38caa9c734d6067d0de02cd0dc74848f9116c75763",
+   "schema_id": "proto:6901823f3be2b26c922dafead7ccb4290150e8a0d9f7f9b113eb981a8f0b3697",
    "ancestors": [],
    "proto_scope": "rtdb.history.ForkReleased"
   },
@@ -414,7 +414,7 @@
   "rtdb.history.Restored": {
    "crate": "rtdb-history",
    "type": "Restored",
-   "schema_id": "proto:ac7b297d9a4d420c4f42cc38caa9c734d6067d0de02cd0dc74848f9116c75763",
+   "schema_id": "proto:6901823f3be2b26c922dafead7ccb4290150e8a0d9f7f9b113eb981a8f0b3697",
    "ancestors": [],
    "proto_scope": "rtdb.history.Restored"
   },
@@ -2959,6 +2959,7 @@
    "rtdb.cell.v1.RestoreChainRequest.writer_epoch=3",
    "rtdb.cell.v1.RestoreCutEvidence.declared_loss_birth=7",
    "rtdb.cell.v1.RestoreCutEvidence.exact=4",
+   "rtdb.cell.v1.RestoreCutEvidence.exact_frame=8",
    "rtdb.cell.v1.RestoreCutEvidence.fork_birth=5",
    "rtdb.cell.v1.RestoreCutEvidence.source_root=3",
    "rtdb.cell.v1.RestoreCutEvidence.source_through=2",
@@ -5098,6 +5099,7 @@
    "rtdb.history.Restored.previous_marker=7",
    "rtdb.history.Restored.root=4",
    "rtdb.history.Restored.scope_change=6",
+   "rtdb.history.RestoredCutSeal.frame=3",
    "rtdb.history.RestoredCutSeal.frame_digest=1",
    "rtdb.history.RestoredCutSeal.sealed=2",
    "rtdb.history.SchemaAdmitted.admissions=1",

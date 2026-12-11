@@ -39,9 +39,15 @@ pub struct RestoredCutSeal {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExactRestoreCut {
+    pub seal: RestoredCutSeal,
+    pub frame: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RestoreCutProof {
     Genesis,
-    Exact(RestoredCutSeal),
+    Exact(ExactRestoreCut),
     ForkBirth(Vec<u8>),
     DeclaredLoss,
 }
@@ -148,8 +154,9 @@ fn encode_scope(scope: &RestoreScopeChange) -> Result<proto::RestoreScopeChange>
     let proof = scope.proof.as_ref().map(|proof| match proof {
         RestoreCutProof::Genesis => RestoreProof::Genesis(proto::RestoreGenesis {}),
         RestoreCutProof::Exact(exact) => RestoreProof::Exact(proto::RestoredCutSeal {
-            frame_digest: Some(exact.frame_digest.to_vec()),
-            sealed: Some(exact.sealed.clone()),
+            frame_digest: Some(exact.seal.frame_digest.to_vec()),
+            sealed: Some(exact.seal.sealed.clone()),
+            frame: Some(exact.frame.clone()),
         }),
         RestoreCutProof::ForkBirth(birth) => RestoreProof::ForkBirth(birth.clone()),
         RestoreCutProof::DeclaredLoss => RestoreProof::DeclaredLoss(proto::RestoreLoss {}),
@@ -179,9 +186,12 @@ fn decode_scope(scope: proto::RestoreScopeChange) -> Result<RestoreScopeChange> 
     }
     let proof = match scope.proof.ok_or_else(malformed)? {
         RestoreProof::Genesis(_) => RestoreCutProof::Genesis,
-        RestoreProof::Exact(exact) => RestoreCutProof::Exact(RestoredCutSeal {
-            frame_digest: exact.frame_digest.and_then(|bytes| bytes.try_into().ok()).ok_or_else(malformed)?,
-            sealed: exact.sealed.ok_or_else(malformed)?,
+        RestoreProof::Exact(exact) => RestoreCutProof::Exact(ExactRestoreCut {
+            seal: RestoredCutSeal {
+                frame_digest: exact.frame_digest.and_then(|bytes| bytes.try_into().ok()).ok_or_else(malformed)?,
+                sealed: exact.sealed.ok_or_else(malformed)?,
+            },
+            frame: exact.frame.filter(|bytes| !bytes.is_empty()).ok_or_else(malformed)?,
         }),
         RestoreProof::ForkBirth(birth) => RestoreCutProof::ForkBirth(birth),
         RestoreProof::DeclaredLoss(_) => RestoreCutProof::DeclaredLoss,
@@ -225,7 +235,10 @@ mod tests {
                 pool: "p".into(),
                 cell: "c".into(),
                 cut_time_micros: Some(150),
-                proof: Some(RestoreCutProof::Exact(RestoredCutSeal { frame_digest: [3; 32], sealed: vec![4, 5] })),
+                proof: Some(RestoreCutProof::Exact(ExactRestoreCut {
+                    seal: RestoredCutSeal { frame_digest: [3; 32], sealed: vec![4, 5] },
+                    frame: vec![6, 7],
+                })),
                 kept_database: Some([6; 16]),
             }),
             previous_marker: Some(Version(6)),

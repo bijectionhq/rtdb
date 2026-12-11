@@ -27,6 +27,8 @@ message KeptFork {
 message RestoredCutSeal {
   optional bytes frame_digest = 1;
   optional bytes sealed = 2;
+  // Canonical RTDB frame opening and inclusion path into the signed batch's plaintext root.
+  optional bytes frame = 3;
 }
 
 message RestoreGenesis {}

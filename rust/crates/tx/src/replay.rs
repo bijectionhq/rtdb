@@ -1081,7 +1081,7 @@ impl Committed {
                                     cap != i64::MIN && !matches!(proof, RestoreCutProof::ForkBirth(_)),
                                     |time| time != cap,
                                 )
-                                || !matches_basis || !crate::restore_proof::authenticates_restore(proof, scope.database, position.0, scope.cut_time_micros)
+                                || !matches_basis || !crate::restore_proof::authenticates_restore(proof, scope.database, position, scope.cut_time_micros)
                             {
                                 return Err(invalid("A restore frame disagrees with its scope or cut"));
                             }

@@ -1181,6 +1181,8 @@ message RestoreCutEvidence {
     // A declared-loss successor rewinding to its birth start point carries no repeated predecessor End bytes.
     rtdb.data.v1.Empty declared_loss_birth = 7;
   }
+  // Required with a non-genesis Exact proof. Its signed header and batch path bind the surviving version to its LSN.
+  rtdb.data.v1.FrameEvidence exact_frame = 8;
 }
 
 message RestoreReply {

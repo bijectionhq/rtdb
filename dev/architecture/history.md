@@ -43,6 +43,8 @@ A marker carries only its writer receipt and table, and a governed table admits 
 With only table membership available, the marker matches an every-place interest with no row filter.
 In-place restores chain via `RestoreLink` back to genesis or `restorable_floor`; cuts strictly inside `(cap, marker)` are refused with typed `Undone{marker, cap}`.
 A restore by time selects the last surviving version at or before the requested time, including versions that share the inherited floor's timestamp.
+For a scoped rewind to an Exact cut, the restore proof carries the signed batch and a position-bound frame opening.
+Replay and the cell wire verifier authenticate the opening, derive the cut version from the signed frame coordinates and check its hiding digest.
 Fork birth inherits the parent's raised version floor so an earlier exact version at that timestamp stays retired across birth and checkpoint reload.
 Fork and restore caps retain the resolved time and version in the catalog.
 Primary scans, signed index sections and rewrites apply that same cut, including when a parent file straddles the cut at one system time.

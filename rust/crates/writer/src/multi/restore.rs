@@ -9,7 +9,7 @@ use rtdb_log::{checked_head, fenced_end, log_anomaly, restorable_floor::Restorab
 use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::history::Restore;
 use rtdb_unit_store::receipt_seals;
-use rtdb_history::lineage::{KeptFork, restore::{RestoreCutProof, RestoreScopeChange, RestoredCutSeal}};
+use rtdb_history::lineage::{KeptFork, restore::{ExactRestoreCut, RestoreCutProof, RestoreScopeChange, RestoredCutSeal}};
 use rtdb_log::sealed_frame::SealedBirth;
 use rtdb_log::writer_seal::WriterSeal;
 use serde::{Deserialize, Serialize};
@@ -472,7 +472,7 @@ impl Forks<'_> {
             .ok_or_else(invalid_restore)?;
         let recorded = RecordedRestore {
             restore,
-            marker: restore_seal((digest, marker))?,
+            marker: restore_seal(digest, marker)?,
             sealed_restore: sealed_restore_bytes.clone(),
         };
         if saved.as_ref().is_some_and(|saved| saved != &recorded) { return Err(invalid_restore()); }
@@ -737,7 +737,7 @@ impl RecordedRestore {
         let at = Lsn(recorded.restore.at);
         let expected_cap_time = (recorded.restore.position > 0).then_some(scope.cut_time_micros).flatten();
         if !input.is_empty() || scope.database != database.into_bytes() || scope.retry_digest != retry
-            || !scope.proof.as_ref().is_some_and(|proof| rtdb_tx::restore_proof::authenticates_restore(proof, scope.database, recorded.restore.position, scope.cut_time_micros))
+            || !scope.proof.as_ref().is_some_and(|proof| rtdb_tx::restore_proof::authenticates_restore(proof, scope.database, rtdb_value::coord::Version(recorded.restore.position), scope.cut_time_micros))
             || rtdb_log::log_address::database(&seal.genesis.db) != database || seal.genesis.base != at
             || !seal.seal.is_some_and(|batch| batch.last == at && batch.span_valid(at) && batch.verifies_batch(&seal.genesis.header()))
             || sealed_restore.sealed != seal
@@ -764,24 +764,7 @@ fn invalid_restore() -> Anomaly {
     Anomaly::from_code(crate::errors::RESTORE_EVIDENCE, "The restore's head, record or receipt disagrees with its scope")
 }
 
-trait RestoreSealInput {
-    fn into_digest_and_witness(self) -> ([u8; 32], rtdb_log::writer_seal::WriterSeal);
-}
-
-impl RestoreSealInput for rtdb_log::sealed_frame::SealedFrame {
-    fn into_digest_and_witness(self) -> ([u8; 32], rtdb_log::writer_seal::WriterSeal) {
-        (self.digest(), self.witness)
-    }
-}
-
-impl RestoreSealInput for ([u8; 32], rtdb_log::writer_seal::WriterSeal) {
-    fn into_digest_and_witness(self) -> ([u8; 32], rtdb_log::writer_seal::WriterSeal) {
-        self
-    }
-}
-
-fn restore_seal(cut: impl RestoreSealInput) -> Result<RestoredCutSeal> {
-    let (frame_digest, witness) = cut.into_digest_and_witness();
+fn restore_seal(frame_digest: [u8; 32], witness: WriterSeal) -> Result<RestoredCutSeal> {
     let sealed = witness.bytes().ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_CUT_SEAL, "The surviving cut's Exact seal is missing"))?;
     Ok(RestoredCutSeal { frame_digest, sealed })
 }
@@ -932,7 +915,7 @@ impl ForkHistory<'_> {
         let head = state.transactions.head();
         let position = to.position;
         let restores = head.meta.restores();
-        if position > state.head.0 {
+        if position > head.cut().basis.position().max(state.stream.version(state.head)?.0) {
             return Err(unsealable_restore_cut());
         }
         head.meta.check_retained_version(rtdb_value::coord::Version(position))?;
@@ -965,7 +948,13 @@ impl ForkHistory<'_> {
             let view = self.database.write_view();
             let evidence = view.cut_evidence(view.cut_lsn(position)?, Some(log)).await?
                 .ok_or_else(|| Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The committed restore cut's seal is pending"))?;
-            Some(RestoreCutProof::Exact(restore_seal(evidence)?))
+            if evidence.version()?.0 != position {
+                return Err(invalid_restore());
+            }
+            Some(RestoreCutProof::Exact(ExactRestoreCut {
+                frame: evidence.frame.encode()?,
+                seal: restore_seal(evidence.digest(), evidence.witness)?,
+            }))
         };
         Ok((time, proof))
     }

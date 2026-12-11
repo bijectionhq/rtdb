@@ -692,8 +692,9 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     assert_eq!(entry.epoch.0, scope.successor_epoch);
     assert_eq!(bound, recorded.restore.scope_change.clone().unwrap());
     let Some(rtdb_history::lineage::restore::RestoreCutProof::Exact(exact)) = bound.proof else { panic!("the original cut has an Exact seal") };
-    assert_eq!(exact.frame_digest, original.digest());
-    let exact_witness = WriterSeal::decode(&exact.sealed).expect("archived Exact seal");
+    assert_eq!(exact.seal.frame_digest, original.digest());
+    assert_eq!(rtdb_log::sealed_frame::FrameProof::decode(&exact.frame).unwrap(), original.frame);
+    let exact_witness = WriterSeal::decode(&exact.seal.sealed).expect("archived Exact seal");
     assert_same_batch_seal(&exact_witness, &original.witness);
 
     let mut retry = cell.storage.reader_state(DATABASE).await.unwrap();

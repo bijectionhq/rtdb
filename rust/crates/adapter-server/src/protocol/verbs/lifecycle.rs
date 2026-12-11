@@ -199,22 +199,28 @@ pub(crate) fn restore_done(done: &proto::RestoreDone, scope: ScopeRef, to: Termi
             outcome_cut(evidence.surviving_cut.as_ref(), database_id)?;
             let cut = evidence.surviving_cut.as_ref().ok_or_else(|| internal("adapter restore omitted its surviving cut"))?;
             use proto::restore_cut_evidence::Proof;
-            match evidence.proof.as_ref() {
-                Some(Proof::Exact(exact)) => {
-                    read_provenance(cut, Some(exact), true)?;
-                    standalone_seal(exact.sealed.as_ref(), cut.position)?;
-                    if let Some(sealed) = &exact.sealed {
-                        let (genesis, _) = crate::protocol::seal_evidence::decode(sealed, None)
-                            .map_err(|_| internal("adapter restore's Exact seal is invalid"))?;
-                        if rtdb_log::log_address::database(&genesis.db).as_bytes() != database_id {
-                            return Err(internal("adapter restore's Exact seal names another database"));
-                        }
+            let source_covers_cut = match (evidence.proof.as_ref(), evidence.exact_frame.as_ref()) {
+                (Some(Proof::Exact(exact)), Some(frame)) if cut.position != 0 => {
+                    use proto::read_cut_evidence::Anchor;
+                    let invalid = || internal("adapter restore's Exact frame does not bind its surviving cut");
+                    let sealed = exact.sealed.as_ref().ok_or_else(invalid)?;
+                    let Some(Anchor::Record(record)) = &exact.anchor else { return Err(invalid()); };
+                    let (at, header) = crate::protocol::seal_evidence::exact_version_frame(
+                        database_id, rtdb_value::coord::Version(cut.position), sealed, frame,
+                    ).map_err(|_| invalid())?;
+                    if record.frame_digest.as_ref() != header.digest().as_slice() {
+                        return Err(invalid());
                     }
+                    evidence.source_through >= at.0
                 }
-                Some(Proof::ForkBirth(birth)) if fork_birth_proves(cut, birth) => {}
-                Some(Proof::DeclaredLossBirth(_)) => {}
+                (Some(Proof::Exact(exact)), None) if cut.position == 0 && exact.sealed.is_none() => {
+                    read_provenance(cut, Some(exact), true)?;
+                    true
+                }
+                (Some(Proof::ForkBirth(birth)), None) if fork_birth_proves(cut, birth) => evidence.source_through >= cut.position,
+                (Some(Proof::DeclaredLossBirth(_)), None) => evidence.source_through >= cut.position,
                 _ => return Err(internal("adapter restore omitted valid evidence for its surviving cut")),
-            }
+            };
             let invalid = || internal("adapter restore's marker evidence is invalid");
             let marker_cut = marker_evidence.cut.as_ref().ok_or_else(invalid)?;
             outcome_cut(Some(marker_cut), database_id)?;
@@ -233,7 +239,7 @@ pub(crate) fn restore_done(done: &proto::RestoreDone, scope: ScopeRef, to: Termi
                 && marker.cap == Some(cut.position) && marker.cap_time_micros == cut.time_micros
                 && marker.at == Some(marker_cut.position) && marker_cut.time_micros == cut.time_micros
                 && evidence.source_through.checked_add(1) == marker.at
-                && evidence.source_through >= cut.position && evidence.source_root.len() == 32
+                && source_covers_cut && evidence.source_root.len() == 32
         }
         _ => false,
     };
@@ -301,7 +307,7 @@ mod restore_tests {
         assert!(restore_done(&done, asked.scope, asked.target, false).is_err());
         done.restored = Some(proto::ChangesRestored { cap: Some(0), at: Some(9), cap_time_micros: None });
         done.cut_evidence = Some(proto::RestoreCutEvidence {
-            surviving_cut: Some(to.clone()), source_through: 8, source_root: vec![2; 32].into(), proof: None,
+            surviving_cut: Some(to.clone()), source_through: 8, source_root: vec![2; 32].into(), proof: None, exact_frame: None,
         });
         assert!(restore_done(&done, asked.scope, asked.target, false).is_err());
         done.cut_evidence.as_mut().unwrap().proof = Some(proto::restore_cut_evidence::Proof::Exact(proto::ReadCutEvidence {

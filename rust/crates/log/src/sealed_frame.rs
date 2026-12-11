@@ -4,7 +4,7 @@ pub use logkeeper_contract::Lsn;
 use logkeeper_contract::{PlainBatch, PlainCommitmentPath};
 
 use rtdb_history::lineage::{Birth, ForkPoint, ForkedBirth, RestoreMark};
-use rtdb_value::coord::{DatabaseId, WriterEpoch};
+use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
 
 use {rtdb_value::error::Result, crate::{frame_header::{FrameOpening, RestoredRecordOpening}, seal_pack::malformed, writer_seal::WriterSeal}};
 
@@ -15,6 +15,31 @@ pub struct FrameProof {
 }
 
 impl FrameProof {
+    /// Canonical opening after the path index and its bounded sequence of sibling hashes.
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        let count = u8::try_from(self.path.siblings.len()).map_err(|_| malformed())?;
+        if count > 64 { return Err(malformed()); }
+        let mut bytes = self.path.index.to_be_bytes().to_vec();
+        bytes.push(count);
+        for sibling in &self.path.siblings {
+            bytes.extend_from_slice(sibling);
+        }
+        bytes.extend(self.opening.encode()?);
+        Ok(bytes)
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let (index, tail) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
+        let (&count, tail) = tail.split_first().ok_or_else(malformed)?;
+        if count > 64 { return Err(malformed()); }
+        let (hashes, opening) = tail.split_at_checked(usize::from(count) * 32).ok_or_else(malformed)?;
+        let siblings = hashes.as_chunks::<32>().0.to_vec();
+        Ok(Self {
+            opening: FrameOpening::decode(opening)?,
+            path: PlainCommitmentPath { index: u64::from_be_bytes(*index), siblings },
+        })
+    }
+
     pub fn verify(&self, witness: &WriterSeal, at: Lsn) -> Result<()> {
         let seal = witness.seal.as_ref().ok_or_else(malformed)?;
         let commit = self.opening.commitment()?;
@@ -83,6 +108,16 @@ impl SealedFrame {
 
     pub fn verify(&self) -> Result<()> {
         self.frame.verify(&self.witness, self.position()?)
+    }
+
+    /// Resolves the version only after authenticating the header at its physical position.
+    pub fn version(&self) -> Result<Version> {
+        if !self.witness.genesis.well_formed() {
+            return Err(malformed());
+        }
+        let at = self.position()?;
+        self.frame.verify(&self.witness, at)?;
+        self.frame.opening.header.coordinates().version(at)
     }
 }
 
@@ -400,13 +435,13 @@ mod tests {
     }
 
     #[test]
-    fn a_sealed_frame_is_its_own_frame_of_the_batch_and_verifies_at_its_position() {
+    fn a_signed_frame_binds_its_version_to_its_own_log_position() {
         let signer = Signer::generate();
         let genesis = test_genesis(&signer, Lsn(1));
         let opening = |text: &[u8]| FrameOpening {
             header: FrameHeader::Continuing(ContinuingHeader {
                 time: ContinuingTime::Untimed,
-                coordinates: FrameCoordinates::default(),
+                coordinates: FrameCoordinates::aligned(20),
                 digest: hiding_digest(&[0x22; 32], text),
                 restore_digest: None,
             }),
@@ -421,6 +456,8 @@ mod tests {
         for (at, opening) in (1..=3).zip(&openings) {
             let sealed = batch.clone().take(Lsn(at)).unwrap();
             assert_eq!(sealed.position().unwrap(), Lsn(at));
+            assert_eq!(sealed.version().unwrap(), super::Version(at + 20));
+            assert_eq!(super::FrameProof::decode(&sealed.frame.encode().unwrap()).unwrap(), sealed.frame);
             assert_eq!(sealed.digest(), opening.header.digest());
             sealed.verify().unwrap();
         }
@@ -429,9 +466,13 @@ mod tests {
 
         let mut other = batch.take(Lsn(2)).unwrap();
         other.frame.path.index = 0;
-        assert!(other.verify().is_err(), "a path names the frame's own position");
+        assert!(other.version().is_err(), "a path names the frame's own position");
+        other.frame.path.index = 1;
+        if let FrameHeader::Continuing(header) = &mut other.frame.opening.header {
+            header.coordinates = FrameCoordinates::aligned(0);
+        }
+        assert!(other.version().is_err(), "the offset is signed");
         let SealedFrame { mut frame, witness } = other;
-        frame.path.index = 1;
         frame.opening = opening(b"forged");
         assert!(SealedFrame { frame, witness }.verify().is_err(), "an opening is the batch's own");
     }

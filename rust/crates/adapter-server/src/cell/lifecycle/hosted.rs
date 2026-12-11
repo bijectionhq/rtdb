@@ -490,6 +490,13 @@ impl LifecycleApi {
                             source_through: cut.source_through,
                             source_root: Bytes::copy_from_slice(&cut.source_root),
                             proof: Some(restore_cut_proof(&cut.proof)?),
+                            exact_frame: match &cut.proof {
+                                rtdb_history::lineage::restore::RestoreCutProof::Exact(exact) => {
+                                    let frame = rtdb_log::sealed_frame::FrameProof::decode(&exact.frame)?;
+                                    Some(crate::protocol::seal_evidence::frame_evidence(&frame)?)
+                                }
+                                _ => None,
+                            },
                         }),
                         Some(proto::RestoreMarkerEvidence {
                             cut: Some(proto::Cut {
@@ -789,7 +796,7 @@ fn restore_cut_proof(proof: &rtdb_history::lineage::restore::RestoreCutProof) ->
             sealed: None,
             certificate: None,
         }),
-        RestoreCutProof::Exact(exact) => Proof::Exact(restore_cut_anchor(exact)?),
+        RestoreCutProof::Exact(exact) => Proof::Exact(restore_cut_anchor(&exact.seal)?),
         RestoreCutProof::ForkBirth(bytes) => {
             Proof::ForkBirth(crate::protocol::seal_evidence::fork_birth(&SealedBirth::decode(bytes)?)?)
         }

@@ -199,6 +199,25 @@ pub fn verify_frame(
     Ok(proof.opening.header)
 }
 
+/// Opens the frame that binds the requested version, using the signed batch and the path to locate its LSN.
+pub(crate) fn exact_version_frame(
+    database: &[u8], version: rtdb_value::coord::Version,
+    sealed: &proto::SealEvidence, frame: &proto::FrameEvidence,
+) -> Result<(Lsn, rtdb_log::frame_header::FrameHeader), SealRefused> {
+    let (genesis, batch) = decode(sealed, None)?;
+    let batch = batch.ok_or(SealRefused::Malformed)?;
+    if !genesis.well_formed() || genesis.db.db.0.to_be_bytes().as_slice() != database {
+        return Err(SealRefused::Discontinuous);
+    }
+    let at = batch.previous_last.0.checked_add(1)
+        .and_then(|first| first.checked_add(frame.batch_index)).map(Lsn).ok_or(SealRefused::Malformed)?;
+    let header = verify_frame(frame, sealed, at)?;
+    if header.coordinates().version(at).ok() != Some(version) {
+        return Err(SealRefused::Discontinuous);
+    }
+    Ok((at, header))
+}
+
 
 pub fn verify_created_birth(
     evidence: &proto::CreatedBirthEvidence,
