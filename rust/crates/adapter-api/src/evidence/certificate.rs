@@ -11,7 +11,7 @@ use rtdb_history::{
     mark_fold::{FoldLeaf, MarkFold, UndoneLeaf},
     merkle::RangeProof,
 };
-use rtdb_value::error::Result;
+use rtdb_value::{coord::{Lsn, Version}, error::Result};
 
 use crate::data::v1 as proto;
 
@@ -196,19 +196,23 @@ pub fn verify_restore(
     };
     let cut = required(&done.cut)?;
     let undone = required(&done.undone)?;
-    let marker = done.marker_home_lsn.filter(|marker| *marker != 0).ok_or_else(|| Invalid::Incarnation.anomaly())?;
+    let marker_lsn = done.marker_home_lsn.map(Lsn).filter(|marker| *marker > Lsn(0))
+        .ok_or_else(|| Invalid::Incarnation.anomaly())?;
     let certificate = decode(wire)?;
     let incarnation = certificate.judge.fold.incarnation;
-    if cut.database_id.as_ref() != database || cut.position != undone.after
-        || undone.through <= cut.position || incarnation.marker_lsn != marker
-        || incarnation.cap_version != cut.position || incarnation.marker_version != undone.through
-        || marker < state.incarnation_lsn
+    let cap_version = Version(cut.position);
+    let marker_version = Version(undone.through);
+    if cut.database_id.as_ref() != database || cap_version != Version(undone.after)
+        || marker_version <= cap_version || Lsn(incarnation.marker_lsn) != marker_lsn
+        || Version(incarnation.cap_version) != cap_version || Version(incarnation.marker_version) != marker_version
+        || marker_version > Version(certificate.judge.fold.w) || marker_lsn < Lsn(state.incarnation_lsn)
+        || !certificate.undone.contains(&UndoneLeaf { cap_version: cap_version.0, marker_version: marker_version.0 })
     {
         return Err(Invalid::Incarnation.anomaly());
     }
     let mut next = state.clone();
-    next.incarnation_lsn = marker;
-    let verified = verify(&certificate, database, cut.position, &coverage(), &ReadKind::Coverage, &mut next)?;
+    next.incarnation_lsn = marker_lsn.0;
+    let verified = verify(&certificate, database, cap_version.0, &coverage(), &ReadKind::Coverage, &mut next)?;
     *state = next;
     Ok(Some(verified))
 }

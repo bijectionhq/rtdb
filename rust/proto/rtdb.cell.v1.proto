@@ -1114,7 +1114,7 @@ message RestoreDone {
   rtdb.data.v1.ServingScope predecessor = 3;
   rtdb.data.v1.ServingScope successor = 4;
   RestoreCutEvidence cut_evidence = 5;
-  // The committed marker's cut and its own Exact evidence. Present on every rewind.
+  // The committed marker's cut and its own Exact evidence for a cold rewind. A placed rewind uses the certificate instead.
   RestoreMarkerEvidence marker_evidence = 6;
   // SHARD-v2 R60 S7: present only for a restore in place of a database of more than one shard, and absent, so the reply's
   // bytes are unchanged, for a database of one shard.
@@ -1159,6 +1159,8 @@ message RestoreMarkerEvidence {
   rtdb.data.v1.Cut cut = 1;
   // The marker frame digest and Exact batch seal with inline segment genesis.
   rtdb.data.v1.ReadCutEvidence exact = 2;
+  // Opens the signed cap version, marker version and marker home LSN under exact.frame.
+  RestoredRecordOpening opening = 3;
 }
 
 message RestoreCutEvidence {
@@ -1166,7 +1168,7 @@ message RestoreCutEvidence {
   reserved "declared_loss";
 
   rtdb.data.v1.Cut surviving_cut = 1;
-  // The position and 32-byte top-page digest of the published root whose history supplied the cut.
+  // The physical log position and 32-byte top-page digest of the published root whose history supplied the cut.
   uint64 source_through = 2;
   bytes source_root = 3;
   oneof proof {

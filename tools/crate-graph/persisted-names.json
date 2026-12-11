@@ -2941,6 +2941,7 @@
    "rtdb.cell.v1.RestoreDone.undone=8",
    "rtdb.cell.v1.RestoreMarkerEvidence.cut=1",
    "rtdb.cell.v1.RestoreMarkerEvidence.exact=2",
+   "rtdb.cell.v1.RestoreMarkerEvidence.opening=3",
    "rtdb.cell.v1.RestoreOwnerLost.durable_frontier=4",
    "rtdb.cell.v1.RestoreOwnerLost.lost_database_id=2",
    "rtdb.cell.v1.RestoreOwnerLost.shard=1",

@@ -32,6 +32,9 @@ It retains the invitation while the head is Hot or suspended, wakes a Cold servi
 Restore re-arms inspection from the restored head.
 Cell.Restore decodes the serving scope, same-database target, retry key and optional kept name before lifecycle dispatch.
 The adapter checks the returned predecessor scope and signed rewind evidence against that admission.
+For an in-place rewind, the full-coverage Mark authenticates the surviving version, the undone interval ending at the marker version, and the home LSN that identifies the new incarnation within the same serving epoch.
+For a cold rewind, the marker frame opens both logical versions and its physical home LSN.
+The marker must start the successor segment in a committed singleton batch immediately after the source root's physical frontier.
 Cell.SealTerminal admits the requested head and cause as typed terminal evidence, preserving the order of split children and any explicit source cut.
 Replay reads the retained decision through the lifecycle desk, and replies are checked against the admitted request.
 

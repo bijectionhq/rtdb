@@ -454,38 +454,45 @@ impl LifecycleApi {
                     .as_ref()
                     .ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_RECEIPT, "A restore answered no receipt"))?;
                 let (restored, cut_evidence, marker_evidence) = match &receipt.restored {
-                    Some(cut) => (
-                        Some(proto::ChangesRestored {
-                            cap: Some(cut.mark.cap),
-                            at: Some(cut.mark.at),
-                            cap_time_micros: cut.mark.cap_time_micros,
-                        }),
-                        Some(proto::RestoreCutEvidence {
-                            surviving_cut: Some(proto::Cut {
-                                database_id: wire(*database),
-                                position: cut.mark.cap,
-                                time_micros: cut.mark.cap_time_micros,
+                    Some(cut) => {
+                        let signed = rtdb_log::sealed_frame::SealedRestore::decode(&cut.sealed_restore)?;
+                        let mut exact = restore_cut_anchor(&cut.marker)?;
+                        exact.frame = Some(crate::protocol::seal_evidence::frame_evidence(&signed.frame)?);
+                        let opening = crate::protocol::seal_evidence::restored_record_opening(&wire(*database), &signed.opening)?;
+                        (
+                            Some(proto::ChangesRestored {
+                                cap: Some(cut.mark.cap),
+                                at: Some(cut.mark.at),
+                                cap_time_micros: cut.mark.cap_time_micros,
                             }),
-                            source_through: cut.source_through,
-                            source_root: Bytes::copy_from_slice(&cut.source_root),
-                            proof: Some(restore_cut_proof(&cut.proof)?),
-                            exact_frame: match &cut.proof {
-                                rtdb_history::lineage::restore::RestoreCutProof::Exact(exact) => {
-                                    let frame = rtdb_log::sealed_frame::FrameProof::decode(&exact.frame)?;
-                                    Some(crate::protocol::seal_evidence::frame_evidence(&frame)?)
-                                }
-                                _ => None,
-                            },
-                        }),
-                        Some(proto::RestoreMarkerEvidence {
-                            cut: Some(proto::Cut {
-                                database_id: wire(*database),
-                                position: cut.mark.at,
-                                time_micros: cut.mark.cap_time_micros,
+                            Some(proto::RestoreCutEvidence {
+                                surviving_cut: Some(proto::Cut {
+                                    database_id: wire(*database),
+                                    position: cut.mark.cap,
+                                    time_micros: cut.mark.cap_time_micros,
+                                }),
+                                source_through: cut.source_through,
+                                source_root: Bytes::copy_from_slice(&cut.source_root),
+                                proof: Some(restore_cut_proof(&cut.proof)?),
+                                exact_frame: match &cut.proof {
+                                    rtdb_history::lineage::restore::RestoreCutProof::Exact(exact) => {
+                                        let frame = rtdb_log::sealed_frame::FrameProof::decode(&exact.frame)?;
+                                        Some(crate::protocol::seal_evidence::frame_evidence(&frame)?)
+                                    }
+                                    _ => None,
+                                },
                             }),
-                            exact: Some(restore_cut_anchor(&cut.marker)?),
-                        }),
-                    ),
+                            Some(proto::RestoreMarkerEvidence {
+                                cut: Some(proto::Cut {
+                                    database_id: wire(*database),
+                                    position: cut.mark.at,
+                                    time_micros: cut.mark.cap_time_micros,
+                                }),
+                                exact: Some(exact),
+                                opening: Some(opening),
+                            }),
+                        )
+                    },
                     None => (None, None, None),
                 };
                 // SHARD-v2 R60 S7: the cut, the undone interval and the causes of a restore in place of a database of shards;

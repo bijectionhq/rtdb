@@ -397,7 +397,7 @@ fn a_loss_successor_restore_chain_ends_at_its_signed_birth_at_its_first_version(
     );
 }
 
-fn sealed_restore_entry(
+pub(crate) fn sealed_restore_entry(
     signer: &Signer,
     seg: &SegmentGenesis,
     fields: rtdb_history::frame_header::RestoredControlFields,
@@ -410,7 +410,9 @@ fn sealed_restore_entry(
     let frame_opening = FrameOpening {
         header: FrameHeader::Continuing(ContinuingHeader {
             time: ContinuingTime::Untimed,
-            coordinates: Default::default(),
+            coordinates: rtdb_history::frame_header::FrameCoordinates::aligned(
+                i64::try_from(fields.marker_version.0).unwrap() - i64::try_from(fields.marker_position.0).unwrap(),
+            ),
             digest: [3; 32],
             placed: false, commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(opening.digest().unwrap())),
         }),
@@ -614,4 +616,72 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(0), &empty_above_last_floor),
         Err(SealRefused::Discontinuous),
     );
+}
+
+/// A full-coverage Mark in a physical batch whose LSN differs from the certified version and judge version.
+pub(crate) fn placed_cut_certificate(
+    database: [u8; 16], version: u64, incarnation: rtdb_history::mark_fold::Incarnation,
+) -> proto::CutCertificate {
+    use rtdb_history::{
+        certificate::{Certificate, HomeProof, OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, SealedFrame, TrailProof},
+        frame_header::{ContinuingHeader, ContinuingTime, ControlCommitment, ControlKind, FrameCoordinates, FrameOpening, HeaderCommitment},
+        mark_fold::{FoldLeaf, MarkFold, OwnerRow, PlacementLeaf, TrailKind, TrailLeaf, UndoneLeaf, tree_of},
+        merkle::{Peaks, RangeProof},
+    };
+
+    fn prove<L: FoldLeaf>(leaves: &[L], first: u64, len: u64) -> RangeProof {
+        RangeProof::prove(&leaves.iter().map(FoldLeaf::leaf).collect::<Vec<_>>(), first, len).unwrap()
+    }
+
+    let signer = Signer::from_seed(&[4; 32]);
+    let mut seg = genesis(&signer, 1, Predecessor::Empty);
+    seg.db.db = DbId(u128::from_be_bytes(database));
+    let rows = [
+        OwnerRow { shard: 0, database, epoch: 0, epoch_from: 0, fenced_through: 40, last_grant: 40 },
+        OwnerRow { shard: 2, database: [2; 16], epoch: 1, epoch_from: 10, fenced_through: 40, last_grant: 40 },
+    ];
+    let tiling = [
+        PlacementLeaf { start: 0, end: Some(1 << 63), shard: 0 },
+        PlacementLeaf { start: 1 << 63, end: None, shard: 2 },
+    ];
+    let empty = rtdb_history::merkle::TreeRoot::empty();
+    let trail = [TrailLeaf { version: 10, kind: TrailKind::Place, placement: tree_of(&tiling), tables: empty, owners: tree_of(&rows) }];
+    let undone = if incarnation.marker_lsn == 0 { Vec::new() } else {
+        vec![UndoneLeaf { cap_version: incarnation.cap_version, marker_version: incarnation.marker_version }]
+    };
+    let fold = MarkFold {
+        w: 60, lease_v: 90, lease_t: 0, home_epoch: 7, placed_from: 10,
+        tenures: empty, trail: Peaks::of(&[trail[0].leaf()]), owners: tree_of(&rows),
+        segments: empty, tables: empty, incarnation, undone: tree_of(&undone), restoring: None,
+    };
+    let mark_lsn = Lsn(21);
+    let opening = FrameOpening {
+        header: FrameHeader::Continuing(ContinuingHeader {
+            time: ContinuingTime::Untimed,
+            coordinates: FrameCoordinates::aligned(39),
+            digest: [3; 32],
+            placed: true,
+            commitment: Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() })),
+        }),
+        record_leaf: [5; 32],
+    };
+    let commitment = opening.commitment().unwrap();
+    let root = logkeeper_contract::plain_root(mark_lsn, [commitment].into_iter()).unwrap();
+    let chain = chain_base(seg.id());
+    let seal = BatchSeal::sign_batch(&signer, seg.id(), mark_lsn, Lsn(20), chain, chain, root, mark_lsn);
+    let path = logkeeper_contract::PlainBatch { seal, commits: vec![commitment] }.path(mark_lsn).unwrap();
+    let frame = SealedFrame { genesis: seg, seal, opening, path };
+    let certificate = Certificate {
+        version,
+        judge: HomeProof { frame, fold },
+        at_version: TrailProof { leaves: trail.to_vec(), proof: prove(&trail, 0, 1) },
+        tables: Vec::new(),
+        placement: Some(PlacementProof { leaves: tiling.to_vec(), proof: prove(&tiling, 0, 2) }),
+        owners: rows.iter().enumerate().map(|(index, row)| {
+            let row = ProvenRow { row: *row, proof: prove(&rows, index as u64, 1) };
+            OwnerProof { at_v: row.clone(), at_j: row, evidence: OwnerEvidence::Fenced }
+        }).collect(),
+        undone,
+    };
+    rtdb_adapter_api::evidence::certificate::encode(&certificate).unwrap()
 }

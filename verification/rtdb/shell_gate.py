@@ -17926,9 +17926,19 @@ class ShellTests(unittest.TestCase):
             ("the durable restore receipt carries the runtime's certificate (R79 §3.5)",
              "certificate: restored.certificate,", ("certificate: None,",)),
             ("the restore's Mark binds the cap version and the marker's home log position before changing incarnation (R79 §6)",
-             "incarnation.marker_lsn != marker", ("incarnation.marker_version != marker",)),
+             "Lsn(incarnation.marker_lsn) != marker_lsn", ("Lsn(incarnation.marker_version) != marker_lsn",)),
             ("the restore's Mark binds the cap version and the marker's home log position before changing incarnation (R79 §6)",
-             "incarnation.cap_version != cut.position", ("incarnation.cap_version != undone.through",)),
+             "Version(incarnation.cap_version) != cap_version", ("Version(incarnation.cap_version) != marker_version",)),
+            ("the Cap and Mark delimit the version interval authenticated by the fold (R79 §6)",
+             "let marker_version = Version(undone.through);", ("let marker_version = Version(marker_lsn.0);",)),
+            ("in-place rewind admission uses the full certificate rather than a standalone seal",
+             ".map_err(|_| invalid())?.ok_or_else(invalid)?;", (".map_err(|_| invalid())?;",)),
+            ("cold rewind checks the source root and first batch in physical coordinates and the cap and marker on the version line",
+             "exact_custody_seal(sealed, marker_lsn.0)", ("exact_custody_seal(sealed, marker_cut.position)",)),
+            ("cold rewind checks the source root and first batch in physical coordinates and the cap and marker on the version line",
+             "batch.previous_last != source_through", ("batch.previous_last.0 != marker_cut.position - 1",)),
+            ("cold rewind checks the source root and first batch in physical coordinates and the cap and marker on the version line",
+             "marker.at.map(Version) != Some(signed.marker_version)", ("marker.at != Some(marker_lsn.0)",)),
         ):
             self.check_rejected_replacements("r79-restore-certificate", law, original, mutants)
 

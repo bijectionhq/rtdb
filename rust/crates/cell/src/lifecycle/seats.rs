@@ -700,6 +700,7 @@ impl Seats {
                 source_root: restore.root,
                 proof,
                 marker: recorded.marker,
+                sealed_restore: recorded.sealed_restore,
             }),
             // A cold restore is one log's (SHARD-v2 R60 S7: the fields of a restore of shards stay absent).
             cut: None,

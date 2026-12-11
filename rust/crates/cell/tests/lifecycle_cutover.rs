@@ -145,6 +145,7 @@ impl HeadAuthority for FakeHeads {
                             frame_digest: [1; 32],
                             sealed: vec![2],
                         },
+                        sealed_restore: Vec::new(),
                     }),
                     cut: None,
                     undone: None,

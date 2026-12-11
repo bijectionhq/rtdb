@@ -551,6 +551,8 @@ pub struct RestoredCut {
     pub source_root: [u8; 32],
     pub proof: rtdb_history::lineage::restore::RestoreCutProof,
     pub marker: rtdb_history::lineage::restore::RestoredCutSeal,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sealed_restore: Vec<u8>,
 }
 
 /// The reserved fork's parent, cut, optional filter and birth feed key checked by `DiscardFork`

@@ -8,7 +8,7 @@ use logkeeper_contract::Lsn;
 use prost::Message;
 use rtdb_cell::records::{Db, ScopeRef};
 use rtdb_log::writer_seal::{VerifiedSeal, WriterSeal};
-use rtdb_value::coord::TerminalCut;
+use rtdb_value::coord::{TerminalCut, Version};
 use tonic::Status;
 
 use crate::protocol::{
@@ -188,76 +188,102 @@ pub(crate) fn standalone_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> 
 }
 
 pub(crate) fn restore_done(done: &proto::RestoreDone, scope: ScopeRef, to: TerminalCut, keeps: bool) -> Result<(), Status> {
-    let database_id = scope.database_id.0.as_bytes().as_slice();
-    if done.certificate.is_some() {
-        let mut state = rtdb_history::certificate::ClientState::default();
-        rtdb_adapter_api::evidence::certificate::verify_restore(done, *scope.database_id.0.as_bytes(), &mut state)
-            .map_err(|_| internal("adapter restore's placed cut certificate is invalid"))?;
-    }
-    let predecessor = serving_scope_reply(done.predecessor.as_ref(), database_id)?;
-    let successor = serving_scope_reply(done.successor.as_ref(), database_id)?;
+    let database = *scope.database_id.0.as_bytes();
+    let predecessor = serving_scope_reply(done.predecessor.as_ref(), &database)?;
+    let successor = serving_scope_reply(done.successor.as_ref(), &database)?;
     let placement = done.predecessor.as_ref().zip(done.successor.as_ref())
         .is_some_and(|(predecessor, successor)| predecessor.pool == successor.pool && predecessor.cell == successor.cell);
-    let marked = match (&done.restored, &done.cut_evidence, &done.marker_evidence) {
-        (None, None, None) => predecessor == successor,
-        (Some(marker), Some(evidence), Some(marker_evidence)) => {
-            outcome_cut(evidence.surviving_cut.as_ref(), database_id)?;
-            let cut = evidence.surviving_cut.as_ref().ok_or_else(|| internal("adapter restore omitted its surviving cut"))?;
-            use proto::restore_cut_evidence::Proof;
-            let source_covers_cut = match (evidence.proof.as_ref(), evidence.exact_frame.as_ref()) {
-                (Some(Proof::Exact(exact)), Some(frame)) if cut.position != 0 => {
-                    use proto::read_cut_evidence::Anchor;
-                    let invalid = || internal("adapter restore's Exact frame does not bind its surviving cut");
-                    let sealed = exact.sealed.as_ref().ok_or_else(invalid)?;
-                    let Some(Anchor::Record(record)) = &exact.anchor else { return Err(invalid()); };
-                    let (at, header) = crate::protocol::seal_evidence::exact_version_frame(
-                        database_id, rtdb_value::coord::Version(cut.position), sealed, frame,
-                    ).map_err(|_| invalid())?;
-                    if record.frame_digest.as_ref() != header.digest().as_slice() {
-                        return Err(invalid());
-                    }
-                    evidence.source_through >= at.0
-                }
-                (Some(Proof::Exact(exact)), None) if cut.position == 0 && exact.sealed.is_none() => {
-                    read_provenance(cut, Some(exact), true)?;
-                    true
-                }
-                (Some(Proof::ForkBirth(birth)), None) if fork_birth_proves(cut, birth) => evidence.source_through >= cut.position,
-                (Some(Proof::DeclaredLossBirth(_)), None) => evidence.source_through >= cut.position,
-                _ => return Err(internal("adapter restore omitted valid evidence for its surviving cut")),
-            };
-            let invalid = || internal("adapter restore's marker evidence is invalid");
-            let marker_cut = marker_evidence.cut.as_ref().ok_or_else(invalid)?;
-            outcome_cut(Some(marker_cut), database_id)?;
-            read_provenance(marker_cut, marker_evidence.exact.as_ref(), true)?;
-            let marker_seal = marker_evidence.exact.as_ref().and_then(|exact| exact.sealed.as_ref()).ok_or_else(invalid)?;
-            standalone_seal(Some(marker_seal), marker_cut.position)?;
-            let (genesis, batch) = crate::protocol::seal_evidence::decode(marker_seal, None).map_err(|_| invalid())?;
-            if genesis.base.0 != marker_cut.position || rtdb_log::log_address::database(&genesis.db).as_bytes() != database_id
-                || !done.successor.as_ref().is_some_and(|scope| scope.pool == genesis.db.pool.as_str() && scope.cell == genesis.db.cell.as_str())
-                || !batch.is_some_and(|batch| batch.last == genesis.base && batch.previous_last.0.checked_add(1) == Some(batch.last.0))
-            {
-                return Err(invalid());
-            }
-            predecessor.writer_epoch < successor.writer_epoch
-                && cut.position == to.position && to.time_micros.is_none_or(|time| cut.time_micros == Some(time))
-                && marker.cap == Some(cut.position) && marker.cap_time_micros == cut.time_micros
-                && marker.at == Some(marker_cut.position) && marker_cut.time_micros == cut.time_micros
-                && evidence.source_through.checked_add(1) == marker.at
-                && source_covers_cut && evidence.source_root.len() == 32
-        }
-        _ => false,
-    };
     let kept = match (keeps, &done.kept_database_id) {
-        (true, Some(kept)) => kept.len() == 16 && kept.as_ref() != database_id,
+        (true, Some(kept)) => kept.len() == 16 && kept.as_ref() != database.as_slice(),
         (false, None) => true,
         _ => false,
     };
-    if predecessor.writer_epoch == scope.writer_epoch && placement && marked && kept {
-        Ok(())
-    } else {
-        Err(internal("adapter restore returned invalid scopes or cut evidence"))
+    let invalid = || internal("adapter restore returned invalid scopes or cut evidence");
+    if predecessor.writer_epoch != scope.writer_epoch || !placement || !kept {
+        return Err(invalid());
     }
+    let matches_target = |cut: &proto::Cut| cut.database_id.as_ref() == database.as_slice()
+        && Version(cut.position) == Version(to.position)
+        && to.time_micros.is_none_or(|time| cut.time_micros == Some(time));
+    let in_place = done.cut.is_some() || done.undone.is_some() || done.marker_home_lsn.is_some()
+        || done.certificate.is_some() || !done.cause.is_empty();
+    match (&done.restored, &done.cut_evidence, &done.marker_evidence) {
+        (None, None, None) if predecessor == successor => {
+            if in_place {
+                done.cut.as_ref().filter(|cut| matches_target(cut)).ok_or_else(invalid)?;
+                let mut state = rtdb_history::certificate::ClientState::default();
+                rtdb_adapter_api::evidence::certificate::verify_restore(done, database, &mut state)
+                    .map_err(|_| invalid())?.ok_or_else(invalid)?;
+            }
+            Ok(())
+        }
+        (Some(marker), Some(evidence), Some(marker_evidence)) if !in_place && predecessor.writer_epoch < successor.writer_epoch => {
+            let cut = evidence.surviving_cut.as_ref().filter(|cut| matches_target(cut)).ok_or_else(invalid)?;
+            let successor = done.successor.as_ref().ok_or_else(invalid)?;
+            cold_restore_marker(marker, evidence, marker_evidence, cut, successor, &database)
+        }
+        _ => Err(invalid()),
+    }
+}
+
+fn cold_restore_marker(
+    marker: &proto::ChangesRestored,
+    evidence: &proto::RestoreCutEvidence,
+    marker_evidence: &proto::RestoreMarkerEvidence,
+    cut: &proto::Cut,
+    successor: &proto::ServingScope,
+    database: &[u8],
+) -> Result<(), Status> {
+    use proto::{read_cut_evidence::Anchor, restore_cut_evidence::Proof};
+
+    let invalid = || internal("adapter restore's marker or surviving cut evidence is invalid");
+    let version = Version(cut.position);
+    let source_through = Lsn(evidence.source_through);
+    match (evidence.proof.as_ref(), evidence.exact_frame.as_ref()) {
+        (Some(Proof::Exact(exact)), Some(frame)) if version > Version(0) => {
+            let sealed = exact.sealed.as_ref().ok_or_else(invalid)?;
+            let Some(Anchor::Record(record)) = &exact.anchor else { return Err(invalid()); };
+            let (at, header) = seal_evidence::exact_version_frame(database, version, sealed, frame).map_err(|_| invalid())?;
+            if record.frame_digest.as_ref() != header.digest().as_slice() || at > source_through {
+                return Err(invalid());
+            }
+        }
+        (Some(Proof::Exact(exact)), None) if version == Version(0) && exact.sealed.is_none() => {
+            read_provenance(cut, Some(exact), true)?;
+        }
+        (Some(Proof::ForkBirth(birth)), None) if fork_birth_proves(cut, birth) => {
+            let (_, genesis) = seal_evidence::verify_fork_birth_with_genesis(birth).map_err(|_| invalid())?;
+            if genesis.predecessor_end() > source_through {
+                return Err(invalid());
+            }
+        }
+        (Some(Proof::DeclaredLossBirth(_)), None) => {},
+        _ => return Err(invalid()),
+    }
+    let marker_cut = marker_evidence.cut.as_ref().ok_or_else(invalid)?;
+    outcome_cut(Some(marker_cut), database)?;
+    let exact = marker_evidence.exact.as_ref().ok_or_else(invalid)?;
+    let Some(Anchor::Record(record)) = &exact.anchor else { return Err(invalid()); };
+    let sealed = exact.sealed.as_ref().ok_or_else(invalid)?;
+    let frame = exact.frame.as_ref().ok_or_else(invalid)?;
+    let opening = marker_evidence.opening.as_ref().ok_or_else(invalid)?;
+    let (signed, _) = seal_evidence::verify_restored_opening(database, sealed, frame, opening).map_err(|_| invalid())?;
+    let marker_lsn = signed.marker_position;
+    let writer = exact_custody_seal(sealed, marker_lsn.0).map_err(|_| invalid())?;
+    let batch = writer.seal.ok_or_else(invalid)?;
+    let header = seal_evidence::verify_frame(frame, sealed, marker_lsn).map_err(|_| invalid())?;
+    if writer.genesis.base != marker_lsn || batch.last != marker_lsn || batch.previous_last != source_through
+        || source_through.0.checked_add(1).map(Lsn) != Some(marker_lsn)
+        || successor.pool != writer.genesis.db.pool.as_str() || successor.cell != writer.genesis.db.cell.as_str()
+        || record.frame_digest.as_ref() != header.digest().as_slice() || evidence.source_root.len() != 32
+        || signed.cap_position != version || signed.cap_time_micros != cut.time_micros
+        || marker.cap.map(Version) != Some(signed.cap_position) || marker.cap_time_micros != signed.cap_time_micros
+        || Version(marker_cut.position) != signed.marker_version || marker.at.map(Version) != Some(signed.marker_version)
+        || marker_cut.time_micros != signed.cap_time_micros
+    {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -337,33 +363,70 @@ mod restore_tests {
             anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None, certificate: None,
         }));
         assert!(restore_done(&done, asked.scope, asked.target, false).is_err());
-        use crate::protocol::seal_evidence::{seal_evidence, tests::{genesis, seal}};
-        use logkeeper_contract::{CellId, DbId, Lsn, PoolId, Predecessor, Signer, chain_base, chain_link};
+        use crate::protocol::seal_evidence::tests::{genesis, sealed_restore_entry};
+        use logkeeper_contract::{CellId, DbId, PoolId, Predecessor, Signer};
+        use rtdb_history::frame_header::RestoredControlFields;
         let signer = Signer::generate().unwrap();
         let mut segment = genesis(&signer, 9, Predecessor::Empty);
         segment.db.db = DbId(u128::from_be_bytes([1; 16]));
         segment.db.pool = PoolId::new("p").unwrap();
         segment.db.cell = CellId::new("c").unwrap();
-        let previous = chain_base(segment.id());
-        let signed = seal(&signer, &segment, 8, 9, previous, chain_link(&previous, &[3; 32]), 8);
-        assert_eq!(signed.last, Lsn(9));
+        let signed = sealed_restore_entry(&signer, &segment, RestoredControlFields {
+            marker_position: Lsn(9), marker_version: Version(52), cap_position: Version(0),
+            cap_time_micros: None, previous_marker: None, restore_time_micros: None,
+        }, [1; 32]);
+        done.restored.as_mut().unwrap().at = Some(52);
         done.marker_evidence = Some(proto::RestoreMarkerEvidence {
-            cut: Some(proto::Cut { position: 9, ..to.clone() }),
+            cut: Some(proto::Cut { position: 52, ..to.clone() }),
             exact: Some(proto::ReadCutEvidence {
-                frame: None, frame_sealed: None,
+                frame: signed.frame, frame_sealed: None,
                 anchor: Some(proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record { frame_digest: vec![3; 32].into() })),
-                sealed: Some(seal_evidence(&segment, Some(&signed), proto::SealKind::Exact)),
+                sealed: signed.sealed,
                 certificate: None,
             }),
+            opening: signed.opening,
         });
         assert!(restore_done(&done, asked.scope, asked.target, false).is_ok());
         let other_cut = TerminalCut { position: 1, ..asked.target };
         assert!(restore_done(&done, asked.scope, other_cut, false).is_err());
         let other_epoch = ScopeRef { writer_epoch: 6, ..asked.scope };
         assert!(restore_done(&done, other_epoch, asked.target, false).is_err());
-        done.cut_evidence.as_mut().unwrap().source_through = 9;
+        done.cut_evidence.as_mut().unwrap().source_through = 51;
         assert!(restore_done(&done, asked.scope, asked.target, false).is_err());
     }
+
+    #[test]
+    fn placed_rewind_admits_only_the_signed_versions_and_home_incarnation() {
+        use crate::protocol::seal_evidence::tests::placed_cut_certificate;
+        use rtdb_history::mark_fold::Incarnation;
+
+        let database = [1; 16];
+        let reference = proto::ScopeRef { database_id: database.to_vec().into(), writer_epoch: 7 };
+        let asked = ScopeRef { database_id: Db(uuid::Uuid::from_bytes(database)), writer_epoch: 7 };
+        let scope = proto::ServingScope::placed(reference.clone(), "p", "c");
+        let cut = proto::Cut { database_id: reference.database_id, position: 40, time_micros: Some(12) };
+        let target = TerminalCut { position: 40, time_micros: Some(12) };
+        let mut done = proto::RestoreDone {
+            predecessor: Some(scope.clone()),
+            successor: Some(scope),
+            cut: Some(cut),
+            undone: Some(proto::RestoreUndone { after: 40, through: 52, owners: vec![2] }),
+            marker_home_lsn: Some(15),
+            certificate: Some(placed_cut_certificate(database, 40, Incarnation { marker_lsn: 15, cap_version: 40, marker_version: 52 })),
+            ..Default::default()
+        };
+        assert!(restore_done(&done, asked, target, false).is_ok());
+        done.marker_home_lsn = Some(52);
+        assert!(restore_done(&done, asked, target, false).is_err());
+        done.marker_home_lsn = Some(15);
+        done.undone.as_mut().unwrap().through = 15;
+        assert!(restore_done(&done, asked, target, false).is_err());
+        done.undone.as_mut().unwrap().through = 52;
+        assert!(restore_done(&done, asked, TerminalCut { position: 41, ..target }, false).is_err());
+        done.certificate = None;
+        assert!(restore_done(&done, asked, target, false).is_err());
+    }
+
 }
 
 #[cfg(test)]

@@ -1,21 +1,37 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/shard/src/multi/sharded.rs"],
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
       "require": {
-        "a placed restore or owner loss opens all owners in a Mark through its marker (R79 §3.5, §6)": "self\\.home\\.mark_through\\(after\\.max\\(cut\\)\\)\\.await\\?;[\\s\\S]*?ReadKind::Coverage[\\s\\S]*?restored\\.certificate = self\\.lifecycle_certificate\\(\\*cut, \\*marker\\)\\.await\\?;"
+        "a placed restore or owner loss opens all owners in a Mark through its marker (R79 \u00a73.5, \u00a76)": "self\\.home\\.mark_through\\(after\\.max\\(cut\\)\\)\\.await\\?;[\\s\\S]*?ReadKind::Coverage[\\s\\S]*?restored\\.certificate = self\\.lifecycle_certificate\\(\\*cut, \\*marker\\)\\.await\\?;"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/lifecycle/acts/on_writer.rs"],
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/on_writer.rs"
+      ],
       "require": {
-        "the durable restore receipt carries the runtime's certificate (R79 §3.5)": "certificate: restored\\.certificate,"
+        "the durable restore receipt carries the runtime's certificate (R79 \u00a73.5)": "certificate: restored\\.certificate,"
       }
     },
     {
-      "paths": ["rust/crates/adapter-api/src/evidence/certificate.rs"],
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/certificate.rs"
+      ],
       "require": {
-        "the restore's Mark binds the cap version and the marker's home log position before changing incarnation (R79 §6)": "incarnation\\.marker_lsn != marker[\\s\\S]*?incarnation\\.cap_version != cut\\.position[\\s\\S]*?incarnation\\.marker_version != undone\\.through[\\s\\S]*?verify\\(\\&certificate, database, cut\\.position, \\&coverage\\(\\), \\&ReadKind::Coverage, \\&mut next\\)\\?;\\s*\\*state = next;"
+        "the restore's Mark binds the cap version and the marker's home log position before changing incarnation (R79 \u00a76)": "Lsn\\(incarnation\\.marker_lsn\\) != marker_lsn[\\s\\S]*?Version\\(incarnation\\.cap_version\\) != cap_version[\\s\\S]*?Version\\(incarnation\\.marker_version\\) != marker_version[\\s\\S]*?next\\.incarnation_lsn = marker_lsn\\.0;\\s*let verified = verify\\(&certificate, database, cap_version\\.0, &coverage\\(\\), &ReadKind::Coverage, &mut next\\)\\?;\\s*\\*state = next;",
+        "the Cap and Mark delimit the version interval authenticated by the fold (R79 \u00a76)": "let cap_version = Version\\(cut\\.position\\);\\s*let marker_version = Version\\(undone\\.through\\);[\\s\\S]*?marker_version <= cap_version[\\s\\S]*?marker_version > Version\\(certificate\\.judge\\.fold\\.w\\)[\\s\\S]*?!certificate\\.undone\\.contains\\(&UndoneLeaf \\{ cap_version: cap_version\\.0, marker_version: marker_version\\.0 \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs/lifecycle.rs"
+      ],
+      "require": {
+        "in-place rewind admission uses the full certificate rather than a standalone seal": "if in_place \\{[\\s\\S]*?certificate::verify_restore\\(done, database, &mut state\\)\\s*\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?\\.ok_or_else\\(invalid\\)\\?;",
+        "cold rewind checks the source root and first batch in physical coordinates and the cap and marker on the version line": "let source_through = Lsn\\(evidence\\.source_through\\);[\\s\\S]*?let \\(signed, _\\) = seal_evidence::verify_restored_opening\\(database, sealed, frame, opening\\)[\\s\\S]*?let marker_lsn = signed\\.marker_position;[\\s\\S]*?exact_custody_seal\\(sealed, marker_lsn\\.0\\)[\\s\\S]*?writer\\.genesis\\.base != marker_lsn \\|\\| batch\\.last != marker_lsn \\|\\| batch\\.previous_last != source_through[\\s\\S]*?signed\\.cap_position != version[\\s\\S]*?Version\\(marker_cut\\.position\\) != signed\\.marker_version \\|\\| marker\\.at\\.map\\(Version\\) != Some\\(signed\\.marker_version\\)"
       }
     }
   ]
