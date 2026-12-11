@@ -97,6 +97,8 @@ pub enum SegmentLogError {
     Full,
     /// Definite: nothing was accepted.
     Unauthorized,
+    /// The caller's authenticated scope does not admit the requested log operation.
+    NotInScope,
     NotFound,
     Ended { size: Lsn, split: bool },
     /// A mutation may have taken effect.
@@ -876,7 +878,8 @@ pub fn log_error(error: Refusal) -> SegmentLogError {
         Refusal::Fenced => SegmentLogError::Fenced,
         Refusal::Expired => SegmentLogError::Expired,
         Refusal::Gap { accepted } => SegmentLogError::Conflict { head: accepted },
-        Refusal::NotWriter | Refusal::NotInScope => SegmentLogError::Unauthorized,
+        Refusal::NotWriter => SegmentLogError::Unauthorized,
+        Refusal::NotInScope => SegmentLogError::NotInScope,
         Refusal::Ended { current } => SegmentLogError::Ended {
             size: current.value.recorded(),
             split: matches!(current.value, logkeeper_contract::Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }),
@@ -1062,6 +1065,7 @@ pub fn log_record_regressed(at: Lsn) -> Anomaly {
 pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
     let code = match error {
         SegmentLogError::Fenced | SegmentLogError::Unauthorized => crate::errors::WRITER_FENCED,
+        SegmentLogError::NotInScope => crate::errors::LOG_SCOPE,
         SegmentLogError::Expired => crate::errors::SEGMENT_EXPIRED,
         SegmentLogError::Ended { split: true, .. } => return Anomaly::ended(),
         SegmentLogError::Ended { split: false, .. } => crate::errors::DATABASE_ENDED,

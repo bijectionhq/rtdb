@@ -3141,7 +3141,7 @@ impl Writes<'_> {
         let expired = matches!(error, AttemptError::SegmentLog(SegmentLogError::Expired));
         let anomaly = match error {
             AttemptError::SegmentLog(
-                error @ (SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::Ended { .. }),
+                error @ (SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::Ended { .. }),
             ) => self.mutation_failed(error),
             AttemptError::SegmentLog(error) => super::segment_log_error(error),
             AttemptError::Local(error) | AttemptError::BeforeAppend(error) => error,
@@ -3619,10 +3619,10 @@ impl Writes<'_> {
     }
 
     pub(super) fn mutation_failed(&mut self, error: SegmentLogError) -> Anomaly {
-        if matches!(error, SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::Ended { .. }) {
+        if matches!(error, SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::Ended { .. }) {
             self.database.seat.epoch = None;
         }
-        if matches!(error, SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::Ended { .. }
+        if matches!(error, SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::Ended { .. }
             | SegmentLogError::Conflict { .. } | SegmentLogError::Unavailable)
         {
             self.withdraw_writer();

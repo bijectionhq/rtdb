@@ -34,7 +34,7 @@ pub const LOG_FORMAT: Code = Code::new("rtdb/log-format", Kind::Fault(FaultKind:
 pub const LOG_FULL: Code = Code::new("rtdb/log-full", Kind::Busy(BusyKind::LogFull));
 pub const LOG_RECORD_COMPRESSION: Code = Code::new("rtdb/log-record-compression", Kind::Fault(FaultKind::Internal));
 pub const LOG_REGRESSED: Code = Code::new("rtdb/log-regressed", Kind::Fault(FaultKind::Regressed));
-pub const LOG_SCOPE: Code = Code::new("rtdb/log-scope", Kind::Fault(FaultKind::Internal));
+pub const LOG_SCOPE: Code = Code::new("rtdb/log-scope", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const LOG_UNAVAILABLE: Code = Code::new("rtdb/log-unavailable", Kind::Unavailable(UnavailableKind::LogUnavailable));
 /// The code of a write whose outcome Logkeeper could not settle: it may or may not have taken effect.
 pub const LOG_UNKNOWN: Code = Code::new("rtdb.multi/log-unknown", Kind::Unavailable(UnavailableKind::Unavailable));

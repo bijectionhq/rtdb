@@ -26,7 +26,8 @@ pub fn log_error(error: Refusal) -> Anomaly {
         | Refusal::Needed { .. } | Refusal::NotLost | Refusal::EndMismatch { .. } => crate::errors::REFUSED_CONFLICT,
         Refusal::TailBeyondRoot { .. } | Refusal::RootBeyondTail { .. } | Refusal::Busy | Refusal::Full => crate::errors::REFUSED_BUSY,
         Refusal::NotFound | Refusal::RetiredUnborn { .. } | Refusal::Ended { .. } | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::CursorExpired { .. } => crate::errors::REFUSED_NOT_FOUND,
-        Refusal::NotWriter | Refusal::NotSilent { .. } | Refusal::NotInScope | Refusal::Fenced | Refusal::Expired => {
+        Refusal::NotInScope => crate::errors::LOG_SCOPE,
+        Refusal::NotWriter | Refusal::NotSilent { .. } | Refusal::Fenced | Refusal::Expired => {
             crate::errors::REFUSED_FORBIDDEN
         }
         Refusal::UnprovenLoss | Refusal::TooLarge { .. } | Refusal::MemoTooLarge { .. } => crate::errors::REFUSED_INCORRECT,
@@ -80,7 +81,7 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         Refusal::RootUnavailable => Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The fork's parent root could not be read"),
         Refusal::NotLost => Anomaly::from_code(crate::errors::NOT_LOST, "A quorum of the segment answered its fence: nothing is lost, so seal or fail over instead"),
         Refusal::Fenced | Refusal::Expired | Refusal::NotWriter | Refusal::NotSilent { .. } => no_writer(),
-        Refusal::NotInScope => Anomaly::from_code(crate::errors::LOG_SCOPE, "The log refused this node's certificate for the database's cell and pool"),
+        Refusal::NotInScope => crate::log_error(error),
         Refusal::UnprovenLoss => Anomaly::from_code(crate::errors::UNPROVEN_LOSS, "A declared loss needs evidence naming a lost quorum"),
         Refusal::Ended { current } if matches!(current.value, Head::End { cause: EndCause::Split { .. }, .. }) => Anomaly::ended(),
         Refusal::Ended { .. } => Anomaly::gone("The database has ended"),
@@ -122,6 +123,18 @@ mod tests {
 
     use super::*;
     use crate::segment_log::SegmentLogError;
+
+    #[test]
+    fn out_of_scope_is_permission_denied_at_every_log_boundary() {
+        let append = crate::segment_log::write_error(WriteError::Definite(Refusal::NotInScope));
+        assert_eq!(append, SegmentLogError::NotInScope);
+        for error in [log_error(Refusal::NotInScope), log_anomaly(Refusal::NotInScope), crate::segment_log::segment_log_error(append)] {
+            assert_eq!(error.code, crate::errors::LOG_SCOPE);
+            assert_eq!(error.category(), AnomalyCategory::Forbidden);
+        }
+        let not_writer = crate::segment_log::log_error(Refusal::NotWriter);
+        assert_eq!(crate::segment_log::segment_log_error(not_writer).code, crate::errors::WRITER_FENCED);
+    }
 
     #[test]
     fn an_oversized_terminal_memo_is_a_definite_size_error() {

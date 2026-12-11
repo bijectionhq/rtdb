@@ -8,6 +8,7 @@ Spec: [log.allium](../../spec/log.allium) · Lean namespace: `RTDB.Log` · Crate
 RTDB's sole write fence is `SeatWriter` over pass C's per-database `WriterEpoch` and `handoff`: at most one writer epoch appends at any order point.
 The adapter admits the decoded database and optional predecessor for Handoff, then checks the returned cut and the authenticated predecessor's immediate successor.
 Keeper equivocation withdraws the writer, fences its seat, and durably quarantines the database until resolved through a verified held seal chain or explicit drop.
+Logkeeper's `NotInScope` maps to the typed `rtdb/log-scope` permission denial, and the writer withdraws its seat when an append returns that refusal.
 The seat pipelines appends (Logkeeper API-v1 §5.4): `Seat::send` claims and sends without waiting, refusing `Busy` while a roll or withdrawal holds the capability or the pipeline is full, and each `Pending` shares the capability until its outcome returns, so a roll or withdrawal waits for every append in flight.
 `Seat::append` rolls and resends the same batch at the same position at most once, only on definite `Expired` from the send or its `Pending` (Logkeeper API-v1 §5.2).
 An unknown outcome goes to the caller for recovery and keyed retry.
