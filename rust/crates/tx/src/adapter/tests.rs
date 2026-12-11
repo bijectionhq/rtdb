@@ -37,6 +37,7 @@ struct View {
     /// Bound rows (by storage key) this view has not read: the judge asks for them (SHARD-v2 R59).
     bounds_unread: BTreeSet<Vec<u8>>,
     bound_sections: BTreeMap<rtdb_index::section::SectionKey, rtdb_index::total::clearance::ClearanceSection>,
+    bindings: BTreeMap<Vec<u8>, rtdb_typed::erase::binding::BindingEvidence>,
 }
 
 impl rtdb_typed::erase::ErasedUnits for View {
@@ -48,6 +49,12 @@ fn head() -> Head {
 }
 
 impl Predecessor for View {
+    fn unit_binding(&self, binding: &rtdb_typed::erase::binding::BindingRef)
+        -> Result<&rtdb_typed::erase::binding::BindingEvidence, Refusal>
+    {
+        self.bindings.get(&binding.key()).ok_or(Refusal::EvidenceUnavailable)
+    }
+
     fn escrow_incarnation(&self) -> Option<[u8; 32]> { Some([9; 32]) }
     fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed::generation_floor::GenerationFloor { self.generation_floors.get(protection) }
     fn head(&self) -> Head { head() }
@@ -1052,6 +1059,65 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
 
 fn decide_with(view: &impl Predecessor, submit: &Submit) -> Result<Resolution, Refusal> {
     SubmitJudge::judge_at(view, &DecisionVisibility::unrestricted(), PRINCIPAL, submit, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)))
+}
+
+#[test]
+fn ordered_binding_blindly_attaches_one_incarnation_and_preserves_generation_units() {
+    use rtdb_typed::erase::binding::{self, BindingEvidence, BindingPoint, BindingRef, BoundUnit};
+    use rtdb_value::{labels::{ReaderScope, WriteLabels}, unit_digest::GenerationUnit};
+
+    let binding = BindingRef { place: b"singleton".to_vec(), subject: [42; 32], expected: None };
+    let mut view = defined();
+    view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
+    view.label_columns.insert(binding::table(), "_place".into());
+    let point = BindingPoint { cell: 54, subject: binding.subject };
+    view.bindings.insert(binding.key(), BindingEvidence::Vacant { point, nonce: [19; 16] });
+    let scope = ReaderScope::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([binding.place.clone()].into()));
+    let generation = GenerationUnit { protection: [8; 32], generation: 7 }.to_unit();
+    let bound_put = |id: &[u8], binding: BindingRef| {
+        let Mutation::Put { table, mut row } = put(id, "writer") else { unreachable!() };
+        row.units.insert(generation.clone());
+        Mutation::PutBound { table, row, bindings: vec![binding] }
+    };
+    let request = submit(vec![bound_put(b"a", binding.clone()), bound_put(b"b", binding.clone())]);
+    let judge = |view: &View, request: &Submit| SubmitJudge::judge_at(view, &scope, PRINCIPAL, request, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)));
+    let Resolution::Append(batch) = judge(&view, &request).unwrap() else { panic!("expected bound puts") };
+    let BatchOutcome::Writes { writes, .. } = batch.outcome() else { panic!("expected writes") };
+    let [Write::Put { table: live, row: binding_row }, Write::Put { row: first, .. }, Write::Put { row: second, .. }] = writes.as_slice()
+        else { panic!("one create and two carriers") };
+    assert_eq!(*live, binding::table());
+    let bytes = binding_row.units.first().unwrap();
+    assert_eq!(first.units, BTreeSet::from([bytes.clone(), generation.clone()]));
+    assert_eq!(second.units, first.units);
+
+    let unit = BoundUnit::from_bytes(bytes).unwrap();
+    let exact = BindingRef { expected: Some(unit.anchor().digest().0), ..binding.clone() };
+    let retry = submit(vec![bound_put(b"c", exact)]);
+    view.bindings.insert(binding.key(), BindingEvidence::Live { point, unit });
+    let Resolution::Append(batch) = judge(&view, &retry).unwrap() else { panic!("expected attached incumbent") };
+    let BatchOutcome::Writes { writes, .. } = batch.outcome() else { panic!("expected writes") };
+    assert!(matches!(writes.as_slice(), [Write::Put { table: carrier, row }] if *carrier == table() && row.units.contains(bytes)));
+
+    view.bindings.insert(binding.key(), BindingEvidence::Vacant { point, nonce: [20; 16] });
+    assert_eq!(judge(&view, &retry).unwrap_err(), Refusal::BindingClosed { mutation: 0 });
+}
+
+#[test]
+fn ordered_binding_does_not_read_an_unused_arm() {
+    use rtdb_typed::erase::binding::{self, BindingRef};
+    let mut view = defined();
+    view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
+    view.label_columns.insert(binding::table(), "_place".into());
+    let Mutation::Put { table, row } = put(b"a", "writer") else { unreachable!() };
+    let mut request = submit(vec![put(b"b", "selected")]);
+    request.alternative = Some(Alternative {
+        condition: Condition::Guards(AssertionGroup::new(vec![Guard::Absent { predicate: owner_is("absent") }]).unwrap()),
+        on_false: vec![Mutation::PutBound { table, row, bindings: vec![BindingRef {
+            place: b"unread".to_vec(), subject: [42; 32], expected: None,
+        }] }],
+    });
+    let Resolution::Append(batch) = decide_with(&view, &request).unwrap() else { panic!("expected selected put") };
+    assert!(matches!(batch.outcome(), BatchOutcome::Writes { branch: Branch::Primary, writes, .. } if writes.len() == 1));
 }
 
 fn arm(id: &[u8], at_micros: i64) -> Mutation {

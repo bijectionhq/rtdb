@@ -895,6 +895,13 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
             table: Some(table(dropped)), permit: Some(permit.to_vec()),
         }),
         Mutation::Put { table: put, row } => Kind::Put(Put { table: Some(table(put)), row: Some(put_row(row)) }),
+        Mutation::PutBound { table: put, row, bindings } => Kind::PutBound(proto::mutation::PutBound {
+            carrier: Some(Put { table: Some(table(put)), row: Some(put_row(row)) }),
+            bindings: bindings.iter().map(|binding| proto::mutation::BindingRef {
+                place: Some(binding.place.clone()), subject: Some(binding.subject.to_vec()),
+                expected_unit_digest: binding.expected.map(|unit| unit.to_vec()),
+            }).collect(),
+        }),
         Mutation::Delete { table: deleted, place, id } => Kind::Delete(Delete {
             table: Some(table(deleted)), place: Some(place.clone()), id: Some(id.clone()),
         }),
@@ -963,6 +970,17 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             table: table_name_of(drop.table)?, permit: array(required(drop.permit, "a drop's permit")?, "drop permit")?,
         },
         Kind::Put(put) => Mutation::Put { table: table_name_of(put.table)?, row: put_row_of(put.row)? },
+        Kind::PutBound(bound) => {
+            let carrier = required(bound.carrier, "a bound put's carrier")?;
+            let bindings = bound.bindings.into_iter().map(|binding| Ok::<_, rtdb_value::error::Anomaly>(
+                rtdb_typed::erase::binding::BindingRef {
+                    place: required(binding.place, "a binding place")?,
+                    subject: array(required(binding.subject, "a binding subject")?, "binding subject")?,
+                    expected: binding.expected_unit_digest.map(|unit| array(unit, "expected unit digest")).transpose()?,
+                }
+            )).collect::<Result<_>>()?;
+            Mutation::PutBound { table: table_name_of(carrier.table)?, row: put_row_of(carrier.row)?, bindings }
+        }
         Kind::Delete(delete) => Mutation::Delete {
             table: table_name_of(delete.table)?,
             place: required(delete.place, "a delete's place")?,

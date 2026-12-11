@@ -122,7 +122,8 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     let raises_floor = submit.explicitly_raises_generation_floor();
     let writes_fences = submit.has_fence_writes();
     let sets_global = submit.sets_global();
-    if placed_tables.is_empty() && !erases && !witnessed && !raises_floor && !writes_fences {
+    let has_bindings = submit.binding_points().next().is_some();
+    if placed_tables.is_empty() && !erases && !witnessed && !raises_floor && !writes_fences && !has_bindings {
         return Reach::default();
     }
     let keys = snapshot.lineage_keys();
@@ -183,10 +184,17 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
                 reach.cells.insert(Cell::Home);
             }
             Mutation::RequireUnique(condition) => place_of(&mut reach.reads, &condition.table, &condition.place),
-            Mutation::Put { .. } | Mutation::Delete { .. } | Mutation::Add(_) | Mutation::Erase(_)
+            Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delete { .. } | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::Reaction(_) | Mutation::SweepExpired(_) | Mutation::Retract { .. } | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_)
             | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::Observe(_) => {}
         }
+    }
+    let binding_table = rtdb_typed::erase::binding::table();
+    let binding_class = class(&binding_table);
+    for binding in submit.binding_points() {
+        let place = place_in(keys, &binding_class, &binding.place);
+        reach.places.insert(place);
+        reach.cells.insert(cell_in(keys, &binding_table.table_ref(), place, &binding.key()));
     }
     for add in submit.all_adds() { written.insert(add.table.clone()); }
     if written.iter().any(|table| class(table).is_home()) {

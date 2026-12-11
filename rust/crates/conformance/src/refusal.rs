@@ -48,6 +48,7 @@ pub enum RefusalKind {
     FencesUnenrolled,
     IncarnationChanged,
     GlobalChanged,
+    BindingClosed,
     Reaction,
     At,
 }
@@ -81,7 +82,8 @@ impl From<&Refusal> for RefusalKind {
             Refusal::Erased { .. } => Self::Erased,
             Refusal::GenerationBelowFloor { .. } => Self::GenerationBelowFloor,
             Refusal::HistoryRegressed { .. } => Self::HistoryRegressed,
-            Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::ArmObservationsUnread(_) => Self::EvidenceUnavailable,
+            Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_)
+            | Refusal::ArmObservationsUnread(_) | Refusal::BindingUnread(_) => Self::EvidenceUnavailable,
             Refusal::ReservationDeferred { .. } => Self::ReservationDeferred,
             Refusal::CapacityExceeded(_) => Self::CapacityExceeded,
             Refusal::ExternalEscrow(_) => Self::ExternalEscrow,
@@ -96,6 +98,7 @@ impl From<&Refusal> for RefusalKind {
                 rtdb_typed::fence::FenceRefusal::FencesUnenrolled { .. } => Self::FencesUnenrolled,
             },
             Refusal::GlobalChanged => Self::GlobalChanged,
+            Refusal::BindingClosed { .. } => Self::BindingClosed,
             Refusal::IncarnationChanged => Self::IncarnationChanged,
             Refusal::At { .. } => Self::At,
         }

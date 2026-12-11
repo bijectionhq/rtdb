@@ -304,9 +304,13 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
             }
         }
         tx::Refusal::GlobalChanged => Reason::GlobalChanged(Empty {}),
+        tx::Refusal::BindingClosed { mutation } => Reason::BindingClosed(proto::refusal::BindingClosed {
+            mutation_ordinal: index(mutation),
+        }),
         tx::Refusal::IncarnationChanged => Reason::IncarnationChanged(Empty {}),
         tx::Refusal::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
-        tx::Refusal::InvalidKey | tx::Refusal::EvidenceUnavailable | tx::Refusal::BoundUnread { .. } | tx::Refusal::UniqueUnread(_) | tx::Refusal::ArmObservationsUnread(_) => {
+        tx::Refusal::InvalidKey | tx::Refusal::EvidenceUnavailable | tx::Refusal::BoundUnread { .. } | tx::Refusal::UniqueUnread(_)
+        | tx::Refusal::ArmObservationsUnread(_) | tx::Refusal::BindingUnread(_) => {
             Reason::IncompleteHistory(Empty {})
         }
         tx::Refusal::HistoryRegressed { head } => {
@@ -535,7 +539,12 @@ fn charge_named_rows(
         .chain(request.alternative.iter().flat_map(|alternative| alternative.on_false.iter()));
     let mut charged = append_bytes;
     for mutation in arms {
-        let Some(Op::Put(put)) = &mutation.op else { continue };
+        let put = match &mutation.op {
+            Some(Op::Put(put)) => Some(put),
+            Some(Op::PutBound(bound)) => bound.carrier.as_ref(),
+            _ => None,
+        };
+        let Some(put) = put else { continue };
         let Ok(table) = typed_wire::table(put.table.as_ref()) else { continue };
         let Some(row) = rows.get(&table).and_then(|rows| rows.get(put.row as usize)) else { continue };
         let row_bytes = row.image().charged_bytes();
@@ -638,7 +647,7 @@ fn generation_unit(unit: &proto::GenerationUnit) -> Result<Vec<u8>, Status> {
 }
 
 /// The put of the row at `put.row` of its table's rows, its commit terms over the row's own values.
-fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, Vec<SubmitRow>>) -> Result<tx::Mutation, Status> {
+fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, Vec<SubmitRow>>) -> Result<(TableName, tx::PutRow), Status> {
     use proto::commit_term::Term;
     use rtdb_typed::model::{EXPIRES, MAX_ROW_UNITS, VALID_FROM, VALID_TO};
 
@@ -673,7 +682,21 @@ fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, Vec<SubmitRow>>) -> Re
             }
         }
     }
-    Ok(tx::Mutation::Put { table, row: put_row })
+    Ok((table, put_row))
+}
+
+pub(super) fn lower_binding_refs(bindings: &[proto::UnitBindingRef]) -> Result<Vec<rtdb_typed::erase::binding::BindingRef>, Status> {
+    use rtdb_typed::{erase::binding::BindingRef, model::{MAX_KEY_BYTES, MAX_ROW_UNITS}};
+    let invalid = || invalid_request_status("invalid ordered unit binding");
+    if bindings.is_empty() || bindings.len() > MAX_ROW_UNITS { return Err(invalid()); }
+    bindings.iter().map(|binding| {
+        if binding.place.is_empty() || binding.place.len() > MAX_KEY_BYTES { return Err(invalid()); }
+        Ok(BindingRef {
+            place: binding.place.to_vec(),
+            subject: binding.subject.as_ref().try_into().map_err(|_| invalid())?,
+            expected: binding.expected_unit_digest.as_ref().map(|unit| unit.as_ref().try_into()).transpose().map_err(|_| invalid())?,
+        })
+    }).collect()
 }
 
 fn lower_row_deadline(edit: &proto::RowDeadlineEdit) -> Result<tx::RowDeadlineEdit, Status> {
@@ -756,7 +779,15 @@ fn lower_mutations(
                 table: typed_wire::table(drop.table.as_ref())?,
                 permit: permit(&drop.permit_digest)?,
             }),
-            Some(Op::Put(put)) => Ok(lower_put(put, rows)?),
+            Some(Op::Put(put)) => {
+                let (table, row) = lower_put(put, rows)?;
+                Ok(tx::Mutation::Put { table, row })
+            }
+            Some(Op::PutBound(bound)) => {
+                let put = bound.carrier.as_ref().ok_or_else(|| invalid_request_status("missing bound put carrier"))?;
+                let (table, row) = lower_put(put, rows)?;
+                Ok(tx::Mutation::PutBound { table, row, bindings: lower_binding_refs(&bound.bindings)? })
+            }
             Some(Op::Delete(row)) => Ok(tx::Mutation::Delete {
                 table: typed_wire::table(row.table.as_ref())?, place: row.place.to_vec(), id: row.id.to_vec(),
             }),
@@ -796,6 +827,21 @@ fn lower_mutations(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ordered_binding_wire_requires_exact_digests_and_keeps_closed_opaque() {
+        let binding = proto::UnitBindingRef {
+            place: b"singleton".as_slice().into(),
+            subject: vec![4; 32].into(),
+            expected_unit_digest: Some(vec![5; 32].into()),
+        };
+        let decoded = lower_binding_refs(std::slice::from_ref(&binding)).unwrap();
+        assert_eq!(decoded[0].subject, [4; 32]);
+        assert_eq!(decoded[0].expected, Some([5; 32]));
+        assert!(lower_binding_refs(&[proto::UnitBindingRef { subject: vec![4; 31].into(), ..binding }]).is_err());
+        assert_eq!(submit_refusal(DatabaseId([1; 16]), &tx::Refusal::BindingClosed { mutation: 2 }),
+            proto::refusal::Reason::BindingClosed(proto::refusal::BindingClosed { mutation_ordinal: Some(2) }));
+    }
 
     #[test]
     fn expect_global_lowers_definition_and_named_records_and_refuses_with_conflict() {

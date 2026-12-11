@@ -2,6 +2,20 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/typed/src/judge.rs",
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "binding nonces come from fresh deciding append entropy shared across read rounds": "(?s)self\\.0\\.get_or_init\\(rtdb_keys::random_key\\)\\.as_ref\\(\\)\\.map_err\\(Clone::clone\\)\\?;.*?Sha256::new_with_prefix\\(b\"rtdb\\.binding-append-nonce\\.v1\\\\0\"\\)\\s*\\.chain_update\\(seed\\.as_slice\\(\\)\\)\\.chain_update\\(position\\.to_be_bytes\\(\\)\\)\\.chain_update\\(key\\)",
+        "binding write authority is checked before observing the point": "if !overlay\\.view\\.visibility\\.admits_write_label\\(&binding\\.place\\) \\{\\s*return Err\\(Refusal::ProtectedRowUnreadable\\);\\s*\\}\\s*let evidence = overlay\\.view\\.view\\.unit_binding\\(binding\\)\\?;",
+        "a selected carrier attaches its resolved unit and may create its live binding in the same arm": "(?s)if let Mutation::PutBound \\{ bindings, \\.\\. \\} = op && !defer_bindings \\{.*?bind_carrier\\(&overlay, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, mutation\\)\\?;\\s*\\}\\s*emitted\\.push\\(Write::Put \\{ table: table\\.clone\\(\\), row \\}\\);",
+        "a bound put neither creates twice in its overlay nor attaches a unit the same arm closes": "(?s)evidence\\.decide\\(binding\\.intent\\(\\), issued\\.get\\(&key\\)\\.copied\\(\\)\\).*?issued\\.insert\\(key, unit\\);\\s*emitted\\.push\\(Write::Put \\{ table: table\\.clone\\(\\), row: binding\\.live_row\\(unit\\) \\}\\);.*?if closing\\.contains\\(&bytes\\) \\{ return Err\\(Refusal::BindingClosed \\{ mutation \\}\\); \\}\\s*carrier\\.units\\.insert\\(bytes\\);",
+        "the binding cell's owner is checked at the ordered predecessor before resolving a point": "(?s)let owner = placement\\.owner_at\\(Cell::At\\(cell\\), position\\.saturating_sub\\(1\\)\\)\\?\\.shard;\\s*if owner != deciding_owner\\.unwrap_or\\(ShardId::HOME\\) \\|\\| deciding_owner\\.is_none\\(\\) && placement\\.has_placed_owners\\(\\) \\{\\s*return Err\\(unsupported\\(\\)\\);\\s*\\}.*?let rows = entity_rows\\(self\\.view, def, &key\\)\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/erase/binding.rs"
       ],
       "require": {

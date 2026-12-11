@@ -17,6 +17,53 @@ crate::multi::test_support::cases::typed_submission_fixture!();
 /// The erasure unit the versions an erase reaches carry.
 const UNIT: &[u8] = b"unit/subject";
 
+#[tokio::test]
+async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
+    use rtdb_typed::erase::binding::{self, BindingRef, BoundUnit};
+    use rtdb_value::labels::{ReaderScope, Visibility, WriteLabels};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let declare = submission(&cell, &writer, 91, vec![], vec![adapter::Mutation::DefineGoverned {
+        def: binding::definition(), visibility: Visibility { column: "_place".into() },
+    }]);
+    assert!(matches!(submit(&mut writer, epoch, declare).await.adapter, Some(Evidence::Applied { .. })));
+
+    let binding = BindingRef { place: b"singleton".to_vec(), subject: [42; 32], expected: None };
+    let blind = ReaderScope::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([binding.place.clone()].into()));
+    let carrier = |id: &[u8], binding: BindingRef| {
+        let adapter::Mutation::Put { table, row } = put_value(id, b"carrier") else { unreachable!() };
+        adapter::Mutation::PutBound { table, row, bindings: vec![binding] }
+    };
+    let request = submission(&cell, &writer, 92, vec![], vec![carrier(b"first", binding.clone())]);
+    let first = writer.writes().adapter_submit(epoch, PRINCIPAL, request.clone(), blind.clone()).await.unwrap();
+    assert!(matches!(first.adapter, Some(Evidence::Applied { .. })));
+    let retry = writer.writes().adapter_submit(epoch, PRINCIPAL, request, blind.clone()).await.unwrap();
+    assert!(retry.replayed);
+    assert_eq!(retry.basis, first.basis);
+
+    let read_unit = |rows: Vec<(Vec<u8>, StructFields<Value>)>| {
+        let [(_, stored)] = rows.as_slice() else { panic!("one carrier") };
+        let Some(Value::List(units)) = stored.get("_units") else { panic!("carrier units") };
+        let [unit] = units.iter().map(|unit| match unit.as_ref() {
+            Value::Binary(bytes) => bytes.clone(),
+            _ => panic!("a binary unit"),
+        }).collect::<Vec<_>>().try_into().unwrap();
+        BoundUnit::from_bytes(&unit).unwrap()
+    };
+    let old = read_unit(stored_rows(&writer).await);
+    let erase = submission(&cell, &writer, 93, vec![], vec![erase_unit(&old.bytes())]);
+    assert!(matches!(submit(&mut writer, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let exact = BindingRef { expected: Some(old.anchor().digest().0), ..binding.clone() };
+    let stale = submission(&cell, &writer, 94, vec![], vec![carrier(b"stale", exact)]);
+    let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, stale, blind.clone()).await.unwrap();
+    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::BindingClosed { mutation: 0 })));
+    let next = submission(&cell, &writer, 95, vec![], vec![carrier(b"next", binding)]);
+    assert!(matches!(writer.writes().adapter_submit(epoch, PRINCIPAL, next, blind).await.unwrap().adapter, Some(Evidence::Applied { .. })));
+    assert_ne!(read_unit(stored_rows(&writer).await), old);
+}
+
 /// Every adapter row `database` reads at `cut` with its newest version a put, as (storage key, stored cells).
 async fn stored_rows_at(database: &WriterCore, cut: rtdb_value::coord::TimedCut) -> Vec<(Vec<u8>, StructFields<Value>)> {
     use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};

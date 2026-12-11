@@ -271,7 +271,7 @@ impl Part {
         };
         for op in self.ops() {
             match op {
-                Mutation::Put { table, row } => collect(table, &row.place, &row.id, &row.units),
+                Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => collect(table, &row.place, &row.id, &row.units),
                 Mutation::Add(add) => collect(&add.table, &add.place, &add.id, &add.units_on_create),
                 _ => {}
             }

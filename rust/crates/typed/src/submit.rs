@@ -363,6 +363,7 @@ pub enum Mutation {
     PrepareIndex { def: TableDef, lease: StageLease },
     DropTable { table: TableName, permit: [u8; 32] },
     Put { table: TableName, row: PutRow },
+    PutBound { table: TableName, row: PutRow, bindings: Vec<crate::erase::binding::BindingRef> },
     Delete { table: TableName, place: Vec<u8>, id: Vec<u8> },
     Add(BoundedAdd),
     Erase(EraseUnits),
@@ -634,7 +635,9 @@ pub fn row_addresses<'a>(
     let mut rows: BTreeSet<_> = condition_adds.iter().map(|add| (add.table.clone(), row_key(&add.place, &add.id))).collect();
     for op in ops {
         match op {
-            Mutation::Put { table, row } => { rows.insert((table.clone(), row_key(&row.place, &row.id))); }
+            Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => {
+                rows.insert((table.clone(), row_key(&row.place, &row.id)));
+            }
             Mutation::Delete { table, place, id } | Mutation::Retract { table, place, id, .. } => {
                 rows.insert((table.clone(), row_key(place, id)));
             }
@@ -660,7 +663,7 @@ pub fn new_units<'a>(
     let mut units: BTreeSet<_> = condition_adds.iter().flat_map(|add| add.units_on_create.iter().cloned()).collect();
     for op in ops {
         match op {
-            Mutation::Put { row, .. } => units.extend(row.units.iter().cloned()),
+            Mutation::Put { row, .. } | Mutation::PutBound { row, .. } => units.extend(row.units.iter().cloned()),
             Mutation::Add(add) => units.extend(add.units_on_create.iter().cloned()),
             Mutation::Erase(EraseUnits { hold: Some(hold), .. }) => {
                 units.insert(crate::erase::hold_unit(&hold.id));
@@ -677,6 +680,7 @@ pub fn validate_unit_ids<'a>(
 ) -> rtdb_value::error::Result<()> {
     let sets = ops.into_iter().filter_map(|op| match op {
         Mutation::Put { row, .. } => Some(&row.units),
+        Mutation::PutBound { row, .. } => Some(&row.units),
         Mutation::Add(add) => Some(&add.units_on_create),
         Mutation::Erase(erase) => Some(&erase.units),
         _ => None,
@@ -815,6 +819,7 @@ impl Submit {
                 Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => { tables.insert(def.table.clone()); }
                 Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. }
                 | Mutation::Retract { table, .. } => { tables.insert(table.clone()); }
+                Mutation::PutBound { table, .. } => { tables.extend([table.clone(), crate::erase::binding::table()]); }
                 Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
                 Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),
                 Mutation::Reaction(reaction::ReactionMutation::Enroll(interest)) => { tables.insert(interest.table.clone()); }
@@ -892,7 +897,7 @@ impl Submit {
             Mutation::Delete { table, place, id } | Mutation::Retract { table, place, id, .. } =>
                 Some((table.clone(), Some(row_key(place, id)))),
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
-            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_)
+            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
             | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::Observe(_) => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
@@ -902,6 +907,14 @@ impl Submit {
     /// Every row a deadline edit, an add, a put or a delete reads at the head, by storage key.
     pub fn rows(&self) -> BTreeSet<(TableName, Vec<u8>)> {
         row_addresses(self.all_ops(), self.selected_adds(Branch::Primary))
+    }
+
+    /// Binding points name potential participants. Only the selected arm reads or creates a binding.
+    pub fn binding_points(&self) -> impl Iterator<Item = &crate::erase::binding::BindingRef> {
+        self.all_ops().filter_map(|op| match op {
+            Mutation::PutBound { bindings, .. } => Some(bindings.iter()),
+            _ => None,
+        }).flatten()
     }
 
     /// A sweep page selected at `basis`. Repeating the selection at that cut keeps its retry key.
@@ -1049,6 +1062,12 @@ pub enum Refusal {
     /// The selected arm's operation `mutation` puts a row whose units include `unit`, which an erase at or before the
     /// batch's position closed, its own erases included ([`crate::erased_units`]).
     Erased { mutation: usize, unit: Vec<u8> },
+    /// An exact binding reference is closed, with no incumbent identity in the answer.
+    #[serde(skip)]
+    BindingClosed { mutation: usize },
+    /// The selected arm requires a binding read at the same predecessor.
+    #[serde(skip)]
+    BindingUnread(crate::erase::binding::BindingRef),
     /// A new wrapping generation is below this protection's inclusive floor at commit.
     GenerationBelowFloor { mutation: usize, protection: [u8; 32], generation: u64, floor: crate::generation_floor::GenerationFloor },
     #[serde(skip)]
@@ -1298,6 +1317,9 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn head(&self) -> Head;
     fn escrow_incarnation(&self) -> Option<Digest> { None }
     fn global_generation(&self, _record: &GlobalRef) -> Option<Version> { None }
+    fn unit_binding(&self, _binding: &crate::erase::binding::BindingRef) -> Result<&crate::erase::binding::BindingEvidence, Refusal> {
+        Err(Refusal::EvidenceUnavailable)
+    }
     fn generation_floor(&self, protection: &[u8; 32]) -> crate::generation_floor::GenerationFloor;
     fn label_column(&self, table: &TableName) -> Option<&str>;
     fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal>;

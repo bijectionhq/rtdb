@@ -269,6 +269,11 @@ fn checked_add(def: &TableDef, add: &BoundedAdd, mutation: usize) -> Result<(), 
     int64_column(def, &add.column, mutation)?;
     if add.min > add.max { return Err(Refusal::CounterBound { mutation }); }
     if add.expires.is_some() && !def.expires { return Err(Refusal::InvalidMutation { mutation }); }
+    if def.table == crate::erase::binding::table()
+        || add.units_on_create.iter().any(|unit| crate::erase::binding::BoundUnit::from_bytes(unit).is_some())
+    {
+        return Err(Refusal::InvalidMutation { mutation });
+    }
     if add.units_on_create.len() > crate::model::MAX_ROW_UNITS
         || add.units_on_create.iter().any(|unit| unit.is_empty() || unit.len() > crate::model::MAX_KEY_BYTES)
     {
@@ -461,6 +466,7 @@ pub fn row_deadline_receipt(
     Ok(RowDeadlineEdited { mutation_ordinal, address: edit.address.clone(), armed, minimum_arm })
 }
 
+#[derive(Clone, Copy)]
 struct BatchIdentity<'a> {
     fingerprint: &'a Digest,
     time: Timestamp,
@@ -700,7 +706,8 @@ fn stage(
 fn writes_bounds(op: &Mutation) -> bool {
     let table = match op {
         Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => &def.table,
-        Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
+        Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::PutBound { table, .. }
+        | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
         Mutation::Add(add) => &add.table,
         Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Reaction(_)
         | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } => return false,
@@ -798,14 +805,73 @@ fn judge_arm<V: Predecessor>(
     judged: &AtCommit<'_, V>, submit: &Submit, branch: Branch, initial: Vec<Write>, ops: &[Mutation],
     identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims,
 ) -> Result<BatchOutcome, Refusal> {
-    materialize(judged, submit, branch, initial, ops, identity, reclaims).map_err(|cause| {
-        if submit.alternative.is_some() { cause.at(branch.into()) } else { cause }
+    let defer_bindings = branch == Branch::Primary && submit.alternative.is_some()
+        && (submit.fit_condition().is_some() || !submit.unique_conditions().is_empty())
+        && ops.iter().any(|op| matches!(op, Mutation::PutBound { .. }));
+    let conditions = defer_bindings.then(|| initial.clone());
+    let selected = materialize(judged, submit, branch, initial, ops, identity, reclaims, defer_bindings);
+    let selected = match (conditions, selected) {
+        (Some(initial), Ok(BatchOutcome::Writes { branch: Branch::Primary, .. })) =>
+            materialize(judged, submit, branch, initial, ops, identity, reclaims, false),
+        (_, outcome) => outcome,
+    };
+    selected.map_err(|cause| match cause {
+        Refusal::BindingUnread(_) => cause,
+        _ if submit.alternative.is_some() => cause.at(branch.into()),
+        _ => cause,
     })
+}
+
+fn bind_carrier(
+    overlay: &Overlay<'_, impl Predecessor>,
+    bindings: &[crate::erase::binding::BindingRef],
+    issued: &mut BTreeMap<Vec<u8>, crate::erase::binding::BoundUnit>,
+    closing: &BTreeSet<Vec<u8>>,
+    carrier: &mut Row,
+    emitted: &mut Vec<Write>,
+    mutation: usize,
+) -> Result<(), Refusal> {
+    use crate::erase::binding::{self, BindingDecision, BindingRefusal};
+    let invalid = || Refusal::InvalidMutation { mutation };
+    if bindings.is_empty() || bindings.len() > crate::model::MAX_ROW_UNITS { return Err(invalid()); }
+    let table = binding::table();
+    if overlay.view.definition(&table)?.is_none_or(|defined| defined.def != binding::definition())
+        || overlay.label_column(&table) != Some(crate::model::PLACE)
+    {
+        return Err(invalid());
+    }
+    for binding in bindings {
+        if binding.place.is_empty() || binding.place.len() > crate::model::MAX_KEY_BYTES {
+            return Err(invalid());
+        }
+        if !overlay.view.visibility.admits_write_label(&binding.place) {
+            return Err(Refusal::ProtectedRowUnreadable);
+        }
+        let evidence = overlay.view.view.unit_binding(binding)?;
+        let key = binding.key();
+        let decision = evidence.decide(binding.intent(), issued.get(&key).copied()).map_err(|refusal| match refusal {
+            BindingRefusal::Closed => Refusal::BindingClosed { mutation },
+            BindingRefusal::WrongCell => Refusal::EvidenceUnavailable,
+        })?;
+        let unit = match decision {
+            BindingDecision::Existing(unit) => unit,
+            BindingDecision::Create(unit) => {
+                issued.insert(key, unit);
+                emitted.push(Write::Put { table: table.clone(), row: binding.live_row(unit) });
+                unit
+            }
+        };
+        let bytes = unit.bytes();
+        if closing.contains(&bytes) { return Err(Refusal::BindingClosed { mutation }); }
+        carrier.units.insert(bytes);
+    }
+    if !crate::model::admitted_row_units(&carrier.units) { return Err(invalid()); }
+    Ok(())
 }
 
 fn materialize<'v, V: Predecessor>(
     judged: &'v AtCommit<'v, V>, submit: &Submit, branch: Branch, initial: Vec<Write>, ops: &[Mutation],
-    identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims,
+    identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims, defer_bindings: bool,
 ) -> Result<BatchOutcome, Refusal> {
     let condition = submit.selected_adds(branch);
     let view = judged.view;
@@ -850,6 +916,7 @@ fn materialize<'v, V: Predecessor>(
     let mut adds = Vec::new();
     let mut row_deadlines = Vec::new();
     let mut erasures = Vec::new();
+    let mut issued_bindings = BTreeMap::new();
     for (mutation, op) in ops.iter().enumerate() {
         if let Some(work) = judged.work { work.mutation_checked(); }
         let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
@@ -869,6 +936,10 @@ fn materialize<'v, V: Predecessor>(
                 };
                 let invalid = || Refusal::InvalidMutation { mutation };
                 let incompatible = || Refusal::IncompatibleDefinition { mutation, table: def.table.clone() };
+                if def.table == crate::erase::binding::table() && (def != &crate::erase::binding::definition()
+                    || visibility.as_ref().is_none_or(|visibility| visibility.column != crate::model::PLACE)
+                    || matches!(op, Mutation::PrepareIndex { .. } | Mutation::DefineWithCoverage { .. }))
+                { return Err(invalid()); }
                 let label = visibility.as_ref().map(|visibility| visibility.column.as_str())
                     .or_else(|| overlay.label_column(&def.table));
                 if let Some(column) = label && column != crate::model::PLACE
@@ -929,16 +1000,25 @@ fn materialize<'v, V: Predecessor>(
             }
             Mutation::DropTable { table, .. } => {
                 overlay.defined(table)?;
-                if *table == legal_hold_definition().table { return Err(Refusal::InvalidMutation { mutation }); }
+                if *table == legal_hold_definition().table || *table == crate::erase::binding::table() { return Err(Refusal::InvalidMutation { mutation }); }
                 emitted.push(Write::Drop(table.clone()));
             }
-            Mutation::Put { table, row } => {
+            Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => {
                 let def = overlay.defined(table)?;
                 let row = identity.row(&def, row, mutation)?;
                 if !row.live_at(identity.time.0) { return Err(Refusal::Expired { mutation }); }
+                let mut row = row;
+                if *table == crate::erase::binding::table() || row.units.iter().any(|unit| crate::erase::binding::BoundUnit::from_bytes(unit).is_some()) {
+                    return Err(Refusal::InvalidMutation { mutation });
+                }
+                if let Mutation::PutBound { bindings, .. } = op && !defer_bindings {
+                    if table.is_legal_hold() { return Err(Refusal::InvalidMutation { mutation }); }
+                    bind_carrier(&overlay, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, mutation)?;
+                }
                 emitted.push(Write::Put { table: table.clone(), row });
             }
             Mutation::Delete { table, place, id } => {
+                if *table == crate::erase::binding::table() { return Err(Refusal::InvalidMutation { mutation }); }
                 let def = overlay.defined(table)?;
                 let key = row_key(place, id);
                 if overlay.row(table, &key)?.is_some() {
@@ -947,6 +1027,7 @@ fn materialize<'v, V: Predecessor>(
                 }
             }
             Mutation::Retract { table, place, id, from, to } => {
+                if *table == crate::erase::binding::table() { return Err(Refusal::InvalidMutation { mutation }); }
                 let def = overlay.defined(table)?;
                 let invalid = || Refusal::InvalidMutation { mutation };
                 if !def.valid_time || place.is_empty() || id.is_empty()
@@ -1000,7 +1081,7 @@ fn materialize<'v, V: Predecessor>(
                 // slice; every other version of their rows stays as it was, history included.
                 let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
                 for source in view.unit_versions()?.iter().filter(|version| !version.row.units.is_disjoint(&erase.units)) {
-                    if let Some(hold) = &erase.hold && !source.table.is_legal_hold() {
+                    if let Some(hold) = &erase.hold && !source.table.is_legal_hold() && source.table != crate::erase::binding::table() {
                         judged.require_visible(&source.table, &source.row)?;
                         let copy = held_copy(hold, source, &closing, None);
                         emitted.push(Write::Put { table: legal_hold_definition().table, row: copy });
@@ -1012,6 +1093,7 @@ fn materialize<'v, V: Predecessor>(
                 if let Some(hold) = &erase.hold {
                     for version in view.family_hold_versions(&erase.units) {
                         let source = &version.source;
+                        if source.table == crate::erase::binding::table() { continue; }
                         judged.require_label(version.label_column.as_deref(), &source.row)?;
                         let copy = held_copy(hold, source, &closing, Some(version.database));
                         emitted.push(Write::Put { table: legal_hold_definition().table, row: copy });
@@ -1019,7 +1101,9 @@ fn materialize<'v, V: Predecessor>(
                 }
                 for ((table, key), (versions, units)) in rows {
                     let current = overlay.stored(&table, &key)?;
-                    if let Some(row) = &current { judged.require_visible(&table, row)?; }
+                    if table != crate::erase::binding::table() && let Some(row) = &current {
+                        judged.require_visible(&table, row)?;
+                    }
                     let ends_visible = current.as_ref().is_some_and(|row| !row.units.is_disjoint(&erase.units));
                     emitted.push(Write::Erase {
                         table, key, permit: erase.permit, units, versions: versions.into_iter().collect(), ends_visible,
@@ -1402,6 +1486,7 @@ impl SubmitJudge {
             | Mutation::PrepareIndex { .. }
             | Mutation::DropTable { .. }
             | Mutation::Put { .. }
+            | Mutation::PutBound { .. }
             | Mutation::Delete { .. }
             | Mutation::Add(_)
             | Mutation::Erase(_)

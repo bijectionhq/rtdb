@@ -50,6 +50,7 @@
     "typed.live-min-witness",
     "typed.live-section-repair",
     "typed.on-expire-fold",
+    "typed.ordered-unit-bindings",
     "typed.pending-dues-scope",
     "typed.place-census",
     "typed.place-census-held-ranges",

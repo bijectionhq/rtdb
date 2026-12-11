@@ -31,7 +31,18 @@ An operation that requires retired erase evidence receives the retryable `EraseR
 ## Ordered unit bindings
 
 The shared binding judgement takes positive liveness from the exact binding cell at the append's predecessor.
-A live incumbent is reused, and a vacancy can create a unit using the binding owner's nonce.
+A live incumbent is reused, and a vacancy can create a unit using fresh entropy from the deciding append.
 A reference to a particular incarnation requires a matching live incumbent, even after closure evidence retires.
 Store-minted units carry the binding's R97 cell and use an incarnation domain distinct from wrapping generation units.
 The create verdict requires a create-only live binding in the same decision as the carrier attachment.
+`typed.ordered-unit-bindings` advertises `Mutation.put_bound`.
+The database declares `sys.unit_bindings` with a binary `unit` column, an ordered `by_unit` index, key-place placement and `_place` visibility before its first bound put.
+Only the selected arm can read or create this point internally, under the write grant for its binding label.
+The carrier receives the resolved bytes in its ordinary unit set alongside its exact wrapping generations.
+The live binding row carries its own unit, so the existing R97 anchor registration and erase paths include it.
+An exact refusal reports the mutation ordinal without the incumbent's unit or the point's contents.
+An in-flight R97 freeze gives resolve-or-create a retryable erase-in-progress result and refuses an exact reference as closed.
+Once the erase commits and masks the binding, resolving the subject can mint a fresh incarnation and the old exact reference still refuses.
+The canonical request names the binding premises and the applied batch records the chosen carrier attachments.
+The binding row's owner uses its cell at the deciding cut, including inside a split place.
+A cross-owner append requires the binding owner's authenticated premise and a shared Xact covering the carrier and any binding creation.

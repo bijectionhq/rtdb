@@ -234,6 +234,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
             mutation: ordinal(reason.mutation_index)?,
             unit: reason.unit.to_vec(),
         },
+        Reason::BindingClosed(reason) => Refusal::BindingClosed { mutation: ordinal(reason.mutation_ordinal)? },
         Reason::LogRegressed(reason) => {
             let head = reason.head.ok_or("regression lacks head")?;
             Refusal::HistoryRegressed {

@@ -64,6 +64,10 @@ pub(crate) fn mutations(mutations: &[proto::Mutation], budget: &mut AppendBudget
                 permit(&drop.permit_digest)?;
             }
             Some(Op::Put(put)) => table(put.table.as_ref())?,
+            Some(Op::PutBound(bound)) => {
+                table(bound.carrier.as_ref().and_then(|put| put.table.as_ref()))?;
+                super::super::native::lower_binding_refs(&bound.bindings)?;
+            }
             Some(Op::Delete(row)) => table(row.table.as_ref())?,
             Some(Op::Retract(retract)) => table(retract.row.as_ref().and_then(|row| row.table.as_ref()))?,
             Some(Op::Add(add)) => bounded_add(add)?,

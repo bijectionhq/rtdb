@@ -39,7 +39,14 @@ pub enum ReaderScope {
 #[derive(Clone, Debug)]
 pub struct DecisionVisibility {
     rows: ReaderScope,
+    writes: WriteLabels,
     reader_scope_token: Option<ReaderScopeToken>,
+}
+
+#[derive(Clone, Debug)]
+pub enum WriteLabels {
+    All,
+    Only(BTreeSet<Vec<u8>>),
 }
 
 /// A commit's opaque scope, compared with a bound's declared set of cleared scopes.
@@ -72,7 +79,12 @@ impl ReaderScope {
     }
 
     pub fn for_decision(self) -> DecisionVisibility {
-        DecisionVisibility { rows: self, reader_scope_token: None }
+        let writes = match &self {
+            Self::Unrestricted => WriteLabels::All,
+            Self::Scoped { labels } => WriteLabels::Only(labels.write.clone()),
+            Self::PublicOnly => WriteLabels::Only(BTreeSet::new()),
+        };
+        DecisionVisibility { rows: self, writes, reader_scope_token: None }
     }
 
     /// The effective read scope, including the distinction between public and
@@ -158,6 +170,18 @@ impl DecisionVisibility {
 
     pub fn read_scope(&self) -> &ReaderScope { &self.rows }
 
+    pub fn with_write_labels(mut self, admitted: WriteLabels) -> Self {
+        self.writes = admitted;
+        self
+    }
+
+    pub fn admits_write_label(&self, label: &[u8]) -> bool {
+        match &self.writes {
+            WriteLabels::All => true,
+            WriteLabels::Only(labels) => labels.contains(label),
+        }
+    }
+
     pub const fn reader_scope_token(&self) -> Option<ReaderScopeToken> { self.reader_scope_token }
 
     /// Carries a token already admitted by the caller's authority boundary.
@@ -213,6 +237,16 @@ impl RowAccess<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn write_labels_do_not_grant_protected_reads() {
+        let label = b"singleton";
+        let decision = ReaderScope::PublicOnly.for_decision()
+            .with_write_labels(WriteLabels::Only([label.to_vec()].into()));
+        assert!(decision.admits_write_label(label));
+        assert!(!decision.admits_write_label(b"another"));
+        assert!(decision.require(true, Some(label)).is_err());
+    }
 
     #[test]
     fn main_read_namespace_preserves_sorted_read_labels_and_ignores_write_labels() {

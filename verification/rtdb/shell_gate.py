@@ -6082,6 +6082,31 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
+    def test_selected_binding_is_atomic_at_its_owner(self):
+        for law, original, mutant in (
+            ("binding nonces come from fresh deciding append entropy shared across read rounds",
+             "self.0.get_or_init(rtdb_keys::random_key)", "self.0.get_or_init(|| Ok(rtdb_keys::DataKey::new([0; 32])))"),
+            ("binding write authority is checked before observing the point",
+             "if !overlay.view.visibility.admits_write_label(&binding.place) {", "if false {"),
+            ("a selected carrier attaches its resolved unit and may create its live binding in the same arm",
+             "if let Mutation::PutBound { bindings, .. } = op && !defer_bindings {",
+             "if let Mutation::PutBound { bindings, .. } = op {"),
+            ("a selected carrier attaches its resolved unit and may create its live binding in the same arm",
+             "bind_carrier(&overlay, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, mutation)?;",
+             "let _ = bindings;"),
+            ("a bound put neither creates twice in its overlay nor attaches a unit the same arm closes",
+             "evidence.decide(binding.intent(), issued.get(&key).copied())",
+             "evidence.decide(binding.intent(), None)"),
+            ("a bound put neither creates twice in its overlay nor attaches a unit the same arm closes",
+             "issued.insert(key, unit);", "let _ = key;"),
+            ("a bound put neither creates twice in its overlay nor attaches a unit the same arm closes",
+             "if closing.contains(&bytes) { return Err(Refusal::BindingClosed { mutation }); }", ""),
+            ("the binding cell's owner is checked at the ordered predecessor before resolving a point",
+             "placement.owner_at(Cell::At(cell), position.saturating_sub(1))?.shard",
+             "placement.owner_at(Cell::At(cell).place().anchor_cell(), position)?.shard"),
+        ):
+            self.check_rejected_replacements("erased-units", law, original, (mutant,))
+
     def test_r97_unit_anchor_and_admission(self):
         self.check_rejected_replacements(
             "erased-units",
@@ -13703,7 +13728,7 @@ class ShellTests(unittest.TestCase):
     def test_publication_replay_binds_the_manifest_and_fence_premises(self):
         condition = (
             "|| ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty()\n"
-            "            || submit.names_external_escrow().is_some())\n"
+            "            || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some())\n"
             "            && crate::adapter::submission_fingerprint(submit, manifest, adapter.publication_intent)\n"
             "                .map(|digest| crate::adapter::bind_fence_fingerprint(digest, &adapter.fences))\n"
             "                .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))"
@@ -13714,6 +13739,7 @@ class ShellTests(unittest.TestCase):
                 "",
                 condition.replace("manifest.is_some() || ", ""),
                 condition.replace("submit, manifest,", "submit, None,"),
+                condition.replace(" || submit.binding_points().next().is_some()", ""),
                 condition.replace(".map(|digest| crate::adapter::bind_fence_fingerprint(digest, &adapter.fences))", ""),
             ),
         )
@@ -14060,6 +14086,9 @@ class ShellTests(unittest.TestCase):
              "let cell = crate::typed::placer::cell_in(keys, &table, place, &key);", "let cell = place.anchor_cell();"),
             ("Stage registers newly carried units in both arms and condition creates",
              "self.primary.iter().chain(&self.on_false)", "self.primary.iter()"),
+            ("Stage registers newly carried units in both arms and condition creates",
+             "Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => collect",
+             "Mutation::Put { table, row } => collect"),
             ("Stage registers newly carried units in both arms and condition creates",
              "        for add in self.condition_adds() {\n            collect(&add.table, &add.place, &add.id, &add.units_on_create);\n        }\n", ""),
             ("Stage registers newly carried units in both arms and condition creates",
@@ -21134,7 +21163,7 @@ class ShellTests(unittest.TestCase):
             (appended, "            time.0,\n        ) {\n            return Ok(Resolution::Append(PreparedBatch {",
              "            time.0,\n        ) {\n            return Err(Refusal::OutsideWindow(side.into()));\n            #[allow(unreachable_code)]\n            return Ok(Resolution::Append(PreparedBatch {"),
             ("a selected arm attributes its materialization refusal",
-             "if submit.alternative.is_some() { cause.at(branch.into()) } else { cause }", "cause"),
+             "_ if submit.alternative.is_some() => cause.at(branch.into()),", "_ if submit.alternative.is_some() => cause,"),
             (recorded, "position), system_time: batch.time() };", "position), system_time: now };"),
             (recorded, "let effects = reclaim_effects(batch.reclaimed_bounds(), cut)?;",
              "let effects = Vec::new();"),

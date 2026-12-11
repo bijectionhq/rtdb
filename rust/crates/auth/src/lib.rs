@@ -1151,8 +1151,14 @@ impl Principal {
     pub fn decision_visibility(
         &self, database: &str, asserted: Option<rtdb_value::labels::ReaderScopeToken>,
     ) -> rtdb_value::labels::DecisionVisibility {
+        use rtdb_value::labels::WriteLabels;
         let rights = self.capability().map_or_else(|| self.rights_on(database), AdmittedCapability::rights);
-        self.reader_scope(database).for_decision().with_reader_scope_token(
+        let writes = match (rights.contains(Right::Write), self.labels_on(database)) {
+            (true, LabelCoverage::All) => WriteLabels::All,
+            (true, LabelCoverage::Only(labels)) => WriteLabels::Only(labels.write.clone()),
+            (false, _) => WriteLabels::Only(Default::default()),
+        };
+        self.reader_scope(database).for_decision().with_write_labels(writes).with_reader_scope_token(
             asserted.filter(|_| rights.contains(Right::AssertReaderScope)),
         )
     }

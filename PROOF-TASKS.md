@@ -3660,3 +3660,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: The verifier exposes only committed Mark header time after opening the Exact seal and rejects a timed Mark below any owner's committed time before raising client state. Equality is permitted by V11. Untimed Marks yield no judge time.
 - maps-to: R87 §2.13.1 R96-E (m-v), R79 §3.3, SHARD-v2 §6 V11.
 - mutation-controls: skip the owner-time check, reject a valid tied time, refuse every timed Control Mark.
+
+## Ordered erasure unit bindings
+
+- Status: todo.
+- Obligation: a write-only principal can attach a unit without acquiring read authority at the binding point.
+- Obligation: a selected binding creation and its carrier linearize at one owner cut, concurrent first uses converge on one live binding, and a retained retry cannot mint again.
+- Obligation: an exact reference to an erased incarnation still refuses after retirement, and later use of the subject has a fresh unit with the same R97 routing cell and a different closure digest.
+- Obligation: SHARD must authenticate the binding owner's tenure and ordered premise before including both the binding and the carrier in one Xact.
+- Mutation controls: `verification/rtdb/shell_gate.py::test_owner_binding_refuses_closed_and_reuses_live_incarnation` and `test_selected_binding_is_atomic_at_its_owner`.

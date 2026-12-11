@@ -3,6 +3,76 @@
 use rtdb_value::{hash::Digest, unit_digest::{UnitAnchorKey, UnitDigest}};
 use sha2::{Digest as _, Sha256};
 
+use crate::model::{ColumnDef, ColumnType, IndexDef, IndexKind, PlaceBy, Row, TableDef, TableName, ValidTime, Value};
+
+/// A point in the placed live-unit relation, optionally requiring an issued incarnation.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize)]
+pub struct BindingRef {
+    pub place: Vec<u8>,
+    pub subject: Digest,
+    pub expected: Option<Digest>,
+}
+
+impl BindingRef {
+    pub fn key(&self) -> Vec<u8> { rtdb_value::place::row_key(&self.place, &self.subject) }
+
+    pub fn intent(&self) -> BindingIntent {
+        self.expected.map_or(BindingIntent::ResolveOrCreate, |digest| BindingIntent::Existing(UnitDigest(digest)))
+    }
+
+    pub fn live_row(&self, unit: BoundUnit) -> Row {
+        let unit = unit.bytes();
+        Row {
+            id: self.subject.to_vec(),
+            place: self.place.clone(),
+            units: [unit.clone()].into(),
+            valid: ValidTime::ALWAYS,
+            expires: None,
+            columns: [(UNIT.to_owned(), Value::Binary(unit))].into(),
+        }
+    }
+}
+
+pub const UNIT: &str = "unit";
+
+pub fn table() -> TableName {
+    TableName::new("sys", "unit_bindings").expect("the binding table has a fixed name")
+}
+
+/// Declared once with visibility governed by `_place`.
+pub fn definition() -> TableDef {
+    TableDef {
+        table: table(),
+        columns: vec![ColumnDef { name: UNIT.into(), ty: ColumnType::Binary, nullable: false, backfill: None }],
+        indexes: vec![IndexDef { name: "by_unit".into(), kind: IndexKind::Ordered { columns: vec![UNIT.into()] } }],
+        valid_time: false,
+        expires: false,
+        place_by: Some(PlaceBy::place()),
+    }
+}
+
+/// The ordered owner's observation, with minting entropy only for a vacancy.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BindingEvidence {
+    Vacant { point: BindingPoint, nonce: [u8; 16] },
+    Live { point: BindingPoint, unit: BoundUnit },
+    Closed,
+}
+
+impl BindingEvidence {
+    pub fn decide(self, intent: BindingIntent, issued: Option<BoundUnit>) -> Result<BindingDecision, BindingRefusal> {
+        match self {
+            Self::Vacant { point, nonce } => {
+                let state = issued.map_or(BindingState::Vacant, BindingState::Live);
+                point.decide(intent, state, || nonce)
+            }
+            Self::Live { point, unit } =>
+                point.decide(intent, BindingState::Live(unit), || unreachable!("a live binding does not mint")),
+            Self::Closed => Err(BindingRefusal::Closed),
+        }
+    }
+}
+
 /// One storage address in an owner's binding index.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct BindingPoint {
@@ -75,7 +145,7 @@ pub enum BindingDecision {
 }
 
 impl BindingPoint {
-    /// The nonce belongs to the owner decision and does not occur in the request.
+    /// The nonce belongs to the deciding append and does not occur in the request.
     pub fn decide(self, intent: BindingIntent, state: BindingState, nonce: impl FnOnce() -> [u8; 16])
         -> Result<BindingDecision, BindingRefusal>
     {

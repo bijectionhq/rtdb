@@ -221,6 +221,7 @@ struct ViewPredecessor<'view, 'reads> {
     definitions: BTreeMap<TableName, Defined>,
     label_columns: BTreeMap<TableName, String>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
+    bindings: BTreeMap<Vec<u8>, rtdb_typed::erase::binding::BindingEvidence>,
     expiry_versions: BTreeMap<(TableName, Vec<u8>), rtdb_index::projection::VersionId>,
     unique_counts: BTreeMap<UniqueRead, u64>,
     sought: BTreeMap<Predicate, Vec<typed::Row>>,
@@ -270,6 +271,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             family_erasures: view.head.snapshot().lineage_erasures().clone(),
             head, key, publication_manifest: request.publication_manifest, receipt,
             definitions: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
+            bindings: BTreeMap::new(),
             unique_counts: BTreeMap::new(), sought: BTreeMap::new(),
             changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
             coverage: BTreeMap::new(), deadlines: BTreeMap::new(),
@@ -440,6 +442,80 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
 
     fn now(&self) -> i64 { self.head.time.map_or(i64::MIN, |time| time.0) }
 
+    fn read_unit_binding(
+        &mut self, binding: &rtdb_typed::erase::binding::BindingRef,
+        locator: &crate::typed::placer::Locator, position: u64, time: Timestamp,
+        deciding_owner: Option<rtdb_format::log_record::shard::ShardId>,
+        nonces: &super::BindingNonces,
+    ) -> Result<()> {
+        use rtdb_format::log_record::shard::ShardId;
+        use rtdb_typed::erase::binding::{self, BindingDecision, BindingEvidence, BindingIntent, BindingPoint, BindingState, BoundUnit};
+        use rtdb_value::{cell::Cell, error::{Kind, UnsupportedKind}};
+
+        let table = binding::table();
+        let table_ref = table.table_ref();
+        let key = binding.key();
+        let Cell::At(cell) = locator.cell(&table_ref, &key) else { return Err(invalid_record()); };
+        let placement = self.view.meta().shard_placement();
+        let unsupported = || Anomaly::from_code(Kind::Unsupported(UnsupportedKind::Unsupported).code(),
+            "The binding cell needs its owner's ordered binding decision");
+        let owner = placement.owner_at(Cell::At(cell), position.saturating_sub(1))?.shard;
+        if owner != deciding_owner.unwrap_or(ShardId::HOME) || deciding_owner.is_none() && placement.has_placed_owners() {
+            return Err(unsupported());
+        }
+
+        let def = self.definitions.get(&table).ok_or_else(invalid_record)?;
+        let rows = entity_rows(self.view, def, &key)?;
+        let point = BindingPoint { cell, subject: binding.subject };
+        let mut active = rows.iter().filter(|row| row.valid.contains(time.0));
+        let (unit, nonce) = match (active.next(), active.next()) {
+            (None, None) => {
+                if binding.expected.is_some() {
+                    self.bindings.insert(key, BindingEvidence::Closed);
+                    return Ok(());
+                }
+                let nonce = nonces.at(position, &key)?;
+                let Ok(BindingDecision::Create(unit)) = point.decide(BindingIntent::ResolveOrCreate, BindingState::Vacant, || nonce)
+                    else { return Err(invalid_record()); };
+                (unit, Some(nonce))
+            }
+            (Some(row), None) => {
+                let Some(typed::Value::Binary(bytes)) = row.columns.get(binding::UNIT) else { return Err(invalid_record()); };
+                let unit = BoundUnit::from_bytes(bytes).filter(|unit| unit.anchor().cell_number() == cell)
+                    .ok_or_else(invalid_record)?;
+                if row.units.len() != 1 || !row.units.contains(bytes) { return Err(invalid_record()); }
+                (unit, None)
+            }
+            _ => return Err(invalid_record()),
+        };
+        if binding.expected.is_some_and(|digest| unit.anchor().digest().0 != digest) {
+            self.bindings.insert(key, BindingEvidence::Closed);
+            return Ok(());
+        }
+        let bytes = unit.bytes();
+        let mut closed = erased_unit(self.view, &bytes)?;
+        if placement.registers_units() {
+            let anchor = self.view.reads.anchor(&unit.anchor())?;
+            closed |= anchor.is_some_and(|anchor| anchor.closed.is_some());
+            if anchor.is_some_and(|anchor| anchor.erasing.is_some()) {
+                if !closed && binding.expected.is_none() {
+                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,
+                        "The binding's incarnation is being erased"));
+                }
+                closed = true;
+            }
+        }
+        let evidence = match (nonce, closed) {
+            (_, true) => BindingEvidence::Closed,
+            (Some(nonce), false) => BindingEvidence::Vacant { point, nonce },
+            (None, false) => BindingEvidence::Live { point, unit },
+        };
+        self.erased.insert(bytes, closed);
+        self.rows.insert((table, key.clone()), rows);
+        self.bindings.insert(key, evidence);
+        Ok(())
+    }
+
     /// Reads the bound rows the judge asked for ([`Refusal::BoundUnread`]) at the same view, every one in this round, so the next
     /// judgement runs over them. `false` where it read nothing new: a row that lies at another shard and that this view cannot reach.
     fn read_bound_rows(&mut self, view: &View<'_>, keys: Vec<(TableName, Vec<u8>)>, folding: bool) -> Result<bool> {
@@ -549,6 +625,12 @@ impl super::TransactState {
 
 impl Predecessor for ViewPredecessor<'_, '_> {
     fn arm_observations_loaded(&self, branch: adapter::Branch) -> bool { self.observed_arm == Some(branch) }
+
+    fn unit_binding(&self, binding: &rtdb_typed::erase::binding::BindingRef)
+        -> std::result::Result<&rtdb_typed::erase::binding::BindingEvidence, Refusal>
+    {
+        self.bindings.get(&binding.key()).ok_or_else(|| Refusal::BindingUnread(binding.clone()))
+    }
 
     fn global_generation(&self, record: &rtdb_typed::submit::GlobalRef) -> Option<Version> {
         use rtdb_typed::submit::GlobalRef;
@@ -832,6 +914,15 @@ fn entity_rows(view: &View<'_>, defined: &Defined, id: &[u8]) -> Result<Vec<type
     let table = defined.def.table.table_ref();
     let iid = view.reads.entity_iid(&table, &entity_id(id))?;
     cells::visible_rows(defined, id, unmasked(view, &table, view.reads.point(&table, iid)?).iter())
+}
+
+pub(super) fn require_vacant_unit_binding(view: &View<'_>, id: &EntityId, time: Timestamp) -> Result<()> {
+    let EntityId::Binary(key) = id else { return Err(invalid_record()); };
+    let def = Defined::fresh(rtdb_typed::erase::binding::definition());
+    if entity_rows(view, &def, key)?.iter().any(|row| row.valid.contains(time.0)) {
+        return Err(Anomaly::from_code(crate::errors::ALREADY_PRESENT, "The binding point already has a live incarnation"));
+    }
+    Ok(())
 }
 
 fn expired_put(key: &[u8], event: &StoredEvent, at: Timestamp) -> Result<Option<ExpiredEvent>> {
@@ -1373,6 +1464,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     let assigned = assign(head(view).time.map(|time| time.0)).ok();
     let mut predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, assigned, typed_places, answer_replays)?;
     predecessor.global_through = Version(position.saturating_sub(1));
+    let binding_locator = crate::typed::placer::Locator::new(view.head, typed_places);
     let fingerprint = |submit: &adapter::Submit| crate::adapter::submission_fingerprint(submit, adapter.publication_manifest, adapter.publication_intent)
         .map(|digest| crate::adapter::bind_fence_fingerprint(digest, &adapter.fences));
     // A batch whose bounds need rows the judge has not read re-plans at the same view (SHARD-v2 R59): the block, then the parent,
@@ -1387,6 +1479,9 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
                 predecessor.read_guards(adapter, submit.arm_observations(branch), assigned, answer_replays, BTreeSet::new())?;
                 predecessor.observed_arm = Some(branch);
             }
+            Err(Refusal::BindingUnread(binding)) =>
+                predecessor.read_unit_binding(&binding, &binding_locator, position, assigned.ok_or_else(invalid_record)?,
+                    single_shard, &adapter.binding_nonces)?,
             Err(Refusal::BoundUnread { keys }) => {
                 if !predecessor.read_bound_rows(view, keys, folding)? {
                     return Err(Anomaly::from_code(crate::errors::BOUND_ELSEWHERE, "A spend of an escrowed bound needs a row another shard holds"));
@@ -1796,7 +1891,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut, meta: &rtdb_fold_pe
         || frame.publication_manifest() != manifest
         || tx.metadata.staging().is_some_and(|edit| manifest.is_none() || edit.next.charged_bytes() >= edit.predecessor.charged_bytes())
         || ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty()
-            || submit.names_external_escrow().is_some())
+            || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some())
             && crate::adapter::submission_fingerprint(submit, manifest, adapter.publication_intent)
                 .map(|digest| crate::adapter::bind_fence_fingerprint(digest, &adapter.fences))
                 .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))
@@ -1856,6 +1951,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut, meta: &rtdb_fold_pe
                 adapter::Branch::Primary => submit.ops.as_slice(),
                 adapter::Branch::Alternative => &submit.alternative.as_ref().ok_or_else(invalid_record)?.on_false,
             };
+            check_binding_writes(ops, writes, &tx.effects)?;
             let operations = super::fences::selected_fence_operations(ops);
             match (tx.metadata.fence_edits(), frame.fences()) {
                 (Some(edits), Some(states)) if !operations.is_empty()
@@ -2082,6 +2178,59 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut, meta: &rtdb_fold_pe
             }
         }
 
+    }
+    Ok(())
+}
+
+fn check_binding_writes(ops: &[adapter::Mutation], writes: &[adapter::Write], effects: &[Effect]) -> Result<()> {
+    use rtdb_typed::erase::binding::{self, BoundUnit};
+    let table = binding::table();
+    let mut created = BTreeMap::new();
+    for write in writes {
+        let adapter::Write::Put { table: target, row } = write else { continue; };
+        if *target != table { continue; }
+        let Some(typed::Value::Binary(bytes)) = row.columns.get(binding::UNIT) else { return Err(invalid_record()); };
+        let unit = BoundUnit::from_bytes(bytes).ok_or_else(invalid_record)?;
+        let key = row.key();
+        let named = ops.iter().any(|op| match op {
+            adapter::Mutation::PutBound { bindings, .. } =>
+                bindings.iter().any(|binding| binding.expected.is_none() && binding.key() == key),
+            _ => false,
+        });
+        if !named || created.insert(key.clone(), unit).is_some() || row.units.len() != 1 || !row.units.contains(bytes) {
+            return Err(invalid_record());
+        }
+        let stored = effects.iter().find_map(|effect| match effect {
+            Effect::Put { table: target, cells, .. } if *target == table.table_ref()
+                && matches!(cells.get("_id"), Some(Value::Binary(id)) if *id == key) => Some(cells),
+            _ => None,
+        }).ok_or_else(invalid_record)?;
+        if !matches!(stored.get(binding::UNIT), Some(Value::Binary(value)) if *value == unit.bytes())
+            || erased_units::row_units(stored.get(typed::UNITS)) != vec![unit.bytes()]
+        {
+            return Err(invalid_record());
+        }
+    }
+    for op in ops {
+        let adapter::Mutation::PutBound { table, row, bindings } = op else { continue; };
+        let key = rtdb_value::place::row_key(&row.place, &row.id);
+        let has_attachment = writes.iter().any(|write| match write {
+            adapter::Write::Put { table: target, row: applied } if target == table && applied.key() == key => {
+                let units: Vec<_> = applied.units.iter().filter_map(|bytes| BoundUnit::from_bytes(bytes)).collect();
+                let effect_has_units = effects.iter().any(|effect| match effect {
+                    Effect::Put { table: target, cells, .. } if *target == table.table_ref()
+                        && matches!(cells.get("_id"), Some(Value::Binary(id)) if *id == key) =>
+                            erased_units::row_units(cells.get(typed::UNITS)).into_iter().eq(applied.units.iter().cloned()),
+                    _ => false,
+                });
+                effect_has_units && !units.is_empty() && bindings.iter().all(|binding| {
+                    let expected = binding.expected.or_else(|| created.get(&binding.key()).map(|unit| unit.anchor().digest().0));
+                    expected.is_none_or(|expected| units.iter().any(|unit| unit.anchor().digest().0 == expected))
+                })
+            }
+            _ => false,
+        });
+        if !has_attachment { return Err(invalid_record()); }
     }
     Ok(())
 }

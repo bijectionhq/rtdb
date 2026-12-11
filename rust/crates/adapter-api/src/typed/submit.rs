@@ -211,7 +211,7 @@ fn mutations_to_wire<'a>(
                 table: Some(table_to_wire(table)),
                 permit_digest: Bytes::copy_from_slice(permit),
             }),
-            Mutation::Put { table, row } => {
+            Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => {
                 let rows = puts.entry(table).or_default();
                 let ordinal = u32::try_from(rows.len()).map_err(|_| invalid("a submit has too many puts in one table"))?;
                 let generation_units: Vec<_> = row.units.iter().filter_map(|unit| GenerationUnit::from_unit(unit))
@@ -221,7 +221,18 @@ fn mutations_to_wire<'a>(
                 }
                 let (row, terms) = put_image(row)?;
                 rows.push(row);
-                Op::Put(proto::Put { table: Some(table_to_wire(table)), row: ordinal, terms, generation_units })
+                let put = proto::Put { table: Some(table_to_wire(table)), row: ordinal, terms, generation_units };
+                match mutation {
+                    Mutation::PutBound { bindings, .. } => Op::PutBound(proto::PutBound {
+                        carrier: Some(put),
+                        bindings: bindings.iter().map(|binding| proto::UnitBindingRef {
+                            place: Bytes::copy_from_slice(&binding.place),
+                            subject: Bytes::copy_from_slice(&binding.subject),
+                            expected_unit_digest: binding.expected.map(|unit| Bytes::copy_from_slice(&unit)),
+                        }).collect(),
+                    }),
+                    _ => Op::Put(put),
+                }
             }
             Mutation::Delete { table, place, id } => Op::Delete(row_id(table, place, id)),
             Mutation::Add(add) => Op::Add(add_to_wire(add)),

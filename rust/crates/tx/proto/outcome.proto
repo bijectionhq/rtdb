@@ -1136,6 +1136,15 @@ message Mutation {
     optional TypedTable table = 1;
     optional PutRow row = 2;
   }
+  message BindingRef {
+    optional bytes place = 1;
+    optional bytes subject = 2;
+    optional bytes expected_unit_digest = 3;
+  }
+  message PutBound {
+    optional Put carrier = 1;
+    repeated BindingRef bindings = 2;
+  }
   message Delete {
     optional TypedTable table = 1;
     optional bytes place = 2;
@@ -1205,6 +1214,7 @@ message Mutation {
     EscrowTenure escrow_tenure = 16;
     SetGlobal set_global = 17;
     TypedGuard observe = 18;
+    PutBound put_bound = 19;
   }
 }
 

@@ -326,11 +326,26 @@ impl<'a> Candidate<'a> {
     /// Applies a branch's catalog effects, then its row effects (Pass E §3.2): a definition takes effect at the
     /// transaction's start.
     pub(super) fn execute(&mut self, effects: &Effects, visibility: &DecisionVisibility) -> Result<()> {
+        let binding_table = rtdb_typed::erase::binding::table().table_ref();
+        if effects.catalog.iter().any(|effect| *effect.table() == binding_table)
+            || effects.rows.iter().any(|effect| *effect.table() == binding_table)
+        {
+            return Err(write_scope_error());
+        }
         let cut = self.terms();
         for effect in &effects.catalog {
             self.execute_catalog(effect)?;
         }
         for effect in &effects.rows {
+            if let RowEffect::Put { rows, .. } = effect
+                && rows.iter().any(|row| match row.cells.get(rtdb_typed::model::UNITS) {
+                    Some(Cell::Value(units)) => erased_units::row_units(Some(units))
+                        .iter().any(|unit| rtdb_typed::erase::binding::BoundUnit::from_bytes(unit).is_some()),
+                    _ => false,
+                })
+            {
+                return Err(write_scope_error());
+            }
             self.execute_row(effect, cut, visibility)?;
         }
         self.fold_tallies()
@@ -342,7 +357,16 @@ impl<'a> Candidate<'a> {
             match op {
                 super::adapter_resolve::LoweredOp::Catalog(effect) => self.execute_catalog(effect)?,
                 super::adapter_resolve::LoweredOp::TypedStorage { table, columns } => self.define_typed_storage(table, columns)?,
-                super::adapter_resolve::LoweredOp::Row(effect) => self.execute_row(effect, cut, &DecisionVisibility::unrestricted())?,
+                super::adapter_resolve::LoweredOp::Row(effect) => {
+                    if let RowEffect::Put { table, rows, .. } = effect
+                        && *table == rtdb_typed::erase::binding::table().table_ref()
+                    {
+                        for row in rows {
+                            super::adapter_resolve::require_vacant_unit_binding(self.view, &row.id, cut.system_time)?;
+                        }
+                    }
+                    self.execute_row(effect, cut, &DecisionVisibility::unrestricted())?;
+                }
                 super::adapter_resolve::LoweredOp::EraseVersions { table, id, versions, ends_visible, .. } => {
                     self.erase_definition(table)?;
                     self.remember(table, id)?;
