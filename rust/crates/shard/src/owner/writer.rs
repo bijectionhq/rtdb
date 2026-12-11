@@ -61,8 +61,6 @@ mod cross;
 pub(in crate) use cross::{owners_owed, require_every_owner, require_peers_for, split_keys};
 mod entry;
 mod fence;
-#[path = "../multi/writer/first_split.rs"]
-mod first_split;
 #[path = "../multi/writer/fold_set.rs"]
 mod fold_set;
 #[cfg(test)]
@@ -85,7 +83,6 @@ pub use cross::{SLOT_WINDOW_MAX, assemble_unique_claims};
 use crate::owner::reads::peers::{PeerReads, peer_context};
 #[cfg(test)]
 pub(crate) use cross::select_indexed_guard;
-pub use first_split::{FileScan, FirstSplitFiles, FirstSplitScan, HomeFiles, REGISTRATION_BATCH, STAGED_PAGE};
 pub use scope_jobs::{FREEZE_CLEAR_AFTER, JobsReport, PurgeReceipts, ScopeDues, ScopeJobs};
 #[cfg(test)]
 pub(in crate) use cross::OwnerPartials;

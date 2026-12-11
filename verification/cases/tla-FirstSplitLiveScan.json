@@ -1,0 +1,11 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/FirstSplitLiveScan.tla"
+  },
+  "cases": [
+    { "name": "tlc-first-split-live-scan", "config": "verification/tla/FirstSplitLiveScan.cfg" },
+    { "name": "tlc-first-split-live-scan-halt", "config": "verification/tla/FirstSplitLiveScanHalt.cfg", "violation": "ScanDoesNotHaltLanes" },
+    { "name": "tlc-first-split-live-scan-collect", "config": "verification/tla/FirstSplitLiveScanCollect.cfg", "violation": "ScanKeepsSnapshotObjects" }
+  ]
+}

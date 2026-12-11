@@ -503,6 +503,24 @@ async fn certified_leaf_birth_release_withholds_until_disposed_and_leaf_is_clear
 }
 
 #[tokio::test]
+async fn home_reclamation_walks_the_scan_snapshot_after_the_current_root_changes() {
+    let (cell, store) = fixture();
+    cell.create(DATABASE).await;
+    let records = CollectionRecords::new(store.as_ref());
+    let snapshot = (10, [1; 32]);
+    let compacted = (20, [2; 32]);
+    records.write_root_register(DATABASE, 1, [snapshot], None).await.unwrap();
+    records.hold_first_split_root(DATABASE, 1, snapshot).await.unwrap();
+    records.write_root_register(DATABASE, 1, [compacted], None).await.unwrap();
+    let roots = super::current_roots(store.as_ref(), DATABASE, false).await.unwrap();
+    assert!(roots.contains(&(DATABASE, snapshot.0, snapshot.1)));
+    assert!(roots.contains(&(DATABASE, compacted.0, compacted.1)));
+    records.release_first_split_root(DATABASE, 1, snapshot).await.unwrap();
+    let roots = super::current_roots(store.as_ref(), DATABASE, false).await.unwrap();
+    assert!(!roots.contains(&(DATABASE, snapshot.0, snapshot.1)));
+}
+
+#[tokio::test]
 async fn a_fork_childs_objects_stay_claimed_until_it_publishes_its_own_roots() {
     use rtdb_unit_store::reclaim_ledger::Claimant;
 

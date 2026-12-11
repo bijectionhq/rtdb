@@ -57,6 +57,12 @@ pub(crate) enum Reply {
 }
 
 impl Reply {
+    fn is_closed(&self) -> bool {
+        match self {
+            Self::Receipt(sender) => sender.is_closed(),
+        }
+    }
+
     pub(crate) fn send(self, answer: Result<Receipt>) {
         match self {
             Self::Receipt(sender) => drop(sender.send(answer)),
@@ -249,6 +255,9 @@ async fn drive(
         }
         // A protected Stage's anchor change runs after the batch, as its own `Xact` (SHARD-v2 §5.1 K3, R37).
         for (at, commit, hops, reply) in anchors {
+            if commit.is_first_split_scan() && reply.is_closed() {
+                continue;
+            }
             match writer.commit_anchors(commit.clone()).await {
                 Err(error) if error.code == crate::errors::SHARD_MOVED && hops < REROUTES => {
                     moved.push(Job { request: Work::Anchors { at, commit }, hops: hops + 1, reply });

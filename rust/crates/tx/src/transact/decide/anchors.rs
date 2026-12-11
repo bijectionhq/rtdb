@@ -105,6 +105,11 @@ fn registration_effects(view: &View<'_>, attaches: &[crate::anchors::Attach], cl
     let mut registered = std::collections::BTreeSet::new();
     let mut marked = std::collections::BTreeSet::new();
     for attach in attaches {
+        if !closed_refuses && (view.head.snapshot().lineage_erasures().closes(&attach.unit)
+            || view.meta().shard_placement().is_unit_erased(&attach.unit))
+        {
+            continue;
+        }
         let own = view.reads.anchor(&attach.unit)?;
         let mut path = vec![own.clone()];
         let mut next = own.as_ref().and_then(|anchor| anchor.parent);

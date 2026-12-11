@@ -39,6 +39,7 @@ use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Lsn, Version}, ti
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_writer::{ComposedChild, ShardedPoint, WriterCore, flush::Publications};
 use crate::owner::lane::{Job, Lane, Queue, Reply, Routes, Work};
+use crate::multi::first_split::{HeldScanRoot, RunningScan, ScanWait};
 use crate::multi::own::own_log::stage_adoption;
 use crate::owner::runtime::{RuntimeCore as _, ShardFactory};
 use crate::multi::own::own_db::OwnDbCore as _;
@@ -125,6 +126,7 @@ pub struct Sharded {
     /// The staging ground the writer supplied for the operation running now, which its writers carry staged parts on (SHARD-v2
     /// R37, R57 §7); replaced at each operation that edits staged parts.
     staging: Option<rtdb_writer::publication::StagingGround>,
+    first_split_scan: Option<RunningScan>,
     /// The queue each writer at rest left, with the requests its lane did not take; a shard with a writer at rest and no
     /// queue here has never run as a task.
     queues: BTreeMap<ShardId, Queue>,
@@ -500,12 +502,15 @@ impl Sharded {
     /// Splits `places`, which `giver` owns, off to the new shard `receiver`, which gets a database of its own (SHARD-v2 §2,
     /// SHARD-v1 §9): the giver flushes, home appends `Prepare`, creates the receiver's database born empty and names it in
     /// `Stream` (step 1), at the database's first split scans home's rows and staged parts to register them
-    /// ([`Sharded::register_before_first_place`]), then appends the `Place`; the receiver is built over the giver's state at its
+    /// ([`Sharded::first_split_scan`]), then appends the `Place`; the receiver is built over the giver's state at its
     /// root, adopts
     /// the giver's tail through the `Place` into its own log as a copied `Adopted` of at most `U` bytes ([`stage_adoption`]),
     /// and flushes; the giver flushes again, and home publishes the root of roots listing both. Answers the handoff;
     /// the receiver's database is its port's ([`Sharded::own_port`]).
     pub async fn split(&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {
+        if let Some(scan) = self.first_split_scan(giver, receiver).await? {
+            scan.finished().await?;
+        }
         let databases = Arc::clone(&self.own);
         self.rest().await?;
         // A repeat of a split that ran answers the handoff its `Place` made (an act is repeated after a lost reply).
@@ -530,9 +535,6 @@ impl Sharded {
             self.home.begin_global(Record::Shard(ShardRecord::Stream { shard: receiver, database: uuid::Uuid::nil() }))?.commit().await?;
         }
         let port = Arc::new(crate::multi::own::own_log::stream_to_own(&self.home, receiver, databases, database).await?);
-        // The database's first split registers home's rows before its first `Place` (SHARD-v2 §5.1 X12), and the receiver adopts
-        // the giver's tail above the root that holds the scan's registrations.
-        let frontier = self.register_before_first_place(giver).await?.unwrap_or(frontier);
         // The receiver's base lists the giver's files by reference: its reference to the giver's own database stands before the
         // `Place` (SHARD-v2 R60 P1 §6).
         crate::multi::own::own_log::refer_to_giver(&self.home, self.own.as_ref(), giver, Some(database)).await?;
@@ -586,31 +588,56 @@ impl Sharded {
         Ok(handoff)
     }
 
-    /// The first split's registration scan (SHARD-v2 §5.1 K3, X12, R56), between the database's first `Prepare`, which
-    /// turned registration on, and its first `Place`, which is not appended before the scan ran to its end
-    /// ([`ShardWriter::register_first_split`]): home's writer, at rest, folds the `Prepare`, flushes every row below it into
-    /// its files, and registers what those files and its open staged parts attach. Answers the frontier of the root that
-    /// holds the scan's registrations, `None` where the database was placed before and so registered every row it wrote.
-    ///
-    /// A first split gives home's places, the only ones there are. Refused [`crate::errors::FIRST_SPLIT_UNSCANNED`] with no
-    /// staging ground where home holds staged parts to read; the split is asked again, scans again, and every pair an
-    /// interrupted scan registered is left out.
-    async fn register_before_first_place(&mut self, giver: ShardId) -> Result<Option<Version>> {
+    /// Starts or joins the registration scan. The at-rest Prepare enables registration for new writes.
+    /// The scan holds the published catalog in home's collection register and orders its batches through the running lanes.
+    pub(crate) async fn first_split_scan(&mut self, giver: ShardId, receiver: ShardId) -> Result<Option<ScanWait>> {
         if self.home.placement().scopes_erasure() {
+            self.stop_first_split_scan().await;
             return Ok(None);
         }
-        if giver != ShardId::HOME || !self.home.placement().registers_units() {
+        if giver != ShardId::HOME || receiver == ShardId::HOME || receiver.0 >= self.factory.shards().get() {
             return Err(Anomaly::from_code(crate::errors::FIRST_SPLIT_UNSCANNED,
-                "A database's first split gives home's places, once its Prepare turned registration on"));
+                "A database's first split gives home's places to a configured receiver"));
+        }
+        let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let incarnation = home_head.meta.incarnation_at(home_head.cut().basis.position());
+        if let Some(scan) = self.first_split_scan.as_ref().filter(|scan| scan.incarnation == incarnation) {
+            match scan.completion.result() {
+                Some(Ok(())) => return Ok(None),
+                None => return Ok(Some(scan.completion.clone())),
+                Some(Err(_)) => {}
+            }
+        }
+        self.stop_first_split_scan().await;
+        self.rest().await?;
+        let snapshot = self.publish().await?;
+        if !self.home.placement().registers_units() {
+            let (prepare, database) = self.home.begin_prepare(receiver, self.database)?;
+            crate::multi::remote::topology::refuse_disposed(&self.home, self.own.as_ref(), database).await?;
+            prepare.commit().await?;
         }
         let staging = self.staging.clone();
         let home = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         home.catch_up().await?;
-        self.publish().await?;
-        let files = crate::HomeFiles::new(self.flush.units().clone(), Arc::clone(&self.memory));
-        let home = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        home.register_first_split(&files, staging.as_ref()).await?;
-        self.publish().await.map(|root| Some(root.frontier))
+        let head = home.head().clone();
+        self.resume();
+        let records = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(self.flush.units());
+        let epoch = self.home.home_epoch().0;
+        let root = (snapshot.through.0, snapshot.root.digest);
+        records.hold_first_split_root(self.database, epoch, root).await?;
+        let units = self.flush.units().clone();
+        let files = crate::HomeFiles::new(units.clone(), Arc::clone(&self.memory));
+        let held = HeldScanRoot { database: self.database, epoch, root };
+        let scan = RunningScan::spawn(head, files, units, staging, Arc::clone(&self.routes), held);
+        let completion = scan.completion.clone();
+        self.first_split_scan = Some(scan);
+        Ok(Some(completion))
+    }
+
+    pub(crate) async fn stop_first_split_scan(&mut self) {
+        if let Some(scan) = self.first_split_scan.take() {
+            scan.stop().await;
+        }
     }
 
     /// Splits `places`, which `giver` owns, off to the new shard `receiver` whose writer runs on `node`, another machine
@@ -628,6 +655,9 @@ impl Sharded {
         &mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: &str,
         pool: Option<&rtdb_store::register::Pool>,
     ) -> Result<Handoff> {
+        if let Some(scan) = self.first_split_scan(giver, receiver).await? {
+            scan.finished().await?;
+        }
         self.rest().await?;
         if receiver.0 >= self.factory.shards().get() || self.writers.contains_key(&receiver) {
             return Err(invalid("A split gives places to a configured shard that runs no writer here"));
@@ -638,8 +668,6 @@ impl Sharded {
         // The giver's tail the receiver adopts stays at most `U`: it flushes first, as a split here does.
         if giver == ShardId::HOME { self.publish().await?; } else { self.flush_shard(giver).await?; }
         let database = prepare_own(&self.home, receiver, self.own.as_ref(), self.database).await?;
-        // The database's first split registers home's rows before its first `Place` (SHARD-v2 §5.1 X12).
-        self.register_before_first_place(giver).await?;
         // The receiver's base lists the giver's files by reference: its reference to the giver's own database stands before the
         // `Place` (SHARD-v2 R60 P1 §6).
         crate::multi::own::own_log::refer_to_giver(&self.home, self.own.as_ref(), giver, Some(database)).await?;
@@ -1271,6 +1299,7 @@ impl Sharded {
     /// `Adopted` names it and composes from it (§8 step 2, R60 P1 §3); each shard's own database then folds into home's by
     /// its `Place` and is retired, disposed of once P2′ holds ([`merge_own_into_home`]).
     pub async fn merge_for_park(&mut self) -> Result<Vec<Merged>> {
+        self.stop_first_split_scan().await;
         self.rest().await?;
         let shards: Vec<ShardId> = self.own_ports.keys().copied().collect();
         let mut merged = Vec::with_capacity(shards.len());
@@ -1519,6 +1548,10 @@ pub trait ShardedCore: Send + Sync {
     /// Today's `log_punctures` on home's stream: a masking `Punctured` for each erase of the lineage chain whose job's
     /// keyring swap punctured and which home's log does not yet carry, appended through home's writer.
     async fn shard_punctures(&mut self) -> Result<()>;
+    /// Starts a first-split scan and returns a wait which the split caller drives outside the writer task.
+    async fn split_scan_wait(
+        &mut self, giver: ShardId, receiver: ShardId,
+    ) -> Result<Option<std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>>>;
     /// Splits `places` off `giver` to the new shard `receiver`, which gets a database of its own. A receiver whose writer
     /// runs on `node`, another node, is seated there by the `Place` ([`Sharded::split_to_node`]);
     /// any other runs here ([`Sharded::split`]). Asked again after it ran, it answers its handoff.
@@ -1769,7 +1802,8 @@ impl ShardedCore for WriterCore {
         let flush = CatalogFlush::new(self.options().database, Arc::clone(&home), publications, Arc::clone(&self.options().memory), chain);
         let mut sharded = Sharded {
             database: self.options().database, home: Arc::clone(&home), log, factory, gates: Mutex::new(BTreeMap::from([(ShardId::HOME, home_gate)])), flush,
-            writers: BTreeMap::from([(ShardId::HOME, home_writer)]), staging: None, queues: BTreeMap::new(), lanes: BTreeMap::new(),
+            writers: BTreeMap::from([(ShardId::HOME, home_writer)]), staging: None, first_split_scan: None,
+            queues: BTreeMap::new(), lanes: BTreeMap::new(),
             routes: Arc::new(Routes::new(Arc::clone(&home))), due: home.roots_due(),
             roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
             memory: Arc::clone(&self.options().memory), arming: self.arming_clock(), limits: self.options().limits,
@@ -2153,7 +2187,17 @@ impl ShardedCore for WriterCore {
         Ok(())
     }
 
-
+    async fn split_scan_wait(
+        &mut self, giver: ShardId, receiver: ShardId,
+    ) -> Result<Option<std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>>> {
+        let staging = self.staging_ground().ok();
+        let sharded = self.sharded_or_refuse()?;
+        sharded.staging = staging;
+        match sharded.first_split_scan(giver, receiver).await? {
+            Some(wait) => Ok(Some(Box::pin(wait.finished()))),
+            None => Ok(None),
+        }
+    }
 
     async fn split_shard(
         &mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String>,

@@ -107,6 +107,7 @@ impl Sharded {
     pub(crate) async fn lose_owners(
         &mut self, context: RestoreContext, losses: Vec<OwnerLoss>, time: Option<Timestamp>,
     ) -> Result<RestoredShards> {
+        self.stop_first_split_scan().await;
         self.rest().await?;
         let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         let placement = self.home.placement();

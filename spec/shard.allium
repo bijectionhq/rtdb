@@ -490,7 +490,10 @@ entity BoundRowsAtCut {
 -- SHARD-v2 §5.1 (R56) K1, K3, X12: every database is scoped from its first Place; there is no switch-over and no unscoped mode of a placed database.
 -- A database never placed registers no unit and its erase by unit is home's own, as at N = 1.
 -- Its first split's Prepare turns registration on (Registration Scanning): from it on every write and stage registers the units it lands.
--- Home's writer, at rest, then flushes every row below the Prepare into its files and registers, with home's markers, every (unit, place) its files and open staged parts attach (the first split's registration scan).
+-- Home publishes the rows below the first Prepare and applies the Prepare at rest.
+-- It resumes the lanes after the Prepare.
+-- The first split's registration scan reads the resulting snapshot off the writer and submits every batch of registrations through home's lane.
+-- Home holds the snapshot's catalog in its collection root union until the scan completes or fails, including across compaction.
 -- Each batch the scan registers is one durable record, so a crash in the middle leaves the database prepared and unplaced, and the repeated split scans again and registers only what is not marked.
 -- R87 §8(b).1: an unreadable snapshot staged part is covered only when its keys are durably punctured in both regions.
 -- A body read failure without that proof refuses the scan retryably.
@@ -498,7 +501,8 @@ entity BoundRowsAtCut {
 -- The state is one-way: a database merged back to one shard keeps registering and scoping, so §9's N = 1 bytes rule applies only to a database never placed.
 -- The scan reads home's head: its catalog lists every version within retention, current and historical, since a compaction rewrites every version within retention into its output, so the files the head names hold the history owners and pins can serve inside retention (the shard test the_first_split_registers_a_unit_only_an_overwritten_version_within_retention_carries). A version only a pinned cut, a read lease, a follower or a cursor still serves from a superseded file needs no registration: Fam names the places a unit's rows can still be written or published into, and a write or stage of the unit into any place attaches first (K3), which a closed unit refuses; that version is masked by the erase ledger on every read, and K11 reads every file by its fingerprint set whether or not its unit was registered.
 -- Cost: one scan of home's files and staged parts, once, at the database's first split; never again, at a later split, a merge or a failover.
--- Rust: fold-persisted history::unit_scope::Registration and ShardPlacement::fold_record (Prepare, Place), shard writer::first_split (register_first_split, HomeFiles, FirstSplitFiles), Sharded::register_before_first_place in split and split_to_node, tx AnchorCommit::FirstSplitScan, maintenance::unit_backfill::scan_file; the shell is first-split.
+-- Rust: fold-persisted history::unit_scope::Registration and ShardPlacement::fold_record (Prepare, Place), shard multi::first_split (RunningScan, HomeFiles, FirstSplitFiles), Sharded::first_split_scan in split and split_to_node, tx AnchorCommit::FirstSplitScan, maintenance::unit_backfill::scan_file, unit-store RootRegister::walked.
+-- The shells are first-split and first-split-live-scan.
 invariant AFirstPlaceFollowsHomesRegistrationScan {
     for split in FirstSplitAtCut:
         split.placed_before_scan_complete = 0
@@ -506,6 +510,8 @@ invariant AFirstPlaceFollowsHomesRegistrationScan {
         split.scoped_erases_before_place = 0
         split.unregistered_after_placed = 0
         split.unreadable_parts_skipped_without_retirement = 0
+        split.scan_halted_lanes = 0
+        split.scan_objects_retired_during_read = 0
 }
 
 entity FirstSplitAtCut {
@@ -515,6 +521,8 @@ entity FirstSplitAtCut {
     scoped_erases_before_place: Integer
     unregistered_after_placed: Integer
     unreadable_parts_skipped_without_retirement: Integer
+    scan_halted_lanes: Integer
+    scan_objects_retired_during_read: Integer
 }
 invariant RegisteredPlacesHoldEveryRowOfTheUnit {
     for family in UnitFamilyAtCut:

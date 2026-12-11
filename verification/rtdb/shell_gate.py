@@ -8740,6 +8740,32 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_first_split_live_scan(self):
+        shell = "first-split-live-scan"
+        for law, original, mutants in (
+            ("home resumes its lanes after Prepare and holds the catalog before launching the scan (R87 §8(b))",
+             "let head = home.head().clone();\n        self.resume();", ("let head = home.head().clone();",)),
+            ("home resumes its lanes after Prepare and holds the catalog before launching the scan (R87 §8(b))",
+             "records.hold_first_split_root(self.database, epoch, root).await?;", ("",)),
+            ("the split caller waits outside the writer control handler while the scan runs (R87 §8(b))",
+             "Some(scan) => Answer::SplitScanning(scan),", ("Some(scan) => { scan.await?; Answer::Started },",)),
+            ("the scan releases the catalog only after the snapshot work stops (R87 §8(b))",
+             "let release = records.release_first_split_root(held.database, held.epoch, held.root).await;",
+             ("let release = Ok(());",)),
+            ("home keeps its scan root in the collection union across a new root in the same epoch only (R87 §8(b))",
+             "self.live.iter().chain(self.first_split_scan.iter())", ("self.live.iter()",)),
+            ("home keeps its scan root in the collection union across a new root in the same epoch only (R87 §8(b))",
+             "first_split_scan: (current.epoch == epoch).then_some(current.first_split_scan).flatten(),",
+             ("first_split_scan: None,", "first_split_scan: current.first_split_scan,")),
+            ("home collection walks the held scan root through the ordinary root union (R87 §8(b))",
+             "roots.extend(register.walked().map(|(through, digest)| (member, *through, *digest)))",
+             ("roots.extend(register.live.iter().map(|(through, digest)| (member, *through, *digest)))",)),
+            ("a scan registration skips units closed at the decision cut (R87 §8(b))",
+             "if !closed_refuses && (view.head.snapshot().lineage_erasures().closes(&attach.unit)",
+             ("if false && (view.head.snapshot().lineage_erasures().closes(&attach.unit)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_the_first_place_never_appends_before_home_s_registration_scan(self):
         """SHARD-v2 §5.1 K1, K3, X12 (R56): a database is scoped from its first Place, with no switch. Its first split's Prepare turns
         registration on for good, home's scan registers every pair its files and staged parts attach, and only then the Place
@@ -8747,39 +8773,33 @@ class ShellTests(unittest.TestCase):
         shell = "first-split"
         for law, original, mutants in (
             ("the first Place of a database never appends before its registration scan completes (SHARD-v2 §5.1 X12, R56)",
-             "        let frontier = self.register_before_first_place(giver).await?.unwrap_or(frontier);\n",
-             ("",)),
+             "pub async fn split(&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {\n"
+             "        if let Some(scan) = self.first_split_scan(giver, receiver).await? {\n            scan.finished().await?;\n        }",
+             ("pub async fn split(&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {",)),
             ("a first split to another node registers home's rows between its Prepare and its seating Place (SHARD-v2 §5.1 X12, R56)",
-             "        self.register_before_first_place(giver).await?;\n        // The receiver's base",
-             ("        // The receiver's base",)),
+             "pool: Option<&rtdb_store::register::Pool>,\n    ) -> Result<Handoff> {\n"
+             "        if let Some(scan) = self.first_split_scan(giver, receiver).await? {\n            scan.finished().await?;\n        }",
+             ("pool: Option<&rtdb_store::register::Pool>,\n    ) -> Result<Handoff> {",)),
             ("only a database never placed scans, and only home's places are given at its first split (SHARD-v2 §5.1 X12, R56)",
-             "if giver != ShardId::HOME || !self.home.placement().registers_units() {",
-             ("if !self.home.placement().registers_units() {", "if giver != ShardId::HOME {")),
-            ("home flushes every row below the Prepare into its files before the scan, and publishes the scan's registrations before the Place (SHARD-v2 §5.1 X12, R56)",
-             "        home.catch_up().await?;\n        self.publish().await?;\n        let files",
-             ("        home.catch_up().await?;\n        let files",)),
-            ("home flushes every row below the Prepare into its files before the scan, and publishes the scan's registrations before the Place (SHARD-v2 §5.1 X12, R56)",
-             "self.publish().await.map(|root| Some(root.frontier))", ("Ok(None)",)),
-            ("the scan runs only at home, between the first Prepare and the first Place (SHARD-v2 §5.1 X12, R56)",
-             "if self.shard != ShardId::HOME || !placement.registers_units() || placement.scopes_erasure() {",
-             ("if self.shard != ShardId::HOME || !placement.registers_units() {", "if self.shard != ShardId::HOME || placement.scopes_erasure() {",
-              "if !placement.registers_units() || placement.scopes_erasure() {")),
+             "if giver != ShardId::HOME || receiver == ShardId::HOME || receiver.0 >= self.factory.shards().get() {",
+             ("if receiver == ShardId::HOME || receiver.0 >= self.factory.shards().get() {",)),
+            ("home flushes every row below the Prepare into its files before the scan (SHARD-v2 §5.1 X12, R56)",
+             "let snapshot = self.publish().await?;\n        if !self.home.placement().registers_units()",
+             ("let snapshot = unsafe_root;\n        if !self.home.placement().registers_units()",)),
             ("the scan reads one head, every file it lists in one total order, and resumes strictly after the last it read (SHARD-v2 §5.1 X12, R56)",
-             "after = Some(scan.name.clone());\n            let attaches = self.unregistered(&scan.attaches);",
-             ("after = None;\n            let attaches = self.unregistered(&scan.attaches);",)),
+             "after = Some(scan.name);", ("after = None;",)),
             ("a scan with no staging ground is refused where home holds staged parts (SHARD-v2 §5.1 X12, R56)",
              "if staging.is_none() && head.meta.staging_root().directory().is_some() {",
              ("if false {", "if staging.is_none() && head.meta.staging_root().directory().is_none() {")),
             ("the scan covers every open staged part of home's staging root after its files (SHARD-v2 §5.1 X12, R56)",
-             "after = Some(last.clone());\n            for (_, registrations) in page {",
-             ("after = None;\n            for (_, registrations) in page {",)),
+             "after = Some(last.clone());\n        for (_, staged) in page {",
+             ("after = None;\n        for (_, staged) in page {",)),
             ("the scan registers only the pairs home has not marked, once per place (SHARD-v2 §5.1 K3, X12)",
              ".filter(|(unit, cell)| !scopes.is_marked(unit, registered_place(*cell)))",
              (".filter(|(unit, cell)| scopes.is_marked(unit, registered_place(*cell)))", ".filter(|_| true)")),
             ("each batch the scan registers is one durable FirstSplitScan record, so its progress survives a crash (SHARD-v2 §5.1 X12, R56)",
-             "self.commit_anchors(AnchorCommit::FirstSplitScan { attaches: batch.to_vec() }).await?;",
-             ("let _ = AnchorCommit::FirstSplitScan { attaches: batch.to_vec() };",
-              "self.commit_anchors(AnchorCommit::Stage { attaches: batch.to_vec() }).await?;")),
+             "let commit = AnchorCommit::FirstSplitScan { attaches: batch.to_vec() };",
+             ("let commit = AnchorCommit::Stage { attaches: batch.to_vec() };",)),
             ("a file's rows are read as placed or unplaced by its table's placement at the scanned head (SHARD-v2 §5.1 X12)",
              "} else if head.snapshot().placement(&table).is_home() {\n            Locate::Home", ("} else if true {\n            Locate::Home",)),
             ("the files are listed in one total order by table oid and data key, strictly after the last read (SHARD-v2 §5.1 X12)",

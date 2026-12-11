@@ -74,6 +74,7 @@ pub(crate) enum Answer {
     CertificateLogs(Arc<dyn crate::CertificateFrames>),
     Started,
     Split(Handoff),
+    SplitScanning(std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>),
     Merged(Version),
     ScopeJob(super::JobsReport),
     /// The job was posted to the scope mail of its owner's seat on another node (SHARD-v2 §5.1 R56): home, which the seat answers.
@@ -371,7 +372,12 @@ impl Plane for ShardPlane {
                 self.start(core, shards).await?;
                 Answer::Started
             }
-            Request::Split { giver, receiver, places, node } => Answer::Split(core.split_shard(giver, receiver, places, node).await?),
+            Request::Split { giver, receiver, places, node } => {
+                match core.split_scan_wait(giver, receiver).await? {
+                    Some(scan) => Answer::SplitScanning(scan),
+                    None => Answer::Split(core.split_shard(giver, receiver, places, node).await?),
+                }
+            }
             Request::Merge(shard) => Answer::Merged(core.merge_shard_back(shard).await?),
             Request::DeclareOwnersLost(losses) => Answer::OwnersLost(core.declare_owners_lost(losses).await?),
             Request::RestoreToVersion(version) => Answer::RestoredToVersion(core.restore_shards_to(version).await?),
@@ -478,9 +484,13 @@ impl WriterShards for WriterHandle {
     }
 
     async fn split_shard_to(&self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String>) -> Result<Handoff> {
-        match ask(self, Request::Split { giver, receiver, places, node }).await? {
-            Answer::Split(handoff) => Ok(handoff),
-            _ => Err(no_runtime()),
+        loop {
+            let request = Request::Split { giver, receiver, places: places.clone(), node: node.clone() };
+            match ask(self, request).await? {
+                Answer::Split(handoff) => return Ok(handoff),
+                Answer::SplitScanning(scan) => scan.await?,
+                _ => return Err(no_runtime()),
+            }
         }
     }
 

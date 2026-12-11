@@ -1,6 +1,8 @@
 pub(crate) mod birth_deadlines;
 pub(crate) mod collection_evidence;
 pub(crate) mod failover;
+#[path = "multi/writer/first_split.rs"]
+pub(crate) mod first_split;
 pub(crate) mod floors;
 pub(crate) mod fork;
 pub(crate) mod gate;

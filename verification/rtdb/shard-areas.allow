@@ -64,10 +64,6 @@ owner/runtime.rs	multi	1
 owner/tests/differential.rs	Adoption	1
 owner/writer.rs	Adoption	2
 owner/writer.rs	AppendFolds	1
-owner/writer.rs	FileScan	1
-owner/writer.rs	FirstSplitFiles	1
-owner/writer.rs	FirstSplitScan	1
-owner/writer.rs	HomeFiles	1
 owner/writer.rs	JobsReport	1
 owner/writer.rs	OwnerPartials	1
 owner/writer.rs	PurgeReceipts	1

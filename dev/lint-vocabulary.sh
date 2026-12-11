@@ -58,6 +58,8 @@ self_describing_skips=(
   'rust/crates/fold-persisted/src/row_deadlines.rs:target'
   'rust/crates/plan/src/relation.rs:(ascending_id|corpus|nullness|offset|ordered_top_k|score)'
   'rust/crates/storage/src/reclaim/image.rs:key_settlements'
+  # The root register is a JSON collection envelope.
+  'rust/crates/unit-store/src/reclaim_ledger.rs:first_split_scan'
   # The binary record writes a receipt through `record_receipt`, which leaves this out.
   'rust/crates/tx/src/transact.rs:adapter'
   'rust/crates/tx/src/transact/receipts.rs:(installed|receipt_namespace|workload|workload_digest)'

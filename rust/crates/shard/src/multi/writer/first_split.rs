@@ -6,9 +6,9 @@
 //! 1. Home appends the receiver's `Prepare`. The first one a database folds turns registration on for good
 //!    ([`rtdb_fold_persisted::history::Registration::Scanning`]): from it on every write and stage registers the units it lands
 //!    (K3), while an erase by unit is still home's own, since no scoped `Xact` is planned before the first `Place`.
-//! 2. Home's writer, at rest, has flushed every row below the `Prepare` into its files, and registers what those files and its
-//!    open staged parts attach ([`ShardWriter::register_first_split`]): each (unit, cell) not marked yet, at the unit's anchor
-//!    with home's marker, by [`AnchorCommit::FirstSplitScan`].
+//! 2. Home publishes the rows below the `Prepare` and starts its lane after applying the `Prepare`.
+//!    The scan reads a held catalog and submits each batch of registrations for its files and staged parts to that lane
+//!    by [`AnchorCommit::FirstSplitScan`].
 //! 3. Only once the scan covered every file and staged part does the first `Place` append
 //!    ([`rtdb_fold_persisted::history::Registration::Placed`]): from it on an erase by unit is a scoped `Xact` (K1). The state
 //!    is one-way: a database merged back to one shard keeps registering and scoping.
@@ -38,8 +38,13 @@ use rtdb_tx::{anchors::{AnchorCommit, Attach}, transact::HeadState};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{cell::Cell, error::{Anomaly, Result}, id::Place};
 use rtdb_writer::publication::StagingGround;
+use tokio::sync::{oneshot, watch};
+use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
-use super::ShardWriter;
+use crate::owner::lane::{Job, Reply, Routes, Work};
+use crate::owner::reads::peers::PeerReads;
+#[cfg(test)]
+use crate::ShardWriter;
 
 /// The pairs one [`AnchorCommit::FirstSplitScan`] registers: its decision reads an anchor path for each.
 pub const REGISTRATION_BATCH: usize = 256;
@@ -133,6 +138,138 @@ impl FirstSplitFiles for HomeFiles {
     }
 }
 
+#[async_trait]
+trait Registrations: Send {
+    async fn register(&mut self, attaches: &BTreeSet<([u8; 32], Cell)>) -> Result<usize>;
+}
+
+async fn scan_snapshot(
+    head: &HeadState, files: &dyn FirstSplitFiles, staging: Option<&StagingGround>, registrations: &mut dyn Registrations,
+) -> Result<FirstSplitScan> {
+    let mut report = FirstSplitScan::default();
+    if staging.is_none() && head.meta.staging_root().directory().is_some() {
+        return Err(unscanned("A database's first split scans home's staged parts on a staging ground its writer supplies"));
+    }
+    let mut after = None;
+    while let Some(scan) = files.next(head, after.as_deref()).await? {
+        report.registered += registrations.register(&scan.attaches).await?;
+        report.files += 1;
+        after = Some(scan.name);
+    }
+    let Some(staging) = staging else { return Ok(report) };
+    let mut after: Option<Vec<u8>> = None;
+    loop {
+        let page = staging.directory()
+            .staged_registrations(head.meta.staging_root(), head.snapshot(), after.as_deref(), STAGED_PAGE, staging.pages.as_ref()).await?;
+        let Some((last, _)) = page.last() else { break };
+        after = Some(last.clone());
+        for (_, staged) in page {
+            let attaches = staged.into_iter().map(|(unit, cell)| (unit.0, cell)).collect();
+            report.registered += registrations.register(&attaches).await?;
+            report.parts += 1;
+        }
+    }
+    Ok(report)
+}
+
+struct AtHome {
+    routes: Arc<Routes>,
+    incarnation: u64,
+}
+
+fn unregistered(head: &HeadState, attaches: &BTreeSet<([u8; 32], Cell)>) -> Vec<Attach> {
+    let scopes = head.meta.shard_placement().unit_scopes();
+    let mut seen: BTreeSet<([u8; 32], Place)> = BTreeSet::new();
+    attaches.iter()
+        .filter(|(unit, cell)| !scopes.is_marked(unit, registered_place(*cell)))
+        .filter(|(unit, cell)| seen.insert((*unit, registered_place(*cell))))
+        .map(|(unit, cell)| Attach { unit: *unit, cell: *cell })
+        .collect()
+}
+
+#[async_trait]
+impl Registrations for AtHome {
+    async fn register(&mut self, attaches: &BTreeSet<([u8; 32], Cell)>) -> Result<usize> {
+        let head = self.routes.peer(ShardId::HOME).and_then(|reader| reader.head())
+            .ok_or_else(|| unscanned("Home's lane holds no head for the first-split registration"))?;
+        if head.meta.incarnation_at(head.cut().basis.position()) != self.incarnation {
+            return Err(unscanned("Home restored to a new incarnation during the first-split scan"));
+        }
+        let attaches = unregistered(&head, attaches);
+        for batch in attaches.chunks(REGISTRATION_BATCH) {
+            let (reply, answer) = oneshot::channel();
+            let commit = AnchorCommit::FirstSplitScan { attaches: batch.to_vec() };
+            self.routes.dispatch(Job {
+                request: Work::Anchors { at: Cell::Home, commit },
+                hops: 0,
+                reply: Reply::Receipt(reply),
+            });
+            answer.await.map_err(|_| unscanned("Home's lane was replaced before it answered the first-split registration"))??;
+        }
+        Ok(attaches.len())
+    }
+}
+
+/// Completion of a single scan attempt, shared by retries of the split.
+#[derive(Clone)]
+pub(crate) struct ScanWait(watch::Receiver<Option<Result<()>>>);
+
+impl ScanWait {
+    pub(crate) fn result(&self) -> Option<Result<()>> {
+        self.0.borrow().clone().or_else(|| {
+            self.0.has_changed().err().map(|_| Err(unscanned("The first-split scan was interrupted")))
+        })
+    }
+
+    pub(crate) async fn finished(mut self) -> Result<()> {
+        let result = self.0.wait_for(Option::is_some).await.map_err(|_| unscanned("The first-split scan was interrupted"))?.clone();
+        result.expect("waited for the scan's result")
+    }
+}
+
+/// The immutable home catalog which collection continues to reach until the scan's reads finish.
+pub(crate) struct HeldScanRoot {
+    pub(crate) database: uuid::Uuid,
+    pub(crate) epoch: u64,
+    pub(crate) root: rtdb_unit_store::reclaim_ledger::RegisteredRoot,
+}
+
+pub(crate) struct RunningScan {
+    pub(crate) incarnation: u64,
+    pub(crate) completion: ScanWait,
+    stop: CancellationToken,
+    task: AbortOnDropHandle<()>,
+}
+
+impl RunningScan {
+    pub(crate) fn spawn(
+        head: HeadState, files: impl FirstSplitFiles + 'static, units: UnitStore, staging: Option<StagingGround>, routes: Arc<Routes>,
+        held: HeldScanRoot,
+    ) -> Self {
+        let incarnation = head.meta.incarnation_at(head.cut().basis.position());
+        let (done, completion) = watch::channel(None);
+        let stop = CancellationToken::new();
+        let cancelled = stop.clone();
+        let task = tokio::spawn(async move {
+            let mut registrations = AtHome { routes, incarnation };
+            let scan = tokio::select! {
+                _ = cancelled.cancelled() => Err(unscanned("The first-split scan was cancelled before a lifecycle change")),
+                result = scan_snapshot(&head, &files, staging.as_ref(), &mut registrations) => result,
+            };
+            let records = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(&units);
+            let release = records.release_first_split_root(held.database, held.epoch, held.root).await;
+            done.send_replace(Some(scan.map(|_| ()).and(release)));
+        });
+        Self { incarnation, completion: ScanWait(completion), stop, task: AbortOnDropHandle::new(task) }
+    }
+
+    pub(crate) async fn stop(self) {
+        self.stop.cancel();
+        let _ = self.task.await;
+    }
+}
+
+#[cfg(test)]
 impl ShardWriter {
     /// The first split's registration scan, at home, between the first `Prepare` and the first `Place` (SHARD-v2 §5.1 K3,
     /// X12): for each file `files` lists of the head as it stands now, every row below the `Prepare` flushed into it, registers
@@ -148,56 +285,21 @@ impl ShardWriter {
         if self.shard != ShardId::HOME || !placement.registers_units() || placement.scopes_erasure() {
             return Err(unscanned("Only home scans, between its first split's Prepare and its first Place"));
         }
-        let mut report = FirstSplitScan::default();
-        // One head is scanned: every file it lists holds the rows below the `Prepare`, and a compaction since moves them into
-        // files of a later head only, never out of the objects this one names.
         let head = self.head().clone();
-        if staging.is_none() && head.meta.staging_root().directory().is_some() {
-            return Err(unscanned("A database's first split scans home's staged parts on a staging ground its writer supplies"));
-        }
-        let mut after: Option<String> = None;
-        while let Some(scan) = files.next(&head, after.as_deref()).await? {
-            after = Some(scan.name.clone());
-            let attaches = self.unregistered(&scan.attaches);
-            self.register_attaches(&attaches, &mut report).await?;
-            report.files += 1;
-        }
-        let Some(staging) = staging else { return Ok(report) };
-        let mut after: Option<Vec<u8>> = None;
-        loop {
-            let page = staging.directory()
-                .staged_registrations(head.meta.staging_root(), head.snapshot(), after.as_deref(), STAGED_PAGE, staging.pages.as_ref()).await?;
-            let Some((last, _)) = page.last() else { break };
-            after = Some(last.clone());
-            for (_, registrations) in page {
-                let attaches: BTreeSet<([u8; 32], Cell)> = registrations.into_iter().map(|(unit, cell)| (unit.0, cell)).collect();
-                let attaches = self.unregistered(&attaches);
-                self.register_attaches(&attaches, &mut report).await?;
-                report.parts += 1;
-            }
-        }
-        Ok(report)
+        scan_snapshot(&head, files, staging, self).await
     }
 
-    /// The pairs of `attaches` home still has to register: each (unit, place) that no marker here names yet, once, at the first
-    /// cell of the place.
-    pub(crate) fn unregistered(&self, attaches: &BTreeSet<([u8; 32], Cell)>) -> Vec<Attach> {
-        let scopes = self.head().meta.shard_placement().unit_scopes();
-        let mut seen: BTreeSet<([u8; 32], Place)> = BTreeSet::new();
-        attaches.iter()
-            .filter(|(unit, cell)| !scopes.is_marked(unit, registered_place(*cell)))
-            .filter(|(unit, cell)| seen.insert((*unit, registered_place(*cell))))
-            .map(|(unit, cell)| Attach { unit: *unit, cell: *cell })
-            .collect()
-    }
+}
 
-    /// Registers `attaches`, a batch at a time, each batch one durable record.
-    async fn register_attaches(&mut self, attaches: &[Attach], report: &mut FirstSplitScan) -> Result<()> {
-        for batch in attaches.chunks(REGISTRATION_BATCH) {
+#[cfg(test)]
+#[async_trait]
+impl Registrations for ShardWriter {
+    async fn register(&mut self, attaches: &BTreeSet<([u8; 32], Cell)>) -> Result<usize> {
+        let todo = unregistered(self.head(), attaches);
+        for batch in todo.chunks(REGISTRATION_BATCH) {
             self.commit_anchors(AnchorCommit::FirstSplitScan { attaches: batch.to_vec() }).await?;
-            report.registered += batch.len();
         }
-        Ok(())
+        Ok(todo.len())
     }
 }
 

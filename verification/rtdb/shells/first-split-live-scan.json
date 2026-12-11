@@ -1,0 +1,52 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "require": {
+        "home resumes its lanes after Prepare and holds the catalog before launching the scan (R87 §8(b))": "prepare\\.commit\\(\\)\\.await\\?;\\s*\\}[\\s\\S]*?home\\.catch_up\\(\\)\\.await\\?;\\s*let head = home\\.head\\(\\)\\.clone\\(\\);\\s*self\\.resume\\(\\);[\\s\\S]*?records\\.hold_first_split_root\\(self\\.database, epoch, root\\)\\.await\\?;[\\s\\S]*?RunningScan::spawn\\(head, files, units, staging, Arc::clone\\(&self\\.routes\\), held\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/plane.rs"
+      ],
+      "require": {
+        "the split caller waits outside the writer control handler while the scan runs (R87 §8(b))": "core\\.split_scan_wait\\(giver, receiver\\)\\.await\\? \\{\\s*Some\\(scan\\) => Answer::SplitScanning\\(scan\\),[\\s\\S]*?match ask\\(self, request\\)\\.await\\? \\{\\s*Answer::Split\\(handoff\\) => return Ok\\(handoff\\),\\s*Answer::SplitScanning\\(scan\\) => scan\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/first_split.rs"
+      ],
+      "require": {
+        "the scan releases the catalog only after the snapshot work stops (R87 §8(b))": "result = scan_snapshot\\(&head, &files, staging\\.as_ref\\(\\), &mut registrations\\) => result,\\s*\\};\\s*let records = [^;]*;\\s*let release = records\\.release_first_split_root\\(held\\.database, held\\.epoch, held\\.root\\)\\.await;\\s*done\\.send_replace\\(Some\\(scan\\.map\\(\\|_\\| \\(\\)\\)\\.and\\(release\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/reclaim_ledger.rs"
+      ],
+      "require": {
+        "home keeps its scan root in the collection union across a new root in the same epoch only (R87 §8(b))": "self\\.live\\.iter\\(\\)\\.chain\\(self\\.first_split_scan\\.iter\\(\\)\\)[\\s\\S]*?first_split_scan: \\(current\\.epoch == epoch\\)\\.then_some\\(current\\.first_split_scan\\)\\.flatten\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs"
+      ],
+      "require": {
+        "home collection walks the held scan root through the ordinary root union (R87 §8(b))": "roots\\.extend\\(register\\.walked\\(\\)\\.map\\(\\|\\(through, digest\\)\\| \\(member, \\*through, \\*digest\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide/anchors.rs"
+      ],
+      "require": {
+        "a scan registration skips units closed at the decision cut (R87 §8(b))": "if !closed_refuses && \\(view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&attach\\.unit\\)\\s*\\|\\| view\\.meta\\(\\)\\.shard_placement\\(\\)\\.is_unit_erased\\(&attach\\.unit\\)\\)\\s*\\{\\s*continue;"
+      }
+    }
+  ]
+}

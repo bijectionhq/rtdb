@@ -129,6 +129,58 @@ async fn a_crash_mid_scan_resumes_and_registers_each_pair_once() {
     assert_eq!(home.register_first_split(&files, None).await.unwrap().registered, 0, "a scan run again registers nothing");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn home_accepts_a_commit_while_the_first_split_scan_waits_on_a_file() {
+    use crate::multi::first_split::{HeldScanRoot, RunningScan};
+    use crate::owner::lane::{Job, Lane, Reply, Routes, Work};
+    use std::time::Duration;
+    use tokio::sync::{Notify, oneshot};
+
+    struct PausedFile {
+        entered: Arc<Notify>,
+        release: Arc<Notify>,
+    }
+
+    #[async_trait]
+    impl FirstSplitFiles for PausedFile {
+        async fn next(&self, _: &HeadState, after: Option<&str>) -> Result<Option<FileScan>> {
+            if after.is_some() {
+                return Ok(None);
+            }
+            self.entered.notify_one();
+            self.release.notified().await;
+            Ok(Some(file("f1", [(digest(b"legacy"), Cell::At(0x4000_0000_0000_0001))])))
+        }
+    }
+
+    let (database, mut home) = never_placed().await;
+    prepare(&database, &mut home).await;
+    let head = home.head().clone();
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let units = rtdb_unit_store::memory::units();
+    let records = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(&units);
+    let held = HeldScanRoot { database: uuid::Uuid::from_u128(1), epoch: HOME_EPOCH.0, root: (10, [2; 32]) };
+    records.hold_first_split_root(held.database, held.epoch, held.root).await.unwrap();
+    let routes = Arc::new(Routes::new(Arc::clone(&database.home)));
+    let gate = Arc::new(UnpublishedGate::new(database.port(ShardId::HOME).await, 1 << 20));
+    let lane = Lane::spawn(home, routes.open(ShardId::HOME), Arc::clone(&routes), gate, Arc::new(Notify::new()));
+    let scan = RunningScan::spawn(
+        head, PausedFile { entered: Arc::clone(&entered), release: Arc::clone(&release) }, units.clone(), None, Arc::clone(&routes), held,
+    );
+    tokio::time::timeout(Duration::from_secs(2), entered.notified()).await.unwrap();
+
+    let (reply, answer) = oneshot::channel();
+    let request = super::executor::put(b"write-during-scan", Place::Home, &[4]);
+    routes.dispatch(Job { request: Work::Request(ShardRequest::Plain(request)), hops: 0, reply: Reply::Receipt(reply) });
+    tokio::time::timeout(Duration::from_secs(2), answer).await.unwrap().unwrap().unwrap();
+    assert!(scan.completion.result().is_none());
+    release.notify_one();
+    scan.completion.clone().finished().await.unwrap();
+    let (home, _) = lane.rest().await.unwrap();
+    assert!(marked(&home, &digest(b"legacy"), Cell::At(0x4000_0000_0000_0001)));
+}
+
 /// SHARD-v2 §5.1 X12 (R56): a staged part from N = 1 is registered. A protected part staged while the database was never placed
 /// attached nothing; the first split's scan reads it through home's staging root and registers its unit at its anchor with home's
 /// marker at the part's row cell. With no staging ground the scan is refused while home holds a part, so the `Place` cannot

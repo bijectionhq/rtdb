@@ -3442,3 +3442,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: prove that retained trail and judge openings still match the sealed Mark after pruning, and that every requested placed read emits a certificate accepted by the shared verifier or a retryable refusal.
 - maps-to: R79 §3.3, §3.5, CR1–CR7 and SHARD-v2 §3 V5′.
 - mutation-controls: skip saving a trail opening, verify a different selection, allow a placed Exact frame on the single-log path.
+
+## R87 §8(b) first-split lane admission and held catalog
+
+- status: todo
+- files: `rust/crates/shard/src/multi/sharded.rs` (`first_split_scan`, `split`, `split_to_node`), `rust/crates/shard/src/multi/writer/first_split.rs` (`RunningScan`, `AtHome`), `rust/crates/shard/src/plane.rs` (`Request::Split`), `rust/crates/unit-store/src/reclaim_ledger.rs` (`RootRegister::walked`, `hold_first_split_root`, `release_first_split_root`), `rust/crates/tx/src/transact/decide/anchors.rs` (`registration_effects`).
+- obligation: `ScanDoesNotHaltLanes` and `ScanKeepsSnapshotObjects` bind the at-rest Prepare, live scan, home lane ordering, collection root union across compaction, and release after the last read. A closed unit is skipped at the decision cut. A restore stops the stale scan and drops its hold before installing the new incarnation.
+- maps-to: R87 §8(b), R56 K3 and X12, `spec/shard.allium`, `verification/tla/FirstSplitLiveScan.tla`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_first_split_live_scan`, `tlc-first-split-live-scan-halt`, and `tlc-first-split-live-scan-collect`.

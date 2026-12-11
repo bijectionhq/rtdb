@@ -434,13 +434,16 @@ impl RetiredObject {
     }
 }
 
-/// Additive root register for one database: `{ epoch, live, pending }`, writer-epoch fenced.
+/// Additive root register for one database, fenced by writer epoch.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RootRegister {
     pub epoch: u64,
     pub live: Vec<RegisteredRoot>,
     pub pending: Vec<RegisteredRoot>,
+    /// The catalog image home's first-split registration scan is still reading (R87 §8(b)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    first_split_scan: Option<RegisteredRoot>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -456,9 +459,9 @@ impl RootRegister {
         self.live.iter().copied().filter(|root| !self.pending.contains(root))
     }
 
-    /// All roots this register names (published and pending).
+    /// All roots this register protects from collection (published, pending and held for the scan).
     pub fn walked(&self) -> impl Iterator<Item = &RegisteredRoot> {
-        self.live.iter()
+        self.live.iter().chain(self.first_split_scan.iter())
     }
 
     fn encode(&self) -> Result<Bytes> {
@@ -487,6 +490,17 @@ impl RootRegister {
             .map_err(|_| Anomaly::from_code(crate::errors::ROOT_REGISTRY, "A root register is malformed"))?;
         Ok(envelope.register)
     }
+}
+
+fn root_register_at(database: Uuid, epoch: u64, bytes: Option<&[u8]>) -> Result<RootRegister> {
+    let current = bytes.map(RootRegister::decode).transpose()?.unwrap_or_default();
+    if current.epoch > epoch {
+        return Err(Anomaly::from_code(
+            crate::errors::WRITER_FENCED,
+            format!("Root register for {database} is at writer epoch {}, refusing stale epoch {epoch}", current.epoch),
+        ));
+    }
+    Ok(current)
 }
 
 /// Create-only candidate retirement record written by a writer before `RootPublish`.
@@ -870,25 +884,54 @@ impl<'a> CollectionRecords<'a> {
             live.push(pending);
         }
         let key = CollectionKey::RootRegister { database }.encode()?;
-        let next = RootRegister { epoch, live, pending: unpublished };
-        let encoded = next.encode()?;
         loop {
             let observed = self.store.get_tagged(&key).await?;
-            if let Some((bytes, _)) = &observed {
-                let current = RootRegister::decode(bytes)?;
-                if current.epoch > epoch {
-                    return Err(Anomaly::from_code(
-                        crate::errors::WRITER_FENCED,
-                        format!(
-                            "Root register for {database} is at writer epoch {}, refusing stale epoch {epoch}",
-                            current.epoch,
-                        ),
-                    ));
-                }
-            }
+            let current = root_register_at(database, epoch, observed.as_ref().map(|(bytes, _)| bytes.as_ref()))?;
+            let next = RootRegister {
+                epoch,
+                live: live.clone(),
+                pending: unpublished.clone(),
+                first_split_scan: (current.epoch == epoch).then_some(current.first_split_scan).flatten(),
+            };
+            let encoded = next.encode()?;
             let applied = match &observed {
                 None => matches!(self.store.create(&key, encoded.clone()).await?, CreateOutcome::Created(_)),
                 Some((_, tag)) => matches!(self.store.replace(&key, tag, encoded.clone()).await?, ReplaceOutcome::Replaced(_)),
+            };
+            if applied { return Ok(()); }
+        }
+    }
+
+    /// Holds this published home catalog in the collector's own root union.
+    pub async fn hold_first_split_root(&self, database: Uuid, epoch: u64, root: RegisteredRoot) -> Result<()> {
+        self.edit_first_split_root(database, epoch, None, Some(root)).await
+    }
+
+    /// Releases the matching hold after the scan stopped reading the catalog.
+    pub async fn release_first_split_root(&self, database: Uuid, epoch: u64, root: RegisteredRoot) -> Result<()> {
+        self.edit_first_split_root(database, epoch, Some(root), None).await
+    }
+
+    async fn edit_first_split_root(
+        &self, database: Uuid, epoch: u64, expected: Option<RegisteredRoot>, next: Option<RegisteredRoot>,
+    ) -> Result<()> {
+        let key = CollectionKey::RootRegister { database }.encode()?;
+        loop {
+            let observed = self.store.get_tagged(&key).await?;
+            let mut current = root_register_at(database, epoch, observed.as_ref().map(|(bytes, _)| bytes.as_ref()))?;
+            let held = (current.epoch == epoch).then_some(current.first_split_scan).flatten();
+            if held == next {
+                return Ok(());
+            }
+            if expected.is_some() && held != expected {
+                return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY, "The root register holds a different first-split scan"));
+            }
+            current.epoch = epoch;
+            current.first_split_scan = next;
+            let encoded = current.encode()?;
+            let applied = match &observed {
+                None => matches!(self.store.create(&key, encoded).await?, CreateOutcome::Created(_)),
+                Some((_, tag)) => matches!(self.store.replace(&key, tag, encoded).await?, ReplaceOutcome::Replaced(_)),
             };
             if applied { return Ok(()); }
         }
@@ -1492,6 +1535,30 @@ mod tests {
         assert!(matches!(store.replace(&key, &tag, Bytes::from_static(bad)).await.unwrap(), ReplaceOutcome::Replaced(_)));
         let refused = records.read_root_register(db).await.unwrap_err();
         assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Unsupported, "rtdb/root-registry-format"));
+    }
+
+    #[tokio::test]
+    async fn home_collection_keeps_the_scan_root_through_compaction_until_release_or_takeover() {
+        let store = crate::memory::units();
+        let records = CollectionRecords::new(&store);
+        let database = Uuid::from_u128(1);
+        let (snapshot, compacted) = ((10, [1; 32]), (20, [2; 32]));
+        records.write_root_register(database, 1, [snapshot], None).await.unwrap();
+        records.hold_first_split_root(database, 1, snapshot).await.unwrap();
+        records.write_root_register(database, 1, [compacted], None).await.unwrap();
+        let register = records.read_root_register(database).await.unwrap().unwrap();
+        assert_eq!(register.walked().copied().collect::<Vec<_>>(), vec![compacted, snapshot]);
+        assert_eq!(register.root_published().collect::<Vec<_>>(), vec![compacted]);
+        assert!(records.release_first_split_root(database, 1, compacted).await.is_err());
+        records.release_first_split_root(database, 1, snapshot).await.unwrap();
+        let register = records.read_root_register(database).await.unwrap().unwrap();
+        assert_eq!(register.walked().copied().collect::<Vec<_>>(), vec![compacted]);
+
+        records.hold_first_split_root(database, 1, compacted).await.unwrap();
+        records.write_root_register(database, 2, [compacted], None).await.unwrap();
+        let register = records.read_root_register(database).await.unwrap().unwrap();
+        assert_eq!(register.first_split_scan, None);
+        assert_eq!(records.hold_first_split_root(database, 1, snapshot).await.unwrap_err().code, crate::errors::WRITER_FENCED);
     }
 
     /// SHARD-v2 §2, K11 (unrun): a key a root both drops from one image and adds to another, as a merge re-admits the merged
