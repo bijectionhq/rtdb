@@ -1,7 +1,6 @@
-//! Pool SNI splice, client TLS ALPN dispatch and request-aware routing for admitted shard anchors.
+//! Client ingress listeners and request-aware routing for admitted shard anchors.
 //!
-//! The edge decodes no PostgreSQL and holds no database-residency logic; pgwire and Flight SQL are handed the
-//! accepted TLS stream in-process.
+//! The edge splices pgwire by SNI and accepts cell-wide HTTP/2 sessions for the host's request router.
 #![recursion_limit = "256"]
 
 pub mod errors;

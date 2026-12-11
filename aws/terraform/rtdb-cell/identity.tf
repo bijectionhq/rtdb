@@ -143,7 +143,7 @@ resource "aws_lambda_function" "issuer" {
         "https://${local.s3_primary}",
         "https://${aws_s3_bucket.registers.bucket}.${local.s3_primary}",
       ])
-      # Every data pool certificate also names `<pool>.<hostname>`, which its nodes present to clients.
+      # The ingress certificate names the wildcard. The pgwire node's certificate names its own pool hostname.
       RTDB_ISSUER_CLIENT_DOMAIN = var.ingress.dns.hostname
     }
   }

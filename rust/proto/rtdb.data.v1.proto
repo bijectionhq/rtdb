@@ -40,9 +40,10 @@ package rtdb.data.v1;
 // _origin_database: FixedSizeBinary(16) (nullable: present for versions inherited from an ancestor)
 // and, in a ranked answer, _score: Float64.
 //
-// A client process multiplexes its requests over one HTTP/2 connection per
-// pool. The first SNI label names the pool. The edge splices the TLS stream to
-// a pool node, which presents the pool certificate. Each request authenticates
+// A client process multiplexes requests to several pools on one HTTP/2
+// connection to the cell ingress. Each RPC supplies its pool in the metadata
+// entry x-rtdb-pool-target-bin (rtdb.gateway.v1.PoolTarget). The client TLS
+// certificate must authorize that pool. Each protected request authenticates
 // separately using a capability chain rooted at a grant root registered via
 // rtdb.admin.v1 (x-rtdb-capability-chain, bound to the SHA-256 of the TLS
 // client key's DER SubjectPublicKeyInfo). A root's rule signs the chain's first

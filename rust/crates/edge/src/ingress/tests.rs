@@ -46,10 +46,10 @@ fn hello(host: &str) -> Vec<u8> { records(&hello_body(Some(host)), 1 << 14) }
 #[test]
 fn the_sni_of_a_client_hello_names_the_pool() {
     let bytes = hello("primary.cell-a.example.com");
-    assert_eq!(parse_client_hello(&bytes).unwrap(), Hello::Complete { server_name: Some("primary.cell-a.example.com".into()) });
+    assert_eq!(parse_client_hello(&bytes).unwrap(), Hello::Complete { server_name: Some("primary.cell-a.example.com".into()), pgwire: false });
     assert_eq!(sni_pool("Primary.cell-a.example.com").as_deref(), Some("primary"));
     assert!(sni_pool("control.cell-a.example.com").is_none());
-    assert_eq!(parse_client_hello(&records(&hello_body(None), 1 << 14)).unwrap(), Hello::Complete { server_name: None });
+    assert_eq!(parse_client_hello(&records(&hello_body(None), 1 << 14)).unwrap(), Hello::Complete { server_name: None, pgwire: false });
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn a_client_hello_split_across_reads_and_records_is_reassembled() {
         assert_eq!(parse_client_hello(&bytes[..cut]).unwrap(), Hello::Partial, "{cut}");
     }
     let split = records(&hello_body(Some("primary.cell-a.example.com")), 7);
-    assert_eq!(parse_client_hello(&split).unwrap(), Hello::Complete { server_name: Some("primary.cell-a.example.com".into()) });
+    assert_eq!(parse_client_hello(&split).unwrap(), Hello::Complete { server_name: Some("primary.cell-a.example.com".into()), pgwire: false });
 }
 
 #[test]
@@ -82,12 +82,13 @@ fn bytes_that_are_not_a_client_hello_are_refused() {
 fn a_real_client_hello_names_its_server() {
     use rustls::{ClientConfig, ClientConnection, RootCertStore, pki_types::ServerName};
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let config = ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()
+    let mut config = ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()
         .with_root_certificates(RootCertStore::empty()).with_no_client_auth();
+    config.alpn_protocols = vec![crate::front::PGWIRE_ALPN.to_vec()];
     let mut connection = ClientConnection::new(Arc::new(config), ServerName::try_from("primary.cell-a.example.com").unwrap()).unwrap();
     let mut bytes = Vec::new();
     connection.write_tls(&mut bytes).unwrap();
-    assert_eq!(parse_client_hello(&bytes).unwrap(), Hello::Complete { server_name: Some("primary.cell-a.example.com".into()) });
+    assert_eq!(parse_client_hello(&bytes).unwrap(), Hello::Complete { server_name: Some("primary.cell-a.example.com".into()), pgwire: true });
 }
 
 #[test]

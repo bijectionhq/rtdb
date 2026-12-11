@@ -134,12 +134,14 @@ pub struct FollowerSections {
     pub max_followed: usize,
 }
 
-/// The edge's sections: a stateless layer-4 SNI splice that holds no node certificate.
+/// The cell's client listeners and shared connection budget.
 pub struct IngressSections {
     /// The cell the edge routes into.
     pub cell: Cell,
-    /// The client listeners: pgwire, and Flight SQL when the cell serves it. The edge treats them alike.
-    pub listeners: Vec<SocketAddr>,
+    /// Splices pgwire to the pool named in SNI.
+    pub pgwire: SocketAddr,
+    /// Terminates TLS and routes each HTTP/2 RPC to its authorized pool.
+    pub http2: Option<SocketAddr>,
     /// Connection limits, candidate count, route TTL and shutdown grace.
     pub options: IngressOptions,
 }

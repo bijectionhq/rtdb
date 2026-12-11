@@ -20,6 +20,11 @@ Routing admits only a certified pool and preserves the proved key for the target
 The home account's attested ingress process uses the reserved `ingress` identity and the cell's client DNS wildcard.
 Under `rtdb-pool-http2/1` a data node accepts a relay from that cell's ingress identity and checks the pool and client key carried by each routed RPC.
 The ingress identity carries no storage domain or operator authority.
+Clients multiplex calls to multiple pools on the same HTTPS connection and keep one target for each RPC stream.
+The initial SNI selects the client DNS endpoint and contributes to member ranking over the pool named in the RPC.
+The ingress authenticates the target member and reuses bounded upstream HTTP/2 channels across clients.
+Protected replies install the target's delivery cutoff on the client socket before forwarding the response.
+The public pgwire listener accepts only the PostgreSQL ALPN and uses the pool name from SNI.
 Whether a node serves pgwire is one typed switch, `process.node.pgwire` (`rtdb_deploy::config::Pgwire::{Served, Off}`, the `rtdb-pool` root's `pgwire` variable, wave 46 P4): off, the node runs no pgwire server and binds no pgwire listener, its engine settings name no `server` section, and a client offering both protocols speaks Flight SQL.
 
 The cell arms a `row_expiry` wake from the writer's settled park before sealing the Cold head.
@@ -301,7 +306,8 @@ The supervised route reader folds the pool's private pages into the shared node 
 `SeatedFollowers` reads the current level on startup and on a wake, then follows home for the candidate databases with hints naming this node.
 It arms the home head's applied watch before reading placement, so a placement that follows its hint wakes the pass even when the hints are unchanged.
 The reconciler starts and stops from home's placement alone and retries unavailable heads and witness settlement on its existing interval.
-The SNI splice selects the pool and passes TLS to the serving node.
+The ingress routes an authorized HTTP/2 RPC to a member of its requested pool.
+The pgwire splice passes TLS to the pool named in SNI.
 After admission, the placed attachment resolves the transaction or receipt's anchor with the database's lineage and passes its bound pool and database to `Ingress::forward_by_hint`.
 The request-aware ingress selects the hint covering the anchor and sends `ForwardSeat` through the authenticated peer front over `Network` using ALPN `rtdb-seat/1`.
 The sender verifies the selected member's certified pool, node and advertised writer key before sending the admitted scope and request.

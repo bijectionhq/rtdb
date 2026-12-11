@@ -1,6 +1,6 @@
 //! One process's port handles, sealed per role (Pass O §2, §3.1): the only thing that differs between a production
-//! process and a test one. Each variant holds only the ports that role uses; specifically, [`IngressProviders`] holds
-//! no node identity. Production providers are opened from the process's deployment (`rtdb_deploy::providers`); memory
+//! process and a test one. Each variant holds only the ports that role uses. Production providers are opened from
+//! the process's deployment (`rtdb_deploy::providers`); memory
 //! providers come from [`MemoryMedia`](crate::memory::MemoryMedia).
 
 use std::sync::Arc;
@@ -113,17 +113,24 @@ pub struct FollowerProviders {
     pub observers: Observers,
 }
 
-/// The edge's port handles: it holds only the cell CA's trust anchors for membership gossip, never a node identity.
+/// The edge's port handles for routing and, when serving HTTP/2, terminating client TLS.
 pub struct IngressProviders {
     pub effects: Effects,
     /// The cell CA's trust anchors for membership gossip.
     pub trust: Trust,
+    pub http2: Option<IngressHttp2>,
     /// The cell's register space (`route/`, `member/`).
     pub registers: RegisterSpace,
     /// The network transport port.
     pub network: Arc<dyn Network>,
     /// The edge's observation sinks.
     pub observers: Observers,
+}
+
+pub struct IngressHttp2 {
+    pub identity: NodeIdentity,
+    pub certification: Certification,
+    pub clients: rtdb_identity::ingress::ClientPoolTrust,
 }
 
 /// The control process's port handles: a control-pool identity and the cell's register space.

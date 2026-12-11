@@ -681,6 +681,12 @@ impl DataService {
                 )).flatten();
                 (cutoff, Some(grant))
             }
+            None if matches!(&first.outcome, Some(proto::read_reply::Outcome::Refusal(_))) => {
+                let cutoff = admitted.routed_delivery().then(|| DeliveryCutoff::answer_window(
+                    Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall),
+                ));
+                (cutoff, None)
+            }
             None => (None, None),
         };
         let mut metadata = MetadataMap::new();

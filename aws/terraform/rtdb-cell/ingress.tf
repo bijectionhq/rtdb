@@ -1,8 +1,8 @@
 # The cell's reachability (SPEC §1, §5.1, OD-SP16):
 #   store clients ─► internal network load balancer, admitting the `store_client` security group only (TCP
-#                    pass-through, no TLS termination) ─► ingress (reads the ClientHello's SNI, splices TCP)
-#   ingress ─► node client listener (6432)                       the node terminates client TLS; its pgwire and
-#                                                                 Flight listen on loopback only
+#                    pass-through, no TLS termination) ─► ingress
+#   ingress ─► node client listener (6432)                       pgwire TLS spliced by SNI
+#   ingress ─► node peer listener (3001)                         HTTP/2 RPCs over a shared authenticated relay
 #   node ─► node peer listener (3001)                            mTLS between the cell's processes
 #   node ─► worker jobs listener (3002)                          the worker admits `node` certificates only
 #   node, worker ◄─► node, worker peer-cache listener (3003)      disk-cache reads within the zone; mTLS admits the
@@ -22,7 +22,7 @@ locals {
     source   = pair[1]
   } }
 
-  # The edge's `process` section; ingress obtains no certificate and bounds no execution memory.
+  # The HTTP/2 ingress obtains the cell's client wildcard and authenticates client pool grants.
   ingress_process = <<-YAML
     process:
       ingress:
@@ -31,6 +31,7 @@ locals {
         nodeClientPort: ${local.client_port}
         shutdownGraceSecs: 20
         %{if local.flight}flightListen: 0.0.0.0:${local.flight_port}
+        clientCaPem: ${jsonencode(var.ingress.client_ca_pem)}
         %{endif}
   YAML
 }
@@ -44,7 +45,7 @@ resource "aws_vpc_security_group_egress_rule" "role" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
-# Workers and ingress use the membership ALPN on the node's peer listener.
+# Workers and ingress use node membership on the peer listener. The ingress also routes HTTP/2 requests to it.
 resource "aws_vpc_security_group_ingress_rule" "peer" {
   for_each                     = local.role_kinds
   security_group_id            = aws_security_group.role["node"].id
@@ -153,7 +154,7 @@ resource "aws_lb_target_group" "ingress" {
   tags = var.tags
 }
 
-# TCP passthrough to the pool node that presents the pool certificate.
+# TCP passthrough to the ingress tasks.
 resource "aws_lb_listener" "ingress" {
   for_each          = local.ingress_listeners
   load_balancer_arn = aws_lb.ingress.arn
@@ -179,9 +180,8 @@ resource "aws_route53_record" "ingress" {
   }
 }
 
-# The edge, `rtdb run` of an ingress process (IDEAL §9): the only service behind the load balancer, a stateless
-# layer-4 splice that reads each ClientHello's SNI, never terminates TLS and holds no certificate. Its task role reads
-# pool membership and the cell's routes in the registers (registers.tf) and nothing else.
+# The ingress reads pool membership and the cell's routes. Its dedicated identity terminates HTTP/2 client TLS and
+# authenticates request carriage to data nodes. The pgwire listener splices pool TLS.
 resource "aws_iam_role" "ingress" {
   name               = "rtdb.${var.cell}.ingress"
   assume_role_policy = local.task_trust
@@ -192,6 +192,13 @@ resource "aws_iam_role_policy" "ingress_registers" {
   name   = "rtdb-ingress-registers"
   role   = aws_iam_role.ingress.id
   policy = jsonencode({ Version = "2012-10-17", Statement = local.registers_policy.ingress })
+}
+
+resource "aws_iam_role_policy" "ingress_issuance" {
+  count  = local.flight ? 1 : 0
+  name   = "rtdb-ingress-issuance"
+  role   = aws_iam_role.ingress.id
+  policy = jsonencode({ Version = "2012-10-17", Statement = [local.issuance] })
 }
 
 resource "aws_cloudwatch_log_group" "ingress" {
@@ -269,6 +276,7 @@ resource "aws_ecs_service" "ingress" {
   }
   depends_on = [
     aws_iam_role_policy.ingress_registers,
+    aws_iam_role_policy.ingress_issuance,
     aws_iam_role_policy_attachment.execution,
     aws_lb_listener.ingress,
     aws_vpc_security_group_ingress_rule.ingress,

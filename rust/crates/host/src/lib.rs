@@ -30,6 +30,8 @@ pub mod spec;
 #[cfg(feature = "hosted")]
 pub mod process;
 #[cfg(feature = "hosted")]
+mod routed_ingress;
+#[cfg(feature = "hosted")]
 pub mod shard_front;
 #[cfg(feature = "hosted")]
 mod seat_requests;

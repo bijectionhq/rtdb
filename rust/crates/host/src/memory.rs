@@ -25,7 +25,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rustls::pki_types::CertificateDer;
 
 use crate::providers::{
-    Certification, ControlProviders, FollowerProviders, DomainMedia, IngressProviders, Keys, NodeProviders, Observers, OpenedObjects,
+    Certification, ControlProviders, FollowerProviders, DomainMedia, IngressHttp2, IngressProviders, Keys, NodeProviders, Observers, OpenedObjects,
     Providers, StorageMedia, WorkerProviders,
 };
 use crate::resources::KeyHomeMedia;
@@ -264,12 +264,22 @@ impl MemoryMedia {
         }))
     }
 
-    /// The port handles of an edge (ingress) process: only the cell CA's trust anchors and shared registers, with no
-    /// node identity.
+    /// The port handles of a pgwire-only ingress process.
     pub fn ingress_providers(&self) -> Providers {
+        self.ingress_with_http2(None)
+    }
+
+    /// The port handles of the routed ingress, with a freshly issued ingress identity.
+    pub async fn routed_ingress_providers(&self, clients: rtdb_identity::ingress::ClientPoolTrust) -> Result<Providers> {
+        let (identity, certification) = self.issue_identity(rtdb_identity::INGRESS_POOL, PoolRole::Member).await?;
+        Ok(self.ingress_with_http2(Some(IngressHttp2 { identity, certification, clients })))
+    }
+
+    fn ingress_with_http2(&self, http2: Option<IngressHttp2>) -> Providers {
         Providers::Ingress(IngressProviders {
             effects: self.effects.clone(),
             trust: self.authority.trust(),
+            http2,
             registers: self.registers.clone(),
             network: Arc::clone(&self.network) as Arc<dyn Network>,
             observers: Observers::logged(),

@@ -240,7 +240,8 @@ fn ingress_and_control_configs_produce_their_role_specs() {
     let ingress = Config::decode(&local("  ingress: {cell: test-cell, listen: '127.0.0.1:6432', flightListen: '127.0.0.1:50051'}\n")).unwrap();
     let ProcessSpec { role: Role::Ingress(sections) } = ingress.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Ingress") };
     assert_eq!(sections.cell.as_str(), "test-cell");
-    assert_eq!(sections.listeners, vec!["127.0.0.1:6432".parse().unwrap(), "127.0.0.1:50051".parse().unwrap()]);
+    assert_eq!(sections.pgwire, "127.0.0.1:6432".parse().unwrap());
+    assert_eq!(sections.http2, Some("127.0.0.1:50051".parse().unwrap()));
 
     let control = Config::decode(&local("  control: {listen: '127.0.0.1:3005', legalErasureBound: P2D}\n")).unwrap();
     let ProcessSpec { role: Role::Control(sections) } = control.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };

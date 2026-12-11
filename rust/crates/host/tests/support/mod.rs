@@ -108,10 +108,11 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
             })
         }
         Providers::Ingress(IngressProviders {
-            effects, trust, registers, network, observers,
+            effects, trust, http2, registers, network, observers,
         }) => Providers::Ingress(IngressProviders {
             effects,
             trust,
+            http2,
             registers: registers.faulty(consultation.clone(), process.clone()),
             network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
             observers,

@@ -61,7 +61,7 @@ impl Cluster {
             &self.registers, &client, &Pool::new("pool-a"), &NodeId::new("pool-a-node"), wall.as_ref(),
             Duration::from_secs(10), false,
         ).await.unwrap();
-        Splice::new(network, routes, options).unwrap()
+        Splice::new(network, Arc::new(routes), options).unwrap()
     }
 }
 
@@ -80,12 +80,12 @@ async fn the_edge_splices_end_to_end_tls_and_refuses_a_database_hostname() {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let mut tls = ServerConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().unwrap()
         .with_no_client_auth().with_single_cert(vec![cert.der().clone()], PrivatePkcs8KeyDer::from(key_pair.serialize_der()).into()).unwrap();
-    tls.alpn_protocols = vec![b"h2".to_vec()];
+    tls.alpn_protocols = vec![b"postgresql".to_vec()];
     let mut roots = RootCertStore::empty();
     roots.add(cert.der().clone()).unwrap();
     let mut tls_client = ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()
         .with_root_certificates(roots).with_no_client_auth();
-    tls_client.alpn_protocols = vec![b"h2".to_vec()];
+    tls_client.alpn_protocols = vec![b"postgresql".to_vec()];
     let tls_client = Arc::new(tls_client);
     let within = Duration::from_secs(5);
     let network = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
@@ -111,9 +111,15 @@ async fn the_edge_splices_end_to_end_tls_and_refuses_a_database_hostname() {
         .secure_client(ServerName::try_from("orders.cell-a.example.com").unwrap(), tls_client.clone(), within).await;
     assert!(rejected.is_err());
 
+    let mut mixed = (*tls_client).clone();
+    mixed.alpn_protocols.push(b"h2".to_vec());
+    let rejected = network.dial(&edge_address, within).await.unwrap()
+        .secure_client(ServerName::try_from(host).unwrap(), Arc::new(mixed), within).await;
+    assert!(rejected.is_err());
+
     let mut connection = network.dial(&edge_address, within).await.unwrap()
         .secure_client(ServerName::try_from(host).unwrap(), tls_client, within).await.unwrap();
-    assert_eq!(connection.alpn_protocol(), Some(b"h2".as_slice()));
+    assert_eq!(connection.alpn_protocol(), Some(b"postgresql".as_slice()));
     connection.write_all(b"request").await.unwrap();
     let mut reply = [0; 8];
     connection.read_exact(&mut reply).await.unwrap();

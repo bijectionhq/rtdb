@@ -19,6 +19,19 @@
       "require": {
         "the relay refuses a request naming a different pool": "if client\\.pool != connection\\.0\\.as_str\\(\\) \\{\\s*return Err\\(routed_origin_refused\\(\\)\\);"
       }
+    },
+    {
+      "paths": ["rust/crates/host/src/routed_ingress.rs"],
+      "require": {
+        "every RPC authorizes its exact pool before a node is contacted": "let pool = take_target\\(\\&mut metadata\\)\\?;[\\s\\S]*?let key = client\\.authorize\\(\\&pool, now\\)\\.map_err\\(anomaly\\)\\?;[\\s\\S]*?set_routed_client\\(request\\.headers_mut\\(\\), \\&pool, key, remote\\);\\s*let mut channel = self\\.channel\\(\\&pool, hint, watch\\)\\.await\\?;",
+        "the client socket inherits the pool answer cutoff before returning the reply": "self\\.admit_answer\\(\\&response, read, fence\\)\\?;[\\s\\S]*?fence\\.restrict\\(cutoff\\)\\.map_err"
+      }
+    },
+    {
+      "paths": ["rust/crates/edge/src/ingress.rs"],
+      "require": {
+        "a client cannot bypass the routed HTTP/2 listener through the pgwire splice": "if !pgwire \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FRONT_REFUSED,[^;]*;\\s*\\}[\\s\\S]*?self\\.offer\\(\\&candidates, \\&hello\\)"
+      }
     }
   ]
 }

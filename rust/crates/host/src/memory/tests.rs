@@ -517,14 +517,15 @@ async fn a_worker_refuses_retiring_key_providers() {
 }
 
 #[tokio::test]
-async fn an_ingress_assembled_over_memory_media_holds_no_identity_serves_and_drains() {
+async fn a_pgwire_only_ingress_assembled_over_memory_media_serves_and_drains() {
     let media = media();
     let providers = media.ingress_providers();
     assert!(matches!(providers, Providers::Ingress(_)));
     let spec = ProcessSpec {
         role: Role::Ingress(IngressSections {
             cell: Cell::new(MEMORY_CELL),
-            listeners: vec!["127.0.0.1:0".parse().unwrap(), "127.0.0.1:0".parse().unwrap()],
+            pgwire: "127.0.0.1:0".parse().unwrap(),
+            http2: None,
             options: rtdb_edge::ingress::IngressOptions::default(),
         }),
     };
@@ -532,11 +533,111 @@ async fn an_ingress_assembled_over_memory_media_holds_no_identity_serves_and_dra
     let mut lifecycle = handle.lifecycle();
     let run = tokio::spawn(driver.run());
     let addresses = tokio::time::timeout(Duration::from_secs(10), lifecycle.serving()).await.unwrap().unwrap();
-    assert_eq!(addresses.listen.len(), 2);
+    assert_eq!(addresses.listen.len(), 1);
     assert!(addresses.node.is_none());
     handle.shutdown();
     assert_eq!(lifecycle.stopped().await, HostExit::Drained);
     run.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_the_sni_pool() {
+    use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
+    use rtdb_adapter_api::cell::v1::{PoolEnvelopeRequest, pool_envelope_reply::Outcome};
+    use rtdb_adapter_api::data::v1::refusal::Reason;
+    use rtdb_identity::ingress::ClientPoolTrust;
+    use rtdb_net::Network;
+    use rtdb_trust::{access::{Access, AssignmentRoot}, capability::{Coverage, PoolSigner}, rights::{Right, RightSet}};
+    use rtdb_value::names::{CellName, PoolName};
+    use rustls::pki_types::PrivatePkcs8KeyDer;
+
+    let media = media();
+    let signer = PoolSigner::new(1, &[19; 32]);
+    let control = ProcessSpec { role: Role::Control(ControlSections {
+        listen: "127.0.0.1:0".parse().unwrap(), advertise_host: None, home_account: None,
+        assignment_root: Some(AssignmentRoot::new(signer.slot().key().clone())), genesis_databases: Vec::new(),
+        legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
+    }) };
+    let (control, control_driver) = assemble(control, media.control_providers().await.unwrap()).await.unwrap();
+    let control_run = tokio::spawn(control_driver.run());
+    let mut nodes = Vec::new();
+    for pool in ["pool-a", "pool-b"] {
+        let directory = tempfile::tempdir().unwrap();
+        let spec = hosted_node_spec(&media, directory.path(), "installation");
+        let (node, driver) = assemble(spec, media.providers(pool).await.unwrap()).await.unwrap();
+        nodes.push((directory, node, tokio::spawn(driver.run())));
+    }
+    let within = Duration::from_secs(45);
+    tokio::time::timeout(within, control.lifecycle().serving()).await.unwrap().unwrap();
+    for (_, node, _) in &nodes {
+        tokio::time::timeout(within, node.lifecycle().serving()).await.unwrap().unwrap();
+    }
+
+    let ca_key = KeyPair::generate().unwrap();
+    let mut ca_params = CertificateParams::default();
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    let ca = ca_params.self_signed(&ca_key).unwrap();
+    let issuer = Issuer::new(ca_params, ca_key);
+    let key = KeyPair::generate().unwrap();
+    let mut params = CertificateParams::default();
+    params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+    params.subject_alt_names = ["urn:rtdb:client-cell:memory", "urn:rtdb:client-pool:pool-a", "urn:rtdb:client-pool:pool-b"]
+        .into_iter().map(|uri| SanType::URI(uri.try_into().unwrap())).collect();
+    let cert = params.signed_by(&key, &issuer).unwrap();
+    let clients = ClientPoolTrust::new(CellName::try_from(MEMORY_CELL.to_owned()).unwrap(), std::slice::from_ref(ca.der())).unwrap();
+    let providers = media.routed_ingress_providers(clients).await.unwrap();
+    let ingress = ProcessSpec { role: Role::Ingress(IngressSections {
+        cell: Cell::new(MEMORY_CELL), pgwire: "127.0.0.1:0".parse().unwrap(), http2: Some("127.0.0.1:0".parse().unwrap()),
+        options: rtdb_edge::ingress::IngressOptions::default(),
+    }) };
+    let (ingress, driver) = assemble(ingress, providers).await.unwrap();
+    let ingress_run = tokio::spawn(driver.run());
+    let serving = tokio::time::timeout(within, ingress.lifecycle().serving()).await.unwrap().unwrap();
+
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(media.client_root().clone()).unwrap();
+    let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .with_safe_default_protocol_versions().unwrap().with_root_certificates(roots)
+        .with_client_auth_cert(vec![cert.der().clone()], PrivatePkcs8KeyDer::from(key.serialize_der()).into()).unwrap();
+    tls.alpn_protocols = vec![b"h2".to_vec()];
+    let tcp = media.network().dial(&serving.listen[1], within).await.unwrap();
+    let tls = tcp.secure_client("pool-c.memory.localhost".try_into().unwrap(), Arc::new(tls), within).await.unwrap();
+    let socket = std::sync::Mutex::new(Some(tls));
+    let channel = tonic::transport::Endpoint::from_static("http://pool-c.memory.localhost")
+        .connect_with_connector(tower::service_fn(move |_: http::Uri| {
+            let stream = socket.lock().unwrap().take();
+            async move { stream.map(hyper_util::rt::TokioIo::new).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotConnected)) }
+        })).await.unwrap();
+    let mut client = rtdb_adapter_api::CellClient::new(channel);
+    let holder = rtdb_crypto::ConnectionProof::from_x509_der(cert.der()).unwrap().key().unwrap();
+    let chain = assignment_chain(&signer, holder, Coverage::Cell, RightSet::only(Right::Read), Access::READ, media.effects.wall().now());
+    let call = |pool: &str| {
+        let mut request = with_chain(PoolEnvelopeRequest {}, &chain);
+        rtdb_wire::grpc::pool::target(&mut request, &PoolName::try_from(pool.to_owned()).unwrap());
+        request
+    };
+
+    for pool in ["pool-a", "pool-b", "pool-a"] {
+        let reply = tokio::time::timeout(within, async {
+            loop {
+                match client.pool_envelope(call(pool)).await.map(|response| response.into_inner().outcome) {
+                    Err(status) if status.code() == tonic::Code::Unavailable => {}
+                    Ok(Some(Outcome::Refusal(refusal))) if matches!(refusal.reason, Some(Reason::Unavailable(_))) => {}
+                    result => break result.unwrap(),
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }).await.unwrap();
+        assert!(matches!(reply, Some(Outcome::Envelope(envelope)) if envelope.pool == pool));
+    }
+    assert_eq!(client.pool_envelope(call("pool-c")).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+    assert_eq!(client.pool_envelope(with_chain(PoolEnvelopeRequest {}, &chain)).await.unwrap_err().code(), tonic::Code::InvalidArgument);
+    drop(client);
+    ingress.shutdown();
+    ingress_run.await.unwrap().unwrap();
+    for (_, node, run) in nodes { node.shutdown(); run.await.unwrap().unwrap(); }
+    control.shutdown();
+    control_run.await.unwrap().unwrap();
 }
 
 #[tokio::test]
@@ -840,7 +941,8 @@ async fn assemble_refuses_mismatched_role_and_providers() {
     let ingress_spec = || ProcessSpec {
         role: Role::Ingress(IngressSections {
             cell: Cell::new(MEMORY_CELL),
-            listeners: vec!["127.0.0.1:0".parse().unwrap()],
+            pgwire: "127.0.0.1:0".parse().unwrap(),
+            http2: None,
             options: rtdb_edge::ingress::IngressOptions::default(),
         }),
     };

@@ -448,6 +448,18 @@ rule CellIngressRelayBindsTheRequestOrigin {
         addressed_pool
 }
 
+rule CellIngressDispatchesEachAuthorizedRpc {
+    -- One HTTP/2 session carries concurrent RPCs for several pools, with one fixed target for each RPC stream.
+    -- SNI selects the client DNS endpoint and provides a routing hint for choosing a member.
+    -- The edge checks the pool named by the RPC against the live certificate before contacting any node.
+    -- It forwards to a registered member of that pool and installs any relayed answer cutoff before passing the response to the client socket.
+    when: CellIngressRpcDispatched(target_named, pool_authorized, member_authenticated)
+    requires: target_named and pool_authorized and member_authenticated
+
+    ensures:
+        pool_authorized
+}
+
 -- A zone's peer-cache roster carries the live member's advertised address on the same transport as the other node listeners.
 
 -- The peer listener offers adapter relay and shard carriage through distinct ALPN protocols, each with a separate opening frame.

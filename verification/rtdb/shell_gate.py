@@ -23554,6 +23554,19 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, "the relay refuses a request naming a different pool",
             "if client.pool != connection.0.as_str() {", ("if false {",))
 
+    def test_cell_ingress_checks_the_exact_pool_before_dispatch_and_fences_the_answer(self):
+        for law, original, mutant in (
+            ("every RPC authorizes its exact pool before a node is contacted",
+             "let key = client.authorize(&pool, now).map_err(anomaly)?;", "let key = [0; 32];"),
+            ("every RPC authorizes its exact pool before a node is contacted",
+             "self.channel(&pool, hint, watch).await?", "self.channel(&sni_pool, hint, watch).await?"),
+            ("the client socket inherits the pool answer cutoff before returning the reply",
+             "self.admit_answer(&response, read, fence)?;", "let _ = fence;"),
+            ("a client cannot bypass the routed HTTP/2 listener through the pgwire splice",
+             "if !pgwire {", "if false {"),
+        ):
+            self.check_rejected_replacements("cell-ingress", law, original, (mutant,))
+
     def test_shell_exclusions_keep_only_the_bound_sources(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

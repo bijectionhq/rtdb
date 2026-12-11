@@ -1,12 +1,12 @@
-//! Layer-4 pool ingress. The edge buffers the TLS ClientHello, selects a pool by SNI and offers the unchanged
-//! bytes to ranked members. The answering node owns TLS and request routing for the rest of the connection.
+//! The edge's client listeners and the pool node's request-aware seat routing.
+//! Pgwire splices TLS to a pool node, and the HTTP/2 listener admits requests on a cell-wide session.
 
 use std::{collections::BTreeMap, future::Future};
 use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use rtdb_net::{BoundListener, NetStream, Network, dial_name, timeout};
+use rtdb_net::{Acceptance, BoundListener, NetStream, Network, dial_name, timeout};
 use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
 use rtdb_value::{cell::Cell, coord::DatabaseId, error::{Anomaly, Result}};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
@@ -25,6 +25,7 @@ pub const MAXIMUM_HELLO_BYTES: usize = 4 * (5 + (1 << 14));
 const HANDSHAKE_RECORD: u8 = 22;
 const CLIENT_HELLO: u8 = 1;
 const SERVER_NAME_EXTENSION: u16 = 0;
+const ALPN_EXTENSION: u16 = 16;
 const HOST_NAME: u8 = 0;
 
 #[derive(Clone)]
@@ -84,14 +85,14 @@ impl Ingress {
 
 pub struct Splice {
     network: Arc<dyn Network>,
-    router: CellRouter,
+    router: Arc<CellRouter>,
     options: IngressOptions,
     connections: Arc<Semaphore>,
     per_pool: Mutex<BTreeMap<String, usize>>,
 }
 
 impl Splice {
-    pub fn new(network: Arc<dyn Network>, router: CellRouter, options: IngressOptions) -> Result<Arc<Self>> {
+    pub fn new(network: Arc<dyn Network>, router: Arc<CellRouter>, options: IngressOptions) -> Result<Arc<Self>> {
         if !(1..=Semaphore::MAX_PERMITS).contains(&options.maximum_connections) || options.maximum_connections_per_pool == 0 || options.k == 0 {
             return Err(Anomaly::from_code(crate::errors::INGRESS_LIMITS, "Ingress connection limits and k must be positive"));
         }
@@ -103,8 +104,11 @@ impl Splice {
     }
 
     async fn splice(self: &Arc<Self>, mut client: NetStream) -> Result<()> {
-        let (hello, server_name) = timeout(self.network.monotonic().as_ref(), self.options.hello_within, read_client_hello(&mut client)).await
+        let (hello, server_name, pgwire) = timeout(self.network.monotonic().as_ref(), self.options.hello_within, read_client_hello(&mut client)).await
             .ok_or_else(hello_timeout)??;
+        if !pgwire {
+            return Err(Anomaly::from_code(crate::errors::FRONT_REFUSED, "The pgwire splice requires the postgresql ALPN alone"));
+        }
         let pool = server_name.as_deref().and_then(sni_pool)
             .ok_or_else(|| Anomaly::from_code(crate::errors::SNI, "The client must name the pool by SNI"))?;
         let _connection = self.admit_pool(&pool)
@@ -150,6 +154,22 @@ impl Splice {
         *count += 1;
         Some(PoolConnection { splice: Arc::clone(self), name: name.to_owned() })
     }
+
+    /// Use the same ingress connection budget for TLS-terminating HTTP/2 and for spliced pgwire.
+    pub fn http2_listener(
+        &self, listener: Box<dyn BoundListener>, mut tls: rustls::ServerConfig, cancellation: CancellationToken,
+    ) -> Listening {
+        let protocols = vec![crate::front::FLIGHT_ALPN.to_vec()];
+        tls.alpn_protocols = protocols.clone();
+        Listening::new(
+            listener,
+            ListenerMode::Tls { acceptance: Acceptance::Tls(Arc::new(tls)), alpn_protocols: protocols },
+            AcceptConfig { handshake_timeout: self.options.hello_within, max_connections: self.options.maximum_connections, ..Default::default() },
+            Arc::new(AcceptMetrics::default()),
+            self.network.monotonic().clone(),
+            cancellation,
+        ).with_permits(self.connections.clone()).with_shutdown_grace(self.options.shutdown_grace)
+    }
 }
 
 struct PoolConnection { splice: Arc<Splice>, name: String }
@@ -164,7 +184,7 @@ impl Drop for PoolConnection {
     }
 }
 
-/// Serves clients on `listener` until cancelled. pgwire and Flight SQL listeners are served alike.
+/// Splices pool-addressed pgwire connections until cancelled.
 pub async fn serve(listener: Box<dyn BoundListener>, splice: Arc<Splice>, cancellation: CancellationToken) -> Result<()> {
     let listening = Listening::new(
         listener,
@@ -204,8 +224,8 @@ pub fn client_address(addr: &str, port: u16) -> Option<String> {
 pub enum Hello {
     /// The ClientHello is not complete yet.
     Partial,
-    /// The whole ClientHello, and the host name its SNI carries, if any.
-    Complete { server_name: Option<String> },
+    /// The whole ClientHello, its SNI host and whether only pgwire is offered.
+    Complete { server_name: Option<String>, pgwire: bool },
 }
 
 /// Parses the TLS records in `bytes` as far as the ClientHello they carry, reassembling a handshake message split
@@ -226,15 +246,14 @@ pub fn parse_client_hello(bytes: &[u8]) -> Result<Hello> {
         let message = usize::from(handshake[1]) << 16 | usize::from(handshake[2]) << 8 | usize::from(handshake[3]);
         if message + 4 > MAXIMUM_HELLO_BYTES { return Err(not_tls()); }
         if handshake.len() >= message + 4 {
-            return Ok(Hello::Complete { server_name: server_name(&handshake[4..4 + message])? });
+            return hello_extensions(&handshake[4..4 + message]);
         }
     }
     if bytes.len() >= MAXIMUM_HELLO_BYTES { return Err(not_tls()); }
     Ok(Hello::Partial)
 }
 
-/// The `host_name` of a ClientHello body's `server_name` extension (RFC 6066 §3).
-fn server_name(body: &[u8]) -> Result<Option<String>> {
+fn hello_extensions(body: &[u8]) -> Result<Hello> {
     let mut reader = Reader(body);
     reader.skip(2 + 32)?;
     let session = reader.u8()?;
@@ -243,29 +262,46 @@ fn server_name(body: &[u8]) -> Result<Option<String>> {
     reader.skip(usize::from(suites))?;
     let compression = reader.u8()?;
     reader.skip(usize::from(compression))?;
-    if reader.0.is_empty() { return Ok(None); }
+    if reader.0.is_empty() { return Ok(Hello::Complete { server_name: None, pgwire: false }); }
     let extensions = reader.u16()?;
     let mut extensions = Reader(reader.take(usize::from(extensions))?);
+    let mut server_name = None;
+    let mut pgwire = None;
     while !extensions.0.is_empty() {
         let kind = extensions.u16()?;
         let length = extensions.u16()?;
         let data = extensions.take(usize::from(length))?;
-        if kind != SERVER_NAME_EXTENSION { continue; }
-        let mut list = Reader(data);
-        let length = list.u16()?;
-        let mut names = Reader(list.take(usize::from(length))?);
-        while !names.0.is_empty() {
-            let kind = names.u8()?;
-            let length = names.u16()?;
-            let name = names.take(usize::from(length))?;
-            if kind == HOST_NAME {
-                let name = std::str::from_utf8(name).ok()
-                    .filter(|name| !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'.'))
-                    .ok_or_else(not_tls)?;
-                return Ok(Some(name.to_owned()));
+        match kind {
+            SERVER_NAME_EXTENSION => server_name = sni_name(data)?,
+            ALPN_EXTENSION => {
+                if pgwire.is_some() { return Err(not_tls()); }
+                let mut alpn = Reader(data);
+                let length = alpn.u16()?;
+                let mut names = Reader(alpn.take(usize::from(length))?);
+                let first = names.u8()?;
+                let pg = names.take(usize::from(first))? == crate::front::PGWIRE_ALPN;
+                pgwire = Some(pg && names.0.is_empty() && alpn.0.is_empty());
             }
+            _ => {}
         }
-        return Ok(None);
+    }
+    Ok(Hello::Complete { server_name, pgwire: pgwire.unwrap_or(false) })
+}
+
+fn sni_name(data: &[u8]) -> Result<Option<String>> {
+    let mut list = Reader(data);
+    let length = list.u16()?;
+    let mut names = Reader(list.take(usize::from(length))?);
+    while !names.0.is_empty() {
+        let kind = names.u8()?;
+        let length = names.u16()?;
+        let name = names.take(usize::from(length))?;
+        if kind == HOST_NAME {
+            let name = std::str::from_utf8(name).ok()
+                .filter(|name| !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'.'))
+                .ok_or_else(not_tls)?;
+            return Ok(Some(name.to_owned()));
+        }
     }
     Ok(None)
 }
@@ -284,12 +320,12 @@ impl<'a> Reader<'a> {
     fn u16(&mut self) -> Result<u16> { let bytes = self.take(2)?; Ok(u16::from_be_bytes([bytes[0], bytes[1]])) }
 }
 
-/// Reads until the buffered bytes hold a whole ClientHello: every byte read, to replay to a node, and the SNI host.
-pub async fn read_client_hello(client: &mut (impl AsyncRead + Unpin)) -> Result<(Vec<u8>, Option<String>)> {
+/// Reads the buffered ClientHello bytes for replay, its SNI host and whether only pgwire is offered.
+pub async fn read_client_hello(client: &mut (impl AsyncRead + Unpin)) -> Result<(Vec<u8>, Option<String>, bool)> {
     let mut buffer = Vec::with_capacity(2048);
     let mut chunk = [0u8; 4096];
     loop {
-        if let Hello::Complete { server_name } = parse_client_hello(&buffer)? { return Ok((buffer, server_name)); }
+        if let Hello::Complete { server_name, pgwire } = parse_client_hello(&buffer)? { return Ok((buffer, server_name, pgwire)); }
         let room = (MAXIMUM_HELLO_BYTES - buffer.len()).min(chunk.len());
         let read = client.read(&mut chunk[..room]).await.map_err(io)?;
         if read == 0 {

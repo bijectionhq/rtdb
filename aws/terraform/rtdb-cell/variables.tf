@@ -318,7 +318,7 @@ variable "ingress" {
   description = <<-EOT
     The cell's ingress: the internal network load balancer's private `subnet_ids`; `store_client_security_group_id`,
     the one security group whose members may connect, which the caller creates and attaches to its Store clients;
-    whether it serves Flight on 443 (`flight`); and `dns`, the cell's client hostname and the Route53 zone that holds it.
+    whether it serves HTTP/2 on 443 (`flight`); the PEM anchors for workload pool certificates (`client_ca_pem`, defaulting to the cell CA); and `dns`, the cell's client hostname and the Route53 zone that holds it.
     Clients name pool `p` as `p.<hostname>`; one wildcard record points every such name at the load balancer, so adding a
     pool changes nothing here. No CIDR is admitted: an address range would also admit every other workload in it, such as
     a guest-code sandbox subnet.
@@ -327,6 +327,7 @@ variable "ingress" {
     subnet_ids                     = list(string)
     store_client_security_group_id = string
     flight                         = optional(bool, true)
+    client_ca_pem                  = optional(string)
     dns = object({
       zone_id  = string
       hostname = string

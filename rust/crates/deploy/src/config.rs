@@ -187,7 +187,7 @@ pub struct FollowerProcess {
     pub engine: Yaml,
 }
 
-/// The edge: a stateless layer-4 SNI splice that holds no certificate.
+/// The cell's pgwire splice and optional routed HTTP/2 listener.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct IngressProcess {
@@ -196,6 +196,9 @@ pub struct IngressProcess {
     pub listen: SocketAddr,
     #[serde(default)]
     pub flight_listen: Option<SocketAddr>,
+    /// CA anchors for pool grants in HTTP/2 client certificates. Defaults to the cell's CA anchors.
+    #[serde(default)]
+    pub client_ca_pem: Option<String>,
     #[serde(default)]
     pub node_client_port: Option<u16>,
     #[serde(default)]
@@ -466,14 +469,11 @@ impl IngressProcess {
 
     /// The edge's process spec.
     pub fn spec(&self) -> ProcessSpec {
-        let mut listeners = vec![self.listen];
-        if let Some(flight) = self.flight_listen {
-            listeners.push(flight);
-        }
         ProcessSpec {
             role: Role::Ingress(IngressSections {
                 cell: Cell::new(&self.cell),
-                listeners,
+                pgwire: self.listen,
+                http2: self.flight_listen,
                 options: self.options(),
             }),
         }
