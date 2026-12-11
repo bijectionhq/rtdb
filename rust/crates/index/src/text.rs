@@ -68,6 +68,8 @@ pub fn corrupt_posting() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::projection::VersionId;
+    use rtdb_value::index_key::{ordered_bytes, ordered_place};
 
     fn corpus_entry(place: &[u8], term: Option<&[u8]>, sign: Sign, length: i64) -> SignedEntry {
         let version = VersionId { iid: [1; 16], system_from: 7, ordinal: 1 };

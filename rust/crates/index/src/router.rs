@@ -389,7 +389,7 @@ mod tests {
         assert!(leaves.values().all(|&count| count >= MIN_LEAF));
         assert!(RouterModel::decode(&model.encode()[..model.encode().len() - 1]).is_err());
         assert!(RouterModel::train(2, &inputs[..256]).unwrap().is_none());
-        assert!(RouterModel::train(2, &[&[1.0, 0.0]; 512]).unwrap().is_none());
+        assert!(RouterModel::train(2, &[&[1.0, 0.0][..]; 512]).unwrap().is_none());
     }
 
     #[test]

@@ -322,7 +322,8 @@ fn a_records_scope_is_derived_from_its_kind() {
     for record in shard_records() {
         let scope = match &record {
             ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
-            | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. } => Global,
+            | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }
+            | ShardRecord::ScopedGrant { .. } => Global,
             ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } => Stream,
         };
         assert_eq!(Record::Shard(record.clone()).scope(), scope, "{record:?}");

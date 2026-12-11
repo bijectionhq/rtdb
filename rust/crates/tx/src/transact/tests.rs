@@ -1151,7 +1151,7 @@ fn owner_evidence_is_request_local_and_an_unopened_answer_is_not_collected() {
     let invalid = Anomaly::from_code(
         rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness).code(), "an answer that does not open",
     );
-    judged.adapter.as_mut().unwrap().answers.insert(vec![9], Err(invalid));
+    judged.adapter.as_mut().unwrap().answers.insert((vec![9], [0; 32]), Err(invalid));
     assert_eq!(judged.opened_answers().count(), 0, "only an answer that opened is collected");
     assert!(judged.adapter.as_ref().unwrap().owner_kept.is_some());
 }

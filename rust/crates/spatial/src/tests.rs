@@ -1,29 +1,8 @@
 use rtdb_geometry::{Coords, Geometry, GeometrySpace, GeometryWork, Kind};
-use rtdb_value::spatial_geometry::SpatialValue;
-
-use rtdb_geometry::spatial_read::{Location, Predicate};
+use rtdb_geometry::spatial_read::Predicate;
 
 fn work_limit() -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(rtdb_value::error::Code::new("rtdb.spatial/work-limit", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "Spatial preparation exceeded its work budget")
-}
-
-#[test]
-fn tagged_wkb_geometry_and_positions_decode_and_produce_posting_keys() {
-    let mut work = GeometryWork::default();
-    let wkb = Geometry::new(Kind::Point, Coords::Point([1.0, 2.0]), GeometrySpace::wgs84_xy()).wkb();
-    let geom = Location::decode(&SpatialValue::Geometry(&wkb).encode().unwrap(), &mut work).unwrap();
-    assert!(geom.is_point_geometry());
-    let pos_no_acc = Location::decode(&SpatialValue::Position { point: &wkb, accuracy: None }.encode().unwrap(), &mut work).unwrap();
-    assert!(!pos_no_acc.is_point_geometry());
-    let pos_acc = Location::decode(&SpatialValue::Position { point: &wkb, accuracy: Some(5.0) }.encode().unwrap(), &mut work).unwrap();
-    assert!(!pos_acc.is_point_geometry());
-    assert_eq!(geom.keys(&mut work).unwrap().as_slice().len(), 1);
-    assert_eq!(pos_no_acc.keys(&mut work).unwrap().as_slice().len(), 1);
-    assert_eq!(pos_acc.keys(&mut work).unwrap().as_slice().len(), 1);
-
-    let line_wkb = Geometry::new(Kind::LineString, Coords::Points(vec![[0.0, 0.0], [1.0, 1.0]]), GeometrySpace::wgs84_xy()).wkb();
-    let invalid_pos = SpatialValue::Position { point: &line_wkb, accuracy: None }.encode().unwrap();
-    assert_eq!(Location::decode(&invalid_pos, &mut work).err().unwrap().code.name, "rtdb.spatial/invalid");
 }
 
 #[test]

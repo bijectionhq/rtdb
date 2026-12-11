@@ -11,6 +11,7 @@ use rtdb_typed::filter::WitnessSelection;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::index_key::{KeyRange, split_ordered_place};
 use rtdb_value::coord::{LogCut, LogId, Version};
+use rtdb_value::labels::RowAccess;
 
 use super::candidate::{Candidate, Decided};
 use super::decide::Decision;

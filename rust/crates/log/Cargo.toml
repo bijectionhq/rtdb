@@ -34,6 +34,7 @@ zstd.workspace = true
 [dev-dependencies]
 logkeeper-net = { workspace = true, features = ["tls"] }
 logkeeper-testkit.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
