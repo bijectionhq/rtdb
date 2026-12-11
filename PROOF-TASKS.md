@@ -3809,6 +3809,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: custody tenancy §R4.3(c), PO-3, and SHARD-v2 R60 P1 §4.
 - mutation-controls: omit the birth append section, accept absent or unrelated admission on replay, or bypass the signed fork catalog and filter verification.
 
+## R87 X.11 placed Held record opening
+
+- status: todo
+- files: `rust/crates/{format/src/log_record,tx/src/{log_entry,replay}.rs,fold-persisted/src/history/shard_placement.rs}`, `verification/tla/XactHeldReader.tla`.
+- obligation: A Held opens only as a placed owner data frame with sealed slot time and ordered slots. Home replay retains the frame address and leaves transaction and placement folds untouched when Home is the only open stream.
+- maps-to: R87 §2.4-X X.11, the reader portions of X1-S and XT-TIME, PO-1, `spec/shard.allium` HeldFrameOpening, and `held-data-frame-reader`.
+- mutation-controls: Use a new envelope tag, accept a terminal at the decision slot, open Held on Control or without placed committed time, accept Held at the decision version, or apply a transaction or placement change during Held replay.
+- shell classifications: MOVED — `aligned-switch`, `cross-fold` and `shard-records` classify Held alongside the existing cross-shard records while preserving their routing and folding laws. LOST — none.
+
 ## R87 X0, D′ replay at the fold-version cut
 
 - status: todo

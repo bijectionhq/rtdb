@@ -2003,6 +2003,11 @@ verification/tla/XactCoordinatorRead.cfg	-	tla	keep	r87-x4-guards	X6 coordinator
 verification/tla/XactCoordinatorRead.tla	-	tla	keep	r87-x4-guards	X6 coordinator read before Void	design	active
 verification/tla/XactCoordinatorReadIgnoreReadFailure.cfg	-	tla	keep	r87-x4-guards	X6 coordinator read before Void	design	active
 verification/tla/XactCoordinatorReadUseHome.cfg	-	tla	keep	r87-x4-guards	X6 coordinator read before Void	design	active
+verification/tla/XactHeldReader.cfg	-	tla	keep	r87-xact	X.11 placed Held decoding and no share fold	design	active
+verification/tla/XactHeldReader.tla	-	tla	keep	r87-xact	X.11 placed Held decoding and no share fold	design	active
+verification/tla/XactHeldReaderFoldShare.cfg	-	tla	keep	r87-xact	X.11 Held folds a share mutant	design	active
+verification/tla/XactHeldReaderOpenAtV.cfg	-	tla	keep	r87-xact	X1-S Held at the decision version mutant	design	active
+verification/tla/XactHeldReaderReadControl.cfg	-	tla	keep	r87-xact	X.11 Held on Control mutant	design	active
 verification/tla/OwnerCopyReseal.cfg	-	tla	keep	r87-x4-guards	X4 participant copy reseal and append ordering	design	active
 verification/tla/OwnerCopyReseal.tla	-	tla	keep	r87-x4-guards	X4 participant copy reseal and append ordering	design	active
 verification/tla/OwnerCopyResealPassUnknown.cfg	-	tla	keep	r87-x4-guards	X4 participant copy reseal and append ordering	design	active

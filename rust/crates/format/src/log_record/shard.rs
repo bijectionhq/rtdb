@@ -221,6 +221,9 @@ pub enum ShardRecord {
     /// `scoped` is the erase by unit the transaction carries (SHARD-v2 §5.1, R56): every participant's copy folds its
     /// closure at `v`. `None` for every other transaction.
     Xact { v: u64, transaction: [u8; 32], coordinator: ShardId, outcome: XactOutcome, writes: Vec<Share>, scoped: Option<ScopedErase> },
+    /// R87 §2.4-X: the holder's obligation at its reserved hold slot.
+    /// The frame version names that slot and `terminal_at` names the second slot.
+    Held { v: u64, coordinator: ShardId, coordinator_epoch: u64, transaction: [u8; 32], terminal_at: u64 },
     /// SHARD-v2 §4 X4: a participant's copy of the decision at `v`, written before any later frame of its stream.
     /// Idempotent, keyed by `v`.
     Copy { v: u64, kind: CopyKind },
@@ -304,6 +307,7 @@ impl ShardRecord {
     pub fn name(&self) -> &'static str {
         match self {
             Self::Xact { .. } => "Xact",
+            Self::Held { .. } => "Held",
             Self::Copy { .. } => "Copy",
             Self::Place { .. } => "Place",
             Self::Adopted { .. } => "Adopted",
@@ -327,7 +331,7 @@ impl ShardRecord {
         match self {
             Self::Place { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::Mark { .. } | Self::Adoption { .. } | Self::Reservation { .. }
             | Self::Lease { .. } | Self::ScopedGrant { .. } | Self::ShardLossDeclared { .. } | Self::ShardSuccession { .. } | Self::OwnerSegment { .. } | Self::ScanCovered { .. } => RecordScope::Global,
-            Self::Xact { .. } | Self::Copy { .. } | Self::Adopted { .. } => RecordScope::Stream,
+            Self::Xact { .. } | Self::Held { .. } | Self::Copy { .. } | Self::Adopted { .. } => RecordScope::Stream,
         }
     }
 

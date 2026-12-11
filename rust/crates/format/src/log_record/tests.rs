@@ -103,6 +103,30 @@ fn a_beacon_has_no_body() {
 }
 
 #[test]
+fn held_round_trips_in_the_shard_family_and_requires_a_later_terminal_slot() {
+    use shard::{ShardId, ShardRecord};
+    let held = |v, terminal_at| ShardRecord::Held {
+        v, coordinator: ShardId(2), coordinator_epoch: 7, transaction: [4; 32], terminal_at,
+    };
+    let record = held(10, 12);
+    let section = rtdb_value::schema::Framed::encode(&record).unwrap();
+    assert_eq!(section.into_untyped().decode::<ShardRecord>().unwrap(), record);
+    assert_eq!(Record::decode(&Record::Shard(record.clone()).encode().unwrap()).unwrap(), Record::Shard(record));
+    for (v, terminal_at) in [(10, 11), (u64::MAX, u64::MAX)] {
+        let invalid = held(v, terminal_at).encode().unwrap();
+        assert_eq!(ShardRecord::try_decode(&invalid).unwrap_err().code, crate::errors::INVALID_LOG_ENVELOPE);
+    }
+
+    let mut body = Vec::new();
+    prost::encoding::uint64::encode(1, &10, &mut body);
+    prost::encoding::bytes::encode(4, &vec![4; 31], &mut body);
+    prost::encoding::uint64::encode(5, &12, &mut body);
+    let mut wrong_transaction = Vec::new();
+    prost::encoding::bytes::encode(67, &body, &mut wrong_transaction);
+    assert_eq!(ShardRecord::try_decode(&wrong_transaction).unwrap_err().code, crate::errors::INVALID_LOG_ENVELOPE);
+}
+
+#[test]
 fn a_record_of_a_retired_tag_is_refused_without_a_kind() {
     for field in [1u32, 2, 3, 6, 9, 10, 11, 12, 13, 14, 20, 21, 22, 23, 25, 27, 30, 31, 36, 37, 38, 42, 52, 55] {
         let mut retired = RECORD_HEADER.to_vec();
@@ -136,6 +160,7 @@ fn shard_records() -> Vec<shard::ShardRecord> {
             scoped: None,
         },
         ShardRecord::Copy { v: 9, kind: CopyKind::Xact { share: vec![3] } },
+        ShardRecord::Held { v: 9, coordinator: ShardId::HOME, coordinator_epoch: 2, transaction: [1; 32], terminal_at: 11 },
         ShardRecord::Copy { v: 9, kind: CopyKind::Void },
         ShardRecord::Place {
             places: vec![PlaceRange::Home, PlaceRange::Prefixes { start: [0, 0, 0, 0], end: Some([0x80, 0, 0, 0]) },
@@ -223,7 +248,7 @@ fn the_reserved_shard_record_kinds_round_trip_at_their_own_tags() {
     records.push(ShardRecord::Copy { v: 9, kind: CopyKind::Refuse });
     records.push(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, tail: AdoptedTail::Copied(vec![vec![1], vec![]]) });
     records.extend(scoped_records());
-    let fields = [52u32, 56, 56, 47, 47, 48, 49, 50, 57, 57, 58, 62, 63, 64, 59, 59, 59, 59, 52, 56, 48, 52, 60, 60];
+    let fields = [52u32, 56, 67, 56, 47, 47, 48, 49, 50, 57, 57, 65, 58, 62, 63, 64, 66, 59, 59, 59, 59, 52, 56, 48, 52, 60, 60];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let record = Record::Shard(record);
@@ -348,7 +373,7 @@ fn a_records_scope_is_derived_from_its_kind() {
             | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }
             | ShardRecord::ScopedGrant { .. } | ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. }
             | ShardRecord::OwnerSegment { .. } | ShardRecord::Lease { .. } | ShardRecord::ScanCovered { .. } => Global,
-            ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } => Stream,
+            ShardRecord::Xact { .. } | ShardRecord::Held { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } => Stream,
         };
         assert_eq!(Record::Shard(record.clone()).scope(), scope, "{record:?}");
     }

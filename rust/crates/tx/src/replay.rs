@@ -1059,6 +1059,11 @@ impl Committed {
             }
             _ => None,
         };
+        if let Record::Shard(ShardRecord::Held { v, .. }) = &entry.record
+            && (!self.home_prepared() || entry.coordinates.version(lsn)?.0 >= *v)
+        {
+            return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Held follows Prepare and precedes its Xact version"));
+        }
         // Refused before its header's witness folds, so a refused record leaves the replay as it was. A `Place` folds
         // into the placement map and an `Adopted` carries a copied tail, neither of which a database of one shard ever
         // writes before a topology change (SHARD-v1 §8, §9). A reservation belongs to the ordering authority in either
@@ -1404,6 +1409,7 @@ impl Committed {
                     receipt = self.transactions.apply(v, record)?;
                 }
             }
+            Record::Shard(ShardRecord::Held { .. }) => {}
             // Its header's witness is all it carries, folded above.
             Record::Beacon => {}
         }
@@ -1414,7 +1420,7 @@ impl Committed {
 
 /// Whether `record` is one of the cross-shard protocol's (SHARD-v2 §4), which only a multi-stream database holds.
 fn cross_shard(record: &ShardRecord) -> bool {
-    matches!(record, ShardRecord::Xact { .. } | ShardRecord::Copy { .. })
+    matches!(record, ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Held { .. })
 }
 
 /// Whether `entry` is a frame only home's log of a database of shards holds: another shard's (refused when read), a
@@ -1530,6 +1536,32 @@ mod stage_2_tests {
 
         let repeated = state.apply(Lsn(5), lease(5, 1), 0).await.err().unwrap();
         assert_eq!(repeated.code, crate::errors::STREAM_REGRESSED);
+    }
+
+    #[tokio::test]
+    async fn home_replay_skips_held_when_only_home_is_open() {
+        let database = Uuid::from_u128(42);
+        let catalogs = crate::follower::tests::test_catalogs();
+        let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
+        let prepare = ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2) };
+        let prepared = head.meta.fold_shard_record(&prepare, 2).unwrap();
+        let placement = prepared.shard_placement().clone();
+        let head = head.with_meta(Arc::new(prepared));
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(3), None).await.unwrap();
+        assert!(!state.sharded());
+        let held = |v| Entry {
+            record: Record::Shard(ShardRecord::Held {
+                v, coordinator: ShardId(1), coordinator_epoch: 4, transaction: [4; 32], terminal_at: v + 2,
+            }),
+            epoch: WriterEpoch(7), fork: None, sections: Default::default(), witnessed: Vec::new(),
+            coordinates: FrameCoordinates { stream: FrameStream::Home, offset: 2, ordinal: 0 },
+        };
+        state.make_resident(Lsn(3), &held(8)).await.unwrap();
+        let error = state.apply(Lsn(3), held(5), 0).await.err().unwrap();
+        assert_eq!(error.code, rtdb_log::errors::LOG_CORRUPTED);
+        assert!(state.apply(Lsn(3), held(8), 0).await.unwrap().is_none());
+        assert_eq!(state.home.last(), Some((Lsn(3), Version(5))));
+        assert_eq!(state.transactions.head().meta.shard_placement(), &placement);
     }
 
     #[tokio::test]

@@ -12956,9 +12956,12 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             (guard, "!(self.sharded && (cross_shard(record) || stage_2(record) || (control && record.is_control_entry())))",
              "!(cross_shard(record) || (self.sharded && stage_2(record)))"),
-            ("the cross-shard records are the Xact and the Copy",
-             "ShardRecord::Xact { .. } | ShardRecord::Copy { .. })\n}",
-             "ShardRecord::Xact { .. })\n}"),
+            ("the cross-shard records are Xact, Copy and Held (R87 X.11)",
+             "ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Held { .. })\n}",
+             "ShardRecord::Xact { .. } | ShardRecord::Held { .. })\n}"),
+            ("the cross-shard records are Xact, Copy and Held (R87 X.11)",
+             "ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Held { .. })\n}",
+             "ShardRecord::Xact { .. } | ShardRecord::Copy { .. })\n}"),
             (fold, "receipt = self.transactions.apply(v, record)?;", "receipt = self.transactions.apply(frame_version.0, record)?;"),
             (fold, "shard_record.share_of()\n                    && !self.rooted(frame_version)", "shard_record.share_of()\n                    && !self.rooted(Version(v))"),
             ("an adopted share is held at its giver frame's version and folds at the decision's version",
@@ -24885,6 +24888,31 @@ class ShellTests(unittest.TestCase):
             ("R96-E accepts committed time on a placed Control Mark",
              "ContinuingTime::Untimed | ContinuingTime::Committed(_)) => true",
              ("ContinuingTime::Untimed) => true",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_held_reader_uses_placed_data_slots_and_folds_no_share(self):
+        shell = "held-data-frame-reader"
+        for law, original, mutants in (
+            ("X.11 reads Held at its placed ShardRecord tag",
+             'tag = "67")]\n    Held(shard::Held)', ('tag = "68")]\n    Held(shard::Held)',)),
+            ("X1-S reads the terminal slot only after the decision slot",
+             "held.terminal_at <= decision", ("held.terminal_at < decision",)),
+            ("X.11 and XT-TIME open Held only on a timed placed data frame",
+             "return next.placed && next.coordinates.stream != FrameStream::Control",
+             ("return true && next.coordinates.stream != FrameStream::Control",
+              "return next.placed")),
+            ("X.11 and XT-TIME open Held only on a timed placed data frame",
+             "matches!(next.time, ContinuingTime::Committed(_)) && next.commitment.is_none()",
+             ("true && next.commitment.is_none()",)),
+            ("X.11 records Home's Held at its sealed version without folding a transaction",
+             "entry.coordinates.version(lsn)?.0 >= *v", ("entry.coordinates.version(lsn)?.0 > *v",)),
+            ("X.11 records Home's Held at its sealed version without folding a transaction",
+             "Record::Shard(ShardRecord::Held { .. }) => {}",
+             ("Record::Shard(ShardRecord::Held { .. }) => { self.fold_as_transaction()?; }",)),
+            ("X.11 Held folds no placement change",
+             "ShardRecord::Held { .. } | ShardRecord::Copy",
+             ("ShardRecord::Copy",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

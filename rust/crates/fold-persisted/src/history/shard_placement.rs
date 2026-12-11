@@ -1495,7 +1495,7 @@ impl ShardPlacement {
                 next.lease_step(VersionLease { through_version: *lease_v, through_micros: *lease_t, through_reservation: *lease_r }, issued);
             }
             ShardRecord::Adoption { place, shard } => next.adoption(*shard, *place, at)?,
-            ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } => {}
+            ShardRecord::Xact { .. } | ShardRecord::Held { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } => {}
             // SHARD-v2 R60 L1: a declared loss changes no placement; home holds the pause it begins, and a resumed home derives it
             // again from the lost database's ended head.
             // R79 §3.1: it is a trail leaf, and sets the restoring bound the certificate's `known_loss` is judged by.

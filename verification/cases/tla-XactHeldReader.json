@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactHeldReader.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-held-reader",
+      "config": "verification/tla/XactHeldReader.cfg"
+    },
+    {
+      "name": "tlc-xact-held-reader-read-control",
+      "config": "verification/tla/XactHeldReaderReadControl.cfg",
+      "violation": "OpenedHeldUsesOrderedDataSlots"
+    },
+    {
+      "name": "tlc-xact-held-reader-open-at-v",
+      "config": "verification/tla/XactHeldReaderOpenAtV.cfg",
+      "violation": "OpenedHeldUsesOrderedDataSlots"
+    },
+    {
+      "name": "tlc-xact-held-reader-fold-share",
+      "config": "verification/tla/XactHeldReaderFoldShare.cfg",
+      "violation": "HeldFoldsNoShare"
+    }
+  ]
+}

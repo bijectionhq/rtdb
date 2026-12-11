@@ -1,4 +1,4 @@
-//! The wire messages of the record kinds SHARD-v1 and SHARD-v2 reserve, at tags 47 to 50, 52, 56 to 65 of the envelope's oneof.
+//! The wire messages of the placed-only shard operations in the record envelope.
 
 use prost::{Message, Oneof};
 use rtdb_value::{error::Result, reservation::Requirement};
@@ -71,6 +71,20 @@ struct WireShare {
     shard: u32,
     #[prost(bytes = "vec", tag = "2")]
     payload: Vec<u8>,
+}
+
+#[derive(Message)]
+pub(super) struct Held {
+    #[prost(uint64, tag = "1")]
+    v: u64,
+    #[prost(uint32, tag = "2")]
+    coordinator: u32,
+    #[prost(uint64, tag = "3")]
+    coordinator_epoch: u64,
+    #[prost(bytes = "vec", tag = "4")]
+    transaction: Vec<u8>,
+    #[prost(uint64, tag = "5")]
+    terminal_at: u64,
 }
 
 /// SHARD-v2 §4 X4: a participant's copy of the decision at `v`, keyed by `v`.
@@ -350,6 +364,10 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
             writes: writes.iter().map(|share| WireShare { shard: share.shard.0, payload: share.payload.clone() }).collect(),
             scoped: scoped.as_ref().map(wire_scoped),
         }),
+        ShardRecord::Held { v, coordinator, coordinator_epoch, transaction, terminal_at } => Kind::Held(Held {
+            v: *v, coordinator: coordinator.0, coordinator_epoch: *coordinator_epoch,
+            transaction: transaction.to_vec(), terminal_at: *terminal_at,
+        }),
         ShardRecord::ScopedGrant { v, coordinator, participants, scope, marked } => Kind::ScopedGrant(ScopedGrant {
             v: *v, coordinator: coordinator.0, participants: participants.iter().map(|shard| shard.0).collect(),
             scope: Some(wire_scoped(scope)), marked: *marked,
@@ -591,6 +609,16 @@ pub(super) fn xact(xact: Xact) -> Result<ShardRecord> {
         v: xact.v, transaction: transaction(xact.transaction)?, coordinator: ShardId(xact.coordinator), outcome,
         writes: xact.writes.into_iter().map(|share| Share { shard: ShardId(share.shard), payload: share.payload }).collect(),
         scoped: xact.scoped.map(scoped_erase).transpose()?,
+    })
+}
+
+pub(super) fn held(held: Held) -> Result<ShardRecord> {
+    if held.v.checked_add(1).is_none_or(|decision| held.terminal_at <= decision) {
+        return Err(invalid("A Held terminal slot follows the coordinator's decision slot"));
+    }
+    Ok(ShardRecord::Held {
+        v: held.v, coordinator: ShardId(held.coordinator), coordinator_epoch: held.coordinator_epoch,
+        transaction: transaction(held.transaction)?, terminal_at: held.terminal_at,
     })
 }
 
