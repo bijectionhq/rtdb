@@ -800,6 +800,9 @@ class ShellTests(unittest.TestCase):
             ("every embedded retained put contributes an occupancy posting inside the commit delta (R77)",
              "delta.entry(rtdb_index::occupancy::key(table.table_ref())).or_default().push(posting);",
              ("drop(posting);",)),
+            ("every embedded retained put contributes an occupancy posting inside the commit delta (R77)",
+             "let units = &row.units;\n            self.unit_keys.extend",
+             ("let units = &BTreeSet::<Vec<u8>>::new();\n            self.unit_keys.extend",)),
             ("the embedded Submit judge recognizes the authenticated place census premise (R77)",
              "return self.judge_place_census(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);",
              ("return Ok(None);",)),
@@ -1521,6 +1524,9 @@ class ShellTests(unittest.TestCase):
              ".map_or(true, |units| units.iter().any(", ".map_or(true, |units| units.iter().all("),
             ("a directly masked put becomes a tombstone without a coordinate match",
              ".then_some(Slot::Tombstone)", ".then_some(Slot::Erased)"),
+            ("a directly masked put becomes a tombstone without a coordinate match",
+             "crate::catalog::attachment_digests(columns, cells.get(*column))",
+             "crate::catalog::attachment_digests(columns, None)"),
             ("a tombstone keeps the original valid slice and discards the payload",
              "Some(StoredEvent { operation: StoredOperation::Delete, ..event })", "Some(event)"),
             ("projected histories read needed unit attachments and return the requested projection",
@@ -1537,6 +1543,16 @@ class ShellTests(unittest.TestCase):
              "(None, StoredOperation::Put(_)) => Some(version),", "(_, StoredOperation::Put(_)) => Some(version),"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutation,))
+
+    def test_member_resolution_requires_an_exact_attachment_digest(self):
+        law = "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)"
+        for original, mutants in (
+            ("units.iter().map(index::digest_entries).collect();\n    carrying_versions",
+             ("Vec::new();\n    carrying_versions",)),
+            ("|row| row.units.iter().any(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0))",
+             ("|_| true", "|row| row.units.iter().all(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0))")),
+        ):
+            self.check_rejected_replacements("erased-units", law, original, mutants)
 
     def test_fusion_cannot_drop_one_projections_dependencies(self):
         self.check_rejected_replacements(
@@ -20448,7 +20464,7 @@ class ShellTests(unittest.TestCase):
             ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
              "key.starts_with(&unit.0)", "true"),
             ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
-             "event.erased(&table.def.def.table, units) && !event.erased(&table.def.def.table, previous)", "event.erased(&table.def.def.table, units)"),
+             "event.erased(units) && !event.erased(previous)", "event.erased(units)"),
             ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
              "let keep = if image.row.live_at(time.0) {", "let keep = if true {"),
             ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
