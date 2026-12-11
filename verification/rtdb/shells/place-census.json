@@ -44,10 +44,18 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/place_census.rs"
+        "rust/crates/typed/src/place_census.rs"
       ],
       "require": {
         "a continuation must name the same cut and retained selection (R77)": "cursor\\.cut != cut \\|\\| cursor\\.context != context"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/place_census.rs"
+      ],
+      "require": {
+        "the shared continuation commits to the erase state and retained inventory (R77)": "stamp\\.update\\(self\\.erasure\\);\\s*stamp\\.update\\(inventory\\);"
       }
     },
     {
@@ -127,7 +135,7 @@
         "rust/crates/database/src/place_census.rs"
       ],
       "require": {
-        "a placed census continuation binds the owners' cell inventory and the erasure state (R77)": "let\\s*context\\s*=\\s*retained_context\\(head,\\s*\\&name,\\s*scope,\\s*erasure,\\s*inventory\\);"
+        "a placed census continuation binds the owners' cell inventory and the erasure state (R77)": "let\\s*window\\s*=\\s*Census\\s*\\{\\s*cut,\\s*erasure,\\s*\\.\\.census\\s*\\}\\.window\\(resume\\.as_ref\\(\\),\\s*floor,\\s*inventory,\\s*limit\\)\\?;"
       }
     }
   ]

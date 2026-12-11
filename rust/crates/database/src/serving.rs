@@ -536,15 +536,13 @@ impl PlacedDatabase {
 
     /// Reads one retained place page under the same capture and delivery admission as typed rows.
     pub async fn place_census(
-        &self, request: crate::place_census::Request, scope: &ReaderScope, cancellation: &CancellationToken,
-    ) -> Result<(crate::place_census::Page, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
-        use crate::place_census::{self, Start};
+        &self, request: rtdb_typed::place_census::Request, scope: &ReaderScope, cancellation: &CancellationToken,
+    ) -> Result<(rtdb_typed::place_census::Page, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
+        use rtdb_typed::place_census::Start;
 
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                if request.limit.get() > place_census::MAX_PAGE_PLACES {
-                    return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Place census page size exceeds its limit"));
-                }
+                request.check_limit()?;
                 let (at, cursor) = match request.start {
                     Start::Head => {
                         self.handle.confirm_head_read().await?;
@@ -565,7 +563,7 @@ impl PlacedDatabase {
                         admission.require_cut(cut.basis.position())?;
                         // R77 at N > 1: a placed database's census is read across every owner under one pinned cut.
                         let owners = if head.shard_placement().is_absent() { None } else { self.handle.shard_reads().await? };
-                        place_census::page(&head, &storage, &self.tokens, scope, request.table, cut, cursor, request.limit, owners.as_ref()).await
+                        crate::place_census::page(&head, &storage, &self.tokens, scope, request.table, cut, cursor, request.limit, owners.as_ref()).await
                     }).await?;
                 Ok((page, delivery as Arc<dyn crate::feeds::AdapterReadDelivery>))
             }).await.ok_or_else(interrupted)?

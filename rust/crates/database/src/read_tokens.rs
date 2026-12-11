@@ -13,7 +13,7 @@ use rtdb_typed::{reservation::{AfterConflict, DecidingConflict, Footprint, MAX_F
 use rtdb_unit_store::{crypt::tokens::{self, TokenIssuer}, held_answers::HeldAnswers, unit_store::UnitStore};
 use rtdb_value::{coord::{Cut as Basis, PageToken}, error::Result, labels::{LabelScope, ReaderScope}, timestamp::Timestamp};
 use uuid::Uuid;
-use crate::place_census::Cursor as PlaceCensusCursor;
+use rtdb_typed::place_census::{Cursor as PlaceCensusCursor, PageToken as PlaceCensusPageToken};
 
 mod custody;
 pub(crate) use custody::AnswerOwners;
@@ -28,15 +28,6 @@ pub struct ReadTokens {
 }
 
 struct ReservationConflictToken;
-
-struct PlaceCensusPageToken;
-
-impl TokenPayload for PlaceCensusPageToken {
-    const PURPOSE: &'static str = "rtdb.read/place-census-page/v1";
-    const MAX_BYTES: usize = PlaceCensusCursor::MAX_BYTES;
-
-    fn invalid() -> rtdb_value::error::Anomaly { PlaceCensusCursor::invalid() }
-}
 
 impl TokenPayload for ReservationConflictToken {
     const PURPOSE: &'static str = "rtdb.reservation/conflict/v1";

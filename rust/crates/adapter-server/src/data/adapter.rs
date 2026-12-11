@@ -322,8 +322,8 @@ impl ReadCall {
     }
 
     pub(crate) async fn place_census(
-        &self, request: rtdb_database::place_census::Request,
-    ) -> Outcome<(rtdb_database::place_census::Page, Arc<dyn AdapterReadDelivery>)> {
+        &self, request: rtdb_typed::place_census::Request,
+    ) -> Outcome<(rtdb_typed::place_census::Page, Arc<dyn AdapterReadDelivery>)> {
         self.admit_every_place(true)?;
         self.bound_scope().await?;
         let scope = self.principal.reader_scope(self.database.name());

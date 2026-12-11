@@ -370,7 +370,7 @@ impl DataService {
     }
 
     async fn place_census(&self, request: Request<proto::PlaceCensusRequest>) -> Result<Response<proto::PlaceCensusReply>, Status> {
-        use rtdb_database::place_census::{self, Next, Start};
+        use rtdb_typed::place_census::{self, Next, Start};
         use proto::{place_census_reply, place_census_request};
 
         require_features(request.metadata())?;

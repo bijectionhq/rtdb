@@ -831,8 +831,12 @@ class ShellTests(unittest.TestCase):
              'let pinned = reads.census_cut(cut.basis.version()).await?;',
              ('let pinned = reads.pin_cut(&std::collections::BTreeSet::from([ShardId::HOME]), cut.basis.version()).await?;',)),
             ("a placed census continuation binds the owners' cell inventory and the erasure state (R77)",
-             'let context = retained_context(head, &name, scope, erasure, inventory);',
-             ('let context = retained_context(head, &name, scope, erasure, [0; 32]);', 'let context = retained_context(head, &name, scope, [0; 32], inventory);',)),
+             'let window = Census { cut, erasure, ..census }.window(resume.as_ref(), floor, inventory, limit)?;',
+             ('let window = Census { cut, erasure, ..census }.window(resume.as_ref(), floor, [0; 32], limit)?;',
+              'let window = Census { cut, erasure: [0; 32], ..census }.window(resume.as_ref(), floor, inventory, limit)?;',)),
+            ("the shared continuation commits to the erase state and retained inventory (R77)",
+             'stamp.update(self.erasure);\n        stamp.update(inventory);',
+             ('stamp.update(inventory);', 'stamp.update(self.erasure);')),
         ):
             self.check_rejected_replacements("place-census", law, original, mutants)
 

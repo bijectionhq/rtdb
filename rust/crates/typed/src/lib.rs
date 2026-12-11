@@ -8,6 +8,7 @@ pub mod errors;
 pub mod index_projection;
 pub mod filter;
 pub mod model;
+pub mod place_census;
 pub mod query;
 pub mod seek;
 pub mod text;
