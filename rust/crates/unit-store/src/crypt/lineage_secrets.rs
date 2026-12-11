@@ -170,7 +170,8 @@ impl LineageSecret for DatabaseSecret {
 
 #[cfg(test)]
 mod tests {
-    use keyhome::{Key32, KeyBucket, KeyHome, MemoryKeyBucket, MemoryKms};
+    use keyhome::{Key32, KeyHome, MemoryKeyBucket, MemoryKms};
+    use logkeeper_proto::Bucket;
     use {rtdb_value::id::{EntityId, TableRef}, rtdb_keys::lineage::LineageKeys};
 
     use super::*;
@@ -181,7 +182,7 @@ mod tests {
     const OTHER: Uuid = Uuid::from_u128(4);
 
     async fn secrets(store: Arc<UnitStore>) -> KeyHomeLineageSecrets {
-        let (a, b): (Arc<dyn KeyBucket>, Arc<dyn KeyBucket>) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")));
+        let (a, b): (Arc<dyn Bucket>, Arc<dyn Bucket>) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")));
         let home = Arc::new(KeyHome::open("d", a, b).await.unwrap());
         KeyHomeLineageSecrets::new(store, Arc::new(KeyHomeSecrets::new(home, Arc::new(MemoryKms::new(Key32::new([5; 32]))))))
     }

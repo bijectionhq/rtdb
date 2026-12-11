@@ -37,7 +37,8 @@ const LIMITS: CellLimits = CellLimits::from_quiet_ms(1000, 1 << 30, 1 << 20);
 
 #[tokio::test]
 async fn segment_key_listing_authenticates_the_wrapping_pool_across_moves() {
-    use keyhome::{Key32, KeyBucket, KeyHome, MemoryKeyBucket, MemoryKms};
+    use keyhome::{Key32, KeyHome, MemoryKeyBucket, MemoryKms};
+    use logkeeper_proto::{Condition, Objects as _};
     use logkeeper_contract::{DbId, DbRef, HeadVersion, SegmentId, SegmentKeyError};
 
     let primary = Arc::new(MemoryKeyBucket::new("primary"));
@@ -66,7 +67,8 @@ async fn segment_key_listing_authenticates_the_wrapping_pool_across_moves() {
     assert_eq!(legacy[12], 3);
     legacy[12] = 2;
     for bucket in [primary, secondary] {
-        bucket.put(&path, Bytes::copy_from_slice(&legacy), None).await.unwrap();
+        let (_, tag) = bucket.get(&path).await.unwrap().unwrap();
+        bucket.put_if(&path, Bytes::copy_from_slice(&legacy), Condition::Matches(tag)).await.unwrap();
     }
     let reopened = keyhome::SegmentKeys::new(home, kms);
     assert!(matches!(reopened.segment_key(source.pool.as_str(), source.db.0, first.0).await,

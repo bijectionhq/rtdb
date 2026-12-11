@@ -21,6 +21,7 @@ rtdb-seal.workspace = true
 rtdb-value.workspace = true
 bytes.workspace = true
 keyhome.workspace = true
+logkeeper-proto.workspace = true
 parking_lot.workspace = true
 tokio.workspace = true
 uuid.workspace = true

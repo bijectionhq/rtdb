@@ -3,8 +3,9 @@
 
 use std::sync::Arc;
 
-use keyhome::{AwsKms, KeyBucket, Kms, Versioning};
-use logkeeper_net::SharedHttpClient;
+use keyhome::{AwsKms, Kms};
+use logkeeper_net::{S3Objects, SharedHttpClient};
+use logkeeper_proto::{Bucket, Versioning};
 use rtdb_effects::Effects;
 use rtdb_host::KeyHomeMedia;
 use rtdb_keys::{BucketKeyService, StorageDomain};
@@ -15,7 +16,7 @@ use crate::deployment::{Deployment, KmsKeyArn};
 /// The key home of `deployment`'s storage domain.
 pub(super) async fn open(deployment: &Deployment, effects: &Effects) -> Result<KeyHomeMedia> {
     let domain = StorageDomain::new(deployment.domain())?;
-    let (primary, secondary, kms): (Arc<dyn KeyBucket>, Arc<dyn KeyBucket>, Arc<dyn Kms>) = match deployment {
+    let (primary, secondary, kms): (Arc<dyn Bucket>, Arc<dyn Bucket>, Arc<dyn Kms>) = match deployment {
         Deployment::Local(local) => {
             let path = &local.keys.directory;
             let kms = keyhome::FileKms::open(path.join("kms.key")).map_err(key_home_error)?;
@@ -32,11 +33,14 @@ pub(super) async fn open(deployment: &Deployment, effects: &Effects) -> Result<K
                 aws_sdk_kms::Client::new(&primary), keys.kms_key_arn.as_str().to_owned(),
                 aws_sdk_kms::Client::new(&replica), keys.replica_kms_key_arn.as_str().to_owned(), domain.as_str(),
             );
-            (bucket("primary", &keys.primary_bucket, &primary).await?,
-             bucket("secondary", &keys.replica_bucket, &replica).await?,
+            (bucket(&keys.primary_bucket, &primary).await?,
+             bucket(&keys.replica_bucket, &replica).await?,
              Arc::new(kms))
         }
     };
+    if primary.name() == secondary.name() {
+        return Err(key_home_error(keyhome::Error::Invalid("the key home needs two distinct buckets".into())));
+    }
     Ok(KeyHomeMedia::new(domain, primary, secondary, kms))
 }
 
@@ -69,106 +73,11 @@ fn key_home_error(error: keyhome::Error) -> Anomaly {
     Anomaly::from_code(crate::errors::KEY_HOME, format!("The domain's key home does not open: {error}"))
 }
 
-struct S3KeyHomeBucket {
-    name: String,
-    bucket: String,
-    client: aws_sdk_s3::Client,
-    versioning: Versioning,
-}
-
-impl KeyBucket for S3KeyHomeBucket {
-    fn name(&self) -> &str { &self.name }
-    fn versioning(&self) -> futures::future::BoxFuture<'_, keyhome::Result<Versioning>> {
-        let v = self.versioning;
-        Box::pin(async move { Ok(v) })
-    }
-    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Option<(bytes::Bytes, keyhome::Tag)>>> {
-        Box::pin(async move {
-            let out = match self.client.get_object().bucket(&self.bucket).key(path).send().await {
-                Ok(out) => out,
-                Err(error)
-                    if error.raw_response().map(|r| r.status().as_u16()) == Some(404)
-                        || error.as_service_error().and_then(aws_sdk_s3::error::ProvideErrorMetadata::code) == Some("NoSuchKey") =>
-                {
-                    return Ok(None);
-                }
-                Err(error) => return Err(keyhome::Error::Unavailable(error.to_string())),
-            };
-            let tag = out.e_tag().map(|t| keyhome::Tag(t.to_owned()))
-                .ok_or_else(|| keyhome::Error::Unavailable(format!("{} returns no entity tag for {path}", self.name)))?;
-            let bytes = out.body.collect().await
-                .map_err(|error| keyhome::Error::Unavailable(error.to_string()))?
-                .into_bytes();
-            Ok(Some((bytes, tag)))
-        })
-    }
-    fn put<'a>(&'a self, path: &'a str, bytes: bytes::Bytes, condition: Option<keyhome::Precondition>) -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>> {
-        Box::pin(async move {
-            let mut req = self.client.put_object().bucket(&self.bucket).key(path)
-                .body(aws_sdk_s3::primitives::ByteStream::from(bytes));
-            match condition {
-                None => {}
-                Some(keyhome::Precondition::Absent) => { req = req.if_none_match("*"); }
-                Some(keyhome::Precondition::Matches(keyhome::Tag(etag))) => { req = req.if_match(etag); }
-            }
-            match req.send().await {
-                Ok(out) => out.e_tag().map(|t| keyhome::Tag(t.to_owned()))
-                    .ok_or_else(|| keyhome::Error::Unavailable(format!("{} returns no entity tag for {path}", self.name))),
-                Err(error) if matches!(error.raw_response().map(|r| r.status().as_u16()), Some(409 | 412)) => Err(keyhome::Error::Conflict),
-                Err(error) => Err(keyhome::Error::Unavailable(error.to_string())),
-            }
-        })
-    }
-    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<()>> {
-        Box::pin(async move {
-            match self.client.delete_object().bucket(&self.bucket).key(path).send().await {
-                Ok(_) => Ok(()),
-                Err(error) if error.raw_response().map(|r| r.status().as_u16()) == Some(404) => Ok(()),
-                Err(error) => Err(keyhome::Error::Unavailable(error.to_string())),
-            }
-        })
-    }
-    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Vec<String>>> {
-        Box::pin(async move {
-            if !prefix.ends_with('/') {
-                return Err(keyhome::Error::Invalid(format!("key prefix {prefix:?}")));
-            }
-            let mut keys = Vec::new();
-            let mut continuation = None;
-            loop {
-                let page = self.client.list_objects_v2().bucket(&self.bucket).prefix(prefix)
-                    .set_continuation_token(continuation.clone()).send().await
-                    .map_err(|error| keyhome::Error::Unavailable(error.to_string()))?;
-                for object in page.contents() {
-                    let path = object.key().filter(|path| path.starts_with(prefix))
-                        .ok_or_else(|| keyhome::Error::Unavailable(format!("{} returned an invalid object while listing {prefix}", self.name)))?;
-                    keys.push(path.to_owned());
-                }
-                if page.is_truncated() != Some(true) {
-                    return Ok(keys);
-                }
-                let next = page.next_continuation_token()
-                    .filter(|next| !next.is_empty() && Some(*next) != continuation.as_deref())
-                    .ok_or_else(|| keyhome::Error::Unavailable(format!("{} returned no advancing continuation for {prefix}", self.name)))?;
-                continuation = Some(next.to_owned());
-            }
-        })
-    }
-}
-
-/// The key-home bucket `bucket`, once S3 reports it has never had a versioning configuration: a deleted
-/// key must not survive as an old version (IDEAL §6), so the bucket is declared unversioned only then.
-async fn bucket(name: &str, bucket: &str, aws: &aws_config::SdkConfig) -> Result<Arc<dyn KeyBucket>> {
-    let client = aws_sdk_s3::Client::new(aws);
-    let versioning = client.get_bucket_versioning().bucket(bucket).send().await
-        .map_err(|error| Anomaly::from_code(crate::errors::KEY_HOME, format!("The key-home bucket {bucket}'s versioning could not be read: {error}")))?;
-    require_never_versioned(bucket, &versioning)?;
-    Ok(Arc::new(S3KeyHomeBucket {
-        name: name.to_owned(),
-        bucket: bucket.to_owned(),
-        client,
-        versioning: Versioning::Unversioned,
-    }))
+async fn bucket(name: &str, aws: &aws_config::SdkConfig) -> Result<Arc<dyn Bucket>> {
+    let bucket = S3Objects::new(aws_sdk_s3::Client::new(aws), name);
+    let versioning = bucket.versioning().await.map_err(|error| key_home_error(error.into()))?;
+    require_unversioned(name, versioning)?;
+    Ok(Arc::new(bucket))
 }
 
 async fn regional_config(http: SharedHttpClient, key: &KmsKeyArn) -> aws_config::SdkConfig {
@@ -178,20 +87,19 @@ async fn regional_config(http: SharedHttpClient, key: &KmsKeyArn) -> aws_config:
         .load().await
 }
 
-/// Refuses a key-home bucket with any versioning configuration, suspended included: a suspended bucket still holds
-/// the versions it kept while enabled.
-fn require_never_versioned(bucket: &str, versioning: &aws_sdk_s3::operation::get_bucket_versioning::GetBucketVersioningOutput) -> Result<()> {
-    if versioning.status().is_some() || versioning.mfa_delete().is_some() {
-        return Err(Anomaly::from_code(crate::errors::KEY_HOME_VERSIONED, format!("The key-home bucket {bucket} has a versioning configuration; a key home needs a bucket that was never versioned")));
+fn require_unversioned(bucket: &str, versioning: Versioning) -> Result<()> {
+    match versioning {
+        Versioning::Unversioned => Ok(()),
+        Versioning::Versioned | Versioning::Unknown => Err(Anomaly::from_code(crate::errors::KEY_HOME_VERSIONED,
+            format!("The key-home bucket {bucket} needs a never-versioned guarantee"))),
     }
-    Ok(())
 }
 
 #[cfg(test)]
 mod key_home_bucket_tests {
     use std::{num::NonZeroUsize, sync::Arc, time::{Duration, SystemTime}};
 
-    use aws_sdk_s3::{operation::get_bucket_versioning::GetBucketVersioningOutput, types::{BucketVersioningStatus, MfaDeleteStatus}};
+    use logkeeper_proto::Versioning;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_identity::{ClientDomain, NodeIdentity, NodeSubject, PoolAddress, PoolRole, local::LocalAuthority, subject::logkeeper::LogkeeperSubjectCodec};
     use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
@@ -199,17 +107,13 @@ mod key_home_bucket_tests {
     use rtdb_value::names::NodeId;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    use super::{AwsKms, Kms, SharedHttpClient, require_never_versioned};
+    use super::{AwsKms, Kms, SharedHttpClient, require_unversioned};
 
     #[test]
     fn a_key_home_bucket_that_was_ever_versioned_is_refused() {
-        assert!(require_never_versioned("keys", &GetBucketVersioningOutput::builder().build()).is_ok());
-        for versioning in [
-            GetBucketVersioningOutput::builder().status(BucketVersioningStatus::Enabled).build(),
-            GetBucketVersioningOutput::builder().status(BucketVersioningStatus::Suspended).build(),
-            GetBucketVersioningOutput::builder().mfa_delete(MfaDeleteStatus::Disabled).build(),
-        ] {
-            assert_eq!(require_never_versioned("keys", &versioning).unwrap_err().code.name, "rtdb.server/key-home-versioned", "{versioning:?}");
+        assert!(require_unversioned("keys", Versioning::Unversioned).is_ok());
+        for versioning in [Versioning::Versioned, Versioning::Unknown] {
+            assert_eq!(require_unversioned("keys", versioning).unwrap_err().code.name, "rtdb.server/key-home-versioned", "{versioning:?}");
         }
     }
 

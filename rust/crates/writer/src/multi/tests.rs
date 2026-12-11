@@ -1,3 +1,4 @@
+use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
 use rtdb_unit_store::unit_store::UnitStore;
 use futures::TryStreamExt;
 use rtdb_store::ObjectRead;
@@ -872,31 +873,33 @@ struct FailingBucket {
     failing: Arc<std::sync::atomic::AtomicBool>,
 }
 
-impl keyhome::KeyBucket for FailingBucket {
-    fn name(&self) -> &str { keyhome::KeyBucket::name(&self.inner) }
-
-    fn versioning(&self) -> futures::future::BoxFuture<'_, keyhome::Result<keyhome::Versioning>> { self.inner.versioning() }
-
-    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Option<(bytes::Bytes, keyhome::Tag)>>> {
+impl Objects for FailingBucket {
+    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, Tag)>, RegisterError>> {
         self.inner.get(path)
     }
 
-    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Vec<String>>> {
+    fn put_if<'a>(
+        &'a self, path: &'a str, bytes: bytes::Bytes, condition: Condition,
+    ) -> futures::future::BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
+        if self.failing.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(RegisterError::Failed("the key home refuses writes".into())) });
+        }
+        self.inner.put_if(path, bytes, condition)
+    }
+}
+
+impl Bucket for FailingBucket {
+    fn name(&self) -> &str { Bucket::name(&self.inner) }
+
+    fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
+
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
         self.inner.list(prefix)
     }
 
-    fn put<'a>(
-        &'a self, path: &'a str, bytes: bytes::Bytes, condition: Option<keyhome::Precondition>,
-    ) -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>> {
+    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<(), RegisterError>> {
         if self.failing.load(Ordering::SeqCst) {
-            return Box::pin(async { Err(keyhome::Error::Unavailable("the key home refuses writes".into())) });
-        }
-        self.inner.put(path, bytes, condition)
-    }
-
-    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<()>> {
-        if self.failing.load(Ordering::SeqCst) {
-            return Box::pin(async { Err(keyhome::Error::Unavailable("the key home refuses writes".into())) });
+            return Box::pin(async { Err(RegisterError::Failed("the key home refuses writes".into())) });
         }
         self.inner.delete(path)
     }
@@ -905,7 +908,7 @@ impl keyhome::KeyBucket for FailingBucket {
 /// Keyrings in memory whose key home refuses every write while the returned flag is set.
 async fn failing_keyrings() -> (Arc<UnitKeyrings>, Arc<std::sync::atomic::AtomicBool>) {
     let failing = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let bucket = |name: &str| -> Arc<dyn keyhome::KeyBucket> {
+    let bucket = |name: &str| -> Arc<dyn Bucket> {
         Arc::new(FailingBucket { inner: keyhome::MemoryKeyBucket::new(name), failing: Arc::clone(&failing) })
     };
     let home = keyhome::KeyHome::open("test", bucket("primary"), bucket("secondary")).await.unwrap();

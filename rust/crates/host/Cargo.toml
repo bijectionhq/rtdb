@@ -9,8 +9,8 @@ publish.workspace = true
 
 [features]
 default = []
-hosted = ["multi", "dep:rtdb-blob", "dep:rtdb-edge", "dep:rtdb-log", "rtdb-log/memory", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-proto", "dep:tonic", "dep:tower", "hyper/http2"]
-multi = ["dep:rtdb-fold-core", "dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-unit-store", "dep:rtdb-erasure", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-shard", "dep:rtdb-shard-api", "dep:rtdb-maintenance", "dep:rtdb-identity"]
+hosted = ["multi", "dep:rtdb-blob", "dep:rtdb-edge", "dep:rtdb-log", "rtdb-log/memory", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:tonic", "dep:tower", "hyper/http2"]
+multi = ["dep:logkeeper-proto", "dep:rtdb-fold-core", "dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-unit-store", "dep:rtdb-erasure", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-shard", "dep:rtdb-shard-api", "dep:rtdb-maintenance", "dep:rtdb-identity"]
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 
 [dependencies]

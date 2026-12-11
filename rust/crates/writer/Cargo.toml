@@ -48,6 +48,7 @@ uuid.workspace = true
 rtdb-erasure = { workspace = true, features = ["test-support"] }
 async-trait.workspace = true
 keyhome.workspace = true
+logkeeper-proto.workspace = true
 logkeeper.workspace = true
 logkeeper-testkit.workspace = true
 rtdb-log = { workspace = true, features = ["test-fixtures"] }

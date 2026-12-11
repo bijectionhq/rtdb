@@ -2,7 +2,8 @@ use std::{collections::HashMap, sync::Arc};
 
 use bytes::Bytes;
 use futures::future::BoxFuture;
-use keyhome::{Error, Key32, KeyBucket, KeyHome, Kms, Precondition, Result};
+use keyhome::{Error, Key32, KeyHome, Kms, Result};
+use logkeeper_proto::{Bucket, Condition};
 use parking_lot::Mutex;
 use rtdb_crypto::symmetric::HmacSha256;
 use tokio::sync::OnceCell;
@@ -16,8 +17,8 @@ const SEALED_KEY_BYTES: usize = 12 + 32 + 16;
 pub struct PoolLineageKms {
     domain: String,
     pool: String,
-    primary: Arc<dyn KeyBucket>,
-    replica: Arc<dyn KeyBucket>,
+    primary: Arc<dyn Bucket>,
+    replica: Arc<dyn Bucket>,
     kms: Arc<dyn Kms>,
     keks: Mutex<HashMap<String, Arc<OnceCell<PoolKey>>>>,
     mirrored_local: OnceCell<()>,
@@ -30,14 +31,14 @@ struct PoolKey {
 
 impl PoolLineageKms {
     pub fn open(
-        home: Arc<KeyHome>, pool: String, primary: Arc<dyn KeyBucket>, replica: Arc<dyn KeyBucket>, kms: Arc<dyn Kms>,
+        home: Arc<KeyHome>, pool: String, primary: Arc<dyn Bucket>, replica: Arc<dyn Bucket>, kms: Arc<dyn Kms>,
     ) -> Result<Arc<keyhome::LineageSecrets>> {
         let wrapping = Self::new(&home, pool, primary, replica, kms)?;
         Ok(Arc::new(keyhome::LineageSecrets::new(home, Arc::new(wrapping))))
     }
 
     fn new(
-        home: &KeyHome, pool: String, primary: Arc<dyn KeyBucket>, replica: Arc<dyn KeyBucket>, kms: Arc<dyn Kms>,
+        home: &KeyHome, pool: String, primary: Arc<dyn Bucket>, replica: Arc<dyn Bucket>, kms: Arc<dyn Kms>,
     ) -> Result<Self> {
         if !valid_pool(&pool) {
             return Err(Error::Invalid("A lineage KEK needs a cell and pool name".into()));
@@ -64,7 +65,7 @@ impl PoolLineageKms {
         let path = self.path(pool);
         // Bind KMS to the domain and exact object name, including the pool and purpose.
         let context = [&b"rtdb/keyhome/pool-lineage-kek/v1\0"[..], path.as_bytes()].concat();
-        let held = match self.primary.get(&path).await {
+        let held = match self.primary.get(&path).await.map_err(Error::from) {
             Err(Error::Unavailable(_)) if !create => self.replica.get(&path).await?,
             reply => reply?,
         };
@@ -73,7 +74,7 @@ impl PoolLineageKms {
             None if create => {
                 let key = Key32::random()?;
                 let wrapped = Bytes::from(self.kms.wrap(&context, &key).await?);
-                match self.primary.put(&path, wrapped.clone(), Some(Precondition::Absent)).await {
+                match self.primary.put_if(&path, wrapped.clone(), Condition::Absent).await.map_err(Error::from) {
                     Ok(_) => return Ok(PoolKey { key, wrapped }),
                     Err(Error::Conflict) => self.primary.get(&path).await?.ok_or_else(missing_kek)?.0,
                     Err(error) => return Err(error),
@@ -93,7 +94,7 @@ impl PoolLineageKms {
                 Some(_) => return Err(diverged_kek()),
                 None => {}
             }
-            match self.replica.put(&path, held.wrapped.clone(), Some(Precondition::Absent)).await {
+            match self.replica.put_if(&path, held.wrapped.clone(), Condition::Absent).await.map_err(Error::from) {
                 Ok(_) => Ok(()),
                 Err(Error::Conflict) => match self.replica.get(&path).await? {
                     Some((existing, _)) if existing == held.wrapped => Ok(()),
@@ -199,8 +200,8 @@ mod tests {
 
     #[tokio::test]
     async fn failover_unwraps_once_per_birth_pool_and_preserves_lineage_destruction() {
-        let primary: Arc<dyn KeyBucket> = Arc::new(MemoryKeyBucket::new("primary"));
-        let replica: Arc<dyn KeyBucket> = Arc::new(MemoryKeyBucket::new("replica"));
+        let primary: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new("primary"));
+        let replica: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new("replica"));
         let home = Arc::new(KeyHome::open("domain", primary.clone(), replica.clone()).await.unwrap());
         let kms = Arc::new(CountedKms::new());
         let node = |pool: &str| Arc::new(PoolLineageKms::new(&home, pool.into(), primary.clone(), replica.clone(), kms.clone()).unwrap());
@@ -231,8 +232,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_creator_retries_the_replica_copy_of_a_partly_written_pool_kek() {
-        let primary: Arc<dyn KeyBucket> = Arc::new(MemoryKeyBucket::new("primary"));
-        let replica: Arc<dyn KeyBucket> = Arc::new(MemoryKeyBucket::new("replica"));
+        let primary: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new("primary"));
+        let replica: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new("replica"));
         let home = KeyHome::open("domain", primary.clone(), replica.clone()).await.unwrap();
         let kms = Arc::new(CountedKms::new());
         let node = || PoolLineageKms::new(&home, "cell/pool".into(), primary.clone(), replica.clone(), kms.clone()).unwrap();
@@ -252,8 +253,8 @@ mod tests {
 
     #[tokio::test]
     async fn legacy_lineage_ciphertext_is_refused_without_a_kms_call() {
-        let primary: Arc<dyn KeyBucket> = Arc::new(MemoryKeyBucket::new("primary"));
-        let replica: Arc<dyn KeyBucket> = Arc::new(MemoryKeyBucket::new("replica"));
+        let primary: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new("primary"));
+        let replica: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new("replica"));
         let home = KeyHome::open("domain", primary.clone(), replica.clone()).await.unwrap();
         let kms = Arc::new(CountedKms::new());
         let context = b"rtdb/keyhome/lineage/v1/test";

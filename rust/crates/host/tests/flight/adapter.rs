@@ -2347,7 +2347,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
     #[tokio::test]
     async fn database_erase_status_stays_pending_with_coverage_while_a_regional_keyring_lags() {
         use std::{collections::BTreeSet, sync::{Mutex, atomic::{AtomicBool, Ordering}}};
-        use keyhome::KeyBucket as _;
+        use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
         use rtdb_erasure::progress::EraseProgressRecords;
         use rtdb_keys::{keyrings::{KeyringRegions, UnitKeyrings}, memory::ManualLeaseClock};
         use rtdb_typed::purge::ErasureState;
@@ -2359,38 +2359,40 @@ use rtdb_adapter_server::data::service::DataRoutes;
             hold_updates: AtomicBool,
         }
 
-        impl keyhome::KeyBucket for LaggingRecovery {
-            fn name(&self) -> &str { self.bucket.name() }
-
-            fn versioning(&self) -> futures::future::BoxFuture<'_, keyhome::Result<keyhome::Versioning>> {
-                self.bucket.versioning()
-            }
-
-            fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Option<(Bytes, keyhome::Tag)>>> {
+        impl Objects for LaggingRecovery {
+            fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
                 self.bucket.get(path)
             }
 
-            fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Vec<String>>> {
-                self.bucket.list(prefix)
-            }
-
-            fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<()>> {
-                self.bucket.delete(path)
-            }
-
-            fn put<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Option<keyhome::Precondition>)
-                -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>>
+            fn put_if<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Condition)
+                -> futures::future::BoxFuture<'a, std::result::Result<Tag, RegisterError>>
             {
                 Box::pin(async move {
                     if self.hold_updates.load(Ordering::SeqCst) {
                         if self.existing.lock().unwrap().contains(path) {
-                            return Err(keyhome::Error::Unavailable("recovery update held".into()));
+                            return Err(RegisterError::Failed("recovery update held".into()));
                         }
                     } else {
                         self.existing.lock().unwrap().insert(path.to_owned());
                     }
-                    self.bucket.put(path, bytes, condition).await
+                    self.bucket.put_if(path, bytes, condition).await
                 })
+            }
+        }
+
+        impl Bucket for LaggingRecovery {
+            fn name(&self) -> &str { self.bucket.name() }
+
+            fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> {
+                self.bucket.versioning()
+            }
+
+            fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+                self.bucket.list(prefix)
+            }
+
+            fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<(), RegisterError>> {
+                self.bucket.delete(path)
             }
         }
 

@@ -207,8 +207,8 @@ mod tests {
 
     #[tokio::test]
     async fn restore_digest_mismatch_is_a_writer_fault_and_restored_frames_are_never_punctured() {
-        let primary: Arc<dyn keyhome::KeyBucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
-        let secondary: Arc<dyn keyhome::KeyBucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
+        let primary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
+        let secondary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
         let home = keyhome::KeyHome::open("test", primary, secondary).await.unwrap();
         let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
         let lineages = Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms));
@@ -273,8 +273,8 @@ mod tests {
         };
         use rtdb_log::segment_log::{SegmentLog, commitment::StoredFrame};
 
-        let primary: Arc<dyn keyhome::KeyBucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
-        let secondary: Arc<dyn keyhome::KeyBucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
+        let primary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
+        let secondary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
         let home = keyhome::KeyHome::open("test", primary, secondary).await.unwrap();
         let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
         let lineages = Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms));

@@ -4,7 +4,8 @@
 
 use std::sync::Arc;
 
-use keyhome::{Key32, KeyBucket, Kms, Result};
+use keyhome::{Key32, Kms, Result};
+use logkeeper_proto::Bucket;
 use rtdb_value::names::{CellName, DomainName, PoolName};
 
 use super::pool_keys::{PoolKeyPurpose, PoolKeys};
@@ -23,7 +24,7 @@ pub struct SessionStateKeys {
 impl SessionStateKeys {
     pub fn new(
         domain: &DomainName, cell: &CellName, pool: &PoolName,
-        primary: Arc<dyn KeyBucket>, replica: Arc<dyn KeyBucket>, kms: Arc<dyn Kms>,
+        primary: Arc<dyn Bucket>, replica: Arc<dyn Bucket>, kms: Arc<dyn Kms>,
     ) -> Self {
         Self { keys: PoolKeys::new(&SESSION_STATE, domain, cell, pool, primary, replica, kms) }
     }

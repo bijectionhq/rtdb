@@ -117,8 +117,8 @@ pub(crate) fn reclaim_incidents(registry: &Registry) -> Result<Arc<dyn rtdb_obse
 pub struct KeyHomeMedia {
     domain: rtdb_keys::StorageDomain,
     home: Arc<tokio::sync::OnceCell<Arc<keyhome::KeyHome>>>,
-    primary: Arc<dyn keyhome::KeyBucket>,
-    secondary: Arc<dyn keyhome::KeyBucket>,
+    primary: Arc<dyn logkeeper_proto::Bucket>,
+    secondary: Arc<dyn logkeeper_proto::Bucket>,
     kms: Arc<dyn keyhome::Kms>,
 }
 
@@ -127,8 +127,8 @@ impl KeyHomeMedia {
     /// The key home of `domain` over its two key buckets and its KMS.
     pub fn new(
         domain: rtdb_keys::StorageDomain,
-        primary: Arc<dyn keyhome::KeyBucket>,
-        secondary: Arc<dyn keyhome::KeyBucket>,
+        primary: Arc<dyn logkeeper_proto::Bucket>,
+        secondary: Arc<dyn logkeeper_proto::Bucket>,
         kms: Arc<dyn keyhome::Kms>,
     ) -> Self {
         Self { domain, home: Arc::default(), primary, secondary, kms }

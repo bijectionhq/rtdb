@@ -669,7 +669,8 @@ mod tests {
 
     use bytes::Bytes;
     use futures::future::BoxFuture;
-    use keyhome::{Key32, KeyBucket, KeyHome, MemoryKeyBucket, MemoryKms, Precondition, Tag, Versioning};
+    use keyhome::{Key32, KeyHome, MemoryKeyBucket, MemoryKms};
+    use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
     use crate::memory::{ManualLeaseClock, memory_keyrings};
 
     use tokio::sync::Notify;
@@ -683,19 +684,11 @@ mod tests {
         resume: Notify,
     }
 
-    impl KeyBucket for PausedBucket {
-        fn name(&self) -> &str {
-            self.inner.name()
-        }
-
-        fn versioning(&self) -> BoxFuture<'_, keyhome::Result<Versioning>> {
-            self.inner.versioning()
-        }
-
+    impl Objects for PausedBucket {
         fn get<'a>(
             &'a self,
             path: &'a str,
-        ) -> BoxFuture<'a, keyhome::Result<Option<(Bytes, Tag)>>> {
+        ) -> BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
             Box::pin(async move {
                 let stored = self.inner.get(path).await?;
                 if path.contains("/keyrings/")
@@ -713,13 +706,31 @@ mod tests {
             })
         }
 
-        fn put<'a>(
+        fn put_if<'a>(
             &'a self,
             path: &'a str,
             bytes: Bytes,
-            condition: Option<Precondition>,
-        ) -> BoxFuture<'a, keyhome::Result<Tag>> {
-            self.inner.put(path, bytes, condition)
+            condition: Condition,
+        ) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
+            self.inner.put_if(path, bytes, condition)
+        }
+    }
+
+    impl Bucket for PausedBucket {
+        fn name(&self) -> &str {
+            self.inner.name()
+        }
+
+        fn versioning(&self) -> BoxFuture<'_, std::result::Result<Versioning, RegisterError>> {
+            self.inner.versioning()
+        }
+
+        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+            self.inner.list(prefix)
+        }
+
+        fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> {
+            self.inner.delete(path)
         }
 
         fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, keyhome::Result<()>> {
@@ -1050,24 +1061,34 @@ mod tests {
         refusing: std::sync::atomic::AtomicBool,
     }
 
-    impl KeyBucket for RecoveryRefusing {
+    impl Objects for RecoveryRefusing {
+        fn get<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
+            self.inner.get(path)
+        }
+
+        fn put_if<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
+            if path.contains("/keyrings/") && self.refusing.load(Ordering::SeqCst) {
+                return Box::pin(async { Err(RegisterError::Failed("the recovery region is out of reach".into())) });
+            }
+            self.inner.put_if(path, bytes, condition)
+        }
+    }
+
+    impl Bucket for RecoveryRefusing {
         fn name(&self) -> &str {
             self.inner.name()
         }
 
-        fn versioning(&self) -> BoxFuture<'_, keyhome::Result<Versioning>> {
+        fn versioning(&self) -> BoxFuture<'_, std::result::Result<Versioning, RegisterError>> {
             self.inner.versioning()
         }
 
-        fn get<'a>(&'a self, path: &'a str) -> BoxFuture<'a, keyhome::Result<Option<(Bytes, Tag)>>> {
-            self.inner.get(path)
+        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+            self.inner.list(prefix)
         }
 
-        fn put<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Option<Precondition>) -> BoxFuture<'a, keyhome::Result<Tag>> {
-            if path.contains("/keyrings/") && self.refusing.load(Ordering::SeqCst) {
-                return Box::pin(async { Err(keyhome::Error::Unavailable("the recovery region is out of reach".into())) });
-            }
-            self.inner.put(path, bytes, condition)
+        fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> {
+            self.inner.delete(path)
         }
 
         fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, keyhome::Result<()>> {

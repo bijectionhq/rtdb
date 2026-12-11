@@ -2,7 +2,7 @@ use rtdb_unit_store::reclaim_ledger::{CollectionRecords, DisposalEnd, FinalRetir
 use {rtdb_keys::StorageDomain, rtdb_unit_store::crypt::{lineage, lineage_secrets}};
 
 use bytes::Bytes;
-use keyhome::KeyBucket as _;
+use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
 use logkeeper_contract::{CellId, EndCause, Head, KeyDigest, NodeId, PoolId, RootFetch, Scope};
 use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
 use rtdb_log::lost_end::LostEnd;
@@ -192,36 +192,38 @@ struct RecoveryBucket {
     refuse_writes: std::sync::atomic::AtomicBool,
 }
 
-impl keyhome::KeyBucket for RecoveryBucket {
-    fn name(&self) -> &str { self.objects.name() }
-
-    fn versioning(&self) -> futures::future::BoxFuture<'_, keyhome::Result<keyhome::Versioning>> {
-        self.objects.versioning()
-    }
-
-    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Option<(Bytes, keyhome::Tag)>>> {
+impl Objects for RecoveryBucket {
+    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
         self.objects.get(path)
     }
 
-    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Vec<String>>> {
-        self.objects.list(prefix)
-    }
-
-    fn put<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Option<keyhome::Precondition>)
-        -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>>
+    fn put_if<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Condition)
+        -> futures::future::BoxFuture<'a, std::result::Result<Tag, RegisterError>>
     {
         Box::pin(async move {
             if self.refuse_writes.load(std::sync::atomic::Ordering::SeqCst) {
-                return Err(keyhome::Error::Unavailable("recovery writes unavailable".into()));
+                return Err(RegisterError::Failed("recovery writes unavailable".into()));
             }
-            self.objects.put(path, bytes, condition).await
+            self.objects.put_if(path, bytes, condition).await
         })
     }
+}
 
-    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<()>> {
+impl Bucket for RecoveryBucket {
+    fn name(&self) -> &str { self.objects.name() }
+
+    fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> {
+        self.objects.versioning()
+    }
+
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+        self.objects.list(prefix)
+    }
+
+    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<(), RegisterError>> {
         Box::pin(async move {
             if self.refuse_writes.load(std::sync::atomic::Ordering::SeqCst) {
-                return Err(keyhome::Error::Unavailable("recovery writes unavailable".into()));
+                return Err(RegisterError::Failed("recovery writes unavailable".into()));
             }
             self.objects.delete(path).await
         })

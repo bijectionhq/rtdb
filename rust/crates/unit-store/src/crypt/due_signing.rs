@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use keyhome::{KeyBucket, Kms, Result};
+use keyhome::{Kms, Result};
+use logkeeper_proto::Bucket;
 use rtdb_trust::capability::PoolSigner;
 use rtdb_value::names::{CellName, DomainName, PoolName};
 
@@ -20,7 +21,7 @@ pub struct DueSigningKeys {
 impl DueSigningKeys {
     pub fn new(
         domain: &DomainName, cell: &CellName, pool: &PoolName,
-        primary: Arc<dyn KeyBucket>, replica: Arc<dyn KeyBucket>, kms: Arc<dyn Kms>,
+        primary: Arc<dyn Bucket>, replica: Arc<dyn Bucket>, kms: Arc<dyn Kms>,
     ) -> Self {
         Self { keys: PoolKeys::new(&DUE_SIGNING, domain, cell, pool, primary, replica, kms) }
     }
@@ -40,7 +41,8 @@ impl DueSigningKeys {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use keyhome::{Error, Key32, MemoryKeyBucket, MemoryKms, Precondition};
+    use keyhome::{Error, Key32, MemoryKeyBucket, MemoryKms};
+    use logkeeper_proto::{Condition, Objects as _};
 
     #[tokio::test]
     async fn concurrent_due_signing_key_staging_keeps_one_wrapped_generation_in_both_buckets() {
@@ -77,7 +79,7 @@ mod tests {
         );
         let path = home.keys.path(1);
         let unframed = kms.wrap(&home.keys.context(&path), &Key32::new([5; 32])).await.unwrap();
-        primary.put(&path, unframed.into(), Some(Precondition::Absent)).await.unwrap();
+        primary.put_if(&path, unframed.into(), Condition::Absent).await.unwrap();
         assert!(matches!(home.open(1).await, Err(Error::Corrupt(_))));
     }
 }

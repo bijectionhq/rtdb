@@ -1,5 +1,6 @@
 //! The erase job: successors and punctures across the issuer and its descendants, with no database woken.
 
+use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::collections::BTreeMap;
@@ -1217,39 +1218,41 @@ struct CrashingBucket {
     last: bool,
 }
 
-impl keyhome::KeyBucket for CrashingBucket {
-    fn name(&self) -> &str { keyhome::KeyBucket::name(&self.inner) }
-
-    fn versioning(&self) -> futures::future::BoxFuture<'_, keyhome::Result<keyhome::Versioning>> { self.inner.versioning() }
-
-    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Option<(bytes::Bytes, keyhome::Tag)>>> {
+impl Objects for CrashingBucket {
+    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, Tag)>, RegisterError>> {
         self.inner.get(path)
     }
 
-    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Vec<String>>> {
-        self.inner.list(prefix)
-    }
-
-    fn put<'a>(
-        &'a self, path: &'a str, bytes: bytes::Bytes, condition: Option<keyhome::Precondition>,
-    ) -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>> {
+    fn put_if<'a>(
+        &'a self, path: &'a str, bytes: bytes::Bytes, condition: Condition,
+    ) -> futures::future::BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
         let crash = self.crash.lock().unwrap().clone();
         let refused = self.crashed.load(Ordering::SeqCst) || matches!(&crash, Crash::Before(ring) if path.contains(ring.as_str()));
         if refused {
-            return Box::pin(async { Err(keyhome::Error::Unavailable("the pass crashed".into())) });
+            return Box::pin(async { Err(RegisterError::Failed("the pass crashed".into())) });
         }
         Box::pin(async move {
-            let tag = self.inner.put(path, bytes, condition).await?;
+            let tag = self.inner.put_if(path, bytes, condition).await?;
             if self.last && matches!(&crash, Crash::After(ring) if path.contains(ring.as_str())) {
                 self.crashed.store(true, Ordering::SeqCst);
             }
             Ok(tag)
         })
     }
+}
 
-    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<()>> {
+impl Bucket for CrashingBucket {
+    fn name(&self) -> &str { Bucket::name(&self.inner) }
+
+    fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
+
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+        self.inner.list(prefix)
+    }
+
+    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<(), RegisterError>> {
         if self.crashed.load(Ordering::SeqCst) {
-            return Box::pin(async { Err(keyhome::Error::Unavailable("the pass crashed".into())) });
+            return Box::pin(async { Err(RegisterError::Failed("the pass crashed".into())) });
         }
         self.inner.delete(path)
     }
@@ -1259,7 +1262,7 @@ impl keyhome::KeyBucket for CrashingBucket {
 async fn crashing_cell() -> (Cell, Arc<std::sync::Mutex<Crash>>, Arc<std::sync::atomic::AtomicBool>) {
     let crash = Arc::new(std::sync::Mutex::new(Crash::Never));
     let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let bucket = |name: &str| -> Arc<dyn keyhome::KeyBucket> {
+    let bucket = |name: &str| -> Arc<dyn Bucket> {
         Arc::new(CrashingBucket {
             inner: keyhome::MemoryKeyBucket::new(name), crash: Arc::clone(&crash), crashed: Arc::clone(&crashed), last: name == "secondary",
         })
@@ -1335,29 +1338,31 @@ struct RecoveryRefusing {
     ring: Arc<std::sync::Mutex<Option<String>>>,
 }
 
-impl keyhome::KeyBucket for RecoveryRefusing {
-    fn name(&self) -> &str { keyhome::KeyBucket::name(&self.inner) }
-
-    fn versioning(&self) -> futures::future::BoxFuture<'_, keyhome::Result<keyhome::Versioning>> { self.inner.versioning() }
-
-    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Option<(bytes::Bytes, keyhome::Tag)>>> {
+impl Objects for RecoveryRefusing {
+    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, Tag)>, RegisterError>> {
         self.inner.get(path)
     }
 
-    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Vec<String>>> {
+    fn put_if<'a>(
+        &'a self, path: &'a str, bytes: bytes::Bytes, condition: Condition,
+    ) -> futures::future::BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
+        if self.ring.lock().unwrap().as_deref().is_some_and(|ring| path.contains(ring)) {
+            return Box::pin(async { Err(RegisterError::Failed("the recovery region is out of reach".into())) });
+        }
+        self.inner.put_if(path, bytes, condition)
+    }
+}
+
+impl Bucket for RecoveryRefusing {
+    fn name(&self) -> &str { Bucket::name(&self.inner) }
+
+    fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
+
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
         self.inner.list(prefix)
     }
 
-    fn put<'a>(
-        &'a self, path: &'a str, bytes: bytes::Bytes, condition: Option<keyhome::Precondition>,
-    ) -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>> {
-        if self.ring.lock().unwrap().as_deref().is_some_and(|ring| path.contains(ring)) {
-            return Box::pin(async { Err(keyhome::Error::Unavailable("the recovery region is out of reach".into())) });
-        }
-        self.inner.put(path, bytes, condition)
-    }
-
-    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<()>> { self.inner.delete(path) }
+    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<(), RegisterError>> { self.inner.delete(path) }
 }
 
 #[tokio::test]
@@ -1372,7 +1377,7 @@ async fn an_erase_whose_puncture_reached_only_the_serving_region_stays_pending_u
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let ring = ring_name(&data);
     let path = |ring: &str| format!("keys/test/keyrings/{}/{ring}", data.seal.ring().lineage.0.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
-    let copy = async |bucket: &dyn keyhome::KeyBucket| bucket.get(&path(&ring)).await.unwrap().map(|(bytes, _)| bytes);
+    let copy = async |bucket: &dyn Bucket| bucket.get(&path(&ring)).await.unwrap().map(|(bytes, _)| bytes);
     let evidence = async || rtdb_erasure::progress::EraseProgressRecords::new(cell.units().as_ref(), "test").evidence(DATABASE, position).await.unwrap();
     *refused.lock().unwrap() = Some(ring.clone());
 
@@ -1792,23 +1797,15 @@ struct HoldingBucket {
     release: Arc<tokio::sync::Notify>,
 }
 
-impl keyhome::KeyBucket for HoldingBucket {
-    fn name(&self) -> &str { keyhome::KeyBucket::name(&self.inner) }
-
-    fn versioning(&self) -> futures::future::BoxFuture<'_, keyhome::Result<keyhome::Versioning>> { self.inner.versioning() }
-
-    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Option<(bytes::Bytes, keyhome::Tag)>>> {
+impl Objects for HoldingBucket {
+    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, Tag)>, RegisterError>> {
         self.inner.get(path)
     }
 
-    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Vec<String>>> {
-        self.inner.list(prefix)
-    }
-
-    fn put<'a>(
-        &'a self, path: &'a str, bytes: bytes::Bytes, condition: Option<keyhome::Precondition>,
-    ) -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>> {
-        let holding = matches!(condition, Some(keyhome::Precondition::Matches(_))) && {
+    fn put_if<'a>(
+        &'a self, path: &'a str, bytes: bytes::Bytes, condition: Condition,
+    ) -> futures::future::BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
+        let holding = matches!(condition, Condition::Matches(_)) && {
             let mut hold = self.hold.lock().unwrap();
             let due = hold.as_deref().is_some_and(|ring| path.contains(ring));
             if due { hold.take(); }
@@ -1819,11 +1816,21 @@ impl keyhome::KeyBucket for HoldingBucket {
                 self.held.notify_one();
                 self.release.notified().await;
             }
-            self.inner.put(path, bytes, condition).await
+            self.inner.put_if(path, bytes, condition).await
         })
     }
+}
 
-    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<()>> { self.inner.delete(path) }
+impl Bucket for HoldingBucket {
+    fn name(&self) -> &str { Bucket::name(&self.inner) }
+
+    fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
+
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+        self.inner.list(prefix)
+    }
+
+    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<(), RegisterError>> { self.inner.delete(path) }
 }
 
 #[tokio::test]
@@ -1898,24 +1905,16 @@ struct ContendingBucket {
     rivals: std::sync::atomic::AtomicU32,
 }
 
-impl keyhome::KeyBucket for ContendingBucket {
-    fn name(&self) -> &str { keyhome::KeyBucket::name(&self.inner) }
-
-    fn versioning(&self) -> futures::future::BoxFuture<'_, keyhome::Result<keyhome::Versioning>> { self.inner.versioning() }
-
-    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Option<(bytes::Bytes, keyhome::Tag)>>> {
+impl Objects for ContendingBucket {
+    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, Tag)>, RegisterError>> {
         self.inner.get(path)
     }
 
-    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Vec<String>>> {
-        self.inner.list(prefix)
-    }
-
-    fn put<'a>(
-        &'a self, path: &'a str, bytes: bytes::Bytes, condition: Option<keyhome::Precondition>,
-    ) -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>> {
+    fn put_if<'a>(
+        &'a self, path: &'a str, bytes: bytes::Bytes, condition: Condition,
+    ) -> futures::future::BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
         use std::sync::atomic::Ordering::SeqCst;
-        let racing = if matches!(condition, Some(keyhome::Precondition::Matches(_))) && !self.rivalling.load(SeqCst) {
+        let racing = if matches!(condition, Condition::Matches(_)) && !self.rivalling.load(SeqCst) {
             self.rival.lock().unwrap().clone().filter(|rival| path.contains(&rival.ring))
         } else {
             None
@@ -1935,11 +1934,21 @@ impl keyhome::KeyBucket for ContendingBucket {
                 rival.keyrings.erase(rival.seal.ring(), &[edit]).await.unwrap();
                 self.rivalling.store(false, SeqCst);
             }
-            self.inner.put(path, bytes, condition).await
+            self.inner.put_if(path, bytes, condition).await
         })
     }
+}
 
-    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<()>> { self.inner.delete(path) }
+impl Bucket for ContendingBucket {
+    fn name(&self) -> &str { Bucket::name(&self.inner) }
+
+    fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
+
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+        self.inner.list(prefix)
+    }
+
+    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<(), RegisterError>> { self.inner.delete(path) }
 }
 
 /// A small file's erase whose every swap loses to a rival successor: the cell, and the erase's deadline.

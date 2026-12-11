@@ -3,7 +3,8 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
-use keyhome::{BootClock, Key32, KeyBucket, KeyHome, LineageSecrets, MemoryKeyBucket, MemoryKms};
+use keyhome::{BootClock, Key32, KeyHome, LineageSecrets, MemoryKeyBucket, MemoryKms};
+use logkeeper_proto::Bucket;
 use parking_lot::Mutex;
 use rtdb_blob::error::{Error, Result as BlobResult};
 use crate::names::KeyName as ServiceGeneration;
@@ -132,7 +133,7 @@ impl KeyService for LocalKeyService {
 
 /// Keyrings in an in-memory key home under an in-memory KMS.
 pub async fn memory_keyrings(clock: Arc<dyn LeaseClock>) -> BlobResult<Arc<UnitKeyrings>> {
-    let (primary, secondary): (Arc<dyn KeyBucket>, Arc<dyn KeyBucket>) = (
+    let (primary, secondary): (Arc<dyn Bucket>, Arc<dyn Bucket>) = (
         Arc::new(MemoryKeyBucket::new("primary")),
         Arc::new(MemoryKeyBucket::new("secondary")),
     );

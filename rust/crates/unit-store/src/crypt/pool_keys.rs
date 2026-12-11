@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use keyhome::{Error, Key32, KeyBucket, Kms, Precondition, Result};
+use keyhome::{Error, Key32, Kms, Result};
+use logkeeper_proto::{Bucket, Condition};
 use rtdb_value::names::{CellName, DomainName, PoolName};
 
 /// What a pool key is for: its path segment under the domain's keys, its envelope format and its wrapping context.
@@ -18,15 +19,15 @@ pub(crate) struct PoolKeyPurpose {
 pub(crate) struct PoolKeys {
     purpose: &'static PoolKeyPurpose,
     prefix: String,
-    primary: Arc<dyn KeyBucket>,
-    replica: Arc<dyn KeyBucket>,
+    primary: Arc<dyn Bucket>,
+    replica: Arc<dyn Bucket>,
     kms: Arc<dyn Kms>,
 }
 
 impl PoolKeys {
     pub(crate) fn new(
         purpose: &'static PoolKeyPurpose, domain: &DomainName, cell: &CellName, pool: &PoolName,
-        primary: Arc<dyn KeyBucket>, replica: Arc<dyn KeyBucket>, kms: Arc<dyn Kms>,
+        primary: Arc<dyn Bucket>, replica: Arc<dyn Bucket>, kms: Arc<dyn Kms>,
     ) -> Self {
         Self { purpose, prefix: format!("keys/{domain}/{}/v1/{cell}/{pool}", purpose.name), primary, replica, kms }
     }
@@ -44,7 +45,7 @@ impl PoolKeys {
                 let key = Key32::random()?;
                 let ciphertext = self.kms.wrap(&self.context(&path), &key).await?;
                 let wrapped = Bytes::from([self.purpose.format, &ciphertext].concat());
-                match self.primary.put(&path, wrapped.clone(), Some(Precondition::Absent)).await {
+                match self.primary.put_if(&path, wrapped.clone(), Condition::Absent).await.map_err(Error::from) {
                     Ok(_) => (wrapped, Some(key)),
                     Err(Error::Conflict) => (self.primary.get(&path).await?.ok_or_else(|| self.missing())?.0, None),
                     Err(error) => return Err(error),
@@ -62,7 +63,7 @@ impl PoolKeys {
     /// Opens staged generation `version`, from the replica bucket while the primary is unavailable.
     pub(crate) async fn open(&self, version: u64) -> Result<Key32> {
         let path = self.path(version);
-        let held = match self.primary.get(&path).await {
+        let held = match self.primary.get(&path).await.map_err(Error::from) {
             Err(Error::Unavailable(_)) => self.replica.get(&path).await?,
             reply => reply?,
         };
@@ -77,7 +78,7 @@ impl PoolKeys {
     }
 
     async fn mirror(&self, path: &str, wrapped: Bytes) -> Result<()> {
-        match self.replica.put(path, wrapped.clone(), Some(Precondition::Absent)).await {
+        match self.replica.put_if(path, wrapped.clone(), Condition::Absent).await.map_err(Error::from) {
             Ok(_) => Ok(()),
             Err(Error::Conflict) => match self.replica.get(path).await? {
                 Some((existing, _)) if existing == wrapped => Ok(()),

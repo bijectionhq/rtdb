@@ -16,6 +16,7 @@ aws-sdk-s3.workspace = true
 bytes.workspace = true
 futures.workspace = true
 keyhome = { workspace = true, features = ["aws", "local"] }
+logkeeper-proto.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-net = { workspace = true, features = ["s3"] }

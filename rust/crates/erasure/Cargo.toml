@@ -43,6 +43,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 keyhome.workspace = true
+logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true
 
 [lints]
