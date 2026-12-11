@@ -957,16 +957,42 @@ entity DPrimeReplayPosition {
     }
 }
 
--- For a survivor's nonempty participant share of a retained committed decision, X6 tests the base root and the survivor's retained copies.
+-- R87 §2.4-X X0-3: X6 tests only the survivor's own stream for Copy records of any kind.
+-- The owed-copy law applies to a survivor's nonempty participant share of a retained committed decision.
+-- A Copy on any other stream is no evidence for this survivor.
 entity DPrimeCopyOwed {
     cut: history/Version
     base_frontier: history/Version
     decision_version: history/Version
-    retained_copy: Boolean
+    own_stream_retains_copy: Boolean
     owed: Boolean
 
     invariant DPrimeOwesOnlyUncoveredCopies {
-        owed = (decision_version.value > base_frontier.value and decision_version.value <= cut.value and not retained_copy)
+        owed = (decision_version.value > base_frontier.value and decision_version.value <= cut.value and not own_stream_retains_copy)
+    }
+}
+
+-- R87 §2.4-X X0-3: CUT-T validates replay order over the retained stream before any frame is filtered out.
+-- For an earlier excluded frame on the same stream, a later frame that folds through the cut refuses the replay.
+entity DPrimeReplayOrder {
+    cut: history/Version
+    earlier_fold_version: history/Version
+    later_fold_version: history/Version
+    refused: Boolean
+
+    invariant DPrimeRejectsCutInversions {
+        (earlier_fold_version.value > cut.value and later_fold_version.value <= cut.value) implies refused
+    }
+}
+
+-- V1 applies to an owed copy appended by D′ as to every frame on the survivor's own stream.
+entity DPrimeCopyAppend {
+    last_frame: history/Version
+    first_owed: history/Version
+    appended: Boolean
+
+    invariant DPrimeAppendsCopiesInStreamOrder {
+        appended implies first_owed.value > last_frame.value
     }
 }
 

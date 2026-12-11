@@ -37,6 +37,21 @@
       "name": "tlc-dprime-cut-t-fold-non-share",
       "config": "verification/tla/DPrimeCutTFoldNonShare.cfg",
       "violation": "NonShareByFrameVersion"
+    },
+    {
+      "name": "tlc-dprime-cut-t-use-foreign-copy",
+      "config": "verification/tla/DPrimeCutTUseForeignCopy.cfg",
+      "violation": "OwnCopyEvidence"
+    },
+    {
+      "name": "tlc-dprime-cut-t-filter-before-order",
+      "config": "verification/tla/DPrimeCutTFilterBeforeOrder.cfg",
+      "violation": "ReplayOrder"
+    },
+    {
+      "name": "tlc-dprime-cut-t-append-out-of-order",
+      "config": "verification/tla/DPrimeCutTAppendOutOfOrder.cfg",
+      "violation": "AppendStrictlyIncreases"
     }
   ]
 }

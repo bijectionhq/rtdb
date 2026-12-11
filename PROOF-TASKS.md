@@ -3867,3 +3867,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 C.1 OP4–OP5, C.11 D1 OP6, H-scope and R96-L (verifier premises), R79 steps 3–5; shells `owner-page-handoff` and `owner-page-time-three-valued`.
 - mutation-controls: authenticate the giver at the boundary, accept receiver time for the giver, accept a Mark despite outstanding grants, or substitute zero for absent frame time.
 - shell classifications: MOVED — R79 membership still checks the exact owner set after adding Home as judge; R96-E still authenticates the same Mark header and checks opened completeness frames before updating client state. LOST — none.
+
+## R87 X0-3, D′ own-stream copy evidence and replay order
+
+- status: todo
+- files: `rust/crates/shard/src/multi/loss/home_loss/successor.rs` (`compose`, `owed_copies`, `append_copies`, `frames_through_cut`), `verification/tla/DPrimeCutT.tla`.
+- obligation: Refine `OwnCopyEvidence`, `ReplayOrder` and `AppendStrictlyIncreases` against the fenced survivor.
+  Any Copy at v in its own retained stream settles the presence check regardless of CopyKind, and a Copy at v on another stream cannot settle it.
+  Check excluded-before-included inversions before removing rooted or post-cut frames, and reject a first owed version at or before the stream's last version before appending any of its group.
+  Preserve the typed distinction between a misaligned stream and a valid empty replay.
+- maps-to: R87 §2.4-X X.7 X0 fixes 2 and 4 and X.15.1 X0-3, SHARD-v2 X5 and X6, SHARD-v1 V1, `spec/shard.allium` (`DPrimeCopyOwed`, `DPrimeReplayOrder`, `DPrimeCopyAppend`).
+- mutation-controls: look for other streams' copies, ignore non-Xact Copy kinds, check order after filtering, skip inversion refusal, allow an equal append version, or omit the fenced end.
+- shell classifications: MOVED — H2, RV2 and X5/X6/X9 bindings use the full survivor stream, with the original root and cut selection after validation. LOST — none.

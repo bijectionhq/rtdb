@@ -2031,3 +2031,6 @@ verification/tla/DPrimeCutTSkipByEnd.cfg	-	tla	keep	r87-x0	D′ end-as-copy-evid
 verification/tla/DPrimeCutTNoteAtFrame.cfg	-	tla	keep	r87-x0-follow	D′ above-cut frame note mutant	design	active
 verification/tla/DPrimeCutTFirstLsn.cfg	-	tla	keep	r87-x0-follow	D′ first LSN at the cut mutant	design	active
 verification/tla/DPrimeCutTFoldNonShare.cfg	-	tla	keep	r87-x0-follow	D′ non-share fold version mutant	design	active
+verification/tla/DPrimeCutTUseForeignCopy.cfg	-	tla	keep	r87-x0-follow	D′ foreign Copy evidence mutant	design	active
+verification/tla/DPrimeCutTFilterBeforeOrder.cfg	-	tla	keep	r87-x0-follow	D′ filtered replay-order mutant	design	active
+verification/tla/DPrimeCutTAppendOutOfOrder.cfg	-	tla	keep	r87-x0-follow	D′ out-of-order copy append mutant	design	active
