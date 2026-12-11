@@ -1,18 +1,18 @@
-//! The anchor table's file (SHARD-v2 §5.1 §2, K11, R56): the rows of a shard's anchor table, `a(U)` by `UnitDigest`, sealed as
-//! one object that carries, like every data file K11 removes closed units from, a Bloom filter and the exact set of 64-bit
-//! fingerprints of the units it names, keyed by each anchored unit's digest.
+//! The anchor table's page (SHARD-v2 §5.1 §2, R56): the rows of a shard's anchor table, `a(U)` by `UnitDigest`, sealed as one
+//! catalog page that the catalog's top page names, as it names its schema and stats pages. The rows live in memory as the
+//! head's [`crate::history::UnitScopes`]; a root writes them here, never into its placement snapshot, and an install reads
+//! them back into the head it restores.
 //!
-//! A root snapshot is bound to its digest and is never rewritten in place, so the anchor rows a retained version holds are not
-//! compacted where it holds them. They are compacted the way K11 removes a closed unit from a data file: once a unit's purge
-//! receipt landed, the removal pass reads each anchor-table file's Bloom filter against the purged units, reads the exact set
-//! only on a hit, and rewrites a true hit ([`AnchorTable::compacted`]) into a NEW file that keeps, of each purged unit, only its
-//! tombstone `{digest, closed, plan history}` and drops every older place list, parent link, child list and freeze. The catalog
-//! moves to the new file through the derived-publication path, and a retained root reaches the compacted file through the
-//! catalog, as it reaches a rewritten data file.
+//! A root names a new page only when the head's rows changed since the page its catalog names, so every root names the
+//! table as it stood at its cut, and a table that anchors no unit names none: a database never placed writes no page. Each
+//! page is named by the counter and digested by its bytes like every other catalog page, so every replica that folds the same
+//! heads names the same page, and the page is collected with the roots that reach it.
 //!
-//! The anchor table keeps its other exemptions here: no `EraseMask` applies to it (a rewrite maps a purged unit's row to its
-//! tombstone, it never removes the row), and a tombstone is never purged (a rewrite over a tombstone writes the same tombstone,
-//! so a file of tombstones alone is never a hit again).
+//! The post-purge compaction (§2) reduces a purged unit's live row to its tombstone `{digest, closed, plan history}`; the
+//! owner's next root then writes a page that holds only the tombstone, and the pages older roots name retire with them, as
+//! a rewritten data file's predecessor does. [`AnchorTable::compactable`] is how an owner tells that the root it last wrote
+//! still holds a purged unit's older row. The anchor table keeps its exemptions: no `EraseMask` applies to it (a purged
+//! unit's row becomes its tombstone, it is never removed), and a tombstone is never purged.
 //!
 //! Wire form, `rtdb.anchor-table.v1`: the four bytes `RAT1`, the row count as a LEB128 varint, then each row in ascending digest
 //! order: the 32-byte digest, a flag byte (bit 0 closed, bit 1 compacted, bit 2 parent, bit 3 erasing; no other bit), the
@@ -21,26 +21,13 @@
 //! ascending order, the freeze's 32-byte plan and its time as eight big-endian bytes where erasing, and the plans as a varint
 //! count then 32 bytes each in their order. The form is canonical: one table has one encoding.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::collections::{BTreeMap, BTreeSet};
 
-use bytes::Bytes;
-use rtdb_blob::key::ObjectKey;
-use rtdb_budget::memory::MemoryBudget;
-use rtdb_seal::layout::FIXED;
-use rtdb_store::ObjectRead;
-use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
-use rtdb_value::{error::{Anomaly, Result}, id::Place, object::PhysicalObjectName, unit_digest::UnitDigest};
+use rtdb_value::{error::{Anomaly, Result}, id::Place};
 
-use super::{Admission, PublishedObject, SegmentUnits, UnitSet, proto::publication, unit_filter::may_contain_units};
 use crate::history::{Erasing, UnitAnchor};
 
 const MAGIC: &[u8; 4] = b"RAT1";
-
-/// The kind of the derived-file record that names a shard's anchor-table file.
-pub const ANCHOR_TABLE_KIND: &str = "anchor.table";
-
-/// The encoding of that record: the wire form above.
-pub const ANCHOR_TABLE_ENCODING: &str = "anchor-rows-v1";
 
 const CLOSED: u8 = 1;
 const COMPACTED: u8 = 2;
@@ -48,7 +35,7 @@ const PARENT: u8 = 4;
 const ERASING: u8 = 8;
 
 fn malformed(message: &str) -> Anomaly {
-    Anomaly::from_code(crate::errors::ANCHOR_TABLE, format!("An anchor-table file is malformed: {message}"))
+    Anomaly::from_code(crate::errors::ANCHOR_TABLE, format!("An anchor-table page is malformed: {message}"))
 }
 
 /// The rows of one shard's anchor table, by the digest of the unit each anchors.
@@ -68,30 +55,11 @@ impl AnchorTable {
 
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
 
-    /// The exact set of the file, keyed by each anchored unit's digest: what a Bloom hit is checked against.
-    pub fn units(&self) -> UnitSet { UnitSet::of_units(self.0.keys().map(|unit| UnitDigest(*unit))) }
-
-    /// The units whose rows a K11 rewrite would still change: those of `purged` the table holds by a row that is not yet the
-    /// tombstone. A tombstone is never purged, so a table of tombstones is no hit.
+    /// The units of `purged`, each by its tombstone, whose rows this table still holds other than as the tombstone: an older row
+    /// that a root naming this table keeps until the owner's next root writes the tombstone (§2). A tombstone is never purged,
+    /// so a table of tombstones holds none.
     pub fn compactable<'a>(&'a self, purged: &'a BTreeMap<[u8; 32], UnitAnchor>) -> impl Iterator<Item = &'a [u8; 32]> + 'a {
         purged.iter().filter(|(unit, tombstone)| self.0.get(*unit).is_some_and(|row| row != *tombstone)).map(|(unit, _)| unit)
-    }
-
-    /// This table as K11's rewrite leaves it once the units `tombstones` names were purged (SHARD-v2 §5.1 §2): each such row,
-    /// open, frozen, closed or already compacted, becomes its tombstone `{digest, closed, plan history}`, so no place list,
-    /// parent, child or freeze of a purged unit remains; every other row stays as it is. `None` where no row changes: the file
-    /// is no true hit and is not rewritten. A rewrite folded twice changes nothing.
-    pub fn compacted(&self, tombstones: &BTreeMap<[u8; 32], UnitAnchor>) -> Option<Self> {
-        if self.compactable(tombstones).next().is_none() {
-            return None;
-        }
-        let mut next = self.0.clone();
-        for (unit, tombstone) in tombstones {
-            if let Some(row) = next.get_mut(unit) {
-                *row = tombstone.clone();
-            }
-        }
-        Some(Self(next))
     }
 
     /// The wire form.
@@ -203,82 +171,6 @@ fn is_tombstone(row: &UnitAnchor) -> bool {
     row.closed.is_some() && row.compacted && row.places.is_empty() && row.parent.is_none() && row.children.is_empty() && row.erasing.is_none()
 }
 
-/// One anchor-table file as a catalog names it: its sealed object, the Bloom filter over its anchored digests, and the derived
-/// file of its exact set, `None` for a table that anchors no unit.
-#[derive(Clone, Debug, PartialEq)]
-pub struct AnchorTableFile {
-    pub object: publication::PhysicalObject,
-    pub unit_filter: Vec<u8>,
-    pub unit_set: Option<publication::DerivedFile>,
-}
-
-impl AnchorTableFile {
-    /// False only where the file's Bloom filter rules out every unit of `units`.
-    pub fn may_hold(&self, units: impl IntoIterator<Item = UnitDigest>) -> Result<bool> { may_contain_units(Some(&self.unit_filter), units) }
-}
-
-/// Writes `table` as a sealed object under `name`, its exact set under `set_name`, and describes the file with its Bloom filter
-/// (SHARD-v2 §5.1 §2, K11): the one writer of an anchor-table file, which a root's write and K11's rewrite both call.
-pub async fn put_anchor_table(
-    store: &UnitStore, name: PhysicalObjectName, set_name: PhysicalObjectName, table: &AnchorTable, memory: &Arc<MemoryBudget>,
-) -> Result<AnchorTableFile> {
-    let mut units = SegmentUnits::default();
-    for unit in table.rows().keys() {
-        units.observe_unit(UnitDigest(*unit), memory)?;
-    }
-    let evidence = units.finish()?;
-    let object = put_object(store, name, table.encode()).await?;
-    let unit_set = super::put_unit_set(store, set_name, &evidence.set).await?;
-    Ok(AnchorTableFile { object, unit_filter: evidence.filter, unit_set })
-}
-
-/// The table `file` holds, read whole and charged to `memory` while it is held.
-pub async fn read_anchor_table(store: &UnitStore, file: &AnchorTableFile, memory: &Arc<MemoryBudget>) -> Result<AnchorTable> {
-    let object = PublishedObject::of(&Some(file.object.clone()), "anchor table")?;
-    let read = object.expected.as_ref().map_or(ObjectRead::Whole, ObjectRead::Sealed);
-    let mut admission = Admission::read(memory)?;
-    if let Some(size) = object.expected.as_ref().and_then(|expected| expected.length) { admission.charge(size)?; }
-    let bytes = store.read_object(&object.key, read).await?;
-    AnchorTable::decode(&bytes)
-}
-
-/// K11's rewrite of one anchor-table file once the units `tombstones` names were purged (SHARD-v2 §5.1 §2): the Bloom filter
-/// first, the exact set only on a hit, and the table only where the set confirms one (a file whose set cannot be read is a
-/// candidate). A true hit is written as a NEW file under `name` and `set_name` that keeps only each purged unit's tombstone;
-/// `None` where the file holds no row the rewrite would change. The caller publishes the new file through the derived-publication
-/// path, by which the catalog, and every retained root that reaches the table through it, moves off the old one.
-pub async fn rewrite_anchor_table(
-    store: &UnitStore, file: &AnchorTableFile, tombstones: &BTreeMap<[u8; 32], UnitAnchor>, name: PhysicalObjectName,
-    set_name: PhysicalObjectName, memory: &Arc<MemoryBudget>,
-) -> Result<Option<AnchorTableFile>> {
-    if tombstones.is_empty() || !file.may_hold(tombstones.keys().map(|unit| UnitDigest(*unit)))? {
-        return Ok(None);
-    }
-    if let Some(set) = &file.unit_set {
-        let object = PublishedObject::of(&set.object, "anchor unit set")?;
-        if let Some(set) = super::read_unit_set(store, &object, memory).await?
-            && !set.holds_any(tombstones.keys().map(super::unit_fingerprint))
-        {
-            return Ok(None);
-        }
-    }
-    let table = read_anchor_table(store, file, memory).await?;
-    let Some(rewritten) = table.compacted(tombstones) else { return Ok(None) };
-    put_anchor_table(store, name, set_name, &rewritten, memory).await.map(Some)
-}
-
-async fn put_object(store: &UnitStore, name: PhysicalObjectName, bytes: Vec<u8>) -> Result<publication::PhysicalObject> {
-    let unit = ObjectKey::new(name.to_string()).and_then(UnitName::new).map_err(|error| malformed(&error.to_string()))?;
-    let stored = store.put_unit(&unit, &FIXED, Bytes::from(bytes)).await?;
-    Ok(publication::PhysicalObject {
-        sealed: super::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
-        name: Some(name.history_name().into()),
-        sha256: Some(stored.sha256.to_vec()),
-        length: Some(stored.length),
-        version: None,
-    })
-}
-
 fn take<'a>(rest: &mut &'a [u8], count: usize) -> Result<&'a [u8]> {
     if rest.len() < count { return Err(malformed("it ends inside a row")); }
     let (head, tail) = rest.split_at(count);
@@ -322,8 +214,8 @@ mod tests {
     fn place(byte: u8) -> Place { Place::At([byte, 0, 0, 0]) }
 
     /// A table whose unit 1 is registered at two places with a child, then frozen, closed and (in the live row) compacted, and
-    /// whose unit 2 stays open: the retained version, the live tombstones, and the open row.
-    fn versions() -> (AnchorTable, BTreeMap<[u8; 32], UnitAnchor>) {
+    /// whose unit 2 stays open: the table an older root names, and the live rows the owner's next root writes.
+    fn versions() -> (AnchorTable, UnitScopes) {
         let open = UnitScopes::default()
             .fold_anchor(&unit(1), &AnchorChange::Register { place: place(7) }).unwrap()
             .fold_anchor(&unit(1), &AnchorChange::Register { place: Place::Home }).unwrap()
@@ -332,18 +224,18 @@ mod tests {
         let live = open.fold_anchor(&unit(1), &AnchorChange::Erasing { plan: [9; 32], since_micros: 1 }).unwrap()
             .fold_anchor(&unit(1), &AnchorChange::Close { plan: [9; 32], at: 4 }).unwrap()
             .fold_anchor(&unit(1), &AnchorChange::Compact).unwrap();
-        (AnchorTable::new(open.anchors().clone()).unwrap(), live.tombstones())
+        (AnchorTable::new(open.anchors().clone()).unwrap(), live)
     }
 
     #[test]
     fn an_anchor_table_round_trips_canonically() {
-        let (retained, tombstones) = versions();
+        let (retained, live) = versions();
         assert_eq!(AnchorTable::decode(&retained.encode()).unwrap(), retained);
         let frozen = AnchorTable::new(BTreeMap::from([(unit(5), UnitAnchor {
             parent: Some(unit(6)), erasing: Some(Erasing { plan: [2; 32], since_micros: -3 }), plans: vec![[2; 32]], ..UnitAnchor::default()
         })])).unwrap();
         assert_eq!(AnchorTable::decode(&frozen.encode()).unwrap(), frozen);
-        let compacted = retained.compacted(&tombstones).unwrap();
+        let compacted = AnchorTable::new(live.anchors().clone()).unwrap();
         assert_eq!(AnchorTable::decode(&compacted.encode()).unwrap(), compacted);
         assert_eq!(AnchorTable::decode(&AnchorTable::default().encode()).unwrap(), AnchorTable::default());
     }
@@ -362,32 +254,22 @@ mod tests {
         assert!(AnchorTable::decode(&false_tombstone).is_err(), "a compacted row of an open unit");
     }
 
-    /// SHARD-v2 §5.1 §2, K11: the rewrite of a retained version keeps only the purged unit's tombstone `{digest, closed, plan
-    /// history}`, drops its places and child, leaves the open row as it was, and is no hit a second time: the tombstone is never
-    /// purged, and no `EraseMask` removes the row.
+    /// SHARD-v2 §5.1 §2: a table an older root names still holds the purged unit's places and child, so it is compactable by the
+    /// unit's tombstone; the table the owner's next root writes from the compacted live rows holds only the tombstone `{digest,
+    /// closed, plan history}`, keeps the open row, and is no longer compactable: a tombstone is never purged.
     #[test]
-    fn k11_rewrites_a_retained_anchor_to_its_tombstone_and_keeps_no_place_list() {
-        let (retained, tombstones) = versions();
+    fn a_table_is_compactable_only_while_it_holds_a_purged_unit_s_older_row() {
+        let (retained, live) = versions();
+        let tombstones = live.tombstones();
         assert_eq!(retained.compactable(&tombstones).copied().collect::<Vec<_>>(), vec![unit(1)]);
-        let compacted = retained.compacted(&tombstones).expect("the retained version holds the purged unit's places");
-        let row = &compacted.rows()[&unit(1)];
+        let next = AnchorTable::new(live.anchors().clone()).unwrap();
+        let row = &next.rows()[&unit(1)];
         assert!(row.places.is_empty() && row.children.is_empty() && row.parent.is_none() && row.erasing.is_none(), "{row:?}");
         assert_eq!((row.closed, row.plans.clone(), row.compacted), (Some(4), vec![[9; 32]], true));
-        assert_eq!(compacted.rows()[&unit(2)], retained.rows()[&unit(2)], "an open unit's row stays");
-        assert!(compacted.rows().contains_key(&unit(1)), "the tombstone is kept, never purged");
-        assert_eq!(compacted.compacted(&tombstones), None, "a table of tombstones is no hit again");
-        assert_eq!(retained.compacted(&BTreeMap::new()), None);
+        assert_eq!(next.rows()[&unit(2)], retained.rows()[&unit(2)], "an open unit's row stays");
+        assert_eq!(next.compactable(&tombstones).count(), 0, "a table of tombstones holds no older row");
+        assert_eq!(retained.compactable(&BTreeMap::new()).count(), 0);
         let others = BTreeMap::from([(unit(4), tombstones[&unit(1)].clone())]);
-        assert_eq!(retained.compacted(&others), None, "a unit the table does not anchor is no hit");
-    }
-
-    /// The set is keyed by each anchored unit's digest: a purged unit the table anchors is in it, any other is not.
-    #[test]
-    fn the_unit_set_of_an_anchor_table_is_keyed_by_the_anchored_digests() {
-        let (retained, _) = versions();
-        let set = retained.units();
-        assert!(set.holds_any([super::super::unit_fingerprint(&unit(1))]));
-        assert!(set.holds_any([super::super::unit_fingerprint(&unit(2))]));
-        assert!(!set.holds_any([super::super::unit_fingerprint(&unit(3))]), "a child is anchored at its own digest, not here");
+        assert_eq!(retained.compactable(&others).count(), 0, "a unit the table does not anchor is no hit");
     }
 }

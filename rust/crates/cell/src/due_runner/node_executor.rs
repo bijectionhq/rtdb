@@ -169,9 +169,6 @@ pub struct NodePoolDueWork {
     disposal: DisposalRunner,
     acts: Arc<LifecycleActs>,
     family_peers: Option<Arc<crate::agent::mover::Mover>>,
-    /// Where the retained versions of an anchor table are rewritten (SHARD-v2 §5.1 R56),
-    /// as the node composes them; none installed, a job that needs them is refused retryably.
-    scope_grounds: Option<Arc<dyn super::ScopeGrounds>>,
 }
 
 /// The pool's fired-index check resolves a row's slot by the same placement owner a fire does (SHARD-v2 R4, R12).
@@ -233,13 +230,7 @@ impl NodePoolDueWork {
             log.clone(),
             Arc::clone(&databases),
         );
-        Self { cell, pool, me, registers, log, databases, disposal, acts, family_peers: None, scope_grounds: None }
-    }
-
-    /// This work, running the scoped-erase jobs of the databases it holds over `grounds` (SHARD-v2 §5.1 R56).
-    pub fn with_scope_grounds(mut self, grounds: Arc<dyn super::ScopeGrounds>) -> Self {
-        self.scope_grounds = Some(grounds);
-        self
+        Self { cell, pool, me, registers, log, databases, disposal, acts, family_peers: None }
     }
 
     pub(crate) fn with_family_peers(mut self, peers: Arc<crate::agent::mover::Mover>) -> Self {
@@ -596,14 +587,11 @@ impl PoolDueWork for NodePoolDueWork {
     async fn scope_job(&self, issuer: Db, due: &ScopeJobDue) -> Result<ScopeJobLeft> {
         use rtdb_shard::{ScopeJobs, WriterShards as _};
 
-        let grounds = self.scope_grounds.as_ref()
-            .ok_or_else(|| Anomaly::from_code(crate::errors::DUE_EXECUTOR, "No ground is installed for the scoped-erase jobs of a database"))?;
         let seated = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held())
             .ok_or_else(|| scope_job_pending("no writer of the database is held here"))?;
         let writer = seated.seat.writer();
         let jobs = ScopeJobs {
             receipts: Arc::new(super::scope_ground::LedgerReceipts::over(writer.erase_site().await?)),
-            retained: grounds.retained(issuer, due),
         };
         let report = writer.run_scope_job(*due, jobs).await?;
         Ok(match (report.until, report.waiting) {

@@ -679,6 +679,14 @@ impl Head<HostRegisters> {
         Ok(next)
     }
 
+    /// This head holding `rows` as its anchor table (SHARD-v2 §5.1 §2): the rows of the anchor-table page a root names, which
+    /// an install restores into the head its placement snapshot gives, since the snapshot carries no anchor.
+    pub(crate) fn with_anchors(&self, rows: std::collections::BTreeMap<[u8; 32], UnitAnchor>) -> Self {
+        let mut next = self.clone();
+        next.rest.2 = self.rest.2.with_anchors(rows);
+        next
+    }
+
     /// Folds the marker `(unit, place)` of a write of this owner (SHARD-v2 §5.1 K3).
     pub fn fold_marker(&self, unit: &[u8; 32], place: rtdb_value::id::Place) -> Self {
         let mut next = self.clone();

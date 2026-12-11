@@ -128,6 +128,8 @@ impl ReachWalk {
             self.census.extend(top.census.map(WireRef::into_ref));
             self.ready.extend(top.schema.map(WireRef::into_ref));
             self.ready.extend(top.stats.map(WireRef::into_ref));
+            // The anchor table's page is the root's own (SHARD-v2 §5.1 §2): it is collected once no retained root names it.
+            self.ready.extend(top.anchors.map(WireRef::into_ref));
             if sketches {
                 self.ready.extend(top.sketches.into_iter().map(|sketch| sketch.page.into_ref()));
             }

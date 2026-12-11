@@ -97,20 +97,6 @@ message ReservationRedemptionEntry {
   optional bytes principal = 6;
 }
 
-// SHARD-v2 §5.1, R56: one row of the anchor table, `a(unit)`, at the shard that owns its cell. Units are named only by digest
-// and places only by their 4-byte iid prefix (no bytes for home).
-message UnitAnchorEntry {
-  optional bytes unit = 1;
-  repeated bytes places = 2;
-  optional bytes parent = 3;
-  repeated bytes children = 4;
-  optional bytes erasing_plan = 5;
-  optional sint64 erasing_since = 6;
-  optional uint64 closed = 7;
-  repeated bytes plans = 8;
-  optional bool compacted = 9;
-}
-
 // SHARD-v2 §5.1 K3, R56: a marker at this owner: `unit` is registered at `place` by one of its writes.
 message UnitMarkerEntry {
   optional bytes unit = 1;
@@ -145,10 +131,12 @@ message ShardPlacementSnapshot {
   repeated AdoptionEntry adoptions = 14;
   repeated ReservationEntry reservations = 15;
   // SHARD-v2 §5.1, R56, additive: where the database stands in registering (1 scanning, from its first split's `Prepare`; 2
-  // placed, from its first `Place`; absent never placed), the anchors this shard owns, its markers, and home's owed scoped
-  // grants. A database never placed writes none of them.
+  // placed, from its first `Place`; absent never placed), this shard's markers, and home's owed scoped grants. A database
+  // never placed writes none of them. The anchors this shard owns are not here: a root names them on an anchor-table page of
+  // the catalog (SHARD-v2 §5.1 §2).
   optional uint32 registration = 16;
-  repeated UnitAnchorEntry anchors = 17;
+  reserved 17;
+  reserved "anchors";
   repeated UnitMarkerEntry markers = 18;
   repeated ScopedGrantEntry scoped_grants = 19;
   repeated ReservationRedemptionEntry reservation_redemptions = 20;

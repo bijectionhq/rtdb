@@ -289,7 +289,11 @@ pub struct UnitScopes {
 }
 
 impl UnitScopes {
-    pub fn is_empty(&self) -> bool { self.registration == Registration::Never && self.anchors.is_empty() && self.markers.is_empty() && self.grants.is_empty() }
+    /// Whether the placement snapshot records nothing of these scopes: no registration, marker or grant. The anchors are
+    /// never in it; a root names them on a page of their own (SHARD-v2 §5.1 §2).
+    pub(crate) fn snapshot_is_empty(&self) -> bool {
+        self.registration == Registration::Never && self.markers.is_empty() && self.grants.is_empty()
+    }
 
     pub fn registration(&self) -> Registration { self.registration }
 
@@ -307,27 +311,17 @@ impl UnitScopes {
 
     pub fn anchor(&self, unit: &[u8; 32]) -> Option<&UnitAnchor> { self.anchors.get(unit) }
 
-    /// The tombstone of every anchor the post-purge compaction already reduced (§2): what a retained version of the anchor table
-    /// is rewritten to ([`Self::compacted`]).
+    /// The tombstone of every anchor the post-purge compaction already reduced (§2): what the anchor table a root names holds of
+    /// a purged unit once the owner's next root is written ([`crate::catalog::AnchorTable::compactable`]).
     pub fn tombstones(&self) -> BTreeMap<[u8; 32], UnitAnchor> {
         self.anchors.iter().filter(|(_, anchor)| anchor.compacted).map(|(unit, anchor)| (*unit, anchor.clone())).collect()
     }
 
-    /// These scopes as a retained version of them is rewritten once a unit's purge receipt landed (§2): each anchor `tombstones`
-    /// names is replaced by its tombstone, whether this version held it open, frozen or closed, so no retained version of the
-    /// anchor table keeps a place id of a purged unit. An anchor no tombstone names, and every marker, stay as they are. Folding
-    /// the same tombstones twice changes nothing.
-    pub fn compacted(&self, tombstones: &BTreeMap<[u8; 32], UnitAnchor>) -> Self {
-        let mut next = self.clone();
-        for (unit, tombstone) in tombstones {
-            if let Some(anchor) = next.anchors.get_mut(unit) {
-                *anchor = tombstone.clone();
-            }
-        }
-        next
-    }
-
     pub fn anchors(&self) -> &BTreeMap<[u8; 32], UnitAnchor> { &self.anchors }
+
+    /// These scopes holding `anchors` as their anchor table: the rows an install reads from the anchor-table page a root names
+    /// (SHARD-v2 §5.1 §2), which the placement snapshot does not carry.
+    pub(crate) fn with_anchors(&self, anchors: BTreeMap<[u8; 32], UnitAnchor>) -> Self { Self { anchors, ..self.clone() } }
 
     /// Whether this owner holds the marker `(unit, place)`: `unit` is registered at `place` by a write of this owner (K3).
     pub fn is_marked(&self, unit: &[u8; 32], place: Place) -> bool { self.markers.contains(&(*unit, place)) }
@@ -396,11 +390,12 @@ impl UnitScopes {
         next
     }
 
-    pub(crate) fn from_parts(
-        registration: Registration, anchors: BTreeMap<[u8; 32], UnitAnchor>, markers: BTreeSet<([u8; 32], Place)>,
-        grants: BTreeMap<u64, ScopedGrantEntry>,
+    /// The scopes a placement snapshot records, which hold no anchor: an install restores those from the root's anchor-table
+    /// page ([`Self::with_anchors`]).
+    pub(crate) fn from_snapshot(
+        registration: Registration, markers: BTreeSet<([u8; 32], Place)>, grants: BTreeMap<u64, ScopedGrantEntry>,
     ) -> Self {
-        Self { registration, anchors, markers, grants }
+        Self { registration, anchors: BTreeMap::new(), markers, grants }
     }
 }
 
@@ -462,7 +457,7 @@ mod tests {
     }
 
     #[test]
-    fn a_retained_version_is_rewritten_to_the_tombstone_and_keeps_no_place_id() {
+    fn the_tombstones_are_the_compacted_anchors_alone_and_keep_no_place_id() {
         let open = UnitScopes::default().fold_anchor(&unit(1), &AnchorChange::Register { place: place(7) }).unwrap()
             .fold_anchor(&unit(2), &AnchorChange::Register { place: place(8) }).unwrap()
             .fold_marker(&unit(1), place(7));
@@ -471,12 +466,20 @@ mod tests {
             .fold_anchor(&unit(1), &AnchorChange::Compact).unwrap();
         let tombstones = closed.tombstones();
         assert_eq!(tombstones.keys().copied().collect::<Vec<_>>(), vec![unit(1)]);
-        let rewritten = open.compacted(&tombstones);
-        let row = rewritten.anchor(&unit(1)).unwrap();
+        let row = &tombstones[&unit(1)];
         assert!(row.places.is_empty() && row.compacted && row.closed == Some(4) && row.plans == vec![[9; 32]], "{row:?}");
-        assert_eq!(rewritten.anchor(&unit(2)), open.anchor(&unit(2)), "an anchor no tombstone names stays");
-        assert_eq!(rewritten.compacted(&tombstones), rewritten, "a rewrite folded twice");
+        assert_eq!(closed.anchor(&unit(2)), open.anchor(&unit(2)), "an anchor no erase closed stays");
+        assert!(open.tombstones().is_empty());
         assert_eq!(UnitAnchor::default().tombstone(), None, "an open unit has no tombstone");
+    }
+
+    /// SHARD-v2 §5.1 §2: the anchors are restored apart from the snapshot, which records no anchor.
+    #[test]
+    fn scopes_hold_the_restored_anchors_and_a_snapshot_records_none_of_them() {
+        let anchored = UnitScopes::default().fold_anchor(&unit(1), &AnchorChange::Register { place: place(7) }).unwrap();
+        assert!(!anchored.anchors().is_empty() && anchored.snapshot_is_empty(), "an anchor alone is not in the snapshot");
+        let restored = UnitScopes::from_snapshot(Registration::Never, BTreeSet::new(), BTreeMap::new()).with_anchors(anchored.anchors().clone());
+        assert_eq!(restored, anchored);
     }
 
     #[test]

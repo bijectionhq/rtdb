@@ -5,13 +5,56 @@
         "rust/crates/fold-persisted/src/catalog/anchor_table.rs"
       ],
       "require": {
-        "a K11 rewrite maps each purged unit's row, whatever it held, to its tombstone, so no older place list of it remains (SHARD-v2 §5.1 §2, K11, R56)": "for \\(unit, tombstone\\) in tombstones \\{\\s*if let Some\\(row\\) = next\\.get_mut\\(unit\\) \\{\\s*\\*row = tombstone\\.clone\\(\\);",
         "a tombstone is never purged: a row that is already its tombstone is no hit, and the rewrite keeps the row rather than removing it (SHARD-v2 §5.1 §2)": "purged\\.iter\\(\\)\\.filter\\(\\|\\(unit, tombstone\\)\\| self\\.0\\.get\\(\\*unit\\)\\.is_some_and\\(\\|row\\| row != \\*tombstone\\)\\)",
-        "an anchor-table file's exact set is keyed by each anchored unit's digest (SHARD-v2 §5.1 §2, K11)": "pub fn units\\(&self\\) -> UnitSet \\{ UnitSet::of_units\\(self\\.0\\.keys\\(\\)\\.map\\(\\|unit\\| UnitDigest\\(\\*unit\\)\\)\\) \\}",
-        "the rewrite reads the Bloom filter first and the exact set only on a hit, and a set that does not confirm the hit rewrites nothing (SHARD-v2 §5.1 K11)": "if tombstones\\.is_empty\\(\\) \\|\\| !file\\.may_hold\\(tombstones\\.keys\\(\\)\\.map\\(\\|unit\\| UnitDigest\\(\\*unit\\)\\)\\)\\? \\{\\s*return Ok\\(None\\);[\\s\\S]*?&& !set\\.holds_any\\(tombstones\\.keys\\(\\)\\.map\\(super::unit_fingerprint\\)\\)",
-        "a true hit is written as a new file, never over the old one (SHARD-v2 §5.1 §2, K11)": "let Some\\(rewritten\\) = table\\.compacted\\(tombstones\\) else \\{ return Ok\\(None\\) \\};\\s*put_anchor_table\\(store, name, set_name, &rewritten, memory\\)\\.await\\.map\\(Some\\)",
         "a compacted row decodes only as the tombstone of a closed unit (SHARD-v2 §5.1 §2)": "if rows\\.values\\(\\)\\.any\\(\\|row\\| row\\.compacted && !is_tombstone\\(row\\)\\) \\{",
         "a tombstone holds no place, parent, child or freeze (SHARD-v2 §5.1 §2)": "row\\.closed\\.is_some\\(\\) && row\\.compacted && row\\.places\\.is_empty\\(\\) && row\\.parent\\.is_none\\(\\) && row\\.children\\.is_empty\\(\\) && row\\.erasing\\.is_none\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+      ],
+      "require": {
+        "a root records its head's anchor table on a page of its own whenever it records the head (SHARD-v2 §5.1 §2, R56)": "fn\\s+record_head\\(&mut\\s+self,\\s*head:\\s*&DbHead,\\s*schema:\\s*&TableCatalog\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.record_anchors\\(head\\)\\?;",
+        "a root names a new anchor-table page only where the head's rows changed, and none where it anchors no unit (SHARD-v2 §5.1 §2, R56)": "if\\s+rows\\s*==\\s*self\\.anchors\\.table\\.rows\\(\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}\\s*let\\s+table\\s*=\\s*AnchorTable::new\\(rows\\.clone\\(\\)\\)\\?;\\s*self\\.anchors\\s*=\\s*if\\s+table\\.is_empty\\(\\)\\s*\\{\\s*AnchorImage::default\\(\\)\\s*\\}\\s*else\\s*\\{",
+        "an install restores the head's anchors from the anchor-table page its root names (SHARD-v2 §5.1 §2, R56)": "if\\s+!self\\.anchors\\.table\\.is_empty\\(\\)\\s*\\{\\s*head\\s*=\\s*head\\.with_anchors\\(self\\.anchors\\.table\\.rows\\(\\)\\.clone\\(\\)\\);\\s*\\}",
+        "an install refuses an anchor-table page that anchors no unit, which no root names (SHARD-v2 §5.1 §2)": "let\\s+table\\s*=\\s*AnchorTable::decode\\(&bytes\\)\\?;\\s*if\\s+table\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Err\\(corrupt\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages.rs",
+        "rust/crates/fold-persisted/src/catalog/pages/read.rs"
+      ],
+      "require": {
+        "a top page writes its anchor-table reference last and only where it names one, so a database never placed writes the bytes it wrote before (SHARD-v2 §5.1 §2, N = 1)": "if\\s+let\\s+Some\\(anchors\\)\\s*=\\s*&page\\.anchors\\s*\\{\\s*bincode::serialize_into\\(&mut\\s+bytes,\\s*anchors\\)",
+        "a root reaches its anchor-table page, which is collected only once no retained root names it (SHARD-v2 §5.1 §2)": "self\\.ready\\.extend\\(top\\.anchors\\.map\\(WireRef::into_ref\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/proto/placement.proto"
+      ],
+      "require": {
+        "the placement snapshot carries no anchor: its field is reserved (SHARD-v2 §5.1 §2)": "reserved\\s+17;\\s*reserved\\s+\\\"anchors\\\";"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "an owner's current root owes the compaction while the anchor table it names holds a purged unit's row other than its tombstone (SHARD-v2 §5.1 §2)": "!tombstones\\.is_empty\\(\\)\\s*&&\\s*self\\.head\\(\\)\\.catalog\\(\\)\\.anchor_table\\(\\)\\.compactable\\(&tombstones\\)\\.next\\(\\)\\.is_some\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs",
+        "rust/crates/shard/src/seated.rs"
+      ],
+      "require": {
+        "a compaction is answered only once the owner's current root holds no older anchor row of a purged unit: the owner writes its root first (SHARD-v2 §5.1 §2) [home]": "if\\s+due\\.job\\s*!=\\s*rtdb_writer::due::OwedScope::Compaction\\s*\\|\\|\\s*!writer\\.root_holds_purged_rows\\(\\)\\s*\\{\\s*return\\s+Ok\\(ScopeRun::Ran\\(report\\)\\);\\s*\\}[\\s\\S]*?if\\s+shard\\s*!=\\s*ShardId::HOME\\s*\\{\\s*self\\.flush_shard\\(shard\\)\\.await\\?;\\s*\\}\\s*self\\.publish\\(\\)\\.await\\?;",
+        "a compaction is answered only once the owner's current root holds no older anchor row of a purged unit: the owner writes its root first (SHARD-v2 §5.1 §2) [seat]": "Ok\\(report\\)\\s+if\\s+due\\.job\\s*==\\s*OwedScope::Compaction\\s*=>\\s*rerooted\\(writer,\\s*flushing,\\s*report\\)\\.await,[\\s\\S]*?if\\s+!writer\\.root_holds_purged_rows\\(\\)\\s*\\{\\s*return\\s+Ok\\(report\\);\\s*\\}\\s*if\\s+let\\s+Some\\(flushing\\)\\s*=\\s*flushing\\s*\\{\\s*flushing\\.publish\\(writer\\)\\.await\\?;\\s*\\}"
       }
     }
   ]

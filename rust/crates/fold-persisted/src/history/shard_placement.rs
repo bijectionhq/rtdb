@@ -19,7 +19,7 @@ use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::Place, t
 use serde::{Deserialize, Serialize};
 
 use crate::{proto, schemas::{PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID, PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME, UNNAMED_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID}};
-use super::unit_scope::{AnchorChange, CarriedScopes, Erasing, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes};
+use super::unit_scope::{AnchorChange, CarriedScopes, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes};
 
 /// The refusal of a `Place` record that the placement map cannot fold: an empty cell range, `Home` given to a shard
 /// other than home, an epoch below the shard's current one, or a range map that is not in canonical form.
@@ -346,13 +346,14 @@ pub struct VersionLease {
 }
 
 impl ShardPlacement {
-    /// A database of one shard has folded no `Place`.
+    /// A database of one shard has folded no `Place`: its snapshot records nothing. The anchors are never in it (a root names
+    /// them on a page of its own, SHARD-v2 §5.1 §2), and none exists without the registration it does record.
     pub fn is_absent(&self) -> bool {
         self.version == 0 && self.ranges.is_empty() && self.epochs.is_empty() && self.streams.is_empty() && self.prepared.is_empty()
             && self.lease.is_none() && self.mark_w.is_none() && self.last_grants.is_empty() && self.fences.is_empty()
             && self.erased_units.is_empty()
             && self.seats.is_empty() && self.retired.is_empty() && self.adoptions.is_empty()
-            && self.scopes.is_empty()
+            && self.scopes.snapshot_is_empty()
     }
 
     /// The units' scopes this shard holds (SHARD-v2 §5.1): its anchors, its markers, where the database stands in registering
@@ -375,12 +376,11 @@ impl ShardPlacement {
         Ok(next)
     }
 
-    /// This map as a retained version of it is rewritten once units' purge receipts landed (SHARD-v2 §5.1 §2): every anchor
-    /// `tombstones` names is replaced by its tombstone ([`UnitScopes::compacted`]), in a root's placement snapshot and in the
-    /// inherited reference a fork member holds of its parent's. Nothing else changes.
-    pub fn compact_anchors(&self, tombstones: &std::collections::BTreeMap<[u8; 32], crate::history::UnitAnchor>) -> Self {
+    /// This map holding `rows` as its anchor table: the rows of the anchor-table page a root names (SHARD-v2 §5.1 §2), which an
+    /// install restores, since the snapshot carries no anchor.
+    pub(crate) fn with_anchors(&self, rows: BTreeMap<[u8; 32], UnitAnchor>) -> Self {
         let mut next = self.clone();
-        next.scopes = self.scopes.compacted(tombstones);
+        next.scopes = self.scopes.with_anchors(rows);
         next
     }
 
@@ -1154,18 +1154,8 @@ impl Schema for ShardPlacement {
                 sequence: Some(sequence), principal: Some(turn.principal.to_vec()), class: Some(turn.class.to_vec()),
                 lapse: Some(turn.lapse), footprint: Some(turn.footprint.clone()),
             }).collect(),
+            // The anchors are not snapshotted: a root names them on an anchor-table page (SHARD-v2 §5.1 §2).
             registration: self.scopes.registration().code(),
-            anchors: self.scopes.anchors().iter().map(|(unit, anchor)| proto::UnitAnchorEntry {
-                unit: Some(unit.to_vec()),
-                places: anchor.places.iter().map(|place| place_bytes(*place)).collect(),
-                parent: anchor.parent.map(|parent| parent.to_vec()),
-                children: anchor.children.iter().map(|child| child.to_vec()).collect(),
-                erasing_plan: anchor.erasing.map(|erasing| erasing.plan.to_vec()),
-                erasing_since: anchor.erasing.map(|erasing| erasing.since_micros),
-                closed: anchor.closed,
-                plans: anchor.plans.iter().map(|plan| plan.to_vec()).collect(),
-                compacted: anchor.compacted.then_some(true),
-            }).collect(),
             markers: self.scopes.markers().iter().map(|(unit, place)| proto::UnitMarkerEntry {
                 unit: Some(unit.to_vec()), place: Some(place_bytes(*place)),
             }).collect(),
@@ -1331,7 +1321,7 @@ impl ShardPlacement {
             last_grants: versions_by_shard(snapshot.last_grants.into_iter().map(|entry| (entry.shard, entry.version)), "a last grant")?,
             fences: versions_by_shard(snapshot.fences.into_iter().map(|entry| (entry.shard, entry.version)), "a fence")?,
             erased_units: erased_units(snapshot.erased_units)?,
-            scopes: unit_scopes(snapshot.registration, snapshot.anchors, snapshot.markers, snapshot.scoped_grants)?,
+            scopes: unit_scopes(snapshot.registration, snapshot.markers, snapshot.scoped_grants)?,
             reservation_redemptions,
             seats,
             reservations,
@@ -1362,38 +1352,11 @@ fn digest(bytes: Option<Vec<u8>>, what: &str) -> Result<[u8; 32]> {
     bytes.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| invalid_snapshot(format!("The placement snapshot requires a 32-byte {what}")))
 }
 
-/// The unit scopes of a snapshot (SHARD-v2 §5.1): a registration of 1 (scanning) or 2 (placed), each anchor and grant once, every digest 32 bytes,
-/// a freeze named by its plan and time both, and a compacted anchor that is a closed tombstone.
-fn unit_scopes(
-    registration: Option<u32>, anchors: Vec<proto::UnitAnchorEntry>, markers: Vec<proto::UnitMarkerEntry>,
-    grants: Vec<proto::ScopedGrantEntry>,
-) -> Result<UnitScopes> {
+/// The unit scopes of a snapshot (SHARD-v2 §5.1): a registration of 1 (scanning) or 2 (placed), each grant once, every digest
+/// 32 bytes. The snapshot holds no anchor: an install restores those from the root's anchor-table page (§2).
+fn unit_scopes(registration: Option<u32>, markers: Vec<proto::UnitMarkerEntry>, grants: Vec<proto::ScopedGrantEntry>) -> Result<UnitScopes> {
     let registration = Registration::of_code(registration)
         .ok_or_else(|| invalid_snapshot("A registration is scanning or placed"))?;
-    let mut rows = BTreeMap::new();
-    for entry in anchors {
-        let unit = digest(entry.unit, "anchor unit")?;
-        let erasing = match (entry.erasing_plan, entry.erasing_since) {
-            (None, None) => None,
-            (Some(plan), Some(since_micros)) => Some(Erasing { plan: digest(Some(plan), "erasing plan")?, since_micros }),
-            _ => return Err(invalid_snapshot("A frozen anchor names its plan and its time both")),
-        };
-        let anchor = UnitAnchor {
-            places: entry.places.into_iter().map(snapshot_place).collect::<Result<_>>()?,
-            parent: entry.parent.map(|parent| digest(Some(parent), "parent unit")).transpose()?,
-            children: entry.children.into_iter().map(|child| digest(Some(child), "child unit")).collect::<Result<_>>()?,
-            erasing,
-            closed: entry.closed,
-            plans: entry.plans.into_iter().map(|plan| digest(Some(plan), "plan")).collect::<Result<_>>()?,
-            compacted: entry.compacted.unwrap_or(false),
-        };
-        if anchor.compacted && (anchor.closed.is_none() || !anchor.places.is_empty() || !anchor.children.is_empty()) {
-            return Err(invalid_snapshot("A compacted anchor is the tombstone of a closed unit"));
-        }
-        if rows.insert(unit, anchor).is_some() {
-            return Err(invalid_snapshot("A unit has one anchor"));
-        }
-    }
     let markers = markers.into_iter().map(|entry| Ok((
         digest(entry.unit, "marker unit")?,
         snapshot_place(entry.place.ok_or_else(|| invalid_snapshot("The placement snapshot requires a marker's place"))?)?,
@@ -1420,7 +1383,7 @@ fn unit_scopes(
             return Err(invalid_snapshot("A scoped grant is owed once, names a unit and counts its coordinator among its participants"));
         }
     }
-    Ok(UnitScopes::from_parts(registration, rows, markers, owed))
+    Ok(UnitScopes::from_snapshot(registration, markers, owed))
 }
 
 /// The seats of a snapshot: each placed shard's node once, a node name that is not empty.
@@ -1832,14 +1795,15 @@ mod tests {
         }.encode_to_vec()).is_err(), "a digest of another length is refused");
     }
 
-    /// SHARD-v2 §5.1: a shard's scopes, its registration, its anchors (one frozen, one closed and compacted), its markers and
-    /// home's owed grants, survive a root snapshot; a database never placed encodes none of them.
+    /// SHARD-v2 §5.1: a shard's scopes, its registration, its markers and home's owed grants, survive a root snapshot, and its
+    /// anchors (one frozen, one closed and compacted) are not in it: an install restores them from the root's anchor-table page
+    /// (§2). A database never placed encodes none of them.
     #[test]
-    fn unit_scopes_round_trip_a_snapshot_and_a_never_placed_database_encodes_none() {
+    fn unit_scopes_round_trip_a_snapshot_without_their_anchors_and_a_never_placed_database_encodes_none() {
         use rtdb_format::log_record::shard::ScopedErase;
         let never = ShardPlacement::default();
         let wire = proto::ShardPlacementSnapshot::decode(never.encode().unwrap().as_slice()).unwrap();
-        assert!(wire.registration.is_none() && wire.anchors.is_empty() && wire.markers.is_empty() && wire.scoped_grants.is_empty());
+        assert!(wire.registration.is_none() && wire.markers.is_empty() && wire.scoped_grants.is_empty());
         assert!(!never.registers_units() && !never.scopes_erasure());
 
         let prepared = never.fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(9) }, 3).unwrap();
@@ -1860,39 +1824,24 @@ mod tests {
             }, 11).unwrap();
         assert_eq!(scoped.unit_scopes().grants().len(), 1);
         assert!(scoped.unit_scopes().is_marked(&[1; 32], Place::At([0x40, 0, 0, 1])));
-        let decoded = ShardPlacement::try_decode(&scoped.encode().unwrap()).unwrap();
-        assert_eq!(decoded, scoped);
+        let bytes = scoped.encode().unwrap();
+        assert!(!bytes.windows(32).any(|window| window == [8u8; 32]), "the snapshot holds no anchor row: only unit 2's anchor names plan 8");
+        let decoded = ShardPlacement::try_decode(&bytes).unwrap();
+        assert!(decoded.unit_scopes().anchors().is_empty(), "the snapshot carries no anchor");
+        assert_eq!(decoded.with_anchors(scoped.unit_scopes().anchors().clone()), scoped);
         assert!(ShardPlacement::try_decode(&proto::ShardPlacementSnapshot {
             version: Some(0), registration: Some(3), ..Default::default()
         }.encode_to_vec()).is_err(), "a registration that is neither scanning nor placed");
-        assert!(ShardPlacement::try_decode(&proto::ShardPlacementSnapshot {
-            version: Some(0),
-            anchors: vec![proto::UnitAnchorEntry { unit: Some(vec![1; 32]), compacted: Some(true), ..Default::default() }],
-            ..Default::default()
-        }.encode_to_vec()).is_err(), "a compacted anchor is a closed unit's tombstone");
     }
 
-    /// SHARD-v2 §5.1 §2: a retained version of the anchor table, rewritten to the tombstones the live row folded, encodes no
-    /// place id of the purged unit, and a unit no tombstone names keeps its row.
+    /// SHARD-v2 §5.1 §2: a map whose only state is its anchors records nothing in its snapshot, so it writes none, and the map
+    /// restored from no snapshot with its anchors is the map.
     #[test]
-    fn a_compacted_snapshot_holds_no_place_id_of_a_purged_unit() {
-        let place = Place::At([0x5a, 0x6b, 0x7c, 0x8d]);
-        let before = ShardPlacement::default()
-            .fold_anchor(&[1; 32], &AnchorChange::Register { place }).unwrap()
-            .fold_anchor(&[2; 32], &AnchorChange::Register { place: Place::At([0x11, 0x22, 0x33, 0x44]) }).unwrap();
-        let live = before
-            .fold_anchor(&[1; 32], &AnchorChange::Erasing { plan: [7; 32], since_micros: 1 }).unwrap()
-            .fold_anchor(&[1; 32], &AnchorChange::Close { plan: [7; 32], at: 3 }).unwrap()
-            .fold_anchor(&[1; 32], &AnchorChange::Compact).unwrap();
-        let retained = before.compact_anchors(&live.unit_scopes().tombstones());
-        let bytes = retained.encode().unwrap();
-        assert!(!bytes.windows(4).any(|window| window == [0x5a, 0x6b, 0x7c, 0x8d]), "the purged unit's place id is gone");
-        assert!(bytes.windows(4).any(|window| window == [0x11, 0x22, 0x33, 0x44]), "another unit's registration stays");
-        let decoded = ShardPlacement::try_decode(&bytes).unwrap();
-        assert_eq!(decoded, retained);
-        let row = decoded.unit_scopes().anchor(&[1; 32]).unwrap();
-        assert!(row.places.is_empty() && row.compacted && row.closed == Some(3) && row.plans == vec![[7; 32]]);
-        assert_eq!(retained.compact_anchors(&live.unit_scopes().tombstones()), retained);
+    fn a_map_holding_only_anchors_writes_no_snapshot() {
+        let anchored = ShardPlacement::default()
+            .fold_anchor(&[1; 32], &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) }).unwrap();
+        assert!(<ShardPlacement as Register<crate::history::IndexHead>>::is_absent(&anchored), "its snapshot records nothing");
+        assert_eq!(ShardPlacement::default().with_anchors(anchored.unit_scopes().anchors().clone()), anchored);
     }
 
     /// SHARD-v2 §5.1 K13: a `Place` carries the giver's closures with the anchors and markers it moves, and the receiver keeps

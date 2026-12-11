@@ -214,7 +214,7 @@
   "rtdb.fold.ShardPlacementSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "ShardPlacement",
-   "schema_id": "proto:ecbc9023e6161498af3fbb937f9ff356b5c56153619cc84694963c6c18df5390",
+   "schema_id": "proto:6c571a2b19dae23a269f5d1a420e2b861f92323b02bdd585a9d44d8fbe7dea6b",
    "ancestors": [
     "expr:PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID",
     "expr:PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID",
@@ -4524,7 +4524,6 @@
    "rtdb.fold.ShardFenceEntry.shard=1",
    "rtdb.fold.ShardFenceEntry.version=2",
    "rtdb.fold.ShardPlacementSnapshot.adoptions=14",
-   "rtdb.fold.ShardPlacementSnapshot.anchors=17",
    "rtdb.fold.ShardPlacementSnapshot.cells=13",
    "rtdb.fold.ShardPlacementSnapshot.epochs=3",
    "rtdb.fold.ShardPlacementSnapshot.erased_units=10",
@@ -4606,15 +4605,6 @@
    "rtdb.fold.TxBatch.objects=2",
    "rtdb.fold.TxBatch.record=3",
    "rtdb.fold.UnionType.legs=1",
-   "rtdb.fold.UnitAnchorEntry.children=4",
-   "rtdb.fold.UnitAnchorEntry.closed=7",
-   "rtdb.fold.UnitAnchorEntry.compacted=9",
-   "rtdb.fold.UnitAnchorEntry.erasing_plan=5",
-   "rtdb.fold.UnitAnchorEntry.erasing_since=6",
-   "rtdb.fold.UnitAnchorEntry.parent=3",
-   "rtdb.fold.UnitAnchorEntry.places=2",
-   "rtdb.fold.UnitAnchorEntry.plans=8",
-   "rtdb.fold.UnitAnchorEntry.unit=1",
    "rtdb.fold.UnitMarkerEntry.place=2",
    "rtdb.fold.UnitMarkerEntry.unit=1",
    "rtdb.fold.VersionLeaseEntry.through_micros=2",
@@ -6659,7 +6649,6 @@
    "rtdb.fold.TimestampType",
    "rtdb.fold.TxBatch",
    "rtdb.fold.UnionType",
-   "rtdb.fold.UnitAnchorEntry",
    "rtdb.fold.UnitMarkerEntry",
    "rtdb.fold.VersionLeaseEntry",
    "rtdb.fold.catalog.Publication",
@@ -12949,6 +12938,21 @@
     "serde.variant Request::switch_scope"
    ],
    "reason": "SHARD-v2 \u00a75.1 R56: every placed database is scoped from its first Place; ScopeSwitch (log tag 61), its stages, the scope_stage snapshot field (16, now registration: scanning from the first Prepare, placed from the first Place), the switch-scope verb and the Backfill scope job are deleted (hard cutover, no production data)"
+  },
+  {
+   "names": [
+    "proto.field rtdb.fold.UnitAnchorEntry.children=4",
+    "proto.field rtdb.fold.UnitAnchorEntry.closed=7",
+    "proto.field rtdb.fold.UnitAnchorEntry.compacted=9",
+    "proto.field rtdb.fold.UnitAnchorEntry.erasing_plan=5",
+    "proto.field rtdb.fold.UnitAnchorEntry.erasing_since=6",
+    "proto.field rtdb.fold.UnitAnchorEntry.parent=3",
+    "proto.field rtdb.fold.UnitAnchorEntry.places=2",
+    "proto.field rtdb.fold.UnitAnchorEntry.plans=8",
+    "proto.field rtdb.fold.UnitAnchorEntry.unit=1",
+    "proto.message rtdb.fold.UnitAnchorEntry"
+   ],
+   "reason": "SHARD-v2 \u00a75.1 R56: the anchor table leaves the placement snapshot for a catalog anchor-table page the root names; UnitAnchorEntry is deleted (hard cutover, no production data) and ShardPlacementSnapshot.anchors = 17 is reserved"
   }
  ]
 }

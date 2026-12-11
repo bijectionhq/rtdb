@@ -42,7 +42,7 @@ use super::remote_topology::{adopt_over, received_handoff};
 use super::sharded::{starts_on, trim_due};
 use super::topology::{StreamTail, global_records, invalid, split_receiver_base};
 use super::{Bound, ClaimOpener, FamilyClosure, JobsReport, ScopeJobs, ShardFlush, ShardPort, ShardRoot, ShardWriter, ShardWriterParts, TokenClaims, UnpublishedGate};
-use rtdb_writer::due::ScopeJobDue;
+use rtdb_writer::due::{OwedScope, ScopeJobDue};
 use rtdb_writer::{WriterCore, flush::Publications};
 
 /// How long a seated writer waits before it asks home again after a refused or lost call.
@@ -197,7 +197,7 @@ async fn drive(
             staging_due = deliver_staging(&mut writer, home.as_ref()).await.is_err();
         }
         if let (true, Some(scope)) = (scope_due, scope.as_ref()) {
-            scope_due = deliver_scope(&mut writer, home.as_ref(), scope).await.is_err();
+            scope_due = deliver_scope(&mut writer, home.as_ref(), scope, flushing.as_ref()).await.is_err();
         }
         tokio::select! {
             biased;
@@ -277,8 +277,7 @@ pub(super) async fn deliver_staging(writer: &mut ShardWriter, home: &dyn HomeSid
 }
 
 /// What a seated owner's node runs the scoped-erase jobs home posts it over (SHARD-v2 §5.1 R56): the purge receipts of the issuer's
-/// erases and the retained versions its compaction rewrites, as the node composes them for
-/// the database `issuer` and the job `due`.
+/// erases, as the node composes them for the database `issuer` and the job `due`.
 #[async_trait::async_trait]
 pub trait SeatScopeJobs: Send + Sync {
     async fn jobs(&self, issuer: Uuid, due: &ScopeJobDue) -> Result<ScopeJobs>;
@@ -295,10 +294,14 @@ pub struct SeatScope {
 ///
 /// Home posted each job when a due fired at home for this owner ([`crate::Home::post_scope_job`]); the seat pulls it with
 /// `ScopeWork`, folds what home appended on its behalf, runs it ([`ShardWriter::run_scope_job`]) over the grounds its own node
-/// supplies, and only then answers it with `ScopeDone`, so the fire that posted it is given what the owner did. A job is idempotent
-/// at its owner: one run again after a lost answer or a crash before it finds its work done. A job that fails is not answered and
-/// stays posted, so it is asked again; the ones answered before it are answered.
-pub(super) async fn deliver_scope(writer: &mut ShardWriter, home: &dyn HomeSide, scope: &SeatScope) -> Result<usize> {
+/// supplies, and only then answers it with `ScopeDone`, so the fire that posted it is given what the owner did. A compaction is
+/// answered only once the seat's root holds no older anchor row of a purged unit: the seat writes its root through `flushing`
+/// first where it does ([`rerooted`]). A job is idempotent at its owner: one run again after a lost answer or a crash before it
+/// finds its work done. A job that fails is not answered and stays posted, so it is asked again; the ones answered before it are
+/// answered.
+pub(super) async fn deliver_scope(
+    writer: &mut ShardWriter, home: &dyn HomeSide, scope: &SeatScope, flushing: Option<&Flushing>,
+) -> Result<usize> {
     let (shard, epoch) = (writer.shard(), writer.epoch());
     let work = home.scope_work(shard, epoch).await?;
     let mut answered: Vec<(ScopeJobDue, JobsReport)> = Vec::with_capacity(work.len());
@@ -309,6 +312,10 @@ pub(super) async fn deliver_scope(writer: &mut ShardWriter, home: &dyn HomeSide,
             writer.catch_up().await?;
             writer.run_scope_job(due.job, &jobs).await
         }.await;
+        let ran = match ran {
+            Ok(report) if due.job == OwedScope::Compaction => rerooted(writer, flushing, report).await,
+            ran => ran,
+        };
         match ran {
             Ok(report) => answered.push((due, report)),
             Err(failed) => {
@@ -328,6 +335,19 @@ pub(super) async fn deliver_scope(writer: &mut ShardWriter, home: &dyn HomeSide,
         }
         None => Ok(delivered),
     }
+}
+
+/// `report`, a compaction the seat ran, once the seat's root holds no older anchor row of a purged unit (SHARD-v2 §5.1 §2): the
+/// compacted live rows are folded, so where the root the seat last wrote still holds such a row, the seat writes its root, whose
+/// anchor table holds the tombstone alone. A seat with no flush of its own cannot, and its fire is told work is left.
+pub(super) async fn rerooted(writer: &mut ShardWriter, flushing: Option<&Flushing>, report: JobsReport) -> Result<JobsReport> {
+    if !writer.root_holds_purged_rows() {
+        return Ok(report);
+    }
+    if let Some(flushing) = flushing {
+        flushing.publish(writer).await?;
+    }
+    Ok(JobsReport { waiting: report.waiting || writer.root_holds_purged_rows(), ..report })
 }
 
 /// One pass of the seated owner's exact-cosine calibration (SHARD-v2 ix-routers): the shard's own node measures and publishes the
@@ -356,16 +376,22 @@ impl Flushing {
         if !self.gate.must_flush() {
             return;
         }
-        let through = writer.applied_through();
-        match self.flush.flush(writer, through).await {
-            Ok(root) => {
-                if root.frontier.0 > self.since {
-                    self.gate.rooted(&root);
-                }
-                self.trim(writer).await;
-            }
-            Err(error) => tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard's flush did not finish; the next batch asks it again"),
+        if let Err(error) = self.publish(writer).await {
+            tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard's flush did not finish; the next batch asks it again");
         }
+    }
+
+    /// Flushes `writer` and publishes its root, then trims the shard's own log below the root home lists: what a flush the
+    /// `U` account made due does, and what a compaction does whose root still holds a purged unit's older anchor row
+    /// (SHARD-v2 §5.1 §2).
+    async fn publish(&self, writer: &mut ShardWriter) -> Result<()> {
+        let through = writer.applied_through();
+        let root = self.flush.flush(writer, through).await?;
+        if root.frontier.0 > self.since {
+            self.gate.rooted(&root);
+        }
+        self.trim(writer).await;
+        Ok(())
     }
 }
 

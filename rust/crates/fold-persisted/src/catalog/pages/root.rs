@@ -25,8 +25,30 @@ use rtdb_format::log_record::shard::PlaceRange;
 use rtdb_value::schema::Schema;
 use rtdb_history::{Entry, Section};
 use crate::catalog::NoSuccessors;
-use crate::catalog::{TableCatalog, TableMeta};
+use crate::catalog::{AnchorTable, TableCatalog, TableMeta};
 use crate::history::{DbHead, IndexHead};
+
+/// The head's anchor table (SHARD-v2 §5.1 §2, R56): its rows, their canonical encoding and the page it is stored as, `None`
+/// while the shard anchors no unit, so a database never placed names no page. The rows are restored into the head an install
+/// gives, and they are what an owner checks the root it last wrote against once a unit's purge receipt landed.
+#[derive(Clone, Debug, Default)]
+pub(super) struct AnchorImage {
+    pub(super) table: Arc<AnchorTable>,
+    bytes: Bytes,
+    pub(super) page: Option<PageRef>,
+}
+
+impl AnchorImage {
+    /// The image of the page `page`, whose stored bytes are `bytes`: refused where they do not decode, or where they hold no
+    /// row, which no root names.
+    pub(super) fn read(page: PageRef, bytes: Bytes) -> Result<Self> {
+        let table = AnchorTable::decode(&bytes)?;
+        if table.is_empty() {
+            return Err(corrupt("A top page names an anchor table that anchors no unit"));
+        }
+        Ok(Self { table: Arc::new(table), bytes, page: Some(page) })
+    }
+}
 
 /// The head's value-free register snapshots, one encoded entry: inline in the top page while it is small, otherwise
 /// split over pages the top page names.
@@ -63,6 +85,8 @@ pub(super) struct RootImage {
     pub(super) next_page: u64,
     pub(super) fold: FoldImage,
     pub(super) head: HeadImage,
+    /// The head's anchor table, which the top page names apart from the head's register snapshots (SHARD-v2 §5.1 §2).
+    pub(super) anchors: AnchorImage,
     pub(super) census: CensusPages,
     pub(super) schema_page: SchemaImage,
     pub(super) stats_page: StatsImage,
@@ -77,7 +101,7 @@ impl RootImage {
     pub(super) fn empty(database_id: SpaceId) -> Self {
         Self {
             database_id, at: Version(0), next_page: 0, fold: FoldImage::default(),
-            head: HeadImage::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
+            head: HeadImage::default(), anchors: AnchorImage::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
             places: None, shards: Vec::new(),
         }
     }
@@ -92,7 +116,7 @@ impl RootImage {
     }
 
     pub(super) fn pages(&self) -> impl Iterator<Item = PageRef> + '_ {
-        self.head.pages.iter().copied().chain(self.schema_page.page).chain(self.stats_page.page)
+        self.head.pages.iter().copied().chain(self.anchors.page).chain(self.schema_page.page).chain(self.stats_page.page)
     }
 
     /// A new name for a page whose bytes are unchanged.
@@ -161,8 +185,11 @@ impl RootImage {
     /// Records `head` as this image's head: its register snapshots that carry names go to the schema page, and every
     /// other one to the top page, past `INLINE_META_BYTES` as pages under it. The census rows the live rows count go to
     /// the census pages, since the live rows' snapshot is their summary alone.
+    /// The head's anchor table goes to a page of its own, named anew only when its rows changed, and none while it anchors
+    /// no unit (SHARD-v2 §5.1 §2): the placement snapshot carries no anchor.
     /// A head awaiting its census recount takes no snapshot, so it is refused.
     fn record_head(&mut self, head: &DbHead, schema: &TableCatalog) -> Result<()> {
+        self.record_anchors(head)?;
         let snapshots = head.snapshots()?;
         let (named, valueless): (Vec<Section>, Vec<Section>) = snapshots.sections().iter().cloned()
             .partition(|section| IndexHead::is_named_snapshot(section.family()));
@@ -183,8 +210,25 @@ impl RootImage {
         Ok(())
     }
 
+    /// Records `head`'s anchor table: a new page where its rows changed since the page this image names, so each root names the
+    /// table as it stood at the root's cut, and none where it anchors no unit (SHARD-v2 §5.1 §2, R56). Once a purged unit's
+    /// live row is its tombstone, the next root's page holds only the tombstone, and the page an older root names retires
+    /// with that root.
+    fn record_anchors(&mut self, head: &DbHead) -> Result<()> {
+        let rows = head.shard_placement().unit_scopes().anchors();
+        if rows == self.anchors.table.rows() { return Ok(()); }
+        let table = AnchorTable::new(rows.clone())?;
+        self.anchors = if table.is_empty() { AnchorImage::default() } else {
+            let bytes = Bytes::from(table.encode());
+            let page = self.rename(sha256(&bytes));
+            AnchorImage { table: Arc::new(table), bytes, page: Some(page) }
+        };
+        Ok(())
+    }
+
     /// The head the installed image records, if one was recorded: restored from its register snapshots, the top page's
-    /// and the schema page's together, with the census rows its live rows count read back from the census pages.
+    /// and the schema page's together, with the census rows its live rows count read back from the census pages and the
+    /// anchor table's rows from its page.
     /// A page holding a snapshot that belongs on the other one is refused.
     fn head(&self) -> Result<Option<DbHead>> {
         if self.head.bytes.is_empty() { return Ok(None); }
@@ -198,6 +242,9 @@ impl RootImage {
         let snapshots = Entry::new(valueless.sections().iter().chain(named.sections()).cloned().collect())?;
         let mut head = DbHead::restore(&snapshots, &crate::catalog::roots::host_inventory())?;
         head.census_fold_mut().install_rows(self.census.rows().clone())?;
+        if !self.anchors.table.is_empty() {
+            head = head.with_anchors(self.anchors.table.rows().clone());
+        }
         Ok(Some(head))
     }
 }
@@ -303,10 +350,19 @@ impl InstalledImage {
                 HeadImage { bytes: Arc::new(bytes), pages: pages.into() }
             }
         };
+        let anchors = match top.anchors.map(WireRef::into_ref) {
+            Some(_) if head.bytes.is_empty() => return Err(corrupt("A top page names an anchor table but records no head")),
+            Some(page) => {
+                let bytes = store.fetch(page).await?;
+                weight = weight.saturating_add(bytes.len());
+                AnchorImage::read(page, bytes)?
+            }
+            None => AnchorImage::default(),
+        };
         let census = CensusPages::read(store, top.census.map(WireRef::into_ref), &mut weight).await?;
         let image = RootImage {
             database_id: SpaceId(root.name.space.bytes()), at: Version(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
-            head, census, schema_page, stats_page, places, shards,
+            head, anchors, census, schema_page, stats_page, places, shards,
         };
         Ok((Self { root: image, schema: Arc::new(schema), tables, sketches }, weight))
     }
@@ -397,6 +453,9 @@ impl BoundedCatalog {
         if let Some(page) = root.stats_page.page.filter(|page| page.name.space != own) {
             root.stats_page.page = Some(root.rename(page.digest));
         }
+        if let Some(page) = root.anchors.page.filter(|page| page.name.space != own) {
+            root.anchors.page = Some(root.rename(page.digest));
+        }
         let pages = Arc::clone(&root.head.pages);
         root.head.pages = pages.iter().copied().map(|page| {
             if page.name.space == own { page } else { root.rename(page.digest) }
@@ -462,6 +521,10 @@ impl BoundedCatalog {
     /// The head the installed image records, if one was recorded, restored from its register snapshots.
     pub fn head_image(&self) -> Result<Option<DbHead>> { self.root.head() }
 
+    /// The anchor table this image's top page names (SHARD-v2 §5.1 §2): the rows of the head it last recorded, which for a
+    /// writer's head are those of the root it last wrote or installed. Empty where it names none.
+    pub fn anchor_table(&self) -> &AnchorTable { &self.root.anchors.table }
+
     /// Reads a standalone persisted census snapshot written under `database` before a restore or register edit.
     pub async fn read_census_snapshot(&self, database: uuid::Uuid, digest: Digest) -> Result<crate::census::CensusFold> {
         super::census_pages::read_snapshot(&self.store, database, digest).await
@@ -500,6 +563,9 @@ impl BoundedCatalog {
         if let Some(page) = self.root.stats_page.page.filter(|page| fresh(page)) {
             pages.push((page.name, self.root.stats_page.bytes.clone()));
         }
+        if let Some(page) = self.root.anchors.page.filter(|page| fresh(page)) {
+            pages.push((page.name, self.root.anchors.bytes.clone()));
+        }
         let (top, digest) = self.top_page()?;
         pages.push((root_name(self.root.database_id, through), top));
         Ok(CatalogDelta { pages, top: digest, names: self.store.names.clone() })
@@ -523,6 +589,7 @@ impl BoundedCatalog {
             tables: self.tables.top(&self.schema)?,
             tail: self.root.tail(),
             pruning_frontiers: self.tables.pruning_frontiers(&self.schema),
+            anchors: self.root.anchors.page.map(WireRef::of),
         };
         let bytes = encode_top(&top)?;
         let digest = sha256(&bytes);

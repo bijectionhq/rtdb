@@ -7,9 +7,12 @@
 //!    [`AnchorCommit::Clear`] naming the plan: a late grant of that erase then finds no freeze at `v - 1` and refuses (K5). A
 //!    freeze younger than the bound is a live coordinator's, and a freeze of another plan is another erase's: neither clears.
 //! 2. **The post-purge compaction (§2).** Once a closed unit's purge receipt landed, its anchor is reduced to the tombstone
-//!    `{digest, closed, plan history}` by [`AnchorCommit::Compact`] in the live row, and in every retained version of the
-//!    anchor table by the shard's retained-version ground; a fork member's inherited reference is compacted the same way, by
-//!    the member's own job after its own purge.
+//!    `{digest, closed, plan history}` by [`AnchorCommit::Compact`] in the live row. The anchor table persists only as the page
+//!    each root names, written from the live rows, so the owner's next root names a page that holds only the tombstone: where
+//!    the root the owner last wrote still holds an older row of a purged unit ([`ShardWriter::root_holds_purged_rows`]), the
+//!    shard runtime writes the owner's root before it answers the job, and the job is done once the owner's current root holds
+//!    no such row. An older root keeps its page only until it retires, as a rewritten data file's predecessor does. A fork
+//!    member's inherited reference is compacted the same way, by the member's own job after its own purge.
 //!
 //! Every job selects its work from the shard's own anchors and runs only at the anchor's current owner; nothing runs in a
 //! database never placed, which registers no unit.
@@ -25,7 +28,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_fold_persisted::history::{UnitAnchor, anchor_cell};
+use rtdb_fold_persisted::history::anchor_cell;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::anchors::AnchorCommit;
 use rtdb_value::{error::Result, timestamp::Timestamp};
@@ -58,22 +61,11 @@ pub trait PurgeReceipts: Send + Sync {
     async fn purged(&self, positions: &BTreeSet<u64>) -> Result<BTreeSet<u64>>;
 }
 
-/// Where the retained versions of a shard's anchor table, and a fork member's inherited reference of its parent's, are
-/// rewritten (§2).
-#[async_trait]
-pub trait RetainedScopes: Send + Sync {
-    /// Rewrites every retained version of the anchor table to the `tombstones` of the purged units
-    /// ([`rtdb_fold_persisted::history::ShardPlacement::compact_anchors`]), in the root snapshots this shard retains and in its
-    /// inherited reference. Idempotent: a version already rewritten is left as it is.
-    async fn compact_retained(&self, tombstones: &BTreeMap<[u8; 32], UnitAnchor>) -> Result<()>;
-}
-
-/// What a shard's jobs run over (SHARD-v2 §5.1 R56): where a purge receipt is read and where retained versions are rewritten.
-/// The due runner builds it for the job it fires.
+/// What a shard's jobs run over (SHARD-v2 §5.1 R56): where a purge receipt is read. The due runner builds it for the job it
+/// fires. The anchor table a root names is written by the shard runtime's own flush, so no ground rewrites it.
 #[derive(Clone)]
 pub struct ScopeJobs {
     pub receipts: Arc<dyn PurgeReceipts>,
-    pub retained: Arc<dyn RetainedScopes>,
 }
 
 /// What one run of a shard's job did.
@@ -132,8 +124,9 @@ impl ShardWriter {
     ///
     /// - [`OwedScope::FreezeClear`]: the clear of every freeze the shard owns that stands since before the bound; one younger
     ///   waits.
-    /// - [`OwedScope::Compaction`]: the compaction of the closed anchors whose purge receipt landed, in the live row and in every
-    ///   retained version.
+    /// - [`OwedScope::Compaction`]: the compaction of the closed anchors whose purge receipt landed, in the live row, folded
+    ///   before it answers so that its runtime judges the root it last wrote over the compacted rows
+    ///   ([`Self::root_holds_purged_rows`]).
     ///
     /// Nothing is owed in a database that registers no unit: one never placed.
     pub async fn run_scope_job(&mut self, job: OwedScope, jobs: &ScopeJobs) -> Result<JobsReport> {
@@ -152,7 +145,11 @@ impl ShardWriter {
                 report.waiting = report.until.is_some();
             }
             OwedScope::Compaction => {
-                report.compacted = self.compact_purged(jobs.receipts.as_ref(), jobs.retained.as_ref()).await?;
+                report.compacted = self.compact_purged(jobs.receipts.as_ref()).await?;
+                if report.compacted > 0 {
+                    // The compaction folds from the owner's own stream: the root its runtime writes next holds the tombstones.
+                    self.catch_up().await?;
+                }
             }
         }
         Ok(report)
@@ -214,29 +211,29 @@ impl ShardWriter {
     }
 
     /// Compacts the anchors this shard owns of every closed unit whose purge receipt landed (§2): [`AnchorCommit::Compact`] in
-    /// the live row, then the tombstones of every anchor this shard compacted, in every retained version. The second step runs
-    /// whether or not the first had anything to do, so a rewrite that failed once is asked again. Answers the number of units
-    /// compacted live.
-    pub(crate) async fn compact_purged(&mut self, receipts: &dyn PurgeReceipts, retained: &dyn RetainedScopes) -> Result<usize> {
+    /// the live row. Answers the number of units it asked to compact. The anchor table a root names follows at the owner's next
+    /// root ([`Self::root_holds_purged_rows`]).
+    pub(crate) async fn compact_purged(&mut self, receipts: &dyn PurgeReceipts) -> Result<usize> {
         let closed = self.closed_anchors();
-        let mut compacted = 0;
-        let mut tombstones = BTreeMap::new();
-        if !closed.is_empty() {
-            let purged = receipts.purged(&closed.keys().copied().collect()).await?;
-            let units: Vec<[u8; 32]> = closed.iter().filter(|(at, _)| purged.contains(at)).flat_map(|(_, units)| units.iter().copied()).collect();
-            if !units.is_empty() {
-                // The tombstones of the anchors about to compact are those of their closed rows: the retained rewrite does not
-                // wait for this shard to fold its own compaction.
-                let scopes = self.head().meta.shard_placement().unit_scopes();
-                tombstones.extend(units.iter().filter_map(|unit| scopes.anchor(unit).and_then(UnitAnchor::tombstone).map(|row| (*unit, row))));
-                compacted = units.len();
-                self.commit_anchors(AnchorCommit::Compact { units }).await?;
-            }
+        if closed.is_empty() {
+            return Ok(0);
         }
-        tombstones.extend(self.head().meta.shard_placement().unit_scopes().tombstones());
-        if !tombstones.is_empty() {
-            retained.compact_retained(&tombstones).await?;
+        let purged = receipts.purged(&closed.keys().copied().collect()).await?;
+        let units: Vec<[u8; 32]> = closed.iter().filter(|(at, _)| purged.contains(at)).flat_map(|(_, units)| units.iter().copied()).collect();
+        if units.is_empty() {
+            return Ok(0);
         }
+        let compacted = units.len();
+        self.commit_anchors(AnchorCommit::Compact { units }).await?;
         Ok(compacted)
+    }
+
+    /// Whether the root this writer last wrote or installed names an anchor table that still holds a row of a purged unit other
+    /// than its tombstone (§2): the live row is compacted, so the owner's next root writes the tombstone-only table, and the
+    /// compaction job is done only once it has. Read off the page the head's catalog names, which the install or the flush that
+    /// wrote it holds in memory. False for an owner whose table holds no purged unit, which writes nothing.
+    pub(crate) fn root_holds_purged_rows(&self) -> bool {
+        let tombstones = self.head().meta.shard_placement().unit_scopes().tombstones();
+        !tombstones.is_empty() && self.head().catalog().anchor_table().compactable(&tombstones).next().is_some()
     }
 }

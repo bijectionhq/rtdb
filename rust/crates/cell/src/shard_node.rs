@@ -276,37 +276,25 @@ impl SeatSource for SeatedFollowers {
 pub struct NodeSeatedHost {
     followers: Arc<SeatedFollowers>,
     dial: Arc<dyn HomeDial>,
-    /// Where the scoped-erase jobs home posts a seat here rewrite their retained versions (SHARD-v2 §5.1 R56);
-    /// none installed, a seat pulls no job and home's fire waits.
-    scope_grounds: Option<Arc<dyn crate::due_runner::ScopeGrounds>>,
 }
 
 impl NodeSeatedHost {
-    pub fn new(followers: Arc<SeatedFollowers>, dial: Arc<dyn HomeDial>) -> Self { Self { followers, dial, scope_grounds: None } }
-
-    /// This host, whose seats run the scoped-erase jobs home posts them over `grounds` (SHARD-v2 §5.1 R56): the node's own, the ones
-    /// its due runner runs the jobs of the databases it is home of over.
-    pub fn with_scope_grounds(mut self, grounds: Arc<dyn crate::due_runner::ScopeGrounds>) -> Self {
-        self.scope_grounds = Some(grounds);
-        self
-    }
+    pub fn new(followers: Arc<SeatedFollowers>, dial: Arc<dyn HomeDial>) -> Self { Self { followers, dial } }
 }
 
-/// What a seat on this node runs a scoped-erase job home posted it over (SHARD-v2 §5.1 R56, R4): the node's ground for the retained
-/// versions its compaction rewrites, and the purge receipts of the issuer's erases read from the issuer's
-/// erase ledger and progress records through a reader, as the due runner reads them for a shard of home's process.
+/// What a seat on this node runs a scoped-erase job home posted it over (SHARD-v2 §5.1 R56, R4): the purge receipts of the
+/// issuer's erases read from the issuer's erase ledger and progress records through a reader, as the due runner reads them for a
+/// shard of home's process. The anchor table its compaction leaves the seat's root to write is the seat's own flush's.
 struct SeatGrounds {
-    grounds: Arc<dyn crate::due_runner::ScopeGrounds>,
     opener: DatabaseOpener,
 }
 
 #[async_trait::async_trait]
 impl rtdb_shard::SeatScopeJobs for SeatGrounds {
-    async fn jobs(&self, issuer: Uuid, due: &crate::due::ScopeJobDue) -> Result<rtdb_shard::ScopeJobs> {
+    async fn jobs(&self, issuer: Uuid, _due: &crate::due::ScopeJobDue) -> Result<rtdb_shard::ScopeJobs> {
         let site = self.opener.reader_database(issuer).await?.erase_site().await?;
         Ok(rtdb_shard::ScopeJobs {
             receipts: Arc::new(crate::due_runner::scope_ground::LedgerReceipts::over(site)),
-            retained: self.grounds.retained(Db(issuer), due),
         })
     }
 }
@@ -319,9 +307,8 @@ impl SeatedHost for NodeSeatedHost {
         let databases = rtdb_shard::shard_databases(opener, database, self.followers.logs.database(database)).await?;
         let tail: Arc<dyn StreamTail> = Arc::new(ReadTail(databases.reader(database).await?));
         let view = FollowedHome { handle: self.followers.followed(database).await?, tail };
-        let scope = self.scope_grounds.as_ref().map(|grounds| {
-            Arc::new(SeatGrounds { grounds: Arc::clone(grounds), opener: opener.clone() }) as Arc<dyn rtdb_shard::SeatScopeJobs>
-        });
+        // Every seat on this node runs the scoped-erase jobs home posts it (SHARD-v2 §5.1 R56, R4).
+        let scope = Some(Arc::new(SeatGrounds { opener: opener.clone() }) as Arc<dyn rtdb_shard::SeatScopeJobs>);
         start_seated(&factory, self.dial.home_of(database, shard), databases as Arc<dyn ShardDatabases>, &view, shard, seat, scope).await
     }
 

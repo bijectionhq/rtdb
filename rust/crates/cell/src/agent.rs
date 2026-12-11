@@ -442,10 +442,6 @@ impl Agent {
         });
         let exit = CancellationToken::new();
         let mover = Arc::new(Mover::new(network, identity, Arc::clone(&wall), residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?);
-        // The scoped-erase jobs' retained anchor tables are read and rewritten through the node's store (SHARD-v2 §5.1 R56).
-        let scope_grounds = Arc::new(crate::due_runner::NodeScopeGrounds::new(
-            databases.opener().units().clone(), Arc::clone(&databases.opener().settings().memory),
-        ));
         let pool_work = Arc::new(NodePoolDueWork::new(
             Arc::clone(&wall),
             cell_id.clone(),
@@ -455,7 +451,7 @@ impl Agent {
             log.clone(),
             databases,
             Arc::clone(residency.acts()),
-        ).with_family_peers(Arc::clone(&mover)).with_scope_grounds(scope_grounds));
+        ).with_family_peers(Arc::clone(&mover)));
         let executor = Arc::new(NodeDueExecutor::new(NodeDueParts {
             cell: cell_id,
             pool: pool.clone(),

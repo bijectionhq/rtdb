@@ -7,10 +7,10 @@
 //! in-process registry as its peers (as `remote_staging` has it), and a freeze older than X8 standing on an anchor that lies at the
 //! seat, which the seat's freeze clear clears.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use async_trait::async_trait;
-use rtdb_fold_persisted::history::{AnchorChange, UnitAnchor};
+use rtdb_fold_persisted::history::AnchorChange;
 use rtdb_value::unit_digest::UnitDigest;
 use rtdb_writer::due::ScopeJobDue;
 use uuid::Uuid;
@@ -19,21 +19,16 @@ use super::placed::{defined_over, register_units, unit_anchored_at};
 use super::remote_topology::{HOME_DATABASE, Loopback};
 use super::*;
 use crate::seated::deliver_scope;
-use crate::{HomeSide, PurgeReceipts, RetainedScopes, ScopeJobs, SeatScope, SeatScopeJobs, prepare_own};
+use crate::{HomeSide, PurgeReceipts, ScopeJobs, SeatScope, SeatScopeJobs, prepare_own};
 
 const SEAT: ShardId = ShardId(2);
 
-/// No erase purged, and no retained version to rewrite.
+/// No erase purged.
 struct Unpurged;
 
 #[async_trait]
 impl PurgeReceipts for Unpurged {
     async fn purged(&self, _: &BTreeSet<u64>) -> Result<BTreeSet<u64>> { Ok(BTreeSet::new()) }
-}
-
-#[async_trait]
-impl RetainedScopes for Unpurged {
-    async fn compact_retained(&self, _: &BTreeMap<[u8; 32], UnitAnchor>) -> Result<()> { Ok(()) }
 }
 
 /// The seat's node: it supplies the same grounds for every job, and counts what it was asked for.
@@ -45,7 +40,7 @@ struct Node {
 impl SeatScopeJobs for Node {
     async fn jobs(&self, issuer: Uuid, due: &ScopeJobDue) -> Result<ScopeJobs> {
         self.asked.lock().unwrap().push((issuer, *due));
-        Ok(ScopeJobs { receipts: Arc::new(Unpurged), retained: Arc::new(Unpurged) })
+        Ok(ScopeJobs { receipts: Arc::new(Unpurged) })
     }
 }
 
@@ -91,7 +86,7 @@ async fn a_remote_owner_s_freeze_clear_is_pulled_run_on_its_seat_and_reported_to
     assert!(frozen(&seat, &unit), "home runs nothing for the seat");
     assert_eq!(home.take_scope_report(SEAT, &due), None, "no report before the seat answers");
 
-    assert_eq!(deliver_scope(&mut seat, &*side, &scope(&node)).await.unwrap(), 1);
+    assert_eq!(deliver_scope(&mut seat, &*side, &scope(&node), None).await.unwrap(), 1);
     assert_eq!(node.asked.lock().unwrap().as_slice(), &[(HOME_DATABASE, due)], "the seat's own node supplied the grounds");
     seat.catch_up().await.unwrap();
     assert!(!frozen(&seat, &unit), "the seat cleared the stale freeze");
@@ -99,7 +94,7 @@ async fn a_remote_owner_s_freeze_clear_is_pulled_run_on_its_seat_and_reported_to
     let report = home.scope_reported(SEAT, &due).await.expect("the fire is given the seat's report");
     assert_eq!((report.cleared, report.waiting), (1, false));
     assert_eq!(home.take_scope_report(SEAT, &due), None, "a report is given once");
-    assert_eq!(deliver_scope(&mut seat, &*side, &scope(&node)).await.unwrap(), 0, "nothing is owed twice");
+    assert_eq!(deliver_scope(&mut seat, &*side, &scope(&node), None).await.unwrap(), 0, "nothing is owed twice");
 }
 
 /// SHARD-v2 §5.1 R56: a lost answer is repeated with the same report, and a job run again after a crash before the answer finds its
@@ -112,14 +107,14 @@ async fn a_job_run_again_after_a_lost_answer_clears_nothing_twice() {
     home.post_scope_job(SEAT, due);
 
     loopback.plan.drop_next("scope_done", 1);
-    assert_eq!(deliver_scope(&mut seat, &*side, &scope(&node)).await.unwrap(), 1, "the reply was lost and the call repeated");
+    assert_eq!(deliver_scope(&mut seat, &*side, &scope(&node), None).await.unwrap(), 1, "the reply was lost and the call repeated");
     assert_eq!(loopback.plan.calls("scope_done"), 2);
     assert_eq!(home.take_scope_report(SEAT, &due).map(|report| report.cleared), Some(1));
     seat.catch_up().await.unwrap();
 
     // The seat crashed before it answered a second post: the job is handed again and its run finds the freeze cleared.
     home.post_scope_job(SEAT, due);
-    assert_eq!(deliver_scope(&mut seat, &*side, &scope(&node)).await.unwrap(), 1);
+    assert_eq!(deliver_scope(&mut seat, &*side, &scope(&node), None).await.unwrap(), 1);
     let again = home.take_scope_report(SEAT, &due).expect("the repeated run is answered");
     assert_eq!(again.cleared, 0, "a run again over a cleared freeze clears nothing");
 }
@@ -140,7 +135,7 @@ async fn a_job_the_seat_cannot_run_stays_posted_and_the_fire_is_told_work_is_lef
     let due = ScopeJobDue::freeze_clear(SEAT, seat.head().meta.shard_placement().version(), HOME_DATABASE);
     home.post_scope_job(SEAT, due);
     let failing = SeatScope { issuer: HOME_DATABASE, jobs: Arc::new(Failing) };
-    assert!(deliver_scope(&mut seat, &*side, &failing).await.is_err());
+    assert!(deliver_scope(&mut seat, &*side, &failing, None).await.is_err());
     assert_eq!(side.scope_work(SEAT, 1).await.unwrap(), vec![due], "the job stays posted for the next pull");
     assert_eq!(home.take_scope_report(SEAT, &due), None, "nothing was answered");
 }

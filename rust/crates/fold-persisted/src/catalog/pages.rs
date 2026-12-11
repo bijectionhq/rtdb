@@ -57,7 +57,7 @@ use crate::catalog::Decision;
 
 use super::publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, TableCat, TableRetirement};
 use rtdb_fold_core::publish_step::{accepts_erase_position, covers_cut};
-use crate::catalog::{SketchDrop, SketchGeneration, TableCatalog};
+use crate::catalog::{AnchorTable, SketchDrop, SketchGeneration, TableCatalog};
 
 pub mod read;
 mod root;
@@ -194,8 +194,9 @@ impl CatalogDelta {
         let stats = top.stats.map(WireRef::into_ref);
         let sketches: Vec<_> = top.sketches.into_iter().map(|sketch| sketch.page.into_ref()).collect();
         let census = top.census.map(WireRef::into_ref);
-        let root_children = tables.iter().chain(&meta_pages).chain(&census).chain(&schema).chain(&stats).chain(&sketches).chain(&shard_roots)
-            .copied().map(PageRef::edge).collect();
+        let anchors = top.anchors.map(WireRef::into_ref);
+        let root_children = tables.iter().chain(&meta_pages).chain(&census).chain(&schema).chain(&stats).chain(&anchors).chain(&sketches)
+            .chain(&shard_roots).copied().map(PageRef::edge).collect();
         edges.insert(root.name, root_children);
         if let Some(census) = census {
             census_pages::CensusPages::life_edges(census, &pages, &mut edges)?;
@@ -209,6 +210,10 @@ impl CatalogDelta {
             edges.insert(page.name, Vec::new());
         }
         if let Some(page) = stats && delta_page::<StatsPage>(&pages, page)?.is_some() {
+            edges.insert(page.name, Vec::new());
+        }
+        if let Some(page) = anchors && let Some(bytes) = delta_bytes(&pages, page)? {
+            AnchorTable::decode(bytes)?;
             edges.insert(page.name, Vec::new());
         }
         for page in sketches {
@@ -867,6 +872,10 @@ struct TopPage {
     tail: TopTail,
     #[serde(skip)]
     pruning_frontiers: Vec<(u32, Timestamp)>,
+    /// The page of the head's anchor table (SHARD-v2 §5.1 §2), written after the pruning frontiers only where the shard
+    /// anchors a unit, so a database never placed writes the bytes it wrote before.
+    #[serde(skip)]
+    anchors: Option<WireRef>,
 }
 
 impl TopPage {
@@ -1029,6 +1038,15 @@ fn delta_page<T: for<'de> Deserialize<'de>>(
     decode(bytes).map(Some)
 }
 
+/// The bytes of `page` where the delta holds it, checked against the digest its parent records: a page whose form is not bincode.
+fn delta_bytes<'a>(pages: &BTreeMap<ObjectName, &'a Bytes>, page: PageRef) -> Result<Option<&'a Bytes>> {
+    let Some(bytes) = pages.get(&page.name).copied() else { return Ok(None) };
+    if sha256(bytes) != page.digest {
+        return Err(corrupt("A catalog delta page does not match its parent digest"));
+    }
+    Ok(Some(bytes))
+}
+
 /// [`delta_page`] for the top page, whose tail follows its positional fields.
 fn delta_top(pages: &BTreeMap<ObjectName, &Bytes>, page: PageRef) -> Result<Option<TopPage>> {
     let Some(bytes) = pages.get(&page.name) else { return Ok(None) };
@@ -1046,21 +1064,26 @@ fn decode<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {
     bincode::deserialize(bytes).map_err(|error| corrupt(error.to_string()))
 }
 
-/// A top page's bytes: its positional fields, then its tail only where the tail records something.
+/// A top page's bytes: its positional fields, then its tail only where the tail records something, then its pruning
+/// frontiers only where it holds one, then its anchor table's page only where it names one. Each part is written wherever a
+/// later one is, so the parts are read in order.
 fn encode_top(page: &TopPage) -> Result<Bytes> {
     let fault = |error: bincode::Error| Anomaly::from_code(crate::errors::PAGE_ENCODE, error.to_string());
     let mut bytes = bincode::serialize(page).map_err(fault)?;
-    if !page.tail.is_empty() || !page.pruning_frontiers.is_empty() {
+    if !page.tail.is_empty() || !page.pruning_frontiers.is_empty() || page.anchors.is_some() {
         bincode::serialize_into(&mut bytes, &page.tail).map_err(fault)?;
     }
-    if !page.pruning_frontiers.is_empty() {
+    if !page.pruning_frontiers.is_empty() || page.anchors.is_some() {
         bincode::serialize_into(&mut bytes, &page.pruning_frontiers).map_err(fault)?;
+    }
+    if let Some(anchors) = &page.anchors {
+        bincode::serialize_into(&mut bytes, anchors).map_err(fault)?;
     }
     Ok(Bytes::from(bytes))
 }
 
-/// The top page [`encode_top`] wrote: one that ends after its positional fields has an empty tail, and a tail that
-/// records nothing is not canonical.
+/// The top page [`encode_top`] wrote: one that ends after its positional fields has an empty tail, and a tail, or pruning
+/// frontiers, that record nothing and that nothing follows are not canonical.
 fn decode_top(bytes: &[u8]) -> Result<TopPage> {
     let mut rest = bytes;
     let mut page: TopPage = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
@@ -1076,10 +1099,16 @@ fn decode_top(bytes: &[u8]) -> Result<TopPage> {
             if page.tail.is_empty() { return Err(corrupt("An empty top-page tail is not canonical")); }
         } else {
             page.pruning_frontiers = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
-            if !rest.is_empty() || page.pruning_frontiers.is_empty()
+            if (rest.is_empty() && page.pruning_frontiers.is_empty())
                 || !page.pruning_frontiers.windows(2).all(|pair| pair[0].0 < pair[1].0)
             {
                 return Err(corrupt("A top page's pruning frontiers are malformed"));
+            }
+            if !rest.is_empty() {
+                page.anchors = Some(bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?);
+                if !rest.is_empty() {
+                    return Err(corrupt("Bytes follow a top page's anchor table"));
+                }
             }
         }
     }
@@ -2608,6 +2637,91 @@ mod tests {
             CatalogRefusal(Decision::Unregistered(table())));
         let registered = empty.with_allocations_of(&registry()).unwrap();
         assert!(registered.step(Version(2), &flush(0, 1, 100)).is_ok(), "once the allocator gave it an oid, the table folds");
+    }
+
+    /// SHARD-v2 §5.1 §2 (R56): a never-placed head names no anchor table, so its top page ends where it ended before anchors
+    /// had a page; a placed head's anchors go to a page the top page names, which an install restores into the head, and an
+    /// unchanged table names no new page.
+    #[tokio::test]
+    async fn a_root_names_its_head_s_anchor_table_and_an_install_restores_it() {
+        use crate::history::AnchorChange;
+        use rtdb_value::id::Place;
+
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let keys = rtdb_keys::memory::object_name_key();
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), keys.clone(), Arc::clone(&cache));
+        let never = DbHead::genesis([1; 16]);
+        let bare = empty.with_head_image(&never).unwrap();
+        assert!(bare.root.anchors.page.is_none() && bare.anchor_table().is_empty(), "a never-placed head names no anchor table");
+        let delta = bare.write_delta(&empty, Lsn(0)).unwrap();
+        let (_, top) = delta.pages.last().unwrap();
+        let decoded = decode_top(top).unwrap();
+        assert!(decoded.anchors.is_none());
+        assert_eq!(bincode::serialize(&decoded).unwrap(), top.to_vec(), "nothing follows the positional fields at N = 1");
+
+        let open = never.fold_anchor(&[1; 32], &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) }).unwrap()
+            .fold_anchor(&[2; 32], &AnchorChange::Register { place: Place::Home }).unwrap();
+        let first = empty.with_head_image(&open).unwrap();
+        assert!(first.root.anchors.page.is_some());
+        assert_eq!(first.with_head_image(&open).unwrap().write_delta(&first, Lsn(first.at().0)).unwrap().pages.len(), 1,
+            "an unchanged anchor table names no new page");
+        let delta = first.write_delta(&empty, Lsn(first.at().0)).unwrap();
+        assert_eq!(delta.life_edges().unwrap().len(), delta.pages.len(), "the anchor page is a child of the root");
+        let root = written(&first, &empty, &store).await;
+        let installed = BoundedCatalog::install(root, store.clone(), keys.clone(), Arc::clone(&cache)).await.unwrap();
+        assert_eq!(installed.anchor_table().rows(), open.shard_placement().unit_scopes().anchors());
+        let head = installed.head_image().unwrap().unwrap();
+        assert_eq!(head.shard_placement().unit_scopes().anchors(), open.shard_placement().unit_scopes().anchors(),
+            "the install restores the anchors the snapshot does not carry");
+    }
+
+    /// SHARD-v2 §5.1 §2 (R56): once a purged unit's live row is its tombstone, the owner's next root names a page that holds only
+    /// the tombstone `{digest, closed, plan history}` and no place id; installing it gives a head whose anchor is the tombstone,
+    /// while the older root, until it retires, still names the older page, which retires with it.
+    #[tokio::test]
+    async fn the_next_root_after_a_purge_names_a_tombstone_only_anchor_table() {
+        use crate::history::AnchorChange;
+        use rtdb_value::id::Place;
+
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let keys = rtdb_keys::memory::object_name_key();
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), keys.clone(), Arc::clone(&cache));
+        let open = DbHead::genesis([1; 16])
+            .fold_anchor(&[1; 32], &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) }).unwrap()
+            .fold_anchor(&[2; 32], &AnchorChange::Register { place: Place::At([0x11, 0x22, 0x33, 0x44]) }).unwrap();
+        let older = written(&empty.with_head_image(&open).unwrap(), &empty, &store).await;
+        let installed = BoundedCatalog::install(older, store.clone(), keys.clone(), Arc::clone(&cache)).await.unwrap();
+
+        let compacted = installed.head_image().unwrap().unwrap()
+            .fold_anchor(&[1; 32], &AnchorChange::Erasing { plan: [9; 32], since_micros: 1 }).unwrap()
+            .fold_anchor(&[1; 32], &AnchorChange::Close { plan: [9; 32], at: 4 }).unwrap()
+            .fold_anchor(&[1; 32], &AnchorChange::Compact).unwrap();
+        let tombstones = compacted.shard_placement().unit_scopes().tombstones();
+        assert_eq!(installed.anchor_table().compactable(&tombstones).count(), 1, "the root still holds the purged unit's places");
+
+        let next = installed.with_head_image(&compacted).unwrap();
+        let delta = next.write_delta(&installed, Lsn(5)).unwrap();
+        assert_eq!(delta.life_edges().unwrap().len(), delta.pages.len());
+        for (key, bytes) in delta.objects().unwrap() { put_unit(&store, &key, bytes).await; }
+        let (_, page) = delta.pages.iter().find(|(name, _)| Some(*name) == next.root.anchors.page.map(|page| page.name)).unwrap();
+        assert!(!page.windows(4).any(|window| window == [0x5a, 0x6b, 0x7c, 0x8d]), "the purged unit's place id is gone");
+        assert!(page.windows(4).any(|window| window == [0x11, 0x22, 0x33, 0x44]), "another unit's registration stays");
+
+        let current = BoundedCatalog::install(delta.root().unwrap(), store.clone(), keys.clone(), Arc::clone(&cache)).await.unwrap();
+        let row = &current.anchor_table().rows()[&[1; 32]];
+        assert!(row.places.is_empty() && row.children.is_empty() && row.parent.is_none() && row.erasing.is_none(), "{row:?}");
+        assert_eq!((row.closed, row.plans.clone(), row.compacted), (Some(4), vec![[9; 32]], true));
+        assert_eq!(current.anchor_table().compactable(&tombstones).count(), 0, "the current root holds only the tombstone");
+        let restored = current.head_image().unwrap().unwrap();
+        assert_eq!(restored.shard_placement().unit_scopes().anchor(&[1; 32]), tombstones.get(&[1; 32]));
+
+        let retained = BoundedCatalog::install(older, store.clone(), keys.clone(), Arc::clone(&cache)).await.unwrap();
+        assert_eq!(retained.anchor_table().compactable(&tombstones).count(), 1, "an older root keeps its page until it retires");
+        let changes = installed.changes_to(&next).await.unwrap();
+        assert!(changes.retired_pages.contains(&installed.store.key(installed.root.anchors.page.unwrap()).unwrap()),
+            "the older page retires with the root that names it");
     }
 
     #[test]

@@ -609,18 +609,12 @@ class ShellTests(unittest.TestCase):
             ("a unit's anchor compacts only once its purge receipt landed (SHARD-v2 §5.1 §2)",
              '.filter(|(at, _)| purged.contains(at))',
              ('.filter(|_| true)', '.filter(|(at, _)| !purged.contains(at))',)),
-            ('every retained version of the anchor table is rewritten to the tombstones, whether or not the live row had work (SHARD-v2 §5.1 §2)',
-             'if !tombstones.is_empty() {\n            retained.compact_retained(&tombstones).await?;\n        }',
-             ('if false {\n            retained.compact_retained(&tombstones).await?;\n        }', 'if compacted > 0 && !tombstones.is_empty() {\n            retained.compact_retained(&tombstones).await?;\n        }',)),
             ("a compaction compacts only a closed unit's anchor not compacted yet (SHARD-v2 §5.1 §2)",
              'AnchorCommit::Compact { .. } => (anchor.closed.is_some() && !anchor.compacted).then_some(AnchorChange::Compact),',
              ('AnchorCommit::Compact { .. } => (!anchor.compacted).then_some(AnchorChange::Compact),', 'AnchorCommit::Compact { .. } => Some(AnchorChange::Compact),',)),
             ('a tombstone is the digest, the closure and the plan history alone: no place, parent, child or freeze (SHARD-v2 §5.1 §2)',
              'Self { closed: Some(closed), plans: self.plans.clone(), compacted: true, ..Self::default() }',
              ('Self { closed: Some(closed), plans: self.plans.clone(), compacted: true, ..self.clone() }',)),
-            ('a retained version of the anchor table is rewritten to the tombstone of each purged unit (SHARD-v2 §5.1 §2)',
-             '*anchor = tombstone.clone();',
-             ('*anchor = anchor.clone();',)),
             ('a registration skips a unit whose anchor path is closed and refuses, retryably, one an erase froze (SHARD-v2 §5.1 K2, §6)',
              'Some(AnchorRefusal::Closed) => continue,\n            Some(AnchorRefusal::Erasing) => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,',
              ('Some(AnchorRefusal::Closed) => {}\n            Some(AnchorRefusal::Erasing) => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,', 'Some(AnchorRefusal::Closed) => continue,\n            Some(AnchorRefusal::Erasing) => continue,\n            Some(AnchorRefusal::Closed) if false => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,',)),
@@ -7378,34 +7372,55 @@ class ShellTests(unittest.TestCase):
              "let mut next = key.to_vec();\n            next.push(0);\n            next",
              ("let next = key.to_vec();\n            next",)),
             ("the node runs its scoped-erase jobs, home's and its seats', over its real grounds (SHARD-v2 §5.1 R56)",
-             ".with_family_peers(Arc::clone(&mover)).with_scope_grounds(scope_grounds)", (".with_family_peers(Arc::clone(&mover))",)),
+             "receipts: Arc::new(super::scope_ground::LedgerReceipts::over(writer.erase_site().await?)),",
+             ("receipts: Arc::new(NoReceipts),",)),
             ("a seat on this node runs the scoped-erase jobs home posts it over the node's grounds (SHARD-v2 §5.1 R56, R4)",
-             "NodeSeatedHost::new(Arc::clone(&followers), home).with_scope_grounds(seat_scope_grounds)",
-             ("NodeSeatedHost::new(Arc::clone(&followers), home)",)),
+             "let scope = Some(Arc::new(SeatGrounds { opener: opener.clone() }) as Arc<dyn rtdb_shard::SeatScopeJobs>);",
+             ("let scope: Option<Arc<dyn rtdb_shard::SeatScopeJobs>> = None;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_retained_anchors_are_compacted_to_tombstones_through_the_removal_rewrite(self):
-        # SHARD-v2 §5.1 §2, K11 (R56): root snapshots are digest-bound, so a retained version's anchor rows are compacted by K11's
-        # rewrite of the anchor-table file that holds them: Bloom, then the exact set keyed by the anchored digests, then a new file
-        # in which each purged unit's row is its tombstone. No EraseMask applies and a tombstone is never purged.
+    def test_retained_anchors_are_compacted_to_tombstones_by_the_owners_next_root(self):
+        # SHARD-v2 §5.1 §2, K11 (R56): a shard's anchor table persists only as the catalog page its root names, written from the live
+        # rows whenever they changed and never in the placement snapshot; an install restores it. Once a purged unit's live row is its
+        # tombstone, the compaction job writes the owner's root, home's or a seat's, before it answers wherever the owner's current
+        # root still names an older row, so the new page holds the tombstone alone; the older page retires with its root.
         shell = "anchor-table-compaction"
         for law, original, mutants in (
-            ("a K11 rewrite maps each purged unit's row, whatever it held, to its tombstone, so no older place list of it remains (SHARD-v2 §5.1 §2, K11, R56)",
-             "                *row = tombstone.clone();", ("                *row = row.clone();", "                *row = UnitAnchor::default();")),
             ("a tombstone is never purged: a row that is already its tombstone is no hit, and the rewrite keeps the row rather than removing it (SHARD-v2 §5.1 §2)",
              "self.0.get(*unit).is_some_and(|row| row != *tombstone)", ("self.0.get(*unit).is_some_and(|_row| true)", "self.0.contains_key(*unit)")),
-            ("an anchor-table file's exact set is keyed by each anchored unit's digest (SHARD-v2 §5.1 §2, K11)",
-             "UnitSet::of_units(self.0.keys().map(|unit| UnitDigest(*unit)))",
-             ("UnitSet::of_units(self.0.values().flat_map(|row| row.children.iter()).map(|unit| UnitDigest(*unit)))",)),
-            ("the rewrite reads the Bloom filter first and the exact set only on a hit, and a set that does not confirm the hit rewrites nothing (SHARD-v2 §5.1 K11)",
-             "&& !set.holds_any(tombstones.keys().map(super::unit_fingerprint))", ("&& set.holds_any(tombstones.keys().map(super::unit_fingerprint))",)),
-            ("the rewrite reads the Bloom filter first and the exact set only on a hit, and a set that does not confirm the hit rewrites nothing (SHARD-v2 §5.1 K11)",
-             "if tombstones.is_empty() || !file.may_hold(", ("if tombstones.is_empty() || file.may_hold(",)),
             ("a compacted row decodes only as the tombstone of a closed unit (SHARD-v2 §5.1 §2)",
              "if rows.values().any(|row| row.compacted && !is_tombstone(row)) {", ("if false {",)),
             ("a tombstone holds no place, parent, child or freeze (SHARD-v2 §5.1 §2)",
              "row.closed.is_some() && row.compacted && row.places.is_empty()", ("row.closed.is_some() && row.compacted",)),
+            ("a root records its head's anchor table on a page of its own whenever it records the head (SHARD-v2 §5.1 §2, R56)",
+             "        self.record_anchors(head)?;\n", ("        let _ = head;\n",)),
+            ("a root names a new anchor-table page only where the head's rows changed, and none where it anchors no unit (SHARD-v2 §5.1 §2, R56)",
+             "if rows == self.anchors.table.rows() { return Ok(()); }", ("if true { return Ok(()); }", "if rows != self.anchors.table.rows() { return Ok(()); }")),
+            ("a root names a new anchor-table page only where the head's rows changed, and none where it anchors no unit (SHARD-v2 §5.1 §2, R56)",
+             "self.anchors = if table.is_empty() { AnchorImage::default() } else {", ("self.anchors = if false { AnchorImage::default() } else {",)),
+            ("an install restores the head's anchors from the anchor-table page its root names (SHARD-v2 §5.1 §2, R56)",
+             "head = head.with_anchors(self.anchors.table.rows().clone());", ("head = head.with_anchors(Default::default());",)),
+            ("an install refuses an anchor-table page that anchors no unit, which no root names (SHARD-v2 §5.1 §2)",
+             "if table.is_empty() {\n            return Err(corrupt(", ("if false {\n            return Err(corrupt(",)),
+            ("a top page writes its anchor-table reference last and only where it names one, so a database never placed writes the bytes it wrote before (SHARD-v2 §5.1 §2, N = 1)",
+             "if let Some(anchors) = &page.anchors {", ("if let Some(anchors) = Some(&page.anchors) {",)),
+            ("a root reaches its anchor-table page, which is collected only once no retained root names it (SHARD-v2 §5.1 §2)",
+             "self.ready.extend(top.anchors.map(WireRef::into_ref));", ("let _ = top.anchors;",)),
+            ("the placement snapshot carries no anchor: its field is reserved (SHARD-v2 §5.1 §2)",
+             'reserved 17;\n  reserved "anchors";', ("repeated bytes anchors = 17;",)),
+            ("an owner's current root owes the compaction while the anchor table it names holds a purged unit's row other than its tombstone (SHARD-v2 §5.1 §2)",
+             "self.head().catalog().anchor_table().compactable(&tombstones).next().is_some()",
+             ("self.head().catalog().anchor_table().is_empty()", "self.head().catalog().anchor_table().compactable(&tombstones).next().is_none()")),
+            ("a compaction is answered only once the owner's current root holds no older anchor row of a purged unit: the owner writes its root first (SHARD-v2 §5.1 §2) [home]",
+             "|| !writer.root_holds_purged_rows() {", ("|| true {",)),
+            ("a compaction is answered only once the owner's current root holds no older anchor row of a purged unit: the owner writes its root first (SHARD-v2 §5.1 §2) [home]",
+             "        self.publish().await?;\n        let left", ("        let left",)),
+            ("a compaction is answered only once the owner's current root holds no older anchor row of a purged unit: the owner writes its root first (SHARD-v2 §5.1 §2) [seat]",
+             "Ok(report) if due.job == OwedScope::Compaction => rerooted(writer, flushing, report).await,",
+             ("Ok(report) if false => rerooted(writer, flushing, report).await,",)),
+            ("a compaction is answered only once the owner's current root holds no older anchor row of a purged unit: the owner writes its root first (SHARD-v2 §5.1 §2) [seat]",
+             "flushing.publish(writer).await?;", ("let _ = flushing;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -7457,8 +7472,8 @@ class ShellTests(unittest.TestCase):
             ("a seat pulls the jobs home owes it on start and at every wake, and asks again after a failed run (SHARD-v2 R56)",
              "let mut scope_due = scope.is_some();", ("let mut scope_due = false;",)),
             ("a seat pulls the jobs home owes it on start and at every wake, and asks again after a failed run (SHARD-v2 R56) [delivery]",
-             "scope_due = deliver_scope(&mut writer, home.as_ref(), scope).await.is_err();",
-             ("let _ = deliver_scope(&mut writer, home.as_ref(), scope).await;",)),
+             "scope_due = deliver_scope(&mut writer, home.as_ref(), scope, flushing.as_ref()).await.is_err();",
+             ("let _ = deliver_scope(&mut writer, home.as_ref(), scope, flushing.as_ref()).await;",)),
             ("a seat pulls the jobs home owes it on start and at every wake, and asks again after a failed run (SHARD-v2 R56) [wake]",
              "staging_due = true;\n                    scope_due = scope.is_some();", ("staging_due = true;",)),
             ("a seat pulls the jobs home owes it on start and at every wake, and asks again after a failed run (SHARD-v2 R56) [retry]",

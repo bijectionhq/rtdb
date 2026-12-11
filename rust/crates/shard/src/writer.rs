@@ -76,7 +76,7 @@ mod turns;
 pub use adoption::SHARD_TAIL_BELOW_HEAD;
 pub use cross::{PeerReads, SLOT_WINDOW_MAX, assemble_unique_claims};
 pub use first_split::{FileScan, FirstSplitFiles, FirstSplitScan, HomeFiles, REGISTRATION_BATCH, STAGED_PAGE};
-pub use scope_jobs::{FREEZE_CLEAR_AFTER, JobsReport, PurgeReceipts, RetainedScopes, ScopeDues, ScopeJobs};
+pub use scope_jobs::{FREEZE_CLEAR_AFTER, JobsReport, PurgeReceipts, ScopeDues, ScopeJobs};
 #[cfg(test)]
 pub(in crate) use cross::{OwnerPartials, PeerContext};
 pub use entry::ShardRequest;

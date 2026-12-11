@@ -123,7 +123,7 @@ impl PublishedObject {
         }
     }
 
-    pub(crate) fn of(object: &Option<catalog_pb::publication::PhysicalObject>, what: &str) -> Result<Self> {
+    fn of(object: &Option<catalog_pb::publication::PhysicalObject>, what: &str) -> Result<Self> {
         let object = object.as_ref().ok_or_else(|| invalid(format!("A published file has no {what} object")))?;
         let name: ObjectName = object.name.clone().ok_or_else(|| invalid(format!("A published file has no {what} object")))?.try_into()?;
         let sha256 = object.sha256.as_deref().map(<[u8; 32]>::try_from).transpose()

@@ -707,11 +707,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         attachments = attachments.with_anchor_router(Arc::new(requests));
     }
     let shard_buffers = databases.opener().buffers();
-    // The grounds a seat on this node runs its own owners' scoped-erase jobs over, as the agent's due work runs home's (SHARD-v2
-    // §5.1 R56): the retained anchor tables read and rewritten through the node's store.
-    let seat_scope_grounds: Arc<dyn rtdb_cell::due_runner::ScopeGrounds> = Arc::new(rtdb_cell::due_runner::NodeScopeGrounds::new(
-        databases.opener().units().clone(), Arc::clone(&databases.opener().settings().memory),
-    ));
     let source_dues = Arc::new(crate::resources::SourceDues(Arc::clone(&settings.sources)));
     let read_clock = Arc::clone(effects.monotonic());
     let agent = Agent::new(AgentParts {
@@ -765,7 +760,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         Some(followers) => {
             let dialer = rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), SHARD_DIAL_WITHIN, Arc::clone(effects.wall()))?;
             let home = Arc::new(crate::shard_front::PeerHome::new(Arc::downgrade(&agent), dialer));
-            let host = Arc::new(rtdb_cell::shard_node::NodeSeatedHost::new(Arc::clone(&followers), home).with_scope_grounds(seat_scope_grounds));
+            let host = Arc::new(rtdb_cell::shard_node::NodeSeatedHost::new(Arc::clone(&followers), home));
             let node = rtdb_cell::shard_node::NodeShards::new(settings.identity.node().to_string(), host, followers);
             let (running, monotonic, cancellation) = (Arc::clone(&node), Arc::clone(effects.monotonic()), cancellation.clone());
             driver.spawn(async move { running.run(monotonic, cancellation).await; Ok(()) });

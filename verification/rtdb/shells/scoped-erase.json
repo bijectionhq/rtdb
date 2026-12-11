@@ -250,14 +250,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/scope_jobs.rs"
-      ],
-      "require": {
-        "every retained version of the anchor table is rewritten to the tombstones, whether or not the live row had work (SHARD-v2 §5.1 §2)": "if\\s*!tombstones\\.is_empty\\(\\)\\s*\\{\\s*retained\\.compact_retained\\(\\&tombstones\\)\\.await\\?;\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/decide/anchors.rs"
       ],
       "require": {
@@ -270,14 +262,6 @@
       ],
       "require": {
         "a tombstone is the digest, the closure and the plan history alone: no place, parent, child or freeze (SHARD-v2 §5.1 §2)": "Self\\s*\\{\\s*closed:\\s*Some\\(closed\\),\\s*plans:\\s*self\\.plans\\.clone\\(\\),\\s*compacted:\\s*true,\\s*\\.\\.Self::default\\(\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/history/unit_scope.rs"
-      ],
-      "require": {
-        "a retained version of the anchor table is rewritten to the tombstone of each purged unit (SHARD-v2 §5.1 §2)": "\\*anchor\\s*=\\s*tombstone\\.clone\\(\\);"
       }
     },
     {
