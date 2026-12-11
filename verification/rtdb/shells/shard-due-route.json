@@ -79,6 +79,7 @@
     {
       "paths": [
         "rust/crates/cell/src/lib.rs",
+        "rust/crates/cell/src/records/due_reports.rs",
         "rust/crates/cell/src/records.rs",
         "rust/crates/cell/src/registers.rs",
         "rust/crates/cell/src/lifecycle/seats.rs",

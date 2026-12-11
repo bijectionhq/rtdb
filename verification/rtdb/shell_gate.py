@@ -2948,8 +2948,14 @@ class ShellTests(unittest.TestCase):
              "Self::Erasure | Self::Collect | Self::Sweep | Self::PinExpiry",
              ("Self::Erasure | Self::Sweep | Self::PinExpiry",)),
             ("a fenced source neither starts a due nor supersedes a pending copy",
+             "if self.holds_due_for_move(&work.marker).await? {\n            timers.retime",
+             ("if false {\n            timers.retime",)),
+            ("a fenced source neither starts a due nor supersedes a pending copy",
              "let outcome = if self.holds_due_for_move(&work.marker).await? { FireOutcome::NotYet } else { outcome };",
              ("let outcome = outcome;",)),
+            ("a fenced source neither starts a due nor supersedes a pending copy",
+             "if self.holds_due_for_move(marker).await? {\n            return Ok(FireOutcome::NotYet);",
+             ("if false {\n            return Ok(FireOutcome::NotYet);",)),
             ("a source EndMoved and an unpublished incoming route hold due fires",
              "Ok(head) => Ok(matches!(head.value, Head::End { cause: EndCause::Moved { .. }, .. })),",
              ("Ok(_) => Ok(false),",)),
@@ -3900,6 +3906,9 @@ class ShellTests(unittest.TestCase):
             ("a drop's deadline never carries the default bound: it comes from the configured bound or the stamped record (K11)",
              "pub struct ControlPlane {",
              ("fn stray(now: Timestamp) { rtdb_history::erasure_time::legal_erase_by(now); }\npub struct ControlPlane {",)),
+            ("a drop's deadline never carries the default bound: it comes from the configured bound or the stamped record (K11)",
+             "pub struct DueReportRecord {",
+             ("const STRAY: i64 = LEGAL_ERASURE_BOUND;\npub struct DueReportRecord {",)),
             ("no erase or drop deadline is a literal thirty days: it comes from the configured bound or the stamped record (K11)",
              "pub struct ControlPlane {",
              ("const DROP_BOUND_SECS: u64 = 30 * 24 * 60 * 60;\npub struct ControlPlane {",
@@ -4126,6 +4135,10 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_drop_startup_cannot_scan_drop_records_to_restore_timers(self):
+        self.check_forbidden_replacements(
+            "drop-deadline", "dropped registers do not expose a full-pool listing scan",
+            "pub struct DueReportRecord {", ("fn drop_ids() {}\npub struct DueReportRecord {",),
+        )
         manifest_path = RULES / "drop-deadline.json"
         check = next(
             check for check in json.loads(manifest_path.read_text())["checks"]
@@ -4141,6 +4154,11 @@ class ShellTests(unittest.TestCase):
                 "rust/crates/cell/src/due_runner.rs",
                 "pub const TIMER_FAILURE_SERIES: usize =",
                 "fn restore_drop_timers() {} pub const TIMER_FAILURE_SERIES: usize =",
+            ),
+            (
+                "rust/crates/cell/src/due_runner/firing.rs",
+                "impl DueRunner {",
+                "impl DueRunner { fn restore_drop_timers() {}",
             ),
         ):
             with self.subTest(path=relative):
@@ -4234,6 +4252,11 @@ class ShellTests(unittest.TestCase):
             shell, "a node never disposes cell registers with its own role",
             "self.disposal.dispose(claimed).await",
             ("self.registers.fire_register_disposal(&self.cell, &self.pool, &claimed.key()).await",),
+        )
+        self.check_forbidden_replacements(
+            shell, "a node never disposes cell registers with its own role",
+            "self.executor.dispose_registers(claimed).await?",
+            ("self.registers.fire_register_disposal(&self.cell, &self.pool, &claimed.key()).await?",),
         )
         self.check_rejected_replacements(
             shell, "the control replica judges the requester its peer certificate names against its view of the pool's membership",
@@ -4821,8 +4844,12 @@ class ShellTests(unittest.TestCase):
              "if clearing == Clearing::Settle && entry.body.claim", "if false && entry.body.claim"),
             ("a reconciliation keeps a claimed or backed-off row deadline and clears one only by its id and the deadline it was armed for",
              "if !desired.contains(&(existing.id.clone(), deadline)) {", "if !desired.contains(&(existing.id.clone(), existing.at)) {"),
-            ("a failing item escalates at the required non-zero ceiling",
+            ("the due runner rejects zero backoff or escalation durations",
              "if escalation_ceiling.is_zero() || initial_backoff.is_zero()", "if initial_backoff.is_zero()"),
+            ("the due runner rejects zero backoff or escalation durations",
+             "if escalation_ceiling.is_zero() || initial_backoff.is_zero()", "if escalation_ceiling.is_zero()"),
+            ("a failing item escalates at the required non-zero ceiling",
+             "(state, self.config.escalation_ceiling)", "(state, self.config.initial_backoff)"),
             ("a tenure asks whether it still ranks first before every fire of a batch, and ends when it does not",
              "                        if !self.ownership.owns(&rank_key, crate::wall_millis(self.wall.as_ref())) {\n                            ranks_first = false;\n                            break;\n                        }\n", ""),
             ("a tenure asks whether it still ranks first before every fire of a batch, and ends when it does not",
@@ -4848,6 +4875,12 @@ class ShellTests(unittest.TestCase):
             "        let rank_key = shard.rank_key(&self.pool);\n",
             ("        let rank_key = shard.rank_key(&self.pool);\n        let _ = self.records().store().list_all(\"due-report\");\n",
              "        let rank_key = shard.rank_key(&self.pool);\n        let _ = ControlFamily::DueReport.prefix(self.pool.as_str(), &[]);\n"))
+        fire_work = "pub(crate) async fn fire_work(&self, work: &DueWork, split: bool) -> Result<()> {"
+        self.check_forbidden_replacements(
+            shell, "the due runner never relists the pool's due reports", fire_work,
+            (fire_work + '\n        let _ = self.records().store().list_all("due-report");',
+             fire_work + "\n        let _ = ControlFamily::DueReport.prefix(self.pool.as_str(), &[]);"),
+        )
         forbid_check = next(
             check for check in json.loads((RULES / "due-report.json").read_text())["checks"]
             if "obligations and row deadlines go through Pass C DueReporter instead of the deleted obligation_sink bridge" in check.get("forbid", {})
@@ -14828,6 +14861,7 @@ class ShellTests(unittest.TestCase):
             ("    async fn classify_head(&self, db: Db) -> Result<HeadFireState> {",
              "    async fn owning(&self, db: Db) -> Result<Db> { Ok(db) }\n    async fn classify_head(&self, db: Db) -> Result<HeadFireState> {"),
             ("    pub(crate) fn timer_notices(&self)", "    pub fn shard_homes(&self) {}\n    pub(crate) fn timer_notices(&self)"),
+            ("pub struct DueReportRecord {", "mod shard_homes;\npub struct DueReportRecord {"),
         ):
             self.check_forbidden_replacements(
                 shell, "the shard-home register and the owning resolver are gone: a headless database's due is superseded (SHARD-v2 R4)",

@@ -104,7 +104,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_runner.rs"
+        "rust/crates/cell/src/due_runner/firing.rs"
       ],
       "require": {
         "a fenced source neither starts a due nor supersedes a pending copy": "async fn fire_work\\([\\s\\S]*?if self\\.holds_due_for_move\\(&work\\.marker\\)\\.await\\? \\{\\s*timers\\.retime\\(work, now\\.saturating_add\\(millis\\(ceiling\\)\\), Attempt::Wait\\)\\.await\\?;\\s*return Ok\\(\\(\\)\\);\\s*\\}[\\s\\S]*?let outcome = if self\\.holds_due_for_move\\(&work\\.marker\\)\\.await\\? \\{ FireOutcome::NotYet \\} else \\{ outcome \\};[\\s\\S]*?async fn fire_marker\\([^\\n]*\\{\\s*if self\\.holds_due_for_move\\(marker\\)\\.await\\? \\{\\s*return Ok\\(FireOutcome::NotYet\\);"

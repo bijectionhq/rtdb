@@ -4,6 +4,7 @@ use rtdb_value::id::TableRef;
 
 struct MockExecutor {
     head: Mutex<HeadFireState>,
+    move_fenced: Mutex<bool>,
     row_fires: Mutex<Vec<Uuid>>,
     reseats: Mutex<Vec<Db>>,
     purposes: Mutex<Vec<Db>>,
@@ -18,6 +19,7 @@ impl Default for MockExecutor {
     fn default() -> Self {
         Self {
             head: Mutex::new(HeadFireState::default()),
+            move_fenced: Mutex::new(false),
             row_fires: Mutex::new(Vec::new()),
             reseats: Mutex::new(Vec::new()),
             purposes: Mutex::new(Vec::new()),
@@ -61,7 +63,9 @@ impl Default for HeadFireState {
 
 #[async_trait]
 impl DueExecutor for MockExecutor {
-    async fn holds_due_for_move(&self, _db: Db) -> Result<bool> { Ok(false) }
+    async fn holds_due_for_move(&self, _db: Db) -> Result<bool> {
+        Ok(*self.move_fenced.lock())
+    }
     async fn head_state(&self, _db: Db) -> Result<HeadFireState> { Ok(*self.head.lock()) }
     async fn park_if_idle(&self, _db: Db) -> Result<()> { Ok(()) }
     async fn reseat(&self, db: Db) -> Result<()> { self.reseats.lock().push(db); Ok(()) }
@@ -470,6 +474,47 @@ async fn fired_once(registers: &Registers, runner: &DueRunner, marker: &DueMarke
 }
 
 fn counted(runner: &DueRunner) -> u64 { runner.failures().totals().map(|(_, _, total)| total).sum() }
+
+#[tokio::test]
+async fn a_pool_move_fence_keeps_the_source_due_queued_before_and_during_its_act() {
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let pool = Pool::new("p");
+    let db = Db(Uuid::from_u128(95));
+    let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db);
+    let timers = registers.timers();
+    timers.arm(&marker, "n").await.unwrap();
+
+    *exec.move_fenced.lock() = true;
+    let pending = fired_once(&registers, &runner, &marker).await;
+    assert!(exec.purposes.lock().is_empty());
+    assert_eq!(
+        timers.invitation(&pending).await.unwrap(),
+        crate::due_queue::Invitation::Armed { claim: None },
+    );
+
+    *exec.move_fenced.lock() = false;
+    let work = timers.due(&pool, &pending.prefix(), Millis::MAX, 8).await.unwrap().pop().unwrap();
+    let gate = exec.gate.acquire().await.unwrap();
+    let firing = runner.fire_work(&work, false);
+    tokio::pin!(firing);
+    tokio::select! {
+        _ = &mut firing => panic!("the held fire finished early"),
+        _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
+    }
+
+    *exec.move_fenced.lock() = true;
+    drop(gate);
+    firing.await.unwrap();
+    assert_eq!(*exec.purposes.lock(), [db]);
+    let queued = timers.markers_of(&pool, marker.subject()).await.unwrap();
+    assert_eq!(queued.len(), 1);
+    assert_eq!(
+        timers.invitation(&queued[0]).await.unwrap(),
+        crate::due_queue::Invitation::Armed { claim: None },
+    );
+    assert_eq!(counted(&runner), 0);
+}
 
 #[tokio::test]
 async fn an_act_that_asks_to_fire_later_is_deferred_or_not_yet_waits_without_counting_a_failure() {

@@ -1095,6 +1095,8 @@ rule AdmitReservedMoveBeforeSourceSeal {
 rule StagePendingDuesForTheAdmittedMove {
     -- The sealed cut identifies the database and every independent shard database it owns.
     -- An independent shard must be fenced at the source and adopted at the destination before home publication.
+    -- A fenced source requeues a database-owned invitation before dispatch.
+    -- If the fence lands during an act, the source requeues the invitation when the act returns so the destination can stage it.
     -- A source fire that already holds a claim releases it before its invitation is staged.
     -- The destination stages every database-owned invitation under its original identity and deadline.
     -- Pool-local admission, seat and cleanup invitations stay with their pool.

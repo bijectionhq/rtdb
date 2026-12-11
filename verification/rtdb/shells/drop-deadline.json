@@ -20,6 +20,7 @@
     },
     {
       "paths": [
+        "rust/crates/cell/src/records/due_reports.rs",
         "rust/crates/cell/src/records.rs"
       ],
       "require": {
@@ -32,6 +33,7 @@
     {
       "paths": [
         "rust/crates/cell/src/agent.rs",
+        "rust/crates/cell/src/due_runner/firing.rs",
         "rust/crates/cell/src/due_runner.rs"
       ],
       "forbid": {
@@ -108,6 +110,7 @@
     {
       "paths": [
         "rust/crates/cell/src/due_runner/node_executor.rs",
+        "rust/crates/cell/src/due_runner/firing.rs",
         "rust/crates/cell/src/due_runner.rs",
         "rust/crates/cell/src/agent.rs"
       ],
@@ -208,6 +211,7 @@
     {
       "paths": [
         "rust/crates/cell/src/control.rs",
+        "rust/crates/cell/src/records/due_reports.rs",
         "rust/crates/cell/src/records.rs",
         "rust/crates/cell/src/lifecycle/acts/verbs.rs",
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs",
