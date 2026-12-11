@@ -99,11 +99,10 @@ async fn a_grant_past_the_lease_waits_for_its_renewal() {
     assert!(renewed_until > until && renewed_through >= through, "the renewal leased further");
     let time = granted.grants[0].time.unwrap();
     assert!(late <= time && time <= renewed_until, "the grant falls within the new lease");
-    assert!(database.log.frames().iter().filter(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Mark { lease_v, .. }) if lease_v > 0)).count() >= 2);
+    assert!(database.log.frames().iter().filter(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Lease { lease_v, .. }) if lease_v > 0)).count() >= 2);
 }
 
 #[tokio::test]
-#[ignore = "R87 step 0b puts lease renewal on Control"]
 async fn a_pending_place_cannot_stall_renewal_for_an_unrelated_shard() {
     let (database, _, ports) = staged(4).await;
     let (_, lease_t) = database.home.version_lease().unwrap();
@@ -120,7 +119,7 @@ async fn a_pending_place_cannot_stall_renewal_for_an_unrelated_shard() {
     assert!(grant.grants[0].version > pending.version());
 }
 
-/// Home's log that loses the answer of its first append holding a version lease (a `Mark` with `lease_v` set), which does
+/// Home's log that loses the answer of its first append holding a version lease (a Control `Lease`), which does
 /// not land, and appends every other frame through.
 struct FailsRenewal {
     inner: Arc<MemoryHomeLog>,
@@ -136,7 +135,7 @@ impl HomeLog for FailsRenewal {
     async fn raise_version_ceiling(&self, ceiling: Version) -> Result<Version> { self.inner.raise_version_ceiling(ceiling).await }
 
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
-        let leasing = frames.iter().any(|frame| matches!(&frame.record, Record::Shard(ShardRecord::Mark { lease_v, .. }) if *lease_v > 0));
+        let leasing = frames.iter().any(|frame| matches!(&frame.record, Record::Shard(ShardRecord::Lease { lease_v, .. }) if *lease_v > 0));
         if leasing && self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
             return Err(Anomaly::from_code(super::TEST_LOST_APPEND, "The renewal's append failed"));
         }
@@ -155,12 +154,13 @@ async fn a_lease_renewal_that_fails_is_retried_and_lands() {
     let log = Arc::new(FailsRenewal { inner: Arc::clone(&inner), armed: std::sync::atomic::AtomicBool::new(true) });
     let home = Home::new(log.clone() as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
     let database = Database::over(home, inner);
+    database.home.begin_prepare(ShardId(1), database_of(0)).unwrap().0.commit().await.unwrap();
     assert!(database.home.version_lease().is_none(), "no lease before the first renewal");
     let (through, until) = tokio::time::timeout(std::time::Duration::from_secs(5), database.home.ensure_lease())
         .await.expect("a failed renewal does not strand its waiter").unwrap();
     assert!(!log.armed.load(std::sync::atomic::Ordering::SeqCst), "the first renewal was the one that failed");
     assert_eq!(database.home.version_lease(), Some((through, until)), "the retried renewal's lease is the one home holds");
-    assert!(database.log.frames().iter().any(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Mark { lease_v, .. }) if lease_v > 0)),
+    assert!(database.log.frames().iter().any(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Lease { lease_v, .. }) if lease_v > 0)),
         "the lease is durable in home's log");
 }
 
@@ -463,9 +463,9 @@ async fn a_follower_merges_home_s_log_and_an_own_log() {
 }
 
 /// The log positions of the Marks home's log holds that carry a version lease, with each lease's version bound.
-fn lease_marks(log: &MemoryHomeLog) -> Vec<(logkeeper_contract::Lsn, Version)> {
+fn lease_entries(log: &MemoryHomeLog) -> Vec<(logkeeper_contract::Lsn, Version)> {
     log.frames().into_iter().filter_map(|(lsn, frame)| match frame.record {
-        Record::Shard(ShardRecord::Mark { lease_v, .. }) if lease_v > 0 => Some((lsn, Version(lease_v))),
+        Record::Shard(ShardRecord::Lease { lease_v, .. }) if lease_v > 0 => Some((lsn, Version(lease_v))),
         _ => None,
     }).collect()
 }
@@ -481,7 +481,7 @@ async fn a_lease_is_written_only_after_the_version_ceiling_covers_it_and_a_renew
     let (raised_at, ceiling) = raises[0];
     assert_eq!(ceiling, stride);
     assert_eq!(database.home.version_ceiling(), Some(stride));
-    let first = lease_marks(&database.log);
+    let first = lease_entries(&database.log);
     assert!(!first.is_empty() && first.iter().all(|(lsn, _)| *lsn >= raised_at), "every lease Mark follows the raise: {first:?}");
 
     let (_, until) = database.home.version_lease().unwrap();
@@ -490,7 +490,7 @@ async fn a_lease_is_written_only_after_the_version_ceiling_covers_it_and_a_renew
     asked.asks[0].floor = late;
     asked.asks[0].time = TimeReq::Observed(late.0);
     ports[&ShardId(1)].grant(asked).await.unwrap();
-    let renewed = lease_marks(&database.log);
+    let renewed = lease_entries(&database.log);
     assert!(renewed.len() > first.len(), "the grant past the lease renewed it");
     assert_eq!(database.log.ceiling_raises().len(), 1, "a renewal within the stride writes no ceiling");
     assert!(renewed.iter().all(|(_, through)| *through <= stride), "no lease passes the ceiling");
@@ -504,6 +504,7 @@ async fn a_resumed_home_raises_the_ceiling_its_predecessor_left_before_its_first
     let left = Version(5);
     let log = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)).with_version_ceiling(left));
     let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
+    home.begin_prepare(ShardId(1), database_of(0)).unwrap().0.commit().await.unwrap();
     assert_eq!(home.version_ceiling(), None, "a new home knows no ceiling before its first lease");
     let (through, _) = home.ensure_lease().await.unwrap();
     let stride = Version(rtdb_log::version_ceiling::VERSION_CEILING_STRIDE);
@@ -511,7 +512,7 @@ async fn a_resumed_home_raises_the_ceiling_its_predecessor_left_before_its_first
     assert_eq!(raises.len(), 1, "{raises:?}");
     assert!(through > left && through <= raises[0].1, "the lease lies above the ceiling left and within the one raised");
     assert_eq!(raises[0].1, stride);
-    assert!(lease_marks(&log).iter().all(|(lsn, _)| *lsn >= raises[0].0), "no lease Mark precedes the raise");
+    assert!(lease_entries(&log).iter().all(|(lsn, _)| *lsn >= raises[0].0), "no lease Mark precedes the raise");
 
     let (database, _, _) = staged(2).await;
     let reseated = reseat_in_memory_home(&database.home, &database.log, DbHead::genesis([1; 16])).unwrap();
@@ -561,6 +562,7 @@ async fn no_lease_is_written_until_the_ceiling_is_raised_over_it() {
         let inner = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)));
         let log = Arc::new(CeilingFails { inner: Arc::clone(&inner), failing: std::sync::atomic::AtomicU32::new(failing) });
         let home = Home::new(log as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
+        home.begin_prepare(ShardId(1), database_of(0)).unwrap().0.commit().await.unwrap();
         let lease = tokio::time::timeout(std::time::Duration::from_millis(500), home.ensure_lease()).await;
         (home, inner, lease)
     }
@@ -569,12 +571,12 @@ async fn no_lease_is_written_until_the_ceiling_is_raised_over_it() {
     let (through, _) = lease.expect("a failed raise does not strand the lease's waiter").unwrap();
     let raises = inner.ceiling_raises();
     assert_eq!(raises.len(), 1, "only the raise that landed changed the ceiling");
-    assert!(lease_marks(&inner).iter().all(|(lsn, _)| *lsn >= raises[0].0), "no lease Mark was written before it");
+    assert!(lease_entries(&inner).iter().all(|(lsn, _)| *lsn >= raises[0].0), "no lease Mark was written before it");
     assert!(through <= raises[0].1 && home.version_ceiling() == Some(raises[0].1));
 
     let (home, inner, lease) = leased(u32::MAX).await;
     assert!(lease.is_err(), "a ceiling below the lease never lets one be written");
-    assert!(lease_marks(&inner).is_empty());
+    assert!(lease_entries(&inner).is_empty());
     assert_eq!(home.version_lease(), None);
     assert_eq!(home.version_ceiling(), None, "home records no ceiling below its lease");
 }

@@ -137,7 +137,7 @@ impl RuntimeCore for WriterCore {
         let erased_through = self.erasure_reader().read_mark()
             .map(|mark| Version(mark.newest(*self.options().database.as_bytes()).unwrap_or(0)));
         let resume = HomeResume {
-            stream: home_stream, erased_through,
+            stream: home_stream, control_tail: self.state().control_tail(), erased_through,
             home_epoch: meta.shard_placement().mark_fold_state().tenures().last().map_or(0, |row| row.home_epoch),
             ..HomeResume::after(last, Some(durable.head().cut().system_time))
         };

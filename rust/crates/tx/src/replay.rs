@@ -695,6 +695,9 @@ impl Committed {
         if self.sharded { entry.coordinates.version(lsn) } else { self.stream.version(lsn) }
     }
 
+    /// The retained Control stream's last address for a writer on the same seat.
+    pub fn control_tail(&self) -> Option<(Version, u32)> { self.control.last().map(|(_, address)| *address) }
+
     /// The greatest header version held by either stream of a sharded home.
     pub fn stream_top(&self) -> Option<Version> {
         self.home.last().map(|(_, version)| version)

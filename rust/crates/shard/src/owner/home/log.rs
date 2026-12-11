@@ -96,6 +96,13 @@ pub struct HomeAppended {
     pub upper: Timestamp,
 }
 
+/// The final recovered end of a seat that had an unknown append (Logkeeper API-v1 §5.3).
+#[derive(Clone, Copy)]
+pub struct RecoveredAppend {
+    pub end: Lsn,
+    pub appended: Option<HomeAppended>,
+}
+
 /// The append side of home's log: today's `Writer::append`, which only home holds.
 #[async_trait::async_trait]
 pub trait HomeLog: Send + Sync {
@@ -107,6 +114,16 @@ pub trait HomeLog: Send + Sync {
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended>;
 
     async fn publish_first_placement_mark(&self, _fold: &rtdb_history::mark_fold::MarkFold) -> Result<()> { Ok(()) }
+
+    /// Recovers the exact end after an unknown append once the writer has been fenced.
+    async fn recover_append(&self, _first: Lsn) -> Result<Option<RecoveredAppend>> { Ok(None) }
+
+    async fn settled_end(&self) -> Result<Lsn> { Ok(Lsn(self.next().0.saturating_sub(1))) }
+
+    /// Reads a stream at a known physical end. The default implements the in-memory log's already-final end.
+    async fn stream_end_at(&self, shard: ShardId, after: Version, end: Lsn) -> Result<Vec<CommittedFrame>> {
+        Ok(self.stream_end(shard, after).await?.into_iter().filter(|frame| frame.lsn <= end).collect())
+    }
 
     /// R79 §3.2 (S2, CR9): registers the segment this owner's log appends to with home through `registrar`, under `shard`'s
     /// epoch `epoch`, before the first append there: once per segment and epoch, and again by every roll in place. A log
@@ -857,6 +874,49 @@ impl HomeLog for SegmentHomeLog {
         Ok(chain)
     }
 
+    async fn recover_append(&self, first: Lsn) -> Result<Option<RecoveredAppend>> {
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let stand = seat.stand();
+        // A group can cross an ordinary segment roll before its last batch becomes unknown.
+        // Settle on the stand that cannot send again.
+        let from = stand.segment.id;
+        let end = match seat.writer.recover_append(&seat.log, from, self.epoch.0).await.map_err(rtdb_log::write_error)? {
+            Some(end) => end,
+            None if HomeLog::next(self) > first => Lsn(HomeLog::next(self).0 - 1),
+            None => return Ok(None),
+        };
+        self.set_next(next(end)?);
+        if self.deadlines.is_some() {
+            settle_deadlines(&seat.log).await?;
+        }
+        let appended = if end < first {
+            None
+        } else {
+            if let Some(archive) = &self.archive {
+                archive.keep_committed(seat, Lsn(first.0.saturating_sub(1)), end).await?;
+            }
+            let (_, seal) = seat.log.seal_holding(end).await.map_err(rtdb_log::log_error)?
+                .filter(|(_, seal)| seal.last == end)
+                .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "The recovered end has no final batch seal"))?;
+            Some(HomeAppended { seal: seal.chain, upper: Timestamp::MAX })
+        };
+        Ok(Some(RecoveredAppend { end, appended }))
+    }
+
+    async fn settled_end(&self) -> Result<Lsn> {
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let stand = seat.stand();
+        if stand.fence_seen() { return Err(rtdb_log::no_writer()); }
+        if stand.unknown_seen() {
+            return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "Home's log has no recovered end"));
+        }
+        Ok(Lsn(HomeLog::next(self).0.saturating_sub(1)))
+    }
+
+    async fn stream_end_at(&self, shard: ShardId, after: Version, end: Lsn) -> Result<Vec<CommittedFrame>> {
+        self.tail_at(shard, after, Version(u64::MAX), end).await
+    }
+
     /// Appends the frames as one ordered group, split only at the keepers' record and byte limits (SHARD-v2 R16). A frame
     /// that edits row deadlines is no group of its own: it sits among its neighbours, each keeper append reserves the
     /// roots it decides over the earlier appends' and settles them in order once acknowledged, as the unsharded writer's
@@ -1025,6 +1085,12 @@ where
 impl StreamTail for SegmentHomeLog {
     async fn tail(&self, shard: ShardId, after: Version, through: Version) -> Result<Vec<CommittedFrame>> {
         let end = self.db_log.head().await.map_err(segment_log_error)?;
+        self.tail_at(shard, after, through, end).await
+    }
+}
+
+impl SegmentHomeLog {
+    async fn tail_at(&self, shard: ShardId, after: Version, through: Version, end: Lsn) -> Result<Vec<CommittedFrame>> {
         let (_, retained) = self.db_log.read_retained(end, |at, bytes| self.db_log.decode(at, bytes)).await?;
         let mut tail = Vec::new();
         for Retained { at, entry, .. } in retained {

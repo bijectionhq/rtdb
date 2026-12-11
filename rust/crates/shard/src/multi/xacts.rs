@@ -452,6 +452,17 @@ impl XactLedger {
         Ok(())
     }
 
+    pub(crate) fn is_scoped(&self, v: Version) -> bool {
+        self.open.get(&v).is_some_and(|open| open.scope.is_some())
+    }
+
+    pub(crate) fn owns_scoped_grant(&self, v: Version, coordinator: ShardId, participants: &[ShardId], scope: &ScopedErase) -> bool {
+        self.open.get(&v).is_some_and(|open| {
+            open.end.is_none() && open.coordinator == coordinator && open.scope.as_ref() == Some(scope)
+                && open.participants.iter().copied().eq(participants.iter().copied())
+        })
+    }
+
     /// Records that the transaction at `v`, opened by a scoped grant, erases `scope` (SHARD-v2 §5.1 K5): its `Xact` must carry
     /// exactly that scope.
     pub(crate) fn scope(&mut self, v: Version, scope: ScopedErase) {

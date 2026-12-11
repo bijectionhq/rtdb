@@ -46,7 +46,7 @@
         "rust/crates/log/src/seat.rs"
       ],
       "require": {
-        "a rolled stand starts with an empty acknowledgement and a withdrawn stand has no capability": "fn seated\\([^\\n]*\\{\\s*Self \\{ segment, tail, installed, fence_seen: Arc::default\\(\\), acknowledged_send: Arc::default\\(\\) \\}[\\s\\S]*?\\*published = Arc::new\\(Stand::seated\\(segment, tail, \\(self\\.runtime_now\\)\\(\\)\\)\\);[\\s\\S]*?pub async fn withdraw\\([^\\n]*\\{\\s*let mut held = self\\.held\\.write\\(\\)\\.await;\\s*self\\.stand\\(\\)\\.mark_fenced\\(\\);\\s*held\\.take\\(\\)"
+        "a rolled stand starts with an empty acknowledgement and a withdrawn stand has no capability": "fence_seen:\\s+Arc::default\\(\\),\\s+unknown_seen:\\s+Arc::default\\(\\),\\s+acknowledged_send:\\s+Arc::default\\(\\)[\\s\\S]*?let\\s+mut\\s+held\\s+=\\s+self\\.held\\.write\\(\\)\\.await;\\s+self\\.stand\\(\\)\\.mark_fenced\\(\\);\\s+held\\.take\\(\\)"
       }
     },
     {

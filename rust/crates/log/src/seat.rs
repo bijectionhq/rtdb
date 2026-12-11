@@ -12,7 +12,7 @@ use std::{
 
 use logkeeper_contract::{
     Appended, BatchSeal, Checkpoint, D_SEG, Digest32, DurablePoint, EndCause, Head, HeadVersion, Lsn, Next, Pending,
-    ReadResult, Record, Refusal, RootBasis, Sealed, SegmentId, SegmentReads, SegmentRef, WriteError, WriteResult, Writer,
+    ReadResult, Record, Refusal, RootBasis, Sealed, SegmentId, SegmentReads, SegmentRef, Unknown, UnknownCause, WriteError, WriteResult, Writer,
 };
 use rtdb_history::{lineage::{ForkOrigin, ForkedBirth, LossStart}, mark_fold::SegmentEntry};
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
@@ -92,22 +92,25 @@ pub struct Stand {
     /// The fenced segments that hold the records between the root the writer opened from and `segment`, oldest first.
     pub tail: Vec<SegmentRef>,
     installed: std::time::Instant,
-    /// Set once a call on `segment` was answered `Fenced`, or left an outcome Logkeeper could not settle, which may hide
-    /// a fence.
+    /// A loss of authority on this segment.
     fence_seen: Arc<AtomicBool>,
+    /// An append whose outcome requires a fence and recovery of this segment's final end.
+    unknown_seen: Arc<AtomicBool>,
     acknowledged_send: Arc<Mutex<Option<MonotonicInstant>>>,
 }
 
 impl Stand {
     /// A stand seated now: its writer rolls one `roll_lead` before `lifetime` from here.
     fn seated(segment: SegmentRef, tail: Vec<SegmentRef>, installed: std::time::Instant) -> Self {
-        Self { segment, tail, installed, fence_seen: Arc::default(), acknowledged_send: Arc::default() }
+        Self { segment, tail, installed, fence_seen: Arc::default(), unknown_seen: Arc::default(), acknowledged_send: Arc::default() }
     }
 
     /// An observation that rules out using this segment's local lease, including a foreign head.
     pub fn mark_fenced(&self) { self.fence_seen.store(true, Ordering::Release); }
 
     pub fn fence_seen(&self) -> bool { self.fence_seen.load(Ordering::Acquire) }
+
+    pub fn unknown_seen(&self) -> bool { self.unknown_seen.load(Ordering::Acquire) }
 
     /// The segments a read walks, newest first.
     pub fn newest_first(&self) -> impl Iterator<Item = &SegmentRef> {
@@ -287,14 +290,14 @@ impl Seat {
         let held = self.held.try_read().ok()?;
         let writer = held.as_ref()?;
         let stand = self.stand();
-        if stand.fence_seen() { return None; }
+        if stand.fence_seen() || stand.unknown_seen() { return None; }
         let rate_drift_ms = (u128::from(quiet_ms) * 2 * u128::from(CLOCK_RATE_DRIFT_PPM)).div_ceil(1_000_000) as u64;
         let margin = Duration::from_millis(rate_drift_ms.saturating_add(1));
         let sent = (*lock(&stand.acknowledged_send))?;
         let elapsed = (self.runtime_now)().checked_duration_since(sent)?;
         let quiet = Duration::from_millis(quiet_ms);
         let deadline = sent.checked_add(quiet)?;
-        (elapsed.checked_add(margin)? < quiet && !stand.fence_seen() && !writer.needs_reseal()).then_some(deadline)
+        (elapsed.checked_add(margin)? < quiet && !stand.fence_seen() && !stand.unknown_seen() && !writer.needs_reseal()).then_some(deadline)
     }
 
     /// SegmentReads the head with the stand fixed, so a reply from before an in-place roll cannot invalidate its successor.
@@ -460,7 +463,7 @@ impl Seat {
         observed(&self.stand(), outcome)
     }
 
-    /// Whether the seat may roll in place: no call on its segment was answered `Fenced` or left `Unknown`, and the
+    /// Whether the seat may roll in place: no call on its segment revealed loss of authority, and the
     /// keepers answer the segment unfenced. A seat for which this is false seals onward by teardown, never in place.
     pub async fn unfenced(&self, reads: &dyn SegmentReads) -> bool {
         let stand = self.stand();
@@ -484,7 +487,8 @@ impl Seat {
     pub fn needs_reseal(&self) -> bool {
         let Ok(held) = self.held.try_read() else { return false };
         held.as_ref().is_some_and(|writer| {
-            self.stand().fence_seen() || writer.needs_reseal() || Instant::from_std((self.runtime_now)()) >= self.roll_due()
+            let stand = self.stand();
+            stand.fence_seen() || stand.unknown_seen() || writer.needs_reseal() || Instant::from_std((self.runtime_now)()) >= self.roll_due()
         })
     }
 
@@ -506,8 +510,8 @@ impl Seat {
     /// A fence can still land between that check and this roll, and then both seals CAS the head from the same version,
     /// each with its own certificate of `from` whose recovered end may differ only by unacknowledged positions: one
     /// installs, and its end holds every acknowledged append. A roll that loses (`HeadMoved`) is never tried again: it
-    /// marks the segment fenced, and the writer tears down. A `Fenced` or `Unknown` answer to a call that drained after the check
-    /// refuses the roll `Fenced`, with the capability kept, before anything is sent.
+    /// marks the segment fenced, and the writer tears down. `Fenced` and `Unknown` answers to a call that drained after the
+    /// check refuse the ordinary roll. The caller settles `Unknown` with [`Self::recover_append`].
     pub async fn roll(&self, from: SegmentId, checkpoint: Option<Checkpoint>) -> WriteResult<Lsn> {
         let mut held = self.held.write().await;
         let stand = self.stand();
@@ -519,40 +523,118 @@ impl Seat {
         if stand.fence_seen() {
             return Err(WriteError::Definite(Refusal::Fenced));
         }
+        if stand.unknown_seen() {
+            return Err(WriteError::unknown(UnknownCause::Append));
+        }
         let writer = held.take().ok_or(WriteError::Definite(Refusal::Fenced))?;
         let _roll = self.scoped_heads.as_ref().map(|registers| registers.scope_roll(from, stand.segment.genesis.writer));
         match writer.reseal(checkpoint).await {
-            Ok(fresh) => {
-                let segment = fresh.segment().clone();
-                // R79 §3.2 (S2): the head CAS installed the fresh segment; an owner's seat registers it with home before it
-                // appends there, under the epoch it registered its last segment under. A registration that fails leaves the
-                // seat without a capability, as a withdrawal does: the fresh segment holds no frame of the seat's and is never
-                // registered, and the next wake seals onward.
-                if let Some(registration) = &self.registration {
-                    let owner = lock(registration).last.clone();
-                    if let Some((registrar, shard, epoch)) = owner {
-                        if registrar.register(owner_segment(&segment, shard, epoch)).await.is_err() {
-                            stand.mark_fenced();
-                            return Err(WriteError::Definite(Refusal::Fenced));
-                        }
-                        lock(registration).registered = Some((segment.id, epoch));
-                    }
-                }
-                let end = Lsn(segment.genesis.base.0.saturating_sub(1));
-                let mut published = lock(&self.stand);
-                let mut tail = published.tail.clone();
-                tail.push(published.segment.clone());
-                *published = Arc::new(Stand::seated(segment, tail, (self.runtime_now)()));
-                drop(published);
-                *held = Some(fresh);
-                Ok(end)
-            }
+            Ok(fresh) => self.install_rolled(&mut held, &stand, fresh, Vec::new()).await,
             Err(failed) => {
                 *held = failed.writer;
                 if held.is_none() { stand.mark_fenced(); }
                 self.observed(Err(failed.error))
             }
         }
+    }
+
+    /// SL′: settles an unacknowledged append at the end recovered by fencing `from`.
+    /// The head CAS preserves `epoch`. An ambiguous reseal can consume the capability, so recover it from the observed
+    /// head if that head still belongs to this epoch. The CAS uses that observation and rejects a different head.
+    pub async fn recover_append(&self, log: &DatabaseLog, from: SegmentId, epoch: u64) -> WriteResult<Option<Lsn>> {
+        let mut held = self.held.write().await;
+        let stand = self.stand();
+        if stand.fence_seen() {
+            return Err(Refusal::Fenced.into());
+        }
+        if stand.segment.id != from {
+            return Ok(Some(stand.rolled_end(from)));
+        }
+        if !stand.unknown_seen() {
+            return Ok(None);
+        }
+        while let Some(writer) = held.take() {
+            let roll = self.scoped_heads.as_ref().map(|registers| registers.scope_roll(from, stand.segment.genesis.writer));
+            let resealed = writer.reseal(None).await;
+            drop(roll);
+            match resealed {
+                Ok(fresh) => return self.install_rolled(&mut held, &stand, fresh, Vec::new()).await.map(Some),
+                Err(failed) => {
+                    *held = failed.writer;
+                    match failed.error {
+                        WriteError::Definite(Refusal::Unreachable | Refusal::Busy) if held.is_some() => tokio::task::yield_now().await,
+                        error @ WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } }) => {
+                            return observed(&stand, Err(error));
+                        }
+                        WriteError::Unknown(_) => break,
+                        error => {
+                            if held.is_none() { stand.mark_fenced(); }
+                            return observed(&stand, Err(error));
+                        }
+                    }
+                }
+            }
+        }
+        let registers = self.scoped_heads.as_ref().ok_or(Refusal::Fenced)?;
+        let mut sealed_without_capability = Vec::new();
+        loop {
+            let observed = match log.observe_head().await {
+                Ok(observed) => observed,
+                Err(Refusal::Unreachable | Refusal::Busy) => {
+                    tokio::task::yield_now().await;
+                    continue;
+                }
+                Err(error) => return self.observed(Err(error.into())),
+            };
+            let Head::Hot { segment, writer, genesis } = &observed.head.value else {
+                stand.mark_fenced();
+                return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
+            };
+            if observed.writer_epoch != epoch || *writer != stand.segment.genesis.writer {
+                stand.mark_fenced();
+                return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
+            }
+            if *segment != from && sealed_without_capability.last().is_none_or(|prior: &SegmentRef| prior.id != *segment) {
+                sealed_without_capability.push(SegmentRef::new(genesis.clone()));
+            }
+            let _roll = registers.scope_roll(*segment, *writer);
+            match log.seal(observed.head.version, Next::Hot { checkpoint: None }).await {
+                Ok(Sealed::Hot { writer, .. }) => {
+                    return self.install_rolled(&mut held, &stand, writer, sealed_without_capability).await.map(Some);
+                }
+                Ok(Sealed::Settled(_)) => return Err(Refusal::Corrupted.into()),
+                Err(error @ WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } })) => {
+                    return self.observed(Err(error));
+                }
+                Err(WriteError::Unknown(_) | WriteError::Definite(Refusal::Unreachable | Refusal::Busy)) => tokio::task::yield_now().await,
+                Err(error) => return self.observed(Err(error)),
+            }
+        }
+    }
+
+    async fn install_rolled(
+        &self, held: &mut Option<Box<dyn Writer>>, stand: &Stand, fresh: Box<dyn Writer>, intervening: Vec<SegmentRef>,
+    ) -> WriteResult<Lsn> {
+        let segment = fresh.segment().clone();
+        // S2: the CAS installs the fresh segment before its owner registers it with home and can append there.
+        if let Some(registration) = &self.registration {
+            let owner = lock(registration).last.clone();
+            if let Some((registrar, shard, epoch)) = owner {
+                if registrar.register(owner_segment(&segment, shard, epoch)).await.is_err() {
+                    stand.mark_fenced();
+                    return Err(Refusal::Fenced.into());
+                }
+                lock(registration).registered = Some((segment.id, epoch));
+            }
+        }
+        let end = intervening.first().map_or(segment.genesis.base, |first| first.genesis.base);
+        let mut published = lock(&self.stand);
+        let mut tail = published.tail.clone();
+        tail.push(published.segment.clone());
+        tail.extend(intervening);
+        *published = Arc::new(Stand::seated(segment, tail, (self.runtime_now)()));
+        *held = Some(fresh);
+        Ok(Lsn(end.0.saturating_sub(1)))
     }
 
     /// Forgets the tail segments `dropped`: a covered drop deleted them, so they hold nothing to read again.
@@ -633,11 +715,13 @@ async fn verify_loss_link(log: &DatabaseLog, lost: DatabaseId, start: LossStart)
 }
 
 /// `outcome` of a call on the capability `stand` names, marking its segment when the call was answered `Fenced` or
-/// `Equivocated`, or left `Unknown`: an append in flight observes its outcome on the stand it was sent on, whatever a roll
-/// published since.
+/// `Equivocated`, or separately when an append needs its end recovered. A pending append observes the stand it sent on.
 fn observed<T>(stand: &Stand, outcome: WriteResult<T>) -> WriteResult<T> {
-    if matches!(outcome, Err(WriteError::Definite(Refusal::Fenced | Refusal::HeadMoved { .. } | Refusal::Equivocated { .. }) | WriteError::Unknown(_))) {
-        stand.mark_fenced();
+    match &outcome {
+        Err(WriteError::Definite(Refusal::Fenced | Refusal::HeadMoved { .. } | Refusal::Equivocated { .. })
+            | WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } })) => stand.mark_fenced(),
+        Err(WriteError::Unknown(_)) => stand.unknown_seen.store(true, Ordering::Release),
+        _ => {}
     }
     outcome
 }

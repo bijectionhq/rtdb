@@ -9,7 +9,13 @@
     {
       "paths": ["rust/crates/shard/src/multi/home/mark.rs"],
       "require": {
-        "the ordered Mark append retains the first placed opening after durability (R79 §3.5)": "let landed = landed\\?;\\s*self\\.retain_placement_mark\\(\\)\\.await\\?;\\s*return Ok\\(Some\\(landed\\)\\);"
+        "the ordered Mark append retains the first placed opening after durability (R79 §3.5)": "let landed = self\\.append_control\\(Control::Mark \\{ cover: None \\}\\)\\.await\\?\\s*\\.ok_or_else\\([^\\n]*\\)\\?;\\s*self\\.retain_placement_mark\\(\\)\\.await\\?;\\s*Ok\\(landed\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/owner/home/log.rs"],
+      "require": {
+        "first placement evidence searches Home and Control by their separate version orders (R87 V1-H)": "let frame = certificate_in_stream\\(\\s*Lsn\\(1\\), end, at, at, \\|stream\\| stream == FrameStream::Home, Some\\(fold\\.digest\\(\\)\\),[\\s\\S]*?None => certificate_in_stream\\(\\s*Lsn\\(1\\), end, at, at, \\|stream\\| stream == FrameStream::Control, Some\\(fold\\.digest\\(\\)\\),"
       }
     },
     {

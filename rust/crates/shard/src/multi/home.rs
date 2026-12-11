@@ -41,7 +41,7 @@
 //! `home/mark.rs`: the Mark (SHARD-v2 §3), home's completeness record, which carries the lease and each shard's last
 //! grant, and replaces the idle markers.
 
-use std::{collections::{BTreeMap, BTreeSet}, future::Future, num::NonZeroU32, sync::{Arc, Mutex, Weak, atomic::AtomicU64}};
+use std::{collections::{BTreeMap, BTreeSet, VecDeque}, future::Future, num::NonZeroU32, sync::{Arc, Mutex, Weak, atomic::AtomicU64}};
 
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord}};
@@ -67,6 +67,7 @@ mod tenure;
 pub use tenure::FenceRead;
 pub(crate) use tenure::FenceOpener;
 mod cursor_holds;
+mod control;
 mod failover;
 mod flush_mail;
 mod handed;
@@ -169,6 +170,9 @@ struct HomeState {
     /// Home's own submissions that wait for a global record below them, in arrival order.
     deferred: Vec<Queued>,
     appending: bool,
+    controls: VecDeque<control::Requested>,
+    control_tail: Option<(Version, u32)>,
+    tenure_start: u64,
     /// The cross-shard transactions in flight (SHARD-v2 §4).
     xacts: XactLedger,
     /// Stage 2: the version lease, and what home owes the shards that write their own logs (V7, §6.8).
@@ -268,39 +272,13 @@ impl HomeState {
                 Err(error) => tracing::error!(%error, "Home's log holds a Place its placement map refuses"),
             }
         }
-        // Stage 2's records (SHARD-v1 §9, V7): where a shard's stream lives, and the Mark (SHARD-v2 §3), whose lease a
-        // waiting grant asks again on.
+        // Stage 2's versioned placement records (SHARD-v1 §9).
         let mut stage_2_record = false;
-        if let Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. }
+        if let Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
             | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. } | ShardRecord::ScanCovered { .. })) = record {
             match self.meta.fold_shard_record(stage_2, version.0) {
                 Ok(meta) => self.meta = meta,
                 Err(error) => tracing::error!(%error, "Home's log holds a stage-2 record its placement map refuses"),
-            }
-            if let ShardRecord::Mark { w, lease_v, lease_t, lease_r, .. } = stage_2 {
-                // A lease of version 0 is none: a Mark written before any lease carries it.
-                if *lease_v > 0 {
-                    self.own.leased(Version(*lease_v), Timestamp(*lease_t), *lease_r);
-                }
-                self.marks.landed(Version(*w));
-                // R60 F1: the raises this Mark carried are durable now.
-                self.issued.landed(|shard| self.meta.shard_placement().issued(shard));
-            }
-            stage_2_record = true;
-        }
-        // R79 §3.2: an owner's segment registration folds into the segment index a Mark's fold commits to. It gates no grant.
-        if let Record::Shard(segment @ ShardRecord::OwnerSegment { .. }) = record {
-            match self.meta.fold_shard_record(segment, version.0) {
-                Ok(meta) => self.meta = meta,
-                Err(error) => tracing::error!(%error, "Home's log holds an owner segment its placement map refuses"),
-            }
-        }
-        // The scoped erase's control record (SHARD-v2 §5.1): the write-ahead `ScopedGrant`, whose entry home owes from now on. It
-        // wakes a waiting grant, as a stage-2 record does.
-        if let Record::Shard(scope @ ShardRecord::ScopedGrant { .. }) = record {
-            match self.meta.fold_shard_record(scope, version.0) {
-                Ok(meta) => self.meta = meta,
-                Err(error) => tracing::error!(%error, "Home's log holds a scope record its placement map refuses"),
             }
             stage_2_record = true;
         }
@@ -586,7 +564,7 @@ impl Home {
     }
 
     fn open(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, meta: DbHead, resume: HomeResume) -> Arc<Self> {
-        let HomeResume { last, last_time, last_commit_ts, stream: home_stream, globals, xacts, gating, erased_through, .. } = resume;
+        let HomeResume { last, last_time, last_commit_ts, stream: home_stream, control_tail, globals, xacts, gating, erased_through, .. } = resume;
         let fences = tenure::FenceOpen::new(meta.fence_incarnation());
         // SHARD-v2 §5.1 K8: every scoped grant the log recorded is a scoped transaction, decided by its `Xact` or voided by its
         // coordinator's installed end; a successor rebuilds them before it raises any mark.
@@ -663,6 +641,9 @@ impl Home {
                 queue: Vec::new(),
                 deferred: Vec::new(),
                 appending: false,
+                controls: VecDeque::new(),
+                control_tail,
+                tenure_start: last.0.saturating_add(1),
                 xacts,
                 own: own::OwnStreams { unknown_through, ..Default::default() },
                 marks: mark::MarkLedger::resumed(Version(meta_mark_w)),
@@ -911,6 +892,9 @@ impl Home {
         self: &Arc<Self>, record: Record, sections: rtdb_history::Entry, gate: bool, after_slot: bool,
     ) -> Result<PendingGlobal> {
         debug_assert!(sections.is_empty() || record == Record::Beacon, "a frame carries a record or sections, never both");
+        if matches!(&record, Record::Shard(record) if record.is_control_entry()) {
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A Home Control record requires the Control slot"));
+        }
         let mut state = self.lock();
         if matches!(&record, Record::Shard(ShardRecord::ScanCovered { .. }))
             && (state.xacts.holds(ShardId::HOME) || state.outstanding.get(&ShardId::HOME).is_some_and(|versions| !versions.is_empty()))
@@ -1075,13 +1059,8 @@ impl Home {
         Ok(())
     }
 
-    /// Recovers the endings whose append's outcome home lost (SHARD-v1 §6.3 step 6, §6.6), as a shard writer recovers a
-    /// lost append ([`OwnerPort::reopen`]), without waiting for a reseat. Home is the one appender of its log, so once a
-    /// later append of its own commits, the lost one has landed or never will: home appends a Mark ([`Self::write_mark`])
-    /// on its own stream, which folds no row and takes no time, then reads each participant's stream back above its head before
-    /// the lost append. An ending found there ends its slot on that participant, and the participant folds it; one not
-    /// found is owed again at a fresh version. A participant whose ending is lost takes no version meanwhile, so nothing
-    /// of its stream lands between. A failure leaves the endings lost: the next lost append, or a reseat, retries.
+    /// Reconciles lost endings against the final log prefix. Same-seat unknown outcomes are settled by the
+    /// appender before releasing its slot. A resumed home already reads from the successor's installed end.
     pub(crate) async fn recover_lost(self: Arc<Self>) {
         let nothing_lost = {
             let state = self.lock();
@@ -1090,14 +1069,17 @@ impl Home {
         if nothing_lost {
             return;
         }
-        if let Err(error) = self.settle_log_end().await {
-            tracing::warn!(%error, "Home could not settle its log's end after losing a cross-shard ending's append");
-            return;
-        }
+        let end = match self.log.settled_end().await {
+            Ok(end) => end,
+            Err(error) => {
+                tracing::warn!(%error, "Home could not read its settled end");
+                return;
+            }
+        };
         let mut pushed = false;
         let lost = self.lock().xacts.lost();
         for (shard, v, after) in lost {
-            let read = self.log.stream_end(shard, after).await;
+            let read = self.log.stream_end_at(shard, after, end).await;
             let mut state = self.lock();
             match read {
                 Ok(frames) => {
@@ -1123,7 +1105,7 @@ impl Home {
         // folded and shipped, one not found never landed, and either leaves the gate.
         let lost_globals: Vec<(Version, Version)> = self.lock().lost_globals.iter().map(|(version, lost)| (*version, lost.after)).collect();
         for (version, after) in lost_globals {
-            let read = self.log.stream_end(ShardId::HOME, after).await;
+            let read = self.log.stream_end_at(ShardId::HOME, after, end).await;
             let mut state = self.lock();
             match read {
                 Ok(frames) => state.recovered_global(version, frames.into_iter().find(|frame| frame.version == version)),
@@ -1134,7 +1116,7 @@ impl Home {
         }
         let lead = {
             let mut state = self.lock();
-            self.queue_due(&mut state) && !std::mem::replace(&mut state.appending, true)
+            (self.queue_due(&mut state) || state.control_ready()) && !std::mem::replace(&mut state.appending, true)
         };
         self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
         if pushed {
@@ -1179,7 +1161,9 @@ impl Home {
             idle.as_mut().enable();
             {
                 let mut state = self.lock();
-                if !state.appending && state.begun.is_empty() {
+                if !state.appending && state.begun.is_empty()
+                    && state.outstanding.get(&ShardId::HOME).is_none_or(BTreeSet::is_empty)
+                {
                     state.appending = true;
                     let epoch = state.sequencer.home_epoch();
                     let seat = Seat { shard: ShardId::HOME, epoch: epoch.0 };
@@ -1283,7 +1267,7 @@ impl Home {
         let closes = logged.len() > 1
             && logged.last().is_some_and(|frame| frame.sections.section(<rtdb_fold_persisted::sections::RootPublish as rtdb_value::schema::Schema>::NAME).is_some());
         let (Some((seed, from)), true) = (chain, closes) else {
-            return self.log.append(logged).await.map(|appended| (appended, None));
+            return self.append_versioned(logged).await.map(|appended| (appended, None));
         };
         let Some(mut root) = logged.pop() else { unreachable!("a closing RootPublish") };
         let Some(rtdb_fold_persisted::sections::RootPublish(publish)) = root.sections.decode_section()? else {
@@ -1293,10 +1277,10 @@ impl Home {
         if publish.through.0.checked_add(1) != Some(at) || from.0 > at {
             return Err(Anomaly::from_code(rtdb_writer::errors::FLUSH_CHAIN, "Home's RootPublish covers another record than the one before it"));
         }
-        self.log.append(logged).await?;
+        self.append_versioned(logged).await?;
         let sealed = self.log.chain(seed, from, Lsn(publish.through.0)).await?;
         root.sections = sealed_root(std::mem::take(&mut root.sections), sealed)?;
-        let appended = self.log.append(vec![root]).await?;
+        let appended = self.append_versioned(vec![root]).await?;
         Ok((appended, Some(sealed)))
     }
 
@@ -1537,10 +1521,10 @@ impl Home {
         if let Some(last) = last {
             state.grant_bounds.note(seat.shard, last);
         }
+        // A framed grant records its decision at the terminal. Its serialization point has no separate frame.
         let outstanding = state.outstanding.entry(seat.shard).or_default();
         for grant in &grants {
-            outstanding.insert(grant.version);
-            outstanding.extend(grant.terminal);
+            outstanding.insert(grant.terminal.unwrap_or(grant.version));
         }
         Ok(grants)
     }
@@ -1556,7 +1540,8 @@ impl Home {
                 }
             }
             let before = state.armed.len();
-            let resumed = shard == ShardId::HOME && state.settle_home(versions.iter().copied());
+            let resumed = shard == ShardId::HOME && !versions.is_empty();
+            if resumed { state.settle_home(versions.iter().copied()); }
             let opened = state.armed.len() != before || state.armed.in_gap();
             let mut lead = false;
             if resumed && !state.deferred.is_empty() {
@@ -1567,9 +1552,13 @@ impl Home {
             if self.queue_due(&mut state) {
                 lead |= !std::mem::replace(&mut state.appending, true);
             }
+            if state.control_ready() {
+                lead |= !std::mem::replace(&mut state.appending, true);
+            }
             (opened, lead)
         };
-        if opened {
+        if opened || shard == ShardId::HOME && !versions.is_empty() {
+            self.idle.notify_waiters();
             self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
         }
         if lead {
@@ -1600,19 +1589,36 @@ impl Home {
         answer.await.map_err(|_| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home dropped a submission it queued"))?
     }
 
-    /// Drains the submission queue, one group at a time, until it is empty ([`take_group`]).
+    /// Drains Home and Control groups through the same physical appender.
     async fn lead(&self) {
+        enum Round {
+            Home(Vec<Queued>),
+            Control(Vec<control::Requested>),
+        }
+        let mut control_just_ran = false;
         loop {
-            let queued = {
+            let round = {
                 let mut state = self.lock();
-                if state.queue.is_empty() {
+                if (!control_just_ran || state.queue.is_empty()) && state.control_ready() {
+                    Round::Control(state.take_controls())
+                } else if !state.queue.is_empty() {
+                    Round::Home(take_group(&mut state.queue))
+                } else {
                     state.appending = false;
                     self.idle.notify_waiters();
                     return;
                 }
-                take_group(&mut state.queue)
             };
-            self.append_group(queued).await;
+            control_just_ran = match round {
+                Round::Home(queued) => {
+                    self.append_group(queued).await;
+                    false
+                }
+                Round::Control(queued) => {
+                    self.append_control_round(queued).await;
+                    true
+                }
+            };
         }
     }
 
@@ -1649,8 +1655,15 @@ impl Home {
             let mut group_meta: Option<DbHead> = None;
             for Queued { batch, reply, on_behalf, fence_read } in queued {
                 if batch.shard == ShardId::HOME
+                    && let (Some(first), Some(last)) = (batch.frames.first(), batch.frames.last())
+                {
+                    debug_assert!(first.version >= last.version || state.begun.range(first.version..last.version).next().is_none());
+                }
+                if batch.shard == ShardId::HOME
                     && let Some(first) = batch.frames.first()
-                    && state.begun.range(..first.version).any(|begun| !in_group.contains(begun))
+                    && state.outstanding.get(&ShardId::HOME).is_some_and(|outstanding| {
+                        outstanding.range(..first.version).any(|version| !in_group.contains(version))
+                    })
                 {
                     state.deferred.push(Queued { batch, reply, on_behalf, fence_read });
                     continue;
@@ -1687,7 +1700,8 @@ impl Home {
                         }
                     }
                     if batch.shard == ShardId::HOME {
-                        resumed |= state.settle_home(refused);
+                        state.settle_home(refused);
+                    resumed = true;
                     }
                     drop(reply.send(Err(error)));
                     continue;
@@ -1698,7 +1712,8 @@ impl Home {
                     }
                 }
                 if batch.shard == ShardId::HOME {
-                    resumed |= state.settle_home(batch.released.iter().copied());
+                    state.settle_home(batch.released.iter().copied());
+                    resumed |= !batch.released.is_empty();
                     for frame in &batch.frames {
                         if let Record::Shard(place @ ShardRecord::Place { .. }) = &frame.record {
                             let meta = group_meta.as_ref().unwrap_or(&state.meta);
@@ -1741,7 +1756,7 @@ impl Home {
             })
         }).collect::<Result<Vec<_>>>();
         let appended = match logged {
-            Ok(logged) => self.log.append(logged).await,
+            Ok(logged) => self.append_versioned(logged).await,
             Err(error) => Err(error),
         };
         let HomeAppended { seal, upper } = match appended {
@@ -1811,6 +1826,7 @@ impl Home {
                 state.streams.insert(shard, version);
                 resumed |= state.passed(shard, version);
                 if shard == ShardId::HOME {
+                    resumed = true;
                     let armed = state.armed.contains(&version);
                     resumed |= state.settle_home([version]);
                     state.fold_placed_tables(version, placed_tables);
@@ -1859,6 +1875,26 @@ impl Home {
     })
     }
 
+    /// SL′: a Logkeeper batch is atomic. If the physical append was split, its recovered end
+    /// can select a prefix of complete batches. Retry only the suffix, beginning at E + 1.
+    async fn append_versioned(&self, mut frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
+        loop {
+            let first = self.log.next();
+            let last = Lsn(first.0 + frames.len() as u64 - 1);
+            match self.log.append(frames.clone()).await {
+                Ok(appended) => return Ok(appended),
+                Err(error) => {
+                    let Some(recovered) = self.log.recover_append(first).await? else { return Err(error) };
+                    if recovered.end >= last {
+                        return recovered.appended.ok_or_else(|| Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "The recovered append has no seal"));
+                    }
+                    let landed = recovered.end.0.saturating_add(1).saturating_sub(first.0) as usize;
+                    frames.drain(..landed);
+                }
+            }
+        }
+    }
+
     /// Requeues home's deferred submissions once a begun global record they waited on was appended or released; the
     /// leader drains them with the next group.
     fn resume_deferred(&self, resumed: bool) {
@@ -1881,6 +1917,9 @@ impl Home {
         let outstanding = state.outstanding.get(&batch.shard);
         let mut previous = state.streams.get(&batch.shard).copied();
         for frame in &batch.frames {
+            if matches!(&frame.record, Record::Shard(record) if record.is_control_entry()) {
+                return Err(stale("A Control record cannot append in a Home batch"));
+            }
             if previous.is_some_and(|previous| frame.version <= previous) {
                 return Err(stale("The frame's version is not above the last one appended for its stream"));
             }
@@ -1928,9 +1967,13 @@ pub(crate) fn coordinates(batch: &FrameBatch, version: Version, at: Lsn) -> Resu
         None => FrameStream::Home,
         Some(shard) => FrameStream::Shard { shard, epoch: batch.epoch, home_epoch: batch.home_epoch.0 },
     };
+    frame_coordinates(stream, version, 0, at)
+}
+
+fn frame_coordinates(stream: FrameStream, version: Version, ordinal: u32, at: Lsn) -> Result<FrameCoordinates> {
     let offset = i64::try_from(i128::from(version.0) - i128::from(at.0)).map_err(|_| Anomaly::from_code(rtdb_history::errors::STREAM_MISALIGNED,
         format!("A frame at version {} lies too far from its log position {}", version.0, at.0)))?;
-    Ok(FrameCoordinates { stream, offset, ordinal: 0 })
+    Ok(FrameCoordinates { stream, offset, ordinal })
 }
 
 /// The frames of `shard`'s stream home appended on its behalf above `after` (SHARD-v2 §4 X4), its copies, which it folds
@@ -1968,7 +2011,7 @@ impl Home {
     /// rather than wait while home owes that shard a frame its own writer appends (§6.8, V7's beacon): the shard's
     /// port appends it and asks again, since a participant's grant may wait on its own ending.
     pub(crate) async fn grant_for(&self, ask: GrantAsk, own: bool) -> Result<Option<Granted>> {
-        // R79 §3.1: the tenure's Mark precedes its first grant to an owner other than home, and a resumed home's first grant.
+        // R79 §3.1: the tenure opens before its first grant to an owner other than home, and a resumed home's first grant.
         self.open_tenure(ask.shard != ShardId::HOME).await?;
         let fallback = ask.asks.iter().map(|ask| ask.floor).max().unwrap_or(Timestamp::MIN);
         let (witnessed_lo, witnessed) = self.log.commit_window(fallback).await?;
@@ -2063,7 +2106,7 @@ impl Home {
     /// each predicted participant is held until it acknowledges, and anything it is granted above `v` waits for its
     /// copy. `own` as for [`Home::grant_for`].
     pub(crate) async fn grant_xact_for(&self, ask: XactAsk, own: bool) -> Result<Option<Granted>> {
-        // R79 §3.1: a cross-shard transaction names owners other than home, so the tenure's Mark precedes it.
+        // R79 §3.1: a cross-shard transaction names owners other than home, so the tenure opens before it.
         self.open_tenure(true).await?;
         let fallback = ask.joined.iter().map(|joined| joined.floor).chain([ask.ask.floor]).max().unwrap_or(ask.ask.floor);
         let (witnessed_lo, witnessed) = self.log.commit_window(fallback).await?;
@@ -2243,10 +2286,15 @@ impl Home {
         Ok(())
     }
 
-    /// Whether home owes `shard` something its own port delivers: a frame of its own log (V7, X4), or a hold to
-    /// acknowledge (X1).
+    /// Returns unacknowledged holds whose required scope is already durable.
+    fn deliverable_holds(state: &HomeState, shard: ShardId) -> Vec<Version> {
+        let grants = state.meta.shard_placement().unit_scopes().grants();
+        state.xacts.unacked(shard).into_iter().filter(|v| !state.xacts.is_scoped(*v) || grants.contains_key(&v.0)).collect()
+    }
+
+    /// Whether home owes `shard` a frame or hold its own port delivers (V7, X1, X4).
     fn owes_frames(state: &HomeState, shard: ShardId) -> bool {
-        state.own.owes(shard) || !state.xacts.unacked(shard).is_empty()
+        state.own.owes(shard) || !Self::deliverable_holds(state, shard).is_empty()
     }
 
     /// Delivers the holds `shard` owes an acknowledgement for, which its port does as it delivers what home owes it
@@ -2254,7 +2302,7 @@ impl Home {
     pub(crate) fn ack_holds(&self, shard: ShardId) -> bool {
         let acked = {
             let mut state = self.lock();
-            let holds = state.xacts.unacked(shard);
+            let holds = Self::deliverable_holds(&state, shard);
             holds.into_iter().fold(false, |acked, v| state.xacts.ack(shard, v) | acked)
         };
         if acked {
@@ -2378,27 +2426,38 @@ impl crate::OwnerPort for Home {
                 return Err(stale("The reopened stream's shard epoch or home epoch is no longer current"));
             }
         }
-        let epoch = if shard == ShardId::HOME {
-            // Home's own writer: its log is home's, appended by home alone, so a lost append of its stream is final only
-            // once a later append of home's commits. Home appends a Mark, as `recover_lost` does, and every version
-            // the writer was granted and did not land, below it, is a hole: it leaves the outstanding set.
+        let (epoch, landed) = if shard == ShardId::HOME {
             let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while its writer reopened"))?;
-            let marker = home.settle_log_end().await?;
-            let unlanded: Vec<Version> = self.lock().outstanding.get(&ShardId::HOME)
-                .map(|outstanding| outstanding.range(..=marker.through).copied().collect()).unwrap_or_default();
+            let through = loop {
+                let mut idle = std::pin::pin!(self.idle.notified());
+                idle.as_mut().enable();
+                {
+                    let state = self.lock();
+                    if !state.appending { break state.sequencer.last(); }
+                }
+                idle.await;
+            };
+            let recovered = self.log.settled_end().await?;
+            let landed = self.log.stream_end_at(shard, after, recovered).await?;
+            let unlanded: Vec<Version> = {
+                let state = self.lock();
+                state.outstanding.get(&ShardId::HOME).into_iter().flat_map(|outstanding| outstanding.range(..=through))
+                    .filter(|&version| !owed.contains(version) && !state.begun.contains(version) && !state.lost_globals.contains_key(version))
+                    .copied().collect()
+            };
             home.release(ShardId::HOME, &unlanded);
-            epoch
+            (epoch, landed)
         } else {
             let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a shard reopened"))?;
-            // From the fence's commit no frame of the old epoch is appended, so the log's end is final for it.
-            home.fence(shard, None).await?
+            let epoch = home.fence(shard, None).await?;
+            (epoch, self.log.stream_end(shard, after).await?)
         };
-        let landed = self.log.stream_end(shard, after).await?;
         let mut state = self.lock();
         // The stream's true last version: an append whose outcome was unknown moved it past its frames, landed or not.
         let last = landed.last().map_or(after, |frame| frame.version.max(after));
         if !landed.is_empty() || state.streams.contains_key(&shard) {
-            state.streams.insert(shard, last);
+            let stream = state.streams.entry(shard).or_insert(last);
+            *stream = (*stream).max(last);
         }
         let outstanding = state.outstanding.entry(shard).or_default();
         for version in owed.into_iter().filter(|version| *version > last) {

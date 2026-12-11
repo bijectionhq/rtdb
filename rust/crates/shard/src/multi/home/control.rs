@@ -1,0 +1,284 @@
+//! R87 HC1 and HC2: one slot composes and appends the next group of home's Control stream.
+
+use std::{collections::VecDeque, sync::Arc};
+
+use logkeeper_contract::Lsn;
+use rtdb_format::log_record::shard::{ScopedErase, ShardRecord};
+use rtdb_history::mark_fold::SegmentEntry;
+
+use super::{Bound, DbHead, FrameStream, Home, HomeState, LoggedFrame, Record, ShardId, Version, own::Lease, oneshot};
+use rtdb_value::error::{Anomaly, Result};
+
+pub(super) enum Control {
+    Lease(Lease),
+    ScopedGrant { version: Version, coordinator: ShardId, participants: Vec<ShardId>, scope: ScopedErase },
+    OwnerSegment { entry: SegmentEntry, seat: Option<String> },
+    Mark { cover: Option<Version> },
+}
+
+pub(super) struct Requested {
+    entry: Control,
+    reply: oneshot::Sender<Result<Option<Bound>>>,
+}
+
+struct Composed {
+    request: Requested,
+    at: Lsn,
+    version: Version,
+    ordinal: u32,
+    frame: LoggedFrame,
+    folded: DbHead,
+}
+
+fn order_error(message: &str) -> Anomaly {
+    Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, message.to_owned())
+}
+
+impl HomeState {
+    pub(super) fn control_tenure_from(&self, prefix: &DbHead) -> Option<u64> {
+        let epoch = self.sequencer.home_epoch().0;
+        let open = prefix.shard_placement().mark_fold_state().tenures().last();
+        (!open.is_some_and(|open| open.home_epoch == epoch)).then_some(self.tenure_start)
+    }
+
+    fn mark_admissible(&self) -> bool { self.begun.is_empty() && self.lost_globals.is_empty() }
+
+    pub(super) fn control_ready(&self) -> bool {
+        self.controls.iter().any(|request| !matches!(request.entry, Control::Mark { .. }) || self.mark_admissible())
+    }
+
+    pub(super) fn take_controls(&mut self) -> Vec<Requested> {
+        let mark_admissible = self.mark_admissible();
+        let mut round = Vec::new();
+        let mut mark = None;
+        self.controls.retain_mut(|request| {
+            !matches!(request.entry, Control::Mark { .. }) || !request.reply.is_closed()
+        });
+        let mut waiting = VecDeque::new();
+        while let Some(request) = self.controls.pop_front() {
+            if matches!(request.entry, Control::Mark { .. }) {
+                if mark_admissible && mark.is_none() {
+                    mark = Some(request);
+                } else {
+                    waiting.push_back(request);
+                }
+            } else if round.len() < super::GROUP_FRAMES - 1 {
+                round.push(request);
+            } else {
+                waiting.push_back(request);
+            }
+        }
+        self.controls = waiting;
+        round.extend(mark);
+        round
+    }
+
+    fn compose_control(&mut self, prefix: &DbHead, entry: &Control, top: Version) -> Result<Option<ShardRecord>> {
+        let placement = prefix.shard_placement();
+        if placement.is_absent() {
+            return Err(order_error("Home Control requires a prepared placement fold"));
+        }
+        let record = match entry {
+            Control::Lease(lease) => ShardRecord::Lease {
+                lease_v: lease.through.0,
+                lease_t: lease.time.0,
+                lease_r: lease.reservation,
+                issued: self.issued_listing(false, Some(*lease)),
+                home_epoch: self.sequencer.home_epoch().0,
+                tenure_from: self.control_tenure_from(prefix),
+            },
+            Control::ScopedGrant { version, coordinator, participants, scope } => {
+                if !self.xacts.owns_scoped_grant(*version, *coordinator, participants, scope) {
+                    return Err(crate::stale("A scoped grant no longer holds its started transaction"));
+                }
+                ShardRecord::ScopedGrant {
+                    v: version.0, coordinator: *coordinator, participants: participants.clone(), scope: scope.clone(),
+                    marked: self.scoped_marked.0.min(version.0.saturating_sub(1)),
+                }
+            }
+            Control::OwnerSegment { entry, seat } => {
+                let shard = ShardId(entry.shard);
+                if entry.base_lsn == 0 || !placement.accepts_segment(shard, entry.epoch, seat.as_deref()) {
+                    return Err(super::segments::refused(*entry, seat.as_deref()));
+                }
+                if placement.newest_segment(entry.shard, entry.epoch) == Some(entry) {
+                    return Ok(None);
+                }
+                ShardRecord::OwnerSegment {
+                    shard, epoch: entry.epoch, segment: entry.segment, genesis_digest: entry.genesis_digest, base_lsn: entry.base_lsn,
+                }
+            }
+            Control::Mark { cover } => {
+                if cover.is_some_and(|target| self.marks.durable_w() >= target) {
+                    return Ok(None);
+                }
+                self.compose_mark(prefix, top)?
+            }
+        };
+        Ok(Some(record))
+    }
+
+    fn record_control(&mut self, frame: &Composed) {
+        self.meta = frame.folded.clone();
+        self.control_tail = Some((frame.version, frame.ordinal));
+        self.appended = self.appended.max(frame.version);
+        match &frame.frame.record {
+            Record::Shard(ShardRecord::Lease { lease_v, lease_t, lease_r, .. }) => {
+                self.own.leased(Version(*lease_v), rtdb_value::timestamp::Timestamp(*lease_t), *lease_r);
+                self.issued.landed(|shard| self.meta.shard_placement().issued(shard));
+            }
+            Record::Shard(ShardRecord::Mark { w, .. }) => self.marks.landed(Version(*w)),
+            _ => {}
+        }
+    }
+}
+
+impl Home {
+    pub(super) async fn append_control(self: &Arc<Self>, entry: Control) -> Result<Option<Bound>> {
+        let (reply, answer) = oneshot::channel();
+        let lead = {
+            let mut state = self.lock();
+            state.controls.push_back(Requested { entry, reply });
+            state.control_ready() && !std::mem::replace(&mut state.appending, true)
+        };
+        if lead {
+            let home = Arc::clone(self);
+            drop(tokio::spawn(async move { home.lead().await }));
+        }
+        answer.await.map_err(|_| order_error("Home stopped while a Control entry waited"))?
+    }
+
+    // A Lease landing can queue an owed frame, which can itself start the next renewal.
+    pub(super) fn append_control_round(&self, requests: Vec<Requested>) -> futures::future::BoxFuture<'_, ()> {
+        Box::pin(async move {
+            let first = self.log.next();
+            let lower = self.log.witnessed_lower();
+            let frames = {
+                let mut state = self.lock();
+                let top = state.sequencer.last();
+                let mut prefix = state.meta.clone();
+                let mut frames = Vec::new();
+                let mut tail = state.control_tail;
+                for request in requests {
+                    if matches!(request.entry, Control::Mark { .. }) && !state.mark_admissible() {
+                        state.controls.push_front(request);
+                        continue;
+                    }
+                    let composed = (|| {
+                        let ordinal = match tail {
+                            Some((version, ordinal)) if version == top => ordinal.checked_add(1)
+                                .ok_or_else(|| order_error("Home exhausted the Control ordinals at this version"))?,
+                            _ => 0,
+                        };
+                        let at = Lsn(first.0 + frames.len() as u64);
+                        let coordinates = super::frame_coordinates(FrameStream::Control, top, ordinal, at)?;
+                        let Some(record) = state.compose_control(&prefix, &request.entry, top)? else { return Ok(None) };
+                        let folded = prefix.fold_shard_control(&record, top.0)?;
+                        Ok(Some((at, coordinates, record, folded)))
+                    })();
+                    match composed {
+                        Ok(Some((at, coordinates, record, folded))) => {
+                            tail = Some((top, coordinates.ordinal));
+                            prefix = folded.clone();
+                            frames.push(Composed { request, at, version: top, ordinal: coordinates.ordinal,
+                                frame: LoggedFrame::record(coordinates, Record::Shard(record)), folded });
+                        }
+                        Ok(None) => drop(request.reply.send(Ok(None))),
+                        Err(error) => {
+                            if matches!(request.entry, Control::Mark { .. }) { state.marks.failed(); }
+                            drop(request.reply.send(Err(error)));
+                        }
+                    }
+                }
+                frames
+            };
+            let Some((last, top)) = frames.last().map(|frame| (frame.at, frame.version)) else { return };
+            let appended = self.log.append(frames.iter().map(|frame| frame.frame.clone()).collect()).await;
+            let recovered = if appended.is_err() { self.log.recover_append(first).await } else { Ok(None) };
+            let mut state = self.lock();
+            if let Ok(appended) = appended.as_ref()
+                && lower != rtdb_value::timestamp::Timestamp::MIN && appended.upper != rtdb_value::timestamp::Timestamp::MAX
+            {
+                let granted = state.sequencer.last().0.saturating_sub(top.0);
+                let micros = appended.upper.0.saturating_sub(lower.0);
+                let (prior_versions, prior_micros) = state.own.control_cost.unwrap_or_default();
+                state.own.control_cost = Some((granted.max(prior_versions / 2), micros.max(prior_micros / 2)));
+            }
+            for frame in frames {
+                let bound = match (&appended, &recovered) {
+                    (Ok(appended), _) => Ok(Some(Bound { lsn: frame.at, seal: appended.seal, through: frame.version, upper: appended.upper })),
+                    (Err(_), Ok(Some(recovered))) if frame.at <= recovered.end => recovered.appended
+                        .map(|appended| Some(Bound { lsn: frame.at, seal: appended.seal, through: frame.version, upper: appended.upper }))
+                        .ok_or_else(|| order_error("The recovered Control prefix has no seal")),
+                    (Err(_), Ok(Some(_))) if matches!(frame.request.entry, Control::Lease(_)) => {
+                        Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "The recovered end excludes Home's Lease"))
+                    }
+                    (Err(_), Ok(Some(_))) => {
+                        if matches!(frame.request.entry, Control::Mark { .. }) { state.marks.failed(); }
+                        state.controls.push_back(frame.request);
+                        continue;
+                    }
+                    (_, Err(error)) | (Err(error), Ok(None)) => Err(error.clone()),
+                };
+                if bound.is_ok() {
+                    state.record_control(&frame);
+                } else if matches!(frame.request.entry, Control::Mark { .. }) {
+                    state.marks.failed();
+                }
+                drop(frame.request.reply.send(bound));
+            }
+            debug_assert!(recovered.ok().flatten().is_none_or(|recovered| recovered.end <= last));
+            self.queue_due(&mut state);
+            drop(state);
+            self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+            self.age_flush();
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_history::frame_header::FrameCoordinates;
+    use rtdb_value::{coord::WriterEpoch, timestamp::Timestamp};
+
+    #[tokio::test]
+    async fn a_refused_registration_leaves_the_lease_and_mark_in_the_control_round() {
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(1)));
+        let home = Home::new(log.clone(), FrameCoordinates::default(), WriterEpoch(7), Version(0), DbHead::genesis([1; 16]));
+        let (prepare, _) = home.begin_prepare(ShardId(1), uuid::Uuid::from_u128(1)).unwrap();
+        let prepared = prepare.commit().await.unwrap();
+        let asks = [
+            Control::Lease(Lease { through: Version(20), time: Timestamp(30), reservation: 10 }),
+            Control::OwnerSegment {
+                entry: SegmentEntry { shard: 1, epoch: 1, base_lsn: 1, segment: [0; 16], genesis_digest: [0; 32] },
+                seat: None,
+            },
+            Control::Mark { cover: None },
+        ];
+        let mut replies = Vec::new();
+        {
+            let mut state = home.lock();
+            state.own.ceiling = Some(Version(20));
+            state.appending = true;
+            for entry in asks {
+                let (reply, answer) = oneshot::channel();
+                state.controls.push_back(Requested { entry, reply });
+                replies.push(answer);
+            }
+        }
+        home.lead().await;
+        let mut replies = replies.into_iter();
+        assert!(replies.next().unwrap().await.unwrap().unwrap().is_some());
+        assert_eq!(replies.next().unwrap().await.unwrap().unwrap_err().code, crate::errors::SEGMENT_REFUSED);
+        assert!(replies.next().unwrap().await.unwrap().unwrap().is_some());
+        assert_eq!(home.stream_head(ShardId::HOME), Some(prepared.through));
+        let frames = log.frames();
+        assert_eq!(log.append_sizes(), vec![1, 2]);
+        assert_eq!(frames[1].1.coordinates.ordinal, 0);
+        assert_eq!(frames[2].1.coordinates.ordinal, 1);
+        assert_eq!(frames[2].1.version(frames[2].0).unwrap(), prepared.through);
+        assert_eq!(home.marked_through(), prepared.through);
+        assert_eq!(home.version_lease(), Some((Version(20), Timestamp(30))));
+    }
+}

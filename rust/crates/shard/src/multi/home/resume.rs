@@ -15,6 +15,7 @@ pub struct HomeResume {
     pub last_commit_ts: Timestamp,
     /// The last version home's stream holds; `None` for a stream that holds none.
     pub stream: Option<Version>,
+    pub(crate) control_tail: Option<(Version, u32)>,
     /// The committed global records of home's stream, in version order, which home ships to every shard whose
     /// `globals_through` lies below them.
     pub globals: Vec<GlobalRecord>,
@@ -54,7 +55,7 @@ impl HomeResume {
     /// A home over a log that holds nothing above `last`, whose last transaction took `last_time`.
     pub fn after(last: Version, last_time: Option<Timestamp>) -> Self {
         Self {
-            last, last_time, last_commit_ts: Timestamp::MIN, stream: None, globals: Vec::new(), home_epoch: 0,
+            last, last_time, last_commit_ts: Timestamp::MIN, stream: None, control_tail: None, globals: Vec::new(), home_epoch: 0,
             xacts: XactLedger::default(), gating: BTreeSet::new(), erased_through: None,
         }
     }
@@ -66,7 +67,6 @@ impl HomeResume {
         let mut marks = Vec::new();
         let mut cross = Vec::new();
         resume.home_epoch = meta.shard_placement().mark_fold_state().tenures().last().map_or(0, |row| row.home_epoch);
-        let mut last_control = None;
         for (lsn, frame) in frames {
             let version = frame.version(*lsn)?;
             resume.last = resume.last.max(version);
@@ -76,10 +76,10 @@ impl HomeResume {
                         return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Control frame precedes the first durable Prepare"));
                     }
                     let address = (version, frame.coordinates.ordinal);
-                    if last_control.is_some_and(|previous| address <= previous) {
+                    if resume.control_tail.is_some_and(|previous| address <= previous) {
                         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The Control stream is out of version and ordinal order"));
                     }
-                    last_control = Some(address);
+                    resume.control_tail = Some(address);
                     let Record::Shard(record) = &frame.record else {
                         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Control requires a placement record"));
                     };

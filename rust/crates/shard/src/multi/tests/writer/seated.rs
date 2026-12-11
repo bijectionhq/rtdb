@@ -930,7 +930,7 @@ async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_s
 /// A database split in two and written on both shards, merged back into home by its park, parked and woken: the state of every
 /// database that was ever split and then merged back (N = 1 design review G7). The two writes' receipts come with it. GUESSED
 /// fixtures (unrun): that a flush before the park leaves nothing for the park to refuse.
-async fn merged_back_woken(cell: &Cell, log: &Mem) -> (WriterCore, Receipt, Receipt) {
+async fn merged_back_woken(cell: &Cell, log: &Mem) -> (WriterCore, Receipt, Receipt, rtdb_value::coord::Version) {
     use rtdb_format::log_record::shard::ShardId;
     use rtdb_value::id::Place;
 
@@ -940,13 +940,14 @@ async fn merged_back_woken(cell: &Cell, log: &Mem) -> (WriterCore, Receipt, Rece
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     let placed = writer.shard_transact(&placed_put(1, 1, "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap();
     let homed = writer.shard_transact(&placed_put(2, 2, "at home", Place::Home)).await.unwrap();
+    let mark = writer.sharded().unwrap().home().mark_through(rtdb_value::coord::Version(homed.basis.position())).await.unwrap();
     writer.shard_flush().await.unwrap();
     writer.flush_writer().park().await.unwrap();
     assert!(writer.sharded().is_none(), "the park merged shard 1 into home and handed the log back");
     writer.set_shards(std::num::NonZeroU32::new(1).unwrap());
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
-    (wake(cell, &handle, sealed).await, placed, homed)
+    (wake(cell, &handle, sealed).await, placed, homed, mark)
 }
 
 /// The place the merge tests below write in shard 1's range.
@@ -1032,7 +1033,7 @@ async fn a_merged_back_database_wakes_into_the_shard_runtime_with_home_alone() {
 
     let cell = Cell::new();
     let log = Mem::new();
-    let (mut woken, placed, homed) = merged_back_woken(&cell, &log).await;
+    let (mut woken, placed, homed, mark) = merged_back_woken(&cell, &log).await;
     assert_eq!(woken.placed_shards(), std::num::NonZeroU32::new(2), "the merge kept shard 1's epoch, so the placement still names two shards");
     assert!(woken.is_sharded(), "the wake restarted the shard runtime (G7): a merged-back database is not at N = 1");
     let sharded = woken.sharded().expect("the wake's runtime");
@@ -1046,7 +1047,7 @@ async fn a_merged_back_database_wakes_into_the_shard_runtime_with_home_alone() {
     assert_eq!(woken.writes().tx_status_at(&homed.key, Place::Home).await.unwrap().basis, homed.basis);
 
     // Writes in the merged range and at home both run on home.
-    let before = homed.basis.position();
+    let before = homed.basis.position().max(mark.0);
     let merged_range = woken.shard_transact(&placed_put(3, 3, "in the merged range after the wake", Place::At([0x50, 0, 0, 0]))).await.unwrap();
     let at_home = woken.shard_transact(&placed_put(4, 4, "at home after the wake", Place::Home)).await.unwrap();
     assert!(merged_range.basis.position() > before && at_home.basis.position() > merged_range.basis.position(), "versions go on above the park's");
@@ -1791,6 +1792,74 @@ async fn faulted(cell: &Cell) -> (Arc<FaultLog<MemoryLog>>, WriterCore) {
     let faulty = DatabaseLog::over(Arc::clone(&faults), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
     let writer = wake(cell, &faulty, cold).await;
     (faults, writer)
+}
+
+#[tokio::test]
+async fn lost_append_reseals_in_place_with_the_logkeeper_contract_writer() {
+    use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+    use rtdb_history::frame_header::FrameStream;
+    use rtdb_tx::log_entry::RecordLog;
+    use rtdb_value::coord::Version;
+
+    let cell = Cell::new();
+    let (faults, mut writer) = faulted(&cell).await;
+    writer.set_shards(std::num::NonZeroU32::new(2).unwrap());
+    let home = writer.shard_runtime().unwrap().home;
+    let log = writer.segment_log();
+    let old = log.seat().unwrap().segment();
+    let epoch = home.home_epoch();
+    let initial_end = log.head().await.unwrap();
+    let (prepare, _) = home.begin_prepare(ShardId(1), DATABASE).unwrap();
+    let prepare = prepare.commit().await.unwrap();
+
+    faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Append));
+    home.mark_through(prepare.through).await.unwrap();
+
+    let seat = log.seat().unwrap();
+    assert_eq!(home.home_epoch(), epoch);
+    assert_eq!(seat.epoch, epoch);
+    assert_ne!(seat.segment().id, old.id);
+    assert_eq!(seat.segment().genesis.base, Lsn(prepare.lsn.0 + 1));
+    assert_eq!(home.stream_head(ShardId::HOME), Some(prepare.through));
+    let end = log.head().await.unwrap();
+    let (_, retained) = log.read_retained(end, |at, bytes| log.decode(at, bytes)).await.unwrap();
+    let suffix: Vec<_> = retained.iter().filter(|frame| frame.at > initial_end).collect();
+    assert_eq!(suffix.len(), 2);
+    assert!(matches!(suffix[0].entry.record, Record::Shard(ShardRecord::Prepare { .. })));
+    assert!(matches!(suffix[1].entry.record, Record::Shard(ShardRecord::Mark { w, .. }) if Version(w) == prepare.through));
+    assert_eq!(suffix[1].entry.coordinates.stream, FrameStream::Control);
+    assert_eq!(suffix[1].at, seat.segment().genesis.base);
+}
+
+#[tokio::test]
+async fn an_unlanded_lease_renews_again_on_the_resealed_home() {
+    use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+    use rtdb_history::frame_header::FrameStream;
+    use rtdb_tx::log_entry::RecordLog;
+
+    let cell = Cell::new();
+    let (faults, mut writer) = faulted(&cell).await;
+    writer.set_shards(std::num::NonZeroU32::new(2).unwrap());
+    let home = writer.shard_runtime().unwrap().home;
+    let log = writer.segment_log();
+    let old = log.seat().unwrap().segment();
+    let (prepare, _) = home.begin_prepare(ShardId(1), DATABASE).unwrap();
+    let prepare = prepare.commit().await.unwrap();
+
+    faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Append));
+    let lease = home.ensure_lease().await.unwrap();
+
+    let seat = log.seat().unwrap();
+    assert_eq!(seat.epoch, home.home_epoch());
+    assert_ne!(seat.segment().id, old.id);
+    let at = Lsn(prepare.lsn.0 + 1);
+    assert_eq!(seat.segment().genesis.base, at);
+    assert_eq!(log.head().await.unwrap(), at);
+    let (_, entries) = log.read_retained(at, |lsn, bytes| log.decode(lsn, bytes)).await.unwrap();
+    let entry = &entries.last().unwrap().entry;
+    assert_eq!(entry.coordinates.stream, FrameStream::Control);
+    assert!(matches!(entry.record, Record::Shard(ShardRecord::Lease { lease_v, lease_t, .. })
+        if lease_v == lease.0.0 && lease_t == lease.1.0));
 }
 
 /// A participant on another machine is read through its own database over a root the shard really flushed (SHARD-v2 §4 X2,

@@ -1,0 +1,106 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/control.rs"
+      ],
+      "require": {
+        "Control allocates its address from the granted top and its own ordinal (R87 HC1, HC2)": "let\\s+top\\s+=\\s+state\\.sequencer\\.last\\(\\);[\\s\\S]*?Some\\(\\(version,\\s+ordinal\\)\\)\\s+if\\s+version\\s+==\\s+top\\s+=>\\s+ordinal\\.checked_add\\(1\\)[\\s\\S]*?super::frame_coordinates\\(FrameStream::Control,\\s+top,\\s+ordinal,\\s+at\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/control.rs"
+      ],
+      "require": {
+        "Control never advances the Home stream (R87 HC1)": "self\\.control_tail\\s+=\\s+Some\\(\\(frame\\.version,\\s+frame\\.ordinal\\)\\);[\\s\\S]*?self\\.appended\\s+=\\s+self\\.appended\\.max\\(frame\\.version\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "Control falls outside the versioned Home grant path (R87 HC1)": "if\\s+matches!\\(\\&record,\\s+Record::Shard\\(record\\)\\s+if\\s+record\\.is_control_entry\\(\\)\\)\\s+\\{[\\s\\S]*?return\\s+Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::TRANSACTION_ORDER,\\s+\"A\\s+Home\\s+Control\\s+record\\s+requires\\s+the\\s+Control\\s+slot\"\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/control.rs"
+      ],
+      "require": {
+        "A blocked Mark does not claim the Control slot (R87 HC2, CR6)": "!matches!\\(request\\.entry,\\s+Control::Mark\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\|\\|\\s+self\\.mark_admissible\\(\\)[\\s\\S]*?if\\s+mark_admissible\\s+\\&\\&\\s+mark\\.is_none\\(\\)\\s+\\{[\\s\\S]*?round\\.extend\\(mark\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/control.rs"
+      ],
+      "require": {
+        "Control composition returns a refusal only to that entry (R87 §2.10.7 m-k)": "Err\\(error\\)\\s+=>\\s+\\{\\s+if\\s+matches!\\(request\\.entry,\\s+Control::Mark\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+state\\.marks\\.failed\\(\\);\\s+\\}\\s+drop\\(request\\.reply\\.send\\(Err\\(error\\)\\)\\);[\\s\\S]*?self\\.log\\.append\\(frames\\.iter\\(\\)\\.map\\(\\|frame\\|\\s+frame\\.frame\\.clone\\(\\)\\)\\.collect\\(\\)\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/own.rs"
+      ],
+      "require": {
+        "Lease renewal allows two Control rounds and reseal (R87 §2.10.7 m-j)": "state\\.own\\.control_cost\\.unwrap_or\\([\\s\\S]*?let\\s+margin_versions\\s+=\\s+round_versions\\.max\\(1\\)\\.saturating_mul\\(3\\);[\\s\\S]*?let\\s+margin_time\\s+=\\s+round_time\\.max\\(1\\)\\.saturating_mul\\(3\\);[\\s\\S]*?if\\s+versions_left\\s+<=\\s+margin_versions\\s+\\|\\|\\s+time_left\\s+<=\\s+margin_time\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/catalog_flush.rs"
+      ],
+      "require": {
+        "Home checkpoints retain the durable Control fold (R87 HC2)": "home_handle\\.append_exclusive\\(count,\\s+Some\\(chain\\),[\\s\\S]*?head\\.meta\\.shard_placement\\(\\)\\.clone\\(\\)\\.with_home_controls\\(\\&placement\\)[\\s\\S]*?let\\s+catalog\\s+=\\s+folded\\.catalog\\(\\)\\.with_head_image\\(meta\\.as_ref\\(\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/seat.rs"
+      ],
+      "require": {
+        "An Unknown reseals the capability before a retry (R87 SL′)": "pub\\s+async\\s+fn\\s+recover_append\\(\\&self,\\s+log:\\s+\\&DatabaseLog,\\s+from:\\s+SegmentId,\\s+epoch:\\s+u64\\)[\\s\\S]*?if\\s+stand\\.fence_seen\\(\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Fenced\\.into\\(\\)\\);\\s+\\}[\\s\\S]*?let\\s+resealed\\s+=\\s+writer\\.reseal\\(None\\)\\.await;[\\s\\S]*?if\\s+observed\\.writer_epoch\\s+!=\\s+epoch\\s+\\|\\|\\s+\\*writer\\s+!=\\s+stand\\.segment\\.genesis\\.writer\\s+\\{[\\s\\S]*?match\\s+log\\.seal\\(observed\\.head\\.version,\\s+Next::Hot\\s+\\{\\s+checkpoint:\\s+None\\s+\\}\\)\\.await\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/control.rs"
+      ],
+      "require": {
+        "A landed Control entry folds once at or below E (R87 SL′)": "if\\s+appended\\.is_err\\(\\)\\s+\\{\\s+self\\.log\\.recover_append\\(first\\)\\.await\\s+\\}[\\s\\S]*?if\\s+frame\\.at\\s+<=\\s+recovered\\.end\\s+=>\\s+recovered\\.appended[\\s\\S]*?state\\.record_control\\(\\&frame\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/control.rs"
+      ],
+      "require": {
+        "An unlanded Mark loses its composition before it is queued again (R87 SL′)": "\\(Err\\(_\\),\\s+Ok\\(Some\\(_\\)\\)\\)\\s+=>\\s+\\{[\\s\\S]*?if\\s+matches!\\(frame\\.request\\.entry,\\s+Control::Mark\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+state\\.marks\\.failed\\(\\);\\s+\\}[\\s\\S]*?state\\.controls\\.push_back\\(frame\\.request\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "Versioned retries start with the suffix after E (R87 SL′)": "if\\s+recovered\\.end\\s+>=\\s+last\\s+\\{[\\s\\S]*?let\\s+landed\\s+=\\s+recovered\\.end\\.0\\.saturating_add\\(1\\)\\.saturating_sub\\(first\\.0\\)\\s+as\\s+usize;[\\s\\S]*?frames\\.drain\\(\\.\\.landed\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/home/own.rs"],
+      "require": {
+        "A Lease excluded by E restarts from current lease demand (R87 SL′)": "let renewed = loop \\{\\s*let lease = next_lease\\(&self\\.lock\\(\\)\\);[\\s\\S]*?self\\.append_control\\(Control::Lease\\(lease\\)\\)\\.await \\{\\s*Err\\(error\\) if error\\.code == rtdb_log::errors::LOG_UNKNOWN => continue,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/tests/writer/seated.rs"
+      ],
+      "require": {
+        "The prepared-root checkpoint can keep the mixed-stream top (R87 HC2)": "let\\s+before\\s+=\\s+homed\\.basis\\.position\\(\\)\\.max\\(mark\\.0\\);[\\s\\S]*?assert!\\(merged_range\\.basis\\.position\\(\\)\\s+>\\s+before"
+      }
+    }
+  ]
+}

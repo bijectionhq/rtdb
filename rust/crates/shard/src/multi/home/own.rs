@@ -36,7 +36,7 @@ use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp}
 
 use crate::owner::home::log::HomeLog;
 use crate::{CommittedFrame, FrameBatch};
-use super::{Home, HomeState};
+use super::{Home, HomeState, control::Control};
 
 /// The code of home's answer to a grant that would pass the version lease (V7) while its renewal is in flight; home's
 /// own grant loops wait on it, and no shard writer sees it.
@@ -66,6 +66,8 @@ pub(super) struct OwnStreams {
     /// The newest lease durable in home's log under this home's epoch; `None` until the first lands, so a new home
     /// grants such a shard nothing before it wrote a lease of its own.
     pub(super) lease: Option<Lease>,
+    /// Largest recent round cost in granted versions and witnessed microseconds, used only to trigger renewal.
+    pub(super) control_cost: Option<(u64, i64)>,
     /// Whether a renewal is in flight.
     pub(super) renewing: bool,
     /// The version ceiling this home raised on its database's head, or read there at its raise (R60 RV2, RV3): no lease
@@ -105,7 +107,7 @@ impl OwnStreams {
         self.lost.get(&shard).is_some_and(|lost| lost.range(..=v).next().is_some())
     }
 
-    /// Raises the lease to the one a `Mark` durable in home's log names.
+    /// Raises the lease to the one a `Lease` durable in home's log names.
     pub(super) fn leased(&mut self, through: Version, time: Timestamp, reservation: u64) {
         self.lease = Some(match self.lease {
             Some(lease) => Lease { through: lease.through.max(through), time: lease.time.max(time), reservation: lease.reservation.max(reservation) },
@@ -125,8 +127,7 @@ pub(super) fn lease_due() -> Anomaly {
 }
 
 /// The next lease: a window above the highest of the current lease, every version taken and every version or time a
-/// grant asked beyond it. The Mark that carries it is written at lease extension (SHARD-v2 §3), and the lease is durable
-/// with it before any grant above it.
+/// grant asked beyond it. The Control Lease is durable before any grant exceeds the preceding lease (R87 V7).
 pub(super) fn next_lease(state: &HomeState) -> Lease {
     let (lease_through, lease_time) = state.own.lease.map_or((Version(0), Timestamp::MIN), |lease| (lease.through, lease.time));
     // SHARD-v2 R40: the reservation sequence is leased with the versions, above every sequence issued.
@@ -200,7 +201,7 @@ impl Home {
     pub(crate) fn roots_due(&self) -> Arc<tokio::sync::Notify> { Arc::clone(&self.roots_due) }
 
     /// V7: checks `grants`, computed for a shard writing its own log and not yet taken, against the lease. Within it,
-    /// a renewal starts once less than half a window is left; past it, or before home's first lease, the grant is
+    /// renewal starts with room for two Control appends and a reseal. Past the lease, or before the first, the grant is
     /// refused [`SHARD_LEASE_DUE`] and a renewal covering it starts.
     pub(super) fn check_lease(&self, state: &mut HomeState, grants: &[rtdb_writer::sequencer::Grant]) -> Result<()> {
         let Some(last) = grants.iter().map(|grant| grant.last()).max() else { return Ok(()) };
@@ -212,7 +213,11 @@ impl Home {
             Some(lease) if last <= lease.through && time <= lease.time && ceiled => {
                 let versions_left = lease.through.0 - last.0;
                 let time_left = lease.time.0.saturating_sub(time.0);
-                if versions_left < LEASE_VERSIONS / 2 || time_left < LEASE_MICROS / 2 {
+                let (round_versions, round_time) = state.own.control_cost.unwrap_or((LEASE_VERSIONS / 6, LEASE_MICROS / 6));
+                // The in-flight group, the renewal itself, and a reseal can each cost one round.
+                let margin_versions = round_versions.max(1).saturating_mul(3);
+                let margin_time = round_time.max(1).saturating_mul(3);
+                if versions_left <= margin_versions || time_left <= margin_time {
                     self.start_renewal(state);
                 }
                 Ok(())
@@ -238,15 +243,18 @@ impl Home {
         }
     }
 
-    /// Appends the next Mark on home's own stream, carrying the extended lease (V7, SHARD-v2 §3: the lease is durable
-    /// before any grant above it). It takes a version of home's stream, which home's log holds, so it needs no lease
-    /// itself. Home takes the lease once the record lands ([`Home::append_group`]), and every grant waiting on it asks
-    /// again then. A failed renewal leaves the lease where it was, and the next grant past it starts another.
+    /// Makes the version ceiling durable before the fold-free Control Lease (V7, R87 §2.10.7).
+    /// A failed renewal keeps the old bound. A grant that still needs a lease wakes and recomposes the renewal.
     pub(super) async fn renew_lease(self: Arc<Self>) {
-        let lease = next_lease(&self.lock());
-        let renewed = match self.cover_lease(lease.through).await {
-            Ok(()) => self.write_mark(Some(lease)).await.map(|_| ()),
-            Err(error) => Err(error),
+        let renewed = loop {
+            let lease = next_lease(&self.lock());
+            if let Err(error) = self.cover_lease(lease.through).await {
+                break Err(error);
+            }
+            match self.append_control(Control::Lease(lease)).await {
+                Err(error) if error.code == rtdb_log::errors::LOG_UNKNOWN => continue,
+                result => break result.map(drop),
+            }
         };
         if let Err(error) = renewed {
             tracing::warn!(%error, "Home could not renew its version lease");
@@ -259,7 +267,7 @@ impl Home {
     /// to the next multiple of [`rtdb_log::version_ceiling::VERSION_CEILING_STRIDE`], so steady state costs one head CAS
     /// per stride. A ceiling home knows covers `through` already needs no write. A home that knows none, as one resumed
     /// under V9′ does (RV3), reads it in the raise, which answers the ceiling in force when it covers `through` already.
-    /// A failure leaves the lease where it was, and the renewal is retried as a failed Mark is.
+    /// A failure leaves the lease where it was, and the renewal is retried as a failed Lease is.
     pub(super) async fn cover_lease(&self, through: Version) -> Result<()> {
         if self.lock().own.ceiling.is_some_and(|ceiling| ceiling >= through) {
             return Ok(());
@@ -286,6 +294,9 @@ impl Home {
     /// Appends a lease now unless home holds one, and waits until home holds one (V7). A database moving its first
     /// shard to stage 2 takes one before that shard's first grant, which would otherwise wait for it.
     pub async fn ensure_lease(self: &Arc<Self>) -> Result<(Version, Timestamp)> {
+        if self.placement().is_absent() {
+            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "Home's first Control Lease follows Prepare"));
+        }
         let mut committed = self.globals_committed.subscribe();
         loop {
             {
@@ -327,6 +338,7 @@ impl Home {
     /// of this home's, which the shard's writer appends to its own log. A new home does this once, after it resumed,
     /// and first decides the transactions its log leaves open ([`Home::resolve_resumed`]).
     pub async fn beacon(self: &Arc<Self>) -> Result<()> {
+        if self.placement().is_absent() { return Ok(()); }
         self.resolve_resumed().await?;
         self.ensure_lease().await?;
         // SHARD-v2 §7 condition 4, A21: a gating global the old home began and the installed end does not hold keeps its

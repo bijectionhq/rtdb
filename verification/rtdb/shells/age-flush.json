@@ -10,10 +10,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home/mark.rs"
+        "rust/crates/shard/src/multi/home/control.rs"
       ],
       "require": {
-        "home posts the age-bounded flush after every Mark it writes (SHARD-v2 R60 F2)": "self\\.age_flush\\(\\);"
+        "home posts the age-bounded flush after every Mark it writes (SHARD-v2 R60 F2)": "state\\.record_control\\(\\&frame\\);[\\s\\S]*?drop\\(state\\);[\\s\\S]*?self\\.age_flush\\(\\);"
       }
     },
     {

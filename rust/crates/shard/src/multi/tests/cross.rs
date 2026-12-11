@@ -337,11 +337,10 @@ async fn a_lost_copy_that_did_not_land_is_appended_again_without_a_reseat() {
         .filter(|(_, _, record)| matches!(record, ShardRecord::Copy { v, .. } if *v == grant.version.0))
         .count();
     assert_eq!(copies, 1, "home holds exactly one copy");
-    assert!(database.log.frames().iter().any(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Mark { .. }))), "home settled its log's end with a Mark");
+    assert!(!database.log.frames().iter().any(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Mark { .. })) && frame.coordinates.stream == rtdb_history::frame_header::FrameStream::Home));
 }
 
 #[tokio::test]
-#[ignore = "R87 step 0b enables the Control writer"]
 async fn a_mark_begun_while_home_owes_a_copy_leaves_the_copy_landable() {
     let (database, grant) = opened().await;
     let v = grant.version;

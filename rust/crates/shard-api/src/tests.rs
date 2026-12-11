@@ -289,6 +289,7 @@ async fn a_remote_turn_is_reserved_checked_and_ended_over_the_wire() {
         holder: StockLimit { count: NonZeroU32::new(8).unwrap(), lease_micros: NonZeroU64::new(8_000).unwrap() },
         tier: StockLimit { count: NonZeroU32::new(8).unwrap(), lease_micros: NonZeroU64::new(8_000).unwrap() },
     })));
+    endpoint.home().begin_prepare(ShardId(1), uuid::Uuid::from_u128(1)).unwrap().0.commit().await.unwrap();
     endpoint.home().ensure_lease().await.unwrap();
     let writer = client(&endpoint, CallerRole::Shard(ShardId(1)));
     let items = TableName::new("app", "items").unwrap();
@@ -343,6 +344,7 @@ async fn a_remote_redemption_is_single_use_over_the_wire() {
         holder: StockLimit { count: NonZeroU32::new(8).unwrap(), lease_micros: NonZeroU64::new(8_000).unwrap() },
         tier: StockLimit { count: NonZeroU32::new(8).unwrap(), lease_micros: NonZeroU64::new(8_000).unwrap() },
     })));
+    endpoint.home().begin_prepare(ShardId(1), uuid::Uuid::from_u128(1)).unwrap().0.commit().await.unwrap();
     endpoint.home().ensure_lease().await.unwrap();
     let (one, two) = (client(&endpoint, CallerRole::Shard(ShardId(1))), client(&endpoint, CallerRole::Shard(ShardId(2))));
     let predicate = Predicate {

@@ -5,10 +5,16 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "a frame is admitted only above the last version appended for its own stream": "let\\s+mut\\s+previous\\s*=\\s*state\\.streams\\.get\\(\\&batch\\.shard\\)\\.copied\\(\\);\\s*for\\s+frame\\s+in\\s*\\&batch\\.frames\\s*\\{\\s*if\\s+previous\\.is_some_and\\(\\|previous\\|\\s*frame\\.version\\s*<=\\s*previous\\)\\s*\\{\\s*return\\s+Err\\(stale\\(\"The\\s+frame's\\s+version\\s+is\\s+not\\s+above\\s+the\\s+last\\s+one\\s+appended\\s+for\\s+its\\s+stream\"\\)\\);\\s*\\}\\s*previous\\s*=\\s*Some\\(frame\\.version\\);",
-        "home's batch above a begun global record outside the group is deferred": "if\\s+batch\\.shard\\s*==\\s*ShardId::HOME\\s*\\&\\&\\s*let\\s+Some\\(first\\)\\s*=\\s*batch\\.frames\\.first\\(\\)\\s*\\&\\&\\s*state\\.begun\\.range\\(\\.\\.first\\.version\\)\\.any\\(\\|begun\\|\\s*!in_group\\.contains\\(begun\\)\\)\\s*\\{\\s*state\\.deferred\\.push\\(Queued\\s*\\{\\s*batch,\\s*reply,\\s*on_behalf,\\s*fence_read\\s*\\}\\);\\s*continue;\\s*\\}",
         "a group lands in version order": "frames\\.sort_by_key\\(\\|\\(version,\\s*\\.\\.\\)\\|\\s*\\*version\\);\\s*let\\s+first\\s*=\\s*self\\.log\\.next\\(\\);",
         "each appended frame becomes its stream's last version": "state\\.streams\\.insert\\(shard,\\s*version\\);\\s*resumed\\s*\\|=\\s*state\\.passed\\(shard,\\s*version\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "V1-H defers a Home frame above any lower outstanding version outside its group": "\\&\\&\\s+state\\.outstanding\\.get\\(\\&ShardId::HOME\\)\\.is_some_and\\(\\|outstanding\\|\\s+\\{[\\s\\S]*?outstanding\\.range\\(\\.\\.first\\.version\\)\\.any\\(\\|version\\|\\s+!in_group\\.contains\\(version\\)\\)[\\s\\S]*?state\\.deferred\\.push\\(Queued\\s+\\{\\s+batch,\\s+reply,\\s+on_behalf,\\s+fence_read\\s+\\}\\);"
       }
     },
     {
@@ -36,6 +42,14 @@
       ],
       "require": {
         "STREAM_REGRESSED is declared rtdb/stream-regressed with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+STREAM_REGRESSED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/stream\\-regressed\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "a frame is admitted only above the last version appended for its own stream": "let\\s+mut\\s+previous\\s+=\\s+state\\.streams\\.get\\(\\&batch\\.shard\\)\\.copied\\(\\);[\\s\\S]*?if\\s+previous\\.is_some_and\\(\\|previous\\|\\s+frame\\.version\\s+<=\\s+previous\\)\\s+\\{[\\s\\S]*?return\\s+Err\\(stale\\(\"The\\s+frame's\\s+version\\s+is\\s+not\\s+above\\s+the\\s+last\\s+one\\s+appended\\s+for\\s+its\\s+stream\"\\)\\);[\\s\\S]*?previous\\s+=\\s+Some\\(frame\\.version\\);"
       }
     }
   ]

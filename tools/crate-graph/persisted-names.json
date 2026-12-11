@@ -1652,7 +1652,6 @@
    "rtdb.shard/kept-total-unconfirmed",
    "rtdb.shard/late",
    "rtdb.shard/lease-due",
-   "rtdb.shard/mark-in-flight",
    "rtdb.shard/merge-compose",
    "rtdb.shard/merge-folding",
    "rtdb.shard/merge-giver-unrooted",
@@ -14237,6 +14236,12 @@
     "serde.variant ValidTimeRule::record_timestamp"
    ],
    "reason": "foreign-source ingestion removed (e3efdd0b1f): Bijection connectors own ingestion"
+  },
+  {
+   "names": [
+    "error.code rtdb.shard/mark-in-flight"
+   ],
+   "reason": "SHARD-v2 R87 \u00a72.10.7: the Control slot queues a blocked Mark without the obsolete mark-in-flight refusal"
   }
  ]
 }

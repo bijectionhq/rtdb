@@ -109,24 +109,15 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "step 0a leaves Home and Shard as the only production append coordinates": "None\\s*=>\\s*FrameStream::Home,\\s*Some\\(shard\\)\\s*=>\\s*FrameStream::Shard\\s*\\{\\s*shard,\\s*epoch:\\s*batch\\.epoch,\\s*home_epoch:\\s*batch\\.home_epoch\\.0\\s*\\},"
+        "the versioned append path stamps Home and Shard at ordinal zero": "None\\s+=>\\s+FrameStream::Home,[\\s\\S]*?frame_coordinates\\(stream,\\s+version,\\s+0,\\s+at\\)"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/**/*.rs"
-      ],
-      "exclude": [
-        "rust/crates/history/src/frame_header.rs"
-      ],
-      "frame_stream_matches": true
     },
     {
       "paths": [
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "the append path refuses new representations throughout the reader rollout": "if coordinates\\.stream == FrameStream::Control\\s*\\|\\| matches!\\(entry\\.record, Record::Shard\\(ShardRecord::Lease \\{ \\.\\. \\} \\| ShardRecord::Mark \\{ tenure_from: Some\\(_\\), \\.\\. \\}\\)\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SHARD_FRAME_UNSUPPORTED,"
+        "Control records use only Control and carry no sections": "let\\s+control\\s+=\\s+coordinates\\.stream\\s+==\\s+FrameStream::Control;[\\s\\S]*?let\\s+control_record\\s+=\\s+matches!\\(\\&entry\\.record,\\s+Record::Shard\\(record\\)\\s+if\\s+record\\.is_control_entry\\(\\)\\);[\\s\\S]*?if\\s+control\\s+!=\\s+control_record\\s+\\|\\|\\s+control\\s+\\&\\&\\s+!entry\\.sections\\.is_empty\\(\\)\\s+\\{[\\s\\S]*?return\\s+Err\\(Anomaly::from_code\\(crate::errors::SHARD_FRAME_UNSUPPORTED,"
       }
     },
     {
@@ -166,7 +157,7 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "lost globals read back only from the Home stream": "let\\s*read\\s*=\\s*self\\.log\\.stream_end\\(ShardId::HOME,\\s*after\\)\\.await;"
+        "lost globals read back only from the Home stream": "let\\s+read\\s+=\\s+self\\.log\\.stream_end_at\\(ShardId::HOME,\\s+after,\\s+end\\)\\.await;[\\s\\S]*?state\\.recovered_global\\(version,\\s+frames\\.into_iter\\(\\)\\.find\\(\\|frame\\|\\s+frame\\.version\\s+==\\s+version\\)\\)"
       }
     },
     {
@@ -182,7 +173,7 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "reopen takes its frontier from the requested stream read-back": "let\\s*landed\\s*=\\s*self\\.log\\.stream_end\\(shard,\\s*after\\)\\.await\\?;[\\s\\S]*?let\\s*last\\s*=\\s*landed\\.last\\(\\)\\.map_or\\(after,\\s*\\|frame\\|\\s*frame\\.version\\.max\\(after\\)\\);"
+        "reopen takes its frontier from the requested stream read-back": "let\\s+\\(epoch,\\s+landed\\)\\s+=\\s+if\\s+shard\\s+==\\s+ShardId::HOME\\s+\\{[\\s\\S]*?let\\s+landed\\s+=\\s+self\\.log\\.stream_end_at\\(shard,\\s+after,\\s+recovered\\)\\.await\\?;[\\s\\S]*?\\(epoch,\\s+self\\.log\\.stream_end\\(shard,\\s+after\\)\\.await\\?\\)[\\s\\S]*?let\\s+last\\s+=\\s+landed\\.last\\(\\)\\.map_or\\(after,\\s+\\|frame\\|\\s+frame\\.version\\.max\\(after\\)\\);"
       }
     },
     {

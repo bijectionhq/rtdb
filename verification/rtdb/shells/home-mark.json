@@ -152,7 +152,7 @@
         "rust/crates/shard/src/multi/home/own.rs"
       ],
       "require": {
-        "a Mark is written at lease extension, and the lease is durable with it before any grant above it": "self\\.write_mark\\(Some\\(lease\\)\\)\\.await"
+        "a Control Lease is durable before grant above its bound (R87 §2.10.7 V7)": "match\\s+self\\.append_control\\(Control::Lease\\(lease\\)\\)\\.await\\s+\\{[\\s\\S]*?result\\s+=>\\s+break\\s+result\\.map\\(drop\\),"
       }
     },
     {
@@ -160,15 +160,15 @@
         "rust/crates/shard/src/multi/home/mark.rs"
       ],
       "require": {
-        "on demand a reader's ask waits for a durable Mark at or above its version, clamped to what was granted": "let target = through\\.min\\(self\\.lock\\(\\)\\.sequencer\\.last\\(\\)\\);\\s*self\\.write_mark_covering\\(None, Some\\(target\\)\\)\\.await\\?;\\s*Ok\\(self\\.lock\\(\\)\\.marks\\.durable_w\\(\\)\\)"
+        "on demand a reader's ask waits for a durable Mark at or above its version, clamped to what was granted": "let\\s+target\\s+=\\s+through\\.min\\(self\\.lock\\(\\)\\.sequencer\\.last\\(\\)\\);[\\s\\S]*?self\\.append_control\\(Control::Mark\\s+\\{\\s+cover:\\s+Some\\(target\\)\\s+\\}\\)\\.await\\?;[\\s\\S]*?Ok\\(self\\.lock\\(\\)\\.marks\\.durable_w\\(\\)\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home/mark.rs"
+        "rust/crates/shard/src/multi/home/control.rs"
       ],
       "require": {
-        "one Mark is in flight at a time: every trigger inside it is coalesced into it": "if\\s+state\\.marks\\.in_flight\\(\\)\\s*\\{\\s*return\\s+Err\\(mark_in_flight\\(\\)\\);\\s*\\}"
+        "the serialized Control slot admits at most one Mark per group (R87 HC2)": "if\\s+mark_admissible\\s+\\&\\&\\s+mark\\.is_none\\(\\)\\s+\\{\\s+mark\\s+=\\s+Some\\(request\\);[\\s\\S]*?round\\.extend\\(mark\\);"
       }
     },
     {
@@ -184,7 +184,7 @@
         "rust/crates/shard/src/multi/home/mark.rs"
       ],
       "require": {
-        "the backstop writes only while some grant is unaccounted for": "state\\.marks\\.unaccounted\\(&vector,\\s*&state\\.xacts\\)\\s*\\};\\s*if\\s+due\\s*&&\\s*let\\s+Err\\(error\\)\\s*=\\s*home\\.write_mark\\(None\\)\\.await"
+        "the backstop writes only while some grant is unaccounted for": "state\\.marks\\.unaccounted\\(\\&vector,\\s+\\&state\\.xacts\\)[\\s\\S]*?if\\s+due\\s+\\&\\&\\s+let\\s+Err\\(error\\)\\s+=\\s+home\\.write_mark\\(\\)\\.await"
       }
     },
     {

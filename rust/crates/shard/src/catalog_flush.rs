@@ -305,6 +305,14 @@ impl CatalogFlush {
             // The root names the state a replay holds after the record before its `RootPublish`, which folded the
             // witnesses of every frame of the log, the group's first frame carrying those no frame carried yet.
             let head = Self::fold_witnessed(&home, head)?;
+            let placement = home.placement();
+            let head = if placement.is_absent() {
+                head
+            } else {
+                let folded = head.meta.shard_placement().clone().with_home_controls(&placement);
+                let meta = head.meta.with_shard_placement(folded);
+                head.with_meta(Arc::new(meta))
+            };
             let folded = Self::fold(head, &records, |index| slots[index].0).await?;
             let folded = if drops.is_empty() { folded } else {
                 let event = CatalogEvent::DropSketches(drops.clone());

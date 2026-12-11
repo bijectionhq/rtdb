@@ -6873,29 +6873,15 @@ class ShellTests(unittest.TestCase):
         # RTDB.Multi.LostResolution laws and Controls; the fence's drop of the old epoch's outstanding versions is
         # shard-fence's, the definite set and the uncertain flag refused-holes'.
         shell = "lost-resolution"
-        fence_then_read = ("        let epoch = if shard == ShardId::HOME {\n"
-                           "            // Home's own writer: its log is home's, appended by home alone, so a lost append of its stream is final only\n"
-                           "            // once a later append of home's commits. Home appends a Mark, as `recover_lost` does, and every version\n"
-                           "            // the writer was granted and did not land, below it, is a hole: it leaves the outstanding set.\n"
-                           "            let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, \"Home stopped while its writer reopened\"))?;\n"
-                           "            let marker = home.settle_log_end().await?;\n"
-                           "            let unlanded: Vec<Version> = self.lock().outstanding.get(&ShardId::HOME)\n"
-                           "                .map(|outstanding| outstanding.range(..=marker.through).copied().collect()).unwrap_or_default();\n"
-                           "            home.release(ShardId::HOME, &unlanded);\n"
-                           "            epoch\n"
-                           "        } else {\n"
-                           "            let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, \"Home stopped while a shard reopened\"))?;\n"
-                           "            // From the fence's commit no frame of the old epoch is appended, so the log's end is final for it.\n"
-                           "            home.fence(shard, None).await?\n"
-                           "        };\n")
-        read = "        let landed = self.log.stream_end(shard, after).await?;\n"
+        fence = "            let epoch = home.fence(shard, None).await?;\n"
+        read = "            (epoch, self.log.stream_end(shard, after).await?)\n"
         reopen = "a reopen refuses a writer whose epochs are not current, and fences a shard other than home before it reads the stream's end"
         answered = "a lost submission is reopened, what landed answered by its receipts and the rest by the submission's error"
         held = "a reopen holds the fence's epoch and answers the receipts of exactly the frames that landed, then catches up"
         control = "a lost control frame counts as landed only where the reopen found the stream at its grant, and a failed reopen leaves the writer uncertain"
         for law, original, replacement in (
-            (reopen, fence_then_read + read, read + fence_then_read),
-            (reopen, "            home.fence(shard, None).await?\n", "            epoch\n"),
+            (reopen, fence + read, read + fence),
+            (reopen, fence, "            let epoch = epoch;\n"),
             (reopen, "if !Self::current(&state, &state.meta, shard, epoch, home_epoch) {\n                return Err(stale(\"The reopened stream's",
              "if false {\n                return Err(stale(\"The reopened stream's"),
             (answered, "receipts = landed;", "receipts = Vec::new();"),
@@ -6909,18 +6895,17 @@ class ShellTests(unittest.TestCase):
             (control, "self.uncertain = true;", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
-        home = "home's reopen settles its own end before reading it, and no granted home version stays outstanding"
-        regressions = "home's reopen regressions: a landed frame is read after the marker, and an unlanded one's versions are released"
+        home = "Home reopen awaits the settled end and reads it without a marker (R87 SL′)"
+        regressions = "a landed frame is returned by Home reopen (R87 SL′)"
         for law, original, replacement in (
-            (home, "            let marker = home.settle_log_end().await?;\n",
-             "            let early = self.log.stream_end(shard, after).await?;\n            let marker = home.settle_log_end().await?;\n"),
-            (home, "            let marker = home.settle_log_end().await?;\n", ""),
+            (home, "if !state.appending { break state.sequencer.last(); }", "if true { break state.sequencer.last(); }"),
+            (home, "let recovered = self.log.settled_end().await?;", "let recovered = self.log.next();"),
             (home, "            home.release(ShardId::HOME, &unlanded);\n", ""),
-            (home, "outstanding.range(..=marker.through)", "outstanding.range(marker.through..)"),
+            (home, "flat_map(|outstanding| outstanding.range(..=through))", "flat_map(|outstanding| outstanding.range(through..))"),
             (regressions, "    home_s_writer_reopens_after_a_lost_append(true).await;\n", ""),
             (regressions, "    home_s_writer_reopens_after_a_lost_append(false).await;\n", ""),
-            ("home's reopen regressions: the marker settles the end above every granted version and none stays outstanding",
-             "assert!(database.home.complete_through(ShardId::HOME, marker.version),", "assert!(true,"),
+            ("Home reopen emits no settle record (R87 SL′)",
+             "assert_eq!(database.log.frames().len(), usize::from(lands));", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -7018,7 +7003,7 @@ class ShellTests(unittest.TestCase):
             (rooted, "        root.sections = sealed_root(std::mem::take(&mut root.sections), sealed)?;\n", ""),
             (rooted, "self.log.chain(seed, from, Lsn(publish.through.0))", "self.log.chain(seed, from, Lsn(publish.through.0 - 1))"),
             (rooted, "if publish.through.0.checked_add(1) != Some(at) || from.0 > at {", "if from.0 > at {"),
-            (rooted, "        self.log.append(logged).await?;\n", ""),
+            (rooted, "        self.append_versioned(logged).await?;\n", ""),
             ("sealing writes the chain into the RootPublish", "publish.chain = sealed;", "let _ = sealed;"),
             ("home's log links the evidence of every frame from the anchor through the covered record, in log order",
              "self.db_log.records(from..=through)", "self.db_log.records(from..through)"),
@@ -11095,7 +11080,7 @@ class ShellTests(unittest.TestCase):
              ''),
             (law10, 'hash.update(b"rtdb.db.catalog-shard-id.v1");',
              ''),
-            (law11, 'if !state.appending && state.begun.is_empty() {\n                    state.appending = true;',
+            (law11, 'if !state.appending && state.begun.is_empty()\n                    && state.outstanding.get(&ShardId::HOME).is_none_or(BTreeSet::is_empty)\n                {\n                    state.appending = true;',
              'if !state.appending {\n                    state.appending = true;'),
             (law12, 'GrantRequest::observed(floor, false); count]',
              'GrantRequest::observed(floor, true); count]'),
@@ -11852,7 +11837,7 @@ class ShellTests(unittest.TestCase):
     def test_a_lost_or_refused_cross_shard_copy(self):
         shell = "lost-copy"
         refused = "a refused copy is owed again at once at most IMMEDIATE_RETRIES times in a row, and a lost one waits for the read back"
-        recover = "a lost copy is read back above its stream's head before the lost group, only after a later append of home's committed"
+        recover = "a lost copy is read above its previous frontier and through the settled end (R87 SL′)"
         for law, original, replacement in (
             (refused, "*refusals <= IMMEDIATE_RETRIES", "true"),
             (refused, "self.lost.insert((shard, Version(*v)), after);\n                false",
@@ -11865,8 +11850,8 @@ class ShellTests(unittest.TestCase):
              "self.open.values().any(|open| open.participants.contains(&shard) && !open.copied.contains(&shard) && !self.lost.keys().any(|(lost, _)| *lost == shard))"),
             ("only a landed copy ends the transaction on its participant, clearing its lost and refused marks",
              "self.refusals.remove(&(shard, v));\n                if let Some(open)", "if let Some(open)"),
-            (recover, "if let Err(error) = self.settle_log_end().await {", "if let Err(error) = Ok::<(), Anomaly>(()) {"),
-            (recover, "let read = self.log.stream_end(shard, after).await;", "let read = self.log.stream_end(shard, state_head).await;"),
+            (recover, "let end = match self.log.settled_end().await {", "let end = match Ok::<Lsn, Anomaly>(Lsn(u64::MAX)) {"),
+            (recover, "let read = self.log.stream_end_at(shard, after, end).await;", "let read = self.log.stream_end_at(shard, state_head, end).await;"),
             ("a copy whose append's outcome is lost is recorded with its stream's head before the group, and recovered",
              "state.xacts.refused(shard, record, before.get(&shard).copied());", "state.xacts.refused(shard, record, Some(*version));"),
             ("a copy whose append's outcome is lost is recorded with its stream's head before the group, and recovered",
@@ -11970,12 +11955,12 @@ class ShellTests(unittest.TestCase):
              ".filter(|(v, _)| all || !listed.contains(v))", ".filter(|(v, _)| true)"),
             ("a full Mark replaces the vector a root checkpoint carries, a delta sets the shards it lists",
              "        if last_grant.is_full() {\n            self.last_grants.clear();\n        }\n", ""),
-            ("a Mark is written at lease extension, and the lease is durable with it before any grant above it",
-             "self.write_mark(Some(lease)).await", "self.write_mark(None).await"),
+            ("a Control Lease is durable before grant above its bound (R87 §2.10.7 V7)",
+             "self.append_control(Control::Lease(lease)).await", "self.write_mark().await"),
             ("on demand a reader's ask waits for a durable Mark at or above its version, clamped to what was granted",
              "let target = through.min(self.lock().sequencer.last());", "let target = through;"),
-            ("one Mark is in flight at a time: every trigger inside it is coalesced into it",
-             "        if state.marks.in_flight() {\n            return Err(mark_in_flight());\n        }\n", ""),
+            ("the serialized Control slot admits at most one Mark per group (R87 HC2)",
+             "if mark_admissible && mark.is_none() {", "if mark_admissible {"),
             ("the backstop runs only while a registration is live and ends with the last one",
              "if state.marks.live(Instant::now()) == 0 {", "if state.marks.live(Instant::now()) == usize::MAX {"),
             ("the backstop writes only while some grant is unaccounted for",
@@ -12103,7 +12088,7 @@ class ShellTests(unittest.TestCase):
             ("a grant to a shard writing its own log is checked against the lease before it is taken",
              "&& let Err(error) = self.check_lease(state, &grants)", "&& let Err(error) = Result::<(), Anomaly>::Ok(())"),
             ("home takes a lease only once its record committed in home's log",
-             "self.own.leased(Version(*lease_v), Timestamp(*lease_t), *lease_r);", "let _ = (lease_v, lease_t, lease_r);"),
+             "self.own.leased(Version(*lease_v), rtdb_value::timestamp::Timestamp(*lease_t), *lease_r);", "let _ = (lease_v, lease_t, lease_r);"),
             ("a home over a lease takes every own-log shard as unknown through it",
              "(shard, Version(lease.through_version))", "(shard, Version(0))"),
             ("a batch is admitted only above the last version of its stream", "frame.version <= previous", "frame.version < previous"),
@@ -12159,8 +12144,8 @@ class ShellTests(unittest.TestCase):
              ("return Ok(ceiling);",)),
             ("a successor reads only an ended head's ceiling",
              "if !matches!(head.value, Head::End { .. }) {\n        return Err(Refusal::InvalidBasis);\n    }\n", ("",)),
-            ("a lease Mark is written only once the ceiling covers the lease",
-             "let renewed = match self.cover_lease(lease.through).await {", ("let renewed = match Ok::<(), Anomaly>(()) {",)),
+            ("a Control Lease is written only once the ceiling covers it (R87 §2.10.7, RV2)",
+             "if let Err(error) = self.cover_lease(lease.through).await {", ("if let Err(error) = Ok::<(), Anomaly>(()) {",)),
             (covers, "self.log.raise_version_ceiling(rtdb_log::version_ceiling::stride_over(through))",
              ("self.log.raise_version_ceiling(through)",)),
             (covers, "if ceiling < through {", ("if false {",)),
@@ -12394,7 +12379,7 @@ class ShellTests(unittest.TestCase):
              "state.lost_globals.insert(*version, LostGlobal { after, placed_tables: placed_tables.clone() });\n                                lost = true;",
              "lost = true;"),
             ("home reads back each lost global of its own above its stream's head before the lost group, and recovers it",
-             "let read = self.log.stream_end(ShardId::HOME, after).await;", "let read = self.log.stream_end(ShardId::HOME, Version(u64::MAX)).await;"),
+             "let read = self.log.stream_end_at(ShardId::HOME, after, end).await;", "let read = self.log.stream_end_at(ShardId::HOME, Version(u64::MAX), end).await;"),
             ("home reads back each lost global of its own above its stream's head before the lost group, and recovers it",
              "Ok(frames) => state.recovered_global(version, frames.into_iter().find(|frame| frame.version == version)),",
              "Ok(_) => state.recovered_global(version, None),"),
@@ -12416,8 +12401,8 @@ class ShellTests(unittest.TestCase):
              "if previous.is_some_and(|previous| frame.version <= previous) {", "if false {"),
             ("a frame is admitted only above the last version appended for its own stream",
              "let mut previous = state.streams.get(&batch.shard).copied();", "let mut previous = Some(state.appended);"),
-            ("home's batch above a begun global record outside the group is deferred",
-             "&& state.begun.range(..first.version).any(|begun| !in_group.contains(begun))", "&& false"),
+            ("V1-H defers a Home frame above any lower outstanding version outside its group",
+             "outstanding.range(..first.version).any(|version| !in_group.contains(version))", "&& false"),
             ("a group lands in version order", "        frames.sort_by_key(|(version, ..)| *version);\n", ""),
             ("a nonzero offset sets OFFSET, a negative one NEGATIVE, over its unsigned magnitude",
              "if offset < 0 { tag |= NEGATIVE; }", "if offset != 0 { tag |= NEGATIVE; }"),
@@ -12639,7 +12624,7 @@ class ShellTests(unittest.TestCase):
             ("the sequencer's last only rises as versions are taken",
              "self.last = self.last.max(last);", "self.last = last;"),
             ("a grant's versions are taken and outstanding for their shard",
-             "            outstanding.insert(grant.version);\n", ""),
+             "            outstanding.insert(grant.terminal.unwrap_or(grant.version));\n", ""),
             ("a reader uses its writer's own head, then the proof-only completeness port (R87 T5)",
              "if self.progress.applied() >= through {", "if self.progress.applied() <= through {"),
         ):
@@ -13017,15 +13002,47 @@ class ShellTests(unittest.TestCase):
             ("control-stream-sites", "lost globals are matched only on Home",
              "matches!(frame.coordinates.stream, FrameStream::Home)", "true"),
             ("control-stream-sites", "Control Mark uses the durable lease and checks its fold digest",
-             "next.lease.map_or((0, 0),", "Some(lease).map_or((0, 0),"),
+             "let (fold_lease_v, fold_lease_t) = if control {\n                    next.lease.map_or((0, 0),", "let (fold_lease_v, fold_lease_t) = if control {\n                    Some(lease).map_or((0, 0),"),
             ("control-stream-sites", "Lease opens tenure at its explicit first grant",
              "return self.tenure(epoch, from, lease_before);", "return self.tenure(epoch, lease_before, lease_before);"),
-            ("control-stream-sites", "step 0a leaves Home and Shard as the only production append coordinates",
+            ("control-stream-sites", "the versioned append path stamps Home and Shard at ordinal zero",
              "None => FrameStream::Home,", "None => FrameStream::Control,"),
-            ("control-stream-sites", "the append path refuses new representations throughout the reader rollout",
-             "if coordinates.stream == FrameStream::Control", "if false"),
+            ("control-stream-sites", "Control records use only Control and carry no sections",
+             "if control != control_record || control && !entry.sections.is_empty() {", "if false {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_control_writer_laws(self):
+        for law, original, replacement in (
+            ("Control allocates its address from the granted top and its own ordinal (R87 HC1, HC2)",
+             "super::frame_coordinates(FrameStream::Control, top, ordinal, at)?;", "super::frame_coordinates(FrameStream::Home, top, 0, at)?;"),
+            ("Control never advances the Home stream (R87 HC1)",
+             "self.control_tail = Some((frame.version, frame.ordinal));", "self.streams.insert(ShardId::HOME, frame.version);"),
+            ("Control falls outside the versioned Home grant path (R87 HC1)",
+             "if matches!(&record, Record::Shard(record) if record.is_control_entry()) {", "if false {"),
+            ("A blocked Mark does not claim the Control slot (R87 HC2, CR6)",
+             "!matches!(request.entry, Control::Mark { .. }) || self.mark_admissible()", "self.mark_admissible()"),
+            ("Control composition returns a refusal only to that entry (R87 §2.10.7 m-k)",
+             "drop(request.reply.send(Err(error)));", "return;"),
+            ("Lease renewal allows two Control rounds and reseal (R87 §2.10.7 m-j)",
+             "let margin_versions = round_versions.max(1).saturating_mul(3);", "let margin_versions = round_versions;"),
+            ("Home checkpoints retain the durable Control fold (R87 HC2)",
+             ".with_home_controls(&placement)", ""),
+            ("An Unknown reseals the capability before a retry (R87 SL′)",
+             "let resealed = writer.reseal(None).await;", "let resealed = writer.append(from, Vec::new()).await;"),
+            ("A landed Control entry folds once at or below E (R87 SL′)",
+             "if frame.at <= recovered.end => recovered.appended", "if frame.at < recovered.end => recovered.appended"),
+            ("An unlanded Mark loses its composition before it is queued again (R87 SL′)",
+             "if matches!(frame.request.entry, Control::Mark { .. }) { state.marks.failed(); }", ""),
+            ("Versioned retries start with the suffix after E (R87 SL′)",
+             "frames.drain(..landed);", "frames.drain(..0);"),
+            ("A Lease excluded by E restarts from current lease demand (R87 SL′)",
+             "Err(error) if error.code == rtdb_log::errors::LOG_UNKNOWN => continue,",
+             "Err(error) if error.code == rtdb_log::errors::LOG_UNKNOWN => break Err(error),"),
+            ("The prepared-root checkpoint can keep the mixed-stream top (R87 HC2)",
+             ".max(mark.0)", ""),
+        ):
+            self.check_rejected_replacements("control-writer", law, original, (replacement,))
 
     def test_control_stream_preserves_version_indexed_readers(self):
         for law, original, replacement in (
@@ -13042,8 +13059,8 @@ class ShellTests(unittest.TestCase):
              'if coordinates.stream == FrameStream::Home {',
              'if coordinates.stream != FrameStream::Home {'),
             ('lost globals read back only from the Home stream',
-             'let read = self.log.stream_end(ShardId::HOME, after).await;',
-             'let read = self.log.stream_end(ShardId(FrameStream::CONTROL_ORDINAL), after).await;'),
+             'let read = self.log.stream_end_at(ShardId::HOME, after, end).await;',
+             'let read = self.log.stream_end_at(ShardId(FrameStream::CONTROL_ORDINAL), after, end).await;'),
             ('a stream round reports only the requested shard frontier',
              'Ok(StreamRound { head: state.streams.get(&shard).copied() })',
              'Ok(StreamRound { head: Some(state.sequencer.last()) })'),
@@ -14627,7 +14644,7 @@ class ShellTests(unittest.TestCase):
             (joined, "            at = next(at)?;\n        }\n        if at == first",
              "            at = next(at)?;\n            if edited.last().is_some_and(Option::is_some) { break; }\n        }\n        if at == first"),
             ("a reservation an earlier seat left on the head is decided before a new one is made (SHARD-v2 R12)",
-             "settle_deadlines(&seat.log).await?;", ""),
+             "                settle_deadlines(&seat.log).await?;", ""),
             ("a memory log settles the deadline edits of the frames it appends in the same append, in frame order (SHARD-v2 R12)",
              "let ended = self.deadlines.settle_all(&edits)?;", "let ended = Vec::new();"),
             ("a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12)",
@@ -17698,7 +17715,7 @@ class ShellTests(unittest.TestCase):
              ("let opening = next.mark_fold(*w, fold_lease_v, fold_lease_t, *home_epoch);\n                if false {",
               "let opening = next.mark_fold(*w, fold_lease_v, fold_lease_t, 0);\n                if opening.digest() != *fold {")),
             ("home composes a Mark's fold over the same step a replay folds (R79 §3.1, CR6)",
-             "Ok(next.mark_fold(w, lease_v, lease_t, home_epoch).digest())", ("Ok(self.mark_fold(w, lease_v, lease_t, home_epoch).digest())",)),
+             "next.mark_grants(w, last_grant);\n        let (lease_v, lease_t)", ("let (lease_v, lease_t)",)),
             ("a merge fences the giver it empties at its final version (R79 §3.1)",
              "self.merge_fence(*giver, at);", ("let _ = giver;",)),
             ("roster-changing records are trail leaves (R79 §3.1)",
@@ -17706,12 +17723,11 @@ class ShellTests(unittest.TestCase):
             ("a zombie home's Mark under an older home epoch is refused; a new epoch closes the open tenure at its lease (R79 §3.1, V9′, CR4)",
              "Some(open) if open.home_epoch > home_epoch => Err(", ("Some(open) if open.home_epoch > home_epoch + 1 => Err(",)),
             ("a Mark is composed only once every global of home's below it folded (R79 §3.1, CR6)",
-             "if !state.begun.is_empty() || !state.lost_globals.is_empty() {",
-             ("if false {", "if !state.begun.is_empty() {"),),
-            ("a tenure's Mark precedes its first grant to an owner other than home, and a resumed home's first grant (R79 §3.1)",
-             "fn tenure_due(&self, to_owner: bool) -> bool { !self.tenure_marked && (to_owner || self.resumed) }",
-             ("fn tenure_due(&self, to_owner: bool) -> bool { !self.tenure_marked && to_owner }",
-              "fn tenure_due(&self, to_owner: bool) -> bool { false && (to_owner || self.resumed) }")),
+             "fn mark_admissible(&self) -> bool { self.begun.is_empty() && self.lost_globals.is_empty() }",
+             ("fn mark_admissible(&self) -> bool { true }", "fn mark_admissible(&self) -> bool { self.begun.is_empty() }"),),
+            ("a Control Lease or Mark opens tenure before a placed grant (R87 §2.10.7 CR4)",
+             "home.ensure_lease().await?;\n        }\n        if to_owner || due",
+             ("}\n        if to_owner || due",)),
             ("home's grants wait for the tenure's Mark (R79 §3.1)",
              "self.open_tenure(true).await?;", ("",)),
         ):
@@ -17750,8 +17766,12 @@ class ShellTests(unittest.TestCase):
              "self.mark_fold.first_judge.is_none() && fold.placed_from != 0 && fold.w >= fold.placed_from",
              ("fold.placed_from != 0 && fold.w >= fold.placed_from",)),
             ("the ordered Mark append retains the first placed opening after durability (R79 §3.5)",
-             "let landed = landed?;\n                    self.retain_placement_mark().await?;",
-             ("let landed = landed?;",)),
+             "self.retain_placement_mark().await?;\n        Ok(landed)",
+             ("Ok(landed)",)),
+            ("first placement evidence searches Home and Control by their separate version orders (R87 V1-H)",
+             "Lsn(1), end, at, at, |stream| stream == FrameStream::Control, Some(fold.digest()),",
+             ("Lsn(1), end, at, at, |stream| stream == FrameStream::Home, Some(fold.digest()),",
+              "Lsn(1), end, at, at, |_| true, Some(fold.digest()),")),
             ("the child's birth CAS retains the predecessor certificate alongside the original birth (R79 §3.5)",
              "birth.parent_certificate = certificate;", ("birth.parent_certificate = &[];",)),
             ("a fork adopts the birth root together with its authenticated parent cut (R79 §6)",
@@ -17827,7 +17847,7 @@ class ShellTests(unittest.TestCase):
             ('home binds the epoch-free principal before asking for a Mark (R79 §3.6)',
              'let _turn = home.principal_marks.enter(principal)?;', ('',)),
             ('on-demand admission checks its target against the durable Mark under the append lock (R79 §3.6)',
-             'if cover.is_some_and(|target| state.marks.durable_w() >= target) {', ('if false {', 'if cover.is_some_and(|target| state.marks.durable_w() > target) {')),
+             'if cover.is_some_and(|target| self.marks.durable_w() >= target)', ('if false {', 'if cover.is_some_and(|target| self.marks.durable_w() > target)')),
             ('a remote Mark preserves its admitted principal digest (R79 §3.6)',
              'endpoint.mark(Version(q.through), principal)', ('endpoint.mark(Version(q.through), None)',)),
             ('a certified replica reads home’s head basis under a head certificate (R79 §3.5)',
@@ -17922,7 +17942,7 @@ class ShellTests(unittest.TestCase):
     def test_mark_time_floor_uses_the_line_and_survives_replay(self):
         for law, original, replacement in (
             ("a Mark carries the timed grant at its own cut (R87 §2.3 R96)",
-             "let time_floor = state.times.at(w).map(|time| time.0);", "let time_floor = Some(lease_t);"),
+             "let time_floor = self.times.at(w).map(|time| time.0);", "let time_floor = Some(lease_t);"),
             ("the optional time floor has an additive wire tag and round-trips (R87 §2.3 R96)",
              "fold, time_floor: mark.time_floor,", "fold, time_floor: None,"),
             ("the checkpoint keeps the floor only for its own Mark (R87 §2.3 R96)",
@@ -18037,8 +18057,8 @@ class ShellTests(unittest.TestCase):
              "if registrar.register(owner_segment(&segment, shard, epoch)).await.is_err() {",
              ("if Ok::<(), Anomaly>(drop((registrar, shard, epoch))).is_err() {",)),
             ("a roll in place registers its fresh segment after the head CAS and before the seat appends there, and a refused registration withdraws the seat (R79 §3.2, S2)",
-             "                            stand.mark_fenced();\n                            return Err(WriteError::Definite(Refusal::Fenced));\n                        }\n                        lock(registration)",
-             ("                            stand.mark_fenced();\n                        }\n                        lock(registration)",)),
+             "                    stand.mark_fenced();\n                    return Err(Refusal::Fenced.into());\n                }\n                lock(registration)",
+             ("                    stand.mark_fenced();\n                }\n                lock(registration)",)),
             ("every owner seat home can register with is an owner's seat (R79 §3.2, CR9)",
              ".with_owner(self.registering)", (".with_owner(false)",)),
             ("a port registers its segment under the batch's epoch before it appends the batch (R79 §3.2, CR9)",
@@ -18056,13 +18076,13 @@ class ShellTests(unittest.TestCase):
              "self.mark_fold.segments.range((shard, epoch, 0)..=(shard, epoch, at)).next_back()",
              ("self.mark_fold.segments.range((shard, 0, 0)..=(shard, epoch, at)).next_back()",)),
             ("home refuses a stale epoch, a zombie seat and position 0, and appends the OwnerSegment as its own control record, outside the registration wait (R79 §3.2, S2, S3)",
-             "if entry.base_lsn == 0 || !placement.accepts_segment(shard, entry.epoch, seat) {",
+             "if entry.base_lsn == 0 || !placement.accepts_segment(shard, entry.epoch, seat.as_deref()) {",
              ("if entry.base_lsn == 0 {",)),
             ("home refuses a stale epoch, a zombie seat and position 0, and appends the OwnerSegment as its own control record, outside the registration wait (R79 §3.2, S2, S3)",
-             "let bound = self.begin_record(record, rtdb_history::Entry::default(), false, false)?.commit().await?;",
-             ("let bound = self.begin_global(record)?.commit().await?;",)),
+             "ShardRecord::OwnerSegment {\n                    shard, epoch: entry.epoch, segment: entry.segment, genesis_digest: entry.genesis_digest, base_lsn: entry.base_lsn,",
+             ("return self.begin_global(record);",)),
             ("home answers a registration only once its fold indexed it (R79 §3.2, S2)",
-             "if !indexed {\n            return Err(refused(entry, seat));", ("if false {\n            return Err(refused(entry, seat));",)),
+             "let folded = prefix.fold_shard_control(&record, top.0)?;", ("let folded = prefix.clone();",)),
         ):
             self.check_rejected_replacements("owner-segments", law, original, mutants)
 
@@ -19301,15 +19321,14 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_roll_marks_unknown_fenced_and_equivocated_results_for_admission(self):
-        observed = ("Err(WriteError::Definite(Refusal::Fenced | Refusal::HeadMoved { .. } | "
-                    "Refusal::Equivocated { .. }) | WriteError::Unknown(_))")
-        self.check_rejected_replacements(
-            "seat-roll", "capability observations mark fenced and unknown outcomes on the stand",
-            observed, (observed.replace(" | WriteError::Unknown(_)", ""),
-                       observed.replace("Refusal::Fenced | ", ""),
-                       observed.replace(" | Refusal::HeadMoved { .. }", ""),
-                       observed.replace(" | Refusal::Equivocated { .. }", "")),
-        )
+        for original, mutants in (
+            ("Err(WriteError::Definite(Refusal::Fenced | Refusal::HeadMoved { .. } | Refusal::Equivocated { .. })",
+             ("Err(WriteError::Definite(Refusal::Fenced)", "Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Equivocated { .. })")),
+            ("Err(WriteError::Unknown(_)) => stand.unknown_seen.store(true, Ordering::Release),", ("Err(WriteError::Unknown(_)) => stand.mark_fenced(),",)),
+        ):
+            self.check_rejected_replacements(
+                "seat-roll", "capability observations separate an unknown append from authority loss (R87 SL′)", original, mutants,
+            )
 
     def test_roll_checks_the_fence_signal_after_draining(self):
         guard = "if stand.fence_seen() {\n            return Err(WriteError::Definite(Refusal::Fenced));"
@@ -23897,11 +23916,11 @@ class ShellTests(unittest.TestCase):
             ('a raise rides the renewal Mark, to the bound of the lease it carries (SHARD-v2 R60 §1 F1)',
              '*wanted = (*wanted).max(lease.through);', ('let _ = (wanted, lease);',)),
             ('a full Mark names every durable issued bound (SHARD-v2 R60 §1 F1)',
-             'listing.extend(self.meta.shard_placement().issued_bounds());', ('let _ = full;',)),
+             'prefix.shard_placement().issued_bounds().map(', ('std::iter::empty().map(',)),
             ("a cut is chosen from the durable bound home's metadata folded, never from the vector of last grants (SHARD-v2 R60 §1 F1)",
              'self.lock().meta.shard_placement().issued(shard).map(Version)', ('self.lock().meta.shard_placement().last_grant(shard).map(Version)',)),
-            ("every Mark names the issued bounds asked, each riding a renewal's lease (SHARD-v2 R60 §1 F1)",
-             'let issued = state.issued_listing(last_grant.is_full(), lease);', ('let issued = Vec::new();',)),
+            ("every renewal Lease carries the issued bounds asked (R87 §2.10.7, SHARD-v2 R60 §1 F1)",
+             'issued: self.issued_listing(false, Some(*lease)),', ('issued: Vec::new(),',)),
             ("the placement map folds a Mark's issued bounds by maximum and never lowers one (SHARD-v2 R60 §1 F1)",
              '*held = (*held).max(bound.version);', ('*held = bound.version;',)),
             ("a root checkpoint's placement snapshot carries every issued bound (SHARD-v2 R60 §1 F1)",

@@ -122,8 +122,7 @@ impl HomeLog for LosesNext {
 }
 
 /// Home's own writer is granted two versions and appends its first, whose answer is lost (it landed, or not); it reopens.
-/// Home settles its own end with a Mark before it reads it, and releases the version that never landed: no granted
-/// version stays outstanding, a frame that did land is read and not skipped, and the settling frame is a Mark.
+/// Home reads the settled prefix without emitting a settling record.
 async fn home_s_writer_reopens_after_a_lost_append(lands: bool) {
     let inner = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)));
     let armed = Arc::new(AtomicBool::new(false));
@@ -143,19 +142,31 @@ async fn home_s_writer_reopens_after_a_lost_append(lands: bool) {
 
     let reopened = OwnerPort::reopen(database.home.as_ref(), ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH, Version(0), vec![second]).await.unwrap();
     assert_eq!(reopened.landed.iter().any(|frame| frame.version == first), lands, "a frame that landed is read, one that did not never is");
-    let marker = reopened.landed.last().expect("the marker is above every granted version");
-    assert!(marker.version > second, "home's marker settled the end above every version home's writer was granted");
-    assert!(matches!(marker.record, Record::Shard(ShardRecord::Mark { .. })), "the settling frame is a Mark");
-    assert!(database.home.complete_through(ShardId::HOME, marker.version), "no version home's writer was granted stays outstanding");
-    assert_eq!(database.home.stream_head(ShardId::HOME), Some(marker.version));
+    assert_eq!(database.log.frames().len(), usize::from(lands));
+    assert_eq!(database.home.stream_head(ShardId::HOME), Some(if lands { first } else { Version(0) }));
 }
 
 #[tokio::test]
-async fn home_s_reopen_settles_its_own_end_with_a_mark_and_reads_the_frame_that_landed() {
+async fn home_s_reopen_reads_the_frame_that_landed_without_a_settling_record() {
     home_s_writer_reopens_after_a_lost_append(true).await;
 }
 
 #[tokio::test]
 async fn home_s_reopen_releases_the_versions_of_a_lost_append_that_never_landed() {
     home_s_writer_reopens_after_a_lost_append(false).await;
+}
+
+#[tokio::test]
+async fn home_defers_a_versioned_global_above_an_outstanding_home_frame() {
+    let database = Database::new();
+    let granted = database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap();
+    let lower = granted.grants[0].version;
+    let higher = database.home.begin_global(Record::Beacon).unwrap();
+    assert!(higher.version() > lower);
+    let mut commit = std::pin::pin!(higher.commit());
+    assert!(futures::poll!(&mut commit).is_pending());
+    submit_one(&database.home, ShardId::HOME, HOME_EPOCH.0, lower).await.unwrap();
+    let higher = commit.await.unwrap();
+    let versions: Vec<_> = database.log.frames().iter().map(|(lsn, frame)| frame.version(*lsn).unwrap()).collect();
+    assert_eq!(versions, vec![lower, higher.through]);
 }

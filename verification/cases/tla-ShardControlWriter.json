@@ -1,0 +1,62 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/ShardControlWriter.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-shard-control-writer-none",
+      "config": "verification/tla/ShardControlWriter.cfg"
+    },
+    {
+      "name": "tlc-shard-control-writer-overtake-home",
+      "config": "verification/tla/ShardControlWriterOvertakeHome.cfg",
+      "violation": "V1H"
+    },
+    {
+      "name": "tlc-shard-control-writer-mark-past-cr6",
+      "config": "verification/tla/ShardControlWriterMarkPastCR6.cfg",
+      "violation": "CR6"
+    },
+    {
+      "name": "tlc-shard-control-writer-control-before-prepare",
+      "config": "verification/tla/ShardControlWriterEarlyControl.cfg",
+      "violation": "HC1"
+    },
+    {
+      "name": "tlc-shard-control-writer-restamp-mark",
+      "config": "verification/tla/ShardControlWriterRestampMark.cfg",
+      "violation": "HC1"
+    },
+    {
+      "name": "tlc-shard-control-writer-reverse-control",
+      "config": "verification/tla/ShardControlWriterReverseControl.cfg",
+      "violation": "HC2"
+    },
+    {
+      "name": "tlc-shard-control-writer-control-is-home",
+      "config": "verification/tla/ShardControlWriterControlIsHome.cfg",
+      "violation": "V1H"
+    },
+    {
+      "name": "tlc-shard-control-writer-unknown-is-fenced",
+      "config": "verification/tla/ShardControlWriterUnknownIsFenced.cfg",
+      "violation": "SLPrime"
+    },
+    {
+      "name": "tlc-shard-control-writer-send-to-settle",
+      "config": "verification/tla/ShardControlWriterSendToSettle.cfg",
+      "violation": "SLPrime"
+    },
+    {
+      "name": "tlc-shard-control-writer-duplicate-landed",
+      "config": "verification/tla/ShardControlWriterDuplicateLanded.cfg",
+      "violation": "SLPrime"
+    },
+    {
+      "name": "tlc-shard-control-writer-blocked-mark-holds-slot",
+      "config": "verification/tla/ShardControlWriterBlockedMarkHoldsSlot.cfg",
+      "violation": "BlockedMarkAllowsLease"
+    }
+  ]
+}

@@ -40,15 +40,21 @@ Per-shard leased version blocks are rejected because they break strict serializa
 With shard A holding the block 100 to 199 and shard B holding 0 to 99, a transaction T1 commits on A at version 100 and is acknowledged, then T2 starts and commits on B at version 50, so T2 is ordered before T1.
 Only a clock-based commit wait could repair it, and no safety decision reads a clock.
 
-## Home's Control reader rollout (R87 step 0a)
+## Home's Control stream (R87 step 0)
 
-A durable first-split `Prepare` authorizes Control frames in home's log.
+The non-absent placement fold authorizes Control frames in home's log, starting with the first durable `Prepare`.
 The placement image carries this preparation through checkpoint and trim.
 Replay folds Control entries in append order and keeps their version and ordinal order independent of the Home stream.
 The sequencer resume bound covers both streams.
 Per-owner tails, deadline hints, and Home data witnesses select the versioned stream.
 The cut verifier accepts a signed Control Mark whose header version equals its fold's `w`, as well as a legacy Home Mark with the same commitment.
-Step 0a keeps the legacy writer active while the client verifier is repinned.
+The pinned verifier decodes Control before the writer emits it.
+Home serializes Lease, ScopedGrant, OwnerSegment and Mark in one Control slot without taking sequencer versions.
+The slot skips a Mark while a begun or lost global blocks its fold.
+A durable Lease supplies version, time, reservation and issued bounds independently of Marks.
+The first Lease or Mark of an epoch specifies the tenure's first grant.
+A lost append reseals the segment under the same writer epoch and recovers its final end without a settlement record.
+The appender retries only unlanded entries and recomposes unlanded Marks against the recovered prefix.
 
 ## One owner per cell (R57, pending)
 

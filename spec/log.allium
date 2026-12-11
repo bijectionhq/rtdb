@@ -198,6 +198,18 @@ rule RowDeadlineRootsFollowExactAppend {
         roots_published == (through >= reserved_last and exact_append)
 }
 
+rule UnknownAppendResealsInPlace {
+    -- R87 SL′ and Logkeeper API-v1 §5.3–§5.4: an unknown append and a loss of authority are separate observations.
+    -- The writer recovers a final end by resealing under the same RTDB epoch.
+    -- A seal which loses to a different authority deposes the writer.
+    -- No RTDB append is used to establish the recovered end.
+    when: UnknownAppendRecovered(seat, previous_epoch, recovered_end, first, last, landed, retried)
+    ensures:
+        seat.epoch == previous_epoch
+        landed == (recovered_end >= last)
+        retried implies recovered_end < first
+}
+
 rule SegmentFenceRejectsStaleEpoch {
     -- Handoff or higher epoch fences the previous segment; the stale seat transitions to fenced and never appends again.
     -- Hosted Handoff orders the decoded optional predecessor on its named database and only replies with the next epoch of the authenticated predecessor.

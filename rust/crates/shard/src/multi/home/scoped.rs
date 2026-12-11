@@ -17,13 +17,12 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_format::log_record::{Record, shard::{ScopedErase, Share, ShardId, ShardRecord}};
+use rtdb_format::log_record::shard::{ScopedErase, Share, ShardId};
 use rtdb_fold_persisted::history::ShardPlacement;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
-use rtdb_writer::sequencer::{GlobalGate, GrantRequest, Seat};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use crate::{ScopedAsk, multi::xacts::XactEnd};
-use super::{Home, PendingGlobal};
+use super::{Home, control::Control};
 
 /// The owners a scoped erase's grant holds besides those of its transaction's own cells (SHARD-v2 §5.1 K5): every owner of each
 /// of its family's registered places and of each of its anchors' cells, at `placement`.
@@ -90,26 +89,13 @@ mod tests {
 
 impl Home {
     /// Appends `ScopedGrant{v, participants, scope}` as a control record of home's own stream and waits until it is durable
-    /// (SHARD-v2 §5.1 K5), carrying the mark home raised, so its log's fold forgets the grants the mark passed. A control
-    /// record takes a version but no time, and gates no grant.
+    /// (SHARD-v2 §5.1 K5), carrying the masking mark home raised so its log's fold forgets passed grants.
     pub(super) async fn write_scoped_grant(
         self: &Arc<Self>, v: Version, coordinator: ShardId, participants: &BTreeSet<ShardId>, scope: &ScopedErase,
     ) -> Result<()> {
-        let pending = {
-            let mut guard = self.lock();
-            let state = &mut *guard;
-            let epoch = state.sequencer.home_epoch();
-            let seat = Seat { shard: ShardId::HOME, epoch: epoch.0 };
-            let ask = [GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];
-            let version = self.take(state, seat, GlobalGate::Owner, &ask, false, &[])?[0].version;
-            state.begun.insert(version);
-            let record = Record::Shard(ShardRecord::ScopedGrant {
-                v: v.0, coordinator, participants: participants.iter().copied().collect(), scope: scope.clone(),
-                marked: state.scoped_marked.0.min(v.0.saturating_sub(1)),
-            });
-            PendingGlobal::of(Arc::clone(self), version, record)
-        };
-        pending.commit().await.map(drop)
+        self.append_control(Control::ScopedGrant {
+            version: v, coordinator, participants: participants.iter().copied().collect(), scope: scope.clone(),
+        }).await.map(drop)
     }
 
     /// The scoped erases home owes the ledger through `through`, in version order, once every `ScopedGrant` at or below it is

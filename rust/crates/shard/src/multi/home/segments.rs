@@ -12,19 +12,15 @@
 //! rule at the record's version, so an `OwnerSegment` whose epoch a fence overtook before it landed indexes nothing, and
 //! home refuses it then too.
 //!
-//! **S3.** The registration is a control record of home's own stream: it takes its version as a Mark does
-//! ([`Home::begin_record`](super::Home), which no resumed home's V9′ registration wait holds), never through the ordered
-//! grant queue that waits for every shard to register. V9′'s zombie argument concerns grants to shards other than home, so
-//! a failover successor's `OwnerSegment` is never circular with home's registration wait.
+//! **S3.** Home registers segments through the Control slot independently of V9′ grant admission.
 
 use std::sync::Arc;
 
-use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_history::mark_fold::SegmentEntry;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::Bound;
-use super::Home;
+use super::{Home, control::Control};
 use crate::errors::SEGMENT_REFUSED;
 
 impl Home {
@@ -32,33 +28,11 @@ impl Home {
     /// home's `OwnerSegment` and answers once it is durable and indexed. Answers at once, appending nothing, where the
     /// entry stands already.
     pub async fn register_segment(self: &Arc<Self>, entry: SegmentEntry, seat: Option<&str>) -> Result<Option<Bound>> {
-        let shard = ShardId(entry.shard);
-        {
-            let state = self.lock();
-            let placement = state.meta.shard_placement();
-            if entry.base_lsn == 0 || !placement.accepts_segment(shard, entry.epoch, seat) {
-                return Err(refused(entry, seat));
-            }
-            if placement.newest_segment(entry.shard, entry.epoch) == Some(&entry) {
-                return Ok(None);
-            }
-        }
-        let record = Record::Shard(ShardRecord::OwnerSegment {
-            shard, epoch: entry.epoch, segment: entry.segment, genesis_digest: entry.genesis_digest, base_lsn: entry.base_lsn,
-        });
-        // S3: a control record of home's own stream, which gates no grant and waits on no shard's registration.
-        let bound = self.begin_record(record, rtdb_history::Entry::default(), false, false)?.commit().await?;
-        // A fence that landed between the check and the record overtook the registration: the fold indexed nothing.
-        let indexed = self.lock().meta.shard_placement().segment_holding(entry.shard, entry.epoch, entry.base_lsn)
-            .is_some_and(|held| *held == entry);
-        if !indexed {
-            return Err(refused(entry, seat));
-        }
-        Ok(Some(bound))
+        self.append_control(Control::OwnerSegment { entry, seat: seat.map(str::to_owned) }).await
     }
 }
 
-fn refused(entry: SegmentEntry, seat: Option<&str>) -> Anomaly {
+pub(super) fn refused(entry: SegmentEntry, seat: Option<&str>) -> Anomaly {
     Anomaly::from_code(SEGMENT_REFUSED, format!(
         "Home registers no segment of shard {} under epoch {} from seat {:?}: only the shard's current epoch and seat, above log position 0",
         entry.shard, entry.epoch, seat,

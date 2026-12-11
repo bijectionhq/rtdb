@@ -3637,3 +3637,18 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve spent plus headroom plus free through ordinary merge, restart between adoption and fold, and retirement. The giver's root contributes its block files whole at adoption while the existing receiver blocks are preserved. The listing of a giver in a parent and durable merge placement produce Busy until the fold. The shard-quota merge ordering is MOVED to the post-Adopted fold and the owned-mask bindings are MOVED to the shared composition helper. The bound-judge read-round binding is MOVED to include the folding decision.
 - maps-to: R87 §2.7.3–§2.7.4, R59, escrow-fold-merge-after-adopted, escrow-merge-completion, shard-quota, owned-mask, bound-judge.
 - mutation-controls: fold before adoption, spend after Place, publish giver blocks over home's, borrow through a pending giver, retire with an uncomposed merge.
+
+## R87 step 0b Control writer (HC1, HC2, V1-H, V7, CR4, CR6 and SL′)
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/{control,mark,issued,own,resume,scoped,segments}.rs`, `rust/crates/shard/src/multi/{home,xacts}.rs`, `rust/crates/shard/src/catalog_flush.rs`, `rust/crates/shard/src/owner/{home/log,runtime}.rs`, `rust/crates/log/src/seat.rs`, `rust/crates/writer/src/multi/seat.rs`, `rust/crates/tx/src/{replay,log_entry}.rs`, `rust/crates/fold-persisted/src/history/{shard_placement,unit_scope}.rs`.
+- obligation: Prove one Control slot composes and stamps without taking a version or advancing the Home stream, and that replay, flush, park, and resume preserve both independent orders and their maximum.
+  Mark composition must wait for CR6 without holding other callers behind it, and its header and authenticated fold must share the same top.
+  Prove the version ceiling precedes its Lease, no grant crosses undurable version, reservation, timestamp or issued bounds, and tenure opens at the promised first grant above the preceding lease.
+  Show that a lower outstanding Home frame cannot be overtaken and that the terminal of a framed grant settles its decision without requiring a second frame.
+  Show a scoped grant is durable before answering or exposing its holds, and an owner's segment registration is indexed before sending from it.
+  Prove that in-place reseal keeps its epoch on Unknown, reads exactly at the final end, and retries only the unlanded suffix, recomposing lost Marks and Leases.
+  Prove that a different head or equivocation still withdraws the authority and that no settling record is emitted.
+- maps-to: R87 §2.10.3–§2.10.9 and §11 step 0b, `spec/shard.allium` `ControlSlot`, `spec/log.allium` `UnknownAppendResealsInPlace`, `verification/tla/ShardControlWriter.tla`.
+- mutation-controls: Advance Home from Control, stamp out of order, bypass CR6, let a blocked Mark hold the slot, overtake a Home frame, append a settlement record, mistake Unknown for a fence, retry a landed batch, or reuse a lost Mark's fold after re-stamping.
+- shell classifications: MOVED — Home mark admission, age flush, lease renewal, issued bounds and owner segment durability bind to the Control slot. Home stream deferral, lost-copy and global read-back, reader epoch and root-chain bindings follow V1-H and SL′. R79 lineage binds the first placement certificate to the durable Control Mark and searches the two version orders independently. Seat fencing, lease checks and recovery distinguish Unknown from authority loss. LOST — none.

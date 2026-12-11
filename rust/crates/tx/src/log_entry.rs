@@ -68,10 +68,10 @@ impl RecordLog for SegmentLog {
     async fn encode_placed(
         &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>,
     ) -> Result<PreparedFrame> {
-        if coordinates.stream == FrameStream::Control
-            || matches!(entry.record, Record::Shard(ShardRecord::Lease { .. } | ShardRecord::Mark { tenure_from: Some(_), .. }))
-        {
-            return Err(Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, "The Control stream is read-only during the decoder rollout"));
+        let control = coordinates.stream == FrameStream::Control;
+        let control_record = matches!(&entry.record, Record::Shard(record) if record.is_control_entry());
+        if control != control_record || control && !entry.sections.is_empty() {
+            return Err(Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, "Control carries only placement-control records"));
         }
         coordinates.version(lsn)?;
         // A frame of an owner's own database is placed, as is a home frame following a Place.

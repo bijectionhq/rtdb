@@ -437,6 +437,18 @@ impl ShardPlacement {
             && self.scopes.snapshot_is_empty() && self.mark_fold.is_empty()
     }
 
+    /// Projects the durable Control fold into home's checkpoint while the appender holds the log.
+    /// Row-owned anchor and marker state comes from this writer's own fold.
+    pub fn with_home_controls(mut self, home: &Self) -> Self {
+        self.lease = home.lease;
+        self.mark_w = home.mark_w;
+        self.last_grants.clone_from(&home.last_grants);
+        self.issued.clone_from(&home.issued);
+        self.mark_fold.clone_from(&home.mark_fold);
+        self.scopes = self.scopes.with_home_grants(&home.scopes);
+        self
+    }
+
     /// The units' scopes this shard holds (SHARD-v2 §5.1): its anchors, its markers, where the database stands in registering
     /// and, at home, the scoped grants owed.
     pub fn unit_scopes(&self) -> &UnitScopes { &self.scopes }
@@ -811,6 +823,17 @@ impl ShardPlacement {
     ) -> Result<[u8; 32]> {
         let mut next = self.clone();
         next.mark_step(w, VersionLease { through_version: lease_v, through_micros: lease_t, through_reservation: lease_r }, last_grant, issued, home_epoch, at)?;
+        Ok(next.mark_fold(w, lease_v, lease_t, home_epoch).digest())
+    }
+
+    /// The digest for a Control Mark over this prefix, after any Lease in its append group.
+    pub fn compose_control_mark_fold(
+        &self, w: u64, last_grant: &LastGrant, home_epoch: u64, tenure_from: Option<u64>,
+    ) -> Result<[u8; 32]> {
+        let mut next = self.clone();
+        next.control_tenure(home_epoch, tenure_from)?;
+        next.mark_grants(w, last_grant);
+        let (lease_v, lease_t) = next.lease.map_or((0, 0), |lease| (lease.through_version, lease.through_micros));
         Ok(next.mark_fold(w, lease_v, lease_t, home_epoch).digest())
     }
 

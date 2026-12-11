@@ -30,12 +30,19 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "a group takes the log only with no group holding it and no begun record in flight": "if\\s*!state\\.appending\\s*\\&\\&\\s*state\\.begun\\.is_empty\\(\\)\\s*\\{\\s*state\\.appending\\s*=\\s*true;",
         "a group asks one-slot grants for each record": "let\\s*asks\\s*=\\s*vec!\\[GrantRequest::observed\\(floor,\\s*false\\);\\s*count\\];",
         "a group's slots are its versions at consecutive positions from the log's next": "break\\s*\\(grants\\.iter\\(\\)\\.map\\(\\|grant\\|\\s*grant\\.version\\)\\.collect::<Vec<_>>\\(\\),\\s*self\\.log\\.next\\(\\)\\),",
         "slots pair each version with the next consecutive position": "let\\s*slots:\\s*Vec<\\(Version,\\s*Lsn\\)>\\s*=\\s*versions\\.iter\\(\\)\\.enumerate\\(\\)\\.map\\(\\|\\(offset,\\s*version\\)\\|\\s*\\(\\*version,\\s*Lsn\\(first\\.0\\s*\\+\\s*offset\\s*as\\s*u64\\)\\)\\)\\.collect\\(\\);",
         "a failed build appends nothing and releases its versions": "Err\\(error\\)\\s*=>\\s*\\{\\s*//\\s*Nothing\\s*was\\s*appended:\\s*every\\s*version\\s*is\\s*a\\s*hole\\.\\s*self\\.release\\(ShardId::HOME,\\s*\\&versions\\);",
         "append_rooted refuses a RootPublish that does not cover the record right before it": "if\\s*publish\\.through\\.0\\.checked_add\\(1\\)\\s*!=\\s*Some\\(at\\)\\s*\\|\\|\\s*from\\.0\\s*>\\s*at\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "a group takes the log only with no group holding it and no begun record in flight": "if\\s+!state\\.appending\\s+\\&\\&\\s+state\\.begun\\.is_empty\\(\\)[\\s\\S]*?\\&\\&\\s+state\\.outstanding\\.get\\(\\&ShardId::HOME\\)\\.is_none_or\\(BTreeSet::is_empty\\)[\\s\\S]*?state\\.appending\\s+=\\s+true;"
       }
     },
     {

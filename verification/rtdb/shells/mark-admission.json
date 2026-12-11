@@ -5,15 +5,15 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "home binds the epoch-free principal before asking for a Mark (R79 \u00a73.6)": "let _turn = home\\.principal_marks\\.enter\\(principal\\)\\?;\\s*home\\.mark_through\\(target\\)\\.await"
+        "home binds the epoch-free principal before asking for a Mark (R79 §3.6)": "let _turn = home\\.principal_marks\\.enter\\(principal\\)\\?;\\s*home\\.mark_through\\(target\\)\\.await"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home/mark.rs"
+        "rust/crates/shard/src/multi/home/control.rs"
       ],
       "require": {
-        "on-demand admission checks its target against the durable Mark under the append lock (R79 \u00a73.6)": "fn begin_mark[^\\n]*[\\s\\S]*?if cover\\.is_some_and\\(\\|target\\| state\\.marks\\.durable_w\\(\\) >= target\\) \\{\\s*return Ok\\(None\\);"
+        "on-demand admission checks its target against the durable Mark under the append lock (R79 §3.6)": "if\\s+cover\\.is_some_and\\(\\|target\\|\\s+self\\.marks\\.durable_w\\(\\)\\s+>=\\s+target\\)[\\s\\S]*?state\\.compose_control\\(\\&prefix,\\s+\\&request\\.entry,\\s+top\\)\\?"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/shard-api/src/service.rs"
       ],
       "require": {
-        "a remote Mark preserves its admitted principal digest (R79 \u00a73.6)": "let principal = q\\.principal\\.as_deref\\(\\)\\.map\\(\\|digest\\| digest\\.try_into\\(\\).*?\\.transpose\\(\\)\\?;\\s*Ok\\(pb::MarkReply \\{ w: endpoint\\.mark\\(Version\\(q\\.through\\), principal\\)"
+        "a remote Mark preserves its admitted principal digest (R79 §3.6)": "let principal = q\\.principal\\.as_deref\\(\\)\\.map\\(\\|digest\\| digest\\.try_into\\(\\).*?\\.transpose\\(\\)\\?;\\s*Ok\\(pb::MarkReply \\{ w: endpoint\\.mark\\(Version\\(q\\.through\\), principal\\)"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a certified replica reads home\u2019s head basis under a head certificate (R79 \u00a73.5)": "ReplicaCut::Certified\\(basis\\) => \\{\\s*self\\.handle\\.require_follows\\(\\)\\?;\\s*if basis\\.database_id\\(\\) != self\\.database_id\\(\\) \\{[^}]+\\}\\s*TypedCut::Certified\\(min_cut\\)\\s*\\}[\\s\\S]*?TypedCut::Exact\\(_\\) \\| TypedCut::ExactApplied\\(_\\) => rtdb_history::certificate::ReadKind::Exact,\\s*_ => rtdb_history::certificate::ReadKind::Head,"
+        "a certified replica reads home’s head basis under a head certificate (R79 §3.5)": "ReplicaCut::Certified\\(basis\\) => \\{\\s*self\\.handle\\.require_follows\\(\\)\\?;\\s*if basis\\.database_id\\(\\) != self\\.database_id\\(\\) \\{[^}]+\\}\\s*TypedCut::Certified\\(min_cut\\)\\s*\\}[\\s\\S]*?TypedCut::Exact\\(_\\) \\| TypedCut::ExactApplied\\(_\\) => rtdb_history::certificate::ReadKind::Exact,\\s*_ => rtdb_history::certificate::ReadKind::Head,"
       }
     }
   ]

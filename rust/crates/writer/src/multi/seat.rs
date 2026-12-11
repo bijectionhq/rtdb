@@ -552,18 +552,29 @@ impl SeatLifecycle<'_> {
         }
         let seat = self.database.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
         self.database.check_quarantine(&seat.log).await?;
-        if !seat.writer.unfenced(seat.log.segments.as_ref()).await {
-            return Ok(Roll::Fenced);
-        }
         let segment = seat.segment();
-        let checkpoint = rtdb_fold_persisted::placed_roots::newest_checkpoint_in(self.database.store.as_ref(), self.database.options.database, segment.id).await?;
         let writer_epoch = self.database.seat.epoch.ok_or_else(rtdb_log::no_writer)?;
-        match seat.writer.roll(segment.id, checkpoint).await {
-            Ok(end) => {
+        let rolled = if seat.stand().unknown_seen() {
+            seat.writer.recover_append(&seat.log, segment.id, seat.epoch.0).await
+        } else {
+            if !seat.writer.unfenced(seat.log.segments.as_ref()).await {
+                return Ok(Roll::Fenced);
+            }
+            let checkpoint = rtdb_fold_persisted::placed_roots::newest_checkpoint_in(self.database.store.as_ref(), self.database.options.database, segment.id).await?;
+            match seat.writer.roll(segment.id, checkpoint).await {
+                Err(WriteError::Unknown(_)) if seat.stand().unknown_seen() => {
+                    seat.writer.recover_append(&seat.log, segment.id, seat.epoch.0).await
+                }
+                outcome => outcome.map(Some),
+            }
+        };
+        match rolled {
+            Ok(Some(end)) => {
                 let head = seat.log.head().await.map_err(rtdb_log::log_error)?;
                 self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &head, &segment, end).await?;
                 Ok(Roll::InPlace(end))
             }
+            Ok(None) => Ok(Roll::NotDue),
             Err(_) if !seat.writer.holds().await => Ok(Roll::Lost),
             // A fencer's seal won the head, or a call drained after the check was answered `Fenced` or `Unknown`: final,
             // the writer tears down rather than roll in place.

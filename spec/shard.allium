@@ -65,7 +65,7 @@ entity BatchGrant {
     }
 }
 
--- R60 RV2, RV3: one version lease home writes in its Mark, against the version ceiling on its database head's annex.
+-- R60 RV2, RV3 and R87 V7: one version lease home writes on Control against the version ceiling on its database head's annex.
 -- R60 P1 §4: a fork child composed from a database of shards caps its inherited files at its root of roots' version frontier, never home's log position, and its own line starts one above that cap, its unfiltered genesis placed there; a filtered child writes its rows anew and keeps no such cap.
 -- R60 §4, S7: the lifecycle Rewind of a database of shards served here runs in place at the exact version asked, under the pause, its writer keeping its epoch; its receipt names that version, the undone interval up to the Restored record's version, the cause and the marker's home LSN; a repeat with nothing written above the record answers the same receipt, and a version whose time a later batch shares is refused.
 -- Home raises the ceiling by compare-and-set, to the next multiple of 2^32, before a lease above it is durable; the raise is monotone and an ended head's ceiling is final.
@@ -92,7 +92,7 @@ entity LeaseUnderCeiling {
 -- A certificate may name a signed Control Mark or a legacy Home Mark at its fold's w.
 -- Home data witnesses, timed batch lookup, and per-owner tails select the versioned stream.
 -- A database that has never been prepared for a split keeps the existing one-stream bytes.
--- The decoder rollout emits the legacy frame format until step 0b.
+-- The writer emits Control records only on Control from step 0b onward.
 
 entity ControlPrefix {
     predecessor_placement_is_absent: Boolean
@@ -109,6 +109,34 @@ entity ControlPrefix {
         replayed_log_top >= last_home_version
         replayed_log_top >= last_control_version
         replayed_log_top == last_home_version or replayed_log_top == last_control_version
+    }
+}
+
+-- R87 §2.10.4–§2.10.9 step 0b: Home has one in-flight slot for Lease, Mark, ScopedGrant and OwnerSegment.
+-- The slot stamps entries with the current granted top and orders them by ordinal within that version.
+-- A Mark carries the durable Lease folded ahead of it and joins the group only when every begun or lost global below its top has settled.
+-- A failed composition refuses only its own entry.
+-- A ScopedGrant is durable before its coordinator or participants receive its grant or holds.
+-- A Lease covers the grant line, reservation sequence and requested issued bounds before any grant uses them.
+-- Renewal starts with a margin for two Control appends and reseal, estimated from observed rounds.
+-- V1-H: a versioned Home frame appends only after lower Home versions are durable or released.
+-- SL′: a lost Control group remains in flight while Home reseals and reads back at the recovered end.
+-- Unlanded Marks and Leases are recomposed, and unlanded ScopedGrant and OwnerSegment entries are stamped at the current grant top.
+entity ControlSlot {
+    ready_lease: Boolean
+    mark_blocked_by_global: Boolean
+    mark_composed: Boolean
+    lease_delayed_by_mark: Boolean
+    allocated_version: Boolean
+    advances_home: Boolean
+
+    invariant ControlDoesNotAdvanceHome {
+        not allocated_version and not advances_home
+    }
+
+    invariant BlockedMarkYieldsControl {
+        mark_blocked_by_global implies not mark_composed
+        ready_lease implies not lease_delayed_by_mark
     }
 }
 

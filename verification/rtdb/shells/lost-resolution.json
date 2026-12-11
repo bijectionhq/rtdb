@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "a reopen refuses a writer whose epochs are not current, and fences a shard other than home before it reads the stream's end": "async\\s+fn\\s+reopen\\(&self,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64,\\s*home_epoch:\\s*WriterEpoch,\\s*after:\\s*Version,\\s*owed:\\s*Vec<Version>\\)\\s*->\\s*Result<Reopened>\\s*\\{\\s*\\{\\s*let\\s+state\\s*=\\s*self\\.lock\\(\\);\\s*if\\s*!Self::current\\(&state,\\s*&state\\.meta,\\s*shard,\\s*epoch,\\s*home_epoch\\)\\s*\\{\\s*return\\s+Err\\(stale\\([^;]*\\)\\);\\s*\\}\\s*\\}\\s*let\\s+epoch\\s*=\\s*if\\s+shard\\s*==\\s*ShardId::HOME\\s*\\{[^{}]*?\\bepoch\\s*\\}\\s*else\\s*\\{[^{}]*?home\\.fence\\(shard,\\s*None\\)\\.await\\?\\s*\\};\\s*let\\s+landed\\s*=\\s*self\\.log\\.stream_end\\(shard,\\s*after\\)\\.await\\?;"
+        "a reopen refuses a writer whose epochs are not current, and fences a shard other than home before it reads the stream's end": "async\\s+fn\\s+reopen\\(\\&self,[\\s\\S]*?if\\s+!Self::current\\(\\&state,\\s+\\&state\\.meta,\\s+shard,\\s+epoch,\\s+home_epoch\\)\\s+\\{\\s+return\\s+Err\\(stale\\([\\s\\S]*?let\\s+epoch\\s+=\\s+home\\.fence\\(shard,\\s+None\\)\\.await\\?;\\s+\\(epoch,\\s+self\\.log\\.stream_end\\(shard,\\s+after\\)\\.await\\?\\)"
       }
     },
     {
@@ -22,10 +22,18 @@
     },
     {
       "paths": [
+        "rust/crates/shard/src/multi/tests/lost_global.rs"
+      ],
+      "require": {
+        "Home reopen emits no settle record (R87 SL′)": "assert_eq!\\(database\\.log\\.frames\\(\\)\\.len\\(\\),\\s+usize::from\\(lands\\)\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "home's reopen settles its own end before reading it, and no granted home version stays outstanding": "let\\s+epoch\\s*=\\s*if\\s+shard\\s*==\\s*ShardId::HOME\\s*\\{(?:\\s*//[^\\n]*)*\\s*let\\s+home\\s*=\\s*self\\.this\\.upgrade\\(\\)[^;]*;\\s*let\\s+marker\\s*=\\s*home\\.settle_log_end\\(\\)\\.await\\?;\\s*let\\s+unlanded:\\s*Vec<Version>\\s*=\\s*self\\.lock\\(\\)\\.outstanding\\.get\\(&ShardId::HOME\\)\\s*\\.map\\(\\|outstanding\\|\\s*outstanding\\.range\\(\\.\\.=marker\\.through\\)\\.copied\\(\\)\\.collect\\(\\)\\)\\.unwrap_or_default\\(\\);\\s*home\\.release\\(ShardId::HOME,\\s*&unlanded\\);\\s*epoch\\s*\\}\\s*else\\s*\\{[\\s\\S]*?\\};\\s*let\\s+landed\\s*=\\s*self\\.log\\.stream_end\\(shard,\\s*after\\)\\.await\\?;"
+        "Home reopen awaits the settled end and reads it without a marker (R87 SL′)": "if\\s+!state\\.appending\\s+\\{\\s+break\\s+state\\.sequencer\\.last\\(\\);\\s+\\}[\\s\\S]*?let\\s+recovered\\s+=\\s+self\\.log\\.settled_end\\(\\)\\.await\\?;[\\s\\S]*?let\\s+landed\\s+=\\s+self\\.log\\.stream_end_at\\(shard,\\s+after,\\s+recovered\\)\\.await\\?;[\\s\\S]*?outstanding\\.range\\(\\.\\.=through\\)[\\s\\S]*?home\\.release\\(ShardId::HOME,\\s+\\&unlanded\\);"
       }
     },
     {
@@ -33,8 +41,7 @@
         "rust/crates/shard/src/multi/tests/lost_global.rs"
       ],
       "require": {
-        "home's reopen regressions: a landed frame is read after the marker, and an unlanded one's versions are released": "async\\s+fn\\s+home_s_reopen_settles_its_own_end_with_a_mark_and_reads_the_frame_that_landed\\(\\)\\s*\\{\\s*home_s_writer_reopens_after_a_lost_append\\(true\\)\\.await;\\s*\\}[\\s\\S]*?async\\s+fn\\s+home_s_reopen_releases_the_versions_of_a_lost_append_that_never_landed\\(\\)\\s*\\{\\s*home_s_writer_reopens_after_a_lost_append\\(false\\)\\.await;\\s*\\}",
-        "home's reopen regressions: the marker settles the end above every granted version and none stays outstanding": "assert!\\(marker\\.version\\s*>\\s*second,[^;]*;\\s*assert!\\(matches!\\(marker\\.record,\\s*Record::Shard\\(ShardRecord::Mark\\s*\\{\\s*\\.\\.\\s*\\}\\)\\),[^;]*;\\s*assert!\\(database\\.home\\.complete_through\\(ShardId::HOME,\\s*marker\\.version\\),"
+        "a landed frame is returned by Home reopen (R87 SL′)": "assert_eq!\\(reopened\\.landed\\.iter\\(\\)\\.any\\(\\|frame\\|\\s+frame\\.version\\s+==\\s+first\\),\\s+lands,[\\s\\S]*?home_s_writer_reopens_after_a_lost_append\\(true\\)\\.await;[\\s\\S]*?home_s_writer_reopens_after_a_lost_append\\(false\\)\\.await;"
       }
     }
   ]

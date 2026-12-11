@@ -32,8 +32,15 @@
       ],
       "require": {
         "home answers a round only under the shard's current epoch and home's": "async\\s+fn\\s+stream_round\\(&self,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64,\\s*home_epoch:\\s*WriterEpoch\\)\\s*->\\s*Result<StreamRound>\\s*\\{\\s*let\\s+state\\s*=\\s*self\\.lock\\(\\);\\s*if\\s*!Self::current\\(&state,\\s*&state\\.meta,\\s*shard,\\s*epoch,\\s*home_epoch\\)\\s*\\{\\s*return\\s+Err\\(stale\\(",
-        "current is home's epoch and the placement map's epoch of the shard": "fn\\s+current\\(state:\\s*&HomeState,\\s*meta:\\s*&DbHead,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64,\\s*home_epoch:\\s*WriterEpoch\\)\\s*->\\s*bool\\s*\\{\\s*let\\s+home\\s*=\\s*state\\.sequencer\\.home_epoch\\(\\);\\s*home_epoch\\s*==\\s*home\\s*&&\\s*if\\s+shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*epoch\\s*==\\s*home\\.0\\s*\\}\\s*else\\s*\\{\\s*meta\\.shard_placement\\(\\)\\.epoch\\(shard\\)\\s*==\\s*Some\\(epoch\\)\\s*\\}",
-        "a reopen returns the epoch of the fence it committed": "home\\.fence\\(shard,\\s*None\\)\\.await\\?\\s*\\};\\s*let\\s+landed\\s*=\\s*self\\.log\\.stream_end\\(shard,\\s*after\\)\\.await\\?;[\\s\\S]*?Ok\\(Reopened\\s*\\{\\s*epoch,\\s*landed\\s*\\}\\)"
+        "current is home's epoch and the placement map's epoch of the shard": "fn\\s+current\\(state:\\s*&HomeState,\\s*meta:\\s*&DbHead,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64,\\s*home_epoch:\\s*WriterEpoch\\)\\s*->\\s*bool\\s*\\{\\s*let\\s+home\\s*=\\s*state\\.sequencer\\.home_epoch\\(\\);\\s*home_epoch\\s*==\\s*home\\s*&&\\s*if\\s+shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*epoch\\s*==\\s*home\\.0\\s*\\}\\s*else\\s*\\{\\s*meta\\.shard_placement\\(\\)\\.epoch\\(shard\\)\\s*==\\s*Some\\(epoch\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "a reopen returns the epoch of the fence it committed": "let\\s+epoch\\s+=\\s+home\\.fence\\(shard,\\s+None\\)\\.await\\?;[\\s\\S]*?\\(epoch,\\s+self\\.log\\.stream_end\\(shard,\\s+after\\)\\.await\\?\\)[\\s\\S]*?Ok\\(Reopened\\s+\\{\\s+epoch,\\s+landed\\s+\\}\\)"
       }
     }
   ]

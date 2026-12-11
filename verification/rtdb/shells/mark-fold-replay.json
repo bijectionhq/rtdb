@@ -6,7 +6,6 @@
       ],
       "require": {
         "every replay of home's log recomputes a Mark's fold and refuses a digest it does not compute (R79 §3.1, CR6)": "next\\.mark_step\\(\\*w,\\s+lease,\\s+last_grant,\\s+issued,\\s+\\*home_epoch,\\s+at\\)\\?;[\\s\\S]*?let\\s+opening\\s+=\\s+next\\.mark_fold\\(\\*w,\\s+fold_lease_v,\\s+fold_lease_t,\\s+\\*home_epoch\\);\\s*if\\s+opening\\.digest\\(\\)\\s+!=\\s+\\*fold\\s+\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::FOLD_MISMATCH,",
-        "home composes a Mark's fold over the same step a replay folds (R79 §3.1, CR6)": "pub\\s+fn\\s+compose_mark_fold\\([\\s\\S]*?next\\.mark_step\\([\\s\\S]*?Ok\\(next\\.mark_fold\\(w,\\s+lease_v,\\s+lease_t,\\s+home_epoch\\)\\.digest\\(\\)\\)",
         "a merge fences the giver it empties at its final version (R79 §3.1)": "if\\s+emptied\\s+\\{\\s*self\\.merge_fence\\(\\*giver,\\s+at\\);\\s*\\}",
         "roster-changing records are trail leaves (R79 §3.1)": "next\\.push_trail\\(rtdb_history::mark_fold::TrailKind::Place,\\s+at\\);[\\s\\S]*?next\\.push_trail\\(rtdb_history::mark_fold::TrailKind::Stream,\\s+at\\);[\\s\\S]*?next\\.push_trail\\(rtdb_history::mark_fold::TrailKind::ShardLossDeclared,\\s+at\\);[\\s\\S]*?next\\.push_trail\\(rtdb_history::mark_fold::TrailKind::ShardSuccession,\\s+at\\);"
       }
@@ -22,12 +21,18 @@
     },
     {
       "paths": [
+        "rust/crates/shard/src/multi/home/control.rs"
+      ],
+      "require": {
+        "a Mark is composed only once every global of home's below it folded (R79 §3.1, CR6)": "fn\\s+mark_admissible\\(\\&self\\)\\s+\\->\\s+bool\\s+\\{\\s+self\\.begun\\.is_empty\\(\\)\\s+\\&\\&\\s+self\\.lost_globals\\.is_empty\\(\\)\\s+\\}[\\s\\S]*?if\\s+matches!\\(request\\.entry,\\s+Control::Mark\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\&\\&\\s+!state\\.mark_admissible\\(\\)\\s+\\{\\s+state\\.controls\\.push_front\\(request\\);\\s+continue;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/multi/home/mark.rs"
       ],
       "require": {
-        "a Mark is composed only once every global of home's below it folded (R79 §3.1, CR6)": "if\\s+!state\\.begun\\.is_empty\\(\\)\\s+\\|\\|\\s+!state\\.lost_globals\\.is_empty\\(\\)\\s+\\{\\s*return\\s+Err\\(Anomaly::from_code\\(rtdb_writer::errors::MARK_IN_FLIGHT,",
-        "every Mark carries its home epoch and the fold home composed (R79 §3.1)": "compose_mark_fold\\(w\\.0,\\s+lease_v,\\s+lease_t,\\s+lease_r,\\s+\\&last_grant,\\s+\\&issued,\\s+epoch\\.0,\\s+version\\.0\\)[\\s\\S]*?ShardRecord::Mark\\s+\\{\\s+w:\\s+w\\.0,\\s+lease_v,\\s+lease_t,\\s+lease_r,\\s+last_grant,\\s+issued,\\s+home_epoch:\\s+epoch\\.0,\\s+fold,\\s+time_floor,\\s*tenure_from:\\s*None,\\s*\\}",
-        "a tenure's Mark precedes its first grant to an owner other than home, and a resumed home's first grant (R79 §3.1)": "fn\\s+tenure_due\\(\\&self,\\s+to_owner:\\s+bool\\)\\s+\\->\\s+bool\\s+\\{\\s+!self\\.tenure_marked\\s+\\&\\&\\s+\\(to_owner\\s+\\|\\|\\s+self\\.resumed\\)\\s+\\}"
+        "every Mark carries its home epoch and the fold home composed (R79 §3.1)": "let\\s+epoch\\s+=\\s+self\\.sequencer\\.home_epoch\\(\\)\\.0;[\\s\\S]*?let\\s+fold\\s+=\\s+prefix\\.shard_placement\\(\\)\\.compose_control_mark_fold\\(w\\.0,\\s+\\&last_grant,\\s+epoch,\\s+tenure_from\\)\\?;[\\s\\S]*?home_epoch:\\s+epoch,\\s+fold,\\s+time_floor,\\s+tenure_from,"
       }
     },
     {
@@ -36,6 +41,22 @@
       ],
       "require": {
         "home's grants wait for the tenure's Mark (R79 §3.1)": "pub\\(crate\\)\\s+async\\s+fn\\s+grant_for\\(\\&self,\\s+ask:\\s+GrantAsk,\\s+own:\\s+bool\\)\\s+\\->\\s+Result<Option<Granted>>\\s+\\{[\\s\\S]*?self\\.open_tenure\\(ask\\.shard\\s+!=\\s+ShardId::HOME\\)\\.await\\?;[\\s\\S]*?pub\\(crate\\)\\s+async\\s+fn\\s+grant_xact_for\\([\\s\\S]*?self\\.open_tenure\\(true\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "home composes a Mark's fold over the same step a replay folds (R79 §3.1, CR6)": "pub\\s+fn\\s+compose_control_mark_fold\\([\\s\\S]*?next\\.control_tenure\\(home_epoch,\\s+tenure_from\\)\\?;[\\s\\S]*?next\\.mark_grants\\(w,\\s+last_grant\\);[\\s\\S]*?Ok\\(next\\.mark_fold\\(w,\\s+lease_v,\\s+lease_t,\\s+home_epoch\\)\\.digest\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/mark.rs"
+      ],
+      "require": {
+        "a Control Lease or Mark opens tenure before a placed grant (R87 §2.10.7 CR4)": "pub\\(super\\) async fn open_tenure\\(&self, to_owner: bool\\) -> Result<\\(\\)> \\{[\\s\\S]*?state\\.control_tenure_from\\(&state\\.meta\\)\\.is_some\\(\\)[\\s\\S]*?if due \\{[\\s\\S]*?home\\.ensure_lease\\(\\)\\.await\\?;"
       }
     }
   ]
