@@ -9,8 +9,9 @@ use rtdb_log::{checked_head, fenced_end, log_anomaly, restorable_floor::Restorab
 use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::history::Restore;
 use rtdb_unit_store::receipt_seals;
+use rtdb_history::frame_header::RestoredRecordOpening;
 use rtdb_history::lineage::{KeptFork, restore::{ExactRestoreCut, RestoreCutProof, RestoreScopeChange, RestoredCutSeal}};
-use rtdb_log::sealed_frame::SealedBirth;
+use rtdb_log::sealed_frame::{SealedBirth, SealedRestore};
 use rtdb_log::writer_seal::WriterSeal;
 use serde::{Deserialize, Serialize};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
@@ -292,7 +293,6 @@ impl Forks<'_> {
                 saved = self.database.fork_history().recorded_restore(retry).await?;
             }
             let recorded = saved.as_ref().ok_or_else(invalid_restore)?;
-            if working.value.recorded().0 != recorded.restore.at { return Err(invalid_restore()); }
             self.expose_restore(log, &working, recorded).await?;
             return Ok((working, saved));
         }
@@ -658,13 +658,14 @@ impl Forks<'_> {
 
     async fn expose_restore(&self, log: &DatabaseLog, head: &Versioned<Head>, recorded: &RecordedRestore) -> Result<()> {
         let scope = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
+        let last_restore = SealedRestore::decode(&recorded.sealed_restore).map_err(|_| invalid_restore())?;
+        require_parked_marker(head.value.recorded(), &last_restore.opening)?;
         rtdb_unit_store::held_answers::HeldAnswers::new(std::sync::Arc::clone(&self.database.store), self.database.options.database)
             .retire_before(recorded.restore.at).await?;
         let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
         rtdb_fold_persisted::placed_roots::publication::put_cold_if_missing(self.database.store.as_ref(), log.database(), scope.successor_epoch, &image).await?;
         if let Some(registers) = &log.scoped_heads {
             let evidence = RecordedCut::parked(scope.cut_time_micros, recorded.marker.frame_digest);
-            let last_restore = rtdb_log::sealed_frame::SealedRestore::decode(&recorded.sealed_restore).map_err(|_| invalid_restore())?;
             registers.expose_restore(&log.db, scope.retry_digest, head.version, evidence, &last_restore, &recorded.encode()?)
                 .await.map_err(log_anomaly)?;
         }
@@ -762,6 +763,30 @@ fn head_moved() -> Anomaly {
 
 fn invalid_restore() -> Anomaly {
     Anomaly::from_code(crate::errors::RESTORE_EVIDENCE, "The restore's head, record or receipt disagrees with its scope")
+}
+
+fn require_parked_marker(parked: Lsn, opening: &RestoredRecordOpening) -> Result<()> {
+    if parked != opening.fields.marker_position {
+        return Err(invalid_restore());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn a_parked_restore_retry_matches_the_signed_marker_lsn_on_an_offset_stream() {
+    use rtdb_history::frame_header::RestoredControlFields;
+    use rtdb_value::coord::Version;
+
+    let opening = RestoredRecordOpening {
+        fields: RestoredControlFields {
+            marker_position: Lsn(8), marker_version: Version(48), cap_position: Version(42),
+            cap_time_micros: Some(20), previous_marker: None, restore_time_micros: None,
+        },
+        salt: [0; 32],
+    };
+    require_parked_marker(Lsn(8), &opening).unwrap();
+    assert_eq!(require_parked_marker(Lsn(48), &opening).unwrap_err().code, crate::errors::RESTORE_EVIDENCE);
 }
 
 fn restore_seal(frame_digest: [u8; 32], witness: WriterSeal) -> Result<RestoredCutSeal> {

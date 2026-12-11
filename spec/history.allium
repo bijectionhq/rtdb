@@ -403,6 +403,7 @@ rule RecordInPlaceRestore {
     -- At the inherited floor's time a later surviving version wins over the inherited cut.
     -- A scoped cold restore marker is the first frame after the root it restores in the home log.
     -- Replay checks adjacency in log positions and records the marker and surviving cut in database versions.
+    -- Exposing or retrying a parked restore requires the parked head to record the marker's signed LSN.
     -- Forks and restores retain versions through their selected cut, ordered by system time then version.
     -- The lineage birth records each shared prefix by version, including at a declared-loss succession.
     -- The fork's folded ancestry ends at its selected cut even when it references a later checkpoint.

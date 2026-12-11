@@ -76,6 +76,7 @@ The index outlives the floor so the first retired incarnation in retained histor
 A restore by time selects the last surviving version at or before the requested time, including versions that share the inherited floor's timestamp.
 For a scoped rewind to an Exact cut, the restore proof carries the signed batch and a position-bound frame opening.
 Cold rewind replay checks that the marker immediately follows the restored root on the home log, using their LSNs.
+Initial receipt exposure and retries bind the parked head to the marker's signed LSN.
 The marker and surviving cut still order the undone interval by database version, including on an offset stream.
 Replay and the cell wire verifier authenticate the opening, derive the cut version from the signed frame coordinates and check its hiding digest.
 An Exact restorable floor carries the frame opening under the original batch seal.
