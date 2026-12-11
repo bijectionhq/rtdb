@@ -156,14 +156,14 @@ impl<'a> RangeErasures<'a> {
 
     /// The receiving version and whether a surviving image must follow the erase notification.
     pub fn boundaries_of(&self, iid: Iid) -> impl Iterator<Item = (u64, bool)> + '_ {
-        use rtdb_fold_core::erasure::BoundaryKind;
+        use rtdb_fold_core::erasure::LedgerTarget;
 
         self.masks.boundaries(self.table).and_then(|boundaries| boundaries.get(&iid)).into_iter().flatten()
             .filter_map(|boundary| {
                 let at = self.order.erase_on_history(boundary.issuer, boundary.version.0)?;
                 let on_shared_line = boundary.issuer == self.order.head().basis.database_id()
                     || self.order.shared_ancestor_through(boundary.issuer).is_some_and(|through| boundary.version.0 <= through);
-                Some((at.0, boundary.kind == BoundaryKind::Exact || !on_shared_line))
+                Some((at.0, matches!(&boundary.target, LedgerTarget::Exact(_)) || !on_shared_line))
             })
     }
 

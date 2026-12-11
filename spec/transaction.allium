@@ -182,6 +182,10 @@ rule CommitTransaction {
 -- A receiver of the cell obtains an earlier owner's settled contributions only through the carry handoff.
 -- An ordered family erase resolution uses the exact versions it ends to perform the same transfer.
 -- Inherited mask evidence includes a selected source version ended by a whole-row or exact-version erase.
+-- A predicate proof compares an issuer's erase to its basis using the receiving history's reflected version.
+-- A pending ancestor erase without a local position invalidates a proof that may have read the affected rows.
+-- A deadline arm at the time of a whole-row ancestor erase uses the common line or the local reflection to order the tie.
+-- An ancestor's exact mask names only versions on the common history of its issuer and receiver.
 -- An inherited expiry carry uses the original ancestor erase time and the owner of the source cell at reflection.
 -- Embedded reflection selects the visible predecessor the ancestor mask ended and tests its deadline at the original ancestor erase time.
 -- An elapsed predecessor transfers only to expiry-folded projections.

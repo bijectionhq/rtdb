@@ -1303,8 +1303,20 @@ pub async fn folded_row_deadlines(
         }
         let id = head.deadline_row_ids(&row)?;
         if cut.basis == head.cut().basis && census.time() == cut.system_time && !census.visible_row(id) { continue; }
-        let masked = masks.table(&row.table).and_then(|erased| erased.mark(id.1));
-        slots.retain(|role, _| !masked.is_some_and(|erase| armed_at.get(&(row.clone(), role.clone())).is_some_and(|at| (erase.time, erase.version) >= at.coordinate())));
+        let ledger = masks.boundaries(&row.table).and_then(|rows| rows.get(&id.1));
+        slots.retain(|role, _| {
+            let Some(at) = armed_at.get(&(row.clone(), role.clone())) else { return true; };
+            let (time, version) = at.coordinate();
+            let source = rtdb_fold_core::erasure::EraseMark { time, version, ordinal: 0 };
+            let erased = match ledger {
+                Some(boundaries) => boundaries.iter().any(|boundary| {
+                    head.meta.ledger_erase_slot(boundary, source) == Some(rtdb_fold_core::erasure::Slot::Erased)
+                }),
+                None => masks.table(&row.table).and_then(|erased| erased.mark(id.1))
+                    .is_some_and(|erase| erase.covers(time, version, 0)),
+            };
+            !erased
+        });
         if !slots.is_empty() { rows.insert(row, slots); }
     }
     Ok(rows)

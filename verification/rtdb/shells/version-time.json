@@ -237,6 +237,31 @@
         "the model's V11 refuses a time that falls with its version and no other": "if\\s+high_time\\s*<\\s*low_time\\s*\\{",
         "the model's time lookup answers the last version at or below the time": "timed\\[\\.\\.timed\\.partition_point\\(\\|&\\(_,\\s*at\\)\\|\\s*at\\s*<=\\s*time\\)\\]\\.last\\(\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+      ],
+      "require": {
+        "an exact ledger mask matches only a source version on the issuer's common history": "(?s)let shares_source = boundary\\.issuer == self\\.head\\(\\)\\.basis\\.database_id\\(\\).*?shared_ancestor_through\\(boundary\\.issuer\\)\\.is_some_and\\(\\|through\\| source\\.version <= through\\);.*?\\(shares_source && versions\\.contains\\(&source\\)\\)\\.then_some\\(Slot::Tombstone\\)",
+        "the receiving version orders a tied whole erase after a divergent source arm": "(?s)source\\.time < boundary\\.time \\|\\| \\(source\\.time == boundary\\.time\\s*&& self\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\.is_none_or\\(\\|at\\| source\\.version < at\\.0\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "a typed proof checks an erase after its basis on the receiving line even before reflection": "(?s)fn ledger_erase_after\\(.*?meta\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\.is_none_or\\(\\|at\\| at > since\\).*?if inherited_erase_since\\(view, &table, predicate, since\\) \\{\\s*return Ok\\(Err\\(ChangeError::Unavailable\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
+      "require": {
+        "only a positioned whole ledger mask cancels a covered deadline arm": "(?s)let source = rtdb_fold_core::erasure::EraseMark \\{ time, version, ordinal: 0 \\};.*?head\\.meta\\.ledger_erase_slot\\(boundary, source\\) == Some\\(rtdb_fold_core::erasure::Slot::Erased\\)"
+      }
     }
   ]
 }

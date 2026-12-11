@@ -544,6 +544,30 @@ impl DbHead {
         self.index.erasure.reflected_erase_at(issuer, position)
     }
 
+    /// The replacement this ledger entry names for a source version on the receiving history.
+    pub fn ledger_erase_slot(
+        &self, boundary: &rtdb_fold_core::erasure::LedgerBoundary, source: rtdb_fold_core::erasure::EraseMark,
+    ) -> Option<rtdb_fold_core::erasure::Slot> {
+        use rtdb_fold_core::erasure::{EraseMark, LedgerTarget, Slot};
+
+        let shares_source = boundary.issuer == self.head().basis.database_id()
+            || self.shared_ancestor_through(boundary.issuer).is_some_and(|through| source.version <= through);
+        match &boundary.target {
+            LedgerTarget::Exact(versions) =>
+                (shares_source && versions.contains(&source)).then_some(Slot::Tombstone),
+            LedgerTarget::Whole { ordinal } => {
+                let covered = if shares_source {
+                    let through = EraseMark { time: boundary.time, version: boundary.version.0, ordinal: *ordinal };
+                    through.covers(source.time, source.version, source.ordinal)
+                } else {
+                    source.time < boundary.time || (source.time == boundary.time
+                        && self.erase_on_history(boundary.issuer, boundary.version.0).is_none_or(|at| source.version < at.0))
+                };
+                covered.then_some(Slot::Erased)
+            }
+        }
+    }
+
     /// The common version prefix with the named ancestor, bounded by every intervening fork.
     pub fn shared_ancestor_through(&self, issuer: [u8; 16]) -> Option<u64> {
         self.ancestors().iter().scan(u64::MAX, |through, ancestor| {
@@ -1006,6 +1030,30 @@ mod tests {
             .chain(stale.snapshots()?.section(census).cloned()).collect())?;
         assert_eq!(DbHead::restore(&spliced, &crate::catalog::roots::host_inventory()).unwrap_err().code.name, "rtdb.census/register-mismatch");
         Ok(())
+    }
+
+    #[test]
+    fn tied_ancestor_masks_distinguish_source_versions_and_receiving_deadline_arms() {
+        use rtdb_fold_core::erasure::{EraseMark, LedgerBoundary, LedgerTarget, Slot};
+        use std::{collections::BTreeSet, sync::Arc};
+
+        let (issuer, child) = ([1; 16], [2; 16]);
+        let head = DbHead::genesis(child).with_ancestors(issuer, 4, &DbHead::genesis(issuer))
+            .record_lineage_masks(Version(6), &[(issuer, 9)]);
+        let time = Timestamp(100);
+        let source = |version| EraseMark { time, version, ordinal: 0 };
+        let exact = LedgerBoundary {
+            issuer, version: Version(9), time,
+            target: LedgerTarget::Exact(Arc::new(BTreeSet::from([source(4), source(5)]))),
+        };
+        assert_eq!(head.ledger_erase_slot(&exact, source(4)), Some(Slot::Tombstone));
+        assert_eq!(head.ledger_erase_slot(&exact, source(5)), None);
+
+        let whole = LedgerBoundary { target: LedgerTarget::Whole { ordinal: 0 }, ..exact };
+        assert_eq!(head.ledger_erase_slot(&whole, source(4)), Some(Slot::Erased));
+        assert_eq!(head.ledger_erase_slot(&whole, source(5)), Some(Slot::Erased));
+        assert_eq!(head.ledger_erase_slot(&whole, source(6)), None);
+        assert_eq!(head.ledger_erase_slot(&whole, source(7)), None);
     }
 
     #[test]

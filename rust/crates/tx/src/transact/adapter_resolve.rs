@@ -937,11 +937,6 @@ fn witness_part_at(
     let visibility = meta.visibility(&table);
     let access = scope.for_table(visibility.is_some());
     let label = visibility.map(|visibility| visibility.column.as_str());
-    let snapshot = view.head.snapshot();
-    let erasures = snapshot.lineage_erasures();
-    if erasures.inherited_t_e(&table).is_some_and(|erased| erased > at.system_time) {
-        return stale(conflict);
-    }
     let row_scope = witness.footprint().row_scope();
     let selected = if let Some((places, _)) = row_scope {
         Some(Predicate { places: places.clone(), families: BTreeSet::new(), ..predicate.clone() })
@@ -958,6 +953,9 @@ fn witness_part_at(
     };
     let admitted_places = selected.as_ref().unwrap_or(&predicate);
     let data_empty = selected.as_ref().is_some_and(|selection| selection.places.is_empty());
+    if !data_empty && inherited_erase_since(view, &table, admitted_places, at.basis.version()) {
+        return stale(conflict);
+    }
     let mut keys = if data_empty { BTreeSet::new() } else { changed_rows(view, &predicate.table, admitted_places, Version(since))? };
     keys.retain(|key| owned_row(key));
     let histories = points(view, &table, keys)?;
@@ -1131,18 +1129,50 @@ fn witness_part_at(
     Ok(Some(WitnessPart { commits, router, epoch, expiry, summary_slices, conflict: None }))
 }
 
+fn ledger_erase_after(
+    meta: &rtdb_fold_persisted::history::DbHead, boundary: &rtdb_fold_core::erasure::LedgerBoundary, since: Version,
+) -> bool {
+    meta.erase_on_history(boundary.issuer, boundary.version.0).is_none_or(|at| at > since)
+}
+
+/// A ledger erase can take effect without an entry in the local row change index.
+fn inherited_erase_since(view: &View<'_>, table: &TableRef, selection: &Predicate, since: Version) -> bool {
+    let snapshot = view.head.snapshot();
+    let Some(rows) = snapshot.lineage_erasures().boundaries(table) else { return false; };
+    let meta = view.meta();
+    let class = snapshot.placement(table);
+    let places = (class.placed_by_key_place() && !selection.places.is_empty() && selection.families.is_empty())
+        .then(|| selection.places.iter().map(|place| {
+            crate::typed::placer::place_in(snapshot.lineage_keys(), class, place)
+        }).collect::<BTreeSet<_>>());
+    rows.iter().any(|(iid, boundaries)| {
+        places.as_ref().is_none_or(|places| places.contains(&rtdb_value::cell::Cell::At(iid.cell()).place()))
+            && boundaries.iter().any(|boundary| {
+                boundary.issuer != meta.head().basis.database_id()
+                    && ledger_erase_after(meta, boundary, since)
+            })
+    })
+}
+
 fn history_erased_since<'a>(
     view: &View<'_>, table: &TableRef, keys: impl Iterator<Item = &'a [u8]>, since: Cut,
 ) -> Result<bool> {
-    let Some(masks) = view.head.snapshot().lineage_erasures().table(table) else { return Ok(false); };
-    let since = (since.system_time, since.basis.position());
+    let erasures = view.head.snapshot().lineage_erasures();
+    let boundaries = erasures.boundaries(table);
+    let masks = erasures.table(table);
+    let meta = view.meta();
+    let since = since.basis.version();
     for key in keys {
         let iid = view.reads.entity_iid(table, &entity_id(key))?;
-        if masks.mark(iid).is_some_and(|mark| (mark.time, mark.version) > since)
-            || masks.exact().any(|(erased, _, time)| erased == iid && time > since)
-        {
-            return Ok(true);
-        }
+        let erased_since = match boundaries.and_then(|rows| rows.get(&iid)) {
+            Some(boundaries) => boundaries.iter().any(|boundary| ledger_erase_after(meta, boundary, since)),
+            // Locally staged marks are already on this history and have no ledger entry yet.
+            None => masks.is_some_and(|masks| {
+                masks.mark(iid).is_some_and(|mark| mark.version > since.0)
+                    || masks.exact().any(|(erased, _, (_, at))| erased == iid && at > since.0)
+            }),
+        };
+        if erased_since { return Ok(true); }
     }
     Ok(false)
 }
@@ -1158,11 +1188,9 @@ fn membership_commits(
     let generation = view.meta().table(table).map_or(0, |current| current.generation);
     let registry = cells::definitions();
     let definition_id = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&name)))?;
-    let erasures = view.head.snapshot().lineage_erasures();
     let sections: BTreeSet<_> = rtdb_typed::index_projection::section_keys(&defined.def, generation).map(|(_, _, key)| key).collect();
     if memberships.iter().any(|membership| !sections.contains(&membership.section))
         || view.reads.point(&registry, definition_id)?.iter().any(|event| event_after(event, at))
-        || erasures.inherited_t_e(table).is_some_and(|erased| erased > at.system_time)
     {
         return Ok(None);
     }
@@ -1170,6 +1198,9 @@ fn membership_commits(
         table: name.clone(), places: memberships.iter().map(|membership| membership.place.clone()).collect(), families: BTreeSet::new(),
         valid: rtdb_typed::filter::ValidSelect::All, filter: None,
     };
+    if inherited_erase_since(view, table, &predicate, at.basis.version()) {
+        return Ok(None);
+    }
     let mut keys = changed_rows(view, &name, &predicate, at.basis.version())?;
     keys.retain(|key| rtdb_value::place::split_key(key).is_some_and(|(place, _)| {
         owns.is_none_or(|owns| owns(table, place, Some(key)))
@@ -1692,34 +1723,70 @@ fn place_changes_after(
         Err(error) => return Ok(Err(error)),
     };
     let basis = Cut { basis: Basis::new(head.basis.database_id(), since.0), system_time: after };
-    let boundary = (after, basis.basis.position());
     let latest = Version(head.basis.position());
     let table = def.table.table_ref();
+    if inherited_erase_since(view, &table, predicate, since) {
+        return Ok(Err(ChangeError::Unavailable));
+    }
     let erasures = view.head.snapshot().lineage_erasures();
     let generation = view.meta().table(&table).map_or(0, |definition| definition.generation);
+    let erased = erasures.table(&table);
+    let boundaries = erasures.boundaries(&table);
+    let meta = view.meta();
     let mut changes = TableChanges::default();
     for (key, events) in points(view, &table, changed_rows(view, &def.table, predicate, changed_after)?)? {
         let id = &key;
         // An erase after the basis changes only the rows it hides: their versions stay in the images, so the guard
         // conflicts at their own places and nowhere else in the table. A version an erase by unit named at or before the
         // basis reads as the tombstone it is from then on.
-        let erased = erasures.table(&table);
-        let exactly = |event: &StoredEvent| erased.and_then(|erased| erased.tombstoned_at(event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()));
+        let mask = |event: &StoredEvent| {
+            let header = event.header();
+            let source = EraseMark {
+                time: event.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal(),
+            };
+            let mut slot = None;
+            let mut later = None;
+            if let Some(boundaries) = boundaries.and_then(|rows| rows.get(&event.iid)) {
+                for boundary in boundaries {
+                    let Some(replacement) = meta.ledger_erase_slot(boundary, source) else { continue; };
+                    match meta.erase_on_history(boundary.issuer, boundary.version.0) {
+                        Some(at) if at <= since => {
+                            if slot != Some(Slot::Erased) { slot = Some(replacement); }
+                        }
+                        at => later = later.into_iter().chain([at.unwrap_or(latest)]).min(),
+                    }
+                }
+            } else if let Some(erased) = erased {
+                // In-flight, unledgered masks were authored on this decision's own version line.
+                if let Some(mark) = erased.mark(event.iid).filter(|mark| mark.covers(source.time, source.version, source.ordinal)) {
+                    if mark.version <= since.0 { slot = Some(Slot::Erased); }
+                    else { later = Some(Version(mark.version)); }
+                }
+                if let Some((_, at)) = erased.tombstoned_at(event.iid, source.time, source.version, source.ordinal) {
+                    if at <= since.0 && slot != Some(Slot::Erased) { slot = Some(Slot::Tombstone); }
+                    else if at > since.0 { later = later.into_iter().chain([Version(at)]).min(); }
+                }
+            }
+            (slot, later)
+        };
+        let mut erased_since = None;
         let owned: Vec<StoredEvent> = events.iter().filter_map(|event| match &event.operation {
             StoredOperation::Erase => Some(event.clone()),
             StoredOperation::Put(stored) if generation > 0
                 && cells::written_position(stored).is_none_or(|position| position < generation) => None,
-            _ if erased.and_then(|erased| erased.mark(event.iid))
-                .is_some_and(|mark| (mark.time, mark.version) <= boundary && mark.covers(event.system_from, event.header().version().transaction_version().0, event.header().ordinal())) => None,
-            _ if exactly(event).is_some_and(|at| at <= boundary) => Some(tombstone(event)),
-            _ => Some(event.clone()),
+            _ => {
+                let (slot, later) = mask(event);
+                erased_since = erased_since.into_iter().chain(later).min();
+                match slot {
+                    Some(Slot::Erased) => None,
+                    Some(Slot::Tombstone) => Some(tombstone(event)),
+                    None => Some(event.clone()),
+                }
+            }
         }).collect();
         let events: Vec<&StoredEvent> = owned.iter().collect();
-        let erased_since = erased.and_then(|erased| events.first().and_then(|event| erased.mark(event.iid)))
-            .is_some_and(|mark| (mark.time, mark.version) > boundary)
-            || events.iter().any(|event| exactly(event).is_some_and(|at| at > boundary));
         let later: Vec<&StoredEvent> = events.iter().copied().filter(|event| event_after(event, basis)).collect();
-        if later.is_empty() && !erased_since { continue; }
+        if later.is_empty() && erased_since.is_none() { continue; }
         let at = |event: &StoredEvent| {
             let position = event_version(event).or_else(|| match &event.operation {
                 StoredOperation::Put(stored) => cells::written_position(stored),
@@ -1727,7 +1794,7 @@ fn place_changes_after(
             });
             position.map_or(latest, Version)
         };
-        let first = if erased_since { latest } else { later.iter().map(|event| at(event)).min().unwrap_or(latest) };
+        let first = later.iter().map(|event| at(event)).chain(erased_since).min().expect("a later write or erase");
         for event in &later {
             if let StoredOperation::Put(stored) = &event.operation {
                 changes.images.push((at(event), cells::row(defined, id, event.valid_time, stored)?));
@@ -2508,6 +2575,22 @@ mod tests {
     use super::*;
 
     fn table() -> TableName { TableName::new("app", "accounts").unwrap() }
+
+    #[test]
+    fn typed_erase_guard_uses_the_receiving_reflection_for_an_issuer_beyond_the_fork() {
+        use rtdb_fold_core::erasure::{LedgerBoundary, LedgerTarget};
+        use rtdb_fold_persisted::history::DbHead;
+
+        let (issuer, child) = ([1; 16], [2; 16]);
+        let boundary = LedgerBoundary {
+            issuer, version: Version(7), time: Timestamp(100), target: LedgerTarget::Whole { ordinal: 1 },
+        };
+        let open = DbHead::genesis(child).with_ancestors(issuer, 4, &DbHead::genesis(issuer));
+        assert!(ledger_erase_after(&open, &boundary, Version(8)));
+        let reflected = open.record_lineage_masks(Version(9), &[(issuer, 7)]);
+        assert!(ledger_erase_after(&reflected, &boundary, Version(8)));
+        assert!(!ledger_erase_after(&reflected, &boundary, Version(9)));
+    }
 
     #[test]
     fn a_membership_owner_can_invalidate_a_witness_without_a_data_write() {

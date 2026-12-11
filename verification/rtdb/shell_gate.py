@@ -6608,6 +6608,23 @@ class ShellTests(unittest.TestCase):
             "    Ok(owed.into_values().collect())\n}",
             ("    let _ = rebuild_partitions;\n    Ok(owed.into_values().collect())\n}",))
 
+    def test_predicates_and_deadline_arms_use_the_issuer_and_receiving_versions(self):
+        for law, original, mutants in (
+            ("an exact ledger mask matches only a source version on the issuer's common history",
+             "shares_source && versions.contains(&source)", ("versions.contains(&source)",)),
+            ("the receiving version orders a tied whole erase after a divergent source arm",
+             "source.version < at.0", ("source.version <= at.0", "source.version < boundary.version.0")),
+            ("a typed proof checks an erase after its basis on the receiving line even before reflection",
+             "meta.erase_on_history(boundary.issuer, boundary.version.0).is_none_or(|at| at > since)",
+             ("boundary.version > since", "meta.erase_on_history(boundary.issuer, boundary.version.0).is_some_and(|at| at > since)")),
+            ("a typed proof checks an erase after its basis on the receiving line even before reflection",
+             "if inherited_erase_since(view, &table, predicate, since) {", ("if false {",)),
+            ("only a positioned whole ledger mask cancels a covered deadline arm",
+             "head.meta.ledger_erase_slot(boundary, source) == Some(rtdb_fold_core::erasure::Slot::Erased)",
+             ("head.meta.ledger_erase_slot(boundary, source).is_some()", "boundary.time >= time")),
+        ):
+            self.check_rejected_replacements("version-time", law, original, mutants)
+
     def test_inherited_erase_reflection_preserves_both_version_lines(self):
         self.check_rejected_replacements(
             "fold-subfolds", "fork carries shared state and starts database local subfolds fresh",
