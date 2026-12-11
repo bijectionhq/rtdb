@@ -393,7 +393,12 @@ async fn a_held_typed_feed_delivers_a_retired_owners_touch_at_its_original_posit
 /// A count of the 48 places, held at the head: the cut's position, and the sealed handle and recipe the redemption echoes.
 /// The count must be recorded (its places are explicit) and the hold divides its record across the owners the read pinned.
 async fn hold_count(driver: &PlacedDatabase, shape: Shape) -> (u64, rtdb_typed::recorded_answer::AnswerObservation) {
-    let (read, _) = driver.adapter_read(vec![query(shape)], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false).await.unwrap();
+    hold_count_at(driver, shape, None).await
+}
+
+/// [`hold_count`] at the cut `at` names, the head where it names none.
+async fn hold_count_at(driver: &PlacedDatabase, shape: Shape, at: Option<u64>) -> (u64, rtdb_typed::recorded_answer::AnswerObservation) {
+    let (read, _) = driver.adapter_read(vec![query(shape)], at, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false).await.unwrap();
     assert_eq!(read.answers[0].answer, Answer::Count(u64::from(ROWS)), "the count spans both owners");
     let recorded = read.recorded_answers[0].as_ref().expect("a placed count over explicit places is recorded");
     let observation = read.hold_answer(&driver.read_tokens(), recorded).await.unwrap();
@@ -481,4 +486,42 @@ async fn a_selective_erase_of_a_contributor_s_unit_invalidates_the_held_count() 
 
     let refused = contributors(&driver, position, &observation, 0).await.expect_err("the erased contributors are no longer redeemable");
     assert!(refused.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)), "{refused:?}");
+}
+
+/// ix-placeset: a certified follower, which runs no writer and so no shard runtime, replays a placed Count page and redeems its
+/// contributors over every pinned owner (GUESSED: that the follower's exact read at the writer's cut is admitted once home's Mark
+/// is durable and the replica applied it, retried here until the follower is complete; that the follower's tokens open the keys its
+/// own hold seals under). Its shard reads come from the heads it folded, reaching home through its port (`ShardReads::following`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_certified_follower_replays_a_placed_count_page_over_every_pinned_owner() {
+    let (writer, cell, _, _) = seeded().await;
+    let writer_driver = PlacedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
+    let (position, _) = hold_count(&writer_driver, Shape::CompleteCount).await;
+    let reads = writer.shard_reads().await.unwrap().expect("the writer runs the shards");
+    reads.mark(rtdb_value::coord::Version(position)).await.unwrap();
+    let home = reads.readers[&ShardId::HOME].port();
+    let id = Uuid::from_u128(0x504c_4143_4544_0002);
+    let handle = DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await.unwrap().with_home_port(home);
+    assert!(handle.shard_reads().await.unwrap().is_none(), "the follower has no writer, so no shard runtime of its own");
+    let follower = PlacedDatabase::new(handle, Arc::clone(&cell.memory));
+
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    let observation = loop {
+        let attempt = follower.adapter_read(vec![query(Shape::CompleteCount)], Some(position), NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false).await;
+        match attempt {
+            Ok((read, _)) => {
+                assert_eq!(read.answers[0].answer, Answer::Count(u64::from(ROWS)), "the follower's count spans both owners");
+                let recorded = read.recorded_answers[0].as_ref().expect("a placed count over explicit places is recorded at a follower too");
+                break read.hold_answer(&follower.read_tokens(), recorded).await.unwrap();
+            }
+            Err(error) if tokio::time::Instant::now() < deadline => {
+                let _ = error;
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            Err(error) => panic!("the follower replays the placed count once it is complete through the cut: {error:?}"),
+        }
+    };
+    let page = contributors(&follower, position, &observation, 0).await.unwrap();
+    assert_eq!(named(&page), every_row(), "the follower redeems each contributor once, whichever owner held it");
+    assert!(page.next_offset.is_none());
 }

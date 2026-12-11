@@ -315,6 +315,27 @@ async fn a_cut_over_a_remote_owner_holds_its_seated_trim_until_it_drops() {
     assert_eq!(seated.held(), 0, "once the cut is released the trim proceeds");
 }
 
+/// ix-placeset (GUESSED: that `seated()` places `SHARD` at epoch 1, as `remote_reads` assumes): a certified follower with no writer
+/// builds its shard reads from the heads it folded ([`ShardReads::following`]); a cut over its owner opens through home's port, is
+/// admitted under the committed mask the follower's read admission took, and holds the owner's retention as a lease at home.
+#[tokio::test]
+async fn a_follower_s_shard_reads_pin_a_cut_over_the_owner_it_folded_and_lease_it_at_home() {
+    let mut seated = seated().await;
+    seated.write(0, 6).await;
+    let root = seated.root();
+    let applied = seated.writer.applied_through();
+    let committed = Arc::new(rtdb_fold_core::erasure::LineageErasures::default());
+    let reads = ShardReads::following(
+        [(SHARD, seated.writer.head().clone(), applied)], seated.loopback.database.home.placement(), HOME_EPOCH,
+        Arc::clone(&seated.port) as Arc<dyn ShardPort>, Arc::clone(&committed),
+    ).unwrap();
+    assert!(reads.readers[&SHARD].is_remote(), "a follower pins nothing in memory");
+    let cut = reads.pin_cut(&std::collections::BTreeSet::from([SHARD]), root.frontier).await.unwrap();
+    assert!(Arc::ptr_eq(cut.family(), &committed), "every owner is admitted under the mask the follower's read took");
+    assert_eq!(seated.loopback.database.home.read_floor(SHARD), Some(root.frontier), "its retention is a lease at home");
+    cut.require_held().unwrap();
+}
+
 /// A lease whose holder died expires: home answers no floor, the seated trim proceeds, and a renewal is refused CutRetired.
 #[tokio::test]
 async fn a_lease_whose_holder_died_expires_and_the_seated_trim_proceeds() {

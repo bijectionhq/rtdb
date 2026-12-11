@@ -685,6 +685,32 @@ pub fn birth_cell_of(locator: &rtdb_tx::typed::placer::Locator, head: &HeadState
 pub type BirthCellOf = Arc<dyn Fn(&rtdb_history::row_deadline::RowAddress) -> rtdb_value::cell::Cell + Send + Sync>;
 
 impl ShardReads {
+    /// The read side of a certified follower, which runs no shard runtime and so has no writer's readers (SHARD-v2 ix-placeset):
+    /// each owner the follower folded is a remote reader ([`ShardProgress::remote`]) publishing the head the follower read it at, complete
+    /// through the version of its stream the follower reached, and reaching home through `port`. Everything a pinned cut
+    /// asks of a live owner (its completeness beyond what the follower folded, the line's time, the lease that holds its retention
+    /// at home) is asked of home, so [`ShardReads::pin_cut_for_membership`] and the placed reads that open through it run at a
+    /// follower exactly as at a writer. `home_epoch` is the writer epoch the follower follows; an owner's own epoch is the one home's
+    /// placement map names. `committed` is the family mask the follower's read admission took, which every owner is admitted under
+    /// ([`FamilyClosure::committed`]). The follower writes nothing: it holds no seal, so a certificate asked of it is refused Busy.
+    pub fn following(
+        parts: impl IntoIterator<Item = (ShardId, HeadState, Version)>, placement: ShardPlacement, home_epoch: WriterEpoch,
+        port: Arc<dyn ShardPort>, committed: Arc<LineageErasures>,
+    ) -> Result<Self> {
+        let mut readers = BTreeMap::new();
+        for (shard, head, streamed) in parts {
+            let epoch = if shard == ShardId::HOME { home_epoch.0 } else {
+                placement.epoch(shard).ok_or_else(|| not_running(shard))?
+            };
+            let progress = ShardProgress::remote(streamed, epoch);
+            progress.publish(&head, streamed);
+            readers.insert(shard, ShardReader::new(shard, home_epoch, Arc::clone(&port), progress));
+        }
+        Ok(Self { readers, placement, born: BTreeMap::new(), sealer: None, family: super::FamilyClosure::committed(committed) })
+    }
+}
+
+impl ShardReads {
     /// The holders of the slots stored at `row_key` of `table`, resolved from this placement map at its head
     /// (`owner_at(cell, head)`): the shard a due armed under `home` reaches when it fires, whichever shard armed it. A
     /// shard whose stream lives in home's log holds its slots in `home`; one with its own database holds them there. The

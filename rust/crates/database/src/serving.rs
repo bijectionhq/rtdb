@@ -695,7 +695,7 @@ impl PlacedDatabase {
                             || !head.row_iids(&query.predicate.table.table_ref()).class().is_home()
                     });
                     let shard_reads = if needs_shards {
-                        self.handle.shard_reads().await?
+                        self.handle.shard_reads_under(admission).await?
                     } else { None };
                     let rows = read_typed_at(
                         &head, &storage, &queries, cut, register, scope, shard_reads.as_ref().map(|reads| (reads, admission)), true, Some(&self.tokens), work,

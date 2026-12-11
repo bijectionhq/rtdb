@@ -34,6 +34,9 @@ use uuid::Uuid;
 /// Passive: where a shard writer and the shard runtime's reads read their database's lineage erasures.
 pub struct FamilyClosure {
     read: Option<FamilyRead>,
+    /// The committed mask a follower's read was admitted under, which it has no ledger reader to read afresh
+    /// ([`FamilyClosure::committed`]).
+    committed: Option<Arc<LineageErasures>>,
 }
 
 struct FamilyRead {
@@ -47,12 +50,18 @@ impl FamilyClosure {
     /// The closure of `database`'s fork family, read through `reader` over `store`, whose erase ledgers cost at most
     /// `limit` bytes.
     pub fn over(reader: Arc<ErasureReader>, store: Arc<UnitStore>, database: Uuid, limit: u64) -> Arc<Self> {
-        Arc::new(Self { read: Some(FamilyRead { reader, store, database, limit }) })
+        Arc::new(Self { read: Some(FamilyRead { reader, store, database, limit }), committed: None })
     }
 
     /// A database with no family: it reads no ledger and holds no closure. A shard writer built without a database
     /// around it (a model, a test) holds this one.
-    pub fn alone() -> Arc<Self> { Arc::new(Self { read: None }) }
+    pub fn alone() -> Arc<Self> { Arc::new(Self { read: None, committed: None }) }
+
+    /// The closure a certified follower's reads of its owners are admitted under (SHARD-v2 R52, ix-placeset): the committed mask
+    /// its own read admission took ([`rtdb_fold_core::erasure::LineageErasures`] read at the family's publication boundary), taken
+    /// as is. A follower runs no writer and holds no ledger reader, so [`FamilyClosure::admit`] answers this mask; it writes
+    /// nothing, so it never holds or fences.
+    pub fn committed(masks: Arc<LineageErasures>) -> Arc<Self> { Arc::new(Self { read: None, committed: Some(masks) }) }
 
     /// The chain's erasures as the database last read them: what home's refresh left.
     pub fn current(&self) -> Arc<LineageErasures> {
@@ -81,7 +90,9 @@ impl FamilyClosure {
     /// the mask applies to each owner's state directly ([`admit_owner`]). `ancestors` is as [`Self::hold`] takes it. A
     /// closure with no family admits none.
     pub async fn admit(&self, ancestors: Vec<Uuid>) -> Result<Arc<LineageErasures>> {
-        let Some(read) = &self.read else { return Ok(LineageErasures::none()) };
+        let Some(read) = &self.read else {
+            return Ok(self.committed.clone().unwrap_or_else(LineageErasures::none));
+        };
         read.refresh(ancestors).await
     }
 

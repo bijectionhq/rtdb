@@ -22,7 +22,7 @@
         "rust/crates/shard/src/family.rs"
       ],
       "require": {
-        "the committed family mask reads every ledger of the chain afresh through its masking mark (SHARD-v2 R52)": "pub async fn admit\\(&self, ancestors: Vec<Uuid>\\) -> Result<Arc<LineageErasures>> \\{\\s*let Some\\(read\\) = &self\\.read else \\{ return Ok\\(LineageErasures::none\\(\\)\\) \\};\\s*read\\.refresh\\(ancestors\\)\\.await\\s*\\}",
+        "the committed family mask reads every ledger of the chain afresh through its masking mark (SHARD-v2 R52)": "pub async fn admit\\(&self, ancestors: Vec<Uuid>\\) -> Result<Arc<LineageErasures>> \\{\\s*let Some\\(read\\) = &self\\.read else \\{\\s*return Ok\\(self\\.committed\\.clone\\(\\)\\.unwrap_or_else\\(LineageErasures::none\\)\\);\\s*\\};\\s*read\\.refresh\\(ancestors\\)\\.await\\s*\\}",
         "an owner's admitted state is the committed mask whole, joined with the owner's own folded masks (SHARD-v2 R52)": "let mut masks = \\(\\*\\*committed\\)\\.clone\\(\\);\\s*masks\\.extend\\(own\\);\\s*head\\.with_lineage_erasures\\(Arc::new\\(masks\\)\\)"
       },
       "forbid": {
