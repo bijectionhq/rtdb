@@ -25,6 +25,7 @@ pub mod data_paths {
     pub const SERVICE: &str = "rtdb.data.v1.Data";
     pub const READ: &str = "/rtdb.data.v1.Data/Read";
     pub const READ_INDEX: &str = "/rtdb.data.v1.Data/ReadIndex";
+    pub const PLACE: &str = "/rtdb.data.v1.Data/Place";
     pub const READ_FENCES: &str = "/rtdb.data.v1.Data/ReadFences";
     pub const LIST_FENCE_ENROLLMENTS: &str = "/rtdb.data.v1.Data/ListFenceEnrollments";
     pub const SWAP_FENCE_LINEAGE: &str = "/rtdb.data.v1.Data/SwapFenceLineage";
@@ -189,6 +190,7 @@ where
     }
 
     unary!(read_index, data_paths::READ_INDEX, data::ReadIndexRequest, data::ReadIndexReply);
+    unary!(place, data_paths::PLACE, data::PlaceRequest, data::PlaceReply);
     unary!(read_fences, data_paths::READ_FENCES, data::ReadFencesRequest, data::FencePage);
     unary!(list_fence_enrollments, data_paths::LIST_FENCE_ENROLLMENTS, data::ListFenceEnrollmentsRequest, data::ListFenceEnrollmentsReply);
     unary!(swap_fence_lineage, data_paths::SWAP_FENCE_LINEAGE, data::SwapFenceLineageRequest, data::SwapFenceLineageReply);
@@ -384,6 +386,7 @@ mod tests {
         client.handoff(data::HandoffRequest::default()).await.unwrap_err();
         client.erase_status(data::EraseStatusRequest::default()).await.unwrap_err();
         client.read_index(data::ReadIndexRequest::default()).await.unwrap_err();
+        client.place(data::PlaceRequest::default()).await.unwrap_err();
         client.retained_footprint(data::RetainedFootprintRequest::default()).await.unwrap_err();
         client.restorable_floors(data::RestorableFloorsRequest::default()).await.unwrap_err();
         client.retained_floor(data::RetainedFloorRequest::default()).await.unwrap_err();
@@ -394,7 +397,7 @@ mod tests {
             data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT, data_paths::ADMIT_PUBLICATION_PART, data_paths::PUBLISH, data_paths::PUBLISH_PAGES, data_paths::ABANDON,
             data_paths::SEALED_CHANGES, data_paths::SEALED_READ,
             data_paths::PENDING_ROW_DUES, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN, data_paths::HANDOFF,
-            data_paths::ERASE_STATUS, data_paths::READ_INDEX, data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR,
+            data_paths::ERASE_STATUS, data_paths::READ_INDEX, data_paths::PLACE, data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR,
             data_paths::RAISE_FLOOR,
             data_paths::LOGICAL_CENSUS, data_paths::CAPABILITIES,
         ]);

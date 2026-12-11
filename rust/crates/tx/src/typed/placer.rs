@@ -72,6 +72,23 @@ pub fn declared_cell(head: &HeadState, table: &TableRef, key: &[u8]) -> Cell {
     }
 }
 
+/// A typed base row's cell and advisory owner at the same captured catalog (R87 §5).
+/// This derives a route for the storage key even if the row has never been written.
+pub fn place_row(head: &HeadState, table: &rtdb_typed::model::TableName, key: &[u8]) -> Result<(Cell, rtdb_format::log_record::shard::ShardId)> {
+    use rtdb_typed::model::MAX_KEY_BYTES;
+    if !rtdb_value::place::split_key(key).is_some_and(|(place, id)| {
+        (1..=MAX_KEY_BYTES).contains(&place.len()) && (1..=MAX_KEY_BYTES).contains(&id.len())
+    }) {
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "A typed storage key requires a place and an id"));
+    }
+    let table = table.table_ref();
+    if !head.snapshot().contains_table(&table) && !rtdb_typed::bound::is_parent_table(&table) {
+        return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, format!("The catalog has no table {table}")));
+    }
+    let cell = declared_cell(head, &table, key);
+    Ok((cell, head.meta.shard_placement().owner(cell).shard))
+}
+
 /// The iid of the typed row stored at `key` of `table`, whose placement class is `class`: its 16-byte iid at `Home`, and
 /// for a table placed by its key's place, the iid at the place [`place_in`] gives that place, so a row is read where it
 /// is written.
@@ -220,5 +237,25 @@ mod tests {
         let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
         let refused = row_iid(&keys, &class, &TableRef::new("app", "items"), &[0]).unwrap_err();
         assert_eq!(refused.code, rtdb_fold_persisted::errors::PLACEMENT_LOCALITY);
+    }
+
+    #[test]
+    fn a_place_hint_follows_handoff_while_a_base_rows_cell_stays_the_same() {
+        use rtdb_fold_persisted::{catalog::PageCache, history::DbHead};
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+        let store = rtdb_unit_store::memory::writer();
+        let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let table = rtdb_typed::bound::bounds_table().table;
+        let before = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+            PageCache::new(budget), rtdb_format::trie::TrieConfig::default(), LineageKeys::derive(&KEYS_SECRET).unwrap());
+        let key = rtdb_value::place::row_key(b"bound", b"unwritten-parent");
+        let (Cell::At(cell), ShardId::HOME) = place_row(&before, &table, &key).unwrap() else { panic!("a placed key at home's range") };
+        let moved = before.meta.fold_shard_record(&ShardRecord::Place {
+            places: vec![PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }],
+            shard: ShardId(1), epoch: 1, seat: None,
+        }, 1).unwrap();
+        let after = before.with_meta(std::sync::Arc::new(moved));
+        assert_eq!(place_row(&after, &table, &key).unwrap(), (Cell::At(cell), ShardId(1)));
+        assert_eq!(place_row(&after, &table, b"bad").unwrap_err().code, rtdb_fold_persisted::errors::PLACEMENT_LOCALITY);
     }
 }

@@ -1,0 +1,17 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/TypedPlaceHint.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-typed-place-hint",
+      "config": "verification/tla/TypedPlaceHint.cfg"
+    },
+    {
+      "name": "tlc-typed-place-hint-trust-hint",
+      "config": "verification/tla/TypedPlaceHintTrustHint.cfg",
+      "violation": "HintCannotAuthorize"
+    }
+  ]
+}

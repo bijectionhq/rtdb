@@ -3696,3 +3696,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Creation, reads, replay, and handoff derive the same placed IID and owner from the existing bound key. Reject the old IID at open from either a checkpoint row or a retained put's authored address. A definition still deletes exactly each of its bounds at one version, with the read covering the bound place's owners and the deletes folded locally in each owner. The R59 parent read and definition ending bindings are MOVED from home to the key owner. The replan and write-elsewhere guards are MOVED to the placed owner and keep the refusal before staging. The merge-readmission and merge-readmit-order laws from the preceding merge fold are MOVED to the shared catalog call and after the post-Adopted fold.
 - maps-to: R87 §2.7.1–§2.7.4, R59, escrow-parent-placed, bounds-parents-placed-iid, bound-judge.
 - mutation-controls: pin to home, skip a bound place owner on the range read, apply foreign deletes, write an unplaced parent, accept an unplaced IID in a checkpoint or retained frame.
+
+### R87 step 6b, base-row Place hint
+
+- status: todo
+- files: rust/proto/rtdb.data.v1.proto, rust/crates/tx/src/typed/placer.rs, rust/crates/adapter-server/src/data/{service,adapter}.rs, verification/tla/TypedPlaceHint.tla
+- obligation: The authorized caller receives a cell and hint from one catalog. An absent key has the same route as a put of that key would at the observed placement. Moving ownership can stale the hint but never permits an operation to skip its own owner check.
+- maps-to: R87 §5, typed-place-hint, R57 §1.
+- mutation-controls: stale hints authorize decisions, derive a different cell from the writer, skip the database rebinding check or authority recheck, encode Home as cell zero.

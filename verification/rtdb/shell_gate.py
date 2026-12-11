@@ -24141,6 +24141,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r91_typed_place_hints(self):
+        shell = "typed-place-hint"
+        for law, original, mutants in (
+            ("the hint derives the base row cell and its owner from one catalog (R87 R91)",
+             "head.meta.shard_placement().owner(cell).shard))", ("rtdb_format::log_record::shard::ShardId::HOME))",)),
+            ("the place hint rechecks the caller around the catalog capture (R87 R91)",
+             "self.bound_scope().await?;\n        Ok((cell, owner.0))", ("Ok((cell, owner.0))",)),
+            ("the Place call checks the database binding before returning a hint (R87 R91)",
+             "crate::protocol::database::admit(call.database_id(), requested).map_err(refused)?;", ("let _ = requested;",)),
+            ("Home and cell zero are distinct in the Place response (R87 R91)",
+             "optional fixed64 cell = 1;", ("fixed64 cell = 1;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_a_split_receiver_keeps_no_giver_block_rows(self):
         shell = "escrow-fold-split-before-place"
         for law, original, mutants in (

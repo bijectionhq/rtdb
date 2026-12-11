@@ -523,6 +523,9 @@ rule FailSessionTransaction {
 -- An ordered or spatial read merges the owners' sections in the index's own order, and its cursor binds the state of every owner it read.
 -- The typed change feed of a placed table merges its owners' touches by version into one line, each version once, bounded by the version every shard is complete through, with the placement changes of the window beside them; its cursor is a version only.
 -- Typed tables are served by the gRPC service rtdb.data.v1.Data on the pool's one listener, routed by path.
+-- R87 R91: Place on a typed base-row storage key derives its cell from the same placer the writer uses.
+-- The response uses one captured catalog to answer the cell and an advisory owner hint, including for a key the writer has never seen.
+-- A write or guard still checks ownership at its own ordered cut.
 -- A database request names its database's current name, and the writer epoch it is bound to, in typed request fields.
 -- A Submit call is one session: its first request binds the session's database and writer epoch, and a later request
 -- naming another database or epoch is refused InvalidRequest and never reaches the writer.

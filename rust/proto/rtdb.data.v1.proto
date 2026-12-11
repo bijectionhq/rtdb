@@ -1917,6 +1917,20 @@ message ReadIndexReply {
   SealEvidence covering_seal = 4;
 }
 
+message PlaceRequest {
+  string database = 1;
+  optional bytes database_id = 2;
+  Table table = 3;
+  // The canonical storage key of the typed base row.
+  bytes key = 4;
+}
+
+message PlaceReply {
+  // A 64-bit placement cell, absent for a row in Home.
+  optional fixed64 cell = 1;
+  // Advisory only. The processing owner still checks placement at the decision cut.
+  uint32 owner_hint = 2;
+}
 
 message ReadCutEvidence {
   message Record {
@@ -4059,6 +4073,7 @@ service Data {
   rpc SwapFenceLineage(SwapFenceLineageRequest) returns (SwapFenceLineageReply);
   rpc Read(ReadRequest) returns (stream ReadReply);
   rpc ReadIndex(ReadIndexRequest) returns (ReadIndexReply);
+  rpc Place(PlaceRequest) returns (PlaceReply);
   rpc PlaceCensus(PlaceCensusRequest) returns (PlaceCensusReply);
   rpc Submit(stream SubmitRequest) returns (stream SubmitReply);
   rpc AdmitPublicationPart(AdmitPublicationPartRequest) returns (AdmitPublicationPartReply);

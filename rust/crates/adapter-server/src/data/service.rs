@@ -133,7 +133,7 @@ impl AdmittedRoutes for DataService {
             data_paths::SUBMIT | data_paths::ADMIT_PUBLICATION_PART | data_paths::PUBLISH | data_paths::PUBLISH_PAGES | data_paths::ABANDON
             | data_paths::CHANGES | data_paths::ERASE_STATUS | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
             | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE => Some(Route::Writer),
-            data_paths::READ | data_paths::PLACE_CENSUS | data_paths::READ_FENCES => Some(Route::Read),
+            data_paths::READ | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES => Some(Route::Read),
             data_paths::SEALED_CHANGES | data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
             | data_paths::CAPABILITIES | data_paths::LIST_FENCE_ENROLLMENTS => Some(Route::Ordinary),
@@ -370,6 +370,34 @@ impl DataService {
             return Err(unavailable_status("The certifying writer is no longer here", RefusalEffect::NotApplied));
         };
         Ok(Response::new(self.certify_here(&admitted, &reading, &request, routing).await?))
+    }
+
+    async fn place(&self, request: Request<proto::PlaceRequest>) -> Result<Response<proto::PlaceReply>, Status> {
+        require_features(request.metadata())?;
+        let admitted = Admitted::of(&request)?;
+        let (metadata, _, body) = request.into_parts();
+        let encoded_bytes = body.encoded_len();
+        require_read_request_budget(encoded_bytes)?;
+        let _charged = charge(admitted.memory(), encoded_bytes, 1)?;
+        let table = rtdb_adapter_api::typed::table(body.table.as_ref())?;
+        let (call, _held) = match self.at_writer(&admitted, &body.database, None).await? {
+            Placed::Here(call, held) => (call, held),
+            Placed::Peer(peer) => {
+                let mut client = relay(peer).await?;
+                return relayed_reply(run(&admitted, client.place(relayed(&metadata, body)), RefusalEffect::NotApplied).await);
+            }
+        };
+        let refused = |reason| status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied), "Place refused");
+        if let Some(requested) = &body.database_id {
+            crate::protocol::database::admit(call.database_id(), requested).map_err(refused)?;
+        }
+        let (cell, owner_hint) = run(&admitted, call.place_row(&table, &body.key), RefusalEffect::NotApplied).await?.map_err(refused)?;
+        self.check_read(&admitted, call.database())?;
+        let cell = match cell {
+            rtdb_value::cell::Cell::Home => None,
+            rtdb_value::cell::Cell::At(cell) => Some(cell),
+        };
+        Ok(Response::new(proto::PlaceReply { cell, owner_hint }))
     }
 
     async fn place_census(&self, request: Request<proto::PlaceCensusRequest>) -> Result<Response<proto::PlaceCensusReply>, Status> {
@@ -1314,6 +1342,7 @@ impl Service<http::Request<Body>> for DataService {
             }
             data_paths::ABANDON => unary!(service, request, abandon, proto::AbandonRequest, proto::AbandonReply),
             data_paths::READ_INDEX => unary!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
+            data_paths::PLACE => unary!(service, request, place, proto::PlaceRequest, proto::PlaceReply),
             data_paths::READ_FENCES => unary!(service, request, read_fences, proto::ReadFencesRequest, proto::FencePage),
             data_paths::LIST_FENCE_ENROLLMENTS => unary!(service, request, list_fence_enrollments, proto::ListFenceEnrollmentsRequest, proto::ListFenceEnrollmentsReply),
             data_paths::SWAP_FENCE_LINEAGE => unary!(service, request, swap_fence_lineage, proto::SwapFenceLineageRequest, proto::SwapFenceLineageReply),
@@ -1437,6 +1466,7 @@ mod tests {
             assert_eq!(DataService::route(path), Some(Route::Ordinary), "{path}");
         }
         assert_eq!(DataService::route(data_paths::READ), Some(Route::Read));
+        assert_eq!(DataService::route(data_paths::PLACE), Some(Route::Read));
         assert_eq!(DataService::route("/rtdb.data.v1.Data/NoSuchMethod"), None);
         assert_eq!(DataService::route("/rtdb.cell.v1.Cell/Heads"), None);
     }
@@ -1447,6 +1477,14 @@ mod tests {
         let code = response.headers().get("grpc-status").expect("grpc-status");
         assert_eq!(code, (tonic::Code::Unimplemented as i32).to_string().as_str());
         assert!(response.headers().contains_key("grpc-status-details-bin"), "the refusal rides in the status details");
+    }
+
+    #[test]
+    fn place_wire_distinguishes_home_from_cell_zero() {
+        let home = proto::PlaceReply { cell: None, owner_hint: 0 };
+        let zero = proto::PlaceReply { cell: Some(0), owner_hint: 1 };
+        assert_eq!(proto::PlaceReply::decode(home.encode_to_vec().as_slice()).unwrap(), home);
+        assert_eq!(proto::PlaceReply::decode(zero.encode_to_vec().as_slice()).unwrap(), zero);
     }
 
     fn erase() -> SubmitRequest {
