@@ -4216,6 +4216,38 @@ class ShellTests(unittest.TestCase):
             upper, (upper.replace("Timestamp::MAX", "Timestamp::MIN"), upper.replace("witness.hi", "witness.lo")),
         )
 
+    def test_every_stored_frame_has_a_bounded_overhead(self):
+        shell = "frame-overhead"
+        for law, original, mutants in (
+            ("the genesis birth bound includes a loss successor with a fully encoded filtered point",
+             "let point = database + (1 + 10) + (1 + 10) + (2 + 32);",
+             ("let point = database + (1 + 10) + (1 + 10);",)),
+            ("the continuing frame overhead is derived from the header's fields",
+             "const CONTINUING_FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 32) + 1 + 8 + 8 + (4 + 8 + 8) + 4 + (1 + 32);",
+             ("const CONTINUING_FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 32) + 1 + 8 + 8 + (4 + 8 + 8) + 4;",)),
+            ("the genesis header overhead includes the coordinates and the canonical birth",
+             "+ 4 + Birth::MAX_CANONICAL_BYTES;", ("+ 4;",)),
+            ("the universal header bound covers both header variants",
+             "    GENESIS_FRAME_HEADER_MAX_BYTES\n} else {\n    CONTINUING_FRAME_HEADER_MAX_BYTES\n};",
+             ("    CONTINUING_FRAME_HEADER_MAX_BYTES\n} else {\n    CONTINUING_FRAME_HEADER_MAX_BYTES\n};",)),
+            ("a stored frame's overhead is its magic, its lengths, its record leaf and its header",
+             "const FRAME_ENVELOPE_MAX_BYTES: usize = 12 + 4 + 4 + 32;",
+             ("const FRAME_ENVELOPE_MAX_BYTES: usize = 12 + 4 + 32;",)),
+            ("no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX",
+             "FrameHeader::Genesis { .. } => FRAME_OVERHEAD_MAX,",
+             ("FrameHeader::Genesis { .. } => usize::MAX,",)),
+            ("no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX",
+             "FrameHeader::Continuing(_) => CONTINUING_FRAME_OVERHEAD_MAX,",
+             ("FrameHeader::Continuing(_) => FRAME_OVERHEAD_MAX,",)),
+            ("no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX",
+             "        if overhead > max_overhead {\n            return Err(invalid());\n        }",
+             ("",)),
+            ("no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX",
+             "let overhead = magic.len() + 4 + opening.len();",
+             ("let overhead = magic.len() + opening.len();",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_witnessed_write_is_assigned_after_its_speculative_predecessor_at_its_next_position(self):
         shell = "witnessed-assignment"
         group = '                    grant.frame().with_commit_ts(commit_ts),\n                    now,\n                    rtdb_tx::decide::WriteContext::new(features, claims, None).with_visibility(visibility.as_ref())\n                        .with_answer_replays(&answer_replays),'

@@ -2,6 +2,7 @@
 
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Lsn, PlainBatch, Record, SegmentRef};
+use rtdb_history::frame_header::{CONTINUING_FRAME_OVERHEAD_MAX, FRAME_OVERHEAD_MAX};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderInput, RestoredRecordOpening}, crate::sealed_frame::FrameProof};
 use uuid::Uuid;
 
@@ -75,17 +76,19 @@ impl<'a> StoredFrame<'a> {
     fn encode_as(&self, magic: &[u8]) -> Result<Bytes> {
         let opening = self.opening.encode()?;
         let length = u32::try_from(opening.len()).map_err(|_| invalid())?;
-        let mut bytes = Vec::with_capacity(magic.len() + 4 + opening.len() + self.ciphertext.len());
+        let overhead = magic.len() + 4 + opening.len();
+        let max_overhead = match &self.opening.header {
+            FrameHeader::Genesis { .. } => FRAME_OVERHEAD_MAX,
+            FrameHeader::Continuing(_) => CONTINUING_FRAME_OVERHEAD_MAX,
+        };
+        if overhead > max_overhead {
+            return Err(invalid());
+        }
+        let mut bytes = Vec::with_capacity(overhead + self.ciphertext.len());
         bytes.extend(magic);
         bytes.extend(length.to_be_bytes());
         bytes.extend(opening);
         bytes.extend_from_slice(self.ciphertext);
-        // A segment's genesis carries its separate birth evidence. The batch
-        // sizing bound applies to the continuing frames it anchors.
-        if matches!(self.opening.header, FrameHeader::Continuing(_)) {
-            debug_assert!(bytes.len() <= self.ciphertext.len() + rtdb_history::frame_header::FRAME_OVERHEAD_MAX,
-                "a continuing stored frame holds more than its ciphertext and FRAME_OVERHEAD_MAX");
-        }
         Ok(bytes.into())
     }
 }
@@ -245,8 +248,54 @@ impl crate::DatabaseLog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_history::frame_header::ContinuingHeader;
-    use rtdb_value::coord::Version;
+    use rtdb_history::{
+        frame_header::{ContinuingHeader, ControlCommitment, ControlKind, FrameStream, HeaderCommitment},
+        lineage::{Birth, FilterDigest, ForkOrigin, ForkPoint, ForkedBirth, LossStart},
+    };
+    use rtdb_value::{
+        coord::{Cut, DatabaseId, TimedCut, Version},
+        timestamp::Timestamp,
+    };
+    use std::num::NonZeroU32;
+
+    #[test]
+    fn stored_and_opened_frames_fit_their_genesis_and_continuing_overhead_bounds() {
+        let coordinates = FrameCoordinates {
+            stream: FrameStream::Shard { shard: NonZeroU32::MIN, epoch: 1, home_epoch: 1 },
+            offset: 1,
+            ordinal: 1,
+        };
+        let point = ForkPoint {
+            cut: TimedCut { basis: Cut::new([1; 16], u64::MAX), system_time: Timestamp(i64::MAX) },
+            filter: Some(FilterDigest([2; 32])),
+        };
+        let birth = Birth::Forked(ForkedBirth::new(
+            DatabaseId([3; 16]),
+            ForkOrigin::SucceedsLoss { lost: DatabaseId([4; 16]), start: LossStart::At(point) },
+        ).unwrap());
+        let genesis = FrameHeader::Genesis { birth, coordinates, digest: [5; 32] };
+        let continuing = FrameHeader::Continuing(ContinuingHeader {
+            time: ContinuingTime::Committed(Timestamp(1)),
+            coordinates,
+            digest: [6; 32],
+            placed: true,
+            commitment: Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Xact, digest: [7; 32] })),
+        });
+
+        assert!(FRAME_OVERHEAD_MAX > CONTINUING_FRAME_OVERHEAD_MAX);
+        for (header, max_overhead) in [(genesis, FRAME_OVERHEAD_MAX), (continuing, CONTINUING_FRAME_OVERHEAD_MAX)] {
+            let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [8; 32] }, ciphertext: b"payload" };
+            let stored = frame.encode().unwrap();
+            let opened = frame.encode_opened(stored.len()).unwrap();
+
+            assert_eq!(stored.len() - frame.ciphertext.len(), max_overhead - 4);
+            assert_eq!(opened.len() - frame.ciphertext.len(), max_overhead);
+            assert_eq!(StoredFrame::decode(&stored).unwrap().opening, frame.opening);
+            let (reopened, stored_length) = StoredFrame::opened(&opened).unwrap();
+            assert_eq!(reopened.opening, frame.opening);
+            assert_eq!(stored_length, stored.len());
+        }
+    }
 
     #[test]
     fn a_terminal_names_its_original_by_version_and_its_evidence_maps_it_through_the_frames_offset() {

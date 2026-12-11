@@ -48,6 +48,8 @@ The grouping observation is absent until one of those batches is sampled and exp
 A batch's failure is `AppendFailure::Definite` only when nothing of it was sent (an equivocation never is); unknown on any group, or a failure after a group committed, is unknown for the whole batch.
 Each row-deadline reservation binds the replacement roots to the end and all authenticated commitments of one atomic Logkeeper append.
 A singleton uses its frame commitment and a multi-frame append uses the signed root of its ordered commitments.
+The frame encoder caps overhead above ciphertext for every frame, including a genesis with a signed birth.
+The continuing-frame bound remains tighter, and both bounds include the opened frame's stored-length field.
 Settling through a fence or terminal cut selects those roots only for the exact append at or below the recovered end.
 A ledger database's segment keepers must lie in a failure domain no data database's segment uses; Logkeeper's keeper placement does not yet take the class, so this is owed (`LedgerReplicasApartFromData`).
 Under SHARD-v1, every genesis frame (`Created`, `Forked`, `DeclaredLoss`) is sealed at aligned offset 0 so `version == position` at birth, and `logkeeper_contract` types remain confined to the Logkeeper adapter.

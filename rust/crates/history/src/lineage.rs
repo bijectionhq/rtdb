@@ -341,6 +341,16 @@ impl Birth {
     /// Shortest canonical encoding of any valid `Birth` (`Created` with 16-byte database and small epoch).
     pub const MIN_CANONICAL_BYTES: usize = 22;
 
+    /// Longest canonical encoding, a loss successor with a filtered start point.
+    /// Its Protobuf tags and length prefixes fit in one byte, and each point varint can take ten bytes.
+    pub(crate) const MAX_CANONICAL_BYTES: usize = {
+        let database = 2 + 16;
+        let point = database + (1 + 10) + (1 + 10) + (2 + 32);
+        let loss = database + 2 + point;
+        let fork = database + 2 + loss;
+        2 + fork
+    };
+
     pub fn database(self) -> DatabaseId {
         match self {
             Self::Created { database, .. } => database,

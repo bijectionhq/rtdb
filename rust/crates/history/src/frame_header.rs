@@ -308,16 +308,22 @@ const HEADER_VERSION: u8 = 8;
 /// The most bytes a continuing frame header encodes to ([`FrameHeader::encode`]): the header version, the variant and the
 /// hiding digest (1 + 1 + 32), the tag byte (1), a time (8), an offset (8), a shard stream's shard, epoch and home
 /// epoch (4 + 8 + 8), an ordinal (4), and a restore or control commitment (1 + 32; the two never coexist, and a control
-/// commitment's kind rides in its tag byte, R79 §3.1), each counted whether or not the others can occur with it. Genesis
-/// headers, which carry a birth, are no batch's frames.
-pub const FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 32) + 1 + 8 + 8 + (4 + 8 + 8) + 4 + (1 + 32);
+/// commitment's kind rides in its tag byte, R79 §3.1), each counted whether or not the others can occur with it.
+const CONTINUING_FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 32) + 1 + 8 + 8 + (4 + 8 + 8) + 4 + (1 + 32);
+/// Genesis uses the same fixed prefix and coordinates, with a canonical birth in place of time and commitment.
+const GENESIS_FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 32) + 1 + 8 + (4 + 8 + 8) + 4 + Birth::MAX_CANONICAL_BYTES;
+pub const FRAME_HEADER_MAX_BYTES: usize = if GENESIS_FRAME_HEADER_MAX_BYTES > CONTINUING_FRAME_HEADER_MAX_BYTES {
+    GENESIS_FRAME_HEADER_MAX_BYTES
+} else {
+    CONTINUING_FRAME_HEADER_MAX_BYTES
+};
 
-/// The most bytes a stored frame holds beyond its ciphertext (`StoredFrame::encode`): the magic (12, or the opened magic of 12
-/// and its stored length of 4), the opening's length (4), and the opening, the record leaf (32) and the header
-/// ([`FRAME_HEADER_MAX_BYTES`]). The header is the additional data the record is sealed under, bound and not stored a
-/// second time, and the keyring wrap of the record's key names a keyring unit by the header's coordinates and stores
-/// nothing in the frame; the AEAD tag and nonce are inside the ciphertext, which a caller measures its payload against.
-pub const FRAME_OVERHEAD_MAX: usize = 12 + 4 + 4 + 32 + FRAME_HEADER_MAX_BYTES;
+/// The magic, the opened frame's stored length, the opening length, and the record leaf.
+const FRAME_ENVELOPE_MAX_BYTES: usize = 12 + 4 + 4 + 32;
+/// The most a continuing frame can add to its payload, including the opened representation.
+pub const CONTINUING_FRAME_OVERHEAD_MAX: usize = FRAME_ENVELOPE_MAX_BYTES + CONTINUING_FRAME_HEADER_MAX_BYTES;
+/// The most any frame can add to its payload, including the opened representation and genesis birth evidence.
+pub const FRAME_OVERHEAD_MAX: usize = FRAME_ENVELOPE_MAX_BYTES + FRAME_HEADER_MAX_BYTES;
 const GENESIS: u8 = 0;
 const CONTINUING: u8 = 1;
 const HEADER_RESTORE: u8 = 2;
@@ -1232,7 +1238,7 @@ mod tests {
         for header in [&mark, &xact] {
             let bytes = header.encode().unwrap();
             assert_eq!(bytes.len(), restore.encode().unwrap().len());
-            assert!(bytes.len() <= FRAME_HEADER_MAX_BYTES);
+            assert!(bytes.len() <= CONTINUING_FRAME_HEADER_MAX_BYTES);
             assert_eq!(FrameHeader::decode(&bytes).unwrap(), *header);
         }
         assert_eq!(mark.control().unwrap().kind, ControlKind::Mark);

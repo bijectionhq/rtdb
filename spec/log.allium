@@ -24,6 +24,8 @@
 -- A nonempty annex without a version ceiling or stamp namespaces uses v4.
 -- A version ceiling uses v5, with the big-endian ceiling before the unchanged v4 body.
 -- Stamp namespaces add a single v6 prefix with a nonzero big-endian count and strictly ascending 32-byte names before the complete v4 or v5 encoding.
+-- Every stored log frame is bounded by the size of its ciphertext plus FRAME_OVERHEAD_MAX, including genesis with its signed birth.
+-- Continuing frames have a smaller overhead bound because their headers carry no birth.
 
 use "./rtdb.allium" as rtdb
 use "./history.allium" as history
