@@ -14,23 +14,41 @@ Weak fairness guarantees that the enabled abort eventually commits and assigns n
 The assigned order must end even if one data database remains unavailable.
 The remaining completion obligations assume eventual availability.
 
-## Design counterexamples
+## Appendix D re-traces
 
-These traces are derived from the actions and await TLC replay.
+TH10 tracks stamped lineages and the lineages that reached re-seat.
+A rebuild may discard a tentative, unstamped CAS, as F6 explicitly permits.
+The authoritative lineage must survive rebuild, and a generation may identify only one stamped lineage.
+Rebuild scans live roots including parked roots, adds all retained issuer pairs and stamp floors to its generation calculation, and recovers the sealed ranges from the highest stamps and the roots.
+The model retains issuer pairs across compaction and incarnation changes.
 
-- **TH9 superseded seal.** The driver for `(id, 1, 0)` wins its swap and reaches sealing before any target is sealed.
-  The driver for `(id, 2, 0)` wins the next swap.
-  The first driver then submits `[id‖0‖0, id‖1‖0)`.
-  The new register permits the range, and `SealFenceRange` carries no expected current lineage to identify the submitting driver.
-  The append changes the target's register after the driver's authority was superseded, contrary to F7 and TH9.
-- **F6 rebuild after an in-flight swap.** A restore swaps the cell register from `(id, 0, 0)` to `(id, 1, 0)` and the cell register store is lost before any re-admission confirms the winner.
-  Every live data root still confirms only `(id, 0, 0)`.
-  The specified rebuild therefore reconstructs the previous lineage, contrary to F6's requirement that the lineage register never rewind.
-  This witness exercises the prescribed rebuild after store loss, with ordinary cell rewind outside the state machine.
+- **P1, superseded seal (TH9) is excluded.** `Restore` swaps at generation 1, stamps and lists its targets.
+  Before it seals a target, `RestoreAgain` swaps at generation 2.
+  A seal judged now under `(1, Restore)` fails issuer equality even though its range is within the retired set.
+  A seal already judged before the swap may append while the target's floor is at most 1, with the old retired-range check recorded at decision.
+  Once generation 2 reaches the target, the same delayed append fails the atomic floor check.
+- **P2, rebuild between swap and re-seat (F6) is excluded.** `Restore` swaps at generation 1.
+  A rebuild before its stamp recovers generation 0 and the driver is still in the stamp phase.
+  The attempted stamp sees `register-behind` and returns to swap, which regenerates the same pair.
+  A rebuild after the stamp and before re-seat recovers generation 1 from the ledger root even while the data confirms remain at generation 0.
+  The driver runs the re-read of its stamp before it re-seats.
 
-`FencedHandoff.cfg` retains the TH9 check and includes its counterexample profile.
-`FencedHandoff_protocol.cfg` runs the same laws over the remaining normal profiles so the known TH9 counterexample does not stop the rest of the exploration.
-The two focused `FencedHandoff_design_*.cfg` cases check the specific invariant of each unmodified design trace.
+## New TH10 violation
+
+The unmutated `stamp-race` profile separates the stamp's cell decision from its local append.
+`Restore` swaps to generation 1 and passes the exact issuer check.
+The cell store is then lost before the append, and the rebuild recovers generation 0.
+A second driver starts the ledger at `Fork`, which dominates the recovered `Root`, and the swap assigns generation 1 again.
+The pending `Restore` stamp can append on its own database at either side of the second swap, because it already passed the decision and its local floor is still 0.
+The `Fork` stamp then passes its check at generation 1 and appends on a different database.
+Re-reading before re-seat can stop the first driver, but both conflicting stamps are already durable.
+The new focused case checks uniqueness directly, so TLC reaches the two-stamp state even if the full TH10 invariant can fail earlier.
+The trace assumes a previously approved local stamp can survive the cell-store rebuild, which has no step that drains or invalidates those approvals.
+
+The focused `FencedHandoff_design_stale_seal.cfg` and `FencedHandoff_design_rebuild.cfg` check the amended traces without mutation.
+`FencedHandoff_design_delayed_stamp.cfg` expects the new uniqueness violation without mutation.
+`FencedHandoff.cfg` includes the delayed-stamp profile and checks TH10.
+`FencedHandoff_protocol.cfg` checks the other profiles separately.
 
 ## Appendix A controls
 
@@ -51,5 +69,15 @@ The encoding probes model wire decisions at the interface, with executable encod
 | 4 minors | `omit_orphan_join`, `skip_cold_roots`, `cross_cell`, `store_blocks_claims` |
 | 5 L1, L2, L2b | `equality_swap`, `unconditional_swap`, `hold_grants`, `reenroll_plain_wake` |
 | 5 minors | `outage_superseded`, `cleanup_after_write`, `assign_based_timer` |
+| Appendix D P1 and P2 | `stamp_unchecked_issuer`, `act_before_stamp`, `rebuild_by_confirm`, `no_stamp_floor` |
 
 The repository harness discovers the model and controls through `verification/cases/tla-FencedHandoff.json`.
+
+The four Appendix D controls exercise, respectively, a superseded stamp judged after the swap (TH9), re-seat under an unstamped issuer (TH10), a rebuild after a stamp but before a confirm (F6), and a previously judged seal that lands after a newer target stamp (TH9).
+
+## TLC replay
+
+TLC 1.7.4 completed both Appendix D re-traces and found the expected invariant violation in all 55 mutation controls.
+It reproduced TH10 in the combined safety run and the two durable generation-1 stamps in the focused design case.
+The full protocol run with TH5 exceeded the harness's 120-second limit.
+The combined run initially reproduced an existing TH2 model error after disposal, which this model corrects by applying the disposal guard to the claim predicate as well as the write action.

@@ -7,7 +7,7 @@
     {
       "name": "tlc-fenced-handoff",
       "config": "verification/tla/FencedHandoff.cfg",
-      "violation": "TH9"
+      "violation": "TH10"
     },
     {
       "name": "tlc-fenced-handoff-protocol",
@@ -15,13 +15,11 @@
     },
     {
       "name": "tlc-fenced-handoff-design-stale-seal",
-      "config": "verification/tla/FencedHandoff_design_stale_seal.cfg",
-      "violation": "TH9"
+      "config": "verification/tla/FencedHandoff_design_stale_seal.cfg"
     },
     {
       "name": "tlc-fenced-handoff-design-rebuild",
-      "config": "verification/tla/FencedHandoff_design_rebuild.cfg",
-      "violation": "CellRebuildPreservesAuthority"
+      "config": "verification/tla/FencedHandoff_design_rebuild.cfg"
     },
     {
       "name": "tlc-fenced-handoff-foreign-xact",
@@ -277,6 +275,31 @@
       "name": "tlc-fenced-handoff-assign-based-timer",
       "config": "verification/tla/FencedHandoff_assign_based_timer.cfg",
       "violation": "TH5AbortBound"
+    },
+    {
+      "name": "tlc-fenced-handoff-stamp-unchecked-issuer",
+      "config": "verification/tla/FencedHandoff_stamp_unchecked_issuer.cfg",
+      "violation": "TH9"
+    },
+    {
+      "name": "tlc-fenced-handoff-act-before-stamp",
+      "config": "verification/tla/FencedHandoff_act_before_stamp.cfg",
+      "violation": "TH10"
+    },
+    {
+      "name": "tlc-fenced-handoff-rebuild-by-confirm",
+      "config": "verification/tla/FencedHandoff_rebuild_by_confirm.cfg",
+      "violation": "CellRebuildPreservesAuthority"
+    },
+    {
+      "name": "tlc-fenced-handoff-no-stamp-floor",
+      "config": "verification/tla/FencedHandoff_no_stamp_floor.cfg",
+      "violation": "TH9"
+    },
+    {
+      "name": "tlc-fenced-handoff-design-delayed-stamp",
+      "config": "verification/tla/FencedHandoff_design_delayed_stamp.cfg",
+      "violation": "UniqueStampGeneration"
     }
   ]
 }

@@ -18,6 +18,14 @@ Lineages == {Root, Epoch, Restore, RestoreAgain, Fork, Sibling, Loss, LossAgain}
 NoOrder == <<Root, 0>>
 Max(a, b) == IF a > b THEN a ELSE b
 Min(a, b) == IF a < b THEN a ELSE b
+MaxOf(ns) == CHOOSE n \in ns : \A m \in ns : m <= n
+Authority(generation, line) == <<generation, line>>
+Genesis == Authority(0, Root)
+Cell(issuer, retired) == [generation |-> issuer[1], line |-> issuer[2], retired |-> retired]
+Issuer(cell) == Authority(cell.generation, cell.line)
+NoStamp == Cell(Authority(-1, Root), {})
+NoDecision == [stamp |-> NoStamp, range |-> {}, retired |-> {}]
+LedgerDb(line) == IF line[1] = Root[1] THEN 1 ELSE K
 Bug(name) == Mutation = name
 
 Below(a, b) ==
@@ -40,9 +48,9 @@ OlderRange(l) == {old \in Lineages :
 
 NormalProfiles ==
     {"seat", "split", "merge", "split-join", "data", "enroll", "open", "admission",
-     "rewind", "sweep", "fork", "loss", "cold", "wire"}
+     "rewind", "sweep", "fork", "loss", "cold", "wire", "stale-seal", "rebuild"}
 Profiles ==
-    CASE Profile = "all" -> NormalProfiles \cup {"stale-seal"}
+    CASE Profile = "all" -> NormalProfiles \cup {"stamp-race"}
       [] Profile = "protocol" -> NormalProfiles
       [] OTHER -> {Profile}
 
@@ -62,8 +70,12 @@ IdleOrder == Order("none", NoOrder, "idle")
 Sources(kind) == IF kind = "merge" THEN {1, 2} ELSE {1}
 Children(kind) == IF kind = "merge" THEN {1} ELSE {1, 2}
 
-SeedDb(live, parked) ==
-    [life |-> IF live THEN "admitted" ELSE "outside",
+SeedDb(live, parked, cell) ==
+    [stamp |-> IF live THEN cell ELSE NoStamp,
+     stampFloor |-> IF live THEN cell.generation ELSE -1,
+     issued |-> IF live THEN {Issuer(cell)} ELSE {},
+     confirmIssuers |-> IF live THEN {Issuer(cell)} ELSE {},
+     life |-> IF live THEN "admitted" ELSE "outside",
      inc |-> 1, pos |-> IF live THEN 1 ELSE 0, open |-> 1, ownerOpen |-> 1,
      bits |-> IF live THEN {1} ELSE {},
      entries |-> IF live THEN SeedEntries ELSE EmptyEntries,
@@ -76,28 +88,31 @@ SeedDb(live, parked) ==
                witnesses |-> [s \in Slots |-> NoRecord]],
      handoffs |-> {}, receiptInc |-> 0, writes |-> {}, collected |-> {}]
 
-StartDb(p, d) == SeedDb(
+StartDb(p, d, cell) == SeedDb(
     ~(p \in {"admission", "enroll", "sweep", "fork", "loss", "split-join"} /\ d = K),
-    p = "cold")
+    p = "cold", cell)
 
 Init ==
     \E p \in Profiles :
       LET initial == IF p = "cold" THEN Restore ELSE Root
+          cell == IF p = "cold" THEN Cell(Authority(1, initial), OlderRange(initial))
+                                ELSE Cell(Genesis, {})
           held == IF p = "merge" THEN {1, 2} ELSE {1}
       IN f =
         [profile |-> p,
          ledger |-> [line |-> initial, remembered |-> initial, pos |-> 1,
                      values |-> SlotsAt(1), held |-> held, order |-> IdleOrder,
                      phase |-> "work", targets |-> {}, done |-> {},
-                     replayOrder |-> "none", oldWinner |-> Root],
-         cell |-> [line |-> initial, retired |-> IF p = "cold" THEN OlderRange(Restore) ELSE {}],
-         directory |-> [d \in Dbs |-> StartDb(p, d).bits],
+                     replayOrder |-> "none", oldWinner |-> NoStamp, issued |-> Issuer(cell)],
+         cell |-> cell, stamped |-> {cell}, acted |-> {},
+         stampDecision |-> NoStamp, sealDecision |-> NoDecision,
+         directory |-> [d \in Dbs |-> StartDb(p, d, cell).bits],
          data |-> [d \in Dbs |->
              IF p = "cold"
-             THEN [StartDb(p, d) EXCEPT !.confirms = {Restore}, !.seals = OlderRange(Restore),
+             THEN [StartDb(p, d, cell) EXCEPT !.confirms = {Restore}, !.seals = OlderRange(Restore),
                        !.entries[Restore] = [s \in Slots |-> Entry(1, 1)],
                        !.records = [s \in Slots |-> Record(Restore, 1, 1, 1)]]
-             ELSE StartDb(p, d)],
+             ELSE StartDb(p, d, cell)],
          tenures |-> {<<initial, s, 1>> : s \in held},
          voids |-> {}, pending |-> 0, down |-> {}, ledgerUp |-> TRUE,
          storeUp |-> TRUE, faults |-> {}, violations |-> {}, probe |-> <<"none", "none">>]
@@ -116,12 +131,14 @@ Settled(s) == \A d \in A : CurrentRecord(d, s)
 
 \* Oracle for a fresh claim, independent of the implemented admission checks.
 ClaimLaw(d, l, s, v) ==
+    /\ Db(d).life # "disposed"
     /\ l[1] \in (f.directory[d] \cap Db(d).bits)
     /\ Db(d).enrolled /\ Db(d).ownerOpen = Db(d).open
     /\ l \in Db(d).confirms /\ ~Sealed(d, l)
     /\ v > 0 /\ Db(d).entries[l][s].value = v
 
 Admits(d, l, s, v) ==
+    /\ Db(d).life # "disposed"
     /\ ((Db(d).enrolled /\ Db(d).ownerOpen = Db(d).open) \/ Bug("unfolded_owner"))
     /\ (f.storeUp \/ ~Bug("store_blocks_claims"))
     /\ l \in Db(d).confirms
@@ -132,6 +149,17 @@ Admits(d, l, s, v) ==
 
 Audit(st, label, ok) ==
     IF ok THEN st ELSE [st EXCEPT !.violations = @ \cup {label}]
+
+WithIssuer(db, issuer) ==
+    [db EXCEPT !.issued = @ \cup {issuer}, !.stampFloor = Max(@, issuer[1])]
+WithConfirm(db, issuer) ==
+    [WithIssuer(db, issuer) EXCEPT !.confirmIssuers = @ \cup {issuer}]
+HigherStamp(a, b) == IF a.generation >= b.generation THEN a ELSE b
+WithStamp(db, stamp) ==
+    [WithIssuer(db, Issuer(stamp)) EXCEPT !.stamp = HigherStamp(@, stamp),
+        !.bits = @ \cup {stamp.line[1]}, !.pos = @ + 1]
+
+FloorAllows(d, issuer) == issuer[1] >= Db(d).stampFloor \/ Bug("no_stamp_floor")
 
 Raised(d, l, slots, values) ==
     LET moved == {s \in slots : values[s] > Db(d).entries[l][s].value}
@@ -371,8 +399,13 @@ DataIncarnation(d, kind) ==
                        ELSE {}
            receipt == IF Bug("retain_receipt") THEN Db(d).receiptInc ELSE 0
            bits == IF Inherited(kind) THEN {} ELSE Db(d).bits
+           joinAuthority == Inherited(kind) /\ kind # "empty-loss"
            updated == [f EXCEPT !.ledger.done = IF L.phase = "seal" THEN @ \ {d} ELSE @,
                            !.data[d] = [@ EXCEPT !.inc = 2,
+                           !.stamp = IF joinAuthority THEN HigherStamp(@, Db(donor).stamp) ELSE @,
+                           !.stampFloor = IF joinAuthority THEN Max(@, Db(donor).stampFloor) ELSE @,
+                           !.issued = IF joinAuthority THEN @ \cup Db(donor).issued ELSE @,
+                           !.confirmIssuers = IF confirms = {} THEN {} ELSE @,
                            !.open = 2, !.entries = entries, !.seals = seals,
                            !.pos = IF Inherited(kind) THEN Max(Db(d).pos, Db(donor).pos) ELSE @,
                            !.confirms = confirms, !.receiptInc = receipt, !.bits = bits,
@@ -419,13 +452,15 @@ Grant(d) ==
     /\ f.profile = "open" /\ GrantReady(d)
     /\ UNCHANGED f
 
-RegisterRefusal(l) ==
-    IF ~f.storeUp /\ ~Bug("outage_superseded") THEN "busy"
-    ELSE IF ~f.storeUp \/ l # f.cell.line THEN "superseded" ELSE "applied"
+RegisterRefusal(issuedUnder) ==
+    CASE ~f.storeUp -> IF Bug("outage_superseded") THEN "superseded" ELSE "busy"
+      [] issuedUnder[1] > f.cell.generation -> "register-behind"
+      [] issuedUnder # Issuer(f.cell) -> "superseded"
+      [] OTHER -> "applied"
 
 RefuseDuringOutage ==
     /\ ~f.storeUp
-    /\ f' = Audit(f, "retryable-outage", RegisterRefusal(L.line) = "busy")
+    /\ f' = Audit(f, "retryable-outage", RegisterRefusal(L.issued) = "busy")
 
 CrossCellMove(d) ==
     /\ f.profile = "cold" /\ LocalIds(d) # {}
@@ -436,7 +471,8 @@ CrossCellMove(d) ==
 \* expected incarnation travel with each page. Pages for a different incarnation
 \* cannot create a record there. Admitted records the page's actual witnesses.
 BeginAdmission(d) ==
-    /\ f.profile \in {"data", "admission", "sweep", "fork", "loss", "rewind", "stale-seal", "split-join"}
+    /\ f.profile \in {"data", "admission", "sweep", "fork", "loss", "rewind",
+                        "stale-seal", "rebuild", "stamp-race", "split-join"}
     /\ (Active \/ L.phase = "admit") /\ f.ledgerUp /\ Up(d)
     /\ ((Db(d).life = "outside" /\ f.profile \in {"admission", "data", "split-join"})
        \/ (d \in A /\ (Db(d).page.inc # Db(d).inc \/ Db(d).page.line # L.line)
@@ -449,15 +485,16 @@ BeginAdmission(d) ==
 EnrollFirst(d, l) ==
     /\ Up(d) /\ l[1] \notin f.directory[d]
     /\ (Db(d).life = "admitting" \/ (f.profile = "enroll" /\ d = K))
-    /\ RegisterRefusal(l) = "applied"
+    /\ f.storeUp
     /\ f' = [f EXCEPT !.directory[d] = @ \cup {l[1]}]
 
 FirstFenceCrash(d) ==
     /\ f.profile = "enroll" /\ Db(d).life = "outside" /\ "first" \notin f.faults
     /\ LET enrolled == L.line[1] \in f.directory[d]
-       IN /\ RegisterRefusal(L.line) = "applied"
+       IN /\ RegisterRefusal(L.issued) = "applied" /\ FloorAllows(d, L.issued)
           /\ (enrolled \/ Bug("append_before_enroll"))
-          /\ f' = Audit([f EXCEPT !.data[d] = [Raised(d, L.line, {1}, L.values) EXCEPT
+          /\ f' = Audit([f EXCEPT !.data[d] =
+                                [WithIssuer(Raised(d, L.line, {1}, L.values), L.issued) EXCEPT
                                          !.bits = IF enrolled THEN {L.line[1]} ELSE {},
                                          !.open = 2, !.enrolled = FALSE],
                                   !.faults = @ \cup {"first"}],
@@ -466,12 +503,15 @@ FirstFenceCrash(d) ==
 AdmissionPage(d, s) ==
     /\ Up(d) /\ Db(d).life = "admitting" /\ s \notin Db(d).page.slots
     /\ LET p == Db(d).page
+           enrolling == p.line[1] \notin Db(d).bits
+           raised == Raised(d, p.line, {s}, p.values)
+           db == IF enrolling THEN WithIssuer(raised, L.issued) ELSE raised
        IN /\ p.line = L.line /\ p.line[1] \in f.directory[d] /\ ~p.confirmed
+          /\ (enrolling => RegisterRefusal(L.issued) = "applied" /\ FloorAllows(d, L.issued))
           /\ (p.inc = Db(d).inc \/ Bug("skip_expected_incarnation"))
           /\ (s \in L.held \/ ~Bug("skip_free_slots"))
-          /\ f' = Audit([f EXCEPT !.data[d] = [Raised(d, p.line, {s}, p.values)
-                                             EXCEPT !.page.slots = @ \cup {s},
-                                                    !.bits = @ \cup {p.line[1]}]],
+          /\ f' = Audit([f EXCEPT !.data[d] = [db EXCEPT !.page.slots = @ \cup {s},
+                                                         !.bits = @ \cup {p.line[1]}]],
                         "page-incarnation", p.inc = Db(d).inc)
 
 ConfirmAdmission(d) ==
@@ -481,18 +521,18 @@ ConfirmAdmission(d) ==
            range == IF Bug("broad_confirm") THEN IdRange(p.line[1]) ELSE {p.line}
            obsolete == LocalIds(d) \ {p.line[1]}
        IN /\ ~p.confirmed /\ p.line = L.line /\ p.inc = Db(d).inc
-          /\ RegisterRefusal(p.line) = "applied" /\ p.line[1] \in f.directory[d]
+          /\ RegisterRefusal(L.issued) = "applied" /\ FloorAllows(d, L.issued)
+          /\ p.line[1] \in f.directory[d]
           /\ \A id \in obsolete : IdRange(id) \subseteq Db(d).seals
           /\ OlderRange(p.line) \subseteq Db(d).seals
           /\ (allSlots \/ (Bug("skip_free_slots") /\ L.held \subseteq p.slots)
                        \/ (Bug("truncate_pages") /\ p.slots # {}))
-          /\ f' = Audit(Audit([f EXCEPT !.data[d].confirms = @ \cup range,
-                                      !.data[d].page.confirmed = TRUE,
-                                      !.data[d].page.witnesses = [s \in Slots |->
+          /\ f' = Audit(Audit([f EXCEPT !.data[d] = [WithConfirm(@, L.issued) EXCEPT
+                                      !.confirms = @ \cup range, !.page.confirmed = TRUE,
+                                      !.page.witnesses = [s \in Slots |->
                                           LET e == Db(d).entries[p.line][s]
                                           IN Record(p.line, p.inc, e.value, e.at)],
-                                      !.data[d].admittedAt = Db(d).pos + 1,
-                                      !.data[d].pos = @ + 1],
+                                      !.admittedAt = Db(d).pos + 1, !.pos = @ + 1]],
                               "all-slots", allSlots), "confirm-range", range = {p.line})
 
 AdmissionCommitReady(d) ==
@@ -515,15 +555,15 @@ RecordAdmission(d) ==
 PrepareOldConfirm ==
     /\ f.profile \in {"sweep", "fork", "loss"} /\ f.pending = 0
     /\ Db(K).confirms = {} /\ Db(K).life = "outside"
-    /\ RegisterRefusal(Root) = "applied"
+    /\ RegisterRefusal(Genesis) = "applied"
     /\ f' = [f EXCEPT !.directory[K] = IF Bug("check_before_enroll") THEN @ ELSE @ \cup {1},
                        !.pending = K]
 
 AppendOldConfirm ==
-    /\ f.pending = K /\ Up(K)
+    /\ f.pending = K /\ Up(K) /\ FloorAllows(K, Genesis)
     /\ LET enrolled == 1 \in f.directory[K]
        IN f' = Audit([f EXCEPT !.directory[K] = @ \cup {1}, !.pending = 0,
-                        !.data[K] = [Raised(K, Root, Slots, SlotsAt(1)) EXCEPT
+                        !.data[K] = [WithConfirm(Raised(K, Root, Slots, SlotsAt(1)), Genesis) EXCEPT
                                       !.confirms = @ \cup {Root}, !.bits = @ \cup {1},
                                       !.enrolled = TRUE]],
                      "enroll-before-check", enrolled)
@@ -531,10 +571,11 @@ AppendOldConfirm ==
 StaleDriverConfirm ==
     /\ f.profile \in {"sweep", "fork"} /\ f.cell.line # Root
     /\ Db(K).confirms = {} /\ f.storeUp /\ L.phase \in {"seal", "admit", "work"}
-    /\ LET allowed == RegisterRefusal(Root) = "applied" \/ Bug("post_listing_confirm")
+    /\ FloorAllows(K, Genesis)
+    /\ LET allowed == RegisterRefusal(Genesis) = "applied" \/ Bug("post_listing_confirm")
            enrolled == 1 \in f.directory[K]
        IN /\ allowed
-          /\ f' = Audit([f EXCEPT !.data[K] = [Raised(K, Root, Slots, SlotsAt(1))
+          /\ f' = Audit([f EXCEPT !.data[K] = [WithConfirm(Raised(K, Root, Slots, SlotsAt(1)), Genesis)
                                 EXCEPT !.confirms = {Root}, !.bits = {1}, !.enrolled = TRUE],
                             !.directory[K] = @ \cup {1}],
                        "superseded-mutation", Root = f.cell.line /\ enrolled)
@@ -562,8 +603,13 @@ ChangeLedger(next, undo) ==
          [] f.profile = "stale-seal" ->
               \/ L.line = Root /\ next = Restore
               \/ L.line = Restore /\ next = RestoreAgain
+         [] f.profile = "stamp-race" ->
+              \/ L.line = Root /\ next = Restore
+              \/ L.line = Restore /\ next = Fork /\ f.cell.line = Root
          [] OTHER -> FALSE
-    /\ (Active \/ (f.profile = "stale-seal" /\ L.phase = "seal"))
+    /\ (Active \/ (f.profile = "stale-seal" /\ L.phase = "seal")
+          \/ (f.profile = "stamp-race" /\ f.stampDecision # NoStamp
+              /\ f.cell.line = Root /\ "rebuild" \in f.faults))
     /\ LET orphan == IF undo /\ L.order.stage # "idle" THEN {L.order.key} ELSE {}
            replay == IF ~undo /\ L.order.stage \in {"assigned", "children"}
                      THEN L.order.stage ELSE "none"
@@ -571,7 +617,7 @@ ChangeLedger(next, undo) ==
        IN /\ (~undo \/ f.profile = "rewind")
           /\ f' = [f EXCEPT !.ledger.line = next, !.ledger.remembered = Root,
                      !.ledger.pos = IF next = Epoch THEN @ ELSE 1,
-                     !.ledger.phase = "swap", !.ledger.oldWinner = f.cell.line,
+                     !.ledger.phase = "swap", !.ledger.oldWinner = f.cell,
                      !.ledger.replayOrder = replay,
                      !.ledger.order = IF undo THEN IdleOrder ELSE @,
                      !.data = IF Bug("omit_orphan_join") THEN @ ELSE clean,
@@ -590,14 +636,59 @@ Swap ==
                \/ Below(l, L.line)
                \/ l[1] # L.line[1] /\ l[1] \in (UNION {f.directory[d] : d \in Dbs}
                      \cup Predecessors(L.line) \cup {f.cell.line[1]})}
+           next == IF L.line = f.cell.line THEN f.cell
+                   ELSE Cell(Authority(f.cell.generation + 1, L.line), range)
        IN /\ CanSwap(L.line, force)
-          /\ f' = [f EXCEPT !.cell = [line |-> L.line, retired |-> range],
-                           !.ledger.phase = IF Bug("skip_sweep") THEN "work" ELSE "reseat"]
+          /\ f' = [f EXCEPT !.cell = next, !.ledger.issued = Issuer(next),
+                           !.ledger.phase = CASE Bug("skip_sweep") -> "work"
+                                              [] Bug("act_before_stamp") -> "reseat"
+                                              [] OTHER -> "stamp"]
 
 CompetingLedger ==
     /\ f.profile = "fork" /\ f.cell.line = Fork /\ f.storeUp
     /\ LET allowed == CanSwap(Sibling, FALSE)
        IN f' = Audit(f, "competing-swap", ~allowed)
+
+CheckStamp(stamp) ==
+    /\ f.storeUp
+    /\ (Bug("stamp_unchecked_issuer")
+          \/ (RegisterRefusal(Issuer(stamp)) = "applied" /\ stamp = f.cell))
+
+StampIn(st, d, stamp) ==
+    [st EXCEPT !.data[d] = WithStamp(@, stamp), !.stamped = @ \cup {stamp},
+               !.directory[d] = @ \cup {stamp.line[1]}]
+
+Stamp ==
+    /\ L.phase = "stamp"
+    /\ LET d == LedgerDb(L.line)
+       IN /\ Up(d) /\ L.issued = Issuer(f.cell) /\ CheckStamp(f.cell) /\ FloorAllows(d, L.issued)
+          /\ f' = StampIn([f EXCEPT !.ledger.phase = "stamp-check"], d, f.cell)
+
+RetrySwap ==
+    /\ L.phase \in {"stamp", "stamp-check"}
+    /\ RegisterRefusal(L.issued) = "register-behind"
+    /\ f' = [f EXCEPT !.ledger.phase = "swap"]
+
+RecheckStamp ==
+    /\ L.phase = "stamp-check" /\ RegisterRefusal(L.issued) = "applied"
+    /\ f' = [f EXCEPT !.ledger.phase = "reseat"]
+
+\* The local append can be delayed after the linearizable decision.
+ReadStamp ==
+    /\ f.profile = "stamp-race" /\ L.phase = "stamp" /\ L.line = Restore
+    /\ f.stampDecision = NoStamp /\ "rebuild" \notin f.faults
+    /\ L.issued = Issuer(f.cell) /\ CheckStamp(f.cell)
+    /\ f' = [f EXCEPT !.directory[LedgerDb(L.line)] = @ \cup {L.line[1]},
+                       !.stampDecision = f.cell]
+
+AppendReadStamp ==
+    /\ f.stampDecision # NoStamp
+    /\ LET d == LedgerDb(f.stampDecision.line)
+           issuer == Issuer(f.stampDecision)
+           phase == IF L.phase = "stamp" /\ L.issued = issuer THEN "stamp-check" ELSE L.phase
+       IN /\ Up(d) /\ FloorAllows(d, issuer)
+          /\ f' = StampIn([f EXCEPT !.stampDecision = NoStamp, !.ledger.phase = phase],
+                          d, f.stampDecision)
 
 Reseat ==
     /\ L.phase = "reseat" /\ f.ledgerUp
@@ -612,7 +703,8 @@ Reseat ==
            nextOrder == IF Bug("skip_topology_reissue") THEN L.order ELSE order
        IN f' = Audit(Audit([f EXCEPT !.ledger.pos = n, !.ledger.values = SlotsAt(n),
                         !.ledger.order = nextOrder, !.tenures = @ \cup NewTenures(at, seats, n),
-                        !.ledger.phase = "list"], "lineage-key", at = L.line),
+                        !.acted = @ \cup {L.issued}, !.ledger.phase = "list"],
+                    "lineage-key", at = L.line),
                     "topology-reissue", replay = "none" \/ nextOrder.key[1] = L.line)
 
 ListTargets ==
@@ -627,12 +719,11 @@ SealRanges(d) ==
         scopes == {IdRange(id) : id \in ids} \cup {OlderRange(L.line)}
     IN UNION scopes
 
-\* The range check uses the register at judgement. The wire mutation (§5)
-\* has a range but carries no assertion about the calling driver's lineage.
+\* The range and issuer are judged against the same register. The floor is
+\* checked at the local append, including for previously judged requests.
 CheckSeal(range, issuer) ==
-    /\ f.storeUp
+    /\ (RegisterRefusal(issuer) = "applied" \/ (f.storeUp /\ Bug("mutual_sealing")))
     /\ (range \subseteq f.cell.retired \/ Bug("mutual_sealing"))
-    /\ issuer \in Lineages
 
 SweepSeal(d) ==
     /\ L.phase = "seal" /\ d \in L.targets \ L.done /\ Up(d)
@@ -640,24 +731,58 @@ SweepSeal(d) ==
            seal == IF Bug("exact_prefix_seal") THEN range \cap {Root}
                    ELSE IF Bug("skip_other_ids") THEN range \ IdRange(1)
                    ELSE range
-       IN /\ CheckSeal(range, L.line)
-          /\ f' = [f EXCEPT !.data[d].seals = @ \cup seal, !.ledger.done = @ \cup {d},
-                            !.data[d].pos = IF seal \subseteq Db(d).seals THEN @ ELSE @ + 1]
+       IN /\ CheckSeal(range, L.issued) /\ CheckStamp(f.cell) /\ FloorAllows(d, L.issued)
+          /\ f' = StampIn([f EXCEPT !.data[d].seals = @ \cup seal, !.ledger.done = @ \cup {d}],
+                          d, f.cell)
+
+OldSweep(d) ==
+    /\ f.profile = "stale-seal" /\ L.oldWinner.line = Restore
+    /\ f.cell.line = RestoreAgain /\ Up(d)
+    /\ L.phase \in {"stamp", "stamp-check", "reseat", "list", "seal"}
 
 SupersededSeal(d) ==
-    /\ f.profile = "stale-seal" /\ f.cell.line = RestoreAgain /\ L.oldWinner = Restore
-    /\ Up(d) /\ L.phase \in {"reseat", "list", "seal"}
-    /\ LET range == OlderRange(L.oldWinner)
-       IN /\ CheckSeal(range, L.oldWinner) /\ ~(range \subseteq Db(d).seals)
-          /\ f' = Audit([f EXCEPT !.data[d].seals = @ \cup range, !.data[d].pos = @ + 1],
-                        "superseded-mutation", L.oldWinner = f.cell.line)
+    /\ OldSweep(d)
+    /\ LET range == OlderRange(L.oldWinner.line)
+           issuer == Issuer(L.oldWinner)
+       IN /\ CheckSeal(range, issuer) /\ FloorAllows(d, issuer)
+          /\ ~(range \subseteq Db(d).seals)
+          /\ f' = Audit([f EXCEPT !.data[d] = [WithIssuer(@, issuer) EXCEPT
+                                      !.seals = @ \cup range, !.pos = @ + 1]],
+                        "superseded-mutation", issuer = Issuer(f.cell))
+
+SupersededStamp(d) ==
+    /\ OldSweep(d)
+    /\ CheckStamp(L.oldWinner) /\ FloorAllows(d, Issuer(L.oldWinner))
+    /\ L.oldWinner.generation > Db(d).stamp.generation
+    /\ f' = Audit(StampIn(f, d, L.oldWinner), "superseded-mutation",
+                  Issuer(L.oldWinner) = Issuer(f.cell))
+
+PrepareOldSeal ==
+    /\ f.profile = "stale-seal" /\ L.line = Restore /\ L.phase = "seal"
+    /\ K \in L.targets \ L.done /\ f.sealDecision = NoDecision
+    /\ LET range == SealRanges(K)
+       IN /\ CheckSeal(range, L.issued)
+          /\ f' = [f EXCEPT !.sealDecision = [stamp |-> f.cell, range |-> range,
+                                             retired |-> f.cell.retired]]
+
+StaleAppend ==
+    /\ f.sealDecision # NoDecision /\ Up(K)
+    /\ LET decision == f.sealDecision
+           issuer == Issuer(decision.stamp)
+       IN /\ issuer # Issuer(f.cell) /\ FloorAllows(K, issuer)
+          /\ f' = Audit(
+                    StampIn([f EXCEPT !.sealDecision = NoDecision,
+                                     !.data[K].seals = @ \cup decision.range], K, decision.stamp),
+                    "late-append", decision.range \subseteq decision.retired
+                                  /\ issuer[1] >= Db(K).stampFloor)
 
 CompetingSeal(d) ==
     /\ f.profile = "fork" /\ f.cell.line = Fork /\ Up(d)
     /\ LET range == IdRange(Fork[1])
-       IN /\ CheckSeal(range, Sibling)
+           issuer == Authority(f.cell.generation, Sibling)
+       IN /\ CheckSeal(range, issuer)
           /\ f' = Audit([f EXCEPT !.data[d].seals = @ \cup range],
-                        "superseded-mutation", Sibling = f.cell.line)
+                        "superseded-mutation", issuer = Issuer(f.cell))
 
 SealComplete ==
     /\ L.phase = "seal" /\ L.targets \subseteq L.done
@@ -673,39 +798,58 @@ DisposeOutside(d) ==
     /\ f' = [f EXCEPT !.data[d].life = "disposed", !.directory[d] = {},
                       !.ledger.targets = @ \ {d}, !.ledger.done = @ \ {d}]
 
-\* The cell store has no ordinary rewind action. Rebuild uses surviving
-\* database roots, including parked databases. The in-flight CAS witness
-\* deliberately rebuilds before its winner confirms in any target.
-Highest(lines) ==
-    LET ranked == <<Root, Epoch, Restore, RestoreAgain, Fork, Sibling, Loss, LossAgain>>
-    IN IF lines = {} THEN Root
-       ELSE LET n == CHOOSE i \in 1..8 :
-                  ranked[i] \in lines /\ \A j \in (i + 1)..8 : ranked[j] \notin lines
-            IN ranked[n]
+\* Roots include parked databases and the ledger. The model retains the
+\* authority pair of each appended mutation, including after incarnation changes.
+LiveRoots == {d \in Dbs : Db(d).life # "disposed"}
+RecoveredIssuers(roots) == UNION {Db(d).issued : d \in roots}
+RootStamps(roots) == {Db(d).stamp : d \in roots} \ {NoStamp}
+StampedIssuers(stamps) == {Issuer(stamp) : stamp \in stamps}
+
+RecoverCell(roots) ==
+    LET stamps == RootStamps(roots)
+        issued == RecoveredIssuers(roots)
+        confirms == UNION {Db(d).confirmIssuers : d \in roots}
+        generation == IF Bug("rebuild_by_confirm")
+                      THEN MaxOf({0} \cup {issuer[1] : issuer \in confirms})
+                      ELSE MaxOf({0} \cup {stamp.generation : stamp \in stamps}
+                                      \cup {issuer[1] : issuer \in issued}
+                                      \cup {Db(d).stampFloor : d \in roots})
+        topStamps == {stamp \in stamps : stamp.generation = generation}
+        sources == IF Bug("rebuild_by_confirm") THEN confirms \cup {Genesis}
+                   ELSE IF topStamps # {} THEN StampedIssuers(topStamps)
+                   ELSE issued \cup {Genesis}
+        issuer == CHOOSE candidate \in sources : candidate[1] = generation
+        sealed == UNION {Db(d).seals : d \in roots}
+        retired == IF Bug("rebuild_by_confirm") THEN sealed
+                   ELSE sealed \cup UNION {stamp.retired : stamp \in topStamps}
+    IN Cell(issuer, retired)
 
 CellRebuild ==
-    /\ (f.profile = "cold" \/ (f.profile = "rebuild" /\ L.phase = "reseat"))
-    /\ LET live == {d \in Dbs : Db(d).life # "disposed"
-                              /\ (~Db(d).parked \/ ~Bug("skip_cold_roots"))}
-           found == Highest(UNION {Db(d).confirms : d \in live})
-           sealed == UNION {Db(d).seals : d \in live}
-           directory == [d \in Dbs |-> IF d \in live THEN LocalIds(d) ELSE {}]
-       IN f' = Audit([f EXCEPT !.cell = [line |-> found, retired |-> sealed],
-                       !.directory = directory],
-                     "cell-rebuild", found = f.cell.line /\ f.cell.retired \subseteq sealed)
+    /\ "rebuild" \notin f.faults /\ f.storeUp
+    /\ (f.profile = "cold"
+          \/ (f.profile = "rebuild" /\ L.phase \in {"stamp", "stamp-check", "reseat"})
+          \/ (f.profile = "stamp-race" /\ L.phase = "stamp" /\ f.stampDecision # NoStamp))
+    /\ LET roots == {d \in LiveRoots : ~Db(d).parked \/ ~Bug("skip_cold_roots")}
+           rebuilt == RecoverCell(roots)
+           directory == [d \in Dbs |-> IF d \in roots THEN LocalIds(d) \cup Db(d).bits ELSE {}]
+       IN f' = Audit([f EXCEPT !.cell = rebuilt, !.directory = directory,
+                               !.faults = @ \cup {"rebuild"}],
+                    "cell-rebuild",
+                    \A stamp \in f.stamped :
+                        \/ stamp.generation < rebuilt.generation
+                        \/ (Issuer(stamp) = Issuer(rebuilt) /\ stamp.retired \subseteq rebuilt.retired))
 
 \* Pool moves, writer epochs, and account changes preserve this projection.
 OrthogonalLifecycle == UNCHANGED f
 
-\* Admission also seals after a data-only restore or birth. This matters when
-\* an empty loss during a sweep drops the sealed range that the sweep installed.
+\* Admission also stamps and seals after a data-only restore or birth.
 AdmissionSeal(d) ==
     /\ Up(d) /\ Db(d).life = "admitting" /\ Db(d).page.line = L.line
-    /\ RegisterRefusal(L.line) = "applied"
     /\ LET range == OlderRange(L.line)
                     \cup UNION {IdRange(id) : id \in LocalIds(d) \ {L.line[1]}}
-       IN /\ CheckSeal(range, L.line) /\ ~(range \subseteq Db(d).seals)
-          /\ f' = [f EXCEPT !.data[d].seals = @ \cup range, !.data[d].pos = @ + 1]
+       IN /\ CheckSeal(range, L.issued) /\ CheckStamp(f.cell) /\ FloorAllows(d, L.issued)
+          /\ (f.cell.generation > Db(d).stamp.generation \/ ~(range \subseteq Db(d).seals))
+          /\ f' = StampIn([f EXCEPT !.data[d].seals = @ \cup range], d, f.cell)
 
 \* Boundary probes cover the refinements that have no distributed state:
 \* disjoint ledger/data logs, wire presence and field numbers, and head reads.
@@ -735,7 +879,8 @@ WireProbe(input) ==
                   "wire-boundary", WireDecision(input) = WireLaw(input))
 
 SweepStep ==
-    \/ Swap \/ Reseat \/ ListTargets \/ SealComplete \/ SweepComplete
+    \/ Swap \/ Stamp \/ RetrySwap \/ RecheckStamp
+    \/ Reseat \/ ListTargets \/ SealComplete \/ SweepComplete
     \/ \E d \in Dbs : SweepSeal(d)
 
 AdmissionStep(d) ==
@@ -749,6 +894,7 @@ Next ==
     \/ StoreUnavailable \/ ReturnStore \/ RefuseDuringOutage
     \/ PrepareOldConfirm \/ AppendOldConfirm \/ StaleDriverConfirm \/ UnauthorizedConfirm
     \/ CompetingLedger \/ CellRebuild \/ OrthogonalLifecycle
+    \/ ReadStamp \/ AppendReadStamp \/ PrepareOldSeal \/ StaleAppend
     \/ SweepStep
     \/ \E next \in Lineages, undo \in BOOLEAN : ChangeLedger(next, undo)
     \/ \E s \in Slots : Transfer(s)
@@ -758,7 +904,7 @@ Next ==
           \/ DisposeOutside(d) \/ FirstFenceCrash(d) \/ PlainWake(d)
           \/ OpenEnroll(d) \/ FoldFencesEnrolled(d) \/ Grant(d)
           \/ AdmissionStep(d)
-          \/ SupersededSeal(d) \/ CompetingSeal(d)
+          \/ SupersededSeal(d) \/ SupersededStamp(d) \/ CompetingSeal(d)
           \/ S0(d) \/ S1(d, L.order.key, L.order.kind) \/ RecordS1(d) \/ AbortCleanup(d)
           \/ \E kind \in LifecycleKinds : DataIncarnation(d, kind)
           \/ \E s \in Slots : RaiseSeat(d, s) \/ H3(d, s) \/ Consumer(d, s)
@@ -796,13 +942,28 @@ TH6 == NoFailure("consumer-cut")
 TH7 == NoFailure("write-after-s1") /\ NoFailure("cleanup-first")
 TH8 == NoFailure("assigned-transfer") /\ NoFailure("topology-reissue")
 TH9 ==
-    /\ NoFailure("superseded-mutation") /\ NoFailure("competing-swap")
+    /\ NoFailure("superseded-mutation") /\ NoFailure("competing-swap") /\ NoFailure("late-append")
     /\ ((L.phase = "seal") =>
           \A d \in L.done : SealRanges(d) \subseteq Db(d).seals)
     /\ ((L.phase \in {"admit", "work"} /\ L.line = f.cell.line) =>
           \A d \in Dbs :
             \A l \in (Db(d).confirms \cup (IF f.pending = d THEN {Root} ELSE {})) :
                 (Db(d).life # "disposed" /\ l # L.line) => Sealed(d, l))
+
+UniqueStampGeneration ==
+    \A a, b \in StampedIssuers(f.stamped) : a[1] = b[1] => a = b
+
+\* Only an unstamped CAS may be lost. Once stamped, an authority cannot
+\* regress or share its generation with another lineage.
+TH10 ==
+    LET stamped == StampedIssuers(f.stamped)
+    IN /\ ~KnownSealedId(f.cell.line)
+       /\ f.acted \subseteq stamped
+       /\ (stamped \cup f.acted) \subseteq RecoveredIssuers(LiveRoots)
+       /\ \A issuer \in stamped :
+             \/ issuer[1] < f.cell.generation
+             \/ issuer = Issuer(f.cell)
+       /\ UniqueStampGeneration
 
 TH5AbortBound ==
     /\ NoFailure("early-abort")
