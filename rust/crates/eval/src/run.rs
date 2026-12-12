@@ -454,6 +454,9 @@ impl<'a> ProgramRun<'a> {
             LoweredNode::Selection(sel) => self.eval_selection(sel, batch, mask, ctx),
 
             LoweredNode::Field { input, name, .. } => {
+                if matches!(input.data_type(), LogicalType::Scalar(_)) {
+                    return Ok(vec![Value::Null; mask.len()]);
+                }
                 let vals = self.eval_node_masked(input, batch, mask, ctx)?;
                 let mut out = Vec::with_capacity(vals.len());
                 for v in vals {
