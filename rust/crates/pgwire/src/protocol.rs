@@ -1721,8 +1721,24 @@ mod tests {
         _world: Arc<std::sync::Mutex<logkeeper_testkit::MemoryLogWorld>>,
     }
 
-    /// A session on `xtdb`, a Multi writer placed on an in-memory test cell, which the caller keeps alive with the session.
-    async fn test_frontend() -> (ProtocolSession, rtdb_session::node_runtime::NodeDriver, LocalTestCell) {
+    struct TestNode {
+        node: rtdb_session::node_runtime::Node,
+        task: Option<tokio::task::JoinHandle<Result<()>>>,
+    }
+
+    impl TestNode {
+        async fn close(mut self) {
+            self.node.shutdown();
+            self.task.take().unwrap().await.unwrap().unwrap();
+        }
+    }
+
+    impl Drop for TestNode {
+        fn drop(&mut self) { self.node.shutdown(); }
+    }
+
+    /// A session on `rtdb`, a Multi writer on an in-memory test cell.
+    async fn test_frontend() -> (ProtocolSession, TestNode, LocalTestCell) {
         use rtdb_budget::memory::MemoryBudget;
         use std::time::Duration;
 
@@ -1872,6 +1888,7 @@ mod tests {
         let multi = Arc::new(rtdb_session::serving::Attachment::new(rtdb_database::serving::PlacedDatabase::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(writer_handle)), cell_memory)));
         let permit = node.try_reserve_placed_open().unwrap().expect("a fresh placed node has an open slot");
         let placement = rtdb_database::attached::PlacementAt { database, version: 1, segment: 0 };
+        let driver = TestNode { node: node.clone(), task: Some(tokio::spawn(driver.run())) };
         node.attach_multi("rtdb".to_owned(), multi, placement, permit).await.unwrap();
         let session = node.session("rtdb", identity).unwrap();
         let keyring = Arc::new(rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x47; 32])));
@@ -1886,7 +1903,6 @@ mod tests {
         let (mut frontend, driver, _cell) = test_frontend().await;
         let host = frontend.host.clone();
         let memory = Arc::clone(host.memory());
-        let driver = tokio::spawn(driver.run());
         for (sql, expected) in [
             ("INSERT INTO docs (_id, value) VALUES (NULL, 'invalid')", b'E'),
             ("INSERT INTO docs (_id, value) VALUES (1, 'valid')", b'C'),
@@ -1900,8 +1916,7 @@ mod tests {
             assert!(reader.read(1 << 20).await.unwrap().is_none());
         }
         drop(frontend);
-        host.node().shutdown();
-        driver.await.unwrap().unwrap();
+        driver.close().await;
     }
 
     async fn gateway_frames_after(declare: bool) -> Vec<u8> {
@@ -1909,7 +1924,6 @@ mod tests {
         frontend.startup.gateway_listener = true;
         let host = frontend.host.clone();
         let memory = Arc::clone(host.memory());
-        let driver = tokio::spawn(driver.run());
         let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
         if declare {
             let restore = Frame { tag: GATEWAY_SESSION_STATE_TAG, body: crate::handoff::encode_gateway_restore(None), charge: memory.reserve(0).unwrap() };
@@ -1924,8 +1938,7 @@ mod tests {
         let mut tags = Vec::new();
         while let Some(frame) = reader.read(1 << 20).await.unwrap() { tags.push(frame.tag); }
         drop(frontend);
-        host.node().shutdown();
-        driver.await.unwrap().unwrap();
+        driver.close().await;
         tags
     }
 
@@ -1971,7 +1984,7 @@ mod tests {
         assert_eq!(output.bytes, b"E");
         assert_eq!(memory.used_bytes(), baseline);
         drop(frontend);
-        driver.close_without_run().await.unwrap();
+        driver.close().await;
     }
 
     #[tokio::test]
@@ -1988,7 +2001,7 @@ mod tests {
         assert!(matches!(failure, Failure::Delivery(_)), "{failure:?}");
         assert!(writer.into_inner().is_empty());
         drop(frontend);
-        driver.close_without_run().await.unwrap();
+        driver.close().await;
     }
 
     #[tokio::test]
@@ -2012,7 +2025,7 @@ mod tests {
         frontend.session.state_mut().set_parameter("datestyle", None).unwrap();
         assert_ne!(frontend.session.state().image().unwrap().digest().unwrap(), unchanged);
         frontend.close();
-        driver.close_without_run().await.unwrap();
+        driver.close().await;
     }
 
     #[tokio::test]
@@ -2039,7 +2052,7 @@ mod tests {
         };
         assert_eq!(reader.read(1 << 20).await.unwrap().unwrap().tag, b'C');
         original.close();
-        original_driver.close_without_run().await.unwrap();
+        original_driver.close().await;
 
         let (mut replacement, driver, _replacement_cell) = test_frontend().await;
         replacement.startup.gateway_listener = true;
@@ -2072,7 +2085,7 @@ mod tests {
         assert_eq!(row.tag, b'D');
         assert_eq!(row.body, b"\0\x01\0\0\0\x017");
         replacement.close();
-        driver.close_without_run().await.unwrap();
+        driver.close().await;
     }
 
     #[tokio::test]
@@ -2111,7 +2124,7 @@ mod tests {
         frontend.portals.clear();
         assert_eq!(memory.used_bytes(), before);
         drop((frame, writer, frontend));
-        driver.close_without_run().await.unwrap();
+        driver.close().await;
     }
 
     #[tokio::test]
@@ -2158,7 +2171,7 @@ mod tests {
             assert!(frontend.portals.remove("candidate").is_some());
         }
         drop(frontend);
-        driver.close_without_run().await.unwrap();
+        driver.close().await;
     }
 
     #[tokio::test]
@@ -2225,7 +2238,7 @@ mod tests {
         drop(held);
         assert_eq!(memory.used_bytes(), baseline);
         drop(frontend);
-        driver.close_without_run().await.unwrap();
+        driver.close().await;
     }
 
     #[tokio::test]
@@ -2298,7 +2311,7 @@ mod tests {
         assert!(old_statement.upgrade().is_none());
         frontend.close();
         assert_eq!(memory.used_bytes(), baseline);
-        driver.close_without_run().await.unwrap();
+        driver.close().await;
     }
 
     #[tokio::test]
@@ -2354,7 +2367,7 @@ mod tests {
         assert_eq!(writer.into_inner(), b"C\0\0\0\x0cPREPARE\0\x33\0\0\0\x04");
         frontend.close();
         assert_eq!(memory.used_bytes(), baseline);
-        driver.close_without_run().await.unwrap();
+        driver.close().await;
     }
 
     #[tokio::test]
@@ -2391,7 +2404,7 @@ mod tests {
         // cache keeps the compiled query until the node itself drops.
         frontend.close();
         assert!(memory.used_bytes() < argument.len(), "closing releases the bound arguments: {}", memory.used_bytes());
-        driver.close_without_run().await.unwrap();
+        driver.close().await;
         assert_eq!(memory.used_bytes(), 0);
     }
 
@@ -2407,7 +2420,7 @@ mod tests {
         drop(prepared);
         assert_eq!(memory.used_bytes(), baseline);
         drop(frontend);
-        driver.close_without_run().await.unwrap();
+        driver.close().await;
     }
 
     #[tokio::test]
@@ -2442,7 +2455,7 @@ mod tests {
         drop((first, styled, zoned, reset));
         frontend.close();
         assert_eq!(memory.used_bytes(), baseline);
-        driver.close_without_run().await.unwrap();
+        driver.close().await;
     }
 
     #[test]
@@ -2499,7 +2512,6 @@ mod tests {
 
         let (mut frontend, driver, _cell) = test_frontend().await;
         let host = frontend.host.clone();
-        let driver = tokio::spawn(driver.run());
         let memory = Arc::clone(host.memory());
         let log = Arc::new(Mutex::new(Log::default()));
         let mut writer = Writer::new(Probe(Arc::clone(&log)), Arc::clone(&memory));
@@ -2539,8 +2551,7 @@ mod tests {
         }
         assert_eq!(tags, b"12DCZ2DCZ");
         drop((writer, frontend));
-        host.node().shutdown();
-        driver.await.unwrap().unwrap();
+        driver.close().await;
     }
 }
 
