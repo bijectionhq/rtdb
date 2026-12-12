@@ -54,49 +54,55 @@ impl ProbeRound {
 
 impl ErasureView<'_> {
     /// Reads the retirement heads after obtaining this attempt's family mask.
-    pub(super) async fn admit_unit_bindings(&self, request: GuardedWrite) -> Result<GuardedWrite> {
-        let Some((_, submit)) = request.adapter_submit() else { return Ok(request); };
-        let mut carriers = submit.all_ops().filter_map(|op| match op {
-            Mutation::PutBound { bindings, .. } => Some(bindings),
-            _ => None,
-        }).peekable();
-        if carriers.peek().is_none() {
-            drop(carriers);
-            return Ok(request);
-        }
-        let descendants: BTreeSet<_> = carriers.flatten().filter_map(|binding| binding.intent.descendant()).collect();
-        let options = &self.database.options;
-        let database = DatabaseId::from_uuid(options.database);
-        let store = options.domain_objects.as_ref();
-        let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
-            .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
-        let mut windows = options.reclaim.erase_retirement_windows().map(RetirementWindows::from_config);
-        let mut adoption = AdoptionEvidence::default();
-        for issuer in self.database.chain_of(ancestors).await? {
-            if let Some((frontier, durable)) = retirement::frontier_with_windows(store, &options.domain, issuer).await? {
-                windows = Some(windows.map_or(durable, |current| current.join(durable)));
-                adoption.frontiers.insert(DatabaseId::from_uuid(issuer), Version(frontier.through));
+    pub(super) fn admit_unit_bindings(&self, request: GuardedWrite)
+        -> impl std::future::Future<Output = Result<GuardedWrite>> + Send
+    {
+        let descendants = request.adapter_submit().and_then(|(_, submit)| {
+            let mut descendants = None::<BTreeSet<DatabaseId>>;
+            for operation in submit.all_ops() {
+                if let Mutation::PutBound { bindings, .. } = operation {
+                    descendants.get_or_insert_with(BTreeSet::new)
+                        .extend(bindings.iter().filter_map(|binding| binding.intent.descendant()));
+                }
             }
-        }
-        let request = request.with_binding_retirement(windows);
-        if descendants.is_empty() { return Ok(request); }
-        if let Some(previous) = request.binding_adoption() {
-            adoption.probes.clone_from(&previous.probes);
-        }
-        for descendant in descendants {
-            match adoption_birth(store, database, descendant, adoption.frontiers.keys().copied()).await {
-                Ok(Some(birth)) => { adoption.births.insert(descendant, birth); }
-                Ok(None) => {}
-                Err(_) => { adoption.unavailable_births.insert(descendant); }
+            descendants
+        });
+        async move {
+            let Some(descendants) = descendants else { return Ok(request); };
+            let options = &self.database.options;
+            let database = DatabaseId::from_uuid(options.database);
+            let store = options.domain_objects.as_ref();
+            let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
+                .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
+            let mut windows = options.reclaim.erase_retirement_windows().map(RetirementWindows::from_config);
+            let mut adoption = AdoptionEvidence::default();
+            for issuer in self.database.chain_of(ancestors).await? {
+                if let Some((frontier, durable)) = retirement::frontier_with_windows(store, &options.domain, issuer).await? {
+                    windows = Some(windows.map_or(durable, |current| current.join(durable)));
+                    adoption.frontiers.insert(DatabaseId::from_uuid(issuer), Version(frontier.through));
+                }
             }
+            let request = request.with_binding_retirement(windows);
+            if descendants.is_empty() { return Ok(request); }
+            if let Some(previous) = request.binding_adoption() {
+                adoption.probes.clone_from(&previous.probes);
+            }
+            let issuers: Vec<_> = adoption.frontiers.keys().copied().collect();
+            for descendant in descendants {
+                match adoption_birth(store, database, descendant, &issuers).await {
+                    Ok(Some(birth)) => { adoption.births.insert(descendant, birth); }
+                    Ok(None) => {}
+                    Err(_) => { adoption.unavailable_births.insert(descendant); }
+                }
+            }
+            Ok(request.with_binding_adoption(adoption))
         }
-        Ok(request.with_binding_adoption(adoption))
     }
 }
 
 async fn adoption_birth(
     store: &UnitStore, database: DatabaseId, descendant: DatabaseId,
-    issuers: impl Iterator<Item = DatabaseId>,
+    issuers: &[DatabaseId],
 ) -> Result<Option<AdoptionBirth>> {
     if descendant == database { return Ok(None); }
     let Some(parent) = lineage::lineage(store, descendant.uuid()).await?.born_of else { return Ok(None); };
@@ -108,7 +114,7 @@ async fn adoption_birth(
         return Ok(None);
     }
     let mut basis = BTreeMap::new();
-    for issuer in issuers {
+    for &issuer in issuers {
         let mark = match path.get(&issuer) {
             Some(&mark) => Some(mark),
             None => {
@@ -205,15 +211,15 @@ mod tests {
         lineage::record_loss(&store, fork, successor, 9, Some(Timestamp(20))).await.unwrap();
 
         let [parent_id, fork_id, successor_id, unrelated_id] = [parent, fork, successor, unrelated].map(DatabaseId::from_uuid);
-        let witnessed = adoption_birth(&store, parent_id, successor_id, [parent_id, fork_id, unrelated_id].into_iter())
+        let witnessed = adoption_birth(&store, parent_id, successor_id, &[parent_id, fork_id, unrelated_id])
             .await.unwrap().unwrap();
         assert_eq!(witnessed.through, Version(9));
         assert_eq!(witnessed.t_birth_hi, Some(Timestamp(20)));
         assert_eq!(witnessed.basis, BTreeMap::from([(parent_id, Version(7)), (fork_id, Version(9))]));
-        assert!(adoption_birth(&store, parent_id, unrelated_id, std::iter::empty()).await.unwrap().is_none());
+        assert!(adoption_birth(&store, parent_id, unrelated_id, &[]).await.unwrap().is_none());
 
         CollectionRecords::new(&store).write_tombstone(successor, Some(fork), DisposalEnd::Dropped { end: 15 }).await.unwrap();
         assert!(lineage::has_child(&store, fork, successor).await.unwrap());
-        assert!(adoption_birth(&store, parent_id, successor_id, std::iter::empty()).await.unwrap().is_none());
+        assert!(adoption_birth(&store, parent_id, successor_id, &[]).await.unwrap().is_none());
     }
 }
