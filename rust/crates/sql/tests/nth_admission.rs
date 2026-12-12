@@ -31,6 +31,10 @@ async fn query(sql: &str,arguments: Vec<V>) -> Result<Vec<Vec<V>>> {
 
 #[tokio::test]
 async fn subscripts_refine_and_validate_parameter_index_types() {
+    assert_eq!(
+        query("SELECT ARRAY[4,5][0], ARRAY[4,5][1], ARRAY[4,5][3], ARRAY[4,5][$1]", vec![V::I64(i64::MIN)]).await.unwrap(),
+        [vec![V::Null, V::I64(4), V::Null, V::Null]],
+    );
     assert_eq!(query("SELECT ARRAY[4,5][$1]",vec![V::I16(2)]).await.unwrap(),[vec![V::I64(5)]]);
     assert_eq!(query("SELECT ARRAY[4,5][$1]",vec![V::Null]).await.unwrap(),[vec![V::Null]]);
     for index in [V::F32(1.0),V::F64(1.0)] {

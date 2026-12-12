@@ -19,6 +19,11 @@ pub enum BinaryOp {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UnaryOp { Negate, Not, BitNot, IsNull, IsNotNull, IsTrue, IsFalse, IsUnknown }
 
+/// Index origin for list access. SQL array subscripts start at one;
+/// JSON array operators and NTH start at zero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SubscriptBase { Zero, One }
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Expr {
     Literal(Value),
@@ -36,7 +41,7 @@ pub enum Expr {
     Between { operand: Box<Expr>,low: Box<Expr>,high: Box<Expr>,symmetric: bool },
     Coalesce(Vec<Expr>),
     Field { expr: Box<Expr>, name: String, data_type: LogicalType },
-    Subscript { expr: Box<Expr>, index: Box<Expr>, data_type: LogicalType },
+    Subscript { expr: Box<Expr>, index: Box<Expr>, base: SubscriptBase, data_type: LogicalType },
     List(Vec<Expr>),
     Struct(Vec<(String, Expr)>),
     /// Packs selected input columns without evaluating or rewriting their cells.

@@ -619,7 +619,8 @@ Numeric FLOOR and CEIL parser forms lower to the shared scalar evaluators.
 `#>` and `#>>` traverse a literal array of string and integer steps; an empty path returns the input.
 The `>>` forms cast the selected result to UTF8, retaining null for a missing field or list position.
 These operators use the same struct, list and Transit field readers as other expressions.
-Field names retain their literal spelling and case, and integer positions follow the existing `nth` bounds semantics.
+Field names retain their literal spelling and case.
+Integer JSON positions use zero-based `nth` indexing, and positions outside the list return null.
 Parameters, scalar expressions and nonliteral path arrays are rejected as access metadata, including inside unused query settings.
 JSON access binds more tightly than unary arithmetic and multiplication, and less tightly than casts, dot access and subscripts.
 `tests/json_access.rs` maps the reference `expression/pg_test.clj` operator cases and adds mixed paths, precedence, exact names, bounds and setting-admission regressions; these sources remain unexecuted.

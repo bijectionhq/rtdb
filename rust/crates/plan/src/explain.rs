@@ -738,7 +738,14 @@ fn form<'work>(expr: &Expr, columns: &Columns<'work>, work: &'work ExplainWork) 
             call(work, "cond", &args)
         }
         Expr::Field { expr, name, .. } => call_array(work, ".", [child(expr)?, work.copy_text(name)?]),
-        Expr::Subscript { expr, index, .. } => call_array(work, "nth", [child(expr)?, child(index)?]),
+        Expr::Subscript { expr, index, base, .. } => {
+            let index = child(index)?;
+            let index = match base {
+                crate::SubscriptBase::Zero => index,
+                crate::SubscriptBase::One => call_array(work, "-", [index, literal(&Value::I64(1), work)?])?,
+            };
+            call_array(work, "nth", [child(expr)?, index])
+        }
         Expr::List(values) => {
             let mut args = ScratchVec::new(work);
             for value in values { args.push(child(value)?)?; }

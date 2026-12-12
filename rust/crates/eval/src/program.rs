@@ -13,7 +13,7 @@ use rtdb_lang::{
     CastPlan, ComputeDispatch, FunctionCatalog, ScalarId, Selected, Volatility,
 };
 use rtdb_plan::{
-    BinaryOp, ColumnId, Expr, Schema, UnaryOp, parameters::ParameterIndex,
+    BinaryOp, ColumnId, Expr, Schema, SubscriptBase, UnaryOp, parameters::ParameterIndex,
 };
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -115,6 +115,7 @@ pub enum LoweredNode {
     Subscript {
         input: Box<ProgramNode>,
         index: Box<ProgramNode>,
+        base: SubscriptBase,
         data_type: LogicalType,
     },
     List {
@@ -806,13 +807,14 @@ impl<'a> ProgramBinder<'a> {
                 Ok(self.wrap_run_const(node, facts))
             }
 
-            Expr::Subscript { expr: inner, index, data_type } => {
+            Expr::Subscript { expr: inner, index, base, data_type } => {
                 let (input, inf) = self.bind_node(inner)?;
                 let (idx, idxf) = self.bind_node(index)?;
                 let facts = inf.combine(idxf);
                 let node = ProgramNode::Lowered(LoweredNode::Subscript {
                     input: Box::new(input),
                     index: Box::new(idx),
+                    base: *base,
                     data_type: data_type.clone(),
                 });
                 Ok(self.wrap_run_const(node, facts))

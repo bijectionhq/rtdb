@@ -8,6 +8,8 @@
 -- Row identities derived in a read use the captured table name, placement class and recorded lineage.
 -- Names no RTDB.Query item; RTDB.Query imports RTDB.Read.Snapshot, visible and names (X2'(d')).
 -- A query cast to the exact type of a struct or special collection preserves its concrete representation.
+-- SQL array subscripts index from one; integer JSON access indexes from zero.
+-- Both yield null for an index outside the array.
 -- A timestamp cast of a date with an explicit offset resolves midnight in that offset and carries the target timezone.
 -- Text-to-time, timestamp and duration casts truncate the requested fractional precision in the target unit.
 -- A one-dimensional PostgreSQL text array cast decodes its elements and nulls before applying the concrete element cast.

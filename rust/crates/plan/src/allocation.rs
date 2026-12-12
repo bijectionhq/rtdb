@@ -30,7 +30,7 @@ fn expression_bound_at(expr: &Expr) -> Result<usize> {
         Expr::Between { operand,low,high,.. } => { bytes = add(bytes,add(expression_allocation_bound(operand)?,add(expression_allocation_bound(low)?,expression_allocation_bound(high)?)?)?)?; }
         Expr::SimpleCase { operand, branches, otherwise } => { bytes = add(bytes, expression_allocation_bound(operand)?)?; for (candidate, value) in branches { bytes = add(bytes, add(expression_allocation_bound(candidate)?, expression_allocation_bound(value)?)?)?; } bytes = add(bytes, expression_allocation_bound(otherwise)?)?; }
         Expr::Case { branches, otherwise } => { for (condition, value) in branches { bytes = add(bytes, add(expression_allocation_bound(condition)?, expression_allocation_bound(value)?)?)?; } bytes = add(bytes, expression_allocation_bound(otherwise)?)?; }
-        Expr::Subscript { expr, index, data_type } => { bytes = add(bytes, expression_allocation_bound(expr)?)?; bytes = add(bytes, expression_allocation_bound(index)?)?; bytes = add(bytes, multiply(data_type.retained_bytes()?, 4)?)?; }
+        Expr::Subscript { expr, index, data_type, .. } => { bytes = add(bytes, expression_allocation_bound(expr)?)?; bytes = add(bytes, expression_allocation_bound(index)?)?; bytes = add(bytes, multiply(data_type.retained_bytes()?, 4)?)?; }
         Expr::Struct(fields) => for (name, expr) in fields { bytes = add(bytes, add(multiply(name.len(), 8)?, expression_allocation_bound(expr)?)?)?; },
         Expr::RowCopy(fields) => for field in fields { bytes = add(bytes, field_bound(field)?)?; },
         Expr::In { expr, values, .. } => { bytes = add(bytes, expression_allocation_bound(expr)?)?; for value in values { bytes = add(bytes, expression_allocation_bound(value)?)?; } }

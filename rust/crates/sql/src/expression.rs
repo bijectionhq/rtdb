@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_plan::{
     AggregateExpr, AggregateFunction, BinaryOp, CastTarget, Expr, Field, PercentileFraction,
-    PercentileKind, Relation, ScalarId as B, Schema, SortExpr, SqlNotice, UnaryOp, Unresolved,
+    PercentileKind, Relation, ScalarId as B, Schema, SortExpr, SqlNotice, SubscriptBase, UnaryOp, Unresolved,
 };
 use rtdb_sql_syntax::{Span, ast};
 use rtdb_value::{
@@ -562,13 +562,9 @@ impl ExpressionBinder<'_, '_> {
             }
             ast::ExprKind::Subscript { expr, index } => {
                 let target = self.expr_bound(expr, input, replacements)?;
-                let idx = Expr::binary(
-                    BinaryOp::Subtract,
-                    self.expr_bound(index, input, replacements)?,
-                    Expr::Literal(Value::I64(1)),
-                );
-                let data_type = Expr::call(B::Nth, vec![target.clone(), idx.clone()])?.data_type();
-                Expr::Subscript { expr: Box::new(target), index: Box::new(idx), data_type }
+                let index = self.expr_bound(index, input, replacements)?;
+                let data_type = Expr::call(B::Nth, vec![target.clone(), index.clone()])?.data_type();
+                Expr::Subscript { expr: Box::new(target), index: Box::new(index), base: SubscriptBase::One, data_type }
             }
             ast::ExprKind::Position { needle, haystack, units } => {
                 let func = match units {

@@ -14,7 +14,7 @@ use arrow_buffer::BooleanBufferBuilder;
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryReservation};
 use rtdb_columnar::{ArrowCell, ChargedColumn};
 use rtdb_lang::{ComputeDispatch, ComputeHandle, EvalContext, FunctionCatalog, Operand, Selected};
-use rtdb_plan::{BinaryOp, UnaryOp};
+use rtdb_plan::{BinaryOp, SubscriptBase, UnaryOp};
 use rtdb_columnar::{Column, ColumnBatch, PredicateSelection};
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -471,7 +471,8 @@ impl<'a> ProgramRun<'a> {
                 Ok(out)
             }
 
-            LoweredNode::Subscript { input, index, .. } => {
+            LoweredNode::Subscript { input, index, base, .. } => {
+                let offset = match base { SubscriptBase::Zero => 0, SubscriptBase::One => 1 };
                 let containers = self.eval_node_masked(input, batch, mask, ctx)?;
                 let indices = self.eval_node_masked(index, batch, mask, ctx)?;
                 let mut out = Vec::with_capacity(containers.len());
@@ -483,12 +484,10 @@ impl<'a> ProgramRun<'a> {
                     let Some(idx) = integer(idx_val) else {
                         return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "Subscript index must be an integer"));
                     };
-                    // SQL array subscripts are 1-based; out-of-range returns NULL.
-                    if idx < 1 {
+                    let Ok(zero_based) = usize::try_from(idx - offset) else {
                         out.push(Value::Null);
                         continue;
-                    }
-                    let zero_based = usize::try_from(idx - 1).unwrap_or(usize::MAX);
+                    };
                     match container {
                         Value::List(list) | Value::FixedSizeList(list) => {
                             out.push(
