@@ -17,6 +17,11 @@
       "name": "tlc-xact-take-layout-gap-before-terminal",
       "config": "verification/tla/XactTakeLayoutGapBeforeTerminal.cfg",
       "violation": "OneContiguousTake"
+    },
+    {
+      "name": "tlc-xact-take-layout-coordinator-epoch-for-holder",
+      "config": "verification/tla/XactTakeLayoutCoordinatorEpochForHolder.cfg",
+      "violation": "HolderSlotsBelongToTheirSeats"
     }
   ]
 }

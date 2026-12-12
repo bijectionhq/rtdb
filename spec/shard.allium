@@ -1381,6 +1381,7 @@ entity XactEvidenceRead {
 -- R87 §2.4-X X1-S and X.17: the layout of a single take orders both sets of holder slots by shard id.
 -- Held slots precede the joined frames, followed by the contiguous transaction and decision versions, then terminal slots.
 -- The coordinator and guards take no holder slot.
+-- MOVED (xact-take-layout): one sequencer proposal supplies the original slot times under each holder's seat epoch.
 -- The layout is preparatory until X.19 activates Held writes, terminal writes and trim protection together.
 entity HolderSlotLayout {
     held_at: history/Version

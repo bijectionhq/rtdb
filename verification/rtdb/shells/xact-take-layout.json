@@ -4,9 +4,10 @@
       "paths": ["rust/crates/shard/src/multi/xacts/take.rs"],
       "exclude": ["#[cfg(test)]"],
       "require": {
-        "X.17 the coordinator takes no holder slots": "if holders\\.contains\\(&coordinator\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::TOPOLOGY_INVALID",
-        "X1-S the join and framed decision lie between holder slots": "let joined_start = advance\\(first, holder_count\\)\\?;\\s*let v = advance\\(joined_start, joined\\)\\?;\\s*let decision_at = advance\\(v, 1\\)\\?;\\s*advance\\(decision_at, holder_count\\)\\?;",
-        "X1-S both holder banks follow ascending shard order without gaps": "holders\\.iter\\(\\)\\.copied\\(\\)\\.enumerate\\(\\)\\.map\\([\\s\\S]*?held_at: Version\\(first\\.0 \\+ index\\),\\s*terminal_at: Version\\(decision_at\\.0 \\+ 1 \\+ index\\)"
+        "X.17 the coordinator takes no holder slots": "if holders\\.contains_key\\(&coordinator\\.shard\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::TOPOLOGY_INVALID",
+        "X1-S the join and framed decision lie between holder slots": "if joined\\.iter\\(\\)\\.any\\(\\|ask\\| ask\\.slots != Slots::One\\) \\|\\| decision\\.slots != Slots::Framed[\\s\\S]*?repeat_n\\(slot, count\\)\\s*\\.chain\\(joined\\.iter\\(\\)\\.copied\\(\\)\\)\\s*\\.chain\\(\\[decision\\]\\)\\s*\\.chain\\(std::iter::repeat_n\\(slot, count\\)\\)\\s*\\.collect\\(\\);\\s*let grants = sequencer\\.grant_to\\(coordinator, stream, after, gate, &requests\\)\\?;",
+        "X1-S both holder banks follow ascending shard order without gaps": "grants\\.split_at\\(count\\);\\s*let \\(coordinator_grants, terminal_grants\\) = tail\\.split_at\\(joined\\.len\\(\\) \\+ 1\\);[\\s\\S]*?holders\\.iter\\(\\)\\.zip\\(held_grants\\.iter\\(\\)\\.zip\\(terminal_grants\\)\\)",
+        "XT-TIME every holder carries both original slot times and its own seat epoch": "map\\(\\|\\(\\(&shard, &seat_epoch\\), \\(held, terminal\\)\\)\\| \\{\\s*Ok\\(\\(shard, TimedHolderSlots \\{\\s*seat_epoch,\\s*versions: HolderSlots \\{ held_at: held\\.version, terminal_at: terminal\\.version \\},\\s*held_time: timed\\(held\\)\\?,\\s*terminal_time: timed\\(terminal\\)\\?,"
       }
     }
   ]

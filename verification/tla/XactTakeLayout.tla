@@ -2,8 +2,8 @@
 EXTENDS Integers, FiniteSets
 
 CONSTANT Mutation
-VARIABLES coordinator, holders, joinedCount, first, layout
-vars == <<coordinator, holders, joinedCount, first, layout>>
+VARIABLES coordinator, holders, epochs, joinedCount, first, layout
+vars == <<coordinator, holders, epochs, joinedCount, first, layout>>
 
 Owners == 0..2
 Rank(owners, owner) == Cardinality({p \in owners : p < owner})
@@ -11,6 +11,7 @@ Rank(owners, owner) == Cardinality({p \in owners : p < owner})
 Init ==
     /\ coordinator \in Owners
     /\ holders \in SUBSET (Owners \ {coordinator})
+    /\ epochs \in [Owners -> 1..2]
     /\ joinedCount \in 0..2
     /\ first \in 1..2
     /\ layout = "Unplanned"
@@ -26,8 +27,9 @@ Plan ==
                      joined |-> startJoined..(v - 1),
                      version |-> v,
                      decision |-> decision,
+                     epoch |-> [p \in seats |-> IF Mutation = "CoordinatorEpochForHolder" THEN epochs[coordinator] ELSE epochs[p]],
                      terminal |-> [p \in seats |-> decision + 1 + Rank(seats, p) + gap]]
-    /\ UNCHANGED <<coordinator, holders, joinedCount, first>>
+    /\ UNCHANGED <<coordinator, holders, epochs, joinedCount, first>>
 
 Spec == Init /\ [][Plan]_vars
 
@@ -47,4 +49,8 @@ OneContiguousTake ==
         /\ \A p \in holders :
             /\ layout.held[p] = first + Rank(holders, p)
             /\ layout.terminal[p] = layout.decision + 1 + Rank(holders, p)
+
+HolderSlotsBelongToTheirSeats ==
+    IF layout = "Unplanned" THEN TRUE ELSE
+        \A p \in holders : layout.epoch[p] = epochs[p]
 =============================================================================

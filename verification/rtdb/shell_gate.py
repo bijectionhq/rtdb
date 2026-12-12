@@ -26208,17 +26208,21 @@ class ShellTests(unittest.TestCase):
         shell = "xact-take-layout"
         for law, original, mutants in (
             ("X.17 the coordinator takes no holder slots",
-             "if holders.contains(&coordinator) {", ("if !holders.contains(&coordinator) {",)),
+             "if holders.contains_key(&coordinator.shard) {", ("if !holders.contains_key(&coordinator.shard) {",)),
             ("X1-S the join and framed decision lie between holder slots",
-             "let decision_at = advance(v, 1)?;", ("let decision_at = advance(v, 0)?;",
-                                                   "let decision_at = advance(v, 2)?;")),
+             "decision.slots != Slots::Framed", ("decision.slots != Slots::One",)),
             ("X1-S the join and framed decision lie between holder slots",
-             "advance(decision_at, holder_count)?;", ("advance(decision_at, 0)?;",)),
+             ".chain(std::iter::repeat_n(slot, count))", (".chain(std::iter::empty())",)),
             ("X1-S both holder banks follow ascending shard order without gaps",
-             "holders.iter().copied().enumerate()", ("holders.iter().rev().copied().enumerate()",)),
+             "holders.iter().zip(held_grants.iter().zip(terminal_grants))",
+             ("holders.iter().rev().zip(held_grants.iter().zip(terminal_grants))",)),
             ("X1-S both holder banks follow ascending shard order without gaps",
-             "terminal_at: Version(decision_at.0 + 1 + index)",
-             ("terminal_at: Version(decision_at.0 + index)", "terminal_at: Version(decision_at.0 + 2 + index)")),
+             "tail.split_at(joined.len() + 1);", ("tail.split_at(joined.len());",)),
+            ("XT-TIME every holder carries both original slot times and its own seat epoch",
+             "                seat_epoch,\n                versions: HolderSlots",
+             ("                seat_epoch: coordinator.epoch,\n                versions: HolderSlots",)),
+            ("XT-TIME every holder carries both original slot times and its own seat epoch",
+             "terminal_time: timed(terminal)?,", ("terminal_time: timed(held)?,",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

@@ -4529,3 +4529,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Keep the persisted fork edge's scalar encoding and let D′ use one selected cut for carries and ownership.
 - maps-to: SHARD-v2 R60 P1 §4 and RV2, R87 X0 CUT-T, and the placed birth root coordinates obligation.
 - mutation-controls: `birth-root-coordinates` rejects swapping the checkpoint into the version bounds, substituting the logical frontier for the fork edge and composing D′ at the checkpoint LSN.
+
+### R87 X1-S timed sequencer proposal
+
+- status: todo
+- files: rust/crates/shard/src/multi/xacts/take.rs, rust/crates/writer/src/multi/sequencer.rs, verification/tla/XactTakeLayout.tla
+- obligation: One sequencer proposal orders the two banks of holder positions and assigns their line times against the same predecessor. Both positions remain bound to the corresponding holder's original seat epoch. A gate failure leaves the proposal untaken.
+- maps-to: X1-S, X.17, XT-TIME, OneContiguousTake, HolderSlotsBelongToTheirSeats, xact-take-layout
+- mutation-controls: CoordinatorHasSlots, GapBeforeTerminal, CoordinatorEpochForHolder, untimed terminal, reverse holder order
+- shell classifications: MOVED — xact-take-layout follows the original rules from the arithmetic layout to the actual sequencer proposal. LOST — none.
