@@ -49,7 +49,7 @@ Admit ==
           /\ (floor >= Minimum \/ Mutation = "IgnoreFloor")
           /\ (annex >= Minimum \/ Mutation \in {"IgnoreFloor", "IgnoreAnnex"})
           /\ admitted' = "Write"
-       \/ /\ (cut >= Minimum \/ Mutation = "ReadBelowMinimum")
+       \/ /\ (cut >= (IF Mutation = "ReadAtMarker" THEN Marker ELSE Minimum) \/ Mutation = "ReadBelowMinimum")
           /\ admitted' = "Read"
        \/ /\ (HasRoots \/ Mutation = "DPrimeBeforeRoots"
                   \/ (RootVersionsCover /\ Mutation = "DPrimeForeignRoot"))

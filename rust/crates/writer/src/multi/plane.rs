@@ -178,6 +178,11 @@ pub trait Plane: Send + Sync + 'static {
     /// log and installs the state ([`WriterCore::install_plane`]). Asked again for as many shards as it runs, it is done.
     async fn start(&self, core: &mut WriterCore, shards: NonZeroU32) -> Result<()>;
 
+    /// Effective admission floor of a read-only placed open with a checked cutover marker.
+    async fn checked_read_floor(&self, _: &WriterCore, _: &rtdb_log::DatabaseLog) -> Result<Option<Version>> {
+        Err(unsupported())
+    }
+
     /// Home's head, `None` while the runtime has no home writer.
     fn home_head(&self, core: &WriterCore) -> Option<HeadState>;
 

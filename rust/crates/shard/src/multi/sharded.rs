@@ -1406,6 +1406,7 @@ fn scoped_evidence(
 pub trait ShardedCore: Send + Sync {
     /// The runtime, while the database runs more than one shard.
     fn sharded(&self) -> Option<&Sharded>;
+    async fn checked_read_floor(&self, log: &rtdb_log::DatabaseLog) -> Result<Option<Version>>;
     async fn edit_sharded_census(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()>;
     /// Resolves the family erase `resolution` names on home's writer (SHARD-v2 R5c): a global record of home's stream at
     /// a version of its own, decided over every shard's rows, which every shard then folds. Answers its receipt.
@@ -1647,6 +1648,10 @@ async fn publish_marker(core: &mut WriterCore, restored: &RestoredShards) -> Res
 
 #[async_trait::async_trait]
 impl ShardedCore for WriterCore {
+    async fn checked_read_floor(&self, log: &rtdb_log::DatabaseLog) -> Result<Option<Version>> {
+        floor_cut::read_only_floor(self, log).await
+    }
+
     fn sharded(&self) -> Option<&Sharded> { self.plane_state().and_then(|state| state.downcast_ref::<Sharded>()) }
 
     async fn edit_sharded_census(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()> {

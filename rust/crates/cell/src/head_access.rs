@@ -506,10 +506,15 @@ impl HeadAccess {
         let opened = reader.opener.sealed_reader_at_head(log.clone(), hold.head).await?;
         let handle = DatabaseHandle::open(std::sync::Arc::new(opened));
         let head = handle.current_head().await?;
-        let head = handle.admit_replica_read(None).await?.mask(&head);
+        let admission = handle.admit_replica_read(None).await?;
+        let head = admission.mask(&head);
+        let mut pinned_floor = hold.pinned_floor;
+        if let Some(position) = admission.floor_in_force().filter(|position| *position > pinned_floor.position) {
+            pinned_floor = RestorableFloor { position, time_micros: None };
+        }
         Ok(SealedDatabase {
             head, handle, log, registers: self.registers.clone(), cell: self.cell.clone(),
-            terminal: hold.terminal, pinned_floor: hold.pinned_floor,
+            terminal: hold.terminal, pinned_floor,
         })
     }
 

@@ -352,6 +352,37 @@ impl LogShardDatabases {
         self.segment_home_log(database, seat, head, false)
     }
 
+    /// Opens a selected committed prefix without requiring a live seat on its terminal segment.
+    pub(in crate::multi) async fn cutover_prefix(
+        &self, log: DatabaseLog, end: Lsn,
+    ) -> Result<SegmentLog> {
+        let observed = log.head().await.map_err(log_anomaly)?;
+        rtdb_log::checked_head(&log, &observed.value)?;
+        let segment = log.segment_holding_from(&observed.value, end).await.map_err(log_anomaly)?
+            .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
+                "The Xact cutover cannot open the selected retained prefix"))?;
+        let (_, tail) = rtdb_fold_persisted::placed_roots::recovery::walk_through(
+            &log, self.store.as_ref(), &segment, Some(end),
+        ).await?;
+        let now = Arc::clone(&self.runtime_now);
+        let database = log.database();
+        let seat = SeatedLog {
+            log, writer: Arc::new(Seat::reading(segment, tail, move || now())),
+            epoch: WriterEpoch(observed.version.0), witnessed: self.witnessed(),
+        };
+        Ok(SegmentLog::new(database).with_record_protection(Arc::clone(&self.protection)).seated(seat))
+    }
+
+    pub(in crate::multi) async fn owner_cutover_end(&self, log: &DatabaseLog) -> Result<Lsn> {
+        let observed = log.head().await.map_err(log_anomaly)?;
+        rtdb_log::checked_head(log, &observed.value)?;
+        match &observed.value {
+            Head::End { end, .. } => Ok(*end),
+            Head::Cold(..) => Ok(observed.value.recorded()),
+            Head::Hot { .. } => Ok(rtdb_log::FreshProbe::new(log.clone()).cut().await?.position()),
+        }
+    }
+
     /// The active physical address, following only durable live moves of this same database.
     pub async fn log_of(&self, database: Uuid) -> Result<DatabaseLog> {
         let (log, head) = self.owner_head(database).await?;

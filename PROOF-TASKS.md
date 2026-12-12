@@ -5455,3 +5455,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z2 and Z11, `xact-take-parks-during-rest`, `GrantRequiresReadiness`, `EventuallyGranted`.
 - mutation-controls: IgnoreHold, IgnoreIntake, IgnoreGate, answer a versionless deferral, or drop its parked continuation.
 - shell classifications: MOVED — `global-gate`, `home-failover`, `lost-copy`, `placed-row-keys`, `shard-lanes`, `shard-runtime`, `staged-sharded`, `xact-hold` and `xact-ledger` follow versionless deferral and its custody transitions. LOST — none.
+
+### R87 Z8 compute the exact checked floor on read-only opens
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{sharded/floor_cut.rs,own/own_db.rs}`, `rust/crates/writer/src/multi/{seat.rs,writer/ports.rs}`, `rust/crates/cell/src/head_access.rs`, `verification/tla/XactCutoverFloor.tla`.
+- obligation: An interrupted cutover derives the exact minimum from the retained Home and owner batch times, refuses lower cuts in read admission and in a sealed read, and performs no floor write.
+- maps-to: R87 X.28 Z8, `reader-refuses-below-cutover-floor`, `ReadsRespectCutover`.
+- mutation-controls: ReadAtMarker, omit an owner, trust a root with missing suffix, bypass the read-only floor, or take the lesser admission floor.
+- shell classifications: MOVED — none. LOST — none.

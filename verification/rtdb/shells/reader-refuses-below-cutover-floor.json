@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/fold-persisted/src/history/retention.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/history/retention.rs"
+      ],
       "require": {
         "Exact retained cuts honor the checked marker while its floor is being published": "if let Some\\(\\(marker, _\\)\\) = self\\.shard_placement\\(\\)\\.xact_cutover\\(\\)\\s*&& version < marker\\s*\\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::CUT_RETIRED,"
       }
@@ -14,6 +16,39 @@
       "require": {
         "A reader during recovery serves from the greater of the durable and cutover floors": "OpenMode::ReadOnly => Ok\\(FloorOpen::ReadAtOrAbove\\(floor\\.map_or\\(self\\.minimum, \\|floor\\| floor\\.max\\(self\\.minimum\\)\\)\\)\\)",
         "A cut below the effective cutover floor refuses cut retired": "if let Self::ReadAtOrAbove\\(floor\\) = self\\s*&& cut < \\*floor\\s*\\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::CUT_RETIRED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/floor_cut.rs"
+      ],
+      "require": {
+        "A read-only open computes the fixed point using the listed owners": "pub\\(crate\\) async fn read_only_floor[\\s\\S]*?for \\(shard, database\\) in owners \\{[\\s\\S]*?heads\\.push\\(state\\.head\\(\\)\\.clone\\(\\)\\);[\\s\\S]*?let minimum = cutover_minimum\\(&home\\.meta, &heads, &buffers, marker, time\\)\\.await\\?;\\s*Ok\\(Some\\(Version\\(minimum\\.position\\)\\)\\)",
+        "A root and suffix must cover the selected owner before its batch times are used": "let \\(first, entries\\) = retained\\.read_retained[\\s\\S]*?if first\\.0 > listed\\.through\\.0\\.saturating_add\\(1\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::BASIS_UNRETAINED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/seat.rs"
+      ],
+      "require": {
+        "A read-only or sealed opener computes the checked floor before answering": "async fn open_reader[\\s\\S]*?database\\.seat_lifecycle\\(\\)\\.finish_checked_read\\(&log\\)\\.await[\\s\\S]*?async fn open_sealed_reader[\\s\\S]*?database\\.seat_lifecycle\\(\\)\\.finish_checked_read\\(&log\\)\\.await[\\s\\S]*?let floor = database\\.plane\\(\\)\\.checked_read_floor\\(database, log\\)\\.await\\?;\\s*database\\.seat\\.checked_read_floor = floor;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/ports.rs"
+      ],
+      "require": {
+        "Read admission keeps the greater of the durable and checked floors": "Ok\\(durable\\.max\\(self\\.checked_read_floor\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access.rs"
+      ],
+      "require": {
+        "The sealed read floor includes the checked reader boundary": "let mut pinned_floor = hold\\.pinned_floor;\\s*if let Some\\(position\\) = admission\\.floor_in_force\\(\\)\\.filter\\(\\|position\\| \\*position > pinned_floor\\.position\\) \\{\\s*pinned_floor = RestorableFloor \\{ position, time_micros: None \\};"
       }
     }
   ]

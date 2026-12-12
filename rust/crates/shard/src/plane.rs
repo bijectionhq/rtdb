@@ -84,6 +84,10 @@ pub(crate) fn no_runtime() -> Anomaly {
 
 #[async_trait]
 impl Plane for ShardPlane {
+    async fn checked_read_floor(&self, core: &WriterCore, log: &rtdb_log::DatabaseLog) -> Result<Option<Version>> {
+        core.checked_read_floor(log).await
+    }
+
     async fn start(&self, core: &mut WriterCore, shards: NonZeroU32) -> Result<()> {
         if let Some(running) = core.sharded() {
             return if running.shard_count() >= shards {

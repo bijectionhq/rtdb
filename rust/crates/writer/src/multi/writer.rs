@@ -300,6 +300,7 @@ pub struct WriterHandle {
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     applied: rtdb_log::AppliedWatch,
     restorable_floor: watch::Receiver<u64>,
+    checked_read_floor: Option<u64>,
     /// Whether the database is configured with more than one shard (`MultiOptions::shards`): only then does a read ask
     /// the pipeline for its shard runtime's read side.
     sharded: Arc<std::sync::atomic::AtomicBool>,
@@ -570,6 +571,7 @@ impl WriterHandle {
         let fresh = Arc::new(std::sync::Mutex::new(database.seat_status().fresh_probe()));
         let applied = database.watch_applied();
         let restorable_floor = database.watch_restorable_floor();
+        let checked_read_floor = database.seat.checked_read_floor.map(|floor| floor.0);
         let sharded = Arc::new(std::sync::atomic::AtomicBool::new(database.options.shards.get() > 1));
         let (input, receive) = mpsc::channel(SUBMISSION_QUEUE_CAPACITY);
         let (control, controls) = mpsc::channel(1);
@@ -604,6 +606,7 @@ impl WriterHandle {
             memory,
             applied,
             restorable_floor,
+            checked_read_floor,
             sharded,
         }
     }

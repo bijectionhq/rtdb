@@ -49,6 +49,11 @@
       "violation": "ReadsRespectCutover"
     },
     {
+      "name": "tlc-xact-cutover-floor-read-at-marker",
+      "config": "verification/tla/XactCutoverFloorReadAtMarker.cfg",
+      "violation": "ReadsRespectCutover"
+    },
+    {
       "name": "tlc-xact-cutover-floor-reject-marker",
       "config": "verification/tla/XactCutoverFloorRejectMarker.cfg",
       "violation": "FoldedCutKeepsMarkerEquality"

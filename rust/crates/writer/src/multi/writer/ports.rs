@@ -961,13 +961,14 @@ impl WriterHandle {
         self.call_control(WriterControl::ReadMasks).await
     }
 
-    /// Reads the current head register's floor. An unplaced database or a sealed reader has no fresh probe.
+    /// Reads the current head register's floor and applies any checked boundary established on the reader open.
     pub async fn read_floor_in_force(&self) -> Result<Option<u64>> {
         let probe = self.fresh.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-        match probe {
-            Some(probe) => super::super::flush::history_floor_in_force(probe.log()).await.map(Some),
-            None => Ok(None),
-        }
+        let durable = match probe {
+            Some(probe) => Some(super::super::flush::history_floor_in_force(probe.log()).await?),
+            None => None,
+        };
+        Ok(durable.max(self.checked_read_floor))
     }
 
     pub async fn observe_head(&self) -> Result<()> {

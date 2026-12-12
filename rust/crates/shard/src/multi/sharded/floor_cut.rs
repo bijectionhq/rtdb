@@ -9,6 +9,7 @@ use rtdb_fold_persisted::{
     persisted::{batch_at, batch_written_at, recorded_batch},
 };
 use rtdb_format::log_record::shard::ShardId;
+use rtdb_log::DatabaseLog;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_tx::floor::{FloorClamp, FloorHolder};
 use rtdb_unit_store::{cache::BufferPool, reclaim_ledger::CollectionRecords};
@@ -18,6 +19,66 @@ use rtdb_writer::WriterCore;
 use super::{Sharded, invalid, restore::surviving};
 use crate::multi::registered_roots::RegisteredHomeRoot;
 use crate::multi::xacts::cutover::{OpenMode, floor::{CutoverFloor, FloorOpen}};
+
+/// Resolves the history boundary of the selected reader prefix without raising or publishing anything.
+pub(crate) async fn read_only_floor(core: &WriterCore, log: &DatabaseLog) -> Result<Option<Version>> {
+    let home = core.durable_transactions().head();
+    let placement = home.meta.shard_placement();
+    let Some((marker, time)) = placement.xact_cutover() else { return Ok(None) };
+    if let Some(floor) = home.meta.raised_floor().filter(|floor| floor.position >= marker.0) {
+        return Ok(Some(Version(floor.position)));
+    }
+    let owners: Vec<_> = placement.independent_streams().map(|(shard, stream)| (shard, stream.database())).collect();
+    let buffers = core.buffers();
+    let mut heads = vec![home.clone()];
+    if !owners.is_empty() {
+        use crate::multi::{home::ships_to_shards, own::own_db::LogShardDatabases};
+        use crate::owner::home::log::{HomeLog, SegmentHomeLog};
+        use crate::{CommittedFrame, GlobalRecord};
+        use rtdb_tx::{log_entry::RecordLog, transact::TransactState};
+        use rtdb_value::coord::WriterEpoch;
+
+        let databases = LogShardDatabases::over_reader(core, log.clone())?;
+        let end = core.state().head;
+        let retained = databases.cutover_prefix(log.clone(), end).await?;
+        let home_log = SegmentHomeLog::new(retained, WriterEpoch(0), end)?;
+        let home_frames = home_log.stream_end_at(ShardId::HOME, Version(0), end).await?;
+        let globals: Vec<_> = home_frames.into_iter()
+            .filter(|frame| ships_to_shards(&frame.record, &frame.sections))
+            .map(|frame| GlobalRecord { version: frame.version, record: frame.record, sections: frame.sections }).collect();
+        let memory = &core.options().memory;
+        for (shard, database) in owners {
+            let listed = home.catalog().shard_roots().iter().find(|root| root.shard == shard)
+                .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_EXACT_ROOT_MISSING,
+                    "The checked reader lacks an owner's listed root").with_context("shard", shard.0.into()))?;
+            let root = home.shard_root_head(listed).await?;
+            let root = rtdb_tx::typed::derive::TypedProjections.restore_owner_total_clearance(&root, &buffers, memory, shard).await?;
+            let owner = databases.log_of(database).await?;
+            let end = databases.owner_cutover_end(&owner).await?;
+            let retained = databases.cutover_prefix(owner, end).await?;
+            let (first, entries) = retained.read_retained(end, |at, bytes| retained.decode(at, bytes)).await?;
+            if first.0 > listed.through.0.saturating_add(1) {
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_UNRETAINED,
+                    "The checked reader's owner root no longer covers the retained suffix").with_context("shard", shard.0.into()));
+            }
+            let mut frames = Vec::new();
+            for frame in entries {
+                let entry = frame.entry;
+                let version = entry.coordinates.version(frame.at)?;
+                if crate::stream_shard(entry.coordinates.stream) == Some(shard) && version > listed.frontier {
+                    frames.push(CommittedFrame { version, lsn: frame.at, record: entry.record, sections: entry.sections });
+                }
+            }
+            let through = frames.last().map_or(listed.frontier, |frame| frame.version.max(listed.frontier));
+            let later_globals: Vec<_> = globals.iter().filter(|global| global.version > listed.frontier).cloned().collect();
+            let mut state = TransactState::new(root, Arc::clone(memory));
+            crate::fold_exact(&mut state, &buffers, &frames, &later_globals, through, shard).await?;
+            heads.push(state.head().clone());
+        }
+    }
+    let minimum = cutover_minimum(&home.meta, &heads, &buffers, marker, time).await?;
+    Ok(Some(Version(minimum.position)))
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum FloorAdvance {
@@ -354,6 +415,21 @@ mod tests {
         let heads = [owner(&[(2, 10), (4, 20), (12, 40)]), owner(&[(7, 20), (15, 50)])];
         let floor = cutover_minimum(&heads[0].meta, &heads, &buffers, Version(4), Timestamp(20)).await.unwrap();
         assert_eq!(floor, RaisedFloor { position: 7, time: Timestamp(20) });
+    }
+
+    #[tokio::test]
+    async fn a_checked_reader_retires_the_marker_until_it_reaches_the_owner_tie_endpoint() {
+        let buffers = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+        let heads = [owner(&[(2, 10), (4, 20), (12, 40)]), owner(&[(7, 20), (15, 50)])];
+        let marker = Version(4);
+        let minimum = cutover_minimum(&heads[0].meta, &heads, &buffers, marker, Timestamp(20)).await.unwrap();
+        let plan = CutoverFloor::new(marker, Version(minimum.position)).unwrap().plan_open(
+            OpenMode::ReadOnly, uuid::Uuid::from_u128(1), heads[0].meta.shard_placement(),
+            Some(Version(2)), |_, _| Some(Version(2)), None,
+        ).unwrap();
+        assert_eq!(plan.check_read(marker).unwrap_err().code, rtdb_fold_persisted::errors::CUT_RETIRED);
+        assert_eq!(plan.check_read(Version(6)).unwrap_err().code, rtdb_fold_persisted::errors::CUT_RETIRED);
+        assert!(plan.check_read(Version(7)).is_ok());
     }
 
     #[tokio::test]

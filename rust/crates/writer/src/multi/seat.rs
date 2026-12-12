@@ -54,6 +54,7 @@ pub(super) struct WriterState {
     pub(super) assigned_follower: std::sync::Weak<()>,
     /// The cold root a read-only seat opened from, used when handing a [`rtdb_tx::follower::Follower`] to a `Replica`.
     pub(super) opening_root: Option<ColdRoot>,
+    pub(super) checked_read_floor: Option<Version>,
     /// What the writer this database opens admits under its suspension register ([`super::suspension`]).
     pub(super) admission: AdmissionState,
     /// Control-plane grant handed at `open_writer_with_grant` and narrowed via `restrict` (Pass C §3.4).
@@ -80,6 +81,7 @@ impl WriterState {
             fresh: None,
             assigned_follower: std::sync::Weak::new(),
             opening_root: None,
+            checked_read_floor: None,
             admission: AdmissionState::default(),
             grant: super::SeatGrant::default(),
             equivocation: None,
@@ -92,6 +94,7 @@ impl WriterState {
     pub(super) fn seat(&mut self, version: HeadVersion, opened: Lsn) {
         self.seat_opened = Some((version, opened));
         self.opening_root = None;
+        self.checked_read_floor = None;
         self.parking = false;
         self.parked = false;
         self.handed_off = false;
@@ -224,7 +227,7 @@ impl SeatLifecycle<'_> {
         // A root of roots, or a placement naming a shard's own database, opens home's log with its versions read from its headers (`from_cold`).
         let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
         database.install_committed(state);
-        database.seat_lifecycle().read_fresh(rtdb_log::FreshProbe::new(log));
+        database.seat_lifecycle().read_fresh(rtdb_log::FreshProbe::new(log.clone()));
         if read_head == ReadHead::Recorded {
             if database.db_log.seat().is_some() && database.state().head < recorded {
                 database.catch_up(recorded).await?;
@@ -232,12 +235,13 @@ impl SeatLifecycle<'_> {
             if database.state().head != recorded {
                 return Err(Anomaly::from_code(crate::errors::RECORDED_CUT, "The read prefix does not match the recorded head cut"));
             }
-            return database.erasure_work().refresh_ledgers_now().await;
+            database.erasure_work().refresh_ledgers_now().await?;
+            return database.seat_lifecycle().finish_checked_read(&log).await;
         }
         if database.db_log.seat().is_some() {
             database.refresh().await?;
         }
-        Ok(())
+        database.seat_lifecycle().finish_checked_read(&log).await
     }
 
     /// Opens a read-only seat at a checked terminal `Head::End` that retains its closing root, refreshing all
@@ -255,7 +259,7 @@ impl SeatLifecycle<'_> {
         ).await?;
         database.install_committed(state);
         database.erasure_work().refresh_ledgers_now().await?;
-        Ok(())
+        database.seat_lifecycle().finish_checked_read(&log).await
     }
 
     /// Opens an ended member whose checked final cut names a fenced suffix instead of a root.
@@ -276,7 +280,7 @@ impl SeatLifecycle<'_> {
         let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
         let monotonic = Arc::clone(&database.options.monotonic);
         let reader = database.db_log.clone().seated(SeatedLog {
-            log, writer: Arc::new(Seat::reading(segment, tail, move || monotonic.now().into_std())),
+            log: log.clone(), writer: Arc::new(Seat::reading(segment, tail, move || monotonic.now().into_std())),
             epoch: WriterEpoch(head.version.0), witnessed: Arc::clone(&database.seat.witnessed),
         });
         let state = Committed::read_through(&reader, &database.catalogs, database.options.adapter_receipt_retention,
@@ -286,7 +290,17 @@ impl SeatLifecycle<'_> {
         if state.head != through { return Err(incomplete()); }
         database.seat.opening_root = Some(root);
         database.install_committed(state);
-        database.erasure_work().refresh_ledgers_now().await
+        database.erasure_work().refresh_ledgers_now().await?;
+        database.seat_lifecycle().finish_checked_read(&log).await
+    }
+
+    async fn finish_checked_read(&mut self, log: &DatabaseLog) -> Result<()> {
+        let database = &mut *self.database;
+        if database.durable_transactions().head().meta.shard_placement().xact_cutover().is_some() {
+            let floor = database.plane().checked_read_floor(database, log).await?;
+            database.seat.checked_read_floor = floor;
+        }
+        Ok(())
     }
 
     pub fn seat_grant(&self) -> super::SeatGrant { self.database.seat.grant }
