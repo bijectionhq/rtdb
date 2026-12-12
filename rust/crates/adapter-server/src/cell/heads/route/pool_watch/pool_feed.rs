@@ -31,6 +31,7 @@ impl PoolWatch {
         let initial_position = request_position(node.access.cell(), &selection.feed)?.cloned();
         let ranges = selection.feed.intervals;
         let cursors = database_cursors(selection.databases);
+        let owner_counters = selection.owner_counters;
         let intervals_wire: Vec<_> = ranges.iter().cloned().map(super::subscription::store_interval).collect();
         let pool = self.pool.clone();
         let (tx, rx) = mpsc::channel::<Reply<proto::PoolWatchPage>>(4);
@@ -101,7 +102,7 @@ impl PoolWatch {
                                         let sent = deliver(Delivery {
                                             watch, node: &node, principal: &principal, pool: &pool, intervals: &intervals_wire,
                                             memory: &memory, position_memory: &mut *position_memory, cursors: &mut *cursors, tx: &tx,
-                                            shard_horizons: Vec::new(),
+                                            shard_horizons: Vec::new(), owner_counters,
                                         }, full, delivered.as_ref()).await;
                                         if !sent {
                                             return false;
@@ -117,7 +118,7 @@ impl PoolWatch {
                         let sent = deliver(Delivery {
                             watch, node: &node, principal: &principal, pool: &pool, intervals: &intervals_wire,
                             memory: &memory, position_memory, cursors, tx: &tx,
-                            shard_horizons: wire_horizons(&feed_page.horizons),
+                            shard_horizons: wire_horizons(&feed_page.horizons), owner_counters,
                         }, changes, Some(&feed_page.position)).await;
                         if sent {
                             *delivered = Some(feed_page.position.clone());
@@ -165,12 +166,13 @@ struct Delivery<'a> {
     cursors: &'a mut DatabaseCursors,
     tx: &'a mpsc::Sender<Reply<proto::PoolWatchPage>>,
     shard_horizons: Vec<proto::PoolFeedShardHorizon>,
+    owner_counters: bool,
 }
 
 /// Sends `changes` as one wire page at `position`, holding each delivered database cursor for
 /// the next page. Returns whether the subscription goes on.
 async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedPosition>) -> bool {
-    let Delivery { watch, node, principal, pool, intervals, memory, position_memory, cursors, tx, shard_horizons } = to;
+    let Delivery { watch, node, principal, pool, intervals, memory, position_memory, cursors, tx, shard_horizons, owner_counters } = to;
     let encoded = match position.map_or(Ok(Vec::new()), FeedPosition::encode) {
         Ok(bytes) => bytes,
         Err(err) => {
@@ -198,6 +200,11 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedP
             return false;
         }
     };
+    let owner_counters = if owner_counters {
+        Some(owner_counters::watch_wakes(node, principal, pool, changes.counter_scopes()).await)
+    } else {
+        None
+    };
     let wire_changes: Vec<_> = changes.by_database.into_values().map(|c| c.value).collect();
     for cursor in wire_changes.iter().filter_map(|c| c.cursor.as_ref()) {
         let bytes = 4 * (cursor.encoded_len() + std::mem::size_of::<HeldCursor>());
@@ -216,6 +223,7 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedP
         pool_lifecycle: Vec::new(),
         row_dues,
         shard_horizons,
+        owner_counters,
     };
     tx.send(Ok(page)).await.is_ok()
 }

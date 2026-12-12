@@ -305,6 +305,8 @@ fn mutations_to_wire<'a>(
             Mutation::MoveBounds(_) => return Err(invalid("a movement of escrowed bounds is the shard runtime's system transaction")),
             Mutation::ExternalEscrow(movement) => Op::EscrowTenure(super::escrow::escrow_movement_to_wire(movement)),
             Mutation::RequireUnique(condition) => Op::RequireUnique(unique_to_wire(condition)),
+            Mutation::AddOwnerCounter(add) => Op::AddOwnerCounter(super::owner_counter::add_to_wire(add)),
+            Mutation::SettleOwnerCounter(settlement) => Op::SettleOwnerCounter(super::owner_counter::settlement_to_wire(settlement)),
             Mutation::Observe(observation) => Op::Observe(guard_to_wire(observation)?),
         };
         Ok(proto::Mutation { op: Some(op) })

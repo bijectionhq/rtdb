@@ -1011,6 +1011,7 @@ async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
 
     let backend = fixture.heads.clone().bind(principal, None);
     let selection = proto::PoolWatchRequest {
+        owner_counters: false,
         pool: "pool".into(), intervals: vec![proto::FeedKeyInterval { start: Bytes::new(), end: None }],
         ..Default::default()
     };
@@ -1107,6 +1108,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let outside = proto::FeedKeyInterval { start: Bytes::from_static(b"b"), end: Some(Bytes::from_static(b"c")) };
     assert!(DecodedPoolHeadReplay::try_from(proto::PoolHeadReplayRequest { interval: Some(outside), ..replay }).is_err());
     let mut subscription = backend.subscribe_feed(proto::PoolWatchRequest {
+        owner_counters: false,
         pool: "pool".into(), intervals, position: Some(position), databases: Vec::new(),
         writer_epoch: None,
     }.try_into().unwrap(), MemoryBudget::new(32 << 20)).await.unwrap();
@@ -1289,6 +1291,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     }.try_into().unwrap()).await.unwrap();
 
     let watch_req = |position| proto::PoolWatchRequest {
+        owner_counters: false,
         pool: "pool".into(), intervals: vec![interval.clone()], position,
         databases: vec![db_cursor.clone()], ..Default::default()
     };
@@ -3305,6 +3308,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
     let (next, next_seal) = hot_advance(&fixture, &db_address, &segment, 5).await;
     source.live.lock().unwrap().insert(5, next);
     let resumed = backend.pool_watch(proto::PoolWatchRequest {
+        owner_counters: false,
         pool: "pool".into(), intervals: vec![interval.clone()], position: Some(position),
         databases: vec![replayed_cursor], ..Default::default()
     }.try_into().unwrap()).await.unwrap();

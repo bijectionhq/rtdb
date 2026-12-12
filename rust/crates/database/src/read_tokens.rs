@@ -42,6 +42,19 @@ impl TokenPayload for FamilySubjectCursor {
     }
 }
 
+struct OwnerCounterCursor;
+
+pub const MAX_OWNER_COUNTER_CURSOR_BYTES: usize = OwnerCounterCursor::MAX_SEALED_BYTES;
+
+impl TokenPayload for OwnerCounterCursor {
+    const PURPOSE: &'static str = "rtdb.read/owner-counter-cursor/v1";
+    const MAX_BYTES: usize = rtdb_typed::model::MAX_KEY_BYTES + 128;
+
+    fn invalid() -> rtdb_value::error::Anomaly {
+        rtdb_value::error::Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Invalid owner counter cursor")
+    }
+}
+
 impl TokenPayload for ReservationConflictToken {
     const PURPOSE: &'static str = "rtdb.reservation/conflict/v1";
     const MAX_BYTES: usize = MAX_FOOTPRINT_BYTES as usize + DecidingConflict::HEADER_BYTES;
@@ -61,6 +74,18 @@ impl ReadTokens {
 
     pub async fn open_family_subject_cursor(&self, token: &[u8]) -> Result<Vec<u8>> {
         let payload = tokens::open_read_token::<FamilySubjectCursor>(self.database_id, self.keys.as_ref(), token).await?;
+        Ok(payload.to_vec())
+    }
+
+    pub async fn seal_owner_counter_cursor(&self, payload: &[u8]) -> Result<Vec<u8>> {
+        let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
+        let token = issuer.seal_read_token::<OwnerCounterCursor>(payload)?;
+        issuer.check_readable().await?;
+        Ok(token)
+    }
+
+    pub async fn open_owner_counter_cursor(&self, token: &[u8]) -> Result<Vec<u8>> {
+        let payload = tokens::open_read_token::<OwnerCounterCursor>(self.database_id, self.keys.as_ref(), token).await?;
         Ok(payload.to_vec())
     }
 

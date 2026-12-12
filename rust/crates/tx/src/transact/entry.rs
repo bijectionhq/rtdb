@@ -12,7 +12,7 @@
 
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
-    history::{Addresses, AnchorAttempt, AnchorAttempts, AnchorChange, DbHead, EdepStamp, FenceEdits, GenerationFloorSection, ScopedHoldEdit, SetGlobals, SlicedDefinitions, StagingRootEdit, TableDefinitions, TenancyEdits},
+    history::{Addresses, AnchorAttempt, AnchorAttempts, AnchorChange, DbHead, EdepStamp, FenceEdits, GenerationFloorSection, ScopedHoldEdit, OwnerCounterEdit, SetGlobals, SlicedDefinitions, StagingRootEdit, TableDefinitions, TenancyEdits},
     scoped_hold::{HoldRequest, PublicationRow, ScopedHoldCommand},
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
@@ -37,6 +37,7 @@ pub struct Metadata {
     generation_floors: Option<GenerationFloorSection>,
     fence_edits: Option<FenceEdits>,
     set_globals: Option<SetGlobals>,
+    owner_counter_edit: Option<OwnerCounterEdit>,
     edep_stamp: Option<EdepStamp>,
 }
 
@@ -66,7 +67,7 @@ impl Metadata {
 
     fn has_no_metadata_edits(&self) -> bool {
         self.defines.is_empty() && self.tenancy.is_none() && self.hold.is_none() && self.staging.is_none()
-            && self.fence_edits.is_none() && self.set_globals.is_none()
+            && self.fence_edits.is_none() && self.set_globals.is_none() && self.owner_counter_edit.is_none()
     }
 
     pub(super) fn is_empty_except_edep_stamp(&self) -> bool {
@@ -85,6 +86,12 @@ impl Metadata {
 
     pub(super) fn set_generation_floors(&mut self, floors: GenerationFloors) {
         self.generation_floors = (!floors.is_empty()).then_some(GenerationFloorSection(floors));
+    }
+
+    pub fn owner_counter_edit(&self) -> Option<&OwnerCounterEdit> { self.owner_counter_edit.as_ref() }
+
+    pub(super) fn set_owner_counter_edit(&mut self, edit: Option<OwnerCounterEdit>) {
+        self.owner_counter_edit = edit;
     }
 
     pub fn sets_globals(&self) -> bool { self.set_globals.is_some() }
@@ -178,6 +185,10 @@ impl Metadata {
         if let Some(changes) = &self.set_globals {
             head = head.with_set_globals(changes)?;
         }
+        if let Some(edit) = &self.owner_counter_edit {
+            if edit.tenure.owner != owner.0 { return Err(invalid_record()); }
+            head = head.with_owner_counter_edit(edit)?;
+        }
         if let Some(stamp) = self.edep_stamp {
             head = head.with_edep_stamp(stamp)?;
         }
@@ -222,6 +233,7 @@ impl Metadata {
             generation_floors: self.generation_floors.clone(),
             fence_edits: self.fence_edits.clone(),
             set_globals: self.set_globals.clone(),
+            owner_counter_edit: self.owner_counter_edit.clone(),
             edep_stamp: self.edep_stamp,
             text_erase: None,
             text_writes: None,
@@ -251,6 +263,7 @@ impl Metadata {
             generation_floors: self.generation_floors.as_ref().map(owner_section).transpose()?,
             fence_edits: self.fence_edits.as_ref().map(owner_section).transpose()?,
             set_globals: self.set_globals.as_ref().map(owner_section).transpose()?,
+            owner_counter_edit: self.owner_counter_edit.as_ref().map(owner_section).transpose()?,
         }))
     }
 
@@ -276,6 +289,7 @@ impl Metadata {
             generation_floors: message.generation_floors.map(owner_section_of).transpose()?,
             fence_edits: message.fence_edits.map(owner_section_of).transpose()?,
             set_globals: message.set_globals.map(owner_section_of).transpose()?,
+            owner_counter_edit: message.owner_counter_edit.map(owner_section_of).transpose()?,
             edep_stamp: None,
         };
         if metadata.is_empty() {
@@ -354,6 +368,7 @@ pub struct MetadataSections {
     generation_floors: Option<GenerationFloorSection>,
     fence_edits: Option<FenceEdits>,
     set_globals: Option<SetGlobals>,
+    owner_counter_edit: Option<OwnerCounterEdit>,
     edep_stamp: Option<EdepStamp>,
     pub(super) text_erase: Option<TextEraseCorrections>,
     pub(super) text_writes: Option<TextWriteUpdates>,
@@ -395,6 +410,7 @@ impl MetadataSections {
             generation_floors: self.generation_floors.clone(),
             fence_edits: self.fence_edits.clone(),
             set_globals: self.set_globals.clone(),
+            owner_counter_edit: self.owner_counter_edit.clone(),
             edep_stamp: self.edep_stamp,
         })
     }
@@ -409,6 +425,7 @@ impl MetadataSections {
         if let Some(raised) = &self.generation_floors { sections.push(Framed::encode(raised)?.into_untyped()); }
         if let Some(edits) = &self.fence_edits { sections.push(Framed::encode(edits)?.into_untyped()); }
         if let Some(changes) = &self.set_globals { sections.push(Framed::encode(changes)?.into_untyped()); }
+        if let Some(edit) = &self.owner_counter_edit { sections.push(Framed::encode(edit)?.into_untyped()); }
         if let Some(stamp) = &self.edep_stamp { sections.push(Framed::encode(stamp)?.into_untyped()); }
         if let Some(erase) = &self.text_erase { sections.push(Framed::encode(erase)?.into_untyped()); }
         if let Some(writes) = &self.text_writes { sections.push(Framed::encode(writes)?.into_untyped()); }
@@ -426,6 +443,7 @@ impl MetadataSections {
             generation_floors: entry.decode_section()?,
             fence_edits: entry.decode_section()?,
             set_globals: entry.decode_section()?,
+            owner_counter_edit: entry.decode_section()?,
             edep_stamp: entry.decode_section()?,
             text_erase: entry.decode_section()?,
             text_writes: entry.decode_section()?,
@@ -566,6 +584,7 @@ impl TransactionRecord {
         let Some(batch) = entry.decode_section::<TxBatch>()? else {
             if entry.section(SlicedDefinitions::NAME).is_some() || entry.section(AnchorAttempts::NAME).is_some()
                 || entry.section(TenancyEdits::NAME).is_some() || entry.section(EdepStamp::NAME).is_some()
+                || entry.section(OwnerCounterEdit::NAME).is_some()
             {
                 return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An owner qualifier section requires its transaction batch"));
             }

@@ -1374,7 +1374,8 @@ impl ShardWriter {
                 let base = if ordered { Some(pipeline.read_head(request)?) } else { None };
                 let kernel = Request::Write(Box::new(request.clone()));
                 let write = rtdb_tx::decide::WriteContext::new(FEATURES, claims, None)
-                    .with_visibility(ready.visibility).with_typed_places(typed_places).with_binding_xact(self.shard, participants);
+                    .with_visibility(ready.visibility).with_typed_places(typed_places).with_binding_xact(self.shard, participants)
+                    .with_counter_epoch(rtdb_value::coord::WriterEpoch(self.epoch));
                 let write = match answers {
                     Some(answers) => write.with_answer_replays(answers),
                     None => write,
@@ -1603,7 +1604,7 @@ impl ShardWriter {
                 missed.insert(shard);
                 continue;
             }
-            shares.push((shard, share.with_owner_tenancy(edits)));
+            shares.push((shard, share.with_owner_tenancy(edits).retain_owner_counter_edit(shard)));
         }
         if !missed.is_empty() {
             return Ok(Err(Decided::Missed(missed)));

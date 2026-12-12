@@ -143,6 +143,7 @@ impl DbHead {
             grouped_expiry_carries, // (2): the parent's payload-free summaries through the fork cut
             total_clearance: _, // (2): the child's admitted sections supply its own group summaries
             catalog: _, // (2): the child's catalog folds its own records
+            owner_counters: _, // The parent owns its counters and their delivery.
             global_generations, // (1): the definitions of named globals at the selected cut
             edep, // (1): the owner register at the selected cut
             tenancy, // (1): inherited spans keep the incarnation where they were seated

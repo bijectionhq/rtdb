@@ -216,7 +216,8 @@ impl Writes<'_> {
         let prefetched = prefetched.filter(|_| scope.is_none());
         let reads = first_reads(&writer.pipeline, &head, &buffers, keys, prefetched, &mut admission).await?;
         let context = rtdb_tx::decide::DecisionContext::for_write(
-            grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts), now, write_ctx);
+            grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts), now,
+            write_ctx.with_counter_epoch(writer_epoch.epoch));
         let decision = resolve_reads(
             &mut writer.pipeline,
             head,
@@ -295,7 +296,7 @@ impl Writes<'_> {
                     grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts),
                     now,
                     rtdb_tx::decide::WriteContext::new(features, claims, None).with_visibility(visibility.as_ref())
-                        .with_answer_replays(&answer_replays),
+                        .with_answer_replays(&answer_replays).with_counter_epoch(writer_epoch.epoch),
                 );
                 let decision = resolve_reads(
                     &mut writer.pipeline,

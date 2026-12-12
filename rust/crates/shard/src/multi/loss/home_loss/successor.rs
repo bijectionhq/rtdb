@@ -242,7 +242,11 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let mut head = compose_birth_at_cut(
         &home, &heads, &listings, &past.placement, birth_cut, (root_at, lost.root), capped, lost.child, limits,
     ).await?;
-    let meta = inherit_surviving_fences(&head.meta, &heads, &surviving_fences)?
+    let mut counter_meta = head.meta.as_ref().clone();
+    for (_, source) in &heads {
+        counter_meta = counter_meta.inherit_owner_counters(&source.meta, cut)?;
+    }
+    let meta = inherit_surviving_fences(&counter_meta, &heads, &surviving_fences)?
         .succeeding_loss(*lost_database.as_bytes())
         .with_succession(cut.0, time, first.0, root_at.0, lost.root)?
         .with_carried_holds(&home.meta, cut.0);

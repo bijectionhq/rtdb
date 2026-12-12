@@ -54,6 +54,7 @@ pub struct ShardPlane {
 /// A request of the runtime's handle, carried to the writer's task.
 pub(crate) enum Request {
     ShardReads,
+    WitnessOwnerCounters,
     FollowerShardHeads(Arc<()>),
     CertificateLogs,
     Start(NonZeroU32),
@@ -69,6 +70,7 @@ pub(crate) enum Request {
 /// The answer to a [`Request`].
 pub(crate) enum Answer {
     ShardReads(Option<ShardReads>),
+    OwnerCountersWitnessed,
     FollowerShardHeads((Vec<(ShardId, HeadState, Version)>, Marks)),
     CertificateLogs(Arc<dyn crate::CertificateFrames>),
     Started,
@@ -413,12 +415,17 @@ impl Plane for ShardPlane {
                 *request.transact_mut() = core.erasure().admit_erase_ancestry(&transact).await?;
                 // §2.10-H.2.9: a Publish carrying a hold erase is coordinated like any client hold erase; its coordinator owns the
                 // instance, and its acknowledgement waits for the mark as every erase's does.
+                let counter_home = counter_home(core, &request);
                 let receipt = order_shard_request(core, request).await;
                 let receipt = match receipt {
                     Ok(receipt) if receipt.erasure.is_some() => core.ledger_sharded_erase(receipt).await,
                     other => other,
                 };
-                core.sharded_or_refuse()?.finish_publish_across(&ground, &buffers, receipt).await.map(PublicationAnswer::Published)
+                let receipt = core.sharded_or_refuse()?.finish_publish_across(&ground, &buffers, receipt).await?;
+                if let Some(home) = counter_home {
+                    home.publish_owner_counter_advance(&receipt).await?;
+                }
+                Ok(PublicationAnswer::Published(receipt))
             }
         }
     }
@@ -489,6 +496,11 @@ impl Plane for ShardPlane {
     async fn call(&self, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer> {
         let request = request.downcast::<Request>().map_err(|_| no_runtime())?;
         let answer = match *request {
+            Request::WitnessOwnerCounters => {
+                let home = Arc::clone(core.sharded_or_refuse()?.home());
+                home.witness_owner_counters().await?;
+                Answer::OwnerCountersWitnessed
+            }
             Request::ShardReads => Answer::ShardReads(core.sharded().map(|sharded| sharded.reads())),
             Request::FollowerShardHeads(owner) => Answer::FollowerShardHeads(follower_shard_heads(core, &owner).await?),
             Request::CertificateLogs => Answer::CertificateLogs(core.shard_databases()?),
@@ -512,6 +524,8 @@ pub trait WriterShards {
     /// The read side of the database's shard runtime (SHARD-v1 §4), taken between two of its requests: `None` for a
     /// database of one shard, without a hop through the pipeline, and while no runtime runs.
     async fn shard_reads(&self) -> Result<Option<ShardReads>>;
+
+    async fn witness_owner_counters(&self) -> Result<()>;
 
     /// The assigned follower's head of every shard, home's first, each with the version through which it reached that
     /// shard's stream, and the newest Mark the follower folded ([`follower_shard_heads`]).
@@ -573,6 +587,13 @@ impl WriterShards for WriterHandle {
         }
         match ask(self, Request::ShardReads).await? {
             Answer::ShardReads(reads) => Ok(reads),
+            _ => Err(no_runtime()),
+        }
+    }
+
+    async fn witness_owner_counters(&self) -> Result<()> {
+        match ask(self, Request::WitnessOwnerCounters).await? {
+            Answer::OwnerCountersWitnessed => Ok(()),
             _ => Err(no_runtime()),
         }
     }
@@ -761,6 +782,11 @@ pub(crate) async fn shard_ordinary(database: &mut WriterCore, request: ShardRequ
     drop(reply.send(result));
 }
 
+fn counter_home(core: &WriterCore, request: &ShardRequest) -> Option<Arc<crate::multi::home::Home>> {
+    request.transact().adapter_submit().filter(|(_, submit)| submit.has_owner_counter_effects())?;
+    Some(Arc::clone(core.sharded()?.home()))
+}
+
 async fn order_shard_request(database: &mut WriterCore, request: ShardRequest) -> Result<Receipt> {
     let (reply, answer) = oneshot::channel();
     database.shard_dispatch(request, ShardReply::Receipt(reply));
@@ -805,9 +831,16 @@ pub(crate) async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::Unb
                 };
                 return drop(reply.send(result));
             }
+            let counter_home = counter_home(database, &request);
             let (receipt, answer) = oneshot::channel();
             database.shard_dispatch(request, ShardReply::Receipt(receipt));
-            let answer = async move { answer.await.unwrap_or_else(|_| Err(rtdb_writer::writer::pipeline_closed())) };
+            let answer = async move {
+                let receipt = answer.await.unwrap_or_else(|_| Err(rtdb_writer::writer::pipeline_closed()))?;
+                if let Some(home) = counter_home {
+                    home.publish_owner_counter_advance(&receipt).await?;
+                }
+                Ok(receipt)
+            };
             match seal {
                 rtdb_typed::submit::SubmitSeal::ReceiptOnly => {
                     drop(tokio::spawn(async move { drop(reply.send(answer.await.map(|receipt| (receipt, None)))) }));

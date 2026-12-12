@@ -568,7 +568,8 @@ impl HeadState {
         let moved = own.catalog().pending_merges().get(&place).ok_or_else(|| Anomaly::from_code(
             crate::errors::MERGE_COMPOSE, "A composition requires the moved cells of its pending Place",
         ))?;
-        let meta = own.meta.with_merged_row_addresses(&given.meta, moved, place)?.with_census_fold(census);
+        let meta = own.meta.with_merged_row_addresses(&given.meta, moved, place)?
+            .inherit_owner_counters(&given.meta, place)?.with_census_fold(census);
         Ok(Self::new(snapshot, Arc::new(catalog), Arc::new(meta)))
     }
 
@@ -605,7 +606,14 @@ impl HeadState {
             opened.push((self.flushed_giver_head(giver).await?, cells));
         }
         let shares: Vec<_> = opened.iter().map(|(head, cells)| (head, cells.clone())).collect();
-        let composed = self.composed_flushed_handoff(place, at, &shares).await?;
+        let mut composed = self.composed_flushed_handoff(place, at, &shares).await?;
+        let mut inherited = composed.meta.as_ref().clone();
+        for (giver, (head, _)) in givers.iter().zip(&opened) {
+            if giver.shard != ShardId::HOME && inherited.shard_placement().ranges_of(giver.shard).is_empty() {
+                inherited = inherited.inherit_owner_counters(&head.meta, place)?;
+            }
+        }
+        composed.meta = Arc::new(inherited);
         if owner != ShardId::HOME {
             let mut moved = CellMask::default();
             let tenancies: Vec<_> = opened.iter().map(|(giver, cells)| {

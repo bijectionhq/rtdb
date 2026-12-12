@@ -303,6 +303,7 @@ pub(crate) struct PoolWatchSelection {
 pub(crate) struct DecodedPoolWatch {
     pub(crate) feed: PoolWatchSelection,
     pub(crate) databases: Vec<proto::PoolWatchDatabaseCursor>,
+    pub(crate) owner_counters: bool,
 }
 
 impl TryFrom<proto::PoolWatchRequest> for DecodedPoolWatch {
@@ -329,6 +330,7 @@ impl TryFrom<proto::PoolWatchRequest> for DecodedPoolWatch {
                 prior,
             },
             databases: request.databases,
+            owner_counters: request.owner_counters,
         })
     }
 }

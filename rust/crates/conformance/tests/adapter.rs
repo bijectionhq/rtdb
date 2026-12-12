@@ -132,4 +132,9 @@ async fn adapter_server() {
         .unwrap_or_else(|_| panic!("{} timed out", vector.name))
         .unwrap_or_else(|error| panic!("{}: {error}", vector.name));
     }
+    let mut counter = Adapter::new(channel, target, metadata, &[rtdb_typed::owner_counter::FEATURE])
+        .expect("Construct the owner counter contract runner");
+    tokio::time::timeout(Duration::from_secs(60), counter.owner_counter_contract(&fixture.pool))
+        .await.expect("Owner counter contract deadline").expect("Owner counter contract");
+
 }

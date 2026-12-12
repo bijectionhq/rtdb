@@ -45,6 +45,13 @@ struct PageChanges {
     row_due: std::collections::BTreeSet<uuid::Uuid>,
 }
 
+impl PageChanges {
+    fn counter_scopes(&self) -> impl Iterator<Item = &proto::ServingScope> {
+        self.by_database.values().filter(|change| change.value.committed.is_some())
+            .filter_map(|change| change.value.scope.as_ref())
+    }
+}
+
 struct EncodedChange {
     value: proto::PoolWatchChange,
     lifecycle_bytes: usize,
@@ -209,7 +216,7 @@ impl PoolWatch {
         request: DecodedPoolWatch,
     ) -> Reply<proto::PoolWatchPage> {
         let cursors = database_cursors(request.databases);
-        self.poll_interval(node, principal, request.feed, None, &cursors)
+        self.poll_interval(node, principal, request.feed, None, &cursors, request.owner_counters)
             .await
             .map(|read| read.page)
     }
@@ -340,7 +347,7 @@ impl PoolWatch {
         principal: &'a Principal,
         request: PoolWatchSelection,
         database: Option<uuid::Uuid>,
-        cursors: &'a DatabaseCursors,
+        cursors: &'a DatabaseCursors, owner_counters: bool,
     ) -> futures::future::BoxFuture<'a, Reply<ReadPage>> {
         Box::pin(async move {
             let ranges = &request.intervals;
@@ -383,6 +390,11 @@ impl PoolWatch {
                 feed_position: encoded.into(),
             };
             let row_dues = self.row_dues(node, principal, &changes).await?;
+            let owner_counters = if owner_counters {
+                Some(owner_counters::watch_wakes(node, principal, &self.pool, changes.counter_scopes()).await)
+            } else {
+                None
+            };
             capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
             let changes = changes.by_database.into_values().map(|change| change.value).collect();
             let page = proto::PoolWatchPage {
@@ -390,6 +402,7 @@ impl PoolWatch {
                 position: Some(position),
                 pool_lifecycle: Vec::new(),
                 row_dues,
+                owner_counters,
                 shard_horizons: wire_horizons(&applied.horizons),
             };
             Ok(ReadPage { page, full, position: applied.position })

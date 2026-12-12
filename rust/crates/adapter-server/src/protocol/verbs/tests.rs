@@ -2780,6 +2780,7 @@ fn restore_chain_validates_its_from_marker() {
 fn pool_watch_rejects_duplicate_cursors() {
     let intervals = vec![proto::FeedKeyInterval { start: b"a".as_slice().into(), end: Some(b"z".as_slice().into()) }];
     let request = proto::PoolWatchRequest {
+        owner_counters: false,
         pool: "p".into(), position: Some(proto::PoolWatchPosition {
             feed_position: rtdb_cell::pool_feed::FeedPosition::default().encode().unwrap().into(),
             intervals: intervals.clone(), cell: "c".into(), pool: "p".into(), ..Default::default()
@@ -3212,6 +3213,7 @@ fn pool_feed_selection(count: usize) -> proto::PoolWatchRequest {
         start: Bytes::from(vec![key as u8]), end: Some(Bytes::from(vec![key as u8 + 1])),
     }).collect();
     proto::PoolWatchRequest {
+        owner_counters: false,
         pool: "p".into(), databases: Vec::new(), writer_epoch: None,
         position: Some(proto::PoolWatchPosition {
             cell: "c".into(), pool: "p".into(), intervals: intervals.clone(),

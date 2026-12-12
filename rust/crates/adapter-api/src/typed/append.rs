@@ -127,6 +127,8 @@ fn mutations(
             Some(Op::SetTenancy(wire)) => {
                 super::tenancy::set_tenancy(wire)?;
             }
+            Some(Op::AddOwnerCounter(wire)) => { super::owner_counter::add_from_wire(wire)?; }
+            Some(Op::SettleOwnerCounter(wire)) => { super::owner_counter::settlement_from_wire(wire)?; }
             Some(Op::SetGlobal(wire)) => {
                 super::global_key(&wire.key)?;
             }

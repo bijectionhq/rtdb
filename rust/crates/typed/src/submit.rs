@@ -396,6 +396,8 @@ pub enum Mutation {
     Fence(crate::fence::FenceWrite),
     SetTenancy(crate::tenancy::SetTenancy),
     SetGlobal { key: Vec<u8>, value_digest: Digest },
+    AddOwnerCounter(crate::owner_counter::Add),
+    SettleOwnerCounter(crate::owner_counter::Settlement),
     /// A predecessor guard required only if this operation's arm is selected.
     Observe(Guard),
 }
@@ -678,7 +680,7 @@ pub fn row_addresses<'a>(
             Mutation::Add(add) => { rows.insert((add.table.clone(), row_key(&add.place, &add.id))); }
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_)
             | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_) | Mutation::RaiseGenerationFloor { .. }
-            | Mutation::Fence(_) | Mutation::SetTenancy(_) | Mutation::SetGlobal { .. } | Mutation::Observe(_) => {}
+            | Mutation::Fence(_) | Mutation::SetTenancy(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}
         }
     }
     rows
@@ -866,7 +868,7 @@ impl Submit {
                 Mutation::RequireUnique(condition) => { tables.insert(condition.table.clone()); }
                 Mutation::MoveBounds(_) => tables.extend([crate::bound::bounds_table().table, crate::bound::bound_blocks_table().table]),
                 Mutation::ExternalEscrow(movement) => tables.extend([movement.bound.table.clone(), crate::bound::bounds_table().table]),
-                Mutation::Add(_) | Mutation::Erase(_) | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetTenancy(_) | Mutation::SetGlobal { .. } | Mutation::Observe(_) => {}
+                Mutation::Add(_) | Mutation::Erase(_) | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetTenancy(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}
             }
         }
         tables
@@ -893,6 +895,17 @@ impl Submit {
             Mutation::SetTenancy(edit) => Some(edit),
             _ => None,
         })
+    }
+
+    pub fn has_owner_counter_effects(&self) -> bool {
+        self.all_ops().any(|op| matches!(op, Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)))
+    }
+
+    pub fn owner_counter_settlement(&self) -> Option<&crate::owner_counter::Settlement> {
+        match (self.ops.as_slice(), &self.alternative) {
+            ([Mutation::SettleOwnerCounter(settlement)], None) => Some(settlement),
+            _ => None,
+        }
     }
 
     pub fn sets_global(&self) -> bool {
@@ -945,7 +958,7 @@ impl Submit {
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
-            | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetTenancy(_) | Mutation::SetGlobal { .. } | Mutation::Observe(_) => None,
+            | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetTenancy(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
             .collect()
     }

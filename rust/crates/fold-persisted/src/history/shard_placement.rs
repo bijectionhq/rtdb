@@ -1539,6 +1539,13 @@ impl ShardPlacement {
     /// Every shard other than home that a `Place` named, in shard order.
     pub fn shards(&self) -> impl Iterator<Item = ShardId> + '_ { self.epochs.keys().map(|&shard| ShardId(shard)) }
 
+    /// Current independently stored counters are swept in owner order.
+    pub fn counter_owners_after(&self, after: Option<ShardId>) -> impl Iterator<Item = (ShardId, uuid::Uuid)> + '_ {
+        use std::ops::Bound::{Excluded, Unbounded};
+        let lower = after.map_or(Unbounded, |owner| Excluded(owner.0));
+        self.streams.range((lower, Unbounded)).map(|(&owner, stream)| (ShardId(owner), stream.database()))
+    }
+
     /// The owners of a placed table at the map's version, as the deciding shard `own` asks them: every shard that owns a range,
     /// home and `own` itself. A read or a guard over a whole placed table (section coverage, a witness's parts) asks every one
     /// of them and conjoins their answers; one left out would leave its rows unseen.

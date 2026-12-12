@@ -185,6 +185,15 @@ pub struct LiveOwner {
 impl OwnerArchive {
     pub fn home(&self) -> &CapturedHead { &self.home }
 
+    pub fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens { self.handle.read_tokens() }
+
+    pub async fn current_counter_owner(
+        &self, owner: rtdb_format::log_record::shard::ShardId, database: Uuid,
+    ) -> Result<CapturedHead> {
+        let head = self.databases.fold_feed_owner(&self.opener, self.home.state(), owner, database).await?;
+        Ok(self.admission.admit_owner(&CapturedHead::from(head)))
+    }
+
     pub fn files(&self) -> DatabaseFiles { self.handle.files() }
 
     pub fn floor(&self) -> RestorableFloor { self.floor }

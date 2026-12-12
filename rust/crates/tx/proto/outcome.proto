@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package rtdb.tx;
 
+import "owner_counters.proto";
+
 import "registers.proto";
 import "fence_edits.proto";
 
@@ -629,6 +631,7 @@ message TransactionMetadata {
   optional OwnerSection generation_floors = 5;
   optional OwnerSection fence_edits = 6;
   optional OwnerSection set_globals = 7;
+  optional OwnerSection owner_counter_edit = 8;
 }
 
 // A resolved transaction: its canonical request's fingerprint, receipt, metadata and effects, the ordered admission
@@ -1305,6 +1308,8 @@ message Mutation {
     TypedGuard observe = 18;
     PutBound put_bound = 19;
     ExpireIndexStage expire_index_stage = 20;
+    rtdb.fold.OwnerCounterAdd add_owner_counter = 21;
+    rtdb.fold.OwnerCounterSettlement settle_owner_counter = 22;
   }
 }
 

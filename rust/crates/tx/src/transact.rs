@@ -912,6 +912,10 @@ impl GuardedWrite {
     }
 
     /// Whether authority must accompany this request to a decision that evaluates user-supplied conditions.
+    pub fn owner_counter_settlement(&self) -> Option<&rtdb_typed::owner_counter::Settlement> {
+        self.adapter_submit()?.1.owner_counter_settlement()
+    }
+
     pub fn reads_for_decision(&self) -> bool {
         !self.guards.is_empty() || !self.requires.is_empty()
             || self.adapter.as_ref().is_some_and(|adapter| !adapter.submit.unique_conditions().is_empty()
@@ -1663,6 +1667,14 @@ impl ResolvedTransact {
     /// metadata settles `edit`, that owner's own staging-root edit, or nothing where the owner holds no part of it.
     pub fn with_owner_staging(mut self, edit: Option<rtdb_fold_persisted::history::StagingRootEdit>) -> Self {
         self.metadata.set_staging(edit);
+        self
+    }
+
+    /// The deciding owner alone retains the counter effects of the whole decision.
+    pub fn retain_owner_counter_edit(mut self, owner: rtdb_format::log_record::shard::ShardId) -> Self {
+        if self.metadata.owner_counter_edit().is_some_and(|edit| edit.tenure.owner != owner.0) {
+            self.metadata.set_owner_counter_edit(None);
+        }
         self
     }
 

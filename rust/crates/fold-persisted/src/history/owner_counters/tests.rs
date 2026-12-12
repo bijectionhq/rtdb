@@ -1,0 +1,131 @@
+use rtdb_typed::owner_counter::Key;
+use rtdb_value::coord::DatabaseId;
+
+use super::*;
+
+const TENURE: Tenure = Tenure {
+    database: DatabaseId([1; 16]),
+    owner: 3,
+    epoch: 5,
+};
+
+fn add(scope: u8, amount: u64) -> Add {
+    Add {
+        key: Key {
+            window_end_micros: 10,
+            scope: vec![scope],
+        },
+        close_at_micros: 20,
+        amount,
+    }
+}
+
+fn adds(adds: Vec<Add>) -> OwnerCounterEdit {
+    OwnerCounterEdit {
+        tenure: TENURE,
+        decision: CounterDecision::Add(adds),
+    }
+}
+
+fn settle(address: Address, revision: Version, outcome: Outcome) -> OwnerCounterEdit {
+    OwnerCounterEdit {
+        tenure: TENURE,
+        decision: CounterDecision::Settle {
+            settlement: Settlement {
+                serving_owner: TENURE.owner,
+                address,
+                revision,
+                outcome,
+            },
+            witnessed_lo: Timestamp(21),
+        },
+    }
+}
+
+#[test]
+fn folds_a_batch_once_and_preserves_every_amount_at_a_restore_cap() {
+    let mut counters = OwnerCounterSnapshot::default();
+    counters
+        .fold(&adds(vec![add(1, 3), add(1, 5)]), Timestamp(4), Version(1))
+        .unwrap();
+    counters
+        .fold(&adds(vec![add(1, 7)]), Timestamp(5), Version(2))
+        .unwrap();
+    assert!(
+        counters
+            .page(TENURE, Version(2), Timestamp(19), None)
+            .counters
+            .is_empty()
+    );
+    assert_eq!(
+        counters
+            .page(TENURE, Version(2), Timestamp(20), None)
+            .counters[0]
+            .amount,
+        15
+    );
+    let mut counters = OwnerCounterSnapshot::try_decode(&counters.encode().unwrap()).unwrap();
+    counters.rewind(Version(1));
+    assert_eq!(
+        counters
+            .page(TENURE, Version(2), Timestamp(20), None)
+            .counters[0]
+            .amount,
+        8
+    );
+    assert!(
+        counters
+            .fold(&adds(vec![add(2, 1)]), Timestamp(10), Version(3))
+            .is_err()
+    );
+}
+
+#[test]
+fn pages_past_a_parked_counter_and_refuses_stale_settlement_independently() {
+    let mut counters = OwnerCounterSnapshot::default();
+    let adds = adds((0..=PAGE_SIZE as u8).map(|key| add(key, 1)).collect());
+    counters.fold(&adds, Timestamp(4), Version(1)).unwrap();
+    let first = counters.page(TENURE, Version(1), Timestamp(20), None);
+    assert_eq!(first.counters.len(), PAGE_SIZE);
+    let a = &first.counters[0];
+    let b = &first.counters[1];
+    counters
+        .fold(
+            &settle(
+                a.address.clone(),
+                a.revision,
+                Outcome::Park {
+                    cause: "Unpriced".into(),
+                },
+            ),
+            Timestamp(21),
+            Version(2),
+        )
+        .unwrap();
+    assert!(
+        counters
+            .fold(
+                &settle(a.address.clone(), a.revision, Outcome::Retire),
+                Timestamp(22),
+                Version(3)
+            )
+            .is_err()
+    );
+    counters
+        .fold(
+            &settle(b.address.clone(), b.revision, Outcome::Retire),
+            Timestamp(22),
+            Version(3),
+        )
+        .unwrap();
+    let final_page = counters.page(TENURE, Version(3), Timestamp(22), first.next.as_ref());
+    assert_eq!(final_page.counters.len(), 1);
+    assert!(final_page.next.is_none());
+    assert_eq!(
+        counters
+            .page(TENURE, Version(3), Timestamp(22), None)
+            .counters
+            .len(),
+        PAGE_SIZE - 2
+    );
+}

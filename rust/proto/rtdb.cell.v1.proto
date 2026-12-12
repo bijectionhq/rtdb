@@ -513,6 +513,7 @@ message PoolWatchRequest {
   repeated PoolWatchDatabaseCursor databases = 5;
   repeated rtdb.data.v1.FeedKeyInterval intervals = 6;
   optional uint64 writer_epoch = 13;
+  bool owner_counters = 14;
 }
 
 message PoolWatchPosition {
@@ -556,6 +557,39 @@ message PoolWatchPage {
   // PendingRowDues.
   repeated rtdb.data.v1.RowDueEvent row_dues = 8;
   repeated PoolFeedShardHorizon shard_horizons = 9;
+  OwnerCounterWakes owner_counters = 10;
+}
+
+// A committed append creates work at the earliest deadline for its owner.
+message OwnerCounterWake {
+  rtdb.data.v1.ServingScope scope = 1;
+  uint32 owner = 2;
+  sint64 due_at_micros = 3;
+}
+
+message OwnerCounterWakes {
+  repeated OwnerCounterWake wakes = 1;
+  // A feed page could not carry the full owner range of these databases.
+  repeated bytes clipped_databases = 2;
+}
+
+message PendingOwnerCounterWakesRequest {
+  string pool = 1;
+  bytes database_id = 2;
+  uint64 writer_epoch = 3;
+  bytes continuation = 4;
+}
+
+message PendingOwnerCounterWakesPage {
+  repeated OwnerCounterWake wakes = 1;
+  bytes continuation = 2;
+}
+
+message OwnerCounterWakeCursor {
+  uint32 after_owner = 1;
+  bytes incarnation = 2;
+  uint64 writer_epoch = 3;
+  uint64 placement_version = 4;
 }
 
 // A keeper feed shard is identified by its feed-key interval and birth view.
@@ -1911,6 +1945,7 @@ service Cell {
   rpc PoolWatch(PoolWatchRequest) returns (PoolWatchReply);
   rpc PoolHeadReplay(PoolHeadReplayRequest) returns (PoolHeadReplayReply);
   rpc ArmedDeadlines(ArmedDeadlinesRequest) returns (ArmedDeadlinesReply);
+  rpc PendingOwnerCounterWakes(PendingOwnerCounterWakesRequest) returns (PendingOwnerCounterWakesPage);
   rpc FiredDeadlines(FiredDeadlinesRequest) returns (FiredDeadlinesReply);
   rpc ServingScope(ServingScopeRequest) returns (ServingScopeReply);
   rpc Route(RouteRequest) returns (RouteReply);

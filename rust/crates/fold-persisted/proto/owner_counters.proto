@@ -1,0 +1,66 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+message OwnerCounterAdd {
+  sint64 window_end_micros = 1;
+  bytes scope = 2;
+  sint64 close_at_micros = 3;
+  uint64 amount = 4;
+}
+
+message CounterTenure {
+  bytes database = 1;
+  uint32 owner = 2;
+  uint64 epoch = 3;
+}
+
+message CounterAddress {
+  CounterTenure tenure = 1;
+  sint64 window_end_micros = 2;
+  bytes scope = 3;
+}
+
+message OwnerCounterSettlement {
+  message Retry {
+    uint64 delay_micros = 1;
+    uint32 attempt = 2;
+  }
+  CounterAddress address = 1;
+  uint64 revision = 2;
+  uint32 serving_owner = 6;
+  oneof outcome {
+    bool retire = 3;
+    Retry retry = 4;
+    string park = 5;
+  }
+}
+
+message OwnerCounterEdit {
+  CounterTenure tenure = 1;
+  repeated OwnerCounterAdd adds = 2;
+  OwnerCounterSettlement settlement = 3;
+  optional sint64 witnessed_lo_micros = 4;
+}
+
+message OwnerCounterSnapshot {
+  message Image {
+    uint64 version = 1;
+    bytes amount = 2;
+    oneof state {
+      Pending pending = 3;
+      string parked = 4;
+      bool retired = 5;
+    }
+  }
+  message Pending {
+    sint64 due_micros = 1;
+    uint32 attempt = 2;
+  }
+  message Counter {
+    CounterAddress address = 1;
+    sint64 close_at_micros = 2;
+    repeated Image images = 3;
+  }
+  repeated Counter counters = 1;
+}

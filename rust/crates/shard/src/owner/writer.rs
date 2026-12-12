@@ -1280,7 +1280,8 @@ impl ShardWriter {
                     let base = if ordered { Some(pipeline.read_head(request)?) } else { None };
                     let kernel = rtdb_tx::request::Request::Write(Box::new(request.clone()));
                     let write = rtdb_tx::decide::WriteContext::new(FEATURES, claims, None)
-                        .with_visibility(ready.visibility).with_typed_places(typed_places).with_single_shard(self.shard);
+                        .with_visibility(ready.visibility).with_typed_places(typed_places).with_single_shard(self.shard)
+                        .with_counter_epoch(rtdb_value::coord::WriterEpoch(self.epoch));
                     let write = match answers {
                         Some(answers) => write.with_answer_replays(answers),
                         None => write,
@@ -1423,6 +1424,10 @@ impl ShardWriter {
             return self.route_escrow_due(order);
         }
         let placement = self.head().meta.shard_placement();
+        if let Some(settlement) = request.owner_counter_settlement() {
+            let owner = ShardId(settlement.serving_owner);
+            return if owner == self.shard { Ok(()) } else { Err(moved(Version(placement.version()), owner)) };
+        }
         // Home runs a home-only write, so a `Moved` to its anchor's owner would come straight back: refused definitely.
         // The anchor routes by its first cell, which names the coordinator only: rows decide the participants by their own cells.
         let anchor = request.anchor.anchor_cell();
@@ -1674,8 +1679,9 @@ pub(crate) fn stream_record(
     version: Version, record: &Record, sections: &rtdb_history::Entry, head: &HeadState, own: ShardId,
 ) -> Result<Option<(Version, TransactionRecord)>> {
     // A transaction is its entry's `TxBatch` section (Pass B), whatever its record.
-    if let Some(transaction) = TransactionRecord::from_entry(sections)? {
-        return Ok(Some((version, transaction)));
+    if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections)? {
+        let tx = if tx.metadata().owner_counter_edit().is_some() { tx.with_kept_owner(own) } else { tx };
+        return Ok(Some((version, TransactionRecord::Tx(tx))));
     }
     Ok(match record {
         Record::Shard(record) => match record.share_of() {

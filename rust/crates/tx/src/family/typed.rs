@@ -1037,6 +1037,9 @@ fn mutation(mutation: &Mutation) -> Option<proto::Mutation> {
         Mutation::ExternalEscrow(movement) => Kind::EscrowTenure(escrow_movement_to_wire(movement)),
         Mutation::MoveBounds(origin) => Kind::MoveBounds(move_bounds(origin)),
         Mutation::RequireUnique(condition) => Kind::RequireUnique(unique(condition)),
+        Mutation::AddOwnerCounter(add) => Kind::AddOwnerCounter(rtdb_fold_persisted::history::encode_owner_counter_add(add)),
+        Mutation::SettleOwnerCounter(settlement) => Kind::SettleOwnerCounter(
+            rtdb_fold_persisted::history::encode_owner_counter_settlement(settlement)),
         Mutation::Observe(observation) => Kind::Observe(guard(observation)),
     };
     Some(proto::Mutation { kind: Some(kind) })
@@ -1129,6 +1132,9 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
         Kind::EscrowTenure(movement) => Mutation::ExternalEscrow(escrow_movement_from_wire(&movement)?),
         Kind::MoveBounds(moved) => Mutation::MoveBounds(move_bounds_of(moved)?),
         Kind::RequireUnique(condition) => Mutation::RequireUnique(unique_of(condition)?),
+        Kind::AddOwnerCounter(add) => Mutation::AddOwnerCounter(rtdb_fold_persisted::history::decode_owner_counter_add(add)?),
+        Kind::SettleOwnerCounter(settlement) => Mutation::SettleOwnerCounter(
+            rtdb_fold_persisted::history::decode_owner_counter_settlement(settlement)?),
         Kind::Observe(observation) => Mutation::Observe(guard_of(observation)?),
         Kind::SweepExpired(sweep) => Mutation::SweepExpired(sweep.entries.into_iter().map(|entry| {
             Ok(rtdb_typed::submit::ExpiryEntry {

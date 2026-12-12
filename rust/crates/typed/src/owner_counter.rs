@@ -1,0 +1,78 @@
+//! Commit-local metering for a deciding Store owner.
+
+use rtdb_value::coord::{DatabaseId, Version};
+use serde::Serialize;
+
+use crate::model::MAX_KEY_BYTES;
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+pub struct Key {
+    pub window_end_micros: i64,
+    pub scope: Vec<u8>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct Add {
+    pub key: Key,
+    pub close_at_micros: i64,
+    pub amount: u64,
+}
+
+impl Add {
+    pub fn valid(&self) -> bool {
+        self.amount > 0 && self.key.valid() && self.close_at_micros > self.key.window_end_micros
+    }
+}
+
+pub const FEATURE: &str = "typed.owner-counters";
+pub const PAGE_SIZE: usize = 64;
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+pub struct Tenure {
+    pub database: DatabaseId,
+    pub owner: u32,
+    pub epoch: u64,
+}
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+pub struct Address {
+    pub tenure: Tenure,
+    pub key: Key,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub enum Outcome {
+    Retire,
+    Retry { delay_micros: u64, attempt: u32 },
+    Park { cause: String },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct Settlement {
+    pub serving_owner: u32,
+    pub address: Address,
+    pub revision: Version,
+    pub outcome: Outcome,
+}
+
+impl Key {
+    pub fn valid(&self) -> bool {
+        self.window_end_micros > 0 && !self.scope.is_empty() && self.scope.len() <= MAX_KEY_BYTES
+    }
+}
+
+impl Settlement {
+    pub fn valid(&self) -> bool {
+        self.address.tenure.epoch > 0
+            && self.address.key.valid()
+            && self.revision.0 > 0
+            && match &self.outcome {
+                Outcome::Retire => true,
+                Outcome::Retry {
+                    delay_micros,
+                    attempt,
+                } => *delay_micros > 0 && *attempt > 0,
+                Outcome::Park { cause } => !cause.is_empty() && cause.len() <= MAX_KEY_BYTES,
+            }
+    }
+}

@@ -230,7 +230,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
             }
             Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delete { .. } | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::Reaction(_) | Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::Retract { .. } | Mutation::MoveBounds(_)
-            | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::Observe(_) => {}
+            | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}
         }
     }
     for add in submit.all_adds() { written.insert(add.table.clone()); }

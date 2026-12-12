@@ -20,6 +20,7 @@ mod fences_enrolled;
 mod fork_child;
 mod generation_floors;
 mod global_generations;
+mod owner_counters;
 mod group_counts;
 mod kept_versions;
 mod lineage;
@@ -52,6 +53,8 @@ pub use text_sample::{HistoryCorrection, TextSamplePublished, published_digest};
 pub use purge::PurgeLogged;
 pub use generation_floors::GenerationFloorSection;
 pub use global_generations::{GlobalGenerations, SetGlobals};
+pub use owner_counters::{CounterDecision, CounterPage, OwnerCounterEdit, OwnerCounterSnapshot, decode_owner_counter_add,
+    decode_owner_counter_settlement, encode_owner_counter_add, encode_owner_counter_settlement};
 pub use fence_floors::FenceFloors;
 pub use fence_edits::{FenceEdits, FoldedFences, decode_fence_operation, encode_fence_operation};
 pub use fences_enrolled::FencesEnrolled;
@@ -144,6 +147,7 @@ pub struct IndexHead {
     pub(crate) purge_frontiers: PurgeFrontiers,
     pub(crate) generation_floors: GenerationFloorSection,
     pub(crate) global_generations: GlobalGenerations,
+    owner_counters: OwnerCounterSnapshot,
     edep: Edep,
     pub(crate) fence_floors: FenceFloors,
     pub(crate) tenancy: TenancySnapshot,
@@ -185,6 +189,7 @@ enum IndexFamily {
     PurgeLogged(PurgeLogged),
     GenerationFloors(GenerationFloorSection),
     SetGlobals(SetGlobals),
+    OwnerCounterEdit(OwnerCounterEdit),
     EdepStamp(EdepStamp),
     FenceEdits(FenceEdits),
     TenancyEdits(TenancyEdits),
@@ -219,6 +224,7 @@ impl IndexFamily {
             TextSamplePublished::NAME => Ok(Some(Self::TextSamplePublished(section.decode()?))),
             PurgeLogged::NAME => Ok(Some(Self::PurgeLogged(section.decode()?))),
             SetGlobals::NAME => Ok(Some(Self::SetGlobals(section.decode()?))),
+            OwnerCounterEdit::NAME => Ok(Some(Self::OwnerCounterEdit(section.decode()?))),
             EdepStamp::NAME => Ok(Some(Self::EdepStamp(section.decode()?))),
             GenerationFloorSection::NAME => Ok(Some(Self::GenerationFloors(section.decode()?))),
             FenceEdits::NAME => Ok(Some(Self::FenceEdits(section.decode()?))),
@@ -258,6 +264,7 @@ impl IndexHead {
         PurgeLogged::NAME,
         GenerationFloorSection::NAME,
         SetGlobals::NAME,
+        OwnerCounterEdit::NAME,
         EdepStamp::NAME,
         FenceEdits::NAME,
         TenancyEdits::NAME,
@@ -308,6 +315,7 @@ impl IndexHead {
         VersionedCarries::NAME,
         FenceFloors::NAME,
         GlobalGenerations::NAME,
+        OwnerCounterSnapshot::NAME,
         Edep::NAME,
     ];
 
@@ -338,6 +346,7 @@ impl IndexHead {
             purge_frontiers: PurgeFrontiers::default(),
             generation_floors: GenerationFloorSection::default(),
             global_generations: GlobalGenerations::default(),
+            owner_counters: OwnerCounterSnapshot::default(),
             edep: Edep::default(),
             fence_floors: FenceFloors::default(),
             tenancy: TenancySnapshot::default(),
@@ -562,6 +571,7 @@ impl IndexHead {
                 self.row_addresses.trim_below(record.position);
                 self.tenancy.trim_below(record.position);
                 self.edep.trim_below(record.position);
+                self.owner_counters.trim_below(record.position);
                 self.erasure.compact_reflections(record.position);
             }
             IndexFamily::Punctured(record) => self.catalog.puncture(record),
@@ -591,6 +601,10 @@ impl IndexHead {
             IndexFamily::SetGlobals(change) => {
                 self.admitted = change.admit(&self.admitted, inventory)?;
                 self.global_generations.fold(&change, self.cut.basis.version());
+            }
+            IndexFamily::OwnerCounterEdit(edit) => {
+                self.admitted = edit.admit(&self.admitted, inventory)?;
+                self.owner_counters.fold(&edit, self.cut.system_time, self.cut.basis.version())?;
             }
             IndexFamily::EdepStamp(stamp) => self.fold_edep_stamp(stamp, inventory)?,
             IndexFamily::GenerationFloors(raised) => self.generation_floors.0.join(&raised.0),
@@ -659,6 +673,7 @@ impl IndexHead {
         self.lineage.restore(restore)?;
         self.definitions.restore(position.0, previous.basis);
         self.global_generations.rewind(position);
+        self.owner_counters.rewind(position);
         self.edep.rewind(position);
         self.tenancy.rewind(position);
         self.text_epochs.rewind(position)?;
@@ -697,6 +712,9 @@ impl IndexHead {
         }
         if !self.global_generations.is_empty() {
             sections.push(Framed::encode(&self.global_generations)?.into_untyped());
+        }
+        if !self.owner_counters.is_empty() {
+            sections.push(Framed::encode(&self.owner_counters)?.into_untyped());
         }
         if !self.edep.is_empty() {
             sections.push(Framed::encode(&self.edep)?.into_untyped());
@@ -795,6 +813,11 @@ impl IndexHead {
             require_admitted_family::<SlicedDefinitionsSnapshot>(&admitted)?;
             sliced.install(&mut definitions)?;
         }
+        let owner_counters: OwnerCounterSnapshot = snapshots.decode_section()?.unwrap_or_default();
+        owner_counters.require_through(cut.basis.version())?;
+        if !owner_counters.is_empty() {
+            require_admitted_family::<OwnerCounterSnapshot>(&admitted)?;
+        }
         Ok(Self {
             cut,
             witness: snapshot(snapshots)?,
@@ -812,6 +835,7 @@ impl IndexHead {
             purge_frontiers,
             generation_floors: snapshots.decode_section()?.unwrap_or_default(),
             global_generations: snapshots.decode_section()?.unwrap_or_default(),
+            owner_counters,
             edep,
             fence_floors: snapshots.decode_section()?.unwrap_or_default(),
             tenancy,
@@ -1164,6 +1188,9 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         if (entry.section(FenceEdits::NAME).is_some() || entry.section(SetGlobals::NAME).is_some())
             && entry.section(TxBatch::NAME).is_none() {
             return Err(invalid("Global edits require their ordered transaction batch"));
+        }
+        if entry.section(OwnerCounterEdit::NAME).is_some() && entry.section(TxBatch::NAME).is_none() {
+            return Err(invalid("Owner counter adds require their ordered transaction batch"));
         }
         if entry.section(TenancyEdits::NAME).is_some() && entry.section(TxBatch::NAME).is_none() {
             return Err(invalid("Tenancy edits require their ordered transaction batch"));

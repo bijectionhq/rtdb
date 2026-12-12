@@ -102,6 +102,7 @@ impl DbHead {
         index.lineage.restore(restore)?;
         index.definitions.restore(position, head.basis);
         index.global_generations.rewind(rtdb_value::coord::Version(position));
+        index.owner_counters.rewind(rtdb_value::coord::Version(position));
         index.edep.rewind(rtdb_value::coord::Version(position));
         index.tenancy.rewind(rtdb_value::coord::Version(position));
         index.text_epochs.rewind(rtdb_value::coord::Version(position))?;
@@ -140,6 +141,7 @@ impl DbHead {
         let index = restored.index_mut();
         index.definitions.restore_replica(restore.position, changed);
         index.global_generations.rewind(rtdb_value::coord::Version(restore.position));
+        index.owner_counters.rewind(rtdb_value::coord::Version(restore.position));
         index.edep.rewind(rtdb_value::coord::Version(restore.position));
         index.tenancy.rewind(rtdb_value::coord::Version(restore.position));
         index.text_epochs.rewind(rtdb_value::coord::Version(restore.position))?;

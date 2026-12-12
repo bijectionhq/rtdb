@@ -9,7 +9,7 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
     let meta = &view.meta;
     let Some(frame_bytes) = &tx.adapter_frame else {
         return if tx.receipt.adapter.is_some() || tx.metadata.staging().is_some() || tx.metadata.generation_floors().is_some()
-            || tx.metadata.fence_edits().is_some() || tx.metadata.sets_globals()
+            || tx.metadata.fence_edits().is_some() || tx.metadata.sets_globals() || tx.metadata.owner_counter_edit().is_some()
             || tx.effects.iter().any(|effect| matches!(effect, Effect::LineageAttach(_)))
         { Err(invalid_record()) } else { Ok(()) };
     };
@@ -36,7 +36,8 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
         || tx.metadata.staging().is_some_and(|edit| manifest.is_none() || edit.next.charged_bytes() >= edit.predecessor.charged_bytes())
         || ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty()
             || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some() || adapter.edep_stamp.is_some()
-            || submit.declares_sliced_placement() || submit.tenancy_edits().next().is_some())
+            || submit.declares_sliced_placement() || submit.tenancy_edits().next().is_some()
+            || submit.all_ops().any(|op| matches!(op, adapter::Mutation::AddOwnerCounter(_) | adapter::Mutation::SettleOwnerCounter(_))))
             && crate::adapter::ordered_fingerprint(adapter, submit)
                 .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))
         || frame.principal() != principal || frame.retry_key() != submit.retry_key.as_slice()
@@ -233,6 +234,33 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
                 }
             }
             if adds.next().is_some() || erased.next().is_some() || deadlines.next().is_some() {
+                return Err(invalid_record());
+            }
+            use rtdb_fold_persisted::history::CounterDecision;
+            let owner = request.owner_counter_settlement().map_or_else(
+                || receipt.xact_opening.as_ref().map_or_else(
+                    || meta.shard_placement().owner(tx.anchor().anchor_cell()).shard,
+                    |opening| rtdb_format::log_record::shard::ShardId(opening.coordinator),
+                ),
+                |settlement| rtdb_format::log_record::shard::ShardId(settlement.serving_owner),
+            );
+            let edit = tx.metadata.owner_counter_edit();
+            if tx.kept_owner() == owner {
+                let lo = edit.and_then(|edit| match &edit.decision {
+                    CounterDecision::Settle { witnessed_lo, .. } => Some(*witnessed_lo),
+                    CounterDecision::Add(_) => None,
+                }).filter(|lo| *lo <= receipt.system_time);
+                let expected = super::judgment::counter_decision(ops, lo)?;
+                if edit.map(|edit| &edit.decision) != expected.as_ref() {
+                    return Err(invalid_record());
+                }
+                if let Some(edit) = edit {
+                    if edit.tenure.owner != owner.0 || edit.tenure.database != receipt.basis.database {
+                        return Err(invalid_record());
+                    }
+                    meta.check_owner_counter_edit(edit, receipt.system_time)?;
+                }
+            } else if edit.is_some() {
                 return Err(invalid_record());
             }
             let declared: BTreeMap<_, _> = ops.iter().filter_map(|op| match op {

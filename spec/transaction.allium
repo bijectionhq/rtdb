@@ -1009,3 +1009,24 @@ rule RefuseIncompatibleDefinition {
 -- The staged part digest and the terminal intent bind the expectation and incarnation.
 -- All named incarnations must agree and the deciding owner checks that incarnation before using its folded predecessor.
 -- An exact retained retry returns the original receipt, while changing an expectation changes the committed intent.
+
+-- === R126 deciding-owner counters ===
+--
+-- The selected arm's valid blind adds fold in the same ordered record as its row effects and retry receipt.
+-- The counter address is the logical database, deciding owner, writer tenure, window end and opaque metering scope.
+-- A distributed decision assigns its counter effects only to the coordinator and adds no participant.
+-- Staging, unselected arms, unrecorded refusals and retained retries contribute no add.
+-- Adds must order before the window end and agree on the counter's closure time.
+--
+-- A counter becomes deliverable under an authenticated time floor through its closure instant, or when its original tenure seals.
+-- A bounded sweep admits one current serving owner and reads a bounded number of addresses even when every address is open or retired.
+-- The sweep continuation binds the database incarnation and both the serving and owner tenures.
+-- An empty page with a continuation leaves more addresses to visit.
+-- The committed keeper feed exposes the owner's earliest owed deadline to the subscriber.
+-- Recovery pages the same durable pending ranges, including after a feed gap.
+-- A counter's first wake is owed by its append and a retry wakes at its ordered deadline.
+--
+-- A settlement is its own decision and requires the exact pending revision and current incarnation.
+-- It retires one counter, re-arms its immutable amount, or parks the amount with a cause.
+-- A failed settlement leaves its counter discoverable and does not change any other counter.
+-- Retained revisions rewind with restore and retired histories expire with the retained history floor.

@@ -94,7 +94,7 @@ impl AdmittedRoutes for CellService {
             cell_paths::ROTATE_GRANT_ROOT => Some(Route::Public),
             cell_paths::HEADS | cell_paths::SEALS_AFTER | cell_paths::RESTORE_CHAIN | cell_paths::FORK_FILTER_OPENING
             | cell_paths::FEED_POSITION | cell_paths::POOL_WATCH | cell_paths::POOL_HEAD_REPLAY
-            | cell_paths::ARMED_DEADLINES | cell_paths::FIRED_DEADLINES | cell_paths::SERVING_SCOPE | cell_paths::ROUTE | cell_paths::ROUTE_CHANGES | cell_paths::ROUTE_SNAPSHOT | cell_paths::POOL_ENVELOPE | cell_paths::CONFIRM_SCOPES | cell_paths::CREATE
+            | cell_paths::ARMED_DEADLINES | cell_paths::PENDING_OWNER_COUNTER_WAKES | cell_paths::FIRED_DEADLINES | cell_paths::SERVING_SCOPE | cell_paths::ROUTE | cell_paths::ROUTE_CHANGES | cell_paths::ROUTE_SNAPSHOT | cell_paths::POOL_ENVELOPE | cell_paths::CONFIRM_SCOPES | cell_paths::CREATE
             | cell_paths::DROP | cell_paths::RETIRE_POOL
             | cell_paths::FORK | cell_paths::DISCARD_FORK | cell_paths::ATTACH | cell_paths::RESTORE
             | cell_paths::READ_SUSPENSION | cell_paths::RESUME => Some(Route::Ordinary),
@@ -138,7 +138,7 @@ fn capability_admits(admitted: &Admitted, verb: Verb) -> Result<(), Status> {
     let Some(capability) = admitted.principal().capability() else { return Ok(()) };
     match verb {
         Verb::PoolEnvelope => Ok(()),
-        Verb::PoolWatch | Verb::PoolHeadReplay | Verb::ArmedDeadlines | Verb::FiredDeadlines | Verb::FeedPosition | Verb::WatchSession | Verb::SealsAfter
+        Verb::PoolWatch | Verb::PoolHeadReplay | Verb::ArmedDeadlines | Verb::PendingOwnerCounterWakes | Verb::FiredDeadlines | Verb::FeedPosition | Verb::WatchSession | Verb::SealsAfter
         | Verb::ForkFilterOpening | Verb::ConfirmScopes | Verb::ServingScope | Verb::Route | Verb::RouteChanges | Verb::RouteSnapshot
         | Verb::Heads => {
             if capability.rights().contains(Right::Read) {
@@ -257,6 +257,23 @@ impl CellService {
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
         Ok(Response::new(run(&admitted, verbs::armed_deadlines(&backend, body), RefusalEffect::NotApplied).await??))
+    }
+
+    async fn pending_owner_counter_wakes(
+        &self, request: Request<proto::PendingOwnerCounterWakesRequest>,
+    ) -> Result<Response<proto::PendingOwnerCounterWakesPage>, Status> {
+        let admitted = Admitted::of(&request)?;
+        capability_admits(&admitted, Verb::PendingOwnerCounterWakes)?;
+        let body = request.into_inner();
+        if body.writer_epoch == 0 || body.continuation.len() > rtdb_database::read_tokens::MAX_OWNER_COUNTER_CURSOR_BYTES {
+            return Err(rtdb_adapter_api::status::invalid_request_status("Invalid owner counter wake scope or cursor"));
+        }
+        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let backend = self.directory(&admitted, None)?;
+        let page = run(&admitted, backend.pending_owner_counter_wakes(body), RefusalEffect::NotApplied).await?
+            .map_err(|reason| status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied),
+                "Owner counter wake recovery refused"))?;
+        Ok(Response::new(page))
     }
 
     /// One page of the pool's fired, unclaimed row deadlines.
@@ -598,6 +615,9 @@ impl Service<http::Request<Body>> for CellService {
             cell_paths::ARMED_DEADLINES => {
                 unary!(service, request, armed_deadlines, proto::ArmedDeadlinesRequest, proto::ArmedDeadlinesReply)
             }
+            cell_paths::PENDING_OWNER_COUNTER_WAKES => unary!(
+                service, request, pending_owner_counter_wakes, proto::PendingOwnerCounterWakesRequest, proto::PendingOwnerCounterWakesPage
+            ),
             cell_paths::FIRED_DEADLINES => {
                 unary!(service, request, fired_deadlines, proto::FiredDeadlinesRequest, proto::FiredDeadlinesReply)
             }

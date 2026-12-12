@@ -328,7 +328,7 @@ impl<D: Serves> Call<D> {
     pub(crate) fn database(&self) -> &D { &self.database }
 
     /// The placed database the call drives.
-    fn attachment(&self) -> &PlacedDatabase { self.database.serving() }
+    pub(super) fn attachment(&self) -> &PlacedDatabase { self.database.serving() }
 
     /// Checks the current scope and reader authority (writer epoch lease and capability or configured credentials).
     pub(crate) async fn bound_scope(&self) -> Outcome<()> {

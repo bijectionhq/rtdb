@@ -12,6 +12,7 @@
 mod publication;
 mod fences;
 mod globals;
+mod owner_counters;
 mod index_coverage;
 mod reaction_lanes;
 mod family_subjects;
@@ -143,7 +144,7 @@ impl AdmittedRoutes for DataService {
             | data_paths::ERASE_STATUS | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
             | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE => Some(Route::Writer),
             data_paths::READ | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
-            | data_paths::READ_GLOBAL_GENERATIONS | data_paths::SUBSCRIBE_GLOBAL_CHANGES
+            | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::SUBSCRIBE_GLOBAL_CHANGES
             | data_paths::WATCH_INDEX_COVERAGE | data_paths::LOOKUP_REACTION_LANE | data_paths::READ_TENANCY => Some(Route::Read),
             data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
@@ -208,25 +209,26 @@ fn handoff(egress: &ConnectionEgress, grant: DeliveryGrant, cutoff: Option<Deliv
     egress.admit(grant, cutoff).map_err(pre)
 }
 
-fn listener_supports_feature(feature: &str, owner_feeds: bool, family_subjects: bool) -> bool {
+fn listener_supports_feature(feature: &str, owner_feeds: bool, family_subjects: bool, owner_counters: bool) -> bool {
     match feature {
         OWNER_RELAY_FEATURE => owner_feeds,
+        rtdb_typed::owner_counter::FEATURE => owner_counters,
         FAMILY_RELAY_FEATURE | family_subjects::FEATURE | "typed.unit-binding-adoption" | "typed.unit-binding-lineage" => family_subjects,
         _ => true,
     }
 }
 
-fn advertised_capabilities(owner_feeds: bool, family_subjects: bool) -> proto::Capabilities {
+fn advertised_capabilities(owner_feeds: bool, family_subjects: bool, owner_counters: bool) -> proto::Capabilities {
     let mut reply = verbs::capabilities();
-    reply.features.retain(|name| listener_supports_feature(name, owner_feeds, family_subjects));
+    reply.features.retain(|name| listener_supports_feature(name, owner_feeds, family_subjects, owner_counters));
     reply
 }
 
-fn require_features(metadata: &MetadataMap, owner_feeds: bool, family_subjects: bool) -> Result<(), Status> {
+fn require_features(metadata: &MetadataMap, owner_feeds: bool, family_subjects: bool, owner_counters: bool) -> Result<(), Status> {
     for value in metadata.get_all(REQUIRE_FEATURES).iter() {
         let names = value.to_str().map_err(|_| invalid_request_status("invalid x-rtdb-require metadata"))?;
         for name in names.split(',').map(str::trim).filter(|name| !name.is_empty()) {
-            if !listener_supports_feature(name, owner_feeds, family_subjects)
+            if !listener_supports_feature(name, owner_feeds, family_subjects, owner_counters)
                 || !verbs::data_features().iter().any(|feature| feature == name)
             {
                 let message = "A required Data feature is unavailable";
@@ -364,8 +366,12 @@ impl DataService {
         matches!(&self.0.routes, DataRoutes::Pool(routes) if routes.heads.supports_owner_feeds())
     }
 
+    fn supports_owner_counters(&self) -> bool {
+        matches!(&self.0.routes, DataRoutes::Pool(routes) if routes.heads.supports_owner_counters())
+    }
+
     fn require_features(&self, metadata: &MetadataMap) -> Result<(), Status> {
-        require_features(metadata, self.supports_owner_feeds(), self.family_member_routing().is_some())
+        require_features(metadata, self.supports_owner_feeds(), self.family_member_routing().is_some(), self.supports_owner_counters())
     }
 
     /// Pool ingress, on a pool member.
@@ -1368,13 +1374,13 @@ impl DataService {
         rtdb_grpc::admission::PublicCall::of(&request)?;
         self.require_features(request.metadata())?;
         let family_subjects = self.family_member_routing().is_some();
-        Ok(Response::new(advertised_capabilities(false, family_subjects)))
+        Ok(Response::new(advertised_capabilities(false, family_subjects, false)))
     }
 
     async fn capabilities(&self, request: Request<proto::Empty>) -> Result<Response<proto::Capabilities>, Status> {
         self.require_features(request.metadata())?;
         Admitted::of(&request)?;
-        Ok(Response::new(advertised_capabilities(self.supports_owner_feeds(), self.family_member_routing().is_some())))
+        Ok(Response::new(advertised_capabilities(self.supports_owner_feeds(), self.family_member_routing().is_some(), self.supports_owner_counters())))
     }
 }
 
@@ -1627,6 +1633,7 @@ impl Service<http::Request<Body>> for DataService {
                     Ok(grpc.server_streaming(Method(service), request).await)
                 })
             }
+            data_paths::OWNER_COUNTER_PAGE => unary!(service, request, owner_counter_page, proto::OwnerCounterPageRequest, proto::OwnerCounterPage),
             data_paths::READ_GLOBAL_GENERATIONS => unary!(service, request, read_global_generations, proto::ReadGlobalGenerationsRequest, proto::ReadGlobalGenerationsReply),
             data_paths::LIST_FENCE_ENROLLMENTS => unary!(service, request, list_fence_enrollments, proto::ListFenceEnrollmentsRequest, proto::ListFenceEnrollmentsReply),
             data_paths::SWAP_FENCE_LINEAGE => unary!(service, request, swap_fence_lineage, proto::SwapFenceLineageRequest, proto::SwapFenceLineageReply),
@@ -1687,11 +1694,11 @@ mod tests {
         let mut metadata = MetadataMap::new();
         metadata.append(REQUIRE_FEATURES, "typed.describe, typed.stage-lease, typed.speculative-read".parse().unwrap());
         metadata.append(REQUIRE_FEATURES, OWNER_RELAY_FEATURE.parse().unwrap());
-        require_features(&metadata, true, false).unwrap();
+        require_features(&metadata, true, false, false).unwrap();
         metadata.append(REQUIRE_FEATURES, "typed.total-frame, typed.future".parse().unwrap());
 
         let forwarded = relayed(&metadata, ());
-        let error = require_features(forwarded.metadata(), true, false).unwrap_err();
+        let error = require_features(forwarded.metadata(), true, false, false).unwrap_err();
         assert_eq!(error.code(), tonic::Code::FailedPrecondition);
         let wire = error.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap();
         let detail = rtdb_wire::error::v1::Error::decode(wire).unwrap();
@@ -1826,13 +1833,13 @@ mod tests {
             assert_eq!(DataService::route(path), Some(route));
         }
 
-        let reply = advertised_capabilities(true, false);
+        let reply = advertised_capabilities(true, false, false);
         let wire = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
         assert_eq!(wire.features.iter().filter(|name| name.as_str() == OWNER_RELAY_FEATURE).count(), 1);
-        require_features(&metadata, true, false).unwrap();
-        let reply = advertised_capabilities(false, false);
+        require_features(&metadata, true, false, false).unwrap();
+        let reply = advertised_capabilities(false, false, false);
         assert!(reply.features.iter().all(|name| name != OWNER_RELAY_FEATURE));
-        let error = require_features(&metadata, false, false).unwrap_err();
+        let error = require_features(&metadata, false, false, false).unwrap_err();
         let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
         assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == OWNER_RELAY_FEATURE));
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
@@ -1848,10 +1855,10 @@ mod tests {
             assert_eq!(DataService::route(path), Some(Route::FamilyMember));
             assert_eq!(rtdb_wire::grpc::pool::authorized_pool_feature(path), Some(FAMILY_RELAY_FEATURE));
         }
-        require_features(&metadata, false, true).unwrap();
-        assert!(advertised_capabilities(false, true).features.iter().any(|name| name == FAMILY_RELAY_FEATURE));
-        assert!(advertised_capabilities(true, false).features.iter().all(|name| name != FAMILY_RELAY_FEATURE));
-        let error = require_features(&metadata, true, false).unwrap_err();
+        require_features(&metadata, false, true, false).unwrap();
+        assert!(advertised_capabilities(false, true, false).features.iter().any(|name| name == FAMILY_RELAY_FEATURE));
+        assert!(advertised_capabilities(true, false, false).features.iter().all(|name| name != FAMILY_RELAY_FEATURE));
+        let error = require_features(&metadata, true, false, false).unwrap_err();
         let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
         assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == FAMILY_RELAY_FEATURE));
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);

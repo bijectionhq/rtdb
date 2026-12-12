@@ -1208,7 +1208,75 @@ message Mutation {
     // Requires typed.ordered-unit-binding-proposals.
     PutBound put_bound = 22;
     SetTenancy set_tenancy = 23;
+    OwnerCounterAdd add_owner_counter = 24;
+    OwnerCounterSettlement settle_owner_counter = 25;
   }
+}
+
+// The selected mutation arm adds to the deciding owner's counter range.
+// The Store assigns the owner and tenure, and the add names no data cell.
+message OwnerCounterAdd {
+  sint64 window_end_micros = 1;
+  bytes scope = 2;
+  sint64 close_at_micros = 3;
+  uint64 amount = 4;
+}
+
+message OwnerCounterAddress {
+  bytes database_id = 1;
+  uint32 owner = 2;
+  uint64 epoch = 3;
+  sint64 window_end_micros = 4;
+  bytes scope = 5;
+}
+
+// A standalone Submit mutation. The exact revision names the closed image.
+message OwnerCounterSettlement {
+  message Retry {
+    uint64 delay_micros = 1;
+    uint32 attempt = 2;
+  }
+  OwnerCounterAddress address = 1;
+  uint64 revision = 2;
+  uint32 serving_owner = 6;
+  oneof outcome {
+    Empty retire = 3;
+    Retry retry = 4;
+    string park = 5;
+  }
+}
+
+message OwnerCounterCursor {
+  OwnerCounterAddress after = 1;
+  bytes incarnation = 2;
+  uint64 writer_epoch = 3;
+  uint32 owner = 4;
+  uint64 owner_epoch = 5;
+}
+
+message OwnerCounterPageRequest {
+  string database = 1;
+  bytes database_id = 2;
+  uint64 writer_epoch = 3;
+  uint32 owner = 4;
+  bytes continuation = 5;
+}
+
+message OwnerCounterPage {
+  message Counter {
+    OwnerCounterAddress address = 1;
+    bytes amount = 2;
+    uint64 revision = 3;
+    uint32 attempt = 4;
+  }
+  Cut through = 1;
+  uint64 owner_epoch = 2;
+  ChangesRestored last_restore = 3;
+  uint64 erasure_dependency = 4;
+  repeated Counter counters = 5;
+  bytes continuation = 6;
+  bool deferred = 7;
+  bytes incarnation = 8;
 }
 
 message TenancyClaim {
@@ -4767,6 +4835,7 @@ message Refusal {
 
 service Data {
   rpc ReadFences(ReadFencesRequest) returns (FencePage);
+  rpc OwnerCounterPage(OwnerCounterPageRequest) returns (.rtdb.data.v1.OwnerCounterPage);
   rpc ReadGlobalGenerations(ReadGlobalGenerationsRequest) returns (ReadGlobalGenerationsReply);
   rpc SubscribeGlobalChanges(SubscribeGlobalChangesRequest) returns (stream GlobalChangesPage);
   rpc ListFenceEnrollments(ListFenceEnrollmentsRequest) returns (ListFenceEnrollmentsReply);

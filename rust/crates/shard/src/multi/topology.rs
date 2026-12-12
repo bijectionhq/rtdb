@@ -116,7 +116,7 @@ pub(crate) fn split_receiver_base(
     let catalog = base.catalog().with_catalog_id(catalog).with_places(Some(places))?.with_shard_roots(Vec::new())?;
     // The receiver holds no staged publication of its giver's: its parts reach it by the range-filtered handoff, those whose
     // cells moved and no others (SHARD-v2 R37, R57 §7).
-    let meta = Arc::new(base.meta.without_staging());
+    let meta = Arc::new(base.meta.without_staging().without_owner_counters());
     Ok(base.with_catalog(Arc::new(catalog)).with_meta(meta))
 }
 

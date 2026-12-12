@@ -500,3 +500,78 @@ pub fn now() -> Timestamp {
         .expect("system clock");
     Timestamp(i64::try_from(since_epoch.as_micros()).expect("system time fits in microseconds"))
 }
+
+impl Adapter {
+    /// R126 fold and sweep over the revision-bound Atlas fixture.
+    pub async fn owner_counter_contract(&mut self, pool: &str) -> Result<()> {
+        use rtdb_typed::{owner_counter::{Add, Key}, submit::Mutation};
+
+        let scope = self.cell.serving_scope(self.request(cell::ServingScopeRequest {
+            database_id: Bytes::copy_from_slice(&self.target.id), writer_epoch: None,
+        })).await?.into_inner();
+        let Some(cell::serving_scope_reply::Outcome::Scope(scope)) = scope.outcome else {
+            return Err("The owner counter fixture has no serving scope".into());
+        };
+        let epoch = scope.r#ref.ok_or("The owner counter fixture has no serving epoch")?.writer_epoch;
+        if scope.pool != pool || epoch == 0 { return Err("The fixture moved before the owner counter case".into()); }
+        let end = now().0 + 5_000_000;
+        let close = end + 1_000_000;
+        let scope = self.scope.as_bytes().to_vec();
+        let counter = Mutation::AddOwnerCounter(Add {
+            key: Key { window_end_micros: end, scope: scope.clone() }, close_at_micros: close, amount: 7,
+        });
+        let batch = Batch { at: now(), retry: 1, guards: Vec::new(), ops: vec![counter], within: None };
+        match (self.submit_batch(&batch).await?, self.submit_batch(&batch).await?) {
+            (Decision::Applied(first), Decision::Applied(retry)) if first.position == retry.position => {}
+            _ => return Err("The owner counter append did not replay the same decision".into()),
+        }
+        let delay = u64::try_from(close.saturating_sub(now().0).max(0))?;
+        tokio::time::sleep(Duration::from_micros(delay) + Duration::from_secs(2)).await;
+        let mut continuation = Bytes::new();
+        loop {
+            let request = self.request(wire::OwnerCounterPageRequest {
+                database: self.target.name.clone(), database_id: Bytes::copy_from_slice(&self.target.id),
+                writer_epoch: epoch, owner: 0, continuation: continuation.clone(),
+            });
+            let page = self.data.owner_counter_page(request).await?.into_inner();
+            if let Some(counter) = page.counters.iter().find(|row| row.address.as_ref().is_some_and(|address| address.scope.as_ref() == scope.as_slice())) {
+                if counter.amount.as_ref() != 7u128.to_be_bytes() {
+                    return Err("The retained retry changed the closed owner counter".into());
+                }
+                let settle = |revision, retry| wire::SubmitRequest {
+                    database: self.target.name.clone(), database_id: Bytes::copy_from_slice(&self.target.id),
+                    writer_epoch: Some(epoch), retry_key: vec![retry; 16].into(),
+                    seal_evidence: wire::SealKind::Covering as i32, expected_incarnation: Some(page.incarnation.clone()),
+                    mutations: vec![wire::Mutation {
+                        op: Some(wire::mutation::Op::SettleOwnerCounter(wire::OwnerCounterSettlement {
+                            address: counter.address.clone(), revision, serving_owner: 0,
+                            outcome: Some(wire::owner_counter_settlement::Outcome::Retire(wire::Empty {})),
+                        })),
+                    }],
+                    ..Default::default()
+                };
+                let stale = self.request(stream::iter([settle(counter.revision + 1, 200)]));
+                if let Ok(reply) = self.data.submit(stale).await {
+                    let mut replies = reply.into_inner();
+                    while let Ok(Some(reply)) = replies.message().await {
+                        if matches!(reply.outcome, Some(wire::submit_reply::Outcome::Applied(_))) {
+                            return Err("A different revision settled the owner counter".into());
+                        }
+                    }
+                }
+                let request = self.request(stream::iter([settle(counter.revision, 201)]));
+                let mut replies = self.data.submit(request).await?.into_inner();
+                while let Some(reply) = replies.message().await? {
+                    if matches!(reply.outcome, Some(wire::submit_reply::Outcome::Applied(_))) {
+                        return Ok(());
+                    }
+                }
+                return Err("The exact revision did not settle the owner counter".into());
+            }
+            if page.continuation.is_empty() || continuation == page.continuation {
+                return Err("The sweep did not find the committed owner counter".into());
+            }
+            continuation = page.continuation;
+        }
+    }
+}

@@ -2,6 +2,8 @@
 
 mod work_gate;
 mod family_member;
+mod owner_counters;
+pub use owner_counters::CounterCoverage;
 pub use family_member::{
     CROSS_POOL, FamilyPointGrant, FamilySubjectGrant, FamilySubjectHistory, MemberRead, MemberSubjectPage,
     MemberSubjectPosition, MemberSubjectWork,

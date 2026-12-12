@@ -278,6 +278,23 @@ impl Home {
         self.write_unconditional_mark(MarkPurpose::Refresh).await
     }
 
+    pub(crate) async fn publish_owner_counter_advance(self: &Arc<Self>, receipt: &rtdb_tx::transact::Receipt) -> Result<()> {
+        if matches!(receipt.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. })) {
+            self.write_mark().await.map_err(|error| {
+                Anomaly::from_code(
+                    rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::CompletionUnknown).code(),
+                    format!("The counter commit landed before its feed advance was witnessed: {error}"),
+                )
+            })?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn witness_owner_counters(self: &Arc<Self>) -> Result<()> {
+        self.request_mark(MarkPurpose::TimeFloor).await?;
+        Ok(())
+    }
+
     /// Writes a full covering Mark after the placed runtime has stopped its owner lanes and merged them into Home.
     pub(crate) async fn write_park_mark(self: &Arc<Self>) -> Result<Bound> {
         self.request_mark(MarkPurpose::Park).await?

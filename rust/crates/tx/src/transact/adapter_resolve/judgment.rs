@@ -33,6 +33,7 @@ pub(in crate::transact) struct AdapterResolve<'a> {
     /// The shard deciding a single shard's write, which moves no bound row another shard holds (SHARD-v2 R59).
     pub(in crate::transact) single_shard: Option<rtdb_format::log_record::shard::ShardId>,
     pub(in crate::transact) binding_xact: Option<crate::decide::BindingXact<'a>>,
+    pub(in crate::transact) counter_epoch: Option<rtdb_value::coord::WriterEpoch>,
     pub(in crate::transact) answer_replays: Option<&'a super::super::answer_replay::AnswerReplays>,
     pub(in crate::transact) committed_fence_head: Option<&'a rtdb_fold_persisted::history::DbHead>,
     pub(in crate::transact) scoped_attempt: Option<rtdb_format::log_record::shard::FreezeAttempt>,
@@ -41,7 +42,7 @@ pub(in crate::transact) struct AdapterResolve<'a> {
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned; everything else answers at the head.
 pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
-    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, witnessed_lower, now, canonical_request, receipt_retention, typed_places, single_shard, binding_xact, answer_replays, committed_fence_head, scoped_attempt } = input;
+    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, witnessed_lower, now, canonical_request, receipt_retention, typed_places, single_shard, binding_xact, counter_epoch, answer_replays, committed_fence_head, scoped_attempt } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     let fence_gate = super::super::FenceGate::for_predecessor(view.meta(), adapter.fence_gate);
     if let Err(refusal) = fence_gate.require_incarnation(adapter.fences.expected_incarnation) {
@@ -81,6 +82,15 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     if submit.explicitly_raises_generation_floor() && *visibility.read_scope() != rtdb_value::labels::ReaderScope::Unrestricted {
         let kind = rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied);
         return Err(Anomaly::from_code(kind.code(), "Raising a generation floor requires unrestricted database authority"));
+    }
+    if submit.all_ops().any(|op| matches!(op, adapter::Mutation::SettleOwnerCounter(_)))
+        && (!visibility.is_unrestricted() || adapter.publication_manifest.is_some()
+            || adapter.fences.expected_incarnation.is_none())
+    {
+        return Err(Anomaly::from_code(
+            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied).code(),
+            "Owner counter settlement requires unrestricted authority and the current incarnation",
+        ));
     }
     let assign = |previous| match time {
         Some(Ok(granted)) => Ok(granted),
@@ -290,6 +300,17 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             }
             decided.metadata.set_tenancy_edits(seating);
             decided.metadata.set_globals(writes);
+            if let Some(decision) = counter_decision(selected, witnessed_lower)? {
+                use rtdb_fold_persisted::history::OwnerCounterEdit;
+                use rtdb_typed::owner_counter::Tenure;
+                let owner = binding_xact.map(|xact| xact.coordinator).or(single_shard)
+                    .unwrap_or(rtdb_format::log_record::shard::ShardId::HOME);
+                let epoch = counter_epoch.filter(|epoch| epoch.0 != 0).ok_or_else(invalid_record)?;
+                let tenure = Tenure { database: cut.basis.database, owner: owner.0, epoch: epoch.0 };
+                let edit = OwnerCounterEdit { tenure, decision };
+                view.meta().check_owner_counter_edit(&edit, cut.system_time)?;
+                decided.metadata.set_owner_counter_edit(Some(edit));
+            }
             decided.metadata.set_generation_floors(rtdb_typed::generation_floor::GenerationFloors::of_arm(selected));
             if let Some(edits) = fence_edits {
                 decided.metadata = decided.metadata.with_fence_edits(edits);
@@ -339,6 +360,21 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         },
         cut,
     })
+}
+
+pub(super) fn counter_decision(
+    ops: &[adapter::Mutation], witnessed_lo: Option<Timestamp>,
+) -> Result<Option<rtdb_fold_persisted::history::CounterDecision>> {
+    use rtdb_fold_persisted::history::CounterDecision;
+    if let [adapter::Mutation::SettleOwnerCounter(settlement)] = ops {
+        let witnessed_lo = witnessed_lo.ok_or_else(clock_refused)?;
+        return Ok(Some(CounterDecision::Settle { settlement: settlement.clone(), witnessed_lo }));
+    }
+    let adds = ops.iter().filter_map(|op| match op {
+        adapter::Mutation::AddOwnerCounter(add) => Some(add.clone()),
+        _ => None,
+    }).collect::<Vec<_>>();
+    Ok((!adds.is_empty()).then_some(CounterDecision::Add(adds)))
 }
 
 fn clock_refused() -> Anomaly {

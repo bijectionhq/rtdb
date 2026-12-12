@@ -759,6 +759,9 @@ fn lower_mutations(
             }
             Some(Op::PrepareIndex(wire)) => Ok(typed_wire::prepare_index(wire)?),
             Some(Op::RequireUnique(wire)) => Ok(tx::Mutation::RequireUnique(lower_unique(wire)?)),
+            Some(Op::AddOwnerCounter(wire)) => Ok(tx::Mutation::AddOwnerCounter(typed_wire::owner_counter::add_from_wire(wire)?)),
+            Some(Op::SettleOwnerCounter(wire)) => Ok(tx::Mutation::SettleOwnerCounter(
+                typed_wire::owner_counter::settlement_from_wire(wire)?)),
             Some(Op::Observe(wire)) => Ok(tx::Mutation::Observe(typed_wire::guard(wire)?)),
             Some(Op::DropTable(drop)) => Ok(tx::Mutation::DropTable {
                 table: typed_wire::table(drop.table.as_ref())?,

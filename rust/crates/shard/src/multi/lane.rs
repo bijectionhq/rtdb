@@ -142,6 +142,9 @@ impl Routes {
         match request {
             Work::Request(request) => {
                 let transact = request.transact();
+                if let Some(settlement) = transact.owner_counter_settlement() {
+                    return ShardId(settlement.serving_owner);
+                }
                 if home_only(transact) { ShardId::HOME } else { self.home.route(transact.anchor).shard }
             }
             Work::Resolve(_) => ShardId::HOME,
