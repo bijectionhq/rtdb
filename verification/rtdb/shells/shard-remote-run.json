@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "a wake with a shard seated on another node opens the front before the runtime serves": "sharded\\.serve_seated_elsewhere\\(\\);\\s*self\\.install_plane\\(Box::new\\(sharded\\)\\)",
+        "a wake with a shard seated on another node opens the front before the runtime serves": "sharded\\.serve_seated_elsewhere\\(\\);\\s*if sharded\\.shard_count\\(\\)\\.get\\(\\) > 1 \\{\\s*sharded\\._tenancy_colocation = Some\\(sharded\\.home\\.spawn_tenancy_colocation\\(\\)\\);\\s*\\}\\s*self\\.install_plane\\(Box::new\\(sharded\\)\\)",
         "a split that seats a shard on another node opens the front": "self\\.publish\\(\\)\\.await\\?;\\s*self\\.serve_seated_elsewhere\\(\\);",
         "the front opens only while placement seats a shard on another node, and once": "self\\.front\\.is_none\\(\\)\\s*&&\\s*self\\.any_seated_elsewhere\\(\\)",
         "the runtime takes the node's front and seat journal from the plane its writer started it with": "serving:\\s*config\\.serving\\.clone\\(\\),\\s*front:\\s*None,\\s*seat_intents:\\s*config\\.seat_intents\\.clone\\(\\)"

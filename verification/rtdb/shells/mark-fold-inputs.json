@@ -47,7 +47,7 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "home folds a lost transaction's table placement only after reading it back (R79 §3.1, CR6)": "if let Some\\(frame\\) = landed \\{\\s*self\\.fold_placed_tables\\(version, lost\\.placed_tables\\);"
+        "home folds a lost transaction's table placement only after reading it back (R79 §3.1, CR6)": "fn recovered_global\\([^\\n]*\\{\\s*let Some\\(lost\\) = self\\.lost_globals\\.remove\\(&version\\) else \\{ return \\};\\s*if let Some\\(frame\\) = landed \\{\\s*self\\.fold_placed_tables\\(global::placement_version\\(version, &frame\\.record\\), lost\\.placed_tables\\);"
       }
     },
     {
@@ -55,7 +55,15 @@
         "rust/crates/shard/src/multi/home/appender.rs"
       ],
       "require": {
-        "home folds the staged table placement with a durable transaction (R79 §3.1, CR6)": "state\\.fold_placed_tables\\(version, placed_tables\\);\\s*committed_globals \\|= state\\.fold_home_meta"
+        "home folds the staged table placement with a durable transaction (R79 §3.1, CR6)": "let HomeAppended \\{ seal, upper \\} = match appended \\{\\s*Ok\\(appended\\) => appended,\\s*Err\\(error\\) => \\{[\\s\\S]*?return;\\s*\\}\\s*\\};[\\s\\S]*?for \\(offset, \\(version, index, record, sections, _, _, placed_tables\\)\\) in frames\\.into_iter\\(\\)\\.enumerate\\(\\) \\{[^{}]*?if shard == ShardId::HOME \\{[^{}]*?state\\.fold_placed_tables\\(global::placement_version\\(version, &record\\), placed_tables\\);\\s*committed_globals \\|= state\\.fold_home_meta\\(version, lsn, &record, &sections\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/global.rs"
+      ],
+      "require": {
+        "the Home table projection uses the logical Xact version or the ordinary frame version (R114 §4.2 GX1)": "fn placement_version\\(frame: Version, record: &Record\\) -> Version \\{\\s*match record \\{\\s*Record::Shard\\(ShardRecord::Xact \\{ v, \\.\\. \\}\\) => Version\\(\\*v\\),\\s*_ => frame,\\s*\\}\\s*\\}"
       }
     }
   ]
