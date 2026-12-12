@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactForkOrder.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-fork-order",
+      "config": "verification/tla/XactForkOrder.cfg"
+    },
+    {
+      "name": "tlc-xact-fork-unsettled-rest",
+      "config": "verification/tla/XactForkOrderRestWithoutSettlement.cfg",
+      "violation": "ForkRestNeverAwaitsSettlement"
+    },
+    {
+      "name": "tlc-xact-fork-decision-boundary",
+      "config": "verification/tla/XactForkOrderDecisionAsBoundary.cfg",
+      "violation": "ForkRestNeverAwaitsSettlement"
+    }
+  ]
+}

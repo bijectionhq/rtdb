@@ -2212,3 +2212,7 @@ entity CheckedCutoverFloor {
 -- Home pauses grants while lanes keep running, then records each lost owner's current epoch barrier on Control.
 -- Preflight waits for the surviving owners' registration and checks retained history before a Keeper seals a loss.
 -- Home records a declaration for the sealed owner while surviving lanes can still settle their obligations.
+
+-- R87 X.28 Z1 and Z7 settle a fork's fixed prefix before taking back the writers.
+-- A fork waits for the terminal of every live Held whose reserved Held version precedes the cut.
+-- A holder that does not settle within the detection interval makes the fork retryable as owner-unreachable.

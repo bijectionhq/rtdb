@@ -30,7 +30,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "the awake birth takes its root time from the point resolved over all flushed heads (§5.0)": "let \\(_, heads\\) = self\\.flush_owners\\(&owners\\)\\.await\\?;\\s*let cut = restore::line_cut\\(self\\.database, from, &heads, buffers\\)\\.await\\?;[\\s\\S]*?let root_time = heads\\.iter\\(\\)\\.map\\(\\|\\(_, head\\)\\| head\\.cut\\(\\)\\.system_time\\)\\.max\\(\\)\\.unwrap_or\\(cut\\.system_time\\);[\\s\\S]*?ForkPoint \\{ at: home_root\\.through, root: home_root\\.root\\.digest, cut, root_time, registered, home \\}[\\s\\S]*?let point = self\\.fork_point\\(from, buffers\\)\\.await\\?;[\\s\\S]*?BirthPoint \\{ parent: self\\.database, at, root: point\\.root, cut, capped, root_time: point\\.root_time \\}"
+        "the awake birth takes its root time over all flushed heads (§5.0)": "let \\(_, heads\\) = self\\.flush_owners\\(&owners\\)\\.await\\?;\\s*let cut = match sampled \\{\\s*Some\\(cut\\) => cut,\\s*None => restore::line_cut\\(self\\.database, from, &heads, buffers\\)\\.await\\?,\\s*\\};[\\s\\S]*?let root_time = heads\\.iter\\(\\)\\.map\\(\\|\\(_, head\\)\\| head\\.cut\\(\\)\\.system_time\\)\\.max\\(\\)\\.unwrap_or\\(cut\\.system_time\\);[\\s\\S]*?ForkPoint \\{ at: home_root\\.through, root: home_root\\.root\\.digest, cut, root_time, registered, home \\}[\\s\\S]*?let point = self\\.fork_point\\(from, buffers\\)\\.await\\?;[\\s\\S]*?BirthPoint \\{ parent: self\\.database, at, root: point\\.root, cut, capped, root_time: point\\.root_time \\}"
       },
       "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     },

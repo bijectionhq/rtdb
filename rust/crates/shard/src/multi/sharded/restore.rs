@@ -198,7 +198,7 @@ impl Sharded {
     /// Waits until home holds, for each `(owner, head)` of `flushing`, a root its seat published at a frontier at or above `head`
     /// (R60 S3, A2): the answer to the `FlushThrough` home posted it. Refused Busy `rtdb.shard/root-uncovered` naming the first owner
     /// still short after the detection interval; the mail stays posted and a repeat of the restore finishes it.
-    async fn await_published(&self, flushing: &[(ShardId, Version)]) -> Result<()> {
+    pub(super) async fn await_published(&self, flushing: &[(ShardId, Version)]) -> Result<()> {
         let deadline = tokio::time::Instant::now() + DETECTION_INTERVAL;
         loop {
             let published = self.home.published_roots();

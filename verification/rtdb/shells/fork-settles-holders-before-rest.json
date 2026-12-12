@@ -1,0 +1,30 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "note": "R87 X.28 Z1/Z7",
+      "require": {
+        "Direct fork roots settle their cut while lanes run": "pub async fn fork_roots\\([^\\n]*\\{\\s*self\\.settle_fork_holders\\(c\\)\\.await\\?;\\s*self\\.rest\\(\\)\\.await\\?;\\s*self\\.fork_roots_at_rest\\(c\\)\\.await[\\s\\S]*?fn settle_fork_holders\\([^\\n]*\\{\\s*self\\.resume\\(\\);\\s*self\\.home\\.await_fork_holders\\(",
+        "A fork point has a fixed cut before the bounded wait and rest": "pub async fn fork_point\\([^\\n]*\\{\\s*self\\.resume\\(\\);[\\s\\S]*?let \\(position, sampled\\) = match from \\{[\\s\\S]*?self\\.home\\.await_fork_holders\\(position, crate::multi::failover::driver::DETECTION_INTERVAL\\)\\.await\\?;\\s*self\\.rest\\(\\)\\.await\\?;[\\s\\S]*?Some\\(cut\\) => cut,[\\s\\S]*?self\\.fork_roots_at_rest\\(cut\\.basis\\.version\\(\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts.rs"
+      ],
+      "require": {
+        "A fork waits for the reserved Held slot, excluding equality and undone Xacts": "pub\\(crate\\) fn fork_blocker\\([\\s\\S]*?\\.filter\\(\\|\\(v, _\\)\\| !undone\\.iter\\(\\)\\.any\\(\\|interval\\| interval\\.holds\\(v\\.0\\)\\)\\)[\\s\\S]*?slots\\.held_at < cut && !open\\.copied\\.contains\\(&holder\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/restoring.rs"
+      ],
+      "require": {
+        "A fork's settlement wait is bounded": "pub\\(in crate::multi\\) async fn await_fork_holders\\((?:(?!\\n    \\})[\\s\\S])*?match tokio::time::timeout\\(patience, wait\\)\\.await \\{[\\s\\S]*?crate::errors::OWNER_UNREACHABLE"
+      }
+    }
+  ]
+}

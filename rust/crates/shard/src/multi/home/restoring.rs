@@ -89,6 +89,33 @@ impl HomeState {
 }
 
 impl Home {
+    /// R87 Z1 and Z7. Keep lanes running while a fork waits for an earlier holder's terminal.
+    pub(in crate::multi) async fn await_fork_holders(&self, cut: Version, patience: Duration) -> Result<()> {
+        let blocking = || {
+            let state = self.lock();
+            state.xacts.fork_blocker(cut, state.meta.shard_placement().mark_fold_state().undone())
+        };
+        let mut changed = self.globals_committed.subscribe();
+        let wait = async {
+            while blocking().is_some() {
+                if changed.changed().await.is_err() {
+                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER,
+                        "Home stopped while a fork waited for a holder"));
+                }
+            }
+            Ok(())
+        };
+        match tokio::time::timeout(patience, wait).await {
+            Ok(settled) => settled,
+            Err(_) => match blocking() {
+                None => Ok(()),
+                Some(shard) => Err(Anomaly::from_code(crate::errors::OWNER_UNREACHABLE,
+                    "A holder did not settle the fork's prefix within the detection interval")
+                    .with_context("shard", shard.0.into())),
+            },
+        }
+    }
+
     /// Enters *Restoring* holding every acknowledgement above `held_above`, or lowers the hold of a pause already entered (L7: a
     /// further restore or declaration joins the procedure, and lowering the cut only undoes more).
     pub fn enter_restoring(&self, held_above: Version) {

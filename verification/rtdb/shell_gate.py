@@ -6266,7 +6266,7 @@ class ShellTests(unittest.TestCase):
             ("a filtered fork of a database of shards composes first and selects over the composed head (SHARD-v2 R60 P1 §4)",
              "db.forks().filtered_composed(child, composed,", ("db.forks().composed_birth(child, composed,",)),
             ("a fork point flushes every owner, resolves the cut on the line and publishes home's root of roots with every P* owner at its fork frontier (SHARD-v2 R60 S1, P1 §4)",
-             "let home_root = self.fork_roots(cut.basis.version()).await?;", ("let home_root = self.publish().await?;",)),
+             "let home_root = self.fork_roots_at_rest(cut.basis.version()).await?;", ("let home_root = self.publish().await?;",)),
             ("a fork point's root of roots is written on its checkpoint before a child's basis names it (SHARD-v2 R60 S1)",
              "        let ForkPoint { at, root, cut, root_time, home, .. } = self.sharded_or_refuse()?.fork_point(from, &buffers).await?;\n        let epoch = self.authority()?;\n        self.publish_home_checkpoint(epoch).await?;",
              ("        let ForkPoint { at, root, cut, root_time, home, .. } = self.sharded_or_refuse()?.fork_point(from, &buffers).await?;",)),
@@ -27806,6 +27806,26 @@ class ShellTests(unittest.TestCase):
         ))
         self.check_rejected_replacements(shell, "Park waits on the Mark's own settlement predicate within its bound",
                                          "match tokio::time::timeout(patience, wait).await {", ("match wait.await {",))
+
+    def test_r87_fork_waits_before_taking_back_its_writers(self):
+        shell = "fork-settles-holders-before-rest"
+        for law, original, mutant in (
+            ("Direct fork roots settle their cut while lanes run",
+             "self.settle_fork_holders(c).await?;\n        self.rest().await?;",
+             "self.rest().await?;\n        self.settle_fork_holders(c).await?;"),
+            ("A fork point has a fixed cut before the bounded wait and rest",
+             "self.home.await_fork_holders(position, crate::multi::failover::driver::DETECTION_INTERVAL).await?;\n        self.rest().await?;",
+             "self.rest().await?;\n        self.home.await_fork_holders(position, crate::multi::failover::driver::DETECTION_INTERVAL).await?;"),
+            ("A fork waits for the reserved Held slot, excluding equality and undone Xacts",
+             "slots.held_at < cut && !open.copied.contains(&holder)",
+             "slots.held_at <= cut && !open.copied.contains(&holder)"),
+            ("A fork waits for the reserved Held slot, excluding equality and undone Xacts",
+             "!undone.iter().any(|interval| interval.holds(v.0))", "true"),
+            ("A fork's settlement wait is bounded",
+             "match tokio::time::timeout(patience, wait).await {\n            Ok(settled) => settled,\n            Err(_) => match blocking() {",
+             "match wait.await {\n            Ok(settled) => settled,\n            Err(_) => match blocking() {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_r87_loss_prepares_and_declares_while_lanes_run(self):
         shell = "loss-settles-before-rest"

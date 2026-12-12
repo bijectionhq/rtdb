@@ -1234,7 +1234,17 @@ impl Sharded {
     /// [`crate::fork_frontier`]), then publishes home's root of roots listing every one, so the parent's root reaches each, and
     /// answers that root of roots.
     pub async fn fork_roots(&mut self, c: Version) -> Result<ShardRoot> {
+        self.settle_fork_holders(c).await?;
         self.rest().await?;
+        self.fork_roots_at_rest(c).await
+    }
+
+    async fn settle_fork_holders(&mut self, cut: Version) -> Result<()> {
+        self.resume();
+        self.home.await_fork_holders(cut, crate::multi::failover::driver::DETECTION_INTERVAL).await
+    }
+
+    async fn fork_roots_at_rest(&mut self, c: Version) -> Result<ShardRoot> {
         let placement = self.home.placement();
         let listed = self.roots();
         let shards: Vec<ShardId> = self.writers.keys().copied().filter(|shard| *shard != ShardId::HOME).collect();
@@ -1251,23 +1261,67 @@ impl Sharded {
         self.publish().await
     }
 
-    /// The fork point at `from` (SHARD-v2 R60 S1, P1 §4): every owner's rows into files and home's root of roots published listing
-    /// them ([`Sharded::flush_owners`]); the cut `from` resolved on the version line over every owner's head ([`restore::line_cut`]);
-    /// every `P*` owner's root flushed to [`crate::fork_frontier`] ([`Sharded::fork_roots`]), which republishes the root of roots;
-    /// and home's head at rest at that root. What a retained root, a fork point, a fork root and a fork's birth read at N > 1.
+    /// Resolve the fork cut while holders can still settle it, then publish roots covering that cut.
     pub async fn fork_point(&mut self, from: ForkFrom, buffers: &Arc<rtdb_unit_store::cache::BufferPool>) -> Result<ForkPoint> {
-        self.rest().await?;
+        self.resume();
         let placement = self.home.placement();
         let owners: BTreeSet<ShardId> = placement.shards()
             .filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty()).collect();
+        let (position, sampled) = match from {
+            ForkFrom::Head | ForkFrom::AsOf(_) => {
+                let heads = self.live_fork_heads(&owners, buffers).await?;
+                let cut = restore::line_cut(self.database, from, &heads, buffers).await?;
+                (cut.basis.version(), Some(cut))
+            }
+            ForkFrom::Exact { position, .. } | ForkFrom::Position(position) => (Version(position), None),
+        };
+        self.home.await_fork_holders(position, crate::multi::failover::driver::DETECTION_INTERVAL).await?;
+        self.rest().await?;
         let (_, heads) = self.flush_owners(&owners).await?;
-        let cut = restore::line_cut(self.database, from, &heads, buffers).await?;
+        let cut = match sampled {
+            Some(cut) => cut,
+            None => restore::line_cut(self.database, from, &heads, buffers).await?,
+        };
         // The line's time at the root: every owner's head is in its root once flushed, so a cap below it reads under the root.
         let root_time = heads.iter().map(|(_, head)| head.cut().system_time).max().unwrap_or(cut.system_time);
-        let home_root = self.fork_roots(cut.basis.version()).await?;
+        let home_root = self.fork_roots_at_rest(cut.basis.version()).await?;
         let home = self.writers.get(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?.head().clone();
         let registered = require_home(self.flush.units(), self.database, &home_root).await?;
         Ok(ForkPoint { at: home_root.through, root: home_root.root.digest, cut, root_time, registered, home })
+    }
+
+    async fn live_fork_heads(
+        &self, owners: &BTreeSet<ShardId>, buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
+    ) -> Result<Vec<(ShardId, rtdb_fold_persisted::head::HeadState)>> {
+        let home = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let placement = self.home.placement();
+        let mut heads = vec![(ShardId::HOME, home.clone())];
+        for &shard in owners {
+            let local = self.writers.get(&shard).map(|writer| writer.head().clone())
+                .or_else(|| self.lanes.get(&shard).and_then(|lane| lane.reader().head()));
+            if let Some(head) = local {
+                heads.push((shard, head));
+                continue;
+            }
+            let stream = placement.stream_of(shard).ok_or_else(|| invalid("A seated fork owner has no independent stream"))?;
+            let listed = || self.roots().into_iter().find(|root| root.shard == shard);
+            let root = match listed() {
+                Some(root) => root,
+                None => {
+                    let through = Version(stream.since);
+                    self.home.flush_through(shard, through);
+                    self.await_published(&[(shard, through)]).await?;
+                    listed().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_UNFLUSHED,
+                        "A seated fork owner did not list its initial root").with_context("shard", shard.0.into()))?
+                }
+            };
+            let log = self.own.reader(stream.database()).await?;
+            let (head, _, _) = crate::multi::remote::peers::fold_participant(
+                &home, self.log.as_ref(), log.as_ref(), shard, &root, Version(u64::MAX), &self.memory, buffers,
+            ).await?;
+            heads.push((shard, head));
+        }
+        Ok(heads)
     }
 
     /// The birth of the fork child `child` at `from` (SHARD-v2 R60 P1 §4, `u = w`, the current placement version): the fork point

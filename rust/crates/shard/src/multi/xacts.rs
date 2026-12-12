@@ -113,6 +113,8 @@ struct OpenXact {
     writes: BTreeMap<ShardId, Share>,
     /// The participants whose copy is durable; the coordinator's is its `Xact`.
     copied: BTreeSet<ShardId>,
+    /// Original slots learned from the take, the decision or a holder's registration.
+    holder_slots: BTreeMap<ShardId, take::HolderSlots>,
     /// The erase by unit a scoped grant opened it for (SHARD-v2 §5.1 K5): its `Xact` carries exactly this scope.
     scope: Option<ScopedErase>,
     global: bool,
@@ -169,7 +171,7 @@ impl XactLedger {
         acked.retain(|shard| participants.contains(shard));
         self.open.insert(v, OpenXact {
             transaction, coordinator, coordinator_epoch, participants, acked, end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
-            scope: None, global: false, span: None, dead: BTreeSet::new(),
+            scope: None, global: false, span: None, dead: BTreeSet::new(), holder_slots: BTreeMap::new(),
         });
         Ok(())
     }
@@ -223,6 +225,16 @@ impl XactLedger {
                 .filter(move |participant| **participant != open.coordinator && !open.copied.contains(participant))
                 .map(move |&holder| HolderDebt { coordinator: open.coordinator, holder, v })
         })
+    }
+
+    /// A fork needs every non-undone Held strictly before the chosen root frontier settled.
+    pub(crate) fn fork_blocker(
+        &self, cut: Version, undone: &[rtdb_history::mark_fold::UndoneLeaf],
+    ) -> Option<ShardId> {
+        self.open.iter().filter(|(v, _)| !undone.iter().any(|interval| interval.holds(v.0)))
+            .find_map(|(_, open)| open.holder_slots.iter().find_map(|(&holder, slots)| {
+                (slots.held_at < cut && !open.copied.contains(&holder)).then_some(holder)
+            }))
     }
 
     /// Whether a Mark lists `shard` as a predicted participant of an open transaction: it is no coordinator of it and
@@ -581,7 +593,7 @@ impl XactLedger {
         let acked: BTreeSet<ShardId> = acked.into_iter().chain([coordinator]).filter(|shard| participants.contains(shard)).collect();
         self.open.insert(v, OpenXact {
             transaction, coordinator, coordinator_epoch, participants, acked, end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
-            scope: Some(scope), global: false, span: None, dead: BTreeSet::new(),
+            scope: Some(scope), global: false, span: None, dead: BTreeSet::new(), holder_slots: BTreeMap::new(),
         });
         Ok(())
     }
@@ -606,7 +618,7 @@ impl XactLedger {
             let open = self.open.entry(v).or_insert_with(|| OpenXact {
                 transaction: [0; 32], coordinator, coordinator_epoch: 0, participants: participants.clone(),
                 acked: BTreeSet::from([coordinator]), end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
-                scope: None, global: false, span: None, dead: BTreeSet::new(),
+                scope: None, global: false, span: None, dead: BTreeSet::new(), holder_slots: BTreeMap::new(),
             });
             open.participants = participants;
             open.scope = Some(scope);
@@ -714,7 +726,8 @@ impl XactLedger {
         let mut ledger = Self::default();
         let fresh = |coordinator: ShardId, participants: BTreeSet<ShardId>| OpenXact {
             transaction: [0; 32], coordinator, coordinator_epoch: 0, acked: participants.clone(), participants, end: None,
-            writes: BTreeMap::new(), copied: BTreeSet::new(), scope: None, global: false, span: None, dead: BTreeSet::new(),
+            writes: BTreeMap::new(), copied: BTreeSet::new(), scope: None, global: false, span: None,
+            dead: BTreeSet::new(), holder_slots: BTreeMap::new(),
         };
         for (v, prediction) in predicted {
             let mut participants = prediction.participants.clone();
@@ -775,6 +788,23 @@ mod tests {
     }
 
     fn scope() -> ScopedErase { ScopedErase { units: vec![rtdb_value::unit_digest::UnitAnchorKey::of(b"test-unit").unwrap()], plan: [8; 32], resolves: None } }
+
+    #[test]
+    fn a_fork_waits_for_the_original_held_slot_strictly_before_its_cut() {
+        let holder = ShardId(2);
+        let mut ledger = XactLedger::default();
+        open(&mut ledger, 12, 1, &[1, 2]);
+        let xact = ledger.open.get_mut(&Version(12)).unwrap();
+        xact.holder_slots.insert(holder, take::HolderSlots { held_at: Version(9), terminal_at: Version(14) });
+
+        assert_eq!(ledger.fork_blocker(Version(9), &[]), None);
+        assert_eq!(ledger.fork_blocker(Version(10), &[]), Some(holder));
+        let undone = rtdb_history::mark_fold::UndoneLeaf { cap_version: 11, marker_version: 18 };
+        assert_eq!(ledger.fork_blocker(Version(10), &[undone]), None);
+
+        ledger.open.get_mut(&Version(12)).unwrap().copied.insert(holder);
+        assert_eq!(ledger.fork_blocker(Version(12), &[]), None);
+    }
 
     #[test]
     fn r87_a_holder_barrier_and_its_ack_are_ordered_in_the_same_ledger() {

@@ -5294,3 +5294,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   The restore marker folds against the existing head through `fold-persisted/src/history.rs:642`, preserving HeadWitness while rewinding the data cap.
 - maps-to: SHARD-v2 §§3, 6, 9 (idle-n1b owner ruling), `spec/writer.allium`, `spec/history.allium`, `spec/shard.allium`, `n1-idle-floor`.
 - mutation-controls: report an uncommitted keeper sample, omit HeadWitness from the grant, drop the source witness at birth, or write a Beacon from a timer with no read.
+
+### R87 Z1 an awake fork settles its fixed prefix
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{sharded.rs,sharded/restore.rs,home/restoring.rs,xacts.rs}`, `verification/tla/XactForkOrder.tla`.
+- obligation: The sampled cut stays fixed until its required holders report terminal durability and the covered roots are published. A Held at the cut need not be resolved. A later grant cannot extend the wait and a dead holder cannot block it indefinitely.
+- maps-to: R87 X.28 Z1 and Z7, R60 S1/P1 §4, `ForkRestNeverAwaitsSettlement`, `ForkAtHeldDoesNotWait`, `fork-settles-holders-before-rest`.
+- mutation-controls: RestWithoutSettlement, DecisionAsBoundary, wait on equality, wait on an undone hold, remove the timeout.
+- shell classifications: MOVED — `r60-fork-paths` and `birth-root-coordinates` bind the fixed live cut, flushed root time and root-of-roots publication through the split phases. LOST — none.
