@@ -4884,8 +4884,28 @@ class ShellTests(unittest.TestCase):
             ),
             (
                 "unconditional typed register writes are denied in their physical space",
-                "vec![Resource::TypedRegisters, Resource::Root(\"head/*\")], Condition::Unconditional",
-                "vec![Resource::Root(\"rtdb/*\"), Resource::Root(\"head/*\")], Condition::Unconditional",
+                "vec![Resource::TypedRegisters, Resource::AllHeadObjects], Condition::Unconditional",
+                "vec![Resource::Root(\"rtdb/*\"), Resource::AllHeadObjects], Condition::Unconditional",
+            ),
+            (
+                "unconditional typed register writes are denied in their physical space",
+                'Self::AllHeadObjects => vec![format!("{}*", HeadCensus::PREFIX)],',
+                'Self::AllHeadObjects => vec!["registers/head/*".into()],',
+            ),
+            (
+                "unconditional typed register writes are denied in their physical space",
+                'Resource::AllHeadObjects => one(format!("{}*", HeadCensus::PREFIX)),',
+                'Resource::AllHeadObjects => one("registers/head/*".into()),',
+            ),
+            (
+                "unconditional typed register writes are denied in their physical space",
+                'Self::TypedRegisters => vec![format!("{REGISTER_SPACE_PREFIX}/rtdb/*")],',
+                'Self::TypedRegisters => vec!["rtdb/*".into()],',
+            ),
+            (
+                "unconditional typed register writes are denied in their physical space",
+                'Resource::TypedRegisters => one(format!("{REGISTER_SPACE_PREFIX}/rtdb/*")),',
+                'Resource::TypedRegisters => one("rtdb/*".into()),',
             ),
             (
                 "protected node compare and set remains refused",

@@ -167,6 +167,9 @@ fn the_bucket_denies_node_compare_and_set_and_delete_over_cell_create_and_cell_a
 #[test]
 fn the_bucket_denies_every_unconditional_register_or_head_put() {
     let deny = statement(&section(None, "bucket"), "DenyUnconditionalWrites");
+    assert_eq!(deny["Effect"], json!("Deny"));
+    assert_eq!(deny["Principal"], json!("*"));
+    assert_eq!(strings(&deny["Action"]), ["s3:PutObject"]);
     assert_eq!(strings(&deny["Resource"]), [format!("{REGISTERS}/registers/rtdb/*"), format!("{REGISTERS}/head/*")]);
     assert_eq!(deny["Condition"], json!({"Null": {"s3:if-none-match": "true", "s3:if-match": "true"}}));
 }

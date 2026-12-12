@@ -45,7 +45,7 @@
         "rust/crates/deploy/src/iam.rs"
       ],
       "require": {
-        "unconditional typed register writes are denied in their physical space": "vec!\\[Resource::TypedRegisters,\\ Resource::Root\\(\"head/\\*\"\\)\\],\\ Condition::Unconditional"
+        "unconditional typed register writes are denied in their physical space": "Statement::deny\\(\"DenyUnconditionalWrites\",\\s*vec!\\[\"s3:PutObject\"\\],\\s*vec!\\[Resource::TypedRegisters,\\s*Resource::AllHeadObjects\\],\\s*Condition::Unconditional\\)[\\s\\S]*?fn paths\\([\\s\\S]*?Self::TypedRegisters => vec!\\[format!\\(\"\\{REGISTER_SPACE_PREFIX\\}/rtdb/\\*\"\\)\\][\\s\\S]*?Self::AllHeadObjects => vec!\\[format!\\(\"\\{\\}\\*\", HeadCensus::PREFIX\\)\\][\\s\\S]*?fn resource_expression\\([\\s\\S]*?Resource::TypedRegisters => one\\(format!\\(\"\\{REGISTER_SPACE_PREFIX\\}/rtdb/\\*\"\\)\\)[\\s\\S]*?Resource::AllHeadObjects => one\\(format!\\(\"\\{\\}\\*\", HeadCensus::PREFIX\\)\\)"
       }
     },
     {
