@@ -122,6 +122,9 @@ entity BatchGrant {
 -- A home-loss successor's first version lies above the ceiling its predecessor's ended head carries.
 -- An unrooted loss proves its tail unplaced by checking every retained frame physically after the birth LSN, across all streams.
 -- A non-home stream or any shard record other than a reservation requires the rooted successor path.
+-- SHARD decision 6: a placed family admission only above the surviving checkpoint, with no durable Prepare or other placed record, is discarded with the suffix.
+-- Its successor inherits the checkpoint and opens in the base runtime.
+-- A suffix Prepare or another placed record selects placed loss composition, including the retirement obligations of each Prepare.
 -- At N = 1 there is no home: no ceiling is written and the annex stays v4, byte for byte.
 entity LeaseUnderCeiling {
     lease_through: history/Version

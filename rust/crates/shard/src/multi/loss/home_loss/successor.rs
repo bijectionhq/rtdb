@@ -35,15 +35,15 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Arc};
 
 use logkeeper_contract::Lsn;
-use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState, history::{DbHead, ShardPlacement}, meta::HeadLimits};
+use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState, history::{DbHead, PlacementSnapshot, ShardPlacement}, meta::HeadLimits};
 use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
 use crate::multi::registered_roots::{RegisteredHomeRoot, RegisteredOwnerRoot};
 use crate::multi::xacts::cutover::floor::CutoverFloor;
 use rtdb_format::log_record::{Record, shard::{CopyKind, Share, ShardId, ShardRecord, XactOutcome}};
-use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
+use rtdb_history::{admission::SchemaAdmitted, frame_header::{FrameCoordinates, FrameStream}};
 use rtdb_tx::transact::TransactState;
 use rtdb_typed::fence::FenceRegister;
-use rtdb_value::{coord::{Lsn as RootLsn, TimedCut, Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::{Lsn as RootLsn, TimedCut, Version, WriterEpoch}, error::{Anomaly, Result}, schema::Schema, timestamp::Timestamp};
 use rtdb_writer::{WriterCore, plane::{ComposedSuccessor, LostHome, SuccessorOwner}};
 use uuid::Uuid;
 
@@ -80,9 +80,6 @@ impl PlacementPast {
         Ok(Self { placement, prepared })
     }
 
-    /// Whether the lost database is the home of a database of shards: its checkpoint held a placement, or its log placed past it.
-    pub(crate) fn placed(&self) -> bool { !self.placement.is_absent() }
-
     fn require_cutover_roots(
         &self, home: Uuid, home_frontier: Version, checkpoint: &ShardPlacement, listed: &[ShardRoot],
     ) -> Result<()> {
@@ -96,6 +93,34 @@ impl PlacementPast {
             }
             listed.iter().filter(|root| root.shard == shard).map(|root| root.frontier).max()
         })
+    }
+}
+
+enum SuccessorPath {
+    InheritCheckpoint,
+    AdmissionWithoutPrepare,
+    Placed(PlacementPast),
+}
+
+impl SuccessorPath {
+    fn from_history(checkpoint: &DbHead, tail: &[CommittedFrame]) -> Result<Self> {
+        let past = PlacementPast::fold(checkpoint.shard_placement(), tail)?;
+        if !past.placement.is_absent() || tail.iter().any(|frame| {
+            matches!(&frame.record, Record::Shard(record) if !matches!(record, ShardRecord::Reservation { .. }))
+        }) {
+            return Ok(Self::Placed(past));
+        }
+        let family = PlacementSnapshot::NAME;
+        if !checkpoint.admitted_schemas().schemas().any(|(name, _)| name == family) {
+            for frame in tail {
+                if let Some(admission) = frame.sections.decode_section::<SchemaAdmitted>()?
+                    && admission.schemas().any(|(name, _)| name == family)
+                {
+                    return Ok(Self::AdmissionWithoutPrepare);
+                }
+            }
+        }
+        Ok(Self::InheritCheckpoint)
     }
 }
 
@@ -137,10 +162,11 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
             version: frame.version(*lsn)?, lsn: *lsn, record: frame.record.clone(), sections: frame.sections.clone(),
         })).collect::<Result<Vec<_>>>()?;
     let tail: Vec<CommittedFrame> = retained.iter().filter(|frame| frame.version > lost.frontier).cloned().collect();
-    let past = PlacementPast::fold(opening.meta.shard_placement(), &tail)?;
-    if !past.placed() {
-        return Ok(None);
-    }
+    let past = match SuccessorPath::from_history(&opening.meta, &tail)? {
+        SuccessorPath::InheritCheckpoint => return Ok(None),
+        SuccessorPath::AdmissionWithoutPrepare => return Ok(None),
+        SuccessorPath::Placed(past) => past,
+    };
     let registered = RegisteredRetainedRoot::require(store.as_ref(), lost_database, Lsn(lost.at), lost.root).await?;
     let checkpoint = RegisteredHomeRoot::open(opening.catalog(), registered).await?;
     let home = checkpoint.head(&opening)?;
@@ -1071,11 +1097,59 @@ mod tests {
                 places: vec![PlaceRange::Cells { start: 100u64.to_be_bytes(), end: Some(200u64.to_be_bytes()) }], shard: ShardId(1), epoch: 1, seat: None,
             })),
         ];
-        let past = PlacementPast::fold(&ShardPlacement::default(), &tail).unwrap();
-        assert!(past.placed());
+        let checkpoint = DbHead::genesis([0xd; 16]);
+        let SuccessorPath::Placed(past) = SuccessorPath::from_history(&checkpoint, &tail).unwrap() else {
+            panic!("the tail contains placement records")
+        };
         assert_eq!(past.prepared, vec![(ShardId(1), A)]);
         assert_eq!(past.placement.stream_of(ShardId(1)).map(|stream| stream.database()), Some(A));
-        assert!(!PlacementPast::fold(&ShardPlacement::default(), &[]).unwrap().placed(), "a database never placed has the N = 1 successor");
+        assert!(matches!(SuccessorPath::from_history(&checkpoint, &[]).unwrap(), SuccessorPath::InheritCheckpoint));
+    }
+
+    #[test]
+    fn a_completed_prepare_routes_the_suffix_to_placed_composition() {
+        let checkpoint = DbHead::genesis([0xd; 16]);
+        let admission = SchemaAdmitted::from_single(PlacementSnapshot::NAME, PlacementSnapshot::ID);
+        let mut tail = vec![CommittedFrame {
+            version: Version(41), lsn: Lsn(41), record: Record::Beacon, sections: rtdb_history::Entry::single(&admission).unwrap(),
+        }];
+        assert!(matches!(SuccessorPath::from_history(&checkpoint, &tail).unwrap(), SuccessorPath::AdmissionWithoutPrepare));
+        tail.push(CommittedFrame::record(Version(42), Lsn(42), Record::Shard(ShardRecord::Prepare { shard: ShardId(1), database: A })));
+        let SuccessorPath::Placed(past) = SuccessorPath::from_history(&checkpoint, &tail).unwrap() else {
+            panic!("the durable Prepare requires placed composition")
+        };
+        assert_eq!(past.prepared, vec![(ShardId(1), A)]);
+    }
+
+    #[tokio::test]
+    async fn a_loss_successor_reopens_without_an_admission_from_the_discarded_suffix() {
+        use crate::test_support::{CHILD, Cell, DATABASE};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let (at, _) = writer.forks().retained_root(None).await.unwrap();
+        let durable = rtdb_fold_persisted::durable_roots::newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+        assert_eq!(durable.through, Lsn(at));
+
+        cell.at(1_000_000);
+        writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
+        writer.sharded().unwrap().home().admit_shard_schemas().await.unwrap();
+        assert!(cell.committed(DATABASE).await > durable.through);
+        drop(writer);
+        cell.logs.replace_keepers(2_000_000);
+
+        let log = cell.logs.observer(DATABASE);
+        let mut lost = cell.reader(DATABASE).await;
+        assert!(lost.head().meta.admitted_schemas().schemas().any(|(name, _)| name == PlacementSnapshot::NAME));
+        let (cold, _, sources) = lost.forks().fork_lost(&log, &durable, CHILD, Timestamp(3_000_000), None).await.unwrap();
+        assert!(sources.is_none());
+        cell.logs.observer(CHILD).adopt_fork(cold.root, cold.basis).await.unwrap();
+
+        let successor = cell.writer(CHILD, 1).await;
+        assert!(!successor.is_sharded());
+        assert!(!successor.head().meta.admitted_schemas().schemas().any(|(name, _)| name == PlacementSnapshot::NAME));
+        assert!(successor.head().meta.birth_succession().is_none());
     }
 
     /// SHARD-v2 R60 P1 §4, seam D, D-a (unrun; guessed fixture: shard 1 given `[100, 200)` at 10 with no `Adopted` folded): at

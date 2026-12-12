@@ -76,6 +76,11 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- seam-f1 SHARD decision 6 loss during first admission (unrun).
+  Run `cargo test --locked -p rtdb-shard --lib multi::loss::home_loss::successor`, `cargo test --locked -p rtdb-host --features shard,hosted --test shard_home_loss`, and `cargo test --locked -p rtdb-writer --lib n1_frames_keyring_names_and_units_equal_the_pre_shard_build`.
+  Run `python3 -B verification/rtdb/shell_gate.py --selftest` for the lost-suffix admission and Prepare mutants and `dev/lint-vocabulary.sh` for the complete advisory checks.
+  The reopen test assumes the fixture's keeper replacement preserves the durable admission in the lost log's readable prefix.
+
 - seam-s1f F0 log frame call-down primitives.
   Run `cargo test --locked -p rtdb-history restored_record_opening_binds_header_digest_hides_record_salt_and_rejects_extra_bytes`, `cargo test --locked -p rtdb-writer record_protection::tests`, `cargo test --locked -p rtdb-tx replay::`, and `cargo test --locked -p rtdb-unit-store seal_archive::tests`.
   Also run `cargo check --workspace --all-targets`, `cargo test --locked -p rtdb-tx --lib log_entry`, and `cargo test --locked -p rtdb-writer fork_birth`.
