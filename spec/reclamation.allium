@@ -132,6 +132,7 @@ rule CollectBelowARaisedFloor {
     -- Collection drops covered log segments and compaction drops the versions below the floor.
     -- No live pin, scoped hold, pinned read or fork child's birth lies below it because the raise was clamped to them.
     -- The prior recovery and restore bases can be retired after the complete pruned root becomes the checked recovery basis and the original seal at the floor is archived.
+    -- Root ranking compares each catalog's version frontier with the restorable version and uses the physical root coordinate to order and address root objects.
     -- Live root registrations, claims, fork edges and incoming birth references still protect the roots they name.
     -- A collection due stays armed while its pass reports retained retirement records, so a held object is retried even if the database stays parked.
     -- An acknowledged explicit raise has a durable collection due.

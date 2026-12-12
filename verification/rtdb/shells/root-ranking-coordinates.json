@@ -1,0 +1,16 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/erasure/src/passes/collection/root_objects.rs"],
+      "require": {
+        "root ranking admits the published version frontier with the physical root coordinates": "through: Lsn\\(root\\.through\\.0\\),\\s+published_through: Some\\(root\\.root_publish\\.through\\),\\s+version_frontier: Some\\(root\\.root_publish\\.frontier\\),"
+      }
+    },
+    {
+      "paths": ["rust/crates/reclaim/src/removal.rs"],
+      "require": {
+        "root ranking carries a typed restorable version": "pub restorable_version: Version,"
+      }
+    }
+  ]
+}

@@ -21,6 +21,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};
 use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_reclaim::{RetainedRootReplacement, RootObjectInfo, RootRankingInput, rank_root_objects};
+use rtdb_value::coord::{Lsn, Version};
 
 use super::*;
 use super::history_floor::{root_identity, root_serves_pruned_floor};
@@ -65,8 +66,9 @@ pub(super) async fn retire_root_objects(
         .map(|(key, root)| match root {
             ColdRoot::Root(root) => RootObjectInfo {
                 key: key.clone(),
-                through: root.through.0,
-                published_through: Some(root.root_publish.through.0),
+                through: Lsn(root.through.0),
+                published_through: Some(root.root_publish.through),
+                version_frontier: Some(root.root_publish.frontier),
                 epoch: 0,
                 digest: Some(root.root_publish.root),
                 system_time_through: Some(root.root_publish.t_through),
@@ -74,8 +76,9 @@ pub(super) async fn retire_root_objects(
             },
             ColdRoot::Empty { .. } | ColdRoot::Fork(_) => RootObjectInfo {
                 key: key.clone(),
-                through: 0,
+                through: Lsn(0),
                 published_through: None,
+                version_frontier: None,
                 epoch: 0,
                 digest: None,
                 system_time_through: None,
@@ -99,7 +102,7 @@ pub(super) async fn retire_root_objects(
         } else {
             None
         };
-        Some(RetainedRootReplacement { through: newest.through.0, materialized_birth })
+        Some(RetainedRootReplacement { through: Lsn(newest.through.0), materialized_birth })
     } else {
         None
     };
@@ -117,7 +120,7 @@ pub(super) async fn retire_root_objects(
         pinned_roots: BTreeSet::new(),
         scoped_hold_floor,
         pin_floor,
-        restorable_position: restorable.position,
+        restorable_version: Version(restorable.position),
         restorable_time,
         replacement,
         fork_edge_roots,

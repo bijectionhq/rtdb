@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_blob::key::ObjectKey;
+use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
@@ -15,9 +16,11 @@ pub type CatalogRoot = (Uuid, u64, [u8; 32]);
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RootObjectInfo {
     pub key: ObjectKey,
-    pub through: u64,
+    pub through: Lsn,
     /// Published `root_publish.through` coordinate when it differs from `through` (e.g., parked beacon root).
-    pub published_through: Option<u64>,
+    pub published_through: Option<Lsn>,
+    /// The published catalog's logical frontier. A birth object carries its ancestry separately.
+    pub version_frontier: Option<Version>,
     pub epoch: u64,
     pub digest: Option<[u8; 32]>,
     pub system_time_through: Option<Timestamp>,
@@ -28,7 +31,7 @@ impl RootObjectInfo {
     /// Published `(through, digest)` coordinate matched against `RootSet`, fork edges, birth refs, and pins.
     pub fn coord(&self) -> Option<(u64, [u8; 32])> {
         let through = self.published_through.unwrap_or(self.through);
-        self.digest.map(|digest| (through, digest))
+        self.digest.map(|digest| (through.0, digest))
     }
 }
 

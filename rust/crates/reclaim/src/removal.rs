@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_blob::key::ObjectKey;
+use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
@@ -105,7 +106,7 @@ pub struct RootRankingInput {
     pub pinned_roots: BTreeSet<(u64, [u8; 32])>,
     pub scoped_hold_floor: Option<Timestamp>,
     pub pin_floor: Option<Timestamp>,
-    pub restorable_position: u64,
+    pub restorable_version: Version,
     pub restorable_time: Option<Timestamp>,
     pub replacement: Option<RetainedRootReplacement>,
     pub fork_edge_roots: BTreeSet<(u64, [u8; 32])>,
@@ -117,7 +118,7 @@ pub struct RootRankingInput {
 /// A checked recovery basis with a complete pruned image and the original seal at the floor.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RetainedRootReplacement {
-    pub through: u64,
+    pub through: Lsn,
     pub materialized_birth: Option<ObjectKey>,
 }
 
@@ -163,7 +164,7 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RemovalDec
         if info.is_birth_or_empty {
             return true;
         }
-        info.through <= input.restorable_position
+        info.version_frontier.is_some_and(|version| version <= input.restorable_version)
             && effective_time_floor.is_none_or(|floor| info.system_time_through.is_some_and(|t| t <= floor))
     };
 
@@ -233,8 +234,9 @@ mod tests {
     fn root(through: u64, epoch: u64, digest_byte: u8, time: i64) -> RootObjectInfo {
         RootObjectInfo {
             key: ObjectKey::new(format!("db/{DB}/roots/{through:016x}.{epoch}")).unwrap(),
-            through,
+            through: Lsn(through),
             published_through: None,
+            version_frontier: Some(Version(through)),
             epoch,
             digest: Some([digest_byte; 32]),
             system_time_through: Some(Timestamp(time)),
@@ -245,8 +247,9 @@ mod tests {
     fn birth_root() -> RootObjectInfo {
         RootObjectInfo {
             key: ObjectKey::new(format!("db/{DB}/roots/{:020}", 0)).unwrap(),
-            through: 0,
+            through: Lsn(0),
             published_through: None,
+            version_frontier: None,
             epoch: 0,
             digest: None,
             system_time_through: None,
@@ -262,6 +265,30 @@ mod tests {
     }
 
     #[test]
+    fn root_ranking_keeps_the_restore_anchor_on_an_offset_version_line() {
+        let older = RootObjectInfo { version_frontier: Some(Version(49)), ..root(4, 1, 4, 100) };
+        let anchor = RootObjectInfo { version_frontier: Some(Version(50)), ..root(5, 1, 5, 100) };
+        let previous = RootObjectInfo { version_frontier: Some(Version(51)), ..root(6, 1, 6, 100) };
+        let newest = RootObjectInfo { version_frontier: Some(Version(52)), ..root(7, 1, 7, 100) };
+        let listed = vec![older.clone(), anchor.clone(), previous.clone(), newest.clone()];
+        let published = listed.iter().filter_map(RootObjectInfo::coord).collect();
+        let ranked = rank_root_objects(&RootRankingInput {
+            database: DB,
+            listed,
+            roots: RootSet { published, ..RootSet::default() },
+            restorable_version: Version(50),
+            restorable_time: Some(Timestamp(100)),
+            ..RootRankingInput::default()
+        });
+        assert_eq!(ranked, vec![
+            (older.key, RemovalDecision::Delete),
+            (anchor.key, RemovalDecision::Keep(KeepReason::RestorableFloor)),
+            (previous.key, RemovalDecision::Keep(KeepReason::PreviousRoot)),
+            (newest.key, RemovalDecision::Keep(KeepReason::NewestRoot)),
+        ]);
+    }
+
+    #[test]
     fn root_ranking_keeps_newest_previous_and_restorable_floor_and_retires_older() {
         let r1 = root(1, 1, 1, 10);
         let r2 = root(2, 1, 2, 20);
@@ -274,7 +301,7 @@ mod tests {
                 published: BTreeSet::from([(1, [1; 32]), (2, [2; 32]), (3, [3; 32]), (4, [4; 32])]),
                 ..RootSet::default()
             },
-            restorable_position: 2,
+            restorable_version: Version(2),
             restorable_time: Some(Timestamp(25)),
             ..RootRankingInput::default()
         };
@@ -292,7 +319,7 @@ mod tests {
             database: DB,
             listed: vec![r1.clone()],
             roots: RootSet { published: BTreeSet::from([(1, [1; 32])]), ..RootSet::default() },
-            restorable_position: 10,
+            restorable_version: Version(10),
             ..RootRankingInput::default()
         };
         // Final retirement alone does NOT withhold own-root reasons.
@@ -439,7 +466,7 @@ mod tests {
     fn superseded_roots_are_retired_while_protected_floor_and_newest_roots_survive() {
         let objects: Vec<_> = (1..=8)
             .map(|n| RootObjectInfo {
-                published_through: Some(n * 10 - 1),
+                published_through: Some(Lsn(n * 10 - 1)),
                 ..root(n * 10, 0, n as u8, n as i64 * 100)
             })
             .collect();
@@ -450,7 +477,7 @@ mod tests {
             listed: objects.clone(),
             roots: RootSet { published, ..RootSet::default() },
             pinned_roots: BTreeSet::from([pinned]),
-            restorable_position: u64::MAX,
+            restorable_version: Version(u64::MAX),
             restorable_time: Some(Timestamp(450)),
             ..RootRankingInput::default()
         };
@@ -470,7 +497,7 @@ mod tests {
                 ..RootSet::default()
             },
             pinned_roots: BTreeSet::from([held.coord().unwrap()]),
-            restorable_position: 20,
+            restorable_version: Version(20),
             restorable_time: Some(Timestamp(200)),
             replacement: Some(RetainedRootReplacement { through: newest.through, materialized_birth: None }),
             ..RootRankingInput::default()
@@ -492,7 +519,7 @@ mod tests {
                 ..RootSet::default()
             },
             claimed_keys: BTreeSet::from([tagged.key.clone()]),
-            restorable_position: u64::MAX,
+            restorable_version: Version(u64::MAX),
             restorable_time: Some(Timestamp(1_000)),
             ..RootRankingInput::default()
         };
@@ -517,7 +544,7 @@ mod tests {
             database: DB,
             listed: objects.clone(),
             roots: RootSet { published, ..RootSet::default() },
-            restorable_position: 30,
+            restorable_version: Version(30),
             restorable_time: Some(Timestamp(300)),
             ..RootRankingInput::default()
         };
@@ -535,7 +562,7 @@ mod tests {
             database: DB,
             listed: objects.clone(),
             roots: RootSet { published, ..RootSet::default() },
-            restorable_position: u64::MAX,
+            restorable_version: Version(u64::MAX),
             ..RootRankingInput::default()
         };
         assert!(retired_keys(&RootRankingInput { restorable_time: Some(Timestamp(50)), ..base.clone() }).is_empty());
@@ -553,7 +580,7 @@ mod tests {
             database: DB,
             listed: objects.clone(),
             roots: RootSet { published, ..RootSet::default() },
-            restorable_position: u64::MAX,
+            restorable_version: Version(u64::MAX),
             restorable_time: Some(Timestamp(1_000)),
             ..RootRankingInput::default()
         };
@@ -566,7 +593,7 @@ mod tests {
         let input = RootRankingInput {
             database: DB,
             listed: objects,
-            restorable_position: u64::MAX,
+            restorable_version: Version(u64::MAX),
             restorable_time: Some(Timestamp(1_000)),
             ..RootRankingInput::default()
         };
@@ -581,7 +608,7 @@ mod tests {
             database: DB,
             listed: objects.clone(),
             roots: RootSet { published, ..RootSet::default() },
-            restorable_position: u64::MAX,
+            restorable_version: Version(u64::MAX),
             restorable_time: Some(Timestamp(250)),
             ..RootRankingInput::default()
         };

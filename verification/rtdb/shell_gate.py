@@ -19032,6 +19032,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-successor", law, original, changes)
 
+    def test_reclamation_uses_the_logical_frontier_for_the_floor_anchor(self):
+        for law, original, mutant in (
+            ("root retirement excludes the restore basis at the floor",
+             "info.version_frontier.is_some_and(|version| version <= input.restorable_version)",
+             "info.through.0 <= input.restorable_version.0"),
+            ("root ranking admits the published version frontier with the physical root coordinates",
+             "version_frontier: Some(root.root_publish.frontier),",
+             "version_frontier: Some(Version(root.through.0)),"),
+            ("root ranking carries a typed restorable version",
+             "pub restorable_version: Version,", "pub restorable_version: u64,"),
+        ):
+            shell = "restorable-floor" if law == "root retirement excludes the restore basis at the floor" else "root-ranking-coordinates"
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_log_progress_ports_carry_physical_positions(self):
         for law, original, mutant in (
             ("log waiters take the applied and target LSN",

@@ -14,6 +14,7 @@ Custody groups and per-group keys are application concerns outside RTDB (cross-p
 A raised history floor moves the annex's restorable floor, the catalog's read floor and the next root's reader lease and writer history floors together.
 Compaction prunes the complete catalogs and covered log segments drop.
 Once a pruned root is the checked recovery basis and the floor's original seal is archived, collection can release the prior recovery and restore bases.
+The floor anchor opens a catalog at or below the logical floor, using the catalog's published version frontier.
 Registered roots, claims, open fork edges and birth references continue to protect their roots.
 Disposal checks a reference's captured reader roots against bounded batches of the owner's governed objects, including its final retirement.
 The tagged retirement follows a complete disjoint walk and a fresh check of the reader roots.
