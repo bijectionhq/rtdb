@@ -2207,6 +2207,12 @@ entity CheckedCutoverFloor {
 -- A parked take retries through its lane and keeps its admitted turn until it answers or is cancelled.
 -- MOVED (global-gate, home-failover, lost-copy, placed-row-keys, shard-lanes, shard-runtime, staged-sharded, xact-hold, xact-ledger): the existing admission and custody laws cover a grant that can yield to its lane.
 
+-- R87 X22 planning assigns the coordinator, the predicted writers or folders, and the owners that only guard.
+-- An owner reached by both writing and guarding is a holder.
+-- A reaction or owner settlement remains a fold obligation even if it writes no table rows.
+-- A SPAN guard names all covered owners in planning.
+-- MOVED (placed-row-keys, reaction-custody, slice-handoff, xact-hold): the complete named set remains the union of the planned parties.
+
 -- R87 X.29 uses the checked physical owner head to recover a sealed but undeclared loss.
 -- The read yields the sealed successor identity.
 -- A readable non-loss head yields no loss.

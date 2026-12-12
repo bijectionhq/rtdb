@@ -69,7 +69,7 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "a reaction edit reaches every custody owner, each holding a share whatever it writes (SHARD-v2 R73)": "if super::reacts\\(&ready\\.transact\\) \\|\\| ready\\.transact\\.span_grant\\(\\)\\.is_some\\(\\) \\{\\s*shards\\.extend\\(super::custody_owners\\(placement\\)\\);\\s*\\}[\\s\\S]*?\\(reacts && participants\\.contains\\(&shard\\)\\)"
+        "a reaction edit reaches every custody owner, each holding a share whatever it writes (SHARD-v2 R73)": "if super::reacts\\(&ready\\.transact\\) \\{\\s*shards\\.extend\\(super::custody_owners\\(placement\\)\\);\\s*\\}[\\s\\S]*?\\(reacts && participants\\.contains\\(&shard\\)\\)"
       }
     },
     {
@@ -118,7 +118,7 @@
         "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
-        "a scoped erase carrying reaction edits reaches every custody owner (SHARD-v2 R73, §5.1 K5)": "if super::reacts\\(&ready\\.transact\\) \\|\\| ready\\.transact\\.span_grant\\(\\)\\.is_some\\(\\) \\{\\s*participants\\.extend\\(super::custody_owners\\(placement\\)\\);\\s*\\}"
+        "a scoped erase carrying reaction edits reaches every custody owner (SHARD-v2 R73, §5.1 K5)": "if super::reacts\\(&ready\\.transact\\) \\|\\| ready\\.transact\\.span_grant\\(\\)\\.is_some\\(\\) \\|\\| ready\\.transact\\.hold_family\\(\\)\\.is_some\\(\\) \\{\\s*participants\\.extend\\(super::custody_owners\\(placement\\)\\);\\s*\\}"
       }
     },
     {

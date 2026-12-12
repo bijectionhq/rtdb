@@ -889,8 +889,11 @@ impl ShardWriter {
         let placement = self.head().meta.shard_placement();
         let mut shards: BTreeSet<ShardId> = row_cells(&ready.transact, self.head()).into_iter()
             .map(|cell| placement.owner(cell).shard).collect();
-        // A guard over a split place reads every owner of it, and commits over them (SHARD-v2 R57 §5).
-        shards.extend(claimed.iter().copied());
+        // A guard over a split place reads every owner of it (SHARD-v2 R57 §5).
+        let mut guards = claimed.clone();
+        if ready.transact.span_grant().is_some() {
+            guards.extend(super::custody_owners(placement));
+        }
         // A publication across owners settles every owner that holds a part of it, in its share (SHARD-v2 R37, R57 §7).
         if let Some(settlements) = ready.transact.owner_settlements() {
             shards.extend(settlements.keys().copied());
@@ -900,7 +903,7 @@ impl ShardWriter {
         // those of its member place, whose custody slots any owner of a cell of the place holds. An advance names no table to
         // locate its place by, so every owner is asked; one holding no slot of the cursor covers nothing. A Publish whose staged
         // parts or terminal carry reaction edits is one such edit, its manifest settled in the same `Xact` (R37, R57 §7).
-        if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() {
+        if super::reacts(&ready.transact) {
             shards.extend(super::custody_owners(placement));
         }
         let tenancy = placement.has_placed_owners() && ready.transact.seats_tenancy();
@@ -914,14 +917,13 @@ impl ShardWriter {
             }
         }
         let claims_read_home = self.shard != ShardId::HOME && ready.transact.has_tenancy_claims();
-        if !tenancy && !claims_read_home && shards.iter().all(|shard| *shard == self.shard) {
+        if !tenancy && !claims_read_home && shards.iter().chain(&guards).all(|shard| *shard == self.shard) {
             return None;
         }
         if global_xact(&ready.transact) {
             shards.extend(super::custody_owners(placement));
         }
-        shards.insert(self.shard);
-        Some(shards)
+        Some(self.xact_parties(shards, guards).named())
     }
 
     /// Replans an unframed binding discovery as R56 attach work. A freeze releases the grant and

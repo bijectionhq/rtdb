@@ -5,7 +5,31 @@ use super::super::{Admitted, Planned, replies_of};
 use crate::{AppendTerms, ShardFrame, XactAsk, late, multi::{erase_turn::EraseCross, xacts::XactEnd}};
 use rtdb_tx::time_window::WindowFit;
 
+/// The immutable footprint of a planned attempt. A write or fold obligation
+/// takes precedence over that owner's read obligations.
+pub(super) struct XactParties {
+    coordinator: ShardId,
+    holders: BTreeSet<ShardId>,
+    guards: BTreeSet<ShardId>,
+}
+
+impl XactParties {
+    fn new(coordinator: ShardId, mut holders: BTreeSet<ShardId>, mut guards: BTreeSet<ShardId>) -> Self {
+        holders.remove(&coordinator);
+        guards.retain(|shard| *shard != coordinator && !holders.contains(shard));
+        Self { coordinator, holders, guards }
+    }
+
+    pub(super) fn named(self) -> BTreeSet<ShardId> {
+        std::iter::once(self.coordinator).chain(self.holders).chain(self.guards).collect()
+    }
+}
+
 impl ShardWriter {
+    pub(super) fn xact_parties(&self, holders: BTreeSet<ShardId>, guards: BTreeSet<ShardId>) -> XactParties {
+        XactParties::new(self.shard, holders, guards)
+    }
+
     pub(in super::super) async fn transact_erase_cross(
         &mut self, work: CrossWork<'_, '_>, participants: BTreeSet<ShardId>, erase: EraseWork<'_>, joined: &mut Joined<'_, '_>,
     ) -> Result<EraseCross> {
@@ -29,6 +53,7 @@ impl ShardWriter {
                 self.pipeline.withdraw();
                 self.uncertain |= !is_definite(&error)
                     && !crate::is_moved(&error)
+                    && !crate::errors::is_take_deferred(&error)
                     && error.code != rtdb_fold_persisted::errors::UNIT_ERASING
                     && error.code != crate::errors::PLACE_DRAINING;
                 Err(error)
@@ -389,4 +414,20 @@ impl ShardWriter {
         cause
     }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn r87_guard_only_owners_exclude_the_coordinator_and_every_possible_writer() {
+        let [coordinator, shared, guard, writer] = [1, 2, 3, 4].map(ShardId);
+        let plan = XactParties::new(coordinator,
+            BTreeSet::from([coordinator, shared, writer]), BTreeSet::from([coordinator, shared, guard]));
+        assert_eq!(plan.coordinator, coordinator);
+        assert_eq!(plan.holders, BTreeSet::from([shared, writer]));
+        assert_eq!(plan.guards, BTreeSet::from([guard]));
+        assert_eq!(plan.named(), BTreeSet::from([coordinator, shared, guard, writer]));
+    }
 }

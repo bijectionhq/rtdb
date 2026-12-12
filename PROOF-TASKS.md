@@ -5501,3 +5501,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.11, X.20, X.23 and X.24, `cutover-owner-roster`, `OpensProjectedRoster`.
 - mutation-controls: OpenCheckpointRoster, discard a merged database, treat every retired database as disposed.
 - shell classifications: MOVED — `cutover-owner-roster` and `cutover-scoped-ledger-debt` use the selected prefix and deferred physical owner opening. LOST — none.
+
+### R87 X22 separate guard coverage from fold obligations
+
+- status: todo
+- files: `rust/crates/shard/src/{owner/writer/cross.rs,multi/writer/cross_attempt.rs}`, `verification/tla/XactAtomic.tla`.
+- obligation: Preserve the full coverage set while distinguishing owners that only guard from the coordinator and owners that may write or fold. The role model requires settled earlier asks and a current owner before its guard read, and a pulled terminal agrees with the durable decision. Activation must connect the roles to grants and the strict record.
+- maps-to: R87 X22, ADM and X.13, `xact-guard-parties`, `GuardHasNoReservation`, `GuardReadsDurableOwner`, `TerminalMatchesDecision`.
+- mutation-controls: ReserveGuard, IgnoreEarlierGrant, IgnoreOldAsk, IgnoreMoved, classify a writer as guard, omit guard coverage.
+- shell classifications: MOVED — `placed-row-keys`, `reaction-custody`, `slice-handoff`, `span-admission` and `xact-hold` follow the complete named set. LOST — none.

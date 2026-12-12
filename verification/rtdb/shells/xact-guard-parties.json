@@ -1,0 +1,23 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
+      ],
+      "require": {
+        "The coordinator cannot also be a holder or guard": "holders\\.remove\\(&coordinator\\);\\s*guards\\.retain\\(\\|shard\\| \\*shard != coordinator",
+        "Writing or folding takes precedence over guarding": "guards\\.retain\\(\\|shard\\| \\*shard != coordinator && !holders\\.contains\\(shard\\)\\);",
+        "Every named owner stays in grant coverage": "std::iter::once\\(self\\.coordinator\\)\\.chain\\(self\\.holders\\)\\.chain\\(self\\.guards\\)\\.collect\\(\\)",
+        "A parked scoped take does not make the append uncertain": "self\\.uncertain \\|= !is_definite\\(&error\\)\\s*&& !crate::is_moved\\(&error\\)\\s*&& !crate::errors::is_take_deferred\\(&error\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer/cross.rs"
+      ],
+      "require": {
+        "SPAN extends the guards independently of reaction custody": "if ready\\.transact\\.span_grant\\(\\)\\.is_some\\(\\) \\{\\s*guards\\.extend\\(super::custody_owners\\(placement\\)\\);[\\s\\S]*?if super::reacts\\(&ready\\.transact\\) \\{\\s*shards\\.extend\\(super::custody_owners\\(placement\\)\\);"
+      }
+    }
+  ]
+}

@@ -10252,7 +10252,7 @@ class ShellTests(unittest.TestCase):
              "if reaches_places { placement.split_owners() } else { BTreeSet::new() }",
              ("if reaches_places { BTreeSet::new() } else { BTreeSet::new() }",)),
             ("the write commits as an Xact over the owners the claims reach, so two guarded writes in different slices are ordered by their holds",
-             "shards.extend(claimed.iter().copied());", ("",)),
+             "let mut guards = claimed.clone();", ("let mut guards = BTreeSet::new();",)),
             ("the writer asks its claims' owners before it routes",
              "let claimed = self.claim_owners(&ready).await;", ("let claimed = BTreeSet::new();",)),
         ):
@@ -20547,8 +20547,8 @@ class ShellTests(unittest.TestCase):
             ('both framed grant paths carry the admitted SPAN turn (R79 S4)',
              'span: work.write().and_then(|ready| ready.transact.span_grant()),', ('span: None,',)),
             ('scoped SPAN includes every custody owner before both the erase turn and the framed grant (R79 S4, SHARD-v2 §5.1 K5)',
-             'if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() {',
-             ('if super::reacts(&ready.transact) {',)),
+             'if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() || ready.transact.hold_family().is_some() {',
+             ('if super::reacts(&ready.transact) || ready.transact.hold_family().is_some() {',)),
             ('scoped SPAN includes every custody owner before both the erase turn and the framed grant (R79 S4, SHARD-v2 §5.1 K5)',
              'let mut participants = self.work_owners(work, &scoped.ask).await;',
              ('let mut participants = self.scoped_participants(&scoped.ask);',)),
@@ -23939,8 +23939,8 @@ class ShellTests(unittest.TestCase):
             (replayed, "let place = head.row_iids(table).place(&rtdb_value::id::EntityId::Binary(member.to_vec()));",
              ("let place = rtdb_value::id::Place::Home;",)),
             (reaches, "(reacts && participants.contains(&shard))", ("false",)),
-            (reaches, "if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() {\n            shards.extend(super::custody_owners(placement));",
-             ("if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() {",)),
+            (reaches, "if super::reacts(&ready.transact) {\n            shards.extend(super::custody_owners(placement));",
+             ("if super::reacts(&ready.transact) {",)),
             (barrier, "Some(participants) => replies.extend(self.transact_cross_after(&[], &ready, participants).await.into_iter().map(WriteOutcome::Answered)),",
              ("Some(participants) => replies.extend(self.transact_cross_after(&neighbours, &ready, participants).await.into_iter().map(WriteOutcome::Answered)),",)),
             (barrier, "None => replies.extend(self.transact_batch(std::slice::from_ref(&ready)).await.into_iter().map(WriteOutcome::Answered)),", ("None => batch.push(ready),",)),
@@ -23969,8 +23969,8 @@ class ShellTests(unittest.TestCase):
             (published, "            involved.extend(crate::owner::writer::custody_owners(placement));\n", ("",)),
             (published, "if crate::owner::writer::reacts(&request) {\n            involved", ("if false {\n            involved",)),
             (scoped, "                participants.extend(super::custody_owners(placement));\n", ("",)),
-            (scoped, "if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() {",
-             ("if ready.transact.span_grant().is_some() {",)),
+            (scoped, "if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() || ready.transact.hold_family().is_some() {",
+             ("if ready.transact.span_grant().is_some() || ready.transact.hold_family().is_some() {",)),
             (staged, "if self.is_sharded() && part.has_reaction_edits() {\n            self.require_reaction_index()?;",
              ("if self.is_sharded() && part.has_reaction_edits() {\n            let _ = self.require_reaction_index();",)),
             (terminal, "if tail.is_some_and(rtdb_tx::publication::Part::has_reaction_edits) {\n                self.require_reaction_index()?;",
@@ -27631,6 +27631,22 @@ class ShellTests(unittest.TestCase):
              "if matches!(pending, ParkedWrite::Take) {\n                        drop(reply);"),
             ("Home's wake prompts a seated retry",
              "erase_wake.set(tokio::time::sleep(Duration::ZERO));", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
+    def test_r87_xact_guard_planning(self):
+        shell = "xact-guard-parties"
+        for law, original, mutant in (
+            ("The coordinator cannot also be a holder or guard",
+             "holders.remove(&coordinator);", ""),
+            ("Writing or folding takes precedence over guarding",
+             "&& !holders.contains(shard)", "&& holders.contains(shard)"),
+            ("Every named owner stays in grant coverage",
+             ".chain(self.holders).chain(self.guards)", ".chain(self.holders)"),
+            ("SPAN extends the guards independently of reaction custody",
+             "guards.extend(super::custody_owners(placement));", "shards.extend(super::custody_owners(placement));"),
+            ("A parked scoped take does not make the append uncertain",
+             "                    && !crate::errors::is_take_deferred(&error)\n", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
