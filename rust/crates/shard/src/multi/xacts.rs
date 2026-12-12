@@ -523,12 +523,28 @@ impl XactLedger {
         })
     }
 
-    /// Records that the transaction at `v`, opened by a scoped grant, erases `scope` (SHARD-v2 §5.1 K5): its `Xact` must carry
-    /// exactly that scope.
-    pub(crate) fn scope(&mut self, v: Version, scope: ScopedErase) {
-        if let Some(open) = self.open.get_mut(&v) {
+    /// Restores a durable write-ahead grant, even when no Mark had listed it before Home failed.
+    pub(crate) fn restore_scoped(&mut self, v: Version, grant: &rtdb_fold_persisted::history::ScopedGrantEntry) {
+        let scope = grant.scope();
+        if !self.scoped.contains_key(&v) && self.end(v).is_none() {
+            let coordinator = ShardId(grant.coordinator);
+            let participants = grant.participants();
+            let open = self.open.entry(v).or_insert_with(|| OpenXact {
+                transaction: [0; 32], coordinator, coordinator_epoch: 0, participants: participants.clone(),
+                acked: BTreeSet::from([coordinator]), end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
+                scope: None, span: None,
+            });
+            open.participants = participants;
             open.scope = Some(scope);
         }
+    }
+
+    /// The owner's registration authorizes release only above its last received terminal.
+    pub(crate) fn unreceived_scoped(&self, coordinator: ShardId, received: Version) -> Vec<Version> {
+        self.open.iter().filter_map(|(&v, open)| {
+            (open.coordinator == coordinator && open.scope.is_some() && open.end.is_none()
+                && v.0.saturating_add(1) > received.0).then_some(v)
+        }).collect()
     }
 
     /// Voids the transaction at `v`, opened and never granted: home could not make its write-ahead `ScopedGrant` durable
@@ -614,7 +630,10 @@ impl XactLedger {
     /// undecided: its coordinator's own stream may hold its `Xact` (X7: it commits iff its `Xact` is durable), so the
     /// reseated home reads that stream through the coordinator's installed end and decides it then
     /// ([`XactLedger::installed`]). Every participant that has not copied a decided transaction is owed its copy.
-    pub(crate) fn resumed(frames: &[(Version, ShardId, Record)], predicted: &BTreeMap<Version, Predicted>) -> Self {
+    pub(crate) fn resumed(
+        frames: &[(Version, ShardId, Record)], predicted: &BTreeMap<Version, Predicted>,
+        scoped: &BTreeMap<u64, rtdb_fold_persisted::history::ScopedGrantEntry>,
+    ) -> Self {
         let mut ledger = Self::default();
         let fresh = |coordinator: ShardId, participants: BTreeSet<ShardId>| OpenXact {
             transaction: [0; 32], coordinator, coordinator_epoch: 0, acked: participants.clone(), participants, end: None,
@@ -624,6 +643,9 @@ impl XactLedger {
             let mut participants = prediction.participants.clone();
             participants.insert(prediction.coordinator);
             ledger.open.insert(*v, fresh(prediction.coordinator, participants));
+        }
+        for (&v, grant) in scoped {
+            ledger.restore_scoped(Version(v), grant);
         }
         for (_, shard, record) in frames {
             match record {
@@ -693,7 +715,7 @@ mod tests {
             assert!(ledger.admit(coordinator, epoch, Version(at), &void).is_err());
         }
 
-        let resumed = XactLedger::resumed(&[(Version(18), coordinator, void)], &BTreeMap::new());
+        let resumed = XactLedger::resumed(&[(Version(18), coordinator, void)], &BTreeMap::new(), &BTreeMap::new());
         assert_eq!(resumed.end(Version(10)), Some(XactEnd::Void));
         assert!(!resumed.holds(coordinator));
         assert_eq!(resumed.record(Owed { shard: holder, v: Version(10) }).unwrap(),
@@ -908,7 +930,7 @@ mod tests {
             })),
         ];
         let predicted = BTreeMap::from([(Version(10), Predicted { coordinator: ShardId(1), participants: participants(&[0, 1]) })]);
-        let mut resumed = XactLedger::resumed(&frames, &predicted);
+        let mut resumed = XactLedger::resumed(&frames, &predicted, &BTreeMap::new());
         assert_eq!(resumed.end(Version(10)), None, "no Xact in the log: the reseat does not void it, its coordinator's stream may hold it");
         assert_eq!(resumed.undecided_coordinators(), participants(&[1]));
         resumed.installed(ShardId(1), u64::MAX);

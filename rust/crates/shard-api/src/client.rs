@@ -227,17 +227,17 @@ impl HomeSide for GrpcHome {
     }
 
     async fn ack_holds(&self, shard: ShardId) -> Result<bool> {
-        let reply: pb::AckHoldsReply = self.call(paths::ACK_HOLDS, pb::ShardRequest { shard: shard.0 }).await?;
+        let reply: pb::AckHoldsReply = self.call(paths::ACK_HOLDS, pb::ShardRequest { shard: shard.0, received_through: None }).await?;
         Ok(reply.acked)
     }
 
     async fn handoff_trim_blocked(&self, shard: ShardId) -> Result<bool> {
-        let reply: pb::HandoffTrimReply = self.call(paths::HANDOFF_TRIM, pb::ShardRequest { shard: shard.0 }).await?;
+        let reply: pb::HandoffTrimReply = self.call(paths::HANDOFF_TRIM, pb::ShardRequest { shard: shard.0, received_through: None }).await?;
         Ok(reply.blocked)
     }
 
     async fn read_floor(&self, shard: ShardId) -> Result<Option<Version>> {
-        let reply: pb::ReadFloorReply = self.call(paths::READ_FLOOR, pb::ShardRequest { shard: shard.0 }).await?;
+        let reply: pb::ReadFloorReply = self.call(paths::READ_FLOOR, pb::ShardRequest { shard: shard.0, received_through: None }).await?;
         Ok(reply.held.then_some(Version(reply.floor)))
     }
 
@@ -295,12 +295,12 @@ impl HomeSide for GrpcHome {
     }
 
     async fn owed(&self, shard: ShardId) -> Result<Owing> {
-        let reply: pb::OwedReply = self.call(paths::OWED, pb::ShardRequest { shard: shard.0 }).await?;
+        let reply: pb::OwedReply = self.call(paths::OWED, pb::ShardRequest { shard: shard.0, received_through: None }).await?;
         Ok(codec::owed_from(&reply))
     }
 
     async fn mail(&self, shard: ShardId) -> Result<Vec<FrameBatch>> {
-        let reply: pb::MailReply = self.call(paths::MAIL, pb::ShardRequest { shard: shard.0 }).await?;
+        let reply: pb::MailReply = self.call(paths::MAIL, pb::ShardRequest { shard: shard.0, received_through: None }).await?;
         codec::batches_from(&reply.batches)
     }
 
@@ -378,8 +378,8 @@ impl HomeSide for GrpcHome {
         Ok(reply.count)
     }
 
-    async fn registered(&self, shard: ShardId) -> Result<()> {
-        let _: pb::Done = self.call(paths::REGISTERED, pb::ShardRequest { shard: shard.0 }).await?;
+    async fn registered(&self, shard: ShardId, received_through: Option<Version>) -> Result<()> {
+        let _: pb::Done = self.call(paths::REGISTERED, pb::ShardRequest { shard: shard.0, received_through: received_through.map(|v| v.0) }).await?;
         Ok(())
     }
 

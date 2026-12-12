@@ -138,7 +138,7 @@ impl HomeResume {
                 }
             }
         }
-        resume.xacts = XactLedger::resumed(&cross, &predicted);
+        resume.xacts = XactLedger::resumed(&cross, &predicted, meta.shard_placement().unit_scopes().grants());
         Ok((resume, meta))
     }
 

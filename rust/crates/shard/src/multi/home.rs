@@ -581,7 +581,7 @@ impl Home {
         // coordinator's installed end; a successor rebuilds them before it raises any mark.
         let mut xacts = xacts;
         for (&v, grant) in meta.shard_placement().unit_scopes().grants() {
-            xacts.scope(Version(v), grant.scope());
+            xacts.restore_scoped(Version(v), grant);
         }
         // V7: a home over a log whose Marks hold a version lease resumes above both its bounds, since a shard writing its own
         // log may hold any version and time below them, and takes no such shard as complete through the old lease
@@ -1412,8 +1412,10 @@ impl Home {
     /// version at or below `v` its stream does not show yet: until the shard's beacon, or any frame above the old
     /// lease, lands, home cannot tell a hole from a frame still to land.
     fn below_lost_lease(state: &HomeState, shard: ShardId, v: Version) -> bool {
-        state.own.unknown_through.get(&shard).is_some_and(|floor| v <= *floor)
-            && !state.streams.get(&shard).is_some_and(|head| *head >= v)
+        state.own.unknown_through.get(&shard).is_some_and(|floor| {
+            let needed = v.min(*floor);
+            needed > state.streams.get(&shard).copied().unwrap_or(Version(0))
+        })
     }
 
     /// What a shard writer watches to fold the frames home appended on its stream on its behalf while it is idle

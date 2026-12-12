@@ -54,7 +54,7 @@
         "rust/crates/shard/src/multi/home/resume.rs"
       ],
       "require": {
-        "a resumed home rebuilds its ledger from the log's cross-shard records in version order": "if\\s*let\\s*Record::Shard\\(ShardRecord::Xact\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*=\\s*\\&frame\\.record\\s*\\{\\s*cross\\.push\\(\\(version,\\s*ShardId::HOME,\\s*frame\\.record\\.clone\\(\\)\\)\\);[\\s\\S]*?cross\\.sort_by_key\\(\\|\\(version,\\s*\\.\\.\\)\\|\\s*\\*version\\);[\\s\\S]*?resume\\.xacts\\s*=\\s*XactLedger::resumed\\(\\&cross,\\s*\\&predicted\\);"
+        "a resumed home rebuilds its ledger from the log's cross-shard records in version order": "if\\s*let\\s*Record::Shard\\(ShardRecord::Xact\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*=\\s*\\&frame\\.record\\s*\\{\\s*cross\\.push\\(\\(version,\\s*ShardId::HOME,\\s*frame\\.record\\.clone\\(\\)\\)\\);[\\s\\S]*?cross\\.sort_by_key\\(\\|\\(version,\\s*\\.\\.\\)\\|\\s*\\*version\\);[\\s\\S]*?resume\\.xacts\\s*=\\s*XactLedger::resumed\\(\\&cross,\\s*\\&predicted,\\s*meta\\.shard_placement\\(\\)\\.unit_scopes\\(\\)\\.grants\\(\\)\\);"
       }
     },
     {

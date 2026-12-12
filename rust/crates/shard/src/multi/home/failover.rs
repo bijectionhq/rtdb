@@ -143,6 +143,9 @@ impl HomeState {
                 return Err(void_frame("The frame's version is not above the last one appended for its stream"));
             }
             previous = Some(frame.version);
+            if self.own.unknown_through.get(&batch.shard).is_some_and(|received| frame.version > *received) {
+                return Err(void_frame("The shard released the old grant at registration"));
+            }
             if let Record::Shard(rtdb_format::log_record::shard::ShardRecord::Xact { v, .. }) = &frame.record
                 && self.xacts.end(Version(*v)) == Some(XactEnd::Void)
             {
@@ -155,6 +158,51 @@ impl HomeState {
 }
 
 impl Home {
+    /// Reconcile an owner's unreceived suffix before opening its registry entry (R87 E.4/T1).
+    /// The port has already stopped accepting replies from the old Home.
+    pub(crate) async fn register_owner_ranges(
+        self: &Arc<Self>, shard: ShardId, received_through: Option<Version>,
+    ) -> Result<()> {
+        let Some(received) = received_through else {
+            self.registered(shard);
+            return Ok(());
+        };
+        let read_from = {
+            let state = self.lock();
+            if !state.registry.awaiting.contains(&shard) {
+                return Ok(());
+            }
+            state.xacts.unreceived_scoped(shard, received).first().copied()
+        };
+        let frames = if let Some(first) = read_from {
+            let log = self.lock().own.readers.get(&shard).cloned().ok_or_else(|| Anomaly::from_code(
+                rtdb_log::errors::LOG_UNAVAILABLE, "The registering coordinator's stream has no reader",
+            ))?;
+            log.stream_end(shard, Version(first.0.saturating_sub(1))).await?
+        } else {
+            Vec::new()
+        };
+        let lead = {
+            let mut state = self.lock();
+            if !state.registry.register(shard) {
+                return Ok(());
+            }
+            for frame in &frames {
+                state.xacts.landed(shard, &frame.record);
+            }
+            for v in state.xacts.unreceived_scoped(shard, received) {
+                state.xacts.void(v);
+            }
+            if let Some(unknown) = state.own.unknown_through.get_mut(&shard) {
+                *unknown = (*unknown).min(received);
+            }
+            self.queue_due(&mut state) && !std::mem::replace(&mut state.appending, true)
+        };
+        self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+        self.lead_detached(lead);
+        Ok(())
+    }
+
     /// Records that `shard`, a shard that writes its own log, registered this home's epoch: its port turned to this home.
     /// A grant waiting on the registry asks again once the last one did.
     pub(crate) fn registered(&self, shard: ShardId) {

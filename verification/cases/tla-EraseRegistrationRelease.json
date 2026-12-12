@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/EraseRegistrationRelease.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-erase-registration-release",
+      "config": "verification/tla/EraseRegistrationRelease.cfg"
+    },
+    {
+      "name": "tlc-erase-registration-keep-unreceived",
+      "config": "verification/tla/EraseRegistrationReleaseKeepUnreceived.cfg",
+      "violation": "UnreceivedReleasesAtRegistration"
+    },
+    {
+      "name": "tlc-erase-registration-accept-late",
+      "config": "verification/tla/EraseRegistrationReleaseAcceptLate.cfg",
+      "violation": "NoWriteOnReleasedRange"
+    }
+  ]
+}

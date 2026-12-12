@@ -5768,6 +5768,7 @@
    "rtdb.shard.v1.ScopedAsk.units=1",
    "rtdb.shard.v1.ShardGrant.last_grant=2",
    "rtdb.shard.v1.ShardGrant.shard=1",
+   "rtdb.shard.v1.ShardRequest.received_through=2",
    "rtdb.shard.v1.ShardRequest.shard=1",
    "rtdb.shard.v1.ShardRoot.frontier=4",
    "rtdb.shard.v1.ShardRoot.places=2",

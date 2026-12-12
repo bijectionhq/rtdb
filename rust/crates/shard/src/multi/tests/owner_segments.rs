@@ -131,7 +131,7 @@ async fn a_resumed_home_registers_segments_while_it_awaits_its_shards_and_a_fail
     tokio::time::timeout(Duration::from_secs(5), new_home.register_segment(entry(1, 1, 90, 4), None)).await
         .expect("home's control record is not held by the registration wait").unwrap();
     assert_eq!(new_home.unregistered(), vec![ShardId(1), ShardId(2)], "registering a segment is no V9′ registration");
-    ports[&ShardId(1)].follow(Arc::clone(&new_home));
+    ports[&ShardId(1)].follow(Arc::clone(&new_home)).await.unwrap();
     let nodes = vec!["a".to_owned(), "b".to_owned()];
     let (failed_over, successor) = fail_over_own(
         &new_home, Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(2), ShardId(2), &nodes, "a",

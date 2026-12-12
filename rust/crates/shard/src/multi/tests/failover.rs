@@ -89,7 +89,7 @@ async fn a_dead_shard_is_failed_over_within_the_interval_and_grants_resume() {
     let epoch = new_home.home_epoch();
     assert_eq!(new_home.unregistered(), vec![ShardId(1), ShardId(2)], "a resumed home awaits every shard that writes its own log");
 
-    ports[&ShardId(1)].follow(Arc::clone(&new_home));
+    ports[&ShardId(1)].follow(Arc::clone(&new_home)).await.unwrap();
     new_home.beacon().await.unwrap();
     let held = tokio::time::timeout(Duration::from_millis(100), ports[&ShardId(1)].grant(ask(ShardId(1), 1, epoch))).await;
     assert!(held.is_err(), "no grant is made while shard 2 has neither registered nor been failed over");
@@ -125,7 +125,7 @@ async fn a_zombie_old_home_cannot_grant_below_the_new_home_s_first_version_on_a_
     let epoch = new_home.home_epoch();
 
     // Shard 1 registered; shard 2 did not, and its port still talks to the deposed home.
-    ports[&ShardId(1)].follow(Arc::clone(&new_home));
+    ports[&ShardId(1)].follow(Arc::clone(&new_home)).await.unwrap();
     new_home.beacon().await.unwrap();
     let held = tokio::time::timeout(Duration::from_millis(100), ports[&ShardId(1)].grant(ask(ShardId(1), 1, epoch))).await;
     assert!(held.is_err(), "the new home acknowledges nothing above the lease while shard 2 is unregistered");
@@ -133,7 +133,7 @@ async fn a_zombie_old_home_cannot_grant_below_the_new_home_s_first_version_on_a_
     // Shard 2 registers at last, and the new home acknowledges `T1` above the lease.
     let zombie = Arc::new(Zombie { inner: Arc::clone(&ports[&ShardId(2)]), old: Arc::clone(&database.home) });
     let mut two = database.writer_on(ShardId(2), 1, Arc::clone(&zombie) as Arc<dyn ShardPort>).await;
-    ports[&ShardId(2)].follow(Arc::clone(&new_home));
+    ports[&ShardId(2)].follow(Arc::clone(&new_home)).await.unwrap();
     two.register_home(epoch);
     let first = tokio::time::timeout(Duration::from_secs(5), ports[&ShardId(1)].grant(ask(ShardId(1), 1, epoch))).await
         .expect("the last registration lets the new home grant").unwrap().grants[0].version;
@@ -159,7 +159,7 @@ async fn a_frame_within_the_lease_survives_failover() {
     assert!(granted.version <= through && granted.time.unwrap() <= until, "the old home granted within its lease");
 
     let new_home = reseated(&database);
-    port.follow(Arc::clone(&new_home));
+    port.follow(Arc::clone(&new_home)).await.unwrap();
     let bound = port.submit(granted_before(1, 1, granted.version)).await.unwrap();
     assert!(bound.is_some(), "the frame of the old home epoch landed");
     let landed: Vec<Version> = databases.frames(database_of(1)).unwrap().into_iter()
@@ -182,7 +182,7 @@ async fn a_frame_that_fails_a_validity_condition_is_void() {
     let (through, _) = database.home.version_lease().unwrap();
 
     let new_home = reseated(&database);
-    port.follow(Arc::clone(&new_home));
+    port.follow(Arc::clone(&new_home)).await.unwrap();
     let above = port.submit(granted_before(1, 1, Version(through.0 + 1))).await.unwrap_err();
     assert!(is_stale(&above), "a version above the lease was never the old home's to grant");
     let epoch = port.submit(granted_before(1, 2, granted.version)).await.unwrap_err();
@@ -195,7 +195,7 @@ async fn a_frame_that_fails_a_validity_condition_is_void() {
     let gated = Home::resuming(
         Arc::clone(&database.log) as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), home_epoch, meta, resume,
     ).unwrap();
-    port.follow(Arc::clone(&gated));
+    port.follow(Arc::clone(&gated)).await.unwrap();
     let void = port.submit(granted_before(1, 1, granted.version)).await.unwrap_err();
     assert!(is_stale(&void), "a frame above an uncommitted gating global is void");
 }
@@ -247,7 +247,7 @@ async fn a_frame_above_the_gating_global_a_dead_home_never_committed_is_void_and
     assert_eq!(database.home.uncommitted_globals(), BTreeSet::from([gating]), "the old home began the global and never committed it");
 
     let new_home = reseated(&database);
-    port.follow(Arc::clone(&new_home));
+    port.follow(Arc::clone(&new_home)).await.unwrap();
     assert!(port.submit(granted_before(1, 1, below)).await.unwrap().is_some(), "a frame below the gating global survives");
     let void = port.submit(granted_before(1, 1, above)).await.unwrap_err();
     assert!(is_stale(&void), "a frame above the uncommitted gating global is void");
@@ -278,7 +278,7 @@ async fn a_possibly_landed_global_keeps_gating_until_the_readback() {
     assert_eq!(resume.gating, BTreeSet::from([gating]), "the installed end does not hold the global");
     let epoch = WriterEpoch(database.home.home_epoch().0 + 1);
     let new_home = Home::resuming(log as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), epoch, meta, resume).unwrap();
-    port.follow(Arc::clone(&new_home));
+    port.follow(Arc::clone(&new_home)).await.unwrap();
     new_home.beacon().await.unwrap();
 
     let waiting = tokio::time::timeout(Duration::from_millis(100), port.grant(ask(ShardId(1), 1, epoch))).await;
@@ -305,4 +305,33 @@ async fn the_installed_end_holds_what_it_committed_and_a_lone_home_gates_nothing
     let lone = Database::new();
     assert!(lone.home.uncommitted_globals().is_empty(), "no global is uncommitted at rest");
     assert!(HomeResume::after(Version(0), None).gating.is_empty(), "N = 1: a resume starts with no gating set");
+}
+
+#[tokio::test]
+async fn idle_registration_releases_a_scoped_grant_whose_reply_never_arrived() {
+    let (database, _, ports) = staged(2).await;
+    let coordinator = ShardId(1);
+    let port = &ports[&coordinator];
+    let received = port.grant(ask(coordinator, 1, HOME_EPOCH)).await.unwrap().grants[0].version;
+    let unreceived = database.home.grant_for(ask(coordinator, 1, HOME_EPOCH), true).await.unwrap().unwrap().grants[0].version;
+    let (resume, meta) = HomeResume::of_frames(&database.log.frames(), DbHead::genesis([1; 16])).unwrap();
+    let control = ShardRecord::ScopedGrant {
+        v: unreceived.0, coordinator, participants: vec![ShardId::HOME, coordinator],
+        scope: rtdb_format::log_record::shard::ScopedErase {
+            plan: [7; 32], units: vec![rtdb_value::unit_digest::UnitAnchorKey::of(b"registration").unwrap()], resolves: None,
+        },
+        marked: 0,
+    };
+    let meta = meta.fold_shard_control(&control, unreceived.0 + 1).unwrap();
+    let new_home = Home::resuming(
+        Arc::clone(&database.log) as Arc<dyn HomeLog>, Default::default(), WriterEpoch(HOME_EPOCH.0 + 1), meta, resume,
+    ).unwrap();
+
+    assert!(new_home.scoped_owed(unreceived).is_none());
+    port.follow(Arc::clone(&new_home)).await.unwrap();
+    let owed = new_home.scoped_owed(unreceived).unwrap();
+    assert_eq!(owed.len(), 1);
+    assert_eq!(owed[0].end, crate::multi::xacts::XactEnd::Void);
+    assert!(is_stale(&port.submit(granted_before(1, 1, unreceived)).await.unwrap_err()));
+    assert!(port.submit(granted_before(1, 1, received)).await.unwrap().is_some());
 }

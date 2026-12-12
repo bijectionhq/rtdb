@@ -130,7 +130,7 @@ pub struct OwnLogPort {
     grant_vector: Mutex<crate::multi::grant_vector::OwnerGrantVector>,
     /// Home, which a home failover replaces ([`OwnLogPort::follow`]): in this process ([`LocalHome`]) or across the
     /// network.
-    home: Mutex<Arc<dyn HomeSide>>,
+    home: Mutex<FollowingHome>,
     databases: Arc<dyn ShardDatabases>,
     database: Uuid,
     /// The shard's own log, through the seat this port appends with; a reopen takes the database over.
@@ -146,6 +146,11 @@ pub struct OwnLogPort {
     /// The seat the `Place` that seated this shard's writer recorded, as this port's start read it (SHARD-v2 R4): what its
     /// segment registrations name (R79 §3.2). `None` for a shard that runs in home's process.
     seat: Option<String>,
+}
+
+struct FollowingHome {
+    endpoint: Arc<dyn HomeSide>,
+    received_through: Version,
 }
 
 /// R79 §3.2: an owner's segment registrations go to the home its port follows when it registers, as home's `OwnerSegment`
@@ -183,13 +188,13 @@ impl OwnLogPort {
     ) -> Result<Self> {
         home.attach(shard, database, Arc::clone(&log)).await?;
         // SHARD-v2 §7: a port registers the epoch of the home it turns to before it asks for a grant.
-        home.registered(shard).await?;
+        home.registered(shard, Some(Version(0))).await?;
         Ok(Self::seated(shard, home, databases, database, log))
     }
 
     fn seated(shard: ShardId, home: Arc<dyn HomeSide>, databases: Arc<dyn ShardDatabases>, database: Uuid, log: Arc<dyn HomeLog>) -> Self {
         Self {
-            shard, home: Mutex::new(home), databases, database, log: Mutex::new(log), appending: tokio::sync::Mutex::new(()),
+            shard, home: Mutex::new(FollowingHome { endpoint: home, received_through: Version(0) }), databases, database, log: Mutex::new(log), appending: tokio::sync::Mutex::new(()),
             calls: AtomicU64::new(0), in_flight: Mutex::new(BTreeSet::new()), outbox: Mutex::new(VecDeque::new()),
             flushing: tokio::sync::Mutex::new(()), seat: None, grant_vector: Mutex::default(),
         }
@@ -204,34 +209,42 @@ impl OwnLogPort {
 
     /// Turns to `home`, the home that took over (V7): it owes this shard a beacon, which the port's next call appends.
     /// The shard registers the new home's epoch with it (SHARD-v2 §7): home grants nothing until every shard did.
-    pub fn follow(&self, home: Arc<Home>) {
+    pub async fn follow(&self, home: Arc<Home>) -> Result<()> {
         home.read_own_log(self.shard, self.log());
-        self.follow_home(Arc::new(LocalHome(Arc::clone(&home))));
-        home.registered(self.shard);
+        let received_through = self.follow_home(Arc::new(LocalHome(Arc::clone(&home))));
+        home.register_owner_ranges(self.shard, Some(received_through)).await
     }
 
     /// [`OwnLogPort::follow`] for a home across the network.
     pub async fn follow_remote(&self, home: Arc<dyn HomeSide>) -> Result<()> {
         home.attach(self.shard, self.database, self.log()).await?;
-        home.registered(self.shard).await?;
-        self.follow_home(home);
+        let received_through = self.follow_home(Arc::clone(&home));
+        home.registered(self.shard, Some(received_through)).await
+    }
+
+    fn follow_home(&self, endpoint: Arc<dyn HomeSide>) -> Version {
+        let mut home = locked(&self.home);
+        *locked(&self.grant_vector) = Default::default();
+        home.endpoint = endpoint;
+        home.received_through
+    }
+
+    /// Receiving the answer and fencing the old endpoint at registration share one lock.
+    fn receive_grant(&self, endpoint: &Arc<dyn HomeSide>, reply: &mut Granted) -> Result<()> {
+        let mut home = locked(&self.home);
+        if !Arc::ptr_eq(&home.endpoint, endpoint) {
+            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_STALE, "Home changed before its grant arrived"));
+        }
+        if let Some(last) = reply.grants.last() {
+            home.received_through = home.received_through.max(last.terminal.unwrap_or(last.version));
+        }
+        if let Some(update) = reply.vector.take() {
+            locked(&self.grant_vector).apply(update);
+        }
         Ok(())
     }
 
-    fn follow_home(&self, new_home: Arc<dyn HomeSide>) {
-        let mut home = locked(&self.home);
-        *locked(&self.grant_vector) = Default::default();
-        *home = new_home;
-    }
-
-    fn observe_vector(&self, home: &Arc<dyn HomeSide>, reply: &mut Granted) {
-        let current = locked(&self.home);
-        if Arc::ptr_eq(&current, home) && let Some(update) = reply.vector.take() {
-            locked(&self.grant_vector).apply(update);
-        }
-    }
-
-    fn home(&self) -> Arc<dyn HomeSide> { Arc::clone(&locked(&self.home)) }
+    fn home(&self) -> Arc<dyn HomeSide> { Arc::clone(&locked(&self.home).endpoint) }
 
     pub(crate) fn log(&self) -> Arc<dyn HomeLog> { Arc::clone(&locked(&self.log)) }
 
@@ -278,7 +291,7 @@ impl OwnLogPort {
         let ask = GrantAsk { vector_seen, ..ask.clone() };
         let mut answer = self.keyed(|key| home.grant_batch(key, ask, reports)).await?;
         if let Some(granted) = &mut answer.granted {
-            self.observe_vector(home, granted);
+            self.receive_grant(home, granted)?;
         }
         let mut outbox = locked(&self.outbox);
         for _ in 0..carried {
@@ -662,7 +675,7 @@ impl ShardPort for OwnLogPort {
             let mut request = ask.clone();
             request.xact.vector_seen = locked(&self.grant_vector).seen(ask.xact.home_epoch);
             if let Some(mut reply) = self.keyed(|key| home.grant_erase_xact(key, request)).await? {
-                self.observe_vector(&home, reply.granted_mut());
+                self.receive_grant(&home, reply.granted_mut())?;
                 return Ok(reply);
             }
         }
@@ -689,7 +702,7 @@ impl ShardPort for OwnLogPort {
             let vector_seen = locked(&self.grant_vector).seen(ask.home_epoch);
             let request = XactAsk { vector_seen, ..ask.clone() };
             if let Some(mut granted) = self.keyed(|key| home.grant_xact(key, request)).await? {
-                self.observe_vector(&home, &mut granted);
+                self.receive_grant(&home, &mut granted)?;
                 return Ok(granted);
             }
         }

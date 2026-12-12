@@ -234,7 +234,7 @@ async fn a_reseated_home_voids_the_transactions_its_coordinators_stream_holds_no
     let epoch = WriterEpoch(database.home.home_epoch().0 + 1);
     let reseated = Home::resuming(Arc::clone(&database.log) as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), epoch, meta, resume).unwrap();
     assert!(!reseated.complete_through(ShardId::HOME, grant.version), "the Mark's prediction holds home until its copy: the transaction is not decided yet");
-    database.own_port(PARTICIPANT).await.follow(Arc::clone(&reseated));
+    database.own_port(PARTICIPANT).await.follow(Arc::clone(&reseated)).await.unwrap();
     reseated.resolve_resumed().await.unwrap();
     assert_eq!(reseated.xact_end(grant.version).await.unwrap(), XactEnd::Void);
     let granted = reseated.grant(ask(ShardId::HOME, epoch.0, epoch)).await.unwrap();
@@ -253,7 +253,7 @@ async fn a_reseated_home_reads_an_xact_that_sits_only_in_its_coordinators_stream
     let (resume, meta) = HomeResume::of_frames(&database.log.frames(), DbHead::genesis([1; 16])).unwrap();
     let epoch = WriterEpoch(database.home.home_epoch().0 + 1);
     let reseated = Home::resuming(Arc::clone(&database.log) as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), epoch, meta, resume).unwrap();
-    database.own_port(PARTICIPANT).await.follow(Arc::clone(&reseated));
+    database.own_port(PARTICIPANT).await.follow(Arc::clone(&reseated)).await.unwrap();
     reseated.resolve_resumed().await.unwrap();
     assert_eq!(reseated.xact_end(grant.version).await.unwrap(), XactEnd::Commit, "the coordinator's stream holds the Xact");
     assert!(cross_frames(&database).iter().all(|(_, _, record)| !matches!(record, ShardRecord::Copy { kind: CopyKind::Void, .. })),
@@ -289,7 +289,7 @@ async fn an_unreadable_coordinator_keeps_its_xact_pending_until_its_decision_is_
     assert_eq!(home.resolve_resumed().await.unwrap_err().code, rtdb_writer::errors::SHARD_UNSUPPORTED);
     assert!(!home.complete_through(ShardId::HOME, grant.version));
 
-    database.own_port(PARTICIPANT).await.follow(Arc::clone(&home));
+    database.own_port(PARTICIPANT).await.follow(Arc::clone(&home)).await.unwrap();
     home.resolve_resumed().await.unwrap();
     assert_eq!(home.xact_end(grant.version).await.unwrap(), XactEnd::Commit);
 }

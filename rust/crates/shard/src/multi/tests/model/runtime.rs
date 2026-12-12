@@ -978,7 +978,7 @@ impl Runtime {
         let epoch = self.home.home_epoch();
         self.history.seals.push((Lsn(self.frames().len() as u64 + 1), epoch.0));
         for port in self.ports.values() {
-            port.follow(Arc::clone(&self.home));
+            port.follow(Arc::clone(&self.home)).await.unwrap();
         }
         self.home.beacon().await?;
         for (shard, port) in self.ports.clone() {

@@ -148,7 +148,7 @@ async fn a_follower_across_four_logs_takes_a_fence_and_a_new_home_s_beacon_as_pr
 
     let reseated = reseat_in_memory_home(&database.home, &database.log, DbHead::genesis([1; 16])).unwrap();
     for port in ports.values() {
-        port.follow(Arc::clone(&reseated));
+        port.follow(Arc::clone(&reseated)).await.unwrap();
     }
     reseated.beacon().await.unwrap();
     for (shard, port) in &ports {

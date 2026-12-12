@@ -366,7 +366,7 @@ async fn pushed_after(endpoint: Arc<HomeEndpoint>, q: pb::PushedAfterRequest) ->
 
 async fn registered(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ShardRequest) -> Result<pb::Done> {
     role.owns(q.shard)?;
-    endpoint.registered(ShardId(q.shard)).await?;
+    endpoint.registered(ShardId(q.shard), q.received_through.map(Version)).await?;
     Ok(pb::Done::default())
 }
 

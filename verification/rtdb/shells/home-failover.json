@@ -39,9 +39,9 @@
         "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {
-        "V9': a shard registers with the home its port turns to": "self\\.follow_home\\(Arc::new\\(LocalHome\\(Arc::clone\\(&home\\)\\)\\)\\);\\s*home\\.registered\\(self\\.shard\\);",
+        "V9': a shard registers with the home its port turns to": "let\\ received_through\\ =\\ self\\.follow_home\\(Arc::new\\(LocalHome\\(Arc::clone\\(\\&home\\)\\)\\)\\);\\s*home\\.register_owner_ranges\\(self\\.shard, Some\\(received_through\\)\\)\\.await",
         "V9': a failed-over shard's successor registers once the fence is installed, before it accepts a grant": "let\\s*epoch\\s*=\\s*home\\.fence\\(shard,\\s*None\\)\\.await\\?;[\\s\\S]*?home\\.successor_registered\\(shard\\)\\?;",
-        "V9': a shard whose home is across the network registers with it before its port turns to it": "home\\.registered\\(self\\.shard\\)\\.await\\?;\\s*self\\.follow_home\\(home\\);"
+        "V9': a remote shard fences its old replies and reports its receipt bound to its new home": "home\\.attach\\(self\\.shard, self\\.database, self\\.log\\(\\)\\)\\.await\\?;\\s*let received_through = self\\.follow_home\\(Arc::clone\\(&home\\)\\);\\s*home\\.registered\\(self\\.shard, Some\\(received_through\\)\\)\\.await"
       }
     },
     {

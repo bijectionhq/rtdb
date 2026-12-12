@@ -1459,3 +1459,7 @@ entity CertifiedOwnerPage {
 -- Only a retained decision in the corresponding coordinator's data stream accounts for that debt.
 -- A retained kindless decision or debt without a retained decision refuses with xact-in-flight-at-cutover.
 -- A schema or read failure propagates its own error and does not establish an outcome.
+
+-- R87 E.4, E10 and T1. The owner fences grant replies from its old Home before reporting its last received terminal at registration.
+-- The new Home reads the coordinator's own stream and voids an unreceived scoped grant absent from that stream, even if no Mark listed it.
+-- The registry releases the unreceived suffix of the old lease before it lets new grants through.

@@ -294,7 +294,7 @@ pub trait HomeSide: Send + Sync {
     /// Waits until the counter differs from `seen`, and answers it.
     async fn pushed_after(&self, seen: u64) -> Result<u64>;
     /// Registers `shard` with this home's epoch (§7 step 4).
-    async fn registered(&self, shard: ShardId) -> Result<()>;
+    async fn registered(&self, shard: ShardId, received_through: Option<Version>) -> Result<()>;
     /// Publishes `root`, the newest root of `shard`'s own catalog, to home's root of roots (SHARD-v2 R4): accepted from the
     /// shard's writer at its current seat epoch `epoch` only, refused `stale` otherwise. Keyed by the root and monotone, so
     /// a repeat after a lost reply answers what the first did. Answers whether home's root of roots lists a root at least
@@ -438,9 +438,8 @@ impl HomeSide for LocalHome {
         let now = *pushed.borrow();
         Ok(now)
     }
-    async fn registered(&self, shard: ShardId) -> Result<()> {
-        self.0.registered(shard);
-        Ok(())
+    async fn registered(&self, shard: ShardId, received_through: Option<Version>) -> Result<()> {
+        self.0.register_owner_ranges(shard, received_through).await
     }
     async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
         self.0.publish_shard_root(shard, epoch, root)
@@ -712,7 +711,7 @@ impl HomeSide for HomeEndpoint {
     async fn census_fence(&self) -> Result<Option<Timestamp>> { self.local.census_fence().await }
     async fn pushed(&self) -> Result<u64> { self.local.pushed().await }
     async fn pushed_after(&self, seen: u64) -> Result<u64> { self.local.pushed_after(seen).await }
-    async fn registered(&self, shard: ShardId) -> Result<()> { self.local.registered(shard).await }
+    async fn registered(&self, shard: ShardId, received_through: Option<Version>) -> Result<()> { self.local.registered(shard, received_through).await }
     async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
         self.local.publish_shard_root(shard, epoch, root).await
     }
@@ -859,7 +858,7 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     async fn census_fence(&self) -> Result<Option<Timestamp>> { resending(self.attempts, || self.inner.census_fence()).await }
     async fn pushed(&self) -> Result<u64> { resending(self.attempts, || self.inner.pushed()).await }
     async fn pushed_after(&self, seen: u64) -> Result<u64> { resending(self.attempts, || self.inner.pushed_after(seen)).await }
-    async fn registered(&self, shard: ShardId) -> Result<()> { resending(self.attempts, || self.inner.registered(shard)).await }
+    async fn registered(&self, shard: ShardId, received_through: Option<Version>) -> Result<()> { resending(self.attempts, || self.inner.registered(shard, received_through)).await }
     async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
         resending(self.attempts, || self.inner.publish_shard_root(shard, epoch, root.clone())).await
     }
@@ -1077,7 +1076,7 @@ impl HomeSide for LossyHome {
     async fn census_fence(&self) -> Result<Option<Timestamp>> { lossy!(self, "census_fence", self.inner.census_fence()) }
     async fn pushed(&self) -> Result<u64> { lossy!(self, "pushed", self.inner.pushed()) }
     async fn pushed_after(&self, seen: u64) -> Result<u64> { lossy!(self, "pushed_after", self.inner.pushed_after(seen)) }
-    async fn registered(&self, shard: ShardId) -> Result<()> { lossy!(self, "registered", self.inner.registered(shard)) }
+    async fn registered(&self, shard: ShardId, received_through: Option<Version>) -> Result<()> { lossy!(self, "registered", self.inner.registered(shard, received_through)) }
     async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
         lossy!(self, "publish_shard_root", self.inner.publish_shard_root(shard, epoch, root))
     }

@@ -359,6 +359,8 @@ message HomeEpochReply {
 
 message ShardRequest {
   uint32 shard = 1;
+  // Registered only. Highest owner grant terminal received before switching Home.
+  optional uint64 received_through = 2;
 }
 
 message AckHoldsReply {

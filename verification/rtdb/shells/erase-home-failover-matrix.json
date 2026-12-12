@@ -7,6 +7,22 @@
       "require": {
         "E10 an unknown ticket is submitted as a fresh turn ask": "if\\s+answer\\s+==\\s+EraseTurnAnswer::AskAgain\\s+\\{\\s+answer\\s+=\\s+state\\.drains\\.ask_erase\\("
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/failover.rs"
+      ],
+      "require": {
+        "T1 registration voids unreceived scoped grants after reading the coordinator": "for frame in &frames\\s*\\{\\s*state\\.xacts\\.landed\\(shard, &frame\\.record\\);\\s*\\}\\s*for v in state\\.xacts\\.unreceived_scoped\\(shard, received\\)\\s*\\{\\s*state\\.xacts\\.void\\(v\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/own/own_log.rs"
+      ],
+      "require": {
+        "T1 the port rejects grant replies from a replaced Home": "if !Arc::ptr_eq\\(&home\\.endpoint, endpoint\\) \\{\\s*return Err\\("
+      }
     }
   ]
 }

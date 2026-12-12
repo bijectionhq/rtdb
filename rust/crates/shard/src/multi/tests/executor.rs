@@ -270,7 +270,7 @@ impl crate::OwnerPort for Interposed {
                 Interpose::Fence => { self.home().fence(batch.shard, None).await?; }
                 Interpose::Reseat => {
                     let reseated = reseat_in_memory_home(&self.home(), &self.log, DbHead::genesis([1; 16]))?;
-                    self.inner.follow(Arc::clone(&reseated));
+                    self.inner.follow(Arc::clone(&reseated)).await.unwrap();
                     *self.home.lock().unwrap() = reseated;
                 }
             }

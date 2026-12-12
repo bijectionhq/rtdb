@@ -1194,7 +1194,7 @@ async fn a_reseated_home_resumes_above_the_log_s_maximum_version_and_time_and_sh
     // A shard whose clock lags the log's last time is still granted a later time and a later version (V1), once its
     // beacon closed the old lease.
     let port = database.own_port(ShardId(1)).await;
-    port.follow(Arc::clone(&reseated));
+    port.follow(Arc::clone(&reseated)).await.unwrap();
     reseated.beacon().await.unwrap();
     let mut lagging = ask(ShardId(1), 1, reseated.home_epoch());
     lagging.asks[0].floor = Timestamp(1);

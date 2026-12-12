@@ -4318,3 +4318,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Show that the first-open scan sees the union of Home's Mark and ledger debt and retained decisions from their owning data streams. A missing decision refuses the cutover without inferring an outcome.
 - maps-to: R87 §2.4-X X.11, X.16, X.20, cutover-refuses-orphan-mark-debt.
 - mutation-controls: InferFromTrim, UseAnotherOwner and IgnoreLedger. Activation still owes the raw retained stream binding and durable marker after success.
+
+### R87 E10 and T1 owner registration releases unreceived ranges
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{home/failover.rs,home/resume.rs,own/own_log.rs,xacts.rs}`, `verification/tla/EraseRegistrationRelease.tla`.
+- obligation: Fencing receipt delivery and reporting the watermark share the port's Home identity.
+  Before removing the registry gate, restore the durable scoped allocation even without a listing Mark, read the coordinator stream, and void only the absent suffix the owner released.
+- maps-to: NOTE-final §2.10-E E.4, E10 and R87 T1, X7 and K8, `erase-home-failover-matrix`.
+- mutation-controls: leave the unreceived scoped allocation open, or accept an old reply after releasing its range.
+- shell classifications: MOVED — V9′ local and remote registration, lease completeness, and K7/X7 resumed-ledger construction rebound to the owner report and durable scoped grant. LOST — none.

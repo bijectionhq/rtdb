@@ -829,6 +829,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_erase_registration_release_mutants(self):
+        for law, original, mutants in (
+            ('T1 registration voids unreceived scoped grants after reading the coordinator',
+             'for v in state.xacts.unreceived_scoped(shard, received) {\n                state.xacts.void(v);',
+             ('for _ in state.xacts.unreceived_scoped(shard, received) {',)),
+            ('T1 the port rejects grant replies from a replaced Home',
+             'if !Arc::ptr_eq(&home.endpoint, endpoint) {',
+             ('if false {',)),
+        ):
+            self.check_rejected_replacements('erase-home-failover-matrix', law, original, mutants)
+
     def test_scoped_erase_attempt_mutants(self):
         for shell, law, original, mutants in (
             ('refreeze-after-clear', 'E.9 each freeze retry key covers its attempt', 'Self::Freeze { plan, attempt, .. } => {\n                digest.update(b"freeze\\0");\n                digest.update(plan);\n                hash_attempt(&mut digest, *attempt);', ('Self::Freeze { plan, attempt, .. } => {\n                digest.update(b"freeze\\0");\n                digest.update(plan);',)),
@@ -12440,7 +12451,7 @@ class ShellTests(unittest.TestCase):
             ("a fence installs the fenced coordinator's end under the new epoch once its Place committed",
              "self.install_end(shard, next).await?;", ""),
             ("a resumed home rebuilds its ledger from the log's cross-shard records in version order",
-             "resume.xacts = XactLedger::resumed(&cross, &predicted);", "resume.xacts = XactLedger::default();"),
+             "resume.xacts = XactLedger::resumed(&cross, &predicted, meta.shard_placement().unit_scopes().grants());", "resume.xacts = XactLedger::default();"),
             ("an idle participant folds what home appended on its behalf",
              "head > writer.stream_through()", "head > Version(u64::MAX)"),
         ):
@@ -12670,7 +12681,9 @@ class ShellTests(unittest.TestCase):
             (waits, "if state.registry.holds() {\n                    break 'step false;", "if false {\n                    break 'step false;"),
             (waits, "if state.registry.holds() {\n                    break 'step (None, false);", "if false {\n                    break 'step (None, false);"),
             (refused, "home_epoch == home &&", "home_epoch <= home &&"),
-            (follows, "home.registered(self.shard);", "let _ = &home;"),
+            (follows, "home.register_owner_ranges(self.shard, Some(received_through)).await", "Ok(())"),
+            ("V9': a remote shard fences its old replies and reports its receipt bound to its new home",
+             "home.registered(self.shard, Some(received_through)).await", "Ok(())"),
             (fails_over, "home.successor_registered(shard)?;", ""),
             (lands_first, "if owing.owes && batch.home_epoch >= home.home_epoch().await? {", "if owing.owes {"),
             (wakes, "home.registered(shard);\n            sharded.writers.insert(shard, writer);", "sharded.writers.insert(shard, writer);"),
