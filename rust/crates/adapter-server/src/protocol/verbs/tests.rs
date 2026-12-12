@@ -3427,6 +3427,47 @@ async fn an_unrefused_watch_registration_persists_across_many_events_until_unsub
 }
 
 #[test]
+fn an_owner_archive_requires_epochless_scope_and_nested_certificate() {
+    let table = proto::Table { schema: "app".into(), name: "bytes".into() };
+    let request = proto::SealedChangesRequest {
+        database_id: to_wire(BOUND),
+        after: 2,
+        through: Some(5),
+        owner_scope: Some(proto::OwnerScope {
+            table: Some(table.clone()), cells: Some(proto::CellWindow { start: 6, end: None }), owner_hint: Some(1),
+        }),
+        interests: vec![proto::Interest { id: 1, target: Some(proto::interest::Target::Selection(proto::Selection {
+            table: Some(table), ..Default::default()
+        })) }],
+        ..Default::default()
+    };
+    let decoded = DecodedSealedChanges::try_from(request.clone()).unwrap();
+    let range = decoded.range;
+    let (interests, _) = decoded.interests.admit(ReaderScope::Unrestricted);
+    assert_eq!(decoded.owner_scope.unwrap().cells.end, None);
+    assert!(DecodedSealedChanges::try_from(proto::SealedChangesRequest {
+        writer_epoch: Some(8), ..request
+    }).is_err());
+
+    let mut page = proto::RowChangePage {
+        after: 2, through: Some(cut(4)),
+        owner_complete_through: Some(proto::OwnerCompleteThrough {
+            owner: 1, epoch: 2, version: 5, certificate: Some(proto::CutCertificate { version: 5, ..Default::default() }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    assert!(directory::sealed_change_page(&page, range, &interests).is_ok());
+    page.owner_complete_through.as_mut().unwrap().time_micros = Some(0);
+    assert!(directory::sealed_change_page(&page, range, &interests).is_err());
+    page.owner_complete_through = None;
+    page.through = Some(cut(3));
+    page.placement_boundary = true;
+    page.certificate = Some(proto::CutCertificate { version: 3, ..Default::default() });
+    assert!(directory::sealed_change_page(&page, range, &interests).is_ok());
+}
+
+#[test]
 fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal() {
     use crate::protocol::SealedChangeResponse;
     let table = proto::Table { schema: "app".into(), name: "bytes".into() };

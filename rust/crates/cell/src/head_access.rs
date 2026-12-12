@@ -154,6 +154,52 @@ impl SealedDatabase {
     }
 }
 
+/// A passively opened Home and the retained sealed streams used for an owner archive.
+pub struct OwnerArchive {
+    home: CapturedHead,
+    handle: DatabaseHandle,
+    opener: DatabaseOpener,
+    databases: Arc<rtdb_shard::LogShardDatabases>,
+    admission: rtdb_database::ReadAdmission,
+    floor: RestorableFloor,
+    terminal: bool,
+}
+
+impl OwnerArchive {
+    pub fn home(&self) -> &CapturedHead { &self.home }
+
+    pub fn files(&self) -> DatabaseFiles { self.handle.files() }
+
+    pub fn floor(&self) -> RestorableFloor { self.floor }
+
+    pub fn terminal(&self) -> bool { self.terminal }
+
+    pub async fn certify(
+        &self, after: rtdb_value::coord::Version, through: rtdb_value::coord::Version,
+        selection: &rtdb_history::certificate::Selection, hint: Option<rtdb_format::log_record::shard::ShardId>,
+    ) -> Result<rtdb_shard::ArchiveOwnerCut> {
+        self.databases.certify_archive_owner_page(self.home.state(), after, through, selection, hint, None).await
+    }
+
+    pub async fn owner_head(
+        &self, cut: &rtdb_history::certificate::Certificate, owner: rtdb_format::log_record::shard::ShardId,
+    ) -> Result<CapturedHead> {
+        let head = self.databases.archive_owner_head(&self.opener, self.home.state(), cut, owner).await?;
+        Ok(self.admission.admit_owner(&CapturedHead::from(head)))
+    }
+
+    pub async fn cursor_time(
+        &self, cut: &rtdb_history::certificate::Certificate, owner: rtdb_format::log_record::shard::ShardId,
+        through: rtdb_value::coord::Version,
+    ) -> Result<Option<rtdb_value::timestamp::Timestamp>> {
+        self.databases.archive_owner_cursor_time(self.home.state(), cut, owner, through).await
+    }
+
+    pub async fn check_family_closure(&self) -> Result<()> {
+        self.handle.require_current_family(&rtdb_database::read_progress::InflightBasis::of(&self.home)).await
+    }
+}
+
 fn verified_exact(log: &DatabaseLog, witness: WriterSeal, position: u64) -> Option<WriterSeal> {
     let at = Lsn(position);
     let seal = witness.seal.as_ref()?;
@@ -407,6 +453,35 @@ impl HeadAccess {
             head, handle, log, registers: self.registers.clone(), cell: self.cell.clone(),
             terminal: hold.terminal, pinned_floor: hold.pinned_floor,
         })
+    }
+
+    /// Opens a placed owner archive without waking Home or taking either writer seat.
+    pub async fn open_owner_archive(
+        &self, reader: &SealedChangesReader, pool: &str, database: Uuid,
+    ) -> std::result::Result<OwnerArchive, SealedChangesError> {
+        if reader.pool.as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable).into()); }
+        self.registers.control_records().require_clear_quarantine(&self.cell, Db(database)).await?;
+        if reader.opener.disposed(database).await? { return Err(SealedChangesError::Disposed); }
+        let log = self.logs.of(&reader.pool)?.database(database);
+        let observed = log.head().await.map_err(keeper_refusal)?;
+        log.check_head(&observed.value).map_err(keeper_refusal)?;
+        let terminal = matches!(observed.value, Head::End { .. });
+        let (opened, mut floor) = if terminal {
+            let hold = self.confirm_sealed_hold(reader, pool, database).await?;
+            (reader.opener.sealed_reader_at_head(log.clone(), hold.head).await?, hold.pinned_floor)
+        } else {
+            let floor = RestorableFloor::from_head(&observed).map_err(keeper_refusal)?;
+            let buffers = reader.opener.buffers();
+            (reader.opener.reader_at_head(log.clone(), observed, buffers.object_store().as_ref(), None).await?, floor)
+        };
+        let handle = DatabaseHandle::open(Arc::new(opened));
+        let admission = handle.admit_replica_read(None).await?;
+        if let Some(position) = admission.floor_in_force().filter(|position| *position > floor.position) {
+            floor = RestorableFloor { position, time_micros: None };
+        }
+        let home = admission.mask(&handle.current_head().await?);
+        let databases = rtdb_shard::shard_databases(&reader.opener, database, log).await?;
+        Ok(OwnerArchive { home, handle, opener: reader.opener.clone(), databases, admission, floor, terminal })
     }
 
     pub async fn bound_database(&self, name: &str) -> Result<Option<Uuid>> {

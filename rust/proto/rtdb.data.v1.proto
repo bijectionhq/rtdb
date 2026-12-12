@@ -2936,6 +2936,18 @@ message RetainedFloorAdvanced {
 // BasisRetired{HOLD_EXPIRED} outside the hold, BasisRetired{DISPOSED} once
 // disposed, and CutUnsealable above terminal.
 
+message CellWindow {
+  fixed64 start = 1;
+  // Exclusive end. Absence denotes the top of the 64-bit cell space.
+  optional fixed64 end = 2;
+}
+
+message OwnerScope {
+  Table table = 1;
+  CellWindow cells = 2;
+  optional uint32 owner_hint = 3;
+}
+
 message SealedChangesRequest {
   bytes database_id = 1;
   // Exclusive starting cursor C (pinned floor <= after <= terminal).
@@ -2957,6 +2969,8 @@ message SealedChangesRequest {
   // If supplied, it must match the newly admitted registry at that cut under the same indexed interests and scope.
   // Omit to open a new window.
   optional bytes expected_registry_digest = 11;
+  // Reads one placed owner from retained sealed sources. The request has no writer epoch.
+  OwnerScope owner_scope = 12;
 }
 
 message SealedChangesReply {
@@ -4276,6 +4290,8 @@ message Refusal {
     Empty erasure_fenced = 124;
     Empty slice_coordinate_malformed = 125;
     Empty iid_collision = 126;
+    // The requested owner scope no longer belongs to one matching owner. Reopen using the placement at the cursor.
+    Empty shard_moved = 127;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

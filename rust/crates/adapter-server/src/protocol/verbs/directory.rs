@@ -42,7 +42,6 @@ pub(crate) fn sealed_change_page(
     let cut = page.through.as_ref().ok_or_else(invalid)?;
     let through = cut.position;
     if page.after != request.after
-        || page.owner_complete_through.is_some()
         || page.after_event.is_some()
         || page.through_event.is_some()
         || cut.database_id.as_ref() != request.database.0.as_slice()
@@ -52,6 +51,24 @@ pub(crate) fn sealed_change_page(
     {
         return Err(invalid());
     }
+    if request.owner_scoped {
+        let certified = if page.placement_boundary {
+            page.owner_complete_through.is_none()
+                && page.after.checked_add(1) == Some(through)
+                && page.certificate.as_ref().is_some_and(|certificate| certificate.version == through)
+        } else {
+            page.certificate.is_none() && page.owner_complete_through.as_ref().is_some_and(|progress| {
+                progress.version >= through && request.through.is_none_or(|target| progress.version <= target)
+                    && progress.certificate.as_ref().is_some_and(|proof| proof.version == progress.version)
+                    && progress.time_micros.is_some() == progress.time_witness.is_some()
+            })
+        };
+        if !certified || page.sealed.is_some() || page.frame.is_some() || page.frame_sealed.is_some() || through <= page.after {
+            return Err(invalid());
+        }
+        return change_groups(page, interests, through, false);
+    }
+    if page.owner_complete_through.is_some() { return Err(invalid()); }
     if through > 0 {
         sealed(page.sealed.as_ref(), through)?;
         seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;

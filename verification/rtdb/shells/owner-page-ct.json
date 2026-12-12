@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/certificate.rs"
+      ],
+      "require": {
+        "OP3 an outstanding grant caps the archive at the sealed owner frame": "let\\ cut\\ =\\ if\\ idle\\ \\{\\ limit\\ \\}\\ else\\ \\{\\ limit\\.min\\(sealed\\)\\ \\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+      ],
+      "require": {
+        "OP3 row delivery is bounded by the planned owner certificate": "interests,\\ after:\\ after\\.0,\\ through:\\ Some\\(certificate\\.version\\),\\ limit_groups:\\ request\\.limit_groups,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+      ],
+      "require": {
+        "OP4 owner progress time and witness come from verification": "time_micros:\\ verified\\.time\\.map\\(\\|time\\|\\ time\\.0\\),"
+      }
+    }
+  ]
+}

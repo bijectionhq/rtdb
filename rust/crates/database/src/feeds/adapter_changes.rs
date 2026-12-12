@@ -279,8 +279,8 @@ pub async fn read_adapter_changes_from_floor(
         through = position.at.0;
         through_time = time(through).await?;
     }
-    let touches = collect_touches(head, storage, request, &mut budget, after, after_time, through, through_time, frontier, &time, &head.fold().meta).await?;
-    let markers = read_address_markers([(ShardId::HOME, index)], request, through, frontier, &touches, &mut budget)?;
+    let touches = collect_touches(head, storage, request, &mut budget, after, after_time, through, through_time, frontier, &time, &head.fold().meta, None).await?;
+    let markers = read_address_markers([(ShardId::HOME, index)], request, through, frontier, &touches, &mut budget, None)?;
     let times = page_times(&touches, &markers, through, through_time, &time).await?;
     Ok(AdapterChanges::Touches {
         seen, through, touches, markers, times, memory: Arc::new(budget), placements: Vec::new(),
@@ -444,6 +444,25 @@ pub async fn read_adapter_changes_merged(
     request: &AdapterChangesRequest, complete: u64,
     owns: impl Fn(ShardId, &AdapterTouch) -> Result<bool>, placement: &ShardPlacement, min_floor: u64,
 ) -> Result<AdapterChanges> {
+    read_adapter_change_window(home, owners, line, storage, request, complete, owns, placement, min_floor, None).await
+}
+
+/// Projects a single certified owner archive. Cell membership comes from the stored IID or the signed row address before
+/// the page strips erased coordinates. A carried owner head can hold other owners' rows.
+pub async fn read_adapter_owner_changes(
+    home: &CapturedHead, owner: OwnerFeed<'_>, cells: rtdb_value::cell::CellRange, storage: &DatabaseFiles,
+    request: &AdapterChangesRequest, complete: u64, min_floor: u64, line: &dyn LineClock,
+) -> Result<AdapterChanges> {
+    read_adapter_change_window(home, &[owner], Some(line), storage, request, complete, |_, _| Ok(true),
+        home.shard_placement(), min_floor, Some(cells)).await
+}
+
+async fn read_adapter_change_window(
+    home: &CapturedHead, owners: &[OwnerFeed<'_>], line: Option<&dyn LineClock>, storage: &DatabaseFiles,
+    request: &AdapterChangesRequest, complete: u64,
+    owns: impl Fn(ShardId, &AdapterTouch) -> Result<bool>, placement: &ShardPlacement, min_floor: u64,
+    cells: Option<rtdb_value::cell::CellRange>,
+) -> Result<AdapterChanges> {
     if owners.is_empty() {
         return Err(Anomaly::from_code(crate::errors::READ_EMPTY, "A feed reads at least one stream"));
     }
@@ -490,7 +509,7 @@ pub async fn read_adapter_changes_merged(
     let through_time = line_time(&source, owners, line, through).await?;
     let mut touches = Vec::new();
     for owner in owners {
-        for touch in collect_touches(owner.head, storage, request, &mut budget, after, after_time, through, through_time, frontier, &time, &home.fold().meta).await? {
+        for touch in collect_touches(owner.head, storage, request, &mut budget, after, after_time, through, through_time, frontier, &time, &home.fold().meta, cells).await? {
             if owns(owner.shard, &touch)? { touches.push(touch); }
         }
     }
@@ -506,7 +525,7 @@ pub async fn read_adapter_changes_merged(
                 collect_address_markers(
                     index.row_addresses(first..=Version(through))
                         .filter(|commit| commit.local_slots().is_some()).map(|commit| (ShardId::HOME, commit, index)),
-                    request, frontier, &unique, &mut budget,
+                    request, frontier, &unique, &mut budget, cells,
                 )?
             } else {
                 Vec::new()
@@ -527,7 +546,7 @@ pub async fn read_adapter_changes_merged(
         Some(_) => Vec::new(),
         None => read_address_markers(
             owners.iter().map(|owner| (owner.shard, owner.head.fold().meta.index().as_ref())),
-            request, through, None, &unique, &mut budget,
+            request, through, None, &unique, &mut budget, cells,
         )?,
     };
     let mut times = BTreeMap::from([(through, through_time)]);
@@ -597,6 +616,7 @@ fn scan_routed_addresses<'a>(
 fn read_address_markers<'a>(
     heads: impl IntoIterator<Item = (ShardId, &'a IndexHead)>, request: &AdapterChangesRequest,
     through: u64, frontier: Option<EventPosition>, touches: &[AdapterTouch], budget: &mut ReadBudget,
+    cells: Option<rtdb_value::cell::CellRange>,
 ) -> Result<Vec<Marker>> {
     // A routing cell cannot prove membership in a requested row-key range.
     let first = request.after.saturating_add(u64::from(request.after_event.is_none()));
@@ -606,18 +626,19 @@ fn read_address_markers<'a>(
     let commits = heads.into_iter().flat_map(|(shard, head)| {
         head.row_addresses(Version(first)..=Version(through)).map(move |commit| (shard, commit, head))
     });
-    collect_address_markers(commits, request, frontier, touches, budget)
+    collect_address_markers(commits, request, frontier, touches, budget, cells)
 }
 
 fn collect_address_markers<'a>(
     commits: impl IntoIterator<Item = (ShardId, &'a RowAddresses, &'a IndexHead)>, request: &AdapterChangesRequest,
     frontier: Option<EventPosition>, touches: &[AdapterTouch], budget: &mut ReadBudget,
+    cells: Option<rtdb_value::cell::CellRange>,
 ) -> Result<Vec<Marker>> {
     let mut markers = BTreeMap::new();
     for (shard, commit, head) in commits {
         let at = commit.version();
         if let Some(slots) = commit.local_writer_slots() {
-            if shard == ShardId::HOME && admits_local_marker(head, commit, request) {
+            if cells.is_none() && shard == ShardId::HOME && admits_local_marker(head, commit, request) {
                 let start = request.after_event.filter(|_| at.0 == request.after)
                     .map_or(0, |key| slots.partition_point(|slot| slot.writer_receipt < key));
                 for slot in &slots[start..] {
@@ -642,6 +663,7 @@ fn collect_address_markers<'a>(
             let position = EventPosition { at, key };
             if frontier.is_some_and(|end| position > end) { break; }
             if row.table != request.table || row.owner != shard.0 || !request.retains_event(at.0, key)
+                || cells.is_some_and(|cells| !cells.contains(row.cell))
                 || !admits_reader(&request.scope, &Access { governed: row.governed })
                 || touches.binary_search_by_key(&(at.0, key), |touch| (touch.at, touch.event_key)).is_ok()
             {
@@ -670,6 +692,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, budget: &mut ReadBudget,
     after: u64, after_time: Timestamp, through: u64, through_time: Timestamp, frontier: Option<EventPosition>,
     time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::history::DbHead,
+    cells: Option<rtdb_value::cell::CellRange>,
 ) -> Result<Vec<AdapterTouch>> {
     let AdapterChangesRequest { table, ranges, scope, .. } = request;
     let includes = |position| (after < position || (request.after_event.is_some() && after == position)) && position <= through;
@@ -696,6 +719,9 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     for (lo, hi, held) in ranges {
         let mut latest_erasures = BTreeMap::<&[u8], Option<u64>>::new();
         for (key, events) in held {
+            if cells.is_some_and(|cells| events.first().is_none_or(|event| !cells.contains(rtdb_value::cell::Cell::At(event.iid.cell())))) {
+                continue;
+            }
             if !seen_keys.insert(key.clone()) { continue; }
             let latest = project_row_touches(
                 head, storage, request, budget, key, events, &erasures, &mut positions, &mut erase_times,
@@ -707,10 +733,16 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         // Erase within the requested bounds and put the range's surviving rows again in the same batch.
         let possible_iids = possible_erasure_iids(&row_iids, lo, hi.as_deref());
         let point = possible_iids.start() == possible_iids.end();
-        let needs_range_erase = |iid: &Iid| possible_iids.contains(iid) && !named.contains(iid);
+        let needs_range_erase = |iid: &Iid| possible_iids.contains(iid) && !named.contains(iid)
+            && cells.is_none_or(|cells| cells.contains(rtdb_value::cell::Cell::At(iid.cell())));
         let range_erases: BTreeSet<_> = erasures.boundaries()
             .filter_map(|(iid, at)| (needs_range_erase(&iid) && includes(at)).then_some(at))
             .collect();
+        if cells.is_some_and(|cells| !cells.contains(rtdb_value::cell::Cell::At(possible_iids.start().cell()))
+            || !cells.contains(rtdb_value::cell::Cell::At(possible_iids.end().cell()))) && !range_erases.is_empty()
+        {
+            return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "An erased range has no retained key within the certified owner scope"));
+        }
         for at in range_erases {
             let t_e = erase_time(&mut erase_times, time_at, at).await?;
             let position = Some(at);
@@ -1495,19 +1527,21 @@ mod tests {
             scope: ReaderScope::Unrestricted,
         };
         let head = rtdb_fold_persisted::history::DbHead::genesis([1; 16]);
-        let markers = |request: &AdapterChangesRequest| {
+        let markers = |request: &AdapterChangesRequest, cells| {
             collect_address_markers(
                 [(ShardId(1), &commit, head.index().as_ref()), (ShardId(2), &commit, head.index().as_ref()), (ShardId(2), &commit, head.index().as_ref())],
-                request, None, std::slice::from_ref(&surviving), &mut ReadBudget::new(1024).unwrap(),
+                request, None, std::slice::from_ref(&surviving), &mut ReadBudget::new(1024).unwrap(), cells,
             ).unwrap().into_iter().map(|marker| (marker.position, marker.table)).collect::<Vec<_>>()
         };
         let delivered = |key| (EventPosition { at: Version(6), key: [key; 32] }, request.table.clone());
-        assert_eq!(markers(&request), vec![delivered(3), delivered(9)]);
+        assert_eq!(markers(&request, None), vec![delivered(3), delivered(9)]);
+        assert_eq!(markers(&request, Some(rtdb_value::cell::CellRange { start: 9, end: Some(10) })), vec![delivered(3), delivered(9)]);
+        assert!(markers(&request, Some(rtdb_value::cell::CellRange { start: 10, end: None })).is_empty());
         let public = delivered(9);
         request.scope = ReaderScope::scoped(Default::default());
-        assert_eq!(markers(&request), vec![public.clone()]);
+        assert_eq!(markers(&request, None), vec![public.clone()]);
         request.scope = ReaderScope::PublicOnly;
-        assert_eq!(markers(&request), vec![public]);
+        assert_eq!(markers(&request, None), vec![public]);
     }
 
     #[test]

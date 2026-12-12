@@ -406,6 +406,16 @@ pub fn verify_change_page(
     judge(&evidence, database, cut.position, selection, &kind, state).map(Some)
 }
 
+/// Encodes the three-valued time proof attached to a certified owner page.
+pub fn encode_time_witness(witness: &core::TimeWitness) -> Result<proto::TimeWitness> {
+    use proto::time_witness::Source;
+    let source = match witness {
+        core::TimeWitness::Judge => Source::Judge(proto::Empty {}),
+        core::TimeWitness::OwnerFrame(owner) => Source::OwnerFrame(encode_sealed_owner(owner)?),
+    };
+    Ok(proto::TimeWitness { source: Some(source) })
+}
+
 /// Verifies an owner page against the caller's single table and cell window and the expected owner.
 /// A placement boundary uses `verify_change_page` at the handoff version.
 pub fn verify_owner_change_page(
@@ -492,9 +502,21 @@ pub fn encode_frame(frame: &SealedFrame) -> Result<(proto::SealEvidence, proto::
     Ok((sealed, opened))
 }
 
+fn encode_sealed_owner(owner: &core::SealedOwner) -> Result<proto::owner_frame::Sealed> {
+    let (sealed, frame) = encode_frame(&owner.frame)?;
+    Ok(proto::owner_frame::Sealed {
+        sealed: Some(sealed), frame: Some(frame),
+        row_at_frame: owner.row_at_u.as_ref().map(|at| proto::owner_frame::HistoricalRow {
+            trail: Some(encode_trail(&at.trail)), row: Some(encode_range(&[at.row.row], &at.row.proof)),
+        }),
+        segment: owner.segment.as_ref().map(|segment| encode_range(&segment.entries, &segment.proof)),
+        tenure: owner.tenure.as_ref().map(|tenure| encode_range(&[tenure.row], &tenure.proof)),
+    })
+}
+
 /// Projects a writer's certificate to the authenticated wire fields.
 pub fn encode(certificate: &Certificate) -> Result<proto::CutCertificate> {
-    use proto::owner_frame::{Evidence, HistoricalRow, Sealed};
+    use proto::owner_frame::Evidence;
     let judge = encode_home_proof(&certificate.judge)?;
     let rows = certificate.owners.iter().map(|owner| proto::OwnerRow {
         at_version: Some(encode_range(&[owner.at_v.row], &owner.at_v.proof)),
@@ -504,15 +526,7 @@ pub fn encode(certificate: &Certificate) -> Result<proto::CutCertificate> {
         let evidence = match &owner.evidence {
             OwnerEvidence::Fenced => Evidence::Fenced(proto::Empty {}),
             OwnerEvidence::Sealed(owner) => {
-                let (sealed, frame) = encode_frame(&owner.frame)?;
-                Evidence::Sealed(Sealed {
-                    sealed: Some(sealed), frame: Some(frame),
-                    row_at_frame: owner.row_at_u.as_ref().map(|at| HistoricalRow {
-                        trail: Some(encode_trail(&at.trail)), row: Some(encode_range(&[at.row.row], &at.row.proof)),
-                    }),
-                    segment: owner.segment.as_ref().map(|segment| encode_range(&segment.entries, &segment.proof)),
-                    tenure: owner.tenure.as_ref().map(|tenure| encode_range(&[tenure.row], &tenure.proof)),
-                })
+                Evidence::Sealed(encode_sealed_owner(owner)?)
             }
         };
         Ok(proto::OwnerFrame { shard: owner.at_v.row.shard, evidence: Some(evidence) })

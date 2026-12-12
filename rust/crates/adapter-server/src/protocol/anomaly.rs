@@ -117,6 +117,7 @@ pub(super) fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         }),
         Kind::Conflict(ConflictKind::GlobalChanged) => Reason::GlobalChanged(Empty {}),
         Kind::Conflict(ConflictKind::IidCollision) => Reason::IidCollision(Empty {}),
+        Kind::Conflict(ConflictKind::ShardMoved) => Reason::ShardMoved(Empty {}),
         Kind::Conflict(ConflictKind::RankedContinuationStale) => Reason::RankedContinuationStale(Empty {}),
         Kind::Conflict(ConflictKind::IncarnationChanged) => Reason::IncarnationChanged(Empty {}),
         Kind::Conflict(ConflictKind::FenceLineageSuperseded) => Reason::FenceLineageSuperseded(proto::refusal::FenceLineageSuperseded {

@@ -26228,6 +26228,34 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_owner_archive_uses_only_sealed_sources_and_a_certified_cell_window(self):
+        for shell, law, original, mutants in (
+            ("owner-archive-passive", "OP2 a placed archive opens only the retained terminal or passive confirmed head",
+             "reader.opener.reader_at_head(log.clone(), observed, buffers.object_store().as_ref(), None).await?, floor",
+             ("write_current_head_on_seat().await?, floor",)),
+            ("owner-archive-passive", "OP2 an archive opens its owner from the retained log below the durable Home listing",
+             "let owner_log = self.reader(stream.database()).await?;",
+             ("let owner_log = self.take_over(stream.database()).await?;",)),
+            ("owner-archive-passive", "OP2 clipped erase markers require a signed routing cell",
+             "|| cells.is_some_and(|cells| !cells.contains(row.cell))", ("|| false",)),
+            ("owner-archive-passive", "OP2 the archive rechecks custody and lineage before emitting a page",
+             "archive.check_family_closure().await.map_err(|error| refusal(&error))?;", ("",)),
+            ("owner-page-routing", "OP1 a scoped archive refuses a writer epoch",
+             'require(owner_scope.is_none() || request.writer_epoch.is_none(), "an owner archive has no writer epoch")?;',
+             ('require(true, "an owner archive has no writer epoch")?;',)),
+            ("owner-page-routing", "OP5 an owner boundary opens exactly its next authenticated leaf",
+             "ReadKind::FeedBoundary { after } if after.checked_add(1) != Some(v) || e_v.version != v",
+             ("ReadKind::FeedBoundary { after } if after.checked_add(1) != Some(v)",)),
+            ("owner-page-ct", "OP3 an outstanding grant caps the archive at the sealed owner frame",
+             "let cut = if idle { limit } else { limit.min(sealed) };", ("let cut = limit;",)),
+            ("owner-page-ct", "OP3 row delivery is bounded by the planned owner certificate",
+             "interests, after: after.0, through: Some(certificate.version), limit_groups: request.limit_groups,",
+             ("interests, after: after.0, through: Some(target.0), limit_groups: request.limit_groups,",)),
+            ("owner-page-ct", "OP4 owner progress time and witness come from verification",
+             "time_micros: verified.time.map(|time| time.0),", ("time_micros: Some(0),",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_owner_copy_reseals_and_orders_later_frames(self):
         for law, original, mutants in (
             ("a participant batch with a Copy or Held uses same-seat settlement (R87 SL prime, X1-D)",

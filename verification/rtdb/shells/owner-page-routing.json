@@ -1,0 +1,36 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/proto/rtdb.data.v1.proto"
+      ],
+      "require": {
+        "OP1 the archive request carries its owner scope at tag 12": "OwnerScope\\ owner_scope\\ =\\ 12;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/decode.rs"
+      ],
+      "require": {
+        "OP1 a scoped archive refuses a writer epoch": "require\\(owner_scope\\.is_none\\(\\)\\ \\|\\|\\ request\\.writer_epoch\\.is_none\\(\\),\\ \"an\\ owner\\ archive\\ has\\ no\\ writer\\ epoch\"\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+      ],
+      "require": {
+        "OP1 archive authorization precedes the passive owner open": "let\\ \\(pool,\\ scope\\)\\ =\\ self\\.sealed_read_scope\\(id\\)\\.await\\?;\\\n\\ \\ \\ \\ \\ \\ \\ \\ let\\ \\(mut\\ interests,\\ indexed\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "OP5 an owner boundary opens exactly its next authenticated leaf": "ReadKind::FeedBoundary\\ \\{\\ after\\ \\}\\ if\\ after\\.checked_add\\(1\\)\\ !=\\ Some\\(v\\)\\ \\|\\|\\ e_v\\.version\\ !=\\ v\\ =>\\ return\\ Err\\(Invalid::Feed\\),"
+      }
+    }
+  ]
+}

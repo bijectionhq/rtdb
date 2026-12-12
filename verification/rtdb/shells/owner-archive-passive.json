@@ -1,0 +1,36 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access.rs"
+      ],
+      "require": {
+        "OP2 a placed archive opens only the retained terminal or passive confirmed head": "reader\\.opener\\.reader_at_head\\(log\\.clone\\(\\),\\ observed,\\ buffers\\.object_store\\(\\)\\.as_ref\\(\\),\\ None\\)\\.await\\?,\\ floor"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/certificate.rs"
+      ],
+      "require": {
+        "OP2 an archive opens its owner from the retained log below the durable Home listing": "let\\ home_tail\\ =\\ ReadTail\\(self\\.home_reader\\(\\)\\.await\\?\\);\\\n\\ \\ \\ \\ \\ \\ \\ \\ let\\ owner_log\\ =\\ self\\.reader\\(stream\\.database\\(\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "OP2 clipped erase markers require a signed routing cell": "\\|\\|\\ cells\\.is_some_and\\(\\|cells\\|\\ !cells\\.contains\\(row\\.cell\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+      ],
+      "require": {
+        "OP2 the archive rechecks custody and lineage before emitting a page": "archive\\.check_family_closure\\(\\)\\.await\\.map_err\\(\\|error\\|\\ refusal\\(\\&error\\)\\)\\?;"
+      }
+    }
+  ]
+}

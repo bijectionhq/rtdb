@@ -300,6 +300,52 @@ impl crate::LogShardDatabases {
         let owner = verified.owner_page.ok_or_else(missing)?;
         Ok(ArchiveOwnerCut::Page { certificate: proof, owner, witness })
     }
+
+    /// Opens the rows of the certified stream from its durable root and retained tail.
+    /// After a merge, Home's listed root may carry that stream's retained history.
+    pub async fn archive_owner_head(
+        &self, opener: &rtdb_writer::DatabaseOpener, home: &HeadState, cut: &Certificate, owner: ShardId,
+    ) -> Result<HeadState> {
+        use crate::multi::{own::own_log::ShardDatabases, remote::{peers::fold_participant, topology::ReadTail}};
+
+        let needed = || required(Version(cut.version));
+        let owner_row = cut.owners.iter().find(|row| row.at_v.row.shard == owner.0).ok_or_else(needed)?;
+        if owner == ShardId::HOME {
+            return Ok(home.clone());
+        }
+        let placement = home.meta.shard_placement();
+        let database = Uuid::from_bytes(owner_row.at_v.row.database);
+        if placement.merged_stream(database).is_some_and(|merge| {
+            cut.version < merge.place() && (merge.ended().is_some() || home.catalog().merge_composed(Version(merge.place())))
+        }) {
+            return Ok(home.clone());
+        }
+        let stream = placement.stream_of(owner).filter(|stream| stream.database() == database).ok_or_else(needed)?;
+        let listed = home.catalog().shard_roots().iter().find(|root| root.shard == owner).ok_or_else(needed)?;
+        let home_tail = ReadTail(self.home_reader().await?);
+        let owner_log = self.reader(stream.database()).await?;
+        let (head, _, _) = fold_participant(
+            home, &home_tail, owner_log.as_ref(), owner, listed, Version(u64::MAX), &opener.settings().memory, &opener.buffers(),
+        ).await?;
+        Ok(head)
+    }
+
+    /// The latest retained timed frame of the scope owner, for the server-trusted through cursor.
+    pub async fn archive_owner_cursor_time(
+        &self, home: &HeadState, cut: &Certificate, owner: ShardId, through: Version,
+    ) -> Result<Option<rtdb_value::timestamp::Timestamp>> {
+        let row = cut.owners.iter().find(|proof| proof.at_v.row.shard == owner.0)
+            .ok_or_else(|| required(through))?;
+        let database = if owner == ShardId::HOME {
+            Uuid::from_bytes(home.cut().basis.database_id())
+        } else {
+            Uuid::from_bytes(row.at_v.row.database)
+        };
+        let marker = Version(cut.judge.fold.incarnation.marker_version);
+        Ok(self.latest_owner_certificate_frame(database, owner, through, Some(marker), &cut.undone).await?
+            .and_then(|frame| frame.opening.header.system_time()))
+    }
+
 }
 
 fn next_owner_boundary<'a>(

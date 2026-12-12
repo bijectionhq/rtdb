@@ -1,0 +1,32 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/OwnerArchiveSources.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-owner-archive-sources",
+      "config": "verification/tla/OwnerArchiveSources.cfg"
+    },
+    {
+      "name": "tlc-owner-archive-sources-allowwritersource",
+      "config": "verification/tla/OwnerArchiveSourcesAllowWriterSource.cfg",
+      "violation": "ArchiveUsesSealedSource"
+    },
+    {
+      "name": "tlc-owner-archive-sources-allowepoch",
+      "config": "verification/tla/OwnerArchiveSourcesAllowEpoch.cfg",
+      "violation": "ArchiveHasNoWriterEpoch"
+    },
+    {
+      "name": "tlc-owner-archive-sources-allowowedmark",
+      "config": "verification/tla/OwnerArchiveSourcesAllowOwedMark.cfg",
+      "violation": "OwnerCutIsProven"
+    },
+    {
+      "name": "tlc-owner-archive-sources-allowforeigncell",
+      "config": "verification/tla/OwnerArchiveSourcesAllowForeignCell.cfg",
+      "violation": "EventsStayInScope"
+    }
+  ]
+}

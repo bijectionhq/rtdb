@@ -556,11 +556,32 @@ pub(crate) struct SealedChangeRange {
     pub(crate) through: Option<u64>,
     pub(crate) limit_groups: u32,
     pub(crate) indexed: bool,
+    pub(crate) owner_scoped: bool,
+}
+
+pub(crate) struct DecodedOwnerScope {
+    pub(crate) table: rtdb_typed::model::TableName,
+    pub(crate) cells: rtdb_value::cell::CellRange,
+    pub(crate) hint: Option<rtdb_format::log_record::shard::ShardId>,
+}
+
+impl TryFrom<&proto::OwnerScope> for DecodedOwnerScope {
+    type Error = Status;
+
+    fn try_from(scope: &proto::OwnerScope) -> std::result::Result<Self, Status> {
+        let table = scope.table.as_ref().and_then(|table| rtdb_typed::model::TableName::new(&table.schema, &table.name))
+            .ok_or_else(|| invalid_request_status("an owner scope names one typed table"))?;
+        let cells = scope.cells.as_ref().ok_or_else(|| invalid_request_status("an owner scope names a cell window"))?;
+        let cells = rtdb_value::cell::CellRange::new(cells.start, cells.end)
+            .map_err(|_| invalid_request_status("an owner scope names a nonempty cell window"))?;
+        Ok(Self { table, cells, hint: scope.owner_hint.map(rtdb_format::log_record::shard::ShardId) })
+    }
 }
 
 pub(crate) struct DecodedSealedChanges {
     pub(crate) range: SealedChangeRange,
     pub(crate) interests: SealedInterests,
+    pub(crate) owner_scope: Option<DecodedOwnerScope>,
     pub(crate) expected_registry_digest: Option<[u8; 32]>,
 }
 
@@ -573,6 +594,9 @@ impl TryFrom<proto::SealedChangesRequest> for DecodedSealedChanges {
         require(request.through.is_none_or(|through| request.after <= through),
             "adapter sealed changes cursor is above the requested cut")?;
         let interests = SealedInterests::decode(&request.interests)?;
+        let owner_scope = request.owner_scope.as_ref().map(DecodedOwnerScope::try_from).transpose()?;
+        require(owner_scope.is_none() || request.writer_epoch.is_none(), "an owner archive has no writer epoch")?;
+        require(owner_scope.is_none() || !interests.is_indexed(), "an owner archive selects rows in one table")?;
         require(request.expected_registry_digest.as_ref().is_none_or(|digest| interests.is_indexed() && digest.len() == 32),
             "a registry digest names an indexed selection and is 32 bytes")?;
         let expected_registry_digest = request.expected_registry_digest.map(|digest| {
@@ -581,8 +605,8 @@ impl TryFrom<proto::SealedChangesRequest> for DecodedSealedChanges {
             array
         });
         let range = SealedChangeRange { database, after: request.after, through: request.through,
-            limit_groups: request.limit_groups, indexed: interests.is_indexed() };
-        Ok(Self { range, interests, expected_registry_digest })
+            limit_groups: request.limit_groups, indexed: interests.is_indexed(), owner_scoped: owner_scope.is_some() };
+        Ok(Self { range, interests, owner_scope, expected_registry_digest })
     }
 }
 

@@ -223,6 +223,7 @@ fn sealed_request(db: Db, after: u64, through: Option<u64>, limit_groups: u32) -
         }],
         writer_epoch: None,
         expected_registry_digest: None,
+        owner_scope: None,
     }
 }
 

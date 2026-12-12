@@ -4100,6 +4100,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - mutation-controls: start with legacy invitations, skip a malformed key, retain a mail fallback, settle with a stale stream, wake an owner without Home.
 - shell classifications: MOVED — current-seat authority, keyed idempotence, retry, receipt-before-compaction, arming and proof of settlement. LOST per D4 — mail-specific wire authorization, report caching, acknowledgement and decoding.
 
+## R87 C.1 passive owner archive serving
+
+- status: todo
+- files: `rust/crates/{cell/src/head_access.rs,shard/src/multi/reads/certificate.rs,database/src/feeds/adapter_changes.rs,history/src/certificate.rs,adapter-server/src/cell/heads/route/sealed_changes.rs}`, `verification/tla/OwnerArchiveSources.tla`.
+- obligation: Relative to the admitted cell window, archived delivery uses only available sealed owner history, authenticates the same roster under one retained Mark, and never discloses a row or signed erase marker outside the window. An owner boundary opens exactly the next scope-affecting leaf.
+- maps-to: R87 C.1 P1–P5, OP1–OP6 and C.11 D1, `owner-archive-passive`, `owner-page-routing`, `owner-page-ct`.
+- mutation-controls: read the writer's unsealed head, admit a writer epoch, take the idle cut for an owed copy, admit a foreign cell, or omit the leaf check on a boundary.
+- shell classifications: MOVED — none. LOST — none.
+
 ## R87 C.3 live closure arming (SJ2)
 
 - status: todo

@@ -1450,6 +1450,11 @@ entity CertifiedOwnerPage {
 -- R87 C.1 OP2–OP6. Archive certification takes the newest durable Mark and the owner's retained sealed frame at or below it.
 -- An outstanding grant caps the archive cut at that frame, and the next trail leaf caps an ordinary owner page below the boundary.
 -- A dedicated boundary page opens the new placement at its own version.
+-- OP2 opens Home and the selected stream passively, with no writer epoch.
+-- A finished merge's durable Home root may serve the retained rows it carried.
+-- Retained puts and deletes are clipped to the certified cell window before projection, masking and pagination.
+-- An archive checks the current family closure again before returning the page.
+-- OP5 gives each intervening trail leaf that affects the scope its own boundary page.
 -- OP1 admits a single owner at the archive cursor before opening either kind of page.
 -- A straddling scope or a stale owner hint answers Moved even when the next page is at a trail boundary.
 
