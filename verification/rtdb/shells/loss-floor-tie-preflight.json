@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/loss/xacts.rs"
+      ],
+      "require": {
+        "The preflight checks the earliest recoverable, unsettled or joined cut": "let candidate = cut_before_unsettled\\(lost, held, unsettled\\)\\?\\.into_iter\\(\\)\\s*\\.chain\\(joined_at\\)\\s*\\.fold\\(recovery_bound, Version::min\\);",
+        "The preflight checks both lost holders and every unsettled Xact of a lost coordinator": "lost\\.contains\\(&holder\\) \\|\\| lost\\.contains\\(&hold\\.coordinator\\)[\\s\\S]*?lost\\.contains\\(&coordinator\\)\\.then_some\\(v\\)[\\s\\S]*?held\\.chain\\(unfinished\\)\\.min\\(\\)",
+        "An unavailable time cannot certify the tie and equality with the raised floor refuses": "if candidate <= Version\\(floor\\.position\\) \\{\\s*return Err\\(below_floor\\(\\)\\);[\\s\\S]*?let time = time_at\\(candidate\\)\\.await\\?\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(rtdb_log::errors::LOG_UNAVAILABLE,[\\s\\S]*?if time <= floor\\.time \\{\\s*return Err\\(below_floor\\(\\)\\);"
+      }
+    }
+  ]
+}

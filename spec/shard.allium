@@ -1946,3 +1946,10 @@ entity HolderTerminalAfterReopen {
 -- A retained decision supplies its outcome, a truncated prefix refuses, and only a proven empty slot supplies Void.
 -- The placement fence waits for Home's terminal under V1-H.
 -- MOVED (fence-intent-before-keeper-seal): the durable old-epoch barrier has its own entry point so a declared loss can bar an epoch before probing a lost quorum.
+
+-- R87 X.27, CUT-C, CUT-L, RC5 and RC6. A declared loss requires preflight before Keeper seals any lost head.
+-- The durable epoch barrier precedes the read of unsettled Xacts.
+-- The candidate cut is the minimum of the recovered bound, any joined restore cut and the predecessors of the unsettled Xacts of the loss.
+-- Under V11 the candidate's tie group starts strictly above a raised floor exactly when the candidate's time is later than the floor's time.
+-- A proved violation refuses loss-cut-below-floor, and a missing time observation cannot authorize a seal.
+-- MOVED (holder-lost-mid-hold): the existing cut and post-snap refusal use the same unsettled bound extraction.

@@ -27200,6 +27200,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_loss_floor_preflight_checks_the_worst_case_tie(self):
+        shell = "loss-floor-tie-preflight"
+        for law, original, mutants in (
+            ("The preflight checks the earliest recoverable, unsettled or joined cut",
+             ".chain(joined_at)", (".chain(None)",)),
+            ("The preflight checks both lost holders and every unsettled Xact of a lost coordinator",
+             "lost.contains(&holder) || lost.contains(&hold.coordinator)",
+             ("lost.contains(&holder)", "lost.contains(&hold.coordinator)")),
+            ("The preflight checks both lost holders and every unsettled Xact of a lost coordinator",
+             "held.chain(unfinished).min()", ("held.min()",)),
+            ("An unavailable time cannot certify the tie and equality with the raised floor refuses",
+             "if candidate <= Version(floor.position)", ("if candidate < Version(floor.position)",)),
+            ("An unavailable time cannot certify the tie and equality with the raised floor refuses",
+             "time_at(candidate).await?.ok_or_else(|| Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,",
+             ("Some(Timestamp::MAX).ok_or_else(|| Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,",)),
+            ("An unavailable time cannot certify the tie and equality with the raised floor refuses",
+             "if time <= floor.time", ("if time < floor.time",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_fence_intent_replays_before_segment_registration(self):
         shell = "fence-intent-replayed-before-registration"
         for law, original, mutants in (
@@ -27308,6 +27328,9 @@ class ShellTests(unittest.TestCase):
              "held.chain(unfinished).min()", ("held.min()",)),
             ("The cut after ties refuses below the committed floor",
              "cut < history_floor", ("bound < history_floor",)),
+            ("The cut after ties refuses below the committed floor",
+             "unsettled_cut.is_some() && cut < history_floor",
+             ("unsettled_cut.is_none() && cut < history_floor",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

@@ -1,0 +1,32 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactLossFloorBeforeSeal.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-loss-floor-before-seal",
+      "config": "verification/tla/XactLossFloorBeforeSeal.cfg"
+    },
+    {
+      "name": "tlc-xact-loss-floor-before-seal-readbeforebarrier",
+      "config": "verification/tla/XactLossFloorBeforeSealReadBeforeBarrier.cfg",
+      "violation": "PreflightRequiresBarrier"
+    },
+    {
+      "name": "tlc-xact-loss-floor-before-seal-trustmissingtime",
+      "config": "verification/tla/XactLossFloorBeforeSealTrustMissingTime.cfg",
+      "violation": "SealRequiresKnownTime"
+    },
+    {
+      "name": "tlc-xact-loss-floor-before-seal-skiptie",
+      "config": "verification/tla/XactLossFloorBeforeSealSkipTie.cfg",
+      "violation": "SealRespectsHistoryFloor"
+    },
+    {
+      "name": "tlc-xact-loss-floor-before-seal-sealbeforepreflight",
+      "config": "verification/tla/XactLossFloorBeforeSealSealBeforePreflight.cfg",
+      "violation": "SealRequiresPreflight"
+    }
+  ]
+}

@@ -4888,3 +4888,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Specialize the owner-page and pass cut judgments to one Home stream, with its Exact frame furnishing completeness at the cut and authenticating the implicit whole-keyspace tile. The resulting time witness is the signed time of that frame or an earlier timed frame of that Home. This specialization cannot certify a placed frame, a non-Home owner or a tenancy.
 - maps-to: SHARD-v2 §3 and §9, R79 CR5, R87 C.1 OP1–OP6, `owner-single-log`.
 - mutation-controls: Refuse never-placed, advance beyond the captured Home head, accept a foreign tile, use an unsigned time or omit the pass's Exact opening.
+
+### R87 X.27 loss floor before Keeper End
+
+- status: todo
+- files: `rust/crates/shard/src/multi/loss/xacts.rs`, `rust/crates/shard/src/multi/sharded/loss.rs`, `verification/tla/XactLossFloorBeforeSeal.tla`.
+- obligation: Run the CUT-C and CUT-L preflight after the durable epoch barrier and before Keeper installs End Lost. Include the joined cut and verify the worst-case snap against the raised floor from known version-line time. Missing evidence leaves the head unsealed. The caller must establish the preflight barrier and obtain complete inputs before invoking storage.
+- maps-to: R87 X.27, V11, CUT-C, CUT-L, RC5 and RC6.
+- mutation-controls: ReadBeforeBarrier, TrustMissingTime, SkipTie, SealBeforePreflight, ignore a joined cut, ignore an unsettled Xact of a lost coordinator.
+- shell classifications: MOVED — holder-lost-mid-hold binds the same lower cut and post-snap floor check through the extracted unsettled bound. LOST — none.
