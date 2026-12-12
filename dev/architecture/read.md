@@ -522,6 +522,7 @@ A data.v1 stream can request event pages, which bound both delivered event count
 A range reports progress when it has no selected events, and the final partial commit is excluded from all range marks on that page.
 Hosted and embedded use the same conversion from a delivered cursor to range coverage.
 A feed for one named range uses only the streams responsible for that range over the version window, including historical owners, carried history and any sub-place cells.
+Hash-range splitting uses the clipped owner windows in the cut certificate, with whole authenticated placement leaves available separately for exact point proofs.
 One page of several interests uses their common delivered cursor.
 A page ending within a commit names its last event key and interest id.
 The history reader skips earlier event receipts before materializing their images and leaves the boundary receipt eligible for higher interest ids.

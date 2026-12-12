@@ -1617,21 +1617,22 @@ mod tests {
             scope: ReaderScope::Unrestricted,
         };
         let head = rtdb_fold_persisted::history::DbHead::genesis([1; 16]);
-        let markers = |request: &AdapterChangesRequest, cells| {
+        let markers = |request: &AdapterChangesRequest, cells, frontier| {
             collect_address_markers(
                 [(ShardId(1), &commit, head.index().as_ref()), (ShardId(2), &commit, head.index().as_ref()), (ShardId(2), &commit, head.index().as_ref())],
-                request, None, std::slice::from_ref(&surviving), &mut ReadBudget::new(1024).unwrap(), cells,
+                request, frontier, std::slice::from_ref(&surviving), &mut ReadBudget::new(1024).unwrap(), cells,
             ).unwrap().into_iter().map(|marker| (marker.position, marker.table)).collect::<Vec<_>>()
         };
         let delivered = |key| (EventPosition { at: Version(6), key: [key; 32] }, request.table.clone());
-        assert_eq!(markers(&request, None), vec![delivered(3), delivered(9)]);
-        assert_eq!(markers(&request, Some(rtdb_value::cell::CellRange { start: 9, end: Some(10) })), vec![delivered(3), delivered(9)]);
-        assert!(markers(&request, Some(rtdb_value::cell::CellRange { start: 10, end: None })).is_empty());
+        assert_eq!(markers(&request, None, None), vec![delivered(3), delivered(9)]);
+        assert_eq!(markers(&request, None, Some(delivered(3).0)), vec![delivered(3)]);
+        assert_eq!(markers(&request, Some(rtdb_value::cell::CellRange { start: 9, end: Some(10) }), None), vec![delivered(3), delivered(9)]);
+        assert!(markers(&request, Some(rtdb_value::cell::CellRange { start: 10, end: None }), None).is_empty());
         let public = delivered(9);
         request.scope = ReaderScope::scoped(Default::default());
-        assert_eq!(markers(&request, None), vec![public.clone()]);
+        assert_eq!(markers(&request, None, None), vec![public.clone()]);
         request.scope = ReaderScope::PublicOnly;
-        assert_eq!(markers(&request, None), vec![public]);
+        assert_eq!(markers(&request, None, None), vec![public]);
     }
 
     #[test]

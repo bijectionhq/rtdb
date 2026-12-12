@@ -14,7 +14,7 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "R113 masks the carried predecessor and admits it at its own version for the original delete receipt": "(?s)StoredOperation::Put\\(_\\) \\| StoredOperation::Delete\\s*if erasures\\.hides\\(previous\\) \\|\\| erased_from\\.covers\\(previous\\) => Some\\(PriorImage::Masked\\).*?Some\\(home\\) => readable_carried_predecessor\\(\\s*home, head, table, event\\.iid, EventPosition \\{ at: Version\\(at\\), key: receipt \\}.*?touches\\.push\\(AdapterTouch \\{ at, event_key: receipt,.*?authenticate_carried_predecessor\\(home, head\\.fold\\(\\)\\.meta\\.index\\(\\),.*?definition_at_version\\(table, at\\)"
+        "R113 masks the carried predecessor and admits it at its own version for the original delete receipt": "(?s)StoredOperation::Put\\(_\\) \\| StoredOperation::Delete\\s*if erasures\\.hides\\(previous\\) \\|\\| erased_from\\.covers\\(previous\\) => Some\\(PriorImage::Masked\\).*?Some\\(home\\) => readable_carried_predecessor\\(\\s*home, head, table, event\\.iid, EventPosition \\{ at: Version\\(at\\), key: receipt \\}.*?touches\\.push\\(AdapterTouch \\{ at, event_key: receipt,.*?fn readable_carried_predecessor\\(.*?let Some\\(at\\) = recorded_position\\(previous\\)\\.map\\(Version\\) else \\{ return Ok\\(false\\); \\};.*?authenticate_carried_predecessor\\(home, head\\.fold\\(\\)\\.meta\\.index\\(\\),.*?EventPosition \\{ at, key: writer_change_key\\(table, previous\\.header\\(\\)\\) \\}\\)\\?;.*?home\\.meta\\.definition_at_version\\(table, at\\)"
       }
     }
   ]

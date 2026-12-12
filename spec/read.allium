@@ -610,6 +610,7 @@ entity TypedFeedPage {
     -- Marker admission uses the receipt's existing visibility evidence and never exposes the row's IID.
     -- The boundary receipt stays eligible there because higher interest ids can still need that same event.
     -- For a positioned placed feed, each signed owner page bounds the candidate window inside its final commit.
+    -- Narrowing a hash-ranged feed uses the selected windows clipped from the authenticated tiling.
     -- A placed feed reads each row touch from its original cell owner or, once that owner retires and its history is carried, from the cell's current owner at the touch's original position.
     -- A position inside the page can use a signed address adopted after the page's upper bound.
     -- The merged page uses the earliest incomplete receipt across owners, tables and scopes.

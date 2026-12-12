@@ -268,6 +268,23 @@ fn a_coverage_certificate_proves_the_whole_database_without_a_synthetic_table() 
 }
 
 #[test]
+fn a_placed_cut_returns_clipped_windows_and_authenticated_whole_leaves() {
+    let world = World::new();
+    let selection = Selection {
+        tables: vec![7],
+        windows: vec![CellRange { start: TOP - 1, end: Some(TOP + 1) }],
+    };
+    let verified = verify(
+        &world.certificate(58), database(HOME), 58, &selection, &ReadKind::Pinned, &mut ClientState::default(),
+    ).unwrap();
+    assert_eq!(verified.owner_windows, [
+        PlacementLeaf { start: TOP - 1, end: Some(TOP), shard: 0 },
+        PlacementLeaf { start: TOP, end: Some(TOP + 1), shard: 2 },
+    ]);
+    assert_eq!(verified.owner_leaves, world.tiling);
+}
+
+#[test]
 fn scan_page_proves_its_scoped_owners_and_rejects_a_gap() {
     let world = World::new();
     let requested = Selection { tables: vec![7], windows: vec![CellRange::ALL] };
