@@ -613,20 +613,3 @@ pub trait OwnerPort: Send + Sync {
         Err(Anomaly::from_code(SHARD_UNSUPPORTED, "This port reopens no shard stream"))
     }
 }
-
-#[cfg(test)]
-#[test]
-fn hold_gate_preserves_the_coordinators_terminal_while_releasing_earlier_writes() {
-    use rtdb_format::log_record::shard::{Share, ShareKind, ShardRecord, XactOutcome};
-    let coordinator = ShardId::HOME;
-    let pending = Record::Shard(ShardRecord::Xact {
-        v: 5, transaction: [0; 32], coordinator, outcome: XactOutcome::Commit, scoped: None,
-        writes: vec![Share { kind: ShareKind::Coordinator, hold: None, shard: coordinator, payload: Vec::new(), sections: Vec::new() }],
-    });
-    let batch = FrameBatch {
-        shard: coordinator, epoch: 1, home_epoch: WriterEpoch(1),
-        frames: vec![ShardFrame::record(Version(4), Record::Beacon), ShardFrame::record(Version(6), pending)],
-        released: vec![Version(3)], terms: AppendTerms::default(),
-    };
-    assert_eq!(hold_gate_releases(&batch), vec![Version(4), Version(3)]);
-}

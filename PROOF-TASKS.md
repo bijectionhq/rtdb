@@ -5805,7 +5805,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ### R87 X.37.1 strict share kinds on every Xact
 
 - status: todo
-- files: `rust/crates/format/src/log_record/{shard.rs,wire/shard.rs}`, `rust/crates/shard/src/multi/xacts.rs` (`XactLedger::admit`), `rust/crates/shard/src/owner/writer/cross.rs` (`ShareRoles`, `xact_record`), `rust/crates/shard/src/multi/writer/cross_attempt.rs`, `verification/tla/XactCutoverClassification.tla`, `spec/shard.allium`.
+- files: `rust/crates/format/src/log_record/{shard.rs,wire/shard.rs}`, `rust/crates/shard/src/multi/xacts.rs` (`XactLedger::admit`), `rust/crates/shard/src/share_roles.rs` (`ShareRoles`), `rust/crates/shard/src/owner/writer/cross.rs` (`xact_record`), `rust/crates/shard/src/multi/writer/cross_attempt.rs`, `verification/tla/XactCutoverClassification.tla`, `spec/shard.allium`.
 - obligation: Every encoded and every decoded Xact (Commit, Refuse, Void) has exactly one kind per share, exactly one Coordinator share naming its coordinator, each participant once; a Holder's slots satisfy 0 < held_at < v < v + 1 < terminal_at and equal the take's at admission; a Guard carries no content. Outside the cutover scan an absent kind is format-unsupported (absent), an unknown role format-unsupported (unknown), a broken role LOG_CORRUPTED; the scan alone maps absence to KindAbsent. SlotLedger's `admit` gains the role check; CrossCoordinator's decision writes each share under its grant role.
 - maps-to: R87 X.37.1, ADM m2, X.16, X.17, `share-kind-strict`, `MalformedIsNotLegacy`.
 - mutation-controls: encode kind None, accept an absent kind outside the scan, read an unknown role as Guard, a Guard with a payload, mismatched slots admitted, a metadata-only holder skips its terminal.

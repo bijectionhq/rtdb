@@ -39,6 +39,7 @@ pub use rtdb_writer::errors::SHARD_UNSUPPORTED;
 mod multi;
 mod owner;
 mod placement;
+mod share_roles;
 mod staging;
 #[cfg(test)]
 mod test_support;

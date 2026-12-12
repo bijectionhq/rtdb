@@ -48,7 +48,7 @@ use rtdb_format::log_record::shard::{FreezeAttempt, SLOT_WINDOW_MAX};
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::log_record::{Record, shard::{HolderSlots, Share, ShareKind, ShardId, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::{Record, shard::{Share, ShardId, ShardRecord, XactOutcome}};
 use rtdb_fold_persisted::{catalog::Admission, head::HeadState, history::PlaceOwner, persisted::{ReadKey, ReadSet, prefetch}};
 use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::TimedCut as Cut;
@@ -63,7 +63,7 @@ use rtdb_writer::writer::{FEATURES, resolve_prefetched, resolve_rounds};
 use rtdb_writer::writer::row_deadlines::{CursorFiring, GuardedElsewhere};
 use crate::claims::SHARD_CROSS_SHARD;
 use crate::{Ask, FrameBatch, Granted, ScopedAsk, is_definite, is_stale, moved, stale};
-use crate::multi::erase_turn::EraseWork;
+use crate::share_roles::ShareRoles;
 use crate::owner::reads::{fresh::retired_below, peers::{PeerContext, PeerReads, not_running, peer_context}};
 use super::entry::{Kind, Ready};
 use super::{READMISSIONS, ShardWriter, global_xact, home_only, may_gate, row_cells, stream_record};
@@ -1196,17 +1196,6 @@ impl ShardWriter {
         self.admit_quota(request.admission_bytes()?, max_l0, super::erases(request)).await
     }
 
-    /// Admission of `work` (§3 step 2): a write's by [`Self::admit_cross`], a router change's by the router port's own fences
-    /// ([`Self::admit_router`]): the planned ledgers, the coordinator's authority over the place, and its quota.
-    async fn admit_work(&mut self, work: CrossWork<'_, '_>, erase: Option<EraseWork<'_>>) -> Result<Admission> {
-        match work {
-            CrossWork::Write(ready) | CrossWork::Scoped { ready, .. } => self.admit_cross(&ready.transact).await,
-            CrossWork::Router { kernel, planned, .. } if erase.is_some_and(|erase| erase.hold.is_some()) =>
-                self.admit_router_under_masks(planned, kernel).await,
-            CrossWork::Router { kernel, planned, .. } => self.admit_router(planned, kernel).await,
-        }
-    }
-
     /// One attempt (SHARD-v2 §4 X1 to X8): the grant, the decision at `(v, t)` reading every shard at `v − 1`, the shares,
     /// the wait for every participant's answer, the `Xact`, and this shard's own share folded from it. Once the grant
     /// is made, every way out appends an `Xact`, a `Refuse` where the transaction does not commit (X3).
@@ -1703,32 +1692,6 @@ fn decided_transaction(decided: Result<Decision>, at: Version) -> Result<std::re
     Ok(Ok(tx))
 }
 
-/// Each participant's role in the `Xact` of one framed grant (R87 X.37.1): the coordinator's own share is its `Coordinator`
-/// share, and every other participant is a `Holder` at the slots Home's take reserved for it, which the grant reply carries.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct ShareRoles<'a> {
-    coordinator: ShardId,
-    holders: &'a BTreeMap<ShardId, HolderSlots>,
-}
-
-impl ShareRoles<'_> {
-    /// The kind of `shard`'s share. A participant other than the coordinator without reserved slots has no share an `Xact` can
-    /// carry: Home's reply names every holder's slots.
-    pub(super) fn kind(&self, shard: ShardId) -> Result<ShareKind> {
-        if shard == self.coordinator {
-            return Ok(ShareKind::Coordinator);
-        }
-        self.holders.get(&shard).map(|slots| ShareKind::Holder(*slots)).ok_or_else(|| Anomaly::from_code(
-            rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A holder of a framed grant has its slots from Home's take",
-        ).with_context("shard", shard.0.into()))
-    }
-
-    /// Checks that every participant has a role: without one, no `Xact` of the grant could be written, a `Refuse` included.
-    fn cover(&self, participants: &BTreeSet<ShardId>) -> Result<()> {
-        participants.iter().try_for_each(|&shard| self.kind(shard).map(drop))
-    }
-}
-
 /// The `Xact` of the transaction at `v` (SHARD-v2 §4 X3): its outcome and, for every participant, its share under its role
 /// (R87 X.37.1: an empty payload where it writes nothing, and for every participant of a `Refuse`).
 fn xact_record(
@@ -1746,7 +1709,7 @@ fn xact_record(
     }).collect::<Result<_>>()?;
     // A committed scoped erase's `Xact` carries its scope (SHARD-v2 §5.1 K5); a `Refuse` carries none.
     Ok(Record::Shard(ShardRecord::Xact {
-        v: v.0, transaction, coordinator: roles.coordinator, outcome, writes, scoped: scoped.map(|scoped| scoped.scope.clone()),
+        v: v.0, transaction, coordinator: roles.coordinator(), outcome, writes, scoped: scoped.map(|scoped| scoped.scope.clone()),
     }))
 }
 

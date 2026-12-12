@@ -2,7 +2,7 @@
 
 use super::*;
 use super::super::{Admitted, Planned, replies_of};
-use crate::{AppendTerms, ShardFrame, XactAsk, multi::{erase_turn::EraseCross, xacts::XactEnd}};
+use crate::{AppendTerms, ShardFrame, XactAsk, multi::{erase_turn::{EraseCross, EraseWork}, xacts::XactEnd}};
 use rtdb_tx::time_window::WindowFit;
 
 /// The immutable footprint of a planned attempt. A write or fold obligation
@@ -79,6 +79,17 @@ fn require_point_owner(
 }
 
 impl ShardWriter {
+    /// Admission of `work` (§3 step 2): a write's by [`Self::admit_cross`], a router change's by the router port's own fences
+    /// ([`Self::admit_router`]): the planned ledgers, the coordinator's authority over the place, and its quota.
+    async fn admit_work(&mut self, work: CrossWork<'_, '_>, erase: Option<EraseWork<'_>>) -> Result<Admission> {
+        match work {
+            CrossWork::Write(ready) | CrossWork::Scoped { ready, .. } => self.admit_cross(&ready.transact).await,
+            CrossWork::Router { kernel, planned, .. } if erase.is_some_and(|erase| erase.hold.is_some()) =>
+                self.admit_router_under_masks(planned, kernel).await,
+            CrossWork::Router { kernel, planned, .. } => self.admit_router(planned, kernel).await,
+        }
+    }
+
     pub(in crate) fn xact_parties(&self, holders: BTreeSet<ShardId>, guards: BTreeSet<ShardId>) -> XactParties {
         XactParties::new(self.shard, holders, guards)
     }
@@ -180,7 +191,7 @@ impl ShardWriter {
         // R87 X.37.1: every share of the transaction's `Xact` carries its role, a holder's at the slots Home's take reserved for
         // it. A reply that misses a holder's slots leaves no `Xact` this coordinator can write, not even a `Refuse`: the
         // transaction ends at the coordinator's fence (X7).
-        let roles = super::ShareRoles { coordinator: self.shard, holders: &granted.holders };
+        let roles = ShareRoles::new(self.shard, &granted.holders);
         roles.cover(participants)?;
         // Every exit from here appends a `Refuse` where it does not commit (X3): a participant stays held until its copy
         // lands.
@@ -469,7 +480,7 @@ impl ShardWriter {
         let xact_at = grant.terminal.unwrap_or(Version(v.0 + 1));
         let released = granted.grants[..granted.grants.len() - 1].iter()
             .flat_map(|ahead| std::iter::once(ahead.version).chain(ahead.terminal)).collect();
-        let roles = super::ShareRoles { coordinator: self.shard, holders: &granted.holders };
+        let roles = ShareRoles::new(self.shard, &granted.holders);
         let refuse = match xact_record(v, transaction, XactOutcome::Refuse, &[], participants, &roles, None) {
             Ok(refuse) => refuse,
             Err(error) => {

@@ -24,7 +24,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/writer/cross.rs"
+        "rust/crates/shard/src/share_roles.rs"
       ],
       "require": {
         "R87 X.37.1 the coordinator writes each participant's share under its role, a holder's at the slots the grant reply carries": "fn kind\\(&self, shard: ShardId\\) -> Result<ShareKind> \\{\\s*if shard == self\\.coordinator \\{\\s*return Ok\\(ShareKind::Coordinator\\);\\s*\\}\\s*self\\.holders\\.get\\(&shard\\)\\.map\\(\\|slots\\| ShareKind::Holder\\(\\*slots\\)\\)\\.ok_or_else\\("
