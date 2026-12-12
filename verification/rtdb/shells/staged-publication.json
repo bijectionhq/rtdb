@@ -82,7 +82,7 @@
         "rust/crates/writer/src/multi/writer/ports.rs"
       ],
       "require": {
-        "publication commands use the ordered after-cut actor queue": "(?s)self\\.call_after_cut\\(\\|reply\\| AfterCutControl::StagePart \\{\\s*admission, id: id\\.clone\\(\\), key: key\\.clone\\(\\), expected, part: part\\.clone\\(\\), reply,\\s*\\}\\)\\.await.*?self\\.call_after_cut\\(\\|reply\\| AfterCutControl::PublishParts \\{\\s*admission, id: id\\.clone\\(\\), manifest, tail: tail\\.clone\\(\\), within, visibility: visibility\\.clone\\(\\), seal,\\s*turn: turn\\.clone\\(\\), edep_stamp, reply,\\s*\\}\\)\\.await.*?self\\.call_after_cut\\(\\|reply\\| AfterCutControl::AbandonParts \\{ admission, id, manifest, reply \\}\\)\\.await"
+        "publication commands use the ordered after-cut actor queue": "(?s)self\\.call_after_cut\\(\\|reply\\| AfterCutControl::StagePart \\{\\s*admission, id: id\\.clone\\(\\), key: key\\.clone\\(\\), expected, part: part\\.clone\\(\\), reply,\\s*\\}\\)\\.await.*?self\\.call_after_cut\\(\\|reply\\| AfterCutControl::PublishParts \\{\\s*admission, id: id\\.clone\\(\\), manifest, tail: tail\\.clone\\(\\), within, visibility: visibility\\.clone\\(\\), seal,\\s*turn: turn\\.clone\\(\\), edep_stamp, adoption: probes\\.evidence\\(\\), reply,\\s*\\}\\)\\.await.*?self\\.call_after_cut\\(\\|reply\\| AfterCutControl::AbandonParts \\{ admission, id, manifest, reply \\}\\)\\.await"
       }
     },
     {
@@ -231,7 +231,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "hosted Publish forwards the admitted terminal part unchanged to the writer": "self\\.writes\\.publish_publication_with_edep\\(admission, id, manifest, terminal\\.cloned\\(\\), within, visibility, seal, turn, edep_stamp\\)"
+        "hosted Publish forwards the admitted terminal part unchanged to the writer": "self\\.writes\\.publish_publication_with_edep\\(admission, id, manifest, terminal\\.cloned\\(\\), within, visibility, seal, turn, edep_stamp, descendant_reader\\)"
       }
     },
     {
@@ -239,7 +239,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "hosted Publish forwards the admitted terminal part unchanged through the serving attachment": "self\\.handle\\.publish_publication\\(admission, id, manifest, terminal, within, visibility, seal, turn, edep_stamp\\)"
+        "hosted Publish forwards the admitted terminal part unchanged through the serving attachment": "self\\.handle\\.publish_publication\\(admission, id, manifest, terminal, within, visibility, seal, turn, edep_stamp, descendant_reader\\)"
       }
     },
     {

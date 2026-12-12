@@ -9300,6 +9300,7 @@
    "BinaryOp::ShiftLeft",
    "BinaryOp::ShiftRight",
    "BinaryOp::Subtract",
+   "BindingIntent::Adopt",
    "BindingIntent::Existing",
    "BindingIntent::Propose",
    "Birth::DeclaredLoss",
