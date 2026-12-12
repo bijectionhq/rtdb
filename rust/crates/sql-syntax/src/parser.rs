@@ -2406,6 +2406,9 @@ impl<'b> Parser<'b> {
                 {
                     return Err(self.detail_error(self.current().span, "USING requires CHAR_LENGTH or CHARACTER_LENGTH"));
                 }
+                if distinct.is_some() || !matches!(args.as_slice(), [CallArg::Expr(_)]) {
+                    return Err(self.detail_error(self.current().span, "USING requires one character-length operand"));
+                }
                 units = self.parse_optional_using_units()?;
             }
         }
@@ -2431,6 +2434,9 @@ impl<'b> Parser<'b> {
             None
         };
 
+        if units.is_some() && (self.is_kw("IGNORE") || self.is_kw("RESPECT")) {
+            return Err(self.detail_error(self.current().span, "USING does not allow null treatment"));
+        }
         let null_treatment = if self.eat_kw("IGNORE") {
             self.expect_kw("NULLS")?;
             Some(NullTreatment::Ignore)

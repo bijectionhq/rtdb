@@ -651,17 +651,13 @@ impl ExpressionBinder<'_, '_> {
                 Expr::subscript(target, index, SubscriptBase::One)?
             }
             ast::ExprKind::Position { needle, haystack, units } => {
+                let needle = self.expr_bound(needle, input, replacements)?;
+                let haystack = self.expr_bound(haystack, input, replacements)?;
                 let func = match units {
                     Some(u) => position_unit_function(u)?,
                     None => B::Position,
                 };
-                call(
-                    func,
-                    vec![
-                        self.expr_bound(needle, input, replacements)?,
-                        self.expr_bound(haystack, input, replacements)?,
-                    ],
-                )?
+                call(func, vec![needle, haystack])?
             }
             ast::ExprKind::Substring { expr, from, length, .. } => {
                 let Some(start) = from else {

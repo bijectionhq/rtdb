@@ -100,8 +100,7 @@ fn eval_length(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     }
     match a {
         Value::Utf8(s) => Ok(Value::I32(s.chars().count() as i32)),
-        Value::Binary(b) | Value::FixedSizeBinary(b) => Ok(Value::I32(b.len() as i32)),
-        _ => Err(str_err("LENGTH requires text or binary input")),
+        _ => Err(str_err("LENGTH requires text input")),
     }
 }
 
@@ -503,20 +502,12 @@ pub fn defs() -> Vec<FunctionDef> {
         FunctionDef {
             id: ScalarId::Length,
             names: Nameable::with_aliases("length", &["char_length", "character_length"]),
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text]),
-                    result: i32_nullable(),
-                    kernel: Kernel::Elementwise(eval_length),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Binary]),
-                    result: i32_nullable(),
-                    kernel: Kernel::Elementwise(eval_length),
-                    volatility: Volatility::Immutable,
-                },
-            ]),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Text]),
+                result: i32_nullable(),
+                kernel: Kernel::Elementwise(eval_length),
+                volatility: Volatility::Immutable,
+            }]),
         },
         FunctionDef {
             id: ScalarId::OctetLength,
