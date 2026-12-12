@@ -93,7 +93,9 @@ For single-place id order in either direction it uses the same storage-key curso
 The seek includes the boundary key only when the cursor can continue within that row's valid slices.
 The retired single-place logical id cursor returns `InvalidPredicate`.
 Across places an id order that differs from storage order requires a complete bounded window; a larger sweep can use `PrimaryRows`.
-An order without a compatible plan, or a sparse ordinary page whose continuation cannot be decided within the window, receives the typed refusal.
+An order without a compatible plan receives a typed refusal.
+When the bounded primary window cannot establish the next match, either row spelling can resume from the last admitted result.
+An unresolved empty prefix receives a typed refusal and a page with unresolved continuation has no answer witness.
 A unit cursor uses `UnitRows`.
 The row page records the erasure subjects of its admitted inputs for answer custody.
 Capturing the witness uses these dependencies without opening the whole primary range again.

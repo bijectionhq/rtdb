@@ -13,7 +13,7 @@
         "rust/crates/typed/src/read/primary.rs"
       ],
       "require": {
-        "primary Rows seek a bounded window after the storage key": "(?s)if let Some\\(\\(key, valid_start\\)\\) = after \\{.*?else \\{ seek::row_point\\(key\\)\\.1 \\}.*?let physical_after = after\\.filter\\(\\|_\\| id_order\\.is_none\\(\\)\\)\\.and_then\\(\\|after\\| primary_cursor\\(after, temporal\\)\\);.*?let takes = ranges\\(&query\\.predicate, destinations, physical_after, reverse\\);.*?let window = source\\.primary_rows\\(defined, &takes, rows, budget\\)\\.await\\?;.*?if page\\.len\\(\\) == limit \\{ return Ok\\(\\(Answer::Rows \\{ rows: page, resume: last \\}, expiry\\)\\); \\}"
+        "primary Rows seek a bounded window after the storage key": "(?s)if let Some\\(\\(key, valid_start\\)\\) = after \\{.*?else \\{ seek::row_point\\(key\\)\\.1 \\}.*?let physical_after = after\\.filter\\(\\|_\\| id_order\\.is_none\\(\\)\\)\\.and_then\\(\\|after\\| primary_cursor\\(after, temporal\\)\\);.*?let takes = ranges\\(&query\\.predicate, destinations, physical_after, reverse\\);.*?let window = source\\.primary_rows\\(defined, &takes, rows, budget\\)\\.await\\?;.*?match version \\{\\s*Some\\(version\\) => erasure\\.add_version\\(&table, version, &row, budget\\)\\?,\\s*None => erasure\\.add_units\\(&row, budget\\)\\?,\\s*\\}\\s*if !query\\.predicate\\.matches\\(&row\\) \\{ continue; \\}\\s*if page\\.len\\(\\) == limit \\{\\s*return Ok\\(\\(Answer::Rows \\{ rows: page, resume: last \\}, expiry, Some\\(erasure\\)\\)\\);\\s*\\}.*?if more_keys \\{\\s*let resume = last\\.ok_or_else\\([^;]+\\)\\?;\\s*return Ok\\(\\(Answer::Rows \\{ rows: page, resume: Some\\(resume\\) \\}, expiry, None\\)\\);\\s*\\}\\s*Ok\\(\\(Answer::Rows \\{ rows: page, resume: None \\}, expiry, Some\\(erasure\\)\\)\\)"
       }
     },
     {
@@ -45,7 +45,7 @@
         "rust/crates/typed/src/recorded_answer.rs"
       ],
       "require": {
-        "recorded Rows carry their bounded erasure evidence without a second data seek": "(?s)let erasure = if matches!\\(query\\.shape, Shape::Rows \\{ \\.\\. \\}\\) \\{\\s*answer\\.row_erasure\\.clone\\(\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?.*?let mut erasure = self\\.erasure\\.clone\\(\\);.*?if access != RowAccess::Hidden && !matches!\\(self\\.query\\.shape, Shape::Rows \\{ \\.\\. \\}\\) \\{.*?source\\.rows"
+        "recorded Rows carry their bounded erasure evidence without a second data seek": "(?s)let erasure = if matches!\\(query\\.shape, Shape::Rows \\{ \\.\\. \\}\\) \\{\\s*let Some\\(erasure\\) = answer\\.row_erasure\\.clone\\(\\) else \\{ return Ok\\(None\\); \\};\\s*erasure\\s*\\} else \\{\\s*AnswerErasure::default\\(\\)\\s*\\};\\s*Ok\\(Some\\(Self \\{ witness, query, digest, spans_places, erasure, aggregate_page, signed_vector, live_summary \\}\\)\\).*?let mut erasure = self\\.erasure\\.clone\\(\\);.*?if access != RowAccess::Hidden && !matches!\\(self\\.query\\.shape, Shape::Rows \\{ \\.\\. \\}\\) \\{.*?source\\.rows"
       }
     },
     {

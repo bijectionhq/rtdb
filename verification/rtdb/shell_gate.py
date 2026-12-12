@@ -680,8 +680,11 @@ class ShellTests(unittest.TestCase):
              '}, ready.kept_totals, ready.purged_generations, ready.edep_stamp,\n                grant.publishers.into_iter().map(|publisher| publisher.0).collect()).await?;',
              '}, ready.kept_totals, ready.purged_generations, None,\n                grant.publishers.into_iter().map(|publisher| publisher.0).collect()).await?;'),
             ('R103 owner archive evidence includes the admission mask as well as the versioned register',
-             'let edep = head.state().meta.index().edep_at(Version(certificate.version))\n                    .max(head.state().snapshot().lineage_erasures().admitted_edep());',
+             'let edep = head.state().meta.index().edep_at(Version(certificate.version))\n                .max(head.state().snapshot().lineage_erasures().admitted_edep());',
              'let edep = head.state().meta.index().edep_at(Version(certificate.version));'),
+            ('R103 owner archive evidence includes the admission mask as well as the versioned register',
+             'let edep = head.state().meta.index().edep_at(Version(certificate.version))\n                .max(head.state().snapshot().lineage_erasures().admitted_edep());',
+             'let edep = head.state().snapshot().lineage_erasures().admitted_edep();'),
         ):
             self.check_rejected_replacements('edep-mask-hit', law, original, (mutant,))
 
@@ -22388,8 +22391,8 @@ class ShellTests(unittest.TestCase):
                 (scope + dispatch, dispatch.replace("None", "body.writer_epoch")))
         self.check_rejected_replacements(
             "suspension", "data directory reads go directly to their evidence route",
-            "Admitted::of(&request)?;\n        Ok(Response::new(verbs::capabilities()))",
-            ("Admitted::of(&request)?;\n        self.heads(&Admitted::of(&request)?, None)?;\n        Ok(Response::new(verbs::capabilities()))",))
+            "Admitted::of(&request)?;\n        Ok(Response::new(advertised_capabilities(self.supports_owner_feeds())))",
+            ("Admitted::of(&request)?;\n        self.heads(&Admitted::of(&request)?, None)?;\n        Ok(Response::new(advertised_capabilities(self.supports_owner_feeds())))",))
         manifest = RULES / "suspension.json"
         forbid_check = next(
             check for check in json.loads(manifest.read_text())["checks"]
@@ -24870,6 +24873,12 @@ class ShellTests(unittest.TestCase):
             ("primary Rows seek a bounded window after the storage key",
              "ranges(&query.predicate, destinations, physical_after, reverse)",
              "ranges(&query.predicate, destinations, None, reverse)"),
+            ("primary Rows seek a bounded window after the storage key",
+             "Some(version) => erasure.add_version(&table, version, &row, budget)?,",
+             "Some(_) => erasure.add_units(&row, budget)?,"),
+            ("primary Rows seek a bounded window after the storage key",
+             "return Ok((Answer::Rows { rows: page, resume: Some(resume) }, expiry, None));",
+             "return Ok((Answer::Rows { rows: page, resume: Some(resume) }, expiry, Some(erasure)));"),
             ("hosted primary Rows share one allowance across ranges and stop after one lookahead",
              "let mut allowance = RowWindowAllowance::new(limit);\n            for range in ranges {\n                let Some(remaining) = NonZeroUsize::new(wanted - window.keys_examined)",
              "let mut allowance = RowWindowAllowance::new(limit);\n            for range in ranges {\n                let Some(remaining) = NonZeroUsize::new(wanted)"),
@@ -24881,6 +24890,9 @@ class ShellTests(unittest.TestCase):
              "!is_section_query(query) && !is_row_page(query)", "!is_section_query(query)"),
             ("recorded Rows carry their bounded erasure evidence without a second data seek",
              "if access != RowAccess::Hidden && !matches!(self.query.shape, Shape::Rows { .. }) {", "if access != RowAccess::Hidden {"),
+            ("recorded Rows carry their bounded erasure evidence without a second data seek",
+             "let Some(erasure) = answer.row_erasure.clone() else { return Ok(None); };",
+             "let erasure = answer.row_erasure.clone().unwrap_or_default();"),
         ):
             self.check_rejected_replacements("primary-row-page", law, original, (replacement,))
 
