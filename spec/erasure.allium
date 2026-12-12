@@ -570,6 +570,10 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A witness invalidation reports the registers and family mask of the owners it judged under the same held cut.
 
 -- R100 binds each scoped entry's digest pages to the historical owners of its anchor cells at the grant predecessor.
+-- The issuer advances a separate monotone mark for each historical publisher when it publishes that partition's pages.
+-- The issuer advances the common prefix and those publisher marks in one masking register write.
+-- A scoped erase's publication reads back every publisher mark before it returns.
+-- A point lookup under the captured common prefix opens one of the entry's named publisher partitions whose mark covers the closure.
 -- Every publisher was a copy participant.
 -- Each publisher's partition has the complete digest set, and the common masking mark waits for the publication of all copies.
 -- Moving the anchor, merging a shard, or succeeding a lost owner does not rename its already-published partition.

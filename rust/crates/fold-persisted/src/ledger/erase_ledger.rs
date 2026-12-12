@@ -22,7 +22,7 @@ use rtdb_store::register::Db;
 pub use super::masking_mark::MaskingMark;
 pub use super::bulk::{BulkClosure, DigestSet};
 use super::bulk::DigestPages;
-use super::masking_mark::MaskingMarkRegisters;
+use super::masking_mark::{MaskingMarkRegisters, MaskingRecord};
 use super::retirement;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::keyrings::{L_KEY, LeaseClock};
@@ -287,7 +287,17 @@ impl MaskingMarks {
         Ok((positions, prepared))
     }
 
-    /// Raises `db`'s mark to `to`: only [`EraseLedger`], the database's single ledger writer, raises it.
+    async fn record(&self, db: Uuid) -> Result<MaskingRecord> {
+        Ok(MaskingMarkRegisters::new(self.registers.objects()).record(&self.domain, Db(db)).await?
+            .map(|record| record.value).unwrap_or_default())
+    }
+
+    async fn advance_partitions(&self, db: Uuid, position: u64, publishers: &BTreeSet<u32>) -> Result<()> {
+        MaskingMarkRegisters::new(self.registers.objects())
+            .advance_partitions(&self.domain, Db(db), MaskingMark { erase: Some(position) }, publishers).await
+    }
+
+    #[cfg(test)]
     async fn advance(&self, db: Uuid, to: MaskingMark) -> Result<()> {
         MaskingMarkRegisters::new(self.registers.objects()).advance_masking_mark(&self.domain, Db(db), to).await
     }
@@ -496,7 +506,7 @@ pub async fn entry(store: &UnitStore, domain: &str, issuer: Uuid, position: u64)
 
 async fn publish_entry_keys(
     units: &rtdb_unit_store::unit_store::UnitStore, domain: &str, issuer: Uuid, position: u64,
-) -> Result<()> {
+) -> Result<BTreeSet<u32>> {
     let written = entry(units, domain, issuer, position).await?;
     let mut keys = vec![entry_key(domain, issuer, position)?];
     for (table, (_, pages)) in written.tables.into_iter().enumerate() {
@@ -511,11 +521,12 @@ async fn publish_entry_keys(
             keys.extend(objects.keys(units, excluded).await?);
         }
     }
+    let publishers = written.scoped_partitions.keys().copied().collect();
     for (publisher, set) in written.scoped_partitions {
         keys.extend(DigestPages::new(domain, issuer, position).for_publisher(publisher).keys(units, set).await?);
     }
     units.publish_stored_names(keys).await?;
-    Ok(())
+    Ok(publishers)
 }
 
 /// The position of `member`'s entry that resolves the family erase `issuer` issued at `position`, where `member`'s
@@ -812,10 +823,21 @@ impl EraseLedger {
         if !entry.anchors.contains(&anchor) {
             return Ok(false);
         }
-        let set = entry.scoped_partitions.get(&publisher).copied()
-            .ok_or_else(|| corrupt("The scoped erase has no entry in its named publisher partition"))?;
+        if !entry.scoped_partitions.contains_key(&publisher) {
+            return Err(corrupt("The scoped erase has no entry in its named publisher partition"));
+        }
+        let current = match &self.marks {
+            Some(marks) => Some(marks.record(self.database).await?),
+            None => None,
+        };
+        let publishers = std::iter::once(publisher).chain(entry.scoped_partitions.keys().copied().filter(|&other| other != publisher));
+        let Some(published) = publishers.into_iter().find(|&publisher| {
+            current.as_ref().is_none_or(|record| record.covers_publisher(publisher, position))
+        }) else {
+            return Err(corrupt("No publisher mark covers the anchor closure in the captured prefix"));
+        };
         DigestPages::new(&self.domain, self.database, position)
-            .for_publisher(publisher).contains(&self.store, set, &anchor.digest().0).await
+            .for_publisher(published).contains(&self.store, entry.scoped_partitions[&published], &anchor.digest().0).await
     }
 
     /// Stages a bulk closure. Only publishing its keys and raising the masking mark makes it visible.
@@ -871,12 +893,13 @@ impl EraseLedger {
     /// Publishes the keys of the entry at `position`, then raises the database's masking mark to it and reads the mark
     /// back: the position the mark now names, at or past `position`. Without masking marks, `position`.
     pub async fn publish_and_mark(&self, position: u64) -> Result<u64> {
-        publish_entry_keys(&self.units, &self.domain, self.database, position).await?;
+        let publishers = publish_entry_keys(&self.units, &self.domain, self.database, position).await?;
         if let Some(marks) = &self.marks {
-            marks.advance(self.database, MaskingMark { erase: Some(position) }).await?;
-            return marks.read(self.database).await?.erase.filter(|&at| at >= position).ok_or_else(|| {
-                Anomaly::from_code(crate::errors::ERASE_LEDGER, "The masking mark omitted the published erase")
-            });
+            marks.advance_partitions(self.database, position, &publishers).await?;
+            let recorded = marks.record(self.database).await?;
+            return recorded.erase.filter(|&at| at >= position
+                && publishers.iter().all(|&publisher| recorded.covers_publisher(publisher, position)))
+                .ok_or_else(|| corrupt("The masking mark omitted the published erase or one of its anchor publishers"));
         }
         Ok(position)
     }
@@ -1438,8 +1461,9 @@ mod tests {
 
         let (raw, units) = sealed_store().await;
         let issuer = Uuid::from_u128(65);
-        let (_, sealing) = sealing_handle(&units, issuer).await;
-        let ledger = EraseLedger::new(Arc::clone(&units), units.as_ref().clone(), "test".into(), issuer, None);
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let ledger = EraseLedger::new(Arc::clone(&units), units.as_ref().clone(), "test".into(), issuer, Some(marks.clone()));
         let key = UnitAnchorKey::from_parts(12, UnitDigest([3; 32]));
         let place = |shard, epoch| ShardRecord::Place {
             places: vec![PlaceRange::of_cells(10, 30)], shard, epoch, seat: None,
@@ -1455,7 +1479,11 @@ mod tests {
         }, BTreeSet::new(), Default::default(), None, BTreeSet::from([1, 2])).await.unwrap();
         let captured = |through| LedgerMark(vec![(*issuer.as_bytes(), Some(through))]);
         assert!(!ledger.scoped_unit_closed(&captured(8), &trail, key, &row).await.unwrap());
+        keys.publish().await.unwrap();
         ledger.publish_and_mark(9).await.unwrap();
+        let mark = marks.record(issuer).await.unwrap();
+        assert!(mark.covers_publisher(1, 9) && mark.covers_publisher(2, 9));
+        assert!(!mark.covers_publisher(0, 9));
 
         let standing = entry(units.as_ref(), "test", issuer, 9).await.unwrap();
         let pages = DigestPages::new("test", issuer, 9);

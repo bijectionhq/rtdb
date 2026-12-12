@@ -4760,3 +4760,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve the original selected carrier's conflict index and exact reference from judgement through the coordinated refusal and its reply, leaving staged parts held.
 - maps-to: SHARD-v2 §4 X3, Part B UB8, `binding-cross-owner`.
 - mutation-controls: replace the index or echoed reference, erase the typed refusal at the coordinator, or run staged retirement before returning the refusal.
+
+### R100 publisher marking
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/ledger/{erase_ledger,masking_mark}.rs`
+- obligation: A scoped acknowledgement follows publication and readback of every historical publisher mark. A reader uses a captured common prefix and a marked copy containing the complete unit set. A retired owner keeps its historical mark, while a non-scoped entry cannot advance a publisher.
+- maps-to: R100 K8 and LF1, SHARD-v2 §5.1 K7–K9, `ledger-partition-follows-place`, `lazy-mask-per-unit`.
+- mutation-controls: advance a different publisher, omit an acknowledgement mark, or ignore marks during point admission.

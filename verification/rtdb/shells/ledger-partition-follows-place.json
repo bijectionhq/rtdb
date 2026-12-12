@@ -15,6 +15,22 @@
       "require": {
         "K8 the mark publication opens every historical publisher partition": "for\\s+\\(publisher,\\s+set\\)\\s+in\\s+written\\.scoped_partitions\\s+\\{"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/ledger/masking_mark.rs"
+      ],
+      "require": {
+        "K8 a publisher advances only its own historical partition mark": "for &publisher in publishers \\{\\s*let through = marks\\.through\\.entry\\(publisher\\)\\.or_insert\\(position\\);\\s*\\*through = \\(\\*through\\)\\.max\\(position\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+      ],
+      "require": {
+        "K8 acknowledgement reads back every publisher mark": "publishers\\.iter\\(\\)\\.all\\(\\|&publisher\\| recorded\\.covers_publisher\\(publisher, position\\)\\)"
+      }
     }
   ]
 }
