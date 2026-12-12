@@ -46,8 +46,7 @@ The [fold area notes](areas/fold/README.md) describe the ordering and encoding c
 | Design name | Maintained check |
 | --- | --- |
 | `link_decide` | `link_decision_code` relates the cursor decisions to their Lean counterparts. |
-| `link_step` | The fold differential compares the cursor decision and the installed result of replaying native deliveries with the Lean oracle. |
-| `link_admit` | `link_published_in_evidence` links the publication-evidence predicate. The fold differential compares install refusal classes. |
+| `link_admit` | `link_published_in_evidence` links the publication-evidence predicate. |
 | `link_rank` | `Recovery.Select.rank_sound_greatest` and the native rank tests check ordering on each side. The cross-language ordering equivalence remains open. |
 | `link_bases` | `link_eligible_position` links membership. `Recovery.Select.bases_sorted` and the native bases tests check ordering on each side. The equivalence for the whole ordered list remains open. |
 | `link_readiness` | `link_readiness_code` relates the readiness verdicts. |
@@ -56,7 +55,8 @@ The [fold area notes](areas/fold/README.md) describe the ordering and encoding c
 | `link_intake_admit` | `link_advances_coordinate_order` relates admission against a prior source coordinate. |
 | `link_resume_point` | `link_next_ordinal` relates the successor ordinal, including the native bound. |
 | `link_changes` | `link_changes` under `retained_change_history` relates change-range admission. |
-| `link_sigma_cat` | The fold differential compares the native pre-hash encoding to `Recovery.Oracle.sigmaBytes`. |
+
+The former `link_step` and `link_sigma_cat` fold differential and install-refusal fixture are archived at [RTDB revision b4033d9565](https://github.com/bijectionhq/rtdb/blob/b4033d9565fb016431455682a23aba12fb63d3f5/verification/rtdb/RTDB/Recovery/Oracle.lean).
 
 ## Registered theorem names
 

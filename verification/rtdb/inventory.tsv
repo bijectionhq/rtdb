@@ -2410,6 +2410,7 @@ verification/tla/XactTakeTerminalBounds.cfg	-	tla	keep	r-shard-xact	Take prepare
 verification/tla/XactTakeTerminalBounds.tla	-	tla	keep	r-shard-xact	Take prepares only if the final terminal slot fits the lease and the issued range	design	active
 verification/tla/XactTakeTerminalBoundsCoordinatorIssued.cfg	-	tla	keep	r-shard-xact	Take prepares only if the final terminal slot fits the lease and the issued range — CoordinatorIssued (TerminalFitsIssued)	design	active
 verification/tla/XactTakeTerminalBoundsCoordinatorLease.cfg	-	tla	keep	r-shard-xact	Take prepares only if the final terminal slot fits the lease and the issued range — CoordinatorLease (TerminalFitsLease)	design	active
+verification/rtdb/RTDB/Recovery/Oracle.lean	-	lean	retire	r-w10-system	Foreign-source fold fixture generator at b4033d9565fb016431455682a23aba12fb63d3f5	design	retired
 verification/rtdb/RTDB/Log/Controls.lean	-	lean	retire	r-w1-log-link	Classic durable replica acknowledgements and read-back controls at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
 verification/rtdb/RTDB/Log/Kafka.lean	-	lean	retire	r-w1-log-link	Classic journal projection, acknowledgement, term and replay instantiations at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
 verification/rtdb/RTDB/System/Assumptions/Kafka.lean	-	lean	retire	r-w10-system	Classic deployment and erasure assumption instantiations at 96296767365ab708ee9aabcc1997f8b472591853	design	retired

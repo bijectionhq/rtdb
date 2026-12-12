@@ -20,7 +20,7 @@ INSTALL = "RTDB.Reclaim.Concurrency"
 MODULE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
 TOKEN = re.compile(r"«[^»]+»|[\w][\w']*|\.|\S")
 STEP_MODULES = {
-    "RTDB.Erase.Exec", "RTDB.Reclaim.Exec", "RTDB.Recovery.Oracle",
+    "RTDB.Erase.Exec", "RTDB.Reclaim.Exec",
     "RTDB.Recovery.Trace", "RTDB.Repr.Exec", "RTDB.Trace.Temporal",
 }
 

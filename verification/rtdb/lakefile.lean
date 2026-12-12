@@ -44,7 +44,6 @@ lean_lib RTDB.Recovery where
     .one `RTDB.Recovery.Framing,
     .one `RTDB.Recovery.Image,
     .one `RTDB.Recovery.Install,
-    .one `RTDB.Recovery.Oracle,
     .one `RTDB.Recovery.Readiness,
     .one `RTDB.Recovery.Select,
     .one `RTDB.Recovery.Successor,
