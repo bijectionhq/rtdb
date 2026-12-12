@@ -14,7 +14,7 @@ use rtdb_typed::reservation::ChargingLimits;
 use rtdb_unit_store::cache::BufferPool;
 use {rtdb_keys::{KeyService, StorageDomain, database_keys::DatabaseKeys}, rtdb_unit_store::crypt::lineage_secrets};
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use crate::multi::WriterCore;
