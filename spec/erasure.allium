@@ -389,6 +389,8 @@ rule ErasedUnitsStayClosed {
     -- The exclusive row keyset remains a valid boundary if its row closes, and an incarnation issued later lies above the bound.
     -- Bound puts keep supplied wrapping-generation attachments subject to the same generation floor.
     -- The ordered read of a binding is internal to the selected arm and uses the binding write grant.
+    -- On placed writes a positive binding verdict supplies the unit's ordered liveness to the candidate.
+    -- Family, placement and same-arm closure checks still precede its use.
     -- A closed binding refusal exposes its mutation ordinal without returning the incumbent.
     -- R97 interprets the first eight bytes of a unit's id in big-endian R57 cell order, with HOME_UNIT_PREFIX denoting Home only for unit anchors (HP-1).
     -- The minter uses PlaceReply.unit_prefix for row-backed units and Capabilities.home_unit_prefix for standalone units (HP-4).

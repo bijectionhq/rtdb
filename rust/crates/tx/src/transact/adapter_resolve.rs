@@ -1660,6 +1660,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     let (outcome, Decided { metadata, effects }) = match batch.outcome() {
         BatchOutcome::Writes { branch, writes, bindings, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
+            then.use_binding_verdicts(bindings);
             let closed = closed_units(submit, *branch)?;
             then.execute_adapter(&lower(writes, &closed, position, cut.system_time, &placed)?, &request.key, scoped_attempt)
                 .map_err(|error| {

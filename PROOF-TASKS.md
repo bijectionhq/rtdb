@@ -4179,3 +4179,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.4-X X.11 and PO-1, `cutover-checked-snapshot`.
 - mutation-controls: mark a never-prepared placement, treat an unchecked snapshot as checked, or change the embedded Mark bytes.
 - shell classifications: MOVED — `first-split-cell-coverage` and `mark-time-floor` retain the same Mark-state encode/decode checks within the new snapshot envelope. LOST — none.
+
+## Binding Part B candidate liveness
+
+- status: todo
+- files: `rust/crates/tx/src/transact/{adapter_resolve,candidate}.rs`.
+- obligation: The placed candidate uses a selected binding verdict in place of the Home marker read and still checks family, placement and same-arm closure.
+  Tagged units outside that set and units in a never-placed candidate still consult the Home marker.
+- maps-to: NOTE-rev3 B.1 and B.8, UB2″, UB12, and `spec/erasure.allium`.
+- mutation-controls: omit passing the selected verdicts, infer liveness for every unit, or reuse the verdict to skip the marker in a never-placed database.

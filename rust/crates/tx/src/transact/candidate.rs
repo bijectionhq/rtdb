@@ -46,6 +46,8 @@ pub(super) struct Candidate<'a> {
     /// The units this arm closes in a database that scopes its erases (SHARD-v2 §5.1 K1): the scoped `Xact` carries their
     /// closure to every participant, so no marker row is written, and every later put of this arm carrying one is refused.
     closing: BTreeSet<[u8; 32]>,
+    /// Binding units whose selected verdict established vacancy or liveness at this predecessor.
+    judged_bindings: BTreeSet<[u8; 32]>,
 }
 
 /// The longest anchor path an attach reads (SHARD-v2 §5.1 K2): a deeper one is refused as no decision of this engine made it.
@@ -133,6 +135,9 @@ impl rtdb_typed::erase::ErasedUnits for Candidate<'_> {
         if self.closing.contains(&digest) {
             return Ok(true);
         }
+        if self.judged_bindings.contains(&digest) {
+            return Ok(false);
+        }
         Ok(self.history(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some()))
     }
 }
@@ -146,8 +151,14 @@ impl<'a> Candidate<'a> {
             touched: BTreeSet::new(), declared: BTreeSet::new(), scope,
             affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), counts: BTreeMap::new(),
             census_indexes: BTreeMap::new(), placements: BTreeMap::new(), registered: BTreeSet::new(), marked: BTreeSet::new(),
-            closing: BTreeSet::new(), checked: BTreeMap::new(),
+            closing: BTreeSet::new(), judged_bindings: BTreeSet::new(), checked: BTreeMap::new(),
         })
+    }
+
+    pub(super) fn use_binding_verdicts(&mut self, verdicts: &[rtdb_typed::erase::binding::CarrierBinding]) {
+        if self.meta.shard_placement().registers_units() {
+            self.judged_bindings.extend(verdicts.iter().map(|verdict| verdict.decision.unit().anchor().digest().0));
+        }
     }
 
     /// Registers each of `units` a put of this arm lands at `cell` (SHARD-v2 §5.1 K3), in a database that registers units: a
@@ -216,8 +227,7 @@ impl<'a> Candidate<'a> {
             path.push(anchor);
         }
         match path_refusal(path.iter().map(Option::as_ref)) {
-            Some(AnchorRefusal::Erasing | AnchorRefusal::Closed)
-                if rtdb_typed::erase::binding::BoundUnit::from_bytes(unit).is_some() =>
+            Some(AnchorRefusal::Erasing) if self.judged_bindings.contains(&key.digest().0) =>
                 Err(crate::errors::binding_replan()),
             Some(AnchorRefusal::Closed) => Err(Anomaly::erased(unit.to_vec())),
             Some(AnchorRefusal::Erasing) => Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,
@@ -1227,6 +1237,34 @@ mod registration_tests {
                 assert!(candidate.effects.is_empty());
                 assert!(reads.misses().is_empty());
             }
+        }
+    }
+
+    #[test]
+    fn only_a_selected_placed_binding_verdict_replaces_the_home_marker_read() {
+        use rtdb_typed::erase::{ErasedUnits, binding::{BindingDecision, BindingPoint, BoundUnit, CarrierBinding}};
+
+        let unit = BoundUnit::new(0x0102_0304_0000_0005, [8; 16]);
+        let verdict = CarrierBinding {
+            carrier: rtdb_typed::submit::Key { table: TableRef::new("app", "carrier"), bytes: vec![1].into() },
+            point: BindingPoint { cell: unit.anchor().cell_number(), subject: [2; 32] },
+            decision: BindingDecision::Existing(unit),
+        };
+        for placed in [false, true] {
+            let head = head(placed, &[], false);
+            let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
+            let reads = Reads::new(&set, &head);
+            let view = View { head: &head, cut: head.cut(), reads: &reads };
+            let mut candidate = Candidate::new(&view, head.cut(), None).unwrap();
+            assert!(candidate.is_erased(&unit.bytes()).is_err());
+            candidate.use_binding_verdicts(std::slice::from_ref(&verdict));
+            if placed {
+                assert!(!candidate.is_erased(&unit.bytes()).unwrap());
+            } else {
+                assert!(candidate.is_erased(&unit.bytes()).is_err());
+            }
+            candidate.closing.insert(unit.anchor().digest().0);
+            assert!(candidate.is_erased(&unit.bytes()).unwrap());
         }
     }
 

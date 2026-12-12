@@ -16,7 +16,17 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "UB8 the role miss replans the selected arm only": "(?s)Err\\(Refusal::BindingUnread \\{ binding, carrier, branch \\}\\) =>\\s*predecessor\\.read_unit_binding\\(.*?submit\\.selected_ops\\(branch\\)\\.ok_or_else\\(invalid_record\\)\\?, visibility\\)\\?"
+        "UB8 the role miss replans the selected arm only": "(?s)Err\\(Refusal::BindingUnread \\{ binding, carrier, branch \\}\\) =>\\s*predecessor\\.read_unit_binding\\(.*?submit\\.selected_ops\\(branch\\)\\.ok_or_else\\(invalid_record\\)\\?, visibility\\)\\?",
+        "UB2 the candidate receives the selected binding verdicts before executing": "(?s)BatchOutcome::Writes \\{ branch, writes, bindings, \\.\\. \\} => \\{\\s*let mut then = Candidate::new\\(view, cut, None\\)\\?;\\s*then\\.use_binding_verdicts\\(bindings\\);.*?then\\.execute_adapter\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/candidate.rs"
+      ],
+      "require": {
+        "UB2 a judged binding replaces the Home marker read after checking closure": "(?s)if self\\.closing\\.contains\\(&digest\\) \\{\\s*return Ok\\(true\\);\\s*\\}\\s*if self\\.judged_bindings\\.contains\\(&digest\\) \\{\\s*return Ok\\(false\\);\\s*\\}\\s*Ok\\(self\\.history\\(&erased_units::marker_table\\(",
+        "UB2 a never-placed candidate keeps its Home marker check": "if self\\.meta\\.shard_placement\\(\\)\\.registers_units\\(\\) \\{\\s*self\\.judged_bindings\\.extend\\(verdicts\\.iter\\(\\)"
       }
     }
   ]
