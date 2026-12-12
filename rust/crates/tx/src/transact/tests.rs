@@ -114,7 +114,10 @@ fn transaction_entries_use_one_schema_and_refuse_a_retired_descriptor() -> Resul
             request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false,
             foreign_deadlines: Default::default(), kept_owner: None, appended: None,
         };
-        let entry = TransactionRecord::Tx(tx).entry(&MetadataSections::default())?;
+        let record = TransactionRecord::Tx(tx);
+        let plain = Entry::single(&TxBatch { payload: record.encode()?.to_vec(), objects: Vec::new() })?;
+        let entry = record.entry(&MetadataSections::default())?;
+        assert_eq!(entry.encode()?, plain.encode()?);
         let [batch] = entry.sections() else { panic!("expected exactly one batch") };
         assert_eq!((batch.family(), batch.schema()), (TxBatch::NAME, TxBatch::ID));
         let TransactionRecord::Tx(decoded) = TransactionRecord::from_entry(&entry)?.unwrap();

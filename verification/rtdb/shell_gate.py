@@ -28652,6 +28652,10 @@ class ShellTests(unittest.TestCase):
              "message BranchTableEntry { bytes placed_stage = 98;", "PO-1 descriptor source changed"),
             ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::SlicedDefinitions>()",
              "inventory.add::<crate::history::SlicedDefinitions>()", "PO-1 open admission set changed"),
+            ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::EdepStamp>()",
+             "inventory.add::<crate::history::EdepStamp>()", "PO-1 open admission set changed"),
+            ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::edep::Edep>()",
+             "inventory.add::<crate::history::edep::Edep>()", "PO-1 open admission set changed"),
         ):
             with self.subTest(path=path, original=original), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
