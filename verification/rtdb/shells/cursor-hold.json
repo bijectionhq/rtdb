@@ -61,7 +61,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/plane.rs"
+        "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
         "the plane routes an enrollment to home's cursor holds": "CursorPinOrder::Enroll \\{ enrollment, after, window \\} => home\\.hold_cursor\\(name, enrollment, after, window\\),",
@@ -109,7 +109,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/plane.rs"
+        "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
         "the plane covers a cursor pin's owners through the sharded runtime, and a database of one shard holds nothing more": "let Some\\(sharded\\) = core\\.sharded\\(\\) else \\{ return Ok\\(CursorCover::local\\(\\)\\) \\};\\s*let source = SectionSource::new\\(core\\.buffers\\(\\), Arc::clone\\(&core\\.options\\(\\)\\.memory\\)\\);\\s*sharded\\.cover_cursor\\(&source, after\\)\\.await"

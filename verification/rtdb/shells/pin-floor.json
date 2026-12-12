@@ -84,7 +84,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/plane.rs"
+        "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
         "the shard plane's pinned floor is home's pins": "fn\\s+pinned_floor_time\\(&self,\\s*core:\\s*&WriterCore\\)\\s*->\\s*Option<Timestamp>\\s*\\{\\s*core\\.sharded\\(\\)\\.and_then\\(\\|sharded\\|\\s*sharded\\.pinned_floor_time\\(ShardId::HOME\\)\\)\\s*\\}"

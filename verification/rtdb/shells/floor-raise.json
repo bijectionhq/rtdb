@@ -117,7 +117,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/plane.rs"
+        "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
         "the plane's sharded raise goes through the global gating raise, never a bare append (SHARD-v2 A13, A21)": "async\\s+fn\\s+raise_floor\\(&self,\\s*core:\\s*&mut\\s+WriterCore,\\s*requested:\\s*u64\\)\\s*->\\s*Result<FloorRaise>\\s*\\{\\s*raise_floor_sharded\\(core,\\s*Version\\(requested\\)\\)\\.await\\s*\\}",

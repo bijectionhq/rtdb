@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/plane.rs"
+        "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
         "a history floor raise at N > 1 is clamped to the lowest durable root among the owners whose root does not cover it (SHARD-v2 R60 RC5)": "core\\.sharded_or_refuse\\(\\)\\?\\.owner_root_floor\\(requested\\)\\.await\\?"

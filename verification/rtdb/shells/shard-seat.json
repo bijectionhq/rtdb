@@ -63,7 +63,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/plane.rs"
+        "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
         "start_shards_with sets the count and calls the one start_shards": "core\\.set_shards\\(shards\\);\\s*core\\.start_shards\\(self\\)\\.await"

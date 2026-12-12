@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/plane.rs"
+        "rust/crates/shard/src/multi/plane.rs"
       ],
       "forbid": {
         "H.2.8 the front rests no lane and replays no receipt for a hold erase (\u00a72.10-H.2.8)": "pub\\(crate\\) async fn shard_ordinary[^\\n]*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?\\.rest\\(\\)|has_adapter_receipt"

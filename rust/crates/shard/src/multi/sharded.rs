@@ -1495,7 +1495,7 @@ pub trait ShardedCore: Send + Sync {
     /// log to home, which is the one stream of its own database's log, and every shard other than home opens from the
     /// database named in its `Stream` ([`WriterCore::wake_own_shards`]): from the root home's root of roots lists for it
     /// plus its stream's suffix. A shard that owns no place runs no writer. Refused at N = 1 as `shard_runtime` refuses it.
-    async fn start_shards(&mut self, config: &crate::plane::ShardPlane) -> Result<()>;
+    async fn start_shards(&mut self, config: &crate::ShardPlane) -> Result<()>;
     /// The wake of a database of shards (SHARD-v1 §8, §9, V5, V7, SHARD-v2 §2): every placed shard whose stream home's
     /// log names in a `Stream` opens from its own Logkeeper database ([`WriterCore::shard_databases`]).
     ///
@@ -1812,7 +1812,7 @@ impl ShardedCore for WriterCore {
         Ok((state.head().clone(), last))
     }
 
-    async fn start_shards(&mut self, config: &crate::plane::ShardPlane) -> Result<()> {
+    async fn start_shards(&mut self, config: &crate::ShardPlane) -> Result<()> {
         if self.is_sharded() {
             return Err(Anomaly::from_code(crate::errors::RUNTIME_RUNNING, "The shard runtime is running already"));
         }

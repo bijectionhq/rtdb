@@ -88,7 +88,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/plane.rs"
+        "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
         "each shard's own database is collected before its evidence is read (SHARD-v2 R1)": "sharded\\.collect_own_databases\\(core\\.options\\(\\)\\.database,\\s+checkpoint,\\s+reclaim\\)\\.await;\\s+sharded\\.collection_evidence\\(\\)\\.await"

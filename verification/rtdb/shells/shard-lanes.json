@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/plane.rs"
+        "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
         "the shard plane's tick resumes the runtime's lanes and answers its flush signal": "fn\\s+tick\\(&self,\\s*core:\\s*&mut\\s+WriterCore\\)\\s*->\\s*Arc<Notify>\\s*\\{\\s*match\\s+core\\.plane_state_mut\\(\\)\\.and_then\\(\\|state\\|\\s*state\\.downcast_mut::<Sharded>\\(\\)\\)\\s*\\{\\s*Some\\(sharded\\)\\s*=>\\s*\\{\\s*sharded\\.resume\\(\\);"

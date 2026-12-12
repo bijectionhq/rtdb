@@ -13,7 +13,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/plane.rs"
+        "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
         "Single-owner success requires the named owner's sealed successor": "match self\\.owners\\.remove\\(&shard\\) \\{\\s*Some\\(OwnerLossOutcome::Declared \\{ successor \\}\\) if successor == requested_successor => self\\.into_restore\\(\\),\\s*Some\\(OwnerLossOutcome::Declared \\{ \\.\\. \\}\\) => Err\\(Anomaly::from_code\\(rtdb_log::errors::DATABASE_ENDED,"

@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/plane.rs"
+        "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
         "the remote owner receives the opener's durable census fence reader (R87 §2.1 M5a)": "\\.with_census_fence_reader\\(opener\\.census_fence_reader\\(\\)\\.cloned\\(\\)\\)"

@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/plane.rs"
+        "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
         "a remote node's shard databases resolve owners through the opener's hosted resolver, home's pool only where it has none (rt-movedues 961b5b23b8)": "let\\s+owners\\s+=\\s+opener\\.owner_pool_resolver\\(\\)\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\|\\s+Arc::new\\(home\\.pool\\(\\)\\)\\);[\\s\\S]*?LogShardDatabases::new\\(\\s+home,\\s+owners,"

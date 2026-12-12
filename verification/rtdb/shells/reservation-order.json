@@ -422,7 +422,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/plane.rs"
+        "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
         "the plane hands out home's durable book where shards run and the writer's own book at N = 1: one path at every N (SHARD-v2 R40)": "Some\\(sharded\\)\\ =>\\ Arc::new\\(HomeTurns::new\\(Arc::clone\\(sharded\\.home\\(\\)\\)\\)\\),\\s*None\\ =>\\ core\\.local_turns\\(\\),"

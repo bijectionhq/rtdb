@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/plane.rs"
+        "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
         "R103 the placed plane passes the stamp to the request builder": "(?s)\\&ground,\\ \\&buffers,\\ \\&guards,\\ \\&id,\\ manifest,\\ tail,\\ within,\\ visibility,\\ expiry,\\ turn,\\ edep_cover,"

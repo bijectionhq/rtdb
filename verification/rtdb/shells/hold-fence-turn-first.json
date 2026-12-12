@@ -13,7 +13,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/plane.rs",
+        "rust/crates/shard/src/multi/plane.rs",
         "rust/crates/shard/src/multi/sharded/custody.rs"
       ],
       "forbid": {

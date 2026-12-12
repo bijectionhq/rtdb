@@ -72,7 +72,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/plane.rs"
+        "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
         "a named hold's bounds take no owner's reader: home certifies the cut and answers the line's time (R76)": "sharded\\.reads\\(\\)\\.require_retired_history_through\\(after\\)\\?;\\s*Ok\\(HoldBound\\s*\\{\\s*certified:\\s*Some\\(certified\\),\\s*time:\\s*home\\.cut_time\\(after\\)\\s*\\}\\)"

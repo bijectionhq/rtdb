@@ -44,7 +44,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/plane.rs"
+        "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
         "a floor raise retires the holds of every owner below it with home's (SHARD-v2 R42)": "core\\.sharded_or_refuse\\(\\)\\?\\.retire_held_answers\\(home_database,\\s+version\\)\\.await\\?;"

@@ -107,7 +107,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/plane.rs"
+        "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
         "the shard plane orders a router change through the shard that owns the place (SHARD-v2 ix-routers I3)": "async\\s+fn\\s+commit_router\\(&self,\\s*core:\\s*&mut\\s+WriterCore,\\s*planned:\\s*LedgerMark,\\s*request:\\s*RouterCommit\\)\\s*->\\s*Result<Receipt>\\s*\\{\\s*core\\.sharded_or_refuse\\(\\)\\?\\.commit_router\\(planned,\\s*request\\)\\.await\\s*\\}"

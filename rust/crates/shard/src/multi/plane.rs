@@ -60,9 +60,9 @@ pub(crate) enum Request {
     Start(NonZeroU32),
     Placement(PlaneRequest),
     /// Runs the scoped-erase job a due names on its owner's writer (SHARD-v2 §5.1 R56).
-    ScopeJob { due: rtdb_writer::due::ScopeJobDue, jobs: super::ScopeJobs },
+    ScopeJob { due: rtdb_writer::due::ScopeJobDue, jobs: crate::ScopeJobs },
     /// Declares owners lost while home survives and restores the database in place to their cut (SHARD-v2 R60 §2, S4).
-    DeclareOwnersLost(Vec<super::OwnerLoss>),
+    DeclareOwnersLost(Vec<crate::OwnerLoss>),
     /// Rewinds the database of shards in place to an exact version of home's line (SHARD-v2 R60 §4).
     RestoreToVersion(Version, [u8; 32], Option<rtdb_history::edep::EdepCoverStamp>),
 }
@@ -75,9 +75,9 @@ pub(crate) enum Answer {
     CertificateLogs(Arc<dyn crate::CertificateFrames>),
     Started,
     Placement(PlaneAnswer),
-    ScopeJob(super::JobsReport),
+    ScopeJob(crate::JobsReport),
     OwnersLost(OwnerLossBatch),
-    RestoredToVersion(super::RestoredShards),
+    RestoredToVersion(crate::RestoredShards),
 }
 
 /// Keeper's outcome for one physical owner in a batch.
@@ -563,17 +563,17 @@ pub trait WriterShards {
     /// Declares `losses`, owners whose databases' keepers are gone, lost while home survives (SHARD-v2 R60 §2, S4): the whole
     /// database restores in place to their cut and each lost owner continues in its successor. The receipt includes each owner's
     /// Keeper outcome and the result of the restore. A repeat finishes a procedure a failure left standing.
-    async fn declare_owners_lost(&self, losses: Vec<super::OwnerLoss>) -> Result<OwnerLossBatch>;
+    async fn declare_owners_lost(&self, losses: Vec<crate::OwnerLoss>) -> Result<OwnerLossBatch>;
 
     /// Rewinds the database of shards in place to `version`, an exact version of home's line (SHARD-v2 R60 §4), and publishes the
     /// restore marker: the lifecycle Rewind of a database of more than one shard. Answers the receipt's cut, undone interval, causes
     /// and the marker's home LSN; a version at or above the line's head undoes nothing and answers no marker. A database of one shard
     /// restores its own log: refused.
-    async fn restore_shards_to(&self, version: Version, retry_digest: [u8; 32], edep_cover: Option<rtdb_history::edep::EdepCoverStamp>) -> Result<super::RestoredShards>;
+    async fn restore_shards_to(&self, version: Version, retry_digest: [u8; 32], edep_cover: Option<rtdb_history::edep::EdepCoverStamp>) -> Result<crate::RestoredShards>;
 
     /// Runs `due`, a scoped-erase job its owner owes (SHARD-v2 §5.1 R56), over `jobs`, on the owner's writer: what the due runner
     /// asks when the due fires. A database of one shard owes none and answers an empty report.
-    async fn run_scope_job(&self, due: rtdb_writer::due::ScopeJobDue, jobs: super::ScopeJobs) -> Result<super::JobsReport>;
+    async fn run_scope_job(&self, due: rtdb_writer::due::ScopeJobDue, jobs: crate::ScopeJobs) -> Result<crate::JobsReport>;
 }
 
 async fn ask(writer: &WriterHandle, request: Request) -> Result<Answer> {
@@ -641,7 +641,7 @@ impl WriterShards for WriterHandle {
         Sharded::merge_control(self, shard).await
     }
 
-    async fn declare_owners_lost(&self, losses: Vec<super::OwnerLoss>) -> Result<OwnerLossBatch> {
+    async fn declare_owners_lost(&self, losses: Vec<crate::OwnerLoss>) -> Result<OwnerLossBatch> {
         if !self.plane_running() {
             return Err(no_runtime());
         }
@@ -651,7 +651,7 @@ impl WriterShards for WriterHandle {
         }
     }
 
-    async fn restore_shards_to(&self, version: Version, retry_digest: [u8; 32], edep_cover: Option<rtdb_history::edep::EdepCoverStamp>) -> Result<super::RestoredShards> {
+    async fn restore_shards_to(&self, version: Version, retry_digest: [u8; 32], edep_cover: Option<rtdb_history::edep::EdepCoverStamp>) -> Result<crate::RestoredShards> {
         if !self.plane_running() {
             return Err(no_runtime());
         }
@@ -661,9 +661,9 @@ impl WriterShards for WriterHandle {
         }
     }
 
-    async fn run_scope_job(&self, due: rtdb_writer::due::ScopeJobDue, jobs: super::ScopeJobs) -> Result<super::JobsReport> {
+    async fn run_scope_job(&self, due: rtdb_writer::due::ScopeJobDue, jobs: crate::ScopeJobs) -> Result<crate::JobsReport> {
         if !self.plane_running() {
-            return Ok(super::JobsReport::default());
+            return Ok(crate::JobsReport::default());
         }
         match ask(self, Request::ScopeJob { due, jobs }).await? {
             Answer::ScopeJob(report) => Ok(report),

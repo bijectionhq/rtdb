@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/plane.rs"
+        "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
         "a leased Stage first discards the parts whose lease lapsed, so a lease never holds stock past its deadline (SHARD-v2 R71)": "if part\\.stage_lease\\(\\)\\.is_some\\(\\) \\{\\s*sharded\\.discard_lapsed_staged\\(&ground, &buffers\\)\\.await\\?;\\s*\\}"
