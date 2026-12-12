@@ -4107,7 +4107,10 @@ async fn never_placed_declared_enrollment_indexes_and_wakes_its_own_committing_p
     use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_store::register::{Db, Pool};
-    use rtdb_typed::{changes::KeySelector, submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation}};
+    use rtdb_typed::{
+        changes::{KeySelector, lanes::{LaneCommit, LaneGuard}},
+        submit::reaction::{ReactionAddress, ReactionInterest, ReactionLaneMutation, ReactionMutation},
+    };
     use rtdb_value::cell::KeyHashRange;
 
     struct Timers;
@@ -4152,6 +4155,30 @@ async fn never_placed_declared_enrollment_indexes_and_wakes_its_own_committing_p
     let refusal = submit(&mut writer, epoch, changed).await.adapter;
     assert!(matches!(refusal, Some(Evidence::Unrecorded(Refusal::Reaction(error)) | Evidence::Refused(Refusal::Reaction(error)))
         if error.kind == Kind::Conflict(ConflictKind::KeyConflict)));
+
+    let guard = |start, revised_at| LaneGuard { start, revised_at };
+    let edit = |commit| adapter::Mutation::Reaction(ReactionMutation::Lane(ReactionLaneMutation {
+        reaction: id, place: ADAPTER_PLACE.to_vec(), commit,
+    }));
+    let initial = guard(0, committed.basis.version());
+    assert_eq!(index.open_reaction_lane(roots, &address, PRINCIPAL, committed.basis.version(), initial).await.unwrap().0, key);
+    let middle = 1 << 31;
+    let split = submission(&cell, &writer, 75, vec![], vec![edit(LaneCommit::Split { lane: initial, at_hash: middle })]);
+    let split = submit(&mut writer, epoch, split).await;
+    assert!(matches!(split.adapter, Some(Evidence::Applied { .. })));
+    let left = guard(0, split.basis.version());
+    let right = guard(middle, split.basis.version());
+    let merge = submission(&cell, &writer, 76, vec![], vec![edit(LaneCommit::Merge { left, right })]);
+    let merge = submit(&mut writer, epoch, merge).await;
+    assert!(matches!(merge.adapter, Some(Evidence::Applied { .. })));
+    let after = log.head().await.unwrap();
+    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&after).await.unwrap() else { panic!("expected an open head"); };
+    let pipeline = crate::WriterHandle::new(writer);
+    assert!(pipeline.open_reaction_lane(address.clone(), PRINCIPAL, initial).await.is_err());
+    let (_, merged) = pipeline.open_reaction_lane(address.clone(), PRINCIPAL, guard(0, merge.basis.version())).await.unwrap();
+    assert_eq!(merged.range(), range);
+    assert!(matches!(index.slots(roots, address.lane(0).row()).await.unwrap().get(REACTION_PURPOSE), Some(Slot::Armed(_))));
+    assert!(index.slots(roots, address.lane(middle).row()).await.unwrap().is_empty());
 }
 
 #[tokio::test]

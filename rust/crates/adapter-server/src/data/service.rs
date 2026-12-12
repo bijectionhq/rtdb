@@ -1572,6 +1572,15 @@ mod tests {
         assert!(decoded.features.iter().any(|name| name == "typed.delete-before-image"));
     }
 
+    #[test]
+    fn capabilities_publish_keyed_reactions() {
+        use rtdb_adapter_api::typed::changes::keyed::FEATURE;
+
+        let reply = verbs::capabilities();
+        let decoded = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(decoded.features.iter().filter(|name| name.as_str() == FEATURE).count(), 1);
+    }
+
     fn erase() -> SubmitRequest {
         SubmitRequest {
             database_id: to_wire(rtdb_value::coord::DatabaseId([9; 16])),

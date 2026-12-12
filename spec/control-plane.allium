@@ -1380,7 +1380,8 @@ value ReactionSlotTransition {
     -- Standalone Changes on a declared column requires an active enrollment indexing that key from the request's lower cut.
     -- The hosted subscription lapses if it can no longer certify that same coverage before and after a page.
     -- An ordinary enrollment cannot supply a keyed lane, and its unkeyed advance cannot settle a keyed lane.
-    -- A client may negotiate keyed reactions only when the serving path admits the opt-in enrollment and lane edits.
+    -- The Data capabilities advertise typed.keyed-reactions for the never-placed serving path with signed receipt history.
+    -- A keyed interest or lane edit requires certified coverage where a place has held multiple owners.
     -- An advance requires the pending firing of the guarded lane even when an older firing named the same range.
     -- Only a successor with a matching event beyond its own constituent frontier gets a new due.
     -- A never-placed owner matches the signed key coordinate of each written receipt against the active enrollment and its covered lane.

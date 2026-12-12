@@ -1533,7 +1533,6 @@ async fn a_keyed_wire_interest_never_admits_an_ordinary_selection() {
     assert_eq!(refused.id, 11);
     assert!(matches!(refused.refusal.unwrap().reason, Some(Reason::Unindexed(_))));
     assert!(backend.reads().is_empty());
-    assert!(!verbs::capabilities().features.iter().any(|name| name == rtdb_adapter_api::typed::changes::keyed::FEATURE));
 }
 
 #[tokio::test]

@@ -56,6 +56,7 @@
     "typed.held-answer-interest-recipe",
     "typed.held-unit-erasure",
     "typed.indexed-sealed-changes",
+    "typed.keyed-reactions",
     "typed.live-min-witness",
     "typed.live-section-repair",
     "typed.on-expire-fold",
