@@ -291,9 +291,6 @@ impl<'b> Parser<'b> {
         if self.is_kw("COPY") {
             return self.parse_copy().map(|s| Statement::Copy(Box::new(s)));
         }
-        if self.is_kw("XTQL") {
-            return self.parse_embedded_xtql().map(Statement::Xtql);
-        }
         self.parse_query_in(QueryPosition::Statement).map(|q| Statement::Query(Box::new(q)))
     }
 
@@ -787,7 +784,9 @@ impl<'b> Parser<'b> {
                     return Err(self.detail_error(p_span, "XTQL arguments must be SQL parameters"));
                 }
             }
-            self.expect_punct(Punct::RParen)?;
+            if !self.eat_punct(Punct::RParen) {
+                return Err(self.detail_error(start, "Expected closing parenthesis after XTQL parameters"));
+            }
             Some(params)
         } else {
             None

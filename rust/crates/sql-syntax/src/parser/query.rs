@@ -777,7 +777,7 @@ impl Parser<'_> {
             TokenKind::QuotedIdent(_) => true,
             TokenKind::Word { keyword: None, .. } => true,
             TokenKind::Word { keyword: Some(kw), .. } => {
-                kw.class == KeywordClass::Unreserved
+                matches!(kw.class, KeywordClass::Unreserved | KeywordClass::TypeName)
                     && !matches!(
                         kw.canonical,
                         "RETURNING" | "SETTING" | "SET" | "VALUES" | "RECORDS"

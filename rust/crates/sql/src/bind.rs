@@ -348,7 +348,6 @@ impl<'input> StatementBinder<'_, 'input> {
     fn statement(&mut self, statement: &ast::Statement) -> Result<Statement> {
         match statement {
             ast::Statement::Query(query) => Ok(Statement::Query(self.query_binder().query(query)?)),
-            ast::Statement::Xtql(xtql) => Ok(Statement::Query(self.query_binder().inline_xtql(xtql)?)),
             ast::Statement::Insert(insert) => {
                 if let ast::InsertSource::Records(records) = &insert.source {
                     let (table, input, _) =

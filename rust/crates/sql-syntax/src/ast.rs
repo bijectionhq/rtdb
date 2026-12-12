@@ -70,7 +70,6 @@ pub enum Statement {
     Control(ControlStatement),
     Explain(Box<ExplainStatement>),
     Copy(Box<CopyStatement>),
-    Xtql(EmbeddedXtql),
 }
 
 /// A spanned statement from a SQL script.

@@ -223,7 +223,7 @@ pub enum StatementKind {
 
 fn statement_kind(statement: &ast::Statement) -> StatementKind {
     match statement {
-        ast::Statement::Query(_) | ast::Statement::Explain(_) | ast::Statement::Xtql(_) => StatementKind::Query,
+        ast::Statement::Query(_) | ast::Statement::Explain(_) => StatementKind::Query,
         ast::Statement::Insert(_)
         | ast::Statement::Update(_)
         | ast::Statement::Delete(_)
@@ -323,7 +323,6 @@ impl<'input> ParsedStatement<'input> {
         fn inner(statement: &ast::Statement) -> bool {
             match statement {
                 ast::Statement::Query(_)
-                | ast::Statement::Xtql(_)
                 | ast::Statement::Insert(_)
                 | ast::Statement::Update(_)
                 | ast::Statement::Delete(_)
@@ -466,7 +465,9 @@ pub(crate) fn parse_error_to_anomaly(error: ParseError, _source: &str) -> Anomal
                     | "A regular SQL string literal cannot contain a line feed"
                     | "Expected an SQL statement before the semicolon"
                     | "Expected an SQL statement between semicolons"
-                    | "USING requires CHARACTERS or OCTETS"),
+                    | "USING requires CHARACTERS or OCTETS"
+                    | "XTQL arguments must be SQL parameters"
+                    | "Expected closing parenthesis after XTQL parameters"),
                 ) => msg.to_owned(),
                 _ => format!("Errors parsing SQL statement:\n  - {err}"),
             };
@@ -525,7 +526,6 @@ pub(crate) fn statement_span(statement: &ast::Statement) -> Span {
         },
         ast::Statement::Explain(s) => s.span,
         ast::Statement::Copy(s) => s.span,
-        ast::Statement::Xtql(s) => s.span,
     }
 }
 
@@ -694,19 +694,23 @@ struct OperandResolver<'a> {
 }
 
 impl OperandResolver<'_> {
-    fn claim_param(&mut self, slot: Option<usize>, span: Span) -> Result<usize> {
-        let index = match slot {
+    fn allocate_param(&mut self, slot: Option<usize>, span: Span) -> Result<usize> {
+        match slot {
             None => {
                 let idx = self.next_anonymous;
                 self.next_anonymous = idx
                     .checked_add(1)
                     .ok_or_else(|| sql_error("SQL parameter count overflow", self.source, span))?;
-                idx
+                Ok(idx)
             }
             Some(one_based) => one_based
                 .checked_sub(1)
-                .ok_or_else(|| sql_error("SQL parameters use ? or a positive $n index", self.source, span))?,
-        };
+                .ok_or_else(|| sql_error("SQL parameters use ? or a positive $n index", self.source, span)),
+        }
+    }
+
+    fn claim_param(&mut self, slot: Option<usize>, span: Span) -> Result<usize> {
+        let index = self.allocate_param(slot, span)?;
         self.count = self.count.max(index + 1);
         Ok(index)
     }
@@ -719,10 +723,10 @@ impl OperandResolver<'_> {
             rtdb_xtql::Query::Function { parameters, .. } => Some(parameters.len()),
             _ => None,
         };
-        let mut parameters: Vec<usize> = match &xtql.args {
+        let parameters: Vec<usize> = match &xtql.args {
             Some(args) => args
                 .iter()
-                .map(|&(slot, span)| self.claim_param(slot, span))
+                .map(|&(slot, span)| self.allocate_param(slot, span))
                 .collect::<Result<_>>()?,
             None => {
                 let end = self
@@ -744,9 +748,8 @@ impl OperandResolver<'_> {
             if let Some(&max_idx) = parameters.iter().max() {
                 self.count = self.count.max(max_idx + 1);
             }
-        } else {
-            parameters.clear();
         }
+        let parameters = if arity.is_some() { parameters } else { Vec::new() };
         self.inline.push(InlineXtql { span: xtql.span, query, parameters });
         Ok(())
     }
@@ -754,7 +757,6 @@ impl OperandResolver<'_> {
     fn visit_statement(&mut self, statement: &mut ast::Statement) -> Result<()> {
         match statement {
             ast::Statement::Query(query) => self.visit_query(query),
-            ast::Statement::Xtql(xtql) => self.resolve_xtql(xtql),
             ast::Statement::Insert(insert) => {
                 match &mut insert.source {
                     ast::InsertSource::Query(query) => self.visit_query(query)?,
