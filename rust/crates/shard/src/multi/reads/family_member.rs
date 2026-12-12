@@ -6,7 +6,7 @@ use rtdb_fold_persisted::{head::HeadState, history::Registration};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::certificate::{self, ClientState, ReadKind, Selection, TimeWitness};
 use rtdb_typed::query::Query;
-use rtdb_value::{cell::CellRange, coord::Cut, error::{Anomaly, Result}};
+use rtdb_value::{cell::{Cell, CellRange}, coord::Cut, error::{Anomaly, Result}};
 use uuid::Uuid;
 
 use crate::{ArchiveOwnerCertificate, CertificateFrames};
@@ -64,6 +64,7 @@ pub struct FamilyMemberPoints<'a, D> {
 }
 
 /// One exact binding point addressed to its certified physical owner.
+#[non_exhaustive]
 pub struct FamilyMemberOwnerPoint<'a> {
     pub ceiling: Cut,
     pub table: u32,
@@ -247,4 +248,74 @@ pub async fn read_placed_family_member_points<R: FamilyMemberOwnerPointRead>(
         replies.push(reader.read_point(admission, &point).await?);
     }
     Ok(replies)
+}
+
+impl FamilyMemberOwnerPoint<'_> {
+    pub fn require_custody(&self, home: &HeadState) -> Result<()> {
+        let at = self.ceiling.version();
+        let placement = home.meta.shard_placement();
+        let custody = placement.custody_at(Cell::At(self.point.cell), at.0, home.catalog().shard_roots())?;
+        if custody.owner.shard != self.owner || self.certificate.owner_database(self.owner) != Some(self.owner_database) {
+            return Err(missing(self.ceiling));
+        }
+        if !custody.adopted {
+            return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "The binding cell still awaits adoption at the member cut"));
+        }
+
+        Ok(())
+    }
+}
+
+impl crate::LogShardDatabases {
+    /// Opens the certified owner's state with no anchor edits above the member ceiling.
+    /// A sparse stream may have no physical frame at the ceiling.
+    pub async fn archive_family_member_point_head(
+        &self, opener: &rtdb_writer::DatabaseOpener, home: &HeadState, point: &FamilyMemberOwnerPoint<'_>,
+        log: rtdb_log::DatabaseLog,
+    ) -> Result<HeadState> {
+        use crate::multi::{remote::topology::ReadTail, topology::global_records};
+
+        let at = point.ceiling.version();
+        let placement = home.meta.shard_placement();
+        point.require_custody(home)?;
+        if log.database() != point.owner_database {
+            return Err(missing(point.ceiling));
+        }
+
+        let no_root = || Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
+            "The exact binding point has no retained owner fold at its ceiling")
+            .with_context("cut", at.0.into()).with_context("shard", point.owner.0.into());
+        let database = point.owner_database;
+        let (base, frontier, root_lsn) = if point.owner == ShardId::HOME {
+            if home.cut().basis.version() <= at && home.catalog().frontier() <= at {
+                return Ok(home.clone());
+            }
+            let root = home.flushed_image()?.filter(|root| root.catalog().frontier() <= at).ok_or_else(no_root)?;
+            let frontier = root.catalog().frontier();
+            let through = root.catalog().at().0;
+            (root, frontier, through)
+        } else {
+            if placement.database_at(point.owner, at.0) != Some(database)
+                || placement.stream_of(point.owner).is_some_and(|stream| stream.database() != database)
+            {
+                return Err(missing(point.ceiling));
+            }
+            let root = home.catalog().shard_roots().iter()
+                .find(|root| root.shard == point.owner && root.serves_exact_read(at)).ok_or_else(no_root)?;
+            (home.shard_root_head(root).await?, root.frontier, root.through.0)
+        };
+        let frames = self.family_point_suffix(log, point.owner, logkeeper_contract::Lsn(root_lsn)).await?;
+        let globals = if point.owner == ShardId::HOME {
+            Vec::new()
+        } else {
+            global_records(&ReadTail(self.home_reader().await?), frontier, at).await?
+        };
+        let mut state = rtdb_tx::transact::TransactState::new(base, opener.settings().memory.clone());
+        crate::fold_exact(&mut state, &opener.buffers(), &frames, &globals, at, point.owner).await?;
+        let head = state.head();
+        if head.cut().basis.version() > at {
+            return Err(no_root());
+        }
+        Ok(head.clone())
+    }
 }

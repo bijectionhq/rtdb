@@ -5291,10 +5291,6 @@ class ShellTests(unittest.TestCase):
             ("AD2 a probe uses the authenticated label before opening the binding point",
              "binding.intent.descendant() != Some(member) || !visibility.admits_write_label(&binding.place)",
              "binding.intent.descendant() != Some(member)"),
-            ("AD2 a placed probe without owner dispatch refuses Unsupported",
-             'return Err(Anomaly::from_code(kind.code(), "The descendant binding probe needs all placed owners")\n'
-             '            .with_context("feature", "typed.unit-binding-adoption.placed".into()));',
-             "return Ok(vec![DescendantBindingProbe::NotLive; bindings.len()]);"),
             ("AD2 a probe error leaves adoption evidence untouched",
              "let results = reader.probe(descendant, bindings).await?;",
              "let results = reader.probe(descendant, bindings).await.unwrap_or_else(|_| vec![DescendantBindingProbe::NotLive; bindings.len()]);"),
@@ -28337,6 +28333,40 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("placed-family-member-point", law, original, mutants)
 
+    def test_placed_family_member_point_receiver(self):
+        for law, original, mutants in (
+            ("AD2 placed points take the certified dispatch at the fixed ceiling",
+             "return rtdb_shard::read_placed_family_member_points(databases.as_ref(), fold, request, &reader).await;",
+             ("return Ok(vec![DescendantBindingProbe::NotLive; bindings.len()]);",)),
+            ("AD2 a placed point re-admits its exact delegation before opening the owner",
+             "grant.check_write(point.ordinal, binding).await?;", ("let _ = grant;",)),
+            ("AD2 a placed verdict comes only from the admitted owner exact read",
+             "let verdict = rtdb_tx::transact::probe_descendant_binding_at_owner(\n"
+             "            history.head.state(), storage.engine_files(), &mut budget.0, binding,\n"
+             "            &point.point.key, point.point.cell, self.birth, self.ceiling.version(), self.basis,\n"
+             "        ).await?;",
+             ("let verdict = DescendantBindingProbe::NotLive;",)),
+            ("AD2 the point owner verifies the signed Write delegation and member audience and label",
+             ".member_authority(self.signed, self.digest, self.member, Right::Write)",
+             (".reuse_initial_authority()", ".member_authority(self.signed, self.digest, self.member, Right::Read)")),
+            ("AD2 the point owner verifies the signed Write delegation and member audience and label",
+             "self.routing.admit_family_member(self.member, authority.account, authority.capability.coverage()).await?;",
+             ("let _ = self.routing;",)),
+            ("AD2 the point owner verifies the signed Write delegation and member audience and label",
+             "!write_visibility(&authority.capability).admits_write_label(&binding.place)", ("false",)),
+            ("AD2 the owner reads the exact binding key and anchor on one bounded fold",
+             "let first = BTreeSet::from([ReadKey::Anchor { unit: binding.intent.unit().anchor() }]);",
+             ("let first = BTreeSet::new();",)),
+            ("AD2 the owner reads the exact binding key and anchor on one bounded fold",
+             "let rows = entity_rows(view, def, key)?;", ("let rows = Vec::new();",)),
+            ("AD2 a trimmed gap above the point root refuses the read",
+             "if floor.0 > after.0.saturating_add(1) {", ("if false {",)),
+            ("AD2 archive replay bounds the anchor fold by the certified ceiling",
+             "crate::fold_exact(&mut state, &opener.buffers(), &frames, &globals, at, point.owner).await?;",
+             ("crate::fold_exact(&mut state, &opener.buffers(), &frames, &globals, Version(u64::MAX), point.owner).await?;",)),
+        ):
+            self.check_rejected_replacements("placed-family-member-point", law, original, mutants)
+
     def test_retirement_gate(self):
         law = "retirement stays closed pending CU0, CU1, t_birth_hi, RetirementWindows and both producers"
         adoption = "landing_adoption_checks_unit_liveness"
@@ -28414,6 +28444,8 @@ class ShellTests(unittest.TestCase):
             ('MR admits each certified owner page with the current grant and family mask',
              'let owner = Arc::new(self.admission.admit_owner(&owner.into()));',
              ('let owner = Arc::new(owner.into());',)),
+            ('MR checks the physical pool and live history floor of every certified owner',
+             'require_floor(at.0, floor.position)?;', ('let _ = floor;',)),
             ('MR merges windows by the exclusive logical row key',
              '.sort_by(|(left, _), (right, _)| Keyset::compare(order, left, right));',
              ('.reverse();',)),

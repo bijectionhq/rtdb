@@ -1,11 +1,13 @@
 //! Binding pages over one settled family member, under the ordinary answer lease.
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
+use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::certificate::Selection;
 use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor};
 use rtdb_shard::{
-    FamilyMemberOwnerPage, FamilyMemberOwnerRead, FamilyMemberPage, LogShardDatabases,
+    FamilyMemberOwnerPage, FamilyMemberOwnerPoint, FamilyMemberOwnerPointRead, FamilyMemberOwnerRead,
+    FamilyMemberPage, FamilyMemberPoint, FamilyMemberPoints, LogShardDatabases, ReadLease, ShardPort,
 };
 use rtdb_typed::{
     erase::binding::{self, BindingRef, DescendantBindingProbe, SubjectScan},
@@ -15,7 +17,7 @@ use rtdb_typed::{
 };
 use rtdb_unit_store::{HeldView, ReadContext};
 use rtdb_value::{
-    cell::CellRange,
+    cell::{Cell, CellRange},
     coord::{Cut, DatabaseId, TimedCut, Version},
     error::{Anomaly, Code, Kind, Result, UnsupportedKind},
     hash::Digest,
@@ -69,6 +71,14 @@ pub trait FamilySubjectGrant: Sync {
     async fn check(&self) -> Result<()>;
 }
 
+/// Receiving authority for the signed Write delegation and its ordered binding keys.
+#[async_trait::async_trait]
+pub trait FamilyPointGrant: Sync {
+    fn mark_principal(&self) -> Digest;
+
+    async fn check_write(&self, ordinal: usize, binding: &BindingRef) -> Result<()>;
+}
+
 pub struct SubjectPage {
     pub ceiling: u64,
     pub units: Vec<Vec<u8>>,
@@ -112,6 +122,24 @@ fn require_floor(position: u64, floor: u64) -> Result<()> {
         .with_context("floor", floor.into()));
     }
     Ok(())
+}
+
+async fn check_owner_floor(
+    history: &FamilySubjectHistory, databases: &LogShardDatabases, database: uuid::Uuid, at: Version,
+) -> Result<DatabaseLog> {
+    let log = if database == history.log.database() {
+        history.log.clone()
+    } else {
+        databases.log_of(database).await?
+    };
+    if log.db.pool != history.log.db.pool {
+        return Err(Anomaly::from_code(CROSS_POOL, "A family member owner belongs to another pool"));
+    }
+    let observed = log.observe_head().await.map_err(log_error)?;
+    rtdb_log::checked_head(&log, &observed.head.value)?;
+    let floor = RestorableFloor::from_head(&observed.head).map_err(log_error)?;
+    require_floor(at.0, floor.position)?;
+    Ok(log)
 }
 
 /// Runs on the logical member's receiving node and opens the certified owner roots passively.
@@ -171,21 +199,7 @@ impl<'a> FamilyMemberOwnerRead for OwnerReader<'a> {
         } else {
             page.owner_database
         };
-        let log = if storage_db == self.history.log.database() {
-            self.history.log.clone()
-        } else {
-            self.databases.log_of(storage_db).await?
-        };
-        if log.db.pool != self.history.log.db.pool {
-            return Err(Anomaly::from_code(
-                CROSS_POOL,
-                "A family member owner belongs to another pool",
-            ));
-        }
-        let observed = log.observe_head().await.map_err(log_error)?;
-        rtdb_log::checked_head(&log, &observed.head.value)?;
-        let floor = RestorableFloor::from_head(&observed.head).map_err(log_error)?;
-        require_floor(at.0, floor.position)?;
+        check_owner_floor(self.history, self.databases, storage_db, at).await?;
         let owner = self
             .databases
             .archive_owner_head(
@@ -254,6 +268,115 @@ impl<'a> FamilyMemberOwnerRead for OwnerReader<'a> {
     }
 }
 
+type ProbeBasis = BTreeMap<DatabaseId, Version>;
+
+struct PointReader<'a> {
+    history: &'a FamilySubjectHistory,
+    databases: &'a LogShardDatabases,
+    home: &'a CapturedHead,
+    admission: &'a ReadAdmission,
+    storage: &'a DatabaseFiles,
+    context: &'a ReadContext,
+    bindings: &'a [BindingRef],
+    birth: Version,
+    basis: &'a ProbeBasis,
+    ceiling: Cut,
+    table_oid: u32,
+    port: Option<Arc<dyn ShardPort>>,
+    owners: tokio::sync::Mutex<BTreeMap<(ShardId, uuid::Uuid), Arc<PointHistory>>>,
+}
+
+struct PointHistory {
+    head: Arc<CapturedHead>,
+    retention: Option<ReadLease>,
+}
+
+#[async_trait::async_trait]
+impl<'a> FamilyMemberOwnerPointRead for PointReader<'a> {
+    type Delegation = &'a dyn FamilyPointGrant;
+    type Admission = (Arc<PointHistory>, &'a BindingRef);
+    type Value = DescendantBindingProbe;
+
+    async fn admit_point(
+        &self, grant: &Self::Delegation, point: &FamilyMemberOwnerPoint<'_>,
+    ) -> Result<Self::Admission> {
+        let binding = self.bindings.get(point.ordinal).ok_or(ProtectedRowUnreadable)?;
+        grant.check_write(point.ordinal, binding).await?;
+        let table = binding::table().table_ref();
+        if point.ceiling != self.ceiling
+            || point.table != self.table_oid
+            || point.point.key != binding.key()
+            || binding.intent.descendant() != Some(DatabaseId(self.ceiling.database_id()))
+            || point.certificate.version() != self.ceiling.position()
+            || point.certificate.owner_database(point.owner) != Some(point.owner_database)
+            || rtdb_tx::typed::placer::declared_cell(self.home.state(), &table, &point.point.key) != Cell::At(point.point.cell)
+        {
+            return Err(ProtectedRowUnreadable.into());
+        }
+        let at = self.ceiling.version();
+        self.admission.require_cut(at.0)?;
+        let owner_log = check_owner_floor(self.history, self.databases, point.owner_database, at).await?;
+        let owner_address = (point.owner, point.owner_database);
+        let mut owners = self.owners.lock().await;
+        let history = if let Some(history) = owners.get(&owner_address) {
+            // Validate every singleton's custody, including other ranges of an already held owner.
+            point.require_custody(self.home.state())?;
+            Arc::clone(history)
+        } else {
+            let retention = match &self.port {
+                Some(port) => Some(ReadLease::take(
+                    Arc::clone(port), BTreeSet::from([point.owner, ShardId::HOME]), at,
+                ).await?),
+                None => None,
+            };
+            let owner = self.databases.archive_family_member_point_head(
+                &self.history.opener, self.home.state(), point, owner_log,
+            ).await?;
+            let owner = self.admission.admit_owner(&owner.into());
+            owner.fold().meta.check_retained_version(at)?;
+            owner.check_not_undone(at.0)?;
+            let owner_cut = Cut::new(owner.cut().basis.database_id(), at.0);
+            if visibility_at_cut(&owner, &table, owner_cut)
+                .is_none_or(|column| column.column != rtdb_typed::model::PLACE)
+            {
+                return Err(ProtectedRowUnreadable.into());
+            }
+            let storage = self.storage.with_read_context(self.context);
+            let time = storage.recorded_time(self.home, at.0).await?
+                .unwrap_or(Timestamp::MIN).max(owner.cut().system_time);
+            if time < owner.history_floor() {
+                return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED,
+                    "The binding point is below the owner's retained history")
+                    .with_context("position", at.0.into()));
+            }
+            let history = Arc::new(PointHistory { head: Arc::new(owner), retention });
+            owners.insert(owner_address, Arc::clone(&history));
+            history
+        };
+        Ok((history, binding))
+    }
+
+    async fn read_point(
+        &self, (history, binding): Self::Admission, point: &FamilyMemberOwnerPoint<'_>,
+    ) -> Result<DescendantBindingProbe> {
+        if let Some(retention) = &history.retention {
+            retention.require_held()?;
+        }
+        let context = self.context.clone().with_held_view(HeldView::new(history.head.clone()));
+        let storage = self.storage.with_read_context(&context);
+        let mut budget = storage.read_budget()?;
+        let verdict = rtdb_tx::transact::probe_descendant_binding_at_owner(
+            history.head.state(), storage.engine_files(), &mut budget.0, binding,
+            &point.point.key, point.point.cell, self.birth, self.ceiling.version(), self.basis,
+        ).await?;
+        if let Some(retention) = &history.retention {
+            retention.require_held()?;
+        }
+        check_owner_floor(self.history, self.databases, point.owner_database, self.ceiling.version()).await?;
+        Ok(verdict)
+    }
+}
+
 fn merge_subject_rows(
     mut parts: Vec<SubjectRows>,
     limit: u32,
@@ -285,46 +408,108 @@ fn merge_subject_rows(
 }
 
 impl PlacedDatabase {
-    /// Probe after member-specific audience and write authority have been established.
+    /// Reads the member's binding points under one captured answer lease.
     pub async fn descendant_binding_probe(
-        &self, source: MemberRead, visibility: &DecisionVisibility, bindings: &[BindingRef],
-        cancellation: &CancellationToken,
+        &self, source: MemberRead, history: &FamilySubjectHistory, grant: &dyn FamilyPointGrant,
+        visibility: &DecisionVisibility, bindings: &[BindingRef], cancellation: &CancellationToken,
     ) -> Result<(Vec<DescendantBindingProbe>, Arc<dyn AdapterReadDelivery>)> {
-        if bindings.iter().any(|binding| !visibility.admits_write_label(&binding.place)) {
+        if *history.log.database().as_bytes() != self.database_id()
+            || bindings.iter().any(|binding| !visibility.admits_write_label(&binding.place))
+        {
             return Err(ProtectedRowUnreadable.into());
         }
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                if matches!(source, MemberRead::Writer) {
-                    self.handle().confirm_linearizable().await?;
-                }
                 let handle = &self.handle;
+                if matches!(source, MemberRead::Writer) {
+                    handle.confirm_linearizable().await?;
+                }
                 let site = handle.writes.erase_site().await?;
                 let birth = rtdb_unit_store::crypt::lineage::lineage(&site.store, site.database).await?
-                    .born_of.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The member birth is unavailable"))?;
+                    .born_of.ok_or_else(incomplete)?;
+                let birth = Version(birth.source_through);
                 let admission = handle.admit_replica_read(None).await?;
-                let capture = async {
-                    match source {
-                        MemberRead::Writer => handle.linearizable_head().await,
-                        MemberRead::Dormant => handle.writes.replayed_head().await.map(crate::read_capture::CapturedHead::from),
-                    }
+                let mut head = match source {
+                    MemberRead::Writer => handle.linearizable_head().await?,
+                    MemberRead::Dormant => CapturedHead::from(handle.writes.replayed_head().await?),
                 };
-                let (probes, delivery) = handle.protected_answer(Arc::clone(&self.memory), &admission, capture, None, None,
+                let first_place = head.shard_placement().mark_fold_state().placed_from();
+                let (at, port) = match source {
+                    MemberRead::Writer if first_place != 0 => {
+                        let reads = handle.shard_reads_under(&admission).await?.ok_or_else(incomplete)?;
+                        let at = handle.mark_rounds.certify_for(&reads, Some(grant.mark_principal())).await?;
+                        let home = reads.readers.get(&ShardId::HOME).ok_or_else(incomplete)?;
+                        home.await_complete(at).await?;
+                        head = handle.linearizable_head().await?;
+                        (at, Some(home.port()))
+                    }
+                    MemberRead::Dormant if first_place != 0 => {
+                        let mark = head.shard_placement().mark_w().ok_or_else(incomplete)?;
+                        let at = head.cut().basis.version();
+                        if at.0 > mark {
+                            // Catalog publications may follow the final Mark, but a later batch or Place makes it stale.
+                            let last = rtdb_fold_persisted::persisted::recorded_batch(
+                                head.state(), self.storage.engine_files(), at,
+                            ).await?;
+                            if !head.shard_placement().held_by_home()
+                                || head.shard_placement().placed_between(mark, at.0)
+                                || last.is_some_and(|(version, _)| version.0 > mark)
+                            {
+                                return Err(incomplete());
+                            }
+                        }
+                        (Version(mark), None)
+                    }
+                    MemberRead::Writer | MemberRead::Dormant => (head.cut().basis.version(), None),
+                };
+                admission.require_cut(at.0)?;
+                let admission = &admission;
+                let (probes, delivery) = handle.protected_answer(
+                    Arc::clone(&self.memory), admission, std::future::ready(Ok(head)), None, None,
                     |head, ctx| async move {
                         let storage = self.storage.with_read_context(&ctx);
                         let fold = head.fold();
                         let table = binding::table().table_ref();
+                        let ceiling = Cut::new(self.database_id(), at.0);
                         if fold.meta.table(&table).is_some()
-                            && crate::visibility::visibility_at_cut(&head, &table, head.cut().basis)
+                            && visibility_at_cut(&head, &table, head.cut().basis)
                                 .is_none_or(|column| column.column != rtdb_typed::model::PLACE)
                         {
                             return Err(ProtectedRowUnreadable.into());
                         }
                         let form = fold.snapshot().lineage_erasures().applied_ledger_mark(self.database_id());
-                        let basis = form.0.into_iter().filter_map(|(id, mark)| mark.map(|mark| (DatabaseId(id), Version(mark)))).collect();
+                        let placed = fold.meta.shard_placement().registers_units();
+                        let basis = form.0.into_iter().filter_map(|(id, mark)| {
+                            mark.map(|mark| (DatabaseId(id), Version(if placed && id == self.database_id() { mark.min(at.0) } else { mark })))
+                        }).collect();
+                        if placed {
+                            if visibility_at_cut(&head, &table, ceiling)
+                                .is_none_or(|column| column.column != rtdb_typed::model::PLACE)
+                            {
+                                return Err(ProtectedRowUnreadable.into());
+                            }
+                            let table_oid = fold.snapshot().table_catalog().entry(&table).ok_or_else(incomplete)?.oid;
+                            let points = bindings.iter().map(|binding| {
+                                let key = binding.key();
+                                let Cell::At(cell) = rtdb_tx::typed::placer::declared_cell(fold, &table, &key) else {
+                                    return Err(incomplete());
+                                };
+                                Ok(FamilyMemberPoint { cell, key })
+                            }).collect::<Result<Vec<_>>>()?;
+                            let databases = rtdb_shard::shard_databases(
+                                &history.opener, history.log.database(), history.log.clone(),
+                            ).await?;
+                            let reader = PointReader {
+                                history, databases: &databases, home: &head, admission,
+                                storage: &self.storage, context: &ctx, bindings, birth, basis: &basis,
+                                ceiling, table_oid, port, owners: Default::default(),
+                            };
+                            let request = FamilyMemberPoints { ceiling, table: table_oid, points: &points, delegation: &grant };
+                            return rtdb_shard::read_placed_family_member_points(databases.as_ref(), fold, request, &reader).await;
+                        }
                         let mut reads = rtdb_fold_persisted::catalog::Admission::read(&self.memory)?;
-                        rtdb_tx::transact::probe_descendant_bindings(
-                            fold, storage.engine_files(), &mut reads, visibility, bindings, Version(birth.source_through), &basis,
+                        rtdb_tx::transact::probe_single_log_descendant_bindings(
+                            fold, storage.engine_files(), &mut reads, visibility, bindings, birth, &basis,
                         ).await
                     },
                 ).await?;

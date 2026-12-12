@@ -8,6 +8,48 @@
         "CU1 POINT proves every requested singleton at the member ceiling before dispatch": "let selection = Selection \\{ tables: vec!\\[table\\], windows: cells\\.iter\\(\\)\\.copied\\(\\)\\.map\\(singleton\\)\\.collect\\(\\) \\};\\s*let coverage = certify_coverage\\(logs, home, ceiling, &selection\\)\\.await\\?;[\\s\\S]*?if owners\\.next\\(\\)\\.is_some\\(\\) \\{\\s*return Err\\(missing\\(ceiling\\)\\);\\s*\\}[\\s\\S]*?let owner_database = owner_database\\(coverage, owner, ceiling\\)\\?;\\s*let certificate = certify_window\\(logs, home, ceiling, table, owner, \\*window\\)\\.await\\?;[\\s\\S]*?for \\(ordinal, point\\) in points\\.iter\\(\\)\\.enumerate\\(\\)",
         "CU1 POINT reads each key only through its owner admission": "let admission = reader\\.admit_point\\(delegation, &point\\)\\.await\\?;\\s*replies\\.push\\(reader\\.read_point\\(admission, &point\\)\\.await\\?\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving/family_member.rs"
+      ],
+      "require": {
+        "AD2 placed points take the certified dispatch at the fixed ceiling": "let request = FamilyMemberPoints \\{ ceiling, table: table_oid, points: &points, delegation: &grant \\};\\s*return rtdb_shard::read_placed_family_member_points\\(databases\\.as_ref\\(\\), fold, request, &reader\\)\\.await;",
+        "AD2 a placed point re-admits its exact delegation before opening the owner": "let binding = self\\.bindings\\.get\\(point\\.ordinal\\)\\.ok_or\\(ProtectedRowUnreadable\\)\\?;\\s*grant\\.check_write\\(point\\.ordinal, binding\\)\\.await\\?;[\\s\\S]*?archive_family_member_point_head\\(",
+        "AD2 a placed verdict comes only from the admitted owner exact read": "let verdict = rtdb_tx::transact::probe_descendant_binding_at_owner\\(\\s*history\\.head\\.state\\(\\), storage\\.engine_files\\(\\), &mut budget\\.0, binding,\\s*&point\\.point\\.key, point\\.point\\.cell, self\\.birth, self\\.ceiling\\.version\\(\\), self\\.basis,\\s*\\)\\.await\\?;[\\s\\S]*?Ok\\(verdict\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"
+      ],
+      "require": {
+        "AD2 the point owner verifies the signed Write delegation and member audience and label": "let authority = self\\.service\\.member_authority\\(self\\.signed, self\\.digest, self\\.member, Right::Write\\)\\s*\\.await\\.map_err\\(anomaly\\)\\?;\\s*self\\.routing\\.admit_family_member\\(self\\.member, authority\\.account, authority\\.capability\\.coverage\\(\\)\\)\\.await\\?;[\\s\\S]*?authority\\.delegation\\.require_live\\(now\\.as_micros\\(\\), self\\.skew_ceil_micros\\)\\?;\\s*authority\\.capability\\.check\\(now\\)\\?;\\s*if !write_visibility\\(&authority\\.capability\\)\\.admits_write_label\\(&binding\\.place\\) \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/binding.rs"
+      ],
+      "require": {
+        "AD2 the owner reads the exact binding key and anchor on one bounded fold": "let first = BTreeSet::from\\(\\[ReadKey::Anchor \\{ unit: binding\\.intent\\.unit\\(\\)\\.anchor\\(\\) \\}\\]\\);\\s*let \\(result, _\\) = super::super::read_until\\(head, buffers, admission, first, \\|reads\\| \\{\\s*super::super::receipts::lookup_view\\(reads, head, \\|view\\| \\{\\s*read_binding_probe\\(view, &def, binding, key, cell, birth, basis\\)[\\s\\S]*?let rows = entity_rows\\(view, def, key\\)\\?;\\s*match unit_binding_state\\(view, &rows, time, Some\\(binding\\.point\\(cell\\)\\)\\)\\? \\{\\s*BindingState::Freezing => Ok\\(DescendantBindingProbe::Freezing\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/family_member.rs"
+      ],
+      "require": {
+        "AD2 archive replay bounds the anchor fold by the certified ceiling": "let at = point\\.ceiling\\.version\\(\\);[\\s\\S]*?let frames = self\\.family_point_suffix\\(log, point\\.owner, logkeeper_contract::Lsn\\(root_lsn\\)\\)\\.await\\?;[\\s\\S]*?crate::fold_exact\\(&mut state, &opener\\.buffers\\(\\), &frames, &globals, at, point\\.owner\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/own/own_db.rs"
+      ],
+      "require": {
+        "AD2 a trimmed gap above the point root refuses the read": "let \\(floor, records\\) = log\\.read_retained\\(end, \\|lsn, bytes\\| log\\.decode\\(lsn, bytes\\)\\)\\.await\\?;\\s*if floor\\.0 > after\\.0\\.saturating_add\\(1\\) \\{\\s*return Err\\(missing\\(\\)\\);\\s*\\}"
+      }
     }
   ]
 }

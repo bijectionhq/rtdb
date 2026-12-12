@@ -5263,3 +5263,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.31, R60 L1 M1, `loss-quiesce-excludes-condemned`, `CutWaitDoesNotBlockQuiescence` and `RestHasNoCutWait`.
 - mutation-controls: WaitAbove, RestBeforeFix, omit the boundary or cap the ordinary restore round.
 - shell classifications: MOVED — `shard-owner-loss` and `shard-restore-in-place` bind keyed settlement against their respective protocol ranges. LOST — none.
+
+### CU1 placed family member POINT receiver
+
+- status: todo
+- files: rust/crates/database/src/serving/family_member.rs, rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs, rust/crates/shard/src/multi/reads/family_member.rs, rust/crates/shard/src/multi/own/own_db.rs, rust/crates/tx/src/transact/adapter_resolve/binding.rs, spec/erasure.allium.
+- obligation: Show that the exact admitted member key and its co-located anchor are judged on one settled ceiling even across a handoff, under the same retained owner and family mask.
+  Prove that a retained prefix gap, post-ceiling anchor edit, unavailable owner or failed delegated authority cannot produce NotLive or a released batch.
+  Prove that Live names the requested unit, its post-birth issuance and only lineage marks applied by the held read.
+- maps-to: Child-only units rev 2 §§1.1 and 2.3, CU1 AD1 and AD2, R79 §3.3, SHARD-v2 §3, placed-family-member-point.
+- mutation-controls: Skip signed Write delegation re-admission, skip the member audience or label, return NotLive before any exact read, or replay an anchor change above the ceiling.

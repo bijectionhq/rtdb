@@ -216,6 +216,52 @@ impl LogShardDatabases {
         Ok((end, frames))
     }
 
+    /// Reads the exact physical suffix above a certified POINT root, including a retained terminal stream.
+    /// A concurrent trim can change the scan's starting position, in which case the old root cannot establish absence.
+    pub(in crate::multi) async fn family_point_suffix(
+        &self, log: DatabaseLog, owner: ShardId, after: Lsn,
+    ) -> Result<Vec<crate::CommittedFrame>> {
+        let observed = log.head().await.map_err(log_anomaly)?;
+        rtdb_log::checked_head(&log, &observed.value)?;
+        let end = match &observed.value {
+            Head::End { end, .. } => *end,
+            Head::Hot { .. } | Head::Cold(..) => rtdb_log::FreshProbe::new(log.clone()).cut().await?.position(),
+        };
+        let missing = || Anomaly::from_code(crate::CERTIFICATE_REQUIRED,
+            "The point root's physical suffix is unavailable")
+            .with_context("shard", owner.0.into()).with_context("root", after.0.into());
+        if end == after {
+            return Ok(Vec::new());
+        }
+        if end < after {
+            return Err(missing());
+        }
+        let segment = log.segment_holding_from(&observed.value, end).await.map_err(log_anomaly)?
+            .ok_or_else(missing)?;
+        let (_, tail) = rtdb_fold_persisted::placed_roots::recovery::walk_through(
+            &log, self.store.as_ref(), &segment, Some(end),
+        ).await?;
+        let now = Arc::clone(&self.runtime_now);
+        let database = log.database();
+        let seat = SeatedLog {
+            log, writer: Arc::new(Seat::reading(segment, tail, move || now())),
+            epoch: WriterEpoch(observed.version.0), witnessed: self.witnessed(),
+        };
+        let (log, _) = self.segment_home_log(database, seat, end, false)?;
+        let (floor, records) = log.read_retained(end, |lsn, bytes| log.decode(lsn, bytes)).await?;
+        if floor.0 > after.0.saturating_add(1) {
+            return Err(missing());
+        }
+        records.into_iter().filter(|frame| {
+            frame.at > after && crate::multi::topology::stream_shard(frame.entry.coordinates.stream) == Some(owner)
+        }).map(|frame| {
+            let version = frame.entry.coordinates.version(frame.at)?;
+            Ok(crate::CommittedFrame {
+                version, lsn: frame.at, record: frame.entry.record, sections: frame.entry.sections,
+            })
+        }).collect()
+    }
+
     async fn owner_checkpoint(&self, registered: RegisteredRetainedRoot) -> Result<(logkeeper_contract::Checkpoint, Version)> {
         let (image, root) = registered.image(self.store.as_ref()).await?;
         let RootBasis::Checkpoint(checkpoint) = image.basis else {

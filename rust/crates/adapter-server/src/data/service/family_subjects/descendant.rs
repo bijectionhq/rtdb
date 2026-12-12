@@ -3,9 +3,10 @@
 use std::collections::BTreeMap;
 
 use rtdb_adapter_api::typed::append::{binding_ref_from_wire, binding_ref_to_wire};
+use rtdb_database::serving::FamilyPointGrant;
 use rtdb_trust::capability::LabelCoverage;
 use rtdb_typed::erase::binding::{BindingRef, BoundUnit, DescendantBindingProbe};
-use rtdb_value::{coord::Version, error::UnsupportedKind, labels::WriteLabels};
+use rtdb_value::{coord::Version, error::UnsupportedKind, labels::{DecisionVisibility, WriteLabels}};
 use rtdb_writer::erasure::DescendantBindingReader;
 
 use super::*;
@@ -17,6 +18,48 @@ struct MemberProbe {
     grant_chain: Bytes,
     request_digest: [u8; 32],
     not_after: i64,
+}
+
+struct PointGrant<'a> {
+    service: &'a DataService,
+    routing: &'a dyn FamilyMemberRouting,
+    signed: &'a proto::MemberReadDelegation,
+    digest: [u8; 32],
+    member: DatabaseId,
+    principal: [u8; 32],
+    skew_ceil_micros: i64,
+    bindings: &'a [BindingRef],
+}
+
+fn write_visibility(capability: &AdmittedCapability) -> DecisionVisibility {
+    let writes = match capability.label_coverage() {
+        LabelCoverage::All => WriteLabels::All,
+        LabelCoverage::Only(labels) => WriteLabels::Only(labels.write.clone()),
+    };
+    capability.reader_scope().for_decision().with_write_labels(writes)
+}
+
+#[async_trait::async_trait]
+impl FamilyPointGrant for PointGrant<'_> {
+    fn mark_principal(&self) -> [u8; 32] {
+        self.principal
+    }
+
+    async fn check_write(&self, ordinal: usize, binding: &BindingRef) -> rtdb_value::error::Result<()> {
+        if self.bindings.get(ordinal) != Some(binding) || binding.intent.descendant() != Some(self.member) {
+            return Err(ProtectedRowUnreadable.into());
+        }
+        let authority = self.service.member_authority(self.signed, self.digest, self.member, Right::Write)
+            .await.map_err(anomaly)?;
+        self.routing.admit_family_member(self.member, authority.account, authority.capability.coverage()).await?;
+        let now = self.service.0.wall.now();
+        authority.delegation.require_live(now.as_micros(), self.skew_ceil_micros)?;
+        authority.capability.check(now)?;
+        if !write_visibility(&authority.capability).admits_write_label(&binding.place) {
+            return Err(ProtectedRowUnreadable.into());
+        }
+        Ok(())
+    }
 }
 
 impl DataService {
@@ -51,11 +94,7 @@ impl DataService {
         let origin = RequestOrigin { relayed: routed, ..Default::default() };
         let (target, skew_ceil_micros) = self.authorized_member(routing, member, &authority, origin).await?;
         let bindings = request.bindings.iter().map(binding_ref_from_wire).collect::<Result<Vec<_>, _>>()?;
-        let writes = match authority.capability.label_coverage() {
-            LabelCoverage::All => WriteLabels::All,
-            LabelCoverage::Only(labels) => WriteLabels::Only(labels.write.clone()),
-        };
-        let visibility = authority.capability.reader_scope().for_decision().with_write_labels(writes);
+        let visibility = write_visibility(&authority.capability);
         if bindings.iter().any(|binding| {
             binding.intent.descendant() != Some(member) || !visibility.admits_write_label(&binding.place)
         }) {
@@ -83,8 +122,14 @@ impl DataService {
         };
         let database = attached.as_ref().map(|attachment| attachment.placed()).or(database.as_ref()).ok_or_else(incomplete)?;
         if database.database_id() != member.0 { return Err(protected()); }
-        let (results, delivery) = database.descendant_binding_probe(source, &visibility, &bindings, cancellation).await
-            .map_err(member_error)?;
+        let history = routing.family_subject_history(member).map_err(member_error)?;
+        let grant = PointGrant {
+            service: self, routing, signed: delegation, digest: member_read::descendant_probe_digest(&request),
+            member, principal: authority.capability.subject_key(), skew_ceil_micros, bindings: &bindings,
+        };
+        let (results, delivery) = database.descendant_binding_probe(
+            source, &history, &grant, &visibility, &bindings, cancellation,
+        ).await.map_err(member_error)?;
         let now = self.0.wall.now();
         authority.delegation.require_live(now.as_micros(), skew_ceil_micros).map_err(member_error)?;
         authority.capability.check(now).map_err(member_error)?;

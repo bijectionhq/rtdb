@@ -60,7 +60,7 @@ mod lowering;
 mod predecessor;
 mod replay;
 
-pub use binding::probe_descendant_bindings;
+pub use binding::{probe_descendant_binding_at_owner, probe_single_log_descendant_bindings};
 pub(super) use binding::{check_binding_copy, require_vacant_unit_binding};
 pub(super) use judgment::{AdapterResolve, answer, resolve_adapter};
 pub(super) use lowering::{LoweredOp, closed_units, lower};

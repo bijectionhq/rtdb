@@ -290,6 +290,9 @@ impl ArchiveOwnerCertificate {
         match self {
             Self::SingleLog { frame, .. } if owner == ShardId::HOME => Some(Uuid::from_u128(frame.genesis.db.db.0)),
             Self::SingleLog { .. } => None,
+            Self::Placed(certificate) if owner == ShardId::HOME => {
+                Some(Uuid::from_u128(certificate.judge.frame.genesis.db.db.0))
+            }
             Self::Placed(certificate) => certificate.owners.iter().find(|row| row.at_v.row.shard == owner.0)
                 .map(|row| Uuid::from_bytes(row.at_v.row.database)),
         }

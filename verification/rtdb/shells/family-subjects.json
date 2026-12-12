@@ -37,8 +37,9 @@
       ],
       "require": {
         "MR sends placed registrations through the fixed certified owner tiling": "let placed = head\\.shard_placement\\(\\)\\.registers_units\\(\\);[\\s\\S]*?let rows = if placed \\{[\\s\\S]*?ceiling: cut\\.basis,[\\s\\S]*?let parts = rtdb_shard::read_placed_family_member\\(\\s*databases\\.as_ref\\(\\),\\s*head\\.state\\(\\),\\s*request,\\s*&reader,\\s*\\)\\s*\\.await\\?;",
-        "MR admits each certified owner page with the current grant and family mask": "grant\\.check\\(\\)\\.await\\?;[\\s\\S]*?require_floor\\(at\\.0, floor\\.position\\)\\?;[\\s\\S]*?self\\.admission\\.admit_owner\\(&owner\\.into\\(\\)\\)",
-        "MR merges windows by the exclusive logical row key": "page\\.rows\\s*\\.sort_by\\(\\|\\(left, _\\), \\(right, _\\)\\| Keyset::compare\\(order, left, right\\)\\);[\\s\\S]*?page\\.rows\\.truncate\\(limit\\);[\\s\\S]*?page\\.next = page\\.rows\\.last\\(\\)\\.map\\(\\|\\(key, _\\)\\| key\\.clone\\(\\)\\);"
+        "MR admits each certified owner page with the current grant and family mask": "grant\\.check\\(\\)\\.await\\?;[\\s\\S]*?check_owner_floor\\(self\\.history, self\\.databases, storage_db, at\\)\\.await\\?;[\\s\\S]*?self\\.admission\\.admit_owner\\(&owner\\.into\\(\\)\\)",
+        "MR merges windows by the exclusive logical row key": "page\\.rows\\s*\\.sort_by\\(\\|\\(left, _\\), \\(right, _\\)\\| Keyset::compare\\(order, left, right\\)\\);[\\s\\S]*?page\\.rows\\.truncate\\(limit\\);[\\s\\S]*?page\\.next = page\\.rows\\.last\\(\\)\\.map\\(\\|\\(key, _\\)\\| key\\.clone\\(\\)\\);",
+        "MR checks the physical pool and live history floor of every certified owner": "async fn check_owner_floor\\([\\s\\S]*?if log\\.db\\.pool != history\\.log\\.db\\.pool \\{[\\s\\S]*?rtdb_log::checked_head\\(&log, &observed\\.head\\.value\\)\\?;\\s*let floor = RestorableFloor::from_head\\(&observed\\.head\\)\\.map_err\\(log_error\\)\\?;\\s*require_floor\\(at\\.0, floor\\.position\\)\\?;"
       }
     },
     {

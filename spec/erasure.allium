@@ -415,9 +415,12 @@ rule ErasedUnitsStayClosed {
     -- The birth route also requires every deciding lineage ledger's frontier at or below the descendant's birth cut, projected through the shared source prefixes.
     -- If the witnessed date or projected frontier check fails, the writer probes the member through the same pool's authorized member-read route.
     -- The member reopens the delegated grant, checks its own database audience and the binding's write label before reading the point (AD2).
-    -- A live probe reports the exact unit, an issuance version strictly above the member's birth cut, and the ledger marks applied at its held head.
+    -- A placed probe certifies the singleton range of each authorized binding key at one member ceiling.
+    -- Each owner re-admits the signed Write delegation, member audience and label before reading the exact binding and its anchor at that ceiling.
+    -- A live probe reports only the exact unit, an issuance version strictly above the member's birth cut, and the ledger marks applied by the held read.
+    -- A placed probe reports NotLive only after an admitted exact read, and releases the ordered batch under one delivery bound.
     -- A freezing binding parks for a fresh read, and a missing, closed or inherited binding refuses BindingClosed.
-    -- If the member point probe is unsupported, the attempt refuses Unsupported without adding probe evidence or retrying the decision.
+    -- An unavailable owner, incomplete owner proof or failed re-admission refuses the batch without adding probe evidence.
     -- A staged Publish that needs a member read releases the ordered attempt and keeps its reservation and staged parts for the next attempt.
     -- The deciding predecessor requires every retirement frontier at or below the probe's marks.
     -- An overtaken probe refuses EraseRetired so a retry captures a new member cut.

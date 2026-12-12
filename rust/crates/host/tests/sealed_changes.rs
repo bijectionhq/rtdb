@@ -1673,14 +1673,14 @@ async fn erase_by_name_closes_bindings_issued_by_a_placed_descendant() {
 
 async fn erase_descendant_bindings_by_name(placed: bool) {
     use rtdb_cell::pool_reads::{FamilyMember, PoolReads, PoolReadsParts};
-    use rtdb_database::{DatabaseHandle, serving::{FamilySubjectGrant, MemberRead, PlacedDatabase}};
+    use rtdb_database::{DatabaseHandle, serving::{FamilyPointGrant, FamilySubjectGrant, MemberRead, PlacedDatabase}};
     use rtdb_format::log_record::shard::{PlaceRange, ShardId};
     use rtdb_shard::WriterShards as _;
     use rtdb_typed::{
-        erase::binding::{self, BindingIntent, BindingRef, BoundUnit},
+        erase::binding::{self, BindingIntent, BindingRef, BoundUnit, DescendantBindingProbe},
         filter::{Predicate, ValidSelect},
     };
-    use rtdb_value::{cell::Cell as RowCell, coord::{DatabaseId, LogId}, labels::{ReaderScope, Visibility}};
+    use rtdb_value::{cell::Cell as RowCell, coord::{DatabaseId, LogId}, labels::{ProtectedRowUnreadable, ReaderScope, Visibility}};
     use tokio_util::sync::CancellationToken;
 
     struct Grant(ReaderScope);
@@ -1690,6 +1690,18 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
         fn reader_scope(&self) -> ReaderScope { self.0.clone() }
         fn mark_principal(&self) -> Option<[u8; 32]> { Some([4; 32]) }
         async fn check(&self) -> Result<()> { Ok(()) }
+    }
+
+    struct ProbeGrant { denied: Option<usize> }
+
+    #[async_trait::async_trait]
+    impl FamilyPointGrant for ProbeGrant {
+        fn mark_principal(&self) -> [u8; 32] { [4; 32] }
+
+        async fn check_write(&self, ordinal: usize, _: &BindingRef) -> Result<()> {
+            if self.denied == Some(ordinal) { return Err(ProtectedRowUnreadable.into()); }
+            Ok(())
+        }
     }
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -1719,18 +1731,24 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
     let subject = [42; 32];
     let place = b"child".to_vec();
     let head = child.confirmed_head().await.unwrap();
-    let binding_cell = |place: &[u8]| {
+    let binding_cell = |place: &[u8], subject: [u8; 32]| {
         let key = rtdb_value::place::row_key(place, &subject);
         let (RowCell::At(cell), _) = rtdb_tx::typed::placer::place_row(&head, &binding::table(), &key)
             .unwrap() else { panic!("binding uses a placed row key") };
         cell
     };
-    let cell_number = binding_cell(&place);
+    let cell_number = binding_cell(&place, subject);
     let unit = BoundUnit::new(cell_number, [19; 16]);
     let binding = BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(unit) };
     let home_place = b"home-binding".to_vec();
-    let home_cell = binding_cell(&home_place);
+    let home_cell = binding_cell(&home_place, subject);
     let home_unit = BoundUnit::new(home_cell, [20; 16]);
+    let adapter::Mutation::Put { table, mut row } = put(b"child-row", b"value", b"fixture") else { unreachable!() };
+    row.units.clear();
+    clock.store(105, Ordering::SeqCst);
+    child.adapter_submit(child_epoch, [4; 32], batch(child_id, 1, vec![
+        adapter::Mutation::PutBound { table, row, bindings: vec![binding] },
+    ]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     if placed {
         assert_ne!(cell_number, home_cell);
         clock.store(110, Ordering::SeqCst);
@@ -1743,13 +1761,7 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
         assert_eq!(placement.owner(RowCell::At(cell_number)).shard, ShardId(1));
         assert_eq!(placement.owner(RowCell::At(home_cell)).shard, ShardId::HOME);
     }
-    let adapter::Mutation::Put { table, mut row } = put(b"child-row", b"value", b"fixture") else { unreachable!() };
-    row.units.clear();
-    clock.store(120, Ordering::SeqCst);
-    child.adapter_submit(child_epoch, [4; 32], batch(child_id, 1, vec![
-        adapter::Mutation::PutBound { table, row, bindings: vec![binding] },
-    ]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
-    let mut places = std::collections::BTreeSet::from([place]);
+    let mut places = std::collections::BTreeSet::from([place.clone()]);
     let mut expected = vec![unit.bytes()];
     if placed {
         let adapter::Mutation::Put { table, mut row } = put(b"home-row", b"value", b"fixture") else { unreachable!() };
@@ -1774,6 +1786,50 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
     let routes = Predicate { table: binding::table(), places, families: Default::default(), valid: ValidSelect::All, filter: None };
     let cancel = CancellationToken::new();
     let grant = Grant(ReaderScope::Unrestricted);
+    let placed_points = if placed {
+        let other_subject = [43; 32];
+        let other_cell = binding_cell(&place, other_subject);
+        let placement = child.confirmed_head().await.unwrap();
+        assert_eq!(RowCell::At(cell_number).place(), RowCell::At(other_cell).place());
+        assert_eq!(placement.meta.shard_placement().owner(RowCell::At(other_cell)).shard, ShardId::HOME);
+        let other_unit = BoundUnit::new(other_cell, [21; 16]);
+        let carrier = BindingRef { place: place.clone(), subject: other_subject, intent: BindingIntent::Propose(other_unit) };
+        let adapter::Mutation::Put { table, mut row } = put(b"other-half", b"value", b"fixture") else { unreachable!() };
+        row.units.clear();
+        clock.store(126, Ordering::SeqCst);
+        child.adapter_submit(child_epoch, [4; 32], batch(child_id, 3, vec![
+            adapter::Mutation::PutBound { table, row, bindings: vec![carrier] },
+        ]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+
+        let adopt = |subject, unit| BindingRef {
+            place: place.clone(), subject, intent: BindingIntent::Adopt { unit, descendant: DatabaseId::from(child_id) },
+        };
+        let absent_subject = [44; 32];
+        let points = [
+            adopt(subject, unit),
+            adopt(other_subject, other_unit),
+            adopt(absent_subject, BoundUnit::new(binding_cell(&place, absent_subject), [22; 16])),
+        ];
+        let visibility = DecisionVisibility::unrestricted();
+        let (verdicts, _) = child_attachment.descendant_binding_probe(
+            MemberRead::Writer, &child_history, &ProbeGrant { denied: None }, &visibility, &points, &cancel,
+        ).await.unwrap();
+        assert!(matches!(verdicts.as_slice(), [
+            DescendantBindingProbe::Live { unit: upper, issued: a, basis: first },
+            DescendantBindingProbe::Live { unit: lower, issued: b, basis: second },
+            DescendantBindingProbe::NotLive,
+        ] if *upper == unit && *lower == other_unit && a < b && first == second));
+
+        let denied = child_attachment.descendant_binding_probe(
+            MemberRead::Writer, &child_history, &ProbeGrant { denied: Some(0) }, &visibility, &points, &cancel,
+        ).await.err().expect("The non-Home owner's delegation must be admitted");
+        assert!(denied.is(&rtdb_value::error::Kind::Forbidden(
+            rtdb_value::error::ForbiddenKind::ProtectedRowUnreadable,
+        )));
+        Some((points, verdicts))
+    } else {
+        None
+    };
     let root_attachment = PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&parent))), Arc::clone(&cell.memory));
     let (root_page, _) = root_attachment.family_subject_page(MemberRead::Writer, &root_history, &grant, &routes,
         subject, None, 10, None, &cancel).await.unwrap();
@@ -1787,6 +1843,15 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
     let child = DatabaseId::from(child_id);
     assert_eq!(reads.family_members(DatabaseId::from(parent_id)).await.unwrap(),
         [DatabaseId::from(parent_id), child].into());
+    if let Some((points, hot_verdicts)) = placed_points {
+        let FamilyMember::Dormant(handle) = reads.family_member(child).await.unwrap() else { panic!("child must stay parked") };
+        let attachment = PlacedDatabase::new(handle, Arc::clone(&cell.memory));
+        let (cold_verdicts, _) = attachment.descendant_binding_probe(
+            MemberRead::Dormant, &child_history, &ProbeGrant { denied: None }, &DecisionVisibility::unrestricted(),
+            &points, &cancel,
+        ).await.unwrap();
+        assert_eq!(cold_verdicts, hot_verdicts);
+    }
     let root_only = rtdb_trust::capability::Coverage::Database {
         id: DatabaseId::from(parent_id).0, birth_key: Vec::new(), labels: rtdb_trust::capability::LabelCoverage::All,
     };

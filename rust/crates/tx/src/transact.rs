@@ -58,7 +58,7 @@ mod publication;
 pub(crate) mod receipts;
 use receipts::{StoredReceipt, replay, unknown_receipt, validate_key};
 pub use receipts::{Lookup, read_until};
-pub use adapter_resolve::probe_descendant_bindings;
+pub use adapter_resolve::{probe_descendant_binding_at_owner, probe_single_log_descendant_bindings};
 pub(crate) mod state;
 pub use state::{
     Applied, PreparedAppend, Resolved, TransactState, read_keys_for_write,

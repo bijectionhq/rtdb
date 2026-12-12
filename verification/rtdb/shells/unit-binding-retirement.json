@@ -75,7 +75,7 @@
         "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"
       ],
       "require": {
-        "AD2 a probe re-admits the member audience and write label before reading": "\\.member_authority\\(\\s*delegation, member_read::descendant_probe_digest\\(&request\\), member, Right::Write,\\s*\\)\\.await\\?;[\\s\\S]*?authorized_member\\(routing, member, &authority, origin\\)\\.await\\?;[\\s\\S]*?!visibility\\.admits_write_label\\(&binding\\.place\\)[\\s\\S]*?return Err\\(protected\\(\\)\\);[\\s\\S]*?database\\.descendant_binding_probe\\(source, &visibility"
+        "AD2 a probe re-admits the member audience and write label before reading": "\\.member_authority\\(\\s*delegation, member_read::descendant_probe_digest\\(&request\\), member, Right::Write,\\s*\\)\\.await\\?;[\\s\\S]*?authorized_member\\(routing, member, &authority, origin\\)\\.await\\?;[\\s\\S]*?!visibility\\.admits_write_label\\(&binding\\.place\\)[\\s\\S]*?return Err\\(protected\\(\\)\\);[\\s\\S]*?database\\.descendant_binding_probe\\(\\s*source, &history, &grant, &visibility"
       }
     },
     {
@@ -83,8 +83,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/binding.rs"
       ],
       "require": {
-        "AD2 a probe uses the authenticated label before opening the binding point": "pub async fn probe_descendant_bindings[\\s\\S]*?if bindings\\.iter\\(\\)\\.any\\(\\|binding\\| \\{\\s*binding\\.intent\\.descendant\\(\\) != Some\\(member\\) \\|\\| !visibility\\.admits_write_label\\(&binding\\.place\\)[\\s\\S]*?return Err\\(rtdb_value::labels::ProtectedRowUnreadable\\.into\\(\\)\\);[\\s\\S]*?let rows = entity_rows\\(view, &def, &key\\)\\?;",
-        "AD2 a placed probe without owner dispatch refuses Unsupported": "if head\\.meta\\.shard_placement\\(\\)\\.registers_units\\(\\) \\{\\s*let kind = rtdb_value::error::Kind::Unsupported\\(rtdb_value::error::UnsupportedKind::Unsupported\\);\\s*return Err\\(Anomaly::from_code\\(kind\\.code\\(\\), [^\\n]+\\n\\s*\\.with_context\\([^\\n]+\\n\\s*\\}\\s*let table = binding::table"
+        "AD2 a probe uses the authenticated label before opening the binding point": "pub async fn probe_single_log_descendant_bindings[\\s\\S]*?if bindings\\.iter\\(\\)\\.any\\(\\|binding\\| \\{\\s*binding\\.intent\\.descendant\\(\\) != Some\\(member\\) \\|\\| !visibility\\.admits_write_label\\(&binding\\.place\\)[\\s\\S]*?return Err\\(rtdb_value::labels::ProtectedRowUnreadable\\.into\\(\\)\\);[\\s\\S]*?read_binding_probe\\(view, &def, binding, &key, cell, birth, basis\\)"
       }
     },
     {
