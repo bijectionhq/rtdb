@@ -4693,6 +4693,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.2 steps 3 and 7, X.4, X.5, X.17, X.19 and XT-TIME
 - mutation-controls: use a new timestamp at the original version, allocate a new version while the old slot is owned, or treat an in-place reseal as a lost slot.
 
+### R87 XT-TIME placed data headers
+
+- status: todo
+- files: `rust/crates/tx/src/log_entry.rs`, `verification/tla/XactTerminalHeader.tla`
+- obligation: Encode an explicit reserved time only for a Held or its terminal on placed data. The terminal must be above the coordinator decision. The replay opener keeps existing untimed copies readable and authenticates a timed copy above v+1.
+- maps-to: XT-TIME, X4″, PO-1, TimedHolderDataFrame, timed-holder-data-frames
+- mutation-controls: AllowControl, AllowEarly, ForgetTime.
+- shell classifications: MOVED — control-header-time-cross-stream now binds the ordinary encoding branch. LOST — none.
+
 ### R87 X.25 durable terminal coordinates
 
 - status: todo

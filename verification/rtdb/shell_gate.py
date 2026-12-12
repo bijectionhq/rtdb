@@ -27377,6 +27377,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("owner-copy-reseal", law, original, mutants)
 
+    def test_r87_holder_data_frames_use_their_reserved_time(self):
+        shell = "timed-holder-data-frames"
+        for law, original, mutants in (
+            ("Only a placed data Held or terminal uses its granted time",
+             "Ok(Some(ContinuingTime::Committed(time)))",
+             ("Ok(Some(ContinuingTime::Untimed))", "Ok(Some(ContinuingTime::Committed(Timestamp(0))))")),
+            ("Only a placed data Held or terminal uses its granted time",
+             "if !placed || coordinates.stream == FrameStream::Control || !valid {",
+             ("if !placed || !valid {", "if coordinates.stream == FrameStream::Control || !valid {")),
+            ("The terminal frame is above the transaction decision",
+             "coordinates.version(at).is_ok_and(|version| version.0 > decision)",
+             ("coordinates.version(at).is_ok_and(|version| version.0 >= decision)",)),
+            ("Replay authenticates timed terminals and keeps the untimed legacy layout readable",
+             "&& next.time != ContinuingTime::Untimed",
+             ("&& true",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_control_mark_header_time_is_sealed_but_is_not_a_batch(self):
         shell = "control-header-time-cross-stream"
         for law, original, mutants in (

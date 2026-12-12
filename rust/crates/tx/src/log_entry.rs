@@ -8,7 +8,7 @@ use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordina
 use rtdb_value::schema::Schema;
 use rtdb_history::{Entry as HistoryEntry, lineage::{Birth, ForkCatalog, ForkFilterOpening, ForkGenesis}};
 use crate::transact::{Effect, TransactionRecord};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
 /// The sections a writer will append in its singleton genesis.
@@ -49,6 +49,11 @@ pub trait RecordLog {
         &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>,
     ) -> Result<PreparedFrame>;
 
+    /// Seals a Held or its terminal with the original grant's time on a placed data stream.
+    async fn encode_timed_xact(
+        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>, grant_time: Timestamp,
+    ) -> Result<PreparedFrame>;
+
     /// Seals the first frame and its lineage sections under the signed birth.
     async fn encode_genesis(
         &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, genesis: &GenesisAppend,
@@ -72,37 +77,13 @@ impl RecordLog for SegmentLog {
     async fn encode_placed(
         &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>,
     ) -> Result<PreparedFrame> {
-        let control = coordinates.stream == FrameStream::Control;
-        let control_record = matches!(&entry.record, Record::Shard(record) if record.is_control_entry());
-        if control != control_record || control && !entry.sections.is_empty() {
-            return Err(Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, "Control carries only placement-control records"));
-        }
-        coordinates.version(lsn)?;
-        // A frame of an owner's own database is placed, as is a home frame following a Place.
-        let placed = coordinates.stream != rtdb_history::frame_header::FrameStream::Home || self.placed();
-        let payload = encode_continuing(&entry.record, &entry.sections)?;
-        let folds_witness = entry.sections.section(<rtdb_fold_persisted::sections::RootPublish as Schema>::NAME).is_none();
-        let header = match restored_control_fields(lsn, coordinates, &entry.sections)? {
-            Some(fields) => HeaderInput::Restored { fields, placed },
-            None => HeaderInput::Continuing {
-                time: match &entry.record {
-                    Record::Shard(operation) => shard_header_time(operation, coordinates.stream),
-                    Record::Beacon => sections_time(&entry.sections)?,
-                },
-                placed,
-                control: control_of(&entry.record),
-            },
-        };
-        let masks = masking(&entry.record)? || sections_masking(&entry.sections)?;
-        let frame = self.frame(lsn, coordinates, entry.epoch, &payload, folds_witness, masks, header).await?;
-        if coordinates.stream == rtdb_history::frame_header::FrameStream::Home
-            && matches!(entry.record, Record::Shard(rtdb_format::log_record::shard::ShardRecord::Place { .. }))
-        {
-            self.mark_placed();
-        }
-        entry.witnessed = frame.witnessed.clone();
-        entry.coordinates = coordinates;
-        Ok(frame)
+        encode_placed_entry(self, lsn, coordinates, entry, None).await
+    }
+
+    async fn encode_timed_xact(
+        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>, grant_time: Timestamp,
+    ) -> Result<PreparedFrame> {
+        encode_placed_entry(self, lsn, coordinates, entry, Some(grant_time)).await
     }
 
     async fn encode_genesis(
@@ -180,6 +161,69 @@ impl RecordLog for SegmentLog {
     }
 }
 
+async fn encode_placed_entry(
+    log: &SegmentLog, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>, grant_time: Option<Timestamp>,
+) -> Result<PreparedFrame> {
+    let control = coordinates.stream == FrameStream::Control;
+    let control_record = matches!(&entry.record, Record::Shard(record) if record.is_control_entry());
+    if control != control_record || control && !entry.sections.is_empty() {
+        return Err(Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, "Control carries only placement-control records"));
+    }
+    coordinates.version(lsn)?;
+    // A frame of an owner's own database is placed, as is a home frame following a Place.
+    let placed = coordinates.stream != rtdb_history::frame_header::FrameStream::Home || log.placed();
+    let timed_xact = placed_xact_time(&entry.record, placed, coordinates, lsn, grant_time)?;
+    let payload = encode_continuing(&entry.record, &entry.sections)?;
+    let folds_witness = entry.sections.section(<rtdb_fold_persisted::sections::RootPublish as Schema>::NAME).is_none();
+    let header = match restored_control_fields(lsn, coordinates, &entry.sections)? {
+        Some(fields) => HeaderInput::Restored { fields, placed },
+        None => HeaderInput::Continuing {
+            time: match timed_xact {
+                Some(time) => time,
+                None => match &entry.record {
+                    Record::Shard(operation) => shard_header_time(operation, coordinates.stream),
+                    Record::Beacon => sections_time(&entry.sections)?,
+                },
+            },
+            placed,
+            control: control_of(&entry.record),
+        },
+    };
+    let masks = masking(&entry.record)? || sections_masking(&entry.sections)?;
+    let frame = log.frame(lsn, coordinates, entry.epoch, &payload, folds_witness, masks, header).await?;
+    if coordinates.stream == rtdb_history::frame_header::FrameStream::Home
+        && matches!(entry.record, Record::Shard(rtdb_format::log_record::shard::ShardRecord::Place { .. }))
+    {
+        log.mark_placed();
+    }
+    entry.witnessed = frame.witnessed.clone();
+    entry.coordinates = coordinates;
+    Ok(frame)
+}
+
+fn placed_xact_time(
+    record: &Record, placed: bool, coordinates: FrameCoordinates, at: Lsn, grant_time: Option<Timestamp>,
+) -> Result<Option<ContinuingTime>> {
+    let Some(time) = grant_time else {
+        return if matches!(record, Record::Shard(ShardRecord::Held { .. })) {
+            Err(Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, "A Held requires its reserved time"))
+        } else {
+            Ok(None)
+        };
+    };
+    let valid = match record {
+        Record::Shard(ShardRecord::Held { v, terminal_time, .. }) =>
+            coordinates.version(at)?.0 < *v && time <= *terminal_time,
+        Record::Shard(ShardRecord::Copy { v, .. }) => terminal_after_decision(*v, coordinates, at),
+        _ => false,
+    };
+    if !placed || coordinates.stream == FrameStream::Control || !valid {
+        return Err(Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED,
+            "A reserved time requires a Held or terminal at its placed data position"));
+    }
+    Ok(Some(ContinuingTime::Committed(time)))
+}
+
 fn sections_time(sections: &HistoryEntry) -> Result<ContinuingTime> {
     if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections)? {
         return Ok(ContinuingTime::Committed(tx.receipt().system_time));
@@ -196,11 +240,22 @@ fn shard_header_time(operation: &ShardRecord, stream: FrameStream) -> Continuing
     ContinuingTime::Untimed
 }
 
+fn terminal_after_decision(v: u64, coordinates: FrameCoordinates, at: Lsn) -> bool {
+    v.checked_add(1).is_some_and(|decision| coordinates.version(at).is_ok_and(|version| version.0 > decision))
+}
+
 fn agrees_with_shard_header(operation: &ShardRecord, next: &ContinuingHeader, at: Lsn) -> bool {
     if let ShardRecord::Held { v, .. } = operation {
         return next.placed && next.coordinates.stream != FrameStream::Control
             && matches!(next.time, ContinuingTime::Committed(_)) && next.commitment.is_none()
             && next.coordinates.version(at).is_ok_and(|held_at| held_at.0 < *v);
+    }
+    if let ShardRecord::Copy { v, .. } = operation
+        && next.time != ContinuingTime::Untimed
+    {
+        return next.placed && next.coordinates.stream != FrameStream::Control
+            && matches!(next.time, ContinuingTime::Committed(_)) && next.commitment.is_none()
+            && terminal_after_decision(*v, next.coordinates, at);
     }
     if let ShardRecord::Xact { v, coordinator, outcome: XactOutcome::Void, .. } = operation
         && !(next.placed && next.coordinates.stream != FrameStream::Control
@@ -247,6 +302,14 @@ fn decode_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<OpenedBody
                     if !matches!(header, FrameHeader::Continuing(next) if agrees_with_shard_header(operation, next, at)) {
                         return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
                             "A Held requires a timed, placed data frame below its transaction version"));
+                    }
+                }
+                Record::Shard(operation @ ShardRecord::Copy { .. })
+                    if matches!(header, FrameHeader::Continuing(next) if next.time != ContinuingTime::Untimed) =>
+                {
+                    if !matches!(header, FrameHeader::Continuing(next) if agrees_with_shard_header(operation, next, at)) {
+                        return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+                            "A timed terminal requires a placed data frame above the coordinator's decision"));
                     }
                 }
                 Record::Shard(operation @ ShardRecord::Xact { outcome: XactOutcome::Void, .. }) => {
@@ -1322,6 +1385,42 @@ mod tests {
         }
         assert!(!masking(&record).unwrap());
         assert_eq!(held.share_of(), None);
+    }
+
+    #[test]
+    fn timed_xact_terminal_keeps_the_granted_time_and_requires_placed_data_above_the_decision() {
+        use rtdb_format::log_record::shard::CopyKind;
+
+        let coordinates = FrameCoordinates { stream: FrameStream::Home, offset: 4, ordinal: 0 };
+        let term_at = Lsn(8);
+        let time = Timestamp(80);
+        let committed = ContinuingTime::Committed(time);
+        let record = Record::Shard(ShardRecord::Copy { v: 10, kind: CopyKind::Xact {
+            share: vec![], sections: vec![],
+        } });
+        let bytes = encode_continuing(&record, &HistoryEntry::default()).unwrap();
+        let header = |coordinates, placed, time| FrameHeader::Continuing(ContinuingHeader {
+            time, coordinates, placed, digest: [0; 32], commitment: None,
+        });
+        let control = FrameCoordinates { stream: FrameStream::Control, ..coordinates };
+        assert_eq!(placed_xact_time(&record, true, coordinates, term_at, Some(time)).unwrap(), Some(committed));
+        assert!(matches!(decode_body(&bytes, &header(coordinates, true, committed), term_at).unwrap(),
+            OpenedBody::Shard(ShardRecord::Copy { v: 10, .. })));
+        for (coordinates, placed, at, header_time) in [
+            (coordinates, true, Lsn(7), committed),
+            (coordinates, false, term_at, committed),
+            (control, true, term_at, committed),
+            (coordinates, true, term_at, ContinuingTime::Pending(time)),
+        ] {
+            assert_eq!(decode_body(&bytes, &header(coordinates, placed, header_time), at).unwrap_err().code,
+                rtdb_log::errors::LOG_CORRUPTED);
+        }
+        assert_eq!(placed_xact_time(&record, true, coordinates, Lsn(7), Some(time)).unwrap_err().code,
+            crate::errors::SHARD_FRAME_UNSUPPORTED);
+        assert!(decode_body(&bytes, &header(coordinates, true, ContinuingTime::Untimed), term_at).is_ok());
+        assert_eq!(placed_xact_time(&Record::Beacon, true, coordinates, term_at, None).unwrap(), None);
+        assert_eq!(placed_xact_time(&Record::Beacon, true, coordinates, term_at, Some(time)).unwrap_err().code,
+            crate::errors::SHARD_FRAME_UNSUPPORTED);
     }
 
     #[test]

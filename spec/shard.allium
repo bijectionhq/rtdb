@@ -1832,6 +1832,28 @@ entity PlacedPredecessorAdmission {
     }
 }
 
+-- XT-TIME: the encoder admits an explicit holder slot time only on placed data.
+-- A timed terminal frame is above the coordinator's decision slot.
+-- Replay also admits the untimed terminal layout already present in retained history.
+-- MOVED (control-header-time-cross-stream): ordinary record time follows the original HC3 branch.
+entity TimedHolderDataFrame {
+    explicit_grant_time: Boolean
+    sealed: Boolean
+    placed_data: Boolean
+    holder_frame: Boolean
+    terminal: Boolean
+    above_decision: Boolean
+    sealed_with_grant_time: Boolean
+
+    invariant ReservedTimeRequiresPlacedHolderData {
+        sealed and explicit_grant_time implies placed_data and holder_frame and sealed_with_grant_time
+    }
+
+    invariant TimedTerminalFollowsDecision {
+        sealed and explicit_grant_time and terminal implies above_decision
+    }
+}
+
 -- R87 X.25 XT-TIME: a Keeper takeover can keep the placement epoch.
 -- A durable Held carries both the reserved terminal version and its exact granted time.
 -- MOVED (xact-holder-append-plan, recovered-xact-hold): the original terminal plan reads the grant time from Held.

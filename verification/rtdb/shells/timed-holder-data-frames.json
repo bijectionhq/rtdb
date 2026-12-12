@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "Only a placed data Held or terminal uses its granted time": "Record::Shard\\(ShardRecord::Held \\{ v, terminal_time, \\.\\. \\}\\) =>\\s*coordinates\\.version\\(at\\)\\?\\.0 < \\*v && time <= \\*terminal_time,\\s*Record::Shard\\(ShardRecord::Copy \\{ v, \\.\\. \\}\\) => terminal_after_decision\\(\\*v, coordinates, at\\),\\s*_ => false,[\\s\\S]*?if !placed \\|\\| coordinates\\.stream == FrameStream::Control \\|\\| !valid \\{[\\s\\S]*?Ok\\(Some\\(ContinuingTime::Committed\\(time\\)\\)\\)",
+        "The terminal frame is above the transaction decision": "v\\.checked_add\\(1\\)\\.is_some_and\\(\\|decision\\| coordinates\\.version\\(at\\)\\.is_ok_and\\(\\|version\\| version\\.0 > decision\\)\\)",
+        "Replay authenticates timed terminals and keeps the untimed legacy layout readable": "if let ShardRecord::Copy \\{ v, \\.\\. \\} = operation\\s*&& next\\.time != ContinuingTime::Untimed\\s*\\{\\s*return next\\.placed && next\\.coordinates\\.stream != FrameStream::Control\\s*&& matches!\\(next\\.time, ContinuingTime::Committed\\(_\\)\\) && next\\.commitment\\.is_none\\(\\)\\s*&& terminal_after_decision\\(\\*v, next\\.coordinates, at\\);"
+      }
+    }
+  ]
+}

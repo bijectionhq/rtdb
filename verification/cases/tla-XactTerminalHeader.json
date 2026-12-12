@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactTerminalHeader.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-terminal-header",
+      "config": "verification/tla/XactTerminalHeader.cfg"
+    },
+    {
+      "name": "tlc-xact-terminal-header-allow-control",
+      "config": "verification/tla/XactTerminalHeaderAllowControl.cfg",
+      "violation": "ReservedTimeRequiresPlacedHolderData"
+    },
+    {
+      "name": "tlc-xact-terminal-header-forget-time",
+      "config": "verification/tla/XactTerminalHeaderForgetTime.cfg",
+      "violation": "ReservedTimeRequiresPlacedHolderData"
+    },
+    {
+      "name": "tlc-xact-terminal-header-allow-early",
+      "config": "verification/tla/XactTerminalHeaderAllowEarly.cfg",
+      "violation": "TimedTerminalFollowsDecision"
+    }
+  ]
+}
