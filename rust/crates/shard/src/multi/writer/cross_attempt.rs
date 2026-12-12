@@ -185,7 +185,7 @@ impl ShardWriter {
                         let request = work.write().map(|ready| &*ready.transact);
                         match folds.closed_in_xact(&shares, request) {
                             Ok(Some(unit)) => {
-                                let error = if request.is_some_and(|request| super::fold_set::is_binding_proposal(request, &unit)) {
+                                let error = if request.is_some_and(|request| super::fold_set::is_binding_proposal(request, &receipt, &unit)) {
                                     rtdb_tx::errors::binding_closure(&unit)
                                 } else {
                                     super::fold_set::erased_since_decision(&unit)

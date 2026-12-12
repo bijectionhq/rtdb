@@ -28,7 +28,8 @@ use std::sync::Arc;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{errors::UNIT_ERASED_SINCE_DECISION, history::{AnchorChange, DbHead}};
 use rtdb_format::log_record::shard::Share;
-use rtdb_tx::transact::{Effect, GuardedWrite, ResolvedTransact, TransactionRecord};
+use rtdb_tx::transact::{Effect, GuardedWrite, Receipt, ResolvedTransact, TransactionRecord};
+use rtdb_typed::submit::{Evidence, Mutation};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, unit_digest::UnitDigest};
 
 use super::{Planned, ShardFrame, ShardWriter};
@@ -86,16 +87,19 @@ pub(crate) fn written_units(tx: &ResolvedTransact) -> impl Iterator<Item = [u8; 
     })
 }
 
-pub(super) fn is_binding_proposal(request: &GuardedWrite, digest: &[u8; 32]) -> bool {
-    request.adapter_submit().is_some_and(|(_, submit)| {
-        submit.binding_points().any(|binding| binding.intent.unit().anchor().digest().0 == *digest)
-    })
+pub(super) fn is_binding_proposal(request: &GuardedWrite, receipt: &Receipt, digest: &[u8; 32]) -> bool {
+    let Some(Evidence::Applied { branch, .. }) = receipt.adapter.as_ref() else { return false; };
+    let Some(ops) = request.adapter_submit().and_then(|(_, submit)| submit.selected_ops(*branch)) else { return false; };
+    ops.iter().filter_map(|op| match op {
+        Mutation::PutBound { bindings, .. } => Some(bindings),
+        _ => None,
+    }).flatten().any(|binding| binding.intent.unit().anchor().digest().0 == *digest)
 }
 
 fn entry_closes_binding(frame: &ShardFrame, digest: &[u8; 32]) -> Result<bool> {
     let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&frame.sections)? else { return Ok(false); };
     let request = tx.canonical_request().map(|request| request.decode()).transpose()?;
-    Ok(request.is_some_and(|request| is_binding_proposal(&request, digest)))
+    Ok(request.is_some_and(|request| is_binding_proposal(&request, tx.receipt(), digest)))
 }
 
 /// K9's refusal of a request that writes `unit`, closed between its decision and its append.
@@ -165,5 +169,59 @@ impl ShardWriter {
             *slot = Some(Planned::Reply(Err(answer)));
         }
         Ok((kept, released, true))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_typed::{
+        erase::binding::{BindingIntent, BindingRef, BoundUnit},
+        model::TableName,
+        submit::{Alternative, AssertionGroup, Branch, Condition, Guard, Head, PutRow, Submit},
+    };
+    use rtdb_value::{coord::{Cut, DatabaseId, LogCut, LogId}, timestamp::Timestamp};
+
+    #[test]
+    fn binding_partb_append_closure_uses_only_the_applied_arm() {
+        let unit = BoundUnit::new(1, [1; 16]);
+        let row = PutRow {
+            id: b"carrier".to_vec(), place: b"place".to_vec(), units: Default::default(),
+            valid_from: None, valid_to: None, expires: None, columns: Default::default(),
+        };
+        let table = TableName::new("app", "carrier").unwrap();
+        let mut literal = row.clone();
+        literal.units.insert(unit.bytes());
+        let condition = Condition::Guards(AssertionGroup::new(vec![Guard::Absent {
+            predicate: rtdb_typed::filter::Predicate {
+                table: table.clone(), places: [row.place.clone()].into(), families: Default::default(),
+                valid: rtdb_typed::filter::ValidSelect::All, filter: None,
+            },
+        }]).unwrap());
+        let log = LogId::of(DatabaseId([4; 16]));
+        let request = GuardedWrite::adapter([5; 32], Submit {
+            database_id: log.bytes(), retry_key: vec![6; 16], guards: vec![], within: None,
+            ops: vec![Mutation::PutBound {
+                table: table.clone(), row, bindings: vec![BindingRef {
+                    place: b"binding".to_vec(), subject: [7; 32], intent: BindingIntent::Propose(unit),
+                }],
+            }],
+            alternative: Some(Alternative { condition, on_false: vec![Mutation::Put { table, row: literal }] }),
+        });
+        let mut receipt = Receipt {
+            key: request.key.clone(), basis: Cut::new([4; 16], 1), system_time: Timestamp(10),
+            outcome: rtdb_tx::transaction_api::settlement::Outcome::Then, replayed: false,
+            erasure: None, adapter: None, reservation_guard: None, xact_opening: None, cancelled_deadlines: vec![], not_after: None,
+        };
+        let evidence = |branch| Evidence::Applied {
+            head: Head { cut: LogCut { log, through: Version(1) }, time: Some(Timestamp(10)) },
+            branch, batch_digest: [8; 32], adds: vec![], condition_adds: vec![], row_deadlines: vec![], cancelled: vec![],
+            erasures: vec![], fit_denials: vec![], fences: vec![], escrow: None,
+        };
+        let digest = unit.anchor().digest().0;
+        receipt.adapter = Some(evidence(Branch::Primary));
+        assert!(is_binding_proposal(&request, &receipt, &digest));
+        receipt.adapter = Some(evidence(Branch::Alternative));
+        assert!(!is_binding_proposal(&request, &receipt, &digest));
     }
 }

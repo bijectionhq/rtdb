@@ -396,6 +396,7 @@ rule ErasedUnitsStayClosed {
     -- The exclusive row keyset remains a valid boundary if its row closes, and an incarnation issued later lies above the bound.
     -- Bound puts keep supplied wrapping-generation attachments subject to the same generation floor.
     -- The ordered read of a binding is internal to the selected arm and uses the binding write grant.
+    -- A closure at append rejudges a bound unit only if the applied arm named its binding.
     -- On placed writes a positive binding verdict supplies the unit's ordered liveness to the candidate.
     -- Family, placement and same-arm closure checks still precede its use.
     -- A closed binding refusal exposes its mutation ordinal without returning the incumbent.

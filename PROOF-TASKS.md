@@ -4157,6 +4157,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE-rev3 B.1, B.2, B.8, UB1′, UB7″, RM2 and `spec/shard.allium`.
 - mutation-controls: read on a different reader from the tenure witness, accept a raced reader or unknown cut, replan without placement progress, discard the closure retry's roles, or route a Home anchor as the numeric cell.
 
+## Binding Part B selected-arm append closure
+
+- status: todo
+- files: `rust/crates/shard/src/multi/writer/{cross_attempt,fold_set}.rs`.
+- obligation: Append closure classification uses the applied arm on both the carrier-local and Xact routes.
+  An unselected binding that happens to name the same unit as an ordinary attachment cannot turn that attachment's closure into a binding replan.
+- maps-to: NOTE-rev3 B.5, UB8, RM2 and `spec/erasure.allium`.
+- mutation-controls: classify by the primary arm regardless of the receipt, or omit the applied receipt from either append path.
+
 ## R87 X.11 scan-only Xact classification
 
 - status: todo

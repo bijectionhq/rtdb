@@ -37,7 +37,17 @@
         "rust/crates/shard/src/multi/writer/cross_attempt.rs"
       ],
       "require": {
-        "UB6 and UB11 failed participants refuse with the same incomplete Busy": "(?s)timeout_at\\(binding_until, self\\.port\\.xact_ready\\(v\\)\\).*?if binding && answered\\.is_err\\(\\) \\{ Ok\\(Decided::Answered\\(Err\\(binding_incomplete\\(\\)\\)\\)\\) \\}"
+        "UB6 and UB11 failed participants refuse with the same incomplete Busy": "(?s)timeout_at\\(binding_until, self\\.port\\.xact_ready\\(v\\)\\).*?if binding && answered\\.is_err\\(\\) \\{ Ok\\(Decided::Answered\\(Err\\(binding_incomplete\\(\\)\\)\\)\\) \\}",
+        "RM2 Xact append closure uses the applied receipt to identify the binding": "is_binding_proposal\\(request, &receipt, &unit\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/fold_set.rs"
+      ],
+      "require": {
+        "UB8 only proposals in the applied arm trigger binding closure replans": "(?s)let Some\\(Evidence::Applied \\{ branch, \\.\\. \\}\\) = receipt\\.adapter\\.as_ref\\(\\).*?submit\\.selected_ops\\(\\*branch\\).*?ops\\.iter\\(\\)\\.filter_map\\(\\|op\\| match op \\{\\s*Mutation::PutBound \\{ bindings, \\.\\. \\} => Some\\(bindings\\)",
+        "RM2 local append closure uses the applied receipt to identify the binding": "is_binding_proposal\\(&request, tx\\.receipt\\(\\), digest\\)"
       }
     }
   ]
