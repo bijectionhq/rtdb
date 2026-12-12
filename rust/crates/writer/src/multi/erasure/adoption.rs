@@ -5,7 +5,7 @@ use rtdb_fold_persisted::ledger::retirement::{self, RetirementWindows};
 use rtdb_tx::transact::{GuardedWrite, Receipt};
 use rtdb_typed::{erase::binding::{AdoptionBirth, AdoptionEvidence, BindingRef, DescendantBindingProbe}, submit::{Evidence, Mutation, Refusal}};
 use rtdb_unit_store::{crypt::lineage, reclaim_ledger::CollectionRecords, unit_store::UnitStore};
-use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Result}};
+use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, OutcomeEffect, Result}};
 
 use super::ErasureView;
 
@@ -15,7 +15,7 @@ pub trait DescendantBindingReader: Send + Sync {
     async fn probe(&self, descendant: DatabaseId, bindings: &[BindingRef]) -> Result<Vec<DescendantBindingProbe>>;
 }
 
-pub(in crate::multi) enum ProbeProgress { Return, Retry, Park }
+pub(in crate::multi) enum ProbeProgress { Return, Retry }
 
 pub(in crate::multi) struct ProbeRound {
     reader: Option<Arc<dyn DescendantBindingReader>>,
@@ -39,13 +39,27 @@ impl ProbeRound {
         let reader = self.reader.as_ref().ok_or(rtdb_value::labels::ProtectedRowUnreadable)?;
         let descendant = bindings.first().and_then(|binding| binding.intent.descendant())
             .filter(|&member| bindings.iter().all(|binding| binding.intent.descendant() == Some(member)))
-            .ok_or_else(|| crate::multi::writer::order_error("The decision requested an invalid descendant probe"))?;
-        let results = reader.probe(descendant, bindings).await?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::INCOMPLETE, "The decision requested an invalid descendant probe"))?;
+        let results = reader.probe(descendant, bindings).await.map_err(|error| match error.kind.effect() {
+            OutcomeEffect::NotApplied => error,
+            OutcomeEffect::MayHaveApplied => Anomaly::from_code(
+                crate::errors::INCOMPLETE, "The descendant probe failed before proving every requested binding",
+            ),
+        })?;
         if results.len() != bindings.len() {
-            return Err(crate::multi::writer::order_error("A descendant probe did not answer every requested binding"));
+            return Err(Anomaly::from_code(crate::errors::INCOMPLETE, "A descendant probe did not answer every requested binding"));
         }
-        if results.contains(&DescendantBindingProbe::Freezing) {
-            return Ok(ProbeProgress::Park);
+        for (binding, result) in bindings.iter().zip(&results) {
+            match result {
+                DescendantBindingProbe::Live { unit, .. } if *unit == binding.intent.unit() => {}
+                DescendantBindingProbe::NotLive => {}
+                DescendantBindingProbe::Live { .. } => return Err(Anomaly::from_code(
+                    crate::errors::INCOMPLETE, "A descendant probe answered for another unit",
+                )),
+                DescendantBindingProbe::Freezing => return Err(Anomaly::from_code(
+                    rtdb_fold_persisted::errors::UNIT_ERASING, "The descendant binding is freezing",
+                )),
+            }
         }
         self.probes.extend(bindings.iter().cloned().zip(results));
         Ok(ProbeProgress::Retry)
@@ -152,35 +166,42 @@ async fn source_path(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use rtdb_tx::transaction_api::settlement::Outcome;
     use rtdb_typed::{erase::binding::{BindingIntent, BoundUnit}, submit::Branch};
     use rtdb_unit_store::reclaim_ledger::DisposalEnd;
-    use rtdb_value::{coord::Cut, error::{Kind, UnsupportedKind}, timestamp::Timestamp};
+    use rtdb_value::{coord::Cut, error::{ForbiddenKind, Kind, UnavailableKind, UnsupportedKind}, timestamp::Timestamp};
     use uuid::Uuid;
 
     use super::*;
 
-    struct PlacedDescendant;
+    struct Probe {
+        reply: Result<Vec<DescendantBindingProbe>>,
+        calls: AtomicUsize,
+    }
 
     #[async_trait::async_trait]
-    impl DescendantBindingReader for PlacedDescendant {
+    impl DescendantBindingReader for Probe {
         async fn probe(&self, _: DatabaseId, _: &[BindingRef]) -> Result<Vec<DescendantBindingProbe>> {
-            let kind = Kind::Unsupported(UnsupportedKind::Unsupported);
-            Err(Anomaly::from_code(kind.code(), "The descendant binding probe needs all placed owners"))
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            self.reply.clone()
         }
     }
 
-    #[tokio::test]
-    async fn adopt_refuses_an_unsupported_placed_probe_without_recording_evidence() {
-        let binding = BindingRef {
+    fn binding(subject: u8) -> BindingRef {
+        BindingRef {
             place: b"customers".to_vec(),
-            subject: [1; 32],
+            subject: [subject; 32],
             intent: BindingIntent::Adopt {
                 unit: BoundUnit::new(1, [2; 16]),
                 descendant: DatabaseId([3; 16]),
             },
-        };
-        let receipt = Receipt {
+        }
+    }
+
+    fn unread(bindings: Vec<BindingRef>) -> Receipt {
+        Receipt {
             key: b"adopt".to_vec(),
             basis: Cut::new([4; 16], 1),
             system_time: Timestamp(10),
@@ -188,18 +209,56 @@ mod tests {
             replayed: false,
             erasure: None,
             adapter: Some(Evidence::Unrecorded(Refusal::DescendantBindingUnread {
-                bindings: vec![binding],
+                bindings,
                 branch: Branch::Primary,
             })),
             reservation_guard: None,
             xact_opening: None,
             cancelled_deadlines: Vec::new(),
             not_after: None,
-        };
-        let mut round = ProbeRound::new(Some(Arc::new(PlacedDescendant)));
+        }
+    }
+
+    async fn refused_probe(reply: Result<Vec<DescendantBindingProbe>>) -> Anomaly {
+        let reader = Arc::new(Probe { reply, calls: AtomicUsize::new(0) });
+        let mut round = ProbeRound::new(Some(reader.clone()));
+        let receipt = unread(vec![binding(1), binding(2)]);
         let refused = round.after_refusal(&receipt).await.err().expect("ADOPT must refuse");
-        assert!(refused.is(&Kind::Unsupported(UnsupportedKind::Unsupported)));
+        assert_eq!(reader.calls.load(Ordering::SeqCst), 1);
         assert!(round.evidence().probes.is_empty());
+        refused
+    }
+
+    #[tokio::test]
+    async fn adopt_refuses_an_unsupported_placed_probe_without_recording_evidence() {
+        let kind = Kind::Unsupported(UnsupportedKind::Unsupported);
+        assert!(refused_probe(Err(Anomaly::from_code(kind.code(), "The member has no POINT receiver"))).await.is(&kind));
+    }
+
+    #[tokio::test]
+    async fn adopt_refuses_a_missing_descendant_probe_reader_without_recording_evidence() {
+        let mut round = ProbeRound::new(None);
+        let refused = round.after_refusal(&unread(vec![binding(1)])).await.err().expect("ADOPT must refuse");
+        assert!(refused.is(&Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable)));
+        assert!(round.evidence().probes.is_empty());
+    }
+
+    #[tokio::test]
+    async fn adopt_refuses_a_descendant_probe_transport_error_without_retrying() {
+        let kind = Kind::Unavailable(UnavailableKind::PeerIo);
+        let refusal = refused_probe(Err(Anomaly::from_code(kind.code(), "The member connection failed"))).await;
+        assert_eq!(refusal.code, crate::errors::INCOMPLETE);
+        assert_eq!(refusal.kind.effect(), OutcomeEffect::NotApplied);
+    }
+
+    #[tokio::test]
+    async fn adopt_refuses_partial_or_freezing_probe_results_without_recording_evidence() {
+        use DescendantBindingProbe::{Freezing, Live, NotLive};
+
+        assert_eq!(refused_probe(Ok(vec![NotLive])).await.code, crate::errors::INCOMPLETE);
+        assert_eq!(refused_probe(Ok(vec![NotLive, Freezing])).await.code, rtdb_fold_persisted::errors::UNIT_ERASING);
+        let wrong_unit = Live { unit: BoundUnit::new(1, [9; 16]), issued: Version(2), basis: BTreeMap::new() };
+        assert_eq!(refused_probe(Ok(vec![NotLive, wrong_unit])).await.code, crate::errors::INCOMPLETE);
     }
 
     #[tokio::test]

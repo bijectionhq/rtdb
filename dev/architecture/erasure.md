@@ -114,4 +114,8 @@ The receiver can install current premises with the transferred markers before ad
 CU1 checks every dated binding creation against the keeper-witnessed lower bound and applies the durable proposal horizon at the ordered Submit or Publish cut.
 Adopt first checks the descendant's witnessed birth and inherited ledger prefixes.
 An older adoption uses the authorized member-read route to get the live binding's issuance version and applied erase-ledger marks.
+For a placed member, each point uses the certified owner of its binding cell at the settled member ceiling.
+The owner rechecks the signed Write delegation, member audience and write label, then reads the binding and anchor from the retained cut under the admitted family mask.
+Submit and Publish re-enter the decision only after the entire probe proves Live or NotLive for every requested point.
+Freezing, a missing receiver, transport failure or incomplete coverage returns a typed refusal without recording probe results or retrying.
 The deciding writer rechecks those marks before attaching the unit and records the descendant with the carrier premise.

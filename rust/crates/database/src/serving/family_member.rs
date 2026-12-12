@@ -280,7 +280,7 @@ struct PointReader<'a> {
     bindings: &'a [BindingRef],
     birth: Version,
     basis: &'a ProbeBasis,
-    ceiling: Cut,
+    cut: TimedCut,
     table_oid: u32,
     port: Option<Arc<dyn ShardPort>>,
     owners: tokio::sync::Mutex<BTreeMap<(ShardId, uuid::Uuid), Arc<PointHistory>>>,
@@ -289,6 +289,24 @@ struct PointReader<'a> {
 struct PointHistory {
     head: Arc<CapturedHead>,
     retention: Option<ReadLease>,
+}
+
+impl PointReader<'_> {
+    async fn require_batch_retained(self) -> Result<()> {
+        let at = self.cut.basis.version();
+        let owners = self.owners.into_inner();
+        let databases = owners.keys().map(|&(_, database)| database)
+            .chain(std::iter::once(self.history.log.database())).collect::<BTreeSet<_>>();
+        for database in databases {
+            check_owner_floor(self.history, self.databases, database, at).await?;
+        }
+        for history in owners.values() {
+            if let Some(retention) = &history.retention {
+                retention.require_held()?;
+            }
+        }
+        Ok(())
+    }
 }
 
 #[async_trait::async_trait]
@@ -303,19 +321,18 @@ impl<'a> FamilyMemberOwnerPointRead for PointReader<'a> {
         let binding = self.bindings.get(point.ordinal).ok_or(ProtectedRowUnreadable)?;
         grant.check_write(point.ordinal, binding).await?;
         let table = binding::table().table_ref();
-        if point.ceiling != self.ceiling
+        if point.ceiling != self.cut.basis
             || point.table != self.table_oid
             || point.point.key != binding.key()
-            || binding.intent.descendant() != Some(DatabaseId(self.ceiling.database_id()))
-            || point.certificate.version() != self.ceiling.position()
+            || binding.intent.descendant() != Some(DatabaseId(self.cut.basis.database_id()))
+            || point.certificate.version() != self.cut.basis.position()
             || point.certificate.owner_database(point.owner) != Some(point.owner_database)
             || rtdb_tx::typed::placer::declared_cell(self.home.state(), &table, &point.point.key) != Cell::At(point.point.cell)
         {
             return Err(ProtectedRowUnreadable.into());
         }
-        let at = self.ceiling.version();
+        let at = self.cut.basis.version();
         self.admission.require_cut(at.0)?;
-        let owner_log = check_owner_floor(self.history, self.databases, point.owner_database, at).await?;
         let owner_address = (point.owner, point.owner_database);
         let mut owners = self.owners.lock().await;
         let history = if let Some(history) = owners.get(&owner_address) {
@@ -329,6 +346,7 @@ impl<'a> FamilyMemberOwnerPointRead for PointReader<'a> {
                 ).await?),
                 None => None,
             };
+            let owner_log = check_owner_floor(self.history, self.databases, point.owner_database, at).await?;
             let owner = self.databases.archive_family_member_point_head(
                 &self.history.opener, self.home.state(), point, owner_log,
             ).await?;
@@ -341,9 +359,7 @@ impl<'a> FamilyMemberOwnerPointRead for PointReader<'a> {
             {
                 return Err(ProtectedRowUnreadable.into());
             }
-            let storage = self.storage.with_read_context(self.context);
-            let time = storage.recorded_time(self.home, at.0).await?
-                .unwrap_or(Timestamp::MIN).max(owner.cut().system_time);
+            let time = self.cut.system_time.max(owner.cut().system_time);
             if time < owner.history_floor() {
                 return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED,
                     "The binding point is below the owner's retained history")
@@ -367,12 +383,11 @@ impl<'a> FamilyMemberOwnerPointRead for PointReader<'a> {
         let mut budget = storage.read_budget()?;
         let verdict = rtdb_tx::transact::probe_descendant_binding_at_owner(
             history.head.state(), storage.engine_files(), &mut budget.0, binding,
-            &point.point.key, point.point.cell, self.birth, self.ceiling.version(), self.basis,
+            &point.point.key, point.point.cell, self.birth, self.cut.basis.version(), self.basis,
         ).await?;
         if let Some(retention) = &history.retention {
             retention.require_held()?;
         }
-        check_owner_floor(self.history, self.databases, point.owner_database, self.ceiling.version()).await?;
         Ok(verdict)
     }
 }
@@ -413,8 +428,12 @@ impl PlacedDatabase {
         &self, source: MemberRead, history: &FamilySubjectHistory, grant: &dyn FamilyPointGrant,
         visibility: &DecisionVisibility, bindings: &[BindingRef], cancellation: &CancellationToken,
     ) -> Result<(Vec<DescendantBindingProbe>, Arc<dyn AdapterReadDelivery>)> {
-        if *history.log.database().as_bytes() != self.database_id()
-            || bindings.iter().any(|binding| !visibility.admits_write_label(&binding.place))
+        let member = DatabaseId(self.database_id());
+        if *history.log.database().as_bytes() != member.0
+            || bindings.is_empty()
+            || bindings.iter().any(|binding| {
+                binding.intent.descendant() != Some(member) || !visibility.admits_write_label(&binding.place)
+            })
         {
             return Err(ProtectedRowUnreadable.into());
         }
@@ -431,7 +450,7 @@ impl PlacedDatabase {
                 let admission = handle.admit_replica_read(None).await?;
                 let mut head = match source {
                     MemberRead::Writer => handle.linearizable_head().await?,
-                    MemberRead::Dormant => CapturedHead::from(handle.writes.replayed_head().await?),
+                    MemberRead::Dormant => CapturedHead::from(handle.writes.replayed_head().await?.1),
                 };
                 let first_place = head.shard_placement().mark_fold_state().placed_from();
                 let (at, port) = match source {
@@ -477,10 +496,11 @@ impl PlacedDatabase {
                         {
                             return Err(ProtectedRowUnreadable.into());
                         }
-                        let form = fold.snapshot().lineage_erasures().applied_ledger_mark(self.database_id());
                         let placed = fold.meta.shard_placement().registers_units();
-                        let basis = form.0.into_iter().filter_map(|(id, mark)| {
-                            mark.map(|mark| (DatabaseId(id), Version(if placed && id == self.database_id() { mark.min(at.0) } else { mark })))
+                        let form = admission.family_closure().applied_ledger_mark(member.0);
+                        let basis = form.0.into_iter().filter_map(|(issuer, mark)| {
+                            // Only the member's own ledger shares the ceiling's version space.
+                            mark.map(|mark| (DatabaseId(issuer), Version(if issuer == member.0 { mark.min(at.0) } else { mark })))
                         }).collect();
                         if placed {
                             if visibility_at_cut(&head, &table, ceiling)
@@ -488,6 +508,13 @@ impl PlacedDatabase {
                             {
                                 return Err(ProtectedRowUnreadable.into());
                             }
+                            let time = storage.recorded_time(&head, at.0).await?.unwrap_or(Timestamp::MIN);
+                            if time < head.history_floor() {
+                                return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED,
+                                    "The binding point cut is below the member's retained history")
+                                    .with_context("position", at.0.into()));
+                            }
+                            let cut = TimedCut { basis: ceiling, system_time: time };
                             let table_oid = fold.snapshot().table_catalog().entry(&table).ok_or_else(incomplete)?.oid;
                             let points = bindings.iter().map(|binding| {
                                 let key = binding.key();
@@ -502,10 +529,15 @@ impl PlacedDatabase {
                             let reader = PointReader {
                                 history, databases: &databases, home: &head, admission,
                                 storage: &self.storage, context: &ctx, bindings, birth, basis: &basis,
-                                ceiling, table_oid, port, owners: Default::default(),
+                                cut, table_oid, port, owners: Default::default(),
                             };
                             let request = FamilyMemberPoints { ceiling, table: table_oid, points: &points, delegation: &grant };
-                            return rtdb_shard::read_placed_family_member_points(databases.as_ref(), fold, request, &reader).await;
+                            let probes = rtdb_shard::read_placed_family_member_points(databases.as_ref(), fold, request, &reader).await?;
+                            reader.require_batch_retained().await?;
+                            return Ok(probes);
+                        }
+                        for (ordinal, binding) in bindings.iter().enumerate() {
+                            grant.check_write(ordinal, binding).await?;
                         }
                         let mut reads = rtdb_fold_persisted::catalog::Admission::read(&self.memory)?;
                         rtdb_tx::transact::probe_single_log_descendant_bindings(

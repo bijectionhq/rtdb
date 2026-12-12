@@ -528,10 +528,6 @@ impl WriterHandle {
                         match probes.after_refusal(receipt).await? {
                             ProbeProgress::Return => {}
                             ProbeProgress::Retry => continue,
-                            ProbeProgress::Park => {
-                                self.wait_to_rejudge_binding(&mut applied, &mut binding_deadline, binding_end).await?;
-                                continue;
-                            }
                         }
                     }
                     if let (Ok(progress), Some(decided)) = (progress, speculation.decided.take()) {

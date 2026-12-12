@@ -1809,6 +1809,7 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
             adopt(subject, unit),
             adopt(other_subject, other_unit),
             adopt(absent_subject, BoundUnit::new(binding_cell(&place, absent_subject), [22; 16])),
+            adopt(subject, BoundUnit::new(cell_number, [23; 16])),
         ];
         let visibility = DecisionVisibility::unrestricted();
         let (verdicts, _) = child_attachment.descendant_binding_probe(
@@ -1817,6 +1818,7 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
         assert!(matches!(verdicts.as_slice(), [
             DescendantBindingProbe::Live { unit: upper, issued: a, basis: first },
             DescendantBindingProbe::Live { unit: lower, issued: b, basis: second },
+            DescendantBindingProbe::NotLive,
             DescendantBindingProbe::NotLive,
         ] if *upper == unit && *lower == other_unit && a < b && first == second));
 

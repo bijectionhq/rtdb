@@ -775,7 +775,6 @@ impl WriterHandle {
                 Ok((receipt, exact)) => match probes.after_refusal(&receipt).await? {
                     ProbeProgress::Return => return Ok((receipt, exact)),
                     ProbeProgress::Retry => {}
-                    ProbeProgress::Park => self.wait_to_rejudge_binding(&mut applied, &mut binding_deadline, binding_end).await?,
                 },
                 Err(error) => return Err(error),
             }

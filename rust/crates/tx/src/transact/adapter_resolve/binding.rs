@@ -62,7 +62,7 @@ pub async fn probe_descendant_binding_at_owner(
     use rtdb_value::cell::Cell;
 
     let table = rtdb_typed::erase::binding::table().table_ref();
-    if head.cut().basis.version() > ceiling || head.meta.table(&table).is_none()
+    if head.cut().basis.version() > ceiling || head.catalog().frontier() > ceiling || head.meta.table(&table).is_none()
         || !head.meta.shard_placement().registers_units()
         || crate::typed::placer::declared_cell(head, &table, key) != Cell::At(cell)
     {
@@ -72,12 +72,19 @@ pub async fn probe_descendant_binding_at_owner(
     let first = BTreeSet::from([ReadKey::Anchor { unit: binding.intent.unit().anchor() }]);
     let (result, _) = super::super::read_until(head, buffers, admission, first, |reads| {
         super::super::receipts::lookup_view(reads, head, |view| {
-            read_binding_probe(view, &def, binding, key, cell, birth, basis)
+            let verdict = read_binding_probe(view, &def, binding, key, cell, birth, basis)?;
+            if let DescendantBindingProbe::Live { unit, issued, .. } = &verdict {
+                if *issued > ceiling {
+                    return Err(invalid_record());
+                }
+                if view.reads.anchor(&unit.anchor())?.is_none() {
+                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_UNRETAINED,
+                        "The placed binding has no retained anchor at the member cut"));
+                }
+            }
+            Ok(verdict)
         })
     }).await?;
-    if matches!(&result, DescendantBindingProbe::Live { issued, .. } if *issued > ceiling) {
-        return Err(invalid_record());
-    }
     Ok(result)
 }
 

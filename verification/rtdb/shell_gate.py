@@ -5292,8 +5292,35 @@ class ShellTests(unittest.TestCase):
              "binding.intent.descendant() != Some(member) || !visibility.admits_write_label(&binding.place)",
              "binding.intent.descendant() != Some(member)"),
             ("AD2 a probe error leaves adoption evidence untouched",
-             "let results = reader.probe(descendant, bindings).await?;",
+             "let results = reader.probe(descendant, bindings).await.map_err(|error| match error.kind.effect() {\n"
+             "            OutcomeEffect::NotApplied => error,\n"
+             "            OutcomeEffect::MayHaveApplied => Anomaly::from_code(\n"
+             '                crate::errors::INCOMPLETE, "The descendant probe failed before proving every requested binding",\n'
+             "            ),\n"
+             "        })?;",
              "let results = reader.probe(descendant, bindings).await.unwrap_or_else(|_| vec![DescendantBindingProbe::NotLive; bindings.len()]);"),
+            ("AD2 missing, incomplete and freezing descendant probes refuse before recording evidence",
+             "let reader = self.reader.as_ref().ok_or(rtdb_value::labels::ProtectedRowUnreadable)?;",
+             "let Some(reader) = self.reader.as_ref() else { return Ok(ProbeProgress::Retry); };"),
+            ("AD2 missing, incomplete and freezing descendant probes refuse before recording evidence",
+             "if results.len() != bindings.len() {", "if false {"),
+            ("AD2 missing, incomplete and freezing descendant probes refuse before recording evidence",
+             "DescendantBindingProbe::Freezing => return Err(Anomaly::from_code(\n"
+             '                    rtdb_fold_persisted::errors::UNIT_ERASING, "The descendant binding is freezing",\n'
+             "                )),",
+             "DescendantBindingProbe::Freezing => continue,"),
+            ("AD2 a descendant transport failure ends the only member probe attempt",
+             "let page = self.service.read_descendant_probe(request, false, cancellation).await.map_err(anomaly)?;",
+             "let page = match self.service.read_descendant_probe(request.clone(), false, cancellation).await {\n"
+             "            Err(_) => self.service.read_descendant_probe(request, false, cancellation).await,\n"
+             "            ok => ok,\n"
+             "        }.map_err(anomaly)?;"),
+            ("AD2 Submit propagates a failed probe without retrying the decision",
+             "match probes.after_refusal(receipt).await? {",
+             "match probes.after_refusal(receipt).await.unwrap_or(ProbeProgress::Retry) {"),
+            ("AD2 Publish propagates a failed probe without retrying the decision",
+             "match probes.after_refusal(&receipt).await? {",
+             "match probes.after_refusal(&receipt).await.unwrap_or(ProbeProgress::Retry) {"),
             ("AD1 carrier replay requires the exact recorded adoption premise",
              "&& *from == descendant", "&& true"),
             ("AD1 a probe replan keeps its reservation",
@@ -28375,14 +28402,21 @@ class ShellTests(unittest.TestCase):
     def test_placed_family_member_point_receiver(self):
         for law, original, mutants in (
             ("AD2 placed points take the certified dispatch at the fixed ceiling",
-             "return rtdb_shard::read_placed_family_member_points(databases.as_ref(), fold, request, &reader).await;",
-             ("return Ok(vec![DescendantBindingProbe::NotLive; bindings.len()]);",)),
+             "let probes = rtdb_shard::read_placed_family_member_points(databases.as_ref(), fold, request, &reader).await?;",
+             ("let probes = vec![DescendantBindingProbe::NotLive; bindings.len()];",)),
+            ("AD2 placed points take the certified dispatch at the fixed ceiling",
+             "reader.require_batch_retained().await?;", ("drop(reader);",)),
+            ("AD2 POINT retains the member and every admitted owner through batch materialization",
+             "check_owner_floor(self.history, self.databases, database, at).await?;",
+             ("let _ = database;",)),
+            ("AD2 the lineage marks come from the admitted family mask with the member mark bounded by its cut",
+             "mark.min(at.0)", ("mark",)),
             ("AD2 a placed point re-admits its exact delegation before opening the owner",
              "grant.check_write(point.ordinal, binding).await?;", ("let _ = grant;",)),
             ("AD2 a placed verdict comes only from the admitted owner exact read",
              "let verdict = rtdb_tx::transact::probe_descendant_binding_at_owner(\n"
              "            history.head.state(), storage.engine_files(), &mut budget.0, binding,\n"
-             "            &point.point.key, point.point.cell, self.birth, self.ceiling.version(), self.basis,\n"
+             "            &point.point.key, point.point.cell, self.birth, self.cut.basis.version(), self.basis,\n"
              "        ).await?;",
              ("let verdict = DescendantBindingProbe::NotLive;",)),
             ("AD2 the point owner verifies the signed Write delegation and member audience and label",
@@ -28398,6 +28432,10 @@ class ShellTests(unittest.TestCase):
              ("let first = BTreeSet::new();",)),
             ("AD2 the owner reads the exact binding key and anchor on one bounded fold",
              "let rows = entity_rows(view, def, key)?;", ("let rows = Vec::new();",)),
+            ("AD2 the owner reads the exact binding key and anchor on one bounded fold",
+             " || head.catalog().frontier() > ceiling", ("",)),
+            ("AD2 positive evidence requires an admitted retained anchor and an issuance at or below the cut",
+             "if view.reads.anchor(&unit.anchor())?.is_none() {", ("if false {",)),
             ("AD2 a trimmed gap above the point root refuses the read",
              "if floor.0 > after.0.saturating_add(1) {", ("if false {",)),
             ("AD2 archive replay bounds the anchor fold by the certified ceiling",

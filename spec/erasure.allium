@@ -417,11 +417,15 @@ rule ErasedUnitsStayClosed {
     -- The member reopens the delegated grant, checks its own database audience and the binding's write label before reading the point (AD2).
     -- A placed probe certifies the singleton range of each authorized binding key at one member ceiling.
     -- Each owner re-admits the signed Write delegation, member audience and label before reading the exact binding and its anchor at that ceiling.
-    -- A live probe reports only the exact unit, an issuance version strictly above the member's birth cut, and the ledger marks applied by the held read.
+    -- A live probe reports only the exact unit and an issuance version strictly above the member's birth cut and at or below the member ceiling.
+    -- A placed Live also requires the retained open anchor at that cut.
+    -- Its ledger marks come from the admitted family mask, with the member's own mark bounded by that ceiling.
     -- A placed probe reports NotLive only after an admitted exact read, and releases the ordered batch under one delivery bound.
-    -- A freezing binding parks for a fresh read, and a missing, closed or inherited binding refuses BindingClosed.
-    -- An unavailable owner, incomplete owner proof or failed re-admission refuses the batch without adding probe evidence.
-    -- A staged Publish that needs a member read releases the ordered attempt and keeps its reservation and staged parts for the next attempt.
+    -- The batch checks the member and every admitted owner's retained history before releasing its results.
+    -- The member reports Freezing for a freezing binding, and a proven missing, closed or inherited binding refuses BindingClosed at the decision.
+    -- A missing receiver, Unsupported, unavailable owner, transport error, incomplete proof, failed re-admission or Freezing produces a typed refusal without recording probe results or retrying.
+    -- Submit and staged Publish re-enter the decision only after every requested point proves Live or NotLive.
+    -- A staged Publish that needs a member read releases the ordered attempt and keeps its reservation and staged parts.
     -- The deciding predecessor requires every retirement frontier at or below the probe's marks.
     -- An overtaken probe refuses EraseRetired so a retry captures a new member cut.
     -- The carrier's durable binding premise names the descendant whose birth or live probe admitted it.

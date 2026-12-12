@@ -924,9 +924,8 @@ fn bind_carrier(
                 overlay.view.view.binding_adoption().ok_or_else(invalid)?.admits(binding, unit, descendant)
                     .map_err(|refusal| match refusal {
                         AdoptionRefusal::InvalidDescendant => invalid(),
-                        AdoptionRefusal::Unavailable => Refusal::EvidenceUnavailable,
+                        AdoptionRefusal::Unavailable | AdoptionRefusal::Freezing => Refusal::EvidenceUnavailable,
                         AdoptionRefusal::Closed => closed(),
-                        AdoptionRefusal::Freezing => Refusal::BindingParked,
                         AdoptionRefusal::Retired => Refusal::BindingProbeRetired,
                         AdoptionRefusal::ProbeRequired => Refusal::DescendantBindingUnread {
                             bindings: vec![binding.clone()], branch: Branch::Primary,

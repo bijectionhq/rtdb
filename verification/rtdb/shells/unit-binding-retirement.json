@@ -91,7 +91,32 @@
         "rust/crates/writer/src/multi/erasure/adoption.rs"
       ],
       "require": {
-        "AD2 a probe error leaves adoption evidence untouched": "let results = reader\\.probe\\(descendant, bindings\\)\\.await\\?;[\\s\\S]*?self\\.probes\\.extend\\(bindings\\.iter\\(\\)\\.cloned\\(\\)\\.zip\\(results\\)\\);\\s*Ok\\(ProbeProgress::Retry\\)"
+        "AD2 a probe error leaves adoption evidence untouched": "let results = reader\\.probe\\(descendant, bindings\\)\\.await\\.map_err\\(\\|error\\| match error\\.kind\\.effect\\(\\) \\{\\s*OutcomeEffect::NotApplied => error,\\s*OutcomeEffect::MayHaveApplied => Anomaly::from_code\\(\\s*crate::errors::INCOMPLETE,[\\s\\S]*?\\}\\)\\?;[\\s\\S]*?self\\.probes\\.extend\\(bindings\\.iter\\(\\)\\.cloned\\(\\)\\.zip\\(results\\)\\);\\s*Ok\\(ProbeProgress::Retry\\)",
+        "AD2 missing, incomplete and freezing descendant probes refuse before recording evidence": "let reader = self\\.reader\\.as_ref\\(\\)\\.ok_or\\(rtdb_value::labels::ProtectedRowUnreadable\\)\\?;[\\s\\S]*?if results\\.len\\(\\) != bindings\\.len\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::INCOMPLETE,[^\\n]*\\n\\s*\\}\\s*for \\(binding, result\\) in bindings\\.iter\\(\\)\\.zip\\(&results\\) \\{\\s*match result \\{\\s*DescendantBindingProbe::Live \\{ unit, \\.\\. \\} if \\*unit == binding\\.intent\\.unit\\(\\) => \\{\\}\\s*DescendantBindingProbe::NotLive => \\{\\}\\s*DescendantBindingProbe::Live \\{ \\.\\. \\} => return Err\\([\\s\\S]*?DescendantBindingProbe::Freezing => return Err\\(Anomaly::from_code\\(\\s*rtdb_fold_persisted::errors::UNIT_ERASING,[\\s\\S]*?self\\.probes\\.extend"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"
+      ],
+      "require": {
+        "AD2 a descendant transport failure ends the only member probe attempt": "let cancellation = self\\.admitted\\.cancellation\\(\\);\\s*let page = self\\.service\\.read_descendant_probe\\(request, false, cancellation\\)\\.await\\.map_err\\(anomaly\\)\\?;\\s*if page\\.delivery\\.cutoff\\(\\)\\.is_none_or"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "AD2 Submit propagates a failed probe without retrying the decision": "match probes\\.after_refusal\\(receipt\\)\\.await\\? \\{\\s*ProbeProgress::Return => \\{\\}\\s*ProbeProgress::Retry => continue,\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/ports.rs"
+      ],
+      "require": {
+        "AD2 Publish propagates a failed probe without retrying the decision": "match probes\\.after_refusal\\(&receipt\\)\\.await\\? \\{\\s*ProbeProgress::Return => return Ok\\(\\(receipt, exact\\)\\),\\s*ProbeProgress::Retry => \\{\\}\\s*\\}"
       }
     },
     {

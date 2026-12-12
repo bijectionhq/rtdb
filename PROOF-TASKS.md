@@ -5273,6 +5273,16 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Prove that Live names the requested unit, its post-birth issuance and only lineage marks applied by the held read.
 - maps-to: Child-only units rev 2 §§1.1 and 2.3, CU1 AD1 and AD2, R79 §3.3, SHARD-v2 §3, placed-family-member-point.
 - mutation-controls: Skip signed Write delegation re-admission, skip the member audience or label, return NotLive before any exact read, or replay an anchor change above the ceiling.
+  Omit the retained anchor, report a member ledger mark above its ceiling, or release the batch without checking retained owners.
+
+### CU1 descendant probe refusals
+
+- status: todo
+- files: rust/crates/writer/src/multi/erasure/adoption.rs, rust/crates/writer/src/multi/writer.rs, rust/crates/writer/src/multi/writer/ports.rs, rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs, spec/erasure.allium.
+- obligation: Show that the remote probe makes one attempt and that Submit and Publish re-enter the decision only after a complete batch of Live or NotLive proofs.
+  An incomplete, unavailable or freezing batch leaves adoption evidence untouched and returns a typed refusal.
+- maps-to: CU1 AD2 and unit-binding-retirement.
+- mutation-controls: Synthesize NotLive after a transport error, retry the member call or ordered decision, bypass the missing receiver or count check, or skip the Freezing refusal.
 
 ### R87 X.31 and Z4 pre-declaration owner loss
 

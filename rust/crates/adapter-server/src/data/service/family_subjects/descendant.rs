@@ -185,12 +185,7 @@ impl DescendantBindingReader for MemberProbe {
         member_read::seal(&mut delegation, capability.cell().as_str(), capability.pool().as_str(), &signer)?;
         request.delegation = Some(delegation);
         let cancellation = self.admitted.cancellation();
-        let first = self.service.read_descendant_probe(request.clone(), false, cancellation).await;
-        let page = match first {
-            Err(error) if matches!(error.code(), tonic::Code::Unavailable | tonic::Code::Unknown)
-                && !cancellation.is_cancelled() => self.service.read_descendant_probe(request, false, cancellation).await,
-            outcome => outcome,
-        }.map_err(anomaly)?;
+        let page = self.service.read_descendant_probe(request, false, cancellation).await.map_err(anomaly)?;
         if page.delivery.cutoff().is_none_or(|cutoff| !cutoff.is_live()) {
             return Err(anomaly(relay_read_deadline()));
         }
@@ -255,6 +250,15 @@ fn anomaly(status: Status) -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_typed::erase::binding::BindingIntent;
+
+    #[test]
+    fn descendant_probe_missing_receiver_and_transport_failure_are_typed_refusals() {
+        let missing = anomaly(Status::unimplemented("No descendant probe receiver"));
+        assert!(missing.is(&Kind::Unsupported(UnsupportedKind::Unsupported)));
+        for error in [Status::unavailable("connection lost"), Status::unknown("connection reset")] {
+            assert_eq!(anomaly(error).code, rtdb_writer::errors::INCOMPLETE);
+        }
+    }
 
     #[test]
     fn descendant_probe_replies_bind_the_exact_units_and_have_unique_issuer_marks() {
