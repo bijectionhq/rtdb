@@ -169,11 +169,8 @@ pub fn verify(
         .iter()
         .zip(&bindings.queries)
         .map(|(query, binding)| {
-            let expected = typed::query(query)
-                .map_err(|_| invalid())?
-                .query
-                .predicate
-                .selected_tables();
+            let query = typed::query(query).map_err(|_| invalid())?.query;
+            let expected = query.predicate.selected_tables();
             let tables = binding
                 .tables
                 .iter()
@@ -200,6 +197,13 @@ pub fn verify(
                 })
             {
                 return Err(invalid());
+            }
+            match &query.shape {
+                rtdb_typed::query::Shape::StrictScan { cells, .. }
+                    if queries.len() == 1 && certificate.scan_window.is_some() && windows == [*cells] => {}
+                rtdb_typed::query::Shape::StrictScan { .. } => return Err(Invalid::ScanWindow.anomaly()),
+                _ if certificate.scan_window.is_some() => return Err(Invalid::ScanWindow.anomaly()),
+                _ => {}
             }
             Ok(ReadBinding {
                 tables: tables.into_iter().collect(),

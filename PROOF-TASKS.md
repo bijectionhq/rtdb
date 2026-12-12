@@ -4922,3 +4922,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Every admitted selected seat is judged against Home's predecessor and the linearizable issuer observation, travels with its selected arm, and becomes effective only when its Home decision and all affected copies are ordered.
 - maps-to: custody tenancy §A.3 SP1′ and SP9″, SHARD-v2 §4 and §5 A20-P
 - mutation-controls: treat the edit as validation, omit its Home or giver leg, accept a different issuer, or admit the scoped edit without its selected arm.
+
+### R105 strict Data scan produces a verified window
+
+- status: todo
+- files: rust/crates/database/src/feeds/adapter_read/strict_scan.rs, rust/crates/database/src/serving.rs, rust/crates/fold-persisted/src/persisted/read_set.rs, rust/crates/adapter-api/src/evidence/certificate.rs, spec/read.allium and spec/shard.allium
+- obligation: Show that the IID frontier fence completes every cell in its page, including empty cells, and that crossing an owner boundary preserves the committed row order.
+  Prove the pool-signed query bindings cover the exact window returned with those rows, including Home alone before placement, and that a sealed continuation remembers the digest of the signed certificate under the same retained cut.
+- maps-to: NOTE §8.2 R105, SHARD-v2 §9, strict-scan-producer.
+- mutation-controls: Omit the window, use the requested window without completing it, split an IID cell, or remember the unsigned digest.

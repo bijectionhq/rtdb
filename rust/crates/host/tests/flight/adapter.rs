@@ -2897,3 +2897,6 @@ async fn every_data_rpc_refuses_a_request_without_an_egress_fence() {
     }
     running.stop().await;
 }
+
+#[path = "strict_scan.rs"]
+mod strict_scan;

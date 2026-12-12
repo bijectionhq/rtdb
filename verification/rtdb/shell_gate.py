@@ -746,6 +746,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_r105_strict_scan_producer_mutants(self):
+        for law, original, mutant in (
+            ('R105 every strict scan page carries the completed window',
+             'wire.scan_window = Some(proto::CellWindow { start: window.start, end: window.end });',
+             'wire.scan_window = None;'),
+            ('R105 a placed strict scan certifies its completed physical window',
+             'reads.authenticated_scan_page(database, version, &selection, scan.window, scan.window.start, incarnation).await',
+             'reads.authenticated_cut(database, version, &selection, &kind, incarnation).await'),
+            ("R105 reuse requires the predecessor's unchanged Mark and trail opening",
+             'prior.filter(|prior| prior.opening.shared == opening.shared)',
+             'prior'),
+            ('R105 the resume remembers the pool-signed certificate',
+             '*predecessor = Some(rtdb_adapter_api::evidence::certificate::scan_predecessor(certificate, opening));',
+             '*predecessor = None;'),
+        ):
+            self.check_rejected_replacements('strict-scan-producer', law, original, (mutant,))
+
     def test_r105_scan_and_reuse_mutants(self):
         for shell, law, original, mutant in (
             ('scan-page-window-proof', 'R105 every scan proof starts at the covered boundary and stays within the requested cells',
@@ -15872,8 +15889,8 @@ class ShellTests(unittest.TestCase):
              "Arc::clone(port), Arc::clone(admission.family_closure())",
              ("Arc::clone(port), Arc::new(LineageErasures::default())",)),
             ("a placed typed read at a certified follower takes its shard reads from the follower's folded heads, not from a writer alone (ix-placeset)",
-             "let shard_reads = if needs_shards || certified {\n                        self.handle.shard_reads_under(admission).await?",
-             ("let shard_reads = if needs_shards || certified {\n                        self.handle.shard_reads().await?",)),
+             "let mut shard_reads = if needs_shards || certified {\n                        self.handle.shard_reads_under(admission).await?",
+             ("let mut shard_reads = if needs_shards || certified {\n                        self.handle.shard_reads().await?",)),
             ("an owner's flush binds the family mask to its own head's history before the irreversible freeze (SHARD-v2 R70, V11)",
              "let erased = head.meta.source_erasures(&erased);\n        let frozen", ("let frozen",)),
             ("the flush fence reads the family's committed mask for the head's own ancestors (SHARD-v2 R52, R53)",
@@ -27808,7 +27825,7 @@ class ShellTests(unittest.TestCase):
             ("SHARD-v2 §9 a solitary Home owns the whole keyspace",
              "archive_scope_owner(&[certificate::SINGLE_LOG_TILE], window, hint)", "Ok(ShardId::HOME)"),
             ("SHARD-v2 §9 the verified Home tiling derives from an authenticated single-log frame",
-             "owner_windows: vec![SINGLE_LOG_TILE]", "owner_windows: Vec::new()"),
+             "_ => vec![SINGLE_LOG_TILE],", "_ => Vec::new(),"),
             ("SHARD-v2 §9 the single-log frame witnesses its own signed time",
              "(Some(time), Some(TimeWitness::Judge)) => Some(time),", "(Some(_), Some(TimeWitness::Judge)) => Some(Timestamp(0)),"),
             ("SHARD-v2 §9 a pass with a single-log opening verifies the existing read frame",

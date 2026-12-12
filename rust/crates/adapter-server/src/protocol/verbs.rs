@@ -181,6 +181,7 @@ where
     Ok(async_stream::try_stream! {
         let query_count = request.query_count;
         let expected_database = request.database;
+        let strict_scan = request.strict_scan();
         let read_at = request.at;
         let expected_at = read_at.exact();
         let seal_kind = request.seal;
@@ -233,7 +234,12 @@ where
             if require_cut_evidence && placed && evidence.is_none_or(|evidence| evidence.certificate.is_none()) {
                 Err(internal_status("placed read is missing its cut certificate", RefusalEffect::NotApplied))?;
             }
-            if let Some(seal_kind) = seal_kind.filter(|_| cut.position > 0 && !placed) {
+            if strict_scan && evidence.and_then(|evidence| evidence.certificate.as_ref())
+                .is_none_or(|certificate| certificate.scan_window.is_none())
+            {
+                Err(internal_status("strict scan is missing its window certificate", RefusalEffect::NotApplied))?;
+            }
+            if let Some(seal_kind) = seal_kind.filter(|_| cut.position > 0 && !placed && !strict_scan) {
                 fields::seal_kind(evidence.and_then(|evidence| evidence.sealed.as_ref()), seal_kind)?;
             }
             let admitted = basis.get_or_insert_with(|| {
@@ -253,7 +259,7 @@ where
             let complete = page.complete;
             work.observe_edep(page.edep_max.unwrap_or_default());
             yield reply(Outcome::Page(page));
-            if complete {
+            if complete || strict_scan {
                 break;
             }
         }

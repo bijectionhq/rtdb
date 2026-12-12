@@ -807,7 +807,10 @@ pub fn verify_single_log_owner_cut(
     frame: &SealedFrame, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
 ) -> Result<Verified, Invalid> {
     let opened = open_single_log(frame, database, v)?;
-    if state.placed_from.is_some() || state.known_loss.is_some() {
+    let previously_placed = state.placed_from.is_some_and(|placed_from| {
+        !matches!(kind, ReadKind::ScanPage { .. }) || v >= placed_from
+    });
+    if previously_placed || state.known_loss.is_some() {
         return Err(Invalid::Downgrade);
     }
     let line_time = opened.header.system_time();
@@ -836,15 +839,25 @@ pub fn verify_single_log_owner_cut(
             };
             (Some(*after), Some(VerifiedOwnerPage { owner: *owner, epoch: 0, time }))
         }
+        ReadKind::ScanPage { covered_from } => {
+            let [window] = selection.windows.as_slice() else { return Err(Invalid::ScanWindow) };
+            scan_page_selection(selection, *window, *covered_from)?;
+            (None, None)
+        }
         ReadKind::Pinned | ReadKind::Coverage => (None, None),
         _ => return Err(Invalid::Downgrade),
+    };
+    let owner_windows = match kind {
+        ReadKind::ScanPage { .. } => selection.windows.iter().map(|window|
+            PlacementLeaf { start: window.start, end: window.end, shard: SINGLE_LOG_TILE.shard }).collect(),
+        _ => vec![SINGLE_LOG_TILE],
     };
     state.page_certificate = None;
     Ok(Verified {
         database, version: v, feed_after, boundary: None,
         rows: vec![OwnerIdentity { shard: SINGLE_LOG_TILE.shard, database, epoch: 0, epoch_from: 0, fenced_through: 0 }],
         w: v, home_epoch: 0, judge_time: line_time, owners: vec![SINGLE_LOG_TILE.shard],
-        owner_windows: vec![SINGLE_LOG_TILE], owner_page, tenancy: Vec::new(),
+        owner_windows, owner_page, tenancy: Vec::new(),
     })
 }
 
@@ -899,15 +912,18 @@ pub fn verify(
         let class = certificate.tables.iter().find(|class| class.oid == *oid).ok_or(Invalid::Tables)?;
         placed_any |= classify(class, &e_v.tables).ok_or(Invalid::Tables)?;
     }
-    let (mut owners, owner_windows) = match (&certificate.placement, placed_any) {
+    let (mut owners, mut owner_windows) = match (&certificate.placement, placed_any) {
         (None, false) => (BTreeSet::new(), Vec::new()),
         (Some(placement), true) => tile(placement, &e_v.placement, &selection.windows).ok_or(Invalid::Placement)?,
         _ => return Err(Invalid::Placement),
     };
     if let ReadKind::ScanPage { covered_from } = kind {
         let [window] = selection.windows.as_slice() else { return Err(Invalid::ScanWindow) };
-        if selected.len() != 1 || !placed_any || window.start != *covered_from || u128::from(window.start) >= window.end_wide() {
+        if selected.len() != 1 || window.start != *covered_from || u128::from(window.start) >= window.end_wide() {
             return Err(Invalid::ScanWindow);
+        }
+        if !placed_any {
+            owner_windows.push(PlacementLeaf { start: window.start, end: window.end, shard: SINGLE_LOG_TILE.shard });
         }
     }
     if let ReadKind::OwnerPage { owner, .. } = kind

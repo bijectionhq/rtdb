@@ -21,7 +21,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a requested placed cut is certified and a placed anchor cannot be served as single-log evidence (R79 §3.5, CR5)": "let certified = placed_from > 0 && position >= placed_from && evidence != AdapterReadEvidence::None;[\\s\\S]*?reads.authenticated_cut\\([\\s\\S]*?rows.certificate = Some\\(certificate\\);[\\s\\S]*?if exact.frame.opening.header.placed\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_shard::CERTIFICATE_REQUIRED"
+        "a requested placed cut is certified and a placed anchor cannot be served as single-log evidence (R79 §3.5, CR5)": "let certified = placed_from > 0 && position >= placed_from\\s*&& \\(strict_scan \\|\\| evidence != AdapterReadEvidence::None\\);[\\s\\S]*?reads.authenticated_cut\\([\\s\\S]*?rows.certificate = Some\\(certificate\\);[\\s\\S]*?if exact.frame.opening.header.placed\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_shard::CERTIFICATE_REQUIRED"
       }
     },
     {

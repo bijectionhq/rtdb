@@ -1,0 +1,29 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "R105 a placed strict scan certifies its completed physical window": "if let Some\\(scan\\) = &rows\\.scan \\{\\s*reads\\.authenticated_scan_page\\(database, version, &selection, scan\\.window, scan\\.window\\.start, incarnation\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/certificate.rs"
+      ],
+      "require": {
+        "R105 every strict scan page carries the completed window": "wire\\.scan_window = Some\\(proto::CellWindow \\{ start: window\\.start, end: window\\.end \\}\\);",
+        "R105 reuse requires the predecessor's unchanged Mark and trail opening": "prior\\.filter\\(\\|prior\\| prior\\.opening\\.shared == opening\\.shared\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "require": {
+        "R105 the resume remembers the pool-signed certificate": "read_selection::seal\\([\\s\\S]*?\\*predecessor = Some\\(rtdb_adapter_api::evidence::certificate::scan_predecessor\\(certificate, opening\\)\\);"
+      }
+    }
+  ]
+}

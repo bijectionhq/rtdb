@@ -596,6 +596,9 @@ async fn answer_at<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
     cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, work: &mut [QueryWork],
 ) -> Result<Vec<TypedAnswer>> {
+    if queries.iter().any(Query::is_strict_scan) {
+        return Err(invalid_predicate("A strict scan requires the certified Data Read path"));
+    }
     if queries.iter().any(Query::is_describe) && scope != &ReaderScope::Unrestricted {
         let kind = rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied);
         return Err(Anomaly::from_code(kind.code(), "Describing a table requires unrestricted visibility"));
@@ -2227,6 +2230,6 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
         }).min()),
         Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } | Shape::Fuse { .. }
         | Shape::Describe | Shape::UnitRows { .. } | Shape::PrimaryRows { .. } | Shape::CountContributors(_)
-        | Shape::EmptyRange { .. } => unreachable!(),
+        | Shape::EmptyRange { .. } | Shape::StrictScan { .. } => unreachable!(),
     }
 }

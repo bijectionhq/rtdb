@@ -1251,6 +1251,71 @@ pub async fn seek_row_window(
     seek_at(head, storage, table, at, &seeks, &|_| true, Some(allowance), admission).await
 }
 
+/// A prefix of one ownership run with complete histories for the examined IIDs.
+pub struct IidWindow {
+    pub histories: Vec<(Iid, Vec<StoredEvent>)>,
+    /// First cell left for the next page, absent when this run was exhausted.
+    pub next: Option<u64>,
+}
+
+/// Resolves a physical-IID prefix at one retained cut, without splitting any cell.
+pub async fn seek_iid_window(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut,
+    cells: rtdb_value::cell::CellRange, target: std::num::NonZeroUsize, admission: &mut Admission,
+) -> Result<IidWindow> {
+    const MAX_CELL_ROWS: usize = 4096;
+    if target.get() > MAX_CELL_ROWS { return Err(row_window_exhausted()); }
+    if at != head.cut() {
+        head.check_not_undone(at.basis.position())?;
+    }
+    if !head.unresident([table]).is_empty() {
+        return Err(Anomaly::from_code(crate::errors::RANGE_SEEK_UNRESIDENT, "An IID window needs a resident table"));
+    }
+    let reader = Reader::new(head, storage, at, Arc::clone(admission.reservation_mut().budget()))?;
+    let Some(entry) = reader.snapshot.table_entry(table) else { return Ok(IidWindow { histories: Vec::new(), next: None }); };
+    let lo = Iid((u128::from(cells.start) << 64).to_be_bytes());
+    let hi = Iid(((cells.end_wide() - 1) << 64 | u128::from(u64::MAX)).to_be_bytes());
+    let selection = EventSelection::Span(lo, hi);
+    let tries: Vec<_> = reader.files(table, None).into_iter().filter(|trie| {
+        trie.iids.is_none_or(|iids| {
+            let (lo, hi) = iids.bounds();
+            selection.meets(lo, hi)
+        })
+    }).collect();
+    let mut keyed = Vec::with_capacity(tries.len());
+    for trie in &tries {
+        keyed.push(super::page_reader::KeyedTrie::open(storage, &reader.memory, &entry.slug, trie).await?);
+    }
+
+    let wanted = target.get() + 1;
+    let mut iids = reader.iid_prefix(table, (lo, hi), &tries, &mut keyed, wanted).await?;
+    let next = if iids.len() < wanted {
+        None
+    } else {
+        let first = iids[0].cell();
+        let boundary = iids[target.get()].cell();
+        if first == boundary {
+            // A dense first cell is indivisible, even when the caller's target is one.
+            let (cell_lo, cell_hi) = (Iid((u128::from(first) << 64).to_be_bytes()),
+                Iid(((u128::from(first) << 64) | u128::from(u64::MAX)).to_be_bytes()));
+            iids = reader.iid_prefix(table, (cell_lo, cell_hi), &tries, &mut keyed, MAX_CELL_ROWS + 1).await?;
+            if iids.len() > MAX_CELL_ROWS {
+                return Err(row_window_exhausted());
+            }
+            first.checked_add(1).filter(|next| u128::from(*next) < cells.end_wide())
+        } else {
+            iids.truncate(iids.partition_point(|iid| iid.cell() < boundary));
+            Some(boundary)
+        }
+    };
+    if iids.is_empty() { return Ok(IidWindow { histories: Vec::new(), next }); }
+    let mut decoded = BTreeMap::new();
+    let mut charge = Charge { admission, bytes: 0 };
+    let histories = reader.seek_histories(table, &tries, &mut keyed, &iids, &mut decoded, SeekVersions::Visible,
+        None, &mut |event| charge.event(event)).await?;
+    Ok(IidWindow { histories: iids.into_iter().zip(histories).collect(), next })
+}
+
 /// One page's work across its storage ranges. The default trie block is the
 /// allowance for overfetch; layouts requiring more work refuse before decoding.
 pub struct RowWindowAllowance {
@@ -2095,6 +2160,63 @@ impl<'a> Reader<'a> {
         work.pages = decoded.len() as u64;
         work.versions = decoded.values().fold(work.versions, |total, rows| total.saturating_add(*rows));
         Ok(RangeSeek { entries, work })
+    }
+
+    /// Finds the first distinct admitted puts, skipping file pages past the settled IID frontier.
+    async fn iid_prefix(
+        &self, table: &TableRef, (lo, hi): (Iid, Iid), tries: &[&CatalogTrie],
+        keyed: &mut [super::page_reader::KeyedTrie], wanted: usize,
+    ) -> Result<Vec<Iid>> {
+        let erased = self.snapshot.lineage_erasures();
+        let columns: Vec<_> = unit_mask_columns(erased, table).iter().map(|column| (*column).to_owned()).collect();
+        let _scratch = self.memory.reserve(wanted.saturating_mul(64))?;
+        let mut iids = BTreeSet::new();
+        let past = |iids: &BTreeSet<Iid>, iid| iids.len() == wanted && iids.last().is_some_and(|last| *last < iid);
+        let consider = |iids: &mut BTreeSet<Iid>, event: StoredEvent| {
+            if self.admits(&event) && matches!(&event.operation, StoredOperation::Put(_))
+                && !hides_stored_event(erased, table, &event)
+                && iids.insert(event.iid) && iids.len() > wanted
+            {
+                iids.pop_last();
+            }
+        };
+        for segment in self.snapshot.iter_segments(table) {
+            let walked = segment.trie().try_visit_leaves(|leaf| {
+                let (first, last) = rtdb_format::metadata::iid_path::path_range(leaf.path().as_slice()).map_err(Some)?;
+                if first > hi || past(&iids, first) { return Err(None); }
+                if last < lo { return Ok(()); }
+                let (rows, _charge) = leaf.sorted_rows_in(segment, &self.memory).map_err(Some)?;
+                for row in rows {
+                    let source = segment.row(row).map_err(Some)?;
+                    let header = source.header().map_err(Some)?;
+                    if header.iid < lo { continue; }
+                    if header.iid > hi || past(&iids, header.iid) { return Err(None); }
+                    let event = source.batch.view().read_event_with_put_columns(source.row, Some(&columns)).map_err(Some)?;
+                    consider(&mut iids, event);
+                }
+                Ok(())
+            });
+            if let Err(Some(error)) = walked { return Err(error); }
+        }
+        let mut pages = Vec::new();
+        for (index, trie) in keyed.iter().enumerate() {
+            for page in &trie.pages {
+                let (first, last) = page.iids.unwrap_or((Iid::MIN, Iid::MAX));
+                if first <= hi && lo <= last {
+                    pages.push((first, index, page.page));
+                }
+            }
+        }
+        pages.sort_unstable();
+        for (first, trie, page) in pages {
+            if past(&iids, first) { break; }
+            for event in keyed[trie].events(page, &self.memory, Some(&columns)).await? {
+                if lo <= event.iid && event.iid <= hi && !tries[trie].hides(&event.header()) {
+                    consider(&mut iids, event);
+                }
+            }
+        }
+        Ok(iids.into_iter().collect())
     }
 
     /// The history of each of the sorted `iids`, newest first: from the live segments, and of each file from the pages

@@ -465,6 +465,14 @@ pub(crate) struct DecodedRead {
     pub(crate) queries: std::result::Result<Vec<DecodedQuery>, proto::refusal::Reason>,
 }
 
+impl DecodedRead {
+    pub(crate) fn strict_scan(&self) -> bool {
+        self.queries.as_ref().is_ok_and(|queries| {
+            matches!(queries.as_slice(), [query] if query.query.is_strict_scan())
+        })
+    }
+}
+
 impl TryFrom<&proto::ReadRequest> for DecodedRead {
     type Error = Status;
 
@@ -494,6 +502,9 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
         let redeems_count = request.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::CountContributors(_))));
         require(!redeems_count || (query_count == 1 && at.exact().is_some()),
             "count contributor redemption requires one query at its exact cut")?;
+        let strict_scan = request.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::StrictScan(_))));
+        require(!strict_scan || (query_count == 1 && at != ReadAt::Speculative),
+            "a strict scan requires one committed query")?;
         let requested_seal = request.seal_evidence();
         if at == ReadAt::Speculative {
             require(!request.require_cut_evidence && requested_seal == proto::SealKind::Covering
@@ -503,7 +514,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
         }
         require(at.exact().is_some() || requested_seal == proto::SealKind::Covering || request.require_cut_evidence,
             "an exact adapter seal is asked for with the cut evidence")?;
-        let seal = if at.exact().is_some() { Some(proto::SealKind::Exact) }
+        let seal = if strict_scan || at.exact().is_some() { Some(proto::SealKind::Exact) }
             else { request.require_cut_evidence.then_some(requested_seal) };
         Ok(Self {
             name: request.database.clone(),

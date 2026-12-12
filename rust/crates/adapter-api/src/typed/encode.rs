@@ -316,6 +316,11 @@ pub fn query_to_wire(
             limit: *limit,
             after: after.as_ref().map(keyset_to_wire),
         }),
+        Shape::StrictScan { cells, project, limit } => q::Shape::StrictScan(q::StrictScan {
+            cells: Some(proto::CellWindow { start: cells.start, end: cells.end }),
+            project: projected(project),
+            limit: *limit,
+        }),
         Shape::Count => q::Shape::Count(proto::Empty {}),
         Shape::CompleteCount => q::Shape::CompleteCount(proto::Empty {}),
         Shape::LiveMin { index, column } => q::Shape::LiveMin(q::LiveMin { index: index.clone(), column: column.clone() }),

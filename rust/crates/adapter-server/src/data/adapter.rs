@@ -551,28 +551,36 @@ impl ReadCall {
                     .map_err(retained_refusal)?, None)
             }
         };
+        let mut read = read;
         let page = async {
             let cut = read_cut(database, &read);
-            let mut evidence = match (read_evidence, &read.certificate) {
-                (AdapterReadEvidence::None, _) => None,
-                (asked, Some(certificate)) => Some(certified_cut_evidence(certificate, asked == AdapterReadEvidence::Exact && at.exact().is_some())
-                    .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?),
-                (asked, None) => {
-                    let exact = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
-                    let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
-                        .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?;
-                    let (sealed, frame_sealed) = if asked == AdapterReadEvidence::Digest && cut.position > 0 {
-                        let covering = match &self.database {
-                            Reading::Replica { read, covering_seal, .. } if matches!(read.cut(), rtdb_database::ReplicaCut::Certified(_)) =>
-                                covering_seal.clone(),
-                            Reading::Catalog(_) | Reading::Replica { .. } => self.covering_seal().await,
+            let (mut evidence, scan_opening) = if let Some(scan) = &read.scan {
+                let (evidence, opening) = crate::protocol::pages::strict_scan_evidence(&read, scan)
+                    .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?;
+                (Some(evidence), opening)
+            } else {
+                let evidence = match (read_evidence, &read.certificate) {
+                    (AdapterReadEvidence::None, _) => None,
+                    (asked, Some(certificate)) => Some(certified_cut_evidence(certificate, asked == AdapterReadEvidence::Exact && at.exact().is_some())
+                        .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?),
+                    (asked, None) => {
+                        let exact = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
+                        let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
+                            .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?;
+                        let (sealed, frame_sealed) = if asked == AdapterReadEvidence::Digest && cut.position > 0 {
+                            let covering = match &self.database {
+                                Reading::Replica { read, covering_seal, .. } if matches!(read.cut(), rtdb_database::ReplicaCut::Certified(_)) =>
+                                    covering_seal.clone(),
+                                Reading::Catalog(_) | Reading::Replica { .. } => self.covering_seal().await,
+                            };
+                            (covering, exact)
+                        } else {
+                            (exact, None)
                         };
-                        (covering, exact)
-                    } else {
-                        (exact, None)
-                    };
-                    Some(proto::ReadCutEvidence { frame, frame_sealed, ..crate::protocol::pages::cut_evidence(read.frame_digest, sealed) })
-                }
+                        Some(proto::ReadCutEvidence { frame, frame_sealed, ..crate::protocol::pages::cut_evidence(read.frame_digest, sealed) })
+                    }
+                };
+                (evidence, None)
             };
             if let Some(certificate) = evidence.as_mut().and_then(|evidence| evidence.certificate.as_mut())
                 && !read.read_bindings.is_empty()
@@ -584,6 +592,14 @@ impl ReadCall {
                     &cut, certificate, request.query_digest, &read.read_bindings,
                     capability.cell().as_str(), capability.pool().as_str(), &signer,
                 ).map_err(|_| required())?;
+            }
+            if let Some(opening) = scan_opening
+                && let Some(certificate) = evidence.as_ref().and_then(|evidence| evidence.certificate.as_ref())
+                && let [rtdb_typed::read::TypedAnswer { answer: rtdb_typed::query::Answer::SectionRows { resume, .. }, .. }] =
+                    read.answers.as_mut_slice()
+                && let rtdb_typed::query::SectionPosition::StrictScan { predecessor, .. } = &mut resume.position
+            {
+                *predecessor = Some(rtdb_adapter_api::evidence::certificate::scan_predecessor(certificate, opening));
             }
             let mut witnesses = Vec::new();
             if !redeems_count && (read.local_sections || speculative.is_none()) {

@@ -5,6 +5,7 @@
 //! Every refusal answers `rtdb.shard/certificate-invalid` ([`CERTIFICATE_INVALID`]).
 
 use bytes::Bytes;
+use rtdb_typed::query::{ScanCertificateOpening, ScanPredecessor};
 use prost::Message as _;
 use sha2::{Digest as _, Sha256};
 use rtdb_history::{
@@ -400,13 +401,6 @@ fn page_window(wire: &proto::CutCertificate) -> Option<CellRange> {
 pub fn verify_wire(
     wire: &proto::CutCertificate, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
 ) -> Result<Verified> {
-    if let Some(frame) = &wire.single_log {
-        if wire.version != v || !matches!(kind, ReadKind::OwnerPage { .. }) {
-            return Err(Invalid::Malformed.anomaly());
-        }
-        let frame = decode_single_log(wire, frame)?;
-        return core::verify_single_log_owner_cut(&frame, database, v, selection, kind, state).map_err(Invalid::anomaly);
-    }
     let scanned;
     let selection = match (kind, page_window(wire)) {
         (ReadKind::ScanPage { covered_from }, Some(window)) => {
@@ -416,6 +410,17 @@ pub fn verify_wire(
         (ReadKind::ScanPage { .. }, None) | (_, Some(_)) => return Err(Invalid::ScanWindow.anomaly()),
         (_, None) => selection,
     };
+    if let Some(frame) = &wire.single_log {
+        if wire.version != v {
+            return Err(Invalid::Malformed.anomaly());
+        }
+        let frame = match kind {
+            ReadKind::ScanPage { .. } => decode_single_log_frame(wire, frame)?,
+            ReadKind::OwnerPage { .. } => decode_single_log(wire, frame)?,
+            _ => return Err(Invalid::Malformed.anomaly()),
+        };
+        return core::verify_single_log_owner_cut(&frame, database, v, selection, kind, state).map_err(Invalid::anomaly);
+    }
     let certificate = decode_page(wire, database, v, kind, state)?;
     core::verify_and_remember_page(certificate, page_digest(wire), database, v, selection, kind, state)
         .map_err(Invalid::anomaly)
@@ -441,11 +446,25 @@ pub fn verify_read_page(
             }
         }
         if matches!(kind, ReadKind::ScanPage { .. }) {
+            if evidence.anchor.is_some() || evidence.frame.is_some() || evidence.sealed.is_some() || evidence.frame_sealed.is_some() {
+                return Err(invalid());
+            }
             let ends_at = page_window(wire).ok_or_else(|| Invalid::ScanWindow.anomaly())?.end;
             let [requested] = selection.windows.as_slice() else { return Err(Invalid::ScanWindow.anomaly()) };
             if page.complete != (ends_at == requested.end) {
                 return Err(Invalid::ScanWindow.anomaly());
             }
+        }
+        if let (ReadKind::ScanPage { .. }, Some(frame)) = (kind, &wire.single_log) {
+            if page.placed_from.is_some_and(|from| cut.position >= from) {
+                return Err(Invalid::Downgrade.anomaly());
+            }
+            let frame = decode_single_log_frame(wire, frame)?.open().map_err(Invalid::anomaly)?;
+            if frame.header.system_time().is_some_and(|time| Some(time.0) != cut.time_micros) {
+                return Err(Invalid::Judge.anomaly());
+            }
+            verify_wire(wire, database, cut.position, selection, kind, state)?;
+            return Ok(Some(Verdict::SingleLog { at: frame.at }));
         }
         return verify_wire(wire, database, cut.position, selection, kind, state).map(Verdict::Certified).map(Some);
     }
@@ -666,9 +685,16 @@ fn encode_sealed_owner(owner: &core::SealedOwner) -> Result<proto::owner_frame::
 }
 
 fn decode_single_log(wire: &proto::CutCertificate, frame: &proto::owner_frame::Sealed) -> Result<SealedFrame> {
+    if wire.scan_window.is_some() || wire.read_selection.is_some() {
+        return Err(Invalid::Malformed.anomaly());
+    }
+    decode_single_log_frame(wire, frame)
+}
+
+fn decode_single_log_frame(wire: &proto::CutCertificate, frame: &proto::owner_frame::Sealed) -> Result<SealedFrame> {
     if wire.judge.is_some() || wire.at_version.is_some() || !wire.rows.is_empty() || !wire.owners.is_empty()
-        || wire.placement.is_some() || wire.tables.is_some() || wire.tenancy.is_some() || wire.scan_window.is_some()
-        || wire.reuse_of.is_some() || !wire.reused_owners.is_empty() || wire.read_selection.is_some()
+        || wire.placement.is_some() || wire.tables.is_some() || wire.tenancy.is_some()
+        || wire.reuse_of.is_some() || !wire.reused_owners.is_empty()
         || frame.row_at_frame.is_some() || frame.segment.is_some() || frame.tenure.is_some()
     {
         return Err(Invalid::Malformed.anomaly());
@@ -715,6 +741,46 @@ pub fn encode(certificate: &Certificate) -> Result<proto::CutCertificate> {
         tenancy: certificate.tenancy.as_ref().map(|at| encode_range(&at.leaves, &at.proof)),
         scan_window: None, reuse_of: None, reused_owners: Vec::new(), read_selection: None, single_log: None,
     })
+}
+
+/// Writes the page window and omits shared openings that the authenticated scan cursor has already delivered.
+pub fn reduce_scan(
+    wire: &mut proto::CutCertificate, window: CellRange, prior: Option<&ScanPredecessor>,
+) -> Option<ScanCertificateOpening> {
+    wire.scan_window = Some(proto::CellWindow { start: window.start, end: window.end });
+    if wire.single_log.is_some() { return None; }
+    let shared = page_digest(&proto::CutCertificate {
+        version: wire.version, judge: wire.judge.clone(), at_version: wire.at_version.clone(),
+        tables: wire.tables.clone(), ..Default::default()
+    });
+    let owners = wire.rows.iter().zip(&wire.owners).map(|(row, frame)| {
+        let mut digest = Sha256::new_with_prefix(b"rtdb/r105/owner-opening/v1\0");
+        digest.update(row.encode_length_delimited_to_vec());
+        digest.update(frame.encode_length_delimited_to_vec());
+        (frame.shard, digest.finalize().into())
+    }).collect();
+    let opening = ScanCertificateOpening { shared, owners };
+    if let Some(prior) = prior.filter(|prior| prior.opening.shared == opening.shared) {
+        wire.reuse_of = Some(Bytes::copy_from_slice(&prior.digest));
+        wire.judge = None;
+        wire.at_version = None;
+        wire.tables = None;
+        let evidence = std::mem::take(&mut wire.rows).into_iter().zip(std::mem::take(&mut wire.owners));
+        for (fingerprint, (row, frame)) in opening.owners.iter().zip(evidence) {
+            if prior.opening.owners.binary_search(fingerprint).is_ok() {
+                wire.reused_owners.push(frame.shard);
+            } else {
+                wire.rows.push(row);
+                wire.owners.push(frame);
+            }
+        }
+    }
+    Some(opening)
+}
+
+/// Remembers the delivered form, including its pool-signed query bindings.
+pub fn scan_predecessor(wire: &proto::CutCertificate, opening: ScanCertificateOpening) -> ScanPredecessor {
+    ScanPredecessor { digest: page_digest(wire), opening }
 }
 
 /// Certificate state for one ordered page stream.

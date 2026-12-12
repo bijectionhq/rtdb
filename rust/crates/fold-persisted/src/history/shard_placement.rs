@@ -1270,6 +1270,15 @@ impl ShardPlacement {
             .filter_map(|(first, last, _)| CellRange::wide(first, last)).collect())
     }
 
+    /// The first ownership runs of a physical scan at its retained cut.
+    pub fn scan_runs_at(&self, selected: CellRange, at: u64, limit: std::num::NonZeroUsize) -> Result<Vec<(CellRange, ShardId)>> {
+        let (ranges, _) = self.maps_at(at)?;
+        Ok(shard_runs_in(ranges, u128::from(selected.start), selected.end_wide(), limit.get())
+            .into_iter().map(|(start, end, shard)| {
+                (CellRange::wide(start, end).expect("a placement run is nonempty"), ShardId(shard))
+            }).collect())
+    }
+
     /// Partitions the selected cells by their owners at the retained cut.
     /// Home owns the gaps between named shards' ranges.
     pub fn partition_cells_at(&self, selected: &CellMask, at: u64) -> Result<BTreeMap<ShardId, CellMask>> {
@@ -2083,8 +2092,11 @@ fn invalid_snapshot(message: impl Into<String>) -> Anomaly {
 /// The maximal runs of `[start, end)`, in cell order, each with the shard that owns it: `0` (home) for a cell no range
 /// covers. Adjacent runs of one shard are one run, so the count of a place's runs is its slices.
 fn shard_runs(ranges: &RangeMap, start: u128, end: u128) -> Vec<(u128, u128, u32)> {
-    let mut runs: Vec<(u128, u128, u32)> = Vec::new();
-    let mut push = |first: u128, last: u128, shard: u32| {
+    shard_runs_in(ranges, start, end, usize::MAX)
+}
+
+fn shard_runs_in(ranges: &RangeMap, start: u128, end: u128, limit: usize) -> Vec<(u128, u128, u32)> {
+    fn push(runs: &mut Vec<(u128, u128, u32)>, first: u128, last: u128, shard: u32) {
         if first >= last {
             return;
         }
@@ -2092,7 +2104,9 @@ fn shard_runs(ranges: &RangeMap, start: u128, end: u128) -> Vec<(u128, u128, u32
             Some((_, reach, held)) if *held == shard && *reach == first => *reach = last,
             _ => runs.push((first, last, shard)),
         }
-    };
+    }
+
+    let mut runs = Vec::new();
     let mut cursor = start;
     let begin = u64::try_from(start).ok().and_then(|start| ranges.range(..=start).next_back().map(|(&first, _)| first));
     for (&first, &(last, shard)) in ranges.range(begin.unwrap_or(0)..) {
@@ -2104,12 +2118,16 @@ fn shard_runs(ranges: &RangeMap, start: u128, end: u128) -> Vec<(u128, u128, u32
             continue;
         }
         let from = first.max(cursor);
-        push(cursor, from, 0);
+        push(&mut runs, cursor, from, 0);
         let to = last.min(end);
-        push(from, to, shard);
+        push(&mut runs, from, to, shard);
         cursor = to;
+        if runs.len() >= limit {
+            runs.truncate(limit);
+            return runs;
+        }
     }
-    push(cursor, end, 0);
+    push(&mut runs, cursor, end, 0);
     runs
 }
 

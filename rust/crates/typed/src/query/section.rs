@@ -12,6 +12,20 @@ use super::Query;
 pub enum SectionPosition {
     Rows { suffix: Vec<u8>, place: Vec<u8> },
     Aggregate { next: Vec<u8> },
+    StrictScan { next: u64, predecessor: Option<ScanPredecessor> },
+}
+
+/// Fingerprints of the preceding scan certificate's independently reusable openings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScanCertificateOpening {
+    pub shared: [u8; 32],
+    pub owners: Vec<(u32, [u8; 32])>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScanPredecessor {
+    pub digest: [u8; 32],
+    pub opening: ScanCertificateOpening,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,6 +42,15 @@ impl SectionCursor {
 
     pub fn decode(authenticated: &[u8]) -> Result<Self> {
         encoding().deserialize(authenticated).map_err(|_| SectionCursorToken::invalid())
+    }
+
+    pub fn scan_context(query: &Query, scope: [u8; 32], erasures: [u8; 32], incarnation: u64) -> [u8; 32] {
+        let mut digest = Sha256::new_with_prefix(b"rtdb.read/strict-scan-position/v1\0");
+        digest.update(incarnation.to_be_bytes());
+        digest.update(scope);
+        digest.update(erasures);
+        digest.update(bincode::serialize(&(&query.predicate, &query.shape)).expect("a typed scan has a fixed serialization"));
+        digest.finalize().into()
     }
 
     pub fn context(

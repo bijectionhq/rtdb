@@ -23,7 +23,7 @@ mod vector;
 
 pub use aggregate::{AggregateMerger, MergedAggregate};
 pub use ranked::{Nearness, RankedCursor, RankedPage, RankedPosition, RankedWindow, ReadFootprint, VectorServed};
-pub use section::{SectionCursor, SectionPosition};
+pub use section::{ScanCertificateOpening, ScanPredecessor, SectionCursor, SectionPosition};
 pub use fuse::{ComponentRanks, FusedHit, TextProbe, VectorProbe};
 pub use spatial::{EARTH_RADIUS_M, MAX_WKB_BYTES, SpatialArea, SpatialProbe, haversine_m};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
@@ -91,6 +91,8 @@ pub enum Shape {
     LiveMin { index: String, column: String },
     /// Historical absence in a leading binary index column, up to the answering cut.
     EmptyRange { index: String, after: rtdb_value::coord::Version, lower: Vec<u8>, upper: Vec<u8> },
+    /// A committed physical-IID page that completes whole cells.
+    StrictScan { cells: rtdb_value::cell::CellRange, project: Projection, limit: u32 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,6 +180,8 @@ pub(super) fn unit_page_key(cursor: &Keyset) -> Option<&[u8]> {
 impl Query {
     pub fn is_describe(&self) -> bool { matches!(self.shape, Shape::Describe) }
 
+    pub fn is_strict_scan(&self) -> bool { matches!(self.shape, Shape::StrictScan { .. }) }
+
     /// Checks the query against its table's definition.
     pub fn check(&self, def: &TableDef) -> Result<(), String> {
         self.predicate.check_read(def)?;
@@ -243,6 +247,14 @@ impl Query {
                     return Err("A primary row page requires a committed view and a storage-key continuation".into());
                 }
                 crate::read::check_primary_cursor(&self.predicate, after.as_ref(), def.valid_time)
+            }
+            Shape::StrictScan { cells, project: projection, .. } => {
+                if u128::from(cells.start) >= cells.end_wide() || !self.predicate.every_place()
+                    || self.predicate.filter.is_some() || !self.staged.is_empty() || self.predicate.table.is_legal_hold()
+                {
+                    return Err("A strict scan selects one base table and a nonempty cell window at a committed cut".into());
+                }
+                project(projection)
             }
             Shape::Count => Ok(()),
             Shape::CompleteCount if self.staged.is_empty() && self.section_after.is_none() => Ok(()),

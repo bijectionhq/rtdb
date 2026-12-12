@@ -56,6 +56,14 @@ impl<'a> OrderedRanges<'a> {
         Ok(seek.entries.into_iter().next().expect("one storage-key range"))
     }
 
+    pub(crate) async fn seek_iid_window(
+        &self, table: &TableRef, cells: rtdb_value::cell::CellRange, target: std::num::NonZeroUsize, budget: &mut ReadBudget,
+    ) -> Result<rtdb_fold_persisted::persisted::IidWindow> {
+        rtdb_fold_persisted::persisted::seek_iid_window(
+            &*self.head, self.storage.engine_files(), table, self.cut, cells, target, &mut budget.0,
+        ).await
+    }
+
     pub fn visible<'e>(&self, table: &TableRef, events: &'e [StoredEvent]) -> Option<&'e StoredEvent> {
         visible(events, self.cut.system_time, |_| true, |event| {
             rtdb_fold_persisted::snapshot::stored_event_slot(&self.erasures, table, event)

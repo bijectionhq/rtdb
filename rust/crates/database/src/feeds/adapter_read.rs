@@ -1,5 +1,9 @@
 //! Durable sections and row histories pinned for the passive typed engine.
 
+mod strict_scan;
+pub use strict_scan::ScanPage;
+pub(crate) use strict_scan::read_strict_scan_at;
+
 use rtdb_value::timestamp::Timestamp;
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, sync::Arc};
 
@@ -61,6 +65,7 @@ pub struct AdapterRows {
     pub exact_seal: Option<rtdb_log::writer_seal::WriterSeal>,
     pub certificate: Option<rtdb_history::certificate::Certificate>,
     pub read_bindings: Vec<rtdb_typed::read::ReadBinding>,
+    pub scan: Option<ScanPage>,
     /// Catalog publications captured for Describe, including all held placed owners.
     pub coverage_publications: Vec<(ShardId, rtdb_value::coord::Version)>,
     pub frame: Option<rtdb_log::sealed_frame::FrameProof>,
@@ -126,7 +131,12 @@ pub(crate) async fn read_typed_at(
     shard_read: Option<(&ShardReads, &ReadAdmission)>, record_answers: bool,
     tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadReport,
 ) -> Result<AdapterRows> {
-    for query in queries { read::require_primary_ranges(query)?; }
+    for query in queries {
+        if query.is_strict_scan() {
+            return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A strict scan requires the certified Data Read path"));
+        }
+        read::require_primary_ranges(query)?;
+    }
     let placed_database = !head.shard_placement().is_absent();
     let indexed = queries.iter().any(|query| query.predicate.has_membership());
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
@@ -232,7 +242,7 @@ pub(crate) async fn read_typed_at(
     Ok(AdapterRows {
         cut, incarnation, local_sections, edep_max: work.edep_max(),
         register, answers: result.answers, recorded_answers, frame_digest: None, exact_seal: None, certificate: None, frame: None, placed_from: None, ack_roster: None, work: result.work,
-        global_generations: None, read_bindings: Vec::new(), coverage_publications,
+        global_generations: None, read_bindings: Vec::new(), scan: None, coverage_publications,
         owner_edep_max,
         memory: Arc::new(admission), _ranked_pins: source.ranked_pins,
         _placed_pin: source.placed.map(|placed| placed.pin),
@@ -352,7 +362,9 @@ pub(crate) fn certificate_bindings(
             Ok((name, entry.oid))
         }).collect::<Result<_>>()?;
         let iids = head.row_iids(&predicate.table.table_ref());
-        let windows = if predicate.has_membership() || !predicate.families.is_empty() {
+        let windows = if let rtdb_typed::query::Shape::StrictScan { cells, .. } = &query.shape {
+            vec![*cells]
+        } else if predicate.has_membership() || !predicate.families.is_empty() {
             vec![CellRange::ALL]
         } else if iids.class().is_home() {
             if predicate.table.is_legal_hold() && read::query_unit(query).is_some() {

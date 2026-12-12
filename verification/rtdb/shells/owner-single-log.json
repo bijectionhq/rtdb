@@ -20,7 +20,7 @@
     {
       "paths": ["rust/crates/history/src/certificate.rs"],
       "require": {
-        "SHARD-v2 §9 the verified Home tiling derives from an authenticated single-log frame": "let opened = open_single_log\\(frame, database, v\\)\\?;[\\s\\S]*?owner_windows: vec!\\[SINGLE_LOG_TILE\\]",
+        "SHARD-v2 §9 the verified Home tiling derives from an authenticated single-log frame": "let opened = open_single_log\\(frame, database, v\\)\\?;[\\s\\S]*?_ => vec!\\[SINGLE_LOG_TILE\\],[\\s\\S]*?owner_windows, owner_page",
         "SHARD-v2 §9 the single-log frame witnesses its own signed time": "let line_time = opened\\.header\\.system_time\\(\\);[\\s\\S]*?\\(Some\\(time\\), Some\\(TimeWitness::Judge\\)\\) => Some\\(time\\),"
       }
     },

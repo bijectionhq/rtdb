@@ -1167,6 +1167,12 @@ surface ReadSurface {
     }
 }
 
+-- A strict physical scan selects one base table and a nonempty half-open window over the first eight IID bytes.
+-- The scan admits its row histories at one committed cut and returns rows in ascending IID and then valid-start order.
+-- A page covers a nonempty prefix of the remaining window, including cells with no matching rows, and finishes each cell it covers.
+-- A section continuation binds the next cell, the original query, the admitted cut and its read context.
+-- Each strict scan call replies with one page and is complete exactly when that page reaches the requested end.
+
 -- Typed answers use one passive evaluator over a cut-pinned section source.
 -- The source supplies admitted row versions and repaired signed entries at that cut.
 -- A signed total admits committed versions at the recorded cut and evaluates their expiry at its frame time.

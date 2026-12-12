@@ -1943,6 +1943,16 @@ message Query {
     // to select a fresh cut or supply a retained cut for a pinned sweep.
     Keyset after = 3;
   }
+  // One committed page in physical IID order, covering only whole cells.
+  // Request one StrictScan per Read. Echo the reply's SectionCursor to continue at the same cut.
+  // Home tables use the same IID prefix for ordering, with Home as their sole owner.
+  message StrictScan {
+    CellWindow cells = 1;
+    Projection project = 2;
+    // Target number of examined row identities. Zero selects the default; at most 4096.
+    // The page can finish a whole cell or stop earlier at a placement boundary.
+    uint32 limit = 3;
+  }
   message Aggregate {
     repeated string group_by = 1;
     repeated Measure measures = 2;
@@ -2095,6 +2105,7 @@ message Query {
     Aggregate complete_groups = 28;
     LiveMin live_min = 29;
     EmptyRange empty_range = 30;
+    StrictScan strict_scan = 31;
   }
   Staged staged = 8;
   SectionCursor section_after = 22;
@@ -2187,7 +2198,7 @@ message ReadCutEvidence {
   // Position zero uses the genesis anchor without a batch seal.
   SealEvidence sealed = 3;
   // R79 evidence for a cut spanning owners: the authenticated home judge, placement trail and covering owner proofs.
-  // Absent for a database of one shard and where the serving node could not yet certify the cut.
+  // A single-log strict scan uses the Exact Home frame in this certificate.
   CutCertificate certificate = 4;
   FrameEvidence frame = 5;
   // The frame's Exact seal when sealed is a requested Covering seal.
@@ -2217,8 +2228,8 @@ message CutCertificate {
   // The pool attests the original queries and these bindings at this cut.
   // Required for a placed typed read with queries.
   ReadSelectionBindings read_selection = 15;
-  // Home's existing Exact frame and seal for a single-log owner page.
-  // This form carries no placement, Mark or other owner proof fields.
+  // Home's existing Exact frame and seal for a single-log owner page or strict scan.
+  // A strict scan also carries its signed window and query bindings.
   OwnerFrame.Sealed single_log = 16;
 }
 
@@ -2580,6 +2591,8 @@ message ReadPage {
   Cut cut = 1;
   // One answer per query, in request order.
   repeated Answer answers = 2;
+  // StrictScan returns one reply per call. False means a SectionCursor
+  // continues the requested cells at this cut in the next Read call.
   bool complete = 3;
   // Exact authenticated frame identity of cut, including non-Batch
   // entries at the position.

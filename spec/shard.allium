@@ -1056,6 +1056,9 @@ entity OwnerCensusAppend {
 -- The first window starts at the requested lower cell, and every following window starts where its predecessor ended.
 -- A page can reuse a verified predecessor from the same database only under the same indexed trail leaf.
 -- Recheck completeness under the current page cut for every reconstructed owner proof.
+-- Every successful strict Data Read carries its completed window under the pool's signed bindings to the exact cut and original query.
+-- At N = 1 the strict scan uses the same window and cursor with Home as the single owner and its retained Exact frame as evidence.
+-- A resumed placed scan cites the signed digest in its authenticated predecessor cursor only when the judge, trail opening and table classes agree.
 -- Live change feeds opt in to reused evidence when they open.
 -- An opted-in page stops at a trail leaf, and an explicit placement or tenancy boundary clears the reusable predecessor.
 -- Only a delivered page changes the stream's preceding certificate.

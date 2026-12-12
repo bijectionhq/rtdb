@@ -434,7 +434,7 @@ pub async fn typed_read_page(
     Ok(proto::ReadPage {
         cut: Some(cut),
         answers,
-        complete: true,
+        complete: read.scan.is_none() || !read.answers.iter().any(|answer| matches!(answer.answer, Answer::SectionRows { .. })),
         evidence,
         work: read.work.iter().map(query_work).collect(),
         register_version: read.register.version(),
@@ -510,6 +510,28 @@ pub fn cut_evidence(frame_digest: Option<[u8; 32]>, sealed: Option<proto::SealEv
         None => Anchor::Genesis(proto::Empty {}),
     };
     proto::ReadCutEvidence { frame_sealed: None, anchor: Some(anchor), sealed, certificate: None, frame: None }
+}
+
+/// Encodes both strict scan evidence forms without an independent cut anchor.
+pub(crate) fn strict_scan_evidence(
+    read: &AdapterRows, scan: &rtdb_database::feeds::ScanPage,
+) -> rtdb_value::error::Result<(proto::ReadCutEvidence, Option<rtdb_typed::query::ScanCertificateOpening>)> {
+    use rtdb_adapter_api::evidence::certificate;
+    use rtdb_history::certificate::{Invalid, SealedFrame};
+    let position = read.cut.basis.position();
+    let mut certificate = match &read.certificate {
+        Some(placed) => certificate::encode(placed)?,
+        None => {
+            let frame = read.frame.as_ref().ok_or_else(|| Invalid::SingleLog.anomaly())?;
+            let witness = read.exact_seal.as_ref().ok_or_else(|| Invalid::SingleLog.anomaly())?;
+            let seal = witness.seal.clone().ok_or_else(|| Invalid::SingleLog.anomaly())?;
+            certificate::encode_single_log(position, &SealedFrame {
+                genesis: witness.genesis.clone(), seal, opening: frame.opening.clone(), path: frame.path.clone(),
+            })?
+        }
+    };
+    let opening = certificate::reduce_scan(&mut certificate, scan.window, scan.predecessor.as_ref());
+    Ok((proto::ReadCutEvidence { certificate: Some(certificate), ..Default::default() }, opening))
 }
 
 /// Encodes the authenticated certificate and, for an Exact named cut, its owner frame when supplied.
