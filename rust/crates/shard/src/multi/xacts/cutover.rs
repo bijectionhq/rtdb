@@ -176,4 +176,34 @@ mod tests {
         let refused = check_retained([Ok((FrameStream::Home, &wrong_giver))], debt).unwrap_err();
         assert_eq!(refused.code, rtdb_log::errors::LOG_CORRUPTED);
     }
+
+    #[test]
+    fn cutover_legacy_checkpoint_cannot_distinguish_owed_and_plain_grants() {
+        use rtdb_fold_persisted::history::ShardPlacement;
+        use rtdb_format::log_record::shard::{LastGrant, MarkGrant, PlaceRange};
+
+        let owner = ShardId(1);
+        let database = uuid::Uuid::from_bytes([7; 16]);
+        let placement = ShardPlacement::default().fold_record(&ShardRecord::Prepare { shard: owner, database }, 3).unwrap()
+            .fold_record(&ShardRecord::Stream { shard: owner, database }, 5).unwrap()
+            .fold_record(&ShardRecord::Place {
+                places: vec![PlaceRange::Prefixes { start: 5u32.to_be_bytes(), end: Some(6u32.to_be_bytes()) }],
+                shard: owner, epoch: 1, seat: None,
+            }, 6).unwrap();
+        let mark = |owed| {
+            let last_grant = LastGrant::Full(vec![MarkGrant { shard: owner, version: V.0, owed }]);
+            let fold = placement.compose_mark_fold(12, 20, 200, 0, &last_grant, &[], 1, 12).unwrap();
+            ShardRecord::Mark {
+                w: 12, lease_v: 20, lease_t: 200, lease_r: 0, last_grant, issued: vec![], home_epoch: 1,
+                fold, time_floor: None, tenure_from: None,
+            }
+        };
+        let grant = mark(None);
+        let debt = mark(Some(ShardId::HOME));
+        assert_ne!(grant, debt);
+        let plain_root = placement.fold_record(&grant, 12).unwrap();
+        let owed_root = placement.fold_record(&debt, 12).unwrap();
+        assert_eq!(plain_root.last_grant(owner), Some(V.0));
+        assert_eq!(plain_root.encode().unwrap(), owed_root.encode().unwrap());
+    }
 }

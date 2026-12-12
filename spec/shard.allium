@@ -1092,6 +1092,20 @@ entity CoordinatorTrim {
     }
 }
 
+-- R87 X.22 requires Home to seal its terminal reports before coordinator trim or disposal.
+-- The preparatory gate consumes Home's durable report boundary and the pending debt at it.
+entity CoordinatorTrimHomeReports {
+    reclaimable: Boolean
+    terminals_settled: Boolean
+    decision_version: history/Version
+    home_report_through: history/Version
+    home_debt_pending: Boolean
+
+    invariant TrimRequiresDurableHomeSettlement {
+        reclaimable implies terminals_settled and home_report_through > decision_version and not home_debt_pending
+    }
+}
+
 -- R87 R94: Home ships each accepted named global as visible metadata at the Home version of its decision.
 -- Every owner's fold uses that version even when its own stream's front is lower.
 -- A restore takes the named generation at its surviving version and a fork starts with the generations from its birth cut.

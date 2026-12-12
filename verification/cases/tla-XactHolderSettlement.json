@@ -5,6 +5,11 @@
   },
   "cases": [
     {
+      "name": "tlc-xact-holder-settlement-trim-on-terminals-alone",
+      "config": "verification/tla/XactHolderSettlementTrimOnTerminalsAlone.cfg",
+      "violation": "TrimRequiresDurableHomeSettlement"
+    },
+    {
       "name": "tlc-xact-holder-settlement",
       "config": "verification/tla/XactHolderSettlement.cfg"
     },

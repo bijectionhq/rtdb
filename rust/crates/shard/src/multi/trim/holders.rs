@@ -1,7 +1,8 @@
 //! Holder settlement evidence shared by X9-E, the disposal gate and the loss cut.
 
-use std::future::Future;
+use std::{collections::BTreeSet, future::Future};
 
+use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::Result};
 
 use crate::multi::xacts::{held::UnsettledHold, take::HolderSlots};
@@ -17,6 +18,42 @@ pub(crate) enum RetainedSlot {
     Vacant,
     Framed,
     Unreadable,
+}
+
+/// One complete view of Home's Xact debts folded through a durable report boundary.
+/// The pending set includes both owed Mark entries and unfinished ledger work.
+pub(crate) struct DurableHomeDebt {
+    through: Version,
+    pending: BTreeSet<Version>,
+}
+
+impl DurableHomeDebt {
+    pub(crate) fn at_report_boundary(through: Version, pending: BTreeSet<Version>) -> Self {
+        Self { through, pending }
+    }
+
+    fn records_settlement(&self, v: Version) -> bool {
+        self.through > v && !self.pending.contains(&v)
+    }
+}
+
+/// X9-E, shared by trim and disposal. X.22 also needs the terminal reports in durable Home state.
+pub(crate) async fn decision_reclaimable<Check>(
+    v: Version, home: Option<&DurableHomeDebt>, holders: impl IntoIterator<Item = (ShardId, HolderSlots)>,
+    mut holder_is_settled: impl FnMut(ShardId, HolderSlots) -> Check,
+) -> Result<bool>
+where
+    Check: Future<Output = Result<bool>>,
+{
+    if !home.is_some_and(|durable| durable.records_settlement(v)) {
+        return Ok(false);
+    }
+    for (holder, slots) in holders {
+        if !holder_is_settled(holder, slots).await? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Negative evidence comes from the holder's stream as of a completed-through observation.
@@ -52,8 +89,6 @@ pub(crate) fn holder_allows_trim(root: Version, recovered: Option<UnsettledHold>
 #[cfg(test)]
 mod tests {
     use std::{cell::RefCell, future::{Ready, ready}};
-
-    use rtdb_format::log_record::shard::ShardId;
 
     use super::*;
 
@@ -111,5 +146,32 @@ mod tests {
         assert!(!holder_allows_trim(SLOTS.held_at, Some(hold)));
         assert!(!holder_allows_trim(SLOTS.terminal_at, Some(hold)));
         assert!(holder_allows_trim(SLOTS.terminal_at, None));
+    }
+
+    #[tokio::test]
+    async fn holder_trim_keeps_a_decision_until_home_durably_records_its_reports() {
+        let v = Version(10);
+        let holder = (ShardId(1), SLOTS);
+        let before = DurableHomeDebt::at_report_boundary(v, BTreeSet::new());
+        let owed = DurableHomeDebt::at_report_boundary(Version(17), BTreeSet::from([v]));
+        let settled = DurableHomeDebt::at_report_boundary(Version(17), BTreeSet::from([Version(14)]));
+        for home in [None, Some(&before), Some(&owed)] {
+            assert!(!decision_reclaimable(v, home, [holder], |_, _| ready(Ok(true))).await.unwrap());
+        }
+        assert!(decision_reclaimable(v, Some(&settled), [holder], |_, _| ready(Ok(true))).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn holder_trim_checks_every_holder_even_with_no_home_debt() {
+        let v = Version(10);
+        let settled = DurableHomeDebt::at_report_boundary(Version(17), BTreeSet::new());
+        let holders = [(ShardId(1), SLOTS), (ShardId(2), SLOTS)];
+        assert!(!decision_reclaimable(v, Some(&settled), holders, |shard, _| {
+            ready(Ok(shard != ShardId(2)))
+        }).await.unwrap());
+        let error = decision_reclaimable(v, Some(&settled), holders, |_, _| {
+            ready(Err(rtdb_value::error::Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, "Holder read failed")))
+        }).await.unwrap_err();
+        assert_eq!(error.code, rtdb_log::errors::LOG_UNAVAILABLE);
     }
 }

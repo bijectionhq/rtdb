@@ -26436,6 +26436,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_r87_trim_waits_for_durable_home_settlement(self):
+        shell = "trim-waits-home-settled"
+        for law, original, mutants in (
+            ("An older Home report or open debt cannot certify settlement",
+             "self.through > v && !self.pending.contains(&v)",
+             ("self.through >= v && !self.pending.contains(&v)", "self.through > v")),
+            ("A decision requires both durable Home settlement and every holder terminal",
+             "if !home.is_some_and(|durable| durable.records_settlement(v)) {",
+             ("if false {",)),
+            ("A decision requires both durable Home settlement and every holder terminal",
+             "if !holder_is_settled(holder, slots).await? {", ("if false {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_cutover_refuses_orphan_mark_debt(self):
         shell = "cutover-refuses-orphan-mark-debt"
         for law, original, mutants in (

@@ -4538,3 +4538,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: X1-S, X.17, XT-TIME, OneContiguousTake, HolderSlotsBelongToTheirSeats, xact-take-layout
 - mutation-controls: CoordinatorHasSlots, GapBeforeTerminal, CoordinatorEpochForHolder, untimed terminal, reverse holder order
 - shell classifications: MOVED — xact-take-layout follows the original rules from the arithmetic layout to the actual sequencer proposal. LOST — none.
+
+### R87 X.22 durable Home settlement
+
+- status: todo
+- files: rust/crates/shard/src/multi/trim/holders.rs, rust/crates/shard/src/multi/xacts/cutover.rs, verification/tla/XactHolderSettlement.tla
+- obligation: Terminal visibility alone never permits coordinator trim or disposal. The durable Home report boundary must cover the decision and rule out both owed Mark debt and unfinished ledger work. A legacy checkpoint vector alone cannot supply this evidence because an ordinary grant and an owed Mark grant have the same projection.
+- maps-to: X.20, X.22, X9-E, CoordinatorTrimHomeReports, TrimRequiresDurableHomeSettlement, trim-waits-home-settled
+- mutation-controls: TrimOnTerminalsAlone, use a report at the transaction version, ignore pending debt, skip an unsettled holder

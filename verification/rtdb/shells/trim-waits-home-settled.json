@@ -1,0 +1,11 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/trim/holders.rs"],
+      "require": {
+        "An older Home report or open debt cannot certify settlement": "self\\.through > v && !self\\.pending\\.contains\\(&v\\)",
+        "A decision requires both durable Home settlement and every holder terminal": "if !home\\.is_some_and\\(\\|durable\\| durable\\.records_settlement\\(v\\)\\) \\{\\s*return Ok\\(false\\);\\s*\\}\\s*for \\(holder, slots\\) in holders \\{\\s*if !holder_is_settled\\(holder, slots\\)\\.await\\? \\{\\s*return Ok\\(false\\);"
+      }
+    }
+  ]
+}
