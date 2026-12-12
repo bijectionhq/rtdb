@@ -8,7 +8,8 @@
         "FS1 captures every fixed member and propagates its refusal": "for\\s+member\\s+in\\s+members\\s+\\{\\s+let\\s+page\\s+=\\s+run_member\\(member,\\s+None,\\s+None\\)\\.await\\?;",
         "FS1 resumption reads the cursor member at its original ceiling": "while\\s+let\\s+Some\\(\\&\\(member,\\s+ceiling\\)\\)\\s+=\\s+cursor\\.members\\.get\\(cursor\\.current\\)\\s+\\{\\s+let\\s+page\\s+=\\s+run_member\\(member,\\s+Some\\(ceiling\\),\\s+cursor\\.keyset\\.take\\(\\)\\)\\.await\\?;",
         "MR reads dormant members without a writer": "\\&database,\\s+MemberRead::Dormant,\\s+\\&authority,\\s+selection,",
-        "MR derives the reader scope from the verified member authority": "source,\\s+\\&authority\\.capability\\.reader_scope\\(\\),\\s+\\&selection\\.routes,"
+        "MR derives the reader scope from the verified member authority": "fn reader_scope\\(&self\\) -> ReaderScope \\{\\s+self\\.authority\\.capability\\.reader_scope\\(\\)",
+        "MR rechecks the delegated grant and member audience at owner admission": "async fn check\\(&self\\)[\\s\\S]*?\\.admit_family_member\\(self\\.member, self\\.authority\\.account, self\\.authority\\.capability\\.coverage\\(\\)\\)[\\s\\S]*?self\\.authority\\.delegation\\.require_live\\(now\\.as_micros\\(\\), self\\.skew_ceil_micros\\)\\?;\\s+self\\.authority\\.capability\\.check\\(now\\)"
       }
     },
     {
@@ -35,7 +36,17 @@
         "rust/crates/database/src/serving/family_member.rs"
       ],
       "require": {
-        "MR refuses every placed registration before projecting binding rows": "if\\s+head\\.shard_placement\\(\\)\\.registers_units\\(\\)\\s+\\{"
+        "MR sends placed registrations through the fixed certified owner tiling": "let placed = head\\.shard_placement\\(\\)\\.registers_units\\(\\);[\\s\\S]*?let rows = if placed \\{[\\s\\S]*?ceiling: cut\\.basis,[\\s\\S]*?let parts = rtdb_shard::read_placed_family_member\\(\\s*databases\\.as_ref\\(\\),\\s*head\\.state\\(\\),\\s*request,\\s*&reader,\\s*\\)\\s*\\.await\\?;",
+        "MR admits each certified owner page with the current grant and family mask": "grant\\.check\\(\\)\\.await\\?;[\\s\\S]*?require_floor\\(at\\.0, floor\\.position\\)\\?;[\\s\\S]*?self\\.admission\\.admit_owner\\(&owner\\.into\\(\\)\\)",
+        "MR merges windows by the exclusive logical row key": "page\\.rows\\s*\\.sort_by\\(\\|\\(left, _\\), \\(right, _\\)\\| Keyset::compare\\(order, left, right\\)\\);[\\s\\S]*?page\\.rows\\.truncate\\(limit\\);[\\s\\S]*?page\\.next = page\\.rows\\.last\\(\\)\\.map\\(\\|\\(key, _\\)\\| key\\.clone\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_read.rs"
+      ],
+      "require": {
+        "MR clips ordered section entries to the certified cell window": "sections\\.retaining\\(\\|entry\\| window\\.contains\\(Cell::At\\(Iid\\(entry\\.version\\.iid\\)\\.cell\\(\\)\\)\\)\\)"
       }
     },
     {

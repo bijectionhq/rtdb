@@ -94,6 +94,10 @@ pub trait AdapterIngress: Debug + Send + Sync {
 pub trait FamilyMemberRouting: Send + Sync {
     async fn member_read_skew(&self, member: DatabaseId) -> rtdb_value::error::Result<Option<Duration>>;
 
+    fn family_subject_history(
+        &self, member: DatabaseId,
+    ) -> rtdb_value::error::Result<rtdb_database::serving::FamilySubjectHistory>;
+
     async fn family_root(
         &self, name: &str, account: Option<&str>,
     ) -> rtdb_value::error::Result<(DatabaseId, rtdb_database::read_tokens::ReadTokens)>;

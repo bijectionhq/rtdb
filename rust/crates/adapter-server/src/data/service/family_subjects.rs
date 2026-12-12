@@ -6,14 +6,14 @@ use bytes::Bytes;
 use rtdb_adapter_api::{evidence::member_read, typed};
 use rtdb_database::{
     feeds::AdapterReadGrant,
-    serving::{MemberRead, PlacedDatabase},
+    serving::{FamilySubjectGrant, MemberRead, PlacedDatabase},
 };
 use rtdb_grpc::{admission::PublicCall, origin::RequestOrigin};
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_typed::filter::{Predicate, ValidSelect};
 use rtdb_value::{
     error::{Kind, NotFoundKind},
-    labels::ProtectedRowUnreadable,
+    labels::{ProtectedRowUnreadable, ReaderScope},
 };
 use sha2::{Digest, Sha256};
 
@@ -155,6 +155,34 @@ struct MemberAuthority<'a> {
     capability: AdmittedCapability,
     account: Option<&'a str>,
     delegation: member_read::VerifiedDelegation,
+}
+
+struct OwnerGrant<'a> {
+    authority: MemberAuthority<'a>,
+    routing: &'a dyn FamilyMemberRouting,
+    wall: &'a dyn rtdb_effects::WallClock,
+    member: DatabaseId,
+    skew_ceil_micros: i64,
+}
+
+#[async_trait::async_trait]
+impl FamilySubjectGrant for OwnerGrant<'_> {
+    fn reader_scope(&self) -> ReaderScope {
+        self.authority.capability.reader_scope()
+    }
+
+    fn mark_principal(&self) -> Option<[u8; 32]> {
+        Some(self.authority.capability.subject_key())
+    }
+
+    async fn check(&self) -> rtdb_value::error::Result<()> {
+        self.routing
+            .admit_family_member(self.member, self.authority.account, self.authority.capability.coverage())
+            .await?;
+        let now = self.wall.now();
+        self.authority.delegation.require_live(now.as_micros(), self.skew_ceil_micros)?;
+        self.authority.capability.check(now)
+    }
 }
 
 enum Delivery {
@@ -495,9 +523,9 @@ impl DataService {
     ) -> Result<MemberPage, Status> {
         let delegation = request.delegation.as_ref().ok_or_else(protected)?;
         let query = request.query.as_ref().ok_or_else(protected)?;
-        let authority = self.member_authority(delegation, query, member).await?;
+        let verified = self.member_authority(delegation, query, member).await?;
         routing
-            .admit_family_member(member, authority.account, authority.capability.coverage())
+            .admit_family_member(member, verified.account, verified.capability.coverage())
             .await
             .map_err(member_error)?;
         let skew_ceil = routing
@@ -506,10 +534,11 @@ impl DataService {
             .map_err(member_error)?
             .unwrap_or(DEFAULT_SKEW_CEIL);
         let skew_ceil_micros = i64::try_from(skew_ceil.as_micros()).map_err(|_| incomplete())?;
-        authority
+        verified
             .delegation
             .require_live(self.0.wall.now().as_micros(), skew_ceil_micros)
             .map_err(member_error)?;
+        let authority = OwnerGrant { authority: verified, routing, wall: self.0.wall.as_ref(), member, skew_ceil_micros };
         let keyset = request.keyset.as_ref().map(typed::keyset).transpose()?;
         let routed = origin.relayed;
         match routing
@@ -566,16 +595,13 @@ impl DataService {
                     .await?;
                 attachment
                     .placed()
-                    .authorize_provisioned(authority.account)
+                    .authorize_provisioned(authority.authority.account)
                     .map_err(member_error)?;
                 self.0
                     .catalog
                     .require_current(&attachment)
                     .map_err(|_| incomplete())?;
-                routing
-                    .admit_family_member(member, authority.account, authority.capability.coverage())
-                    .await
-                    .map_err(member_error)?;
+                authority.check().await.map_err(member_error)?;
                 Ok(page)
             }
             FamilyMemberTarget::Dormant(database) if !routed => {
@@ -593,10 +619,7 @@ impl DataService {
                         cancellation,
                     )
                     .await?;
-                routing
-                    .admit_family_member(member, authority.account, authority.capability.coverage())
-                    .await
-                    .map_err(member_error)?;
+                authority.check().await.map_err(member_error)?;
                 Ok(page)
             }
             _ => Err(incomplete()),
@@ -607,16 +630,18 @@ impl DataService {
         &self,
         database: &PlacedDatabase,
         source: MemberRead,
-        authority: &MemberAuthority<'_>,
+        authority: &OwnerGrant<'_>,
         selection: &Selection,
         ceiling: Option<u64>,
         keyset: Option<rtdb_typed::filter::Keyset>,
         cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<MemberPage, Status> {
+        let history = authority.routing.family_subject_history(authority.member).map_err(member_error)?;
         let (page, delivery) = database
             .family_subject_page(
                 source,
-                &authority.capability.reader_scope(),
+                &history,
+                authority,
                 &selection.routes,
                 selection.subject,
                 ceiling,
@@ -625,10 +650,6 @@ impl DataService {
                 cancellation,
             )
             .await
-            .map_err(member_error)?;
-        authority
-            .capability
-            .check(self.0.wall.now())
             .map_err(member_error)?;
         let grant = delivery.grant(cancellation).await.map_err(member_error)?;
         if !grant.is_bounded() {

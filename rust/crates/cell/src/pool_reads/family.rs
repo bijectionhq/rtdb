@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use logkeeper_contract::{EndCause, Head};
-use rtdb_database::serving::CROSS_POOL;
+use rtdb_database::serving::{CROSS_POOL, FamilySubjectHistory};
 use rtdb_log::{DatabaseLog, FreshCut, FreshProbe, log_error};
 use rtdb_unit_store::{crypt::lineage, reclaim_ledger::CollectionRecords};
 use rtdb_value::labels::ProtectedRowUnreadable;
@@ -23,6 +23,10 @@ fn incomplete() -> Anomaly {
 }
 
 impl PoolReads {
+    pub fn family_subject_history(&self, member: DatabaseId) -> FamilySubjectHistory {
+        FamilySubjectHistory::new(self.opener.clone(), self.log.database(member.uuid()))
+    }
+
     pub async fn member_read_skew(
         &self,
         member: DatabaseId,

@@ -390,6 +390,12 @@ impl rtdb_adapter_server::data::adapter::FamilyMemberRouting for PoolAdapter {
         self.agent()?.residency().reads().member_read_skew(member).await
     }
 
+    fn family_subject_history(
+        &self, member: rtdb_value::coord::DatabaseId,
+    ) -> Result<rtdb_database::serving::FamilySubjectHistory> {
+        Ok(self.agent()?.residency().reads().family_subject_history(member))
+    }
+
     async fn family_root(
         &self, name: &str, account: Option<&str>,
     ) -> Result<(rtdb_value::coord::DatabaseId, rtdb_database::read_tokens::ReadTokens)> {

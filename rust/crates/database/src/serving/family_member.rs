@@ -1,28 +1,39 @@
-//! An ordinary read against one settled member head, held under the ordinary answer lease.
+//! Binding pages over one settled family member, under the ordinary answer lease.
 
 use std::{collections::BTreeSet, sync::Arc};
 
+use rtdb_history::certificate::Selection;
+use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor};
+use rtdb_shard::{
+    FamilyMemberOwnerPage, FamilyMemberOwnerRead, FamilyMemberPage, LogShardDatabases,
+};
 use rtdb_typed::{
     erase::binding::{self, SubjectScan},
     filter::{Keyset, Predicate},
-    query::{Answer, Shape, effective_limit},
+    query::{Shape, effective_limit},
+    read::ReadBinding,
 };
+use rtdb_unit_store::{HeldView, ReadContext};
 use rtdb_value::{
-    coord::Version,
-    error::{Anomaly, Result},
+    cell::CellRange,
+    coord::{Cut, TimedCut, Version},
+    error::{Anomaly, Code, Kind, Result, UnsupportedKind},
     hash::Digest,
     labels::{ProtectedRowUnreadable, ReaderScope, RowAccess},
+    timestamp::Timestamp,
 };
+use rtdb_writer::DatabaseOpener;
 use tokio_util::sync::CancellationToken;
 
-use crate::{feeds::AdapterReadDelivery, serving::PlacedDatabase};
+use crate::{
+    ReadAdmission,
+    feeds::{AdapterReadDelivery, SubjectRows, certificate_bindings, family_subject_rows},
+    read_capture::CapturedHead,
+    read_files::DatabaseFiles,
+    serving::PlacedDatabase,
+    visibility::visibility_at_cut,
+};
 
-use rtdb_value::error::{Code, Kind, UnsupportedKind};
-
-const PLACED: Code = Code::new(
-    "typed.family-subject-scan.placed",
-    Kind::Unsupported(UnsupportedKind::Unsupported),
-);
 pub const CROSS_POOL: Code = Code::new(
     "typed.family-subject-scan.cross-pool",
     Kind::Unsupported(UnsupportedKind::Unsupported),
@@ -36,11 +47,40 @@ pub enum MemberRead {
     Dormant,
 }
 
+/// The member's pool-scoped durable history, available even when it has no writer.
+pub struct FamilySubjectHistory {
+    opener: DatabaseOpener,
+    log: DatabaseLog,
+}
+
+impl FamilySubjectHistory {
+    pub fn new(opener: DatabaseOpener, log: DatabaseLog) -> Self {
+        Self { opener, log }
+    }
+}
+
+/// A grant already bound to this member and logical request by the receiving service.
+#[async_trait::async_trait]
+pub trait FamilySubjectGrant: Sync {
+    fn reader_scope(&self) -> ReaderScope;
+    fn mark_principal(&self) -> Option<Digest>;
+
+    /// Check the delegated grant's lifetime and current member audience, tenant and pool.
+    async fn check(&self) -> Result<()>;
+}
+
 pub struct SubjectPage {
     pub ceiling: u64,
     pub units: Vec<Vec<u8>>,
     pub next: Option<Keyset>,
     pub edep_max: u64,
+}
+
+fn incomplete() -> Anomaly {
+    Anomaly::from_code(
+        rtdb_writer::errors::INCOMPLETE,
+        "The family member has no settled coverage at its intake ceiling",
+    )
 }
 
 fn require_routes(
@@ -62,12 +102,196 @@ fn require_routes(
     }
 }
 
+fn require_floor(position: u64, floor: u64) -> Result<()> {
+    if position < floor {
+        return Err(Anomaly::from_code(
+            rtdb_writer::errors::CUT_RETIRED,
+            "The member cut is below the owner's live history floor",
+        )
+        .with_context("position", position.into())
+        .with_context("floor", floor.into()));
+    }
+    Ok(())
+}
+
+/// Runs on the logical member's receiving node and opens the certified owner roots passively.
+struct OwnerReader<'a> {
+    history: &'a FamilySubjectHistory,
+    databases: &'a LogShardDatabases,
+    home: &'a CapturedHead,
+    selection: &'a Selection,
+    admission: &'a ReadAdmission,
+    storage: &'a DatabaseFiles,
+    context: &'a ReadContext,
+    cut: TimedCut,
+}
+
+#[async_trait::async_trait]
+impl<'a> FamilyMemberOwnerRead for OwnerReader<'a> {
+    type Delegation = &'a dyn FamilySubjectGrant;
+    type Admission = (Arc<CapturedHead>, ReaderScope, TimedCut);
+    type Page = SubjectRows;
+
+    async fn admit_owner(
+        &self,
+        grant: &Self::Delegation,
+        page: &FamilyMemberOwnerPage<'_>,
+    ) -> Result<Self::Admission> {
+        grant.check().await?;
+        if page.ceiling != self.cut.basis
+            || self.selection.tables != [page.table]
+            || !self
+                .selection
+                .windows
+                .iter()
+                .any(|window| window.covers(&page.window))
+            || page.certificate.version() != page.ceiling.position()
+            || page.certificate.owner_database(page.owner) != Some(page.owner_database)
+        {
+            return Err(ProtectedRowUnreadable.into());
+        }
+        let at = page.ceiling.version();
+        self.admission.require_cut(at.0)?;
+        // A composed merge can retain the old owner's rows in Home's root.
+        let composed = self
+            .home
+            .shard_placement()
+            .merged_stream(page.owner_database)
+            .is_some_and(|merge| {
+                at.0 < merge.place()
+                    && (merge.ended().is_some()
+                        || self
+                            .home
+                            .state()
+                            .catalog()
+                            .merge_composed(Version(merge.place())))
+            });
+        let storage_db = if composed {
+            self.history.log.database()
+        } else {
+            page.owner_database
+        };
+        let log = if storage_db == self.history.log.database() {
+            self.history.log.clone()
+        } else {
+            self.databases.log_of(storage_db).await?
+        };
+        if log.db.pool != self.history.log.db.pool {
+            return Err(Anomaly::from_code(
+                CROSS_POOL,
+                "A family member owner belongs to another pool",
+            ));
+        }
+        let observed = log.observe_head().await.map_err(log_error)?;
+        rtdb_log::checked_head(&log, &observed.head.value)?;
+        let floor = RestorableFloor::from_head(&observed.head).map_err(log_error)?;
+        require_floor(at.0, floor.position)?;
+        let owner = self
+            .databases
+            .archive_owner_head(
+                &self.history.opener,
+                self.home.state(),
+                page.certificate,
+                page.owner,
+            )
+            .await?;
+        let owner = Arc::new(self.admission.admit_owner(&owner.into()));
+        owner.fold().meta.check_retained_version(at)?;
+        owner.check_not_undone(at.0)?;
+        let owner_context = self
+            .context
+            .clone()
+            .with_held_view(HeldView::new(owner.clone()));
+        let storage = self.storage.with_read_context(&owner_context);
+        let system_time = storage
+            .recorded_time(&owner, at.0)
+            .await?
+            .map_or(self.cut.system_time, |time| self.cut.system_time.max(time));
+        if system_time < owner.history_floor() {
+            return Err(Anomaly::from_code(
+                rtdb_writer::errors::CUT_RETIRED,
+                "The member cut is below the owner's retained history",
+            )
+            .with_context("position", at.0.into()));
+        }
+        let owner_basis = Cut::new(owner.cut().basis.database_id(), at.0);
+        let predicate = &page.query.predicate;
+        let table = predicate.table.table_ref();
+        let visibility =
+            visibility_at_cut(&owner, &table, owner_basis).map(|column| column.column.as_str());
+        let scope = grant.reader_scope();
+        require_routes(&scope, visibility, &predicate.places, &predicate.families)?;
+        Ok((
+            owner,
+            scope,
+            TimedCut {
+                basis: page.ceiling,
+                system_time,
+            },
+        ))
+    }
+
+    async fn read_owner(
+        &self,
+        (owner, scope, cut): Self::Admission,
+        page: &FamilyMemberOwnerPage<'_>,
+    ) -> Result<SubjectRows> {
+        let context = self
+            .context
+            .clone()
+            .with_held_view(HeldView::new(owner.clone()));
+        let storage = self.storage.with_read_context(&context);
+        family_subject_rows(
+            self.home,
+            &owner,
+            &storage,
+            cut,
+            &scope,
+            page.query.clone(),
+            Some(page.window),
+        )
+        .await
+    }
+}
+
+fn merge_subject_rows(
+    mut parts: Vec<SubjectRows>,
+    limit: u32,
+    order: &[rtdb_typed::filter::OrderKey],
+) -> SubjectRows {
+    if parts.len() == 1 {
+        return parts.pop().unwrap();
+    }
+    let mut page = SubjectRows {
+        rows: Vec::new(),
+        next: None,
+        edep_max: 0,
+    };
+    let mut more = false;
+    for mut part in parts {
+        more |= part.next.is_some();
+        page.edep_max = page.edep_max.max(part.edep_max);
+        page.rows.append(&mut part.rows);
+    }
+    page.rows
+        .sort_by(|(left, _), (right, _)| Keyset::compare(order, left, right));
+    let limit = effective_limit(limit);
+    more |= page.rows.len() > limit;
+    page.rows.truncate(limit);
+    if more {
+        page.next = page.rows.last().map(|(key, _)| key.clone());
+    }
+    page
+}
+
 impl PlacedDatabase {
-    /// Read live rows at the member's current cut while bounding issuance by its intake position.
+    /// A placed member uses its certified intake cut for each owner page. A single-log member
+    /// keeps its ordinary fresh read with issuance bounded by the intake position.
     pub async fn family_subject_page(
         &self,
         source: MemberRead,
-        scope: &ReaderScope,
+        history: &FamilySubjectHistory,
+        grant: &dyn FamilySubjectGrant,
         routes: &Predicate,
         subject: Digest,
         ceiling: Option<u64>,
@@ -78,71 +302,141 @@ impl PlacedDatabase {
         self.serve(async {
             cancellation
                 .run_until_cancelled(async {
-                    if matches!(source, MemberRead::Writer) {
-                        self.handle().confirm_linearizable().await?;
+                    if *history.log.database().as_bytes() != self.database_id() {
+                        return Err(ProtectedRowUnreadable.into());
                     }
+                    grant.check().await?;
                     let handle = &self.handle;
                     let admission = handle.admit_replica_read(ceiling).await?;
-                    let capture = async {
-                        match source {
-                            MemberRead::Writer => handle.linearizable_head().await,
-                            MemberRead::Dormant => handle
-                                .writes
-                                .replayed_head()
-                                .await
-                                .map(crate::read_capture::CapturedHead::from),
+                    let mut head = match source {
+                        MemberRead::Writer => {
+                            handle.confirm_linearizable().await?;
+                            handle.linearizable_head().await?
+                        }
+                        MemberRead::Dormant => {
+                            CapturedHead::from(handle.writes.replayed_head().await?)
                         }
                     };
+                    let first_place = head.shard_placement().mark_fold_state().placed_from();
+                    let position = head.cut().basis.position();
+                    let requested_ceiling = ceiling;
+                    let ceiling = if matches!(source, MemberRead::Writer)
+                        && first_place > 0
+                        && ceiling.is_none_or(|at| at >= first_place)
+                    {
+                        let reads = handle
+                            .shard_reads_under(&admission)
+                            .await?
+                            .ok_or_else(incomplete)?;
+                        let at = match ceiling {
+                            Some(at) => {
+                                handle
+                                    .mark_rounds
+                                    .mark_for(&reads, Version(at), grant.mark_principal())
+                                    .await?;
+                                at
+                            }
+                            None => {
+                                handle
+                                    .mark_rounds
+                                    .certify_for(&reads, grant.mark_principal())
+                                    .await?
+                                    .0
+                            }
+                        };
+                        head = handle.linearizable_head().await?;
+                        at
+                    } else {
+                        ceiling.unwrap_or(position)
+                    };
+                    let scope = grant.reader_scope();
+                    let admission = &admission;
                     let (page, delivery) = handle
                         .protected_answer(
                             Arc::clone(&self.memory),
-                            &admission,
-                            capture,
+                            admission,
+                            std::future::ready(Ok(head)),
                             None,
                             None,
                             |head, ctx| async move {
                                 let storage = self.storage.with_read_context(&ctx);
-                                let cut =
-                                    crate::ordered_reads::adapter_read_cut(&head, &storage, None)
-                                        .await?;
-                                let position = cut.basis.position();
-                                if head.shard_placement().registers_units() {
-                                    return Err(Anomaly::from_code(
-                                        PLACED,
-                                        "A placed family member requires CU0-S",
-                                    ));
-                                }
-                                let ceiling = ceiling.unwrap_or(position);
-                                if ceiling > position {
-                                    return Err(Anomaly::from_code(
-                                        rtdb_writer::errors::INCOMPLETE,
-                                        "The member has not reached its intake ceiling",
-                                    ));
-                                }
-                                head.fold().meta.check_retained_version(Version(ceiling))?;
-                                let table = binding::table().table_ref();
-                                let visibility =
-                                    crate::visibility::visibility_at_cut(&head, &table, cut.basis)
-                                        .map(|column| column.column.as_str());
-                                require_routes(
-                                    scope,
-                                    visibility,
-                                    &routes.places,
-                                    &routes.families,
-                                )?;
-                                let mut page = SubjectPage {
-                                    ceiling,
-                                    units: Vec::new(),
-                                    next: None,
-                                    edep_max: 0,
+                                let current = head.cut();
+                                let placement = head.shard_placement();
+                                let ceiling = if matches!(source, MemberRead::Dormant)
+                                    && requested_ceiling.is_none()
+                                    && placement.held_by_home()
+                                    && let Some(mark) =
+                                        placement.mark_w().filter(|mark| *mark < ceiling)
+                                {
+                                    // A parked or ended Home can have catalog records after its final Mark.
+                                    // Use the Mark only if the composed history attests that it covers the last batch.
+                                    let last = rtdb_fold_persisted::persisted::recorded_batch(
+                                        head.state(),
+                                        storage.engine_files(),
+                                        Version(ceiling),
+                                    )
+                                    .await?;
+                                    if last.is_some_and(|(version, _)| version.0 > mark) {
+                                        return Err(incomplete());
+                                    }
+                                    mark
+                                } else {
+                                    ceiling
                                 };
+                                if ceiling
+                                    > current
+                                        .basis
+                                        .position()
+                                        .max(head.shard_placement().mark_w().unwrap_or_default())
+                                {
+                                    return Err(incomplete());
+                                }
+                                admission.require_cut(ceiling)?;
+                                head.fold().meta.check_retained_version(Version(ceiling))?;
+                                let placed = head.shard_placement().registers_units();
+                                let cut = if placed {
+                                    head.check_not_undone(ceiling)?;
+                                    let time = storage
+                                        .recorded_time(&head, ceiling)
+                                        .await?
+                                        .unwrap_or(Timestamp::MIN);
+                                    if time < head.history_floor() {
+                                        return Err(Anomaly::from_code(
+                                            rtdb_writer::errors::CUT_RETIRED,
+                                            "The member cut is below its retained history",
+                                        )
+                                        .with_context("position", ceiling.into()));
+                                    }
+                                    TimedCut {
+                                        basis: Cut::new(current.basis.database_id(), ceiling),
+                                        system_time: time,
+                                    }
+                                } else {
+                                    current
+                                };
+                                let table = binding::table().table_ref();
+                                for basis in [current.basis, cut.basis] {
+                                    let visibility = visibility_at_cut(&head, &table, basis)
+                                        .map(|column| column.column.as_str());
+                                    require_routes(
+                                        &scope,
+                                        visibility,
+                                        &routes.places,
+                                        &routes.families,
+                                    )?;
+                                }
                                 if head
                                     .fold()
                                     .meta
                                     .definition_at_version(&table, cut.basis.version())
                                     .is_none_or(|d| d.dropped)
                                 {
-                                    return Ok(page);
+                                    return Ok(SubjectPage {
+                                        ceiling,
+                                        units: Vec::new(),
+                                        next: None,
+                                        edep_max: 0,
+                                    });
                                 }
                                 let scan = SubjectScan::new(
                                     routes.places.clone(),
@@ -156,70 +450,63 @@ impl PlacedDatabase {
                                         "Invalid family binding selection",
                                     )
                                 })?;
-                                let mut query = scan.page(limit, keyset);
-                                let register = head.census_register();
-                                loop {
-                                    let mut rows = crate::feeds::read_typed_at(
-                                        &head,
-                                        &storage,
-                                        std::slice::from_ref(&query),
-                                        cut,
-                                        register.clone(),
-                                        scope,
-                                        None,
-                                        false,
-                                        None,
-                                        &Default::default(),
+                                let query = scan.page(limit, keyset);
+                                let rows = if placed {
+                                    let (tables, windows) =
+                                        ReadBinding::coverage(&certificate_bindings(
+                                            &head,
+                                            std::slice::from_ref(&query),
+                                            cut,
+                                        )?);
+                                    let selection = Selection {
+                                        tables,
+                                        windows: CellRange::coalesce(windows),
+                                    };
+                                    let databases = rtdb_shard::shard_databases(
+                                        &history.opener,
+                                        history.log.database(),
+                                        history.log.clone(),
                                     )
                                     .await?;
-                                    page.edep_max = page.edep_max.max(rows.edep_max);
-                                    let malformed = || {
-                                        Anomaly::from_code(
-                                            rtdb_typed::errors::INVALID_PREDICATE,
-                                            "The binding section did not return an ordered page",
-                                        )
+                                    let reader = OwnerReader {
+                                        history,
+                                        databases: &databases,
+                                        home: &head,
+                                        selection: &selection,
+                                        admission,
+                                        storage: &self.storage,
+                                        context: &ctx,
+                                        cut,
                                     };
-                                    let (rows, resume) =
-                                        match rows.answers.pop().ok_or_else(malformed)?.answer {
-                                            Answer::Rows { rows, resume } => {
-                                                page.next = resume;
-                                                (rows, None)
-                                            }
-                                            Answer::SectionRows { rows, resume } => {
-                                                (rows, Some(resume))
-                                            }
-                                            _ => return Err(malformed()),
-                                        };
+                                    let request = FamilyMemberPage {
+                                        ceiling: cut.basis,
+                                        selection: &selection,
+                                        query: &query,
+                                        delegation: &grant,
+                                    };
+                                    let parts = rtdb_shard::read_placed_family_member(
+                                        databases.as_ref(),
+                                        head.state(),
+                                        request,
+                                        &reader,
+                                    )
+                                    .await?;
                                     let Shape::Rows { order, .. } = &query.shape else {
                                         unreachable!()
                                     };
-                                    for (row, _) in rows {
-                                        let key = Keyset::of_page(
-                                            order,
-                                            &row,
-                                            query.predicate.spans_places(),
-                                            false,
-                                        );
-                                        let unit = binding::stored_unit(
-                                            std::slice::from_ref(&row),
-                                            cut.system_time.0,
-                                            None,
-                                        )
-                                        .ok()
-                                        .flatten()
-                                        .ok_or_else(malformed)?;
-                                        page.units.push(unit.bytes());
-                                        if page.units.len() == effective_limit(limit) {
-                                            // An exclusive row key remains usable at a fresher cut.
-                                            page.next = Some(key);
-                                            return Ok(page);
-                                        }
-                                    }
-                                    let Some(resume) = resume else {
-                                        return Ok(page);
-                                    };
-                                    query.section_after = Some(resume);
-                                }
+                                    merge_subject_rows(parts, limit, order)
+                                } else {
+                                    family_subject_rows(
+                                        &head, &head, &storage, cut, &scope, query, None,
+                                    )
+                                    .await?
+                                };
+                                Ok(SubjectPage {
+                                    ceiling,
+                                    units: rows.rows.into_iter().map(|(_, unit)| unit).collect(),
+                                    next: rows.next,
+                                    edep_max: rows.edep_max,
+                                })
                             },
                         )
                         .await?;

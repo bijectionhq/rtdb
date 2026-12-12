@@ -451,7 +451,10 @@ rule ErasedUnitsStayClosed {
     -- The chain must cover the member's database audience and tenant.
     -- Every selected route must be readable under the member's own catalog and labels.
     -- Within the pool a node holding a grant chain can act for its authenticated principal.
-    -- A cross-pool move or a placed member before the certified CU0-S owner receiver refuses Unsupported.
+    -- A placed member certifies its owner windows at the fixed intake ceiling and reads every window after the same exclusive keyset.
+    -- Each owner admission checks the delegated grant, the owner catalog and window, and the live retention floor before projecting bindings under the current family mask.
+    -- The member merges the resulting windows in binding order and advances by the last returned row key.
+    -- A cross-pool move refuses Unsupported.
     -- An unreadable selection refuses ProtectedRowUnreadable, an unavailable member refuses incomplete Busy, and a member below its floor refuses BasisRetired.
     -- No unavailable or refusing member is skipped.
     -- A page returns only units and an opaque continuation.

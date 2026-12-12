@@ -1663,14 +1663,34 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
 
 #[tokio::test]
 async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
+    erase_descendant_bindings_by_name(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn erase_by_name_closes_bindings_issued_by_a_placed_descendant() {
+    erase_descendant_bindings_by_name(true).await;
+}
+
+async fn erase_descendant_bindings_by_name(placed: bool) {
     use rtdb_cell::pool_reads::{FamilyMember, PoolReads, PoolReadsParts};
-    use rtdb_database::{DatabaseHandle, serving::{MemberRead, PlacedDatabase}};
+    use rtdb_database::{DatabaseHandle, serving::{FamilySubjectGrant, MemberRead, PlacedDatabase}};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_shard::WriterShards as _;
     use rtdb_typed::{
         erase::binding::{self, BindingIntent, BindingRef, BoundUnit},
         filter::{Predicate, ValidSelect},
     };
     use rtdb_value::{cell::Cell as RowCell, coord::{DatabaseId, LogId}, labels::{ReaderScope, Visibility}};
     use tokio_util::sync::CancellationToken;
+
+    struct Grant(ReaderScope);
+
+    #[async_trait::async_trait]
+    impl FamilySubjectGrant for Grant {
+        fn reader_scope(&self) -> ReaderScope { self.0.clone() }
+        fn mark_principal(&self) -> Option<[u8; 32]> { Some([4; 32]) }
+        async fn check(&self) -> Result<()> { Ok(()) }
+    }
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = PlacedCell::new({
@@ -1698,36 +1718,72 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     let child_epoch = child.adapter_writer().await.unwrap().epoch;
     let subject = [42; 32];
     let place = b"child".to_vec();
-    let key = rtdb_value::place::row_key(&place, &subject);
-    let (RowCell::At(cell_number), _) = rtdb_tx::typed::placer::place_row(
-        &child.confirmed_head().await.unwrap(), &binding::table(), &key,
-    ).unwrap() else { panic!("binding uses a placed row key") };
+    let head = child.confirmed_head().await.unwrap();
+    let binding_cell = |place: &[u8]| {
+        let key = rtdb_value::place::row_key(place, &subject);
+        let (RowCell::At(cell), _) = rtdb_tx::typed::placer::place_row(&head, &binding::table(), &key)
+            .unwrap() else { panic!("binding uses a placed row key") };
+        cell
+    };
+    let cell_number = binding_cell(&place);
     let unit = BoundUnit::new(cell_number, [19; 16]);
     let binding = BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(unit) };
+    let home_place = b"home-binding".to_vec();
+    let home_cell = binding_cell(&home_place);
+    let home_unit = BoundUnit::new(home_cell, [20; 16]);
+    if placed {
+        assert_ne!(cell_number, home_cell);
+        clock.store(110, Ordering::SeqCst);
+        child.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+        child.split_shard(ShardId::HOME, ShardId(1), vec![
+            PlaceRange::of_cells(cell_number, u128::from(cell_number) + 1),
+        ]).await.unwrap();
+        let head = child.confirmed_head().await.unwrap();
+        let placement = head.meta.shard_placement();
+        assert_eq!(placement.owner(RowCell::At(cell_number)).shard, ShardId(1));
+        assert_eq!(placement.owner(RowCell::At(home_cell)).shard, ShardId::HOME);
+    }
     let adapter::Mutation::Put { table, mut row } = put(b"child-row", b"value", b"fixture") else { unreachable!() };
     row.units.clear();
     clock.store(120, Ordering::SeqCst);
     child.adapter_submit(child_epoch, [4; 32], batch(child_id, 1, vec![
         adapter::Mutation::PutBound { table, row, bindings: vec![binding] },
     ]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
-    let child_attachment = PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory));
-    let routes = Predicate { table: binding::table(), places: [place].into(), families: Default::default(), valid: ValidSelect::All, filter: None };
-    let cancel = CancellationToken::new();
-    let root_attachment = PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&parent))), Arc::clone(&cell.memory));
-    let (root_page, _) = root_attachment.family_subject_page(MemberRead::Writer, &ReaderScope::Unrestricted, &routes,
-        subject, None, 10, None, &cancel).await.unwrap();
-    assert!(root_page.units.is_empty());
-    let (hot, _) = child_attachment.family_subject_page(MemberRead::Writer, &ReaderScope::Unrestricted, &routes,
-        subject, None, 10, None, &cancel).await.unwrap();
-    assert_eq!(hot.units, vec![unit.bytes()]);
-    child.park().await.unwrap();
-
+    let mut places = std::collections::BTreeSet::from([place]);
+    let mut expected = vec![unit.bytes()];
+    if placed {
+        let adapter::Mutation::Put { table, mut row } = put(b"home-row", b"value", b"fixture") else { unreachable!() };
+        row.units.clear();
+        let binding = BindingRef { place: home_place.clone(), subject, intent: BindingIntent::Propose(home_unit) };
+        clock.store(125, Ordering::SeqCst);
+        child.adapter_submit(child_epoch, [4; 32], batch(child_id, 2, vec![
+            adapter::Mutation::PutBound { table, row, bindings: vec![binding] },
+        ]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        places.insert(home_place);
+        expected.insert(0, home_unit.bytes());
+    }
     let pool = Pool::new("pool");
     let logs = CellLogs(cell.logs().clone()).of(&pool).unwrap();
     let reads = PoolReads::new(PoolReadsParts {
         cell: Cell::new("cell"), pool, registers: Registers::new(rtdb_store::register::RegisterStore::in_memory().space().clone()),
         log: logs.clone(), opener: cell.storage().clone(), max_followed: 2, home: None,
     });
+    let child_history = reads.family_subject_history(child_id.into());
+    let root_history = reads.family_subject_history(parent_id.into());
+    let child_attachment = PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory));
+    let routes = Predicate { table: binding::table(), places, families: Default::default(), valid: ValidSelect::All, filter: None };
+    let cancel = CancellationToken::new();
+    let grant = Grant(ReaderScope::Unrestricted);
+    let root_attachment = PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&parent))), Arc::clone(&cell.memory));
+    let (root_page, _) = root_attachment.family_subject_page(MemberRead::Writer, &root_history, &grant, &routes,
+        subject, None, 10, None, &cancel).await.unwrap();
+    assert!(root_page.units.is_empty());
+    let (hot, _) = child_attachment.family_subject_page(MemberRead::Writer, &child_history, &grant, &routes,
+        subject, None, 1, None, &cancel).await.unwrap();
+    assert_eq!(hot.units, expected[..1]);
+    let parked = child.park_cold().await.unwrap();
+    assert!(matches!(child.seal_parked(parked).await.unwrap().value, Head::Cold(_)));
+
     let child = DatabaseId::from(child_id);
     assert_eq!(reads.family_members(DatabaseId::from(parent_id)).await.unwrap(),
         [DatabaseId::from(parent_id), child].into());
@@ -1736,19 +1792,28 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     };
     assert!(reads.admit_family_member(DatabaseId::from(parent_id), None, &root_only).await.is_ok());
     assert!(reads.admit_family_member(child, None, &root_only).await.is_err());
-    let read_parked = async |ceiling| {
+    let read_parked = async |ceiling, keyset| {
         let FamilyMember::Dormant(handle) = reads.family_member(child).await.unwrap() else { panic!("child must stay parked") };
         let attachment = PlacedDatabase::new(handle, Arc::clone(&cell.memory));
-        attachment.family_subject_page(MemberRead::Dormant, &ReaderScope::Unrestricted, &routes,
-            subject, ceiling, 10, None, &cancel).await.unwrap().0
+        attachment.family_subject_page(MemberRead::Dormant, &child_history, &grant, &routes,
+            subject, ceiling, 1, keyset, &cancel).await.unwrap().0
     };
-    let parked = read_parked(Some(hot.ceiling)).await;
-    assert_eq!(parked.units, vec![unit.bytes()]);
+    assert_eq!(read_parked(None, None).await.units, expected[..1]);
+    let mut next = hot.next;
+    let mut units = hot.units;
+    for _ in 0..expected.len() {
+        let Some(keyset) = next.take() else { break };
+        let parked = read_parked(Some(hot.ceiling), Some(keyset)).await;
+        units.extend(parked.units);
+        next = parked.next;
+    }
+    assert!(next.is_none());
+    assert_eq!(units, expected);
     clock.store(130, Ordering::SeqCst);
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 2, vec![
-        adapter::Mutation::Erase(adapter::EraseUnits { units: parked.units.into_iter().collect(), permit: [8; 32], hold: None }),
+        adapter::Mutation::Erase(adapter::EraseUnits { units: units.into_iter().collect(), permit: [8; 32], hold: None }),
     ]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
-    assert!(read_parked(Some(hot.ceiling)).await.units.is_empty());
+    assert!(read_parked(Some(hot.ceiling), None).await.units.is_empty());
     assert!(matches!(logs.database(child_id).head().await.unwrap().value, Head::Cold(_)));
 }
 

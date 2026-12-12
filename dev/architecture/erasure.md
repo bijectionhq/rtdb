@@ -98,6 +98,15 @@ When the carrier has no positive premise and marker, the binding row's owner use
 Cross-owner creation and first attachment require a shared Xact covering both owners and any binding creation.
 For a binding row at the numeric cell that equals `HOME_UNIT_PREFIX`, that Xact also needs Home's anchor evidence when the row is owned elsewhere.
 The carrier owner's placement snapshot preserves positive binding premises under the binding cell and a digest of the complete logical binding key.
+
+### Placed family subject scans
+
+The root scan delegates the caller's exact grant to each logical family member and records that member's intake ceiling.
+For a placed member, the receiving node uses SHARD's certified owner tiling at that ceiling and opens the retained owner roots without taking a writer seat.
+It checks the delegated grant, catalog visibility and live retention before reading each clipped window under the current family mask.
+All windows use the same exclusive keyset, and the member merges them in the binding query's order before advancing the cursor.
+A refusal from any selected window aborts the scan.
+Erase-by-name submits the units from the completed scan to the root's erase-by-digest path.
 The carrier can reuse a premise with a marker for its own carrier place.
 An erase copy removes its unit's premise as it folds the closure, so closure retirement cannot restore liveness.
 Placement invalidates premises at a place when its owner set changes.

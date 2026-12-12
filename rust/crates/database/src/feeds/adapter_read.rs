@@ -30,7 +30,7 @@ use rtdb_typed::{
     recorded_answer::RecordedAnswer,
 };
 use rtdb_value::{
-    cell::Cell,
+    cell::{Cell, CellRange},
     coord::{Cut as Basis, TimedCut as Cut},
     error::{Anomaly, Result},
     id::{EntityId, Iid, Place, TableRef, TypedRange},
@@ -281,9 +281,74 @@ async fn open_typed_sections<'a>(
     let source = DurableSections {
         head, storage, cut, scope, range: captured, units: None,
         derivation: TypedDerivation { cut_time: cut.system_time, definitions: definitions.clone() },
-        shard_read, ranked: None, ranked_pins: Vec::new(), placed: None,
+        shard_read, ranked: None, ranked_pins: Vec::new(), placed: None, owner_window: None,
     };
     Ok((source, definitions, membership_clock))
+}
+
+pub(crate) struct SubjectRows {
+    pub(crate) rows: Vec<(rtdb_typed::filter::Keyset, Vec<u8>)>,
+    pub(crate) next: Option<rtdb_typed::filter::Keyset>,
+    pub(crate) edep_max: u64,
+}
+
+/// Opens the logical catalog and evaluates one binding query against one owner.
+/// The physical window clips section entries and row hydration before pagination.
+pub(crate) async fn family_subject_rows(
+    home: &CapturedHead, owner: &CapturedHead, storage: &DatabaseFiles, cut: Cut,
+    scope: &ReaderScope, mut query: Query, window: Option<CellRange>,
+) -> Result<SubjectRows> {
+    use rtdb_typed::{erase::binding, filter::Keyset, query::{Answer, Shape, effective_limit}};
+
+    let mut budget = storage.read_budget()?;
+    let names = selection_tables(std::iter::once(&query.predicate));
+    let (mut source, definitions, _) =
+        open_typed_sections(home, storage, cut, scope, None, &names, false, &mut budget).await?;
+    if let Some(window) = window {
+        let owner_cut = at_owner(owner, cut);
+        let tables = names.iter().map(TableName::table_ref).collect();
+        source.range = OrderedRanges::open(owner, storage, owner_cut, &tables).await?;
+        source.head = owner;
+        source.cut = owner_cut;
+        source.owner_window = Some(window);
+    }
+
+    let malformed = || Anomaly::from_code(
+        rtdb_typed::errors::INVALID_PREDICATE, "The binding section did not return an ordered page");
+    let mut page = SubjectRows {
+        rows: Vec::new(),
+        next: None,
+        edep_max: owner.owner_read_evidence().edep_at(cut.basis.version()).unwrap_or_default(),
+    };
+    let work = read::ReadReport::default();
+    loop {
+        let mut result = read::answer(
+            &mut source, &mut budget, &definitions, std::slice::from_ref(&query), cut,
+            scope, owner.erasure_fingerprint(), owner.incarnation_at(cut.basis.position()),
+            None, &work,
+        ).await?;
+        let (rows, resume) = match result.answers.pop().ok_or_else(malformed)?.answer {
+            Answer::Rows { rows, resume } => {
+                page.next = resume;
+                (rows, None)
+            }
+            Answer::SectionRows { rows, resume } => (rows, Some(resume)),
+            _ => return Err(malformed()),
+        };
+        let Shape::Rows { order, limit, .. } = &query.shape else { return Err(malformed()) };
+        for (row, _) in rows {
+            let key = Keyset::of_page(order, &row, query.predicate.spans_places(), false);
+            let unit = binding::stored_unit(std::slice::from_ref(&row), cut.system_time.0, None)
+                .ok().flatten().ok_or_else(malformed)?;
+            page.rows.push((key.clone(), unit.bytes()));
+            if page.rows.len() == effective_limit(*limit) {
+                page.next = Some(key);
+                return Ok(page);
+            }
+        }
+        let Some(resume) = resume else { return Ok(page) };
+        query.section_after = Some(resume);
+    }
 }
 
 pub(crate) async fn capture_indexed_interest(
@@ -426,6 +491,8 @@ struct DurableSections<'a> {
     ranked_pins: Vec<RankedPin>,
     /// The owners' heads at one pinned cut, for a read of placed tables that is not ranked.
     placed: Option<PlacedCut>,
+    /// The physical window of a single certified family member owner page.
+    owner_window: Option<CellRange>,
 }
 
 /// The pinned cut of every shard a read of placed tables reads, and each shard's head at it: a placed table's rows and
@@ -953,7 +1020,13 @@ impl SectionSource for DurableSections<'_> {
         let Some(ranked) = &self.ranked else {
             let table = def.def.table.table_ref();
             let Some(placed) = self.placed.as_ref().filter(|_| self.placed_read(&table)) else {
-                return seek_rank_rows(self.head, &self.range, self.cut, self.scope, def, ranges, live_at.unwrap_or(self.cut.system_time), budget).await;
+                let mut rows = seek_rank_rows(self.head, &self.range, self.cut, self.scope, def, ranges, live_at.unwrap_or(self.cut.system_time), budget).await?;
+                if let Some(window) = self.owner_window {
+                    for group in &mut rows {
+                        group.retain(|(version, _)| window.contains(Cell::At(Iid(version.iid).cell())));
+                    }
+                }
+                return Ok(rows);
             };
             // A range of one place is its owner's; a range of no one place, every owner's, whose rows are kept where the
             // owner owned their place at the cut.
@@ -1105,7 +1178,11 @@ impl SectionSource for DurableSections<'_> {
             return IndexSections::union(parts).ok_or_else(missing_rank_owner);
         }
         if routers.is_empty() {
-            self.range.index_sections(key, range, &self.derivation, budget).await
+            let sections = self.range.index_sections(key, range, &self.derivation, budget).await?;
+            Ok(match self.owner_window {
+                Some(window) => sections.retaining(|entry| window.contains(Cell::At(Iid(entry.version.iid).cell()))),
+                None => sections,
+            })
         } else {
             let definitions = self.derivation.definitions.iter().filter(|(name, _)| name.table_ref() == key.table)
                 .map(|(name, def)| (name.clone(), def.clone())).collect();
