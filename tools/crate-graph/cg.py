@@ -5,7 +5,7 @@ Nothing is compiled. A region is decided by `#[cfg(..)]` on a `mod` declaration,
 at the top of a file: a cfg naming `test` is test, one naming `feature` is feature (with its feature names),
 and anything under `not(..)` or naming neither is prod.
 """
-import json, os, re
+import json, os, re, sys
 from bisect import bisect_right
 
 IDENT = r'[A-Za-z_][A-Za-z0-9_]*'
@@ -240,7 +240,11 @@ class Crate:
 
 
 def load(meta_path):
-    meta = json.load(open(meta_path))
+    if meta_path == '-':
+        meta = json.load(sys.stdin)
+    else:
+        with open(meta_path) as stream:
+            meta = json.load(stream)
     root = meta['workspace_root']
     members = set(meta['workspace_members'])
     crates = {p['name']: Crate(p, root) for p in meta['packages'] if p['id'] in members}

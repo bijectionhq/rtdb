@@ -17,7 +17,7 @@ RTDB is a Rust workspace built with Cargo.
 * Still write the regression tests a change needs, in the same commit as the change.
   Report anything you did not run as unverified; never describe unexecuted tests as passing.
 * Check crate layering against `dev/architecture/README.md` before adding any dependency edge.
-* `dev/lint-vocabulary.sh` (vocabulary, crate-graph and verification shell checks) is available to run, but no check gates landing.
+* `dev/lint-vocabulary.sh` is available for additional advisory vocabulary, crate-graph and verification shell checks.
 
 ## When disk space runs low
 
@@ -70,6 +70,7 @@ Consult `.claude/skills/rtdb-testing/SKILL.md` for Cargo test commands, whole-sy
 
 ## Landing changes
 
-* Push completed work directly to `origin/main`; no check gates landing, and do not create pull requests.
+* Push completed work directly to `origin/main`. Do not create pull requests.
+* Every agent session MUST ensure the pre-push hook is installed by running `git config core.hooksPath dev/hooks` once per clone. Agents MUST NOT bypass the hook, including with `--no-verify`. If the static check fails, fix the failure or stop and report it.
 * Isolate work in a branch or worktree, rebase onto freshly fetched `origin/main`, preserve concurrent commits, and push without `--force`.
 * Consult `.claude/skills/rtdb-git/SKILL.md` before resolving rebase conflicts.

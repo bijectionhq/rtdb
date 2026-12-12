@@ -1,0 +1,146 @@
+"""Emit the workspace metadata used by the static crate-graph checks.
+
+Only local manifests and target entrypoints are read. External dependencies
+are recorded as declared, without a resolved registry or Git dependency graph.
+"""
+
+import argparse
+import json
+from pathlib import Path
+import sys
+import tomllib
+
+
+DEPENDENCY_TABLES = (
+    ("dependencies", None),
+    ("dev-dependencies", "dev"),
+    ("build-dependencies", "build"),
+)
+
+
+def read_manifest(path):
+    with path.open("rb") as stream:
+        return tomllib.load(stream)
+
+
+def dependencies(manifest, directory, workspace_deps, root):
+    tables = [(None, manifest), *manifest.get("target", {}).items()]
+    for target, table in tables:
+        for key, kind in DEPENDENCY_TABLES:
+            for alias, spec in table.get(key, {}).items():
+                fields = spec if isinstance(spec, dict) else {}
+                base = directory
+                if fields.get("workspace"):
+                    inherited = workspace_deps[alias]
+                    fields = {**(inherited if isinstance(inherited, dict) else {}), **fields}
+                    base = root
+                name = fields.get("package", alias)
+                path = (base / fields["path"]).resolve() if "path" in fields else None
+                yield {
+                    "name": name,
+                    "rename": alias if name != alias else None,
+                    "kind": kind,
+                    "optional": fields.get("optional", False),
+                    "target": target,
+                }, path
+
+
+def discovered_targets(directory):
+    for file in sorted(directory.glob("*.rs")):
+        if file.is_file():
+            yield file.stem, file
+    for file in sorted(directory.glob("*/main.rs")):
+        if file.is_file():
+            yield file.parent.name, file
+
+
+def targets(manifest, directory):
+    def target(name, kinds, path):
+        return {"name": name, "kind": kinds, "src_path": str(path)}
+
+    package = manifest["package"]
+    name = package["name"]
+    lib = manifest.get("lib", {})
+    lib_path = directory / lib.get("path", "src/lib.rs")
+    if "lib" in manifest or (package.get("autolib", True) and lib_path.is_file()):
+        kinds = ["proc-macro"] if lib.get("proc-macro") else lib.get("crate-type", ["lib"])
+        yield target(lib.get("name", name.replace("-", "_")), kinds, lib_path)
+
+    for kind, plural, subdirectory in (
+        ("bin", "bins", "src/bin"),
+        ("test", "tests", "tests"),
+        ("example", "examples", "examples"),
+        ("bench", "benches", "benches"),
+    ):
+        discovered = dict(discovered_targets(directory / subdirectory))
+        main = directory / "src/main.rs"
+        if kind == "bin" and main.is_file():
+            discovered[name] = main
+        explicit = {}
+        for entry in manifest.get(kind, ()):
+            entry_name = entry["name"]
+            path = directory / entry["path"] if "path" in entry else discovered[entry_name]
+            explicit[entry_name] = path
+            yield target(entry_name, [kind], path)
+        if package.get(f"auto{plural}", True):
+            explicit_paths = set(explicit.values())
+            for inferred_name, path in discovered.items():
+                if inferred_name not in explicit and path not in explicit_paths:
+                    yield target(inferred_name, [kind], path)
+
+    build = package.get("build", True)
+    if build:
+        path = directory / ("build.rs" if build is True else build)
+        if isinstance(build, str) or path.is_file():
+            yield target("build-script-build", ["custom-build"], path)
+
+
+def metadata(root):
+    root = root.resolve()
+    root_manifest = read_manifest(root / "Cargo.toml")
+    workspace = root_manifest["workspace"]
+    excluded = {path.resolve() for pattern in workspace.get("exclude", ()) for path in root.glob(pattern)}
+    pending = {
+        directory.resolve()
+        for pattern in workspace.get("members", ())
+        for directory in root.glob(pattern)
+        if (directory / "Cargo.toml").is_file()
+    } - excluded
+    if "package" in root_manifest:
+        pending.add(root)
+
+    packages = {}
+    while pending:
+        directory = pending.pop()
+        path = directory / "Cargo.toml"
+        manifest = read_manifest(path)
+        package = manifest["package"]
+        deps = []
+        packages[directory] = {
+            "id": f"{directory.as_uri()}#{package['name']}",
+            "name": package["name"],
+            "manifest_path": str(path),
+            "dependencies": deps,
+            "targets": list(targets(manifest, directory)),
+            "features": manifest.get("features", {}),
+        }
+        for dep, local_path in dependencies(manifest, directory, workspace.get("dependencies", {}), root):
+            deps.append(dep)
+            if (local_path is not None and local_path.is_relative_to(root)
+                    and local_path not in excluded and local_path not in packages):
+                pending.add(local_path)
+
+    members = [packages[directory] for directory in sorted(packages)]
+    return {
+        "workspace_root": str(root),
+        "workspace_members": [package["id"] for package in members],
+        "packages": members,
+    }
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    args = parser.parse_args()
+    json.dump(metadata(args.root), sys.stdout)
+    print()

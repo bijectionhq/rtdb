@@ -406,5 +406,7 @@ if __name__ == '__main__':
     if sys.argv[1:] == ['--self-test']:
         sys.exit(subprocess.call([sys.executable, '-I', '-B', str(HERE / 'tools/test_ideal.py')]))
     if len(sys.argv) == 3 and sys.argv[1] == '--meta':
-        sys.exit(check_main(json.loads(Path(sys.argv[2]).read_text())))
+        meta_path = sys.argv[2]
+        meta = json.load(sys.stdin) if meta_path == '-' else json.loads(Path(meta_path).read_text())
+        sys.exit(check_main(meta))
     report(sys.argv[1])

@@ -44,6 +44,10 @@ STALE_ALLOW = HERE / "selftest-stale.allow"
 FROZEN_STALE_CONTROLS = frozenset()
 
 
+class MissingShellPaths(ValueError):
+    """A shell law has no source to check."""
+
+
 def shell_paths(root, patterns, exclude=()):
     resolved_root = root.resolve()
 
@@ -57,12 +61,12 @@ def shell_paths(root, patterns, exclude=()):
     for pattern in patterns:
         matched = matching(pattern)
         if not matched:
-            raise ValueError(f"shell path matched no files: {pattern}")
+            raise MissingShellPaths(f"shell path matched no files: {pattern}")
         files.update(matched)
     for pattern in exclude:
         files.difference_update(matching(pattern))
     if not files:
-        raise ValueError(f"shell paths matched no files after exclusions: {patterns}")
+        raise MissingShellPaths(f"shell paths matched no files after exclusions: {patterns}")
     return sorted(files)
 
 
@@ -153,7 +157,7 @@ def proto_source_digest(source):
     return hashlib.sha256(" ".join(tokens).encode()).hexdigest()
 
 
-def check_shell(root, manifest, *, chain=()):
+def check_shell(root, manifest, *, chain=(), missing_only=False):
     if manifest.stem in chain:
         raise ValueError(f"shell dependency cycle: {' -> '.join((*chain, manifest.stem))}")
     rule = json.loads(manifest.read_text())
@@ -167,7 +171,7 @@ def check_shell(root, manifest, *, chain=()):
         dependency = manifest.with_name(f"{name}.json")
         if not dependency.is_file():
             raise ValueError(f"{manifest.stem}: missing required shell {name}")
-        failures.extend(check_shell(root, dependency, chain=(*chain, manifest.stem)))
+        failures.extend(check_shell(root, dependency, chain=(*chain, manifest.stem), missing_only=missing_only))
     for check in checks:
         allowed = {"paths", "exclude", "require", "forbid", "cargo_aws_https", "terraform_outputs", "shard_areas", "frame_stream_matches",
                    "frozen_proto", "open_admissions", "note"}
@@ -176,33 +180,44 @@ def check_shell(root, manifest, *, chain=()):
         if not any(check.get(key) for key in ("require", "forbid", "cargo_aws_https", "terraform_outputs", "shard_areas", "frame_stream_matches",
                                              "frozen_proto", "open_admissions")):
             raise ValueError(f"{manifest.name}: shell check has no expressions")
-        sources = {path: path.read_text() for path in shell_paths(root, check["paths"], check.get("exclude", ()))}
-        if frozen := check.get("frozen_proto"):
-            for path, source in sources.items():
-                if frozen.get(path.relative_to(root).as_posix()) != proto_source_digest(source):
-                    failures.append(f"{manifest.stem}: PO-1 descriptor source changed: {path.relative_to(root)}")
-        if admissions := check.get("open_admissions"):
-            for path, source in sources.items():
-                code = cg.blank(source)
-                inventory = re.search(r"\bfn base_inventory\([^)]*\)[^{]+\{", code)
-                body = code[inventory.end():cg.match_close(code, inventory.end() - 1)] if inventory else ""
-                types = sorted(re.findall(r"\binventory\.add::<([^>]+)>\(", body))
-                if types != admissions:
-                    failures.append(f"{manifest.stem}: PO-1 open admission set changed: {path.relative_to(root)}")
-        if law := check.get("cargo_aws_https"):
-            failures.extend(cargo_aws_https_failures(root, sources, manifest.stem, law))
-        if check.get("frame_stream_matches"):
-            failures.extend(frame_stream_matches(root, sources))
-        if check.get("shard_areas"):
-            failures.extend(shard_areas.failures(root, sources))
-        if check.get("terraform_outputs"):
-            failures.extend(terraform_output_failures(root, sources, manifest.stem))
-        for name, expression in check.get("forbid", {}).items():
-            regex = re.compile(expression, re.MULTILINE)
-            for path, source in sources.items():
-                for match in regex.finditer(source):
-                    line = source.count("\n", 0, match.start()) + 1
-                    failures.append(f"{path.relative_to(root)}:{line}: {manifest.stem}: forbidden {name}")
+        if missing_only and not check.get("require"):
+            continue
+        try:
+            paths = shell_paths(root, check["paths"], check.get("exclude", ()))
+        except MissingShellPaths as error:
+            if not missing_only:
+                raise
+            for name in check["require"]:
+                failures.append(f"{manifest.stem}: missing {name} ({error})")
+            continue
+        sources = {path: path.read_text() for path in paths}
+        if not missing_only:
+            if frozen := check.get("frozen_proto"):
+                for path, source in sources.items():
+                    if frozen.get(path.relative_to(root).as_posix()) != proto_source_digest(source):
+                        failures.append(f"{manifest.stem}: PO-1 descriptor source changed: {path.relative_to(root)}")
+            if admissions := check.get("open_admissions"):
+                for path, source in sources.items():
+                    code = cg.blank(source)
+                    inventory = re.search(r"\bfn base_inventory\([^)]*\)[^{]+\{", code)
+                    body = code[inventory.end():cg.match_close(code, inventory.end() - 1)] if inventory else ""
+                    types = sorted(re.findall(r"\binventory\.add::<([^>]+)>\(", body))
+                    if types != admissions:
+                        failures.append(f"{manifest.stem}: PO-1 open admission set changed: {path.relative_to(root)}")
+            if law := check.get("cargo_aws_https"):
+                failures.extend(cargo_aws_https_failures(root, sources, manifest.stem, law))
+            if check.get("frame_stream_matches"):
+                failures.extend(frame_stream_matches(root, sources))
+            if check.get("shard_areas"):
+                failures.extend(shard_areas.failures(root, sources))
+            if check.get("terraform_outputs"):
+                failures.extend(terraform_output_failures(root, sources, manifest.stem))
+            for name, expression in check.get("forbid", {}).items():
+                regex = re.compile(expression, re.MULTILINE)
+                for path, source in sources.items():
+                    for match in regex.finditer(source):
+                        line = source.count("\n", 0, match.start()) + 1
+                        failures.append(f"{path.relative_to(root)}:{line}: {manifest.stem}: forbidden {name}")
         for name, expression in check.get("require", {}).items():
             regex = re.compile(expression, re.MULTILINE)
             if not any(regex.search(source) for source in sources.values()):
@@ -31663,9 +31678,13 @@ class ShellTests(unittest.TestCase):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("shells", nargs="*", help="check the named shells (default: all registered shells)")
-    parser.add_argument("--selftest", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--selftest", action="store_true")
+    mode.add_argument("--missing-only", action="store_true", help="report required laws that are absent")
     parser.add_argument("--logkeeper-root", type=Path, help="check dependency rules against the pinned Logkeeper source")
     args = parser.parse_args()
+    if args.missing_only and args.logkeeper_root is not None:
+        parser.error("--missing-only checks the RTDB working tree")
     if args.logkeeper_root is not None:
         try:
             revision = locked_logkeeper_revision(ROOT / "Cargo.lock")
@@ -31690,11 +31709,13 @@ def main():
         ShellTests.logkeeper_root = args.logkeeper_root
         return not unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(ShellTests)).wasSuccessful()
     manifests = {path.stem: path for path in RULES.glob("*.json")}
+    if args.missing_only and not manifests:
+        parser.error(f"no shell rules in {RULES}")
     if missing := set(args.shells) - manifests.keys():
         parser.error(f"unknown shell rules: {', '.join(sorted(missing))}")
     names = sorted(set(args.shells) or manifests)
     try:
-        failures = [failure for name in names for failure in check_shell(ROOT, manifests[name])]
+        failures = [failure for name in names for failure in check_shell(ROOT, manifests[name], missing_only=args.missing_only)]
         if args.logkeeper_root is not None:
             if "seat-roll" in names:
                 failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_ROLL))
@@ -31711,11 +31732,12 @@ def main():
         if failures:
             print("\n".join(failures), file=sys.stderr)
             return 1
-        print(f"{len(names)} thin shells checked")
+        if not args.missing_only:
+            print(f"{len(names)} thin shells checked")
         return 0
     except (*ERRORS, KeyError, TypeError, re.error) as error:
         print(error, file=sys.stderr)
-        return 1
+        return 2 if args.missing_only else 1
 
 
 if __name__ == "__main__":

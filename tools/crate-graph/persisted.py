@@ -580,14 +580,17 @@ def classify_gone(gone, old_schemas, cur_schemas, reserved, root):
 def main(argv=None, loaded=None):
     """`loaded` is (workspace root, crates) when the caller has already run cg.load."""
     ap = argparse.ArgumentParser(prog='persisted.py')
-    ap.add_argument('--meta')
+    ap.add_argument('--meta', help='workspace metadata file, or - for stdin')
     ap.add_argument('--snapshot', default=os.path.join(HERE, 'persisted-names.json'))
     ap.add_argument('--reason', help='Stated reason when --write removes or renames names not covered by schema/reserved')
+    ap.add_argument('--json', action='store_true', help='emit rejected disappearances in --check mode')
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument('--print', action='store_true')
     mode.add_argument('--write', action='store_true')
     mode.add_argument('--check', action='store_true')
     a = ap.parse_args(argv)
+    if a.json and not a.check:
+        ap.error('--json requires --check')
     if loaded is None:
         _, root, crates = cg.load(a.meta or cg.workspace_meta(REPO))
         loaded = (root, crates)
@@ -628,12 +631,18 @@ def main(argv=None, loaded=None):
 
     old = json.load(open(a.snapshot, encoding='utf-8'))
     gone = sorted((k, x) for k, v in old['names'].items() for x in sorted(set(v) - set(names.get(k, ()))))
-    new = sorted((k, x) for k, v in names.items() for x in sorted(set(v) - set(old['names'].get(k, ()))))
-    for k, x in new: print(f'persisted: new {k} {x}')
-    if new: print('persisted: record the new names with tools/crate-graph/persisted.py --write')
+    if not a.json:
+        new = sorted((k, x) for k, v in names.items() for x in sorted(set(v) - set(old['names'].get(k, ()))))
+        for k, x in new: print(f'persisted: new {k} {x}')
+        if new: print('persisted: record the new names with tools/crate-graph/persisted.py --write')
     if not gone:
+        if a.json:
+            print('[]')
         return 0
     accepted_schema, accepted_reserved, rejected = classify_gone(gone, old.get('schemas', {}), schemas, reserved, root)
+    if a.json:
+        print(json.dumps([f'persisted: {k} {x} changed or disappeared' for k, x in rejected]))
+        return int(bool(rejected))
     if rejected:
         print(f'persisted: {len(rejected)} persisted names changed or disappeared without schema evolution, '
               f'proto reservation, or recorded rename:')

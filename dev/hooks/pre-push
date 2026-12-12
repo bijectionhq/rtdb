@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+
+while IFS=' ' read -r local_ref local_oid remote_ref remote_oid; do
+    [ "$remote_ref" = refs/heads/main ] || continue
+    case "$local_oid" in
+        *[!0]*) ;;
+        *) continue ;;
+    esac
+
+    # Check the same tree Git is about to send.
+    head=$(git rev-parse --verify HEAD)
+    changes=$(git status --porcelain --untracked-files=normal --ignore-submodules=none)
+    if [ "$local_oid" != "$head" ] || [ -n "$changes" ]; then
+        echo "pre-push: push main from a clean checkout of the commit being sent" >&2
+        exit 1
+    fi
+    root=$(git rev-parse --show-toplevel)
+    exec "$root/dev/check-static.sh"
+done

@@ -2,10 +2,15 @@
 
 The owner ordered the full end-to-end implementation first, with build, test and proof deferred to one final pass (2026-12-04).
 Each commit that lands behaviour with unrun tests or proofs appends a line here, naming the commit and what the final pass must run.
-Until then nothing is built: no `cargo check`, build, test or clippy, and no proof runs; the only per-commit gate is `dev/lint-vocabulary.sh`.
+Until then nothing is built.
+Defer `cargo check`, builds, tests, Clippy, and proof runs to the final pass.
+Direct pushes to `main` run `dev/check-static.sh` through the pre-push hook.
 The final pass works through this list at one RTDB and Logkeeper SHA pair and deletes the file when it is empty.
 
 ## Standing items
+
+- gate-hook static landing check.
+  Run `python3 -B dev/test_check_static.py` from the committed tree, `python3 -B verification/rtdb/shell_gate.py --selftest`, and `dev/lint-vocabulary.sh`.
 
 - Foreign-source ingestion retired in `e3efdd0b1f`, and the standalone wire descriptors were removed in `fe866e64e7`.
   The persisted-name ledger records the deleted descriptor identities only as retirement history under `renames` from `6396adc466`.

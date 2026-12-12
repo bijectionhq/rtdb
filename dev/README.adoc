@@ -14,7 +14,26 @@ RTDB is a Rust workspace built and tested with Cargo.
 
 * Rust toolchain matching the workspace `Cargo.lock`
 * `protoc` (vendored via `protoc-bin-vendored` during Cargo builds)
-* `ripgrep` (`rg`) and Python 3 for static lints (`dev/lint-vocabulary.sh`)
+* Python 3.11 or newer for the static checks
+* `ripgrep` (`rg`) for the additional static lints (`dev/lint-vocabulary.sh`)
+
+== Pushing to main
+
+Install the tracked pre-push hook once per clone.
+Every agent session must ensure this setup is in place.
+
+```bash
+git config core.hooksPath dev/hooks
+```
+
+Push directly to `main` from a clean checkout of the commit being sent.
+The hook runs `dev/check-static.sh`, which checks for missing shell laws, crate-layer violations, crate cycles and shard-area violations, and unexpected persisted-name disappearances.
+The runner reads the working tree and derives crate metadata from the manifests without invoking Cargo.
+Run it directly with `dev/check-static.sh` to see new failures relative to `dev/check-static-baseline.json`.
+If the check fails, fix the failure or stop and report it.
+Keep the hook enabled for every push, and prune baseline entries as their failures are fixed.
+
+GitHub Actions runs the same check on every push to `main` as an informational workflow.
 
 == Building and testing
 
@@ -32,7 +51,7 @@ Use `rtdb-acceptance --list --tier client-drivers` to see driver cases.
 The workflow starts the Rust PostgreSQL fixture separately for each JavaScript, Python, .NET, Elixir, and Rust PostgreSQL driver case it selects.
 For cases that exercise multiple independent histories, the fixture pre-creates isolated databases and the driver selects a fresh one for each test.
 
-Static vocabulary, crate-graph, and verification shell checks run with the command below; they are advisory and do not gate landing:
+Run the broader advisory vocabulary, crate-graph, and verification checks with the following command.
 
 ```bash
 dev/lint-vocabulary.sh
