@@ -3,7 +3,8 @@
 use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::{XactCutoverScan, shard::{ShardId, ShardRecord}};
+use rtdb_fold_persisted::history::ShardPlacement;
+use rtdb_format::log_record::{XactCutoverScan, shard::{LastGrant, ShardId, ShardRecord}};
 use rtdb_history::frame_header::FrameStream;
 use rtdb_log::segment_log::SegmentLog;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::Framed};
@@ -31,10 +32,31 @@ pub(crate) fn check_retained<'a>(
 
 /// Check the still-retained prefix of each selected physical database, through its installed end.
 /// A preflight caller selects and fences the entire roster before it can persist CutoverChecked.
+/// Its ledger debt is independent of the owed entries recovered here from Home's actual Marks.
 pub(crate) async fn check_installed_logs<'a>(
+    home: (&SegmentLog, Lsn),
+    checkpoint: &ShardPlacement,
     installed: impl IntoIterator<Item = (&'a SegmentLog, Lsn)>,
     mut debt: BTreeSet<Debt>,
 ) -> Result<()> {
+    let (log, installed_end) = home;
+    let (_, retained_home) = log.read_retained(installed_end, |at, bytes| {
+        rtdb_tx::log_entry::scan_retained_xact_cutover(log.database, at, bytes)
+    }).await?;
+    let marks = retained_home.iter().filter_map(|frame| match &frame.entry {
+        (FrameStream::Home | FrameStream::Control, XactCutoverScan::Mark { through, last_grant }) => {
+            Some((*through, last_grant))
+        }
+        _ => None,
+    });
+    let mark_debt = retained_mark_debt(checkpoint.mark_w(), marks);
+    if let Ok(owed) = &mark_debt {
+        debt.extend(owed.iter().copied());
+    }
+    for frame in retained_home {
+        let (stream, operation) = frame.entry;
+        check_opened(stream, operation, &mut debt)?;
+    }
     for (log, installed_end) in installed {
         let (_, retained) = log.read_retained(installed_end, |at, bytes| {
             rtdb_tx::log_entry::scan_retained_xact_cutover(log.database, at, bytes)
@@ -44,7 +66,33 @@ pub(crate) async fn check_installed_logs<'a>(
             check_opened(stream, operation, &mut debt)?;
         }
     }
+    mark_debt?;
     finish(debt)
+}
+
+/// A legacy checkpoint projects both ordinary and owed grants onto the same owner vector.
+/// A retained full Home Mark and its suffix replace that projection with the actual owed entries.
+fn retained_mark_debt<'a>(
+    checkpoint_through: Option<u64>,
+    marks: impl Iterator<Item = (u64, &'a LastGrant)>,
+) -> Result<BTreeSet<Debt>> {
+    let mut through = None;
+    let mut saw_full = false;
+    let mut debt = BTreeSet::new();
+    for (w, last_grant) in marks {
+        through = Some(through.map_or(w, |prior: u64| prior.max(w)));
+        if last_grant.is_full() {
+            saw_full = true;
+            debt.clear();
+        }
+        debt.extend(last_grant.grants().iter().filter_map(|grant| {
+            grant.owed.map(|coordinator| (coordinator, Version(grant.version)))
+        }));
+    }
+    if checkpoint_through.is_some_and(|checkpoint| !saw_full || through < Some(checkpoint)) {
+        return Err(in_flight("A legacy Home checkpoint lacks retained Marks that can prove its Xact debt"));
+    }
+    Ok(debt)
 }
 
 fn finish(debt: BTreeSet<Debt>) -> Result<()> {
@@ -85,7 +133,7 @@ fn check_operation(
             }
             copied.extend(frames.into_iter().rev().map(|body| (from, body)));
         }
-        XactCutoverScan::Ready => {}
+        XactCutoverScan::Ready | XactCutoverScan::Mark { .. } => {}
     }
     Ok(())
 }
@@ -93,7 +141,7 @@ fn check_operation(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::log_record::shard::AdoptedTail;
+    use rtdb_format::log_record::shard::{AdoptedTail, MarkGrant};
     use rtdb_value::schema::{Schema, SchemaId};
 
     const V: Version = Version(10);
@@ -180,7 +228,7 @@ mod tests {
     #[test]
     fn cutover_legacy_checkpoint_cannot_distinguish_owed_and_plain_grants() {
         use rtdb_fold_persisted::history::ShardPlacement;
-        use rtdb_format::log_record::shard::{LastGrant, MarkGrant, PlaceRange};
+        use rtdb_format::log_record::shard::PlaceRange;
 
         let owner = ShardId(1);
         let database = uuid::Uuid::from_bytes([7; 16]);
@@ -201,9 +249,42 @@ mod tests {
         let grant = mark(None);
         let debt = mark(Some(ShardId::HOME));
         assert_ne!(grant, debt);
+        let section = Framed::encode(&debt).unwrap().into_untyped();
+        assert!(matches!(
+            ShardRecord::scan_xact_cutover(&section).unwrap(),
+            XactCutoverScan::Mark { through: 12, last_grant: LastGrant::Full(grants) }
+                if grants[0].owed == Some(ShardId::HOME)
+        ));
         let plain_root = placement.fold_record(&grant, 12).unwrap();
         let owed_root = placement.fold_record(&debt, 12).unwrap();
         assert_eq!(plain_root.last_grant(owner), Some(V.0));
         assert_eq!(plain_root.encode().unwrap(), owed_root.encode().unwrap());
+        for root in [&plain_root, &owed_root] {
+            let refused = retained_mark_debt(root.mark_w(), std::iter::empty()).unwrap_err();
+            assert_eq!(refused.code, rtdb_fold_persisted::errors::FORMAT_UNSUPPORTED);
+            assert_eq!(refused.context.get("reason"), Some(&"xact-in-flight-at-cutover".into()));
+        }
+    }
+
+    #[test]
+    fn cutover_requires_a_full_mark_and_suffix_covering_the_legacy_checkpoint() {
+        let normal = LastGrant::Full(vec![MarkGrant {
+            shard: ShardId(1), version: V.0, owed: None,
+        }]);
+        let owed = LastGrant::Delta(vec![MarkGrant {
+            shard: ShardId(1), version: V.0, owed: Some(ShardId::HOME),
+        }]);
+
+        assert!(retained_mark_debt(Some(12), [(11, &normal)].into_iter()).is_err());
+        assert!(retained_mark_debt(Some(12), [(12, &owed)].into_iter()).is_err());
+        assert_eq!(
+            retained_mark_debt(Some(12), [(11, &normal), (12, &owed)].into_iter()).unwrap(),
+            BTreeSet::from([(ShardId::HOME, V)]),
+        );
+        assert!(
+            retained_mark_debt(Some(12), [(11, &normal), (12, &owed), (13, &normal)].into_iter())
+                .unwrap().is_empty()
+        );
+        assert!(retained_mark_debt(None, std::iter::empty()).unwrap().is_empty());
     }
 }

@@ -69,6 +69,7 @@ pub enum XactCutoverScan {
     Ready,
     Decision { coordinator: shard::ShardId, v: u64 },
     KindAbsent,
+    Mark { through: u64, last_grant: shard::LastGrant },
     Adopted { from: shard::ShardId, copied: Vec<Vec<u8>> },
 }
 
@@ -95,6 +96,7 @@ impl ShardRecord {
         }
         Ok(match record {
             ShardRecord::Xact { coordinator, v, .. } => XactCutoverScan::Decision { coordinator, v },
+            ShardRecord::Mark { w, last_grant, .. } => XactCutoverScan::Mark { through: w, last_grant },
             ShardRecord::Adopted { from, tail: shard::AdoptedTail::Copied(copied), .. } =>
                 XactCutoverScan::Adopted { from, copied },
             _ => XactCutoverScan::Ready,

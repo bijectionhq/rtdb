@@ -32,6 +32,11 @@
       "name": "tlc-xact-cutover-debt-incomplete-prefix",
       "config": "verification/tla/XactCutoverDebtIgnoreIncompletePrefix.cfg",
       "violation": "CutoverRequiresInstalledPrefix"
+    },
+    {
+      "name": "tlc-xact-cutover-debt-trustlegacyprojection",
+      "config": "verification/tla/XactCutoverDebtTrustLegacyProjection.cfg",
+      "violation": "CutoverRequiresCheckpointDebtOpening"
     }
   ]
 }

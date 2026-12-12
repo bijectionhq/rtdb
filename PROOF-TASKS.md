@@ -4579,3 +4579,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: attachment and directory install judge the same sealed proposals using authenticated anchor prefixes at their respective predecessors. Freeze settles the attempt without a directory edit and the caller can retry from a new predecessor. Only the custodian's copy installs the edit, over the ordered predecessor root and within its lease. X8 and one failover bound the internal park without deciding a closure.
 - maps-to: `spec/shard.allium` placed Stage and X8, `spec/erasure.allium` staged ordered bindings, SHARD-v2 §4 X2–X8 and §5.1 K2, K3 and K9.
 - mutation-controls: skip install's anchor judgment, filter away the old-root compare, install on every participant, report BindingClosed from a frozen path, omit the X8 deadline.
+
+## R87 X.23 legacy checkpoint debt opening
+
+- status: todo
+- files: rust/crates/format/src/log_record.rs, rust/crates/shard/src/multi/xacts/cutover.rs, spec/shard.allium, verification/tla/XactCutoverDebt.tla
+- obligation: Prove that a successful preflight over a legacy checkpoint with a Mark starts with an actual retained full Home Mark and covers the checkpoint through the installed end. Refuse an ambiguous projected vector, and keep independently recovered ledger debt even when a full Mark supersedes earlier Mark debt.
+- maps-to: R87 X.20 and X.23, LegacyXactCheckpointDebt, CutoverRequiresCheckpointDebtOpening, cutover-refuses-orphan-mark-debt
+- mutation-controls: TrustLegacyProjection, omit the full Mark requirement, drop the covering suffix, ignore Control Marks, drop recovered Mark debt, retain stale debt after a full Mark.
+- shell classifications: MOVED — cutover-refuses-orphan-mark-debt now opens actual retained Home Marks before ruling on prior debt. LOST — none.

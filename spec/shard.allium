@@ -1348,6 +1348,22 @@ entity XactCutoverAdoptedTail {
     }
 }
 
+-- R87 X.20 and X.23: a legacy checkpoint can represent an owed and an ordinary grant with identical bytes.
+-- The scan uses the actual retained full Home Mark and its suffix to recover the owed entries covered by the checkpoint.
+-- No retained full Mark plus covering suffix means refusal if the checkpoint records a Mark.
+-- A full Mark replaces earlier Mark debt, while separate ledger debt is checked independently.
+-- MOVED (cutover-refuses-orphan-mark-debt): the physical preflight now reads the owed entries before checking retained decisions.
+entity LegacyXactCheckpointDebt {
+    checked: Boolean
+    checkpoint_has_mark: Boolean
+    retained_full_mark: Boolean
+    retained_marks_cover_checkpoint: Boolean
+
+    invariant CheckedLegacyDebtHasAnOpening {
+        checked and checkpoint_has_mark implies retained_full_mark and retained_marks_cover_checkpoint
+    }
+}
+
 -- R87 §2.4-X X.11 stores CutoverChecked in a prepared placement snapshot.
 -- The snapshot keeps the current schema identity and embeds the same Mark-fold bytes in either state.
 -- A never-prepared database has no marker.
