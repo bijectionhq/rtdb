@@ -1,4 +1,6 @@
 -- allium: 3
+-- Fork and loss-successor adoption read the exact root bytes and basis from the current registered fork birth.
+-- Fork deadline preparation reads the pinned Home catalog's placement version only after checking its retained-root registration.
 -- Control-plane subsystem: class-based registers, Standing in the head annex, LifecycleDesk
 -- receipt idempotence, passive LifecycleActs over Seats and PoolHeads, DueRunner with
 -- NodeDueExecutor, MembershipAgent and the published PoolView's three-valued lookups, the pool membership log, restore with writer epoch handoff,

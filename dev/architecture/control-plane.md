@@ -10,6 +10,8 @@ The desk's admission module checks caller authority and request policy before re
 A ledger database is never forked, restored, rewound or succeeded after a declared loss: the control process and the pool node both refuse those acts `LEDGER_CLASS`, answered `Refusal.ledger_class`.
 The control plane enforces the shared `MAX_FORK_FILTER_ENTRIES = 64` bound from `rtdb-value::fork_filter`.
 A fork filter is a set of (table, place selector, optional id range) entries in canonical sorted order (`rtdb_history::fork_filter::ForkFilter`); a parent row is inherited when an entry names its table, its selector admits the row's place and its id range holds the row's id.
+The cell compares the root bytes and basis with the current registered birth before it adopts a fork or a loss successor.
+Fork deadline preparation checks the exact pinned Home catalog against the retained-root inventory before reading its placement version.
 The cell adapter decodes `Heads` and `ForkFilterOpening` to database identities before dispatching to the directory.
 The heads batch preserves request order and refuses duplicate identities or more than 1024 entries.
 Entries of one table select disjoint, non-adjacent rows; raw key ranges are not accepted.

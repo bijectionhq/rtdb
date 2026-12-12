@@ -149,7 +149,7 @@
     {
       "paths": ["rust/crates/cell/src/lifecycle/seats.rs"],
       "require": {
-        "a fence birth enrolls before the cold head is published (R84 F5)": "enroll_birth\\(DatabaseId::from_uuid\\(db\\.0\\), &floors\\)\\.await\\?;\\s*\\}\\s*let created = match basis"
+        "a fence birth enrolls before the cold head is published (R84 F5)": "enroll_birth\\(DatabaseId::from_uuid\\(db\\.0\\), &floors\\)\\.await\\?;\\s*let deadlines = self\\.fork_reaction_roots\\(&registered, successor\\.as_ref\\(\\)\\)\\.await\\?;[\\s\\S]*?log\\.adopt_fork_with_evidence\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), deadlines, certificate\\.as_deref\\(\\)\\)\\.await"
       }
     },
     {

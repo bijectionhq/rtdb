@@ -1,6 +1,6 @@
 //! Catalog identities covered by the K11 retained-root walk.
 
-use logkeeper_contract::Lsn;
+use logkeeper_contract::{Lsn, RootBasis};
 use rtdb_unit_store::{crypt::{lineage, lineage_secrets}, reclaim_ledger::CollectionRecords, unit_store::UnitStore};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
@@ -62,6 +62,7 @@ impl RegisteredRetainedRoot {
 pub struct RegisteredForkBirth {
     database: Uuid,
     fork: ForkRoot,
+    image: ColdImage,
 }
 
 impl RegisteredForkBirth {
@@ -80,16 +81,24 @@ impl RegisteredForkBirth {
         {
             return Err(unregistered());
         }
-        Ok(Some(Self { database, fork }))
+        Ok(Some(Self { database, fork, image }))
     }
 
     pub async fn require(store: &UnitStore, database: Uuid, expected: &ForkRoot) -> Result<Self> {
         Self::current(store, database).await?.filter(|birth| &birth.fork == expected).ok_or_else(unregistered)
     }
 
+    pub async fn require_image(store: &UnitStore, database: Uuid, root: &[u8], basis: &RootBasis) -> Result<Self> {
+        Self::current(store, database).await?
+            .filter(|birth| birth.image.root.as_ref() == root && &birth.image.basis == basis)
+            .ok_or_else(unregistered)
+    }
+
     pub fn database(&self) -> Uuid { self.database }
 
     pub fn fork(&self) -> &ForkRoot { &self.fork }
+
+    pub fn image(&self) -> &ColdImage { &self.image }
 }
 
 pub(super) fn unregistered() -> Anomaly {

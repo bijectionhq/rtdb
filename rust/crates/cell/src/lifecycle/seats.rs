@@ -1133,24 +1133,23 @@ impl Seats {
             BirthPlan::LossSuccessor { lost, .. } => self.loss_successor_root(*lost, db).await?,
         };
         let log = self.log(db);
-        let cold = ColdRoot::decode(&root)?;
-        if !matches!(&cold, ColdRoot::Empty { .. }) {
-            let reader = self.databases.opener().reader_state(db.0).await?;
-            let floors = reader.cold_fence_floors(&cold).await?;
-            crate::fences::FenceEnrollments::new(self.registers.shared().objects().clone(), self.cell.clone())
-                .enroll_birth(DatabaseId::from_uuid(db.0), &floors).await?;
-        }
         let created = match basis {
             RootBasis::Empty => log.create(root).await,
             basis => {
-                let deadlines = self.fork_reaction_roots(db, &root, successor.as_ref()).await?;
+                let registered = self.registered_fork_image(db, &root, &basis).await?;
+                let reader = self.databases.opener().reader_state(db.0).await?;
+                let floors = reader.cold_fence_floors(&ColdRoot::Fork(registered.fork().clone())).await?;
+                crate::fences::FenceEnrollments::new(self.registers.shared().objects().clone(), self.cell.clone())
+                    .enroll_birth(DatabaseId::from_uuid(db.0), &floors).await?;
+                let deadlines = self.fork_reaction_roots(&registered, successor.as_ref()).await?;
                 let certificate = match plan {
                     BirthPlan::Forked { parent, cut_position, .. } =>
                         self.parent_certificate(*parent, rtdb_value::coord::Version(*cut_position)).await?,
                     BirthPlan::LossSuccessor { .. } => successor.as_ref().and_then(|sources| sources.certificate.clone()),
                     BirthPlan::Created { .. } => None,
                 };
-                log.adopt_fork_with_evidence(root, basis, deadlines, certificate.as_deref()).await
+                let image = registered.image();
+                log.adopt_fork_with_evidence(image.root.clone(), image.basis.clone(), deadlines, certificate.as_deref()).await
             }
         };
         match created {

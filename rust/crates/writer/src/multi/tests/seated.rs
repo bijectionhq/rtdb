@@ -1520,6 +1520,14 @@ async fn fork_birth_open_and_unflushed_loss_require_the_registered_birth() {
     assert!(matches!(refused, Err(error) if error.code.name == retired));
 
     put_birth_root(cell.store.as_ref(), CHILD, &birth).await.unwrap();
+    use rtdb_fold_persisted::placed_roots::retained::RegisteredForkBirth;
+    let admitted = RegisteredForkBirth::require_image(cell.store.as_ref(), CHILD, &birth.root, &birth.basis).await.unwrap();
+    assert_eq!(admitted.image(), &birth);
+    let refused = RegisteredForkBirth::require_image(cell.store.as_ref(), CHILD, &birth.root, &RootBasis::Empty).await.unwrap_err();
+    assert_eq!(refused.code.name, retired);
+    let refused = RegisteredForkBirth::require_image(cell.store.as_ref(), CHILD, &birth.root[..birth.root.len() - 1], &birth.basis)
+        .await.unwrap_err();
+    assert_eq!(refused.code.name, retired);
     let reader = cell.storage.recorded_reader_state_at_head(child, head).await.unwrap();
     assert_eq!(super::visible_docs(&reader).await, 1);
     rtdb_unit_store::crypt::lineage::release_birth_root(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();

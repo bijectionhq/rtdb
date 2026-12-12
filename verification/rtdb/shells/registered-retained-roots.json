@@ -93,6 +93,30 @@
       "require": {
         "embedded fork and restore use admitted history entries": "fn retained_entry\\([\\s\\S]*?self\\.history\\.get\\(&position\\)\\.ok_or_else[\\s\\S]*?Ok\\(self\\.retained_entry\\(position\\)\\?\\.state\\.as_ref\\(\\)\\)[\\s\\S]*?let retained = &self\\.retained_entry\\(at\\)\\?\\.state;[\\s\\S]*?let retained = self\\.retained\\(cap\\)\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/placed_roots/retained.rs"
+      ],
+      "require": {
+        "a fork adoption binds both root bytes and the basis": "pub async fn require_image\\([\\s\\S]*?Self::current\\(store, database\\)\\.await\\?\\s*\\.filter\\(\\|birth\\| birth\\.image\\.root\\.as_ref\\(\\) == root && &birth\\.image\\.basis == basis\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
+      ],
+      "require": {
+        "normal and retried cell fork adoption use the registered birth image": "let registered = self\\.registered_fork_image\\(child, &root, &basis\\)\\.await\\?;[\\s\\S]*?self\\.fork_reaction_roots\\(&registered, None\\)\\.await\\?;[\\s\\S]*?let image = registered\\.image\\(\\);\\s*match log\\.adopt_fork_with_evidence\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), roots, certificate\\.as_deref\\(\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
+      "require": {
+        "cell lifecycle births and loss successors adopt the registered image": "let registered = self\\.registered_fork_image\\(db, &root, &basis\\)\\.await\\?;[\\s\\S]*?self\\.fork_reaction_roots\\(&registered, successor\\.as_ref\\(\\)\\)\\.await\\?;[\\s\\S]*?let image = registered\\.image\\(\\);\\s*log\\.adopt_fork_with_evidence\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), deadlines, certificate\\.as_deref\\(\\)\\)\\.await"
+      }
     }
   ]
 }
