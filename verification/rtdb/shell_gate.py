@@ -19353,6 +19353,9 @@ class ShellTests(unittest.TestCase):
             ("a head read stays above the watermark and a feed crosses no affecting trail leaf (R79 step 5 and Custody tenancy §A.7)",
              "ReadKind::Head if v < state.head_watermark => return Err(Invalid::Head),",
              ("ReadKind::Head if false => return Err(Invalid::Head),",)),
+            ("a head read stays above the watermark and a feed crosses no affecting trail leaf (R79 step 5 and Custody tenancy §A.7)",
+             "ReadKind::Feed { after } | ReadKind::OwnerPage { after, .. } =>",
+             ("ReadKind::Feed { after } =>",)),
             ("single-log evidence is home's frame at v and never PLACED (CR5)",
              "if opened.header.placed() {", ("if false {",)),
         ):
@@ -20250,9 +20253,10 @@ class ShellTests(unittest.TestCase):
     def test_a_shard_record_folds_only_into_the_placement_register(self):
         self.check_rejected_replacements(
             "shard-placement", "a database head folds a SHARD-v1 record into its placement register only, leaving its cut",
-            "        next.rest.1 = placement.fold_record(record, version)?;\n        Ok(next)",
-            ("        next.rest.1 = placement.fold_record(record, version)?;\n"
-             "        Arc::make_mut(&mut next.index).cut.basis = Cut::new(self.index.cut.basis.database_id(), version);\n        Ok(next)",),
+            "next.rest.1 = placement.fold_record(record, version)?;\n        if matches!(record, ShardRecord::Place { .. })",
+            ("next.rest.1 = placement.fold_record(record, version)?;\n"
+             "        Arc::make_mut(&mut next.index).cut.basis = Cut::new(self.index.cut.basis.database_id(), version);\n"
+             "        if matches!(record, ShardRecord::Place { .. })",),
         )
         self.check_rejected_replacements(
             "shard-records", "the placement register folds legacy placement records and a Lease on Control (R87 §2.10.7)",

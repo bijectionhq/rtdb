@@ -61,7 +61,7 @@
       ],
       "require": {
         "a Stage's attach holds the owner of every cell it marks (SHARD-v2 R56 K3, R37)": "if let AnchorCommit::Stage \\{ attaches \\} = &commit \\{\\s*owners\\.extend\\(attaches\\.iter\\(\\)\\.map\\(\\|attach\\| placement\\.owner\\(attach\\.cell\\)\\.shard\\)\\);\\s*\\}",
-        "a scoped Publish holds every owner that settles a part or a discard (SHARD-v2 R56 K5, K6, R37)": "async\\s+fn\\s+allocate_scoped\\([\\s\\S]*?let\\s+mut\\s+participants\\s+=\\s+self\\.work_owners\\(work,\\s+\\&scoped\\.ask\\)\\.await;[\\s\\S]*?self\\.transact_erase_cross\\(work,\\s+participants,\\s+auth\\)\\.await[\\s\\S]*?participants\\.extend\\(ready\\.transact\\.owner_settlements\\(\\)\\.into_iter\\(\\)\\.flat_map\\(\\|settlements\\|\\s+settlements\\.keys\\(\\)\\.copied\\(\\)\\)\\);",
+        "a scoped Publish holds every owner that settles a part or a discard (SHARD-v2 R56 K5, K6, R37)": "async\\s+fn\\s+allocate_scoped\\([\\s\\S]*?let\\s+mut\\s+participants\\s+=\\s+self\\.work_owners\\(work,\\s+\\&scoped\\.ask\\)\\.await;[\\s\\S]*?self\\.transact_erase_cross\\(work,\\s+participants,\\s+auth,\\s+joined\\)\\.await[\\s\\S]*?participants\\.extend\\(ready\\.transact\\.owner_settlements\\(\\)\\.into_iter\\(\\)\\.flat_map\\(\\|settlements\\|\\s+settlements\\.keys\\(\\)\\.copied\\(\\)\\)\\);",
         "a scoped erase's participant with no share of its own settles no staged part (SHARD-v2 R56 K6, R37)": "None => base\\.retaining_places_and_routers\\(self\\.head\\(\\), &OwnedBy \\{ placement: &placement, shard \\}, self\\.typed_places\\)\\?\\s*\\.with_owner_staging\\(None\\),"
       }
     },
