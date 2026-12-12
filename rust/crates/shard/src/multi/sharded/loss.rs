@@ -685,7 +685,7 @@ mod tenure_fences {
         let batch = OwnerLossBatch {
             owners: BTreeMap::from([
                 (ShardId(1), OwnerLossOutcome::Declared { successor }),
-                (refuted, OwnerLossOutcome::refused(refuted, Anomaly::from_code(loss_refuted, "Keeper found quorum"))),
+                (refuted, OwnerLossOutcome::refused(refuted, Anomaly::from_code(loss_refuted.clone(), "Keeper found quorum"))),
                 (unreachable, OwnerLossOutcome::refused(unreachable,
                     Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, "Keeper head unavailable"))),
             ]),
