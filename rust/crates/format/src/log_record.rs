@@ -68,7 +68,7 @@ impl Schema for ShardRecord {
 pub enum XactCutoverScan {
     Ready,
     Decision { coordinator: shard::ShardId, v: u64 },
-    KindAbsent,
+    KindAbsent { coordinator: shard::ShardId, v: u64 },
     Mark { through: u64, last_grant: shard::LastGrant },
     ScopedGrant { coordinator: shard::ShardId, v: u64, marked: u64 },
     Adopted { from: shard::ShardId, copied: Vec<Vec<u8>> },

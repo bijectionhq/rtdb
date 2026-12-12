@@ -207,7 +207,9 @@ mod cutover_tests {
             share.kind = None;
         }
         let legacy = section(legacy, ShardRecord::ID);
-        assert_eq!(ShardRecord::scan_xact_cutover(&legacy).unwrap(), XactCutoverScan::KindAbsent);
+        assert_eq!(ShardRecord::scan_xact_cutover(&legacy).unwrap(), XactCutoverScan::KindAbsent {
+            coordinator: ShardId(1), v: 10,
+        });
     }
 
     #[test]
@@ -242,7 +244,10 @@ mod cutover_tests {
         void_with_payload.writes[0].kind = None;
         void_with_payload.writes[1].payload.push(1);
         void_with_payload.outcome = VOID;
-        for record in [malformed, void_with_payload] {
+        let mut void_without_kind = xact();
+        void_without_kind.writes[0].kind = None;
+        void_without_kind.outcome = VOID;
+        for record in [malformed, void_with_payload, void_without_kind] {
             assert_eq!(ShardRecord::scan_xact_cutover(&section(record, ShardRecord::ID)).unwrap_err().code,
                 crate::errors::INVALID_LOG_ENVELOPE);
         }
@@ -1023,9 +1028,12 @@ pub(super) fn xact(xact: Xact) -> Result<ShardRecord> {
 pub(super) fn scan_xact(xact: Xact) -> Result<super::super::XactCutoverScan> {
     use super::super::XactCutoverScan;
     let absent = xact.share_kind_absent()?;
-    let DecodedXact { v, coordinator, .. } = read_xact(xact)?;
+    let DecodedXact { v, coordinator, outcome, .. } = read_xact(xact)?;
     if absent {
-        return Ok(XactCutoverScan::KindAbsent);
+        if outcome == XactOutcome::Void {
+            return Err(invalid("A Void decision requires all its share kinds"));
+        }
+        return Ok(XactCutoverScan::KindAbsent { coordinator, v });
     }
     Ok(XactCutoverScan::Decision { coordinator, v })
 }

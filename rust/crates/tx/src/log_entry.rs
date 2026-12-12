@@ -695,9 +695,11 @@ pub fn decode_copied(bytes: &[u8]) -> Result<(rtdb_value::coord::Version, Record
 
 /// Classifies an already authenticated copied tail frame for the first-open Xact cutover.
 pub fn scan_copied_xact_cutover(bytes: &[u8]) -> Result<XactCutoverScan> {
-    let (_, body) = copied_parts(bytes)?;
+    let (version, body) = copied_parts(bytes)?;
     let entry = continuing_entry(body)?;
-    classify_cutover_entry(&entry)
+    let classified = classify_cutover_entry(&entry)?;
+    check_kindless_decision_slot(&classified, version)?;
+    Ok(classified)
 }
 
 /// A scan-only frame paired with the coordinates of its authenticated header.
@@ -723,21 +725,32 @@ pub fn scan_retained_xact_cutover(
 }
 
 fn classify_cutover_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<XactCutoverScan> {
-    header.coordinates().version(at)?;
+    let version = header.coordinates().version(at)?;
     if header.birth().is_some() {
         decode_body(bytes, header, at)?;
         return Ok(XactCutoverScan::Ready);
     }
     let entry = continuing_entry(bytes)?;
     let classified = classify_cutover_entry(&entry)?;
-    if matches!(classified, XactCutoverScan::KindAbsent) {
-        if header.coordinates().stream == FrameStream::Control {
-            return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "Control cannot carry an Xact"));
+    if let XactCutoverScan::KindAbsent { coordinator, .. } = &classified {
+        let stream = header.coordinates().stream;
+        if stream == FrameStream::Control || stream.ordinal() != coordinator.0 {
+            return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A retained Xact requires its coordinator's data stream"));
         }
+        check_kindless_decision_slot(&classified, version)?;
     } else {
         decode_body(bytes, header, at)?;
     }
     Ok(classified)
+}
+
+fn check_kindless_decision_slot(classified: &XactCutoverScan, version: rtdb_value::coord::Version) -> Result<()> {
+    if let XactCutoverScan::KindAbsent { v, .. } = classified
+        && v.checked_add(1) != Some(version.0)
+    {
+        return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A retained Xact requires its reserved decision version"));
+    }
+    Ok(())
 }
 
 fn classify_cutover_entry(entry: &HistoryEntry) -> Result<XactCutoverScan> {
@@ -1620,9 +1633,15 @@ mod tests {
             time: ContinuingTime::Untimed, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() },
             digest: [0; 32], placed: true, commitment: None,
         });
-        assert_eq!(classify_cutover_body(&bytes, &header(FrameStream::Home), Lsn(11)).unwrap(), XactCutoverScan::KindAbsent);
-        assert_eq!(classify_cutover_body(&bytes, &header(FrameStream::Control), Lsn(11)).unwrap_err().code,
-            rtdb_log::errors::LOG_CORRUPTED);
+        let owner = FrameStream::Shard { shard: 1_u32.try_into().unwrap(), epoch: 5, home_epoch: 3 };
+        let kindless = XactCutoverScan::KindAbsent { coordinator: rtdb_format::log_record::shard::ShardId::HOME, v: 10 };
+        assert_eq!(classify_cutover_body(&bytes, &header(FrameStream::Home), Lsn(11)).unwrap(), kindless);
+        for (stream, at) in [(FrameStream::Control, Lsn(11)), (owner, Lsn(11)), (FrameStream::Home, Lsn(12))] {
+            assert_eq!(classify_cutover_body(&bytes, &header(stream), at).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
+        }
+        let copied = |version: u64| [version.to_be_bytes().as_slice(), &bytes].concat();
+        assert_eq!(scan_copied_xact_cutover(&copied(11)).unwrap(), kindless);
+        assert_eq!(scan_copied_xact_cutover(&copied(12)).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
     }
 
     #[test]

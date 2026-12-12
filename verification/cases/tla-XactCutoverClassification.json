@@ -1,0 +1,9 @@
+{
+  "defaults": { "tool": "tlc", "source": "verification/tla/XactCutoverClassification.tla" },
+  "cases": [
+    { "name": "tlc-xact-cutover-classification", "config": "verification/tla/XactCutoverClassification.cfg" },
+    { "name": "tlc-xact-cutover-classification-ignore-owner", "config": "verification/tla/XactCutoverClassificationIgnoreOwner.cfg", "violation": "MalformedIsNotLegacy" },
+    { "name": "tlc-xact-cutover-classification-ignore-version", "config": "verification/tla/XactCutoverClassificationIgnoreVersion.cfg", "violation": "MalformedIsNotLegacy" },
+    { "name": "tlc-xact-cutover-classification-allow-kindless-void", "config": "verification/tla/XactCutoverClassificationAllowKindlessVoid.cfg", "violation": "MalformedIsNotLegacy" }
+  ]
+}

@@ -2431,3 +2431,8 @@ entity PendingOwnerHistoryHold {
 -- Resuming the guard wakes the deferred take.
 -- The guard still has no hold or Mark debt.
 -- MOVED (xact-take-parks-during-rest): the holder gate and the guard intake check both precede the version take.
+
+-- X.11 classifies a kindless decision as legacy only on its coordinator's stream at the original decision version.
+-- Adopted frames authenticate the original coordinator through the giver.
+-- A Void always carries typed participant kinds.
+-- MOVED (cutover-scan-classifies-kind-absent, cutover-refuses-orphan-mark-debt): the scan preserves decision identity to check its position and owner before the legacy refusal.

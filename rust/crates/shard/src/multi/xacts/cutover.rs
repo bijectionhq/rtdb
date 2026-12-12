@@ -309,12 +309,14 @@ fn check_operation(
     copied: &mut Vec<(ShardId, Vec<u8>)>,
 ) -> Result<()> {
     match operation {
-        XactCutoverScan::KindAbsent => return Err(in_flight("A retained Xact predates the required participant kind")),
+        XactCutoverScan::KindAbsent { coordinator, .. } | XactCutoverScan::Decision { coordinator, .. }
+            if owner != Some(coordinator) =>
+        {
+            return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+                "A retained Xact is outside its coordinator data stream"));
+        }
+        XactCutoverScan::KindAbsent { .. } => return Err(in_flight("A retained Xact predates the required participant kind")),
         XactCutoverScan::Decision { coordinator, v } => {
-            if owner != Some(coordinator) {
-                return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
-                    "A retained Xact is outside its coordinator data stream"));
-            }
             debt.remove(&(coordinator, Version(v)));
         }
         XactCutoverScan::Adopted { from, copied: frames } => {
@@ -497,7 +499,7 @@ mod tests {
         assert_eq!(placement.independent_streams().map(|(shard, owner)| (shard, owner.database())).collect::<Vec<_>>(),
             vec![(owner, current)]);
         let (_, legacy) = &frames[2];
-        assert_eq!(legacy.operation, XactCutoverScan::KindAbsent);
+        assert_eq!(legacy.operation, XactCutoverScan::KindAbsent { coordinator: ShardId::HOME, v: V.0 });
         assert!(check_opened(legacy.stream, legacy.operation.clone(), &mut BTreeSet::new()).is_err());
     }
 
@@ -595,6 +597,13 @@ mod tests {
         let tail = adopted(ShardId(1), adopted(ShardId::HOME, home_commit(&[])));
         let refused = check_retained([Ok((FrameStream::Home, &tail))], BTreeSet::new()).unwrap_err();
         assert_eq!(refused.context.get("reason"), Some(&"xact-in-flight-at-cutover".into()));
+    }
+
+    #[test]
+    fn cutover_preserves_a_kindless_decisions_wrong_giver_error() {
+        let wrong_giver = adopted(ShardId(1), home_commit(&[]));
+        let refused = check_retained([Ok((FrameStream::Home, &wrong_giver))], BTreeSet::new()).unwrap_err();
+        assert_eq!(refused.code, rtdb_log::errors::LOG_CORRUPTED);
     }
 
     #[test]

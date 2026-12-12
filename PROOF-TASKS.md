@@ -5767,3 +5767,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: A take naming a quiescing or resting guard defers before allocating versions and becomes retryable when that guard resumes. The guard remains outside the hold set and is unblocked by a grant gate that applies only to holders and the coordinator.
 - maps-to: R87 X.28 Z2, X22, `xact-take-parks-during-rest`, `GrantRequiresReadiness`.
 - mutation-controls: skip guard intake, treat a guard as subject to a holder's global gate.
+
+### R87 X.11 legacy kind absence is a single-error classification
+
+- status: todo
+- files: `rust/crates/{format/src/log_record/wire/shard.rs,tx/src/log_entry.rs,shard/src/multi/xacts/cutover.rs}`, `verification/tla/XactCutoverClassification.tla`.
+- obligation: Preserve malformed-frame errors when the share kind is absent. Check the original decision slot in both physical and copied frames and authenticate the owner from the stream or giver.
+- maps-to: R87 X.11 R3-3, `cutover-scan-classifies-kind-absent`, `cutover-refuses-orphan-mark-debt`, `MalformedIsNotLegacy`.
+- mutation-controls: accept the wrong owner, accept the wrong version, classify a kindless Void as legacy.
