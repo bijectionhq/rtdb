@@ -5,6 +5,7 @@
     "cell.pool-agnostic-policy",
     "cell.pool-envelope",
     "cell.pool-roots",
+    "changes.pin-bound",
     "changes.through",
     "identity.cell-grant-roots",
     "identity.footprint-only-leaf",

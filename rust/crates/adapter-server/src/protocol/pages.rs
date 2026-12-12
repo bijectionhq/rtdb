@@ -347,6 +347,18 @@ fn bounded_groups(
     Ok((page, through, None))
 }
 
+pub(crate) fn feed_pin_refusal(database: DatabaseId, error: &rtdb_value::error::Anomaly) -> Reason {
+    if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutRetired)) {
+        let position = error.context.get("position").and_then(|position| position.as_u64()).unwrap_or(0);
+        return cursor_expired(proto::Cut { database_id: to_wire(database), position, time_micros: None }, None);
+    }
+    crate::protocol::anomaly_refusal(error).unwrap_or(Reason::Unavailable(proto::Empty {}))
+}
+
+pub(crate) fn feed_pin_replaced(database: DatabaseId, from: u64) -> Reason {
+    cursor_expired(proto::Cut { database_id: to_wire(database), position: from, time_micros: None }, None)
+}
+
 /// The refusal of a cursor below the floor, with the newest restore it missed, or the confirmation that it missed none.
 pub fn cursor_expired(floor: proto::Cut, last_restore: Option<rtdb_database::feeds::ExpiredRestore>) -> Reason {
     use proto::refusal::cursor_expired::Restores;

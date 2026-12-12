@@ -12,7 +12,9 @@ use rtdb_typed::model::{Defined, TableName};
 use rtdb_value::coord::{Cut, TimedCut, Version};
 use rtdb_value::timestamp::Timestamp;
 
-use crate::protocol::pages::{TypedChangeSource, TypedChangesRead, cursor_expired, project_typed_changes, sealed_exactly};
+use crate::data::{adapter::principal_pin_name, decode::SealedChangeRange};
+use crate::protocol::pages::{TypedChangeSource, TypedChangesRead, cursor_expired, feed_pin_refusal, feed_pin_replaced,
+    project_typed_changes, sealed_exactly};
 use crate::protocol::{RowChangeResponse, SealedChangeResponse, interests::{Admission, InterestIndex}};
 
 use super::*;
@@ -49,6 +51,16 @@ impl BoundHeads {
         }
     }
 
+    async fn archive_pin(
+        &self, request: SealedChangeRange, pool: &str, home: &CapturedHead,
+    ) -> Reply<Option<rtdb_index::witness::PlaceCensusHold>> {
+        let Some(id) = request.pin_id else { return Ok(None) };
+        let name = principal_pin_name(&self.principal, id);
+        let database = uuid::Uuid::from_bytes(request.database.0);
+        let time = self.heads.access.feed_pin_witness(pool, database).await.map_err(|error| refusal(&error))?;
+        home.named_feed_hold(&name, request.after, time).map(Some).map_err(|error| feed_pin_refusal(request.database, &error))
+    }
+
     pub(super) async fn sealed_changes_read(&self, decoded: DecodedSealedChanges) -> Reply<(SealedChangeResponse, InterestIndex)> {
         let request = decoded.range;
         let database = request.database;
@@ -64,6 +76,7 @@ impl BoundHeads {
             return Ok((SealedChangeResponse::Rows(page), interests));
         }
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error)?;
+        let pin = self.archive_pin(request, &pool, sealed.head()).await?;
         let terminal = sealed.terminal();
         if request.after > terminal {
             return Err(unsealable(database, request.after));
@@ -151,6 +164,11 @@ impl BoundHeads {
         if self.sealed_read_scope(id).await? != (pool, scope) {
             return Err(Reason::Unavailable(Empty {}));
         }
+        if let Some(expected) = pin
+            && self.archive_pin(request, &pool, sealed.head()).await?.as_ref() != Some(&expected)
+        {
+            return Err(feed_pin_replaced(database, expected.from.0));
+        }
         Ok((response, interests))
     }
 
@@ -164,6 +182,7 @@ impl BoundHeads {
         let id = uuid::Uuid::from_bytes(request.database.0);
         let archive = self.heads.access.open_owner_archive(reader, pool, id).await.map_err(sealed_error)?;
         let home = archive.home();
+        let pin = self.archive_pin(request, pool, home).await?;
         let floor = archive.floor();
         if request.after < floor.position {
             return Err(cursor_expired(proto::Cut {
@@ -228,6 +247,12 @@ impl BoundHeads {
         }
         if self.sealed_read_scope(id).await? != (pool.to_owned(), scope.clone()) {
             return Err(Reason::Unavailable(Empty {}));
+        }
+        if let Some(expected) = pin {
+            let current = self.heads.access.open_owner_archive(reader, pool, id).await.map_err(sealed_error)?;
+            if self.archive_pin(request, pool, current.home()).await?.as_ref() != Some(&expected) {
+                return Err(feed_pin_replaced(request.database, expected.from.0));
+            }
         }
         Ok(response)
     }

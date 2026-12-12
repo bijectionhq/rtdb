@@ -821,8 +821,12 @@ impl DataService {
             DataRoutes::Pool(routes) => Some((Arc::clone(&routes.heads), to_wire(open.database))),
             DataRoutes::Catalog => None,
         };
-        let port = FeedPort::new(call, self.0.chains.clone(), admitted.origin(), pool, floors);
+        let mut port = FeedPort::new(call, self.0.chains.clone(), admitted.origin(), pool, floors);
         let bound = port.database_id();
+        if let Some(id) = open.pin_id.filter(|_| bound == open.database) {
+            run(&admitted, port.bind_history_pin(id, open.starting.position), RefusalEffect::NotApplied).await?
+                .map_err(|reason| status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied), "Changes pin refused"))?;
+        }
         let reading = port.database().clone();
         let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));
         let memory = verbs::change_feed_memory(admitted.memory());

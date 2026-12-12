@@ -2642,6 +2642,8 @@ message ChangesOpen {
   optional uint64 cursor_pin_id = 9;
   // Inclusive final version, strictly greater than after. Presence requests evidence.
   optional uint64 through = 11;
+  // A named PinFeed hold of the opener, already admitted through the selected history.
+  optional uint64 pin_id = 12;
 }
 
 message ChangePageOptions {
@@ -2996,6 +2998,8 @@ message SealedChangesRequest {
   optional bytes expected_registry_digest = 11;
   // Reads one placed owner from retained sealed sources. The request has no writer epoch.
   OwnerScope owner_scope = 12;
+  // A named PinFeed hold of the caller, checked before and after each page read.
+  optional uint64 pin_id = 13;
 }
 
 message SealedChangesReply {

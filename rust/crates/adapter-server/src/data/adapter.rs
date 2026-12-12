@@ -1283,7 +1283,7 @@ fn submit_grant(principal: &Principal) -> Option<rtdb_typed::submit::SubmitGrant
 }
 
 
-fn principal_pin_name(principal: &Principal, pin_id: u64) -> String {
+pub(crate) fn principal_pin_name(principal: &Principal, pin_id: u64) -> String {
     match principal.user_id() {
         Some(user) => feed_pin_name(user.as_bytes(), pin_id),
         None => feed_pin_name(principal.receipt_namespace().as_bytes(), pin_id),

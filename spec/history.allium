@@ -275,6 +275,9 @@ entity FeedPin {
     -- At a seated owner every such path reads its own durable floor: its trim, the horizon of any job at its catalog, its restorable floor raise, and the root image its flush records, whose pins bound the retirement of its roots; its scoped compaction rewrites only the anchors of purged units, which erasure reaches as it reaches any history.
     -- A receiver keeps the set before its Adopted, so the floor follows the data across a move; a merge gives the places back to home, whose record is the floor.
     -- An unhold frees the floor at every owner before it answers.
+    -- R112 live and sealed change requests can name the reader's admitted pin and start at or above its pinned cursor.
+    -- The page checks the same enrollment before and after the read under a keeper-witnessed lower bound.
+    -- A released, replaced or expired enrollment refuses CursorExpired.
     database: DatabaseId
     after: LogPosition
     -- The pin is live and its database is not disposed.

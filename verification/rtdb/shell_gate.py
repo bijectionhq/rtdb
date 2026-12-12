@@ -26571,6 +26571,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("sub-reader-common-to", law, original, mutants)
 
+    def test_r112_sub_readers_require_the_same_live_pin(self):
+        for law, original, mutants in (
+            ("R112 resolve the named enrollment against keeper expiry and the pinned cursor",
+             "let live = pin.filter(|pin| pin.holds(Some(witnessed)));", ("let live = pin;",)),
+            ("R112 bind the opener and recheck the same pin around each live page",
+             "self.require_history_pin(request.after).await?;\n        page.map", ("page.map",)),
+            ("R112 check the same pin on a freshly opened Home before releasing an owner archive page",
+             "self.archive_pin(request, pool, current.home()).await?", ("self.archive_pin(request, pool, home).await?",)),
+        ):
+            self.check_rejected_replacements("sub-reader-pin-bound", law, original, mutants)
+
     def test_r112_authenticated_stream_markers(self):
         for law, original, mutants in (
             ("SF1 exposes the authenticated boundary kind", "kind: e_v.kind",

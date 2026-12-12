@@ -219,6 +219,7 @@ impl Runner for Adapter {
                 event_pages: None,
                 cursor_pin_id: None,
                 through: None,
+                pin_id: None,
             })),
         })
         .await?;

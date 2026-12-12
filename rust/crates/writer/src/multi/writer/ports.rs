@@ -71,6 +71,7 @@ pub(super) enum WriterControl {
         positions: Vec<u64>,
         reply: Reply<(EraseInflight, BTreeMap<u64, EraseInflight>, Option<rtdb_log::KeeperTime>)>,
     },
+    KeeperTime(Reply<rtdb_log::KeeperTime>),
     AdapterWriter(Reply<AdapterWriter>),
     AdapterTipSeal(Reply<Option<WriterSeal>>),
     ReopenAdapterFrame { receipt: Receipt, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
@@ -310,6 +311,10 @@ impl WriterControl {
                     Ok((current, bounds, witnesses))
                 }
                 .await;
+                finish(db, status, reply, result);
+            }
+            Self::KeeperTime(reply) => {
+                let result = db.keeper_time_source().ok_or_else(rtdb_log::no_writer);
                 finish(db, status, reply, result);
             }
             Self::AdapterWriter(reply) => {
@@ -843,6 +848,11 @@ impl WriterHandle {
         &self, positions: Vec<u64>,
     ) -> Result<(EraseInflight, BTreeMap<u64, EraseInflight>, Option<rtdb_log::KeeperTime>)> {
         self.call_control(|reply| WriterControl::EraseInflight { positions, reply }).await
+    }
+
+    /// Captures the log's verified clock; the keeper round runs on the caller's task.
+    pub async fn keeper_time(&self) -> Result<rtdb_log::KeeperTime> {
+        self.call_control(WriterControl::KeeperTime).await
     }
 
     pub async fn adapter_writer(&self) -> Result<AdapterWriter> {

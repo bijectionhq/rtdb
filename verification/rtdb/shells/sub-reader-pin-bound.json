@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/database/src/read_capture.rs"
+      ],
+      "require": {
+        "R112 resolve the named enrollment against keeper expiry and the pinned cursor": "let live = pin\\.filter\\(\\|pin\\| pin\\.holds\\(Some\\(witnessed\\)\\)\\);[\\s\\S]*?named_hold\\(name\\.to_owned\\(\\), live,[\\s\\S]*?if after < hold\\.from\\.0"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
+      ],
+      "require": {
+        "R112 bind the opener and recheck the same pin around each live page": "principal_pin_name\\(&self\\.opened\\.principal, id\\)[\\s\\S]*?if held != \\*expected[\\s\\S]*?self\\.require_history_pin\\(request\\.after\\)\\.await\\?;[\\s\\S]*?self\\.opened\\.poll_changes\\(request, head\\.as_ref\\(\\)\\)\\.await;[\\s\\S]*?self\\.require_history_pin\\(request\\.after\\)\\.await\\?;\\s*page\\.map"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+      ],
+      "require": {
+        "R112 check the same pin on a freshly opened Home before releasing an owner archive page": "let pin = self\\.archive_pin\\(request, pool, home\\)\\.await\\?;[\\s\\S]*?let current = self\\.heads\\.access\\.open_owner_archive\\(reader, pool, id\\)\\.await\\.map_err\\(sealed_error\\)\\?;\\s*if self\\.archive_pin\\(request, pool, current\\.home\\(\\)\\)\\.await\\?\\.as_ref\\(\\) != Some\\(&expected\\)"
+      }
+    }
+  ]
+}

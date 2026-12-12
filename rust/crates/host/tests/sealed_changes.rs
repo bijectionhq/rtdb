@@ -224,6 +224,7 @@ fn sealed_request(db: Db, after: u64, through: Option<u64>, limit_groups: u32) -
         writer_epoch: None,
         expected_registry_digest: None,
         owner_scope: None,
+        pin_id: None,
     }
 }
 
@@ -282,6 +283,11 @@ async fn parked_owner_archive_certifies_the_giver_before_returning_its_merge_bou
     let remote_at = submit(2, vec![put(id, b"remote", b"unit-remote")]).await.unwrap().0.basis.position();
     clock.store(130, Ordering::SeqCst);
     submit(3, vec![put(b"home-row", b"local", b"unit-local")]).await.unwrap();
+    let pin_id = 17;
+    let pin_name = rtdb_history::history_pin::feed_pin_name(b"reader", pin_id);
+    cell.logs().set_time(135);
+    writer.pin_feed(&pin_name, split.place.0, Timestamp(1_000)).await.unwrap();
+
     let parked = writer.park_cold().await.unwrap();
     let parked = writer.seal_parked(parked).await.unwrap();
     assert!(matches!(parked.value, Head::Cold(_)));
@@ -297,9 +303,18 @@ async fn parked_owner_archive_certifies_the_giver_before_returning_its_merge_bou
             table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
             cells: Some(proto::CellWindow { start: low, end: Some(high) }),
             owner_hint: Some(1),
+            tenancy: None,
         });
         request
     };
+
+    let mut pinned = request(split.place.0);
+    pinned.pin_id = Some(pin_id);
+    pinned.through = Some(remote_at);
+    let at_old_to = sealed_changes(&authorized, pinned.clone()).await.unwrap();
+    assert_eq!(at_old_to.through.unwrap().position, remote_at);
+    let complete = at_old_to.owner_complete_through.unwrap();
+    assert_eq!((complete.owner, complete.certificate.unwrap().version), (1, remote_at));
 
     let last = sealed_changes(&authorized, request(split.place.0)).await.unwrap();
     assert_eq!(events(&last), [(remote_at, id.to_vec(), "put")]);
@@ -321,6 +336,9 @@ async fn parked_owner_archive_certifies_the_giver_before_returning_its_merge_bou
     let current = cell.logs().observer(db.0).head().await.unwrap();
     assert_eq!(current.version, parked.version);
     assert!(matches!(current.value, Head::Cold(_)));
+
+    cell.logs().set_time(1_000);
+    assert!(matches!(sealed_changes(&authorized, pinned).await, Err(Reason::CursorExpired(_))));
 }
 
 #[tokio::test]

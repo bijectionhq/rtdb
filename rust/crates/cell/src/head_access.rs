@@ -456,6 +456,12 @@ impl HeadAccess {
         })
     }
 
+    /// Checks pin expiry against a fresh keeper witness for a passive archive read.
+    pub async fn feed_pin_witness(&self, pool: &str, database: Uuid) -> Result<rtdb_value::timestamp::Timestamp> {
+        let log = self.logs.of(&Pool::new(pool))?.database(database);
+        Ok(KeeperTime::new(&log).witness(rtdb_log::time::fresh_nonce()).await?.lower())
+    }
+
     /// Opens a placed owner archive without waking Home or taking either writer seat.
     pub async fn open_owner_archive(
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid,

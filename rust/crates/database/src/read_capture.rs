@@ -21,6 +21,37 @@ impl CapturedHead {
     pub fn state(&self) -> &HeadState { &self.0 }
 }
 
+fn resolve_feed_hold(
+    name: &str, pin: Option<rtdb_history::history_pin::HistoryPinState>, after: u64,
+    witnessed: rtdb_value::timestamp::Timestamp, floor: u64,
+) -> Result<rtdb_index::witness::PlaceCensusHold> {
+    let expired = |floor: u64| Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The feed needs its live named history hold")
+        .with_context("position", floor.into());
+    let live = pin.filter(|pin| pin.holds(Some(witnessed)));
+    let hold = rtdb_typed::place_census::named_hold(name.to_owned(), live, rtdb_value::coord::Version(floor))
+        .map_err(|_| expired(floor))?;
+    if after < hold.from.0 {
+        return Err(expired(hold.from.0));
+    }
+    Ok(hold)
+}
+
+#[cfg(test)]
+#[test]
+fn a_feed_hold_requires_its_cut_and_the_same_live_enrollment() {
+    use rtdb_history::history_pin::HistoryPinState;
+    use rtdb_value::timestamp::Timestamp;
+
+    let pin = HistoryPinState { time: Timestamp(10), expires: Timestamp(20), at: Some(5), after: Some(3), cursor_started: None };
+    let resolve = |pin, cursor, seen| resolve_feed_hold("reader", pin, cursor, Timestamp(seen), 2);
+    let hold = resolve(Some(pin), 3, 19).unwrap();
+    assert_eq!(resolve(Some(HistoryPinState { expires: Timestamp(25), ..pin }), 4, 20).unwrap(), hold);
+    assert_ne!(resolve(Some(HistoryPinState { at: Some(7), ..pin }), 4, 19).unwrap(), hold);
+    for failure in [resolve(None, 3, 19), resolve(Some(pin), 2, 19), resolve(Some(pin), 3, 20)] {
+        assert_eq!(failure.unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
+    }
+}
+
 impl From<HeadState> for CapturedHead {
     fn from(head: HeadState) -> Self {
         Self(head)
@@ -61,6 +92,15 @@ impl CapturedHead {
     /// How many pins (this database's backups) still hold history from before `time`, by the folded witness.
     pub fn pins_before(&self, time: rtdb_value::timestamp::Timestamp) -> u64 {
         self.0.meta.pins().filter(|(_, pin)| pin.time < time).count() as u64
+    }
+
+    /// Resolves the same named history hold as a place census, using this page's keeper time.
+    pub fn named_feed_hold(
+        &self, name: &str, after: u64, witnessed: rtdb_value::timestamp::Timestamp,
+    ) -> Result<rtdb_index::witness::PlaceCensusHold> {
+        let floor = self.raised_floor().map_or(0, |floor| floor.position);
+        let pin = self.0.meta.pin(name).filter(|pin| pin.time >= self.history_floor());
+        resolve_feed_hold(name, pin, after, witnessed, floor)
     }
 
     pub fn census_register(&self) -> &rtdb_format::census::CensusRegister {

@@ -410,6 +410,7 @@ pub struct DecodedChangesOpen {
     pub(crate) seal: Option<proto::SealKind>,
     pub(crate) cursor_pin_id: Option<u64>,
     pub(crate) through: Option<u64>,
+    pub(crate) pin_id: Option<u64>,
 }
 
 impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
@@ -422,6 +423,7 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
             require(open.after != 0 && after.event_key.len() == 32, "invalid event cursor")?;
         }
         require(open.through.is_none_or(|through| open.after < through), "a bounded change feed ends after its opening cursor")?;
+        require(open.pin_id.is_none() || open.cursor_pin_id.is_none(), "a change feed binds at most one pin")?;
         let evidence = open.require_seal_evidence || open.through.is_some();
         let seal = open.seal_evidence();
         require(seal == proto::SealKind::Covering || evidence,
@@ -437,6 +439,7 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
             seal: evidence.then_some(seal),
             cursor_pin_id: open.cursor_pin_id,
             through: open.through,
+            pin_id: open.pin_id,
         })
     }
 }
@@ -562,6 +565,7 @@ pub(crate) struct SealedChangeRange {
     pub(crate) indexed: bool,
     pub(crate) owner_scoped: bool,
     pub(crate) owner_tenancy: Option<rtdb_history::certificate::OwnerTenancy>,
+    pub(crate) pin_id: Option<u64>,
 }
 
 pub(crate) struct DecodedOwnerScope {
@@ -614,7 +618,7 @@ impl TryFrom<proto::SealedChangesRequest> for DecodedSealedChanges {
         });
         let range = SealedChangeRange { database, after: request.after, through: request.through,
             limit_groups: request.limit_groups, indexed: interests.is_indexed(), owner_scoped: owner_scope.is_some(),
-            owner_tenancy: owner_scope.as_ref().and_then(|owner| owner.tenancy) };
+            owner_tenancy: owner_scope.as_ref().and_then(|owner| owner.tenancy), pin_id: request.pin_id };
         Ok(Self { range, interests, owner_scope, expected_registry_digest })
     }
 }
@@ -881,6 +885,7 @@ mod tests {
             }),
             cursor_pin_id: Some(0),
             through: None,
+            pin_id: None,
             require_seal_evidence: true,
             seal_evidence: proto::SealKind::Exact.into(),
         };
@@ -900,6 +905,18 @@ mod tests {
         assert!(DecodedChangesOpen::try_from(&open).is_err());
         open.event_pages = None;
         open.require_seal_evidence = false;
+        assert!(DecodedChangesOpen::try_from(&open).is_err());
+    }
+
+    #[test]
+    fn changes_open_binds_a_named_pin_without_enrolling_a_cursor_pin() {
+        let mut open = proto::ChangesOpen {
+            database_id: Bytes::from_static(&[6; 16]), after: 12, through: Some(19), pin_id: Some(27),
+            ..Default::default()
+        };
+        let admitted = DecodedChangesOpen::try_from(&open).unwrap();
+        assert_eq!(admitted.pin_id, Some(27));
+        open.cursor_pin_id = Some(27);
         assert!(DecodedChangesOpen::try_from(&open).is_err());
     }
 

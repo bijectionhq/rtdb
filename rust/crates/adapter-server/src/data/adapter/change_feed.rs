@@ -15,6 +15,7 @@ use rtdb_typed::{
 pub(crate) struct FeedPort {
     opened: ReadCall,
     family_basis: tokio::sync::OnceCell<Option<FeedFamilyBasis>>,
+    history_pin: Option<rtdb_index::witness::PlaceCensusHold>,
     /// The listener's chain admission; absent, it admits no capability chain.
     chains: Option<ChainAdmission>,
     /// The stream's origin, whose proved client key each interest's chain is admitted against.
@@ -31,13 +32,33 @@ impl FeedPort {
         opened: ReadCall, chains: Option<ChainAdmission>, origin: RequestOrigin, pool: Option<String>,
         floors: Option<(Arc<crate::cell::heads::route::NodeHeads>, bytes::Bytes)>,
     ) -> Self {
-        Self { opened, family_basis: tokio::sync::OnceCell::new(), chains, origin, pool, floors }
+        Self { opened, family_basis: tokio::sync::OnceCell::new(), history_pin: None, chains, origin, pool, floors }
     }
 
     /// The database the feed is bound to.
     pub(crate) fn database(&self) -> &Reading { self.opened.database() }
 
     pub(crate) fn database_id(&self) -> DatabaseId { self.opened.database_id() }
+
+    pub(crate) async fn bind_history_pin(&mut self, id: u64, after: u64) -> Outcome<()> {
+        self.opened.bound_scope().await?;
+        let name = principal_pin_name(&self.opened.principal, id);
+        let hold = self.opened.attachment().live_feed_hold(&name, after).await
+            .map_err(|error| crate::protocol::pages::feed_pin_refusal(self.database_id(), &error))?;
+        self.history_pin = Some(hold);
+        Ok(())
+    }
+
+    async fn require_history_pin(&self, after: u64) -> Outcome<()> {
+        if let Some(expected) = &self.history_pin {
+            let held = self.opened.attachment().live_feed_hold(&expected.name, after).await
+                .map_err(|error| crate::protocol::pages::feed_pin_refusal(self.database_id(), &error))?;
+            if held != *expected {
+                return Err(crate::protocol::pages::feed_pin_replaced(self.database_id(), held.from.0));
+            }
+        }
+        Ok(())
+    }
 
     async fn require_feed_family(&self) -> Outcome<()> {
         let attachment = self.opened.attachment();
@@ -99,6 +120,7 @@ impl FeedPort {
         let lapsed = self.keyed_lapsed(request.interests).await;
         if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }
         self.require_feed_family().await?;
+        self.require_history_pin(request.after).await?;
         let attachment = self.opened.attachment();
         let head = if request.interests.witnesses().next().is_some() {
             Some(attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?)
@@ -115,6 +137,7 @@ impl FeedPort {
         if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }
         if !invalid.is_empty() { return Ok(FeedPage::Lapsed(invalid)); }
         self.require_feed_family().await?;
+        self.require_history_pin(request.after).await?;
         page.map(|page| FeedPage::Read(page, advances))
     }
 
