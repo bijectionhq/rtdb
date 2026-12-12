@@ -302,6 +302,7 @@ impl DatabaseOpener {
     }
 
     async fn open(&self, db_id: Uuid) -> Result<WriterCore> {
+        rtdb_fold_persisted::ledger::retirement::check_erase_retirement(self.reclaim.retires_erase_ledger())?;
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
         let options = MultiOptions {
             database: db_id,
@@ -515,4 +516,48 @@ fn attach_root_objects(roots: &rtdb_fold_persisted::placed_roots::ParentRoots, s
             _ => None,
         }
     }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::multi::test_support::{Cell as TestCell, DATABASE};
+    use rtdb_fold_persisted::catalog::{Successors, roots::FollowedSuccessors};
+
+    struct Retiring;
+
+    impl SuccessorSource for Retiring {
+        fn followed_successors(&self, _: Arc<UnitStore>, _: UnitStore, _: Uuid) -> Arc<dyn FollowedSuccessors> {
+            unreachable!()
+        }
+
+        fn successors_through(&self, _: Arc<UnitStore>, _: UnitStore, _: &[Uuid]) -> Arc<dyn Successors> {
+            unreachable!()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl DomainReclaim for Retiring {
+        fn retires_erase_ledger(&self) -> bool { true }
+
+        async fn collect(
+            &self, _: &DatabaseOpener, _: &rtdb_log::DatabaseLog,
+            _: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
+        ) -> Result<()> {
+            unreachable!()
+        }
+
+        async fn run_erasures(&self, _: &DatabaseOpener, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> {
+            unreachable!()
+        }
+    }
+
+    #[tokio::test]
+    async fn database_open_refuses_enabled_erase_retirement() {
+        let mut opener = TestCell::new().storage;
+        opener.reclaim = Arc::new(Retiring);
+        for result in [opener.reader_database(DATABASE).await, opener.writer_database(DATABASE).await] {
+            assert_eq!(result.err().unwrap().code, rtdb_fold_persisted::errors::FORMAT_UNSUPPORTED);
+        }
+    }
 }

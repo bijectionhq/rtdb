@@ -237,6 +237,7 @@ fn open_domain(
     effects: &rtdb_effects::Effects,
 ) -> Result<OpenedDomain> {
     let settings = &configuration.domain_storage;
+    rtdb_fold_persisted::ledger::retirement::check_erase_retirement(settings.erase_retirement.is_some())?;
     let plaintext_tier = match &settings.plaintext_cache {
         None => PlaintextTier::Off,
         Some(cache) => PlaintextTier::enabled(

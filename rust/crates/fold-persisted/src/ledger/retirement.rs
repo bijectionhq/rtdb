@@ -56,6 +56,23 @@ impl Windows {
     }
 }
 
+fn erase_retirement_safe() -> bool {
+    let landing_adoption_checks_unit_liveness = false;
+    let erase_by_name_scans_descendant_bindings = false;
+    landing_adoption_checks_unit_liveness && erase_by_name_scans_descendant_bindings
+}
+
+/// Checks whether a domain may enable erase-record retirement.
+pub fn check_erase_retirement(enabled: bool) -> Result<()> {
+    if enabled && !erase_retirement_safe() {
+        return Err(Anomaly::from_code(
+            crate::errors::FORMAT_UNSUPPORTED,
+            "domainStorage.eraseRetirement requires landing adoption to prove unit liveness instead of using plain Propose, and root erase-by-name to scan bindings issued in descendant databases",
+        ));
+    }
+    Ok(())
+}
+
 pub fn erase_retired() -> Anomaly {
     Anomaly::from_code(crate::errors::ERASE_RETIRED, "The operation needs retired erase evidence; re-plan at a current basis")
 }

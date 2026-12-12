@@ -102,7 +102,9 @@ impl DomainSettings {
         let erase_rewrite_throughput = u64::try_from(integer(&mut fields, "eraseRewriteThroughput", i64::try_from(ERASE_REWRITE_THROUGHPUT).unwrap_or(i64::MAX))?)
             .map_err(|_| invalid("domainStorage.eraseRewriteThroughput must not be negative"))?;
         let plaintext_cache = fields.take_nullable("plaintextCache").map(PlaintextCacheSettings::decode).transpose()?;
-        let erase_retirement = fields.take_nullable("eraseRetirement").map(EraseRetirementSettings::decode).transpose()?;
+        let erase_retirement = fields.take_nullable("eraseRetirement");
+        rtdb_fold_persisted::ledger::retirement::check_erase_retirement(erase_retirement.is_some())?;
+        let erase_retirement = erase_retirement.map(EraseRetirementSettings::decode).transpose()?;
         fields.finish()?;
         if collection_interval.is_zero() {
             return Err(invalid("domainStorage.collectionInterval must be positive"));
@@ -152,15 +154,31 @@ mod tests {
 
     #[test]
     fn retirement_requires_each_domain_bound() {
-        let decode = |yaml| DomainSettings::decode(super::super::yaml::parse_yaml(yaml).unwrap());
-        assert_eq!(decode("{}").unwrap().erase_retirement, None);
-        let settings = decode("eraseRetirement: {witnessWindow: P2D, decisionLease: PT1H, skew: PT3S}").unwrap();
-        let retirement = settings.erase_retirement.unwrap();
+        let decode = |yaml| EraseRetirementSettings::decode(super::super::yaml::parse_yaml(yaml).unwrap());
+        let retirement = decode("{witnessWindow: P2D, decisionLease: PT1H, skew: PT3S}").unwrap();
         assert_eq!(retirement.witness_window, Duration::from_secs(2 * 24 * 60 * 60));
         assert_eq!(retirement.decision_lease, Duration::from_secs(3600));
         assert_eq!(retirement.skew, Duration::from_secs(3));
-        assert!(decode("eraseRetirement: {witnessWindow: P2D, decisionLease: PT1H}").is_err());
-        assert!(decode("eraseRetirement: {witnessWindow: P2D, skew: PT3S}").is_err());
-        assert!(decode("eraseRetirement: {decisionLease: PT1H, skew: PT3S}").is_err());
+        assert!(decode("{witnessWindow: P2D, decisionLease: PT1H}").is_err());
+        assert!(decode("{witnessWindow: P2D, skew: PT3S}").is_err());
+        assert!(decode("{decisionLease: PT1H, skew: PT3S}").is_err());
+    }
+
+    #[test]
+    fn startup_refuses_enabled_erase_retirement() {
+        let engine = |yaml| {
+            let value = super::super::yaml::parse_yaml(yaml).unwrap();
+            super::super::NodeConfiguration::from_engine(value, std::time::UNIX_EPOCH)
+        };
+        assert_eq!(engine("{}").unwrap().domain_storage.erase_retirement, None);
+        assert_eq!(engine("domainStorage: {eraseRetirement: null}").unwrap().domain_storage.erase_retirement, None);
+        let refused = engine(
+            "domainStorage: {eraseRetirement: {witnessWindow: P2D, decisionLease: PT1H, skew: PT3S}}",
+        ).unwrap_err();
+        assert_eq!(refused.code, rtdb_fold_persisted::errors::FORMAT_UNSUPPORTED);
+        let message = refused.message.unwrap();
+        assert!(message.contains("landing adoption"));
+        assert!(message.contains("root erase-by-name"));
+        assert!(message.contains("descendant databases"));
     }
 }

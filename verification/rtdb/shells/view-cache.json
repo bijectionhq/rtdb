@@ -65,7 +65,7 @@
         "rust/crates/writer/src/opener.rs"
       ],
       "require": {
-        "the domain opens a residence under its discovered fork family": "(?s)async fn open\\(&self, db_id: Uuid\\) -> Result<WriterCore> \\{\\s*let founder = lineage_secrets::lineage_of\\(self\\.store\\.as_ref\\(\\), db_id\\)\\.await\\?;(?:(?!\\n    \\}).)*?units: self\\.units\\.clone\\(\\)\\.confined_to\\(rtdb_keys::names::LineageId\\(founder\\.into_bytes\\(\\)\\)\\),(?:(?!\\n    \\}).)*?let db_log = SegmentLog::new\\(db_id\\)\\.with_record_protection\\(Arc::new\\(options\\.record_keys\\.protection\\(db_id, founder\\)\\)\\);\\s*WriterCore::open\\(options, db_log\\)"
+        "the domain opens a residence under its discovered fork family": "(?s)async fn open\\(&self, db_id: Uuid\\) -> Result<WriterCore> \\{\\s*rtdb_fold_persisted::ledger::retirement::check_erase_retirement\\(self\\.reclaim\\.retires_erase_ledger\\(\\)\\)\\?;\\s*let founder = lineage_secrets::lineage_of\\(self\\.store\\.as_ref\\(\\), db_id\\)\\.await\\?;(?:(?!\\n    \\}).)*?units: self\\.units\\.clone\\(\\)\\.confined_to\\(rtdb_keys::names::LineageId\\(founder\\.into_bytes\\(\\)\\)\\),(?:(?!\\n    \\}).)*?let db_log = SegmentLog::new\\(db_id\\)\\.with_record_protection\\(Arc::new\\(options\\.record_keys\\.protection\\(db_id, founder\\)\\)\\);\\s*WriterCore::open\\(options, db_log\\)"
       }
     },
     {

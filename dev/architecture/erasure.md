@@ -33,7 +33,9 @@ Collection judges the witness window, decision lease plus skew and recorded in-f
 It preserves the joined protection-generation floors when retiring exact-generation evidence.
 
 The `domainStorage.eraseRetirement` policy supplies `witnessWindow`, `decisionLease` and `skew` as ISO 8601 durations.
-Enable it only for a domain whose producers mint an unrepeatable incarnation and require a live-incarnation witness before using an existing unit.
+Startup and database open currently refuse an enabled policy with `rtdb/format-unsupported`.
+Retirement requires landing adoption that proves unit liveness and a root erase-by-name scan that includes bindings issued in descendant databases.
+An enabled domain also requires producers to mint an unrepeatable incarnation and require a live-incarnation witness before using an existing unit.
 The deployment bounds must cover every witness and lease that could still reference a candidate erase, including those admitted under earlier settings.
 
 Once an erase retires, EraseStatus returns the family purge receipt with the minimum signed lineage floor and a digest committing to the retired ledger entries and closed-unit digests.

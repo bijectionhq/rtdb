@@ -21,6 +21,7 @@
   "domainStorage": {
     "collectionInterval": true, "jobInterval": true,
     "legalErasureBound": true, "eraseRewriteBound": true, "eraseWindow": true, "eraseInflight": true, "eraseRewriteThroughput": true,
+    "eraseRetirement": {"witnessWindow": true, "decisionLease": true, "skew": true},
     "plaintextCache": {"memoryBytes": true, "spillPath": true, "spillBytes": true, "swapEncrypted": true}
   },
   "flightSql": {

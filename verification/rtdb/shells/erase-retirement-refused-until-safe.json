@@ -1,0 +1,29 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/fold-persisted/src/ledger/retirement.rs"],
+      "require": {
+        "erase-retirement-refused-until-safe": "pub fn check_erase_retirement\\(enabled: bool\\) -> Result<\\(\\)> \\{\\s*if enabled && !erase_retirement_safe\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(\\s*crate::errors::FORMAT_UNSUPPORTED,",
+        "retirement safety requires both fixes": "fn erase_retirement_safe\\(\\) -> bool \\{\\s*let landing_adoption_checks_unit_liveness = (?:true|false);\\s*let erase_by_name_scans_descendant_bindings = (?:true|false);\\s*landing_adoption_checks_unit_liveness && erase_by_name_scans_descendant_bindings\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/host/src/config/domain.rs"],
+      "require": {
+        "startup checks configured retirement before decoding the enabled policy": "let erase_retirement = fields\\.take_nullable\\(\"eraseRetirement\"\\);\\s*rtdb_fold_persisted::ledger::retirement::check_erase_retirement\\(erase_retirement\\.is_some\\(\\)\\)\\?;\\s*let erase_retirement = erase_retirement\\.map\\(EraseRetirementSettings::decode\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/host/src/process.rs"],
+      "require": {
+        "domain assembly checks programmatically configured retirement": "let settings = &configuration\\.domain_storage;\\s*rtdb_fold_persisted::ledger::retirement::check_erase_retirement\\(settings\\.erase_retirement\\.is_some\\(\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/opener.rs"],
+      "require": {
+        "database open checks retirement before reading its lineage": "async fn open\\(&self, db_id: Uuid\\) -> Result<WriterCore> \\{\\s*rtdb_fold_persisted::ledger::retirement::check_erase_retirement\\(self\\.reclaim\\.retires_erase_ledger\\(\\)\\)\\?;\\s*let founder = lineage_secrets::lineage_of"
+      }
+    }
+  ]
+}

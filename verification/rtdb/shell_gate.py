@@ -27731,6 +27731,27 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_erase_retirement_refused_until_safe(self):
+        shell = "erase-retirement-refused-until-safe"
+        for law, original, mutant in (
+            ("erase-retirement-refused-until-safe",
+             "if enabled && !erase_retirement_safe() {",
+             "if false { /* accept enabled retirement */"),
+            ("retirement safety requires both fixes",
+             "landing_adoption_checks_unit_liveness && erase_by_name_scans_descendant_bindings",
+             "landing_adoption_checks_unit_liveness || erase_by_name_scans_descendant_bindings"),
+            ("startup checks configured retirement before decoding the enabled policy",
+             "check_erase_retirement(erase_retirement.is_some())?;",
+             "check_erase_retirement(false)?;"),
+            ("domain assembly checks programmatically configured retirement",
+             "check_erase_retirement(settings.erase_retirement.is_some())?;",
+             "check_erase_retirement(false)?;"),
+            ("database open checks retirement before reading its lineage",
+             "check_erase_retirement(self.reclaim.retires_erase_ledger())?;",
+             "check_erase_retirement(false)?;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_r87_scope_rearm_on_settlement_input(self):
         shell = "scope-rearm-on-settlement-input"
         for law, original, mutants in (
