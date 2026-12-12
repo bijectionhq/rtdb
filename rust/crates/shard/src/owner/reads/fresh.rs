@@ -124,7 +124,7 @@ impl ShardProgress {
     pub async fn pin(self: &Arc<Self>, at: Version) -> Result<ReadPin> {
         let floor = self.trim_floor.lock().await;
         require_retained(at, *floor)?;
-        let time = self.published.borrow().as_ref().map(|head| head.meta.head())
+        let time = self.published.borrow().as_ref().map(|applied| applied.head.meta.head())
             .filter(|cut| cut.basis.position() <= at.0).map_or(Timestamp::MIN, |cut| cut.system_time);
         Ok(self.pins.pin(at, time))
     }
@@ -339,18 +339,6 @@ impl ShardReader {
     /// Refuses [`rtdb_writer::errors::CUT_RETIRED`] a read of this shard's published state at `at` below the floor it folded
     /// ([`ShardReader::raised_floor`]): the check of a read that goes to one shard's reader and holds no [`ShardReads`].
     pub fn require_not_retired(&self, at: Version) -> Result<()> { retired_below(self.raised_floor(), at) }
-
-    /// Home and the owners of the named places and row cells at one cut (recovery boundary RF1).
-    pub fn owners_of_footprint(&self, places: &BTreeSet<Place>, cells: &BTreeSet<u64>, at: Version) -> Result<BTreeSet<ShardId>> {
-        let mut owners = BTreeSet::from([ShardId::HOME]);
-        for &place in places {
-            owners.extend(self.placement.owner_shards_at(place, at.0)?);
-        }
-        for &cell in cells {
-            owners.insert(self.owner_at(rtdb_value::cell::Cell::At(cell), at)?.shard);
-        }
-        Ok(owners)
-    }
 
     /// Asks home for a durable Mark at or above `through` (SHARD-v2 §3, on demand): what a feed or follower that sees
     /// only logs waits for before it proves this shard complete through `through`. Returns the `w` of the newest durable
@@ -864,6 +852,18 @@ impl ShardReads {
         std::iter::once(ShardId::HOME)
             .chain(self.placement.shards().filter(|shard| !self.placement.ranges_of(*shard).is_empty()))
             .collect()
+    }
+
+    /// Home and the owners of the named places and row cells at one cut (recovery boundary RF1).
+    pub fn owners_of_footprint(&self, places: &BTreeSet<Place>, cells: &BTreeSet<u64>, at: Version) -> Result<BTreeSet<ShardId>> {
+        let mut owners = BTreeSet::from([ShardId::HOME]);
+        for &place in places {
+            owners.extend(self.placement.owner_shards_at(place, at.0)?);
+        }
+        for &cell in cells {
+            owners.insert(self.owner_at(rtdb_value::cell::Cell::At(cell), at)?.shard);
+        }
+        Ok(owners)
     }
 
     /// The shard that owns `cell` at the cut `cut`, and its epoch then (SHARD-v2 ix-interface 1, R57 §2): home at every

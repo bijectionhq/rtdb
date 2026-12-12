@@ -727,7 +727,7 @@ mod tests {
             header: FrameHeader::Continuing(ContinuingHeader {
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates { stream, ..FrameCoordinates::aligned_at(at, version).unwrap() },
-                digest: [0; 32], placed: true, commitment,
+                digest: [0; 32], placed: true, commitment, tenancy: None,
             }),
             record_leaf: [0; 32],
         };

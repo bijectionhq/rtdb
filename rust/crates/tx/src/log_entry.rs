@@ -1334,6 +1334,7 @@ mod tests {
         let bytes = encode_continuing(&record, &HistoryEntry::default()).unwrap();
         let decode = |stream, placed, time| {
             let header = FrameHeader::Continuing(ContinuingHeader {
+                tenancy: None,
                 time, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() },
                 digest: [0; 32], placed, commitment: None,
             });
@@ -1357,6 +1358,7 @@ mod tests {
         let bytes = encode_continuing(&record, &HistoryEntry::default()).unwrap();
         let decode = |stream, placed, time| {
             let header = FrameHeader::Continuing(ContinuingHeader {
+                tenancy: None,
                 time, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() },
                 digest: [0; 32], placed, commitment: None,
             });
@@ -1381,6 +1383,7 @@ mod tests {
         use rtdb_history::frame_header::{ContinuingHeader, HeaderCommitment};
 
         let header = |stream, commitment| FrameHeader::Continuing(ContinuingHeader {
+            tenancy: None,
             time: ContinuingTime::Untimed, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() },
             digest: [0; 32], placed: true, commitment,
         });
@@ -1418,6 +1421,7 @@ mod tests {
         );
         let bytes = HistoryEntry::new(vec![section]).unwrap().encode().unwrap();
         let header = |stream| FrameHeader::Continuing(ContinuingHeader {
+            tenancy: None,
             time: ContinuingTime::Untimed, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() },
             digest: [0; 32], placed: true, commitment: None,
         });
@@ -1556,6 +1560,7 @@ mod tests {
 
         let payload = |mark| encode_continuing(&Record::Shard(mark), &HistoryEntry::default()).unwrap();
         let header = |time| FrameHeader::Continuing(ContinuingHeader {
+            tenancy: None,
             time, coordinates: FrameCoordinates { stream: FrameStream::Control, ..FrameCoordinates::default() },
             digest: [0; 32], placed: true, commitment: shard_control(&timed).map(HeaderCommitment::Control),
         });
