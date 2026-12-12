@@ -111,7 +111,29 @@ fn eval_equals(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
     period_pair(args, |(l1, u1), (l2, u2)| l1 == l2 && u1 == u2)
 }
 fn eval_overlaps(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
-    period_pair(args, |(l1, u1), (l2, u2)| l1 < u2 && l2 < u1)
+    let (mut lower, mut upper) = (i64::MIN, i64::MAX);
+    for value in args {
+        if is_null(value) {
+            return Ok(Value::Null);
+        }
+        let Value::TimestampTzRange { lower: from, upper: to } = value else {
+            return Err(period_err("OVERLAPS requires period operands"));
+        };
+        lower = lower.max(*from);
+        upper = upper.min(*to);
+    }
+    Ok(Value::Bool(lower < upper))
+}
+
+pub(super) fn eval_intersection(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    let [left, right] = args else { return Err(period_err("Period intersection expects two arguments")); };
+    if is_null(left) || is_null(right) {
+        return Ok(Value::Null);
+    }
+    let (Value::TimestampTzRange { lower: l1, upper: u1 }, Value::TimestampTzRange { lower: l2, upper: u2 }) =
+        (left, right) else { return Err(period_err("Period intersection requires period operands")); };
+    let (lower, upper) = ((*l1).max(*l2), (*u1).min(*u2));
+    Ok(if lower < upper { Value::TimestampTzRange { lower, upper } } else { Value::Null })
 }
 fn eval_strictly_contains(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
     period_pair(args, |(l1, u1), (l2, u2)| l1 < l2 && u1 > u2)
@@ -156,7 +178,7 @@ fn eval_immediately_leads(args: &[Value], _: &EvalContext<'_>) -> Result<Value> 
     period_pair(args, |(l1, u1), (l2, u2)| l1 == l2 && u1 < u2)
 }
 
-fn period_ty() -> LogicalType {
+pub(super) fn period_ty() -> LogicalType {
     LogicalType::List {
         kind: ListKind::TimestampTzRange,
         element: Box::new(LogicalType::Scalar(ScalarType::Timestamp {
@@ -265,7 +287,16 @@ pub fn defs() -> Vec<FunctionDef> {
             ]),
         },
         period_pred_def(ScalarId::PeriodEquals, "equals", &["equals?"], eval_equals),
-        period_pred_def(ScalarId::PeriodOverlaps, "overlaps", &["overlaps?"], eval_overlaps),
+        FunctionDef {
+            id: ScalarId::PeriodOverlaps,
+            names: Nameable::with_aliases("overlaps", &["overlaps?"]),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::Variadic { min: 2, pattern: TypePattern::Period },
+                result: bool_nullable(),
+                kernel: Kernel::Elementwise(eval_overlaps),
+                volatility: Volatility::Immutable,
+            }]),
+        },
         period_pred_def(ScalarId::PeriodStrictlyContains, "strictly_contains", &["strictly_contains?"], eval_strictly_contains),
         period_pred_def(ScalarId::PeriodStrictlyOverlaps, "strictly_overlaps", &["strictly_overlaps?"], eval_strictly_overlaps),
         period_pred_def(ScalarId::PeriodPrecedes, "precedes", &["precedes?"], eval_precedes),

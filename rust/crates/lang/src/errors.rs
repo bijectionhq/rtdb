@@ -125,7 +125,7 @@ pub const INVALID_INTERVAL_UNITS: Code = Code::new(
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const INVALID_PERIOD: Code = Code::new(
-    "rtdb.lang/invalid-period",
+    "rtdb.sql/invalid-period",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const NEGATIVE_SUBSTRING_LENGTH: Code = Code::new(

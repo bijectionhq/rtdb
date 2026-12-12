@@ -345,7 +345,17 @@ pub fn defs() -> Vec<FunctionDef> {
             });
             def
         },
-        binary_arith_def(ScalarId::Mul, eval_mul),
+        {
+            let mut def = binary_arith_def(ScalarId::Mul, eval_mul);
+            let Body::Compute(overloads) = &mut def.body else { unreachable!() };
+            overloads.push(ComputeOverload {
+                params: Params::fixed([TypePattern::Period, TypePattern::Period]),
+                result: ResultRule::FixedNullable(super::period::period_ty().maybe()),
+                kernel: Kernel::Elementwise(super::period::eval_intersection),
+                volatility: Volatility::Immutable,
+            });
+            def
+        },
         binary_arith_def(ScalarId::Div, eval_div),
         FunctionDef {
             id: ScalarId::Mod,

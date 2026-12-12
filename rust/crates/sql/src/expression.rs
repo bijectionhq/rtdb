@@ -1094,7 +1094,14 @@ pub(crate) fn scalar_name(fn_name: &ast::ObjectName, args: &[ast::CallArg]) -> R
             Some(rtdb_lang::Resolved::Table(rtdb_lang::TableFnId::Range)) if !last.quoted => ScalarName::Series(Series::Range),
             Some(rtdb_lang::Resolved::Table(rtdb_lang::TableFnId::GenerateSeries)) if !last.quoted => ScalarName::Series(Series::GenerateSeries),
             Some(rtdb_lang::Resolved::Scalar(id)) if !id.is_bitwise() => {
-                if matches!(id, B::CurrentUser | B::Like | B::Ilike | B::LikeRegex) || (names.len() == 2
+                if matches!(id,
+                    B::CurrentUser | B::Like | B::Ilike | B::LikeRegex
+                    | B::PeriodContains | B::PeriodEquals | B::PeriodStrictlyContains | B::PeriodStrictlyOverlaps
+                    | B::PeriodPrecedes | B::PeriodStrictlyPrecedes | B::PeriodImmediatelyPrecedes
+                    | B::PeriodSucceeds | B::PeriodStrictlySucceeds | B::PeriodImmediatelySucceeds
+                    | B::PeriodLeads | B::PeriodStrictlyLeads | B::PeriodImmediatelyLeads
+                    | B::PeriodLags | B::PeriodStrictlyLags | B::PeriodImmediatelyLags
+                ) || (names.len() == 2
                     && !matches!(id, B::Version | B::CurrentSchema | B::CurrentSchemas | B::CurrentDatabase))
                 {
                     return Err(unknown());

@@ -7,13 +7,16 @@ fn upper(period: &Expr) -> Result<Expr> {
 }
 
 pub(crate) fn predicate(name: &str, left: Expr, right: Expr) -> Result<Expr> {
-    if name == "contains" { return Expr::call(F::PeriodContains, vec![left, right]); }
+    match name {
+        "contains" => return Expr::call(F::PeriodContains, vec![left, right]),
+        "equals" => return Expr::call(F::PeriodEquals, vec![left, right]),
+        "overlaps" => return overlaps(vec![left, right]),
+        _ => {}
+    }
     let (lf, lt, rf, rt) = (lower(&left)?, upper(&left)?, lower(&right)?, upper(&right)?);
     let comparison = |op, left, right| Expr::binary(op, left, right);
     let and = |left, right| Expr::binary(B::And, left, right);
     Ok(match name {
-        "overlaps" => and(comparison(B::Lt, lf, rt), comparison(B::Gt, lt, rf)),
-        "equals" => and(comparison(B::Eq, lf, rf), comparison(B::IsNotDistinctFrom, Expr::call(F::Upper, vec![left])?, Expr::call(F::Upper, vec![right])?)),
         "strictly_contains" => and(comparison(B::Lt, lf, rf), comparison(B::Gt, lt, rt)),
         "strictly_overlaps" => and(comparison(B::Gt, lf, rf), comparison(B::Lt, lt, rt)),
         "precedes" => comparison(B::LtEq, lt, rf),
@@ -34,9 +37,7 @@ pub(crate) fn predicate(name: &str, left: Expr, right: Expr) -> Result<Expr> {
 
 pub(crate) fn overlaps(periods: Vec<Expr>) -> Result<Expr> {
     if periods.len() < 2 { return Err(Anomaly::from_code(rtdb_lang::errors::INVALID_FUNCTION_ARITY, "OVERLAPS requires at least two periods")); }
-    let lower = periods.iter().map(lower).collect::<Result<Vec<_>>>()?;
-    let upper = periods.iter().map(upper).collect::<Result<Vec<_>>>()?;
-    Ok(Expr::binary(B::Lt, Expr::call(F::Greatest, lower)?, Expr::call(F::Least, upper)?))
+    Expr::call(F::PeriodOverlaps, periods)
 }
 
 pub(crate) fn instant_type() -> rtdb_value::logical::LogicalType {
