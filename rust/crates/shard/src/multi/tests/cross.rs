@@ -15,7 +15,7 @@ const TRANSACTION: [u8; 32] = [8; 32];
 async fn r87_xact_take_parks_before_granting_a_quiescing_resting_or_gated_owner() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
-    let request = XactAsk {
+    let request = XactAsk { guards: BTreeSet::new(),
         vector_seen: 0, span: None, joined: Vec::new(),
         shard: ShardId::HOME, epoch: HOME_EPOCH.0, home_epoch: HOME_EPOCH,
         globals_through: Version(0), applied_through: Version(0),
@@ -42,6 +42,26 @@ async fn r87_xact_take_parks_before_granting_a_quiescing_resting_or_gated_owner(
     assert_eq!(database.home.grant_xact(request).await.unwrap().grants[0].version, Version(armed.0 + 1));
 }
 
+#[tokio::test]
+async fn x22_guard_can_take_a_later_version_without_owing_a_mark_entry() {
+    let database = Database::new();
+    let guard = ShardId(2);
+    database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
+    database.home.place(vec![quarter(0x80)], guard, 1).await.unwrap();
+    let grant = database.home.grant_xact(XactAsk {
+        guards: BTreeSet::from([guard]), vector_seen: 0, span: None, joined: Vec::new(),
+        shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
+        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
+        transaction: TRANSACTION, participants: BTreeSet::from([ShardId::HOME, PARTICIPANT]), scoped: None,
+    }).await.unwrap().grants[0];
+
+    let owed = database.home.loss_holder_debt();
+    assert!(owed.iter().any(|debt| debt.v == grant.version && debt.holder == ShardId::HOME));
+    assert!(!owed.iter().any(|debt| debt.holder == guard));
+    let granted = database.home.grant(ask(guard, 1, HOME_EPOCH)).await.unwrap();
+    assert!(granted.grants[0].version > grant.terminal.unwrap());
+}
+
 /// A database whose shard 1 owns the second quarter, and the transaction shard 1 coordinates over itself and home.
 async fn opened() -> (Database, ShardGrant) {
     let database = Database::new();
@@ -51,7 +71,7 @@ async fn opened() -> (Database, ShardGrant) {
 
 /// The transaction shard 1 coordinates over itself and home, granted through its own port.
 async fn granted(database: Database) -> (Database, ShardGrant) {
-    let ask = XactAsk { vector_seen: 0, span: None, joined: Vec::new(),
+    let ask = XactAsk { guards: BTreeSet::new(), vector_seen: 0, span: None, joined: Vec::new(),
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: TRANSACTION,
@@ -78,7 +98,7 @@ async fn waiting_for_span_leaves_ordinary_grants_free_and_the_decision_reopens_s
         released, frames: Vec::new(),
     }).await.unwrap();
 
-    let mut request = XactAsk {
+    let mut request = XactAsk { guards: BTreeSet::new(),
         vector_seen: 0,
         span: Some(turn.grant()), joined: Vec::new(),
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
@@ -492,7 +512,7 @@ async fn a_read_only_participant_takes_no_copy_and_its_own_writes_are_not_blocke
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
     database.home.place(vec![quarter(0x80)], READER, 1).await.unwrap();
-    let ask_of = XactAsk { vector_seen: 0, span: None, joined: Vec::new(),
+    let ask_of = XactAsk { guards: BTreeSet::new(), vector_seen: 0, span: None, joined: Vec::new(),
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: TRANSACTION, participants: BTreeSet::from([ShardId::HOME, PARTICIPANT, READER]),
@@ -536,7 +556,7 @@ async fn the_writes_ahead_of_a_transaction_share_its_grant_and_its_append() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
     let open = Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false };
-    let asked = XactAsk {
+    let asked = XactAsk { guards: BTreeSet::new(),
         vector_seen: 0,
         span: None, joined: vec![open, open],
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
@@ -603,7 +623,7 @@ async fn a20p_stream_waits_for_home_without_taking_a_version_and_withdraws_on_lo
     let mut first = Box::pin(home.begin_placement(stream()));
     assert!(futures::poll!(first.as_mut()).is_pending());
     assert_eq!(home.stream_head(ShardId::HOME), head);
-    let refused = home.grant_xact(XactAsk {
+    let refused = home.grant_xact(XactAsk { guards: BTreeSet::new(),
         vector_seen: 0, span: None, joined: Vec::new(), scoped: None,
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
@@ -645,7 +665,7 @@ async fn ticketed_freeze_parks_after_reservation_growth_and_grants_joined_writes
     })).await.unwrap();
     let write = Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false };
     let reply = home.grant_erase_xact(EraseXactAsk {
-        run, turn, units, frozen: None, holds: false, xact: XactAsk {
+        run, turn, units, frozen: None, holds: false, xact: XactAsk { guards: BTreeSet::new(),
             shard: c, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
             vector_seen: 0, ask: write, joined: vec![write], transaction: TRANSACTION, participants: BTreeSet::from([c, other]),
             span: None, scoped: None,

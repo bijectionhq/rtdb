@@ -75,6 +75,8 @@ message XactAsk {
   SpanAsk span = 11;
   uint64 vector_seen = 12;
   EraseXactTurn erase_turn = 13;
+  // X22: predecessor readers that owe neither a hold nor a copy.
+  repeated uint32 guards = 14;
 }
 
 // R87 §2.10-E. These names describe soft state in one Home epoch.

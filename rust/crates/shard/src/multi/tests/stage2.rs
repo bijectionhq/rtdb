@@ -227,7 +227,7 @@ async fn a_cross_shard_transaction_commits_across_separate_logs() {
         let port = &ports[&coordinator];
         let mut participants = BTreeSet::from([ShardId::HOME]);
         participants.extend(ports.keys().copied());
-        let granted = port.grant_xact(XactAsk { vector_seen: 0, span: None, joined: Vec::new(),
+        let granted = port.grant_xact(XactAsk { guards: BTreeSet::new(), vector_seen: 0, span: None, joined: Vec::new(),
             shard: coordinator, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
             ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
             transaction: TRANSACTION, participants: participants.clone(),
@@ -280,7 +280,7 @@ async fn a_quiesced_owner_still_delivers_the_preexisting_xact_obligations() {
     let coordinator = ShardId(1);
     let holder = ShardId(2);
     let port = &ports[&coordinator];
-    let granted = port.grant_xact(XactAsk {
+    let granted = port.grant_xact(XactAsk { guards: BTreeSet::new(),
         shard: coordinator, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         vector_seen: 0, span: None, joined: Vec::new(), scoped: None,
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
@@ -328,7 +328,7 @@ async fn a_quiesced_owner_still_delivers_the_preexisting_xact_obligations() {
 async fn a_failed_over_own_stream_shard_is_fenced_and_its_undecided_transaction_voided() {
     let (database, databases, ports) = staged(2).await;
     let old = &ports[&ShardId(1)];
-    let granted = old.grant_xact(XactAsk { vector_seen: 0, span: None, joined: Vec::new(),
+    let granted = old.grant_xact(XactAsk { guards: BTreeSet::new(), vector_seen: 0, span: None, joined: Vec::new(),
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: TRANSACTION,

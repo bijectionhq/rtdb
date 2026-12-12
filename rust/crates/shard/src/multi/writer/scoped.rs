@@ -8,8 +8,8 @@
 //! 3. **Scoped grant (K5).** It asks home a framed grant naming every owner of `Fam` and of the anchors
 //!    ([`crate::multi::home::scoped_owners`]), with the owners of every cell its transaction writes, stages, guards, reads or
 //!    claims; home writes `ScopedGrant` durably before any hold or the reply. A transaction may write beside its erase on any
-//!    owner, each write guarded at its owner at `v − 1` (R71): an owner it only guards, reads or claims takes part too, with a
-//!    share of the closure alone, so the one `Xact` carries every leg and every participant copies it (X3, X7).
+//!    owner, each write guarded at its owner at `v − 1` (R71). An owner it only guards, reads or claims answers at the same
+//!    predecessor under X22, without a hold or copy.
 //! 4. **Decision and copies (K6).** It decides over every participant's reads at `v − 1`: each unit's freeze must stand there
 //!    (the decision refuses otherwise, retryably) and closes at its anchor; every participant's share carries the units'
 //!    closure ([`ShardWriter::close_shares`]), which its copy folds at `v` atomically with its writes.
@@ -371,8 +371,9 @@ impl ShardWriter {
                 let scope = ScopedAsk { scope: ScopedErase { units: units.to_vec(), plan: run.plan, resolves }, places };
                 // H.15.0: a later turn's ask names the copy owners its instance's capture found, so R_t orders them in the FIFO.
                 let held = snapshot.as_ref().and_then(|snapshot| snapshot.decision.hold.as_ref());
-                let mut participants = self.work_owners(work, &scope, held).await;
-                participants.extend(extra);
+                let mut parties = self.work_owners(work, &scope, held).await;
+                parties.add_holders(extra.iter().copied());
+                let participants = parties.named();
                 self.port.ask_erase_turn(AskEraseTurn {
                     run, coordinator_epoch: self.epoch, home_epoch: self.home_epoch, units: units.to_vec(),
                     places_hint: scope.places, participants, holds,
@@ -452,7 +453,7 @@ impl ShardWriter {
         let kernel = Request::Anchors(AnchorCommit::Freeze { plan: run.plan, attempt, units: units.to_vec() });
         let mut alone = cross::Joined { writes: &[], replies: Vec::new() };
         let frozen = match self.transact_erase_cross(
-            cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: None }, anchor_owners, auth, &mut alone,
+            cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: None }, self.xact_parties(anchor_owners, BTreeSet::new()), auth, &mut alone,
         ).await? {
             EraseCross::Done(receipt) if matches!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then) => receipt,
             other => return Ok(other),
@@ -489,14 +490,14 @@ impl ShardWriter {
     async fn allocate_scoped(
         &mut self, work: &ScopedWork<'_, '_>, auth: EraseWork<'_>, scoped: &ScopedDecision, extra: &BTreeSet<ShardId>, joined: &mut cross::Joined<'_, '_>,
     ) -> Result<EraseCross> {
-        let mut participants = self.work_owners(work, &scoped.ask, scoped.hold.as_ref()).await;
-        participants.extend(extra);
+        let mut parties = self.work_owners(work, &scoped.ask, scoped.hold.as_ref()).await;
+        parties.add_holders(extra.iter().copied());
         let planned = self.family.mark();
         let work = match work {
             ScopedWork::Client(ready) => cross::CrossWork::Scoped { ready, scoped },
             ScopedWork::Derived(kernel) => cross::CrossWork::Router { kernel, planned: &planned, scoped: Some(scoped) },
         };
-        let result = self.transact_erase_cross(work, participants, auth, joined).await;
+        let result = self.transact_erase_cross(work, parties, auth, joined).await;
         if !joined.writes.is_empty() {
             if joined.replies.is_empty() {
                 match &result {
@@ -519,19 +520,23 @@ impl ShardWriter {
     /// X11's exact P of the whole transaction (§2.10-H.15.0): the owners of `Fam` and the anchors, of the cells it writes, stages,
     /// guards, reads or claims, its settlements, C, and the owners of the cells its held copies are written at (`copy_owners`,
     /// bound to the instance). A hold adds no owner of its own: no custody blanket.
-    async fn work_owners(&self, work: &ScopedWork<'_, '_>, scope: &ScopedAsk, held: Option<&HoldSnapshot>) -> BTreeSet<ShardId> {
+    async fn work_owners(&self, work: &ScopedWork<'_, '_>, scope: &ScopedAsk, held: Option<&HoldSnapshot>) -> cross::XactParties {
         let mut participants = self.scoped_participants(scope);
+        let mut guards = BTreeSet::new();
         participants.extend(held.into_iter().flat_map(|held| held.copy_owners.iter().copied()));
         if let ScopedWork::Client(ready) = work {
             let placement = self.head().meta.shard_placement();
             participants.extend(row_cells(&ready.transact, self.head()).into_iter().map(|cell| placement.owner(cell).shard));
-            participants.extend(self.scoped_read_owners(ready).await);
+            guards.extend(self.scoped_read_owners(ready).await);
             participants.extend(ready.transact.owner_settlements().into_iter().flat_map(|settlements| settlements.keys().copied()));
-            if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() {
+            if super::reacts(&ready.transact) {
                 participants.extend(super::custody_owners(placement));
             }
+            if ready.transact.span_grant().is_some() {
+                guards.extend(super::custody_owners(placement));
+            }
         }
-        participants
+        self.xact_parties(participants, guards)
     }
 
     /// The owners of the cells `ready` guards, reads or claims (K5, R71): its typed guards' and conditions' places, and its
@@ -578,7 +583,7 @@ impl ShardWriter {
             return self.commit_router_kernel(planned, kernel).await;
         }
         owners.insert(self.shard);
-        self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: None }, owners, 0).await
+        self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: None }, self.xact_parties(owners, BTreeSet::new()), 0).await
     }
 
     /// The registered places of `units`' family, each anchor read at its owner once the freeze at
@@ -606,7 +611,7 @@ impl ShardWriter {
 
     /// `shares` with the closure of `units` in every participant's share (SHARD-v2 §5.1 K6): a participant that writes nothing
     /// takes a share of the closure alone, derived from the coordinator's own share, so every holder of the family folds the
-    /// closure at `v`, and none is a reader that copies nothing.
+    /// closure at `v`. The guards are outside the participant set.
     pub(super) fn close_shares(&self, shares: Vec<Share>, participants: &BTreeSet<ShardId>, units: &[[u8; 32]]) -> Result<Vec<Share>> {
         let decode = |share: &Share| -> Result<rtdb_tx::transact::ResolvedTransact> {
             let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share.as_ref())?;

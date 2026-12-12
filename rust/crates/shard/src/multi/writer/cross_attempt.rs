@@ -7,7 +7,7 @@ use rtdb_tx::time_window::WindowFit;
 
 /// The immutable footprint of a planned attempt. A write or fold obligation
 /// takes precedence over that owner's read obligations.
-pub(super) struct XactParties {
+pub(in crate) struct XactParties {
     coordinator: ShardId,
     holders: BTreeSet<ShardId>,
     guards: BTreeSet<ShardId>,
@@ -20,8 +20,25 @@ impl XactParties {
         Self { coordinator, holders, guards }
     }
 
-    pub(super) fn named(self) -> BTreeSet<ShardId> {
-        std::iter::once(self.coordinator).chain(self.holders).chain(self.guards).collect()
+    pub(in crate) fn named(&self) -> BTreeSet<ShardId> {
+        self.participants().chain(self.guards.iter().copied()).collect()
+    }
+
+    fn participants(&self) -> impl Iterator<Item = ShardId> + '_ {
+        std::iter::once(self.coordinator).chain(self.holders.iter().copied())
+    }
+
+    pub(in crate) fn add_holders(&mut self, owners: impl IntoIterator<Item = ShardId>) {
+        for owner in owners {
+            if owner != self.coordinator {
+                self.guards.remove(&owner);
+                self.holders.insert(owner);
+            }
+        }
+    }
+
+    pub(super) fn add_guards(&mut self, owners: impl IntoIterator<Item = ShardId>) {
+        self.guards.extend(owners.into_iter().filter(|owner| *owner != self.coordinator && !self.holders.contains(owner)));
     }
 }
 
@@ -62,12 +79,12 @@ fn require_point_owner(
 }
 
 impl ShardWriter {
-    pub(super) fn xact_parties(&self, holders: BTreeSet<ShardId>, guards: BTreeSet<ShardId>) -> XactParties {
+    pub(in crate) fn xact_parties(&self, holders: BTreeSet<ShardId>, guards: BTreeSet<ShardId>) -> XactParties {
         XactParties::new(self.shard, holders, guards)
     }
 
     pub(in super::super) async fn transact_erase_cross(
-        &mut self, work: CrossWork<'_, '_>, participants: BTreeSet<ShardId>, erase: EraseWork<'_>, joined: &mut Joined<'_, '_>,
+        &mut self, work: CrossWork<'_, '_>, parties: XactParties, erase: EraseWork<'_>, joined: &mut Joined<'_, '_>,
     ) -> Result<EraseCross> {
         // §2.10-H.2.3: a hold's instance is bound to its decision by the CAS at its grant, not by a check here.
         if erase.hold.is_some() {
@@ -79,7 +96,7 @@ impl ShardWriter {
             self.hold_quota_for(joined.writes.iter().map(|ready| &*ready.transact).chain([&*ready.transact])).await?;
         }
         let mut deferred = None;
-        match self.cross_attempt_for(work, &participants, joined, Some(erase), &mut deferred).await {
+        match self.cross_attempt_for(work, &parties, joined, Some(erase), &mut deferred).await {
             Ok(Attempted::Committed(receipt)) => Ok(EraseCross::Done(receipt)),
             Ok(Attempted::Answered(reply)) => reply.map(EraseCross::Done),
             Ok(Attempted::Deferred) => Ok(EraseCross::Deferred(deferred.expect("the Home deferred grant has a disposition"))),
@@ -98,16 +115,17 @@ impl ShardWriter {
     }
 
     pub(super) async fn cross_attempt(
-        &mut self, work: CrossWork<'_, '_>, participants: &BTreeSet<ShardId>, joined: &mut Joined<'_, '_>,
+        &mut self, work: CrossWork<'_, '_>, parties: &XactParties, joined: &mut Joined<'_, '_>,
     ) -> Result<Attempted> {
-        self.cross_attempt_for(work, participants, joined, None, &mut None).await
+        self.cross_attempt_for(work, parties, joined, None, &mut None).await
     }
 
     async fn cross_attempt_for(
-        &mut self, work: CrossWork<'_, '_>, participants: &BTreeSet<ShardId>, joined: &mut Joined<'_, '_>, erase: Option<EraseWork<'_>>,
+        &mut self, work: CrossWork<'_, '_>, parties: &XactParties, joined: &mut Joined<'_, '_>, erase: Option<EraseWork<'_>>,
         deferred: &mut Option<crate::EraseDeferred>,
     ) -> Result<Attempted> {
         self.settle().await?;
+        let participants = &parties.participants().collect::<BTreeSet<_>>();
         // The family mask this attempt's decisions read: the fold set the append checks against (SHARD-v2 §5.1 K9).
         let decided_under = Arc::clone(&self.erasures);
         let mut admission = self.admit_work(work, erase).await?;
@@ -140,7 +158,7 @@ impl ShardWriter {
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
             applied_through: self.stream_applied(), ask,
             joined: admitted.iter().map(|admitted| Ask::of(&joined.writes[admitted.index].transact, admitted.floor, false)).collect(),
-            transaction, participants: participants.clone(),
+            transaction, participants: participants.clone(), guards: parties.guards.clone(),
             scoped: work.scoped().cloned(),
             span: work.write().and_then(|ready| ready.transact.span_grant()),
         };
@@ -206,7 +224,7 @@ impl ShardWriter {
                 Ok(Decided::Answered(Err(Anomaly::from_code(rtdb_tx::errors::WINDOW_EXPIRED, "The transaction window has expired"))))
             } else {
                 match work {
-                    CrossWork::Write(ready) | CrossWork::Scoped { ready, .. } => self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants, work.scoped_attempt(), work.hold_capture()).await,
+                    CrossWork::Write(ready) | CrossWork::Scoped { ready, .. } => self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants, &parties.guards, work.scoped_attempt(), work.hold_capture()).await,
                     CrossWork::Router { kernel, .. } => self.decide_router_cross(kernel, grant, &mut admission, participants, work.scoped_attempt()).await
                         .map_err(|error| if work.stage_bindings().is_some() { binding_error(error) } else { error }),
                 }

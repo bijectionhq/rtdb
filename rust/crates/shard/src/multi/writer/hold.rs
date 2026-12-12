@@ -444,7 +444,7 @@ impl ShardWriter {
         let mut pause = None;
         loop {
             let planned = self.family.mark();
-            match self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: None }, participants.clone(), 0).await {
+            match self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: None }, self.xact_parties(participants.clone(), BTreeSet::new()), 0).await {
                 Ok(receipt) if matches!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then) => return Ok(()),
                 Ok(_) => return Err(capture_blocked("PreCopyRefused")),
                 Err(error) if error.code == rtdb_unit_store::errors::HOLD_GATED && Instant::now() < until => {}

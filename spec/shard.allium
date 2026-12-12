@@ -2269,7 +2269,12 @@ entity CheckedCutoverFloor {
 -- An owner reached by both writing and guarding is a holder.
 -- A reaction or owner settlement remains a fold obligation even if it writes no table rows.
 -- A SPAN guard names all covered owners in planning.
--- MOVED (placed-row-keys, reaction-custody, slice-handoff, xact-hold): the complete named set remains the union of the planned parties.
+-- The grant covers the union of participants and guards.
+-- Only the coordinator and holders enter Home's Xact ledger; a guard owes no slot, copy or Mark entry.
+-- A guard reads its durable predecessor before a decision and may take a later write grant while that decision is open.
+-- A scoped erase's family, anchors and write or fold owners still receive their closure at the Xact version.
+-- MOVED (placed-row-keys, reaction-custody, slice-handoff, xact-hold, scoped-erase, hold-copy-owner-in-p, hold-p-exact, span-admission): grant and ticket coverage still name all parties; the hold now binds only writers and folders.
+-- MOVED (bound-judge, erased-units, fence-intent-before-keeper-seal, hold-after-older-erase, hold-erases-fifo, shard-routers, staged-sharded): the same obligations bind the classified parties.
 
 -- R87 X.34 and X.34.2 place the durable loss roster and Keeper outcomes on Home Control.
 -- The loss roster names each placed owner's epoch, proposed successor and operator evidence.

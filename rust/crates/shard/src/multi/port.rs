@@ -25,8 +25,10 @@ pub struct XactAsk {
     /// (`Ask::global` unset): a global record opens its own window.
     pub joined: Vec<Ask>,
     pub transaction: [u8; 32],
-    /// The predicted participants, the coordinator's included.
+    /// The coordinator and predicted owners that write or fold.
     pub participants: BTreeSet<ShardId>,
+    /// Owners that only answer a read at the predecessor.
+    pub guards: BTreeSet<ShardId>,
     pub span: Option<rtdb_tx::transact::SpanGrant>,
     /// The erase by unit it carries (SHARD-v2 §5.1 K5): home holds every owner of its family's places and anchors, and writes its
     /// `ScopedGrant` durably before any hold or the grant reply. `None` for every other transaction.

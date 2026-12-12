@@ -11,7 +11,7 @@
       "paths": ["rust/crates/shard/src/multi/home/grants.rs"],
       "require": {
         "A barred seat cannot take a later version": "if state\\.meta\\.shard_placement\\(\\)\\.has_fence_intent\\(seat\\.shard, seat\\.epoch\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::WRITER_FENCED,[\\s\\S]*?let grants = state\\.sequencer\\.grant_to",
-        "An Xact cannot take versions for a barred participant": "if placement\\.epoch\\(participant\\)\\.is_some_and\\(\\|epoch\\| placement\\.has_fence_intent\\(participant, epoch\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::WRITER_FENCED,"
+        "An Xact cannot take versions for a barred participant": "if ask\\.participants\\.contains\\(&participant\\)\\s*&& placement\\.epoch\\(participant\\)\\.is_some_and\\(\\|epoch\\| placement\\.has_fence_intent\\(participant, epoch\\)\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::WRITER_FENCED,"
       }
     }
   ]

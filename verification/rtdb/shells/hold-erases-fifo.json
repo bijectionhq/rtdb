@@ -21,7 +21,7 @@
         "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
-        "H.15.3 a ticket Home registers again at the grant keeps HOLD(lineage) (\u00a72.10-H.15.3)": "participants:\\s*ask\\.participants\\.clone\\(\\),\\s*holds:\\s*erase\\.holds,"
+        "H.15.3 a ticket Home registers again at the grant keeps HOLD(lineage) (\u00a72.10-H.15.3)": "let named = ask\\.participants\\.union\\(&ask\\.guards\\)\\.copied\\(\\)\\.collect\\(\\);[\\s\\S]*?participants:\\s*named,\\s*holds:\\s*erase\\.holds,"
       }
     }
   ]

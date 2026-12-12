@@ -118,7 +118,7 @@
         "rust/crates/shard/src/owner/writer/routers.rs"
       ],
       "require": {
-        "a router change of a place several shards own is one Xact over every owner of the place (SHARD-v2 R57 §3)": "Some\\(owners\\) => \\{\\s*self\\.transact_cross_from\\(cross::CrossWork::Router \\{ kernel: &kernel, planned: &planned, scoped: None \\}, owners, 0\\)",
+        "a router change of a place several shards own is one Xact over every owner of the place (SHARD-v2 R57 §3)": "Some\\(owners\\) => \\{\\s*self\\.transact_cross_from\\(cross::CrossWork::Router \\{ kernel: &kernel, planned: &planned, scoped: None \\}, self\\.xact_parties\\(owners, BTreeSet::new\\(\\)\\), 0\\)",
         "the owners of a router Xact are every shard owning a cell of the place, the coordinator included, and a retirement or a calibration is the owner's own (SHARD-v2 R57 §3)": "if !owners_only \\|\\| matches!\\(kernel, Request::RouterCalibration\\(_\\)\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let mut owners = self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.owner_shards\\(self\\.typed_place\\(table, place\\)\\);\\s*if owners\\.len\\(\\) < 2 \\{\\s*return Ok\\(None\\);\\s*\\}\\s*owners\\.insert\\(self\\.shard\\);",
         "a router Xact is admitted through the router port's own fences (SHARD-v2 ix-routers I3)": "let mut admission = self\\.admit_router\\(planned, kernel\\)\\.await\\?;"
       }

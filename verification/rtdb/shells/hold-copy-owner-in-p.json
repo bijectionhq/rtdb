@@ -5,8 +5,8 @@
         "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
-        "H.15.0 P adds the owners of the cells the held copies are written at, bound to the instance (\u00a72.10-H.15.0, H.15.5)": "let\\s*mut\\s*participants\\s*=\\s*self\\.scoped_participants\\(scope\\);\\s*participants\\.extend\\(held\\.into_iter\\(\\)\\.flat_map\\(\\|held\\|\\s*held\\.copy_owners\\.iter\\(\\)\\.copied\\(\\)\\)\\);",
-        "H.15.0 a later turn's ask names the copy owners, so R_t orders them in the FIFO (\u00a72.10-H.15.0)": "let\\s*held\\s*=\\s*snapshot\\.as_ref\\(\\)\\.and_then\\(\\|snapshot\\|\\s*snapshot\\.decision\\.hold\\.as_ref\\(\\)\\);\\s*let\\s*mut\\s*participants\\s*=\\s*self\\.work_owners\\(work,\\s*\\&scope,\\s*held\\)\\.await;",
+        "H.15.0 P adds the owners of the cells the held copies are written at, bound to the instance (\u00a72.10-H.15.0, H.15.5)": "let\\s*mut\\s*participants\\s*=\\s*self\\.scoped_participants\\(scope\\);\\s*let mut guards = BTreeSet::new\\(\\);\\s*participants\\.extend\\(held\\.into_iter\\(\\)\\.flat_map\\(\\|held\\|\\s*held\\.copy_owners\\.iter\\(\\)\\.copied\\(\\)\\)\\);",
+        "H.15.0 a later turn's ask names the copy owners, so R_t orders them in the FIFO (\u00a72.10-H.15.0)": "let\\s*held\\s*=\\s*snapshot\\.as_ref\\(\\)\\.and_then\\(\\|snapshot\\|\\s*snapshot\\.decision\\.hold\\.as_ref\\(\\)\\);\\s*let\\s*mut\\s*parties\\s*=\\s*self\\.work_owners\\(work,\\s*\\&scope,\\s*held\\)\\.await;[\\s\\S]*?let participants = parties\\.named\\(\\);",
         "H.15.0 a copy owner outside P is a Missed share: Replan extends P, never a refusal to the client (\u00a72.10-H.15.0)": "Ok\\(EraseCross::Replan\\(owners\\)\\)\\s*=>\\s*\\{\\s*extra\\.extend\\(owners\\);\\s*\\*snapshot\\s*=\\s*None;\\s*\\}"
       }
     },

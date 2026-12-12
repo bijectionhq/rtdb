@@ -86,9 +86,6 @@ async fn family_at_home(writers: &mut [ShardWriter], low: &[u8]) -> (Vec<u8>, rt
     (unit, digest)
 }
 
-/// R71: shard 1 coordinates (its place is the least the submission writes), shard 2 is a guarded write leg, shard 3 is only
-/// guarded, and home holds the unit's family. The erase and both writes commit at one version; every participant, shard 3
-/// included (K5), copies the one `Xact`; the unit is closed at its anchor and every participant folded the closure.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn r71_a_scoped_erase_beside_guarded_writes_on_two_owners_and_a_guard_only_owner_is_one_xact() {
     let (database, mut writers) = four_owners().await;
@@ -106,21 +103,21 @@ async fn r71_a_scoped_erase_beside_guarded_writes_on_two_owners_and_a_guard_only
 
     let (v, outcome) = scoped_xact(&database, digest);
     assert!(matches!(outcome, XactOutcome::Commit));
-    assert_eq!(streams_of(&database, v), (vec![1], vec![0, 2, 3], Vec::new()),
-        "the coordinator's Xact, copied by the family's owner, the write leg and the guard-only owner");
+    assert_eq!(streams_of(&database, v), (vec![1], vec![0, 2], Vec::new()));
     for writer in &mut writers {
         writer.catch_up().await.unwrap();
     }
     assert!(written_at(&writers[1], &one, b"r1").await && written_at(&writers[2], &two, b"r2").await, "both writes landed");
     assert!(writers[0].head().meta.shard_placement().unit_scopes().anchor(&digest).is_some_and(|anchor| anchor.closed.is_some()),
         "the anchor's owner closed the unit");
-    for writer in &writers[1..] {
+    for writer in &writers[1..3] {
         assert!(writer.head().meta.shard_placement().is_unit_erased(&digest.digest().0), "shard {:?} folded the closure at v", writer.shard());
     }
+    assert!(!writers[3].head().meta.shard_placement().is_unit_erased(&digest.digest().0));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn scoped_erase_span_holds_owners_outside_its_family_and_writes() {
+async fn scoped_erase_span_covers_owners_outside_its_family_and_writes_without_holding_them() {
     let (database, mut writers) = four_owners().await;
     let [low, one, _, _] = places(&writers[0]);
     let (unit, digest) = family_at_home(&mut writers, &low).await;
@@ -133,7 +130,7 @@ async fn scoped_erase_span_holds_owners_outside_its_family_and_writes() {
     assert!(applied(&judged(&mut writers[1], request).await));
     let (v, outcome) = scoped_xact(&database, digest);
     assert!(matches!(outcome, XactOutcome::Commit));
-    assert_eq!(streams_of(&database, v), (vec![1], vec![0, 2, 3], Vec::new()));
+    assert_eq!(streams_of(&database, v), (vec![1], vec![0], Vec::new()));
 }
 
 /// R71, X3/X7: the guard on shard 2's seat row fails, so the whole transaction is one `Refuse`: no write lands on any owner,
@@ -154,7 +151,7 @@ async fn r71_a_failed_seat_guard_refuses_every_leg_and_the_erase_together() {
 
     let (v, outcome) = scoped_xact(&database, digest);
     assert!(matches!(outcome, XactOutcome::Refuse));
-    assert_eq!(streams_of(&database, v), (vec![1], vec![0, 2, 3], Vec::new()), "every participant copies the Refuse");
+    assert_eq!(streams_of(&database, v), (vec![1], vec![0, 2], Vec::new()));
     for writer in &mut writers {
         writer.catch_up().await.unwrap();
     }

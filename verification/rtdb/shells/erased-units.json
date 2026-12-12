@@ -364,7 +364,7 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "a cross-shard coordinator holds the family closure before it decides, so a family-closed unit is a Refuse everywhere (R5b)": "self\\.hold_family\\(\\)\\.await\\?;\\s*let\\s+mut\\s+participants\\s*=\\s*participants;"
+        "a cross-shard coordinator holds the family closure before it decides, so a family-closed unit is a Refuse everywhere (R5b)": "async fn transact_cross_from\\([^\\n]*\\n\\s*self\\.hold_family\\(\\)\\.await\\?;[\\s\\S]*?self\\.cross_attempt\\(work, &parties, &mut alone\\)"
       }
     },
     {

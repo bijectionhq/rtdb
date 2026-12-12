@@ -303,8 +303,12 @@ impl Home {
         &self, ask: XactAsk, own: bool, erase: Option<crate::EraseXactAsk>,
     ) -> Result<Option<crate::EraseGrant>> {
         use crate::{EraseDeferred, EraseGrant, EraseTurnAnswer};
+        if !ask.participants.contains(&ask.shard) || !ask.participants.is_disjoint(&ask.guards) {
+            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
+                "An Xact names its coordinator and classifies each owner once"));
+        }
         if let Some(erase) = &erase {
-            if erase.run.coordinator != ask.shard || ask.span.is_some() || erase.units.is_empty()
+            if erase.run.coordinator != ask.shard || erase.units.is_empty()
                 || erase.frozen.is_some() != ask.scoped.is_some()
                 || ask.scoped.as_ref().is_some_and(|scope| scope.scope.plan != erase.run.plan || scope.scope.units != erase.units)
                 || erase.frozen.is_some_and(|frozen| (frozen.attempt.coordinator, frozen.attempt.epoch) != (ask.shard, ask.epoch))
@@ -339,7 +343,7 @@ impl Home {
                             return Err(span::busy());
                         }
                         if state.drains.any_draining_or_armed() ||
-                            !span::owners(state.meta.shard_placement()).all(|owner| ask.participants.contains(&owner))
+                            !span::owners(state.meta.shard_placement()).all(|owner| ask.participants.contains(&owner) || ask.guards.contains(&owner))
                         {
                             return Err(stale("The SPAN participants do not cover the current owners"));
                         }
@@ -348,9 +352,11 @@ impl Home {
                     None => None,
                 };
                 let home_epoch = state.sequencer.home_epoch();
-                for &participant in &ask.participants {
+                for &participant in ask.participants.iter().chain(&ask.guards) {
                     let placement = state.meta.shard_placement();
-                    if placement.epoch(participant).is_some_and(|epoch| placement.has_fence_intent(participant, epoch)) {
+                    if ask.participants.contains(&participant)
+                        && placement.epoch(participant).is_some_and(|epoch| placement.has_fence_intent(participant, epoch))
+                    {
                         return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED,
                             "The Xact names an owner epoch that Home barred before its Keeper seal"));
                     }
@@ -405,13 +411,14 @@ impl Home {
                     let placement = state.meta.shard_placement().clone();
                     let now = tokio::time::Instant::now();
                     let places = ask.scoped.as_ref().map(|scoped| &scoped.places);
+                    let named = ask.participants.union(&ask.guards).copied().collect();
                     let mut answer = state.drains.check_erase(crate::AwaitEraseTurn {
                         run: erase.run, coordinator_epoch: ask.epoch, ticket: erase.turn.ticket, k_seen: Some(erase.turn.k),
-                    }, &ask.participants, places, &placement, now);
+                    }, &named, places, &placement, now);
                     if answer == EraseTurnAnswer::AskAgain {
                         answer = state.drains.ask_erase(crate::AskEraseTurn {
                             run: erase.run, coordinator_epoch: ask.epoch, home_epoch, units: erase.units.clone(),
-                            places_hint: places.cloned().unwrap_or_default(), participants: ask.participants.clone(),
+                            places_hint: places.cloned().unwrap_or_default(), participants: named,
                             holds: erase.holds,
                         }, &placement, now);
                         Some(EraseDeferred::Current(answer))

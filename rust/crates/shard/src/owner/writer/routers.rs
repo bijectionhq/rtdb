@@ -139,7 +139,7 @@ impl ShardWriter {
         let kernel = Request::Router(request);
         let receipt = match self.router_owners(&kernel)? {
             Some(owners) => {
-                self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: None }, owners, 0).await?
+                self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: None }, self.xact_parties(owners, BTreeSet::new()), 0).await?
             }
             None => self.commit_router_kernel(planned, kernel).await?,
         };

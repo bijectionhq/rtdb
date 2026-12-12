@@ -59,7 +59,9 @@ Pull ==
     /\ UNCHANGED <<reserved, oldAsk, earlierGrant, moved, guard, decision>>
 
 Spec == Init /\ [][Reserve \/ AnswerAsk \/ SettleEarlier \/ ReadGuard \/ Decide \/ Fence \/ Pull]_vars
+MarkOwed == IF Mutation = "ListGuard" /\ reserved # {} THEN reserved \cup {Guard} ELSE reserved
 GuardHasNoReservation == Guard \notin reserved
+GuardOwesNoMark == Guard \notin MarkOwed
 GuardReadsDurableOwner == guard = "Read" => ~oldAsk /\ ~earlierGrant /\ moved # "Before"
 FutureMoveDoesNotRefuse == moved = "After" => guard # "Moved"
 TerminalMatchesDecision == terminal # "Pending" => terminal = decision

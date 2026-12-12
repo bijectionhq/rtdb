@@ -212,7 +212,7 @@ fn span_ask_round_trips_the_authenticated_ticket() {
         shard: ordinary.shard, epoch: ordinary.epoch, home_epoch: ordinary.home_epoch,
         globals_through: ordinary.globals_through, applied_through: ordinary.applied_through,
         ask: ordinary.asks[0], joined: Vec::new(), transaction: [3; 32],
-        participants: [ShardId::HOME, ShardId(1)].into(), span: Some(span), scoped: None,
+        participants: [ShardId::HOME, ShardId(1)].into(), guards: [ShardId(2)].into(), span: Some(span), scoped: None,
     };
     let mut wire = codec::xact_ask(&ask);
     assert_eq!(codec::xact_ask_from(&wire).unwrap(), ask);

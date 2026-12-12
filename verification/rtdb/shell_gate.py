@@ -1758,15 +1758,15 @@ class ShellTests(unittest.TestCase):
     def test_hold_exact_p_and_historical_capture_mutants(self):
         """\u00a72.10-H-g (H.2.4, H.14, H.15.0, H.15.7, H.19 G9): each law rejects its mutant."""
         for shell, law, original, mutants in (
-            ('hold-p-exact', 'H.15.0 P gains no owner for being a hold: the custody blanket covers reactions and spans only (§2.10-H.15.0, H.2.4)',
-             'if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() {',
-             ('if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() || ready.transact.hold_units().is_some() {',)),
+            ('hold-p-exact', 'H.15.0 P gains no owner for being a hold: reaction folds and SPAN reads are classified separately (§2.10-H.15.0, X22)',
+             'if super::reacts(&ready.transact) {',
+             ('if super::reacts(&ready.transact) || ready.transact.hold_units().is_some() {',)),
             ('hold-copy-owner-in-p', 'H.15.0 P adds the owners of the cells the held copies are written at, bound to the instance (§2.10-H.15.0, H.15.5)',
              '        participants.extend(held.into_iter().flat_map(|held| held.copy_owners.iter().copied()));\n',
              ('',)),
             ('hold-copy-owner-in-p', "H.15.0 a later turn's ask names the copy owners, so R_t orders them in the FIFO (§2.10-H.15.0)",
-             'let mut participants = self.work_owners(work, &scope, held).await;',
-             ('let mut participants = self.work_owners(work, &scope, None).await;',)),
+             'let mut parties = self.work_owners(work, &scope, held).await;',
+             ('let mut parties = self.work_owners(work, &scope, None).await;',)),
             ('hold-copy-owner-in-p', "H.15.0 a copy's owner is its source row's cell's owner, never C (§2.10-H.15.0, R33)",
              '        .map(|copy| Ok(placement.owner_at(places.cell(&copy.source.table.table_ref(), &copy.source.row.key()), at.0)?.shard))',
              ('        .map(|_| Ok(ShardId::HOME))',)),
@@ -8492,7 +8492,7 @@ class ShellTests(unittest.TestCase):
             ("a shard writer's batch holds the family closure afresh before any attempt, and a failed hold answers every request (R5b)",
              "        if let Err(error) = self.hold_family().await {\n            return requests.iter().map(|_| Err(error.clone())).collect();\n        }\n", ""),
             ("a cross-shard coordinator holds the family closure before it decides, so a family-closed unit is a Refuse everywhere (R5b)",
-             "        self.hold_family().await?;\n        let mut participants = participants;", "        let mut participants = participants;"),
+             "    pub(super) async fn transact_cross_from(&mut self, work: CrossWork<'_, '_>, mut parties: XactParties, misses: usize) -> Result<Receipt> {\n        self.hold_family().await?;", "        let mut participants = participants;"),
             ("the family closure re-reads every other chain ledger's masking mark afresh from the object store, never through home (R5b)",
              "self.reader.refresh(&chain, self.limit, AncestorMarks::Fresh).await", "self.reader.refresh(&chain, self.limit, AncestorMarks::Leased).await"),
             ("home's writer and every other shard's writer read the family closure over the database's erasure reader (R5b)",
@@ -14060,16 +14060,15 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_r71_a_scoped_erase_carries_every_leg_and_holds_the_owners_its_transaction_guards_reads_or_claims(self):
-        """SHARD-v2 §5.1 K5, R71: a scoped erase's participants include the owners of every cell its transaction guards, reads or
-        claims, so one Xact carries guarded placed legs, guard-only owners and the family erase together."""
+    def test_r71_a_scoped_erase_carries_every_leg_and_names_its_guard_owners(self):
+        """SHARD-v2 §5.1 K5, R71 and X22 keep every guard in coverage."""
         shell = "scoped-erase"
-        held = "a scoped erase holds every owner of a cell its transaction guards, reads or claims, beside its family, anchors, writes and stages (SHARD-v2 §5.1 K5, R71)"
+        held = "a scoped erase names guard-only owners separately from owners that write or fold (X22, SHARD-v2 §5.1 K5, R71)"
         reads = "a scoped erase's read owners are its typed guards' and conditions' places and its claims' footprints (SHARD-v2 §5.1 K5, R71)"
         guards = "a guard's read owners are every owner of each place it names, and every owner holding a range where it reads places it cannot name (SHARD-v2 §5.1 K5, R71)"
         claims = "a claim reaches the owner of each row it names, and every owner where it names a placed table, an index range of one, or no region (SHARD-v2 §5.1 K5, R71)"
         for law, original, replacement in (
-            (held, "participants.extend(self.scoped_read_owners(ready).await);", "drop(self.scoped_read_owners(ready).await);"),
+            (held, "guards.extend(self.scoped_read_owners(ready).await);", "drop(self.scoped_read_owners(ready).await);"),
             (reads, ".read_owners(placement))", ".owners(placement))"),
             (reads, "owners.extend(crate::placement::footprint::footprint_owners(&*opened, ready.transact.claims(), self.head()));",
              "owners.extend(super::super::claims::split_owners(&*opened, ready.transact.claims(), self.head()));"),
@@ -17822,7 +17821,7 @@ class ShellTests(unittest.TestCase):
             ("only the coordinator's lane rests, so the other owners acknowledge the Xact's hold (SHARD-v2 R57 §3, §4 X1)",
              "self.resume();\n        let lane = self.lanes.remove(&coordinator)", ("self.resume();\n        self.rest().await?;\n        let lane = self.lanes.remove(&coordinator)",)),
             ("a router change of a place several shards own is one Xact over every owner of the place (SHARD-v2 R57 §3)",
-             "Some(owners) => {\n                self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: None }, owners, 0)",
+             "Some(owners) => {\n                self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: None }, self.xact_parties(owners, BTreeSet::new()), 0)",
              ("Some(_owners) => {\n                self.commit_router_kernel(planned.clone(), kernel.clone())",)),
             ("the owners of a router Xact are every shard owning a cell of the place, the coordinator included, and a retirement or a calibration is the owner's own (SHARD-v2 R57 §3)",
              "        owners.insert(self.shard);\n        Ok(Some(owners))", ("        Ok(Some(owners))",)),
@@ -19139,7 +19138,7 @@ class ShellTests(unittest.TestCase):
             ("a shard's own write is decided as a single shard's, so a bound row another shard holds is never staged there (SHARD-v2 R59)",
              ".with_typed_places(typed_places).with_single_shard(self.shard);", (".with_typed_places(self.typed_places),",)),
             ("a write whose spend moves a bound row elsewhere runs again as an Xact with the parent's owner (SHARD-v2 R59)",
-             "*reply = self.transact_cross(ready, BTreeSet::from([self.shard, owner])).await;",
+             "*reply = self.transact_cross(ready, self.xact_parties(BTreeSet::from([owner]), BTreeSet::new())).await;",
              ("*reply = self.transact_cross(ready, BTreeSet::from([self.shard])).await;",)),
             ("a block is read at the deciding shard and, across shards, at every participant (SHARD-v2 R59)",
              "if *table == blocks => local.iter().copied().chain([own]).collect(),", ("if *table == blocks => vec![own],",)),
@@ -21389,20 +21388,20 @@ class ShellTests(unittest.TestCase):
             ('a background turn takes a home reservation before the owner queue (R79 S4)',
              'let turn = match routes.home.admit_span(principal).await {', ('let turn = match bypass(principal).await {',)),
             ('every cross attempt, including a scoped erase, extends SPAN participants before asking for a grant (R79 S4, SHARD-v2 §5.1 K5)',
-             '|| work.write().and_then(|ready| ready.transact.span_grant()).is_some()',
-             ('|| false',)),
+             'if work.write().and_then(|ready| ready.transact.span_grant()).is_some() {',
+             ('if false {',)),
             ('both framed grant paths carry the admitted SPAN turn (R79 S4)',
              'span: work.write().and_then(|ready| ready.transact.span_grant()),', ('span: None,',)),
             ('scoped SPAN includes every custody owner before both the erase turn and the framed grant (R79 S4, SHARD-v2 §5.1 K5)',
-             'if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() {',
-             ('if super::reacts(&ready.transact) {',)),
+             'if ready.transact.span_grant().is_some() {\n                guards.extend(super::custody_owners(placement));',
+             ('if false {\n                guards.extend(super::custody_owners(placement));',)),
             ('scoped SPAN includes every custody owner before both the erase turn and the framed grant (R79 S4, SHARD-v2 §5.1 K5)',
-             'let mut participants = self.work_owners(work, &scoped.ask, scoped.hold.as_ref()).await;',
-             ('let mut participants = self.scoped_participants(&scoped.ask);',)),
+             'let mut parties = self.work_owners(work, &scoped.ask, scoped.hold.as_ref()).await;',
+             ('let mut parties = self.scoped_participants(&scoped.ask);',)),
             ('the FIFO admission limits both database capacity and outstanding turns per principal (R79 S4)',
              'if turns.contains_key(&principal) {', ('if false {',)),
             ('home checks the reserved turn and all active owners before assigning a span version (R79 S4)',
-             '!span::owners(state.meta.shard_placement()).all(|owner| ask.participants.contains(&owner))', ('false',)),
+             '!span::owners(state.meta.shard_placement()).all(|owner| ask.participants.contains(&owner) || ask.guards.contains(&owner))', ('false',)),
             ('the durable decision releases its turn (R79 S4)',
              'open.end = Some(end);\n        if let Some(turn) = open.span.take() {\n            turn.release();', ('open.end = Some(end);\n        if let Some(turn) = open.span.take() {\n            drop(turn);',)),
         ):
@@ -28526,11 +28525,21 @@ class ShellTests(unittest.TestCase):
             ("Writing or folding takes precedence over guarding",
              "&& !holders.contains(shard)", "&& holders.contains(shard)"),
             ("Every named owner stays in grant coverage",
-             ".chain(self.holders).chain(self.guards)", ".chain(self.holders)"),
+             ".chain(self.guards.iter().copied())", ""),
             ("SPAN extends the guards independently of reaction custody",
              "guards.extend(super::custody_owners(placement));", "shards.extend(super::custody_owners(placement));"),
             ("A parked scoped take does not make the append uncertain",
              "                    && !crate::errors::is_take_deferred(&error)\n", ""),
+            ("Grant term validation rejects a guard with a fold obligation",
+             "!ask.participants.is_disjoint(&ask.guards)", "false"),
+            ("Only participants enter the grant and the Xact ledger",
+             "let participants: Vec<ShardId> = ask.participants.iter().copied().collect();",
+             "let participants: Vec<ShardId> = ask.participants.union(&ask.guards).copied().collect();"),
+            ("Only participants receive bounds at the Xact version",
+             "for &participant in &ask.participants {\n                    state.grant_bounds",
+             "for &participant in ask.participants.iter().chain(&ask.guards) {\n                    state.grant_bounds"),
+            ("Xact shares contain the coordinator and holders only",
+             "parties.participants().collect::<BTreeSet<_>>()", "parties.named()"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -28738,7 +28747,7 @@ class ShellTests(unittest.TestCase):
             ("A barred seat cannot take a later version",
              "if state.meta.shard_placement().has_fence_intent(seat.shard, seat.epoch) {", ("if false {",)),
             ("An Xact cannot take versions for a barred participant",
-             "if placement.epoch(participant).is_some_and(|epoch| placement.has_fence_intent(participant, epoch)) {",
+             "if ask.participants.contains(&participant)\n                        && placement.epoch(participant).is_some_and(|epoch| placement.has_fence_intent(participant, epoch))\n                    {",
              ("if false {",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)

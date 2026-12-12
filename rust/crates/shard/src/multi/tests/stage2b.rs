@@ -345,7 +345,7 @@ async fn a_lost_participant_copy_is_settled_before_a_later_append_on_the_same_se
         let port = &ports[&participant];
         let seat = port.log();
         let participants = BTreeSet::from([home, participant]);
-        let grant = database.home.grant_xact(XactAsk {
+        let grant = database.home.grant_xact(XactAsk { guards: BTreeSet::new(),
             shard: home, epoch: HOME_EPOCH.0, home_epoch: HOME_EPOCH, globals_through: Version(0),
             applied_through: Version(0), vector_seen: 0,
             ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },

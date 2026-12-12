@@ -130,6 +130,7 @@ pub fn xact_ask(ask_: &XactAsk) -> pb::XactAsk {
         applied_through: ask_.applied_through.0, vector_seen: ask_.vector_seen, ask: Some(ask(&ask_.ask)), joined: ask_.joined.iter().map(ask).collect(),
         transaction: ask_.transaction.to_vec(),
         participants: ask_.participants.iter().map(|shard| shard.0).collect(),
+        guards: ask_.guards.iter().map(|shard| shard.0).collect(),
         scoped: ask_.scoped.as_ref().map(scoped_ask),
         erase_turn: None,
         span: ask_.span.map(|grant| pb::SpanAsk { principal: grant.principal.to_vec(), ticket: grant.ticket }),
@@ -200,6 +201,7 @@ pub fn xact_ask_from(wire: &pb::XactAsk) -> Result<XactAsk> {
         ask: ask_from(wire.ask.as_ref().ok_or_else(|| malformed("ask"))?)?,
         joined: wire.joined.iter().map(ask_from).collect::<Result<_>>()?, transaction,
         participants: wire.participants.iter().map(|shard| ShardId(*shard)).collect::<BTreeSet<_>>(),
+        guards: wire.guards.iter().map(|&shard| ShardId(shard)).collect(),
         scoped: wire.scoped.as_ref().map(scoped_ask_from).transpose()?,
         span,
     })

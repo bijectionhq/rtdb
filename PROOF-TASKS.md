@@ -5711,3 +5711,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: A remote point served by a read-only owner reports a proven move at or before the predecessor. It accepts a later move only by reading the predecessor on its historical owner. An inconsistent older view cannot claim the new owner's point or its absence.
 - maps-to: R87 §2.11 X22, `xact-guard-point-predecessor`, `XactAtomic`
 - mutation-controls: Skip the check before prefetch, use the current placement in place of its predecessor, or use an older view that does not place the key on the responding owner.
+
+### X22 guard coverage without holder obligations
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{home/grants.rs,writer/cross_attempt.rs,writer/scoped.rs}`, `rust/crates/shard/src/owner/{writer/cross.rs,reads/peers.rs}`, `spec/shard.allium`.
+- obligation: Home checks placement and SPAN coverage of all named owners, but takes only for participants. A guard observes the complete durable predecessor; subsequent guard-owner grants do not delay the decision or enter its Mark.
+- maps-to: R87 §2.11 X22, X.13, `xact-guard-parties`, `xact-guard-point-predecessor`, `XactAtomic`.
+- mutation-controls: reserve a guard, record a guard in the Mark, bypass a prior ask or grant, ignore a predecessor Place, and follow a later Place.

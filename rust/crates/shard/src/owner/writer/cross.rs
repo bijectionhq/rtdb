@@ -43,6 +43,7 @@ use super::scoped::ScopedDecision;
 
 #[path = "../../multi/writer/cross_attempt.rs"]
 mod cross_attempt;
+pub(in crate) use cross_attempt::XactParties;
 use rtdb_format::log_record::shard::FreezeAttempt;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
@@ -887,7 +888,7 @@ impl ShardWriter {
     /// participant (R56): it is validated at the granted version through [`PeerContext::state_at`], at `v − 1` on its
     /// durable prefix (X2), and takes no hold, no copy and no entry in a Mark. The argument is in [`PeerContext::state_at`]. `None` while it writes only this shard's
     /// places, or this writer has no peers to read the others through, or it is not plain row work.
-    pub(super) fn cross_participants(&self, ready: &Ready<'_>, claimed: &BTreeSet<ShardId>) -> Option<BTreeSet<ShardId>> {
+    pub(super) fn cross_participants(&self, ready: &Ready<'_>, claimed: &BTreeSet<ShardId>) -> Option<XactParties> {
         self.peers.as_ref()?;
         if !matches!(ready.kind, Kind::Plain | Kind::Granted { .. }) {
             return None;
@@ -935,7 +936,13 @@ impl ShardWriter {
         if global_xact(&ready.transact) {
             shards.extend(super::custody_owners(placement));
         }
-        Some(self.xact_parties(shards, guards).named())
+        if claims_read_home {
+            guards.insert(ShardId::HOME);
+        }
+        if let Some((_, submit)) = ready.transact.adapter_submit() {
+            guards.extend(rtdb_tx::typed::spread::reach(self.head().snapshot(), submit).read_owners(placement));
+        }
+        Some(self.xact_parties(shards, guards))
     }
 
     /// Replans an unframed binding discovery as R56 attach work. A freeze releases the grant and
@@ -946,21 +953,21 @@ impl ShardWriter {
         let mut closures = BTreeSet::new();
         for _ in 0..=BINDING_REPLANS_MAX {
             let placement = self.head().meta.shard_placement().version();
-            let mut participants = self.cross_participants(ready, claimed).unwrap_or_default();
+            let mut parties = self.cross_participants(ready, claimed);
             if !extra.is_empty() {
-                participants.extend(extra.iter().copied());
-                participants.insert(self.shard);
+                parties.get_or_insert_with(|| self.xact_parties(BTreeSet::new(), claimed.clone()))
+                    .add_holders(extra.iter().copied());
             }
-            let result = if participants.is_empty() {
+            let result = if let Some(parties) = parties {
+                if self.peers.is_none() { return Err(binding_incomplete()); }
+                self.transact_cross(ready, parties).await
+            } else {
                 let mut local = ready.again();
                 if let Some(settlement) = ready.transact.owner_settlements().and_then(|owners| owners.get(&self.shard)) {
                     crate::staging::judge_owner_settlement(self.head(), settlement, ready.transact.reader_scope_token())?;
                     local.transact = std::borrow::Cow::Owned(ready.transact.as_ref().clone().settle_at_owner(self.shard)?);
                 }
                 self.transact_batch(&[local]).await.pop().expect("one binding reply")
-            } else {
-                if self.peers.is_none() { return Err(binding_incomplete()); }
-                self.transact_cross(ready, participants).await
             };
             match result {
                 Err(error) if error.code == rtdb_tx::errors::BINDING_PARTICIPANTS => {
@@ -1005,14 +1012,13 @@ impl ShardWriter {
     /// Runs `ready`, which writes on the shards `participants` beside this one, as a cross-shard transaction (SHARD-v2
     /// §4) and answers it. A definite `Stale` re-admits it after catching up, as a batch's does; a write miss retries
     /// it naming the shards its decision wrote, and every shard after two misses.
-    pub(super) async fn transact_cross(&mut self, ready: &Ready<'_>, participants: BTreeSet<ShardId>) -> Result<Receipt> {
-        self.transact_cross_from(CrossWork::Write(ready), participants, 0).await
+    pub(super) async fn transact_cross(&mut self, ready: &Ready<'_>, parties: XactParties) -> Result<Receipt> {
+        self.transact_cross_from(CrossWork::Write(ready), parties, 0).await
     }
 
     /// [`Self::transact_cross`] after `misses` write misses already (§6.3 step 4).
-    pub(super) async fn transact_cross_from(&mut self, work: CrossWork<'_, '_>, participants: BTreeSet<ShardId>, misses: usize) -> Result<Receipt> {
+    pub(super) async fn transact_cross_from(&mut self, work: CrossWork<'_, '_>, mut parties: XactParties, misses: usize) -> Result<Receipt> {
         self.hold_family().await?;
-        let mut participants = participants;
         // A write's spend of `U` is held in this owner's block before it is admitted (SHARD-v2 R59); a router change holds its own.
         if let Some(ready) = work.write() {
             self.hold_quota_for([&*ready.transact]).await?;
@@ -1021,12 +1027,13 @@ impl ShardWriter {
         let mut misses = misses;
         let mut alone = Joined { writes: &[], replies: Vec::new() };
         loop {
-            if work.write().is_some_and(|ready| global_xact(&ready.transact))
-                || work.write().and_then(|ready| ready.transact.span_grant()).is_some()
-            {
-                participants.extend(super::custody_owners(self.head().meta.shard_placement()));
+            if work.write().is_some_and(|ready| global_xact(&ready.transact)) {
+                parties.add_holders(super::custody_owners(self.head().meta.shard_placement()));
             }
-            match self.cross_attempt(work, &participants, &mut alone).await {
+            if work.write().and_then(|ready| ready.transact.span_grant()).is_some() {
+                parties.add_guards(super::custody_owners(self.head().meta.shard_placement()));
+            }
+            match self.cross_attempt(work, &parties, &mut alone).await {
                 Ok(Attempted::Deferred) => unreachable!("ordinary grants carry no erase turn"),
                 Ok(Attempted::Committed(receipt)) => return Ok(receipt),
                 Ok(Attempted::Answered(reply)) => return reply,
@@ -1040,11 +1047,11 @@ impl ShardWriter {
                 }
                 Ok(Attempted::Missed(wrote)) => {
                     misses += 1;
-                    participants.extend(wrote);
+                    parties.add_holders(wrote);
                     if misses >= MISSES_BEFORE_ALL {
                         let placement = self.head().meta.shard_placement();
-                        participants.extend(placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()));
-                        participants.insert(ShardId::HOME);
+                        parties.add_holders(placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty())
+                            .chain([ShardId::HOME]));
                     }
                     if misses > MISSES_BEFORE_ALL {
                         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A cross-shard transaction granted every shard wrote on another"));
@@ -1074,7 +1081,7 @@ impl ShardWriter {
     /// request. Where they cannot share it (none queued, a write that may gate, an unsettled outcome, a transaction that
     /// cannot be admitted), they run as the batch they were and the transaction alone, as before.
     pub(super) async fn transact_cross_after(
-        &mut self, neighbours: &[Ready<'_>], ready: &Ready<'_>, participants: BTreeSet<ShardId>,
+        &mut self, neighbours: &[Ready<'_>], ready: &Ready<'_>, parties: XactParties,
     ) -> Vec<Result<Receipt>> {
         // The spend of `U` of the transaction and the writes that may share its append is held in this owner's block first (SHARD-v2 R59).
         if let Err(error) = self.hold_quota_for(neighbours.iter().map(|neighbour| &*neighbour.transact).chain([&*ready.transact])).await {
@@ -1091,18 +1098,18 @@ impl ShardWriter {
     }
 
     async fn transact_cross_after_once(
-        &mut self, neighbours: &[Ready<'_>], ready: &Ready<'_>, participants: BTreeSet<ShardId>,
+        &mut self, neighbours: &[Ready<'_>], ready: &Ready<'_>, mut parties: XactParties,
     ) -> Vec<Result<Receipt>> {
         let gates = neighbours.iter().any(|neighbour| self.shard == ShardId::HOME && may_gate(&neighbour.transact));
         let shared = !neighbours.is_empty() && !gates && !self.uncertain
             && self.hold_family().await.is_ok() && self.admit_cross(&ready.transact).await.is_ok();
         if !shared {
             let mut replies = if neighbours.is_empty() { Vec::new() } else { self.transact_batch(neighbours).await };
-            replies.push(self.transact_cross(ready, participants).await);
+            replies.push(self.transact_cross(ready, parties).await);
             return replies;
         }
         let mut joined = Joined { writes: neighbours, replies: Vec::new() };
-        match self.cross_attempt(CrossWork::Write(ready), &participants, &mut joined).await {
+        match self.cross_attempt(CrossWork::Write(ready), &parties, &mut joined).await {
             Ok(Attempted::Deferred) => unreachable!("ordinary grants carry no erase turn"),
             Ok(Attempted::Committed(receipt)) => {
                 joined.replies.push(Ok(receipt));
@@ -1117,15 +1124,14 @@ impl ShardWriter {
             Ok(Attempted::Withdrawn) => {
                 let mut replies = joined.replies;
                 self.rerun_cascaded(neighbours, &mut replies).await;
-                replies.push(self.transact_cross(ready, participants).await);
+                replies.push(self.transact_cross(ready, parties).await);
                 replies
             }
             // The writes landed with the transaction's `Refuse`; it retries naming the shards its decision wrote.
             Ok(Attempted::Missed(wrote)) => {
                 let mut replies = joined.replies;
-                let mut participants = participants;
-                participants.extend(wrote);
-                replies.push(self.transact_cross_from(CrossWork::Write(ready), participants, 1).await);
+                parties.add_holders(wrote);
+                replies.push(self.transact_cross_from(CrossWork::Write(ready), parties, 1).await);
                 replies
             }
             Err(error) if crate::errors::is_take_deferred(&error) => vec![Err(error); neighbours.len() + 1],
@@ -1145,7 +1151,7 @@ impl ShardWriter {
                     Ok(()) => !self.fenced(),
                     Err(_) => false,
                 };
-                replies.push(if retry { self.transact_cross(ready, participants).await } else { Err(error) });
+                replies.push(if retry { self.transact_cross(ready, parties).await } else { Err(error) });
                 replies
             }
         }
@@ -1308,7 +1314,7 @@ impl ShardWriter {
     #[allow(clippy::too_many_arguments)]
     async fn decide_cross(
         &mut self, ready: &Ready<'_>, grant: crate::ShardGrant, admission: &mut Admission, floor: Timestamp,
-        opened: &dyn ClaimVerifier, participants: &BTreeSet<ShardId>, scoped_attempt: Option<FreezeAttempt>,
+        opened: &dyn ClaimVerifier, participants: &BTreeSet<ShardId>, guards: &BTreeSet<ShardId>, scoped_attempt: Option<FreezeAttempt>,
         hold: Option<(&super::hold::HoldSnapshot, &BTreeSet<rtdb_value::id::Place>)>,
     ) -> Result<Decided> {
         let request: &GuardedWrite = &ready.transact;
@@ -1327,7 +1333,7 @@ impl ShardWriter {
                 // §2.10-H.19 G9: every participant's decided erase state at `v − 1`, and the fresh family closure.
                 let mut heads = vec![own];
                 if let Some(peers) = peers.as_ref() {
-                    for owner in participants.iter().filter(|owner| **owner != self.shard) {
+                    for owner in participants.iter().chain(guards).filter(|owner| **owner != self.shard) {
                         heads.push(peers.state_at(*owner, &buffers).await?.0.head().clone());
                     }
                 }

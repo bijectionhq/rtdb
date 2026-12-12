@@ -573,7 +573,7 @@ impl ShardWriter {
             let Some(owners) = attaching.get(&index) else { continue };
             if matches!(reply, Err(error) if error.code == crate::errors::ATTACH_ELSEWHERE) {
                 let participants = owners.iter().copied().chain([self.shard]).collect();
-                *reply = self.transact_cross(ready, participants).await;
+                *reply = self.transact_cross(ready, self.xact_parties(participants, BTreeSet::new())).await;
             }
         }
     }
@@ -615,7 +615,7 @@ impl ShardWriter {
             if let Err(error) = reply && error.code == rtdb_tx::errors::BOUND_ELSEWHERE {
                 let owner = error.context.get("shard").and_then(|owner| owner.as_u64())
                     .and_then(|owner| u32::try_from(owner).ok()).map_or(ShardId::HOME, ShardId);
-                *reply = self.transact_cross(ready, BTreeSet::from([self.shard, owner])).await;
+                *reply = self.transact_cross(ready, self.xact_parties(BTreeSet::from([owner]), BTreeSet::new())).await;
             }
         }
     }
