@@ -807,7 +807,7 @@ async fn a_fork_of_a_parked_database_is_adopted_on_a_fork_root_basis_naming_the_
     let mut woken = cell.storage.writer_state(CHILD).await.unwrap();
     woken.seat_lifecycle().open_writer(Won { log: child, writer, version: won.version, root: forked, tail: Vec::new() }).await.unwrap();
     assert_eq!(super::visible_docs(&woken).await, 1);
-    assert_eq!(woken.state().forked.map(|(_, pin)| pin.at), Some(parked.root.through.0),
+    assert_eq!(woken.state().forked.map(|(_, pin)| pin.root_lsn.0), Some(parked.root.through.0),
         "the child's first record, right after the parent's root, pins it");
 }
 

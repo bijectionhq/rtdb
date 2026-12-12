@@ -2,6 +2,31 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-persisted/src/catalog/roots.rs"
+      ],
+      "require": {
+        "a catalog fork pin carries a root LSN and an exact version on distinct types": "pub\\s+struct\\s+ForkPin\\s*\\{\\s*pub\\s+root_lsn:\\s*Lsn,\\s*pub\\s+root:\\s*\\[u8;\\s*32\\],\\s*pub\\s+cap:\\s*Option<Timestamp>,\\s*pub\\s+exact:\\s*Option<\\(Version,\\s*Timestamp\\)>",
+        "the retained batch-time port resolves a timestamp to a database version": "pub\\s+trait\\s+ForkBatchTime:\\s*Send\\s*\\+\\s*Sync\\s*\\{\\s*async\\s+fn\\s+version_at\\(&self,\\s*head:\\s*&HeadState,\\s*storage:\\s*&Arc<BufferPool>,\\s*time:\\s*Timestamp\\)\\s*->\\s*Result<Version>;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/fork.rs"
+      ],
+      "require": {
+        "the writer's exact child basis crosses the root opener as a version": "pub\\s+struct\\s+ChildBasis\\s*\\{\\s*pub\\s+point:\\s*PinnedRoot,\\s*pub\\s+parent:\\s*Checkpoint,\\s*pub\\s+exact:\\s*Option<\\(Version,\\s*Timestamp\\)>,[\\s\\S]*?let\\s+pin\\s*=\\s*ForkPin\\s*\\{\\s*root_lsn:\\s*rtdb_value::coord::Lsn\\(fork\\.at\\),\\s*root:\\s*fork\\.root,\\s*cap:\\s*fork\\.as_of\\(\\),\\s*exact:\\s*origin\\.exact\\s*\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "replay takes the pin's physical position from the signed fork catalog": "self\\.forked\\s*=\\s*Some\\(\\(parent,\\s*ForkPin\\s*\\{\\s*root_lsn:\\s*catalog\\.through,\\s*root:\\s*catalog\\.root,\\s*cap:\\s*catalog\\.cap_time\\.map\\(Timestamp\\),\\s*exact:\\s*None\\s*\\}\\)\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/multi/fork.rs"
       ],
       "require": {

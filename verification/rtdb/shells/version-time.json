@@ -143,7 +143,7 @@
         "rust/crates/writer/src/multi/fork.rs"
       ],
       "require": {
-        "a fork by time records its resolved version in the birth image": "if let ForkCut::AsOf\\(cap\\) = fork\\.cut \\{\\s*fork\\.cut = ForkCut::Exact \\{ position, time, cap: Some\\(cap\\) \\};"
+        "a fork by time records its resolved version in the birth image": "if let ForkCut::AsOf\\(cap\\) = fork\\.cut \\{\\s*fork\\.cut = ForkCut::Exact \\{ position: version\\.0, time, cap: Some\\(cap\\) \\};"
       }
     },
     {

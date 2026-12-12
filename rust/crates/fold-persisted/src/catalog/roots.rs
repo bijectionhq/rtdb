@@ -11,7 +11,7 @@ use crate::history::DbHead;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Kind, Result, UnsupportedKind}, timestamp::Timestamp, coord::Version, coord::Cut as Basis, position::{TransactionKey, TxId}},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Kind, Result, UnsupportedKind}, timestamp::Timestamp, coord::{Lsn, Version, Cut as Basis}, position::{TransactionKey, TxId}},
     rtdb_value::object::ObjectRef, crate::catalog::publish::{ForkEdge, RootPublish},
 };
 use uuid::Uuid;
@@ -54,17 +54,17 @@ pub trait FollowedSuccessors: Send + Sync {
 /// Resolves a requested fork time against the opened parent's retained batches.
 #[async_trait::async_trait]
 pub trait ForkBatchTime: Send + Sync {
-    async fn batch_at(&self, head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64>;
+    async fn version_at(&self, head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version>;
 }
 
-/// A fork's basis, pinned by content: the catalog root published at `at` and its top-page digest, read as of the
+/// A fork's basis, pinned by content: the catalog root published at `root_lsn` and its top-page digest, read as of the
 /// parent's system time `cap` when the fork is at a cut below the root.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ForkPin {
-    pub at: u64,
+    pub root_lsn: Lsn,
     pub root: [u8; 32],
     pub cap: Option<Timestamp>,
-    pub exact: Option<(u64, Timestamp)>,
+    pub exact: Option<(Version, Timestamp)>,
 }
 
 /// The head of a database no flush has published yet.
@@ -181,7 +181,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
     Ok(catalogs.following(head))
 }
 
-/// A fork child's head: `parent`'s root at `pin.at`, read in place, checked against the pinned digest, and
+/// A fork child's head: `parent`'s root at `pin.root_lsn`, read in place, checked against the pinned digest, and
 /// re-incarnated so the child's cuts name new pages under its own database id while unchanged pages keep the parent's.
 /// The child's fold metadata is `DbHead::fork_child` of the parent's at the pinned root, as of the parent's last batch
 /// at or before `pin.cap` when the fork is capped, with the parent cut as its lineage.
@@ -189,7 +189,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
 /// Its history floor is the parent's once the pinned root's `RootPublish` is folded.
 pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: Timestamp, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &dyn std::fmt::Display| install_refused(detail);
-    let name = root_name(database_id(parent), rtdb_value::coord::Lsn(pin.at));
+    let name = root_name(database_id(parent), pin.root_lsn);
     let catalog = BoundedCatalog::install(ObjectRef { name, digest: pin.root }, catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache)).await
         .map_err(|error| match error.category() {
             AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
@@ -200,20 +200,20 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: T
     }
     let parent_meta = catalog.head_image()?.ok_or_else(|| refused(&"the parent's root records no head"))?;
     let cut = match (pin.exact, pin.cap) {
-        (Some((position, time)), _) => {
+        (Some((version, time)), _) => {
             if time < catalog.fold().read_floor() {
                 return Err(Anomaly::from_code(crate::errors::BASIS_RETIRED, "The fork's exact cut is below the parent's history floor"));
             }
-            Some(Cut { basis: Basis::new(*parent.as_bytes(), position), system_time: time })
+            Some(Cut { basis: Basis::new(*parent.as_bytes(), version.0), system_time: time })
         }
-        (None, Some(time)) => Some(capped_cut(&catalog, &parent_meta, *parent.as_bytes(), pin.at, time, catalogs).await?),
+        (None, Some(time)) => Some(capped_cut(&catalog, &parent_meta, *parent.as_bytes(), pin.root_lsn, time, catalogs).await?),
         (None, None) => None,
     };
-    let catalog = catalog.reincarnate(database_id(database), Version(pin.at))
+    let catalog = catalog.reincarnate(database_id(database), Version(pin.root_lsn.0))
         .with_published(parent_meta.head().system_time, parent_meta.retention().readable_window(), None);
-    let tx_id = i64::try_from(pin.at).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
-    let edge = ForkEdge { predecessor: database_id(parent), through: Version(pin.at), evidence: pin.root };
-    let mut meta = DbHead::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.at, cut, edge, catalogs.fold_meta_limits)
+    let tx_id = i64::try_from(pin.root_lsn.0).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
+    let edge = ForkEdge { predecessor: database_id(parent), through: Version(pin.root_lsn.0), evidence: pin.root };
+    let mut meta = DbHead::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.root_lsn.0, cut, edge, catalogs.fold_meta_limits)
         .map_err(|error| refused(&error))?;
     let system_time = meta.head().system_time;
     meta.census_fold_mut().start_moments(birth_time);
@@ -224,7 +224,7 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: T
 
 pub async fn open_fork_birth(database: Uuid, fork: &crate::placed_roots::ForkRoot, catalogs: &Catalogs) -> Result<HeadState> {
     if fork.filtered.is_none() && fork.shared.is_none() {
-        return open_fork(database, fork.parent, ForkPin { at: fork.at, root: fork.root, cap: None, exact: None }, fork.birth_time, catalogs).await;
+        return open_fork(database, fork.parent, ForkPin { root_lsn: Lsn(fork.at), root: fork.root, cap: None, exact: None }, fork.birth_time, catalogs).await;
     }
     let refused = |detail: &str| install_refused(detail);
     let tx_id = i64::try_from(fork.at).map(TxId).map_err(|_| refused("the fork position exceeds the transaction id range"))?;
@@ -276,18 +276,18 @@ const BATCH_LOOKUP_POOL_BYTES: usize = 16 << 20;
 
 /// The parent's cut a fork capped at `time` reads its root as of: the last batch at or before `time`.
 async fn capped_cut(
-    catalog: &BoundedCatalog, parent_meta: &DbHead, parent: [u8; 16], at: u64, time: Timestamp, catalogs: &Catalogs,
+    catalog: &BoundedCatalog, parent_meta: &DbHead, parent: [u8; 16], root_lsn: Lsn, time: Timestamp, catalogs: &Catalogs,
 ) -> Result<Cut> {
     if time < catalog.fold().read_floor() {
         return Err(Anomaly::from_code(crate::errors::BASIS_RETIRED, "The fork's cap is below the parent's history floor"));
     }
-    let tx_id = i64::try_from(at).map(TxId).map_err(|_| Anomaly::from_code(crate::errors::FORK_POSITION, "The fork position exceeds the transaction id range"))?;
+    let tx_id = i64::try_from(root_lsn.0).map(TxId).map_err(|_| Anomaly::from_code(crate::errors::FORK_POSITION, "The fork position exceeds the transaction id range"))?;
     let head = HeadState::from_parts(catalog.clone(), Arc::new(parent_meta.clone()),
         LiveIndex::new(Some(TransactionKey { tx_id, system_time: parent_meta.head().system_time }), TrieConfig::default()),
         catalogs.lineage_keys.clone())?;
     let storage = Arc::new(BufferPool::new(Arc::clone(&catalogs.store), BATCH_LOOKUP_POOL_BYTES, Arc::clone(&catalogs.monotonic)));
-    let position = catalogs.batch_times.batch_at(&head, &storage, time).await?;
-    let position = parent_meta.surviving_position_at(position, time);
+    let version = catalogs.batch_times.version_at(&head, &storage, time).await?;
+    let position = parent_meta.surviving_position_at(version.0, time);
     parent_meta.check_not_undone(position)?;
     Ok(Cut { basis: Basis::new(parent, position), system_time: time })
 }
@@ -393,8 +393,8 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ForkBatchTime for BatchTimes {
-        async fn batch_at(&self, head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64> {
-            crate::persisted::batch_at(head, storage, time).await
+        async fn version_at(&self, head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version> {
+            crate::persisted::batch_at(head, storage, time).await.map(Version)
         }
     }
 
@@ -433,7 +433,7 @@ mod tests {
         let at = meta.head().basis.position();
         let empty = BoundedCatalog::empty(database_id(PARENT), Default::default(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache));
         let (root, _) = write_root(&empty.with_head_image(meta).unwrap(), &empty, rtdb_value::coord::Lsn(at), &catalogs.store).await.unwrap();
-        ForkPin { at, root: root.digest, cap: None, exact: None }
+        ForkPin { root_lsn: Lsn(at), root: root.digest, cap: None, exact: None }
     }
 
     #[tokio::test]
@@ -443,11 +443,21 @@ mod tests {
         let pin = pinned(&catalogs, &parent).await;
         let head = open_fork(CHILD, PARENT, pin, Timestamp(900), &catalogs).await.unwrap();
         let meta = &head.meta;
-        assert_eq!(meta.head().basis, Basis::new(*CHILD.as_bytes(), pin.at));
+        assert_eq!(meta.head().basis, Basis::new(*CHILD.as_bytes(), pin.root_lsn.0));
         assert_eq!(meta.definitions().definition_at(&table(), Timestamp(150)).map(|definition| definition.generation), Some(1),
             "a read before the fork resolves the definition the parent had then");
         assert_eq!(meta.table(&table()).map(|definition| definition.generation), Some(2));
         assert_eq!(meta.admitted_schemas(), parent.admitted_schemas());
+    }
+
+    #[tokio::test]
+    async fn a_pinned_root_opens_at_the_exact_version_below_it() {
+        let catalogs = catalogs();
+        let parent = parent_meta();
+        let pin = ForkPin { exact: Some((Version(1), Timestamp(100))), ..pinned(&catalogs, &parent).await };
+        assert_eq!(pin.root_lsn, Lsn(2));
+        let child = open_fork(CHILD, PARENT, pin, Timestamp(900), &catalogs).await.unwrap();
+        assert_eq!(child.meta.table(&table()).map(|definition| definition.generation), Some(1));
     }
 
     #[tokio::test]

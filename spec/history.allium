@@ -406,6 +406,7 @@ rule RecordInPlaceRestore {
     -- Exposing or retrying a parked restore requires the parked head to record the marker's signed LSN.
     -- The parked restore publishes the cap time authenticated by that marker, including its absence when the surviving cut has no time.
     -- Forks and restores retain versions through their selected cut, ordered by system time then version.
+    -- A fork pin addresses the parent catalog by log position and its exact inherited cut by database version.
     -- For a composed birth, the pinned image and cut are judged against the source root's version frontier and the cut's time is bounded by the line's time at the root.
     -- A cut ordered below that root caps inherited files through the root's version frontier.
     -- A composed child's head keeps the pinned log position and starts at the source root's line time.

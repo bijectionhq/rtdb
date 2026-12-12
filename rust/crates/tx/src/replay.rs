@@ -500,7 +500,7 @@ impl Committed {
         let forked = decoded.first().filter(|first| first.at == floor).and_then(|first| first.entry.0.fork)
             .filter(|fork| fork.catalog().through.0.checked_add(1) == Some(floor.0))
             .map(|fork| (Uuid::from(fork.parent()), ForkPin {
-                at: fork.catalog().through.0, root: fork.catalog().root, cap: fork.catalog().cap_time.map(Timestamp), exact: None,
+                root_lsn: fork.catalog().through, root: fork.catalog().root, cap: fork.catalog().cap_time.map(Timestamp), exact: None,
             }));
         if root.is_none() && forked.is_none() && floor != Lsn(1) {
             return Err(ReplayError::failed(invalid("The retained log names no published catalog root"), None));
@@ -512,7 +512,7 @@ impl Committed {
                 let cold = rtdb_fold_persisted::placed_roots::object_at(catalogs.store.as_ref(), db_log.database, Lsn(0)).await
                     .and_then(|image| image.decode()).map_err(|error| ReplayError::failed(error, None))?;
                 if !matches!(&cold, rtdb_fold_persisted::placed_roots::ColdRoot::Fork(fork)
-                    if fork.parent == parent && fork.at == pin.at && fork.root == pin.root && fork.as_of() == pin.cap)
+                    if fork.parent == parent && rtdb_value::coord::Lsn(fork.at) == pin.root_lsn && fork.root == pin.root && fork.as_of() == pin.cap)
                 {
                     return Err(ReplayError::failed(invalid("The first fork record names another birth root"), None));
                 }
@@ -1119,7 +1119,7 @@ impl Committed {
                 return Err(invalid("The genesis does not admit exactly its inherited lazy families"));
             }
             self.expected_fork_filter_digest = None;
-            self.forked = Some((parent, ForkPin { at: catalog.through.0, root: catalog.root, cap: catalog.cap_time.map(Timestamp), exact: None }));
+            self.forked = Some((parent, ForkPin { root_lsn: catalog.through, root: catalog.root, cap: catalog.cap_time.map(Timestamp), exact: None }));
         }
         let mut receipt = None;
         for section in entry.sections.sections() {

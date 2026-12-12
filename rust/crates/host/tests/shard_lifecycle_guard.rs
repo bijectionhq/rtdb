@@ -380,7 +380,8 @@ async fn a_filtered_fork_of_a_database_of_shards_selects_over_every_owner() {
     let (retained, _) = writer.retained_root(None).await.unwrap();
     let basis = writer.fork_root(Uuid::from_u128(0x5348_4152_4452_3650), ForkFrom::Head).await.unwrap();
     assert_eq!(basis.point.at, retained, "with nothing written since, the fork root is the retained root of roots");
-    let (position, time) = basis.exact.unwrap();
+    let (version, time) = basis.exact.unwrap();
+    let position = version.0;
     let filter = rtdb_history::fork_filter::ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), &[1]).unwrap();
     let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(*DATABASE.as_bytes(), position), system_time: time };
     let child = Uuid::from_u128(0x5348_4152_4452_3651);

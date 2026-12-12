@@ -91,6 +91,8 @@ A projected restorable floor uses the applied logical frontier as its upper boun
 Pool adoption verifies that frame and bounds its LSN by the moved cut, while collection checks that the recovery floor version still has an authenticated archived frame.
 Fork birth inherits the parent's raised version floor so an earlier exact version at that timestamp stays retired across birth and checkpoint reload.
 Fork and restore caps retain the resolved time and version in the catalog.
+The fork-root opener receives the physical root LSN independently of the exact cut version.
+The retained batch-time port resolves an as-of timestamp to a database version.
 Primary scans, signed index sections and rewrites apply that same cut, including when a parent file straddles the cut at one system time.
 Census reconstruction also takes each table's definition from the rebuilt version.
 A definition and its optional placement qualifier use the fold's assigned version and system time.

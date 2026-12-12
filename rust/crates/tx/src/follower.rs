@@ -165,7 +165,7 @@ pub(crate) mod tests {
         history::DbHead, meta::HeadLimits,
     };
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_value::timestamp::Timestamp;
+    use rtdb_value::{coord::Version, timestamp::Timestamp};
     use uuid::Uuid;
 
     use super::*;
@@ -178,8 +178,8 @@ pub(crate) mod tests {
     struct BatchTimes;
     #[async_trait::async_trait]
     impl ForkBatchTime for BatchTimes {
-        async fn batch_at(&self, head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64> {
-            rtdb_fold_persisted::persisted::batch_at(head, storage, time).await
+        async fn version_at(&self, head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version> {
+            rtdb_fold_persisted::persisted::batch_at(head, storage, time).await.map(Version)
         }
     }
 
