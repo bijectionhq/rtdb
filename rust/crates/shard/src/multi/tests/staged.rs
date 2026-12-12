@@ -251,7 +251,19 @@ async fn r114_a_failed_generation_guard_leaves_globals_rows_and_staged_parts_unt
     let (database, mut home, mut two) = defined().await;
     let (ground, id) = (ground(), publication(&home));
     let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
-    stage(&mut two, &ground, &id, &far, b"r114", 1).await;
+    let definition = adapter::GlobalRef::Definition(placed());
+    let generation = home.head().meta.global_generation_at(&definition, home.head().cut().basis.version()).unwrap();
+    let incarnation = home.head().meta.fence_incarnation();
+    let guarded = Part::new(
+        vec![adapter::Guard::Global { record: definition, generation }],
+        vec![put(&far, b"r114")],
+        None,
+    ).unwrap().with_expected_incarnation(Some(incarnation)).unwrap();
+    let address = PartKey { cell: PartCell::at(cell_of(&two, &far, b"r114")), name: vec![1] };
+    let (_, edit) = ground.directory().stage(two.head().meta.staging_root(), &id, address, None, guarded, ground.limit, None)
+        .await.unwrap();
+    ground.pages.finish().await.unwrap();
+    two.commit_staging_edit(edit.unwrap(), None).await.unwrap();
 
     let key = b"custody/dispatch-epoch".to_vec();
     let record = adapter::GlobalRef::Named(key.clone());
@@ -259,11 +271,11 @@ async fn r114_a_failed_generation_guard_leaves_globals_rows_and_staged_parts_unt
         vec![adapter::Guard::Global { record: record.clone(), generation: Version(999) }],
         vec![adapter::Mutation::SetGlobal { key, value_digest: [8; 32] }],
         None,
-    ).unwrap();
+    ).unwrap().with_expected_incarnation(Some(incarnation)).unwrap();
     let request = prepared_with(&ground, &id, &home, &two, Some(&tail), DecisionVisibility::unrestricted()).await.unwrap();
     let receipt = run_r114(&database, &mut home, &ShardRequest::Plain(request), &[ShardId(2)]).await;
     let at = Version(first_xact(&database));
-    assert_eq!(receipt.adapter, Some(adapter::Evidence::Unrecorded(adapter::Refusal::GlobalChanged)));
+    assert_eq!(receipt.adapter, Some(adapter::Evidence::Unrecorded(adapter::Refusal::GlobalChangedAt { guard: 1 })));
     assert_eq!(database.home.xact_end(at).await.unwrap(), XactEnd::Refuse);
     two.catch_up().await.unwrap();
     assert_eq!(home.head().meta.global_generation_at(&record, at), None);

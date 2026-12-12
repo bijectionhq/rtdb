@@ -988,7 +988,7 @@ rule RefuseIncompatibleDefinition {
 -- R87 R94: an optional common guard names a definition version or a named global's Home generation.
 -- The deciding writer resolves the guard at the ordered predecessor of its own decision.
 -- A stale or absent generation refuses GlobalChanged before staging a record.
--- At one owner GlobalChanged carries the zero-based ordinal in the assembled common guard sequence.
+-- GlobalChanged carries the zero-based ordinal in the assembled common guard sequence, including placed Submit and Publish.
 -- Submit orders ordinary guards before expect_global.
 -- Publish uses the order of its manifest parts followed by its terminal part, applying that same rule within each part.
 -- The PostgreSQL wire protocol reports GlobalChanged as SQLSTATE 55000, object_not_in_prerequisite_state.

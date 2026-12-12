@@ -26754,6 +26754,14 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r94_placed_global_guard_ordinal(self):
+        self.check_rejected_replacements(
+            "global-expectation", "the placed judge preserves the complete request guard ordinal (R94)",
+            "Some(index)\n    }\n\n\n    fn escrow_incarnation",
+            ("self.view.meta().shard_placement().is_absent().then_some(index)\n    }\n\n\n    fn escrow_incarnation",
+             "Some(0)\n    }\n\n\n    fn escrow_incarnation"),
+        )
+
     def test_r94_atomic_publication_globals(self):
         shell = "global-expectation"
         self.check_rejected_replacements(

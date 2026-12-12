@@ -3605,6 +3605,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - mutation-controls: Bypass the expectation, grant ahead of a shipped global, stamp a local version, omit a named write, or write an empty snapshot.
 - shell classifications: MOVED — timed-global, global-stamp, fold-meta, fold-subfolds, inherited-restore, replica-restore, generation-floor, placed-row-keys, shard-tenure-fences, row-deadline-head, staged-publication and r97-shard-anchor. LOST — none.
 
+### R94 placed global guard identity
+
+- status: todo
+- files: rust/crates/typed/src/judge.rs, rust/crates/tx/src/transact/adapter_resolve.rs, rust/crates/writer/src/publication/directory/across.rs, rust/crates/shard/src/owner/writer/cross.rs
+- obligation: After the owner folds the named-global predecessor, both Submit and Publish identify the original common guard on a mismatch. Manifest order and terminal placement determine a single ordinal before any owner-specific projection. A mismatch emits no selected effect or settlement.
+- maps-to: SHARD-v2 §1 A13 and §5, R94, R114 GX1
+- mutation-controls: Omit the ordinal when the database is placed, rebase it to the current part or choose the first guard.
+
 ## R87 step 6a: a repeated merge answers completion only after retirement
 
 - status: todo

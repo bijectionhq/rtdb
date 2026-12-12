@@ -678,7 +678,8 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     }
 
     fn global_guard_ordinal(&self, index: usize) -> Option<usize> {
-        self.view.meta().shard_placement().is_absent().then_some(index)
+        // The deciding view judges the assembled Submit, including all manifest parts at Publish.
+        Some(index)
     }
 
 
