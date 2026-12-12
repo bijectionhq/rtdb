@@ -1153,13 +1153,13 @@ async fn a_stale_owner_is_refused_the_stage_and_the_activation_of_a_place_it_gav
     let mut one = database.writer(ShardId(1), 1).await.with_typed_places(router_places);
     let staged = stage_router(&mut one, b"alpha").await.unwrap();
     let refused = stage_router(&mut one, b"beta").await.unwrap_err();
-    assert_eq!(refused.code, rtdb_writer::errors::SHARD_STALE, "a place home owns is not shard 1's to stage");
+    assert_eq!(refused.code, crate::errors::SHARD_STALE, "a place home owns is not shard 1's to stage");
 
     split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x60)]).await.unwrap();
     let id = generation_staged_by(&staged, b"alpha");
     let stage = stage_router(&mut one, b"alpha").await.unwrap_err();
     let activate = router_change(&mut one, RouterChange::Activate { id, coverage: covered() }).await.unwrap_err();
-    assert_eq!((stage.code, activate.code), (rtdb_writer::errors::SHARD_STALE, rtdb_writer::errors::SHARD_STALE),
+    assert_eq!((stage.code, activate.code), (crate::errors::SHARD_STALE, crate::errors::SHARD_STALE),
         "the giver no longer owns the place, so it neither stages nor activates a generation of it");
 }
 
@@ -1213,7 +1213,7 @@ async fn a_generation_follows_its_place_through_a_split_and_only_the_receiver_ma
         "the receiver holds the generation of the place it was given");
     router_change(&mut two, RouterChange::Activate { id: id.clone(), coverage: covered() }).await.unwrap();
     let refused = router_change(&mut one, RouterChange::Activate { id, coverage: covered() }).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_writer::errors::SHARD_STALE, "the giver kept its copy of the rows and none of the place");
+    assert_eq!(refused.code, crate::errors::SHARD_STALE, "the giver kept its copy of the rows and none of the place");
 }
 
 // SHARD-v2 ix-routers, b69ed7c605 at N > 1: the exact-cosine calibration of an activated generation is measured and published at
@@ -1275,7 +1275,7 @@ async fn activation_on_a_non_home_owner_commits_its_calibration_there_and_only_t
     // Home owns no part of `alpha`: its router port refuses the calibration of a place another shard owns.
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await.with_typed_places(router_places);
     let refused = calibrate(&mut home, commit).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_writer::errors::SHARD_STALE);
+    assert_eq!(refused.code, crate::errors::SHARD_STALE);
 }
 
 #[tokio::test]
@@ -1305,7 +1305,7 @@ async fn a_calibration_follows_its_place_through_a_split_and_the_giver_may_no_lo
     assert!(!two.calibrate_routers(&|| false).await.unwrap(), "nothing is left to calibrate: the receiver publishes none twice");
     assert!(!two.calibration_due(), "a pass that found nothing clears the flag");
     let refused = calibrate(&mut one, commit).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_writer::errors::SHARD_STALE, "the giver no longer owns the place, so it publishes no calibration of it");
+    assert_eq!(refused.code, crate::errors::SHARD_STALE, "the giver no longer owns the place, so it publishes no calibration of it");
 }
 
 #[tokio::test]
@@ -1684,7 +1684,7 @@ async fn the_carries_are_published_before_the_receivers_adopted_so_a_crash_betwe
 
     let complete = database.home.complete_through(handoff.giver, handoff.place);
     let (_, carried) = crate::multi::own::own_log::stage_adoption(
-        complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, &rtdb_writer::plane::NamedFloors::none(),
+        complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, &crate::NamedFloors::none(),
     ).await.unwrap();
     assert!(carried, "the moved places hold carries");
     let flush = SnapshotFlush { place: handoff.place, seen: Mutex::new(Vec::new()), events: None };
@@ -1696,7 +1696,7 @@ async fn the_carries_are_published_before_the_receivers_adopted_so_a_crash_betwe
 
     // The repeat after the crash stages the same handoff again and changes no carry, then appends the Adopted.
     let (again, carried) = crate::multi::own::own_log::stage_adoption(
-        complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, &rtdb_writer::plane::NamedFloors::none(),
+        complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, &crate::NamedFloors::none(),
     ).await.unwrap();
     assert!(carried);
     assert_eq!(two.head().meta.moved_carries(|_, _| true), moved);
@@ -1832,7 +1832,7 @@ async fn an_epoch_set_follows_its_place_across_a_split_and_survives_a_crash_befo
 
     let complete = database.home.complete_through(handoff.giver, handoff.place);
     let (_, carried) = crate::multi::own::own_log::stage_adoption(
-        complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, &rtdb_writer::plane::NamedFloors::none(),
+        complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, &crate::NamedFloors::none(),
     ).await.unwrap();
     assert!(carried, "a moved place's epoch set alone makes the handoff carry, so its flush runs");
     let flush = EpochFlush::new(handoff.place, false);
@@ -1843,7 +1843,7 @@ async fn an_epoch_set_follows_its_place_across_a_split_and_survives_a_crash_befo
 
     // The repeat stages the same handoff again, changes nothing, and appends the Adopted.
     let (again, carried) = crate::multi::own::own_log::stage_adoption(
-        complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, &rtdb_writer::plane::NamedFloors::none(),
+        complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, &crate::NamedFloors::none(),
     ).await.unwrap();
     assert!(carried);
     two.append_adopted(handoff.place, handoff.giver, None, again).await.unwrap().unwrap();

@@ -1,10 +1,16 @@
 //! The error codes the shard runtime raises, each bound to its kind where it is declared.
 //!
 //! The code texts are the `&str` consts their owning modules still export (they are persisted and on the wire); the
-//! kind of each is the category the code was raised under. `SHARD_STALE`, `SHARD_UNSUPPORTED` and `INCOMPLETE` are in
-//! [`crate::errors`]; the rest of what the runtime raises is declared by the crate that owns it.
+//! kind of each is the category the code was raised under. Other codes the runtime raises are declared by their owning crates.
 
 use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind, UnsupportedKind};
+
+const SHARD_STALE_NAME: &str = "rtdb.shard/stale";
+
+/// The code of the definite refusal home gives a grant or a frame whose `(shard, epoch)` or home epoch is no longer
+/// current (V9), or a frame whose version is not above the last one appended for its own stream (V1). Nothing it names
+/// was appended, so the shard re-admits the work.
+pub const SHARD_STALE: Code = Code::new(SHARD_STALE_NAME, Kind::Conflict(ConflictKind::ShardStale));
 
 /// The background turn could not enter the all-owner queue within its patience (R79 S4).
 pub const SPAN_BUSY: Code = Code::new("rtdb.shard/span-busy", Kind::Busy(BusyKind::SpanBusy));

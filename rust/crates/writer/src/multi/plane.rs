@@ -70,36 +70,6 @@ impl CursorCover {
     }
 }
 
-/// The named holds every owner of a database keeps durably (R76): each live named `Hold` or time pin home's writer recorded, exactly as
-/// it recorded it, at its original position. The writer hands the whole set to the shard runtime after it orders a hold, a renewal or a
-/// release ([`Plane::named_floors`]); an owner takes it by appending what it lacks, and releasing what the set no longer names, to its
-/// own stream, so its trim, compaction and collection read the floor from its own durable head whatever home answers later.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NamedFloors {
-    /// The version of home's line through which `floors` is the whole set: an owner that took it acknowledges this version.
-    pub through: Version,
-    /// Each live named hold, cursor pins excluded (R62 holds those at home), as a `HistoryPin` naming its original position.
-    pub floors: Vec<rtdb_fold_persisted::sections::HistoryPin>,
-}
-
-impl NamedFloors {
-    /// No named hold: what a database holds before its first, and what a test hands an adoption that inherits none.
-    pub fn none() -> Self { Self { through: Version(0), floors: Vec::new() } }
-
-    /// The named holds `meta`, home's head through `through`, still holds: every live pin with no cursor start, each with the position
-    /// of the record that first set it. A pin that names no position was never logged and is held by no owner.
-    pub fn of(meta: &rtdb_fold_persisted::history::DbHead, through: Version) -> Self {
-        let floors = meta.live_pins(None)
-            .filter(|(_, pin)| pin.cursor_started.is_none())
-            .filter_map(|(name, pin)| Some(rtdb_fold_persisted::sections::HistoryPin {
-                name: name.clone(), time: pin.time.0, expires: pin.expires.0, after: pin.after.map(Version),
-                original_at: Some(Version(pin.at?)), cursor_started: None,
-            }))
-            .collect();
-        Self { through, floors }
-    }
-}
-
 /// What the shard runtime vouches for before the writer orders a named history hold at `after` (R76): the version line's bounds, and no
 /// read cover. A hold is admitted by every owner's durable floor ([`Plane::named_floors`]), which an owner refuses `CUT_RETIRED` where
 /// it already retired the hold's history, so no owner needs a reader here, a seated one included.
@@ -341,13 +311,13 @@ pub trait Plane: Send + Sync + 'static {
     /// before the earlier cut's hold is released. At one shard it is [`CursorCover::local`].
     async fn cursor_cover(&self, core: &WriterCore, after: Version) -> Result<CursorCover>;
 
-    /// Has every owner of the database durably take `floors`, the whole set of its live named holds (R76), and answers once each
+    /// Has every owner of the database durably take the whole set of its live named holds from the applied head (R76), and answers once each
     /// one did: home's own record is home's floor, and every other owner covering the database, co-located or seated on another node,
     /// appends to its own stream the holds it lacks and the releases of those the set no longer names, before it acknowledges. A hold
     /// is admitted, and a release done, only once this answered; an owner that does not take it within the wait refuses the call Busy
     /// and the set stays posted, so a repeat of the verb finishes it. Called for every database: at one shard, where no runtime runs,
     /// the one log's pin register is every owner's floor and it answers at once.
-    async fn named_floors(&self, core: &mut WriterCore, floors: NamedFloors) -> Result<()>;
+    async fn named_floors(&self, core: &mut WriterCore) -> Result<()>;
 
     /// The bounds a named history hold at `after` is ordered under (R76, [`HoldBound`]): the retained certified cut, refusing
     /// `basis-retired` above it, and the version line's time at `after`. It takes no reader of any owner: the hold is admitted by every
@@ -523,7 +493,7 @@ impl Plane for NoPlane {
     }
     async fn cursor_pin(&self, _: &WriterCore, _: &str, _: CursorPinOrder) -> Result<()> { Ok(()) }
     async fn cursor_cover(&self, _: &WriterCore, _: Version) -> Result<CursorCover> { Ok(CursorCover::local()) }
-    async fn named_floors(&self, _: &mut WriterCore, _: NamedFloors) -> Result<()> { Ok(()) }
+    async fn named_floors(&self, _: &mut WriterCore) -> Result<()> { Ok(()) }
     async fn hold_bound(&self, _: &WriterCore, _: Version) -> Result<HoldBound> { Ok(HoldBound::local()) }
     async fn turns(&self, core: &mut WriterCore) -> Result<Arc<dyn TurnAuthority>> { Ok(core.local_turns()) }
     async fn publication(

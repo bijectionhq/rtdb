@@ -5,7 +5,7 @@
 //! ordered by the shard that owns the place, behind the fences of its own stream:
 //!
 //! - **The seat.** The decision is granted under `(shard, epoch, home_epoch)`: a writer whose epoch was fenced, or whose
-//!   home was replaced, is refused [`SHARD_STALE`](rtdb_writer::errors::SHARD_STALE) by the grant, and so is a writer whose
+//!   home was replaced, is refused [`SHARD_STALE`](crate::errors::SHARD_STALE) by the grant, and so is a writer whose
 //!   placement map says another shard, or the same shard at another epoch, owns the place now.
 //! - **The ledger.** The change is planned against the erase ledgers of the database's chain
 //!   ([`ShardWriter::plan_routers`]) and refused `publish-ledger-overtaken` where a newer entry was written since, so a
@@ -98,7 +98,7 @@ impl ShardWriter {
         Ok(self.family.mark())
     }
 
-    /// Refuses [`SHARD_STALE`](rtdb_writer::errors::SHARD_STALE) a change this shard may not order: every change but a
+    /// Refuses [`SHARD_STALE`](crate::errors::SHARD_STALE) a change this shard may not order: every change but a
     /// retirement is the owner's, the shard `sole_owner` names for the place at this shard's placement map, at this
     /// shard's epoch. A retirement ends a copy of a tainted generation this shard holds, and touches nothing it serves.
     fn require_router_authority(&self, kernel: &Request) -> Result<()> {
@@ -242,7 +242,7 @@ impl ShardWriter {
 
     /// Orders `request`, the exact-cosine calibration of an active generation of a place this shard owns (SHARD-v2 ix-routers, I3),
     /// through the same fences as every router change ([`Self::commit_router`]): the owner's epoch, the seat, the planned ledgers. A
-    /// shard that does not own the place now is refused [`SHARD_STALE`](rtdb_writer::errors::SHARD_STALE), so a giver never publishes a
+    /// shard that does not own the place now is refused [`SHARD_STALE`](crate::errors::SHARD_STALE), so a giver never publishes a
     /// calibration for a place it gave away, and a retry answers the receipt of the first.
     pub async fn commit_router_calibration(&mut self, planned: LedgerMark, request: RouterCalibrationCommit) -> Result<Receipt> {
         self.commit_router_kernel(planned, Request::RouterCalibration(request)).await

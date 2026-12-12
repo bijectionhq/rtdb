@@ -55,7 +55,7 @@ async fn a_database_of_two_shards_refuses_a_scoped_transaction_definitely_and_ap
     let labels = || rtdb_value::labels::LabelScope { read: BTreeSet::new(), write: BTreeSet::new() };
 
     let scoped = pipeline.transact_scoped(put(2, 2, "scoped"), labels(), [7; 32], rtdb_value::labels::ReaderScope::scoped(labels()).for_decision()).await.unwrap_err();
-    assert_eq!(scoped.code.name, crate::SHARD_UNSUPPORTED, "{scoped:?}");
+    assert_eq!(scoped.code, crate::SHARD_UNSUPPORTED, "{scoped:?}");
 
     assert_eq!(log.head().await.unwrap(), before);
 

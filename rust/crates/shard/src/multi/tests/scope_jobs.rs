@@ -324,7 +324,7 @@ async fn a_receiver_arms_and_clears_a_carried_freeze_before_it_can_adopt() {
         .unwrap().with_scope_dues(Some(ScopeDues::new(reporter.clone(), issuer)));
     let (tail, _) = crate::multi::own::own_log::stage_adoption(
         database.home.complete_through(handoff.giver, handoff.place), database.log.as_ref(), database.log.as_ref(),
-        home.head(), &handoff, &mut receiver, Version(0), super::topology::ROOMY, &rtdb_writer::plane::NamedFloors::none(),
+        home.head(), &handoff, &mut receiver, Version(0), super::topology::ROOMY, &crate::NamedFloors::none(),
     ).await.unwrap();
 
     assert_eq!(receiver.append_adopted(handoff.place, handoff.giver, None, tail.clone()).await.unwrap_err().code, TEST_UNREADABLE);

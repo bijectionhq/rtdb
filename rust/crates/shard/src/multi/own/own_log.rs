@@ -310,7 +310,7 @@ impl OwnLogPort {
     fn receive_grant(&self, endpoint: &Arc<dyn HomeSide>, reply: &mut Granted) -> Result<()> {
         let mut home = locked(&self.home);
         if !Arc::ptr_eq(&home.endpoint, endpoint) {
-            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_STALE, "Home changed before its grant arrived"));
+            return Err(Anomaly::from_code(crate::errors::SHARD_STALE, "Home changed before its grant arrived"));
         }
         if let Some(last) = reply.grants.last() {
             home.received_through = home.received_through.max(last.terminal.unwrap_or(last.version));
@@ -491,7 +491,7 @@ impl OwnLogPort {
                 rtdb_writer::writer::record_min_commit_ts(&frame.record, &frame.sections).is_some_and(|ts| ts < fence)
             })
         {
-            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_STALE,
+            return Err(Anomaly::from_code(crate::errors::SHARD_STALE,
                 "The census read fence advanced past the grant's commit time"));
         }
         admit_terms(batch, log.witnessed_lower())
@@ -947,7 +947,7 @@ pub async fn adopt_own(
 pub(crate) async fn adopt_tail(
     complete: bool, home_log: &dyn StreamTail, giver_log: &dyn HomeLog, giver_head: &HeadState, handoff: &crate::Handoff,
     receiver: &mut ShardWriter, frontier: Version, unpublished: u64, flush: Option<&dyn ShardFlush>,
-    floors: &rtdb_writer::plane::NamedFloors,
+    floors: &crate::NamedFloors,
 ) -> Result<Option<Bound>> {
     let (tail, carried) = stage_adoption(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished, floors).await?;
     // The carries and the text statistics epochs the handoff folded in are published before the `Adopted` a replay would
@@ -963,7 +963,7 @@ pub(crate) async fn adopt_tail(
 /// replay finds is then one whose carries it finds too, since nothing a replay rebuilds holds the giver's head.
 pub(crate) async fn stage_adoption(
     complete: bool, home_log: &dyn StreamTail, giver_log: &dyn HomeLog, giver_head: &HeadState, handoff: &crate::Handoff,
-    receiver: &mut ShardWriter, frontier: Version, unpublished: u64, floors: &rtdb_writer::plane::NamedFloors,
+    receiver: &mut ShardWriter, frontier: Version, unpublished: u64, floors: &crate::NamedFloors,
 ) -> Result<(rtdb_format::log_record::shard::AdoptedTail, bool)> {
     if !complete {
         return Err(Anomaly::from_code(crate::errors::GIVER_INCOMPLETE,
@@ -986,7 +986,7 @@ pub(crate) async fn stage_adoption(
 /// is carried here.
 pub(crate) async fn adopt_lost_tail(
     home_log: &dyn StreamTail, giver_head: &HeadState, handoff: &crate::Handoff, receiver: &mut ShardWriter, frontier: Version,
-    flush: Option<&dyn ShardFlush>, floors: &rtdb_writer::plane::NamedFloors,
+    flush: Option<&dyn ShardFlush>, floors: &crate::NamedFloors,
 ) -> Result<Option<Bound>> {
     if receiver.shard() == ShardId::HOME || receiver.shard() != handoff.receiver {
         return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "Only a split receiver adopts a lost tail"));
@@ -1003,7 +1003,7 @@ pub(crate) async fn adopt_lost_tail(
 /// no giver log. Answers whether the moved places hold carries.
 pub(crate) async fn stage_lost_adoption(
     home_log: &dyn StreamTail, giver_head: &HeadState, handoff: &crate::Handoff, receiver: &mut ShardWriter, frontier: Version,
-    floors: &rtdb_writer::plane::NamedFloors,
+    floors: &crate::NamedFloors,
 ) -> Result<bool> {
     stage_received(home_log, None, giver_head, handoff, receiver, frontier, &[], floors).await
 }
@@ -1025,7 +1025,7 @@ pub(crate) fn giver_lost(placement: &rtdb_fold_persisted::history::ShardPlacemen
 #[allow(clippy::too_many_arguments)]
 async fn stage_received(
     home_log: &dyn StreamTail, giver_log: Option<&dyn HomeLog>, giver_head: &HeadState, handoff: &crate::Handoff,
-    receiver: &mut ShardWriter, frontier: Version, frames: &[CommittedFrame], floors: &rtdb_writer::plane::NamedFloors,
+    receiver: &mut ShardWriter, frontier: Version, frames: &[CommittedFrame], floors: &crate::NamedFloors,
 ) -> Result<bool> {
     let applied = receiver.applied_through();
     let unapplied: Vec<CommittedFrame> = frames.iter().filter(|frame| frame.version > applied).cloned().collect();

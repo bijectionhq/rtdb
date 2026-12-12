@@ -760,7 +760,7 @@ impl Home {
         }
         let cursors = cursor_holds::CursorHolds::resumed(meta.pins());
         // R76: the named holds the head holds live, stamped at the newest version home resumes above, which every owner takes again.
-        let named_floors = named_floors::FloorMail::resumed(rtdb_writer::plane::NamedFloors::of(&meta, last));
+        let named_floors = named_floors::FloorMail::resumed(crate::NamedFloors::of(&meta, last));
         // R40, V9′: the book is rebuilt from the turns the log's records hold live (a ticket the old home issued is honoured), and its
         // sequence resumes above the newest durable bound and every turn, so no ticket names two reservations.
         let reservations = reservations::Reservations::resumed(meta.shard_placement());

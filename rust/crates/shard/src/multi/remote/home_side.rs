@@ -319,7 +319,7 @@ pub trait HomeSide: Send + Sync {
     /// of home's line it holds through: the seat keeps it in its own stream and acknowledges the stamp. The whole set is handed every
     /// time, never a delta, so a reply lost or a seat that crashed before it acknowledged takes it again, which lands nothing. A seat
     /// that does not hold the shard's epoch is refused `stale`.
-    async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors>;
+    async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<crate::NamedFloors>;
     /// Acknowledges that `shard`'s own stream holds the set of [`HomeSide::floor_work`] stamped `through`. An older stamp changes nothing.
     async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()>;
     /// R79 §3.2 (S2): registers the segment an owner's writer appends to, after the head CAS that installed it and before
@@ -458,7 +458,7 @@ impl HomeSide for LocalHome {
         self.0.staging_done(shard, epoch, &ids)
     }
     async fn flush_work(&self, shard: ShardId, epoch: u64, root_through: Option<logkeeper_contract::Lsn>) -> Result<crate::FlushWork> { self.0.flush_work(shard, epoch, root_through).await }
-    async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors> { self.0.floor_work(shard, epoch) }
+    async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<crate::NamedFloors> { self.0.floor_work(shard, epoch) }
     async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()> { self.0.floor_done(shard, epoch, through) }
     async fn register_segment(&self, registration: rtdb_history::mark_fold::SegmentEntry, seat: Option<String>) -> Result<()> {
         self.0.register_segment(registration, seat.as_deref()).await.map(drop)
@@ -734,7 +734,7 @@ impl HomeSide for HomeEndpoint {
         self.local.staging_done(shard, epoch, ids).await
     }
     async fn flush_work(&self, shard: ShardId, epoch: u64, root_through: Option<logkeeper_contract::Lsn>) -> Result<crate::FlushWork> { self.local.flush_work(shard, epoch, root_through).await }
-    async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors> { self.local.floor_work(shard, epoch).await }
+    async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<crate::NamedFloors> { self.local.floor_work(shard, epoch).await }
     async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()> { self.local.floor_done(shard, epoch, through).await }
     async fn register_segment(&self, registration: rtdb_history::mark_fold::SegmentEntry, seat: Option<String>) -> Result<()> {
         self.local.register_segment(registration, seat).await
@@ -889,7 +889,7 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     async fn flush_work(&self, shard: ShardId, epoch: u64, root_through: Option<logkeeper_contract::Lsn>) -> Result<crate::FlushWork> {
         resending(self.attempts, || self.inner.flush_work(shard, epoch, root_through)).await
     }
-    async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors> {
+    async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<crate::NamedFloors> {
         resending(self.attempts, || self.inner.floor_work(shard, epoch)).await
     }
     async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()> {
@@ -1111,7 +1111,7 @@ impl HomeSide for LossyHome {
     async fn flush_work(&self, shard: ShardId, epoch: u64, root_through: Option<logkeeper_contract::Lsn>) -> Result<crate::FlushWork> {
         lossy!(self, "flush_work", self.inner.flush_work(shard, epoch, root_through))
     }
-    async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors> {
+    async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<crate::NamedFloors> {
         lossy!(self, "floor_work", self.inner.floor_work(shard, epoch))
     }
     async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()> {

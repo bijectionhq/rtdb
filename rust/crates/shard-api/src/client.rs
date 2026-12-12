@@ -420,7 +420,7 @@ impl HomeSide for GrpcHome {
         })
     }
 
-    async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors> {
+    async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_shard::NamedFloors> {
         let reply: pb::FloorWorkReply = self.call(paths::FLOOR_WORK, pb::FloorWorkRequest { shard: shard.0, epoch }).await?;
         codec::named_floors_from(&reply)
     }

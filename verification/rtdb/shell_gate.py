@@ -10621,7 +10621,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             shell, "a raise's wait for the shards' acknowledgements is bounded by the detection interval and refused FLOOR_UNACKED (SHARD-v2 A13, §7)",
             "Anomaly::from_code(rtdb_writer::errors::FLOOR_UNACKED,",
-            ("Anomaly::from_code(rtdb_writer::errors::SHARD_STALE,",))
+            ("Anomaly::from_code(crate::errors::SHARD_STALE,",))
         self.check_rejected_replacements(
             shell, "a raise is answered only after every shard acknowledged folding it (SHARD-v2 A13, A21)",
             "self.acknowledge_globals().await?;",

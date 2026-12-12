@@ -12,6 +12,8 @@ use rtdb_value::{error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, Unsu
 use rtdb_fold_persisted::row_deadlines::ExpiryDeadline;
 use rtdb_writer::writer::row_deadlines::{AutomaticExpiryEdits, GuardedElsewhere};
 
+use crate::{SHARD_STALE, SHARD_UNSUPPORTED};
+
 /// A scoped coordinator's passive reader of a hold instance's descendant and undone versions (§2.10-H.2.1). It is injected
 /// into the coordinator's lane as [`crate::PeerReads`] is, at `Lane::spawn`: `WriterCore::family_capture` of the database's
 /// writer in its process, and the seated reader core's on a seat of another node, which reads each member under that member's
@@ -73,15 +75,9 @@ impl HoldCapturePort for rtdb_writer::erasure::FamilyCapture {
     }
 }
 
-/// The code of the definite refusal home gives a grant or a frame whose `(shard, epoch)` or home epoch is no longer
-/// current (V9), or a frame whose version is not above the last one appended for its own stream (V1). Nothing it names
-/// was appended, so the shard re-admits the work.
-pub const SHARD_STALE: &str = rtdb_writer::errors::SHARD_STALE_NAME;
 /// The code of the refusal a shard gives work for a place it does not own: its context names the placement map's
 /// version and the shard that owns the place.
 pub const SHARD_MOVED: &str = "rtdb.shard/moved";
-/// The code of the refusal a stage-1 shard writer gives work it does not run yet: a validation or a scoped write.
-pub const SHARD_UNSUPPORTED: &str = rtdb_writer::errors::SHARD_UNSUPPORTED_NAME;
 /// The code of the definite refusal home gives a submission whose admission deadline the keepers' witnessed lower bound
 /// has already reached.
 pub const SHARD_LATE: &str = rtdb_writer::errors::SHARD_LATE_NAME;
@@ -97,7 +93,7 @@ pub const SHARD_MISROUTED: &str = "rtdb.shard/misrouted";
 pub const SHARD_HOME_ONLY_ANCHOR_ELSEWHERE: &str = "rtdb.shard/home-only-anchor-elsewhere";
 
 pub(crate) fn stale(message: &str) -> Anomaly {
-    Anomaly::from_code(rtdb_writer::errors::SHARD_STALE, message.to_owned())
+    Anomaly::from_code(SHARD_STALE, message.to_owned())
 }
 
 pub(crate) fn moved(placement: Version, owner: ShardId) -> Anomaly {
@@ -477,7 +473,7 @@ pub struct ReserveAsk {
 }
 
 fn no_book() -> Anomaly {
-    Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port reaches no reservation book")
+    Anomaly::from_code(SHARD_UNSUPPORTED, "This port reaches no reservation book")
 }
 
 /// Where a shard's staged publication parts are edited (SHARD-v2 R37, R57 §7): supplied by the writer for each operation that
@@ -506,7 +502,7 @@ pub trait OwnerPort: Send + Sync {
 
     /// Confirms the physical Home log before its local named-global projection answers.
     async fn confirm_home_read(&self) -> Result<()> {
-        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port holds no serving Home log"))
+        Err(Anomaly::from_code(SHARD_UNSUPPORTED, "This port holds no serving Home log"))
     }
 
     /// The keepers' newest witnessed lower bound at home's appends (SHARD-v1 §5: the appender's witness in stage 1): a
@@ -561,7 +557,7 @@ pub trait OwnerPort: Send + Sync {
     /// slot (fails closed).
     async fn custody_firing(&self, custodian: Option<uuid::Uuid>, interest: uuid::Uuid, place: &[u8]) -> Result<Option<uuid::Uuid>> {
         let _ = (custodian, interest, place);
-        Err(rtdb_value::error::Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port reads no owner's reaction custody"))
+        Err(rtdb_value::error::Anomaly::from_code(SHARD_UNSUPPORTED, "This port reads no owner's reaction custody"))
     }
 
     /// The system time of the one version line at `cut` (SHARD-v2 ix-interface 2, R36): the time home granted the last timed version at
@@ -614,7 +610,7 @@ pub trait OwnerPort: Send + Sync {
     /// port that cannot reopen a stream refuses [`SHARD_UNSUPPORTED`], and the writer stays as the failure left it.
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         let _ = (shard, epoch, home_epoch, after, owed);
-        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port reopens no shard stream"))
+        Err(Anomaly::from_code(SHARD_UNSUPPORTED, "This port reopens no shard stream"))
     }
 }
 

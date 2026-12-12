@@ -904,7 +904,7 @@ async fn an_incomplete_owner_sum_is_refused_and_only_the_anchor_publishes() {
     meta.install_text_epochs(owners.key.clone(), b"alpha".to_vec(), history.history());
     let publish = |own| crate::anchor_sample(&reads.placement, own, &pinned, sample(), &meta, &owners.key, b"alpha", place);
     let stale = |result: rtdb_value::error::Result<rtdb_fold_persisted::history::TextSamplePublished>| {
-        result.err().is_some_and(|error| error.code.name == rtdb_writer::errors::SHARD_STALE.name)
+        result.err().is_some_and(|error| error.code.name == crate::errors::SHARD_STALE.name)
     };
     assert!(stale(publish(ShardId::HOME)), "only the anchor cell's owner advances the history");
     assert!(!stale(publish(ShardId(1))), "the anchor cell's owner samples the complete sum");

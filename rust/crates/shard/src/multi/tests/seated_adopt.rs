@@ -269,7 +269,7 @@ async fn a_publication_at_a_stale_epoch_is_refused_and_a_repeat_is_keyed_and_mon
 
     for epoch in [split.handoff.epoch + 1, 0] {
         let refused = split.side.publish_shard_root(split.receiver, epoch, root(5)).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_writer::errors::SHARD_STALE, "a root at epoch {epoch} is not the seat's");
+        assert_eq!(refused.code, crate::errors::SHARD_STALE, "a root at epoch {epoch} is not the seat's");
     }
     assert!(home.published_roots().is_empty(), "nothing a stale writer published is recorded");
     let elsewhere = split.side.publish_shard_root(split.receiver, split.handoff.epoch, listed_root(&head, ShardId(1), Version(5))).await.unwrap_err();

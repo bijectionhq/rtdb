@@ -240,7 +240,7 @@ fn a_decision_on_a_refusal_from_another_process_reads_its_kind_alone() {
     const SHARD_HOME_ONLY_ANCHOR_ELSEWHERE: Code =
         Code::new("rtdb.shard/home-only-anchor-elsewhere", Kind::Conflict(ConflictKind::ShardAnchorElsewhere));
     const SHARD_MOVED: Code = Code::new("rtdb.shard/moved", Kind::Conflict(ConflictKind::ShardMoved));
-    let stale = across_the_wire(rtdb_writer::errors::SHARD_STALE);
+    let stale = across_the_wire(rtdb_shard::SHARD_STALE);
     assert!(is_stale(&stale) && is_definite(&stale) && !is_fenced(&stale));
     let late = across_the_wire(SHARD_LATE);
     assert!(is_definite(&late) && !is_stale(&late));
@@ -250,7 +250,7 @@ fn a_decision_on_a_refusal_from_another_process_reads_its_kind_alone() {
     let fenced = across_the_wire(rtdb_log::errors::WRITER_FENCED);
     assert!(is_fenced(&fenced) && !is_stale(&fenced));
     // a log that reads no stream back: home treats the lost copy as not landed
-    let unsupported = across_the_wire(rtdb_writer::errors::SHARD_UNSUPPORTED);
+    let unsupported = across_the_wire(rtdb_shard::SHARD_UNSUPPORTED);
     assert!(is_unsupported(&unsupported) && !is_database_gone(&unsupported));
     // a database the log service no longer has: disposal has nothing left to do
     for code in [rtdb_log::errors::UNKNOWN_DATABASE, rtdb_log::errors::DATABASE_ENDED] {
@@ -311,7 +311,7 @@ async fn a_remote_turn_is_reserved_checked_and_ended_over_the_wire() {
     use rtdb_typed::{filter::{Predicate, ValidSelect}, model::{Row, TableName, ValidTime}, reservation::{ChargingLimits, StockLimit}, submit::TableChanges};
 
     let endpoint = endpoint();
-    endpoint.home().set_reservation_policy(rtdb_writer::turns::ReservationLimitsSource::fixed(Some(ChargingLimits {
+    endpoint.home().set_reservation_policy(rtdb_shard::reservation::ReservationLimitsSource::fixed(Some(ChargingLimits {
         attempt_lease_micros: NonZeroU64::new(1_000).unwrap(),
         holder: StockLimit { count: NonZeroU32::new(8).unwrap(), lease_micros: NonZeroU64::new(8_000).unwrap() },
         tier: StockLimit { count: NonZeroU32::new(8).unwrap(), lease_micros: NonZeroU64::new(8_000).unwrap() },
@@ -366,7 +366,7 @@ async fn a_remote_redemption_is_single_use_over_the_wire() {
     use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName, reservation::{ChargingLimits, StockLimit}};
 
     let endpoint = endpoint();
-    endpoint.home().set_reservation_policy(rtdb_writer::turns::ReservationLimitsSource::fixed(Some(ChargingLimits {
+    endpoint.home().set_reservation_policy(rtdb_shard::reservation::ReservationLimitsSource::fixed(Some(ChargingLimits {
         attempt_lease_micros: NonZeroU64::new(1_000).unwrap(),
         holder: StockLimit { count: NonZeroU32::new(8).unwrap(), lease_micros: NonZeroU64::new(8_000).unwrap() },
         tier: StockLimit { count: NonZeroU32::new(8).unwrap(), lease_micros: NonZeroU64::new(8_000).unwrap() },
@@ -510,7 +510,7 @@ async fn only_a_shard_pulls_its_own_staging_edits_and_a_stale_epoch_is_refused()
 #[test]
 fn the_named_floors_survive_the_wire() {
     use rtdb_fold_persisted::sections::HistoryPin;
-    let floors = rtdb_writer::plane::NamedFloors {
+    let floors = rtdb_shard::NamedFloors {
         through: rtdb_value::coord::Version(12),
         floors: vec![HistoryPin {
             name: "feed".into(), time: 70, expires: 1_000, after: Some(rtdb_value::coord::Version(7)),
@@ -519,7 +519,7 @@ fn the_named_floors_survive_the_wire() {
     };
     let wire = codec::named_floors(&floors).unwrap();
     assert_eq!(codec::named_floors_from(&wire).unwrap(), floors);
-    assert_eq!(codec::named_floors_from(&codec::named_floors(&rtdb_writer::plane::NamedFloors::none()).unwrap()).unwrap().floors, Vec::new());
+    assert_eq!(codec::named_floors_from(&codec::named_floors(&rtdb_shard::NamedFloors::none()).unwrap()).unwrap().floors, Vec::new());
     let mut foreign = wire;
     foreign.floors = vec![codec::staging_edit(&rtdb_shard::StagingWork::of(&rtdb_fold_persisted::history::StagingRootEdit {
         predecessor: rtdb_fold_persisted::history::StagingRoot::EMPTY, next: rtdb_fold_persisted::history::StagingRoot::EMPTY,

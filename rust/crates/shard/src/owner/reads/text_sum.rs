@@ -82,7 +82,7 @@ pub fn sample_due(meta: &DbHead, record: &TextSamplePublished) -> bool {
 
 /// The anchor `own`'s sample of `place` at the pinned cut `cut` (SHARD-v2 R57 §3.1): the record of the history `meta` holds
 /// advanced from the complete owner sum there ([`DbHead::text_sample`]), at `sample`, the cut's version and time. A shard that
-/// does not own the place's anchor cell at the cut is refused [`SHARD_STALE`](rtdb_writer::errors::SHARD_STALE): it is no
+/// does not own the place's anchor cell at the cut is refused [`SHARD_STALE`](crate::errors::SHARD_STALE): it is no
 /// publisher. The record, appended to the anchor's stream and folded, is the publication ([`crate::ShardWriter::publish_text_sample`]).
 #[allow(clippy::too_many_arguments)]
 pub fn anchor_sample(
@@ -93,7 +93,7 @@ pub fn anchor_sample(
         return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "A sample is published at the pinned cut it summed"));
     }
     if reader.owner_at(place.anchor_cell(), cut.version().0)?.shard != own {
-        return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_STALE,
+        return Err(Anomaly::from_code(crate::errors::SHARD_STALE,
             "Only the owner of a place's anchor cell advances its published text history"));
     }
     let sum = owner_text_sum(reader, cut, key, name, place)?;

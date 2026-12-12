@@ -21,7 +21,7 @@ use rtdb_fold_persisted::{history::DbHead, sections::{HistoryPin, HistoryPinRele
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::history_pin::HistoryPinState;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::Schema, timestamp::Timestamp};
-use rtdb_writer::plane::NamedFloors;
+use crate::NamedFloors;
 
 /// Whether `section` is one an owner other than home folds as its named floor.
 pub(crate) fn is_floor_section(section: &rtdb_history::Section) -> bool {

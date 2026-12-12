@@ -143,7 +143,7 @@ impl Takeover {
 }
 
 /// The definite refusal of a frame the failover voids: its shard re-admits it.
-fn void_frame(message: &str) -> Anomaly { Anomaly::from_code(rtdb_writer::errors::SHARD_STALE, message.to_owned()) }
+fn void_frame(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::SHARD_STALE, message.to_owned()) }
 
 /// The time `frame` took, if it is a transaction, as a resume reads it.
 fn frame_time(frame: &ShardFrame) -> Result<Option<Timestamp>> {

@@ -906,16 +906,16 @@ pub fn staging_ids_from(ids: &[Vec<u8>]) -> Result<Vec<rtdb_value::hash::Digest>
 
 /// The named history holds home owes every owner (R76, additive `FloorWorkReply`): the set's stamp, and each hold as the history entry
 /// carrying its `HistoryPin`.
-pub fn named_floors(floors: &rtdb_writer::plane::NamedFloors) -> Result<pb::FloorWorkReply> {
+pub fn named_floors(floors: &rtdb_shard::NamedFloors) -> Result<pb::FloorWorkReply> {
     let floors_wire = floors.floors.iter().map(|pin| sections_bytes(&Entry::single(pin)?)).collect::<Result<Vec<_>>>()?;
     Ok(pb::FloorWorkReply { through: floors.through.0, floors: floors_wire, error: None })
 }
 
 /// The set `wire` carries. An entry that carries no `HistoryPin` is refused, not skipped: a seat that dropped one would keep less than
 /// every admitted hold.
-pub fn named_floors_from(wire: &pb::FloorWorkReply) -> Result<rtdb_writer::plane::NamedFloors> {
+pub fn named_floors_from(wire: &pb::FloorWorkReply) -> Result<rtdb_shard::NamedFloors> {
     let floors = wire.floors.iter().map(|bytes| {
         sections_from(bytes)?.decode_section::<rtdb_fold_persisted::sections::HistoryPin>()?.ok_or_else(|| malformed("named floor"))
     }).collect::<Result<Vec<_>>>()?;
-    Ok(rtdb_writer::plane::NamedFloors { through: Version(wire.through), floors })
+    Ok(rtdb_shard::NamedFloors { through: Version(wire.through), floors })
 }

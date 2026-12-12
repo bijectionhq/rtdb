@@ -17,7 +17,6 @@ rtdb-history.workspace = true
 rtdb-tx.workspace = true
 rtdb-value.workspace = true
 rtdb-wire.workspace = true
-rtdb-writer.workspace = true
 rtdb-shard.workspace = true
 tokio.workspace = true
 tokio-stream = { version = "=0.1.19", features = ["net"] }

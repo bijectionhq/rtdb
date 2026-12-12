@@ -5499,7 +5499,6 @@ dependencies = [
  "rtdb-typed",
  "rtdb-value",
  "rtdb-wire",
- "rtdb-writer",
  "tokio",
  "tokio-stream",
  "tonic",

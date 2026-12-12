@@ -104,8 +104,6 @@ pub const SEAL_UNAVAILABLE: Code =
     Code::new("rtdb.adapter/seal-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const SHARD_LATE_NAME: &str = "rtdb.shard/late";
 pub const SHARD_LATE: Code = Code::new(SHARD_LATE_NAME, Kind::Conflict(ConflictKind::ShardLate));
-pub const SHARD_STALE_NAME: &str = "rtdb.shard/stale";
-pub const SHARD_STALE: Code = Code::new(SHARD_STALE_NAME, Kind::Conflict(ConflictKind::ShardStale));
 pub const SHARD_UNSUPPORTED_NAME: &str = "rtdb.shard/unsupported";
 pub const SHARD_UNSUPPORTED: Code = Code::new(SHARD_UNSUPPORTED_NAME, Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const SUBMIT_UNSEALED: Code = Code::new("rtdb.adapter/submit-unsealed", Kind::Fault(FaultKind::Internal));

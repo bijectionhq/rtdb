@@ -397,7 +397,7 @@ impl Sharded {
     /// writer's task. Then the call waits, at most [`crate::FLOOR_WAIT`], for every owner the placement covers to have acknowledged
     /// the set's stamp, and refuses Busy [`FLOOR_UNTAKEN`](crate::errors::FLOOR_UNTAKEN) naming one that did not: the set stays
     /// posted, and a repeat of the verb finishes it.
-    pub(crate) async fn spread_named_floors(&mut self, floors: rtdb_writer::plane::NamedFloors) -> Result<()> {
+    pub(crate) async fn spread_named_floors(&mut self, floors: crate::NamedFloors) -> Result<()> {
         let through = self.home.post_named_floors(floors);
         let floors = self.home.named_floors();
         self.rest().await?;

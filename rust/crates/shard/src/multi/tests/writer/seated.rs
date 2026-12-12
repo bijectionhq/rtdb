@@ -481,7 +481,7 @@ async fn home_appends_only_its_own_stream_to_its_seated_log_and_refuses_another_
     };
     let first = home.submit(batch(ShardId::HOME, epoch.0, fast)).await.unwrap().unwrap();
     let refused = home.submit(batch(ShardId(1), 1, slow)).await.unwrap_err();
-    assert_eq!(refused.code.name, SHARD_STALE, "a shard other than home appends to its own database, never to home's log");
+    assert_eq!(refused.code, SHARD_STALE, "a shard other than home appends to its own database, never to home's log");
     assert_eq!(writer.segment_log().head().await.unwrap(), first.lsn, "the refused batch appended nothing");
     assert_eq!(home_log.next(), Lsn(first.lsn.0 + 1));
 
@@ -510,7 +510,7 @@ async fn a_database_of_one_shard_builds_no_shard_runtime_and_one_of_two_hands_ho
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    assert_eq!(writer.shard_runtime().err().map(|error| error.code.name), Some(SHARD_UNSUPPORTED));
+    assert_eq!(writer.shard_runtime().err().map(|error| error.code), Some(SHARD_UNSUPPORTED));
     assert!(matches!(writer.role(), rtdb_writer::Role::Writer(_)), "N = 1 keeps today's writer");
 
     writer.set_shards(std::num::NonZeroU32::new(2).unwrap());

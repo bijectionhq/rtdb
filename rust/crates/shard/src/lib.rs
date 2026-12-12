@@ -34,7 +34,8 @@ mod due_inventory;
 mod claims;
 mod kept_owner;
 mod errors;
-pub use errors::{CERTIFICATE_REQUIRED, SPAN_BUSY};
+pub use errors::{CERTIFICATE_REQUIRED, SHARD_STALE, SPAN_BUSY};
+pub use rtdb_writer::errors::SHARD_UNSUPPORTED;
 mod plane;
 mod multi;
 mod owner;
@@ -68,14 +69,15 @@ pub use multi::remote::serving::ShardServing;
 pub use multi::topology::handoff::{DeadlineSlots, HandedExpiries, MovedPlaces};
 pub use multi::row_restore::RowRestore;
 pub use owner::home::log::{DeadlineSink, FrameStamp, HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
+pub use owner::named_floors::NamedFloors;
 pub use owner::port::{
     HoldCapturePort, HoldSlot, OwnerPort,
     AppendTerms, Ask, Bound, CommittedFrame, FenceGrant, ReserveAsk, TurnAsk, TurnCheckAsk, FrameBatch, Forwarded, GlobalRecord, GrantAsk, GrantVector, Granted, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
-    SHARD_STALE, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, StagingGround, StreamRound, UndecidedGrant, is_database_gone, is_definite, is_fenced, is_moved, is_stale, is_unsupported,
+    ShardFrame, ShardGrant, StagingGround, StreamRound, UndecidedGrant, is_database_gone, is_definite, is_fenced, is_moved, is_stale, is_unsupported,
 };
-/// The reservation types a shard port's reserve and turn calls speak, which a transport carries without a dependency of its own on
-/// the typed layer.
+/// The shard reservation policy and the types a shard port's reserve and turn calls speak.
 pub mod reservation {
+    pub use rtdb_writer::turns::ReservationLimitsSource;
     pub use rtdb_typed::reservation::{AfterConflict, Check, ConflictId, Footprint, Grant, InvalidDescriptor, Refusal, Requirement, Rival, Standing, Ticket, Turn};
 }
 pub(crate) use owner::port::{home_only_anchor_elsewhere, late, misrouted, moved, stale};

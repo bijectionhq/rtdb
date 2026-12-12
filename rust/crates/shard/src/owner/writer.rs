@@ -897,7 +897,7 @@ impl ShardWriter {
     /// takes each one it lacks, at the position home recorded it, folded at the version it landed at. Its trim, compaction and
     /// collection read the floor from its head from then on, whatever home answers. Idempotent: a head that keeps the set already
     /// appends nothing, so a delivery repeated after a lost reply lands once. Home keeps its own floor in its own record and takes none.
-    pub async fn take_named_floors(&mut self, floors: &rtdb_writer::plane::NamedFloors) -> Result<()> {
+    pub async fn take_named_floors(&mut self, floors: &crate::NamedFloors) -> Result<()> {
         if self.shard == ShardId::HOME {
             return Ok(());
         }

@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use rtdb_writer::{
     DatabaseOpener, WriterCore, WriterHandle,
-    plane::{CursorCover, CursorPinOrder, HoldBound, NamedFloors, Plane, PlaneAnswer, PlaneRequest},
+    plane::{CursorCover, CursorPinOrder, HoldBound, Plane, PlaneAnswer, PlaneRequest},
     reclaim::{ShardEvidence, WriterReclaim},
     turns::TurnAuthority,
     writer::{Origin, Reply, SealJob},
@@ -375,10 +375,12 @@ impl Plane for ShardPlane {
         Ok(HoldBound { certified: Some(certified), time: home.cut_time(after) })
     }
 
-    async fn named_floors(&self, core: &mut WriterCore, floors: NamedFloors) -> Result<()> {
+    async fn named_floors(&self, core: &mut WriterCore) -> Result<()> {
         if core.sharded().is_none() {
             return Ok(());
         }
+        let head = core.head();
+        let floors = crate::NamedFloors::of(&head.meta, Version(head.cut().basis.position()));
         core.sharded_or_refuse()?.spread_named_floors(floors).await
     }
 

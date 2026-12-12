@@ -133,9 +133,7 @@ impl Forks<'_> {
     /// owner covering the database keeps it, and a release is done only once every owner let it go. At one shard it answers at once.
     /// Refused Busy where an owner did not take it in time; the set stays posted and a repeat of the verb finishes it.
     async fn spread_named_floors(&mut self) -> Result<()> {
-        let head = self.database.head();
-        let floors = super::plane::NamedFloors::of(&head.meta, rtdb_value::coord::Version(head.cut().basis.position()));
-        self.database.plane().named_floors(self.database, floors).await
+        self.database.plane().named_floors(self.database).await
     }
 
     async fn pin_from(&mut self, name: &str, time: Timestamp, expires: Timestamp, after: Option<u64>) -> Result<HistoryPinState> {
