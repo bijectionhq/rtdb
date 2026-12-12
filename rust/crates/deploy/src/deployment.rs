@@ -32,6 +32,7 @@ pub struct Cloud {
     #[serde(with = "serde_yaml::with::singleton_map")]
     pub objects: CloudObjects,
     pub keys: KmsKeyHome,
+    pub recovery_history_bucket: String,
     pub metrics: CloudMetrics,
 }
 
@@ -217,6 +218,13 @@ impl Deployment {
                     && (objects.bucket == cloud.keys.primary_bucket || objects.bucket == cloud.keys.replica_bucket)
                 {
                     return Err(invalid("The key home's buckets must not be the domain's object bucket"));
+                }
+                let recovery = &cloud.recovery_history_bucket;
+                if recovery.is_empty() || recovery == &cloud.registers.bucket
+                    || recovery == &cloud.keys.primary_bucket || recovery == &cloud.keys.replica_bucket
+                    || matches!(&cloud.objects, CloudObjects::S3(objects) if recovery == &objects.bucket)
+                {
+                    return Err(invalid("Recovery history needs its own bucket"));
                 }
                 cloud.keepers.validate()
             }

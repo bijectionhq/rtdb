@@ -295,10 +295,15 @@ pub async fn domain_media(
         Deployment::Local(local) => local_objects(&local.directory, &root, true).await?,
         Deployment::Cloud(cloud) => cloud_objects(&cloud.objects, &root, effects, true).await?,
     };
+    let recovery_history = match deployment {
+        Deployment::Cloud(cloud) => Some(key_home::recovery_history(cloud, effects).await?),
+        Deployment::Local(_) => None,
+    };
     Ok(DomainMedia {
         storage: StorageMedia {
             domain,
             objects,
+            recovery_history,
             // A node over a storage domain disposes of its databases' key series, so it holds the retirement.
             keys: Keys::Retiring(key_home::key_service(deployment, effects).await?.with_retirement().1),
             key_home: key_home.home().await?,
@@ -324,6 +329,7 @@ pub async fn worker_storage_media(
     Ok(StorageMedia {
         domain,
         objects,
+        recovery_history: None,
         keys: Keys::Shared(Arc::new(key_home::key_service(deployment, effects).await?)),
         key_home: key_home.home().await?,
         keyrings: key_home.keyrings(scope).await?,

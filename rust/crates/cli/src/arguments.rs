@@ -26,7 +26,7 @@ Usage: rtdb --build-info\n\
 process, on the deployment the same document names, cloud or local. The document is YAML:\n\
   deployment: {cloud: {trust, identity: {issued: {url, caCertificate}} | {certificate: {certificate, privateKey}}, registers: {bucket,\n\
     prefix}, keepers: {zones, quietMs}, domain, objects: {s3 | azure | gcs: ...}, keys: {primaryBucket, replicaBucket,\n\
-    kmsKeyArn, replicaKmsKeyArn}, metrics: {namespace}}}\n\
+    kmsKeyArn, replicaKmsKeyArn}, recoveryHistoryBucket, metrics: {namespace}}}\n\
     or {local: {directory, trust, identity: {certificate, privateKey}, keepers, domain, keys: {directory}}}\n\
   process: {node: {peer, cache, quotaBytes, maxRecordBytes, ...}} | {worker: {listen, ...}} | {follower: {peer, cache,\n\
     ...}} | {ingress: {cell, listen, ...}} | {control: {listen, legalErasureBound, ...}}\n\

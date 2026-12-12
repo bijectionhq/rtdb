@@ -29,7 +29,9 @@ impl ObjectRetirement {
     /// so the collector never counts it as deleted and retries on the next pass.
     pub async fn retire(&self, store: &UnitStore, key: &ObjectKey) -> Result<()> {
         store.forget(key).await?;
-        let outcome = match KeyFamily::of(key)?.space() {
+        let family = KeyFamily::of(key)?;
+        store.retire_recovery_copy(key, family).await?;
+        let outcome = match family.space() {
             FamilySpace::Unit => self.0.erase_unit(key).await?,
             FamilySpace::Immutable => self.0.erase_immutable(key).await?,
             FamilySpace::Register => self.0.erase_register(key).await?,

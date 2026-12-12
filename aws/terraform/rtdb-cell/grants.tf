@@ -189,7 +189,7 @@ locals {
       {
         Sid      = "SettleRecoveryHistory"
         Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Action   = ["s3:GetObject", "s3:PutObject"]
         Resource = "${aws_s3_bucket.recovery_history.arn}/*"
       },
       local.key_posture,

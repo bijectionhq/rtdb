@@ -60,6 +60,7 @@ locals {
           replicaBucket: ${aws_s3_bucket.replica_keys.bucket}
           kmsKeyArn: ${aws_kms_key.domain.arn}
           replicaKmsKeyArn: ${aws_kms_replica_key.domain.arn}
+        recoveryHistoryBucket: ${aws_s3_bucket.recovery_history.bucket}
         metrics: {namespace: rtdb.metrics}
   YAML
 

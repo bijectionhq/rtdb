@@ -17,6 +17,7 @@ deployment:
       replicaBucket: replica
       kmsKeyArn: arn:aws:kms:eu-north-1:000000000000:key/mrk-0
       replicaKmsKeyArn: arn:aws:kms:eu-west-1:000000000000:key/mrk-0
+    recoveryHistoryBucket: history
     metrics: {namespace: rtdb.test.metrics}
 process:
   node:
@@ -55,6 +56,7 @@ fn a_cloud_document_names_its_media_and_its_node() {
     assert_eq!(cloud.objects, CloudObjects::S3(crate::deployment::S3Location { bucket: "data".into(), prefix: Some("cells/one".into()) }));
     assert_eq!(cloud.keys.kms_key_arn.region(), "eu-north-1");
     assert_eq!(cloud.keys.replica_kms_key_arn.region(), "eu-west-1");
+    assert_eq!(cloud.recovery_history_bucket, "history");
     assert!(!config.is_local());
     let Process::Node(node) = &config.process else { panic!("a node") };
     assert!(node.local_compaction, "a node compacts its own databases unless told otherwise");

@@ -567,6 +567,7 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
             Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
         ).await.unwrap()),
         keyrings: rtdb_keys::memory::boot_clock_keyrings(),
+        recovery_history: None,
     };
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 30);
     let registers = rtdb_cell::registers::Registers::in_memory();

@@ -180,6 +180,7 @@ pub struct StorageMedia {
     pub domain: StorageDomain,
     pub key_home: Arc<keyhome::KeyHome>,
     pub objects: OpenedObjects,
+    pub recovery_history: Option<rtdb_log::recovery_history::RecoveryHistory>,
     pub keys: Keys,
     pub keyrings: Arc<UnitKeyrings>,
 }

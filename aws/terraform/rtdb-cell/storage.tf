@@ -138,6 +138,21 @@ locals {
   # Member node roles must also meet the same account, pool tag and OU predicates as their grant.
   history_access_boundary = concat([
     {
+      Sid       = "DenyRemovingHistoryNames"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
+      Resource  = ["${aws_s3_bucket.recovery_history.arn}/*"]
+    },
+    {
+      Sid       = "DenyUnconditionalHistoryPut"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = ["s3:PutObject"]
+      Resource  = ["${aws_s3_bucket.recovery_history.arn}/*"]
+      Condition = { Null = { "s3:if-match" = "true", "s3:if-none-match" = "true" } }
+    },
+    {
       Sid       = "DenyHistoryOutsideNodeRoles"
       Effect    = "Deny"
       Principal = "*"

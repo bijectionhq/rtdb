@@ -76,6 +76,9 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- Sealed closure publication and retirement: `cargo test --locked -p rtdb-unit-store recovery_copy`,
+  `cargo test --locked -p rtdb-deploy a_cloud_document_names_its_media_and_its_node`, and `terraform -chdir=aws/terraform/rtdb-cell test`.
+
 - Recovery history bucket admission: `terraform -chdir=aws/terraform/rtdb-cell test`.
 
 

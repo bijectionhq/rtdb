@@ -16,6 +16,7 @@ use crate::publication::{TagOrigin, UploadTag, WriterEpoch};
 use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_keys::keyrings::Keyring;
+use rtdb_log::recovery_history::RecoveryHistory;
 use rtdb_seal::layout::Paging;
 use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId, rtdb_keys::names::UnitSeal};
 
@@ -187,6 +188,7 @@ struct Sealing {
 #[derive(Clone)]
 pub struct UnitStore {
     inner: Arc<ProviderBackend>,
+    recovery_history: Option<RecoveryHistory>,
     keys: Arc<UnitKeyrings>,
     sealing: Option<Sealing>,
     fork_staging: Option<WritingForkStaging>,
@@ -220,6 +222,7 @@ impl UnitStore {
             let backend = Arc::new(ProviderBackend { units, immutable, registers });
             Ok(Self {
                 inner: backend,
+                recovery_history: None,
                 keys,
                 sealing: None,
                 fork_staging: None,
@@ -229,6 +232,18 @@ impl UnitStore {
                 read_ctx: ReadContextSource::fixed(ReadContext::foreground()),
             })
         })
+    }
+
+    /// Attaches the recovery history medium to the node that publishes and retires closures.
+    pub fn with_recovery_history(self, recovery_history: RecoveryHistory) -> Self {
+        Self { recovery_history: Some(recovery_history), ..self }
+    }
+
+    pub(crate) async fn retire_recovery_copy(&self, key: &ObjectKey, family: KeyFamily) -> Result<()> {
+        if let (KeyFamily::EraseLedger, Some(history)) = (family, &self.recovery_history) {
+            history.retire(key).await?;
+        }
+        Ok(())
     }
 
     /// Attaches a node-local [`rtdb_read_tiers::DiskCache`] as sealed-byte read tiers over this
@@ -468,13 +483,21 @@ impl UnitStore {
         Ok(self.header_of(key).await?.seal)
     }
 
-    pub async fn publish_stored_names(&self, names: impl IntoIterator<Item = ObjectKey>) -> Result<()> {
+    /// Preserves the closure's sealed bytes in recovery history and settles their keyring names
+    /// in both regions before the erase ledger can advance its masking mark.
+    pub async fn publish_erase_closure(&self, names: impl IntoIterator<Item = ObjectKey>) -> Result<()> {
         let mut rings = std::collections::BTreeMap::<KeyringId, std::collections::BTreeMap<u16, String>>::new();
         for key in names {
+            if KeyFamily::of(&key)? != KeyFamily::EraseLedger {
+                return Err(Error::InvalidKey(key.to_string()));
+            }
             let ctx = self.read_ctx.current();
             let sealed = self.inner.read_object(&key, ObjectRead::Fresh, &ctx).await?;
             let seal = UnitHeader::parse(&key, &sealed)?.seal;
             self.open_sealed(&key, &sealed).await?;
+            if let Some(history) = &self.recovery_history {
+                history.ship(&key, sealed).await?;
+            }
             match rings.entry(seal.ring()).or_default().entry(seal.object) {
                 std::collections::btree_map::Entry::Vacant(slot) => { slot.insert(key.to_string()); }
                 std::collections::btree_map::Entry::Occupied(slot) if slot.get() == key.as_str() => {}
@@ -1412,6 +1435,7 @@ impl rtdb_blob::BlobStore for UnitInnerBlob {
 mod tests {
     use rtdb_budget::memory::MemoryBudget;
 
+    use logkeeper_proto::{Bucket as _, Objects as _};
     use rtdb_keys::names::LineageId;
 
     use super::*;
@@ -1513,6 +1537,113 @@ mod tests {
         let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
         let (store, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
         (blob, store, spaces, retirement)
+    }
+
+    struct RecoveryBucket {
+        inner: keyhome::MemoryKeyBucket,
+        unavailable: std::sync::atomic::AtomicBool,
+    }
+
+    impl logkeeper_proto::Objects for RecoveryBucket {
+        fn get<'a>(
+            &'a self, key: &'a str,
+        ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<(Bytes, logkeeper_proto::Tag)>, logkeeper_proto::RegisterError>> {
+            self.inner.get(key)
+        }
+
+        fn put_if<'a>(
+            &'a self, key: &'a str, value: Bytes, condition: logkeeper_proto::Condition,
+        ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_proto::Tag, logkeeper_proto::RegisterError>> {
+            Box::pin(async move {
+                if self.unavailable.load(std::sync::atomic::Ordering::Relaxed) {
+                    return Err(logkeeper_proto::RegisterError::Busy);
+                }
+                self.inner.put_if(key, value, condition).await
+            })
+        }
+    }
+
+    impl logkeeper_proto::Bucket for RecoveryBucket {
+        fn name(&self) -> &str { self.inner.name() }
+
+        fn versioning(&self) -> logkeeper_contract::BoxFuture<'_, std::result::Result<logkeeper_proto::Versioning, logkeeper_proto::RegisterError>> {
+            self.inner.versioning()
+        }
+
+        fn delete<'a>(&'a self, key: &'a str) -> logkeeper_contract::BoxFuture<'a, std::result::Result<(), logkeeper_proto::RegisterError>> {
+            self.inner.delete(key)
+        }
+
+        fn list<'a>(&'a self, prefix: &'a str) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Vec<String>, logkeeper_proto::RegisterError>> {
+            self.inner.list(prefix)
+        }
+    }
+
+    #[tokio::test]
+    async fn erase_closure_publication_and_retirement_wait_for_the_recovery_copy() {
+        use logkeeper_proto::Objects;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let (_, store, _, retirement) = provider_store().await;
+        let replica = Arc::new(RecoveryBucket {
+            inner: keyhome::MemoryKeyBucket::new("recovery-history"),
+            unavailable: AtomicBool::new(true),
+        });
+        let store = store.with_recovery_history(RecoveryHistory::new(replica.clone()));
+        let key = ObjectKey::new("data/d/erase-ledger/a/0000000000000001").unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_seal::layout::FIXED, Bytes::from_static(b"closure")).await.unwrap();
+
+        assert!(matches!(store.publish_erase_closure([key.clone()]).await, Err(Error::Remote { .. })));
+        replica.unavailable.store(false, Ordering::Relaxed);
+        store.publish_erase_closure([key.clone()]).await.unwrap();
+        let (sealed, _) = replica.get(key.as_str()).await.unwrap().unwrap();
+        assert_eq!(&store.open_sealed(&key, &sealed).await.unwrap()[..], b"closure");
+
+        let retirement = crate::retirement::ObjectRetirement::new(Arc::new(retirement));
+        replica.unavailable.store(true, Ordering::Relaxed);
+        assert!(retirement.retire(&store, &key).await.is_err());
+        assert_eq!(replica.get(key.as_str()).await.unwrap().unwrap().0, sealed);
+        assert!(store.read_object(&key, ObjectRead::Whole).await.is_ok());
+
+        replica.unavailable.store(false, Ordering::Relaxed);
+        retirement.retire(&store, &key).await.unwrap();
+        assert!(replica.get(key.as_str()).await.unwrap().unwrap().0.is_empty());
+        assert!(matches!(store.read_object(&key, ObjectRead::Whole).await, Err(Error::MissingObject(_))));
+        let replica = RecoveryHistory::new(replica);
+        assert!(matches!(replica.ship(&key, sealed).await, Err(Error::ErasedUnderView)));
+    }
+
+    #[tokio::test]
+    async fn the_recovery_copy_stops_opening_under_its_replica_keyring_after_a_puncture() {
+        use logkeeper_proto::{Bucket, Objects};
+        use rtdb_keys::keyrings::{LineageSecrets, PublicationKeyHome};
+
+        let primary: Arc<dyn Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
+        let replica_keys: Arc<dyn Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("replica"));
+        let home = PublicationKeyHome::open("test", primary, replica_keys.clone()).await.unwrap();
+        let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
+        let clock = Arc::new(ManualLeaseClock::default());
+        let keys = Arc::new(UnitKeyrings::with_clock(
+            Arc::new(LineageSecrets::with_clock(Arc::new(home), kms.clone(), clock.clone())), clock.clone(),
+        ));
+        let (_, store) = open_at_root(keys, PlaintextTier::Off);
+        let history = Arc::new(keyhome::MemoryKeyBucket::new("recovery-history"));
+        let store = store.with_recovery_history(RecoveryHistory::new(history.clone()));
+        let key = ObjectKey::new("data/d/erase-ledger/a/0000000000000001").unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_seal::layout::FIXED, Bytes::from_static(b"closure")).await.unwrap();
+        store.publish_erase_closure([key.clone()]).await.unwrap();
+        let (sealed, _) = history.get(key.as_str()).await.unwrap().unwrap();
+
+        let replica_home = PublicationKeyHome::open("test", replica_keys, Arc::new(keyhome::MemoryKeyBucket::new("new-replica"))).await.unwrap();
+        let replica_lineage = Arc::new(LineageSecrets::with_clock(Arc::new(replica_home), kms, clock.clone()));
+        let replica_store = || open_at_root(
+            Arc::new(UnitKeyrings::with_clock(replica_lineage.clone(), clock.clone())), PlaintextTier::Off,
+        ).1;
+        assert_eq!(&replica_store().open_sealed(&key, &sealed).await.unwrap()[..], b"closure");
+
+        let seal = UnitHeader::parse(&key, &sealed).unwrap().seal;
+        store.puncture_object(&key, seal).await.unwrap();
+        assert!(matches!(replica_store().open_sealed(&key, &sealed).await, Err(Error::KeyPunctured { .. })));
     }
 
     #[tokio::test]

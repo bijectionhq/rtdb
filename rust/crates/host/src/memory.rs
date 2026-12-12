@@ -198,6 +198,7 @@ impl MemoryMedia {
             storage: StorageMedia {
                 domain: self.key_home.domain().clone(),
                 objects: OpenedObjects { opened, retirement: Some(Arc::new(retirement)) },
+                recovery_history: None,
                 keys: Keys::Retiring(self.keys.clone().with_retirement().1),
                 key_home: self.key_home.home().await?,
                 keyrings: self.key_home.keyrings(&scope).await?,
@@ -229,6 +230,7 @@ impl MemoryMedia {
         let storage = StorageMedia {
             domain: self.key_home.domain().clone(),
             objects: OpenedObjects { opened, retirement: None },
+            recovery_history: None,
             keys: Keys::Shared(Arc::new(self.keys.clone())),
             key_home: self.key_home.home().await?,
             keyrings: self.key_home.keyrings(&scope).await?,
@@ -257,6 +259,7 @@ impl MemoryMedia {
         let storage = StorageMedia {
             domain: self.key_home.domain().clone(),
             objects: OpenedObjects { opened, retirement: None },
+            recovery_history: None,
             keys: Keys::Shared(Arc::new(self.keys.clone())),
             key_home: self.key_home.home().await?,
             keyrings: self.key_home.keyrings(&scope).await?,

@@ -1,0 +1,79 @@
+//! Passive access to a cell's unversioned recovery history bucket.
+
+use std::sync::Arc;
+
+use bytes::Bytes;
+use logkeeper_proto::{Bucket, Condition, RegisterError, Versioning};
+use rtdb_blob::{ObjectKey, error::{Error, Result}};
+use tokio::sync::OnceCell;
+
+// No history carrier has an empty encoding. A tombstone removes the bytes and permanently
+// reserves the name, including against a ship that was in flight at the time of retirement.
+const RETIRED: Bytes = Bytes::new();
+const CAS_ATTEMPTS: usize = 16;
+
+#[derive(Clone)]
+pub struct RecoveryHistory {
+    bucket: Arc<dyn Bucket>,
+    unversioned: Arc<OnceCell<()>>,
+}
+
+impl RecoveryHistory {
+    pub fn new(bucket: Arc<dyn Bucket>) -> Self {
+        Self { bucket, unversioned: Arc::default() }
+    }
+
+    async fn require_unversioned(&self, key: &ObjectKey) -> Result<()> {
+        self.unversioned.get_or_try_init(|| async {
+            let posture = self.bucket.versioning().await.map_err(|error| unavailable(key, &error))?;
+            if posture != Versioning::Unversioned {
+                return Err(Error::probe_refused(self.bucket.name(), "Recovery history needs a never-versioned bucket"));
+            }
+            Ok(())
+        }).await?;
+        Ok(())
+    }
+
+    /// Ships already sealed history. A lost or ambiguous put counts only on exact readback.
+    pub async fn ship(&self, key: &ObjectKey, sealed: Bytes) -> Result<()> {
+        if sealed.is_empty() {
+            return Err(Error::Task("Recovery history cannot publish an empty object".into()));
+        }
+        self.require_unversioned(key).await?;
+        match self.bucket.put_if(key.as_str(), sealed.clone(), Condition::Absent).await {
+            Ok(_) => Ok(()),
+            Err(RegisterError::Lost | RegisterError::Ambiguous) => {
+                match self.bucket.get(key.as_str()).await.map_err(|error| unavailable(key, &error))? {
+                    Some((current, _)) if current == sealed => Ok(()),
+                    Some((current, _)) if current.is_empty() => Err(Error::ErasedUnderView),
+                    Some(_) => Err(Error::ConflictingObject(key.to_string())),
+                    None => Err(unavailable(key, &RegisterError::Ambiguous)),
+                }
+            }
+            Err(error) => Err(unavailable(key, &error)),
+        }
+    }
+
+    /// Replaces the live object with a payload-free tombstone. An absent key is tombstoned too,
+    /// so a delayed create can never resurrect a copy after the retirement returned.
+    pub async fn retire(&self, key: &ObjectKey) -> Result<()> {
+        self.require_unversioned(key).await?;
+        for _ in 0..CAS_ATTEMPTS {
+            let condition = match self.bucket.get(key.as_str()).await.map_err(|error| unavailable(key, &error))? {
+                Some((bytes, _)) if bytes.is_empty() => return Ok(()),
+                Some((_, tag)) => Condition::Matches(tag),
+                None => Condition::Absent,
+            };
+            match self.bucket.put_if(key.as_str(), RETIRED, condition).await {
+                Ok(_) => return Ok(()),
+                Err(RegisterError::Lost | RegisterError::Ambiguous) => continue,
+                Err(error) => return Err(unavailable(key, &error)),
+            }
+        }
+        Err(unavailable(key, &RegisterError::Busy))
+    }
+}
+
+fn unavailable(key: &ObjectKey, error: &RegisterError) -> Error {
+    Error::Remote { key: key.to_string(), message: format!("Recovery history did not settle: {error:?}") }
+}

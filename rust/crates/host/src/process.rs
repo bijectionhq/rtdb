@@ -84,7 +84,7 @@ pub fn node_domain(
     erasure_time: Arc<dyn rtdb_maintenance::jobs::ErasureTime>,
     runtime: &Installation,
 ) -> Result<NodeDomain> {
-    let StorageMedia { domain, objects, keys, keyrings, .. } = media;
+    let StorageMedia { domain, objects, keys, keyrings, recovery_history, .. } = media;
     let Keys::Retiring(retirement) = keys else {
         return Err(Anomaly::from_code(crate::errors::KEY_RETIREMENT_ROLE, "A process over a storage domain disposes of its key series and needs the key retirement"));
     };
@@ -93,7 +93,10 @@ pub fn node_domain(
         return Err(Anomaly::from_code(crate::errors::KEY_RETIREMENT_ROLE, "A node over a storage domain needs the provider's retirement handle"));
     };
     let keys = Arc::clone(retirement.service());
-    let opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
+    let mut opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
+    if let Some(history) = recovery_history {
+        opened.units = opened.units.with_recovery_history(history);
+    }
     let reach = ByReachability::new(retirement);
     let collection = Arc::new(DomainCollection::new(reach, CollectionParts {
         domain: domain.clone(),

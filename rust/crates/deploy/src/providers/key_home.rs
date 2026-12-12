@@ -11,7 +11,7 @@ use rtdb_host::KeyHomeMedia;
 use rtdb_keys::{BucketKeyService, StorageDomain};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::deployment::{Deployment, KmsKeyArn};
+use crate::deployment::{Cloud, Deployment, KmsKeyArn};
 
 mod companion;
 use companion::CompanionBucket;
@@ -45,6 +45,14 @@ pub(super) async fn open(deployment: &Deployment, effects: &Effects) -> Result<K
         return Err(key_home_error(keyhome::Error::Invalid("the key home needs two distinct buckets".into())));
     }
     Ok(KeyHomeMedia::new(domain, primary, secondary, kms))
+}
+
+/// Recovery history uses the region and transport grant of the replica key home.
+pub(super) async fn recovery_history(cloud: &Cloud, effects: &Effects) -> Result<rtdb_log::recovery_history::RecoveryHistory> {
+    let http = SharedHttpClient::new(super::aws_http(effects)?);
+    let replica = regional_config(http, &cloud.keys.replica_kms_key_arn).await;
+    let bucket = S3Objects::new(aws_sdk_s3::Client::new(&replica), &cloud.recovery_history_bucket);
+    Ok(rtdb_log::recovery_history::RecoveryHistory::new(Arc::new(bucket)))
 }
 
 /// The domain's `BucketKeyService` on its two key media: S3 buckets with KMS clients for each key's region, or

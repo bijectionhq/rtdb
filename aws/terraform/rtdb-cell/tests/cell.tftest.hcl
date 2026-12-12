@@ -709,6 +709,13 @@ run "the_recovery_history_bucket_refuses_other_principals" {
     )
     error_message = "Only node grants carry access to recovery history objects."
   }
+  assert {
+    condition = toset([
+      for statement in jsondecode(aws_s3_bucket_policy.replica["history"].policy).Statement : statement.Sid
+      if statement.Effect == "Deny" && contains(["DenyRemovingHistoryNames", "DenyUnconditionalHistoryPut"], statement.Sid)
+    ]) == toset(["DenyRemovingHistoryNames", "DenyUnconditionalHistoryPut"])
+    error_message = "The bucket retains history tombstones and requires a precondition for every put."
+  }
 }
 
 run "the_cell_rejects_a_replica_in_the_primary_region" {
