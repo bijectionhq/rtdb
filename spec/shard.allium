@@ -2213,6 +2213,7 @@ entity CheckedCutoverFloor {
 -- MOVED (cutover-owner-roster, cutover-refuses-orphan-mark-debt, cutover-scoped-ledger-debt): the scan uses the same physical suffix and installed owner ends with authenticated frame versions.
 -- Before a checked writable open releases the client pause, its folded floor also reaches the Keeper head that replica admission reads.
 -- A restart completes that head update even if the global floor frame was already folded.
+-- An exact retained cut below the checked marker is retired as soon as the marker is folded.
 -- MOVED (shard-remote-run, cutover-open-finishes-after-crash): the peer front opens before the complete checked-floor recovery step.
 
 -- R87 X.31. After a declared owner loss, the survivor settlement round includes grants at or below c0.

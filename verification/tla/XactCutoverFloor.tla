@@ -62,6 +62,9 @@ Spec == Init /\ [][PublishRoots \/ Raise \/ PublishAdmissionFloor \/ Admit]_vars
 WriteRequiresCompletedCutover == admitted = "Write" => HasRoots /\ floor >= Minimum
 WriteRequiresAdmissionFloor == admitted = "Write" => annex >= Minimum
 ReadsRespectCutover == admitted = "Read" => cut >= Minimum
+FoldedCutCheck == cut >= floor /\ (IF Mutation = "RejectMarker" THEN cut > Marker ELSE cut >= Marker)
+FoldedCutRespectsMarker == FoldedCutCheck => cut >= Marker
+FoldedCutKeepsMarkerEquality == (cut = Marker /\ floor < Minimum) => FoldedCutCheck
 BirthRequiresRoots == admitted = "Birth" => HasRoots
 RaiseRequiresRoots == [][((floor < Minimum /\ floor' >= Minimum) => HasRoots)]_vars
 RaiseRespectsPins == [][((floor < Minimum /\ floor' >= Minimum) => SafeToRaise)]_vars

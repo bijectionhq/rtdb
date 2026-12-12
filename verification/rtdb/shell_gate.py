@@ -28039,6 +28039,8 @@ class ShellTests(unittest.TestCase):
              "floor.max(self.minimum)", "floor.min(self.minimum)"),
             ("reader-refuses-below-cutover-floor", "A cut below the effective cutover floor refuses cut retired",
              "&& cut < *floor", "&& cut < Version(0)"),
+            ("reader-refuses-below-cutover-floor", "Exact retained cuts honor the checked marker while its floor is being published",
+             "&& version < marker", "&& version <= marker"),
             ("dprime-after-cutover-reads-kinded-only", "A birth requires all the lost database listed roots to cover the marker",
              "if !self.roots_below_marker(home, placement, listed).is_empty()",
              "if false"),

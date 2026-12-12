@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/fold-persisted/src/history/retention.rs"],
+      "require": {
+        "Exact retained cuts honor the checked marker while its floor is being published": "if let Some\\(\\(marker, _\\)\\) = self\\.shard_placement\\(\\)\\.xact_cutover\\(\\)\\s*&& version < marker\\s*\\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::CUT_RETIRED,"
+      }
+    },
+    {
       "paths": [
         "rust/crates/shard/src/multi/xacts/cutover/floor.rs"
       ],

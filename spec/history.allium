@@ -205,6 +205,7 @@ entity IncarnationFloor {
 
 entity RaisedFloor {
     -- A database's history floor raised by one act (rtdb.data.v1 RaiseFloor, wave 46 R1): a HistoryFloorRaised control record at the batch it raises to, with that batch's system time, folded into the retention register and, in the same fold, into the head catalog's read floor.
+    -- For a placed database with CutoverChecked, the exact version check also refuses cuts below that marker while its fixed history floor is being published (shard.allium, R87 Z8).
     -- Hosted RaiseFloor orders the decoded cut on the bound database and accepts a reply only for that database and requested cut.
     -- From the record on, a read below the raised time or at an exact version below the raised version is refused, on the writer, on every follower that applied the record and on every later writer.
     -- An exact version before the raised version remains retired when both batches have the same system time.

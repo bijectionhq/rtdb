@@ -49,6 +49,11 @@
       "violation": "ReadsRespectCutover"
     },
     {
+      "name": "tlc-xact-cutover-floor-reject-marker",
+      "config": "verification/tla/XactCutoverFloorRejectMarker.cfg",
+      "violation": "FoldedCutKeepsMarkerEquality"
+    },
+    {
       "name": "tlc-xact-cutover-floor-skipidleowner",
       "config": "verification/tla/XactCutoverFloorSkipIdleOwner.cfg",
       "violation": "RootPublication"

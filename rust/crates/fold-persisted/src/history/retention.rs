@@ -37,6 +37,12 @@ impl DbHead {
             return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The read cut is below the raised history floor")
                 .with_context("position", version.0.into()).with_context("floor", floor.position.into()));
         }
+        if let Some((marker, _)) = self.shard_placement().xact_cutover()
+            && version < marker
+        {
+            return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The read cut is below the checked Xact cutover")
+                .with_context("position", version.0.into()).with_context("floor", marker.0.into()));
+        }
         Ok(())
     }
 }
@@ -82,6 +88,25 @@ impl Retention {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_checked_placement_retires_cuts_before_the_marker_during_floor_publication() {
+        use rtdb_format::log_record::shard::{ShardId, ShardRecord};
+
+        let head = DbHead::genesis([1; 16]);
+        let prepared = head.fold_shard_record(&ShardRecord::Prepare {
+            shard: ShardId(1), database: uuid::Uuid::from_u128(2),
+        }, 1).unwrap();
+        assert!(prepared.check_retained_version(Version(2)).is_ok());
+
+        let mut checked = prepared.fold_shard_record(&ShardRecord::CutoverChecked { time: Timestamp(30) }, 3).unwrap();
+        assert_eq!(checked.check_retained_version(Version(2)).unwrap_err().code, crate::errors::CUT_RETIRED);
+        assert!(checked.check_retained_version(Version(3)).is_ok());
+
+        checked.retention.raise_floor(RaisedFloor { position: 4, time: Timestamp(30) }).unwrap();
+        assert_eq!(checked.check_retained_version(Version(3)).unwrap_err().code, crate::errors::CUT_RETIRED);
+        assert!(checked.check_retained_version(Version(4)).is_ok());
+    }
 
     #[test]
     fn a_raise_folds_only_above_the_floor_raised_last() {

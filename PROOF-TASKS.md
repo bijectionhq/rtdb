@@ -5410,3 +5410,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z8, `cutover-open-finishes-after-crash`, `WriteRequiresAdmissionFloor`.
 - mutation-controls: IgnoreAnnex, skip acknowledgement, skip Home head publication, skip local owner floor publication.
 - shell classifications: MOVED — `cutover-open-finishes-after-crash` and `shard-remote-run` bind the same front and completion order through head publication. LOST — none.
+
+### R87 Z8 retire exact cuts below the folded cutover marker
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/history/retention.rs`, `verification/tla/XactCutoverFloor.tla`.
+- obligation: A retained-version check refuses a cut below the folded marker even before its fixed floor is published, and independently enforces the raised floor.
+- maps-to: R87 X.28 Z8, `reader-refuses-below-cutover-floor`, `FoldedCutRespectsMarker`, `FoldedCutKeepsMarkerEquality`.
+- mutation-controls: RejectMarker, ignore the folded marker.
+- shell classifications: MOVED — none. LOST — none.
