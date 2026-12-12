@@ -512,7 +512,7 @@ mod tests {
         );
 
         let given = home
-            .handed_reaction_lanes(home_roots, |candidate| candidate == &address)
+            .handed_reaction_lanes(home_roots, &|candidate| candidate == &address)
             .await
             .unwrap();
         let remote_enrolled = remote

@@ -220,7 +220,9 @@ pub trait HomeLog: Send + Sync {
     }
 
     /// Captures the giver's keyed partitions for members that have cells in the moved ranges.
-    async fn moved_reaction_lanes(&self, _touches: &(dyn Fn(&ReactionAddress) -> bool + Sync)) -> Result<HandedReactionLanes> {
+    async fn moved_reaction_lanes(
+        &self, _touches: &(dyn for<'address> Fn(&'address ReactionAddress) -> bool + Sync),
+    ) -> Result<HandedReactionLanes> {
         Ok(HandedReactionLanes::default())
     }
 
@@ -631,7 +633,9 @@ impl HomeLog for SegmentHomeLog {
         Err(rtdb_log::log_error(Refusal::Busy))
     }
 
-    async fn moved_reaction_lanes(&self, touches: &(dyn Fn(&ReactionAddress) -> bool + Sync)) -> Result<HandedReactionLanes> {
+    async fn moved_reaction_lanes(
+        &self, touches: &(dyn for<'address> Fn(&'address ReactionAddress) -> bool + Sync),
+    ) -> Result<HandedReactionLanes> {
         let Some((index, roots)) = self.open_index().await? else { return Ok(HandedReactionLanes::default()) };
         index.handed_reaction_lanes(roots, touches).await
     }

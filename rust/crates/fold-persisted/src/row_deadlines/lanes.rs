@@ -163,7 +163,7 @@ impl RowDeadlineIndex<'_> {
 
     /// A receiver of any cell of a member needs the complete logical partition, even if the giver keeps its slot.
     pub async fn handed_reaction_lanes(
-        &self, roots: RowDeadlineRoots, touches: impl Fn(&ReactionAddress) -> bool,
+        &self, roots: RowDeadlineRoots, touches: &(dyn for<'address> Fn(&'address ReactionAddress) -> bool + Sync),
     ) -> Result<HandedReactionLanes> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(HandedReactionLanes::default()); };
         let mut handed = HandedReactionLanes::default();

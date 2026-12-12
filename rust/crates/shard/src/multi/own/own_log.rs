@@ -1429,7 +1429,9 @@ impl HomeLog for MemorySeat {
         StreamTail::tail(&self.database.log, shard, after, Version(u64::MAX)).await
     }
 
-    async fn moved_reaction_lanes(&self, touches: &(dyn Fn(&rtdb_typed::submit::reaction::ReactionAddress) -> bool + Sync)) -> Result<HandedReactionLanes> {
+    async fn moved_reaction_lanes(
+        &self, touches: &(dyn for<'address> Fn(&'address rtdb_typed::submit::reaction::ReactionAddress) -> bool + Sync),
+    ) -> Result<HandedReactionLanes> {
         self.database.log.moved_reaction_lanes(touches).await
     }
 

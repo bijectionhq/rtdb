@@ -16,5 +16,5 @@ pub trait CertificateFrames: Send + Sync {
 pub(crate) trait ReactionDeadlineSource: Send + Sync {
     fn index_storage(&self) -> Option<&crate::DeadlineSink>;
 
-    async fn deadline_log(&self, database: Uuid) -> Result<Option<rtdb_log::DatabaseLog>>;
+    async fn deadline_log(&self, database: uuid::Uuid) -> Result<Option<rtdb_log::DatabaseLog>>;
 }
