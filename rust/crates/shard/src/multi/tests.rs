@@ -114,7 +114,7 @@ async fn a_witnessed_floor_below_the_last_grant_never_runs_granted_time_backward
     assert!(time(&third) > time(&second), "on any shard");
 
     upper.store(1, Ordering::SeqCst);
-    let slot = database.home.grant_xact(XactAsk { vector_seen: 0, span: None, joined: Vec::new(),
+    let slot = database.home.grant_xact(XactAsk { guards: std::collections::BTreeSet::new(), vector_seen: 0, span: None, joined: Vec::new(),
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: unfloored, transaction: [9; 32],
         participants: std::collections::BTreeSet::from([ShardId::HOME, ShardId(1)]),
