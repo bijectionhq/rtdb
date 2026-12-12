@@ -37,6 +37,24 @@ pub(super) async fn normalise_raise(
     Ok(None)
 }
 
+/// The first fixed point at or above a new cutover marker.
+/// A checked open holds client admission while establishing the marker's time group.
+pub(super) async fn cutover_minimum(
+    home: &DbHead, heads: &[HeadState], buffers: &Arc<BufferPool>, marker: Version, time: Timestamp,
+) -> Result<RaisedFloor> {
+    let mut minimum = marker;
+    for head in heads {
+        if let Some(version) = last_batch_at_time(head, buffers, time).await? {
+            minimum = minimum.max(version);
+        }
+    }
+    if surviving(home, minimum) != minimum {
+        return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+            "The cutover marker's time group crosses an undone interval"));
+    }
+    Ok(RaisedFloor { position: minimum.0, time })
+}
+
 async fn recorded_line_time(
     heads: &[HeadState], buffers: &Arc<BufferPool>, cut: Version,
 ) -> Result<Option<Timestamp>> {
@@ -57,9 +75,7 @@ async fn snap_ties(
     let mut ends_after_cut = false;
     let mut starts = Vec::new();
     for head in heads {
-        let upper = batch_at(head, buffers, time).await?;
-        let Some((version, recorded)) = recorded_batch(head, buffers, upper).await? else { continue };
-        if recorded == time {
+        if let Some(version) = last_batch_at_time(head, buffers, time).await? {
             ends_after_cut |= version > cut;
             starts.push(head);
         }
@@ -72,6 +88,12 @@ async fn snap_ties(
         first = first.min(batch_written_at(head, buffers, time).await?);
     }
     Ok(Version(first.0.saturating_sub(1)))
+}
+
+async fn last_batch_at_time(head: &HeadState, buffers: &Arc<BufferPool>, time: Timestamp) -> Result<Option<Version>> {
+    let upper = batch_at(head, buffers, time).await?;
+    let row = recorded_batch(head, buffers, upper).await?;
+    Ok(row.and_then(|(version, recorded)| (recorded == time).then_some(version)))
 }
 
 #[cfg(test)]
@@ -109,5 +131,13 @@ mod tests {
         assert_eq!((floor.position, floor.time), (3, Timestamp(10)));
         assert_eq!(at(12, None).await.unwrap().unwrap().position, 12);
         assert_eq!(at(12, Some(Version(6))).await.unwrap().unwrap().position, 3);
+    }
+
+    #[tokio::test]
+    async fn cutover_floor_reaches_the_last_real_batch_of_the_markers_time_group() {
+        let buffers = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+        let heads = [owner(&[(2, 10), (4, 20), (12, 40)]), owner(&[(7, 20), (15, 50)])];
+        let floor = cutover_minimum(&heads[0].meta, &heads, &buffers, Version(4), Timestamp(20)).await.unwrap();
+        assert_eq!(floor, RaisedFloor { position: 7, time: Timestamp(20) });
     }
 }

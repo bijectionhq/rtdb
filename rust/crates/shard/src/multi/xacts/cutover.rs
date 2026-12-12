@@ -10,6 +10,8 @@ use rtdb_log::segment_log::SegmentLog;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::Framed};
 use uuid::Uuid;
 
+pub(crate) mod floor;
+
 /// A sealed open uses the same read-only path as a live reader.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OpenMode {

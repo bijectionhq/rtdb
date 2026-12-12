@@ -27419,10 +27419,34 @@ class ShellTests(unittest.TestCase):
              "if surviving == cut {", ("if surviving <= cut {",)),
             ("Only an actual batch beyond the cut makes its time group incomplete",
              "ends_after_cut |= version > cut;", ("ends_after_cut |= upper > cut;",)),
+            ("Only an actual batch beyond the cut makes its time group incomplete",
+             "(recorded == time).then_some(version)", ("(recorded <= time).then_some(upper)",)),
             ("Snap below the first actual batch of an incomplete time group",
              "Ok(Version(first.0.saturating_sub(1)))", ("Ok(first)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_checked_cutover_finishes_roots_and_floor(self):
+        for shell, law, original, mutant in (
+            ("cutover-is-a-floor", "The cutover floor is at or above the checked marker",
+             "marker == Version(0) || minimum < marker", "marker == Version(0)"),
+            ("cutover-is-a-floor", "Publish the marker roots before raising the floor",
+             "return Ok(FloorOpen::PublishRoots(publish_roots));", "return Ok(FloorOpen::RaiseFloor(self.minimum));"),
+            ("cutover-is-a-floor", "A history pin below the intended floor refuses the writable open",
+             "pin < self.minimum", "pin < self.marker"),
+            ("cutover-open-finishes-after-crash", "A previously checked open finishes every missing owner root and floor raise",
+             "publish_roots.is_empty() && !needs_raise", "publish_roots.is_empty() || !needs_raise"),
+            ("cutover-open-finishes-after-crash", "Exactly named listed roots cover the checked marker",
+             "frontier < self.marker", "frontier < self.marker || shard == ShardId::HOME"),
+            ("reader-refuses-below-cutover-floor", "A reader during recovery serves from the greater of the durable and cutover floors",
+             "floor.max(self.minimum)", "floor.min(self.minimum)"),
+            ("reader-refuses-below-cutover-floor", "A cut below the effective cutover floor refuses cut retired",
+             "&& cut < *floor", "&& cut < Version(0)"),
+            ("dprime-after-cutover-reads-kinded-only", "A birth requires all the lost database listed roots to cover the marker",
+             "if !self.roots_below_marker(home, placement, listed).is_empty()",
+             "if false"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_r87_fence_intent_replays_before_segment_registration(self):
         shell = "fence-intent-replayed-before-registration"

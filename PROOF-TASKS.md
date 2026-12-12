@@ -4981,3 +4981,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Establish failure without release when any owner or its evidence is unavailable, including across a handoff.
 - maps-to: Child-only units rev 2 §1.4, R79 §3.3, SHARD-v2 §3.
 - mutation-controls: Take only the first tile, use Home's newer cut, ignore an owner's refusal, or project before checking its delegation.
+
+### R87 X.28 Z8 checked cutover floor
+
+- status: todo
+- files: `rust/crates/shard/src/multi/xacts/cutover/floor.rs`, `rust/crates/shard/src/multi/sharded/floor_cut.rs`, `verification/tla/XactCutoverFloor.tla`.
+- obligation: After the checked marker, require durable listed roots of every named owner through the marker before raising to the least fixed point at or above the marker. Writable opens finish both before admitting a client write, read-only opens enforce the effective floor, and births require the marker roots. Prove the concrete open and D′ paths supply authenticated roots and the marker's time group before using these judgments.
+- maps-to: R87 X.28 Z8, `cutover-is-a-floor`, `cutover-open-finishes-after-crash`, `reader-refuses-below-cutover-floor`, `dprime-after-cutover-reads-kinded-only`.
+- mutation-controls: IgnoreRoots, IgnoreFloor, ReadBelowMinimum, DPrimeBeforeRoots, RaiseBeforeRoots, IgnorePin or treat a logically covering idle owner root as listed at the marker.
+- shell classifications: MOVED — floor-raise-normalised-over-batch-times still checks the exact recorded coordinate through its extracted selector. LOST — none.

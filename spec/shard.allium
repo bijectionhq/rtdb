@@ -2014,6 +2014,28 @@ entity PlacedHistoryFloorCandidate {
     }
 }
 
+-- R87 X.28 Z8. After the checked marker, every placed owner publishes an exact listed root covering that marker.
+-- The first writable open resumes unfinished root publication and the floor raise before admitting a client write.
+-- An interrupted read-only or sealed open serves at or above the cutover floor.
+-- A D′ birth refuses if a required owner root predates the marker.
+entity CheckedCutoverFloor {
+    marker: Integer
+    floor: Integer
+    listed_roots_cover: Boolean
+    writes_admitted: Boolean
+    birth_admitted: Boolean
+    durable_floor: Integer?
+
+    invariant WritesRequireCompletedCutover {
+        floor >= marker
+        writes_admitted implies listed_roots_cover and durable_floor != null and durable_floor >= floor
+    }
+
+    invariant BirthRequiresMarkerRoots {
+        birth_admitted implies listed_roots_cover
+    }
+}
+
 -- R87 X.27 condemnation applies only above a coordinator's durable declaration cut.
 -- Each holder releases both reservations when the Held was never started and waits for Keeper settlement when its append is in flight.
 -- A durable condemned Held releases its terminal reservation and retains the read gate until the durable Restored undo.

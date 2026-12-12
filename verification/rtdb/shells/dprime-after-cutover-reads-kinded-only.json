@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts/cutover/floor.rs"
+      ],
+      "note": "R87 X.28 Z8",
+      "require": {
+        "A birth requires all the lost database listed roots to cover the marker": "fn require_birth_roots\\([\\s\\S]*?if !self\\.roots_below_marker\\(home, placement, listed\\)\\.is_empty\\(\\) \\{\\s*return Err\\(in_flight\\("
+      }
+    }
+  ]
+}

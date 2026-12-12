@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts/cutover/floor.rs"
+      ],
+      "note": "R87 X.28 Z8",
+      "require": {
+        "A previously checked open finishes every missing owner root and floor raise": "let needs_raise = floor\\.is_none_or\\(\\|floor\\| floor < self\\.minimum\\);\\s*if publish_roots\\.is_empty\\(\\) && !needs_raise \\{\\s*return Ok\\(FloorOpen::Complete\\);",
+        "Exactly named listed roots cover the checked marker": "once\\(\\(ShardId::HOME, home\\)\\)\\s*\\.chain\\(placement\\.independent_streams\\(\\)\\.map\\(\\|\\(shard, stream\\)\\| \\(shard, stream\\.database\\(\\)\\)\\)\\)\\s*\\.filter\\(\\|&\\(shard, database\\)\\| listed\\(shard, database\\)\\.is_none_or\\(\\|frontier\\| frontier < self\\.marker\\)\\)"
+      }
+    }
+  ]
+}

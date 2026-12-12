@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts/cutover/floor.rs"
+      ],
+      "note": "R87 X.28 Z8",
+      "require": {
+        "A reader during recovery serves from the greater of the durable and cutover floors": "OpenMode::ReadOnly => Ok\\(FloorOpen::ReadAtOrAbove\\(floor\\.map_or\\(self\\.minimum, \\|floor\\| floor\\.max\\(self\\.minimum\\)\\)\\)\\)",
+        "A cut below the effective cutover floor refuses cut retired": "if let Self::ReadAtOrAbove\\(floor\\) = self\\s*&& cut < \\*floor\\s*\\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::CUT_RETIRED,"
+      }
+    }
+  ]
+}

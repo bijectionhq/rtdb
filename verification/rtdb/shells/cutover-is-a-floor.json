@@ -1,0 +1,15 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts/cutover/floor.rs"
+      ],
+      "note": "R87 X.28 Z8",
+      "require": {
+        "The cutover floor is at or above the checked marker": "if marker == Version\\(0\\) \\|\\| minimum < marker",
+        "Publish the marker roots before raising the floor": "if !publish_roots\\.is_empty\\(\\) \\{\\s*return Ok\\(FloorOpen::PublishRoots\\(publish_roots\\)\\);\\s*\\}\\s*Ok\\(FloorOpen::RaiseFloor\\(self\\.minimum\\)\\)",
+        "A history pin below the intended floor refuses the writable open": "if needs_raise && oldest_pin\\.is_some_and\\(\\|pin\\| pin < self\\.minimum\\) \\{\\s*return Err\\(in_flight\\("
+      }
+    }
+  ]
+}
