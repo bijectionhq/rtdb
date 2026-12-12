@@ -25,6 +25,42 @@ impl XactParties {
     }
 }
 
+/// Rechecks a remote point against the durable placement at the decision's predecessor.
+pub(super) fn check_remote_points(
+    planned: &HeadState, source: &HeadState, shard: ShardId, before: Version, keys: &BTreeSet<ReadKey>,
+) -> Result<()> {
+    use rtdb_value::cell::Cell;
+
+    let expected = planned.meta.shard_placement();
+    let observed = source.meta.shard_placement();
+    let snapshot = planned.snapshot();
+    for key in keys {
+        let (ReadKey::Point { table, iid } | ReadKey::PointKeyCheck { table, iid }) = key else { continue };
+        if snapshot.placement(table).is_home() {
+            continue;
+        }
+        let cell = Cell::At(iid.cell());
+        require_point_owner(expected, observed, shard, before, cell)?;
+    }
+    Ok(())
+}
+
+fn require_point_owner(
+    expected: &rtdb_fold_persisted::history::ShardPlacement, observed: &rtdb_fold_persisted::history::ShardPlacement,
+    shard: ShardId, before: Version, cell: rtdb_value::cell::Cell,
+) -> Result<()> {
+    let planned = expected.owner_at(cell, before.0)?;
+    let durable = observed.owner_at(cell, before.0)?;
+    if observed.version() >= expected.version() && durable.shard != shard {
+        return Err(moved(Version(observed.version()), durable.shard));
+    }
+    if planned.shard != shard || durable.shard != shard {
+        return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
+            "The point's predecessor placement is incomplete on its planned owner"));
+    }
+    Ok(())
+}
+
 impl ShardWriter {
     pub(super) fn xact_parties(&self, holders: BTreeSet<ShardId>, guards: BTreeSet<ShardId>) -> XactParties {
         XactParties::new(self.shard, holders, guards)
@@ -433,6 +469,33 @@ impl ShardWriter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn r87_guard_point_rejects_a_move_only_when_it_is_inside_its_predecessor() -> Result<()> {
+        use rtdb_fold_persisted::history::ShardPlacement;
+        use rtdb_format::log_record::shard::PlaceRange;
+        use rtdb_value::cell::Cell;
+
+        let old_owner = ShardId(1);
+        let new_owner = ShardId(2);
+        let old_db = uuid::Uuid::from_u128(1);
+        let new_db = uuid::Uuid::from_u128(2);
+        let places = || vec![PlaceRange::Prefixes { start: 5u32.to_be_bytes(), end: Some(6u32.to_be_bytes()) }];
+        let old = ShardPlacement::default()
+            .fold_record(&ShardRecord::Prepare { shard: old_owner, database: old_db }, 1)?
+            .fold_record(&ShardRecord::Place { places: places(), shard: old_owner, epoch: 1, seat: None }, 2)?;
+        let new = old.fold_record(&ShardRecord::Prepare { shard: new_owner, database: new_db }, 3)?
+            .fold_record(&ShardRecord::Place { places: places(), shard: new_owner, epoch: 1, seat: None }, 4)?;
+        let key = Cell::At(5u64 << 32);
+        require_point_owner(&old, &new, old_owner, Version(3), key)?;
+        let moved = require_point_owner(&old, &new, old_owner, Version(4), key).unwrap_err();
+        assert_eq!(moved.code, crate::errors::SHARD_MOVED);
+        assert_eq!(moved.context.get("shard"), Some(&new_owner.0.into()));
+        assert_eq!(require_point_owner(&new, &old, new_owner, Version(4), key).unwrap_err().code,
+            rtdb_writer::errors::INCOMPLETE);
+        require_point_owner(&new, &new, new_owner, Version(4), key)?;
+        Ok(())
+    }
 
     #[test]
     fn r87_guard_only_owners_exclude_the_coordinator_and_every_possible_writer() {

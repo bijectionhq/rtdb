@@ -28496,6 +28496,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_r87_guard_point_checks_durable_placement_before_prefetch(self):
+        for law, original, mutant in (
+            ("A read-only owner revalidates point keys before prefetch",
+             "cross_attempt::check_remote_points(&head, state.head(), shard, peers.before, &keys)?;", ""),
+            ("A moved point returns the durable owner at the predecessor",
+             "let durable = observed.owner_at(cell, before.0)?;", "let durable = observed.owner(cell);"),
+            ("An older placement cannot answer for a new owner",
+             "if planned.shard != shard || durable.shard != shard {", "if planned.shard != shard {"),
+        ):
+            self.check_rejected_replacements("xact-guard-point-predecessor", law, original, (mutant,))
+
     def test_r87_xact_guard_planning(self):
         shell = "xact-guard-parties"
         for law, original, mutant in (

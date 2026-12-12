@@ -10,7 +10,7 @@ Init ==
     /\ reserved = {}
     /\ oldAsk \in BOOLEAN
     /\ earlierGrant \in BOOLEAN
-    /\ moved \in BOOLEAN
+    /\ moved \in {"None", "Before", "After"}
     /\ guard = "Pending"
     /\ decision = "Pending"
     /\ terminal = "Pending"
@@ -35,7 +35,8 @@ ReadGuard ==
     /\ guard = "Pending"
     /\ (~oldAsk \/ Mutation = "IgnoreOldAsk")
     /\ (~earlierGrant \/ Mutation = "IgnoreEarlierGrant")
-    /\ guard' = IF moved /\ Mutation # "IgnoreMoved" THEN "Moved" ELSE "Read"
+    /\ guard' = IF (moved = "Before" /\ Mutation # "IgnoreMoved")
+                   \/ (moved = "After" /\ Mutation = "FollowFutureMove") THEN "Moved" ELSE "Read"
     /\ UNCHANGED <<reserved, oldAsk, earlierGrant, moved, decision, terminal>>
 
 Decide ==
@@ -59,6 +60,7 @@ Pull ==
 
 Spec == Init /\ [][Reserve \/ AnswerAsk \/ SettleEarlier \/ ReadGuard \/ Decide \/ Fence \/ Pull]_vars
 GuardHasNoReservation == Guard \notin reserved
-GuardReadsDurableOwner == guard = "Read" => ~oldAsk /\ ~earlierGrant /\ ~moved
+GuardReadsDurableOwner == guard = "Read" => ~oldAsk /\ ~earlierGrant /\ moved # "Before"
+FutureMoveDoesNotRefuse == moved = "After" => guard # "Moved"
 TerminalMatchesDecision == terminal # "Pending" => terminal = decision
 =============================================================================

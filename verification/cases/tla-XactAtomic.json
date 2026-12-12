@@ -5,6 +5,7 @@
     { "name": "tlc-xact-atomic-reserve-guard", "config": "verification/tla/XactAtomicReserveGuard.cfg", "violation": "GuardHasNoReservation" },
     { "name": "tlc-xact-atomic-ignore-earlier-grant", "config": "verification/tla/XactAtomicIgnoreEarlierGrant.cfg", "violation": "GuardReadsDurableOwner" },
     { "name": "tlc-xact-atomic-ignore-old-ask", "config": "verification/tla/XactAtomicIgnoreOldAsk.cfg", "violation": "GuardReadsDurableOwner" },
-    { "name": "tlc-xact-atomic-ignore-moved", "config": "verification/tla/XactAtomicIgnoreMoved.cfg", "violation": "GuardReadsDurableOwner" }
+    { "name": "tlc-xact-atomic-ignore-moved", "config": "verification/tla/XactAtomicIgnoreMoved.cfg", "violation": "GuardReadsDurableOwner" },
+    { "name": "tlc-xact-atomic-follow-future-move", "config": "verification/tla/XactAtomicFollowFutureMove.cfg", "violation": "FutureMoveDoesNotRefuse" }
   ]
 }

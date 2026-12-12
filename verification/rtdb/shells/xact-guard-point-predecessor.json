@@ -1,0 +1,21 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer/cross.rs"
+      ],
+      "require": {
+        "A read-only owner revalidates point keys before prefetch": "if !binding && !peers\\.local\\.contains\\(&shard\\) \\{\\s*cross_attempt::check_remote_points\\(&head, state\\.head\\(\\), shard, peers\\.before, &keys\\)\\?;\\s*\\}\\s*round\\.adopt\\(prefetch"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
+      ],
+      "require": {
+        "A moved point returns the durable owner at the predecessor": "let planned = expected\\.owner_at\\(cell, before\\.0\\)\\?;\\s*let durable = observed\\.owner_at\\(cell, before\\.0\\)\\?;\\s*if observed\\.version\\(\\) >= expected\\.version\\(\\) && durable\\.shard != shard \\{\\s*return Err\\(moved\\(Version\\(observed\\.version\\(\\)\\), durable\\.shard\\)\\);",
+        "An older placement cannot answer for a new owner": "if planned\\.shard != shard \\|\\| durable\\.shard != shard \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::INCOMPLETE,"
+      }
+    }
+  ]
+}

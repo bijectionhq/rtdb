@@ -5703,3 +5703,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §4 R90 H-scope, X.17, `scoped-history-hold-pin`
 - mutation-controls: Accept a different provisional cursor or confirm the physical terminal slot as the enrollment version.
 - shell classifications: MOVED — scoped-history-hold-pin follows the folded enrollment version. LOST — none.
+
+### X22 key-only guard revalidates a point's predecessor owner
+
+- status: todo
+- files: `rust/crates/shard/src/{multi/writer/cross_attempt.rs,owner/writer/cross.rs}`, `verification/tla/XactAtomic.tla`
+- obligation: A remote point served by a read-only owner reports a proven move at or before the predecessor. It accepts a later move only by reading the predecessor on its historical owner. An inconsistent older view cannot claim the new owner's point or its absence.
+- maps-to: R87 §2.11 X22, `xact-guard-point-predecessor`, `XactAtomic`
+- mutation-controls: Skip the check before prefetch, use the current placement in place of its predecessor, or use an older view that does not place the key on the responding owner.

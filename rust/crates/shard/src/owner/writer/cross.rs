@@ -674,6 +674,9 @@ async fn resolve_keys_across(
                             }
                         }
                     }
+                    if !binding && !peers.local.contains(&shard) {
+                        cross_attempt::check_remote_points(&head, state.head(), shard, peers.before, &keys)?;
+                    }
                     round.adopt(prefetch(state.head(), buffers, &keys, *at, admission).await?)?;
                 }
             }
