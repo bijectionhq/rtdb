@@ -81,14 +81,66 @@ fn eval_str(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
             Value::Oid(_) | Value::RegClass(_) | Value::RegProc(_)
             | Value::Binary(_) | Value::FixedSizeBinary(_) => out.push_str(&crate::cast::cast_to_text(arg, ctx)?),
             Value::List(values) | Value::FixedSizeList(values) => {
-                let view = values.view();
-                let text = crate::value_ops::float_list_text(view, 0..view.len()).unwrap_or_else(|| format!("{arg:?}"));
-                out.push_str(&text);
+                rtdb_value::canonical_size::value_bytes(arg)?;
+                append_str_list(values.view(), &mut out, ctx)?;
             }
             other => out.push_str(&format!("{other:?}")),
         }
     }
     Ok(Value::Utf8(out))
+}
+
+fn append_str_list(view: rtdb_value::list_value::ListView<'_>, out: &mut String, ctx: &EvalContext<'_>) -> Result<()> {
+    if let Some(text) = crate::value_ops::float_list_text(view, 0..view.len()) {
+        ctx.reserve(text.len())?;
+        out.push_str(&text);
+        return Ok(());
+    }
+    ctx.reserve(view.len().saturating_add(2))?;
+    out.push('[');
+    for (index, value) in view.iter().enumerate() {
+        if index & 0x3ff == 0 { ctx.check_cancelled()?; }
+        if index != 0 { out.push(' '); }
+        match value.as_ref() {
+            Value::Uri(text) => {
+                let uri = rtdb_value::uri::UriParts::parse(text)?;
+                ctx.reserve(rtdb_budget::allocation::checked_add(uri.ascii_allocation_bound()?, 10)?)?;
+                out.push_str("#xt/uri \"");
+                out.push_str(&uri.to_ascii_string());
+                out.push('"');
+            }
+            Value::List(items) | Value::FixedSizeList(items) => {
+                append_str_list(items.view(), out, ctx)?;
+            }
+            Value::Null | Value::Undefined => {
+                ctx.reserve(3)?;
+                out.push_str("nil");
+            }
+            Value::Utf8(text) => {
+                let bound = rtdb_budget::allocation::checked_mul(text.len(), 6)?;
+                ctx.reserve(rtdb_budget::allocation::checked_add(bound, 2)?)?;
+                use std::fmt::Write as _;
+                out.push('"');
+                for character in text.chars() {
+                    match character {
+                        '"' | '\\' => { out.push('\\'); out.push(character); }
+                        character if character <= '\u{001f}' => {
+                            write!(out, "\\u{:04x}", u32::from(character)).expect("writing to a String succeeds");
+                        }
+                        character => out.push(character),
+                    }
+                }
+                out.push('"');
+            }
+            atom => {
+                let Value::Utf8(text) = eval_str(std::slice::from_ref(atom), ctx)? else { unreachable!("STR returns text"); };
+                ctx.reserve(text.len())?;
+                out.push_str(&text);
+            }
+        }
+    }
+    out.push(']');
+    Ok(())
 }
 
 fn eval_length(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
