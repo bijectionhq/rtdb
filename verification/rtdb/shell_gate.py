@@ -16525,6 +16525,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("external-escrow-authenticated-tenure", law, original, mutants)
 
+    def test_external_escrow_reservation_predicts_its_writing_owners(self):
+        for law, original, mutants in (
+            ("a linked redemption predicts the exact installation parent cell before the grant",
+             "let (_, installation_cell) = bound_parent(&fit.bound);",
+             ("let (_, installation_cell) = bound_parent(&submit.external_escrow().unwrap().movement().bound);",)),
+            ("a linked redemption predicts the exact installation parent cell before the grant",
+             "reach.cells.insert(installation_cell);", ("let _ = installation_cell;",)),
+            ("the role parent is predicted separately from installation capacity",
+             "reach.cells.insert(role_cell);", ("let _ = role_cell;",)),
+            ("the holder prediction follows the current owner of each cell",
+             "row_cells(&ready.transact, self.head()).into_iter()\n            .map(|cell| placement.owner(cell).shard).collect();",
+             ("row_cells(&ready.transact, self.head()).into_iter().map(|_| ShardId::HOME).collect();",)),
+        ):
+            self.check_rejected_replacements("escrow-reservation-placement", law, original, mutants)
+
     def test_external_escrow_reservation_orders_and_replays_both_effects(self):
         for law, original, mutants in (
             ("external debit is staged after the common point guard and appended only with the successful primary arm",

@@ -1,0 +1,29 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/spread.rs"
+      ],
+      "require": {
+        "a linked redemption predicts the exact installation parent cell before the grant": "(?s)let bound_parent = \\|bound: &rtdb_typed::submit::BoundGroup\\| \\{.*?cell_in\\(keys, &table\\.table_ref\\(\\), place, &bound\\.bound_key\\(\\)\\.parent_key\\(\\)\\).*?if let Some\\(rtdb_typed::escrow::Order::Reservation \\{ fit, \\.\\. \\}\\) = submit\\.external_escrow\\(\\) \\{\\s*(?://[^\\n]*\\n\\s*)?let \\(_, installation_cell\\) = bound_parent\\(&fit\\.bound\\);\\s*reach\\.cells\\.insert\\(installation_cell\\);",
+        "the role parent is predicted separately from installation capacity": "Mutation::ExternalEscrow\\(movement\\) => \\{\\s*let \\(place, role_cell\\) = bound_parent\\(&movement\\.bound\\);\\s*reach\\.places\\.insert\\(place\\);\\s*reach\\.cells\\.insert\\(role_cell\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer.rs"
+      ],
+      "require": {
+        "the pregrant plan collects typed write cells from the shared reach": "cells\\.extend\\(rtdb_tx::typed::spread::reach\\(head\\.snapshot\\(\\), submit\\)\\.cells\\(\\)\\.iter\\(\\)\\.copied\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer/cross.rs"
+      ],
+      "require": {
+        "the holder prediction follows the current owner of each cell": "let mut shards: BTreeSet<ShardId> = row_cells\\(&ready\\.transact, self\\.head\\(\\)\\)\\.into_iter\\(\\)\\s*\\.map\\(\\|cell\\| placement\\.owner\\(cell\\)\\.shard\\)\\.collect\\(\\);"
+      }
+    }
+  ]
+}

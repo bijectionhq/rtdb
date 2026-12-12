@@ -555,6 +555,9 @@ invariant AnEscrowLeaseNeverDecidesCorrectness {
 -- A spend by a writer the bound is above (R45) never refuses on fit: past the reclaim at one cut it commits, the remainder owed as debt, and every block's lease lapses at that cut so no refunded headroom is spent while the debt stands.
 -- Lease time is the commit's history time, so a lease decision is a pure function of the rows and the commit, judged alike by every replay.
 -- R87 §2.7.1 places every parent at its key's cell within the logical place bound.
+-- A linked external redemption predicts the reservation row cell and the role and installation bound parent cells before taking its grant.
+-- The installation parent is a potential writer even when the fit rejects the reservation, since rejection can close installation lending.
+-- These predictions join the existing Xact grant, and additional native block owners are identified by its normal write discovery.
 -- A block row lies at the shard its key names until a merge gives it back to home, so an ordinary spend within a block is its owner's single-shard write.
 -- A single shard's decision that would move a row another shard holds stages nothing and runs again as an Xact with that owner.
 -- A reclaim that reads an owner outside its Xact is a miss whose retry names every shard.
