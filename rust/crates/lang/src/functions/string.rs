@@ -381,22 +381,8 @@ fn eval_format(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
 }
 
 fn compile_like_regex(pattern: &str, escape: Option<char>, case_insensitive: bool) -> Result<regex::Regex> {
-    let mut re = String::from("^");
-    let mut chars = pattern.chars();
-    while let Some(c) = chars.next() {
-        if Some(c) == escape {
-            if let Some(escaped) = chars.next() {
-                re.push_str(&regex::escape(&escaped.to_string()));
-            }
-        } else if c == '%' {
-            re.push_str(".*");
-        } else if c == '_' {
-            re.push('.');
-        } else {
-            re.push_str(&regex::escape(&c.to_string()));
-        }
-    }
-    re.push('$');
+    let re = crate::regex::like_pattern(pattern, escape, case_insensitive)
+        .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_PATTERN, "LIKE pattern ends with a dangling escape"))?;
     RegexBuilder::new(&re)
         .dot_matches_new_line(true)
         .case_insensitive(case_insensitive)
@@ -407,9 +393,14 @@ fn compile_like_regex(pattern: &str, escape: Option<char>, case_insensitive: boo
         })
 }
 
-fn eval_like_impl(args: &[Value], case_insensitive: bool) -> Result<Value> {
+fn eval_like_impl(args: &[Value], case_insensitive: bool, ctx: &EvalContext<'_>) -> Result<Value> {
     if args.iter().any(is_null) {
         return Ok(Value::Null);
+    }
+    if let [Value::Binary(text), Value::Binary(pattern)] = args
+        && !case_insensitive
+    {
+        return crate::regex::binary_like(text, pattern, ctx.allocation).map(Value::Bool);
     }
     let (Some(Value::Utf8(text)), Some(Value::Utf8(pat))) = (args.first(), args.get(1)) else {
         return Err(str_err("LIKE requires text operands"));
@@ -423,12 +414,12 @@ fn eval_like_impl(args: &[Value], case_insensitive: bool) -> Result<Value> {
     Ok(Value::Bool(re.is_match(text)))
 }
 
-fn eval_like(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    eval_like_impl(args, false)
+fn eval_like(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    eval_like_impl(args, false, ctx)
 }
 
-fn eval_ilike(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    eval_like_impl(args, true)
+fn eval_ilike(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    eval_like_impl(args, true, ctx)
 }
 
 fn eval_like_regex(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
@@ -779,6 +770,12 @@ pub fn defs() -> Vec<FunctionDef> {
             body: Body::Compute(vec![
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Text, TypePattern::Text]),
+                    result: bool_nullable(),
+                    kernel: Kernel::Elementwise(eval_like),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Binary, TypePattern::Binary]),
                     result: bool_nullable(),
                     kernel: Kernel::Elementwise(eval_like),
                     volatility: Volatility::Immutable,

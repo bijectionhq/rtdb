@@ -15,6 +15,42 @@ pub const PATTERN_BYTES: usize = 64 * 1024;
 /// Maximum compiled NFA/DFA size budget passed to `regex::RegexBuilder`.
 const REGEX_SIZE_LIMIT: usize = 10 * 1024 * 1024;
 
+/// Lower a LIKE pattern with the reference's case-insensitive I class.
+pub fn like_pattern(pattern: &str, escape: Option<char>, case_insensitive: bool) -> Option<String> {
+    let mut regex = String::from("(?s)\\A");
+    let mut chars = pattern.chars();
+    while let Some(ch) = chars.next() {
+        let literal = if escape == Some(ch) {
+            chars.next()?
+        } else {
+            match ch {
+                '%' => { regex.push_str(".*"); continue; }
+                '_' => { regex.push('.'); continue; }
+                literal => literal,
+            }
+        };
+        if case_insensitive && matches!(literal, 'I' | 'i' | 'İ' | 'ı') {
+            regex.push_str("[Iiİı]");
+        } else {
+            regex.push_str(&::regex::escape(&literal.to_string()));
+        }
+    }
+    regex.push_str("\\z");
+    Some(regex)
+}
+
+/// Binary LIKE applies the wildcard substitutions to the hexadecimal text.
+pub fn binary_like(input: &[u8], pattern: &[u8], allocation: &AllocationScope) -> Result<bool> {
+    use rtdb_value::ordered_hex::hex_bytes;
+
+    allocation.reserve(input.len().saturating_mul(2).saturating_add(pattern.len().saturating_mul(8)))?;
+    let pattern = hex_bytes(pattern).replace("25", "%").replace("5f", "_");
+    let regex = like_pattern(&pattern, None, false).expect("There is no escape character");
+    let compiled = RegexBuilder::new(&regex).size_limit(REGEX_SIZE_LIMIT).build()
+        .map_err(|error| Anomaly::from_code(crate::errors::REGEX_LIMIT, error.to_string()))?;
+    Ok(compiled.is_match(&hex_bytes(input)))
+}
+
 /// Typed flags admitted by RTDB regular expressions (`i`, `s`, `m`, `x`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RegexFlags {

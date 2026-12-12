@@ -13,24 +13,9 @@ pub fn compile_like_pattern(
     escape: Option<char>,
     case_insensitive: bool,
 ) -> Result<Regex> {
-    let mut out = String::with_capacity(pattern.len() + 8);
-    out.push_str("(?s)\\A");
-    let mut chars = pattern.chars();
-    while let Some(ch) = chars.next() {
-        if escape == Some(ch) {
-            let escaped = chars.next().ok_or_else(|| {
-                Anomaly::from_code(crate::errors::INVALID_ESCAPE_SEQUENCE, "LIKE pattern ends with a dangling escape character")
-            })?;
-            out.push_str(&regex::escape(&escaped.to_string()));
-        } else {
-            match ch {
-                '%' => out.push_str(".*"),
-                '_' => out.push('.'),
-                other => out.push_str(&regex::escape(&other.to_string())),
-            }
-        }
-    }
-    out.push_str("\\z");
+    let out = rtdb_lang::regex::like_pattern(pattern, escape, case_insensitive).ok_or_else(|| {
+        Anomaly::from_code(crate::errors::INVALID_ESCAPE_SEQUENCE, "LIKE pattern ends with a dangling escape character")
+    })?;
     RegexBuilder::new(&out)
         .case_insensitive(case_insensitive)
         .size_limit(REGEX_SIZE_LIMIT)

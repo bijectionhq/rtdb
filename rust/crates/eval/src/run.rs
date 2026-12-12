@@ -561,6 +561,9 @@ impl<'a> ProgramRun<'a> {
             }
 
             LoweredNode::Like { input, pattern, escape, case_insensitive, negated, .. } => {
+                if matches!(pattern, LikePattern::Dynamic(pattern) if is_null_literal(pattern)) && !selects_payload(input) {
+                    return Ok(vec![Value::Null; mask.len()]);
+                }
                 let inputs = self.eval_node_masked(input, batch, mask, ctx)?;
                 let mut out = Vec::with_capacity(inputs.len());
                 match pattern {
@@ -579,18 +582,29 @@ impl<'a> ProgramRun<'a> {
                         }
                     }
                     LikePattern::Dynamic(pat_node) => {
-                        let patterns = self.eval_node_masked(pat_node, batch, mask, ctx)?;
-                        for (v, p) in inputs.iter().zip(patterns.iter()) {
-                            if is_null(v) || is_null(p) {
-                                out.push(Value::Null);
-                                continue;
-                            }
-                            let (Value::Utf8(text), Value::Utf8(pat)) = (v, p) else {
-                                return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "LIKE requires text operands"));
+                        let selecting = selects_payload(pat_node);
+                        let rows = RowMask::Indices(mask.iter().zip(&inputs)
+                            .filter_map(|(row, value)| (selecting || !is_null(value)).then_some(row)).collect());
+                        let patterns = self.eval_node_masked(pat_node, batch, &rows, ctx)?;
+                        let mut patterns = patterns.iter();
+                        for input in &inputs {
+                            let pattern = (selecting || !is_null(input)).then(|| {
+                                patterns.next().expect("LIKE evaluates a pattern for each selected row")
+                            });
+                            let matched = match (input, pattern) {
+                                (_, None | Some(Value::Null | Value::Undefined))
+                                | (Value::Null | Value::Undefined, _) => None,
+                                (Value::Utf8(text), Some(Value::Utf8(pattern))) => {
+                                    let regex = compile_like_pattern(pattern, *escape, *case_insensitive)?;
+                                    Some(regex.is_match(text))
+                                }
+                                (Value::Binary(text), Some(Value::Binary(pattern))) if !case_insensitive => {
+                                    Some(rtdb_lang::regex::binary_like(text, pattern, ctx.allocation)?)
+                                }
+                                _ => return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH,
+                                    "LIKE requires matching text or binary operands")),
                             };
-                            let re = compile_like_pattern(pat, *escape, *case_insensitive)?;
-                            let matched = re.is_match(text);
-                            out.push(Value::Bool(if *negated { !matched } else { matched }));
+                            out.push(matched.map_or(Value::Null, |matched| Value::Bool(matched != *negated)));
                         }
                     }
                 }
