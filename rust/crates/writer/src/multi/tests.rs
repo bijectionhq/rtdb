@@ -2592,6 +2592,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     let mut create = request(5, CatalogEffect::Declare {
         table: table(),
         change: Declaration::SideIndex(rtdb_tx::transact::SideIndexDeclaration {
+            prepare: None,
             name: "body_search".into(),
             kind: rtdb_format::derived::KindId::literal("search"),
             columns: vec!["body".into()],
@@ -2600,8 +2601,16 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
         }),
     });
     create.then.rows.extend(put_doc(5, 3, vec![("body", Value::Utf8("release".into()))]).then.rows);
-    let stage = writer.apply_transaction(&create).await.unwrap();
-    assert!(matches!(stage.outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { .. }));
+    let before = writer.head().cut();
+    assert_eq!(writer.apply_transaction(&create).await.unwrap_err().code, rtdb_tx::errors::SQL_INDEX_BUILDING);
+    assert_eq!(writer.head().cut(), before);
+    let mut prepare = create.clone();
+    prepare.key = b"prepare-body-search".to_vec();
+    prepare.then.rows.clear();
+    let CatalogEffect::Declare { change: Declaration::SideIndex(side), .. } = &mut prepare.then.catalog[0] else { panic!("index") };
+    side.prepare = Some(rtdb_typed::model::StageLease { owner: b"builder".to_vec(), expires_at_micros: i64::MAX });
+    let stage = writer.apply_transaction(&prepare).await.unwrap();
+    assert_eq!(stage.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then);
     let head = writer.head();
     let definition = head.meta.table(&table()).unwrap();
     assert!(definition.side_indexes.is_empty());

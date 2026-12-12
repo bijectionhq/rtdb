@@ -1250,6 +1250,17 @@ impl<'b> Parser<'b> {
         } else {
             Vec::new()
         };
+        let prepare = if self.eat_kw("PREPARE") {
+            if !self.is_word_ci("OWNER") { return Err(self.unexpected(Expected::Keyword("OWNER"))); }
+            self.advance();
+            let owner = self.parse_string_value()?;
+            if !self.is_word_ci("UNTIL") { return Err(self.unexpected(Expected::Keyword("UNTIL"))); }
+            self.advance();
+            let expires_at_micros = self.parse_i64_literal()?;
+            Some(PrepareIndexLease { owner, expires_at_micros })
+        } else {
+            None
+        };
         Ok(Statement::CreateIndex(Box::new(CreateIndex {
             kind,
             if_not_exists,
@@ -1258,6 +1269,7 @@ impl<'b> Parser<'b> {
             columns,
             partition_by,
             options,
+            prepare,
             span: start.merge(self.prev_span()),
         })))
     }

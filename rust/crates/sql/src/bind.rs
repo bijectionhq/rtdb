@@ -538,6 +538,12 @@ impl<'input> StatementBinder<'_, 'input> {
                 _ => Err(error("Index columns must be column names")),
             })
             .collect::<Result<Vec<_>>>()?;
+        let prepare = idx.prepare.as_ref().map(|lease| rtdb_plan::PrepareIndexLease {
+            owner: lease.owner.as_bytes().to_vec(), expires_at_micros: lease.expires_at_micros,
+        });
+        if prepare.is_some() && (idx.if_not_exists || kind.is_none()) {
+            return Err(error("Only side-index preparation takes a lease, without IF NOT EXISTS"));
+        }
         match kind.as_deref() {
             None => {
                 if !idx.partition_by.is_empty() || !idx.options.is_empty() {
@@ -589,6 +595,7 @@ impl<'input> StatementBinder<'_, 'input> {
                     analyzer: analyzer.unwrap_or_default(),
                     history: history.unwrap_or(true),
                     if_not_exists: idx.if_not_exists,
+                    prepare,
                 }))
             }
             Some("vector") => {
@@ -647,6 +654,7 @@ impl<'input> StatementBinder<'_, 'input> {
                     method,
                     recall,
                     if_not_exists: idx.if_not_exists,
+                    prepare,
                 }))
             }
             Some(other) => Err(grammar_rejected(format!("CREATE {other} INDEX"))),

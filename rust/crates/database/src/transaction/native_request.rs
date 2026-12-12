@@ -86,7 +86,7 @@ fn declaration(change: wire::Declaration) -> tx::Declaration {
             tx::Declaration::Index(meta::IndexDefinition { name, column, additional_columns })
         }
         wire::Declaration::SideIndex { name, kind, columns, partition_columns, spec } => {
-            tx::Declaration::SideIndex(tx::SideIndexDeclaration { name, kind, columns, partition_columns, spec })
+            tx::Declaration::SideIndex(tx::SideIndexDeclaration { name, kind, columns, partition_columns, spec, prepare: None })
         }
         wire::Declaration::Ttl(ttl) => tx::Declaration::Ttl(ttl),
         wire::Declaration::Constraint { name, range } => tx::Declaration::Constraint { name, range: range.map(count_range) },

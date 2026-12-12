@@ -274,7 +274,7 @@ impl TransactState {
             let Some(table) = effect.written_table() else { continue };
             let typed = db_writer::typed_data_table(table);
             let sql = self.index_definition(tx, table);
-            let sql_indexes = || sql.into_iter().flat_map(BranchTable::maintained_sql_indexes);
+            let sql_indexes = || sql.into_iter().flat_map(|definition| definition.maintained_sql_indexes(tx.receipt.system_time.0));
             if !typed && !sql_indexes().any(|declaration| rtdb_fold_persisted::index::sql::maintained_kind(&declaration.kind)) {
                 continue;
             }
@@ -353,7 +353,7 @@ impl TransactState {
             crate::index_derive::needs_epoch_rows(&self.head.meta, definition, table, place, time, tx.text_erase(), tx.text_writes())
         };
         let text = |table: &TableRef| self.index_definition(tx, table).filter(|definition| {
-            snapshot.contains_table(table) && definition.maintained_sql_indexes().any(|declaration| declaration.kind == SEARCH_KIND)
+            snapshot.contains_table(table) && definition.maintained_sql_indexes(time).any(|declaration| declaration.kind == SEARCH_KIND)
         });
         let mut bootstrap = BTreeSet::new();
         for key in keys {
@@ -691,7 +691,6 @@ impl TransactState {
         }) {
             return Err(invalid_record());
         }
-        let sql_stage = super::decide::sql_indexes::validate_stage(tx, &self.head.meta)?;
         if position <= head.basis.position()
             || receipt.basis.position() != position
             || receipt.basis.database_id() != head.basis.database_id()
@@ -700,7 +699,7 @@ impl TransactState {
             || tx.commit_ts < self.head.meta.census_fold().moment_time()
             || (head.basis.position() > 0 && receipt.system_time < head.system_time)
             || receipt.replayed || validate_key(&receipt.key).is_err()
-            || (matches!(&receipt.outcome, Outcome::Refused { .. }) && !sql_stage
+            || (matches!(&receipt.outcome, Outcome::Refused { .. })
                 && (!tx.effects.is_empty() || !tx.metadata.is_empty()))
             || !erasure_stated
         {

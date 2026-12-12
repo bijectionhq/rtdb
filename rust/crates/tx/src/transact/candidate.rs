@@ -961,16 +961,31 @@ impl<'a> Candidate<'a> {
                     spec: side.spec.clone(),
                 };
                 if let Some(prior) = definition.side_indexes.get(&side.name) {
-                    if !prior.same_definition(&next) {
-                        return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different definition"));
+                    if side.prepare.is_some() || !prior.same_definition(&next) {
+                        return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An active index already uses this name"));
                     }
                     return Ok(());
                 }
-                if definition.staged_side_indexes.get(&side.name).is_some_and(|prior| !prior.same_definition(&next)) {
-                    return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different staged definition"));
+                let held = definition.staged_side_indexes.get(&side.name)
+                    .filter(|stage| stage.lease.valid_at(cut.system_time.0));
+                if let Some(lease) = &side.prepare {
+                    if !lease.valid_at(cut.system_time.0) || !rtdb_fold_persisted::index::sql::maintained_kind(&next.kind) {
+                        return Err(Anomaly::from_code(crate::errors::INVALID_INDEX, "Index preparation requires a maintained projection and a live lease"));
+                    }
+                    if held.is_some_and(|prior| prior.lease.owner != lease.owner) {
+                        return Err(Anomaly::from_code(crate::errors::SQL_INDEX_BUILDING, "Another owner holds this index stage"));
+                    }
+                    rtdb_fold_persisted::index::sql::targets(&next, definition.generation)?;
+                    definition.staged_side_indexes.insert(side.name.clone(), rtdb_fold_persisted::meta::SideIndexStage {
+                        declaration: next, lease: lease.clone(),
+                    });
+                } else {
+                    if held.is_some_and(|prior| !prior.declaration.same_definition(&next)) {
+                        return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different staged definition"));
+                    }
+                    definition.staged_side_indexes.remove(&side.name);
+                    definition.side_indexes.insert(side.name.clone(), next);
                 }
-                definition.staged_side_indexes.remove(&side.name);
-                definition.side_indexes.insert(side.name.clone(), next);
             }
             Declaration::Ttl(ttl) => {
                 if definition.visibility.is_some() && ttl.is_some() { return Err(labelled_time_error()); }

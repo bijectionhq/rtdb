@@ -135,6 +135,7 @@ fn declare_search(table: &TableRef, key: &[u8]) -> GuardedWrite {
         then: vec![CatalogEffect::Declare {
             table: table.clone(),
             change: Declaration::SideIndex(SideIndexDeclaration {
+                prepare: None,
                 name: "orders_body".to_owned(), kind: rtdb_format::derived::KindId::literal("search"), columns: vec!["body".to_owned()],
                 partition_columns: Vec::new(), spec: b"\x01\x00\x06simple".to_vec(),
             }),
@@ -143,10 +144,6 @@ fn declare_search(table: &TableRef, key: &[u8]) -> GuardedWrite {
     }
 }
 
-/// SHARD-v2 ix-stage: a SQL index on a placed table whose owner lacks a section stages as global metadata that both
-/// owners fold, answers the retryable `index-building` to its retry, and holds the release. Unrun: the fixture follows
-/// `activation_refuses_when_one_owner_lacks_coverage`; GUESS: the `declare` request runs at home with peers, and a
-/// follower catches up with `catch_up`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_placed_sql_index_stages_on_both_owners_and_refuses_index_building_until_coverage_holds() {
     let (_database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
@@ -158,8 +155,14 @@ async fn a_placed_sql_index_stages_on_both_owners_and_refuses_index_building_unt
     writers[1].transact(&[put]).await.remove(0).unwrap();
 
     let create = declare_search(&orders(), b"stage-create");
-    let stage = writers[0].transact(&[create.clone()]).await.remove(0).unwrap();
-    assert!(matches!(stage.outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { .. }), "the first attempt commits only the stage");
+    let refusal = writers[0].transact(&[create.clone()]).await.remove(0).unwrap_err();
+    assert_eq!(refusal.code, rtdb_tx::errors::SQL_INDEX_BUILDING);
+    let mut prepare = declare_search(&orders(), b"prepare-orders-search");
+    let rtdb_tx::transact::CatalogEffect::Declare { change: rtdb_tx::transact::Declaration::SideIndex(side), .. }
+        = &mut prepare.then.catalog[0] else { panic!("index") };
+    side.prepare = Some(rtdb_typed::model::StageLease { owner: b"builder".to_vec(), expires_at_micros: i64::MAX });
+    let stage = writers[0].transact(&[prepare]).await.remove(0).unwrap();
+    assert_eq!(stage.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then);
     writers[1].catch_up().await.unwrap();
     for writer in &writers {
         let definition = writer.head().meta.table(&orders()).expect("both owners fold the stage definition");

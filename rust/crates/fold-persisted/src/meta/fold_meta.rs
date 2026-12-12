@@ -98,6 +98,18 @@ impl GroupedCount {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SideIndexStage {
+    pub declaration: rtdb_format::derived::IndexDeclaration,
+    pub lease: rtdb_typed::model::StageLease,
+}
+
+impl SideIndexStage {
+    pub fn new(declaration: rtdb_format::derived::IndexDeclaration, owner: Vec<u8>, expires_at_micros: i64) -> Self {
+        Self { declaration, lease: rtdb_typed::model::StageLease { owner, expires_at_micros } }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BranchTable {
     pub schema: TableSchema,
@@ -105,7 +117,7 @@ pub struct BranchTable {
     #[serde(default)]
     pub side_indexes: BTreeMap<String, rtdb_format::derived::IndexDeclaration>,
     #[serde(default)]
-    pub staged_side_indexes: BTreeMap<String, rtdb_format::derived::IndexDeclaration>,
+    pub staged_side_indexes: BTreeMap<String, SideIndexStage>,
     pub ttl_micros: Option<u64>,
     pub constraints: BTreeMap<String, CountRange>,
     #[serde(default)]
@@ -125,8 +137,9 @@ pub struct BranchTable {
 
 impl BranchTable {
     /// SQL declarations the writer and backfill maintain, including those hidden from query binding.
-    pub fn maintained_sql_indexes(&self) -> impl Iterator<Item = &rtdb_format::derived::IndexDeclaration> {
-        self.side_indexes.values().chain(self.staged_side_indexes.values())
+    pub fn maintained_sql_indexes(&self, time: i64) -> impl Iterator<Item = &rtdb_format::derived::IndexDeclaration> {
+        self.side_indexes.values().chain(self.staged_side_indexes.values()
+            .filter(move |stage| stage.lease.valid_at(time)).map(|stage| &stage.declaration))
     }
 }
 

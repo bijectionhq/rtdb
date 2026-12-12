@@ -26,7 +26,7 @@ pub(crate) fn needs_epoch_rows(
     text_writes: Option<&TextWriteUpdates>,
 ) -> Result<bool> {
     let visibility = Visibility::builtin(table).or(definition.visibility.as_ref()).map(|label| label.column.as_str());
-    for declaration in definition.maintained_sql_indexes().filter(|declaration| declaration.kind == sql::SEARCH_KIND) {
+    for declaration in definition.maintained_sql_indexes(time).filter(|declaration| declaration.kind == sql::SEARCH_KIND) {
         for target in sql::targets(declaration, definition.generation)? {
             if text_erase.is_some_and(|evidence| evidence.covers(&target.key, place)
                 || (evidence.has_sources() && evidence.covers_place(table, place)))
@@ -64,7 +64,7 @@ pub(crate) fn derive_write<'a>(
         let class = if written.placement().is_home() { snapshot.placement(table) } else { written.placement() };
         let Some(definition) = meta.table(table).filter(|definition| !definition.dropped) else { continue; };
         let mut targets = BTreeMap::new();
-        for declaration in definition.maintained_sql_indexes() {
+        for declaration in definition.maintained_sql_indexes(write.tx_key().system_time.0) {
             for target in sql::targets(declaration, definition.generation)? {
                 targets.insert(target.key.clone(), target);
             }
@@ -288,7 +288,7 @@ pub(crate) fn clear_erased_epochs(
         return Ok(());
     }
     if !meta.table(table).is_some_and(|definition| {
-        definition.maintained_sql_indexes().any(|declaration| declaration.kind == sql::SEARCH_KIND)
+        definition.maintained_sql_indexes(i64::MIN).any(|declaration| declaration.kind == sql::SEARCH_KIND)
     }) {
         return Ok(());
     }

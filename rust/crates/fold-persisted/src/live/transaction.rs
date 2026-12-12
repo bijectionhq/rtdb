@@ -18,7 +18,7 @@ use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PLACEMENT_IMMUTABLE, PLACEMENT_LOCALITY, Place, PlacementClass, TableIids, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, position::TransactionKey, value::Value},
 };
 
-use crate::live::{IndexBatch, LiveTable, StagedWrite, TableWrite, document_type_bytes};
+use crate::live::{IndexBatch, LiveTable, SqlIndexEdit, StagedWrite, TableWrite, document_type_bytes};
 #[cfg(test)]
 use crate::live::{LiveIndex, identical_types};
 use rtdb_format::relation_types::{declare_column_types, merge_column_types};
@@ -170,7 +170,7 @@ pub struct TransactionBuffer<S> {
     tx_key: TransactionKey,
     budget: Arc<MemoryBudget>,
     tables: BTreeMap<TableRef, PendingTable>,
-    index_changes: BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
+    index_changes: BTreeMap<(TableRef, String), SqlIndexEdit>,
     next_event_ordinal: u64,
     /// Each table's transaction segment as last read, with the events and declarations it holds; a read appends only what was written since.
     segments: std::sync::Mutex<BTreeMap<TableRef, (Arc<LiveTable>, WritePosition, StructFields<LogicalType>)>>,
@@ -229,20 +229,32 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     /// Declares a side index on `declaration.table`, which staging carries to the table catalog.
     pub fn declare_index(&mut self, declaration: rtdb_format::derived::IndexDeclaration) -> Result<()> {
         rtdb_format::derived::IndexDeclaration::validate_name(&declaration.name)?;
-        self.index_changes.insert((declaration.table.clone(), declaration.name.clone()), Some(declaration));
+        self.index_changes.insert((declaration.table.clone(), declaration.name.clone()), SqlIndexEdit::Install(declaration));
+        Ok(())
+    }
+
+    /// Prepares a projection without exposing it through the transaction's query catalog.
+    pub fn prepare_index(&mut self, stage: crate::meta::SideIndexStage) -> Result<()> {
+        let declaration = &stage.declaration;
+        rtdb_format::derived::IndexDeclaration::validate_name(&declaration.name)?;
+        self.index_changes.insert((declaration.table.clone(), declaration.name.clone()), SqlIndexEdit::Prepare(stage));
         Ok(())
     }
 
     /// Drops the side-index declaration `(table, name)`, which staging removes from the table catalog.
     pub fn drop_index(&mut self, table: TableRef, name: String) {
-        self.index_changes.insert((table, name), None);
+        self.index_changes.insert((table, name), SqlIndexEdit::Drop);
     }
 
     /// Looks up the effective side-index declaration named `name`, layering this transaction's own
     /// index declarations and drops over the base snapshot's table catalog.
     pub fn index_declaration_by_name(&self, name: &str) -> Option<rtdb_format::derived::IndexDeclaration> {
         if let Some((_, change)) = self.index_changes.iter().find(|((_, held), _)| held == name) {
-            return change.clone();
+            match change {
+                SqlIndexEdit::Install(declaration) => return Some(declaration.clone()),
+                SqlIndexEdit::Drop => return None,
+                SqlIndexEdit::Prepare(_) => {}
+            }
         }
         self.base.find_index_declaration(name)
     }
@@ -529,7 +541,15 @@ impl<S: TransactionBase> TransactionBuffer<S> {
             view = view.with_transaction_placements(&placements)?;
         }
         if !self.index_changes.is_empty() {
-            view = view.with_transaction_index_changes(&self.index_changes)?;
+            let active = self.index_changes.iter().filter_map(|(key, change)| {
+                let declaration = match change {
+                    SqlIndexEdit::Install(declaration) => Some(declaration.clone()),
+                    SqlIndexEdit::Drop => None,
+                    SqlIndexEdit::Prepare(_) => return None,
+                };
+                Some((key.clone(), declaration))
+            }).collect();
+            view = view.with_transaction_index_changes(&active)?;
         }
         Ok(view)
     }

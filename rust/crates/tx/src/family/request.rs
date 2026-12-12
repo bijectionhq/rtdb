@@ -336,6 +336,7 @@ fn declaration(change: &Declaration) -> proto::Declaration {
             columns: side.columns.clone(),
             partition_columns: side.partition_columns.clone(),
             spec: Some(side.spec.clone()),
+            prepare: side.prepare.as_ref().map(|lease| super::typed::stage_lease(&lease.owner, lease.expires_at_micros)),
         }),
         Declaration::Ttl(micros) => Kind::Ttl(Ttl { micros: *micros }),
         Declaration::Constraint { name, range } => Kind::Constraint(Constraint {
@@ -379,6 +380,7 @@ fn declaration_of(change: Option<proto::Declaration>) -> Result<Declaration> {
             columns: side.columns,
             partition_columns: side.partition_columns,
             spec: required(side.spec, "a side index's spec")?,
+            prepare: side.prepare.map(|lease| super::typed::stage_lease_of(Some(lease))).transpose()?,
         }),
         Kind::Ttl(ttl) => Declaration::Ttl(ttl.micros),
         Kind::Constraint(constraint) => Declaration::Constraint {

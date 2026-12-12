@@ -96,11 +96,6 @@ impl Metadata {
         self
     }
 
-    pub(super) fn defines_only(&self) -> bool {
-        !self.defines.is_empty() && self.tenancy.is_none() && self.hold.is_none() && self.staging.is_none()
-            && self.generation_floors.is_none() && self.fence_edits.is_none() && self.set_globals.is_none()
-    }
-
     pub(super) fn staging(&self) -> Option<&StagingRootEdit> { self.staging.as_ref() }
 
     pub(super) fn settle_staging(&mut self, edit: StagingRootEdit) { self.staging = Some(edit); }

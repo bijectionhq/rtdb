@@ -1501,6 +1501,7 @@ message SideIndexDeclaration {
   repeated string columns = 3;
   repeated string partition_columns = 4;
   optional bytes spec = 5;
+  optional TypedStageLease prepare = 6;
 }
 
 message GroupEquals {

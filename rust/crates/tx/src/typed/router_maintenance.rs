@@ -229,7 +229,7 @@ pub async fn plan_router_maintenance_for(
             })
         })
     }).chain(sql).collect();
-    let sql = SqlDerivation::at(&head.meta, snapshot, cut.basis.version(), None)?;
+    let sql = SqlDerivation::at(&head.meta, snapshot, cut.basis.version(), cut.system_time, None)?;
     let commit = |change| {
         Some(RouterMaintenance::Commit(RouterCommit {
             basis: cut.basis,

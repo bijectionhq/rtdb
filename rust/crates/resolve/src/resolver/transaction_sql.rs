@@ -175,7 +175,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 if !placement.is_home() { self.writes.buffer.declare_placement(table.clone(), placement)?; }
                 return self.writes.buffer.record_sql_declaration(&table, &columns);
             },
-            Ddl::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists } => {
+            Ddl::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists, prepare } => {
                 if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("A search index cannot cover another database's table")); }
                 if TableRef::retired_owned_schema(&table.table.schema) { check_table(&table.table)?; }
                 rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
@@ -190,7 +190,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 })?;
                 let spec = codec.validate(&table.table, &name, &columns, &[], &options)?;
                 let generation = u64::try_from(self.writes.tx_key().tx_id.0).unwrap_or(0);
-                return self.writes.buffer.declare_index(rtdb_format::derived::IndexDeclaration {
+                let declaration = rtdb_format::derived::IndexDeclaration {
                     table: table.table,
                     name,
                     kind,
@@ -198,7 +198,13 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                     partition_columns: Vec::new(),
                     generation,
                     spec,
-                });
+                };
+                return match prepare {
+                    Some(lease) => self.writes.buffer.prepare_index(rtdb_fold_persisted::meta::SideIndexStage::new(
+                        declaration, lease.owner, lease.expires_at_micros,
+                    )),
+                    None => self.writes.buffer.declare_index(declaration),
+                };
             }
             Ddl::DropSearchIndex { name } => {
                 rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
@@ -246,7 +252,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 self.writes.buffer.drop_index(existing.table, name);
                 return Ok(());
             }
-            Ddl::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists } => {
+            Ddl::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists, prepare } => {
                 if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("A vector index must cover a table in this database")); }
                 check_table(&table.table)?;
                 rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
@@ -266,7 +272,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 })?;
                 let spec = codec.validate(&table.table, &name, &columns, &partition, &options)?;
                 let generation = u64::try_from(self.writes.tx_key().tx_id.0).unwrap_or(0);
-                return self.writes.buffer.declare_index(rtdb_format::derived::IndexDeclaration {
+                let declaration = rtdb_format::derived::IndexDeclaration {
                     table: table.table,
                     name,
                     kind,
@@ -274,7 +280,13 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                     partition_columns: partition,
                     generation,
                     spec,
-                });
+                };
+                return match prepare {
+                    Some(lease) => self.writes.buffer.prepare_index(rtdb_fold_persisted::meta::SideIndexStage::new(
+                        declaration, lease.owner, lease.expires_at_micros,
+                    )),
+                    None => self.writes.buffer.declare_index(declaration),
+                };
             }
             Ddl::DropVectorIndex { name } => {
                 rtdb_format::derived::IndexDeclaration::validate_name(&name)?;

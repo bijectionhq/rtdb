@@ -1217,6 +1217,7 @@ impl Node {
         let op = CatalogEffect::Declare {
             table: docs(),
             change: Declaration::SideIndex(rtdb_tx::transact::SideIndexDeclaration {
+                prepare: None,
                 name: name.into(),
                 kind: KindId::literal("search"),
                 columns: vec!["v".into()],

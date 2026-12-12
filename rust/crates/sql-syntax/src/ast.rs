@@ -685,7 +685,14 @@ pub struct CreateIndex {
     pub columns: Vec<Expr>,
     pub partition_by: Vec<Ident>,
     pub options: Vec<(Ident, Literal)>,
+    pub prepare: Option<PrepareIndexLease>,
     pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PrepareIndexLease {
+    pub owner: String,
+    pub expires_at_micros: i64,
 }
 
 /// Generic `DROP [<kind>] INDEX [IF EXISTS] name [ON table]` (Pass I D3).

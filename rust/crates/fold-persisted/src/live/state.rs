@@ -764,14 +764,21 @@ impl TableWrite {
 }
 
 #[derive(Clone, Debug)]
+pub enum SqlIndexEdit {
+    Install(rtdb_format::derived::IndexDeclaration),
+    Prepare(crate::meta::SideIndexStage),
+    Drop,
+}
+
+#[derive(Clone, Debug)]
 pub struct StagedWrite {
     tx_key: TransactionKey,
     predecessor: Option<TransactionKey>,
     tables: BTreeMap<TableRef, TableWrite>,
     labels: Vec<Vec<u8>>,
     renewed: std::collections::BTreeSet<TableRef>,
-    /// Side-index declarations added/updated (`Some`) or dropped (`None`) by this batch, keyed `(table, name)`.
-    index_changes: BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
+    /// SQL index edits of this batch, keyed by table and name.
+    index_changes: BTreeMap<(TableRef, String), SqlIndexEdit>,
     /// The signed index entries this write derives, which applying it adds to the head sections.
     index: rtdb_index::section::IndexDelta,
     /// The automatic row deadline changes for this ordered write's head reservation.
@@ -825,13 +832,13 @@ impl StagedWrite {
     /// Records the side-index declaration changes (`Some` = declare/update, `None` = drop) carried by this batch.
     pub fn with_index_changes(
         mut self,
-        index_changes: BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
+        index_changes: BTreeMap<(TableRef, String), SqlIndexEdit>,
     ) -> Self {
         self.index_changes = index_changes;
         self
     }
 
-    pub fn index_changes(&self) -> &BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>> {
+    pub fn index_changes(&self) -> &BTreeMap<(TableRef, String), SqlIndexEdit> {
         &self.index_changes
     }
 
@@ -866,8 +873,9 @@ impl StagedWrite {
         }
         for ((table, name), change) in &self.index_changes {
             next = match change {
-                Some(declaration) => next.with_index_declaration(declaration.clone())?,
-                None => next.without_index_declaration(table, name),
+                SqlIndexEdit::Install(declaration) => next.with_index_declaration(declaration.clone())?,
+                SqlIndexEdit::Prepare(_) => continue,
+                SqlIndexEdit::Drop => next.without_index_declaration(table, name),
             };
         }
         Ok(next)

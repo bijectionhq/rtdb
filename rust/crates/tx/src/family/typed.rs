@@ -805,11 +805,11 @@ fn row_deadline_edit_of(edit: proto::RowDeadlineEdit) -> Result<RowDeadlineEdit>
     })
 }
 
-fn stage_lease(owner: &[u8], expires_at_micros: i64) -> proto::TypedStageLease {
+pub(super) fn stage_lease(owner: &[u8], expires_at_micros: i64) -> proto::TypedStageLease {
     proto::TypedStageLease { owner: Some(owner.to_vec()), expires_at_micros: Some(expires_at_micros) }
 }
 
-fn stage_lease_of(lease: Option<proto::TypedStageLease>) -> Result<StageLease> {
+pub(super) fn stage_lease_of(lease: Option<proto::TypedStageLease>) -> Result<StageLease> {
     let lease = required(lease, "a stage lease")?;
     let owner = required(lease.owner, "a stage owner")?;
     if owner.len() > StageLease::MAX_OWNER_BYTES {

@@ -1125,6 +1125,7 @@ pub struct SideIndexDeclaration {
     pub columns: Vec<String>,
     pub partition_columns: Vec<String>,
     pub spec: Vec<u8>,
+    pub prepare: Option<rtdb_typed::model::StageLease>,
 }
 
 #[derive(Clone, Debug)]

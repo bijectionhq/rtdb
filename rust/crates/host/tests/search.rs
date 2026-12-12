@@ -112,6 +112,7 @@ fn search_index(table: &str, name: &str, columns: &[&str], history: bool) -> Eff
     CatalogEffect::Declare {
         table: TableRef::new("public", table),
         change: Declaration::SideIndex(rtdb_tx::transact::SideIndexDeclaration {
+            prepare: None,
             name: name.into(),
             kind: KindId::literal("search"),
             columns: columns.iter().map(|column| column.to_string()).collect(),

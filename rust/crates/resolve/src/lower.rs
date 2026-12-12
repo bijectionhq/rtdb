@@ -64,9 +64,10 @@ pub(super) fn session_ops(
     let resolved_at = staged.tx_key().system_time;
     let mut catalog = Vec::new();
     let mut rows = Vec::new();
+    use rtdb_fold_persisted::live::SqlIndexEdit;
     for ((table, name), change) in staged.index_changes() {
         let declaration = match change {
-            Some(decl) if decl.kind == ORDERED_KIND => {
+            SqlIndexEdit::Install(decl) if decl.kind == ORDERED_KIND => {
                 let mut columns = decl.columns.iter().cloned();
                 let column = columns.next().ok_or_else(|| {
                     Anomaly::from_code(crate::errors::INDEX_DECLARATION, "An ordered index declaration has no column")
@@ -77,14 +78,23 @@ pub(super) fn session_ops(
                     additional_columns: columns.collect(),
                 })
             }
-            Some(decl) => Declaration::SideIndex(SideIndexDeclaration {
+            SqlIndexEdit::Install(decl) => Declaration::SideIndex(SideIndexDeclaration {
+                prepare: None,
                 name: decl.name.clone(),
                 kind: decl.kind.clone(),
                 columns: decl.columns.clone(),
                 partition_columns: decl.partition_columns.clone(),
                 spec: decl.spec.clone(),
             }),
-            None => Declaration::DropIndex(name.clone()),
+            SqlIndexEdit::Prepare(stage) => {
+                let decl = &stage.declaration;
+                Declaration::SideIndex(SideIndexDeclaration {
+                    name: decl.name.clone(), kind: decl.kind.clone(), columns: decl.columns.clone(),
+                    partition_columns: decl.partition_columns.clone(), spec: decl.spec.clone(),
+                    prepare: Some(stage.lease.clone()),
+                })
+            }
+            SqlIndexEdit::Drop => Declaration::DropIndex(name.clone()),
         };
         catalog.push(CatalogEffect::Declare { table: table.clone(), change: declaration });
     }
@@ -336,6 +346,7 @@ mod tests {
         let CatalogEffect::Declare { table, change: Declaration::SideIndex(side) } = &ops[0] else { panic!("{ops:?}") };
         assert_eq!(table, &docs());
         assert_eq!(side, &SideIndexDeclaration {
+            prepare: None,
             name: "body_text".into(),
             kind: KindId::literal("search"),
             columns: vec!["body".into()],

@@ -311,6 +311,12 @@ message SideIndexEntry {
   optional bytes spec = 6;
 }
 
+message SideIndexStageEntry {
+  optional SideIndexEntry declaration = 1;
+  optional bytes owner = 2;
+  optional sint64 expires_at_micros = 3;
+}
+
 message CountRangeEntry {
   optional string key = 1;
   optional string table_schema = 2;
@@ -357,7 +363,9 @@ message BranchTableEntry {
   optional bool erasable = 11;
   optional HistoryAccessKind history = 12;
   repeated SideIndexEntry side_indexes = 13;
-  repeated SideIndexEntry staged_side_indexes = 14;
+  reserved 14;
+  reserved "staged_side_indexes";
+  repeated SideIndexStageEntry side_index_stages = 15;
 }
 
 message IndexSinceEntry {

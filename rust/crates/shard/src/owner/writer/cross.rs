@@ -1329,18 +1329,18 @@ impl ShardWriter {
             Err(answered) => return Ok(answered),
         };
         let head = self.head().clone();
-        // A refused decision aborts (§6.3 step 4): its `Xact` is a `Refuse` and every participant copies the refusal, so
-        // no share, not even its receipt row, lands. The refusal is the answer. One refusal commits: a validated SQL
-        // stage-only record (SHARD-v2 ix-stage), global metadata that every owner folds on the decision's pinned basis,
-        // though its release answers the retryable `rtdb.sql/index-building` and holds the effects and the terminal
-        // receipt until a retry's coverage read activates.
         let refused = matches!(tx.receipt().outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { .. });
-        let stage = refused && tx.is_sql_stage(&head.meta)?;
-        // SHARD-v2 R65: a recorded refusal of a total bound is the one other refusal that lands. It is a terminal typed receipt, shown
+        let index_metadata = tx.metadata().defines().iter().any(|(table, next)| {
+            head.meta.table(table).map_or_else(
+                || !next.staged_side_indexes.is_empty() || !next.side_indexes.is_empty(),
+                |before| before.staged_side_indexes != next.staged_side_indexes || before.side_indexes != next.side_indexes,
+            )
+        });
+        // SHARD-v2 R65: a recorded refusal of a total bound is the one refusal that lands. It is a terminal typed receipt, shown
         // only to a cleared caller, so the owner of its anchor appends the refusal-only share and no mutation effect lands anywhere;
         // a retry, after a handoff too, reads that receipt with the admitted token it was decided under.
         let recorded = refused && tx.is_recorded_total_bound_refusal();
-        if refused && !stage && !recorded {
+        if refused && !recorded {
             return Ok(Decided::Answered(Ok(tx.receipt().clone())));
         }
         // SHARD-v2 R37: a publication across owners installs each owner's staged parts at this one grant. Each owner's settlement
@@ -1363,7 +1363,7 @@ impl ShardWriter {
                 settling.insert(placement.unit_anchor_owner_at(decision.unit().anchor(), before)?.shard);
             }
         }
-        let shares = match self.owner_shares(&head, &tx, stage, participants, &settling)? {
+        let shares = match self.owner_shares(&head, &tx, index_metadata, participants, &settling)? {
             Ok(shares) => shares,
             Err(missed) => return Ok(missed),
         };
@@ -1438,11 +1438,11 @@ impl ShardWriter {
 
     /// Splits `tx`, decided at this coordinator, into each participant's share by the cells its rows lie at and the places its
     /// router rows are copied to, by `head`'s placement map. A write on a shard outside `participants` is a miss. The
-    /// coordinator always has a share. A `stage` is metadata every shard folds, so each is a share's shard.
+    /// coordinator always has a share. SQL index metadata changes propagate to every owner.
     fn shares_of(
-        &self, head: HeadState, tx: &rtdb_tx::transact::ResolvedTransact, stage: bool, participants: &BTreeSet<ShardId>,
+        &self, head: HeadState, tx: &rtdb_tx::transact::ResolvedTransact, index_metadata: bool, participants: &BTreeSet<ShardId>,
     ) -> Result<Decided> {
-        match self.owner_shares(&head, tx, stage, participants, &BTreeSet::new())? {
+        match self.owner_shares(&head, tx, index_metadata, participants, &BTreeSet::new())? {
             Ok(shares) => self.encoded(shares, tx, participants),
             Err(missed) => Ok(missed),
         }
@@ -1451,7 +1451,7 @@ impl ShardWriter {
     /// Each participant's share of `tx` as a record, or, as `Err`, the miss a write on a shard outside `participants` is. A shard
     /// in `settling` settles staged parts of the publication `tx` decides (SHARD-v2 R37), so it has a share whatever it writes.
     fn owner_shares(
-        &self, head: &HeadState, tx: &rtdb_tx::transact::ResolvedTransact, stage: bool, participants: &BTreeSet<ShardId>,
+        &self, head: &HeadState, tx: &rtdb_tx::transact::ResolvedTransact, index_metadata: bool, participants: &BTreeSet<ShardId>,
         settling: &BTreeSet<ShardId>,
     ) -> Result<std::result::Result<Vec<(ShardId, rtdb_tx::transact::ResolvedTransact)>, Decided>> {
         let placement = head.meta.shard_placement().clone();
@@ -1468,7 +1468,7 @@ impl ShardWriter {
         for shard in every {
             let share = tx.retaining_places_and_routers(head, &rtdb_tx::transact::OwnedBy { placement: &placement, shard }, self.typed_places)?;
             let edits = tenancy.remove(&shard);
-            let writes = stage || settling.contains(&shard) || (reacts && participants.contains(&shard))
+            let writes = stage || index_metadata || settling.contains(&shard) || (reacts && participants.contains(&shard))
                 || edits.is_some() || share.effects().iter().any(|effect| !matches!(effect, Effect::Place { .. }));
             if !writes && shard != self.shard {
                 continue;

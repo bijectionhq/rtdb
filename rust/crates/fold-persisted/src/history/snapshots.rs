@@ -520,7 +520,11 @@ pub(super) fn encode_branch_table(table: &BranchTable) -> proto::BranchTableEntr
             additional_columns: index.additional_columns.clone(),
         }).collect(),
         side_indexes: table.side_indexes.iter().map(encode_index).collect(),
-        staged_side_indexes: table.staged_side_indexes.iter().map(encode_index).collect(),
+        side_index_stages: table.staged_side_indexes.iter().map(|(key, stage)| proto::SideIndexStageEntry {
+            declaration: Some(encode_index((key, &stage.declaration))),
+            owner: Some(stage.lease.owner.clone()),
+            expires_at_micros: Some(stage.lease.expires_at_micros),
+        }).collect(),
         ttl_micros: table.ttl_micros,
         constraints: table.constraints.iter().map(|(key, range)| proto::CountRangeEntry {
             key: Some(key.clone()),
@@ -586,7 +590,20 @@ pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTabl
         Ok::<_, rtdb_value::error::Anomaly>(indexes)
     };
     let side_indexes = decode_indexes(table.side_indexes)?;
-    let staged_side_indexes = decode_indexes(table.staged_side_indexes)?;
+    let mut staged_side_indexes = BTreeMap::new();
+    for stage in table.side_index_stages {
+        let owner = required(stage.owner, "a side index stage's owner")?;
+        if owner.len() > rtdb_typed::model::StageLease::MAX_OWNER_BYTES {
+            return Err(invalid("A side index stage's owner is too long"));
+        }
+        let lease = rtdb_typed::model::StageLease {
+            owner, expires_at_micros: required(stage.expires_at_micros, "a side index stage's expiry")?,
+        };
+        let entries = decode_indexes(vec![required(stage.declaration, "a side index stage's declaration")?])?;
+        for (key, declaration) in entries {
+            unique(&mut staged_side_indexes, key, crate::meta::SideIndexStage { declaration, lease: lease.clone() }, "side index stage")?;
+        }
+    }
     if staged_side_indexes.keys().any(|name| side_indexes.contains_key(name) || indexes.contains_key(name)) {
         return Err(invalid("A staged index collides with an active index"));
     }
@@ -964,7 +981,7 @@ mod tests {
                 generation: 2,
                 spec: vec![1, 1, 0, 0, 0, 8],
             })].into(),
-            staged_side_indexes: [("body_search".to_owned(), rtdb_format::derived::IndexDeclaration {
+            staged_side_indexes: [("body_search".to_owned(), crate::meta::SideIndexStage::new(rtdb_format::derived::IndexDeclaration {
                 table: TableRef::new("public", "docs"),
                 name: "body_search".into(),
                 kind: crate::index::sql::SEARCH_KIND,
@@ -972,7 +989,7 @@ mod tests {
                 partition_columns: vec![],
                 generation: 4,
                 spec: rtdb_text::spec::SearchSpec::named("simple", false).unwrap().encode(),
-            })].into(),
+            }, b"builder".to_vec(), 300))].into(),
             ttl_micros: Some(5),
             constraints: [("few".to_owned(), CountRange {
                 table: TableRef::new("public", "docs"), index: "by_tag".into(), lower: Some(vec![1]), upper: None, valid_at: Some(Timestamp(7)), n: 3,

@@ -761,6 +761,7 @@ async fn a_sql_index_read_at_a_cut_uses_the_cut_s_declaration_and_not_the_head_s
         then: vec![CatalogEffect::Declare {
             table: docs.clone(),
             change: Declaration::SideIndex(SideIndexDeclaration {
+                prepare: None,
                 name: name.to_owned(), kind: rtdb_format::derived::KindId::literal("search"), columns: vec!["body".to_owned()],
                 partition_columns: Vec::new(), spec: vec![1],
             }),
