@@ -180,7 +180,7 @@ impl State {
                     for event in events {
                         let admitted = Arc::make_mut(&mut self.carries).admit(key.clone(), place, event.version, event.group.as_ref(), Timestamp(time))
                             .map_err(|_| Refusal::EvidenceUnavailable)?;
-                        if admitted && event.group.is_some() {
+                        if admitted {
                             expiry_transfers.insert((key.clone(), event.version));
                         }
                     }

@@ -877,15 +877,17 @@ impl MemoryDatabase {
                     .is_some_and(|row| valid.admits(&row.valid) && live_at.is_none_or(|time| row.live_at(time.0))
                         && access.admits(label.and_then(|label| row.visibility_label(&label.column))))
             };
+            let mut writes = Cow::Borrowed(&entry.delta);
+            if !entry.expiry_transfers.is_empty() {
+                for (section, entries) in writes.to_mut() {
+                    // A fold retains the same contributor in this total. Its row removal still affects other indexes.
+                    entries.retain(|write| write.sign != rtdb_index::section::Sign::Minus
+                        || !entry.expiry_transfers.contains(&(section.clone(), write.version)));
+                }
+            }
             let matched = if let Some(clock) = &mut clock {
-                let mut writes = entry.delta.clone();
-                for (section, entries) in &mut writes {
-                    use rtdb_index::section::Sign;
+                for (section, entries) in writes.to_mut() {
                     entries.retain(|entry| admitted(section, entry));
-                    let transfers: Vec<_> = entries.iter().filter(|write| write.sign == Sign::Minus
-                        && entry.expiry_transfers.contains(&(section.clone(), write.version)))
-                        .cloned().map(|mut write| { write.sign = Sign::Plus; write }).collect();
-                    entries.extend(transfers);
                 }
                 let writes = witness.footprint().with_kept_counts(&writes, selection.valid.section_window(), |section, place, time, _| {
                     if !rtdb_index::total::admits_carry(access, label.is_some_and(|label| label.column == rtdb_typed::model::PLACE), place) { return None; }
@@ -893,7 +895,7 @@ impl MemoryDatabase {
                 })?.into_owned();
                 clock.commit(self.timed_cut(at, &entry.state).system_time, writes, invalidated, &mut matcher)
             } else {
-                matcher.commit(&entry.delta, invalidated, admitted, |_| true)
+                matcher.commit(&writes, invalidated, admitted, |_| true)
             };
             if matched == Effect::Recheck {
                 return Ok(Some(Version(at)));

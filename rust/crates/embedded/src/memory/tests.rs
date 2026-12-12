@@ -1097,8 +1097,12 @@ fn primary_row_continuation_does_not_require_a_second_match_in_the_window() {
     assert!(first.recorded_answers[0].is_none());
     let Answer::Rows { resume: Some(resume), .. } = &first.result.answers[0].answer else { panic!("continuation") };
     let second = read(ordered(Some(resume.clone())));
-    let Answer::Rows { rows, resume: None } = &second.result.answers[0].answer else { panic!("last page") };
-    assert_eq!(rows[0].0.id, [3]);
+    let Answer::Rows { rows, resume: Some(resume) } = &second.result.answers[0].answer else {
+        panic!("the bounded primary window leaves a continuation")
+    };
+    assert_eq!(rows.iter().map(|(row, _)| row.id.as_slice()).collect::<Vec<_>>(), [b"\x03".as_slice()]);
+    let final_page = read(ordered(Some(resume.clone())));
+    assert!(matches!(&final_page.result.answers[0].answer, Answer::Rows { rows, resume: None } if rows.is_empty()));
 }
 
 #[test]
@@ -1129,7 +1133,7 @@ fn arm_observations_preserve_the_condition_in_the_reservation_footprint() {
     let absent = |id| Guard::Absent {
         predicate: Predicate {
             table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All,
-            filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Binary(vec![id]) }),
+            filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![id]) }),
         }
     };
     let condition = absent(1);
