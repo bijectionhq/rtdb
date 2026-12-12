@@ -1893,8 +1893,11 @@ impl ShardedCore for WriterCore {
             home_writer.fold_absent_owners().await?;
             home_writer.arm_folded_scope_jobs().await?;
         }
-        let checked_cutover = placement.xact_cutover().is_some();
-        let cutover_owns_pause = checked_cutover && home.restoring_cut().is_none();
+        let mut checked_cutover = placement.xact_cutover().is_some();
+        // R87 X.24, X.37.4: a placed prefix with no checked marker passed the first-open scan at the seat; this writable open
+        // publishes the marker under the same pause, so Home grants nothing to any owner before it (point 2).
+        let publish_cutover = !checked_cutover && placement.registers_units();
+        let cutover_owns_pause = (checked_cutover || publish_cutover) && home.restoring_cut().is_none();
         if cutover_owns_pause {
             home.enter_restoring(Version(u64::MAX));
         }
@@ -1932,6 +1935,10 @@ impl ShardedCore for WriterCore {
             && home_head.meta.raised_floor().is_none_or(|floor| floor.position < marker.0)
         {
             return Err(crate::multi::xacts::cutover::in_flight("A pending loss predates completion of the Xact cutover floor"));
+        }
+        if publish_cutover && !resume_loss && !roster_pending {
+            sharded.publish_checked_cutover().await?;
+            checked_cutover = true;
         }
         if checked_cutover && !resume_loss && !roster_pending {
             let pin = self.floor_clamp(&home_head).await?.map(|clamp| Version(clamp.at));

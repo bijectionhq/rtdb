@@ -243,18 +243,30 @@ impl SealedOwnerEnd {
 }
 
 impl Home {
-    /// The caller holds client admission and has proved the retained prefixes clean.
-    #[allow(dead_code)] // Called by the X.19 first-open switch.
-    pub(crate) async fn append_checked_cutover(self: &Arc<Self>, time: Timestamp) -> Result<Bound> {
+    /// R87 X.24, X.37.4: appends the checked Xact cutover marker. The caller holds client admission and Home's grants (the
+    /// open's restoring pause), and the first-open scan has passed over the selected prefixes, so no owner writes before the
+    /// marker and the scan's view cannot change under it (point 2). The marker's time is the time Home grants its own
+    /// version, a timed grant like any other (point 3): it joins the version line's times, and Z3 normalises m* from it over
+    /// the owners' persisted batch times. It is never asked of a sealed owner: only Home's stream carries it (point 4).
+    pub(crate) async fn append_checked_cutover(self: &Arc<Self>) -> Result<Bound> {
+        use rtdb_writer::sequencer::{GlobalGate, GrantRequest, Seat};
         let pending = {
             let mut state = self.lock();
-            let time = time.max(state.previous.unwrap_or(Timestamp::MIN));
+            if state.meta.shard_placement().xact_cutover().is_some() {
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER,
+                    "The Xact cutover is checked already"));
+            }
+            let seat = Seat { shard: ShardId::HOME, epoch: state.sequencer.home_epoch().0 };
+            let ask = [GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];
+            let grant = self.take(&mut state, seat, GlobalGate::Owner, &ask, true, &[])?.remove(0);
+            let time = grant.time.ok().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER,
+                "Home granted the checked cutover marker no time"))?;
             rtdb_tx::time::SystemTime::from_persisted(time)?;
-            let record = Record::Shard(ShardRecord::CutoverChecked { time });
-            let pending = self.take_global(&mut state, record, rtdb_history::Entry::default(), None)?;
-            state.previous = Some(time);
-            state.times.grant(pending.version, time);
-            pending
+            state.begun.insert(grant.version);
+            super::PendingGlobal {
+                home: Arc::clone(self), version: grant.version, record: Some(Record::Shard(ShardRecord::CutoverChecked { time })),
+                sections: rtdb_history::Entry::default(), gate: false,
+            }
         };
         pending.commit().await
     }

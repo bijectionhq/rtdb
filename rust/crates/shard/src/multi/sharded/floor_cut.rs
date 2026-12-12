@@ -96,6 +96,26 @@ impl FloorAdvance {
 }
 
 impl Sharded {
+    /// R87 X.24, X.37.4: the first writable open of a placed database whose prefix carries no checked marker publishes it,
+    /// once the first-open scan passed over every database it covers (`cutover::scan_first_open` at the seat), and while the
+    /// open's restoring pause holds every grant, so no owner writes before the marker (point 2). Home appends it at its own
+    /// timed grant (point 3, `Home::append_checked_cutover`) and its writer folds it as its own frame. Only Home's stream
+    /// carries it: a sealed owner never gets one, and a successor born after it inherits it through the placement snapshot
+    /// (point 4). [`Self::finish_checked_open`] then raises the floor and the roots (Z8).
+    pub(super) async fn publish_checked_cutover(&mut self) -> Result<()> {
+        let marker = self.home.append_checked_cutover().await?;
+        let (_, time) = self.home.placement().xact_cutover()
+            .ok_or_else(|| invalid("Home folded no checked Xact cutover from the marker it appended"))?;
+        let writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let head = writer.head().clone();
+        let meta = head.meta.fold_shard_record(
+            &rtdb_format::log_record::shard::ShardRecord::CutoverChecked { time }, marker.through.0,
+        )?;
+        writer.rebase(head.with_meta(Arc::new(meta)))?;
+        writer.note_frame(marker.through, marker.lsn);
+        Ok(())
+    }
+
     /// The folded raise and the floor used by replica admission can land in different head updates.
     pub(super) async fn finish_checked_open(
         &mut self, core: &mut WriterCore, oldest_pin: Option<Version>,
@@ -450,7 +470,7 @@ mod tests {
     #[tokio::test]
     async fn a_checked_open_finishes_an_idle_owner_root_and_the_floor_together() {
         use crate::{ShardPlane, ShardedCore, test_support::{Cell, DATABASE}};
-        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+        use rtdb_format::log_record::shard::PlaceRange;
         use rtdb_writer::plane::Plane;
 
         let cell = Cell::new();
@@ -465,20 +485,19 @@ mod tests {
         let previous = Timestamp(1_000_001);
         sharded.home.raise_time(previous);
         sharded.home.enter_restoring(Version(u64::MAX));
-        let marker = sharded.home.append_checked_cutover(Timestamp(1_000_000)).await.unwrap();
-        let (_, time) = sharded.home.placement().xact_cutover().unwrap();
-        assert!(time >= previous);
-        assert_eq!(sharded.home.cut_time(marker.through), Some(time));
-        let writer = sharded.writers.get_mut(&ShardId::HOME).unwrap();
-        let head = writer.head().clone();
-        let meta = head.meta.fold_shard_record(&ShardRecord::CutoverChecked { time }, marker.through.0).unwrap();
-        writer.rebase(head.with_meta(Arc::new(meta))).unwrap();
-        writer.note_frame(marker.through, marker.lsn);
+        // R87 X.37.4: the open's own publication, at Home's timed grant of the marker's version, folded by Home's writer.
+        sharded.publish_checked_cutover().await.unwrap();
+        let (marker, time) = sharded.home.placement().xact_cutover().unwrap();
+        assert!(time >= previous, "the marker's time is a Home grant time, never below the line's last");
+        assert_eq!(sharded.home.cut_time(marker), Some(time), "the marker's time is the time Home granted its own version");
+        assert_eq!(sharded.home_head().unwrap().meta.shard_placement().xact_cutover(), Some((marker, time)));
+        assert_eq!(sharded.home.append_checked_cutover().await.unwrap_err().code,
+            rtdb_fold_persisted::errors::TRANSACTION_ORDER, "the marker is published once");
 
-        assert!(sharded.home.listed_frontier(shard).unwrap() < marker.through);
+        assert!(sharded.home.listed_frontier(shard).unwrap() < marker);
         sharded.finish_checked_cutover(&buffers, None).await.unwrap();
-        assert!(sharded.home.listed_frontier(shard).unwrap() >= marker.through);
-        assert!(sharded.home_head().unwrap().meta.raised_floor().unwrap().position >= marker.through.0);
+        assert!(sharded.home.listed_frontier(shard).unwrap() >= marker);
+        assert!(sharded.home_head().unwrap().meta.raised_floor().unwrap().position >= marker.0);
         assert!(sharded.home.restoring_cut().is_some());
         let head = sharded.home_head().unwrap().catalog().frontier();
         sharded.finish_checked_cutover(&buffers, None).await.unwrap();
@@ -501,8 +520,7 @@ mod tests {
 
         let mut sharded = core.take_plane().unwrap().downcast::<Sharded>().ok().unwrap();
         sharded.home.enter_restoring(Version(u64::MAX));
-        let time = Timestamp(1_000_000);
-        let marker = sharded.home.append_checked_cutover(time).await.unwrap();
+        let marker = sharded.home.append_checked_cutover().await.unwrap();
         let (_, time) = sharded.home.placement().xact_cutover().unwrap();
         let writer = sharded.writers.get_mut(&ShardId::HOME).unwrap();
         let head = writer.head().clone();
@@ -516,5 +534,32 @@ mod tests {
         sharded.finish_checked_open(&mut core, None).await.unwrap();
         assert_eq!(sharded.home.restorable_version().await.unwrap(), Version(folded.position));
         assert!(sharded.home.restoring_cut().is_some());
+    }
+
+    /// R87 X.24, X.37.4: the first writable open of a placed database whose prefix carries no checked marker publishes it at
+    /// Home's own timed grant, under the open's pause, then raises the floor and lifts the pause. Placing alone publishes
+    /// nothing. Guessed fixture: a second `cell.writer` on the same node reopens the database after the first is dropped.
+    #[tokio::test]
+    async fn a_first_writable_open_of_a_placed_database_publishes_the_checked_marker() {
+        use crate::{ShardPlane, ShardedCore, test_support::{Cell, DATABASE}};
+        use rtdb_format::log_record::shard::PlaceRange;
+        use rtdb_writer::plane::Plane;
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut core = cell.writer(DATABASE, 1).await;
+        ShardPlane::default().start(&mut core, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+        core.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::of_cells(1, 5)], None).await.unwrap();
+        core.shard_flush().await.unwrap();
+        assert!(core.sharded_or_refuse().unwrap().home.placement().xact_cutover().is_none(), "placing publishes no marker");
+        drop(core);
+
+        let mut core = cell.writer(DATABASE, 1).await;
+        ShardPlane::default().start(&mut core, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+        let sharded = core.sharded_or_refuse().unwrap();
+        let (marker, time) = sharded.home.placement().xact_cutover().expect("the first writable open published the marker");
+        assert_eq!(sharded.home.cut_time(marker), Some(time), "the marker's time is Home's grant time of its version");
+        assert!(sharded.home_head().unwrap().meta.raised_floor().is_some_and(|floor| floor.position >= marker.0));
+        assert!(sharded.home.restoring_cut().is_none(), "the open's pause lifts once the marker and the floor are durable");
     }
 }

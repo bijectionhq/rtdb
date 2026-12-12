@@ -531,8 +531,10 @@ class ShellTests(unittest.TestCase):
              "floor: ask.ask.floor.max(commit_ts)", "floor: ask.ask.floor"),
             ("R127 floors joined writes and the framed grant at the witnessed interval and census bound",
              "allocation_hi.max(allocation_lo).max(state.commit_ts)", "allocation_hi.max(allocation_lo)"),
-            ("X.19 floors the marker at the predecessor and takes its version under the same lock",
-             "let time = time.max(state.previous.unwrap_or(Timestamp::MIN));", "let time = time;"),
+            ("X.19 floors the marker at the predecessor: its time is Home's own timed grant of its version, taken under the same lock "
+             "(R87 X.37.4 point 3)",
+             "let ask = [GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];\n            let grant = self.take(",
+             "let ask = [GrantRequest::observed(Timestamp::MIN, false)];\n            let grant = self.take("),
             ("X.19 Home resumes at or above the checked marker time",
              ".chain(meta.shard_placement().xact_cutover().map(|(_, time)| time))", ""),
         ):
@@ -14365,6 +14367,33 @@ class ShellTests(unittest.TestCase):
             "                        rtdb_log::errors::LOG_UNAVAILABLE, \"The coordinator's stream has no registered reader\",\n"
             '                    ))?',
             ("self.stream_log(coordinator)",))
+
+    def test_r87_x37_4_the_cutover_scan_covers_retained_givers_and_the_marker_is_home_s(self):
+        shell = "cutover-scan-covers-retained-givers"
+        covers = "the cutover scan covers every merged giver's retained database that merged_streams still lists (R87 X.37.4 point 1)"
+        inherits = ("a placement that carries the checked marker is never re-scanned, so a successor inherits it without reading a "
+                    "sealed predecessor (R87 X.37.4 point 4)")
+        timed = "the checked marker is published once, at the time Home grants its own version (R87 X.37.4 point 3)"
+        paused = ("a placed first writable open publishes the marker under its own pause, before any owner is granted, and then "
+                  "finishes Z8 (R87 X.37.4 point 2)")
+        home_only = "only Home's data stream carries the marker: a sealed owner never gets one (R87 X.37.4 point 4)"
+        for law, original, replacement in (
+            # a giver database skipped by the scan
+            (covers, "\n        .chain(placement.merged_streams().map(|(database, _)| database)).collect();", ".collect();"),
+            # a successor re-scans its lost predecessor
+            (inherits, "if placement.xact_cutover().is_some() || (!placement.registers_units() && end == checkpoint) {",
+             "if !placement.registers_units() && end == checkpoint {"),
+            (timed, "self.take(&mut state, seat, GlobalGate::Owner, &ask, true, &[])?.remove(0);",
+             "self.take(&mut state, seat, GlobalGate::Owner, &ask, false, &[])?.remove(0);"),
+            (timed, "let time = grant.time.ok().ok_or_else(", "let time = state.previous.ok_or_else("),
+            (timed, "            if state.meta.shard_placement().xact_cutover().is_some() {\n", "            if false {\n"),
+            (paused, "let cutover_owns_pause = (checked_cutover || publish_cutover) && home.restoring_cut().is_none();",
+             "let cutover_owns_pause = checked_cutover && home.restoring_cut().is_none();"),
+            (paused, "            sharded.publish_checked_cutover().await?;\n            checked_cutover = true;\n",
+             "            checked_cutover = true;\n"),
+            (home_only, "&& (coordinates.stream != FrameStream::Home || !entry.sections.is_empty())", "&& !entry.sections.is_empty()"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_a_lost_or_refused_cross_shard_copy(self):
         # R87 X.37.3: a refused copy is owed again; an on-behalf frame whose append's outcome is unknown is settled by the

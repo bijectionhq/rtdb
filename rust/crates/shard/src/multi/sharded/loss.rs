@@ -1090,9 +1090,8 @@ mod tenure_fences {
         let sharded = core.sharded_or_refuse().unwrap();
         let owner = sharded.home.placement().stream_of(shard).unwrap().database();
         let floor = if checked {
-            let time = Timestamp(1_000);
             sharded.home.enter_restoring(Version(u64::MAX));
-            let marker = sharded.home.append_checked_cutover(time).await.unwrap();
+            let marker = sharded.home.append_checked_cutover().await.unwrap();
             let (_, time) = sharded.home.placement().xact_cutover().unwrap();
             let writer = sharded.writers.get_mut(&ShardId::HOME).unwrap();
             let head = writer.head().clone();

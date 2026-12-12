@@ -36,7 +36,7 @@
         "rust/crates/shard/src/multi/home/control.rs"
       ],
       "require": {
-        "X.19 floors the marker at the predecessor and takes its version under the same lock": "let\\s+mut\\s+state\\s+=\\s+self\\.lock\\(\\);\\s+let\\s+time\\s+=\\s+time\\.max\\(state\\.previous\\.unwrap_or\\(Timestamp::MIN\\)\\);\\s+rtdb_tx::time::SystemTime::from_persisted\\(time\\)\\?;\\s+let\\s+record\\s+=\\s+Record::Shard\\(ShardRecord::CutoverChecked\\s+\\{\\s+time\\s+\\}\\);\\s+let\\s+pending\\s+=\\s+self\\.take_global\\(\\&mut\\s+state,\\s+record,\\s+rtdb_history::Entry::default\\(\\),\\s+None\\)\\?;\\s+state\\.previous\\s+=\\s+Some\\(time\\);\\s+state\\.times\\.grant\\(pending\\.version,\\s+time\\);"
+        "X.19 floors the marker at the predecessor: its time is Home's own timed grant of its version, taken under the same lock (R87 X.37.4 point 3)": "let\\s+mut\\s+state\\s+=\\s+self\\.lock\\(\\);[\\s\\S]*?let\\s+ask\\s+=\\s+\\[GrantRequest::observed\\(state\\.previous\\.unwrap_or\\(Timestamp::MIN\\),\\s+false\\)\\];\\s+let\\s+grant\\s+=\\s+self\\.take\\(&mut\\s+state,\\s+seat,\\s+GlobalGate::Owner,\\s+&ask,\\s+true,\\s+&\\[\\]\\)\\?\\.remove\\(0\\);\\s+let\\s+time\\s+=\\s+grant\\.time\\.ok\\(\\)"
       }
     },
     {

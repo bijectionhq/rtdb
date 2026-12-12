@@ -5849,3 +5849,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Every first-open seat scans its selected retained Home prefix before normal replay. The scan chooses the installed roster and propagates a typed refusal before any replay. The first writable open still needs the old owner seals and marker, and their ordering with the strict decoder.
 - maps-to: R87 X.11, X.19, X.20 and X.24, `cutover-before-open-replay`
 - mutation-controls: Sealed root or ended suffix skips the scan, replay extends beyond the scanned prefix, or a clean unmarked reader is made to wait for the marker.
+
+### R87 X.37.4 checked-marker publication at the first writable open
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/control.rs` (`Home::append_checked_cutover`), `rust/crates/shard/src/multi/sharded/floor_cut.rs` (`Sharded::publish_checked_cutover`), `rust/crates/shard/src/multi/sharded.rs` (`start_shards`), `rust/crates/shard/src/multi/xacts/cutover.rs` (`owner_databases`, `scan_first_open`).
+- obligation: A placed database's first writable open publishes CutoverChecked exactly once, on Home's data stream, at Home's timed grant of its own version (time = the version line's time at it), after the first-open scan passed over Home's prefix, every independent, retired and still-listed merged-giver database, and while the open's pause holds every owner grant; Z8's floor raise follows before the pause lifts. A placement carrying the marker is never re-scanned, so a successor (L4, D′) inherits it through the snapshot. Extends `XactCutoverReadOpen` with the writable publication step.
+- maps-to: R87 X.24, X.37.4 points 1-4, Z3, Z8, `cutover-scan-covers-retained-givers`, `cutover-before-open-replay`.
+- mutation-controls: a giver database skipped by the scan, a successor re-scans its lost predecessor, an untimed marker, a marker time not Home's grant, a second marker, publication outside the pause, a publication skipped, a marker on an owner stream.
