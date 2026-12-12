@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "R105 a reused certificate binds the preceding digest, database and unchanged trail leaf": "if\\s+cached\\.digest\\s+!=\\s+digest\\s+\\|\\|\\s+cached\\.database\\s+!=\\s+database\\s+\\|\\|\\s+!adjacent\\s+\\|\\|\\s+!prior\\.same_page_leaf\\(version\\)\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/certificate.rs"
+      ],
+      "require": {
+        "R105 cached evidence is expanded before applying the shared verifier to the new selection and cut": "core::verify_and_remember_page\\(certificate,\\s+page_digest\\(wire\\),\\s+database,\\s+v,\\s+selection,\\s+kind,\\s+state\\)"
+      }
+    }
+  ]
+}

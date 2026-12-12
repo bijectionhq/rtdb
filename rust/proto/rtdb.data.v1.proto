@@ -2137,6 +2137,12 @@ message CutCertificate {
   TableProof tables = 10;
   // The tenancy run under the cut's trail entry, with neighbours proving vacancy.
   RangeProof tenancy = 11;
+  // The portion of the requested cells completed by one strict scan page.
+  CellWindow scan_window = 12;
+  // Digest of the immediately preceding verified page certificate on the same trail entry.
+  optional bytes reuse_of = 13;
+  // Owners found unchanged in that certificate, in increasing shard order.
+  repeated uint32 reused_owners = 14;
 }
 
 message HomeProof {

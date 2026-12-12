@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "R105 every scan proof starts at the covered boundary and stays within the requested cells": "selection\\.tables\\.len\\(\\)\\s+!=\\s+1\\s+\\|\\|\\s+window\\.start\\s+!=\\s+covered_from\\s+\\|\\|\\s+u128::from\\(window\\.start\\)\\s+>=\\s+window\\.end_wide\\(\\)\\s+\\|\\|\\s+!requested\\.covers\\(\\&window\\)"
+      }
+    }
+  ]
+}

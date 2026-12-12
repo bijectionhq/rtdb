@@ -498,6 +498,20 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_r105_scan_and_reuse_mutants(self):
+        for shell, law, original, mutant in (
+            ('scan-page-window-proof', 'R105 every scan proof starts at the covered boundary and stays within the requested cells',
+             'selection.tables.len() != 1 || window.start != covered_from || u128::from(window.start) >= window.end_wide()\n        || !requested.covers(&window)',
+             'selection.tables.len() != 1 || u128::from(window.start) >= window.end_wide()\n        || !requested.covers(&window)'),
+            ('certificate-reuse-across-leaf', 'R105 a reused certificate binds the preceding digest, database and unchanged trail leaf',
+             'if cached.digest != digest || cached.database != database || !adjacent || !prior.same_page_leaf(version) {',
+             'if cached.digest != digest || cached.database != database || !adjacent {'),
+            ('certificate-reuse-across-leaf', 'R105 cached evidence is expanded before applying the shared verifier to the new selection and cut',
+             'core::verify_and_remember_page(certificate, page_digest(wire), database, v, selection, kind, state)',
+             'Ok(certificate)'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_incremental_mark_mutants(self):
         for law, original, mutant in (
             ('R105 a changed owner leaf replaces its hash while historical openings retain theirs',

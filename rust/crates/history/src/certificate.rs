@@ -28,7 +28,7 @@
 //! Single-log evidence (CR5) is the anchor frame at `v` under its Exact seal, which must not carry `PLACED`: a placed
 //! database's answer never reaches a client as single-log evidence.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentId};
 use rtdb_value::{cell::CellRange, coord::Version, error::Anomaly, timestamp::Timestamp};
@@ -79,6 +79,10 @@ pub enum Invalid {
     Head,
     /// Step 5: a feed page crosses a trail leaf.
     Feed,
+    /// A scan page skips, repeats or exceeds the requested cell window.
+    ScanWindow,
+    /// A reused certificate does not continue the verified page on the same trail leaf.
+    Reuse,
     /// Step 5: an acknowledgement's commit frame is not among the verified owners at its version.
     Ack,
     /// Single-log evidence is not home's frame of `D` at `v`.
@@ -524,6 +528,8 @@ pub enum ReadKind {
     Exact,
     /// A database-wide inventory of the owners of the complete cell space.
     Coverage,
+    /// A strict scan page whose start must equal the end of the preceding page, or the requested start.
+    ScanPage { covered_from: u64 },
     /// A placed tenancy read. The selection names the table and the cell windows whose seats are requested.
     Tenancy,
     /// A dedicated one-version feed page at a roster change.
@@ -551,7 +557,7 @@ pub struct KnownLoss {
     pub declared_at: u64,
 }
 
-/// What a client keeps between replies; every field only rises, and only after a verification succeeded.
+/// What a client keeps between replies. Watermarks rise only after successful verification.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClientState {
     pub home_epoch_floor: u64,
@@ -562,6 +568,87 @@ pub struct ClientState {
     /// The `w` of the newest verified judge (R79 §3.5): acknowledgements above it are provisional.
     pub w_cache: u64,
     pub placed_from: Option<u64>,
+    /// The last verified page certificate of this cursor, discarded at a boundary.
+    pub page_certificate: Option<Arc<CachedPageCertificate>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum PageSequence {
+    Scan(CellRange),
+    Feed,
+    OwnerFeed(u32),
+}
+
+/// The verified material that an adjacent page can cite by digest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CachedPageCertificate {
+    digest: [u8; 32],
+    database: [u8; 16],
+    sequence: PageSequence,
+    certificate: Certificate,
+}
+
+impl ClientState {
+    pub fn reuse_page(
+        &self, digest: [u8; 32], database: [u8; 16], version: u64, kind: &ReadKind,
+    ) -> Result<&Certificate, Invalid> {
+        let cached = self.page_certificate.as_deref().ok_or(Invalid::Reuse)?;
+        let prior = &cached.certificate;
+        let adjacent = match (&cached.sequence, kind) {
+            (PageSequence::Scan(window), ReadKind::ScanPage { covered_from }) =>
+                version == prior.version && window.end == Some(*covered_from),
+            (PageSequence::Feed, ReadKind::Feed { after }) => *after == prior.version && *after <= version,
+            (PageSequence::OwnerFeed(ship), ReadKind::OwnerPage { after, owner, .. }) =>
+                ship == owner && *after == prior.version && *after < version,
+            _ => false,
+        };
+        if cached.digest != digest || cached.database != database || !adjacent || !prior.same_page_leaf(version) {
+            return Err(Invalid::Reuse);
+        }
+        Ok(prior)
+    }
+}
+
+impl Certificate {
+    /// Whether this opening proves the same indexed trail leaf at both cuts.
+    pub fn same_page_leaf(&self, version: u64) -> bool {
+        if version > self.judge.fold.w {
+            return false;
+        }
+        let run = &self.at_version;
+        let at = run.leaves.partition_point(|entry| entry.version <= self.version);
+        if at == 0 || at != run.leaves.partition_point(|entry| entry.version <= version) {
+            return false;
+        }
+        run.leaves.get(at).is_some() || run.proof.end(run.leaves.len()) == Some(self.judge.fold.trail.size())
+    }
+}
+
+/// Checks that this page continues at `covered_from` and lies wholly inside the requested window.
+pub fn scan_page_selection(selection: &Selection, window: CellRange, covered_from: u64) -> Result<Selection, Invalid> {
+    let [requested] = selection.windows.as_slice() else { return Err(Invalid::ScanWindow) };
+    if selection.tables.len() != 1 || window.start != covered_from || u128::from(window.start) >= window.end_wide()
+        || !requested.covers(&window)
+    {
+        return Err(Invalid::ScanWindow);
+    }
+    Ok(Selection { tables: selection.tables.clone(), windows: vec![window] })
+}
+
+/// Verifies a page, then makes its authenticated opening available to the following page.
+pub fn verify_and_remember_page(
+    certificate: Certificate, digest: [u8; 32], database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind,
+    state: &mut ClientState,
+) -> Result<Verified, Invalid> {
+    let verified = verify(&certificate, database, v, selection, kind, state)?;
+    let sequence = match kind {
+        ReadKind::ScanPage { .. } => Some(PageSequence::Scan(selection.windows[0])),
+        ReadKind::Feed { .. } => Some(PageSequence::Feed),
+        ReadKind::OwnerPage { owner, .. } => Some(PageSequence::OwnerFeed(*owner)),
+        _ => None,
+    };
+    state.page_certificate = sequence.map(|sequence| Arc::new(CachedPageCertificate { digest, database, sequence, certificate }));
+    Ok(verified)
 }
 
 /// The cells of one verified span which the selection covers at an owner.
@@ -676,7 +763,7 @@ pub fn judge(
 ) -> Result<Verdict, Invalid> {
     match evidence {
         CutEvidence::Certified(certificate) => verify(certificate, database, v, selection, kind, state).map(Verdict::Certified),
-        _ if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::TenancyBoundary { .. }) => Err(Invalid::Downgrade),
+        _ if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::TenancyBoundary { .. } | ReadKind::ScanPage { .. }) => Err(Invalid::Downgrade),
         CutEvidence::SingleLog(frame) => single_log(frame, database, v).map(|at| Verdict::SingleLog { at }),
         CutEvidence::Embedded => Ok(Verdict::Embedded),
     }
@@ -751,6 +838,12 @@ pub fn verify(
         (Some(placement), true) => tile(placement, &e_v.placement, &selection.windows).ok_or(Invalid::Placement)?,
         _ => return Err(Invalid::Placement),
     };
+    if let ReadKind::ScanPage { covered_from } = kind {
+        let [window] = selection.windows.as_slice() else { return Err(Invalid::ScanWindow) };
+        if selected.len() != 1 || !placed_any || window.start != *covered_from || u128::from(window.start) >= window.end_wide() {
+            return Err(Invalid::ScanWindow);
+        }
+    }
     if let ReadKind::OwnerPage { owner, .. } = kind
         && (selected.len() != 1 || selection.windows.len() != 1 || owners.len() != 1 || !owners.contains(owner))
     {
@@ -843,7 +936,7 @@ pub fn verify(
                 return Err(Invalid::Ack);
             }
         }
-        ReadKind::Head | ReadKind::Pinned | ReadKind::Exact | ReadKind::Coverage | ReadKind::Tenancy | ReadKind::Feed { .. } | ReadKind::FeedBoundary { .. } | ReadKind::TenancyBoundary { .. }
+        ReadKind::Head | ReadKind::Pinned | ReadKind::Exact | ReadKind::Coverage | ReadKind::Tenancy | ReadKind::ScanPage { .. } | ReadKind::Feed { .. } | ReadKind::FeedBoundary { .. } | ReadKind::TenancyBoundary { .. }
             | ReadKind::Ack(AckCommit::Single { .. }) => {}
     }
 

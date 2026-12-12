@@ -1005,6 +1005,11 @@ entity OwnerCensusAppend {
 -- A full listing resets omitted grants before computing the commitment.
 -- A retained Mark opening keeps its original owner rows and commitments across later edits.
 
+-- R105 §8.2: a strict scan page proves exactly the owners of its completed window and Home.
+-- The first window starts at the requested lower cell, and every following window starts where its predecessor ended.
+-- A page can reuse a verified predecessor from the same database only under the same indexed trail leaf.
+-- Recheck completeness under the current page cut for every reconstructed owner proof.
+
 
 -- R87 §2.13-C HC3′: under the sequencer lock, the Mark captures w and records the maximum of the line time and keeper-witnessed lower bound.
 -- Home raises its grant floor in the same step, and a successor begins at or above the floor retained by the newest durable Mark.

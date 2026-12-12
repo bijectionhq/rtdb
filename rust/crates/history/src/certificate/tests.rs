@@ -267,6 +267,53 @@ fn a_coverage_certificate_proves_the_whole_database_without_a_synthetic_table() 
 }
 
 #[test]
+fn scan_page_proves_its_scoped_owners_and_rejects_a_gap() {
+    let world = World::new();
+    let requested = Selection { tables: vec![7], windows: vec![CellRange::ALL] };
+    let left = CellRange { start: 0, end: Some(TOP) };
+    let right = CellRange { start: TOP, end: None };
+    let kind = ReadKind::ScanPage { covered_from: 0 };
+    let selection = scan_page_selection(&requested, left, 0).unwrap();
+    let mut left_cert = world.certificate(58);
+    left_cert.owners.truncate(1);
+    left_cert.placement = Some(PlacementProof { leaves: vec![world.tiling[0]], proof: prove(&world.tiling, 0, 1) });
+    let mut state = ClientState::default();
+    let verified = verify_and_remember_page(left_cert, [1; 32], database(HOME), 58, &selection, &kind, &mut state).unwrap();
+    assert_eq!(verified.owners, [0]);
+    assert_eq!(scan_page_selection(&requested, right, TOP - 1), Err(Invalid::ScanWindow));
+    assert_eq!(scan_page_selection(&requested, right, TOP + 1), Err(Invalid::ScanWindow));
+    let kind = ReadKind::ScanPage { covered_from: TOP };
+    assert!(state.reuse_page([1; 32], database(HOME), 58, &kind).is_ok());
+    assert_eq!(state.reuse_page([1; 32], database(HOME), 59, &kind), Err(Invalid::Reuse));
+    let selection = scan_page_selection(&requested, right, TOP).unwrap();
+    let mut right_cert = world.certificate(58);
+    right_cert.placement = Some(PlacementProof { leaves: vec![world.tiling[1]], proof: prove(&world.tiling, 1, 1) });
+    assert_eq!(verify(&right_cert, database(HOME), 58, &selection, &kind, &mut state).unwrap().owners, [0, 2]);
+}
+
+#[test]
+fn certificate_reuse_stops_at_even_an_unselected_trail_leaf() {
+    let mut world = World::new();
+    world.tenancy_trail.push(TrailLeaf {
+        version: 59,
+        kind: TrailKind::Tenancy { changed: CellRange { start: 0, end: Some(TOP) } },
+        ..world.trail()[0]
+    });
+    let selection = owner_selection();
+    let mut cert = world.certificate(57);
+    cert.placement = Some(PlacementProof { leaves: vec![world.tiling[1]], proof: prove(&world.tiling, 1, 1) });
+    let mut state = ClientState::default();
+    verify_and_remember_page(cert.clone(), [4; 32], database(HOME), 57, &selection, &ReadKind::Feed { after: 56 }, &mut state).unwrap();
+    let next = ReadKind::Feed { after: 57 };
+    assert_eq!(state.reuse_page([4; 32], database(HOME), 58, &next), Ok(&cert));
+    assert_eq!(state.reuse_page([0; 32], database(HOME), 58, &next), Err(Invalid::Reuse));
+    assert_eq!(state.reuse_page([4; 32], database(2), 58, &next), Err(Invalid::Reuse));
+    assert_eq!(state.reuse_page([4; 32], database(HOME), 59, &next), Err(Invalid::Reuse));
+    cert.version = 59;
+    assert!(verify(&cert, database(HOME), 59, &selection, &next, &mut state).is_ok());
+}
+
+#[test]
 fn a_whole_table_read_answers_for_home_and_every_shard_its_window_meets() {
     let world = World::new();
     let mut state = ClientState::default();

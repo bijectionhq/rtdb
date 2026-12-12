@@ -4376,6 +4376,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE-rev3 §A.3 SP1′ and SP2′, SHARD-v2 X2 and X3.
 - mutation-controls: Copy solely to row owners, use the planning head, or omit a straddling replacement.
 
+### R105 scan continuity and reused page evidence
+
+- status: todo
+- files: rust/crates/history/src/certificate.rs, rust/crates/adapter-api/src/evidence/certificate.rs, spec/shard.allium
+- obligation: Show that the verified scan windows tile the request without gaps and that reused evidence has the same verification verdict as an independent proof at the page's cut.
+  A different database, stale cursor, unverified digest or intervening trail leaf must refuse reuse.
+- maps-to: NOTE §8.2 R105, R79 §3.3, scan-page-window-proof and certificate-reuse-across-leaf.
+- mutation-controls: skip the page start comparison, allow different trail leaves, or return the decoded certificate without verifying its new scope.
+
 ### R87 X.21 fenced Xact digest recovery
 
 - status: todo
