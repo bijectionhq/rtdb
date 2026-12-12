@@ -4578,7 +4578,8 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, proof, original, (replacement,))
         self.check_rejected_replacements(
             shell, "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim",
-            "body: MarkerBody { failures, claim, ..entry.body } });", ("body: MarkerBody { failures, ..entry.body } });",),
+            "let body = MarkerBody { failures, claim, ..entry.body.clone() };",
+            ("let body = MarkerBody { failures, ..entry.body.clone() };",),
         )
         self.check_rejected_replacements(
             shell, "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim",
@@ -18611,6 +18612,15 @@ class ShellTests(unittest.TestCase):
             ("collection gets its database from the log whose head it used",
              "self.collect_after_head(log.database(), lost, Some(head), Some(log)).await",
              "self.collect_after_head(Uuid::nil(), lost, Some(head), Some(log)).await"),
+            ("a retry reads the original receipt position",
+             "if receipt.xact_opening.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {",
+             "if !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {"),
+            ("an Xact retry opens the original decision frame on the coordinator (SHARD-v2 §4 X3)",
+             "version.checked_add(1).ok_or_else(unavailable)?", "version"),
+            ("an Xact retry opens the original decision frame on the coordinator (SHARD-v2 §4 X3)",
+             "opening.coordinator != row.shard", "opening.coordinator == row.shard"),
+            ("an Xact retry opens the original decision frame on the coordinator (SHARD-v2 §4 X3)",
+             "Some(opening) => opening.opens(&opened, version),", "Some(_) => true,"),
             ("a retry reads the original receipt position", "self.cut_lsn(receipt.basis.position())?",
              "self.cut_lsn(receipt.basis.position() + 1)?"),
             ("an annex only cas reuses the cut epoch and last seal without an event",
@@ -25949,7 +25959,7 @@ class ShellTests(unittest.TestCase):
              "if owners.any(|other| other != owner) || hint.is_some_and(|hint| hint != owner) {",
              ("if hint.is_some_and(|hint| hint != owner) {", "if owners.any(|other| other != owner) {")),
             ("owner-page-handoff", "OP6 archive planning stops the giver before the boundary",
-             "Some(at) => Some((Version(at - 1), false)),", ("Some(at) => Some((Version(at), false)),",)),
+             "Some(at) => Some((Version(at.0 - 1), false)),", ("Some(at) => Some((at, false)),",)),
             ("owner-page-handoff", "OP6 an unavailable archive cut never regresses a cursor",
              "if cut <= after { return Err(missing()); }", ("if false { return Err(missing()); }",)),
             ("owner-page-time-three-valued", "OP4 passive archive time comes from the idle sealed Mark or a retained timed frame at the cut",

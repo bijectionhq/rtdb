@@ -131,7 +131,7 @@
         "rust/crates/cell/src/due_queue.rs"
       ],
       "require": {
-        "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim": "Self::Claim \\{ by \\} => Some\\(DueClaim \\{ node: by\\.clone\\(\\), shard: from\\.clone\\(\\), rearmed: false \\}\\),\\s*Self::Renew => held,\\s*Self::Succeeded \\| Self::Retry \\| Self::Wait => None,[\\s\\S]*?let claim = attempt\\.claim\\(&work\\.shard, entry\\.body\\.claim\\.clone\\(\\)\\);[\\s\\S]*?body: MarkerBody \\{ failures, claim, \\.\\.entry\\.body \\} \\}\\);"
+        "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim": "Self::Claim \\{ by \\} => Some\\(DueClaim \\{ node: by\\.clone\\(\\), shard: from\\.clone\\(\\), rearmed: false \\}\\),\\s*Self::Renew => held,\\s*Self::Succeeded \\| Self::Retry \\| Self::Wait => None,[\\s\\S]*?let claim = attempt\\.claim\\(&work\\.shard, entry\\.body\\.claim\\.clone\\(\\)\\);\\s*let body = MarkerBody \\{ failures, claim, \\.\\.entry\\.body\\.clone\\(\\) \\};\\s*if let Some\\(successor\\) = self\\.replace_occurrence\\(&key, index, work, at, body\\)\\.await\\? \\{[\\s\\S]*?async fn replace_occurrence\\([^\\n]*body: MarkerBody\\)[\\s\\S]*?index\\.value\\.insert\\(later\\.index_key\\(\\), IndexedMarker \\{ generation, shard, body \\}\\);"
       }
     },
     {
