@@ -6,8 +6,8 @@
       ],
       "require": {
         "the hint derives the base row cell and its owner from one catalog (R87 R91)": "let cell = sliced_cell\\(head, &table, key\\)\\?\\.unwrap_or_else\\(\\|\\| declared_cell\\(head, &table, key\\)\\);\\s*Ok\\(\\(cell, head\\.meta\\.shard_placement\\(\\)\\.owner\\(cell\\)\\.shard\\)\\)",
-        "SL1 Place uses the sliced definition before choosing the base row cell": "let cell = sliced_cell\\(head, &table, key\\)\\?\\.unwrap_or_else\\(\\|\\| declared_cell\\(head, &table, key\\)\\);[\\s\\S]*?pub fn sliced_cell[\\s\\S]*?if head\\.meta\\.index\\(\\)\\.tenancy_namespace\\(table, head\\.meta\\.head\\(\\)\\.basis\\)\\.is_none\\(\\) \\{\\s*return Ok\\(None\\);\\s*\\}[\\s\\S]*?sliced_address\\(snapshot\\.lineage_keys\\(\\), snapshot\\.placement\\(table\\), table, key\\)\\?;\\s*Ok\\(Some\\(Cell::At\\(iid\\.cell\\(\\)\\)\\)\\)",
-        "SL2 Place uses the sliced HMAC of the retained placement group": "pub\\(crate\\) fn sliced_address\\([\\s\\S]*?keys\\.sliced_row_address\\(class\\.group\\(\\), table, key\\)"
+        "SL1 Place uses the sliced definition before choosing the base row cell": "let cell = sliced_cell\\(head, &table, key\\)\\?\\.unwrap_or_else\\(\\|\\| declared_cell\\(head, &table, key\\)\\);[\\s\\S]*?pub fn sliced_cell[\\s\\S]*?let Some\\(namespace\\) = head\\.meta\\.index\\(\\)\\.tenancy_namespace\\(table, head\\.meta\\.head\\(\\)\\.basis\\) else \\{\\s*return Ok\\(None\\);\\s*\\};[\\s\\S]*?sliced_address\\(snapshot\\.lineage_keys\\(\\), snapshot\\.placement\\(table\\), namespace, table, key\\)\\?;\\s*Ok\\(Some\\(Cell::At\\(iid\\.cell\\(\\)\\)\\)\\)",
+        "R5.2 SL2′ Place uses the retained placement group and namespace": "pub\\(crate\\) fn sliced_address\\([\\s\\S]*?keys\\.sliced_row_address\\(class\\.group\\(\\), &namespace\\.0, table, key\\)"
       }
     },
     {

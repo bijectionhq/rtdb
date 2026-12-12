@@ -4,6 +4,30 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
+
+/// The digest of a sliced family's placement group, authority namespace and family name.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct FamilyId(pub crate::hash::Digest);
+
+impl FamilyId {
+    pub fn derive(group: &str, namespace: &[u8; 32], family: &[u8]) -> Self {
+        let mut digest = Sha256::new_with_prefix(b"rtdb/tenancy-family/v1\0");
+        digest.update((group.len() as u64).to_be_bytes());
+        digest.update(group.as_bytes());
+        digest.update(namespace);
+        digest.update((family.len() as u64).to_be_bytes());
+        digest.update(family);
+        Self(digest.finalize().into())
+    }
+}
+
+/// A tenancy register's logical identity at its physical cell prefix.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct FamilyKey {
+    pub prefix: [u8; 4],
+    pub family: FamilyId,
+}
 
 /// The family a place belongs to: its bytes up to the member separator, a zero byte.
 pub fn family_of(place: &[u8]) -> &[u8] {

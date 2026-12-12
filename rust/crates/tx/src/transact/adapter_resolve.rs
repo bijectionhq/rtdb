@@ -95,8 +95,8 @@ pub(super) fn read_keys(
     let submit = &request.submit;
     let typed_point = |table: &TableRef, key: &[u8]| {
         let placement = class(table);
-        if meta.index().tenancy_namespace(table, meta.head().basis).is_some()
-            && let Ok((iid, _)) = crate::typed::placer::sliced_address(lineage_keys, &placement, table, key)
+        if let Some(namespace) = meta.index().tenancy_namespace(table, meta.head().basis)
+            && let Ok((iid, _)) = crate::typed::placer::sliced_address(lineage_keys, &placement, namespace, table, key)
         {
             return ReadKey::Point { table: table.clone(), iid };
         }
@@ -1792,9 +1792,9 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
                         .ok_or_else(invalid_record)?;
                     return Ok(crate::typed::bound_places::block_holder(placement, ShardId(holder)) == owner);
                 }
-                let cell = if escrow_share && meta.index().tenancy_namespace(table, head.basis).is_some() {
+                let cell = if escrow_share && let Some(namespace) = meta.index().tenancy_namespace(table, head.basis) {
                     let EntityId::Binary(key) = id else { return Err(invalid_record()); };
-                    let (iid, _) = crate::typed::placer::sliced_address(snapshot.lineage_keys(), class, table, key)?;
+                    let (iid, _) = crate::typed::placer::sliced_address(snapshot.lineage_keys(), class, namespace, table, key)?;
                     rtdb_value::cell::Cell::At(iid.cell())
                 } else {
                     super::row_cell(snapshot.lineage_keys(), table, class, id, cells)?

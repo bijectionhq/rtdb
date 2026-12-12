@@ -203,7 +203,7 @@ impl<'a> Candidate<'a> {
         {
             return Ok(crate::typed::placer::declared_cell(self.view.head, &source, &key));
         }
-        if self.is_sliced(table) {
+        if let Some(namespace) = self.tenancy_namespace(table) {
             return Ok(RowCell::At(self.view.reads.entity_iid(table, id)?.cell()));
         }
         row_cell(self.view.head.snapshot().lineage_keys(), table, &self.placement(table), id, Some(cells))
@@ -241,19 +241,20 @@ impl<'a> Candidate<'a> {
         self.placements.get(table).cloned().unwrap_or_else(|| self.view.head.snapshot().placement(table).clone())
     }
 
-    fn is_sliced(&self, table: &TableRef) -> bool {
-        self.meta.index().tenancy_namespace(table, self.cut.basis).is_some()
+    fn tenancy_namespace(&self, table: &TableRef) -> Option<rtdb_typed::fence::FenceNamespace> {
+        self.meta.index().tenancy_namespace(table, self.cut.basis)
     }
 
     fn check_sliced_address(
         &mut self, table: &TableRef, id: &EntityId, class: &rtdb_value::id::PlacementClass,
+        namespace: rtdb_typed::fence::FenceNamespace,
     ) -> Result<rtdb_value::id::Iid> {
         use rtdb_fold_persisted::persisted::RetainedKeyCheck;
 
         let EntityId::Binary(key) = id else {
             return Err(Anomaly::from_code(crate::errors::SLICE_COORDINATE_MALFORMED, "A sliced row requires a binary key"));
         };
-        let (iid, check) = crate::typed::placer::sliced_address(self.view.head.snapshot().lineage_keys(), class, table, key)?;
+        let (iid, check) = crate::typed::placer::sliced_address(self.view.head.snapshot().lineage_keys(), class, namespace, table, key)?;
         let address = (table.clone(), iid);
         let retained = match self.checked.get(&address) {
             Some(held) => RetainedKeyCheck::Checked(*held),
@@ -276,8 +277,8 @@ impl<'a> Candidate<'a> {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,
                 format!("A delete or erase of {table} by _id alone names no locality value")));
         }
-        let iid = if self.is_sliced(table) {
-            self.check_sliced_address(table, id, &class)?
+        let iid = if let Some(namespace) = self.tenancy_namespace(table) {
+            self.check_sliced_address(table, id, &class, namespace)?
         } else {
             rtdb_fold_persisted::live::row_iid(self.view.head.snapshot().lineage_keys(), table, &class, id, cells)?
         };
@@ -292,8 +293,8 @@ impl<'a> Candidate<'a> {
     /// [`Self::key_placed`] keys them, and deleted by `_id`.
     fn key_placed_delete(&mut self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Result<Option<rtdb_value::id::Iid>> {
         let class = self.placement(table);
-        if self.is_sliced(table) {
-            let iid = self.check_sliced_address(table, id, &class)?;
+        if let Some(namespace) = self.tenancy_namespace(table) {
+            let iid = self.check_sliced_address(table, id, &class, namespace)?;
             self.view.reads.note_keyed(table, id, iid, PlacedWrite::Delete)?;
             return Ok(Some(iid));
         }
@@ -316,8 +317,8 @@ impl<'a> Candidate<'a> {
     /// table's row, and one of a table placed by id, are keyed as [`Self::key_placed`] keys them.
     fn key_placed_erase(&mut self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Result<()> {
         let class = self.placement(table);
-        if self.is_sliced(table) {
-            let iid = self.check_sliced_address(table, id, &class)?;
+        if let Some(namespace) = self.tenancy_namespace(table) {
+            let iid = self.check_sliced_address(table, id, &class, namespace)?;
             return self.view.reads.note_placed(table, id, iid);
         }
         if class.column().is_none_or(|column| column == "_id") { return self.key_placed(table, id, None); }
@@ -1303,7 +1304,7 @@ mod registration_tests {
         let meta = head.meta.admit_schemas(admissions, &inventory)?.advance(cut)?
             .with_table_definitions(&[(table.clone(), BranchTable::default())], Some(&sliced), Timestamp::MIN)?;
         let head = head.with_meta(Arc::new(meta)).with_declared_placements(&[(table.clone(), class.clone())].into())?;
-        let (iid, mut check) = crate::typed::placer::sliced_address(head.snapshot().lineage_keys(), &class, &table, &key)?;
+        let (iid, mut check) = crate::typed::placer::sliced_address(head.snapshot().lineage_keys(), &class, FenceNamespace([5; 32]), &table, &key)?;
         check[0] ^= 1;
         let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let mut buffer = TransactionBuffer::new(head.snapshot().clone(), super::super::db_writer::tx_key(cut)?, Arc::clone(&budget))?;
@@ -1321,7 +1322,7 @@ mod registration_tests {
         let reads = Reads::new(&set, &head);
         let view = View { head: &head, cut, reads: &reads };
         let mut candidate = Candidate::new(&view, cut, None)?;
-        let error = candidate.check_sliced_address(&table, &id, &class).unwrap_err();
+        let error = candidate.check_sliced_address(&table, &id, &class, FenceNamespace([5; 32])).unwrap_err();
         assert_eq!(error.code, rtdb_fold_persisted::errors::IID_COLLISION);
         assert!(candidate.effects.is_empty());
         Ok(())

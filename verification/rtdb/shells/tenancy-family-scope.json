@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/value/src/place.rs"
+      ],
+      "require": {
+        "R5.2 SL2′ binds family identity to group, namespace and family": "impl FamilyId \\{\\s*pub fn derive[^\\n]*\\{\\s*let mut digest = Sha256::new_with_prefix\\(b\"rtdb/tenancy-family/v1\\\\0\"\\);\\s*digest.update\\(\\(group.len\\(\\) as u64\\).to_be_bytes\\(\\)\\);\\s*digest.update\\(group.as_bytes\\(\\)\\);\\s*digest.update\\(namespace\\);\\s*digest.update\\(\\(family.len\\(\\) as u64\\).to_be_bytes\\(\\)\\);\\s*digest.update\\(family\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/lineage.rs"
+      ],
+      "require": {
+        "R5.2 SL2′ binds the v2 prefix to the namespace": "pub fn slice_place[^\\n]*\\{[\\s\\S]*?context\\.update\\(b\"rtdb/slice/v2\\\\0\"\\);\\s*context\\.update\\(&\\(group.len\\(\\) as u64\\).to_be_bytes\\(\\)\\);\\s*context\\.update\\(group.as_bytes\\(\\)\\);\\s*context\\.update\\(namespace\\);\\s*context\\.update\\(&\\(family.len\\(\\) as u64\\).to_be_bytes\\(\\)\\);"
+      }
+    }
+  ]
+}

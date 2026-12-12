@@ -99,12 +99,13 @@ impl LineageKeys {
         self.0.ids.place_prefix(group, locality)
     }
 
-    /// The physical prefix of a sliced family within a placement group.
-    pub fn slice_place(&self, group: &str, family: &[u8]) -> [u8; 4] {
+    /// The physical prefix of a sliced family within its placement group and authority namespace.
+    pub fn slice_place(&self, group: &str, namespace: &[u8; 32], family: &[u8]) -> [u8; 4] {
         let mut context = self.0.ids.place.hmac.context();
-        context.update(b"rtdb/slice/v1\0");
+        context.update(b"rtdb/slice/v2\0");
         context.update(&(group.len() as u64).to_be_bytes());
         context.update(group.as_bytes());
+        context.update(namespace);
         context.update(&(family.len() as u64).to_be_bytes());
         context.update(family);
         let mut prefix = [0; 4];
@@ -113,12 +114,12 @@ impl LineageKeys {
     }
 
     /// The sliced IID and the retained suffix of the same keyed row digest.
-    pub fn sliced_row_address(&self, group: &str, table: &TableRef, key: &[u8]) -> Option<(Iid, [u8; 24])> {
+    pub fn sliced_row_address(&self, group: &str, namespace: &[u8; 32], table: &TableRef, key: &[u8]) -> Option<(Iid, [u8; 24])> {
         use rtdb_value::place::{family_of, member_coordinate, split_key};
 
         let (place, _) = split_key(key)?;
         let coordinate = member_coordinate(place)?;
-        let prefix = self.slice_place(group, family_of(place));
+        let prefix = self.slice_place(group, namespace, family_of(place));
         let digest = self.0.ids.iid.row_digest(table, key);
         let mut bytes = [0; 16];
         bytes[..4].copy_from_slice(&prefix);
@@ -341,19 +342,19 @@ mod iid_tests {
         let keys = LineageKeys::derive(&TEST_SECRET).unwrap();
         let table = docs();
         let key = rtdb_value::place::row_key(b"custody\0deadbeef~left", b"row");
-        let (iid, check) = keys.sliced_row_address("group", &table, &key).unwrap();
-        assert_eq!(&iid.0[..4], &keys.slice_place("group", b"custody"));
+        let (iid, check) = keys.sliced_row_address("group", &[5; 32], &table, &key).unwrap();
+        assert_eq!(&iid.0[..4], &keys.slice_place("group", &[5; 32], b"custody"));
         assert_eq!(&iid.0[4..8], &0xdead_beef_u32.to_be_bytes());
         let original = keys.table(&table).of(&EntityId::Binary(key));
         assert_eq!(&iid.0[8..16], &original.0[..8]);
         assert_eq!(&check[..8], &original.0[8..16]);
 
         let other = rtdb_value::place::row_key(b"custody\0deadbeef~right", b"row");
-        let (other_iid, other_check) = keys.sliced_row_address("group", &table, &other).unwrap();
+        let (other_iid, other_check) = keys.sliced_row_address("group", &[5; 32], &table, &other).unwrap();
         assert_eq!(other_iid.cell(), iid.cell());
         assert_ne!((other_iid, other_check), (iid, check));
         let malformed = rtdb_value::place::row_key(b"custody\0DEADBEEF", b"row");
-        assert!(keys.sliced_row_address("group", &table, &malformed).is_none());
+        assert!(keys.sliced_row_address("group", &[5; 32], &table, &malformed).is_none());
     }
 
     #[test]
@@ -407,11 +408,15 @@ mod iid_tests {
     #[test]
     fn a_sliced_place_has_its_own_length_framed_hmac_domain() {
         let keys = LineageKeys::derive(&[0x5a; 32]).unwrap();
+        let namespace = [0x42; 32];
         let family = b"a\0b";
         let mut context = keys.0.ids.place.hmac.context();
-        context.update(b"rtdb/slice/v1\0\x00\x00\x00\x00\x00\x00\x00\x01g\x00\x00\x00\x00\x00\x00\x00\x03a\x00b");
-        assert_eq!(keys.slice_place("g", family), context.sign()[..4]);
-        assert_ne!(keys.slice_place("g", family), keys.place("g", &EntityId::Binary(family.to_vec())));
+        context.update(b"rtdb/slice/v2\0\x00\x00\x00\x00\x00\x00\x00\x01g");
+        context.update(&namespace);
+        context.update(b"\x00\x00\x00\x00\x00\x00\x00\x03a\x00b");
+        assert_eq!(keys.slice_place("g", &namespace, family), context.sign()[..4]);
+        assert_ne!(keys.slice_place("g", &namespace, family), keys.slice_place("g", &[0x43; 32], family));
+        assert_ne!(keys.slice_place("g", &namespace, family), keys.place("g", &EntityId::Binary(family.to_vec())));
     }
 
     #[test]

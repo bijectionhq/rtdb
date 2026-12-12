@@ -1243,7 +1243,8 @@ entity DPrimeCopyAppend {
 
 -- Custody tenancy §A.1 (SL1 and SL2): sliced placement primitives.
 -- In a sliced logical place, the first eight lowercase hexadecimal digits following the first zero byte name the placement coordinate.
--- The sliced family prefix is keyed under the length-framed placement group and family, using the rtdb/slice/v1 domain.
+-- R5.2 (SL2′): A tenancy family is the SHA-256 digest of the length-framed placement group, its declared 32-byte namespace and its length-framed family name under rtdb/tenancy-family/v1.
+-- The sliced prefix is keyed over the same inputs under rtdb/slice/v2.
 -- The sliced row IID uses that prefix, its member coordinate and the first eight bytes of its keyed row digest.
 -- The remaining 24 bytes of the same keyed row digest give its key check.
 -- The Place RPC locates a sliced row's cell from its retained declaration even when the row has no versions.

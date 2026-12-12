@@ -271,8 +271,8 @@ impl<'a> Reads<'a> {
         if let Some(iid) = self.placed_iid(table, id) { return Ok(iid); }
         let class = self.catalog.placement(table);
         if let (true, EntityId::Binary(key)) = (typed_data_table(table) && class.placed_by_key_place(), id) {
-            if self.meta.index().tenancy_namespace(table, self.set.cut().basis).is_some() {
-                return crate::typed::placer::sliced_address(&self.lineage_keys, class, table, key).map(|(iid, _)| iid);
+            if let Some(namespace) = self.meta.index().tenancy_namespace(table, self.set.cut().basis) {
+                return crate::typed::placer::sliced_address(&self.lineage_keys, class, namespace, table, key).map(|(iid, _)| iid);
             }
             return crate::typed::placer::row_iid(&self.lineage_keys, class, table, key);
         }
@@ -837,10 +837,10 @@ fn stage_over(
         {
             continue;
         }
-        let sliced = effect.written_table().filter(|table| meta.index().tenancy_namespace(table, cut.basis).is_some());
-        let sliced_address = |table: &TableRef, key: &[u8]| {
+        let sliced = effect.written_table().and_then(|table| meta.index().tenancy_namespace(table, cut.basis));
+        let sliced_address = |namespace, table: &TableRef, key: &[u8]| {
             let class = placed.get(table).copied().unwrap_or_else(|| base.snapshot().placement(table));
-            crate::typed::placer::sliced_address(base.snapshot().lineage_keys(), class, table, key)
+            crate::typed::placer::sliced_address(base.snapshot().lineage_keys(), class, namespace, table, key)
         };
         match effect {
             // A marker row is addressed by its receipt IID, which `_id` alone would not derive.
@@ -854,9 +854,9 @@ fn stage_over(
                 if let Some(label) = meta.visibility(table).and_then(|visibility| visibility.label(cells)) {
                     labels.push(label.to_vec());
                 }
-                if sliced.is_some() {
+                if let Some(namespace) = sliced {
                     let Some(Value::Binary(key)) = cells.get("_id") else { return Err(super::invalid_record()); };
-                    buffer.append_to(table, checked_event(sliced_address(table, key)?, cut.system_time, *valid,
+                    buffer.append_to(table, checked_event(sliced_address(namespace, table, key)?, cut.system_time, *valid,
                         StoredOperation::Put(cells.clone())))?;
                 } else if adapter_batch && *table != crate::typed::routers::router_generations_table() {
                     buffer.put_byte_key(table.clone(), cells.clone(), *valid)?;
@@ -871,9 +871,9 @@ fn stage_over(
                 buffer.delete(table.clone(), id, *valid)?;
             }
             Effect::DeletePlaced { table, id, iid, valid } => {
-                if sliced.is_some() {
+                if let Some(namespace) = sliced {
                     let EntityId::Binary(key) = id else { return Err(super::invalid_record()); };
-                    let address = sliced_address(table, key)?;
+                    let address = sliced_address(namespace, table, key)?;
                     if address.0 != *iid { return Err(super::invalid_record()); }
                     buffer.append_to(table, checked_event(address, cut.system_time, *valid, StoredOperation::Delete))?;
                 } else {
@@ -888,9 +888,9 @@ fn stage_over(
                 meta = meta.record_erase(erase_by()?)?;
             }
             Effect::EraseIid { table, id, iid } => {
-                if sliced.is_some() {
+                if let Some(namespace) = sliced {
                     let EntityId::Binary(key) = id else { return Err(super::invalid_record()); };
-                    let address = sliced_address(table, key)?;
+                    let address = sliced_address(namespace, table, key)?;
                     if address.0 != *iid { return Err(super::invalid_record()); }
                     buffer.append_to(table, checked_event(address, cut.system_time, Interval::ALL, StoredOperation::Erase))?;
                 } else {
@@ -1243,7 +1243,7 @@ fn keyed_sliced_change_routes_use_member_coordinates() {
     let keys = LineageKeys::derive(&[8; 32]).unwrap();
     let table = TableRef::new("app", "custody");
     let key = rtdb_value::place::row_key(b"custody\0deadbeef", b"row");
-    let (iid, _) = keys.sliced_row_address("", &table, &key).unwrap();
+    let (iid, _) = keys.sliced_row_address("", &[5; 32], &table, &key).unwrap();
     let address = keyed_address_for_key(&keys, &table, &key, iid, [4; 32], true).unwrap().unwrap();
     assert_eq!(address.row_hash, 0xdead_beef);
     assert_eq!(address.place_digest, keys.change_place(&table, b"custody\0deadbeef"));

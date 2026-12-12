@@ -13,7 +13,7 @@
         "rust/crates/keys/src/lineage.rs"
       ],
       "require": {
-        "SL2 uses the separate length-framed sliced family domain": "pub fn slice_place\\([^\\n]*\\{\\s*let mut context = self\\.0\\.ids\\.place\\.hmac\\.context\\(\\);\\s*context\\.update\\(b\"rtdb/slice/v1\\\\0\"\\);\\s*context\\.update\\(&\\(group\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*context\\.update\\(group\\.as_bytes\\(\\)\\);\\s*context\\.update\\(&\\(family\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*context\\.update\\(family\\);"
+        "SL2 uses the separate length-framed sliced family domain": "pub fn slice_place\\([^\\n]*\\{\\s*let mut context = self\\.0\\.ids\\.place\\.hmac\\.context\\(\\);\\s*context\\.update\\(b\"rtdb/slice/v2\\\\0\"\\);\\s*context\\.update\\(&\\(group\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*context\\.update\\(group\\.as_bytes\\(\\)\\);\\s*context\\.update\\(namespace\\);\\s*context\\.update\\(&\\(family\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*context\\.update\\(family\\);"
       }
     },
     {
@@ -104,7 +104,7 @@
         "rust/crates/keys/src/lineage.rs"
       ],
       "require": {
-        "SL1 the sliced row IID reuses the family prefix and member coordinate": "let\\ coordinate\\ =\\ member_coordinate\\(place\\)\\?;\\s+let\\ prefix\\ =\\ self\\.slice_place\\(group,\\ family_of\\(place\\)\\);[\\s\\S]*?bytes\\[4\\.\\.8\\]\\.copy_from_slice\\(\\&coordinate\\.to_be_bytes\\(\\)\\);",
+        "SL1 the sliced row IID reuses the family prefix and member coordinate": "let\\ coordinate\\ =\\ member_coordinate\\(place\\)\\?;\\s+let\\ prefix\\ =\\ self\\.slice_place\\(group,\\ namespace,\\ family_of\\(place\\)\\);[\\s\\S]*?bytes\\[4\\.\\.8\\]\\.copy_from_slice\\(\\&coordinate\\.to_be_bytes\\(\\)\\);",
         "SL3 the sliced row address keeps the keyed digest remainder": "let\\ iid\\ =\\ Iid::derived\\(\\&Iid\\(bytes\\),\\ \\&digest\\);\\s+let\\ key_check\\ =\\ digest\\[8\\.\\.\\]\\.try_into\\(\\)"
       }
     },
@@ -161,7 +161,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "SL3 replay authenticates and preserves the key check on tombstones": "Effect::DeletePlaced \\{ table, id, iid, valid \\} => \\{\\s*if sliced\\.is_some\\(\\) \\{[\\s\\S]*?if address\\.0 != \\*iid \\{ return Err\\(super::invalid_record\\(\\)\\); \\}\\s*buffer\\.append_to\\(table, checked_event\\(address, cut\\.system_time, \\*valid, StoredOperation::Delete\\)\\)\\?;"
+        "SL3 replay authenticates and preserves the key check on tombstones": "Effect::DeletePlaced \\{ table, id, iid, valid \\} => \\{\\s*if let Some\\(namespace\\) = sliced \\{[\\s\\S]*?if address\\.0 != \\*iid \\{ return Err\\(super::invalid_record\\(\\)\\); \\}\\s*buffer\\.append_to\\(table, checked_event\\(address, cut\\.system_time, \\*valid, StoredOperation::Delete\\)\\)\\?;"
       }
     },
     {

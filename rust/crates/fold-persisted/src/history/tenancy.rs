@@ -396,7 +396,7 @@ impl crate::head::HeadState {
         let incarnation = self.meta.fence_incarnation();
         SeatPredecessor { namespace, incarnation, fences: self.meta.fence_floors() }
             .authorize(principal, expected, issued_under)?;
-        let place = self.snapshot().lineage_keys().slice_place(class.group(), &family);
+        let place = self.snapshot().lineage_keys().slice_place(class.group(), &namespace.0, &family);
         let vacant = Tenancy::default();
         let held = self.meta.tenancy_at(place, before.version()).unwrap_or(&vacant);
         held.replace(&edit, version, incarnation, self.meta.limits().tenancy_spans_per_place)?;
@@ -541,7 +541,7 @@ mod tests {
             Err(TenancyRefusal::LineageSuperseded));
         let edits = judge(namespace, Some(incarnation), change.clone()).unwrap();
         let after = head.meta.advance(cut(2))?.with_tenancy_edits(&edits)?;
-        let prefix = head.snapshot().lineage_keys().slice_place("", &change.family);
+        let prefix = head.snapshot().lineage_keys().slice_place("", &namespace.0, &change.family);
         assert_eq!(after.tenancy_at(prefix, Version(2)).unwrap().covering(10).unwrap().tenure.get(), 2);
         assert_eq!(head.with_meta(Arc::new(after)).judge_set_tenancy(namespace, Some(incarnation), tenure(3)?, change),
             Err(TenancyRefusal::ExpectMismatch));

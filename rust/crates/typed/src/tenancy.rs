@@ -10,6 +10,8 @@ use sha2::{Digest as _, Sha256};
 
 use crate::fence::{FenceIncarnation, FenceIssuer, FenceNamespace, FenceRegister};
 
+pub use rtdb_value::place::{FamilyId, FamilyKey};
+
 pub const DEFAULT_MAX_TENANCY_SPANS_PER_PLACE: usize = 1024;
 
 /// What clients and writers use to identify a participant or decision without retaining its bytes.
@@ -262,6 +264,19 @@ mod tests {
 
     fn expect(seat: TenancySeat, tenure: u64) -> TenancyMatch {
         TenancyMatch { range: seat.range, participant: seat.participant, tenure: version(tenure) }
+    }
+
+    #[test]
+    fn tenancy_family_identity_binds_group_namespace_and_name() {
+        let namespace = [0x42; 32];
+        let id = FamilyId::derive("g", &namespace, b"custody");
+        assert_eq!(id.0, [
+            0x31, 0x6d, 0xbe, 0x43, 0x34, 0xda, 0xb0, 0xa5, 0xb7, 0xec, 0xde, 0xf1, 0x2b, 0x1f, 0x99, 0x52,
+            0x6f, 0x9f, 0x7e, 0x73, 0x26, 0x22, 0xbe, 0x03, 0x4b, 0xb2, 0xfb, 0xfe, 0x72, 0x6b, 0x9d, 0xc8,
+        ]);
+        assert_ne!(id, FamilyId::derive("g", &[0x43; 32], b"custody"));
+        assert_ne!(id, FamilyId::derive("other", &namespace, b"custody"));
+        assert_ne!(id, FamilyId::derive("g", &namespace, b"other"));
     }
 
     #[test]

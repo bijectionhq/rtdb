@@ -515,6 +515,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_tenancy_family_scope_mutants(self):
+        for law, original in (
+            ('R5.2 SL2′ binds family identity to group, namespace and family', 'digest.update(namespace);'),
+            ('R5.2 SL2′ binds the v2 prefix to the namespace', 'context.update(namespace);'),
+        ):
+            self.check_rejected_replacements('tenancy-family-scope', law, original, ('',))
+
     def test_r106_bulk_closure_mutants(self):
         for shell, law, original, mutant in (
             ('bulk-mask-before-unfence', 'BK1 publish every digest page before the mark that admits it',

@@ -865,7 +865,7 @@ mod tests {
         let head = empty.state().clone().with_meta(std::sync::Arc::new(meta))
             .with_declared_placements(&[(table.clone(), PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() })].into())?;
         let captured = CapturedHead::from(head.clone());
-        let prefix = head.snapshot().lineage_keys().slice_place("", b"queue");
+        let prefix = head.snapshot().lineage_keys().slice_place("", &[5; 32], b"queue");
         let expected = Cell::in_place(Place::At(prefix), 42);
         for id in [b"first".as_slice(), b"second".as_slice()] {
             let row = RowAddress { table: table.clone(), row_key: row_key(b"queue\x000000002a", id) };

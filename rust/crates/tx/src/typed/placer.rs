@@ -18,6 +18,7 @@
 //! text statistics epochs and the ranked reads. A name is located by its table, never by its bytes alone.
 
 use rtdb_keys::lineage::LineageKeys;
+use rtdb_typed::fence::FenceNamespace;
 use rtdb_fold_persisted::live::sql_place;
 use rtdb_value::{
     cell::Cell,
@@ -100,19 +101,19 @@ pub fn place_row(head: &HeadState, table: &rtdb_typed::model::TableName, key: &[
 
 /// A sliced row's cell at the captured head, or `None` for a table with ordinary placement.
 pub fn sliced_cell(head: &HeadState, table: &TableRef, key: &[u8]) -> Result<Option<Cell>> {
-    if head.meta.index().tenancy_namespace(table, head.meta.head().basis).is_none() {
+    let Some(namespace) = head.meta.index().tenancy_namespace(table, head.meta.head().basis) else {
         return Ok(None);
-    }
+    };
     let snapshot = head.snapshot();
-    let (iid, _) = sliced_address(snapshot.lineage_keys(), snapshot.placement(table), table, key)?;
+    let (iid, _) = sliced_address(snapshot.lineage_keys(), snapshot.placement(table), namespace, table, key)?;
     Ok(Some(Cell::At(iid.cell())))
 }
 
 /// The checked physical address of a sliced typed row. The placement declaration remains separate from the TxBatch class.
 pub(crate) fn sliced_address(
-    keys: &LineageKeys, class: &PlacementClass, table: &TableRef, key: &[u8],
+    keys: &LineageKeys, class: &PlacementClass, namespace: FenceNamespace, table: &TableRef, key: &[u8],
 ) -> Result<(Iid, [u8; rtdb_format::event::KEY_CHECK_WIDTH])> {
-    keys.sliced_row_address(class.group(), table, key).ok_or_else(malformed_member)
+    keys.sliced_row_address(class.group(), &namespace.0, table, key).ok_or_else(malformed_member)
 }
 
 /// The iid of the typed row stored at `key` of `table`, whose placement class is `class`: its 16-byte iid at `Home`, and
@@ -308,7 +309,7 @@ mod tests {
             PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)), rtdb_format::trie::TrieConfig::default(), keys.clone())
             .with_declared_placements(&[(table_ref, PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() })].into())?;
         let key = rtdb_value::place::row_key(b"custody\0deadbeef~member", b"unwritten");
-        let expected = Cell::in_place(Place::At(keys.slice_place("", b"custody")), 0xdead_beef);
+        let expected = Cell::in_place(Place::At(keys.slice_place("", &[5; 32], b"custody")), 0xdead_beef);
         let Cell::At(cell) = expected else { unreachable!() };
         assert_eq!(place_row(&head, &table, &key)?, (expected, ShardId::HOME));
         let moved = head.meta.fold_shard_record(&ShardRecord::Place {
