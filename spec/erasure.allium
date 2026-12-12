@@ -299,6 +299,7 @@ entity EraseStatusAnswer {
     deadline_from_ledger: Boolean
 
     invariant PurgedOnlyOnceEveryRegionCovered {
+        -- Hosted receipts include the Replica surface, which counts copies retired or blinded in recovery history.
         -- Purged once the database's erase job covered the erase's position and the recovery region holds every puncture; pending, with its target and legal deadline, before.
         purged == (covered and recovery_copies_punctured)
     }

@@ -101,7 +101,9 @@ The tombstone holds the name for good, so an in-flight create cannot reintroduce
 A seated writer ships the ciphertext of fenced predecessor segments through its authenticated keeper port.
 It checks the complete ciphertext chain against the installed successor’s quorum fence, copies the chunks under their original keys and publishes the manifest after the last chunk settles.
 The admitted drop journal settles the replica manifest and chunks before recording a completed drop.
-Register checkpoint shipping remains required to recover a prefix after the retained segments have been retired.
+Collection copies the catalog and its reachable immutable objects before it ships the registered checkpoint.
+Units retain their original sealed bytes. A deletion retires each copied object before it finishes.
+Hosted purge receipts include a Replica line once the regional key and deletion evidence settles.
 
 ### Erasure across regions
 

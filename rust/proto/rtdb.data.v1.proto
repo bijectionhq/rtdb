@@ -3716,6 +3716,8 @@ enum PurgeSurface {
   // Retired vector router generations trained on an erased unit. No line is
   // issued while no index routes vectors.
   PURGE_SURFACE_INDEX_ROUTERS = 14;
+  // Sealed history and checkpoint copies in the designated recovery region.
+  PURGE_SURFACE_REPLICA = 15;
 }
 
 // One surface's line of a purge receipt.

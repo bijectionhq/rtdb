@@ -318,7 +318,8 @@ impl DatabaseHandle {
             durable: Some(rtdb_typed::purge::DurablePurge {
                 logged, log_databases: purge.logs.len() as u64,
                 punctured: evidence.punctured, landed: &evidence.landed, judged: &evidence.judged,
-                keyrings: evidence.keyrings_digest(), landings_judged: purge.landings_judged, settlement,
+                keyrings: evidence.keyrings_digest(), landings_judged: purge.landings_judged,
+                recovery_history: site.store.has_recovery_history(), settlement,
             }),
         }.evidence();
         if let Some(archive) = site.purge_archive() {

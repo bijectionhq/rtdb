@@ -76,6 +76,10 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- Recovery checkpoint copies and receipt surface: `cargo test --locked -p rtdb-unit-store checkpoint_dependencies_ship` and
+  `cargo test --locked -p rtdb-adapter-api a_purge_receipt_carries_every_surface`. Recovery of a regional checkpoint is owed.
+
+
 - Fenced predecessor shipping: `cargo test --locked -p rtdb-log segment_shipping` and the existing restorable-floor and
   shard-disposal shell mutations. Paired keeper coverage is owed for hot rolls, drop races, and regional transport failures.
 

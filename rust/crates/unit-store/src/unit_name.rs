@@ -33,6 +33,10 @@ pub enum KeyFamily {
 }
 
 impl KeyFamily {
+    pub(crate) fn ships_to_recovery(self) -> bool {
+        matches!(self, Self::Object | Self::CatalogPage | Self::EraseLedger | Self::ErasurePatch | Self::RootOfPositions)
+    }
+
     pub fn of(key: &ObjectKey) -> Result<Self> {
         let path = key.as_str();
         let (head, rest) = path.split_once('/').unwrap_or((path, ""));

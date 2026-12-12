@@ -41,6 +41,8 @@ pub enum StoreSurface {
     IndexHead,
     /// Learned router generations whose training units the erase closed.
     IndexRouters,
+    /// Sealed history and checkpoint copies in the recovery region.
+    Replica,
 }
 
 /// What became of one surface's copies.
@@ -142,6 +144,7 @@ pub struct DurablePurge<'a> {
     pub judged: &'a BTreeSet<String>,
     pub keyrings: [u8; 32],
     pub landings_judged: bool,
+    pub recovery_history: bool,
     pub settlement: DurableSettlement,
 }
 
@@ -216,6 +219,18 @@ impl PurgeFacts<'_> {
             line(StoreSurface::IndexSections, SurfaceState::Deleted, self.sections, 0, self.settled),
             line(StoreSurface::IndexHead, SurfaceState::Deleted, 0, 0, Some(self.observed)),
         ];
+        if let Some(durable) = self.durable.as_ref().filter(|durable| durable.recovery_history) {
+            let state = if durable.logged == durable.log_databases && durable.landings_judged {
+                SurfaceState::Punctured
+            } else {
+                SurfaceState::Pending
+            };
+            let mut replica = line(StoreSurface::Replica, state, 0, durable.punctured, self.settled);
+            replica.digest = digest("replica", &mut [
+                replica.digest.to_vec(), key_posture.to_vec(), durable.logged.to_be_bytes().to_vec(),
+            ].into_iter());
+            surfaces.push(replica);
+        }
         if !self.routers.is_empty() {
             let mut routers = line(StoreSurface::IndexRouters, SurfaceState::Deleted, self.routers.len() as u64, 0, Some(self.observed));
             routers.digest = digest("index-routers", &mut std::iter::once(routers.digest.to_vec()).chain(self.routers.iter().map(|retirement| {

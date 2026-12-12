@@ -772,6 +772,9 @@ impl Reclamation<'_> {
                 Err(error) => Err(error.into_anomaly(log.database())),
             };
         }
+        if matches!(head.value, Head::Hot { .. } | Head::Cold(_)) {
+            self.ship_recovery_checkpoint(log).await?;
+        }
         let lost = rtdb_log::lost_end::LostEnd::is_lost(&head.value);
         let mut collected = self.collect_after_head(log.database(), lost, Some(head), Some(log)).await?;
         if !lost && self.certify_history_collection(log, head, collected.pending, evidence).await? {
@@ -783,6 +786,46 @@ impl Reclamation<'_> {
             collected.pending += retired.pending;
         }
         Ok(collected)
+    }
+
+    /// Publishes a checked registered checkpoint after all the pages and files its catalog reaches.
+    async fn ship_recovery_checkpoint(&self, log: &DatabaseLog) -> Result<()> {
+        use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
+
+        let store = self.storage.store();
+        if !store.has_recovery_history() { return Ok(()) }
+        let db = log.database();
+        let Some(registry) = CollectionRecords::new(store.as_ref()).read_root_register(db).await? else { return Ok(()) };
+        let published: BTreeSet<_> = registry.root_published().collect();
+        let mut candidate = None;
+        for (key, image) in durable_roots::root_images(store, db).await?.into_iter().rev() {
+            if let ColdRoot::Root(root) = image.decode()?
+                && published.contains(&(root.root_publish.through.0, root.root_publish.root))
+            {
+                candidate = Some((key, image, root.root_publish.through.0, root.root_publish.root));
+                break;
+            }
+        }
+        let Some((key, image, through, digest)) = candidate else { return Ok(()) };
+        let invalid = || rtdb_log::log_error(logkeeper_contract::Refusal::InvalidBasis);
+        let checkpoint = image.basis.checkpoint().ok_or_else(invalid)?;
+        if !checkpoint.db.same_database(&log.db) || !checkpoint.names(&image.root)
+            || durable_roots::root_key(db, checkpoint.through)? != key
+        {
+            return Err(invalid());
+        }
+        checkpoint.verify_evidence(log.verifier.as_ref()).map_err(|_| invalid())?;
+        let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+        let mut copied = BTreeSet::new();
+        visit_catalog_objects(self.storage, &[db_root(db, through, digest)], false, &cache, |key| {
+            let first = copied.insert(key.clone());
+            async move {
+                if first { store.ship_recovery_object(&key).await?; }
+                Ok(true)
+            }
+        }).await?;
+        store.ship_recovery_object(&key).await?;
+        Ok(())
     }
 
     pub(crate) async fn collect_after_head(

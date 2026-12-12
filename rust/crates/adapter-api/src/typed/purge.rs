@@ -25,6 +25,7 @@ pub fn to_wire(outcome: &PurgeOutcome) -> proto::PurgeReceipt {
             StoreSurface::IndexSections => proto::PurgeSurface::IndexSections,
             StoreSurface::IndexHead => proto::PurgeSurface::IndexHead,
             StoreSurface::IndexRouters => proto::PurgeSurface::IndexRouters,
+            StoreSurface::Replica => proto::PurgeSurface::Replica,
         } as i32,
         status: Some(match line.state {
             SurfaceState::Pending => Status::Pending(proto::Empty {}),
@@ -185,6 +186,7 @@ fn surface_from_wire(line: &proto::SurfacePurge) -> Result<SurfaceLine, Status> 
         PurgeSurface::IndexSections => StoreSurface::IndexSections,
         PurgeSurface::IndexHead => StoreSurface::IndexHead,
         PurgeSurface::IndexRouters => StoreSurface::IndexRouters,
+        PurgeSurface::Replica => StoreSurface::Replica,
         PurgeSurface::Unspecified => return Err(invalid()),
     };
     let state = match line.status.as_ref().ok_or_else(invalid)? {
@@ -301,6 +303,7 @@ mod tests {
                 line(StoreSurface::Log, SurfaceState::Punctured, 0, 2),
                 line(StoreSurface::Objects, SurfaceState::Pending, 0, 4),
                 line(StoreSurface::Backups, SurfaceState::Pending, 2, 0),
+                line(StoreSurface::Replica, SurfaceState::Punctured, 0, 7),
                 line(StoreSurface::Derived, SurfaceState::Deleted, 1, 0),
                 line(StoreSurface::IndexSections, SurfaceState::Deleted, 2, 0),
                 line(StoreSurface::IndexHead, SurfaceState::Deleted, 0, 0),
@@ -349,7 +352,7 @@ mod tests {
         assert_eq!((receipt.erased, receipt.purged_micros, receipt.target_micros, receipt.deadline_micros), (Some(erased), 900, 700, 800));
         let surfaces: Vec<_> = receipt.surfaces.iter().map(|line| line.surface).collect();
         assert_eq!(surfaces, [proto::PurgeSurface::Pages, proto::PurgeSurface::Log, proto::PurgeSurface::Objects,
-            proto::PurgeSurface::Backups, proto::PurgeSurface::Derived, proto::PurgeSurface::IndexSections,
+            proto::PurgeSurface::Backups, proto::PurgeSurface::Replica, proto::PurgeSurface::Derived, proto::PurgeSurface::IndexSections,
             proto::PurgeSurface::IndexHead, proto::PurgeSurface::IndexRouters].map(|surface| surface as i32));
         assert!(receipt.surfaces.iter().all(|line| line.digest.len() == 32));
         let settled: Vec<_> = receipt.surfaces.iter().map(|line| line.settled_micros).collect();

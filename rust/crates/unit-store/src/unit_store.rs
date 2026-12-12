@@ -239,8 +239,29 @@ impl UnitStore {
         Self { recovery_history: Some(recovery_history), ..self }
     }
 
+    pub fn has_recovery_history(&self) -> bool {
+        self.recovery_history.is_some()
+    }
+
+    /// Sends the original stored bytes of an immutable object in a checked recovery image.
+    /// A sealed family retains its existing unit header and ciphertext.
+    pub async fn ship_recovery_object(&self, key: &ObjectKey) -> Result<()> {
+        let Some(history) = &self.recovery_history else { return Ok(()) };
+        let family = KeyFamily::of(key)?;
+        if !family.ships_to_recovery() {
+            return Err(Error::InvalidKey(key.to_string()));
+        }
+        let stored = self.inner.read_object(key, ObjectRead::Fresh, &self.read_ctx.current()).await?;
+        if family.space() == FamilySpace::Unit {
+            UnitHeader::parse(key, &stored)?;
+        }
+        history.ship(key, stored).await
+    }
+
     pub(crate) async fn retire_recovery_copy(&self, key: &ObjectKey, family: KeyFamily) -> Result<()> {
-        if let (KeyFamily::EraseLedger, Some(history)) = (family, &self.recovery_history) {
+        if let Some(history) = &self.recovery_history
+            && family.ships_to_recovery()
+        {
             history.retire(key).await?;
         }
         Ok(())
@@ -1611,6 +1632,23 @@ mod tests {
         assert!(matches!(store.read_object(&key, ObjectRead::Whole).await, Err(Error::MissingObject(_))));
         let replica = RecoveryHistory::new(replica);
         assert!(matches!(replica.ship(&key, sealed).await, Err(Error::ErasedUnderView)));
+    }
+
+    #[tokio::test]
+    async fn checkpoint_dependencies_ship_with_their_original_seal() {
+        use logkeeper_proto::Objects;
+
+        let (raw, store, _) = store().await;
+        let replica = Arc::new(keyhome::MemoryKeyBucket::new("recovery-history"));
+        let store = store.with_recovery_history(RecoveryHistory::new(replica.clone()));
+        let key = ObjectKey::new("catalog/a").unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_seal::layout::FIXED, Bytes::from_static(b"page")).await.unwrap();
+
+        store.ship_recovery_object(&key).await.unwrap();
+        let recovered = replica.get(key.as_str()).await.unwrap().unwrap().0;
+        assert_eq!(recovered, raw.read_object(&key, ObjectRead::Whole).await.unwrap());
+        assert_ne!(recovered, Bytes::from_static(b"page"));
+        assert!(matches!(store.ship_recovery_object(&ObjectKey::new("collection/roots/a").unwrap()).await, Err(Error::InvalidKey(_))));
     }
 
     #[tokio::test]
