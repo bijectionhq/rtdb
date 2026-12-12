@@ -11,7 +11,7 @@ use std::{
 
 use rtdb_adapter_api::{cell::v1 as proto, cell_paths, data::v1 as data, status::invalid_request_status};
 use rtdb_cell::{control::ControlPlane, records::{Db, ReservationLimitEdit, ReservationLimitRecord}};
-use rtdb_identity::accounts::{AccountEdit, AccountId, CellAccount, CellAccountState};
+use rtdb_value::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountState};
 use rtdb_typed::reservation::{ChargingLimits, StockLimit};
 use rtdb_value::error::{Anomaly, OutcomeEffect};
 use tonic::{

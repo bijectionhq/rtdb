@@ -3,6 +3,7 @@
 pub mod rendezvous;
 pub mod calendar;
 pub mod cell;
+pub mod cell_account;
 pub mod claim;
 #[cfg(feature = "arrow")]
 pub mod calendar_value;

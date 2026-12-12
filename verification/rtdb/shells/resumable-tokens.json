@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": [
+        "rust/crates/cell/src/records.rs"
+      ],
+      "require": {
+        "cell continuations admit the maximum register key width (R83)": "pub const MAX_CURSOR_FIELD_BYTES: usize = rtdb_store::register::MAX_REGISTER_KEY_BYTES;"
+      }
+    },
+    {
       "paths": ["rust/crates/adapter-server/src/data/decode.rs"],
       "require": {
         "pending dues size both envelopes with the maximum escaped fired key (R83)": "(?s)static PENDING_DUE_RESUME_BYTES: LazyLock<\\(usize, usize\\)> = LazyLock::new\\(\\|\\| \\{.*?row_key: vec!\\[0; MAX_ROW_DEADLINE_KEY_BYTES\\],.*?FiredKey::new\\(&row, 0, uuid::Uuid::nil\\(\\)\\).*?\\(cursor\\.encoded_len\\(\\), watermark\\.encoded_len\\(\\)\\)",
@@ -10,7 +18,7 @@
     {
       "paths": ["rust/crates/adapter-server/src/cell/decode.rs"],
       "require": {
-        "route and deadline continuations include register key bytes and protobuf framing (R83)": "(?s)static ROUTE_SNAPSHOT_CURSOR_BYTES: LazyLock<usize> = LazyLock::new\\(\\|\\| \\{\\s*let name = \"x\"\\.repeat\\(MAX_REGISTER_KEY_BYTES\\);\\s*proto::RouteSnapshotCursor.*?\\.encoded_len\\(\\).*?bytes\\.len\\(\\) <= \\*ROUTE_SNAPSHOT_CURSOR_BYTES.*?static ARMED_DEADLINES_CURSOR_BYTES: LazyLock<usize> = LazyLock::new\\(\\|\\| \\{\\s*let name = \"1\"\\.repeat\\(MAX_REGISTER_KEY_BYTES\\);\\s*proto::ArmedDeadlinesCursor.*?\\.encoded_len\\(\\).*?static FIRED_DEADLINES_CURSOR_BYTES: LazyLock<usize>.*?after: \"x\"\\.repeat\\(MAX_REGISTER_KEY_BYTES\\),.*?\\.encoded_len\\(\\).*?bytes\\.len\\(\\) <= \\*ARMED_DEADLINES_CURSOR_BYTES.*?bytes\\.len\\(\\) <= \\*FIRED_DEADLINES_CURSOR_BYTES"
+        "route and deadline continuations include register key bytes and protobuf framing (R83)": "(?s)static ROUTE_SNAPSHOT_CURSOR_BYTES: LazyLock<usize> = LazyLock::new\\(\\|\\| \\{\\s*let name = \"x\"\\.repeat\\(MAX_CURSOR_FIELD_BYTES\\);\\s*proto::RouteSnapshotCursor.*?\\.encoded_len\\(\\).*?bytes\\.len\\(\\) <= \\*ROUTE_SNAPSHOT_CURSOR_BYTES.*?static ARMED_DEADLINES_CURSOR_BYTES: LazyLock<usize> = LazyLock::new\\(\\|\\| \\{\\s*let name = \"1\"\\.repeat\\(MAX_CURSOR_FIELD_BYTES\\);\\s*proto::ArmedDeadlinesCursor.*?\\.encoded_len\\(\\).*?static FIRED_DEADLINES_CURSOR_BYTES: LazyLock<usize>.*?after: \"x\"\\.repeat\\(MAX_CURSOR_FIELD_BYTES\\),.*?\\.encoded_len\\(\\).*?bytes\\.len\\(\\) <= \\*ARMED_DEADLINES_CURSOR_BYTES.*?bytes\\.len\\(\\) <= \\*FIRED_DEADLINES_CURSOR_BYTES"
       }
     },
     {

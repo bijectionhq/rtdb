@@ -59,6 +59,9 @@ pub use suspension::{
 
 const OWNER: Owner = rtdb_store::register_owner!();
 
+/// Byte limit for one register-derived field in a cell directory continuation.
+pub const MAX_CURSOR_FIELD_BYTES: usize = rtdb_store::register::MAX_REGISTER_KEY_BYTES;
+
 /// Most member-record reads in flight at once while listing a pool's members.
 pub const MEMBER_READS: usize = 32;
 

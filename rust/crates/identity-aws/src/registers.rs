@@ -1,7 +1,7 @@
 //! Bounded point reads of the home cell's admission records.
 
 use aws_sdk_s3::operation::get_object::GetObjectError;
-use rtdb_identity::accounts::AccountId;
+use rtdb_value::cell_account::AccountId;
 use rtdb_value::error::{Anomaly, Result};
 
 const MAX_RECORD_BYTES: i64 = 4096;

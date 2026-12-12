@@ -8,7 +8,7 @@ use rtdb_store::register::{
     ScopeKind, UpdateOutcome, WriteDiscipline, decode_envelope,
 };
 use rtdb_value::error::{Anomaly, Result};
-use serde::{Deserialize, Serialize};
+use rtdb_value::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountPage, CellAccountState};
 
 pub const CELL_ACCOUNTS: RegisterFamily = RegisterFamily::new(
     ScopeKind::Cell,
@@ -23,61 +23,12 @@ pub const CELL_ACCOUNTS: RegisterFamily = RegisterFamily::new(
 const DEFAULT_PAGE_SIZE: u32 = 100;
 const MAX_PAGE_SIZE: u32 = 256;
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "String")]
-pub struct AccountId(String);
-
-impl AccountId {
-    pub fn parse(account: &str) -> Result<Self> {
-        if account.len() != 12 || !account.bytes().all(|byte| byte.is_ascii_digit()) {
-            return Err(Anomaly::from_code(crate::errors::ACCOUNT_ID, "Expected a twelve-digit AWS account id"));
-        }
-        Ok(Self(account.to_owned()))
-    }
-
-    pub fn as_str(&self) -> &str { &self.0 }
+pub fn account_key(cell: &str, account: &AccountId) -> Result<RegisterKey> {
+    CELL_ACCOUNTS.key(cell, &[account.as_str()])
 }
 
-impl TryFrom<String> for AccountId {
-    type Error = Anomaly;
-
-    fn try_from(account: String) -> Result<Self> { Self::parse(&account) }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
-pub enum CellAccountState {
-    Open,
-    Closed,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct CellAccount {
-    pub revision: NonZeroU64,
-    pub state: CellAccountState,
-}
-
-/// A live page of the cell's account registers in ascending account-id order.
-#[derive(Debug)]
-pub struct CellAccountPage {
-    pub accounts: Vec<(AccountId, CellAccount)>,
-    pub next_after: Option<AccountId>,
-}
-
-impl CellAccount {
-    pub fn key(cell: &str, account: &AccountId) -> Result<RegisterKey> {
-        CELL_ACCOUNTS.key(cell, &[account.as_str()])
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        decode_envelope(CELL_ACCOUNTS.format(), bytes)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AccountEdit {
-    Recorded(CellAccount),
-    Conflict(Option<CellAccount>),
+pub fn decode_account(bytes: &[u8]) -> Result<CellAccount> {
+    decode_envelope(CELL_ACCOUNTS.format(), bytes)
 }
 
 /// The current view of one cell account, read at admission time.
@@ -98,7 +49,7 @@ impl AccountRecords {
     }
 
     pub async fn set(&self, account: &AccountId, expected: u64, state: CellAccountState) -> Result<AccountEdit> {
-        let key = CellAccount::key(self.cell.as_str(), account)?;
+        let key = account_key(self.cell.as_str(), account)?;
         let successor = expected.checked_add(1).and_then(NonZeroU64::new);
         let is_repeat = |record: CellAccount| {
             record.state == state && (record.revision.get() == expected || Some(record.revision) == successor)
@@ -128,7 +79,7 @@ impl AccountRecords {
         }
         let limit = (if limit == 0 { DEFAULT_PAGE_SIZE } else { limit }) as usize;
         let prefix = self.register.prefix(self.cell.as_str(), &[])?;
-        let after = after.map(|account| CellAccount::key(self.cell.as_str(), account)).transpose()?;
+        let after = after.map(|account| account_key(self.cell.as_str(), account)).transpose()?;
         let keys = self.register.list_page(&prefix, after.as_ref().map(RegisterKey::as_str), limit + 1).await?;
         let has_more = keys.len() > limit;
         let mut accounts = Vec::with_capacity(keys.len().min(limit));
@@ -150,7 +101,7 @@ impl AccountRecords {
 #[async_trait]
 impl CellAccountSource for AccountRecords {
     async fn current(&self, account: &AccountId) -> Result<Option<CellAccount>> {
-        let key = CellAccount::key(self.cell.as_str(), account)?;
+        let key = account_key(self.cell.as_str(), account)?;
         Ok(self.register.read(&key).await?.map(|tagged| tagged.value))
     }
 }
@@ -223,7 +174,7 @@ mod tests {
         let cell = Cell::new("cell-a");
         let home = AccountId::parse("111111111111").unwrap();
         let account = AccountId::parse("012345678901").unwrap();
-        let key = CellAccount::key(cell.as_str(), &account).unwrap();
+        let key = account_key(cell.as_str(), &account).unwrap();
         store.create(key.as_str(), "invalid register bytes").await.unwrap();
         let records = AccountRecords::new(cell, store);
 

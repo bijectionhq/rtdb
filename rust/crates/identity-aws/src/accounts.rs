@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_identity::accounts::{AccountId, CellAccount, CellAccountSource};
+use rtdb_identity::accounts::{CellAccountSource, account_key, decode_account};
+use rtdb_value::cell_account::{AccountId, CellAccount};
 use rtdb_value::error::Result;
 
 pub struct S3CellAccounts {
@@ -20,7 +21,7 @@ impl S3CellAccounts {
 #[async_trait]
 impl CellAccountSource for S3CellAccounts {
     async fn current(&self, account: &AccountId) -> Result<Option<CellAccount>> {
-        let key = CellAccount::key(&self.cell, account)?;
-        self.registers.read(key.as_str()).await?.map(|bytes| CellAccount::decode(&bytes)).transpose()
+        let key = account_key(&self.cell, account)?;
+        self.registers.read(key.as_str()).await?.map(|bytes| decode_account(&bytes)).transpose()
     }
 }

@@ -21,7 +21,7 @@
         "rust/crates/identity-aws/src/accounts.rs"
       ],
       "require": {
-        "the account source passes the requested account key to the point reader": "let key = CellAccount::key\\(&self\\.cell, account\\)\\?;\\s*self\\.registers\\.read\\(key\\.as_str\\(\\)\\)"
+        "the account source passes the requested account key to the point reader": "let key = account_key\\(&self\\.cell, account\\)\\?;\\s*self\\.registers\\.read\\(key\\.as_str\\(\\)\\)"
       }
     },
     {

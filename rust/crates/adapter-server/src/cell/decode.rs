@@ -8,11 +8,10 @@ use rtdb_cell::{control::PlacedCreate, name::DatabaseName, pool_envelope::PoolCl
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_cell::{
     pool_feed::FeedPosition,
-    records::{Cell, Db, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord},
+    records::{Cell, Db, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord},
     seal_history::HistoryStart,
 };
 use rtdb_log::{feed_key::FeedInterval, terminal_register::TerminalSource, writer_seal::WriterSeal};
-use rtdb_store::register::MAX_REGISTER_KEY_BYTES;
 use rtdb_value::{coord::{DatabaseId, TerminalCut}, error::Anomaly, id::TableRef};
 use tonic::Status;
 
@@ -158,7 +157,7 @@ pub(crate) struct DecodedRouteSnapshot {
 
 // Route snapshots carry a full register key, including the cell and pool, and encode that selection again.
 static ROUTE_SNAPSHOT_CURSOR_BYTES: LazyLock<usize> = LazyLock::new(|| {
-    let name = "x".repeat(MAX_REGISTER_KEY_BYTES);
+    let name = "x".repeat(MAX_CURSOR_FIELD_BYTES);
     proto::RouteSnapshotCursor { cell: name.clone(), pool: name.clone(), after: name, position: u64::MAX }.encoded_len()
 });
 
@@ -383,7 +382,7 @@ pub(crate) struct DecodedArmedDeadlines {
 
 // The armed cursor carries the shard component and suffix of a register key. The fired cursor carries its last component.
 static ARMED_DEADLINES_CURSOR_BYTES: LazyLock<usize> = LazyLock::new(|| {
-    let name = "1".repeat(MAX_REGISTER_KEY_BYTES);
+    let name = "1".repeat(MAX_CURSOR_FIELD_BYTES);
     proto::ArmedDeadlinesCursor {
         selection_digest: Bytes::from_static(&[0; 32]), shard: name.clone(), after: name,
     }.encoded_len()
@@ -391,7 +390,7 @@ static ARMED_DEADLINES_CURSOR_BYTES: LazyLock<usize> = LazyLock::new(|| {
 
 static FIRED_DEADLINES_CURSOR_BYTES: LazyLock<usize> = LazyLock::new(|| {
     proto::FiredDeadlinesCursor {
-        selection_digest: Bytes::from_static(&[0; 32]), after: "x".repeat(MAX_REGISTER_KEY_BYTES),
+        selection_digest: Bytes::from_static(&[0; 32]), after: "x".repeat(MAX_CURSOR_FIELD_BYTES),
     }.encoded_len()
 });
 

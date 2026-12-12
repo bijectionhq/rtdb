@@ -51,6 +51,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-value` owns passive values, time, identities, numeric text, error values, diagnostic JSON and generic schema framing.
+Its `cell_account` module owns the passive account identifiers, states and edit results used by cell administration and certificate admission.
 Its `claim` module owns the bounded claim footprint and the `ClaimReads` accumulator for one transaction's reads.
 Its `id` module owns `TableIids` and `RowIids`, and delegates keyed derivation to the lineage's keying implementation.
 It owns the one error vocabulary: the `Kind` tree, the `Code` an owner declares bound to one kind in its `errors.rs`, and `Anomaly`, whose `code` is that typed `Code`; `Kind::code` names each kind's own `rtdb.error/<family>-<leaf>` code, which is the only code any carriage writes or decodes.
@@ -259,6 +260,7 @@ Conformance drives `rtdb-embedded` through its typed entry points, and Adapter A
 
 **Owns.** The cell owns database lifecycle, names, routes, members, timers and writer residency.
 The cell owns the class-based register records (`RegisterFamily`) and the lifecycle retry records that arm due timers.
+Its directory continuations use the cell's bound on register-derived fields.
 The cell confirms database heads and owns the pool change feed's opaque positions, scheduling and continuity checks.
 `rtdb-cell::seat::Seat` owns the writer's job supervision, fencing, parking and administration.
 The cell hands serving consumers a placed database through the `rtdb-database` attachment port.

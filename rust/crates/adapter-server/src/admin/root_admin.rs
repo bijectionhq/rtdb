@@ -245,7 +245,7 @@ fn refusal(status: Status) -> rtdb_value::error::Anomaly {
 /// Serves operator RPCs on the connections admitted by the control listener's mTLS boundary.
 pub async fn serve_operator(
     backend: Arc<dyn GrantRootAdmin>,
-    cell: Option<(Arc<rtdb_cell::control::ControlPlane>, Option<rtdb_identity::accounts::AccountId>)>,
+    cell: Option<(Arc<rtdb_cell::control::ControlPlane>, Option<rtdb_value::cell_account::AccountId>)>,
     incoming: mpsc::Receiver<NetStream>,
     cancellation: CancellationToken,
 ) -> rtdb_value::error::Result<()> {

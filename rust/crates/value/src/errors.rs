@@ -2,6 +2,10 @@
 
 use crate::error::{Code, FaultKind, IncorrectKind, Kind, LimitKind, UnsupportedKind};
 
+pub const ACCOUNT_ID: Code = Code::new(
+    "rtdb.identity/account-id",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
 pub const BASIS_ENCODING: Code = Code::new("rtdb/invalid-basis", Kind::Incorrect(IncorrectKind::Invalid));
 pub const CANONICAL_SIZE_OVERFLOW: Code = Code::new("rtdb.value/canonical-size-overflow", Kind::Fault(FaultKind::Internal));
 pub const DATE_OUT_OF_RANGE: Code = Code::new("rtdb.value/date-out-of-range", Kind::Incorrect(IncorrectKind::Invalid));

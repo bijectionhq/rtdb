@@ -19,9 +19,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use rtdb_identity::accounts::{
-    AccountEdit, AccountId, AccountRecords, CellAccount, CellAccountPage, CellAccountSource, CellAccountState,
-};
+use rtdb_identity::accounts::{AccountRecords, CellAccountSource};
+use rtdb_value::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountPage, CellAccountState};
 use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::register::{Cell, Db, Millis, Pool, UpdateOutcome};
@@ -874,7 +873,7 @@ impl LifecycleDesk {
 
     fn cell_account_records(&self, home: &AccountId, account: &AccountId) -> Result<AccountRecords> {
         if account == home {
-            return Err(Anomaly::from_code(rtdb_identity::errors::ACCOUNT_ID, "The cell's home account cannot be a member"));
+            return Err(Anomaly::from_code(rtdb_value::errors::ACCOUNT_ID, "The cell's home account cannot be a member"));
         }
         Ok(self.account_records())
     }

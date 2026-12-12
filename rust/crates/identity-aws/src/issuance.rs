@@ -1,9 +1,10 @@
 use std::{sync::Arc, time::SystemTime};
 
 use base64::Engine;
+use rtdb_value::cell_account::{AccountId, CellAccountState};
 use rtdb_identity::{
     CONTROL_POOL, INGRESS_POOL, Certificate, NodeSubject, PoolAddress, PoolRole,
-    accounts::{AccountId, CellAccountSource, CellAccountState},
+    accounts::CellAccountSource,
     issuance::{CertificateAuthority, Issuance, PlatformAttestation},
     subject::logkeeper::KEEPERS_POOL,
 };
@@ -340,7 +341,7 @@ mod tests {
 
         #[async_trait::async_trait]
         impl CellAccountSource for Unavailable {
-            async fn current(&self, _: &AccountId) -> Result<Option<rtdb_identity::accounts::CellAccount>> {
+            async fn current(&self, _: &AccountId) -> Result<Option<rtdb_value::cell_account::CellAccount>> {
                 Err(super::super::unavailable(crate::errors::ISSUANCE, "account view unavailable"))
             }
         }

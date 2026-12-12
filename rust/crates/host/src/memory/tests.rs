@@ -829,7 +829,7 @@ async fn control_operator_sets_absolute_database_reservation_limits_over_cell_v1
 #[tokio::test]
 async fn control_operator_records_cell_accounts_over_cell_v1() {
     use rtdb_adapter_api::{CellClient, cell::v1 as proto};
-    use rtdb_identity::accounts::AccountId;
+    use rtdb_value::cell_account::AccountId;
     use proto::CellAccountState::{Closed, Open};
 
     let media = media();
