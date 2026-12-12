@@ -49,7 +49,7 @@ impl PlacedDatabase {
                 return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable).code(),
                     "Reading tenancy on a protected table requires its full read scope"));
             }
-            let namespace = home.meta.tenancy_namespace(table, at).ok_or_else(unknown_table)?;
+            let namespace = home.meta.index().tenancy_namespace(table, at).ok_or_else(unknown_table)?;
             let oid = home.snapshot().table_entry(table).ok_or_else(unknown_table)?.oid;
             let key = home.tenancy_family(table, namespace, family);
             let planned = home.meta.tenancy_at(key, version).into_iter().flat_map(|edition| edition.spans())
