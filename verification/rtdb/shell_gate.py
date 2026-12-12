@@ -15032,6 +15032,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_refused_home_batches_settle_every_version_except_current_reserved_slots(self):
+        shell = "global-gate"
+        settlement = ("a refused Home batch settles every named version before replying except a current reserved holder slot "
+                      "(R87 §2.4-X X.19, SL′)")
+        exception = ("only a slot owed by Home and reslotted under its holder's current epoch stays outstanding after refusal "
+                     "(R87 §2.4-X X.19, SL′)")
+        remove = "for version in &refused {\n                            outstanding.remove(version);\n                        }"
+        settle = "if batch.shard == ShardId::HOME {\n                        state.settle_home(refused);"
+        keep = "self.outstanding.entry(batch.shard).or_default().insert(frame.version);"
+        for law, original, mutants in (
+            (settlement, "batch.frames.iter().map(|frame| frame.version).collect()\n", ("Vec::new()\n",)),
+            (settlement, "refused.extend(batch.released.iter().copied());", ("",)),
+            (settlement, "if on_behalf {\n                        let (released, again) = state.refuse_owed(&batch);",
+             ("if false {\n                        let (released, again) = state.refuse_owed(&batch);",)),
+            (settlement, remove, ("", remove.replace("&refused", "&batch.released"))),
+            (settlement, settle, (settle.replace("==", "!="), settle.replace("settle_home(refused)", "settle_home([])"))),
+            (settlement, "drop(reply.send(Err(error)));\n                    continue;", ("continue;",)),
+            (exception, "let current = Home::seat_epoch(self, batch.shard) == Some(batch.epoch);", ("let current = true;",)),
+            (exception, keep, ("", keep + " released.push(frame.version);")),
+            (exception, "None => released.push(frame.version),", ("None => {},",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_home_s_log_keeps_version_order_along_each_stream(self):
         shell = "stream-order"
         for law, original, replacement in (
