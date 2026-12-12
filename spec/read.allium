@@ -745,8 +745,10 @@ entity TypedChangeFeed {
     -- One live typed change feed: a persistent, server-side interest index per client stream and database, served
     -- where the database's writer applies. The client registers and unregisters one interest at a time and never
     -- resends the set; each registration is matched against every batch after the feed's position when it applies.
-    -- After a registration or an applied advance the feed reads one page after its position and pushes it when the
-    -- position moves, so no batch is read twice and none is skipped. A feed with no interest reads nothing.
+    -- A registration starts a page at the current cursor; a partial page drains from its public cursor.
+    -- An idle attached feed reads a page when applied writer receipts touch its tables and places.
+    -- Control boundaries, a bounded feed's terminal cut and incomplete address coverage also demand a read.
+    -- A feed with no interest reads nothing.
     -- Interests are charged to the feed's memory, CHANGE_FEED_BYTES (64 MiB) at most; a registration past it is
     -- refused Overloaded{CHANGE_FEED_BYTES} and the feed goes on. A refusal or a restore marker ends the feed.
     -- An encoded selection registration draws from the 4 MiB Read request envelope, irrespective of how many places or families it names.

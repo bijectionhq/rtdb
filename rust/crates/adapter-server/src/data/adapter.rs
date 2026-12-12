@@ -2658,6 +2658,63 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn an_applied_write_outside_the_watched_table_or_place_does_not_open_a_page() {
+            use crate::protocol::ChangeFeedPort;
+            use rtdb_typed::{model::{TableDef, TableName}, submit as typed};
+
+            let registers = Registers::in_memory();
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, epoch, _) = writer(&cell, &registers).await;
+            let watched = TableName::new("app", "rows").unwrap();
+            let other = TableName::new("app", "other").unwrap();
+            let order = |key, ops| {
+                let writer = Arc::clone(&writer);
+                async move {
+                    let change = typed::Submit {
+                        database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: vec![key; 16],
+                        ops, guards: vec![], alternative: None, within: None,
+                    };
+                    let (receipt, _) = writer.adapter_submit(
+                        epoch, [0; 32], change, typed::SubmitSeal::ReceiptOnly, None,
+                        rtdb_value::labels::DecisionVisibility::unrestricted(), &CancellationToken::new(),
+                    ).await.unwrap();
+                    assert!(matches!(receipt.adapter, Some(typed::Evidence::Applied { .. })));
+                    receipt.basis.position()
+                }
+            };
+            let define = |table| typed::Mutation::Define(TableDef {
+                table, columns: vec![], indexes: vec![], valid_time: false, expires: false, place_by: None,
+            });
+            let after = order(1, vec![define(watched.clone()), define(other.clone())]).await;
+            let port = feed(&writer).await;
+            let admission = port.admit_authority(&proto::InterestAuthority::default()).await.unwrap();
+            let mut interests = InterestIndex::default();
+            assert!(interests.register_authority(1, admission, None));
+            let selection = rtdb_typed::interest::Selection { places: [b"home".to_vec()].into(), ..every_row() };
+            interests.register(1, selection, 1, None).unwrap();
+            let open = typed_changes();
+            let read = FeedRead { interests: &interests, after, after_event: None, open: &open };
+            assert!(matches!(port.page(read).await.unwrap(), FeedPage::Read(RowChangeResponse::Page(_), _)));
+
+            let put = |table, place: &[u8]| typed::Mutation::Put {
+                table,
+                row: typed::PutRow {
+                    id: b"one".to_vec(), place: place.to_vec(), units: Default::default(),
+                    valid_from: None, valid_to: None, expires: None, columns: Default::default(),
+                },
+            };
+            order(2, vec![put(other, b"home")]).await;
+            assert!(tokio::time::timeout(Duration::from_millis(100), port.advanced(read, None)).await.is_err());
+            order(3, vec![put(watched.clone(), b"away")]).await;
+            assert!(tokio::time::timeout(Duration::from_millis(100), port.advanced(read, None)).await.is_err());
+            let through = order(4, vec![put(watched, b"home")]).await;
+            assert!(tokio::time::timeout(Duration::from_secs(5), port.advanced(read, None)).await.unwrap().is_ok());
+            let FeedPage::Read(RowChangeResponse::Page(page), _) = port.page(read).await.unwrap() else { panic!("a watched page") };
+            assert_eq!(page.through.unwrap().position, through);
+            assert_eq!(page.groups.iter().flat_map(|group| &group.events).count(), 1);
+        }
+
+        #[tokio::test]
         async fn an_every_place_interest_is_admitted_under_its_own_writer_epoch_on_a_feed_opened_without_one() {
             let registers = Registers::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));

@@ -32,7 +32,7 @@ use crate::{
     held_read::HeldRead,
     read_capture::CapturedHead,
     read_files::DatabaseFiles,
-    read_progress::{AppliedProgress, FeedAdvance, FeedFamilyBasis, InflightBasis},
+    read_progress::{AppliedProgress, FeedAdvance, FeedFamilyBasis, FeedWatch, InflightBasis},
     read_selector::{ReadPoint, ReadSelector},
     read_tokens::ReadTokens,
     sharded_read,
@@ -1248,12 +1248,15 @@ impl HostedDatabase {
         }).await
     }
 
-    /// Waits for either local apply or a new ancestor mask, including an advance before this call.
+    /// Waits for a watched applied touch, a progress boundary, or a new ancestor mask.
     pub async fn adapter_wait_applied(
-        &self, observed: u64, witnessed: Option<u64>, family: Option<&FeedFamilyBasis>, cancellation: &CancellationToken,
+        &self, observed: u64, witnessed: Option<u64>, through: Option<u64>, watch: &FeedWatch,
+        family: Option<&FeedFamilyBasis>, cancellation: &CancellationToken,
     ) -> Result<FeedAdvance> {
         cancellation.run_until_cancelled(async {
-            let shards = if witnessed.is_some() { self.handle.shard_reads().await? } else { None };
+            let opening = self.current_head().await?;
+            let placed = watch.has_placed_table(opening.state());
+            let shards = if placed || witnessed.is_some() { self.handle.shard_reads().await? } else { None };
             let _registered = match &shards {
                 Some(reads) => Some(reads.attach().await?),
                 None => None,
@@ -1262,16 +1265,46 @@ impl HostedDatabase {
             if let Some(reads) = &shards {
                 applied = applied.with_shards(reads.readers.values().cloned());
             }
+            let control_progress = watch.control_progress;
+            let watch = watch.applied(opening.state());
+            let mut scanned = observed;
+            let mut owners = std::collections::BTreeMap::new();
             loop {
                 applied.mark_seen();
                 if let Some(basis) = family && self.adapter_feed_family_advanced(basis).await? {
                     return Ok(FeedAdvance::FamilyMaskAdvanced);
                 }
-                let local = self.current_head().await?.cut().basis.position();
-                if local > observed || witnessed.is_some_and(|at| {
-                    local > at || shards.as_ref().is_some_and(|reads| reads.readers.values().any(|reader| reader.applied().0 > at))
-                }) {
+                let head = self.current_head().await?;
+                let local = head.cut().basis.position();
+                let fold = head.state();
+                if local > observed && (
+                    control_progress || witnessed.is_some() || through.is_some_and(|through| local >= through)
+                        || head.raised_floor().is_some_and(|floor| observed < floor.position)
+                        || fold.meta.restores().last().is_some_and(|restore| restore.at > observed)
+                        || fold.meta.shard_placement().version() > observed
+                        || (placed && shards.is_none())
+                ) {
                     return Ok(FeedAdvance::Applied);
+                }
+                if witnessed.is_some_and(|at| {
+                    local > at || shards.as_ref().is_some_and(|reads| reads.readers.values().any(|reader| reader.applied().0 > at))
+                }) || watch.touched(fold, scanned, local) {
+                    return Ok(FeedAdvance::Applied);
+                }
+                scanned = scanned.max(local);
+                if let Some(reads) = &shards {
+                    let mark = fold.meta.shard_placement().mark_w().unwrap_or(local);
+                    for (&shard, reader) in &reads.readers {
+                        if shard == ShardId::HOME { continue; }
+                        let seen = owners.entry(shard).or_insert(observed);
+                        if let Some(head) = reader.head() {
+                            let available = head.cut().basis.position().min(mark);
+                            if watch.touched(&head, *seen, available) {
+                                return Ok(FeedAdvance::Applied);
+                            }
+                            *seen = (*seen).max(available);
+                        }
+                    }
                 }
                 applied.changed(self.runtime_now() + Duration::from_secs(30)).await?;
             }

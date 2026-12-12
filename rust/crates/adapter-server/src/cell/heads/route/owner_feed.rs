@@ -406,7 +406,7 @@ impl ChangeFeedPort for OwnerFeedPort {
         page
     }
 
-    async fn advanced(&self, _: u64, _: Option<u64>) -> Reply<()> {
+    async fn advanced(&self, _: FeedRead<'_, Self::Authority>, _: Option<u64>) -> Reply<()> {
         rtdb_database::feeds::wait_for_certificate_retry(self.monotonic.as_ref()).await;
         Ok(())
     }

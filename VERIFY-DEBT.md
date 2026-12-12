@@ -64,6 +64,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- y2-rtdb scoped applied wake. Built: no. From the repository root, run `cargo test --locked -p rtdb-adapter-server --lib an_applied_write_outside_the_watched_table_or_place_does_not_open_a_page` and the change-feed shell mutation checks.
+
 - y2-rtdb authority handles. Built: no. From the repository root, run `cargo test --locked -p rtdb-adapter-server --lib`, `cargo test --locked -p rtdb-host --test flight adapter`, and the change-feed and suspension shell mutation checks. Regenerate the adapter protobuf descriptors and wire inventory, including the Bijection mirror.
 
 - fx-g18 cell register policy input (unrun from the RTDB root): `cargo test --locked -p rtdb-deploy --lib iam::tests` (checked-in template parity and exact fence-recovery grants), `terraform -chdir=aws/terraform/rtdb-cell init -backend=false` then `terraform -chdir=aws/terraform/rtdb-cell test` (mock providers), and `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh` (invokes Cargo).

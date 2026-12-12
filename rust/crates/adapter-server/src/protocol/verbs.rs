@@ -386,8 +386,8 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     /// answered [`FeedPage::AuthorityLapsed`] in place of the page.
     async fn page(&self, read: FeedRead<'_, Self::Authority>) -> Outcome<FeedPage>;
 
-    /// Observes progress beyond the row cursor or the last version judged by the witnessed interests.
-    async fn advanced(&self, observed: u64, witnessed: Option<u64>) -> Outcome<()>;
+    /// Observes a watched advance or a feed boundary beyond the current cursor.
+    async fn advanced(&self, read: FeedRead<'_, Self::Authority>, witnessed: Option<u64>) -> Outcome<()>;
 
     /// Resolves at wall time `at`, when a live interest's authority lapses; at once for a time already past.
     async fn lapse(&self, at: WallTime);
@@ -566,6 +566,7 @@ pub fn change_feed<P: ChangeFeedPort>(
             let reading = !interests.is_empty();
             let lapse = interests.next_lapse();
             let witnessed = interests.witnesses().next().map(|_| witness_position);
+            let read = FeedRead { interests: &interests, after: position, after_event: after_event.as_ref(), open: &open };
             // The branches run after the select, where `try_stream!` sees their `?`.
             let step = tokio::select! {
                 biased;
@@ -576,7 +577,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                 () = std::future::ready(()), if reading && owed && !awaiting_certificate => Step::Read,
                 () = rtdb_database::feeds::wait_for_certificate_retry(feed_clock.as_ref()), if reading && awaiting_certificate => Step::Read,
                 raised = port.floor_raised(floor_seen), if floors.is_some() => Step::FloorRaised(raised),
-                advanced = port.advanced(position, witnessed), if reading && !owed => Step::Advanced(advanced),
+                advanced = port.advanced(read, witnessed), if reading && !owed => Step::Advanced(advanced),
             };
             match step {
                 Step::Command(None) => break,
@@ -713,7 +714,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                     yield reply(refused(reason));
                     break;
                 }
-                Step::Read => match port.page(FeedRead { interests: &interests, after: position, after_event: after_event.as_ref(), open: &open }).await {
+                Step::Read => match port.page(read).await {
                     Ok(FeedPage::AuthorityLapsed(lapsed)) => {
                         owed = true;
                         for (handle, reason) in lapsed {
@@ -748,8 +749,9 @@ pub fn change_feed<P: ChangeFeedPort>(
                         data::change_page(&page, &open, position, after_event.as_ref(), &interests)?;
                         awaiting_certificate = false;
                         let through = page.through.as_ref().map_or(position, |cut| cut.position);
-                        owed = through > position || page.through_event != after_event;
-                        if owed || rtdb_adapter_api::evidence::certificate::idle_owner_page_time(&page) > owner_time {
+                        let progressed = through > position || page.through_event != after_event;
+                        owed = progressed && page.through_event.is_some();
+                        if progressed || rtdb_adapter_api::evidence::certificate::idle_owner_page_time(&page) > owner_time {
                             owner_time = owner_time.max(page.owner_complete_through.as_ref().and_then(|owner| owner.time_micros));
                             if open.reuse_certificates {
                                 reduce_feed_certificate(&mut page, &mut certificate_pages)?;
@@ -1913,6 +1915,7 @@ where
         let mut subscriptions = HashMap::<u64, AbortHandle>::new();
         let mut events = FuturesUnordered::new();
         loop {
+            let read = FeedRead { interests: &interests, after: position, after_event: after_event.as_ref(), open: &open };
             // The branches run after the select, where `try_stream!` sees their `?`.
             let step = tokio::select! {
                 command = commands.next() => WatchStep::Command(command),

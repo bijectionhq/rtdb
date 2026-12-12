@@ -181,6 +181,13 @@ impl RowAddresses {
         }
     }
 
+    /// The writer's touched tables and, when retained in its signed routes, their exact place digests.
+    pub fn touches(&self) -> impl Iterator<Item = (&TableRef, Option<Iid>)> {
+        let local = self.local_slots().into_iter().flatten().map(|slot| (&slot.table, slot.writer_receipt));
+        let routed = self.positioned_rows().into_iter().flatten().map(|(row, receipt)| (&row.table, receipt));
+        local.chain(routed).map(|(table, receipt)| (table, self.keyed_row(receipt).map(|row| row.place_digest)))
+    }
+
     /// The signed point routes that belong to this exact record.
     pub fn keyed_rows(&self) -> impl Iterator<Item = (&TableRef, &KeyedRowAddress)> {
         self.keyed_rows.values().map(|row| {

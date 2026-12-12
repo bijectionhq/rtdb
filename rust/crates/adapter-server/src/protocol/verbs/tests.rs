@@ -1340,9 +1340,9 @@ impl verbs::ChangeFeedPort for FeedBackend {
         }), Default::default()))
     }
 
-    async fn advanced(&self, observed: u64, _witnessed: Option<u64>) -> Outcome<()> {
+    async fn advanced(&self, read: verbs::FeedRead<'_, Self::Authority>, _witnessed: Option<u64>) -> Outcome<()> {
         let mut head = self.head.subscribe();
-        head.wait_for(|head| *head > observed).await.map(|_| ()).map_err(|_| proto::refusal::Reason::Unavailable(proto::Empty {}))
+        head.wait_for(|head| *head > read.after).await.map(|_| ()).map_err(|_| proto::refusal::Reason::Unavailable(proto::Empty {}))
     }
 
     async fn lapse(&self, at: WallTime) {
@@ -1534,7 +1534,7 @@ async fn an_interest_registers_at_the_feed_position_and_its_page_names_it() {
     assert_eq!(page.groups.len(), 1);
     assert_eq!(page.groups[0].events.iter().map(|event| event.interest).collect::<Vec<_>>(), [11]);
     assert!(poll!(replies.next()).is_pending());
-    assert_eq!(backend.reads(), [(2, 1), (4, 1)], "the feed reads again from its new position and finds nothing more");
+    assert_eq!(backend.reads(), [(2, 1)]);
 }
 
 #[tokio::test]

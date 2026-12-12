@@ -381,11 +381,13 @@ impl ChangeFeedPort for FeedPort {
 
     async fn page(&self, read: FeedRead<'_, ReadCall>) -> Outcome<FeedPage> { self.change_page(read).await }
 
-    async fn advanced(&self, observed: u64, witnessed: Option<u64>) -> Outcome<()> {
+    async fn advanced(&self, read: FeedRead<'_, ReadCall>, witnessed: Option<u64>) -> Outcome<()> {
         let family = self.family_basis.get().and_then(Option::as_ref);
-        match self.opened.attachment().adapter_wait_applied(observed, witnessed, family, &self.opened.cancellation)
-            .await.map_err(|error| refusal_of(&error))?
-        {
+        let mut watch = read.interests.applied_watch();
+        watch.control_progress |= read.open.reuse_certificates;
+        match self.opened.attachment().adapter_wait_applied(
+            read.after, witnessed, read.open.through, &watch, family, &self.opened.cancellation,
+        ).await.map_err(|error| refusal_of(&error))? {
             FeedAdvance::Applied => Ok(()),
             FeedAdvance::FamilyMaskAdvanced => Err(Reason::IncompleteHistory(proto::Empty {})),
         }

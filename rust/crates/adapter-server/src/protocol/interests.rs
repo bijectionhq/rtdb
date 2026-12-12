@@ -49,12 +49,13 @@ pub struct InterestIndex<A = ()> {
     interests: BTreeMap<InterestId, Registered>,
     tables: BTreeMap<TableName, TableInterests>,
     authorities: BTreeMap<AuthorityHandle, AuthorityEntry<A>>,
+    keyed: BTreeSet<InterestId>,
     lapses: BTreeSet<(WallTime, AuthorityHandle)>,
 }
 
 impl<A> Default for InterestIndex<A> {
     fn default() -> Self {
-        Self { interests: BTreeMap::new(), tables: BTreeMap::new(), authorities: BTreeMap::new(), lapses: BTreeSet::new() }
+        Self { interests: BTreeMap::new(), tables: BTreeMap::new(), authorities: BTreeMap::new(), keyed: BTreeSet::new(), lapses: BTreeSet::new() }
     }
 }
 
@@ -288,6 +289,9 @@ impl<A> InterestIndex<A> {
             }
             table.add_scope(&entry.admission.scope);
         }
+        if matches!(&target, Target::Keyed(_)) {
+            self.keyed.insert(id);
+        }
         entry.interests.insert(id);
         self.interests.insert(id, Registered { target, handle, _charge: charge });
         Ok(())
@@ -298,6 +302,7 @@ impl<A> InterestIndex<A> {
         let Some(Registered { target, handle, .. }) = self.interests.remove(&id) else { return false };
         let entry = self.authorities.get_mut(&handle).expect("a live interest has an authority");
         entry.interests.remove(&id);
+        self.keyed.remove(&id);
         let Some(selection) = target.selection() else { return true };
         let Some(table) = self.tables.get_mut(&selection.table) else { return true };
         table.every_place.remove(&id);
@@ -337,10 +342,29 @@ impl<A> InterestIndex<A> {
     }
 
     pub fn keyed(&self) -> impl Iterator<Item = (InterestId, &KeyedInterest, &Admission<A>)> {
-        self.interests.iter().filter_map(move |(&id, registered)| match &registered.target {
-            Target::Keyed(keyed) => Some((id, keyed, self.held_admission(registered))),
-            Target::Selection(_) | Target::LatestRows(_) | Target::Witnessed(_) => None,
+        self.keyed.iter().map(move |&id| {
+            let registered = &self.interests[&id];
+            let Target::Keyed(keyed) = &registered.target else { unreachable!("the keyed index names a keyed target") };
+            (id, keyed, self.held_admission(registered))
         })
+    }
+
+    pub(crate) fn applied_watch(&self) -> rtdb_database::read_progress::FeedWatch {
+        let mut watch = rtdb_database::read_progress::FeedWatch::default();
+        for (table, interests) in &self.tables {
+            if interests.every_place.is_empty() && interests.families.is_empty() {
+                for place in interests.places.keys() {
+                    watch.place(table.table_ref(), place);
+                }
+            } else {
+                watch.whole(table.table_ref());
+            }
+        }
+        for (_, keyed, _) in self.keyed() {
+            watch.place(keyed.rows.selection.table.table_ref(), keyed.place());
+            watch.control_progress |= keyed.rows.binding.is_some();
+        }
+        watch
     }
 
     pub fn witnesses(&self) -> impl Iterator<Item = (InterestId, &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>, &ReaderScope)> {

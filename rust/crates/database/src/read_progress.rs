@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{HeadState};
@@ -81,6 +81,88 @@ impl MirrorEvidence {
 pub struct InflightBasis {
     position: u64,
     masks: Arc<LineageErasures>,
+}
+
+/// The table and place selection driving an attached feed's applied wake.
+#[derive(Default)]
+pub struct FeedWatch {
+    tables: BTreeMap<rtdb_value::id::TableRef, WatchedPlaces>,
+    /// A keyed lane revision or certificate boundary is not represented by row addresses.
+    pub control_progress: bool,
+}
+
+enum WatchedPlaces {
+    Whole,
+    Places(BTreeSet<Vec<u8>>),
+}
+
+impl FeedWatch {
+    pub fn whole(&mut self, table: rtdb_value::id::TableRef) {
+        self.tables.insert(table, WatchedPlaces::Whole);
+    }
+
+    pub fn place(&mut self, table: rtdb_value::id::TableRef, place: &[u8]) {
+        if let WatchedPlaces::Places(places) = self.tables.entry(table).or_insert_with(|| WatchedPlaces::Places(BTreeSet::new())) {
+            places.insert(place.to_vec());
+        }
+    }
+
+    pub(crate) fn has_placed_table(&self, head: &HeadState) -> bool {
+        !head.meta.shard_placement().is_absent()
+            && self.tables.keys().any(|table| !head.snapshot().placement(table).is_home())
+    }
+
+    pub(crate) fn applied(&self, head: &HeadState) -> AppliedFeedWatch<'_> {
+        let keys = head.snapshot().lineage_keys();
+        let places = self.tables.iter().map(|(table, places)| {
+            let places = match places {
+                WatchedPlaces::Whole => None,
+                WatchedPlaces::Places(places) => Some(places.iter().map(|place| keys.change_place(table, place)).collect()),
+            };
+            (table, places)
+        }).collect();
+        AppliedFeedWatch(places)
+    }
+}
+
+/// Place names translated by the same lineage key that the writer used for its signed addresses.
+pub(crate) struct AppliedFeedWatch<'a>(
+    BTreeMap<&'a rtdb_value::id::TableRef, Option<BTreeSet<rtdb_value::id::Iid>>>,
+);
+
+impl AppliedFeedWatch<'_> {
+    fn observes(&self, table: &rtdb_value::id::TableRef, place: Option<rtdb_value::id::Iid>) -> bool {
+        self.0.get(&table).is_some_and(|places| match (places, place) {
+            (Some(places), Some(place)) => places.contains(&place),
+            (None, _) | (_, None) => true,
+        })
+    }
+
+    /// Inspect writer receipts in this newly applied window. Unknown locations are table-wide.
+    pub(crate) fn touched(&self, head: &HeadState, after: u64, through: u64) -> bool {
+        use rtdb_fold_persisted::sections::RowAddresses;
+        use rtdb_value::{coord::Version, schema::Schema};
+
+        if through <= after { return false; }
+        let index = head.meta.index();
+        if index.changed_catalog().is_some_and(|cut| cut.position() > after)
+            && self.0.keys().any(|table| index.defined_at(table).is_some_and(|cut| cut.position() > after))
+        {
+            return true;
+        }
+        // Erase notices can mask an address even when no signed row route survives. The normal
+        // page must judge those boundaries with its ordinary read-admission and erasure rules.
+        if !head.meta.erases_above(after).is_empty() {
+            return true;
+        }
+        if !head.meta.admitted_schemas().schemas()
+            .any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID)
+        {
+            return true;
+        }
+        index.row_addresses(Version(after + 1)..=Version(through))
+            .any(|commit| commit.touches().any(|(table, place)| self.observes(table, place)))
+    }
 }
 
 /// The immutable family baseline of an open change feed.
