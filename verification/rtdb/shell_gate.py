@@ -10408,8 +10408,8 @@ class ShellTests(unittest.TestCase):
             ("hosted submit decodes the caller ticket and opaque standing once",
              "Ticket::new(database, ticket.sequence, lapse)", ("Ticket::new(database, ticket.sequence + 1, lapse)",)),
             ("the database adapter passes the turn to the writer",
-             "self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences).await?",
-             ("self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, Default::default(), work, speculation, fences).await?",
+             "self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, edep_stamp).await?",
+             ("self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, Default::default(), work, speculation, fences, edep_stamp).await?",
               "self.writes.adapter_submit(epoch, principal, submit, seal, grant, visibility).await?")),
             ("every owner's decision that carries a turn is ordered by home's one reservation sequence (SHARD-v2 R40)",
              "Ok(TurnOrder { turn: check.turn, defer: check.defer(changes, delta) })",
@@ -14969,11 +14969,11 @@ class ShellTests(unittest.TestCase):
             ("hosted Publish bounds and admits the terminal part before queueing it with the manifest",
              "id, manifest, terminal.as_ref(), within", "id, manifest, None, within"),
             ("hosted Publish forwards the admitted terminal part unchanged to the writer",
-             "self.writes.publish_publication_ordered(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn)",
-             "self.writes.publish_publication_ordered(admission, id, manifest, None, within, visibility, seal, turn)"),
+             "self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, edep_stamp)",
+             "self.writes.publish_publication_with_edep(admission, id, manifest, None, within, visibility, seal, turn, edep_stamp)"),
             ("hosted Publish forwards the admitted terminal part unchanged through the serving attachment",
-             "self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn)",
-             "self.handle.publish_publication(admission, id, manifest, None, within, visibility, seal, turn)"),
+             "self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, edep_stamp)",
+             "self.handle.publish_publication(admission, id, manifest, None, within, visibility, seal, turn, edep_stamp)"),
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
              "digest.update([u8::from(tail.is_some())]);", "digest.update([0]);"),
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
@@ -24888,18 +24888,18 @@ class ShellTests(unittest.TestCase):
              "reservation_turn(request.reservation_ticket.as_ref(), &request.standing)",
              ("reservation_turn(request.reservation_ticket.as_ref(), &[])", "reservation_turn(None, &request.standing)")),
             ("a hosted Publish orders under exactly its decoded ticket and opaque standing (SHARD-v2 R40)",
-             "visibility, seal, turn, &self.cancellation,", ("visibility, seal, Default::default(), &self.cancellation,",)),
+             "visibility, seal, turn, request.edep_stamp, &self.cancellation,", ("visibility, seal, Default::default(), request.edep_stamp, &self.cancellation,",)),
             ("the database adapter passes a Publish's turn to the writer (SHARD-v2 R40)",
-             "publish_publication_ordered(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn)",
-             ("publish_publication_ordered(admission, id, manifest, terminal.cloned(), within, visibility, seal, Default::default())",)),
+             "publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, edep_stamp)",
+             ("publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, Default::default(), edep_stamp)",)),
             ("the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)",
-             "turn: turn.clone(), reply,", ("turn: Default::default(), reply,",)),
+             "turn: turn.clone(), edep_stamp, reply,", ("turn: Default::default(), edep_stamp, reply,",)),
             ("the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)",
              "Err(error) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED => {\n                    let Some(until) = error.context.get(\"until-micros\").and_then(|until| until.as_i64()) else {\n                        return Err(error);\n                    };\n                    let micros = until.saturating_sub(self.wall.now().as_micros()).max(1_000) as u64;\n                    tokio::select! {\n                        result = applied.local_changed() => result?,\n                        () = self.monotonic.sleep(std::time::Duration::from_micros(micros)) => {}\n                    }\n                }\n                result => return result,",
              ("result => return result,",)),
             ("the writer decides a Publish under the turn it queued (SHARD-v2 R40)",
-             "db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn)",
-             ("db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, Default::default())",)),
+             "db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, edep_stamp)",
+             ("db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, Default::default(), edep_stamp)",)),
             ("a single-log Publish is decided under its turn, as a submission is (SHARD-v2 R40)",
              ".await\n            .with_turn(turn);", (".await;",)),
             ("a sharded Publish hands the shard runtime its turn (SHARD-v2 R40)",
@@ -26235,6 +26235,19 @@ class ShellTests(unittest.TestCase):
              "erased.record_edep_stamp(*issuer.as_bytes(), position, stamp);", ""),
         ):
             self.check_rejected_replacements("owner-edep", law, original, (mutant,))
+
+    def test_owner_edep_replies_include_admission_masks_at_the_delivered_cut(self):
+        for law, original, mutants in (
+            ("R103 a read joins the owner value at its cut with the admitted mask",
+             "self.index.edep_at(cut).max(self.mask_edep)", ("self.index.edep_at(cut)", "self.mask_edep")),
+            ("R103 a placed read joins the selected registers with their admitted masks",
+             "(owner_edep_max, owner_edep_max.max(mask_edep))", ("(owner_edep_max, owner_edep_max)",)),
+            ("R103 the changes page uses the delivered through cut and every admitted mask",
+             "owners.iter().filter_map(|owner| owner.edep_at(Version(last))).max().max(*mask_edep)",
+             ("owners.iter().filter_map(|owner| owner.edep_at(Version(through))).max()",
+              "owners.iter().filter_map(|owner| owner.edep_at(Version(last))).max()")),
+        ):
+            self.check_rejected_replacements("owner-edep", law, original, mutants)
 
     def test_sliced_declarations_leave_ordinary_descriptors_and_admission_frozen(self):
         manifest = RULES / "placed-only-descriptors-frozen.json"

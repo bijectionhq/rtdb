@@ -106,7 +106,9 @@ impl BoundHeads {
                 }
                 let rows = if interests.is_empty() {
                     RowChangeResponse::Page(proto::RowChangePage {
-                        after: request.after, through: Some(wire_cut(window.through)), ..Default::default()
+                        after: request.after, through: Some(wire_cut(window.through)),
+                        edep_max: sealed.head().shard_placement().is_absent().then(|| sealed.head().owner_read_evidence().edep_at(window.through.basis.version())).flatten(),
+                        ..Default::default()
                     })
                 } else {
                     let read = TypedChangesRead {

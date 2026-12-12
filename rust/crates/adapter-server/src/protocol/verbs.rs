@@ -237,7 +237,7 @@ where
                 fields::seal_kind(evidence.and_then(|evidence| evidence.sealed.as_ref()), seal_kind)?;
             }
             let admitted = basis.get_or_insert_with(|| {
-                (cut.clone(), evidence.cloned(), page.register_version, page.register_digest.clone(), speculative)
+                (cut.clone(), evidence.cloned(), page.register_version, page.register_digest.clone(), speculative, page.edep_max)
             });
             if cut.database_id.as_ref() != bound.0
                 || expected_at.is_some_and(|position| position != cut.position)
@@ -246,6 +246,7 @@ where
                 || admitted.1.as_ref() != evidence
                 || admitted.2 != page.register_version
                 || admitted.3 != page.register_digest
+                || admitted.5 != page.edep_max
             {
                 Err(internal_status("adapter read changed its admitted cut or evidence", RefusalEffect::NotApplied))?;
             }

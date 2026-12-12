@@ -58,8 +58,9 @@ pub async fn project_typed_changes<A>(
         return Err(Reason::InvalidRequest(proto::Empty {}));
     }
     let mut scanned = None;
+    let mut mask_edep = None;
     loop {
-        match project_change_window(source, database, &read, scanned).await? {
+        match project_change_window(source, database, &read, scanned, &mut mask_edep).await? {
             ProjectedChanges::Answer(answer) => return Ok(answer),
             ProjectedChanges::Continue(end) => {
                 if scanned.is_some_and(|previous| end <= previous) {
@@ -84,6 +85,7 @@ enum CommitEnd {
 
 async fn project_change_window<A>(
     source: &dyn TypedChangeSource, database: DatabaseId, read: &TypedChangesRead<'_, A>, scanned: Option<(u64, [u8; 32])>,
+    mask_edep: &mut Option<u64>,
 ) -> Outcome<ProjectedChanges> {
     let after_event = read.after_event.map(|after| after.event_key.as_ref().try_into()).transpose()
         .map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
@@ -104,6 +106,7 @@ async fn project_change_window<A>(
     let mut frontier = (u64::MAX, CommitEnd::Complete);
     let mut touched = Vec::with_capacity(tables.len());
     let mut touch_memory = Vec::new();
+    let mut owners = Vec::new();
     let mut times = BTreeMap::new();
     let mut scans = Vec::new();
     for name in read.interests.tables() {
@@ -142,7 +145,11 @@ async fn project_change_window<A>(
             }
             // A place that moved owners changes where its touches were read, never which touches the page holds: interests
             // select by place, so the placement events (`placements`) need no re-routing here and the page's wire shape is unchanged.
-            AdapterChanges::Touches { seen: table_seen, through: table_through, through_event, touches, markers, times: table_times, memory, .. } => {
+            AdapterChanges::Touches { seen: table_seen, through: table_through, through_event, touches, markers, times: table_times, memory, owner_evidence, .. } => {
+                if let Some(owner) = owner_evidence {
+                    *mask_edep = (*mask_edep).max(owner.mask_edep());
+                    owners.push(owner);
+                }
                 seen = seen.min(table_seen);
                 frontier = frontier.min((table_through, through_event.map_or(CommitEnd::Complete, CommitEnd::Event)));
                 times.extend(table_times);
@@ -284,6 +291,7 @@ async fn project_change_window<A>(
     let time = times.get(&last).ok_or_else(incomplete)?;
     let range_completeness = read.interests.range_completeness(last, through_event.is_some()).collect();
     let page = proto::RowChangePage {
+        edep_max: owners.iter().filter_map(|owner| owner.edep_at(Version(last))).max().max(*mask_edep),
         certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None, tenancy_boundary: false,
         after: read.after,
         through: Some(proto::Cut { database_id: to_wire(database), position: last, time_micros: (last > 0).then_some(time.0) }),
@@ -413,8 +421,10 @@ pub async fn typed_read_page(
             }
             _ => None,
         };
-        answers.push(typed_wire::sealed_answer_to_wire(answer, witnesses.get(index).and_then(Option::as_deref), resume)
-            .map_err(|_| Reason::Unavailable(proto::Empty {}))?);
+        let mut wire = typed_wire::sealed_answer_to_wire(answer, witnesses.get(index).and_then(Option::as_deref), resume)
+            .map_err(|_| Reason::Unavailable(proto::Empty {}))?;
+        set_witness_edep(&mut wire, read.edep_max);
+        answers.push(wire);
     }
     let mut defined = std::collections::BTreeSet::new();
     let definitions = read.answers.iter()
@@ -433,7 +443,28 @@ pub async fn typed_read_page(
         speculative: None,
         placed_from: read.placed_from,
         ack_roster: read.ack_roster.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_ack_roster),
+        edep_max: read.edep_max,
     })
+}
+
+fn set_witness_edep(answer: &mut proto::Answer, edep_max: Option<u64>) {
+    use proto::answer::Answer;
+    if let Some(footprint) = &mut answer.summary_footprint {
+        footprint.edep_max = edep_max;
+    }
+    let footprint = match &mut answer.answer {
+        Some(Answer::Rows(rows) | Answer::Ranked(rows)) => rows.footprint.as_mut(),
+        Some(Answer::Nearest(rows)) => rows.footprint.as_mut(),
+        Some(Answer::Fused(rows)) => rows.footprint.as_mut(),
+        Some(Answer::SectionPage(page)) => match &mut page.fragment {
+            Some(proto::answer::section_page::Fragment::Rows(rows)) => rows.footprint.as_mut(),
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some(footprint) = footprint {
+        footprint.edep_max = edep_max;
+    }
 }
 
 pub(super) fn query_work(work: &rtdb_typed::read::QueryWork) -> proto::QueryWork {
@@ -537,6 +568,7 @@ mod tests {
                 .chain([(through, Timestamp(7))]).collect();
             Ok(AdapterChanges::Touches {
                 seen: through, through, through_event: None, touches: self.1.clone(), markers: self.2.clone(), times,
+                owner_evidence: None,
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()), placements: Vec::new(),
             })
         }
@@ -693,6 +725,7 @@ mod tests {
             }).collect();
             Ok(AdapterChanges::Touches {
                 seen: 1, through: 1, through_event: None, touches, markers: Vec::new(), times: BTreeMap::from([(1, Timestamp(7))]),
+                owner_evidence: None,
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()), placements: Vec::new(),
             })
         }
@@ -893,6 +926,7 @@ mod tests {
             };
             Ok(AdapterChanges::Touches {
                 seen: 1, through: 1, through_event, touches: Vec::new(), markers, times: BTreeMap::from([(1, Timestamp(7))]),
+                owner_evidence: None,
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()), placements: Vec::new(),
             })
         }

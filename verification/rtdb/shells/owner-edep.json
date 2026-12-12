@@ -24,6 +24,24 @@
       "require": {
         "R103 only an admitted ledger entry contributes its stamp": "erased\\.record_boundaries\\(\\*issuer\\.as_bytes\\(\\), subjects\\);\\s*if let Some\\(stamp\\) = self\\.edep_stamp \\{\\s*erased\\.record_edep_stamp\\(\\*issuer\\.as_bytes\\(\\), position, stamp\\);"
       }
+    },
+    {
+      "paths": ["rust/crates/database/src/read_capture.rs"],
+      "require": {
+        "R103 a read joins the owner value at its cut with the admitted mask": "self\\.index\\.edep_at\\(cut\\)\\.max\\(self\\.mask_edep\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/database/src/feeds/adapter_read.rs"],
+      "require": {
+        "R103 a placed read joins the selected registers with their admitted masks": "let mask_edep = placed\\.heads\\.values\\(\\)\\.filter_map\\(\\|head\\| head\\.owner_read_evidence\\(\\)\\.mask_edep\\(\\)\\)\\.max\\(\\)\\.max\\(home_mask\\);\\s*\\(owner_edep_max, owner_edep_max\\.max\\(mask_edep\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/protocol/pages.rs"],
+      "require": {
+        "R103 the changes page uses the delivered through cut and every admitted mask": "edep_max: owners\\.iter\\(\\)\\.filter_map\\(\\|owner\\| owner\\.edep_at\\(Version\\(last\\)\\)\\)\\.max\\(\\)\\.max\\(\\*mask_edep\\),"
+      }
     }
   ]
 }

@@ -245,6 +245,7 @@ pub enum AdapterChanges {
     /// end at. `seen` is the applied head.
     Touches {
         seen: u64, through: u64, touches: Vec<AdapterTouch>, times: BTreeMap<u64, Timestamp>, memory: Arc<ReadBudget>,
+        owner_evidence: Option<crate::read_capture::OwnerReadEvidence>,
         /// Internal completeness bound in the final commit, absent when that commit is complete.
         through_event: Option<[u8; 32]>,
         /// Signed positions whose row histories no longer contain an event.
@@ -284,6 +285,7 @@ pub async fn read_adapter_changes_from_floor(
     let times = page_times(&touches, &markers, through, through_time, &time).await?;
     Ok(AdapterChanges::Touches {
         seen, through, touches, markers, times, memory: Arc::new(budget), placements: Vec::new(),
+        owner_evidence: Some(head.owner_read_evidence()),
         through_event: frontier.map(|position| position.key),
     })
 }
@@ -325,6 +327,7 @@ pub(crate) async fn read_adapter_keyed_changes(
     let times = page_times(&page.touches, &page.markers, at, through_time, &time).await?;
     Ok(AdapterChanges::Touches {
         seen, through: at, touches: page.touches, markers: page.markers, times,
+        owner_evidence: Some(head.owner_read_evidence()),
         memory: Arc::new(budget), placements: Vec::new(), through_event: page.through.receipt(),
     })
 }
@@ -557,6 +560,7 @@ async fn read_adapter_change_window(
     }
     Ok(AdapterChanges::Touches {
         seen: complete, through, touches: unique, markers, times, memory: Arc::new(budget), placements: placement.changes(after, through),
+        owner_evidence: cells.and_then(|_| match owners { [owner] => Some(owner.head.owner_read_evidence()), _ => None }),
         through_event: frontier.map(|position| position.key),
     })
 }
@@ -1067,6 +1071,7 @@ pub(crate) async fn read_adapter_progress(
         ChangeWindow::Stopped(stopped) => Ok(stopped),
         ChangeWindow::Open { through, through_time, .. } => Ok(AdapterChanges::Touches {
             seen: line.map_or_else(|| head.cut().basis.position(), |(_, cut)| cut.basis.position()),
+            owner_evidence: line.is_none().then(|| head.owner_read_evidence()),
             through,
             through_event: None,
             touches: Vec::new(),

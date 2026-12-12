@@ -1,5 +1,10 @@
 # Read subsystem
 
+The R103 evidence on a single-owner Read or Changes page is the maximum of the owner register at the delivered cut and the captured family mask's stamp contribution.
+The same evidence accompanies derived witnesses and live witness invalidations at their observed cut.
+The owner register is coarse across the owner's places, and a captured family mask contributes its committed stamp maximum in this single-owner tier.
+The stamp is server-trusted metadata alongside the cut and its certificate.
+
 Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-embedded`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
 
 ## Tenure fences

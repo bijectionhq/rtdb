@@ -347,8 +347,8 @@ pub fn lower_data_submit(
         return Err(invalid_request_status("adapter submission names another database").into());
     }
     let transaction = decode_transaction(request, frame.within, append_bytes)?;
-    if !transaction.fences.is_empty() {
-        return Err(invalid_request_status("Fence premises require an ordered adapter submission").into());
+    if !transaction.fences.is_empty() || request.edep_stamp.is_some() {
+        return Err(invalid_request_status("Fence premises and erasure dependency stamps require an ordered adapter submission").into());
     }
     Ok(transaction.bind(writer.db_log))
 }
@@ -419,6 +419,7 @@ pub(crate) struct SubmitOrder {
     pub(crate) reserve_on_conflict: Option<ConflictReservation>,
     pub(crate) report_work: bool,
     pub(crate) external_tenure: Option<proto::ExternalTenureAttestation>,
+    pub(crate) edep_stamp: Option<u64>,
 }
 
 impl DecodedSubmit {
@@ -440,6 +441,7 @@ impl DecodedSubmit {
             reserve_on_conflict,
             report_work: request.report_work,
             external_tenure: request.external_tenure.clone(),
+            edep_stamp: request.edep_stamp,
         });
         Ok(Self { database: frame.database, seal, basis: frame.basis, order })
     }

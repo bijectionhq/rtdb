@@ -663,7 +663,8 @@ impl ReadCall {
                     let floor = proto::Cut { database_id: to_wire(database), position: floor, time_micros: floor_time.map(|time| time.0) };
                     return Err(crate::protocol::pages::cursor_expired(floor, last_restore));
                 }
-                AdapterChanges::Touches { through, times, .. } => RowChangeResponse::Page(proto::RowChangePage {
+                AdapterChanges::Touches { through, times, owner_evidence, .. } => RowChangeResponse::Page(proto::RowChangePage {
+                    edep_max: owner_evidence.as_ref().and_then(|owner| owner.edep_at(Version(through))),
                     certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None, tenancy_boundary: false,
                     after: request.after,
                     through: Some(proto::Cut {
@@ -871,7 +872,7 @@ impl WriteCall {
         let (receipt, exact) = self.attachment()
             .adapter_submit_ordered(
                 epoch, principal, submit, seal, grant,
-                self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, speculation, fences, &self.cancellation,
+                self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, speculation, fences, order.edep_stamp, &self.cancellation,
             ).await
             .map_err(|error| refusal_of(&error))?;
         let mut reply = self.submit_receipt(writer.database, &receipt, exact, kind).await?;
@@ -2141,7 +2142,7 @@ mod tests {
             let FeedPage::Read(RowChangeResponse::Page(progress), advances) = port.change_page(read_feed).await.unwrap()
                 else { panic!("expected a live witness invalidation"); };
             assert!(progress.groups.is_empty());
-            assert_eq!(advances.invalidated, [proto::WitnessInvalidated { id: 10, observed: progress.through }]);
+            assert_eq!(advances.invalidated, [proto::WitnessInvalidated { edep_max: None, id: 10, observed: progress.through }]);
             let stale = decide(5, None, guard()).await;
             assert!(matches!(stale.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 }))));
             let mut tampered = sealed.to_vec();

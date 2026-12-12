@@ -1393,6 +1393,8 @@ message SubmitRequest {
   ExternalTenureAttestation external_tenure = 23;
   // Common to both arms, judged at the ordered predecessor.
   repeated TenancyClaim tenancy_claims = 24;
+  // Opaque client erasure dependency stamp for all writes and erases of this decision.
+  optional uint64 edep_stamp = 25;
 }
 
 message PublicationTarget {
@@ -1482,6 +1484,8 @@ message PublishRequest {
   repeated TokenSet standing = 10;
   // Common guards on the whole publication, also allowed without a terminal part.
   repeated ExpectGlobal expect_global = 11;
+  // Opaque client erasure dependency stamp for the assembled decision.
+  optional uint64 edep_stamp = 12;
 }
 
 // Commitment to the canonical SubmitReply, including its original commit version,
@@ -2297,6 +2301,8 @@ message ReadFootprint {
   optional bytes count_contributor_digest = 7;
   // The fixed 32-byte signed contributor digest authenticated by a complete Groups or Total witness.
   optional bytes aggregate_contributor_digest = 8;
+  // Erasure dependency evidence of the admitted read that returned this witness.
+  optional uint64 edep_max = 9;
 }
 
 message VectorServed {
@@ -2487,6 +2493,8 @@ message ReadPage {
   optional uint64 placed_from = 12;
   // An evidenced zero-query head read refreshes the authenticated Exact acknowledgement roster.
   AckRoster ack_roster = 13;
+  // Maximum of the admitted owner register and the family mask at this read.
+  optional uint64 edep_max = 14;
 }
 
 message AckRoster {
@@ -2840,6 +2848,8 @@ message RowChangePage {
   OwnerCompleteThrough owner_complete_through = 12;
   // An intersecting tenancy edit at through.position. This boundary does not advance owner completeness.
   bool tenancy_boundary = 13;
+  // Maximum erasure dependency at the reported through cut under this page's admitted mask.
+  optional uint64 edep_max = 14;
 }
 
 message OwnerCompleteThrough {
@@ -2911,6 +2921,7 @@ message ChangesReply {
 message WitnessInvalidated {
   uint64 id = 1;
   Cut observed = 2;
+  optional uint64 edep_max = 3;
 }
 
 // The restorable floors of the feed's database rose: its own floor, or the

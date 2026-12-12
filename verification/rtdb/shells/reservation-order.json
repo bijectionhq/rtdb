@@ -132,7 +132,7 @@
         "rust/crates/adapter-server/src/data/adapter/publication.rs"
       ],
       "require": {
-        "a hosted Publish orders under exactly its decoded ticket and opaque standing (SHARD-v2 R40)": "reservation_turn\\(request\\.reservation_ticket\\.as_ref\\(\\), &request\\.standing\\)[\\s\\S]*?visibility, seal, turn, &self\\.cancellation,"
+        "a hosted Publish orders under exactly its decoded ticket and opaque standing (SHARD-v2 R40)": "reservation_turn\\(request\\.reservation_ticket\\.as_ref\\(\\), &request\\.standing\\)[\\s\\S]*?visibility, seal, turn, request\\.edep_stamp, &self\\.cancellation,"
       }
     },
     {
@@ -140,7 +140,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "the database adapter passes a Publish's turn to the writer (SHARD-v2 R40)": "self\\.writes\\.publish_publication_ordered\\(admission, id, manifest, terminal\\.cloned\\(\\), within, visibility, seal, turn\\)\\.await\\?"
+        "the database adapter passes a Publish's turn to the writer (SHARD-v2 R40)": "self\\.writes\\.publish_publication_with_edep\\(admission, id, manifest, terminal\\.cloned\\(\\), within, visibility, seal, turn, edep_stamp\\)\\.await\\?"
       }
     },
     {
@@ -148,8 +148,8 @@
         "rust/crates/writer/src/multi/writer/ports.rs"
       ],
       "require": {
-        "the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)": "(?s)loop \\{\\s*let mut applied = self\\.watch_applied\\(\\);\\s*let result = self\\.call_after_cut\\(\\|reply\\| AfterCutControl::PublishParts \\{.*?turn: turn\\.clone\\(\\), reply,.*?Err\\(error\\) if error\\.code == rtdb_tx::errors::RESERVATION_DEFERRED",
-        "the writer decides a Publish under the turn it queued (SHARD-v2 R40)": "db\\.publish_publication_ordered\\(admission, &id, manifest, tail\\.as_ref\\(\\), within, visibility, turn\\)"
+        "the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)": "(?s)loop \\{\\s*let mut applied = self\\.watch_applied\\(\\);\\s*let result = self\\.call_after_cut\\(\\|reply\\| AfterCutControl::PublishParts \\{.*?turn: turn\\.clone\\(\\), edep_stamp, reply,.*?Err\\(error\\) if error\\.code == rtdb_tx::errors::RESERVATION_DEFERRED",
+        "the writer decides a Publish under the turn it queued (SHARD-v2 R40)": "db\\.publish_publication_ordered\\(admission, &id, manifest, tail\\.as_ref\\(\\), within, visibility, turn, edep_stamp\\)"
       }
     },
     {
@@ -236,7 +236,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "the hosted submit orders under exactly its decoded ticket and opaque standing": "(?s)async fn submit_bound.*?let turn = order\\.turn\\?;\\s*let epoch = self\\.writer_epoch\\.unwrap_or\\(writer\\.epoch\\.0\\);\\s*let grant = submit_grant\\(&self\\.principal\\);.*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, seal, grant,\\s*self\\.principal\\.decision_visibility\\(self\\.database\\.name\\(\\), order\\.reader_scope_token\\), turn, work, speculation, fences, &self\\.cancellation,"
+        "the hosted submit orders under exactly its decoded ticket and opaque standing": "(?s)async fn submit_bound.*?let turn = order\\.turn\\?;\\s*let epoch = self\\.writer_epoch\\.unwrap_or\\(writer\\.epoch\\.0\\);\\s*let grant = submit_grant\\(&self\\.principal\\);.*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, seal, grant,\\s*self\\.principal\\.decision_visibility\\(self\\.database\\.name\\(\\), order\\.reader_scope_token\\), turn, work, speculation, fences, order\\.edep_stamp, &self\\.cancellation,"
       }
     },
     {
@@ -244,7 +244,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "the database adapter passes the turn to the writer": "self\\.writes\\.adapter_submit_with_fences\\(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences\\)\\.await\\?"
+        "the database adapter passes the turn to the writer": "self\\.writes\\.adapter_submit_with_fences\\(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, edep_stamp\\)\\.await\\?"
       }
     },
     {

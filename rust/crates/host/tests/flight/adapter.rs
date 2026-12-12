@@ -1791,6 +1791,10 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
     /// How many rows of `public.notes` read at `at`, the head when `None`.
     async fn count(client: &mut Data, at: Option<u64>) -> u64 {
+        count_with_edep(client, at).await.0
+    }
+
+    async fn count_with_edep(client: &mut Data, at: Option<u64>) -> (u64, Option<u64>) {
         let query = proto::Query {
             predicate: Some(proto::Predicate { table: Some(table()), places: vec![Bytes::from_static(PLACE)], ..Default::default() }),
             shape: Some(proto::query::Shape::Count(proto::Empty {})),
@@ -1804,7 +1808,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let reply = client.read_outcome(request).await;
         let read_reply::Outcome::Page(page) = reply else { panic!("expected a read page: {reply:?}") };
         match page.answers.as_slice() {
-            [proto::Answer { answer: Some(proto::answer::Answer::Count(count)), .. }] => *count,
+            [proto::Answer { answer: Some(proto::answer::Answer::Count(count)), .. }] => (*count, page.edep_max),
             other => panic!("expected one count answer: {other:?}"),
         }
     }
@@ -2325,6 +2329,69 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let reply = client.client.publish(request).await.unwrap().into_inner();
         assert!(matches!(reply.outcome, Some(submit_reply::Outcome::Applied(_))));
         assert_eq!(count(&mut client, None).await, 4);
+        running.stop().await;
+    }
+
+    #[tokio::test]
+    async fn stamped_submit_publish_and_erase_answer_the_admitted_cut_and_mask() {
+        let running = start().await;
+        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+        cell.create(DATABASE).await;
+        let seat = Seat::new(cell.writer(DATABASE, 1).await);
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
+        let epoch = serving.placed().adapter_writer(&tokio_util::sync::CancellationToken::new()).await.unwrap().epoch;
+        let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
+        running.node.attach_multi(
+            "tenant".into(), serving, PlacementAt { database: DATABASE, version: 1, segment: 1 }, permit,
+        ).await.unwrap();
+
+        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
+        let submit_reply::Outcome::Applied(written) = send(&mut client, proto::SubmitRequest {
+            edep_stamp: Some(11), ..define_and_put(1, &[row(b"a", b"erased")])
+        }).await else { panic!("stamped Submit must apply"); };
+        let written = written.cut.unwrap().position;
+        assert_eq!(count_with_edep(&mut client, Some(written)).await, (1, Some(11)));
+
+        let target = proto::PublicationTarget {
+            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
+            writer_epoch: Some(epoch), publication_key: vec![7; 16].into(), expected_incarnation: None,
+        };
+        let definitions = definition();
+        let data = typed_rows::encode(&definitions, &[row(b"b", b"kept")], None).unwrap();
+        let request = client.request(proto::AdmitPublicationPartRequest {
+            target: Some(target.clone()), part_name: Bytes::from_static(b"put"),
+            cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
+            part: Some(proto::PublicationPart {
+                mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::Put(proto::Put {
+                    table: Some(table()), row: 0, terms: vec![], generation_units: vec![],
+                })) }],
+                rows: vec![proto::TableRows { table: Some(table()), arrow_ipc: data }], ..Default::default()
+            }),
+            ..Default::default()
+        });
+        let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
+        let publish = proto::PublishRequest { target: Some(target), manifest: staged.manifest, edep_stamp: Some(41), ..Default::default() };
+        let request = client.request(publish.clone());
+        let Some(submit_reply::Outcome::Applied(published)) = client.client.publish(request).await.unwrap().into_inner().outcome
+            else { panic!("stamped Publish must apply"); };
+        let published = published.cut.unwrap().position;
+        assert_eq!(count_with_edep(&mut client, Some(written)).await, (1, Some(11)));
+        assert_eq!(count_with_edep(&mut client, Some(published)).await, (2, Some(41)));
+
+        let request = client.request(publish.clone());
+        let Some(submit_reply::Outcome::Applied(replayed)) = client.client.publish(request).await.unwrap().into_inner().outcome
+            else { panic!("a stamped Publish retry must answer"); };
+        assert_eq!(replayed.cut.unwrap().position, published);
+        let request = client.request(proto::PublishRequest { edep_stamp: Some(42), ..publish });
+        let conflict = client.client.publish(request).await.unwrap().into_inner().outcome;
+        assert!(matches!(conflict, Some(submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::KeyConflict(_)), .. }))));
+
+        let submit_reply::Outcome::Applied(erased) = send(&mut client, proto::SubmitRequest {
+            edep_stamp: Some(90), ..erase(2, &[b"erased"])
+        }).await else { panic!("stamped erase must apply"); };
+        let erased = erased.cut.unwrap().position;
+        assert_eq!(count_with_edep(&mut client, Some(written)).await, (0, Some(90)));
+        assert_eq!(count_with_edep(&mut client, Some(erased)).await, (1, Some(90)));
         running.stop().await;
     }
 

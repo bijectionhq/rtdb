@@ -175,7 +175,7 @@ impl FeedPort {
             for (id, witness, scope) in interests.witnesses() {
                 match self.opened.attachment().adapter_live_witness(head, witness, scope, now).await {
                     Ok(LiveWitness::Invalidated) => advances.invalidated.push(proto::WitnessInvalidated {
-                        id, observed: Some(reported_cut.clone()),
+                        id, observed: Some(reported_cut.clone()), edep_max: head.edep_max(),
                     }),
                     Ok(LiveWitness::Stable { expiry }) => {
                         advances.next_expiry = advances.next_expiry.into_iter()

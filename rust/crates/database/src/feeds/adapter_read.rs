@@ -52,6 +52,8 @@ pub struct AdapterRows {
     pub incarnation: u64,
     /// One owner can supply complete ordered commit evidence for this cut.
     pub local_sections: bool,
+    /// The selected owner registers joined with the masks captured during admission.
+    pub edep_max: Option<u64>,
     pub register: rtdb_format::census::CensusRegister,
     pub answers: Vec<TypedAnswer>,
     pub recorded_answers: Vec<Option<RecordedAnswer>>,
@@ -200,18 +202,22 @@ pub(crate) async fn read_typed_at(
             recorded_answers.push(recorded);
         }
     }
-    let owner_edep_max = if let Some(placed) = &source.placed {
+    let (owner_edep_max, edep_max) = if let Some(placed) = &source.placed {
         let selected_home = names.iter().any(|name| head.row_iids(&name.table_ref()).class().is_home());
         let home = selected_home.then(|| head.fold().meta.index().edep_at(cut.basis.version())).flatten();
-        placed.pin.owner_edep_max()?.max(home)
+        let owner_edep_max = placed.pin.owner_edep_max()?.max(home);
+        let home_mask = selected_home.then(|| head.owner_read_evidence().mask_edep()).flatten();
+        let mask_edep = placed.heads.values().filter_map(|head| head.owner_read_evidence().mask_edep()).max().max(home_mask);
+        (owner_edep_max, owner_edep_max.max(mask_edep))
     } else {
-        head.fold().meta.index().edep_at(cut.basis.version())
+        let version = cut.basis.version();
+        (head.fold().meta.index().edep_at(version), head.owner_read_evidence().edep_at(version))
     };
     let answer_owners = source.placed.as_ref().map(|placed| {
         crate::read_tokens::AnswerOwners::at(placed.heads.iter().map(|(shard, _)| *shard))
     });
     Ok(AdapterRows {
-        cut, incarnation, local_sections,
+        cut, incarnation, local_sections, edep_max,
         register, answers: result.answers, recorded_answers, frame_digest: None, exact_seal: None, certificate: None, frame: None, placed_from: None, ack_roster: None, work: result.work,
         global_generations: None,
         owner_edep_max,

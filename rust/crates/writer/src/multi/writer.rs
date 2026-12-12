@@ -407,7 +407,7 @@ impl WriterCore {
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: DecisionVisibility,
     ) -> Result<Receipt> {
-        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default()).await
+        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default(), None).await
     }
 
     /// [`Self::publish_publication`] under the caller's reservation `turn` (SHARD-v2 R40): the assembled decision, at the single
@@ -416,14 +416,14 @@ impl WriterCore {
     pub(super) async fn publish_publication_ordered(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
-        visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn,
+        visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn, edep_stamp: Option<u64>,
     ) -> Result<Receipt> {
         use rtdb_tx::publication::{publish_intent, receipt_key};
 
         let order = self.begin_publication(admission, id).await?;
         self.require_current_turn(&turn)?;
         let key = receipt_key(&id.principal, &id.key);
-        let intent = visibility.bind_submit_fingerprint(publish_intent(manifest, tail, within));
+        let intent = rtdb_tx::adapter::bind_edep_fingerprint(visibility.bind_submit_fingerprint(publish_intent(manifest, tail, within)), edep_stamp);
         let read = TransactState::receipt_read_key(&key, None);
         let (retry, _) = self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
             state.retry_publication(reads, &key, intent)
@@ -445,6 +445,9 @@ impl WriterCore {
             if tail.is_some_and(rtdb_tx::publication::Part::has_reaction_edits) {
                 self.require_reaction_index()?;
             }
+            if edep_stamp.is_some() {
+                return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "A stamped publication requires owner erasure dependency routing"));
+            }
             let ground = self.ground_of(pages, self.options.staging_stock_bytes);
             let expiry = match order {
                 TransactionOrder::Granted { expiry, .. } => Some(expiry),
@@ -465,6 +468,7 @@ impl WriterCore {
         let current = self.state().transactions.head();
         let holds = rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), self.options.database);
         let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot()).await?
+            .with_edep_stamp(edep_stamp)?
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds).await
             .with_turn(turn);
         pages.finish().await?;
@@ -915,14 +919,14 @@ impl WriterHandle {
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, speculation: SpeculativeSubmit,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation,
-            Default::default()).await
+            Default::default(), None).await
     }
 
     pub async fn adapter_submit_with_fences(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, speculation: SpeculativeSubmit,
-        fences: rtdb_tx::transact::FencePremises,
+        fences: rtdb_tx::transact::FencePremises, edep_stamp: Option<u64>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let database = Uuid::from_bytes(self.database_id);
         let local = rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), database);
@@ -930,6 +934,7 @@ impl WriterHandle {
         let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)
             .with_span(speculation.span)
             .with_fence_premises(fences)?
+            .with_edep_stamp(edep_stamp)?
             .open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;
         let mut speculation = speculation;
         let binding_end = binding_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant);
@@ -3217,14 +3222,14 @@ mod waiting_tests {
             attempt: Some(Ticket::new(basis.database_id(), issued.ticket.sequence() + 9, issued.lapse)), standing: Default::default(),
         };
         let refused = writer.publish_publication_ordered(
-            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), unknown,
+            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), unknown, None,
         ).await.unwrap_err();
         assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "the book holds no live turn for the ticket");
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), held, "a refused publication settles nothing");
 
         let own = Turn { attempt: Some(issued.ticket.clone()), standing: Default::default() };
         let receipt = writer.publish_publication_ordered(
-            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), own,
+            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), own, None,
         ).await.unwrap();
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);

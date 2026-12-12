@@ -138,6 +138,10 @@ entity ReadSession {
 }
 
 entity TypedRead {
+    -- R103 uses the selected cut to read the owner register and joins it with the admitted family mask.
+    -- A witness carries the same evidence as the read that authored it.
+    -- The family mask's contribution includes a stamped entry even when its erase lies above the selected cut.
+    edep_max: Integer?
     -- One adapter read of typed tables: every query answered at one cut over its table's visible rows.
     -- A bounded binary row window walks its exclusive storage-key range at the read's cut and stops at its requested identity count.
     -- Identities with no surviving version count toward the window's work.
@@ -567,6 +571,9 @@ entity EmbeddedKeyedFeedPage {
 }
 
 entity TypedFeedPage {
+    -- R103 uses the page's delivered through cut after group and event bounds.
+    -- The stamp includes mask evidence from the scans that admitted the returned prefix.
+    edep_max: Integer?
     -- One page of the typed change feed: the row changes in (after, through], by batch, of each interest that reads
     -- them, each event naming its interest's id.
     -- R61. The writer receipt binds the database, commit version and opaque identity of the event inside the commit.

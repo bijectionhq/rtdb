@@ -156,6 +156,10 @@ impl PlacedWitnessCut {
 impl AdapterWitnessHead {
     pub fn cut(&self) -> Cut { self.cut }
 
+    pub fn edep_max(&self) -> Option<u64> {
+        self.placed.is_none().then(|| self.head.owner_read_evidence().edep_at(self.cut.basis.version())).flatten()
+    }
+
     pub fn incarnation(&self) -> u64 { self.head.incarnation_at(self.cut.basis.position()) }
 
     pub fn check_answer_erasure(&self, erasure: &rtdb_typed::recorded_answer::AnswerErasure) -> Result<()> {
@@ -1218,18 +1222,18 @@ impl PlacedDatabase {
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), None, Default::default(), Default::default(), cancellation).await
+        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), None, Default::default(), Default::default(), None, cancellation).await
     }
 
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, speculation: rtdb_writer::adapter_submit::SpeculativeSubmit,
-        fences: rtdb_tx::transact::FencePremises,
+        fences: rtdb_tx::transact::FencePremises, edep_stamp: Option<u64>,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.serve(async {
-            cancellation.run_until_cancelled(self.handle.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences))
+            cancellation.run_until_cancelled(self.handle.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, edep_stamp))
                 .await.ok_or_else(interrupted)?
         }).await
     }
@@ -1262,11 +1266,12 @@ impl PlacedDatabase {
         id: rtdb_tx::publication::PublicationId,
         manifest: rtdb_value::hash::Digest, terminal: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: rtdb_value::labels::DecisionVisibility, seal: rtdb_typed::submit::SubmitSeal,
-        turn: rtdb_typed::reservation::Turn, cancellation: &CancellationToken,
+        turn: rtdb_typed::reservation::Turn, edep_stamp: Option<u64>,
+        cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let admission = rtdb_writer::publication::PublicationAdmission { writer, grant };
         self.serve(async {
-            cancellation.run_until_cancelled(self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn))
+            cancellation.run_until_cancelled(self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, edep_stamp))
                 .await.ok_or_else(interrupted)?
         }).await
     }

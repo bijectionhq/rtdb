@@ -667,6 +667,7 @@ pub fn footprint_to_wire<D>(footprint: &ReadFootprint<D>, witness: Option<&[u8]>
     use proto::read_footprint::Dependency;
     let dependency = witness.map_or(Dependency::PlaceWide(proto::Empty {}), |token| Dependency::Derived(Bytes::copy_from_slice(token)));
     proto::ReadFootprint {
+        edep_max: None,
         table: Some(table_to_wire(&footprint.table)), places: encode::keys_to_wire(&footprint.places),
         families: encode::keys_to_wire(&footprint.families),
         dependency: Some(dependency),

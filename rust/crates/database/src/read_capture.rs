@@ -16,6 +16,21 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType
 #[derive(Clone, Debug)]
 pub struct CapturedHead(HeadState);
 
+/// An owner register and the family mask held by the same admission.
+#[derive(Clone, Debug)]
+pub struct OwnerReadEvidence {
+    index: Arc<rtdb_fold_persisted::history::IndexHead>,
+    mask_edep: Option<u64>,
+}
+
+impl OwnerReadEvidence {
+    pub fn edep_at(&self, cut: rtdb_value::coord::Version) -> Option<u64> {
+        self.index.edep_at(cut).max(self.mask_edep)
+    }
+
+    pub fn mask_edep(&self) -> Option<u64> { self.mask_edep }
+}
+
 impl CapturedHead {
     /// The head's state: what a node that runs a shard of this database reads home's placement and roots from.
     pub fn state(&self) -> &HeadState { &self.0 }
@@ -65,6 +80,13 @@ impl CapturedHead {
 
     pub fn cut(&self) -> Cut {
         self.0.cut()
+    }
+
+    pub fn owner_read_evidence(&self) -> OwnerReadEvidence {
+        OwnerReadEvidence {
+            index: Arc::clone(self.0.meta.index()),
+            mask_edep: self.0.snapshot().lineage_erasures().admitted_edep(),
+        }
     }
 
     pub fn incarnation_at(&self, position: u64) -> u64 { self.0.meta.incarnation_at(position) }
@@ -462,6 +484,22 @@ fn require_database_id(head: Cut, basis: Basis) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn owner_read_evidence_joins_the_mask_with_the_selected_cut() -> Result<()> {
+        use rtdb_fold_persisted::history::{DbHead, EdepStamp};
+        use rtdb_value::{coord::Version, timestamp::Timestamp};
+
+        let database = [7; 16];
+        let cut = |version| Cut { basis: Basis::new(database, version), system_time: Timestamp(version as i64) };
+        let head = DbHead::genesis(database)
+            .advance(cut(1))?.with_edep_stamp(EdepStamp(10))?
+            .advance(cut(2))?.with_edep_stamp(EdepStamp(31))?;
+        let admitted = OwnerReadEvidence { index: Arc::clone(head.index()), mask_edep: Some(19) };
+        assert_eq!(admitted.edep_at(Version(1)), Some(19));
+        assert_eq!(admitted.edep_at(Version(2)), Some(31));
+        Ok(())
+    }
 
     #[test]
     fn a_read_that_names_no_tables_is_refused_past_its_residency_budget() {
