@@ -1321,7 +1321,9 @@ impl ShardWriter {
         let buffers = Arc::clone(&self.buffers);
         let claims: &dyn ClaimVerifier = opened;
         let memory = Arc::clone(self.pipeline.durable().memory());
-        let peers = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, memory, participants.clone());
+        let peer_reads = self.peers.clone();
+        let port = Arc::clone(&self.port);
+        let peers = peer_context(peer_reads.as_ref(), &port, self.shard, grant.version, memory, participants.clone());
         // §2.10-H.2.2, H.2.4: a hold's copies are its instance's descendant, undone and giver captures, taken in the turn, and the
         // issuer's live owners read here at `v − 1`. A hold decided without its instance's captures would mask what it never copied.
         let captured;
