@@ -635,7 +635,7 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
     let child_id = rtdb_store::register::Db(uuid::Uuid::new_v4());
     let child_name = rtdb_cell::name::DatabaseName::parse("family-child").unwrap();
     let fork = nodes[1].1.node_agent().acts().fork(
-        root_id, child_id, &child_name, 0, None, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
+        root_id, child_id, &child_name, 0, None, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None,
     ).await.unwrap();
     assert!(matches!(fork, rtdb_cell::records::LifecycleOutcome::Forked { child, pool, .. }
         if child == child_id && pool.as_str() == "pool-b"));
