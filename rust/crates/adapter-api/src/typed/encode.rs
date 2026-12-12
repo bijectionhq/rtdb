@@ -282,7 +282,7 @@ pub fn query_to_wire(
     }
     if section_after.is_some() && !supports_section_cursor(&query.shape) {
         return Err(invalid(
-            "the section cursor must accompany rows, count or aggregate",
+            "the section cursor must accompany a section-paged query",
         ));
     }
     let projected = |project: &Projection| Some(projection_to_wire(project));

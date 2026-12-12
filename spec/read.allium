@@ -1171,6 +1171,7 @@ surface ReadSurface {
 -- The scan admits its row histories at one committed cut and returns rows in ascending IID and then valid-start order.
 -- A page covers a nonempty prefix of the remaining window, including cells with no matching rows, and finishes each cell it covers.
 -- A section continuation binds the next cell, the original query, the admitted cut and its read context.
+-- Routing a strict scan continuation selects the cursor's exact cut.
 -- Each strict scan call replies with one page and is complete exactly when that page reaches the requested end.
 
 -- Typed answers use one passive evaluator over a cut-pinned section source.

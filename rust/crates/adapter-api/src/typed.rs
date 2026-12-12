@@ -850,7 +850,7 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
     };
     let section_after = query.section_after.as_ref().map(SealedSectionCursor::from_wire).transpose()?;
     if section_after.is_some() && !supports_section_cursor(&shape) {
-        return Err(invalid("the section cursor must accompany rows, count or aggregate"));
+        return Err(invalid("the section cursor must accompany a section-paged query"));
     }
     Ok(DecodedQuery {
         query: Query {
@@ -863,7 +863,7 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
 }
 
 fn supports_section_cursor(shape: &Shape) -> bool {
-    matches!(shape, Shape::Rows { .. } | Shape::Count | Shape::CountContributors(_) | Shape::Aggregate { .. })
+    matches!(shape, Shape::Rows { .. } | Shape::StrictScan { .. } | Shape::Count | Shape::CountContributors(_) | Shape::Aggregate { .. })
 }
 
 /// The existing authenticated section cursor, carried unchanged between replies and requests.
@@ -980,10 +980,10 @@ pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>
                 ranked_continuation = Some(cursor);
                 cut
             }
-            (None, Some(after)) if matches!(query.shape, Some(Shape::Rows(_) | Shape::Count(_) | Shape::CountContributors(_) | Shape::Aggregate(_))) =>
+            (None, Some(after)) if matches!(query.shape, Some(Shape::Rows(_) | Shape::StrictScan(_) | Shape::Count(_) | Shape::CountContributors(_) | Shape::Aggregate(_))) =>
                 SealedSectionCursor::from_wire(after)?.cut(),
             (None, None) => continue,
-            _ => return Err(invalid("the section cursor must accompany rows, count or aggregate")),
+            _ => return Err(invalid("the section cursor must accompany a section-paged query")),
         };
         let database = cut.database_id();
         if request.database_id.as_deref().is_some_and(|asked| asked != database.as_slice())

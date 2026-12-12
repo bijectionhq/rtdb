@@ -384,6 +384,32 @@ fn codec_round_trips_every_typed_query_shape() {
 }
 
 #[test]
+fn a_strict_scan_cursor_round_trips_and_pins_its_read() {
+    let cursor = section();
+    let mut predicate = selection_predicate();
+    predicate.places.clear();
+    predicate.families.clear();
+    predicate.filter = None;
+    let scan = Query {
+        predicate,
+        shape: Shape::StrictScan {
+            cells: rtdb_value::cell::CellRange::new(4, Some(99)).unwrap(),
+            project: Projection::All,
+            limit: 3,
+        },
+        staged: Default::default(),
+        section_after: None,
+    };
+    let encoded = protobuf(query_to_wire(&scan, Some(&cursor)).unwrap());
+    assert_eq!(query(&encoded).unwrap(), DecodedQuery { query: scan, section_after: Some(cursor.clone()) });
+    let mut request = proto::ReadRequest { queries: vec![encoded], ..Default::default() };
+    assert_eq!(typed_read_cursor_cut(&request).unwrap(), Some(cursor.cut()));
+    pin_typed_read(&mut request).unwrap();
+    assert_eq!(ReadAt::from_wire(request.selector.as_ref()), ReadAt::Exact(cursor.cut().position()));
+    assert_eq!(request.database_id.as_deref(), Some(cursor.cut().database_id().as_slice()));
+}
+
+#[test]
 fn a_definition_round_trips_its_uncovered_fields() {
     let def = schema();
     let uncovered_fields = def.columns.iter().map(|column| column.name.clone()).collect();

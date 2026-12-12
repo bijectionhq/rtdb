@@ -24,6 +24,15 @@
       "require": {
         "R105 the resume remembers the pool-signed certificate": "read_selection::seal\\([\\s\\S]*?\\*predecessor = Some\\(rtdb_adapter_api::evidence::certificate::scan_predecessor\\(certificate, opening\\)\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/typed.rs"
+      ],
+      "require": {
+        "R105 a strict scan supports its sealed section cursor": "fn supports_section_cursor\\(shape: &Shape\\) -> bool \\{\\s*matches!\\(shape, Shape::Rows \\{ \\.\\. \\} \\| Shape::StrictScan \\{ \\.\\. \\}",
+        "R105 a strict scan continuation routes to the sealed cut": "\\(None, Some\\(after\\)\\) if matches!\\(query\\.shape, Some\\(Shape::Rows\\(_\\) \\| Shape::StrictScan\\(_\\)[^\\n]*\\)\\) =>\\s*SealedSectionCursor::from_wire\\(after\\)\\?\\.cut\\(\\),"
+      }
     }
   ]
 }
