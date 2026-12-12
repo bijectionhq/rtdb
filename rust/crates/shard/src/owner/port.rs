@@ -283,6 +283,10 @@ pub struct Granted {
     /// scopes its erases reads it.
     pub erased_through: Option<Version>,
     pub vector: Option<GrantVector>,
+    /// The slots Home's take reserved for each holder of the framed decision this reply grants (R87 X1-S), carried from
+    /// Home's take to the coordinator, which writes them into its `Xact`'s Holder shares (X.37.1). Empty for a reply that
+    /// grants no framed decision: a plain grant, or a deferred erase's joined writes.
+    pub holders: std::collections::BTreeMap<ShardId, rtdb_format::log_record::shard::HolderSlots>,
 }
 
 /// A frame a shard decided at its granted version.

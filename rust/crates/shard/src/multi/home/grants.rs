@@ -310,7 +310,7 @@ impl Home {
                         fence_enrollment: state.fences.grant(),
                     }).collect();
                     let stream = pushed_frames(&state, ask.shard, ask.applied_through);
-                    return Ok(Some(Granted { grants, globals, stream, erased_through: state.erased_through, vector: None }));
+                    return Ok(Some(Granted { grants, globals, stream, erased_through: state.erased_through, vector: None, holders: BTreeMap::new() }));
                 }
             }
             // V6: wait for the applicable global or version lease, then recheck the hold and the gate.
@@ -507,7 +507,7 @@ impl Home {
                             commit_ts, witnessed_lo: allocation_lo, shard: grant.shard, epoch: grant.epoch, home_epoch,
                             fence_enrollment: state.fences.grant(),
                         }).collect(),
-                        globals, stream, erased_through: state.erased_through, vector: None,
+                        globals, stream, erased_through: state.erased_through, vector: None, holders: BTreeMap::new(),
                     };
                     self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
                     return Ok(Some(EraseGrant::Deferred { disposition, joined }));
@@ -585,6 +585,8 @@ impl Home {
                         fence_enrollment: state.fences.grant(),
                     }).collect(),
                     globals, stream, erased_through: state.erased_through, vector: None,
+                    // X.37.1: the coordinator writes each holder's reserved slots into its `Xact`'s Holder share.
+                    holders: reserved.iter().map(|(&holder, slots)| (holder, slots.versions)).collect(),
                 };
                 (Some(granted), lead)
             };

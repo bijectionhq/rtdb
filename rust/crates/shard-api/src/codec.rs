@@ -1,10 +1,10 @@
 //! The messages of `rtdb.shard.v1` and the shard runtime's own types, each into the other. A record travels as the log
 //! record's own wire bytes and a section list as the history entry's, so a frame is the bytes the shard appends.
 
-use std::{collections::BTreeSet, num::NonZeroU64, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, time::Duration};
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId}};
+use rtdb_format::log_record::{Record, shard::{HolderSlots, PlaceRange, ShardId}};
 use rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace};
 use rtdb_value::schema::Schema;
 use rtdb_history::Entry;
@@ -498,6 +498,9 @@ pub fn granted(granted: &Granted) -> Result<pb::Granted> {
             }).collect(),
             time_floor: vector.time_floor.map(|floor| floor.0),
         }),
+        holders: granted.holders.iter().map(|(shard, slots)| pb::XactHolderSlots {
+            shard: shard.0, held_at: slots.held_at.0, terminal_at: slots.terminal_at.0,
+        }).collect(),
     })
 }
 
@@ -512,7 +515,27 @@ pub fn granted_from(wire: &pb::Granted) -> Result<Granted> {
             changed: vector.changed.iter().map(|grant| (ShardId(grant.shard), Version(grant.last_grant))).collect(),
             time_floor: vector.time_floor.map(Timestamp),
         }),
+        holders: holders_from(&wire.holders, wire.grants.last())?,
     })
+}
+
+/// The holder slots of a framed decision's reply (R87 X1-S, X.37.1): each holder named once, never the deciding shard, its slots
+/// around the decision `v` the reply's last grant names. A reply that grants no framed decision carries none.
+fn holders_from(wire: &[pb::XactHolderSlots], decision: Option<&pb::Grant>) -> Result<BTreeMap<ShardId, HolderSlots>> {
+    let mut holders = BTreeMap::new();
+    if wire.is_empty() {
+        return Ok(holders);
+    }
+    let decision = decision.filter(|grant| grant.terminal.is_some()).ok_or_else(|| malformed("framed decision for its holder slots"))?;
+    for holder in wire {
+        let slots = HolderSlots { held_at: Version(holder.held_at), terminal_at: Version(holder.terminal_at) };
+        if holder.shard == decision.shard || !slots.around(decision.version)
+            || holders.insert(ShardId(holder.shard), slots).is_some()
+        {
+            return Err(malformed("holder slots"));
+        }
+    }
+    Ok(holders)
 }
 
 pub fn forwarded(forwarded: &Forwarded) -> Result<pb::ForwardedReply> {

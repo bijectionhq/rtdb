@@ -124,6 +124,21 @@ pub struct HoldSpec {
     pub selection: Vec<u8>,
 }
 
+/// The versions Home's take reserved for one holder of a placed `Xact` at `v` (R87 X1-S): its durable `Held` at `held_at`
+/// below `v`, and its terminal at `terminal_at` above the decision slot `v + 1`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HolderSlots {
+    pub held_at: Version,
+    pub terminal_at: Version,
+}
+
+impl HolderSlots {
+    /// Whether the slots lie around a framed decision at `v`: `0 < held_at < v` and `terminal_at > v + 1`.
+    pub fn around(self, v: u64) -> bool {
+        self.held_at.0 > 0 && self.held_at.0 < v && v.checked_add(1).is_some_and(|decision| self.terminal_at.0 > decision)
+    }
+}
+
 /// A participant's writes in a coordinator's `Xact`: the encoded transaction record of its share, empty for a participant
 /// that writes nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]

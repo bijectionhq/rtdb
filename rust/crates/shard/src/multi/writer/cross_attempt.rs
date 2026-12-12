@@ -207,7 +207,7 @@ impl ShardWriter {
 
         // The writes ahead of it decide first, at their own versions below `v`, on the head the transaction then decides at.
         let (frames, released) = if admitted.is_empty() { (Vec::new(), Vec::new()) } else {
-            let ahead = Granted { grants: granted.grants[..granted.grants.len() - 1].to_vec(), globals: Vec::new(), stream: Vec::new(), erased_through: granted.erased_through, vector: None };
+            let ahead = Granted { grants: granted.grants[..granted.grants.len() - 1].to_vec(), globals: Vec::new(), stream: Vec::new(), erased_through: granted.erased_through, vector: None, holders: std::collections::BTreeMap::new() };
             match self.decide_granted(joined.writes, admitted, ahead, &*opened, &mut planned).await {
                 Ok(decided) => decided,
                 Err(error) => return Err(self.refuse_granted(&granted, transaction, participants, error).await),

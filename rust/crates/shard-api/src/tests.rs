@@ -95,7 +95,7 @@ fn a_window_and_its_fit_survive_the_wire_and_an_open_one_adds_no_bytes() {
         home_epoch: WriterEpoch(3), from: 6, to: 8, top: Version(12),
         changed: std::collections::BTreeMap::from([(ShardId(1), Version(10))]),
         time_floor: Some(Timestamp(42)),
-    }) };
+    }), holders: std::collections::BTreeMap::new() };
     let back = codec::granted_from(&codec::granted(&reply).unwrap()).unwrap();
     assert_eq!(back.grants[0].fit, WindowFit::Late);
     assert_eq!(back, reply);
@@ -586,7 +586,41 @@ fn scoped_erase_refreeze_reply_preserves_plain_joined_grants() {
     let turn = EraseTurn { ticket: EraseTicket { home_epoch: WriterEpoch(8), seq: 4 }, k: 3 };
     let reply = EraseGrant::Deferred {
         disposition: EraseDeferred::Refreeze(turn),
-        joined: Granted { grants: Vec::new(), globals: Vec::new(), stream: Vec::new(), erased_through: Some(Version(17)), vector: None },
+        joined: Granted { grants: Vec::new(), globals: Vec::new(), stream: Vec::new(), erased_through: Some(Version(17)), vector: None, holders: std::collections::BTreeMap::new() },
     };
     assert_eq!(codec::erase_grant_from(codec::erase_grant(Some(reply.clone())).unwrap()).unwrap(), Some(reply));
+}
+
+/// R87 X.37.1: a framed decision's reply carries each holder's reserved slots from Home's take to the coordinator, and a
+/// reply naming slots that do not lie around its decision, its own decider, a holder twice, or no framed decision is malformed.
+#[test]
+fn a_framed_grant_carries_its_holders_slots_over_the_wire() {
+    use rtdb_format::log_record::shard::HolderSlots;
+    let decision = rtdb_shard::ShardGrant {
+        version: Version(10), terminal: Some(Version(11)), time: Ok(Timestamp(9)), fit: WindowFit::Inside, commit_ts: Timestamp(9),
+        witnessed_lo: Timestamp(8), shard: ShardId(1), epoch: 2, home_epoch: WriterEpoch(1),
+        fence_enrollment: rtdb_shard::FenceGrant::Pending,
+    };
+    let slots = HolderSlots { held_at: Version(9), terminal_at: Version(12) };
+    let reply = rtdb_shard::Granted {
+        grants: vec![decision], globals: Vec::new(), stream: Vec::new(), erased_through: None, vector: None,
+        holders: std::collections::BTreeMap::from([(ShardId(2), slots), (ShardId::HOME, HolderSlots { held_at: Version(8), terminal_at: Version(13) })]),
+    };
+    assert_eq!(codec::granted_from(&codec::granted(&reply).unwrap()).unwrap(), reply);
+
+    let malformed = |holders: Vec<(ShardId, HolderSlots)>, grants: Vec<rtdb_shard::ShardGrant>| {
+        let mut wire = codec::granted(&rtdb_shard::Granted { grants, holders: Default::default(), ..reply.clone() }).unwrap();
+        wire.holders = holders.into_iter().map(|(shard, slots)| rtdb_wire::shard::v1::XactHolderSlots {
+            shard: shard.0, held_at: slots.held_at.0, terminal_at: slots.terminal_at.0,
+        }).collect();
+        codec::granted_from(&wire).unwrap_err().code
+    };
+    let below = HolderSlots { held_at: Version(9), terminal_at: Version(11) };
+    let zero = HolderSlots { held_at: Version(0), terminal_at: Version(12) };
+    for holders in [vec![(ShardId(2), below)], vec![(ShardId(2), zero)], vec![(ShardId(1), slots)], vec![(ShardId(2), slots), (ShardId(2), slots)]] {
+        assert_eq!(malformed(holders, vec![decision]), crate::errors::MALFORMED);
+    }
+    let plain = rtdb_shard::ShardGrant { terminal: None, ..decision };
+    assert_eq!(malformed(vec![(ShardId(2), slots)], vec![plain]), crate::errors::MALFORMED);
+    assert_eq!(malformed(vec![(ShardId(2), slots)], Vec::new()), crate::errors::MALFORMED);
 }

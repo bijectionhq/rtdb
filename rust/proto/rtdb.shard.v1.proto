@@ -249,6 +249,16 @@ message Granted {
   // absent where home does not know it, and the shard reads its ledger again at the append.
   optional uint64 erased_through = 4;
   GrantVector vector = 5;
+  // R87 X1-S, X.37.1, additive: the slots Home's take reserved for each holder of the framed decision this reply grants,
+  // which the coordinator writes into its `Xact`'s Holder shares. Empty for a reply that grants no framed decision.
+  repeated XactHolderSlots holders = 6;
+}
+
+// One holder's reserved hold and terminal slots around a framed decision at v: 0 < held_at < v < v + 1 < terminal_at.
+message XactHolderSlots {
+  uint32 shard = 1;
+  uint64 held_at = 2;
+  uint64 terminal_at = 3;
 }
 
 message GrantVector {
