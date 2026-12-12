@@ -4818,3 +4818,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Look up a closed anchor solely at the owner of its cell at the issuer's placement read mark, then open a marked publisher of the historical closure. A split or merge can change the lookup owner without changing the publisher.
 - maps-to: R100 PL1/LF1, SHARD-v2 §5.1 K7 and K13, `lazy-mask-per-unit`.
 - mutation-controls: route the anchor lookup before the placement read mark or use its current owner as the historical publisher.
+
+### R103 delivered window and invalidation evidence
+
+- status: todo
+- files: `rust/crates/database/src/{serving.rs,read_capture.rs,feeds/adapter_changes.rs}`, `rust/crates/adapter-server/src/protocol/pages.rs`
+- obligation: The delivered page includes the maximum of the qualifying owner registers at that cut, including an admitted carrier of retired history from the covered tenure. An invalidation joins the registers and admitted masks from its judging pin.
+- maps-to: SHARD-v2 §3 and §4 X10, R103 CO-EDEP and CO-CARRY, `owner-edep` and `placed-feed-edep`.
+- mutation-controls: include a future tenure, keep only the first owner, drop the carried tenure, or omit a selected owner's admitted mask.

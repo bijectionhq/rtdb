@@ -10,7 +10,7 @@ use rtdb_fold_persisted::read::{AdmittedCut, CapturePins, DatabaseCapture, Read,
 use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_fold_persisted::{HeadState, persisted::basis_ahead};
 use super::read_files::DatabaseFiles;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, coord::{Cut as Basis, TimedCut as Cut}};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, coord::{Cut as Basis, TimedCut as Cut, Version}};
 
 /// A held head from which statements load their tables at the selected cut.
 #[derive(Clone, Debug)]
@@ -19,13 +19,14 @@ pub struct CapturedHead(HeadState);
 /// The owner registers and family mask held by the same admission.
 #[derive(Clone, Debug)]
 pub struct OwnerReadEvidence {
-    owners: Vec<Arc<rtdb_fold_persisted::history::IndexHead>>,
+    owners: Vec<(Version, Arc<rtdb_fold_persisted::history::IndexHead>)>,
     mask_edep: Option<u64>,
 }
 
 impl OwnerReadEvidence {
-    pub fn edep_at(&self, cut: rtdb_value::coord::Version) -> Option<u64> {
-        self.owners.iter().filter_map(|owner| owner.edep_at(cut)).max().max(self.mask_edep)
+    pub fn edep_at(&self, cut: Version) -> Option<u64> {
+        self.owners.iter().filter(|(first, _)| *first <= cut)
+            .filter_map(|(_, owner)| owner.edep_at(cut)).max().max(self.mask_edep)
     }
 
     pub(crate) fn join(mut self, other: Self) -> Self {
@@ -89,8 +90,14 @@ impl CapturedHead {
     }
 
     pub fn owner_read_evidence(&self) -> OwnerReadEvidence {
+        self.owner_read_evidence_from(Some(Version(0)))
+    }
+
+    /// The owner register contributes once the delivered window reaches this owner.
+    /// The mask still contributes if this scan admitted it.
+    pub(crate) fn owner_read_evidence_from(&self, first: Option<Version>) -> OwnerReadEvidence {
         OwnerReadEvidence {
-            owners: vec![Arc::clone(self.0.meta.index())],
+            owners: first.into_iter().map(|version| (version, Arc::clone(self.0.meta.index()))).collect(),
             mask_edep: self.0.snapshot().lineage_erasures().admitted_edep(),
         }
     }
@@ -501,7 +508,7 @@ mod tests {
         let head = DbHead::genesis(database)
             .advance(cut(1))?.with_edep_stamp(EdepStamp(10))?
             .advance(cut(2))?.with_edep_stamp(EdepStamp(31))?;
-        let admitted = OwnerReadEvidence { owners: vec![Arc::clone(head.index())], mask_edep: Some(19) };
+        let admitted = OwnerReadEvidence { owners: vec![(Version(0), Arc::clone(head.index()))], mask_edep: Some(19) };
         assert_eq!(admitted.edep_at(Version(1)), Some(19));
         assert_eq!(admitted.edep_at(Version(2)), Some(31));
         Ok(())
@@ -518,11 +525,12 @@ mod tests {
         };
         let one = owner([1; 16], 4, 17)?;
         let two = owner([2; 16], 6, 32)?;
-        let read = OwnerReadEvidence { owners: vec![Arc::clone(one.index())], mask_edep: None }
-            .join(OwnerReadEvidence { owners: vec![Arc::clone(two.index())], mask_edep: Some(13) });
+        let read = OwnerReadEvidence { owners: vec![(Version(0), Arc::clone(one.index()))], mask_edep: None }
+            .join(OwnerReadEvidence { owners: vec![(Version(8), Arc::clone(two.index()))], mask_edep: Some(13) });
         assert_eq!(read.edep_at(Version(3)), Some(13));
         assert_eq!(read.edep_at(Version(4)), Some(17));
-        assert_eq!(read.edep_at(Version(6)), Some(32));
+        assert_eq!(read.edep_at(Version(7)), Some(17));
+        assert_eq!(read.edep_at(Version(8)), Some(32));
         Ok(())
     }
 

@@ -7,7 +7,7 @@ impl DataService {
     pub(super) async fn lookup_reaction_lane(
         &self, request: Request<proto::LookupReactionLaneRequest>,
     ) -> Result<Response<proto::LookupReactionLaneReply>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
         let bytes = body.encoded_len();

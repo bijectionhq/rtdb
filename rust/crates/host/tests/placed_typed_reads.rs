@@ -524,6 +524,90 @@ async fn a_complete_count_over_two_owners_redeems_each_contributor_once_across_a
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stamped_placed_publish_and_merged_changes_use_the_selected_owners() {
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_value::{coord::{DatabaseId, LogId, Version}, place::{place_key_range, row_key}};
+    use rtdb_writer::publication::PublicationAdmission;
+
+    let (writer, cell, clock, _) = seeded().await;
+    let bind = writer.adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: bind, grant: None };
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
+    let head = writer.confirmed_head().await.unwrap();
+    let reads = writer.shard_reads().await.unwrap().unwrap();
+    let staged_at = |owner, index| {
+        let place = (0..256).map(|name| format!("publish-{index}-{name}").into_bytes())
+            .find(|name| {
+                let place = rtdb_tx::typed::placer::declared_place(&head, &placed().table_ref(), name);
+                reads.placement.owner_shards_at(place, reads.placement.version()).unwrap() == BTreeSet::from([owner])
+            }).unwrap();
+        let Mutation::Put { table, mut row } = put(index) else { unreachable!() };
+        row.place = place.clone();
+        let key = row_key(&place, &row.id);
+        let (cell, _) = rtdb_tx::typed::placer::place_row(&head, &table, &key).unwrap();
+        (place, PartCell::at(cell), Mutation::Put { table, row })
+    };
+    let (near, near_cell, near_put) = staged_at(ShardId::HOME, 51);
+    let (far, far_cell, far_put) = staged_at(ShardId(1), 52);
+    let mut raised_put = far_put.clone();
+    let Mutation::Put { row, .. } = &mut raised_put else { unreachable!() };
+    row.columns.insert("text".into(), Term::Value(Value::Utf8("higher owner stamp".into())));
+    let before = head.cut().basis.position();
+    let database = LogId::of(DatabaseId(writer.database_id()));
+    let mut versions = Vec::new();
+    for (stamp, parts) in [
+        (41u8, vec![(near_cell, near_put), (far_cell, far_put)]),
+        (83u8, vec![(far_cell, raised_put)]),
+    ] {
+        let id = PublicationId { database, principal: [4; 32], key: vec![stamp; 16] };
+        let mut manifest = None;
+        for (index, (part_cell, mutation)) in parts.into_iter().enumerate() {
+            clock.fetch_add(10, Ordering::SeqCst);
+            let part = Part::new(Vec::new(), vec![mutation], None).unwrap();
+            let key = PartKey { cell: part_cell, name: vec![index as u8] };
+            let staged = writer.stage_publication_part(admission, id.clone(), key, None, part).await.unwrap();
+            manifest = Some(staged.manifest);
+        }
+        clock.fetch_add(10, Ordering::SeqCst);
+        let (receipt, _) = writer.publish_publication_with_edep(
+            admission, id, manifest.unwrap(), None, None, DecisionVisibility::unrestricted(),
+            adapter::SubmitSeal::ReceiptOnly, Default::default(), Some(u64::from(stamp)),
+        ).await.unwrap();
+        assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })));
+        versions.push(receipt.basis.version());
+    }
+    let [published, raised] = versions.as_slice() else { unreachable!() };
+    writer.flush().await.unwrap();
+    let reads = writer.shard_reads().await.unwrap().unwrap();
+    reads.mark(*raised, None).await.unwrap();
+    let heads = reads.fresh(&BTreeSet::from([ShardId::HOME, ShardId(1)]), Some(*raised)).await.unwrap();
+    for owner in heads.heads {
+        let index = owner.head.meta.index();
+        assert_eq!(index.edep_at(Version(before)), None);
+        assert_eq!(index.edep_at(*published), Some(41));
+        assert_eq!(index.edep_at(*raised), Some(if owner.shard == ShardId::HOME { 41 } else { 83 }));
+    }
+
+    let near = place_key_range(&near).unwrap();
+    let far = place_key_range(&far).unwrap();
+    for (ranges, through, stamp) in [
+        (vec![near.clone(), far.clone()], published.0, 41),
+        (vec![near.clone(), far], raised.0, 83),
+        (vec![near], raised.0, 41),
+    ] {
+        let page = driver.adapter_changes(AdapterChangesRequest {
+            table: placed().table_ref(), ranges, after: before, after_event: None, through: Some(through),
+            scope: ReaderScope::Unrestricted, scan_events: None,
+        }, &CancellationToken::new()).await.unwrap();
+        let AdapterChanges::Touches { through: delivered, owner_evidence: Some(evidence), .. } = page else {
+            panic!("expected placed change evidence");
+        };
+        assert_eq!(delivered, through);
+        assert_eq!(evidence.edep_at(Version(delivered)), Some(stamp));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn held_complete_group_values_match_over_both_owners() {
     use rtdb_typed::query::Measure;
     use rtdb_tx::transact::LiveWitness;

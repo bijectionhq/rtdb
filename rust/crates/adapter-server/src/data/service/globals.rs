@@ -6,7 +6,7 @@ impl DataService {
     pub(super) async fn read_global_generations(
         &self, request: Request<proto::ReadGlobalGenerationsRequest>,
     ) -> Result<Response<proto::ReadGlobalGenerationsReply>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
         let bytes = body.encoded_len();

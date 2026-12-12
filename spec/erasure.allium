@@ -567,7 +567,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A placed publication carries it through its owner dispatch before local settlement or shared transaction routing.
 -- Only shares carrying qualified writes or erasure effects advance the receiving owner's register.
 -- A merged change page uses the owner registers of its admitted window at the delivered position.
--- A witness invalidation reports the registers and family mask of the owners it judged under the same held cut.
+-- A witness invalidation reports the registers and admitted masks of the owners it judged under the same held cut.
+-- The admitted masks include the committed family mask and closures already folded by the selected owners.
 
 -- R100 binds each scoped entry's digest pages to the historical owners of its anchor cells at the grant predecessor.
 -- The issuer advances a separate monotone mark for each historical publisher when it publishes that partition's pages.

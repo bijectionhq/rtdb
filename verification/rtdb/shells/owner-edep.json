@@ -28,7 +28,7 @@
     {
       "paths": ["rust/crates/database/src/read_capture.rs"],
       "require": {
-        "R103 a read joins the owner value at its cut with the admitted mask": "self\\.owners\\.iter\\(\\)\\.filter_map\\(\\|owner\\|\\s+owner\\.edep_at\\(cut\\)\\)\\.max\\(\\)\\.max\\(self\\.mask_edep\\)"
+        "R103 a read joins the owner value at its cut with the admitted mask": "self\\.owners\\.iter\\(\\)\\.filter\\(\\|\\(first, _\\)\\| \\*first <= cut\\)\\s*\\.filter_map\\(\\|\\(_, owner\\)\\| owner\\.edep_at\\(cut\\)\\)\\.max\\(\\)\\.max\\(self\\.mask_edep\\)"
       }
     },
     {

@@ -559,12 +559,55 @@ async fn read_adapter_change_window(
             entry.insert(line_time(&source, owners, line, at).await?);
         }
     }
+    let owner_starts = if cells.is_none() {
+        rtdb_value::place::places_of_ranges(&request.ranges).map(|names| {
+            let iids = home.row_iids(&request.table);
+            let places: Vec<_> = names.into_iter().map(|name| iids.place(&EntityId::Binary(name))).collect();
+            let read = owners.iter().map(|owner| owner.shard).collect();
+            change_window_owner_starts(placement, &places, &read, after)
+        }).transpose()?
+    } else {
+        None
+    };
     Ok(AdapterChanges::Touches {
         seen: complete, through, touches: unique, markers, times, memory: Arc::new(budget), placements: placement.changes(after, through),
-        owner_evidence: owners.iter().map(|owner| owner.head.owner_read_evidence())
-            .reduce(crate::read_capture::OwnerReadEvidence::join),
+        owner_evidence: owners.iter().map(|owner| {
+            let first = owner_starts.as_ref().map_or(Some(Version(0)), |starts| starts.get(&owner.shard).copied());
+            owner.head.owner_read_evidence_from(first)
+        }).reduce(crate::read_capture::OwnerReadEvidence::join),
         through_event: frontier.map(|position| position.key),
     })
+}
+
+/// A named-place scan can consult streams beyond the delivered window to resolve custody after a handoff.
+/// An owner's register is relevant when the window reaches its first tenure, or earlier when it carries a retired giver.
+fn change_window_owner_starts(
+    placement: &ShardPlacement, places: &[Place], read: &BTreeSet<ShardId>, after: u64,
+) -> Result<BTreeMap<ShardId, Version>> {
+    use rtdb_fold_persisted::history::PlacedRange;
+
+    let mut starts = BTreeMap::new();
+    for &place in places {
+        for owner in placement.owners_between(place, after, after)? {
+            starts.insert(owner, Version(after));
+        }
+    }
+
+    let ranges: Vec<_> = places.iter().copied().filter_map(|place| {
+        let Place::At(prefix) = place else { return None };
+        let start = u32::from_be_bytes(prefix);
+        Some(PlacedRange::Prefixes { start, end: start.checked_add(1) })
+    }).collect();
+    for change in placement.changes(after, placement.version()) {
+        if !change.places.iter().any(|moved| ranges.iter().any(|selected| moved.overlaps(selected))) {
+            continue;
+        }
+        let first = change.from.difference(read).filter_map(|giver| starts.get(giver).copied())
+            .min().unwrap_or(Version(change.version));
+        let entered = starts.entry(change.to.shard).or_insert(first);
+        *entered = (*entered).min(first);
+    }
+    Ok(starts)
 }
 
 fn local_slot_frontier(
@@ -1589,6 +1632,27 @@ mod tests {
         assert_eq!(markers(&request, None), vec![public.clone()]);
         request.scope = ReaderScope::PublicOnly;
         assert_eq!(markers(&request, None), vec![public]);
+    }
+
+    #[test]
+    fn a_named_change_window_qualifies_the_receiver_at_the_handoff_or_from_carried_history() {
+        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+
+        let move_prefix = |start: u8, end: u8, owner: ShardId| ShardRecord::Place {
+            places: vec![PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([end, 0, 0, 0]) }],
+            shard: owner, epoch: 1, seat: None,
+        };
+        let (giver, receiver) = (ShardId(1), ShardId(2));
+        let placement = ShardPlacement::default()
+            .fold_record(&move_prefix(0x10, 0x20, giver), 5).unwrap()
+            .fold_record(&move_prefix(0x20, 0x30, receiver), 7).unwrap()
+            .fold_record(&move_prefix(0x10, 0x20, receiver), 11).unwrap();
+        let places = [Place::At([0x15, 0, 0, 0])];
+        let starts = |read| change_window_owner_starts(&placement, &places, &read, 6).unwrap();
+        assert_eq!(starts(BTreeSet::from([giver, receiver])),
+            BTreeMap::from([(giver, Version(6)), (receiver, Version(11))]));
+        assert_eq!(starts(BTreeSet::from([receiver])),
+            BTreeMap::from([(giver, Version(6)), (receiver, Version(6))]));
     }
 
     #[test]

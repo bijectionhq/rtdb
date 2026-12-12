@@ -5,7 +5,9 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "R103 a merged Changes page folds every admitted owner contribution": "owner_evidence:\\s+owners\\.iter\\(\\)\\.map\\(\\|owner\\|\\s+owner\\.head\\.owner_read_evidence\\(\\)\\)\\s+\\.reduce\\(crate::read_capture::OwnerReadEvidence::join\\),"
+        "R103 a merged Changes page folds every admitted owner contribution": "(?s)owner_evidence: owners\\.iter\\(\\)\\.map\\(\\|owner\\| \\{.*?owner\\.head\\.owner_read_evidence_from\\(first\\)\\s*\\}\\)\\.reduce\\(crate::read_capture::OwnerReadEvidence::join\\),",
+        "R103 a moved range qualifies only the named places it overlaps": "(?s)for change in placement\\.changes\\(after, placement\\.version\\(\\)\\) \\{\\s*if !change\\.places\\.iter\\(\\)\\.any\\(\\|moved\\| ranges\\.iter\\(\\)\\.any\\(\\|selected\\| moved\\.overlaps\\(selected\\)\\)\\) \\{\\s*continue;\\s*\\}.*?starts\\.entry\\(change\\.to\\.shard\\)",
+        "R103 carried history keeps the earlier owner tenure": "(?s)let first = change\\.from\\.difference\\(read\\)\\.filter_map\\(\\|giver\\| starts\\.get\\(giver\\)\\.copied\\(\\)\\)\\s*\\.min\\(\\)\\.unwrap_or\\(Version\\(change\\.version\\)\\);"
       }
     },
     {
@@ -13,7 +15,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "R103 an invalidation joins the judging pin and its family mask": "let\\s+edep\\s+=\\s+pin\\.owner_edep_max\\(\\)\\?\\.max\\(pin\\.family\\(\\)\\.admitted_edep\\(\\)\\);"
+        "R103 an invalidation joins the judging pin and its family mask": "(?s)let mut mask_edep = pin\\.family\\(\\)\\.admitted_edep\\(\\);\\s*for part in pin\\.parts\\(\\) \\{.*?mask_edep = mask_edep\\.max\\(part\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.admitted_edep\\(\\)\\);\\s*\\}.*?let edep = pin\\.owner_edep_max\\(\\)\\?\\.max\\(mask_edep\\);"
       }
     },
     {

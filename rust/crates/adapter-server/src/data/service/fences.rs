@@ -15,7 +15,7 @@ impl DataService {
     pub(super) async fn swap_fence_lineage(
         &self, request: Request<proto::SwapFenceLineageRequest>,
     ) -> Result<Response<proto::SwapFenceLineageReply>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
         if body.force || body.namespace.is_some() {
@@ -47,7 +47,7 @@ impl DataService {
     pub(super) async fn list_fence_enrollments(
         &self, request: Request<proto::ListFenceEnrollmentsRequest>,
     ) -> Result<Response<proto::ListFenceEnrollmentsReply>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 2)?;
@@ -67,7 +67,7 @@ impl DataService {
     pub(super) async fn read_fences(
         &self, request: Request<proto::ReadFencesRequest>,
     ) -> Result<Response<proto::FencePage>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
         let _charged = charge(admitted.memory(), body.encoded_len(), 2)?;

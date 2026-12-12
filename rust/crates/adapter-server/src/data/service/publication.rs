@@ -12,7 +12,7 @@ impl DataService {
         L: Future<Output = Result<T, Status>> + Send,
         P: Future<Output = Result<Response<T>, Status>> + Send,
     {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
         let wire_bytes = body.encoded_len();
@@ -48,7 +48,7 @@ impl DataService {
     }
 
     pub(super) async fn publish_pages(&self, request: Request<proto::PublishRequest>) -> Result<Response<Replies<proto::PublicationReplyPage>>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
         let charged = charge(admitted.memory(), body.encoded_len(), 32)?;

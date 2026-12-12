@@ -618,11 +618,17 @@ class ShellTests(unittest.TestCase):
     def test_r103_placed_feed_edep_mutants(self):
         for law, original, mutant in (
             ('R103 a merged Changes page folds every admitted owner contribution',
-             'owner_evidence: owners.iter().map(|owner| owner.head.owner_read_evidence())\n            .reduce(crate::read_capture::OwnerReadEvidence::join),',
-             'owner_evidence: owners.first().map(|owner| owner.head.owner_read_evidence()),'),
+             '}).reduce(crate::read_capture::OwnerReadEvidence::join),',
+             '}).next(),'),
+            ('R103 a moved range qualifies only the named places it overlaps',
+             'ranges.iter().any(|selected| moved.overlaps(selected))', 'true'),
+            ('R103 carried history keeps the earlier owner tenure',
+             'change.from.difference(read).filter_map(|giver| starts.get(giver).copied())',
+             'change.from.iter().filter_map(|giver| starts.get(giver).copied())'),
             ('R103 an invalidation joins the judging pin and its family mask',
-             'let edep = pin.owner_edep_max()?.max(pin.family().admitted_edep());',
-             'let edep = head.owner_read_evidence().edep_at(observed.cut.basis.version());'),
+             'let edep = pin.owner_edep_max()?.max(mask_edep);', 'let edep = pin.owner_edep_max()?;'),
+            ('R103 an invalidation joins the judging pin and its family mask',
+             'mask_edep = mask_edep.max(part.snapshot().lineage_erasures().admitted_edep());', ''),
             ('R103 the feed emits the stamp supplied by the invalidation judgment',
              'id, observed: Some(reported_cut.clone()), edep_max,',
              'id, observed: Some(reported_cut.clone()), edep_max: None,'),
@@ -26782,7 +26788,10 @@ class ShellTests(unittest.TestCase):
     def test_owner_edep_replies_include_admission_masks_at_the_delivered_cut(self):
         for law, original, mutants in (
             ("R103 a read joins the owner value at its cut with the admitted mask",
-             "self.owners.iter().filter_map(|owner| owner.edep_at(cut)).max().max(self.mask_edep)", ("self.owners.iter().filter_map(|owner| owner.edep_at(cut)).max()", "self.mask_edep")),
+             "self.owners.iter().filter(|(first, _)| *first <= cut)\n            .filter_map(|(_, owner)| owner.edep_at(cut)).max().max(self.mask_edep)",
+             ("self.owners.iter().filter_map(|(_, owner)| owner.edep_at(cut)).max().max(self.mask_edep)",
+              "self.owners.iter().filter(|(first, _)| *first <= cut).filter_map(|(_, owner)| owner.edep_at(cut)).max()",
+              "self.mask_edep")),
             ("R103 a placed read joins the selected registers with their admitted masks",
              "(owner_edep_max, owner_edep_max.max(mask_edep))", ("(owner_edep_max, owner_edep_max)",)),
             ("R103 the changes page uses the delivered through cut and every admitted mask",

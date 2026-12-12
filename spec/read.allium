@@ -572,6 +572,8 @@ entity EmbeddedKeyedFeedPage {
 
 entity TypedFeedPage {
     -- R103 uses the page's delivered through cut after group and event bounds.
+    -- A named place's receiving owner contributes its register once the delivered window reaches that tenure.
+    -- A receiver serving a retired giver's history contributes from the first covered tenure.
     -- The stamp includes mask evidence from the scans that admitted the returned prefix.
     edep_max: Integer?
     -- One page of the typed change feed: the row changes in (after, through], by batch, of each interest that reads

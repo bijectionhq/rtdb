@@ -1115,16 +1115,18 @@ impl PlacedDatabase {
             if pin.time(&placed.source).await? != observed.cut.system_time {
                 return Err(missing_witness_owner());
             }
+            let mut mask_edep = pin.family().admitted_edep();
             for part in pin.parts() {
                 let part = part.head();
                 let cut = Cut { basis: Basis::new(part.cut().basis.database_id(), pin.version().0), ..observed.cut };
                 rtdb_fold_persisted::read::check_erasure_pending(part, cut, &tables).await?;
+                mask_edep = mask_edep.max(part.snapshot().lineage_erasures().admitted_edep());
             }
             // R86: clock-only expiry across owners is judged at the caller's admitted instant where no newer commit advanced the
             // pinned line past it.
             let judged = placed.reads.live_witness_at(&pin, &placed.source, witness, scope, &locate, now).await?;
             self.handle.require_current_family(&InflightBasis::of(head)).await?;
-            let edep = pin.owner_edep_max()?.max(pin.family().admitted_edep());
+            let edep = pin.owner_edep_max()?.max(mask_edep);
             Ok((judged, edep))
         }).await
     }

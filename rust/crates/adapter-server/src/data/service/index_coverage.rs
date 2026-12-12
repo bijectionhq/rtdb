@@ -9,7 +9,7 @@ impl DataService {
     ) -> Result<Response<proto::WatchIndexCoverageReply>, Status> {
         use rtdb_typed::model::{StageLease, declared_identifier};
 
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
         let size = body.encoded_len();
