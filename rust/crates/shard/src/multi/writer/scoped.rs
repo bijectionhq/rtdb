@@ -241,7 +241,6 @@ impl ShardWriter {
         let mut anchor_owners: BTreeSet<_> = units.iter().map(|unit| placement.owner(unit.cell()).shard).collect();
         anchor_owners.insert(self.shard);
         anchor_owners.extend(extra);
-        self.arm_freeze_clears(units).await?;
         let planned = self.family.mark();
         let kernel = Request::Anchors(AnchorCommit::Freeze { plan: run.plan, attempt, units: units.to_vec() });
         let frozen = match self.transact_erase_cross(

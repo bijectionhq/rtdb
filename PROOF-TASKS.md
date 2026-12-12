@@ -4091,6 +4091,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - mutation-controls: settle on head alone, settle from an unlisted root, or reroot a clean listed catalog.
 - shell classifications: MOVED — `anchor-table-compaction` binds the preserved anchor-table root obligation at the durable Home listing and binds the same pre-answer flush at the reroot branch. LOST — none.
 
+## R87 C.11 D4 scope-mail cutover
+
+- status: todo
+- files: `rust/crates/{cell/src/{due_queue,due_runner,shard_node}.rs,shard/src/multi/{remote/seated,writer/scope_jobs,sharded}.rs}`, `verification/tla/ScopeMailCutover.tla`.
+- obligation: Across interrupted cutover and simultaneous startup, no retired job key reaches a running due queue. A live remote owner retries from its durable state under its current seat. A fire settles only after passive settlement, and absent writers wake through Home.
+- maps-to: R87 C.3 SJ2–SJ4, C.11 D3–D4, `scope-mail-deleted`, `scope-remote`, `scope-root-settlement`.
+- mutation-controls: start with legacy invitations, skip a malformed key, retain a mail fallback, settle with a stale stream, wake an owner without Home.
+- shell classifications: MOVED — current-seat authority, keyed idempotence, retry, receipt-before-compaction, arming and proof of settlement. LOST per D4 — mail-specific wire authorization, report caching, acknowledgement and decoding.
+
 ## R87 C.3 live closure arming (SJ2)
 
 - status: todo

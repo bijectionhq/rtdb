@@ -53,7 +53,6 @@ mod remote_staging;
 mod handed;
 mod issued;
 mod remote_flush;
-mod remote_scope;
 mod remote_topology;
 mod seated;
 mod seated_adopt;

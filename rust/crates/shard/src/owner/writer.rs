@@ -85,7 +85,7 @@ pub use cross::{SLOT_WINDOW_MAX, assemble_unique_claims};
 use crate::owner::reads::peers::{PeerReads, peer_context};
 #[cfg(test)]
 pub(crate) use cross::select_indexed_guard;
-pub use scope_jobs::{CompactionDebt, FREEZE_CLEAR_AFTER, JobsReport, PurgeReceipts, ScopeDues, ScopeJobs, read_compaction_debt};
+pub use scope_jobs::{CompactionDebt, FreezeDebt, FREEZE_CLEAR_AFTER, JobsReport, PurgeReceipts, ScopeDues, ScopeJobs, read_compaction_debt, read_freeze_debt};
 pub(crate) use scope_jobs::listed_compaction_debt;
 #[cfg(test)]
 pub(crate) use scope_jobs::compaction_debt;

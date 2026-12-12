@@ -5,8 +5,8 @@
         "rust/crates/cell/src/due_runner/scope_ground.rs"
       ],
       "require": {
-        "SJ5 a durable receipt read precedes advancing existing due keys": "if !rtdb_database::purge_landed\\(&site, erase\\)\\.await\\? \\{ continue; \\}[\\s\\S]*?reporter\\.armed_compactions\\(issuer\\)\\.await\\?\\.into_iter\\(\\)\\.filter\\(\\|due\\| due\\.erase == erase\\)[\\s\\S]*?reporter\\.arm_scope_job\\(issuer, due, now\\)\\.await\\?;",
-        "SJ5 current owners come from a fresh durable placement after the receipt": "purge_landed\\(&site, erase\\)[\\s\\S]*?let observed = match log\\.head\\(\\)\\.await[\\s\\S]*?opener\\.reader_at_head\\(log, observed,[\\s\\S]*?let placement = durable\\.meta\\.shard_placement\\(\\);[\\s\\S]*?anchors\\.iter\\(\\)\\.map\\(\\|anchor\\| placement\\.owner\\(anchor\\.cell\\(\\)\\)\\.shard\\)[\\s\\S]*?placement\\.stream_of\\(shard\\)[\\s\\S]*?ScopeJobDue::compaction\\(shard, placement\\.version\\(\\), database, erase\\)"
+        "SJ5 a durable receipt read precedes advancing existing due keys": "if !rtdb_database::purge_landed\\(&site, erase\\)\\.await\\? \\{ continue; \\}[\\s\\S]*?reporter\\.armed_scope_jobs\\(issuer\\)\\.await\\?\\.into_iter\\(\\)\\.filter\\(\\|due\\| due\\.job == OwedScope::Compaction && due\\.erase == erase\\)[\\s\\S]*?reporter\\.arm_scope_job\\(issuer, due, now\\)\\.await\\?;",
+        "SJ5 current owners come from a fresh durable placement after the receipt": "purge_landed\\(&site, erase\\)[\\s\\S]*?let observed = match log\\.head\\(\\)\\.await[\\s\\S]*?opener\\.reader_at_head\\(log, observed,[\\s\\S]*?let placement = durable\\.meta\\.shard_placement\\(\\);[\\s\\S]*?anchors\\.iter\\(\\)\\.map\\(\\|anchor\\| placement\\.owner\\(anchor\\.cell\\(\\)\\)\\.shard\\)[\\s\\S]*?placement\\.stream_of\\(shard\\)[\\s\\S]*?ScopeJobDue::compaction\\(shard, database, erase\\)"
       }
     },
     {

@@ -47,12 +47,18 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_runner/node_executor.rs",
+        "rust/crates/cell/src/due_runner/node_executor.rs"
+      ],
+      "require": {
+        "the node runs scope work through a current writer and the issuers durable receipts (R87 C.3)": "receipts:\\ Arc::new\\(super::scope_ground::LedgerReceipts::for_issuer\\(self\\.databases\\.opener\\(\\)\\.clone\\(\\),\\ issuer\\.0\\)\\),\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\};\\\n\\ \\ \\ \\ \\ \\ \\ \\ let\\ report\\ =\\ writer\\.run_scope_job\\(\\*due,\\ jobs\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/shard_node.rs"
       ],
       "require": {
-        "the node runs its scoped-erase jobs, home's and its seats', over its real grounds (SHARD-v2 §5.1 R56)": "let\\s+jobs\\s*=\\s*ScopeJobs\\s*\\{\\s*receipts:\\s*Arc::new\\(super::scope_ground::LedgerReceipts::over\\(writer\\.erase_site\\(\\)\\.await\\?\\)\\),\\s*\\};\\s*let\\s+report\\s*=\\s*writer\\.run_scope_job\\(\\*due,\\s*jobs\\)\\.await\\?;",
-        "a seat on this node runs the scoped-erase jobs home posts it over the node's grounds (SHARD-v2 §5.1 R56, R4)": "let\\s+scope\\s*=\\s*Some\\(Arc::new\\(SeatGrounds\\s*\\{\\s*opener:\\s*opener\\.clone\\(\\)\\s*\\}\\)\\s*as\\s+Arc<dyn\\s+rtdb_shard::SeatScopeJobs>\\);"
+        "SJ4 a seated owner uses its issuers durable purge receipts": "receipts:\\ Arc::new\\(crate::due_runner::scope_ground::LedgerReceipts::for_issuer\\(opener\\.clone\\(\\),\\ database\\)\\),"
       }
     }
   ]

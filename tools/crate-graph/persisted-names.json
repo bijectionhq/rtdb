@@ -5757,23 +5757,6 @@
    "rtdb.shard.v1.RivalTurn.footprint=3",
    "rtdb.shard.v1.RivalTurn.lapse=2",
    "rtdb.shard.v1.RivalTurn.sequence=1",
-   "rtdb.shard.v1.ScopeDoneRequest.epoch=2",
-   "rtdb.shard.v1.ScopeDoneRequest.reports=3",
-   "rtdb.shard.v1.ScopeDoneRequest.shard=1",
-   "rtdb.shard.v1.ScopeJob.database=4",
-   "rtdb.shard.v1.ScopeJob.erase=5",
-   "rtdb.shard.v1.ScopeJob.job=1",
-   "rtdb.shard.v1.ScopeJob.owner=2",
-   "rtdb.shard.v1.ScopeJob.placed=3",
-   "rtdb.shard.v1.ScopeJobReport.cleared=5",
-   "rtdb.shard.v1.ScopeJobReport.compacted=6",
-   "rtdb.shard.v1.ScopeJobReport.job=1",
-   "rtdb.shard.v1.ScopeJobReport.until_micros=9",
-   "rtdb.shard.v1.ScopeJobReport.waiting=8",
-   "rtdb.shard.v1.ScopeWorkReply.error=15",
-   "rtdb.shard.v1.ScopeWorkReply.jobs=1",
-   "rtdb.shard.v1.ScopeWorkRequest.epoch=2",
-   "rtdb.shard.v1.ScopeWorkRequest.shard=1",
    "rtdb.shard.v1.ScopedAsk.anchors=6",
    "rtdb.shard.v1.ScopedAsk.freeze_attempt=8",
    "rtdb.shard.v1.ScopedAsk.issuer=3",
@@ -8303,8 +8286,6 @@
    "rtdb.shard.v1.ShardPort.Reopened",
    "rtdb.shard.v1.ShardPort.Reserve",
    "rtdb.shard.v1.ShardPort.ResolveLost",
-   "rtdb.shard.v1.ShardPort.ScopeDone",
-   "rtdb.shard.v1.ShardPort.ScopeWork",
    "rtdb.shard.v1.ShardPort.StagingDone",
    "rtdb.shard.v1.ShardPort.StagingWork",
    "rtdb.shard.v1.ShardPort.StreamRound",
@@ -14537,6 +14518,13 @@
     "proto.message rtdb.data.v1.CutCertificate.OwnerSeal"
    ],
    "reason": "Refresh the additive ordered unit-binding names. Main 727467df88 reserves CutCertificate mark_w, mark_grants and seals and removes the now-unreferenced R58 Grant and OwnerSeal messages in favor of the R79 proof shape (N-RT-2, N-RT-5). Main 6d0fb2c1c9 reserves the singular Put generation attachment (N-RT-3). Main 890d30b4a5 adopts current-only schema admission (DS-668)."
+  },
+  {
+   "names": [
+    "proto.rpc rtdb.shard.v1.ShardPort.ScopeDone",
+    "proto.rpc rtdb.shard.v1.ShardPort.ScopeWork"
+   ],
+   "reason": "SHARD-v2 \u00a75.1 R87 C.11 D4: scope-work and scope-done retired; all old field numbers and names reserved"
   }
  ]
 }

@@ -15,7 +15,7 @@ use rtdb_shard::{
     AskEraseTurn, AwaitEraseTurn, EraseDeferred, EraseGrant, ErasePlan, EraseTicket, EraseTurn, EraseTurnAnswer, EraseXactAsk, FrozenErase,
     reservation::{AfterConflict, Check, Footprint, Grant, InvalidDescriptor, Refusal, Requirement, Rival, Standing, Ticket, Turn},
     AppendTerms, Ask, BatchGranted, Report, ReserveAsk, SubmitAnswer, TurnCheckAsk, CommittedFrame, FenceGrant, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, Owing, ReadLeaseGrant, Registration, ShardFrame,
-    ShardGrant, ShardRoot, StagingWork, StreamRound, XactAsk, XactEnd, DueTarget, JobsReport, OwedScope, ScopeJobDue,
+    ShardGrant, ShardRoot, StagingWork, StreamRound, XactAsk, XactEnd,
 };
 
 use crate::errors::MALFORMED;
@@ -849,53 +849,4 @@ pub fn named_floors_from(wire: &pb::FloorWorkReply) -> Result<rtdb_writer::plane
         sections_from(bytes)?.decode_section::<rtdb_fold_persisted::sections::HistoryPin>()?.ok_or_else(|| malformed("named floor"))
     }).collect::<Result<Vec<_>>>()?;
     Ok(rtdb_writer::plane::NamedFloors { through: Version(wire.through), floors })
-}
-
-/// A scoped-erase job home owes a seat (SHARD-v2 §5.1 R56, additive `ScopeJob`).
-pub fn scope_job(due: &ScopeJobDue) -> pb::ScopeJob {
-    // Job 1 is reserved: it named the switch-over scan, which SHARD-v2 §5.1 deleted (R56).
-    let job = match due.job { OwedScope::FreezeClear => 2, OwedScope::Compaction => 3 };
-    pb::ScopeJob {
-        job, owner: due.shard().map_or(0, |shard| shard.0), placed: due.placed, database: due.database.as_bytes().to_vec(), erase: due.erase,
-    }
-}
-
-/// The job `wire` names. A job home owes a seat is a shard's: its owner is always named. An unknown job, the reserved 1 included,
-/// is refused, not defaulted.
-pub fn scope_job_from(wire: &pb::ScopeJob) -> Result<ScopeJobDue> {
-    let job = match wire.job {
-        2 => OwedScope::FreezeClear,
-        3 => OwedScope::Compaction,
-        _ => return Err(malformed("scoped-erase job")),
-    };
-    Ok(ScopeJobDue { job, owner: DueTarget::Shard(ShardId(wire.owner)), placed: wire.placed, database: database(&wire.database)?, erase: wire.erase })
-}
-
-pub fn scope_jobs(dues: &[ScopeJobDue]) -> Vec<pb::ScopeJob> { dues.iter().map(scope_job).collect() }
-
-pub fn scope_jobs_from(wire: &[pb::ScopeJob]) -> Result<Vec<ScopeJobDue>> { wire.iter().map(scope_job_from).collect() }
-
-/// What a seat's runs of the jobs did (`ScopeDone`).
-pub fn scope_reports(reports: &[(ScopeJobDue, JobsReport)]) -> Vec<pb::ScopeJobReport> {
-    reports.iter().map(|(due, report)| pb::ScopeJobReport {
-        job: Some(scope_job(due)),
-        cleared: report.cleared as u64,
-        compacted: report.compacted as u64,
-        waiting: report.waiting,
-        until_micros: report.until.map(|until| until.0),
-    }).collect()
-}
-
-pub fn scope_reports_from(wire: &[pb::ScopeJobReport]) -> Result<Vec<(ScopeJobDue, JobsReport)>> {
-    let count = |value: u64, what: &str| usize::try_from(value).map_err(|_| malformed(what));
-    wire.iter().map(|report| {
-        let due = scope_job_from(report.job.as_ref().ok_or_else(|| malformed("scoped-erase job of a report"))?)?;
-        Ok((due, JobsReport {
-            cleared: count(report.cleared, "cleared count")?,
-            compacted: count(report.compacted, "compacted count")?,
-            waiting: report.waiting,
-            until: report.until_micros.map(Timestamp),
-            elsewhere: false,
-        }))
-    }).collect()
 }

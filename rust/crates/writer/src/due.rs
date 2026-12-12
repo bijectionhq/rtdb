@@ -184,19 +184,15 @@ pub enum OwedScope {
 }
 
 /// One scoped-erase job, owed by one owner (SHARD-v2 §5.1 R56): armed as a due of the issuer targeted at the owner, as
-/// [`AfterErase`] is, and fired at the owner's writer by the due runner, waking a cold database as every due that reaches a
-/// writer does. Nothing else runs it: a lane keeps no clock for it.
+/// [`AfterErase`] is. The owner runs it after opening its seat, on its retry timer, or when the pool fires it.
 ///
-/// It is keyed by the job, the `owner`, the `placed` version of the placement the owner was read at, the `database` the
-/// owner's stream lives in and, for a compaction, the `erase` it follows. A job fired again finds its work done and does
+/// It is keyed by the job, the `owner`, the `database` the owner's stream lives in and, for a compaction, the `erase` it follows. A job fired again finds its work done and does
 /// nothing. A database never placed registers no unit, and none is armed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScopeJobDue {
     pub job: OwedScope,
-    #[serde(default, skip_serializing_if = "DueTarget::is_unsharded")]
-    pub owner: DueTarget,
-    pub placed: u64,
+    pub owner: ShardId,
     pub database: Uuid,
     /// The position of the erase a compaction follows; zero for the other jobs.
     #[serde(default)]
@@ -205,35 +201,13 @@ pub struct ScopeJobDue {
 
 impl ScopeJobDue {
     /// The freeze clear of `owner`, which holds the stream in `database` (K4).
-    pub fn freeze_clear(owner: ShardId, placed: u64, database: Uuid) -> Self {
-        Self { job: OwedScope::FreezeClear, owner: DueTarget::Shard(owner), placed, database, erase: 0 }
+    pub fn freeze_clear(owner: ShardId, database: Uuid) -> Self {
+        Self { job: OwedScope::FreezeClear, owner, database, erase: 0 }
     }
 
     /// The compaction of the anchors the erase at `erase` closed at `owner` (§2).
-    pub fn compaction(owner: ShardId, placed: u64, database: Uuid, erase: u64) -> Self {
-        Self { job: OwedScope::Compaction, owner: DueTarget::Shard(owner), placed, database, erase }
-    }
-
-    /// The shard that owes it: `None` at N = 1, which owes none.
-    pub fn shard(&self) -> Option<ShardId> {
-        match self.owner {
-            DueTarget::Shard(shard) => Some(shard),
-            DueTarget::Unsharded => None,
-        }
-    }
-
-    /// The compactions the erase by unit at `position` of `issuer` owes (SHARD-v2 §2, R56): one per owner that may hold an anchor
-    /// the erase closed, the issuer's own stream and each shard database its entry names, each at the owner `owners` read for it.
-    /// None at N = 1, whose database registers no unit.
-    pub fn compactions(issuer: Uuid, position: u64, shards: &BTreeSet<Uuid>, owners: &ErasureOwners) -> BTreeSet<Self> {
-        if !owners.sharded {
-            return BTreeSet::new();
-        }
-        std::iter::once(issuer).chain(shards.iter().copied())
-            .map(|database| Self {
-                job: OwedScope::Compaction, owner: owners.owner_of(database), placed: owners.placed, database, erase: position,
-            })
-            .collect()
+    pub fn compaction(owner: ShardId, database: Uuid, erase: u64) -> Self {
+        Self { job: OwedScope::Compaction, owner, database, erase }
     }
 }
 
@@ -678,8 +652,8 @@ pub trait DueReporter: Send + Sync {
         Box::pin(async move { self.report(issuer, ReportPosition::cover(0), &set).await })
     }
 
-    /// The compaction due keys currently indexed under an issuer in the reporter's pool.
-    fn armed_compactions(&self, _issuer: Uuid) -> Pin<Box<dyn Future<Output = Result<Vec<ScopeJobDue>>> + Send + '_>> {
+    /// The scope due keys currently indexed under an issuer in the reporter's pool.
+    fn armed_scope_jobs(&self, _issuer: Uuid) -> Pin<Box<dyn Future<Output = Result<Vec<ScopeJobDue>>> + Send + '_>> {
         Box::pin(async { Ok(Vec::new()) })
     }
 
@@ -884,26 +858,20 @@ mod tests {
         assert_eq!(set.entries.len(), first.len(), "one due per (erase, owed, owner, placement version)");
     }
 
-    /// SHARD-v2 §5.1 R56 (unrun): a compaction follows the erase it was armed for at each owner that may hold an anchor it closed, home
-    /// for the issuer and a merged-away shard; an unsharded database owes none; arming one again, even later, is the same due and keeps
-    /// the earlier instant.
     #[test]
-    fn a_compaction_is_owed_by_each_owner_of_the_erase_and_none_at_n_1() {
-        let (issuer, shard, merged) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
-        let owed = ScopeJobDue::compactions(issuer, 9, &BTreeSet::from([shard, merged]), &split_owners(shard));
-        assert_eq!(owed.iter().map(|due| (due.database, due.shard(), due.erase, due.placed)).collect::<BTreeSet<_>>(), BTreeSet::from([
-            (issuer, Some(ShardId::HOME), 9, 7), (shard, Some(ShardId(2)), 9, 7), (merged, Some(ShardId::HOME), 9, 7),
-        ]));
-        assert!(owed.iter().all(|due| due.job == OwedScope::Compaction));
-        assert!(ScopeJobDue::compactions(issuer, 9, &BTreeSet::new(), &ErasureOwners::default()).is_empty(), "N = 1 registers no unit");
-
-        let due = ScopeJobDue::freeze_clear(ShardId(2), 7, shard);
+    fn scope_due_identity_distinguishes_the_job_and_stream_and_refuses_legacy_payloads() {
+        let shard = Uuid::from_u128(2);
+        let due = ScopeJobDue::freeze_clear(ShardId(2), shard);
         let set = DueSet::from_iter([DuePurpose::ScopeJob { due, at_micros: 50 }, DuePurpose::ScopeJob { due, at_micros: 90 }]);
-        assert_eq!(set.entries, vec![DuePurpose::ScopeJob { due, at_micros: 50 }], "one due per job, owner and placement; the earlier instant wins");
-        let other = ScopeJobDue::compaction(ShardId(2), 7, shard, 0);
+        assert_eq!(set.entries, vec![DuePurpose::ScopeJob { due, at_micros: 50 }], "one due per job and owner stream; the earlier instant wins");
+        let other = ScopeJobDue::compaction(ShardId(2), shard, 0);
         assert_ne!(DuePurpose::ScopeJob { due, at_micros: 0 }.key(), DuePurpose::ScopeJob { due: other, at_micros: 0 }.key(), "each job is its own due");
         let encoded = serde_json::to_value(DuePurpose::ScopeJob { due, at_micros: 50 }).unwrap();
-        assert_eq!(serde_json::from_value::<DuePurpose>(encoded).unwrap(), DuePurpose::ScopeJob { due, at_micros: 50 });
+        assert_eq!(serde_json::from_value::<DuePurpose>(encoded.clone()).unwrap(), DuePurpose::ScopeJob { due, at_micros: 50 });
+        let mut legacy = encoded;
+        legacy["ScopeJob"]["due"]["placed"] = 7.into();
+        assert!(serde_json::from_value::<DuePurpose>(legacy).is_err());
+        assert_ne!(due, ScopeJobDue::freeze_clear(ShardId(2), Uuid::from_u128(3)));
         assert!(!DuePurpose::ScopeJob { due, at_micros: 0 }.is_pool_level(), "a scope job reaches a writer, under a wake permit");
     }
 

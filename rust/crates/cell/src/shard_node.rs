@@ -370,23 +370,6 @@ impl NodeSeatedHost {
     pub fn new(followers: Arc<SeatedFollowers>, dial: Arc<dyn HomeDial>) -> Self { Self { followers, dial } }
 }
 
-/// What a seat on this node runs a scoped-erase job home posted it over (SHARD-v2 §5.1 R56, R4): the purge receipts of the
-/// issuer's erases read from the issuer's erase ledger and progress records through a reader, as the due runner reads them for a
-/// shard of home's process. The anchor table its compaction leaves the seat's root to write is the seat's own flush's.
-struct SeatGrounds {
-    opener: DatabaseOpener,
-}
-
-#[async_trait::async_trait]
-impl rtdb_shard::SeatScopeJobs for SeatGrounds {
-    async fn jobs(&self, issuer: Uuid, _due: &crate::due::ScopeJobDue) -> Result<rtdb_shard::ScopeJobs> {
-        let site = self.opener.reader_database(issuer).await?.erase_site().await?;
-        Ok(rtdb_shard::ScopeJobs {
-            receipts: Arc::new(crate::due_runner::scope_ground::LedgerReceipts::over(site)),
-        })
-    }
-}
-
 #[async_trait::async_trait]
 impl SeatedHost for NodeSeatedHost {
     async fn start(&self, database: Uuid, shard: ShardId, seat: Assigned) -> Result<RunningShard> {
@@ -396,8 +379,9 @@ impl SeatedHost for NodeSeatedHost {
         let databases = rtdb_shard::shard_databases(opener, database, logs.database(database)).await?;
         let tail: Arc<dyn StreamTail> = Arc::new(ReadTail(databases.reader(database).await?));
         let view = FollowedHome { handle: self.followers.followed(database).await?, tail };
-        // Every seat on this node runs the scoped-erase jobs home posts it (SHARD-v2 §5.1 R56, R4).
-        let scope = Some(Arc::new(SeatGrounds { opener: opener.clone() }) as Arc<dyn rtdb_shard::SeatScopeJobs>);
+        let scope = Some(rtdb_shard::ScopeJobs {
+            receipts: Arc::new(crate::due_runner::scope_ground::LedgerReceipts::for_issuer(opener.clone(), database)),
+        });
         start_seated(&factory, self.dial.home_of(database, shard), databases as Arc<dyn ShardDatabases>, Arc::new(view), shard, seat, scope).await
     }
 

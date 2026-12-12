@@ -326,13 +326,6 @@ impl ErasureView<'_> {
         for after in AfterErase::owed(issuer, position, OwesAfterErase { routers, kept_totals: !entry.kept_totals.is_empty(), fence: !entry.units.is_empty() }, &shards, &owners) {
             reporter.arm_after_erase(issuer, after).await?;
         }
-        // An erase by unit closed anchors, which each owner compacts once the erase's purge receipt landed (SHARD-v2 §2, R56): owed
-        // from the erase on, and fired as the others are, never on a clock; the owner's due waits on the receipt.
-        if !entry.units.is_empty() {
-            for compaction in crate::due::ScopeJobDue::compactions(issuer, position, &shards, &owners) {
-                reporter.arm_scope_job(issuer, compaction, 0).await?;
-            }
-        }
         Ok(())
     }
 

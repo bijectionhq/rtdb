@@ -729,53 +729,30 @@ message StagingDoneRequest {
   repeated bytes ids = 3;
 }
 
-// SHARD-v2 section 5.1 R56, R4, additive: the scope mail. A scoped-erase job (the switch-over scan, the freeze clear, the post-purge
-// compaction) whose due fires at home for an owner seated on another node is owed to that seat, which pulls it (home never calls
-// a seat), runs it on its own writer over its own node's grounds and answers it with what the run did. A job is named by its due,
-// so a post repeated is one post, and a job run again after a lost reply finds its work done at the owner.
+// R87 C.11 D4 retires scope mail. These messages retain every former number and name.
 message ScopeJob {
-  // The job: 2 the freeze clear, 3 the post-purge compaction. 1 is retired: it named the switch-over scan, which SHARD-v2 §5.1
-  // deleted (R56); a job 1 is refused.
-  uint32 job = 1;
-  // The shard that owes it.
-  uint32 owner = 2;
-  // The placement version the owner was read at.
-  uint64 placed = 3;
-  // The 16-byte id of the database the owner's stream lives in.
-  bytes database = 4;
-  // The position of the erase a compaction follows; zero for the other jobs.
-  uint64 erase = 5;
+  reserved 1 to 5;
+  reserved "job", "owner", "placed", "database", "erase";
 }
 
 message ScopeWorkRequest {
-  uint32 shard = 1;
-  uint64 epoch = 2;
+  reserved 1, 2;
+  reserved "shard", "epoch";
 }
 
 message ScopeWorkReply {
-  repeated ScopeJob jobs = 1;
-  rtdb.error.v1.Error error = 15;
+  reserved 1, 15;
+  reserved "jobs", "error";
 }
 
-// What one run of a job did at its owner's seat.
 message ScopeJobReport {
-  // 2-4 and 7 named the switch-over scan's counts, which SHARD-v2 §5.1 deleted (R56).
-  reserved 2, 3, 4, 7;
-  reserved "registered", "files", "deferred", "switched";
-  ScopeJob job = 1;
-  uint64 cleared = 5;
-  uint64 compacted = 6;
-  // Work is left for a later run.
-  bool waiting = 8;
-  // The instant, in microseconds of the keeper-witnessed clock, the work left comes due, where it has one.
-  optional int64 until_micros = 9;
+  reserved 1 to 9;
+  reserved "job", "registered", "files", "deferred", "cleared", "compacted", "switched", "waiting", "until_micros";
 }
 
-// Answers the jobs named, each with what its run on the shard's writer did.
 message ScopeDoneRequest {
-  uint32 shard = 1;
-  uint64 epoch = 2;
-  repeated ScopeJobReport reports = 3;
+  reserved 1 to 3;
+  reserved "shard", "epoch", "reports";
 }
 
 // SHARD-v2 R60 S3, additive: the flush mail. Home owes an owner seated on another node a FlushThrough{c} when a restore, a
@@ -900,9 +877,7 @@ service ShardPort {
   // SHARD-v2 R37, R57 section 7: the staging mail. Additive.
   rpc StagingWork(StagingWorkRequest) returns (StagingWorkReply);
   rpc StagingDone(StagingDoneRequest) returns (Done);
-  // SHARD-v2 section 5.1 R56: the scope mail. Additive.
-  rpc ScopeWork(ScopeWorkRequest) returns (ScopeWorkReply);
-  rpc ScopeDone(ScopeDoneRequest) returns (Done);
+  // rpc ScopeWork and rpc ScopeDone (R87 C.11 D4) are retired: reserved, never to be reused.
   // SHARD-v2 R60 S3: the flush mail, answered by PublishShardRoot. Additive.
   rpc FlushWork(FlushWorkRequest) returns (FlushWorkReply);
   // R76: the floor mail. Additive.

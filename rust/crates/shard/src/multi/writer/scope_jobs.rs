@@ -14,15 +14,9 @@
 //!    member's inherited reference is compacted the same way, by the member's own job after its own purge.
 //!
 //! Every job selects its work from the shard's own anchors and runs only at the anchor's current owner; nothing runs in a
-//! database never placed, which registers no unit.
+//! database never placed, which registers no unit. A durable owner fold arms new work. The pool can fire it
+//! through Home, and a seated owner also reads the queue on its own timer.
 //!
-//! **Scheduling.** No lane keeps a clock for them. Each job is a due of the issuer targeted at its owner
-//! ([`rtdb_writer::due::ScopeJobDue`], armed as `AfterErase` is) that the due runner fires at the owner's writer, waking a cold
-//! database as every due that reaches a writer does ([`ShardWriter::run_scope_job`]): the freeze clear by the coordinator that
-//! froze the anchor, for the instant the bound X8 passes on the keeper-witnessed clock ([`ShardWriter::arm_freeze_clears`]), and
-//! the compaction by the writer that ledgers the erase, which waits for the erase's purge receipt. A due the pool paces early
-//! finds nothing due: the owner judges its work on its own head's witnessed time, and a job with work left answers `waiting`,
-//! which the pool asks again.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
@@ -94,59 +88,100 @@ pub enum CompactionDebt {
     AwaitingListing,
 }
 
+/// What a passive read proves about the freezes of a scope due's owner.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FreezeDebt {
+    Superseded,
+    Clean,
+    DueAt(Timestamp),
+    AwaitingListing,
+}
+
+enum ScopeOwnerHead {
+    Superseded,
+    AwaitingListing,
+    Current { home: rtdb_fold_persisted::HeadState, owner: rtdb_fold_persisted::HeadState },
+}
+
 /// Folds the current owner's sealed log over the root Home lists, without taking a seat.
-pub async fn read_compaction_debt(
+async fn read_scope_owner(
     opener: &rtdb_writer::DatabaseOpener, log: rtdb_log::DatabaseLog, due: &ScopeJobDue,
-) -> Result<CompactionDebt> {
+) -> Result<ScopeOwnerHead> {
     use logkeeper_contract::{Head, Refusal};
     use rtdb_value::coord::Version;
     use crate::multi::{remote::{peers::fold_participant, topology::ReadTail}, own::own_log::ShardDatabases};
 
-    let Some(shard) = due.shard() else { return Ok(CompactionDebt::Superseded) };
+    let shard = due.owner;
     let issuer = log.database();
     let observed = match log.head().await {
         Ok(observed) if !matches!(&observed.value, Head::End { .. }) => observed,
-        Ok(_) | Err(Refusal::NotFound) => return Ok(CompactionDebt::Superseded),
+        Ok(_) | Err(Refusal::NotFound) => return Ok(ScopeOwnerHead::Superseded),
         Err(error) => return Err(rtdb_log::log_error(error)),
     };
     let buffers = opener.buffers();
     let home = opener.reader_at_head(log.clone(), observed, buffers.object_store().as_ref(), None).await?
         .confirmed_head().await?;
-    if home.check_not_undone(due.erase).is_err() {
-        return Ok(CompactionDebt::Superseded);
+    if due.job == OwedScope::Compaction && home.check_not_undone(due.erase).is_err() {
+        return Ok(ScopeOwnerHead::Superseded);
     }
     let placement = home.meta.shard_placement();
     if !placement.registers_units() {
-        return Ok(CompactionDebt::Superseded);
+        return Ok(ScopeOwnerHead::Superseded);
     }
     if shard == ShardId::HOME {
-        return Ok(if due.database == issuer { compaction_debt(&home, &home, placement, shard, due.erase) } else { CompactionDebt::Superseded });
+        return Ok(if due.database == issuer {
+            ScopeOwnerHead::Current { owner: home.clone(), home }
+        } else {
+            ScopeOwnerHead::Superseded
+        });
     }
     let Some(stream) = placement.stream_of(shard).filter(|stream| stream.database() == due.database) else {
-        return Ok(CompactionDebt::Superseded);
+        return Ok(ScopeOwnerHead::Superseded);
     };
+    if placement.ranges_of(shard).is_empty() {
+        // A composed merge leaves its giver no anchor. Until adoption, there is no complete owner head to judge.
+        return Ok(if placement.merged_streams().any(|(_, merge)| {
+            merge.shard() == shard && home.catalog().merge_composed(Version(merge.place()))
+        }) { ScopeOwnerHead::Superseded } else { ScopeOwnerHead::AwaitingListing });
+    }
     let Some(listed) = home.catalog().shard_roots().iter().find(|root| root.shard == shard) else {
-        return Ok(CompactionDebt::AwaitingListing);
+        return Ok(ScopeOwnerHead::AwaitingListing);
     };
-    let resolver = opener.owner_pool_resolver().cloned().unwrap_or_else(|| Arc::new(log.pool()));
-    let monotonic = Arc::clone(&opener.settings().monotonic);
-    let databases = crate::LogShardDatabases::new(
-        log, resolver, Arc::clone(opener.store()), opener.record_protection(issuer).await?,
-        Arc::new(move || monotonic.now().into_std()), opener.settings().limits.unpublished_bytes,
-        opener.archive_source(issuer).await?, opener.settings().erase_ledger_bytes,
-    );
+    let databases = crate::shard_databases(opener, issuer, log).await?;
     let tail = ReadTail(databases.home_reader().await?);
     let owner_log = databases.log_of(stream.database()).await?;
     match owner_log.head().await {
-        Ok(observed) if matches!(observed.value, Head::End { .. }) => return Ok(CompactionDebt::Superseded),
+        Ok(observed) if matches!(observed.value, Head::End { .. }) => return Ok(ScopeOwnerHead::Superseded),
         Ok(_) => {}
-        Err(Refusal::NotFound) => return Ok(CompactionDebt::AwaitingListing),
+        Err(Refusal::NotFound) => return Ok(ScopeOwnerHead::AwaitingListing),
         Err(error) => return Err(rtdb_log::log_error(error)),
     }
     let owner = databases.reader(stream.database()).await?;
-    let (head, _, _) = fold_participant(&home, &tail, owner.as_ref(), shard, listed, Version(u64::MAX),
+    let (owner, _, _) = fold_participant(&home, &tail, owner.as_ref(), shard, listed, Version(u64::MAX),
         &opener.settings().memory, &buffers).await?;
-    listed_compaction_debt(&home, &head, shard, due.erase).await
+    Ok(ScopeOwnerHead::Current { home, owner })
+}
+
+pub async fn read_compaction_debt(
+    opener: &rtdb_writer::DatabaseOpener, log: rtdb_log::DatabaseLog, due: &ScopeJobDue,
+) -> Result<CompactionDebt> {
+    match read_scope_owner(opener, log, due).await? {
+        ScopeOwnerHead::Superseded => Ok(CompactionDebt::Superseded),
+        ScopeOwnerHead::AwaitingListing => Ok(CompactionDebt::AwaitingListing),
+        ScopeOwnerHead::Current { home, owner } => listed_compaction_debt(&home, &owner, due.owner, due.erase).await,
+    }
+}
+
+pub async fn read_freeze_debt(
+    opener: &rtdb_writer::DatabaseOpener, log: rtdb_log::DatabaseLog, due: &ScopeJobDue,
+) -> Result<FreezeDebt> {
+    match read_scope_owner(opener, log, due).await? {
+        ScopeOwnerHead::Superseded => Ok(FreezeDebt::Superseded),
+        ScopeOwnerHead::AwaitingListing => Ok(FreezeDebt::AwaitingListing),
+        ScopeOwnerHead::Current { home, owner } => Ok(next_freeze_in(
+            owner.meta.shard_placement(), home.meta.shard_placement(), due.owner,
+        ).map_or(FreezeDebt::Clean, FreezeDebt::DueAt)),
+    }
 }
 
 /// Judges an owner's live work against the catalog in Home's root of roots, even if the owner has flushed again locally.
@@ -191,12 +226,12 @@ impl ShardWriter {
     }
 
     /// The due of `job` at `owner`, as this writer's placement map names the owner now: the database its stream lives in, home's
-    /// where it has none, and the map's version. `None` where this writer arms no due.
+    /// where it has none. `None` where this writer arms no due.
     fn scope_due(&self, job: OwedScope, owner: ShardId, erase: u64) -> Option<(Uuid, ScopeJobDue)> {
         let dues = self.scope_dues.as_ref()?;
         let placement = self.head().meta.shard_placement();
         let database = placement.stream_of(owner).map_or(dues.issuer, |stream| stream.database());
-        Some((dues.issuer, ScopeJobDue { job, owner: rtdb_writer::due::DueTarget::Shard(owner), placed: placement.version(), database, erase }))
+        Some((dues.issuer, ScopeJobDue { job, owner, database, erase }))
     }
 
     /// Arms `job` at `owner`, no sooner than `at` on the keeper-witnessed clock: idempotent, and a due armed again keeps its
@@ -206,18 +241,20 @@ impl ShardWriter {
         dues.reporter.arm_scope_job(issuer, due, at.0).await
     }
 
-    /// Arms the clear of the freezes `units` are about to take (K4): at the owner of each anchor, for the instant the bound X8
-    /// passes on the keeper-witnessed clock, before the freeze is decided, so a coordinator that dies after it has left the owner
-    /// a due that clears it. A freeze that closes or clears first leaves the due nothing to do.
-    pub(crate) async fn arm_freeze_clears(&self, units: &[UnitAnchorKey]) -> Result<()> {
-        let placement = self.head().meta.shard_placement();
-        let owners: BTreeSet<ShardId> = units.iter().map(|unit| placement.owner(unit.cell()).shard).collect();
-        let bound = i64::try_from(FREEZE_CLEAR_AFTER.as_micros()).unwrap_or(i64::MAX);
-        let at = Timestamp(self.head().cut().system_time.0.saturating_add(bound));
-        for owner in owners {
-            self.arm_scope_job(OwedScope::FreezeClear, owner, at).await?;
+    /// Jobs for this seat's current stream, including compactions whose folded head still needs a listed reroot.
+    pub(crate) async fn scheduled_scope_jobs(&self, jobs: &ScopeJobs) -> Result<Vec<ScopeJobDue>> {
+        let (Some(dues), Some((issuer, freeze))) = (&self.scope_dues, self.scope_due(OwedScope::FreezeClear, self.shard, 0))
+            else { return Ok(Vec::new()) };
+        let mut work: Vec<_> = self.next_freeze_clear().map(|_| freeze).into_iter().collect();
+        let compactions: Vec<_> = dues.reporter.armed_scope_jobs(issuer).await?.into_iter()
+            .filter(|due| due.job == OwedScope::Compaction && due.owner == self.shard && due.database == freeze.database)
+            .collect();
+        if !compactions.is_empty() {
+            let positions = compactions.iter().map(|due| due.erase).collect();
+            let purged = jobs.receipts.purged(&positions).await?;
+            work.extend(compactions.into_iter().filter(|due| purged.contains(&due.erase)));
         }
-        Ok(())
+        Ok(work)
     }
 
     /// Rebuilds the scope dues from an owner's folded state before it serves or acknowledges an adoption.
@@ -292,12 +329,15 @@ impl ShardWriter {
     /// Nothing is owed in a database that registers no unit: one never placed.
     pub async fn run_scope_job(&mut self, due: &ScopeJobDue, jobs: &ScopeJobs) -> Result<JobsReport> {
         let mut report = JobsReport::default();
-        if due.shard() != Some(self.shard) || !self.head().meta.shard_placement().registers_units() {
+        if due.owner != self.shard || !self.head().meta.shard_placement().registers_units() {
             return Ok(report);
         }
         match due.job {
             OwedScope::FreezeClear => {
-                report.cleared = self.clear_stale_freezes().await?;
+                if self.next_freeze_clear().is_some() {
+                    let witnessed = self.port.keeper_lower().await?;
+                    report.cleared = self.clear_stale_freezes(witnessed).await?;
+                }
                 if report.cleared > 0 {
                     // The clears fold from the owner's own stream: what is left is judged over the head that holds them.
                     self.catch_up().await?;
@@ -320,18 +360,14 @@ impl ShardWriter {
     /// keeper-witnessed clock: when a later fire clears it. `None` where it holds none.
     pub(crate) fn next_freeze_clear(&self) -> Option<Timestamp> {
         let placement = self.head().meta.shard_placement();
-        let bound = i64::try_from(FREEZE_CLEAR_AFTER.as_micros()).unwrap_or(i64::MAX);
-        placement.unit_scopes().anchors().iter()
-            .filter(|(unit, anchor)| anchor.closed.is_none() && placement.owner(unit.cell()).shard == self.shard)
-            .filter_map(|(_, anchor)| anchor.erasing.map(|erasing| Timestamp(erasing.since_micros.saturating_add(bound))))
-            .min()
+        next_freeze_in(placement, placement, self.shard)
     }
 
     /// The freezes this shard's anchors hold that stand since before `now` less [`FREEZE_CLEAR_AFTER`], by the plan each names
     /// (K4, X8): only those of anchors this shard owns by its placement map now, since only the anchor's current owner clears
     /// one, and none of a unit an erase closed. Each plan's units, in anchor-cell order, and the bound they are cleared before.
-    pub(crate) fn stale_freezes(&self) -> (StaleFreezes, Timestamp) {
-        let before = Timestamp(self.head().cut().system_time.0.saturating_sub(i64::try_from(FREEZE_CLEAR_AFTER.as_micros()).unwrap_or(i64::MAX)));
+    pub(crate) fn stale_freezes(&self, witnessed: Timestamp) -> (StaleFreezes, Timestamp) {
+        let before = Timestamp(witnessed.0.saturating_sub(i64::try_from(FREEZE_CLEAR_AFTER.as_micros()).unwrap_or(i64::MAX)));
         let placement = self.head().meta.shard_placement();
         let mut plans = StaleFreezes::new();
         for (unit, anchor) in placement.unit_scopes().anchors() {
@@ -346,8 +382,8 @@ impl ShardWriter {
     /// Clears every stale freeze this shard owns (K4): per plan and attempt, one [`AnchorCommit::Clear`] decided at the anchor's owner over
     /// the anchors as they stand at `v - 1`, which clears only the named attempt's freeze and only one that stands since before the
     /// bound. Answers the number of units it asked to clear.
-    pub(crate) async fn clear_stale_freezes(&mut self) -> Result<usize> {
-        let (plans, before) = self.stale_freezes();
+    pub(crate) async fn clear_stale_freezes(&mut self, witnessed: Timestamp) -> Result<usize> {
+        let (plans, before) = self.stale_freezes(witnessed);
         let mut cleared = 0;
         for ((plan, attempt), units) in plans {
             let count = units.len();
@@ -379,4 +415,14 @@ impl ShardWriter {
         Ok(compacted)
     }
 
+}
+
+fn next_freeze_in(
+    anchors: &rtdb_fold_persisted::history::ShardPlacement, placement: &rtdb_fold_persisted::history::ShardPlacement, shard: ShardId,
+) -> Option<Timestamp> {
+    let bound = i64::try_from(FREEZE_CLEAR_AFTER.as_micros()).unwrap_or(i64::MAX);
+    anchors.unit_scopes().anchors().iter()
+        .filter(|(unit, anchor)| anchor.closed.is_none() && placement.owner(unit.cell()).shard == shard)
+        .filter_map(|(_, anchor)| anchor.erasing.map(|erasing| Timestamp(erasing.since_micros.saturating_add(bound))))
+        .min()
 }

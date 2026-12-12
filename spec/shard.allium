@@ -897,7 +897,7 @@ entity ShardAppendAtCut {
 -- Once a closed unit's purge receipt landed its anchor is reduced to {cell, digest, closed, plan history} in the live row, and the owner's next root names an anchor-table page holding the tombstone alone: the job writes that root before it answers wherever the owner's current root still holds an older row; a fork member compacts its inherited reference after its own purge.
 -- R87 §2.13.3 SJ1: a compaction due is specific to its erase.
 -- Its retry key and predecessor judgment both name that erase, so a stale compaction cannot compact an anchor now closed by another erase.
--- Rust: shard writer::scope_jobs (ScopeJobs, run_scope_job, arm_freeze_clears, clear_stale_freezes, compact_purged, root_holds_purged_rows), writer due::ScopeJobDue (each job is a due of the issuer targeted at its owner, never a lane clock), tx AnchorCommit::{Clear, Compact}, UnitScopes::tombstones; the shells are scoped-erase and anchor-table-compaction.
+-- Rust: shard writer::scope_jobs (ScopeJobs, run_scope_job, arm_folded_scope_jobs, clear_stale_freezes, compact_purged, listed_compaction_debt), writer due::ScopeJobDue (each job is a due of the issuer targeted at its current stream), tx AnchorCommit::{Clear, Compact}, UnitScopes::tombstones; the shells are scoped-erase and anchor-table-compaction.
 invariant AnAnchorIsKeptHonestByItsOwner {
     for anchor in AnchorAtCut:
         anchor.stale_freezes_left_past_x8 = 0
@@ -1429,6 +1429,13 @@ entity CertifiedOwnerPage {
 
 -- R87 C.3 SJ2. Owners also arm compaction when they fold a durable closure of one of their anchors.
 -- The due names the closed anchor's erase at its current stream database, and the runner checks the purge receipt after arming.
+
+-- R87 C.3 J1–J3 and C.11 D4.
+-- The owner advances its own scope due from its durable fold or when it adopts or opens its seat.
+-- The job names its owner stream, independent of unrelated placement changes.
+-- A serving owner runs its durable work using the issuer's purge receipts and a fresh keeper witness for a freeze.
+-- The pool settles only from passive owner state and Home's current listing, and retries when the live seat is elsewhere.
+-- With no serving writer, the due wakes the issuer through Home.
 
 -- R87 C.11 D1. A merged giver's historical frames are proven against the owner row at the frame's version and cannot exceed its durable terminal fence.
 

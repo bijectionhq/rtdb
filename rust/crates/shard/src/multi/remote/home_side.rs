@@ -18,7 +18,6 @@
 //! | `mark`, `register` | §3 on-demand Mark, lease registration | a Mark is keyed by its `w`; a registration is a TTL lease, so a lost reply leaks one that expires |
 //! | `take_read_lease`, `renew_read_lease`, `release_read_lease`, `read_floor` | ix-interface 2, A21: a pinned cut's retention on an owner its reader cannot pin in memory | a lease is a TTL lease with a maximum, so a lost reply leaks one that expires; a renewal and a release name its id; `read_floor` is a read |
 //! | `publish_shard_root` | R4 root publication: a seated shard's flushed root reaches home's root of roots | keyed by the root, monotone; only at the current seat epoch |
-//! | `scope_work`, `scope_done` | R56 scope mail: the scoped-erase jobs a due fired at home for an owner seated here, pulled, run on the seat's writer and answered with what each did | a job is named by its due: posting twice is one post, a job run again after a lost reply or a crash finds its work done at the owner, an answer repeated replaces the report held |
 //! | `flush_work` | R60 S3 flush mail: the version a seat's durable root must cover for a restore, a fork, a declared loss or the age-bounded flush, pulled, and answered by `publish_shard_root` | one due per shard, the highest posted: a pull repeated after a lost reply is the same answer, and a flush repeated publishes a root at least as new |
 //! | `staging_work`, `staging_done` | R37 staging mail: the staging-root edits home built on its own ground for an owner seated here, pulled and acknowledged after the seat appended them to its own stream | an edit is named by its digest: posting twice is one post, a delivery repeated after a lost reply or a crash before the acknowledgement lands once, an acknowledgement of a settled edit finds nothing |
 //! | `floor_work`, `floor_done` | R76 floor mail: the whole set of the database's live named history holds, which an owner seated here keeps in its own stream and acknowledges by the set's stamp | the whole set is handed every time, never a delta: a delivery repeated after a lost reply or a crash lands nothing, and an older stamp acknowledged changes nothing |
@@ -49,8 +48,6 @@ use uuid::Uuid;
 
 use crate::OwnerPort;
 use crate::multi::home::{Home, StagingWork};
-use crate::JobsReport;
-use rtdb_writer::due::ScopeJobDue;
 use crate::owner::home::log::HomeLog;
 use crate::multi::own::own_log::ShardDatabases;
 use crate::{
@@ -311,14 +308,6 @@ pub trait HomeSide: Send + Sync {
     /// Acknowledges the edits `ids` of [`HomeSide::staging_work`]: each was appended to the shard's own stream, or no longer
     /// applies to its root. An id already settled is settled again.
     async fn staging_done(&self, shard: ShardId, epoch: u64, ids: Vec<rtdb_value::hash::Digest>) -> Result<()>;
-    /// The scoped-erase jobs home owes `shard`'s seat under `epoch` (SHARD-v2 §5.1 R56), in order: a freeze
-    /// clear or a post-purge compaction a due fired at home for this owner. Every job not yet answered is handed again, so a reply
-    /// lost or a seat that crashed before it answered runs it again, which finds its work done. A seat that does not hold the
-    /// shard's epoch is refused `stale`.
-    async fn scope_work(&self, shard: ShardId, epoch: u64) -> Result<Vec<ScopeJobDue>>;
-    /// Answers the jobs of [`HomeSide::scope_work`], each with what its run on the shard's writer did. A job answered again replaces
-    /// its earlier report.
-    async fn scope_done(&self, shard: ShardId, epoch: u64, reports: Vec<(ScopeJobDue, JobsReport)>) -> Result<()>;
     /// The flush home owes `shard`'s seat under `epoch` (SHARD-v2 R60 S3): the version its durable root, published with
     /// [`HomeSide::publish_shard_root`], must cover; `None` where it owes none or home's root of roots lists a root that covers it.
     /// The publication is the answer. A seat that does not hold the shard's epoch is refused `stale`.
@@ -459,10 +448,6 @@ impl HomeSide for LocalHome {
     async fn staging_work(&self, shard: ShardId, epoch: u64) -> Result<Vec<StagingWork>> { self.0.staging_work(shard, epoch) }
     async fn staging_done(&self, shard: ShardId, epoch: u64, ids: Vec<rtdb_value::hash::Digest>) -> Result<()> {
         self.0.staging_done(shard, epoch, &ids)
-    }
-    async fn scope_work(&self, shard: ShardId, epoch: u64) -> Result<Vec<ScopeJobDue>> { self.0.scope_work(shard, epoch) }
-    async fn scope_done(&self, shard: ShardId, epoch: u64, reports: Vec<(ScopeJobDue, JobsReport)>) -> Result<()> {
-        self.0.scope_done(shard, epoch, reports)
     }
     async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> { self.0.flush_work(shard, epoch) }
     async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors> { self.0.floor_work(shard, epoch) }
@@ -735,10 +720,6 @@ impl HomeSide for HomeEndpoint {
     async fn staging_done(&self, shard: ShardId, epoch: u64, ids: Vec<rtdb_value::hash::Digest>) -> Result<()> {
         self.local.staging_done(shard, epoch, ids).await
     }
-    async fn scope_work(&self, shard: ShardId, epoch: u64) -> Result<Vec<ScopeJobDue>> { self.local.scope_work(shard, epoch).await }
-    async fn scope_done(&self, shard: ShardId, epoch: u64, reports: Vec<(ScopeJobDue, JobsReport)>) -> Result<()> {
-        self.local.scope_done(shard, epoch, reports).await
-    }
     async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> { self.local.flush_work(shard, epoch).await }
     async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors> { self.local.floor_work(shard, epoch).await }
     async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()> { self.local.floor_done(shard, epoch, through).await }
@@ -887,12 +868,6 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     }
     async fn staging_done(&self, shard: ShardId, epoch: u64, ids: Vec<rtdb_value::hash::Digest>) -> Result<()> {
         resending(self.attempts, || self.inner.staging_done(shard, epoch, ids.clone())).await
-    }
-    async fn scope_work(&self, shard: ShardId, epoch: u64) -> Result<Vec<ScopeJobDue>> {
-        resending(self.attempts, || self.inner.scope_work(shard, epoch)).await
-    }
-    async fn scope_done(&self, shard: ShardId, epoch: u64, reports: Vec<(ScopeJobDue, JobsReport)>) -> Result<()> {
-        resending(self.attempts, || self.inner.scope_done(shard, epoch, reports.clone())).await
     }
     async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> {
         resending(self.attempts, || self.inner.flush_work(shard, epoch)).await
@@ -1111,12 +1086,6 @@ impl HomeSide for LossyHome {
     }
     async fn staging_done(&self, shard: ShardId, epoch: u64, ids: Vec<rtdb_value::hash::Digest>) -> Result<()> {
         lossy!(self, "staging_done", self.inner.staging_done(shard, epoch, ids))
-    }
-    async fn scope_work(&self, shard: ShardId, epoch: u64) -> Result<Vec<ScopeJobDue>> {
-        lossy!(self, "scope_work", self.inner.scope_work(shard, epoch))
-    }
-    async fn scope_done(&self, shard: ShardId, epoch: u64, reports: Vec<(ScopeJobDue, JobsReport)>) -> Result<()> {
-        lossy!(self, "scope_done", self.inner.scope_done(shard, epoch, reports))
     }
     async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> {
         lossy!(self, "flush_work", self.inner.flush_work(shard, epoch))

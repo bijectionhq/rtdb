@@ -23,5 +23,5 @@ wire!(
     pb::MarkReply, pb::RegisterReply, pb::HomeEpochReply, pb::AckHoldsReply, pb::OwedReply, pb::MailReply,
     pb::CensusFenceReply, pb::PushedReply, pb::PublishShardRootReply,
     pb::HandoffTrimReply, pb::ReadLeaseReply, pb::ReadFloorReply, pb::CutTimeReply, pb::CertifyCutReply, pb::CustodyFiringReply,
-    pb::ReserveReply, pb::CheckTurnReply, pb::StagingWorkReply, pb::ScopeWorkReply, pb::FlushWorkReply, pb::FloorWorkReply,
+    pb::ReserveReply, pb::CheckTurnReply, pb::StagingWorkReply, pb::FlushWorkReply, pb::FloorWorkReply,
 );

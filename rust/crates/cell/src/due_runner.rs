@@ -538,6 +538,19 @@ impl DueRunner {
     /// changes, the shard review instant and cancellation (Pass C §1.5, §3.3). It fires no shard it does not own: each
     /// owned shard runs as one tenure, reconciled from that shard alone when it is acquired (audit 7 S8).
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
+        loop {
+            tokio::select! {
+                () = cancellation.cancelled() => return,
+                result = self.registers.timers().purge_retired_scope_jobs(&self.pool) => match result {
+                    Ok(()) => break,
+                    Err(error) => tracing::warn!(pool = %self.pool, code = %error.code, "The due queue waits for its scope-key cutover"),
+                },
+            }
+            tokio::select! {
+                () = cancellation.cancelled() => return,
+                _ = self.monotonic.sleep(SHARD_REVIEW_EVERY) => {}
+            }
+        }
         let mut review = tokio::time::interval(SHARD_REVIEW_EVERY);
         review.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let (review_ranges, _) = watch::channel(());
@@ -672,8 +685,8 @@ impl DueReporter for CellDueReporter {
         Box::pin(async move { arm_scope_job(&self.registers, &self.pool, Db(issuer), &due, at_micros, &self.armed_by).await })
     }
 
-    fn armed_compactions(&self, issuer: Uuid) -> Pin<Box<dyn Future<Output = Result<Vec<crate::due::ScopeJobDue>>> + Send + '_>> {
-        Box::pin(async move { self.registers.timers().armed_compactions(&self.pool, Db(issuer)).await })
+    fn armed_scope_jobs(&self, issuer: Uuid) -> Pin<Box<dyn Future<Output = Result<Vec<crate::due::ScopeJobDue>>> + Send + '_>> {
+        Box::pin(async move { self.registers.timers().armed_scope_jobs(&self.pool, Db(issuer)).await })
     }
 
     fn report<'a>(

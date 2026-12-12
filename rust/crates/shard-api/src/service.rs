@@ -389,18 +389,6 @@ async fn staging_done(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::Stag
     Ok(pb::Done::default())
 }
 
-async fn scope_work(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ScopeWorkRequest) -> Result<pb::ScopeWorkReply> {
-    role.owns(q.shard)?;
-    let jobs = endpoint.scope_work(ShardId(q.shard), q.epoch).await?;
-    Ok(pb::ScopeWorkReply { jobs: codec::scope_jobs(&jobs), error: None })
-}
-
-async fn scope_done(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ScopeDoneRequest) -> Result<pb::Done> {
-    role.owns(q.shard)?;
-    endpoint.scope_done(ShardId(q.shard), q.epoch, codec::scope_reports_from(&q.reports)?).await?;
-    Ok(pb::Done::default())
-}
-
 async fn flush_work(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::FlushWorkRequest) -> Result<pb::FlushWorkReply> {
     role.owns(q.shard)?;
     let through = endpoint.flush_work(ShardId(q.shard), q.epoch).await?;
@@ -537,8 +525,6 @@ impl Service<http::Request<Body>> for ShardService {
             paths::END_TURN => call!(end_turn),
             paths::STAGING_WORK => call!(staging_work, role),
             paths::STAGING_DONE => call!(staging_done, role),
-            paths::SCOPE_WORK => call!(scope_work, role),
-            paths::SCOPE_DONE => call!(scope_done, role),
             paths::FLUSH_WORK => call!(flush_work, role),
             paths::FLOOR_WORK => call!(floor_work, role),
             paths::FLOOR_DONE => call!(floor_done, role),

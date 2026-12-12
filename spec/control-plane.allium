@@ -2016,3 +2016,9 @@ entity ScopeDueAdvance {
         (rearmed and fire_ended) implies next_at = now
     }
 }
+
+-- R87 C.11 D4.
+-- Before the pool's due runner starts, the scope-key upgrade removes retired-grammar index entries, publications, and timed invitations.
+-- It records completion only after all three representations are clean.
+-- A malformed key in the running queue fails closed.
+-- Scope jobs use one key per issuer, job, erase and owner stream.

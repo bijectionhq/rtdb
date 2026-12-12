@@ -1,0 +1,32 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/ScopeMailCutover.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-scope-mail-cutover",
+      "config": "verification/tla/ScopeMailCutover.cfg"
+    },
+    {
+      "name": "tlc-scope-mail-cutover-startwithlegacy",
+      "config": "verification/tla/ScopeMailCutoverStartWithLegacy.cfg",
+      "violation": "RunningExcludesLegacy"
+    },
+    {
+      "name": "tlc-scope-mail-cutover-skipbadkey",
+      "config": "verification/tla/ScopeMailCutoverSkipBadKey.cfg",
+      "violation": "MalformedFailsClosed"
+    },
+    {
+      "name": "tlc-scope-mail-cutover-allowstalestream",
+      "config": "verification/tla/ScopeMailCutoverAllowStaleStream.cfg",
+      "violation": "SettlementUsesCurrentOwner"
+    },
+    {
+      "name": "tlc-scope-mail-cutover-wakeowner",
+      "config": "verification/tla/ScopeMailCutoverWakeOwner.cfg",
+      "violation": "WakeUsesHome"
+    }
+  ]
+}

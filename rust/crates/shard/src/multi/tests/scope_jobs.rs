@@ -79,23 +79,23 @@ async fn k4_a_stale_freeze_is_cleared_by_its_anchor_s_owner_after_x8_and_a_live_
     inject(&mut home, &stale, AnchorChange::Erasing { plan: stale_plan, since_micros: now - 6_000_000, attempt: AnchorAttempt::Unqualified });
     inject(&mut home, &live, AnchorChange::Erasing { plan: live_plan, since_micros: now, attempt: AnchorAttempt::Unqualified });
 
-    let (plans, before) = home.stale_freezes();
+    let (plans, before) = home.stale_freezes(Timestamp(now));
     assert_eq!(plans, BTreeMap::from([((stale_plan, None), vec![stale])]), "only the freeze older than X8 is stale");
     assert_eq!(before.0, now - 5_000_000);
     inject(&mut two, &stale, AnchorChange::Erasing { plan: stale_plan, since_micros: now - 6_000_000, attempt: AnchorAttempt::Unqualified });
-    assert!(two.stale_freezes().0.is_empty(), "a shard that does not own the anchor clears no freeze of it");
+    assert!(two.stale_freezes(Timestamp(now)).0.is_empty(), "a shard that does not own the anchor clears no freeze of it");
 
     let wrong = home.commit_anchors(AnchorCommit::Clear { plan: [9; 32], attempt: None, units: vec![stale], before }).await;
     assert!(wrong.is_ok(), "a clear of another plan is decided and changes nothing");
     home.catch_up().await.unwrap();
     assert!(anchor_of(&home, &stale).is_some_and(|anchor| anchor.erasing.is_some()), "another plan's clear leaves the freeze");
 
-    assert_eq!(home.clear_stale_freezes().await.unwrap(), 1);
+    assert_eq!(home.clear_stale_freezes(Timestamp(now)).await.unwrap(), 1);
     home.catch_up().await.unwrap();
     assert_eq!(anchor_of(&home, &stale).unwrap().erasing, None, "the stale freeze is cleared");
     assert_eq!(anchor_of(&home, &stale).unwrap().plans, vec![stale_plan], "the plan history keeps the cleared plan");
     assert!(anchor_of(&home, &live).is_some_and(|anchor| anchor.erasing.is_some_and(|erasing| erasing.plan == live_plan)), "a live freeze stands");
-    assert_eq!(home.clear_stale_freezes().await.unwrap(), 0, "nothing stale is left to clear");
+    assert_eq!(home.clear_stale_freezes(Timestamp(now)).await.unwrap(), 0, "nothing stale is left to clear");
 }
 
 /// SHARD-v2 §5.1 K4: a clear of a freeze whose erase closed the unit in the meantime changes nothing: only an open, frozen anchor
@@ -107,7 +107,7 @@ async fn k4_a_clear_leaves_a_closed_unit_s_anchor_as_it_is() {
     let unit = key(&unit_anchored_at(&home, ShardId::HOME));
     inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1, attempt: AnchorAttempt::Unqualified });
     inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 9, attempt: AnchorAttempt::Unqualified });
-    assert!(home.stale_freezes().0.is_empty(), "a closed unit holds no freeze to clear");
+    assert!(home.stale_freezes(home.head().cut().system_time).0.is_empty(), "a closed unit holds no freeze to clear");
     home.commit_anchors(AnchorCommit::Clear { plan: [7; 32], attempt: None, units: vec![unit], before: Timestamp(i64::MAX) }).await.unwrap();
     home.catch_up().await.unwrap();
     assert_eq!(anchor_of(&home, &unit).unwrap().closed, Some(9));
@@ -188,7 +188,7 @@ async fn s2_an_owner_whose_root_holds_no_purged_unit_writes_no_root() {
     inject(&mut home, &unit, AnchorChange::Register { place: rtdb_value::id::Place::Home });
     inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1, attempt: AnchorAttempt::Unqualified });
     inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 9, attempt: AnchorAttempt::Unqualified });
-    let due = ScopeJobDue::compaction(ShardId::HOME, 0, uuid::Uuid::nil(), 9);
+    let due = ScopeJobDue::compaction(ShardId::HOME, uuid::Uuid::nil(), 9);
     let report = home.run_scope_job(&due, &jobs_over(Arc::new(Purges { landed: BTreeSet::from([9]) }))).await.unwrap();
     assert_eq!((report.compacted, report.waiting), (1, false));
     assert!(anchor_of(&home, &unit).unwrap().compacted, "the live row is compacted");
@@ -271,6 +271,10 @@ impl Armed {
 }
 
 impl DueReporter for Armed {
+    fn armed_scope_jobs(&self, issuer: uuid::Uuid) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<ScopeJobDue>>> + Send + '_>> {
+        Box::pin(async move { Ok(self.jobs().into_iter().filter_map(|(db, due, _)| (db == issuer).then_some(due)).collect()) })
+    }
+
     fn report<'a>(
         &'a self, database: uuid::Uuid, _: ReportPosition, set: &'a DueSet,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
@@ -328,7 +332,7 @@ async fn a_receiver_arms_and_clears_a_carried_freeze_before_it_can_adopt() {
     assert!(anchor_of(&receiver, &moved).unwrap().frozen_under(&[7; 32], attempt));
     let jobs = reporter.armed.jobs();
     let [(armed_issuer, due, at)] = jobs.as_slice() else { panic!("one clear due: {jobs:?}") };
-    assert_eq!((*armed_issuer, due.shard(), due.job, *at), (issuer, Some(ShardId(3)), OwedScope::FreezeClear, since + 5_000_000));
+    assert_eq!((*armed_issuer, Some(due.owner), due.job, *at), (issuer, Some(ShardId(3)), OwedScope::FreezeClear, since + 5_000_000));
     let report = receiver.run_scope_job(due, &jobs_over(Arc::new(Purges::default()))).await.unwrap();
     assert_eq!((report.cleared, report.waiting), (1, false));
     assert_eq!(anchor_of(&receiver, &moved).unwrap().erasing, None);
@@ -358,7 +362,7 @@ async fn a_seat_rearms_only_its_own_freezes_and_closed_anchors() {
     let issuer = uuid::Uuid::from_u128(0xd0);
     let home = home.with_scope_dues(Some(ScopeDues::new(reporter.clone(), issuer)));
     home.arm_folded_scope_jobs().await.unwrap();
-    let jobs: Vec<_> = reporter.jobs().into_iter().map(|(issuer, due, at)| (issuer, due.shard(), due.job, due.erase, at)).collect();
+    let jobs: Vec<_> = reporter.jobs().into_iter().map(|(issuer, due, at)| (issuer, Some(due.owner), due.job, due.erase, at)).collect();
     assert_eq!(jobs, [
         (issuer, Some(ShardId::HOME), OwedScope::FreezeClear, 0, time + 5_000_000),
         (issuer, Some(ShardId::HOME), OwedScope::Compaction, 8, 0),
@@ -387,26 +391,27 @@ async fn an_owner_arms_only_the_newly_folded_closure_of_its_own_anchor() {
     home.arm_applied_scope_jobs(&applied).await;
     let jobs = reporter.jobs();
     let [(armed_issuer, due, at)] = jobs.as_slice() else { panic!("one owned close: {jobs:?}") };
-    assert_eq!((*armed_issuer, due.shard(), due.job, due.erase, *at), (issuer, Some(ShardId::HOME), OwedScope::Compaction, 9, 0));
+    assert_eq!((*armed_issuer, Some(due.owner), due.job, due.erase, *at), (issuer, Some(ShardId::HOME), OwedScope::Compaction, 9, 0));
 }
 
 fn jobs_over(purges: Arc<Purges>) -> ScopeJobs { ScopeJobs { receipts: purges } }
 
-/// SHARD-v2 §5.1 K4, X8, R56 (unrun): a coordinator arms the clear of a freeze at the owner of each anchor it is about to freeze, for
-/// the instant the bound passes on the keeper-witnessed clock of its own head: the owner's due, not a lane's clock, clears it.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn k4_a_coordinator_arms_the_freeze_clear_at_each_anchor_s_owner_for_the_instant_x8_passes() {
-    let (_database, mut home, mut two) = defined().await;
-    register_units(&mut home, &mut two).await;
-    let (armed, issuer) = (Arc::new(Armed::default()), uuid::Uuid::from_u128(0xd0));
-    let mut two = two.with_scope_dues(Some(ScopeDues::new(armed.clone(), issuer)));
-    let (at_home, at_two) = (key(&unit_anchored_at(&two, ShardId::HOME)), key(&unit_anchored_at(&two, ShardId(2))));
-    two.arm_freeze_clears(&[at_home, at_two, at_home]).await.unwrap();
-    let bound = two.head().cut().system_time.0 + i64::try_from(crate::FREEZE_CLEAR_AFTER.as_micros()).unwrap();
-    let jobs = armed.jobs();
-    assert_eq!(jobs.iter().map(|(_, due, at)| (due.job, due.shard(), *at)).collect::<BTreeSet<_>>(), BTreeSet::from([
-        (OwedScope::FreezeClear, Some(ShardId::HOME), bound), (OwedScope::FreezeClear, Some(ShardId(2)), bound),
-    ]), "one clear per owner, however many anchors it holds, at the bound on the head's witnessed time");
+#[tokio::test]
+async fn a_seated_owner_picks_only_its_current_streams_purged_compactions() {
+    let (_database, _home, two) = defined().await;
+    let issuer = uuid::Uuid::from_u128(0xd0);
+    let database = two.head().meta.shard_placement().stream_of(ShardId(2)).map_or(issuer, |stream| stream.database());
+    let purged = ScopeJobDue::compaction(ShardId(2), database, 9);
+    let waiting = ScopeJobDue::compaction(ShardId(2), database, 10);
+    let other = ScopeJobDue::compaction(ShardId::HOME, issuer, 9);
+    let old_stream = ScopeJobDue::compaction(ShardId(2), uuid::Uuid::from_u128(0xdead), 9);
+    let armed = Arc::new(Armed::default());
+    for due in [purged, waiting, other, old_stream] {
+        armed.arm_scope_job(issuer, due, 0).await.unwrap();
+    }
+    let two = two.with_scope_dues(Some(ScopeDues::new(armed, issuer)));
+    let jobs = jobs_over(Arc::new(Purges { landed: BTreeSet::from([9]) }));
+    assert_eq!(two.scheduled_scope_jobs(&jobs).await.unwrap(), vec![purged]);
 }
 
 /// SHARD-v2 §5.1 R56 (unrun): a job the due runner fires runs what it owes and answers whether work is left: a freeze clear clears the
@@ -415,8 +420,8 @@ async fn k4_a_coordinator_arms_the_freeze_clear_at_each_anchor_s_owner_for_the_i
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn r56_a_fired_job_runs_what_it_owes_and_answers_whether_work_is_left() {
     let jobs = jobs_over(Arc::new(Purges::default()));
-    let freeze = ScopeJobDue::freeze_clear(ShardId::HOME, 0, uuid::Uuid::nil());
-    let compact = ScopeJobDue::compaction(ShardId::HOME, 0, uuid::Uuid::nil(), 9);
+    let freeze = ScopeJobDue::freeze_clear(ShardId::HOME, uuid::Uuid::nil());
+    let compact = ScopeJobDue::compaction(ShardId::HOME, uuid::Uuid::nil(), 9);
     let (_never, mut alone) = super::executor::placed(1, super::executor::plain, Arc::new(NoClaims)).await;
     let mut lone = alone.remove(0);
     assert!(!lone.head().meta.shard_placement().registers_units(), "a database never placed registers nothing");
@@ -434,8 +439,10 @@ async fn r56_a_fired_job_runs_what_it_owes_and_answers_whether_work_is_left() {
     let now = home.head().cut().system_time.0;
     inject(&mut home, &stale, AnchorChange::Erasing { plan: [7; 32], since_micros: now - 6_000_000, attempt: AnchorAttempt::Unqualified });
     inject(&mut home, &live, AnchorChange::Erasing { plan: [8; 32], since_micros: now, attempt: AnchorAttempt::Unqualified });
+    assert_eq!(home.clear_stale_freezes(Timestamp(now)).await.unwrap(), 1);
+    home.catch_up().await.unwrap();
     let first = home.run_scope_job(&freeze, &jobs).await.unwrap();
-    assert_eq!((first.cleared, first.waiting), (1, true), "the stale freeze clears and the live one waits for a later fire");
+    assert_eq!((first.cleared, first.waiting), (0, true));
     assert_eq!(first.until, Some(Timestamp(now + 5_000_000)), "which comes due when the live freeze passes the bound");
     home.catch_up().await.unwrap();
     assert_eq!(anchor_of(&home, &stale).unwrap().erasing, None);

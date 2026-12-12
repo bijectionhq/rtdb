@@ -18,7 +18,7 @@ use rtdb_wire::{error_codec::decode_anomaly, shard::v1 as pb};
 use rtdb_shard::{
     AskEraseTurn, AwaitEraseTurn, EraseGrant, EraseTurnAnswer, EraseXactAsk,
     BatchGranted, CallKey, CommittedFrame, Forwarded, FrameBatch, GrantAsk, Granted, HomeLog, HomeSide, Owing, ReadLeaseGrant, Registration, Resending,
-    Report, ReserveAsk, ScopeJobDue, ShardRoot, StagingWork, SubmitAnswer, StreamRound, TurnCheckAsk, XactAsk, XactEnd, peer_lost,
+    Report, ReserveAsk, ShardRoot, StagingWork, SubmitAnswer, StreamRound, TurnCheckAsk, XactAsk, XactEnd, peer_lost,
     reservation::{Check, Grant, Ticket},
 };
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -397,17 +397,6 @@ impl HomeSide for GrpcHome {
 
     async fn staging_done(&self, shard: ShardId, epoch: u64, ids: Vec<rtdb_value::hash::Digest>) -> Result<()> {
         let _: pb::Done = self.call(paths::STAGING_DONE, pb::StagingDoneRequest { shard: shard.0, epoch, ids: codec::staging_ids(&ids) }).await?;
-        Ok(())
-    }
-
-    async fn scope_work(&self, shard: ShardId, epoch: u64) -> Result<Vec<ScopeJobDue>> {
-        let reply: pb::ScopeWorkReply = self.call(paths::SCOPE_WORK, pb::ScopeWorkRequest { shard: shard.0, epoch }).await?;
-        codec::scope_jobs_from(&reply.jobs)
-    }
-
-    async fn scope_done(&self, shard: ShardId, epoch: u64, reports: Vec<(ScopeJobDue, rtdb_shard::JobsReport)>) -> Result<()> {
-        let request = pb::ScopeDoneRequest { shard: shard.0, epoch, reports: codec::scope_reports(&reports) };
-        let _: pb::Done = self.call(paths::SCOPE_DONE, request).await?;
         Ok(())
     }
 

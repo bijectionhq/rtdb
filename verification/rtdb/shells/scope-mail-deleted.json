@@ -1,0 +1,42 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/**/*.rs"
+      ],
+      "forbid": {
+        "D4 retired scope mail has no Rust entry point": "\\b(?:ScopeWork(?:Request|Reply)?|ScopeDone(?:Request)?|ScopeMail|ScopeMailed|SeatScope(?:Jobs)?|post_scope_job|deliver_scope|SCOPE_WORK|SCOPE_DONE)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/rtdb.shard.v1.proto"
+      ],
+      "forbid": {
+        "D4 retired scope mail has no RPC declaration": "^\\s*rpc\\s+Scope(?:Work|Done)\\("
+      },
+      "require": {
+        "D4 both retired RPC names remain reserved": "// rpc ScopeWork and rpc ScopeDone \\(R87 C\\.11 D4\\) are retired: reserved, never to be reused\\.",
+        "D4 the five retained protobuf messages contain only reserved numbers and names": "(?=(?:[\\s\\S]*?message Scope(?:Job(?:Report)?|Work(?:Request|Reply)|DoneRequest) \\{\\s*reserved [^;]+;\\s*reserved \\\"[^;]+;\\s*\\}){5})"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner.rs"
+      ],
+      "require": {
+        "D4 the runner purges old keys before reviewing queue shards": "result\\ =\\ self\\.registers\\.timers\\(\\)\\.purge_retired_scope_jobs\\(\\&self\\.pool\\)\\ =>\\ match\\ result\\ \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_queue.rs"
+      ],
+      "require": {
+        "D4 cutover removes retired timed keys": "if\\ retired_scope_invitation\\(\\&timed,\\ key\\)\\ \\{\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ self\\.store\\.delete\\(key\\)\\.await\\?;",
+        "D4 cutover removes retired indexed items": "at\\.parse::<Millis>\\(\\)\\.is_ok\\(\\)\\ \\&\\&\\ retired_scope_token\\(token\\)",
+        "D4 a malformed due stops the runner instead of being skipped": "let\\ work\\ =\\ DueWork::parse\\(pool,\\ shard,\\ \\&key\\)\\?;"
+      }
+    }
+  ]
+}

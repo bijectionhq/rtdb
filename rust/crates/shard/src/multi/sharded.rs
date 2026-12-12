@@ -106,13 +106,6 @@ pub struct ProposedSplit {
     pub places: Vec<PlaceRange>,
 }
 
-/// Where a scoped-erase job ran (SHARD-v2 §5.1 R56): on a writer here, with what it did, or posted to the scope mail of the
-/// owner's seat on another node, whose report the caller waits for at `home` without holding this writer.
-pub(crate) enum ScopeRun {
-    Ran(crate::JobsReport),
-    Mailed(Arc<Home>),
-}
-
 /// The runtime of a database of more than one shard.
 pub struct Sharded {
     database: uuid::Uuid,
@@ -1031,31 +1024,28 @@ impl Sharded {
     /// A writer first folds what home appended on its behalf, so a job judges its work over every anchor change ordered before
     /// it fired.
     ///
-    /// A shard another node runs runs the job there, on its own writer over its own node's grounds: home posts it to that seat's
-    /// scope mail ([`Home::post_scope_job`]), which the seat pulls (`rtdb.shard.v1` is seat-to-home only), and answers
-    /// [`ScopeRun::Mailed`], whose caller waits for the seat's report outside this writer. A report the seat answered after an
-    /// earlier fire stopped waiting is taken here, and the job is not posted again.
+    /// A seat on another node runs its own dues from its folded state and the pool's durable due queue.
     pub(crate) async fn run_scope_job(
         &mut self, due: &rtdb_writer::due::ScopeJobDue, jobs: &crate::ScopeJobs,
-    ) -> Result<ScopeRun> {
-        let Some(shard) = due.shard() else { return Ok(ScopeRun::Ran(crate::JobsReport::default())) };
-        self.resume();
-        self.rest().await?;
+    ) -> Result<crate::JobsReport> {
+        let shard = due.owner;
         let placement = self.home.placement();
+        let database = if shard == ShardId::HOME { Some(self.database) } else { placement.stream_of(shard).map(|stream| stream.database()) };
+        if database != Some(due.database) {
+            return Ok(crate::JobsReport::default());
+        }
         let elsewhere = shard != ShardId::HOME && self.runs_elsewhere(&placement, shard);
         if elsewhere {
-            if let Some(report) = self.home.take_scope_report(shard, due) {
-                return Ok(ScopeRun::Ran(crate::JobsReport { elsewhere: true, ..report }));
-            }
-            self.home.post_scope_job(shard, *due);
-            return Ok(ScopeRun::Mailed(Arc::clone(&self.home)));
+            return Ok(crate::JobsReport { elsewhere: true, waiting: true, ..Default::default() });
         }
+        self.resume();
+        self.rest().await?;
         let writer = self.writers.get_mut(&shard).ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
             "No writer of the shard that owes a scoped-erase job runs here").with_context("shard", shard.0.into()))?;
         writer.catch_up().await?;
         let report = writer.run_scope_job(due, jobs).await?;
         if due.job != rtdb_writer::due::OwedScope::Compaction {
-            return Ok(ScopeRun::Ran(report));
+            return Ok(report);
         }
         let debt = self.listed_compaction_debt(shard, due.erase).await?;
         if debt == crate::CompactionDebt::Reroot {
@@ -1065,7 +1055,7 @@ impl Sharded {
             self.publish().await?;
         }
         let left = self.listed_compaction_debt(shard, due.erase).await? != crate::CompactionDebt::Clean;
-        Ok(ScopeRun::Ran(crate::JobsReport { waiting: report.waiting || left, ..report }))
+        Ok(crate::JobsReport { waiting: report.waiting || left, ..report })
     }
 
     async fn listed_compaction_debt(&self, shard: ShardId, erase: u64) -> Result<crate::CompactionDebt> {

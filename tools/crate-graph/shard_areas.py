@@ -18,7 +18,7 @@ AREAS = frozenset({"placement", "owner", "multi"})
 MULTI_TYPES = """
 Coordinator PlacedHome Armed Reach XactLedger XactEnd Owed Predicted ScopedLanded
 MarkLedger Attached OwnStreams Lease IssuedLedger ReadLeases CursorHolds Standing
-Registry Takeover Void Restoring Declared FlushMail ScopeMail StagingMail StagingWork
+Registry Takeover Void Restoring Declared FlushMail StagingMail StagingWork
 FloorMail ScopedOwed Reservations CoordinationPort ShardPort XactAsk ScopedAsk
 Registration ReadLeaseGrant MarkVector Marks MarkEvidence CutCertificate CertifiedRounds
 ReadLease HomeRegistration ShardStorageView CurrentIncarnation Handoff Merged FailedOver
@@ -26,10 +26,10 @@ StreamTail MovedPlaces PartialHandoff DeadlineSlots HandedExpiries ReadTail Remo
 ShardDatabases OwnStorage OwnLogPort MemoryShardDatabases LogShardDatabases OwnDbCore
 HomeSide LocalHome HomeEndpoint RemoteShardPort CallKey Owing Report BatchGranted SubmitAnswer
 Resending DropReplies LossyHome ParticipantHead Adoption ParticipantHeads HomeView DatabaseHeads
-RemotePeers StreamRead FollowerMerge MergeCore Assigned Plan ShardHandle RunningShard SeatScopeJobs
-SeatScope SeatedFactory SeatedCore SeatedHost Reconciled ShardNode SeatCandidates SeatIntents Seating
+RemotePeers StreamRead FollowerMerge MergeCore Assigned Plan ShardHandle RunningShard
+SeatedFactory SeatedCore SeatedHost Reconciled ShardNode SeatCandidates SeatIntents Seating
 ShardServing FrontLease FailoverDriver Intervals SeatSource Sharded ShardedCore PlacementPolicy
-ProposedSplit ScopeRun WriterShards GuardKeys RestoreContext RestoredShards OwnerLoss Survivor
+ProposedSplit WriterShards GuardKeys RestoreContext RestoredShards OwnerLoss Survivor
 CarriedHold HomeLossPlan OwnerPartials CrossWork FileScan FirstSplitFiles FirstSplitScan HomeFiles
 AppendFolds ScopeDues PurgeReceipts ScopeJobs JobsReport HeldBlock DueTarget OwedScope ScopeJobDue
 BirthDeadlineSources BirthDeadlines DeadlineListing Recarry RowRestore DueInventoryPage

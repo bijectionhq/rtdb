@@ -83,7 +83,6 @@ pub(crate) mod span;
 mod read_leases;
 mod reservations;
 mod restoring;
-mod scope_mail;
 mod staging_mail;
 mod scoped;
 mod segments;
@@ -100,7 +99,6 @@ pub use own::{LEASE_MICROS, LEASE_VERSIONS, SHARD_LEASE_DUE};
 pub use cursor_holds::Standing;
 pub use read_leases::{READ_LEASE_MAX, READ_LEASE_TTL};
 pub use reservations::TurnOrder;
-pub use scope_mail::{SCOPE_MAIL_WAIT, SCOPE_REPORTS_HELD};
 pub use staging_mail::{STAGING_WAIT, StagingWork};
 
 /// Home's runtime for one database: shard 0, the owner of `HOME` and of every global record.
@@ -131,7 +129,6 @@ pub struct Home {
     /// The staging-root edits home owes the seats of owners on other nodes (SHARD-v2 R37, R57 §7).
     staging_mail: staging_mail::StagingMail,
     /// The scoped-erase jobs home owes the seats of owners on other nodes, and what the seats answered (SHARD-v2 §5.1 R56).
-    scope_mail: scope_mail::ScopeMail,
     /// The flushes home owes the owners whose durable roots must cover a version (SHARD-v2 R60 S3, F2).
     flush_mail: flush_mail::FlushMail,
     /// The named history holds every owner keeps as a durable floor of its own, and which owner took which set (R76).
@@ -687,7 +684,6 @@ impl Home {
             backstop_micros: AtomicU64::new(u64::try_from(MARK_BACKSTOP.as_micros()).unwrap_or(u64::MAX)),
             roots_due: Arc::new(Notify::new()),
             staging_mail: staging_mail::StagingMail::default(),
-            scope_mail: scope_mail::ScopeMail::default(),
             flush_mail: flush_mail::FlushMail::default(),
             named_floors,
         })

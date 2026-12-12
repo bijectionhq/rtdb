@@ -273,30 +273,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/writer/scoped.rs"
-      ],
-      "require": {
-        "a coordinator arms the clear of each freeze at the owner of the anchor it freezes, before it decides the freeze (SHARD-v2 §5.1 K4, R56)": "self\\.arm_freeze_clears\\(units\\)\\.await\\?;\\s+let\\s+planned\\s+=\\s+self\\.family\\.mark\\(\\);\\s+let\\s+kernel\\s+=\\s+Request::Anchors\\(AnchorCommit::Freeze\\s+\\{\\s+plan:\\s+run\\.plan,\\s+attempt,\\s+units:\\s+units\\.to_vec\\(\\)\\s+\\}\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/scope_jobs.rs"
-      ],
-      "require": {
-        "one clear is armed per owner of the anchors a coordinator freezes (SHARD-v2 §5.1 K4, R56)": "units\\.iter\\(\\)\\.map\\(\\|unit\\|\\s*placement\\.owner\\(unit\\.cell\\(\\)\\)\\.shard\\)\\.collect\\(\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/scope_jobs.rs"
-      ],
-      "require": {
-        "a clear is armed for the instant X8 passes on the keeper-witnessed clock of the arming head, never on a wall clock (SHARD-v2 §5.1 K4, X8, R56)": "let\\s*at\\s*=\\s*Timestamp\\(self\\.head\\(\\)\\.cut\\(\\)\\.system_time\\.0\\.saturating_add\\(bound\\)\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
@@ -308,7 +284,7 @@
         "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
-        "the first freeze this owner holds passes the bound at its freeze instant plus X8, counting only open anchors it owns (SHARD-v2 §5.1 K4, R56)": "\\.filter\\(\\|\\(unit,\\s*anchor\\)\\|\\s*anchor\\.closed\\.is_none\\(\\)\\s*\\&\\&\\s*placement\\.owner\\(unit\\.cell\\(\\)\\)\\.shard\\s*==\\s*self\\.shard\\)\\s*\\.filter_map\\(\\|\\(_,\\s*anchor\\)\\|\\s*anchor\\.erasing\\.map\\(\\|erasing\\|\\s*Timestamp\\(erasing\\.since_micros\\.saturating_add\\(bound\\)\\)\\)\\)\\s*\\.min\\(\\)"
+        "the first freeze this owner holds passes the bound at its freeze instant plus X8, counting only open anchors it owns (SHARD-v2 §5.1 K4, R56)": "\\.filter\\(\\|\\(unit,\\s*anchor\\)\\|\\s*anchor\\.closed\\.is_none\\(\\)\\s*\\&\\&\\s*placement\\.owner\\(unit\\.cell\\(\\)\\)\\.shard\\s*==\\s*shard\\)\\s*\\.filter_map\\(\\|\\(_,\\s*anchor\\)\\|\\s*anchor\\.erasing\\.map\\(\\|erasing\\|\\s*Timestamp\\(erasing\\.since_micros\\.saturating_add\\(bound\\)\\)\\)\\)\\s*\\.min\\(\\)"
       }
     },
     {
@@ -321,26 +297,10 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/erasure.rs"
+        "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "an erase by unit arms a compaction at each of its owners, and an erase that closed no unit arms none (SHARD-v2 §2, R56)": "if\\s*!entry\\.units\\.is_empty\\(\\)\\s*\\{\\s*for\\s*compaction\\s*in\\s*crate::due::ScopeJobDue::compactions\\(issuer,\\s*position,\\s*\\&shards,\\s*\\&owners\\)\\s*\\{\\s*reporter\\.arm_scope_job\\(issuer,\\s*compaction,\\s*0\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/due.rs"
-      ],
-      "require": {
-        "a compaction is owed at N = 1 by no one, which registers no unit (SHARD-v2 §2, R56)": "if\\s*!owners\\.sharded\\s*\\{\\s*return\\s*BTreeSet::new\\(\\);\\s*\\}\\s*std::iter::once\\(issuer\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/due.rs"
-      ],
-      "require": {
-        "a compaction is owed at the owner of the issuer's own stream and of each shard database its erase named, each at the placement version it was read at (SHARD-v2 §2, R56)": "job:\\s*OwedScope::Compaction,\\s*owner:\\s*owners\\.owner_of\\(database\\),\\s*placed:\\s*owners\\.placed,\\s*database,\\s*erase:\\s*position,"
+        "a compaction waits for its erase's purge receipt before anything is woken for it (SHARD-v2 §2, R1, R56)": "rtdb_database::purge_landed\\(&site, due\\.erase\\)\\.await[\\s\\S]*?match self\\.work\\.scope_purge_ready\\(issuer, due\\)\\.await \\{\\s*Ok\\(true\\) => \\{\\}\\s*Ok\\(false\\) => return Ok\\(FireOutcome::NotYet\\),\\s*Err\\(error\\) => \\{[\\s\\S]*?return Ok\\(FireOutcome::NotYet\\);\\s*\\}\\s*\\}[\\s\\S]*?self\\.acts\\.wake\\(issuer, false, SeatKind::Erasure\\)\\.await\\?"
       }
     },
     {
@@ -348,15 +308,7 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "a compaction waits for its erase's purge receipt before anything is woken for it (SHARD-v2 §2, R1, R56)": "rtdb_database::purge_landed\\(&site, due\\.erase\\)\\.await[\\s\\S]*?match self\\.work\\.scope_purge_ready\\(issuer, due\\)\\.await \\{\\s*Ok\\(true\\) => \\{\\}\\s*Ok\\(false\\) => return Ok\\(FireOutcome::NotYet\\),\\s*Err\\(error\\) => \\{[\\s\\S]*?return Ok\\(FireOutcome::NotYet\\);\\s*\\}\\s*\\}[\\s\\S]*?self\\.acts\\.wake\\(issuer, false, SeatKind::Erasure\\)\\.await\\?\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/due_runner/node_executor.rs"
-      ],
-      "require": {
-        "a job with work left asks again at the instant it comes due, or at the escalation ceiling, and never reports done (SHARD-v2 §5.1 R56)": "ScopeJobLeft::Nothing\\s*=>\\s*FireOutcome::Done,\\s*ScopeJobLeft::Until\\(micros\\)\\s*=>\\s*FireOutcome::Later\\s*\\{\\s*at:\\s*crate::due_queue::pacing_millis\\(micros\\)\\s*\\},\\s*ScopeJobLeft::Waiting\\s*=>\\s*FireOutcome::NotYet,"
+        "a job with work left asks again at the instant it comes due, or at the escalation ceiling, and never reports done (SHARD-v2 §5.1 R56)": "ScopeJobLeft::Nothing\\s*=>\\s*FireOutcome::Done,\\s*ScopeJobLeft::Until\\(micros\\)\\s*=>\\s*FireOutcome::Later\\s*\\{\\s*at:\\s*crate::due_queue::pacing_millis\\(micros\\)\\s*\\},\\s*ScopeJobLeft::Waiting \\| ScopeJobLeft::Elsewhere\\s*=>\\s*FireOutcome::NotYet,"
       }
     },
     {
@@ -462,6 +414,17 @@
       ],
       "require": {
         "the cross-shard fold set is read after every participant answered, right before the Xact (SHARD-v2 §5.1 K9)": "let\\s*\\(frames,\\s*released,\\s*decided\\)\\s*=\\s*match\\s*self\\.folds_at_append\\(\\&decided_under,\\s*granted\\.erased_through\\)\\.await\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "SJ2 folding an Erasing arms its current owners clear": "applied\\.effects\\.iter\\(\\)\\.any\\(\\|effect\\|\\ matches!\\(effect,\\ Effect::Anchor\\ \\{\\ change:\\ AnchorChange::Erasing\\ \\{\\ \\.\\.\\ \\},\\ \\.\\.\\ \\}\\)\\)\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\&\\&\\ let\\ Err\\(error\\)\\ =\\ self\\.arm_folded_freeze_clears\\(\\)\\.await",
+        "SJ2 a folded clear advances the earlier appointment for this owner": "self\\.arm_scope_job\\(OwedScope::FreezeClear,\\ self\\.shard,\\ at\\)\\.await\\?;",
+        "SJ2 a never-placed owner arms no compaction": "if\\ !placement\\.registers_units\\(\\)\\ \\{\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ return\\ Ok\\(\\(\\)\\);",
+        "SJ2 the compaction names the durable closure of an owned unit": "if\\ placement\\.owner\\(unit\\.cell\\(\\)\\)\\.shard\\ ==\\ self\\.shard\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\&\\&\\ placement\\.unit_scopes\\(\\)\\.anchor\\(unit\\)\\.is_some_and\\(\\|anchor\\|\\ anchor\\.closed\\ ==\\ Some\\(\\*at\\)\\ \\&\\&\\ !anchor\\.compacted\\)\\ =>\\ Some\\(\\*at\\),"
       }
     }
   ]

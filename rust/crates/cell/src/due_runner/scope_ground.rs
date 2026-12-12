@@ -17,19 +17,21 @@ use uuid::Uuid;
 
 /// The purge receipts of one database's erases, read from its erase ledger and progress records alone (SHARD-v2 §2, R1).
 pub(crate) struct LedgerReceipts {
-    site: rtdb_writer::EraseSite,
+    opener: DatabaseOpener,
+    issuer: Uuid,
 }
 
 impl LedgerReceipts {
-    pub(crate) fn over(site: rtdb_writer::EraseSite) -> Self { Self { site } }
+    pub(crate) fn for_issuer(opener: DatabaseOpener, issuer: Uuid) -> Self { Self { opener, issuer } }
 }
 
 #[async_trait]
 impl PurgeReceipts for LedgerReceipts {
     async fn purged(&self, positions: &BTreeSet<u64>) -> Result<BTreeSet<u64>> {
+        let site = self.opener.reader_database(self.issuer).await?.erase_site().await?;
         let mut landed = BTreeSet::new();
         for position in positions {
-            if rtdb_database::purge_landed(&self.site, *position).await? {
+            if rtdb_database::purge_landed(&site, *position).await? {
                 landed.insert(*position);
             }
         }
@@ -65,7 +67,9 @@ pub(crate) async fn after_settlement_input(
         Some(anchors) => anchors.clone(),
         None => settlement_anchors(opener, issuer, changed).await?,
     };
-    let existing = reporter.armed_compactions(issuer).await?;
+    use rtdb_writer::due::OwedScope;
+    let existing: Vec<_> = reporter.armed_scope_jobs(issuer).await?.into_iter()
+        .filter(|due| due.job == OwedScope::Compaction).collect();
     if existing.is_empty() && changed_anchors.is_empty() {
         return Ok(());
     }
@@ -75,7 +79,7 @@ pub(crate) async fn after_settlement_input(
     for erase in positions {
         if !rtdb_database::purge_landed(&site, erase).await? { continue; }
         let now = opener.settings().wall.now().as_micros();
-        for due in reporter.armed_compactions(issuer).await?.into_iter().filter(|due| due.erase == erase) {
+        for due in reporter.armed_scope_jobs(issuer).await?.into_iter().filter(|due| due.job == OwedScope::Compaction && due.erase == erase) {
             reporter.arm_scope_job(issuer, due, now).await?;
         }
         let anchors = if erase == changed { changed_anchors.clone() } else { settlement_anchors(opener, issuer, erase).await? };
@@ -97,7 +101,7 @@ pub(crate) async fn after_settlement_input(
                     rtdb_writer::errors::INCOMPLETE, "The current anchor owner has no stream database",
                 ))?.database()
             };
-            let due = ScopeJobDue::compaction(shard, placement.version(), database, erase);
+            let due = ScopeJobDue::compaction(shard, database, erase);
             reporter.arm_scope_job(issuer, due, now).await?;
         }
     }

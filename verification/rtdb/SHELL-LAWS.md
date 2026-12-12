@@ -303,3 +303,10 @@ Rebound in place (same law, new code): `first-split.json` (the node's and each s
 | Existing law | Disposition | Binding |
 | --- | --- | --- |
 | E3, E6 and E7 snapshot identity and retry | MOVED | The attempt and its time stay with the snapshot for a stale allocation. Refreeze and parking invalidate the snapshot, and exact freeze refusal takes a new attempt. |
+
+### R87 C.11 D4 scope mail cutover
+
+MOVED: The R56 owner and epoch checks move from mail routing to the current owner stream's fenced writes and passive settlement.
+MOVED: The one-job identity, retry and purge laws move from mail queues to owner-keyed durable dues, the seat timer and the current listing check.
+MOVED: The scoped-erase coordinator and issuer arming bindings move to the owner fold, adoption and seat open. The receipt re-arm and witnessed freeze bound remain in force.
+LOST under D4: Mail-only RPC authorization, message decoding, retries, bounded response caches and report consumption. The hard cutover retires that protocol.

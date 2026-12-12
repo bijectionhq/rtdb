@@ -210,30 +210,28 @@ impl DueMarker {
             && (parts[2] == "u" || parts[2].strip_prefix('s').is_some_and(|shard| hex(shard, 8))) && hex(parts[3], 16)
     }
 
-    /// The due of `scope`, a scoped-erase job of `issuer` (SHARD-v2 §5.1 R56), keyed by the job, the erase a compaction follows, the
-    /// owner and the placement version, and armed for `at` (pacing milliseconds): arming it again finds the same item, whatever
-    /// the later instant.
+    /// One item per issuer, job, erase and owner stream (R87 C.3).
     pub(crate) fn scope_job(pool: Pool, at: Millis, issuer: Db, scope: &crate::due::ScopeJobDue) -> Self {
-        use crate::due::{DueTarget, OwedScope};
-        // `b` is retired: it named the switch-over scan, which SHARD-v2 §5.1 deleted (R56); a marker naming it is no scope job.
+        use crate::due::OwedScope;
         let job = match scope.job { OwedScope::FreezeClear => 'z', OwedScope::Compaction => 'c' };
-        let owner = match scope.owner { DueTarget::Unsharded => "u".to_owned(), DueTarget::Shard(shard) => format!("s{:08x}", shard.0) };
-        Self { pool, at, kind: DueKind::ScopeJob, id: format!("{issuer}.{job}{:016x}-{owner}-{:016x}-{}", scope.erase, scope.placed, scope.database.simple()) }
+        let owner = scope.owner.0;
+        Self { pool, at, kind: DueKind::ScopeJob, id: format!("{issuer}.{job}{:016x}-s{owner:08x}-{}", scope.erase, scope.database.simple()) }
     }
 
-    /// Whether `scope` is the job this marker names: the payload of its body is checked against its id.
+    /// Whether this marker and its decoded payload name the same job.
     pub(crate) fn names_scope_job(&self, issuer: Db, scope: &crate::due::ScopeJobDue) -> bool {
         self.kind == DueKind::ScopeJob && self.id == Self::scope_job(self.pool.clone(), self.at, issuer, scope).id
     }
 
-    /// Whether this marker's id is a scope job's: `<z|c><erase>-<u|s<shard>>-<placed>-<database>` after its issuer.
     fn is_scope_job(&self) -> bool {
-        let Some((_, token)) = self.id.split_once('.') else { return false };
-        let parts: Vec<&str> = token.split('-').collect();
-        let hex = |part: &str, len: usize| part.len() == len && part.bytes().all(|byte| byte.is_ascii_hexdigit());
-        self.kind == DueKind::ScopeJob && parts.len() == 4
-            && parts[0].len() == 17 && matches!(&parts[0][..1], "z" | "c") && hex(&parts[0][1..], 16)
-            && (parts[1] == "u" || parts[1].strip_prefix('s').is_some_and(|shard| hex(shard, 8))) && hex(parts[2], 16) && hex(parts[3], 32)
+        self.kind == DueKind::ScopeJob && self.id.split_once('.').is_some_and(|(_, token)| {
+            let mut parts = token.split('-');
+            matches!((parts.next(), parts.next(), parts.next(), parts.next()),
+                (Some(erase), Some(owner), Some(db), None)
+                    if scope_erase_token(erase)
+                        && owner.strip_prefix('s').is_some_and(|shard| hex_token(shard, 8))
+                        && hex_token(db, 32))
+        })
     }
 
     /// A marker about segment `segment`.
@@ -456,6 +454,31 @@ impl DueWork {
     }
 }
 
+fn hex_token(part: &str, len: usize) -> bool {
+    part.len() == len && part.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn scope_erase_token(part: &str) -> bool {
+    part.strip_prefix('z').or_else(|| part.strip_prefix('c')).is_some_and(|erase| hex_token(erase, 16))
+}
+
+/// Recognises only the retired token, exclusively for the pool upgrade.
+fn retired_scope_token(token: &str) -> bool {
+    let parts: Vec<_> = token.split('-').collect();
+    matches!(parts.as_slice(), [erase, owner, placed, db]
+        if scope_erase_token(erase)
+            && (*owner == "u" || owner.strip_prefix('s').is_some_and(|shard| hex_token(shard, 8)))
+            && hex_token(placed, 16) && hex_token(db, 32))
+}
+
+fn retired_scope_invitation(prefix: &str, key: &str) -> bool {
+    let Some(relative) = key.strip_prefix(prefix) else { return false };
+    let parts: Vec<_> = relative.split('/').collect();
+    matches!(parts.as_slice(), [_, at, "scope_job", id, generation]
+        if at.parse::<Millis>().is_ok() && hex_token(generation, 32)
+            && id.split_once('.').is_some_and(|(issuer, token)| hex_token(issuer, 32) && retired_scope_token(token)))
+}
+
 fn invalid_key(key: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::DUE_KEY, format!("Not a timer key: {key}"))
 }
@@ -634,6 +657,70 @@ pub(crate) struct DueRepairPage {
 }
 
 impl DueRegisters<'_> {
+    /// Drops pre-cutover scope items before a runner starts. A completion record is written only after all three
+    /// representations have been cleared. Simultaneous new nodes can repeat the cleanup, since no new node writes old keys.
+    pub(crate) async fn purge_retired_scope_jobs(&self, pool: &Pool) -> Result<()> {
+        let complete = ControlFamily::DueShards.key(pool.as_str(), &["scope-jobs-v2"])?.into_string();
+        if self.store.get_tagged(&complete).await?.is_some() { return Ok(()); }
+
+        let subjects = ControlFamily::DueItemState.prefix(pool.as_str(), &[])?.into_string();
+        let mut after = None;
+        loop {
+            let keys = self.store.list(&subjects, after.as_deref(), REPAIR_PAGE).await?;
+            for key in &keys {
+                if !key.strip_prefix(&subjects).is_some_and(|subject| hex_token(subject, 32)) { continue; }
+                while let Some(mut index) = read_env::<MarkerIndex>(self.store, key, DUE_FORMAT).await? {
+                    let before = index.value.len();
+                    index.value.retain(|item, _| !item.split_once("/scope_job/").is_some_and(|(at, token)| {
+                        at.parse::<Millis>().is_ok() && retired_scope_token(token)
+                    }));
+                    if index.value.len() == before
+                        || cas_env(self.store, key, Some(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_some()
+                    { break; }
+                }
+            }
+            if keys.len() < REPAIR_PAGE { break; }
+            after = keys.into_iter().last();
+        }
+
+        // Remove pending publications before deleting timed invitations, including stale generations from old retimes.
+        let timed = ControlFamily::DueTimeIndex.prefix(pool.as_str(), &[])?.into_string();
+        let mut touched = std::collections::BTreeSet::new();
+        let summaries = ControlFamily::DueShards.prefix(pool.as_str(), &["summary"])?.into_string();
+        let mut after = None;
+        loop {
+            let keys = self.store.list(&summaries, after.as_deref(), REPAIR_PAGE).await?;
+            for key in &keys {
+                if self.change_summary(key, |summary| {
+                    let before = summary.publishing.len();
+                    summary.publishing.retain(|key, _| !retired_scope_invitation(&timed, key));
+                    summary.publishing.len() != before
+                }).await? && let Some(shard) = key.strip_prefix(&summaries) {
+                    touched.insert(DueShard(shard.to_owned()));
+                }
+            }
+            if keys.len() < REPAIR_PAGE { break; }
+            after = keys.into_iter().last();
+        }
+        let mut after = None;
+        loop {
+            let keys = self.store.list(&timed, after.as_deref(), REPAIR_PAGE).await?;
+            for key in &keys {
+                if retired_scope_invitation(&timed, key) {
+                    self.store.delete(key).await?;
+                    if let Some((shard, _)) = key.strip_prefix(&timed).and_then(|key| key.split_once('/')) {
+                        touched.insert(DueShard(shard.to_owned()));
+                    }
+                }
+            }
+            if keys.len() < REPAIR_PAGE { break; }
+            after = keys.into_iter().last();
+        }
+        for shard in touched { self.refresh_summary(pool, &shard, None).await?; }
+        self.store.create(&complete, encode_envelope(DUE_FORMAT, &())?).await?;
+        Ok(())
+    }
+
     pub async fn arm(&self, marker: &DueMarker, armed_by: &str) -> Result<()> {
         self.arm_named(marker, armed_by, None).await
     }
@@ -1017,22 +1104,20 @@ impl DueRegisters<'_> {
         index.value.keys().map(|item| DueMarker::from_index(pool, id, item).ok_or_else(|| invalid_key(item))).collect()
     }
 
-    pub(crate) async fn armed_compactions(&self, pool: &Pool, issuer: Db) -> Result<Vec<crate::due::ScopeJobDue>> {
+    pub(crate) async fn armed_scope_jobs(&self, pool: &Pool, issuer: Db) -> Result<Vec<crate::due::ScopeJobDue>> {
         let subject = issuer.to_string();
         let Some(index) = read_env::<MarkerIndex>(self.store, &subject_key(pool, &subject)?, DUE_FORMAT).await? else {
             return Ok(Vec::new());
         };
-        let mut compactions = Vec::new();
+        let mut jobs = Vec::new();
         for (item, entry) in index.value {
             let marker = DueMarker::from_index(pool, &subject, &item).ok_or_else(|| invalid_key(&item))?;
             if marker.kind != DueKind::ScopeJob { continue; }
             let due: crate::due::ScopeJobDue = entry.body.name.as_deref().and_then(|name| serde_json::from_str(name).ok())
                 .filter(|due| marker.names_scope_job(issuer, due)).ok_or_else(|| invalid_key(&item))?;
-            if due.job == crate::due::OwedScope::Compaction {
-                compactions.push(due);
-            }
+            jobs.push(due);
         }
-        Ok(compactions)
+        Ok(jobs)
     }
 
     /// Every `RowDeadline` marker currently armed for `db` in `pool`, each with the deadline it was armed for: a claimed or
@@ -1819,15 +1904,41 @@ mod tests {
         let pool = Pool::new("p");
         let timers = registers.timers();
         let issuer = db(8);
-        let giver = ScopeJobDue::compaction(ShardId(1), 12, db(9).0, 17);
-        let receiver = ScopeJobDue::compaction(ShardId(2), 20, db(10).0, 17);
-        let freeze = ScopeJobDue::freeze_clear(ShardId(2), 20, db(10).0);
+        let giver = ScopeJobDue::compaction(ShardId(1), db(9).0, 17);
+        let receiver = ScopeJobDue::compaction(ShardId(2), db(10).0, 17);
+        let freeze = ScopeJobDue::freeze_clear(ShardId(2), db(10).0);
         for (issuing_database, due) in [(issuer, giver), (issuer, receiver), (issuer, freeze), (db(99), giver)] {
             let marker = DueMarker::scope_job(pool.clone(), 500, issuing_database, &due);
             timers.advance(&marker, "owner", &serde_json::to_string(&due).unwrap()).await.unwrap();
         }
-        let found: std::collections::BTreeSet<_> = timers.armed_compactions(&pool, issuer).await.unwrap().into_iter().collect();
+        let found: std::collections::BTreeSet<_> = timers.armed_scope_jobs(&pool, issuer).await.unwrap().into_iter()
+            .filter(|due| due.job == crate::due::OwedScope::Compaction).collect();
         assert_eq!(found, std::collections::BTreeSet::from([giver, receiver]));
+    }
+
+    #[tokio::test]
+    async fn scope_cutover_purges_old_index_entries_and_invitations_before_runner_start() {
+        let registers = Registers::in_memory();
+        let timers = registers.timers();
+        let pool = Pool::new("p");
+        let issuer = db(7);
+        let owner_db = db(8);
+        let due = crate::due::ScopeJobDue::compaction(rtdb_format::log_record::shard::ShardId(1), owner_db.0, 9);
+        let current = DueMarker::scope_job(pool.clone(), 20, issuer, &due);
+        let legacy = DueMarker { at: 10, id: format!("{issuer}.c0000000000000009-s00000001-0000000000000002-{owner_db}"), ..current.clone() };
+        timers.arm_named(&legacy, "old", None).await.unwrap();
+        timers.advance(&current, "new", &serde_json::to_string(&due).unwrap()).await.unwrap();
+        let entry = timers.entry(&legacy).await.unwrap().unwrap();
+        let work = DueWork { marker: legacy.clone(), shard: entry.shard, generation: entry.generation };
+        assert!(DueWork::parse(&pool, &work.shard, &work.key()).is_err());
+        assert!(timers.armed_scope_jobs(&pool, issuer).await.is_err());
+
+        timers.purge_retired_scope_jobs(&pool).await.unwrap();
+        timers.purge_retired_scope_jobs(&pool).await.unwrap();
+        assert!(timers.entry(&legacy).await.unwrap().is_none());
+        assert!(timers.store.get_tagged(&work.key()).await.unwrap().is_none());
+        assert_eq!(timers.armed_scope_jobs(&pool, issuer).await.unwrap(), vec![due]);
+        assert!(timers.armed(&current).await.unwrap());
     }
 
     #[tokio::test]
@@ -1839,7 +1950,7 @@ mod tests {
         let pool = Pool::new("p");
         let timers = registers.timers();
         let issuer = db(8);
-        let due = ScopeJobDue::compaction(ShardId(1), 12, db(9).0, 17);
+        let due = ScopeJobDue::compaction(ShardId(1), db(9).0, 17);
         let payload = serde_json::to_string(&due).unwrap();
         let marker = DueMarker::scope_job(pool.clone(), 500, issuer, &due);
         timers.advance(&marker, "close", &payload).await.unwrap();

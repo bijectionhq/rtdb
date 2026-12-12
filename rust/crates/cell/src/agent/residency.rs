@@ -791,16 +791,50 @@ impl Residency {
     async fn chores(&self, db: Db) -> bool {
         let mut again = false;
         let serving = self.holdings.lock().get(&DatabaseId::from(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
-        if let Some(serving) = serving
+        if let Some(serving) = &serving
             && let Err(error) = serving.writer().observe_head().await
         {
             tracing::debug!(%db, code = %error.code.name, "A writer tick could not read the head");
+        }
+        if let Some(serving) = serving {
+            let writer = serving.writer();
+            if writer.plane_running() {
+                again = true;
+                if let Err(error) = self.run_local_scope_jobs(db, writer).await {
+                    tracing::debug!(%db, code = %error.code.name, "The placed writer will retry its scope jobs");
+                }
+            }
         }
         if self.needs_reseal(db) {
             self.reseal(db).await;
             again |= self.needs_reseal(db);
         }
         again
+    }
+
+    /// The serving Home process runs its own owners' work even when another node claims the pool invitation.
+    async fn run_local_scope_jobs(&self, db: Db, writer: &rtdb_writer::WriterHandle) -> Result<()> {
+        use rtdb_shard::WriterShards as _;
+        use rtdb_writer::due::OwedScope;
+
+        let opener = self.databases.opener();
+        let Some(reporter) = opener.due_reporter() else { return Ok(()) };
+        let Some(reads) = writer.shard_reads().await? else { return Ok(()) };
+        let jobs = rtdb_shard::ScopeJobs {
+            receipts: Arc::new(crate::due_runner::scope_ground::LedgerReceipts::for_issuer(opener.clone(), db.0)),
+        };
+        let mut failure = None;
+        for due in reporter.armed_scope_jobs(db.0).await? {
+            // Sharded::run_scope_job rechecks the owner and stream on the writer's task before it orders work.
+            if !reads.readers.contains_key(&due.owner) { continue; }
+            if due.job == OwedScope::Compaction && !jobs.receipts.purged(&std::collections::BTreeSet::from([due.erase])).await?.contains(&due.erase) {
+                continue;
+            }
+            if let Err(error) = writer.run_scope_job(due, jobs.clone()).await {
+                failure.get_or_insert(error);
+            }
+        }
+        failure.map_or(Ok(()), Err)
     }
 
 }

@@ -5,7 +5,7 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "a missing or unreadable purge receipt waits before Home wakes": "match self\\.work\\.scope_purge_ready\\(issuer, due\\)\\.await \\{\\s*Ok\\(true\\) => \\{\\}\\s*Ok\\(false\\) => return Ok\\(FireOutcome::NotYet\\),\\s*Err\\(error\\) => \\{[\\s\\S]*?return Ok\\(FireOutcome::NotYet\\);\\s*\\}\\s*\\}[\\s\\S]*?self\\.acts\\.wake\\(issuer, false, SeatKind::Erasure\\)\\.await\\?\\);"
+        "a missing or unreadable purge receipt waits before Home wakes": "match self\\.work\\.scope_purge_ready\\(issuer, due\\)\\.await \\{\\s*Ok\\(true\\) => \\{\\}\\s*Ok\\(false\\) => return Ok\\(FireOutcome::NotYet\\),\\s*Err\\(error\\) => \\{[\\s\\S]*?return Ok\\(FireOutcome::NotYet\\);\\s*\\}\\s*\\}[\\s\\S]*?self\\.acts\\.wake\\(issuer, false, SeatKind::Erasure\\)\\.await\\?"
       }
     },
     {

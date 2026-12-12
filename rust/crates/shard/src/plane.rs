@@ -77,8 +77,6 @@ pub(crate) enum Answer {
     SplitScanning(std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>),
     Merged(Version),
     ScopeJob(super::JobsReport),
-    /// The job was posted to the scope mail of its owner's seat on another node (SHARD-v2 §5.1 R56): home, which the seat answers.
-    ScopeMailed(Arc<super::Home>),
     OwnersLost(super::RestoredShards),
     RestoredToVersion(super::RestoredShards),
 }
@@ -400,10 +398,7 @@ impl Plane for ShardPlane {
             Request::DeclareOwnersLost(losses) => Answer::OwnersLost(core.declare_owners_lost(losses).await?),
             Request::RestoreToVersion(version) => Answer::RestoredToVersion(core.restore_shards_to(version).await?),
             Request::ScopeJob { due, jobs } => {
-                match core.sharded_or_refuse()?.run_scope_job(&due, &jobs).await? {
-                    crate::multi::sharded::ScopeRun::Ran(report) => Answer::ScopeJob(report),
-                    crate::multi::sharded::ScopeRun::Mailed(home) => Answer::ScopeMailed(home),
-                }
+                Answer::ScopeJob(core.sharded_or_refuse()?.run_scope_job(&due, &jobs).await?)
             }
         };
         Ok(Box::new(answer))
@@ -545,15 +540,6 @@ impl WriterShards for WriterHandle {
         }
         match ask(self, Request::ScopeJob { due, jobs }).await? {
             Answer::ScopeJob(report) => Ok(report),
-            // The owner's seat runs it on another node: its report is waited for here, outside the writer, so the database's
-            // writes go on meanwhile. One that does not come in time leaves the job posted and work left, which the pool asks again.
-            Answer::ScopeMailed(home) => {
-                let Some(shard) = due.shard() else { return Ok(super::JobsReport::default()) };
-                Ok(match home.scope_reported(shard, &due).await {
-                    Some(report) => super::JobsReport { elsewhere: true, ..report },
-                    None => super::JobsReport { elsewhere: true, waiting: true, ..Default::default() },
-                })
-            }
             _ => Err(no_runtime()),
         }
     }

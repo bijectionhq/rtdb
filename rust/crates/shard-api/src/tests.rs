@@ -515,47 +515,6 @@ async fn only_a_shard_pulls_its_own_named_floors_and_a_stale_epoch_is_refused() 
     assert!(is_stale(&writer.floor_done(ShardId(1), 1, rtdb_value::coord::Version(1)).await.unwrap_err()));
 }
 
-/// `rtdb.shard.v1.ScopeWork` and `ScopeDone` (additive, SHARD-v2 §5.1 R56): a job travels as its due and a report as what its run
-/// did, each round-tripping exactly, and an unknown job or a report without its job is refused, not defaulted. (Unrun.)
-#[test]
-fn a_scope_job_and_its_report_survive_the_wire() {
-    use rtdb_shard::{JobsReport, ScopeJobDue};
-    let database = uuid::Uuid::from_bytes([4; 16]);
-    let jobs = [
-        ScopeJobDue::freeze_clear(ShardId(2), 7, database), ScopeJobDue::freeze_clear(ShardId(3), 8, database),
-        ScopeJobDue::compaction(ShardId(2), 9, database, 41),
-    ];
-    assert_eq!(codec::scope_jobs_from(&codec::scope_jobs(&jobs)).unwrap(), jobs.to_vec());
-    let report = JobsReport {
-        cleared: 4, compacted: 5, waiting: true, until: Some(Timestamp(99)), elsewhere: false,
-    };
-    let back = codec::scope_reports_from(&codec::scope_reports(&[(jobs[2], report.clone())])).unwrap();
-    assert_eq!(back, vec![(jobs[2], report)]);
-    for retired in [1, 4] {
-        let mut unknown = codec::scope_job(&jobs[0]);
-        unknown.job = retired;
-        assert_eq!(codec::scope_job_from(&unknown).unwrap_err().kind, errors::MALFORMED.kind, "job {retired} is no job");
-    }
-    let mut orphan = codec::scope_reports(&[(jobs[0], JobsReport::default())]);
-    orphan[0].job = None;
-    assert_eq!(codec::scope_reports_from(&orphan).unwrap_err().kind, errors::MALFORMED.kind);
-}
-
-/// Only the writer of a shard pulls and answers the scoped-erase jobs home owes it, and home refuses a seat at an epoch its
-/// placement does not hold, `stale`, in-band and definite.
-#[tokio::test]
-async fn only_a_shard_pulls_its_own_scope_jobs_and_a_stale_epoch_is_refused() {
-    let endpoint = endpoint();
-    let follower = client(&endpoint, CallerRole::Follower);
-    assert_eq!(follower.scope_work(ShardId(1), 1).await.unwrap_err().kind, errors::FORBIDDEN.kind);
-    assert_eq!(follower.scope_done(ShardId(1), 1, Vec::new()).await.unwrap_err().kind, errors::FORBIDDEN.kind);
-
-    let writer = client(&endpoint, CallerRole::Shard(ShardId(1)));
-    assert_eq!(writer.scope_work(ShardId(2), 1).await.unwrap_err().kind, errors::FORBIDDEN.kind, "a shard pulls no other's jobs");
-    assert!(is_stale(&writer.scope_work(ShardId(1), 1).await.unwrap_err()), "home's placement seats no writer of shard 1 at epoch 1");
-    assert!(is_stale(&writer.scope_done(ShardId(1), 1, Vec::new()).await.unwrap_err()));
-}
-
 /// `rtdb.shard.v1.FlushWork` (additive, SHARD-v2 R60 S3): only the writer of a shard pulls the flush home owes it, and home refuses
 /// a seat at an epoch its placement does not hold, `stale`, in-band and definite. The publication of the root is the answer, so
 /// there is no `FlushDone`. (Unrun.)

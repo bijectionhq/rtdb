@@ -912,6 +912,12 @@ impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
         self.settled.lock().insert(*after);
         Ok(())
     }
+    async fn scope_freeze_debt(&self, _issuer: Db, _due: &rtdb_cell::due::ScopeJobDue) -> Result<rtdb_shard::FreezeDebt> {
+        Ok(rtdb_shard::FreezeDebt::DueAt(rtdb_value::timestamp::Timestamp(0)))
+    }
+    async fn scope_now(&self, _issuer: Db) -> Result<rtdb_value::timestamp::Timestamp> {
+        Ok(rtdb_value::timestamp::Timestamp(0))
+    }
     async fn scope_purge_ready(&self, _issuer: Db, due: &rtdb_cell::due::ScopeJobDue) -> Result<bool> {
         if *self.purge_unreadable.lock() {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "The receipt source could not be opened"));
@@ -971,7 +977,7 @@ async fn a_scoped_erase_job_fires_at_its_owner_and_a_compaction_waits_for_its_er
     let db = Db(Uuid::from_u128(716));
     heads.insert_live(db, 2, 10, 1);
 
-    let compaction = ScopeJobDue::compaction(ShardId(2), 3, Uuid::from_u128(717), 9);
+    let compaction = ScopeJobDue::compaction(ShardId(2), Uuid::from_u128(717), 9);
     let purpose = DuePurpose::ScopeJob { due: compaction, at_micros: 0 };
     assert_eq!(runner.fire_purpose(db, &purpose).await.unwrap(), FireOutcome::NotYet);
     *work.purge_unreadable.lock() = true;
@@ -988,14 +994,29 @@ async fn a_scoped_erase_job_fires_at_its_owner_and_a_compaction_waits_for_its_er
     assert_eq!(*heads.wakes.lock(), vec![db]);
     assert_eq!(work.ops.lock().iter().filter(|op| op.starts_with("scope_job:")).count(), 1);
 
-    let freeze = ScopeJobDue::freeze_clear(ShardId(2), 3, Uuid::from_u128(717));
+    let freeze = ScopeJobDue::freeze_clear(ShardId(2), Uuid::from_u128(717));
     *work.scope_left.lock() = Some(ScopeJobLeft::Until(7_000_500));
     assert_eq!(runner.fire_purpose(db, &DuePurpose::ScopeJob { due: freeze, at_micros: 0 }).await.unwrap(), FireOutcome::Later { at: 7_001 },
         "a freeze still standing asks again when it passes the bound, paced to the millisecond");
     *work.scope_left.lock() = Some(ScopeJobLeft::Waiting);
-    let mailed = ScopeJobDue::freeze_clear(ShardId::HOME, 4, db.0);
-    assert_eq!(runner.fire_purpose(db, &DuePurpose::ScopeJob { due: mailed, at_micros: 0 }).await.unwrap(), FireOutcome::NotYet,
+    let pending = ScopeJobDue::freeze_clear(ShardId::HOME, db.0);
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::ScopeJob { due: pending, at_micros: 0 }).await.unwrap(), FireOutcome::NotYet,
         "a job with work left and no instant of its own waits");
+}
+
+#[tokio::test]
+async fn a_live_remote_scope_owner_revisits_instead_of_settling_the_claim() {
+    use rtdb_cell::{due::{DuePurpose, ScopeJobDue}, due_runner::{FireOutcome, node_executor::ScopeJobLeft}};
+    use rtdb_format::log_record::shard::ShardId;
+
+    let (_records, heads, _acts, work, _executor, runner) = due_harness();
+    let db = Db(Uuid::from_u128(718));
+    heads.insert_live(db, 2, 10, 1);
+    let due = ScopeJobDue::freeze_clear(ShardId(2), Uuid::from_u128(719));
+    *work.scope_left.lock() = Some(ScopeJobLeft::Elsewhere);
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::ScopeJob { due, at_micros: 0 }).await.unwrap(),
+        FireOutcome::Later { at: 5_000 });
+    assert_eq!(*heads.wakes.lock(), vec![db]);
 }
 
 /// SHARD-v2 R53 (unrun): while staging holds an erased unit or an unretired payload key, the erase job fails retryably

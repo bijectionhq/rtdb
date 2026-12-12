@@ -47,7 +47,6 @@ rust/crates/shard/src/home/reservations.rs	rust/crates/shard/src/multi/home/rese
 rust/crates/shard/src/home/restoring.rs	rust/crates/shard/src/multi/home/restoring.rs	multi
 rust/crates/shard/src/home/resume.rs	rust/crates/shard/src/owner/home/resume.rs	owner
 rust/crates/shard/src/home/resume.rs	rust/crates/shard/src/multi/home/resume.rs	multi
-rust/crates/shard/src/home/scope_mail.rs	rust/crates/shard/src/multi/home/scope_mail.rs	multi
 rust/crates/shard/src/home/scoped.rs	rust/crates/shard/src/multi/home/scoped.rs	multi
 rust/crates/shard/src/home/segments.rs	rust/crates/shard/src/multi/home/segments.rs	multi
 rust/crates/shard/src/home/staging_mail.rs	rust/crates/shard/src/multi/home/staging_mail.rs	multi
@@ -158,7 +157,6 @@ rust/crates/shard/src/tests/reads.rs	rust/crates/shard/src/multi/tests/reads.rs	
 rust/crates/shard/src/tests/remote.rs	rust/crates/shard/src/multi/tests/remote.rs	multi
 rust/crates/shard/src/tests/remote_flush.rs	rust/crates/shard/src/multi/tests/remote_flush.rs	multi
 rust/crates/shard/src/tests/remote_peers.rs	rust/crates/shard/src/multi/tests/remote_peers.rs	multi
-rust/crates/shard/src/tests/remote_scope.rs	rust/crates/shard/src/multi/tests/remote_scope.rs	multi
 rust/crates/shard/src/tests/remote_staging.rs	rust/crates/shard/src/multi/tests/remote_staging.rs	multi
 rust/crates/shard/src/tests/remote_topology.rs	rust/crates/shard/src/multi/tests/remote_topology.rs	multi
 rust/crates/shard/src/tests/reservations.rs	rust/crates/shard/src/multi/tests/reservations.rs	multi
@@ -267,7 +265,6 @@ rtdb_shard::port::ScopedAsk	rtdb_shard::multi::port::ScopedAsk	multi
 rtdb_shard::evidence::SealedHead	rtdb_shard::owner::reads::evidence::SealedHead	owner
 rtdb_shard::seat_candidates::SeatCandidates	rtdb_shard::multi::remote::seat_candidates::SeatCandidates	multi
 rtdb_shard::seat_intents::SeatIntents	rtdb_shard::multi::remote::seat_intents::SeatIntents	multi
-rtdb_shard::seated::SeatScopeJobs	rtdb_shard::multi::remote::seated::SeatScopeJobs	multi
 rtdb_shard::seated::SeatedHost	rtdb_shard::multi::remote::seated::SeatedHost	multi
 rtdb_shard::index_read::SectionSource	rtdb_shard::owner::reads::index_read::SectionSource	owner
 rtdb_shard::own_log::ShardDatabases	rtdb_shard::multi::own::own_log::ShardDatabases	multi
