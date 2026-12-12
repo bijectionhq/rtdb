@@ -514,7 +514,8 @@ fn a_flushed_place_and_its_adopted_bind_the_ordered_giver_roots() {
 
 #[test]
 fn an_adopted_merge_round_trips_the_optional_framed_register() {
-    use rtdb_value::schema::{Framed, Schema, SchemaId};
+    use super::shard::{AdoptedTail, ShardId};
+    use rtdb_value::schema::{Framed, SchemaId};
 
     let cover = Framed::from_parts("rtdb.fold.EdepCoverStamp".into(), SchemaId([2; 32]), vec![1, 2]);
     let record = ShardRecord::Adopted {
