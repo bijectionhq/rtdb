@@ -466,7 +466,7 @@ async fn home_appends_only_its_own_stream_to_its_seated_log_and_refuses_another_
         writer.head().meta.as_ref().clone());
     let placed = home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1)
         .await.unwrap();
-    assert_eq!(placed.lsn, Lsn(head.0 + 1));
+    assert_first_placement_admits_its_schema(writer.segment_log(), head, placed.lsn).await;
 
     let ask = |shard, shard_epoch| GrantAsk {
         adopt_place: None,
@@ -489,16 +489,46 @@ async fn home_appends_only_its_own_stream_to_its_seated_log_and_refuses_another_
     let mut records = writer.segment_log().records(placed.lsn..=first.lsn);
     while let Some(record) = records.next().await {
         let Ok((at, bytes)) = record else { panic!("home's appended frames are retained") };
-        frames.push((at, writer.segment_log().decode(at, &bytes).unwrap().coordinates));
+        let frame = writer.segment_log().decode(at, &bytes).unwrap();
+        frames.push((at, frame.coordinates.stream, frame.record));
     }
-    assert_eq!(frames.iter().map(|(at, _)| *at).collect::<Vec<_>>(), vec![placed.lsn, first.lsn]);
-    assert!(frames.iter().all(|(_, coordinates)| coordinates.stream == FrameStream::Home), "home's log holds home's stream alone");
+    use rtdb_format::log_record::shard::ShardRecord;
+    let [place, lease, own] = frames.as_slice() else { panic!("home appends a Place, its Control lease and its own batch") };
+    assert_eq!((place.0, place.1), (placed.lsn, FrameStream::Home));
+    assert_eq!(lease.1, FrameStream::Control);
+    assert!(matches!(lease.2, Record::Shard(ShardRecord::Lease { .. })));
+    assert_eq!((own.0, own.1), (first.lsn, FrameStream::Home));
 
     // Home's stream is read from the seated log where its frames lie, in version order; no other stream is there.
     let own = home_log.tail(ShardId::HOME, placed.through, fast).await.unwrap();
     assert_eq!(own.iter().map(|frame| (frame.version, frame.lsn)).collect::<Vec<_>>(), vec![(fast, first.lsn)],
         "the bounds are on versions, and home's Place lies at or below the lower one");
     assert!(home_log.tail(ShardId(1), Version(0), fast).await.unwrap().is_empty());
+}
+
+async fn assert_first_placement_admits_its_schema(log: &rtdb_log::segment_log::SegmentLog, before: Lsn, placed_at: Lsn) {
+    use futures::StreamExt as _;
+    use rtdb_fold_persisted::history::PlacementSnapshot;
+    use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+    use rtdb_history::{admission::SchemaAdmitted, frame_header::FrameStream};
+    use rtdb_value::schema::Schema as _;
+
+    let admitted_at = Lsn(before.0 + 1);
+    assert_eq!(placed_at, Lsn(admitted_at.0 + 1));
+    let mut records = log.records(admitted_at..=placed_at);
+    let (at, bytes) = records.next().await.expect("the first placement admits its schema").unwrap();
+    assert_eq!(at, admitted_at);
+    let admission = log.decode(at, &bytes).unwrap();
+    assert_eq!(admission.coordinates.stream, FrameStream::Home);
+    assert_eq!(admission.record, Record::Beacon);
+    let admission = admission.sections.decode_section::<SchemaAdmitted>().unwrap().expect("a schema admission");
+    assert!(admission.schemas().any(|(name, id)| name == PlacementSnapshot::NAME && id == PlacementSnapshot::ID));
+
+    let (at, bytes) = records.next().await.expect("the Place follows its schema admission").unwrap();
+    assert_eq!(at, placed_at);
+    let placement = log.decode(at, &bytes).unwrap();
+    assert_eq!(placement.coordinates.stream, FrameStream::Home);
+    assert!(matches!(placement.record, Record::Shard(ShardRecord::Place { shard: ShardId(1), .. })));
 }
 
 #[tokio::test]
@@ -520,7 +550,7 @@ async fn a_database_of_one_shard_builds_no_shard_runtime_and_one_of_two_hands_ho
     assert_eq!(runtime.shards().get(), 2);
     let placed = runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1)
         .await.unwrap();
-    assert_eq!(placed.lsn, Lsn(head.0 + 1));
+    assert_first_placement_admits_its_schema(writer.segment_log(), head, placed.lsn).await;
     assert_eq!(writer.segment_log().head().await.unwrap(), placed.lsn);
     let head_state = runtime.home_writer.head().clone();
     let durable = || rtdb_tx::transact::TransactState::new(head_state.clone(), Arc::clone(&writer.options().memory));
