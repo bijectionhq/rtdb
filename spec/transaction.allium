@@ -475,6 +475,8 @@ invariant InvalidWindowNeverCommits {
 -- A transaction-local await floor overrides the session floor for the life of that read transaction.
 -- Restoring an image replaces the session's settings, held on the session's own database, replaces its SQL PREPARE definitions, and raises its read floor to at least the image's.
 -- SQL EXECUTE resolves a name in the session's definitions, and pgwire Describe of such an EXECUTE uses the resolved definition's result columns.
+-- A malformed pgwire Bind argument is InvalidArgText (22P02) or InvalidArgBinary (22P03) according to its declared format.
+-- Exhausting the argument memory budget is ResourceExhausted (53000).
 -- A pgwire handoff is the session's image and the connection's named Parse registrations.
 -- Portals and the unnamed Parse registration belong to the live connection.
 -- A gateway connection is sent an idle handoff when the image or a named Parse registration changes.

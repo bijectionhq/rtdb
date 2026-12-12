@@ -90,7 +90,11 @@ pub const UNKNOWN: Code = Code::new(
     "rtdb.pgwire/unknown",
     Kind::Fault(FaultKind::Internal),
 );
-pub const INVALID_ARG_REPRESENTATION: Code = Code::new(
-    "rtdb.pgwire/invalid-arg-representation",
-    Kind::Incorrect(IncorrectKind::Invalid),
+pub const INVALID_ARG_TEXT: Code = Code::new(
+    "rtdb.pgwire/invalid-arg-text",
+    Kind::Incorrect(IncorrectKind::InvalidArgText),
+);
+pub const INVALID_ARG_BINARY: Code = Code::new(
+    "rtdb.pgwire/invalid-arg-binary",
+    Kind::Incorrect(IncorrectKind::InvalidArgBinary),
 );

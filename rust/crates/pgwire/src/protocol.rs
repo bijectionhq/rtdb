@@ -1275,8 +1275,12 @@ fn cancellation_wins(token: &CancellationToken, failure: Failure) -> Failure {
 
 fn invalid_argument(error: Anomaly, index: usize, format: Format) -> Anomaly {
     if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) { return error; }
-    Anomaly { message: error.message, ..Anomaly::from_code(crate::errors::INVALID_ARG_REPRESENTATION, "") }
-        .with_context("arg-idx", index.into()).with_context("arg-format", if format == Format::Binary { "binary" } else { "text" }.into())
+    let (code, format) = match format {
+        Format::Text => (crate::errors::INVALID_ARG_TEXT, "text"),
+        Format::Binary => (crate::errors::INVALID_ARG_BINARY, "binary"),
+    };
+    Anomaly { message: error.message, ..Anomaly::from_code(code, "") }
+        .with_context("arg-idx", index.into()).with_context("arg-format", format.into())
 }
 fn item_format(formats: &[Format], count: usize, index: usize) -> Result<Format> { match formats.len() { 0 => Ok(Format::Text), 1 => Ok(formats[0]), length if length == count => Ok(formats[index]), _ => Err(protocol("Invalid format code count")) } }
 /// What an ordinary prepared statement retains beyond its `PreparedKind`, which
@@ -1705,13 +1709,16 @@ mod tests {
     #[test]
     fn argument_reclassification_preserves_nullable_messages_and_parameter_location() {
         for message in [None, Some(String::new()), Some("invalid input".into())] {
-            for format in [Format::Text, Format::Binary] {
+            for (format, code, name) in [
+                (Format::Text, crate::errors::INVALID_ARG_TEXT, "text"),
+                (Format::Binary, crate::errors::INVALID_ARG_BINARY, "binary"),
+            ] {
                 let error = invalid_argument(Anomaly { message: message.clone(), ..Anomaly::from_code(rtdb_value::error::Code::new("test/decode", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "") }, 2, format);
                 assert_eq!(error.message, message);
                 assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Incorrect);
-                assert_eq!(error.code.name, "rtdb.pgwire/invalid-arg-representation");
+                assert_eq!(error.code, code);
                 assert_eq!(error.context["arg-idx"], 2);
-                assert_eq!(error.context["arg-format"], if format == Format::Binary { "binary" } else { "text" });
+                assert_eq!(error.context["arg-format"], name);
             }
         }
     }
@@ -1779,16 +1786,18 @@ mod tests {
         }
 
         let fixtures = Arc::new(Services);
+        let test_time = 1_000_000;
+        let wall = rtdb_effects::manual::FixedWall::at_micros(test_time);
         let auth = rtdb_auth::Authenticator::open(
             rtdb_auth::AuthConfig::SingleRootUser { password: None },
-            MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None,
+            MemoryBudget::new(1 << 20), Arc::clone(&wall), None,
         ).await.unwrap();
         let identity = auth.authenticate_trusted("rtdb").unwrap();
         let services = rtdb_session::node_runtime::NodeServices {
             cpu: None,
             entropy: Some(rtdb_effects::system::entropy()),
             monotonic: rtdb_effects::system::monotonic(),
-            clock: rtdb_effects::system::wall(),
+            clock: Arc::clone(&wall),
             transaction_authorization: Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone())),
             catalog_users: auth,
             catalog_metrics: fixtures,
@@ -1818,7 +1827,7 @@ mod tests {
         let cell_memory = MemoryBudget::new(64 << 20);
         let settings = rtdb_writer::DatabaseSettings {
             monotonic: rtdb_effects::system::monotonic(),
-            wall: rtdb_effects::system::wall(),
+            wall,
             limits: rtdb_fold_persisted::catalog::Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
             fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits::default(),
             flush_max_age: Duration::from_secs(60),
@@ -1860,7 +1869,7 @@ mod tests {
         let world = logkeeper_testkit::MemoryLog::world(Duration::from_millis(100));
         {
             let mut guard = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            guard.set_time(0);
+            guard.set_time(test_time);
             guard.skew(logkeeper_contract::KeeperId(1), 0);
             guard.skew(logkeeper_contract::KeeperId(2), 1);
             guard.skew(logkeeper_contract::KeeperId(3), 0);
@@ -1912,7 +1921,8 @@ mod tests {
             frontend.simple(sql, &mut writer).await.unwrap();
             let bytes = writer.into_inner();
             let mut reader = crate::wire::Reader::new(bytes.as_slice(), Arc::clone(&memory));
-            assert_eq!(reader.read(1 << 20).await.unwrap().unwrap().tag, expected);
+            let reply = reader.read(1 << 20).await.unwrap().unwrap();
+            assert_eq!(reply.tag, expected, "{sql}: {}", String::from_utf8_lossy(&reply.body));
             assert_eq!(reader.read(1 << 20).await.unwrap().unwrap().tag, b'Z');
             assert!(reader.read(1 << 20).await.unwrap().is_none());
         }
@@ -2151,22 +2161,22 @@ mod tests {
             Frame { tag: b'B', body, charge }
         };
         let binary = 42i32.to_be_bytes();
-        for (format, valid, malformed, sqlstate) in [
-            (Format::Text, b"42".as_slice(), b"x".as_slice(), "22P02"),
-            (Format::Binary, binary.as_slice(), b"\x2a".as_slice(), "22P03"),
+        for (format, valid, malformed, sqlstate, code) in [
+            (Format::Text, b"42".as_slice(), b"x".as_slice(), "22P02", crate::errors::INVALID_ARG_TEXT),
+            (Format::Binary, binary.as_slice(), b"\x2a".as_slice(), "22P03", crate::errors::INVALID_ARG_BINARY),
         ] {
             let valid = bind_frame(format, valid);
             let blocked = memory.reserve(memory.limit_bytes() - memory.used_bytes() - 4096).unwrap();
             let error = refused(frontend.message(&valid, &mut writer).await);
             assert!(error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)));
             assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
-            assert_eq!(crate::error::state(&error), "XX000");
+            assert_eq!(crate::error::state(&error), "53000");
             assert!(!frontend.portals.contains_key("candidate"));
             drop(blocked);
 
             let malformed = bind_frame(format, malformed);
             let error = refused(frontend.message(&malformed, &mut writer).await);
-            assert_eq!(error.code.name, "rtdb.pgwire/invalid-arg-representation");
+            assert_eq!(error.code, code);
             assert_eq!(error.context["arg-idx"], 0);
             assert_eq!(crate::error::state(&error), sqlstate);
             assert!(!frontend.portals.contains_key("candidate"));
@@ -2196,8 +2206,7 @@ mod tests {
         let control = syntax.bind(&Default::default()).unwrap();
         assert!(matches!(control, rtdb_plan::ControlStatement::SetTimeZone(_)));
         assert_eq!(control.parameter_count(), 1);
-        let control_bytes = parse_probe.used_bytes() - syntax_bytes;
-        assert!(control_bytes > 0);
+        assert_eq!(parse_probe.used_bytes(), syntax_bytes, "binding uses the admitted command allocation");
         drop(control);
         drop(allocation);
         drop(batch);
@@ -2206,6 +2215,7 @@ mod tests {
         let missing = Anomaly::from_code(rtdb_value::error::Code::new("rtdb.plan/missing-parameter", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "Control statement has fewer parameters than its expressions");
         let writer_probe = MemoryBudget::new(1 << 20);
         let environment = SessionEnvironment::new(std::iter::empty(), "UTC", &writer_probe).unwrap();
+        let environment_bytes = writer_probe.used_bytes();
         let mut expected = Writer::new(Vec::new(), Arc::clone(&writer_probe));
         expected.error(&missing, environment.fallback(), false).await.unwrap();
         expected.ready(b'I').await.unwrap();
@@ -2213,10 +2223,9 @@ mod tests {
         assert_eq!(writer_probe.used_bytes(), 0);
 
         let statement_bytes = retained_prepared_bytes(&sql, &head(&sql), 1, None).unwrap();
-        let portal_peak = batch_bytes + control_bytes + statement_bytes + 8192;
-        let execution_peak = parse_probe.peak_bytes().max(portal_peak);
-        assert!(portal_peak <= execution_peak);
-        assert!(batch_bytes + writer_probe.peak_bytes() < execution_peak);
+        let portal_peak = syntax_bytes + statement_bytes + 8192;
+        let writer_bytes = writer_probe.peak_bytes() - environment_bytes;
+        let execution_peak = parse_probe.peak_bytes().max(portal_peak).max(batch_bytes + writer_bytes);
 
         let (mut frontend, driver, _cell) = test_frontend().await;
         let memory = Arc::clone(frontend.host.memory());
@@ -2313,8 +2322,9 @@ mod tests {
         assert_eq!(memory.used_bytes(), retained - old_name_bytes + installed._reservation.bytes() + installed.prepared._reservation.bytes() + control_bytes);
         drop(portal);
         assert!(old_statement.upgrade().is_none());
+        assert!(memory.used_bytes() > baseline);
         frontend.close();
-        assert_eq!(memory.used_bytes(), baseline);
+        assert_eq!(memory.used_bytes(), 0);
         driver.close().await;
     }
 
@@ -2322,7 +2332,6 @@ mod tests {
     async fn retained_prepare_outlives_parse_frame_and_retries_after_leaf_admission_failure() {
         let (mut frontend, driver, _cell) = test_frontend().await;
         let memory = Arc::clone(frontend.host.memory());
-        let baseline = memory.used_bytes();
         let leaf = "SET TIME ZONE 'UTC'";
         let old = frontend.prepare_client("SET TIME ZONE 'Europe/Paris'", Vec::new(), None).await.unwrap();
         frontend.session.state_mut().install_sql_preparation("target".into(), old.source().into(), old.sql_body().unwrap()).unwrap();
@@ -2340,9 +2349,16 @@ mod tests {
         assert_eq!(writer.into_inner(), b"1\0\0\0\x04");
         assert!(frame_charge.upgrade().is_none());
 
-        let prepared = Arc::clone(&frontend.statements["wire"].prepared);
-        let wrapper = Arc::downgrade(&prepared);
-        let mut portal = frontend.bind(prepared, None, Vec::new(), &[], None).await.unwrap();
+        let wrapper = Arc::downgrade(&frontend.statements["wire"].prepared);
+        let mut body = Vec::new();
+        crate::wire::cstring(&mut body, "portal").unwrap();
+        crate::wire::cstring(&mut body, "wire").unwrap();
+        body.extend_from_slice(&[0; 6]); // No argument formats, arguments, or result formats.
+        let charge = memory.reserve(body.len()).unwrap();
+        let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
+        frontend.handle(Frame { tag: b'B', body, charge }, &mut writer).await.unwrap();
+        assert_eq!(writer.into_inner(), b"2\0\0\0\x04");
+        let mut portal = frontend.portals.remove("portal").unwrap();
         let retained = memory.used_bytes();
         let argument_scope = frontend.session.admit_frontend_prepare(&[], &portal.cancellation).await.unwrap();
         let arguments = memory.used_bytes() - retained;
@@ -2370,7 +2386,7 @@ mod tests {
         assert!(wrapper.upgrade().is_none());
         assert_eq!(writer.into_inner(), b"C\0\0\0\x0cPREPARE\0\x33\0\0\0\x04");
         frontend.close();
-        assert_eq!(memory.used_bytes(), baseline);
+        assert_eq!(memory.used_bytes(), 0);
         driver.close().await;
     }
 
@@ -2422,9 +2438,11 @@ mod tests {
         let retained = prepared._reservation.bytes();
         assert!(retained >= sql.len() && retained < sql.len() + sql.len() / 2 + 4096, "{retained} for {} bytes of SQL", sql.len());
         drop(prepared);
-        assert_eq!(memory.used_bytes(), baseline);
-        drop(frontend);
+        let cached = memory.used_bytes() - baseline;
+        assert!(cached < sql.len() + sql.len() / 2 + 4096, "{cached} retained for the shared plan");
+        frontend.close();
         driver.close().await;
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[tokio::test]
@@ -2457,8 +2475,9 @@ mod tests {
         }
 
         drop((first, styled, zoned, reset));
+        assert!(memory.used_bytes() > baseline);
         frontend.close();
-        assert_eq!(memory.used_bytes(), baseline);
+        assert_eq!(memory.used_bytes(), 0);
         driver.close().await;
     }
 
