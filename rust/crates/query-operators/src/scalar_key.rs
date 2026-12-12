@@ -6,7 +6,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, Field};
 use rtdb_columnar::ArrowCell;
-use rtdb_value::{logical::{LogicalType, ScalarType}, id::StatsSeed, uri::UriParts, value::Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, id::StatsSeed, order::{OrderKey, TotalF64}, uri::UriParts, value::Value};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum ScalarKey<'a> {
@@ -225,7 +225,8 @@ impl<'a> ScalarKey<'a> {
             | (Self::Float(_), Self::Float(_))
             | (Self::Text(_), Self::Text(_))
             | (Self::Bytes(_), Self::Bytes(_)) => Some(self == other),
-            (Self::Signed(left), Self::Float(right)) | (Self::Float(right), Self::Signed(left)) => Some(left as f64 == right),
+            (Self::Signed(left), Self::Float(right)) | (Self::Float(right), Self::Signed(left)) =>
+                OrderKey::Int(i128::from(left)).sql_eq(&OrderKey::Float(TotalF64::new(right))),
             (Self::Signed(left), Self::Reference(right)) | (Self::Reference(right), Self::Signed(left)) => Some(left == i64::from(right)),
             (Self::Uri(left), Self::Uri(right)) => Some(UriParts::parse(left).ok()?.equivalent(&UriParts::parse(right).ok()?)),
             _ => Some(self.byte_buffer()? == other.byte_buffer()?),
