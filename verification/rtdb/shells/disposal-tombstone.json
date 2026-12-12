@@ -120,7 +120,7 @@
         "rust/crates/unit-store/src/crypt/lineage.rs"
       ],
       "require": {
-        "the reverse reference excludes a child whose birth has been forgotten": "for\\s+\\(child,\\s+root\\)\\s+in\\s+birth_root_references\\(store,\\s+parent\\)\\.await\\?\\s+\\{\\s+if\\s+super::lineage_secrets::has_birth\\(store,\\s+child\\)\\.await\\?\\s+\\{\\s+live\\.push\\(\\(child,\\s+root\\)\\);\\s+\\}\\s+\\}"
+        "the reverse reference excludes a child whose birth has been forgotten": "for child in indexed_with_limit\\(store, parent, BIRTH_ROOTS, REACH_ENTRIES\\)\\.await\\? \\{\\s*if let Some\\(root\\) = birth_root_reference\\(store, parent, child\\)\\.await\\?\\s*&& super::lineage_secrets::has_birth\\(store, child\\)\\.await\\?\\s*\\{\\s*live\\.push\\(\\(child, root\\)\\);\\s*\\}\\s*\\}"
       }
     },
     {

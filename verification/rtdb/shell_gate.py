@@ -6569,7 +6569,7 @@ class ShellTests(unittest.TestCase):
             ("a child tombstone stays while the parent names the child",
              " || lineage::exists(self.store, child).await?", ""),
             ("the reverse reference excludes a child whose birth has been forgotten",
-             "if super::lineage_secrets::has_birth(store, child).await? {", "if true {"),
+             "&& super::lineage_secrets::has_birth(store, child).await?", "&& true"),
             ("only the observed immutable tombstone version is deleted",
              "delete_missing_ok(self.store, &tombstone.key).await", "Ok(())"),
             ("only the observed immutable tombstone version is deleted",
@@ -10060,8 +10060,8 @@ class ShellTests(unittest.TestCase):
              "first_split_scan: (current.epoch == epoch).then_some(current.first_split_scan).flatten(),",
              ("first_split_scan: None,", "first_split_scan: current.first_split_scan,")),
             ("home collection walks the held scan root through the ordinary root union (R87 §8(b))",
-             "roots.extend(register.walked().map(|(through, digest)| (member, *through, *digest)))",
-             ("roots.extend(register.live.iter().map(|(through, digest)| (member, *through, *digest)))",)),
+             "let registered = register.iter().flat_map(|register| register.walked());",
+             ("let registered = register.iter().flat_map(|register| register.live.iter());",)),
             ("a scan registration skips units closed at the decision cut (R87 §8(b))",
              "if !closed_refuses && (view.head.snapshot().lineage_erasures().closes(&digest)",
              ("if false && (view.head.snapshot().lineage_erasures().closes(&digest)",)),
@@ -14612,7 +14612,8 @@ class ShellTests(unittest.TestCase):
             ("a reference consults its referrer and the database listing it (SHARD-v2 R60 P1 §6)",
              "std::iter::once(self.referrer).chain(self.listing_catalog) }", "std::iter::once(self.referrer).chain(None) }"),
             ("every collection projects the references to each member it reads (SHARD-v2 R60 P1 §6)",
-             "self.evidence.incoming_refs.insert(member, references);", "drop(references);"),
+             "self.evidence.incoming_refs.insert(member, references.into_iter().map(|(reference, _)| {",
+             "let _: Vec<ReferenceReaders> = references.into_iter().map(|(reference, _)| {"),
             ("every collection projects the references to each member it reads (SHARD-v2 R60 P1 §6)",
              "listing_catalog: reference.listing_catalog", "listing_catalog: None"),
             ("a disposal retires a reference only once its readers reach nothing the owner governs, its final retirement included (SHARD-v2 R60 P1 §6)",
@@ -21327,6 +21328,20 @@ class ShellTests(unittest.TestCase):
             ("self.0.keys.lineage_secret(LineageId(database.into_bytes())).await",),
         )
 
+    def test_collection_keeps_registered_open_edge_and_cold_birth_roots(self):
+        law = "live registry open edges and birth roots all count as current"
+        for original, mutant in (
+            ("let pinned = manifest.edges.values().flat_map(|edge| edge.pinned());",
+             "let pinned = std::iter::empty();"),
+            ("let registered = register.iter().flat_map(|register| register.walked());",
+             "let registered = std::iter::empty();"),
+            ("roots.insert((fork.catalog_owner(), fork.at, fork.catalog_root().digest));",
+             "let _ = fork;"),
+            ("roots.insert((member, root.root_publish.through.0, root.root_publish.root));",
+             "let _ = root;"),
+        ):
+            self.check_rejected_replacements("lost-roots", law, original, (mutant,))
+
     def test_reclaim_wiring_decides_every_removal_in_the_kernel_over_projected_coverage(self):
         shell = "reclaim-wiring"
         for law, original, replacement in (
@@ -21358,7 +21373,11 @@ class ShellTests(unittest.TestCase):
             ("each decision reads the database protections and coverage again",
              "self.evidence.member_roots.clear();\n", ""),
             ("a member is projected with its birth references both ways before its roots",
-             "self.evidence.outgoing_births.insert(member, outgoing);", "let _ = outgoing;"),
+             "self.evidence.outgoing_births.insert(member, outgoing.into_iter()",
+             "let _: Vec<BirthReference> = outgoing.into_iter()"),
+            ("a member is projected with its birth references both ways before its roots",
+             "self.evidence.incoming_birth.insert(member, BirthReference { database: owner, root: (owner, at, digest) });",
+             "let _ = (owner, at, digest);"),
             ("birth sharing evidence reads the birth catalog with historical erasure successors",
              "catalog_matches(root, true, |object| object == key).await?;", "catalog_matches(root, false, |object| object == key).await?;"),
             ("a swept database forgets its lineage and key series only over certified stored generations",

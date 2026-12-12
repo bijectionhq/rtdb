@@ -37,7 +37,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "home collection walks the held scan root through the ordinary root union (R87 §8(b))": "roots\\.extend\\(register\\.walked\\(\\)\\.map\\(\\|\\(through, digest\\)\\| \\(member, \\*through, \\*digest\\)\\)\\)"
+        "home collection walks the held scan root through the ordinary root union (R87 §8(b))": "let\\s+register\\s+=\\s+records\\.read_root_register\\(member\\)\\.await\\?;\\s+let\\s+pinned\\s+=\\s+manifest\\.edges\\.values\\(\\)\\.flat_map\\(\\|edge\\|\\s+edge\\.pinned\\(\\)\\);\\s+let\\s+registered\\s+=\\s+register\\.iter\\(\\)\\.flat_map\\(\\|register\\|\\s+register\\.walked\\(\\)\\);\\s+let\\s+mut\\s+roots\\s+=\\s+BTreeSet::new\\(\\);\\s+for\\s+\\&\\(at,\\s+digest\\)\\s+in\\s+pinned\\.chain\\(registered\\)\\s+\\{\\s+roots\\.insert\\(\\(member,\\s+at,\\s+digest\\)\\);\\s+admit_reach_entries\\(0,\\s+roots\\.len\\(\\)\\)\\?;\\s*\\}"
       }
     },
     {

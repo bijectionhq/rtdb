@@ -20,6 +20,7 @@ const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
 
 #[tokio::test]
 async fn history_collection_stops_at_unproved_gaps_and_overlapping_keys() {
+    use logkeeper_contract::Lsn;
     use rtdb_log::WitnessedDeadline;
     use rtdb_unit_store::reclaim_ledger::{SegmentExtent, segment_collection_frontier};
 
