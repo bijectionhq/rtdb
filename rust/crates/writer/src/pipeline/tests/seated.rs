@@ -685,7 +685,8 @@ async fn stamped_head_restore_appends_one_beacon_and_replays_its_receipt() {
     assert!(rewind.is_none());
     assert_eq!(head.value.recorded(), at);
     assert_eq!(handle.observe_head().await.unwrap().writer_epoch, epoch);
-    let index = reader.head().meta.index();
+    let restored = reader.head();
+    let index = restored.meta.index();
     assert_eq!(index.edep_cover_at(Version(at.0 - 1)), None);
     assert_eq!(index.edep_cover_at(Version(at.0)), Some(&cover));
 
