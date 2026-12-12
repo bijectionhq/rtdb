@@ -327,13 +327,13 @@ fn decimal_inference_keeps_32_and_64_digit_classes_and_signed_cast_metadata() {
     }
     let source = format!("(-> (rel [{{}}] []) (return {{:v {}M}}))", "9".repeat(65));
     assert!(compile(&source, &EmptyCatalog, &CompileOptions::default()).is_err());
-    for precision in [i32::MIN, -1, 0] {
-        let source = format!("(-> (rel [{{}}] []) (return {{:v (cast 0 #xt/type [:decimal 2147483647 -2147483648 128] {{:precision {precision} :scale 0}})}}))");
+    for (number, precision, scale) in [(0, i32::MIN, 0), (0, -1, 0), (0, 0, 0), (100, 2, 0), (1, 2, 1000)] {
+        let source = format!("(-> (rel [{{}}] []) (return {{:v (cast {number} #xt/type [:decimal 2147483647 -2147483648 128] {{:precision {precision} :scale {scale}}})}}))");
         let Statement::Query(relation) = compile(&source, &EmptyCatalog, &CompileOptions::default()).unwrap().statement else { panic!("Expected query") };
         let RelationNode::Project { input, expressions } = relation.node() else { panic!("Expected projection") };
-        assert_eq!(expressions[0].expr.data_type(), T::Scalar(S::Decimal { precision, scale: 0, bit_width: 128 }));
+        assert_eq!(expressions[0].expr.data_type(), T::Scalar(S::Decimal { precision, scale, bit_width: 128 }));
         assert!(evaluate(&expressions[0].expr, input.schema(), &[], &common::TestEnv::utc().eval()).is_err());
-        let null_source = source.replace("(cast 0 ", "(cast nil ");
+        let null_source = source.replace(&format!("(cast {number} "), "(cast nil ");
         let Statement::Query(relation) = compile(&null_source, &EmptyCatalog, &CompileOptions::default()).unwrap().statement else { panic!("Expected query") };
         let RelationNode::Project { input, expressions } = relation.node() else { panic!("Expected projection") };
         assert_eq!(evaluate(&expressions[0].expr, input.schema(), &[], &common::TestEnv::utc().eval()).unwrap(), V::Null);

@@ -479,7 +479,7 @@ fn physical_digits(bit_width: u16) -> Result<usize> {
     }
 }
 
-fn store_coefficient(
+pub(crate) fn store_coefficient(
     value: BigInt,
     precision: i32,
     scale: i32,

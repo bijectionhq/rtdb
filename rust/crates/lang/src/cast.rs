@@ -11,7 +11,7 @@ use rtdb_columnar::ChargedColumn;
 use rtdb_value::{
     calendar::{CivilDate, CivilDateTime, DateUnit, MILLIS_PER_DAY},
     decimal_float::decimal_bytes_to_f64,
-    decimal_text::{DecimalValue, decimal_text, parse_decimal},
+    decimal_text::{decimal_text, parse_decimal},
     error::{Anomaly, Result},
     id::Keyword,
     instant_text::Instant,
@@ -432,17 +432,18 @@ fn cast_to_decimal(value: &Value, precision: i32, scale: i32, bit_width: u16) ->
         Value::F64(f) if f.is_finite() => parse_decimal(&f.to_string())?,
         _ => return Err(cast_err("Cannot cast value to decimal")),
     };
-    let scaled = bd.with_scale_round(i64::from(scale), bigdecimal::RoundingMode::HalfUp);
-    let (coeff, _) = scaled.into_bigint_and_exponent();
-    let width_bytes = usize::from(bit_width / 8);
-    let raw = coeff.to_signed_bytes_be();
-    if raw.len() > width_bytes {
+    let maximum = u64::try_from(precision).ok().filter(|digits| *digits > 0)
+        .ok_or_else(|| cast_err("Decimal cast precision must be positive"))?;
+    let extra = i128::from(scale) - i128::from(bd.fractional_digit_count());
+    if extra > 0 && !num_traits::Zero::is_zero(&bd) && i128::from(bd.digits()) + extra > i128::from(maximum) {
         return Err(overflow());
     }
-    let sign_byte = if coeff.sign() == num_bigint::Sign::Minus { 0xff } else { 0x00 };
-    let mut padded = vec![sign_byte; width_bytes];
-    padded[width_bytes - raw.len()..].copy_from_slice(&raw);
-    Ok(Value::Decimal(DecimalValue::new(padded, precision, scale, bit_width)?))
+    let scaled = bd.with_scale_round(i64::from(scale), bigdecimal::RoundingMode::HalfUp);
+    if scaled.digits() > maximum {
+        return Err(overflow());
+    }
+    let (coeff, _) = scaled.into_bigint_and_exponent();
+    Ok(Value::Decimal(crate::value_ops::store_coefficient(coeff, precision, scale, bit_width)?))
 }
 
 fn cast_to_text(value: &Value, ctx: &EvalContext<'_>) -> Result<String> {
