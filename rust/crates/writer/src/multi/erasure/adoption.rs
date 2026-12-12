@@ -60,7 +60,10 @@ impl ErasureView<'_> {
             Mutation::PutBound { bindings, .. } => Some(bindings),
             _ => None,
         }).peekable();
-        if carriers.peek().is_none() { return Ok(request); }
+        if carriers.peek().is_none() {
+            drop(carriers);
+            return Ok(request);
+        }
         let descendants: BTreeSet<_> = carriers.flatten().filter_map(|binding| binding.intent.descendant()).collect();
         let options = &self.database.options;
         let database = DatabaseId::from_uuid(options.database);
