@@ -110,7 +110,7 @@ impl HomeResume {
                         meta = meta.fence_reservations(version.0, restored.position.0, Some(restored.cap));
                         meta = meta.rewind_home_tenancy(version, restored.position)?;
                     }
-                    if let Record::Shard(placement @ (ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
+                    if let Record::Shard(placement @ (ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. } | ShardRecord::AdoptedRoots { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
                         | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. } | ShardRecord::ScopedGrant { .. }
                         | ShardRecord::ShardSuccession { .. } | ShardRecord::ShardLossDeclared { .. } | ShardRecord::OwnerSegment { .. }
                         | ShardRecord::Lease { .. } | ShardRecord::ScanCovered { .. })) = &frame.record

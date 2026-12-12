@@ -511,6 +511,10 @@ impl TransactState {
         // A `Place` that gives home cells another shard owned is a merge (SHARD-v2 R60 P1 §3): home's catalog holds it
         // pending, with the cells it moves, from the `Place` until its `Adopted` composes it. Only home's catalog does.
         let moved = match place {
+            ShardRecord::FlushedPlace { places, shard, .. } if *shard == own => {
+                rtdb_value::cell::CellMask::of(places.iter()
+                    .filter_map(|range| rtdb_fold_persisted::history::PlacedRange::from(range).cells()))
+            }
             ShardRecord::Place { places, shard: ShardId::HOME, .. } if own == ShardId::HOME => {
                 let placement = self.head.meta.shard_placement();
                 let given = rtdb_value::cell::CellMask::of(places.iter()

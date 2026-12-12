@@ -92,7 +92,7 @@ pub(crate) async fn fold_participant(
     let frames = own_tail(log, shard, listed.frontier, limit).await?;
     let adoption = Adoption {
         places: frames.iter().filter_map(|frame| match &frame.record {
-            Record::Shard(ShardRecord::Adopted { place, .. }) => Some(Version(*place)),
+            Record::Shard(ShardRecord::Adopted { place, .. } | ShardRecord::AdoptedRoots { place, .. }) => Some(Version(*place)),
             _ => None,
         }).collect(),
         rooted: listed.frontier,

@@ -1762,6 +1762,9 @@ entity PlacedFamilyMemberPage {
 -- A copy from a single giver refuses a handoff containing cells of different predecessor owners.
 -- Custody tenancy §R5.5: the receiver replaces the moved cells with the disjoint shares of the flushed giver catalogs in one composition.
 -- The composition admits existing files by reference and carries their retained row addresses and censuses without replaying transactions below the receiver head.
+-- The closing Place binds the exact predecessors' ranges and catalog roots and a checkpoint retains this evidence until adoption.
+-- The receiver's one Adopted repeats the Place's complete root list and replay refuses a different list.
+-- Existing Place and Adopted encodings remain readable and databases that never place emit neither new operation.
 -- With fair drain service, a straddle closes within two co-location passes unless its component changes or its target becomes unavailable.
 -- The pass re-targets an unavailable owner and persists no intent.
 -- A boundary in a vacant range or at a span edge may move, and a move may eliminate an existing boundary.

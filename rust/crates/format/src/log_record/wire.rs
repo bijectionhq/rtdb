@@ -10,7 +10,7 @@ pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
     // Tags 1, 4, 5, 7, 8, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 42, 53, 54, 55 retired into owner sections or removed; 43 to 46 (Slot, Settle, Apply, Void) retired by SHARD-v2 section 4; 51 (VersionLease) retired by SHARD-v2 section 3.
-    #[prost(oneof = "Kind", tags = "47, 48, 49, 50, 52, 56, 57, 58, 59, 60, 62, 63, 64, 65, 66, 67, 68")]
+    #[prost(oneof = "Kind", tags = "47, 48, 49, 50, 52, 56, 57, 58, 59, 60, 62, 63, 64, 65, 66, 67, 68, 69, 70")]
     kind: Option<Kind>,
 }
 
@@ -59,6 +59,10 @@ enum Kind {
     Held(shard::Held),
     #[prost(message, tag = "68")]
     FenceIntent(shard::FenceIntent),
+    #[prost(message, tag = "69")]
+    FlushedPlace(shard::FlushedPlace),
+    #[prost(message, tag = "70")]
+    AdoptedRoots(shard::AdoptedRoots),
 }
 
 impl Record {
@@ -91,6 +95,8 @@ impl TryFrom<Record> for super::Record {
                 .ok_or_else(|| invalid("Log record has no recognised kind"))?
             {
                 Kind::Place(place) => Self::Shard(shard::placed(place)?),
+                Kind::FlushedPlace(place) => Self::Shard(shard::flushed_place(place)?),
+                Kind::AdoptedRoots(adopted) => Self::Shard(shard::adopted_roots(adopted)?),
                 Kind::Adopted(adopted) => Self::Shard(shard::adopted(adopted)?),
                 Kind::Prepare(prepare) => Self::Shard(shard::prepare(prepare)?),
                 Kind::Stream(stream) => Self::Shard(shard::stream(stream)?),

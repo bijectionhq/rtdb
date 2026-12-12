@@ -35,7 +35,7 @@ impl Home {
     /// [`Self::reconcile_adoptions`]; no caller waits on it.
     pub(super) fn adopted_landed<'a>(self: &Arc<Self>, shard: ShardId, records: impl IntoIterator<Item = &'a Record>) {
         let places: Vec<Version> = records.into_iter().filter_map(|record| match record {
-            Record::Shard(ShardRecord::Adopted { place, .. }) => Some(Version(*place)),
+            Record::Shard(ShardRecord::Adopted { place, .. } | ShardRecord::AdoptedRoots { place, .. }) => Some(Version(*place)),
             _ => None,
         }).collect();
         self.adopted_places_landed(shard, places);
@@ -73,7 +73,7 @@ impl Home {
             let reader = self.stream_log(shard);
             let frames: Vec<CommittedFrame> = reader.stream_end(shard, Version(first.0.saturating_sub(1))).await?;
             let adopted: Vec<Version> = frames.iter().filter_map(|frame| match &frame.record {
-                Record::Shard(ShardRecord::Adopted { place, .. }) => Some(Version(*place)),
+                Record::Shard(ShardRecord::Adopted { place, .. } | ShardRecord::AdoptedRoots { place, .. }) => Some(Version(*place)),
                 _ => None,
             }).filter(|place| unrecorded.contains(place)).collect();
             for place in adopted {

@@ -99,8 +99,12 @@ pub async fn fold_exact(
                     state.apply_prefetched(buffers, v, record).await?;
                 }
             }
-            Record::Shard(ShardRecord::Place { .. }) => {
+            Record::Shard(ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. }) => {
                 fold_global(state, buffers, &GlobalRecord::record(frame.version, frame.record.clone()), own).await?;
+            }
+            Record::Shard(ShardRecord::AdoptedRoots { place, givers }) => {
+                let composed = state.head().adopt_flushed_roots(Version(*place), frame.version, own, givers).await?;
+                state.rebase(composed)?;
             }
             _ => {}
         }
@@ -171,8 +175,8 @@ async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, globa
     match &global.record {
         // A head folds home's global records as they land, above its own cut: the `Place` at `v` is already in a head
         // whose placement map's version is `v` or later, and folds there once (SHARD-v1 §9 step 3).
-        Record::Shard(ShardRecord::Place { .. }) if global.version.0 <= state.head().meta.shard_placement().version() => Ok(()),
-        Record::Shard(place @ ShardRecord::Place { .. }) => state.fold_place(place, global.version.0, own),
+        Record::Shard(ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. }) if global.version.0 <= state.head().meta.shard_placement().version() => Ok(()),
+        Record::Shard(place @ (ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. })) => state.fold_place(place, global.version.0, own),
         _ => {
             fold_table_free_meta(state, global.version, &global.sections)?;
             fold_bound_deletes(state, buffers, global.version, &global.sections, own).await

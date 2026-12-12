@@ -12,10 +12,10 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use prost::Message;
-use rtdb_format::log_record::shard::{LastGrant, MarkIssued, PlaceRange, ReservationEvent, ShardId, ShardRecord};
+use rtdb_format::log_record::shard::{FlushedGiver, LastGrant, MarkIssued, PlaceRange, ReservationEvent, ShardId, ShardRecord};
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_history::{Register, Section};
-use rtdb_value::{cell::{Cell, CellMask, CellRange}, error::{Anomaly, Result}, id::Place, timestamp::Timestamp, unit_digest::UnitAnchorKey};
+use rtdb_value::{coord::Version, cell::{Cell, CellMask, CellRange}, error::{Anomaly, Result}, id::Place, timestamp::Timestamp, unit_digest::UnitAnchorKey};
 use serde::{Deserialize, Serialize};
 
 use crate::{proto, schemas::{SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME}};
@@ -146,6 +146,12 @@ pub struct Custody {
     pub adopted: bool,
 }
 
+#[derive(Clone, Copy)]
+enum Placing {
+    MergeIntoHome,
+    KeepGivers,
+}
+
 /// The placement map: an interval map over the 64-bit cell space, disjoint cell ranges each owned by a shard other than
 /// home, and each such shard's current epoch. Home owns `Home` and every cell no range covers.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -211,6 +217,9 @@ pub struct ShardPlacement {
     /// one shard folds none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     adoptions: Arc<BTreeMap<u32, BTreeMap<u64, u64>>>,
+    /// Closing Places stay pending until the receiver's durable Adopted is observed by Home.
+    #[serde(skip)]
+    flushed_places: Arc<BTreeMap<Version, ShardRecord>>,
     /// The live turns of home's reservation book (`Reservation`, SHARD-v2 R40), by sequence: a `Reserved` adds one, an `Ended` or
     /// a `Lapsed` removes it. Every replay of home's log and every root checkpoint carries them, so a new home rebuilds the book
     /// and honours the tickets the old one issued. A database of one shard folds none.
@@ -887,6 +896,45 @@ impl ShardPlacement {
         Ok(next.mark_fold(w, lease_v, lease_t, home_epoch).digest())
     }
 
+    /// The durable closing Places still awaiting their receiver.
+    pub fn flushed_places(&self) -> impl Iterator<Item = (Version, ShardId, &[FlushedGiver])> {
+        self.flushed_places.iter().filter_map(|(&at, record)| match record {
+            ShardRecord::FlushedPlace { shard, givers, .. } => Some((at, *shard, givers.as_slice())),
+            _ => None,
+        })
+    }
+
+    /// Refuses a durable adoption that differs from the giver roots or share of its closing Place.
+    pub fn require_flushed_place(&self, place: Version, receiver: ShardId, givers: &[FlushedGiver]) -> Result<()> {
+        if matches!(self.flushed_places.get(&place), Some(ShardRecord::FlushedPlace { shard, givers: expected, .. })
+            if *shard == receiver && expected == givers)
+        {
+            return Ok(());
+        }
+        Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "An Adopted must match the receiver and flushed giver shares of its Place"))
+    }
+
+    fn fold_flushed_place(&mut self, record: &ShardRecord, at: u64) -> Result<()> {
+        let ShardRecord::FlushedPlace { places, shard, epoch, givers } = record else { unreachable!() };
+        let invalid = |message| Anomaly::from_code(crate::errors::PLACEMENT_INVALID, message);
+        if *shard != ShardId::HOME && (self.epoch(*shard) != Some(*epoch) || self.ranges_of(*shard).is_empty()) {
+            return Err(invalid("A flushed Place requires an existing receiving owner at its current epoch"));
+        }
+        let mask = |places: &[PlaceRange]| CellMask::of(places.iter().filter_map(|range| PlacedRange::from(range).cells()));
+        let moved = mask(places);
+        let owners = self.partition_cells_at(&moved, self.version)?;
+        if moved.is_empty() || givers.len() != owners.len() || givers.windows(2).any(|pair| pair[0].shard >= pair[1].shard)
+            || givers.iter().any(|giver| giver.shard == *shard || giver.frontier.0 >= at
+                || owners.get(&giver.shard) != Some(&mask(&giver.places)))
+        {
+            return Err(invalid("A flushed Place must name the exact predecessor owners and shares with roots below it"));
+        }
+        self.place_cells(&places.iter().map(PlacedRange::from).collect::<Vec<_>>(), *shard, *epoch, at, Placing::KeepGivers)?;
+        Arc::make_mut(&mut self.flushed_places).insert(Version(at), record.clone());
+        self.push_trail(rtdb_history::mark_fold::TrailKind::Place, at);
+        Ok(())
+    }
+
     /// Folds the `Adoption` at version `at` (SHARD-v2 R63): `shard`'s stream holds the `Adopted` of the `Place` at `place`.
     /// It names a placed shard other than home and a `Place` the map folded below the record; one the shard adopted
     /// already keeps the version of its first record, so a repeated record changes nothing.
@@ -896,6 +944,9 @@ impl ShardPlacement {
                 "An adoption names a placed shard other than home and a Place the map folded below the record"));
         }
         Arc::make_mut(&mut self.adoptions).entry(shard.0).or_default().entry(place).or_insert(at);
+        if matches!(self.flushed_places.get(&Version(place)), Some(ShardRecord::FlushedPlace { shard: receiver, .. }) if *receiver == shard) {
+            Arc::make_mut(&mut self.flushed_places).remove(&Version(place));
+        }
         Ok(())
     }
 
@@ -1398,6 +1449,10 @@ impl ShardPlacement {
     /// the node that folds it; there is no bound on the slices of a place.
     /// A refusal leaves the map as it was.
     pub(crate) fn place(&mut self, places: &[PlacedRange], shard: ShardId, epoch: u64, at: u64) -> Result<()> {
+        self.place_cells(places, shard, epoch, at, Placing::MergeIntoHome)
+    }
+
+    fn place_cells(&mut self, places: &[PlacedRange], shard: ShardId, epoch: u64, at: u64, placing: Placing) -> Result<()> {
         if at <= self.version {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_ORDER, "A Place folds above the placement map's version"));
         }
@@ -1442,7 +1497,7 @@ impl ShardPlacement {
         }
         // A `Place` that gives home a shard's last cells is a merge (SHARD-v2 R60 P1 §4 P2′): the shard's own database is the giver
         // the merge retires, recorded with the `Place`'s version.
-        if shard == ShardId::HOME {
+        if shard == ShardId::HOME && matches!(placing, Placing::MergeIntoHome) {
             for giver in from.iter().filter(|giver| **giver != ShardId::HOME) {
                 let emptied = !next.values().any(|(_, owner)| *owner == giver.0);
                 if let Some(stream) = self.streams.get(&giver.0).filter(|_| emptied) {
@@ -1511,6 +1566,11 @@ impl ShardPlacement {
                 // SHARD-v2 §5.1 K1 (R56): from the first `Place` on an erase by unit is a scoped `Xact`, for good.
                 next.scopes = Arc::new(next.scopes.registered(Registration::Placed));
                 next.push_trail(rtdb_history::mark_fold::TrailKind::Place, at);
+            }
+            ShardRecord::FlushedPlace { .. } => next.fold_flushed_place(record, at)?,
+            ShardRecord::AdoptedRoots { place, givers } => {
+                next.require_flushed_place(Version(*place), ShardId::HOME, givers)?;
+                Arc::make_mut(&mut next.flushed_places).remove(&Version(*place));
             }
             ShardRecord::Prepare { shard, database } => {
                 next.prepare(*shard, database.into_bytes(), at)?;
@@ -1650,6 +1710,7 @@ impl Register<crate::history::IndexHead> for ShardPlacement {
 // The leading zero is outside the Mark fold's state version.
 const XACT_CUTOVER_CHECKED_PREFIX: &[u8] = b"\0xact-cutover-checked\0";
 const FENCE_INTENTS_PREFIX: &[u8] = b"\0fence-intents\0";
+const FLUSHED_PLACES_PREFIX: &[u8] = b"\0flushed-places\0";
 
 #[derive(Message)]
 struct ControlSnapshot {
@@ -1661,6 +1722,22 @@ struct ControlSnapshot {
     fence_intents: Vec<proto::ShardEpochEntry>,
 }
 
+#[derive(Message)]
+struct FlushedPlacesSnapshot {
+    #[prost(bytes, tag = "1")]
+    placement_control: Vec<u8>,
+    #[prost(message, repeated, tag = "2")]
+    entries: Vec<FlushedPlaceSnapshot>,
+}
+
+#[derive(Message)]
+struct FlushedPlaceSnapshot {
+    #[prost(uint64, tag = "1")]
+    at: u64,
+    #[prost(bytes, tag = "2")]
+    record: Vec<u8>,
+}
+
 impl Schema for ShardPlacement {
     const NAME: &'static str = SHARD_PLACEMENT_SNAPSHOT_NAME;
     const ID: SchemaId = SHARD_PLACEMENT_SNAPSHOT_ID;
@@ -1669,7 +1746,10 @@ impl Schema for ShardPlacement {
         let stream = |(&shard, stream): (&u32, &OwnStream)| proto::OwnStreamEntry {
             shard: Some(shard), database: Some(stream.database.to_vec()), since: Some(stream.since),
         };
-        Ok(proto::ShardPlacementSnapshot {
+        let flushed_places = self.flushed_places.iter().map(|(at, record)| Ok(FlushedPlaceSnapshot {
+            at: at.0, record: record.encode()?,
+        })).collect::<Result<Vec<_>>>()?;
+        let mut snapshot = proto::ShardPlacementSnapshot {
             version: Some(self.version),
             ranges: Vec::new(),
             cells: self.ranges.iter().map(|(&start, &(end, shard))| proto::PlacedCellEntry {
@@ -1742,7 +1822,12 @@ impl Schema for ShardPlacement {
                     mark
                 }
             }),
-        }.encode_to_vec())
+        };
+        if !flushed_places.is_empty() {
+            let extended = FlushedPlacesSnapshot { placement_control: snapshot.mark_fold.take().unwrap_or_default(), entries: flushed_places };
+            snapshot.mark_fold = Some([FLUSHED_PLACES_PREFIX, extended.encode_to_vec().as_slice()].concat());
+        }
+        Ok(snapshot.encode_to_vec())
     }
 
     /// Refuses any absent field (a range's `end` absent reaches the top of the cell space), a range that is empty, overlaps
@@ -1882,8 +1967,26 @@ impl ShardPlacement {
         }
         let own_streams = streams(snapshot.streams)?;
         let mut fence_intents = BTreeMap::new();
+        let mut flushed_places = BTreeMap::new();
         let (mark_fold, xact_cutover_checked) = match snapshot.mark_fold {
             Some(bytes) => {
+                let extended = bytes.strip_prefix(FLUSHED_PLACES_PREFIX).map(FlushedPlacesSnapshot::decode)
+                    .transpose().map_err(|error| invalid_snapshot(error.to_string()))?;
+                if let Some(extended) = &extended {
+                    if snapshot.registration.is_none() || extended.entries.is_empty() {
+                        return Err(invalid_snapshot("A flushed Place checkpoint requires a prepared database and its pending Places"));
+                    }
+                    for entry in &extended.entries {
+                        let record = ShardRecord::try_decode(&entry.record)?;
+                        if !matches!(record, ShardRecord::FlushedPlace { .. })
+                            || entry.at == 0 || Some(entry.at) > snapshot.version
+                            || flushed_places.insert(Version(entry.at), record).is_some()
+                        {
+                            return Err(invalid_snapshot("A flushed Place checkpoint must contain one entry per Place at or below its cut"));
+                        }
+                    }
+                }
+                let bytes = extended.as_ref().map_or(bytes.as_slice(), |extended| extended.placement_control.as_slice());
                 let checked = bytes.strip_prefix(XACT_CUTOVER_CHECKED_PREFIX);
                 let control = bytes.strip_prefix(FENCE_INTENTS_PREFIX).map(ControlSnapshot::decode)
                     .transpose().map_err(|error| invalid_snapshot(error.to_string()))?;
@@ -1948,6 +2051,7 @@ impl ShardPlacement {
             mark_fold,
             owner_index: mark_fold::OwnerIndex::default(),
             xact_cutover_checked,
+            flushed_places: Arc::new(flushed_places),
             trail: PlacementTrail::default(),
         })
     }
@@ -3125,6 +3229,39 @@ mod tests {
 
     // Fixtures are guesses (unrun): shard 1 takes prefix 5 at version 10 under epoch 1.
     fn adoption_record(shard: u32, place: u64) -> ShardRecord { ShardRecord::Adoption { place, shard: ShardId(shard) } }
+
+    #[test]
+    fn a_flushed_place_checkpoints_its_exact_giver_partition_until_adopted() {
+        use rtdb_value::{coord::Lsn, object::{ObjectName, ObjectRef, ObjectSpace}};
+
+        let prepare = ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_bytes([7; 16]) };
+        let one = cells(10, Some(20));
+        let two = cells(20, Some(30));
+        let to = |range: PlacedRange, shard| ShardRecord::Place {
+            places: vec![PlaceRange::of_cells(range.bounds().unwrap().0, range.bounds().unwrap().1)], shard: ShardId(shard), epoch: 1, seat: None,
+        };
+        let before = ShardPlacement::default().fold_record(&prepare, 1).unwrap()
+            .fold_record(&to(one.clone(), 1), 2).unwrap()
+            .fold_record(&to(two.clone(), 2), 3).unwrap();
+        let giver = |range: PlacedRange, shard| FlushedGiver {
+            shard: ShardId(shard), places: vec![PlaceRange::of_cells(range.bounds().unwrap().0, range.bounds().unwrap().1)],
+            root: ObjectRef { name: ObjectName { space: ObjectSpace::from_bytes([shard as u8; 32]), seq: 4 }, digest: [3; 32] },
+            frontier: Version(4), through: Lsn(4),
+        };
+        let givers = vec![giver(one.clone(), 1), giver(two.clone(), 2)];
+        let closing = |givers| ShardRecord::FlushedPlace {
+            places: vec![PlaceRange::of_cells(10, 20), PlaceRange::of_cells(20, 30)],
+            shard: ShardId::HOME, epoch: 1, givers,
+        };
+        assert!(before.fold_record(&closing(vec![giver(one.clone(), 2), giver(two.clone(), 1)]), 5).is_err());
+        let placed = before.fold_record(&closing(givers.clone()), 5).unwrap();
+        let restored = ShardPlacement::try_decode(&placed.encode().unwrap()).unwrap();
+        assert_eq!(restored.flushed_places().collect::<Vec<_>>(), vec![(Version(5), ShardId::HOME, givers.as_slice())]);
+        assert!(restored.fold_record(&ShardRecord::AdoptedRoots { place: 5, givers: vec![givers[0].clone()] }, 6).is_err());
+        let finished = restored.fold_record(&ShardRecord::AdoptedRoots { place: 5, givers }, 6).unwrap();
+        assert!(finished.flushed_places().next().is_none());
+        assert_eq!(finished.owner(Cell::At(25)).shard, ShardId::HOME);
+    }
 
     #[test]
     fn an_adoption_folds_once_below_its_record_for_a_placed_shard_and_is_refused_otherwise() {

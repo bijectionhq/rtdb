@@ -572,6 +572,47 @@ impl HeadState {
         Ok(Self::new(snapshot, Arc::new(catalog), Arc::new(meta)))
     }
 
+    /// Opens exactly the flushed giver image the closing Place bound, independently of newer published roots.
+    pub async fn flushed_giver_head(&self, giver: &rtdb_format::log_record::shard::FlushedGiver) -> Result<Self> {
+        let root = crate::catalog::ShardRoot {
+            shard: giver.shard, places: giver.places.clone(), root: giver.root, frontier: giver.frontier, through: giver.through,
+        };
+        let head = self.shard_root_head(&root).await?;
+        if (giver.shard != rtdb_format::log_record::shard::ShardId::HOME && head.catalog().frontier() != giver.frontier)
+            || crate::catalog::root_name(head.catalog().database_id(), giver.through) != giver.root.name
+        {
+            return Err(Anomaly::from_code(crate::errors::MERGE_COMPOSE, "A flushed giver root must match its catalog coordinates"));
+        }
+        Ok(head)
+    }
+
+    /// Replays one by-reference Adopted into the owner that received the Place.
+    pub async fn adopt_flushed_roots(
+        &self, place: Version, at: Version, owner: rtdb_format::log_record::shard::ShardId,
+        givers: &[rtdb_format::log_record::shard::FlushedGiver],
+    ) -> Result<Self> {
+        use rtdb_format::log_record::shard::{ShardId, ShardRecord};
+        use rtdb_value::cell::CellMask;
+
+        if at <= place {
+            return Err(Anomaly::from_code(crate::errors::MERGE_COMPOSE, "An Adopted must follow its flushed Place"));
+        }
+        if self.catalog().merge_composed(place) { return Ok(self.clone()); }
+        self.meta.shard_placement().require_flushed_place(place, owner, givers)?;
+        let mut opened = Vec::with_capacity(givers.len());
+        for giver in givers {
+            let cells = CellMask::of(giver.places.iter().filter_map(|range| crate::history::PlacedRange::from(range).cells()));
+            opened.push((self.flushed_giver_head(giver).await?, cells));
+        }
+        let shares: Vec<_> = opened.iter().map(|(head, cells)| (head, cells.clone())).collect();
+        let composed = self.composed_flushed_handoff(place, at, &shares).await?;
+        if owner != ShardId::HOME {
+            return Ok(composed);
+        }
+        let meta = composed.meta.fold_shard_record(&ShardRecord::AdoptedRoots { place: place.0, givers: givers.to_vec() }, at.0)?;
+        Ok(composed.with_meta(Arc::new(meta)))
+    }
+
     /// Adopts all the flushed shares of one Place, at the version of its one Adopted.
     pub async fn composed_flushed_handoff(
         &self, place: Version, at: Version, givers: &[(&HeadState, rtdb_value::cell::CellMask)],

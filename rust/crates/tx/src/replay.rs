@@ -1367,7 +1367,7 @@ impl Committed {
             }
         }
         match &entry.record {
-            Record::Shard(place @ ShardRecord::Place { .. }) => {
+            Record::Shard(place @ (ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. })) => {
                 if !self.rooted(frame_version) {
                     self.transactions.fold_place(place, frame_version.0, ShardId::HOME)?;
                 }
@@ -1414,6 +1414,14 @@ impl Committed {
                     receipt = self.transactions.apply(v, record)?;
                 }
             }
+            Record::Shard(ShardRecord::AdoptedRoots { place, givers }) => {
+                if !self.rooted(frame_version) {
+                    let composed = self.transactions.head().adopt_flushed_roots(
+                        Version(*place), frame_version, ShardId::HOME, givers,
+                    ).await?;
+                    self.transactions.rebase(composed)?;
+                }
+            }
             Record::Shard(ShardRecord::Held { .. }) => {}
             // Its header's witness is all it carries, folded above.
             Record::Beacon => {}
@@ -1440,7 +1448,8 @@ fn only_shards_hold(entry: &Entry<Record>) -> bool {
 /// Whether `record` is one of the global records of a shard's own database (SHARD-v1 §9, V7), which only home's log of a
 /// database of shards holds.
 fn stage_2(record: &ShardRecord) -> bool {
-    matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })
+    matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. }
+        | ShardRecord::FlushedPlace { .. } | ShardRecord::AdoptedRoots { .. })
         || scope_control(record)
 }
 

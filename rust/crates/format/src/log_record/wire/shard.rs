@@ -1,11 +1,11 @@
 //! The wire messages of the placed-only shard operations in the record envelope.
 
 use prost::{Message, Oneof};
-use rtdb_value::{error::Result, reservation::Requirement, schema::{Framed, SchemaId}, timestamp::Timestamp};
+use rtdb_value::{coord::{Lsn, Version}, error::Result, object::{ObjectName, ObjectRef, ObjectSpace}, reservation::Requirement, schema::{Framed, SchemaId}, timestamp::Timestamp};
 
 use super::{Kind, invalid};
 use crate::log_record::shard::{
-    AdoptedTail, CopyKind, LastGrant, MarkGrant, MarkIssued, PlaceRange, ReservationEvent, ScopedErase, Share, ShardId, ShardRecord,
+    AdoptedTail, CopyKind, FlushedGiver, LastGrant, MarkGrant, MarkIssued, PlaceRange, ReservationEvent, ScopedErase, Share, ShardId, ShardRecord,
     XactOutcome,
 };
 
@@ -282,6 +282,40 @@ pub(super) struct Place {
 }
 
 #[derive(Message)]
+pub(super) struct FlushedPlace {
+    #[prost(message, optional, tag = "1")]
+    placement: Option<Place>,
+    #[prost(message, repeated, tag = "2")]
+    givers: Vec<WireFlushedGiver>,
+}
+
+#[derive(Message)]
+pub(super) struct AdoptedRoots {
+    #[prost(uint64, tag = "1")]
+    place: u64,
+    #[prost(message, repeated, tag = "2")]
+    givers: Vec<WireFlushedGiver>,
+}
+
+#[derive(Message)]
+struct WireFlushedGiver {
+    #[prost(uint32, tag = "1")]
+    shard: u32,
+    #[prost(message, repeated, tag = "2")]
+    places: Vec<WirePlaceRange>,
+    #[prost(bytes = "vec", tag = "3")]
+    space: Vec<u8>,
+    #[prost(uint64, tag = "4")]
+    sequence: u64,
+    #[prost(bytes = "vec", tag = "5")]
+    digest: Vec<u8>,
+    #[prost(uint64, tag = "6")]
+    frontier: u64,
+    #[prost(uint64, tag = "7")]
+    through: u64,
+}
+
+#[derive(Message)]
 struct WirePlaceRange {
     #[prost(oneof = "PlaceSpan", tags = "1, 2, 3")]
     span: Option<PlaceSpan>,
@@ -543,6 +577,15 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
         ShardRecord::Place { places, shard, epoch, seat } => Kind::Place(Place {
             places: places.iter().map(wire_place_range).collect(),
             shard: shard.0, epoch: *epoch, seat: seat.clone(),
+        }),
+        ShardRecord::FlushedPlace { places, shard, epoch, givers } => Kind::FlushedPlace(FlushedPlace {
+            placement: Some(Place {
+                places: places.iter().map(wire_place_range).collect(), shard: shard.0, epoch: *epoch, seat: None,
+            }),
+            givers: givers.iter().map(wire_flushed_giver).collect(),
+        }),
+        ShardRecord::AdoptedRoots { place, givers } => Kind::AdoptedRoots(AdoptedRoots {
+            place: *place, givers: givers.iter().map(wire_flushed_giver).collect(),
         }),
         ShardRecord::Adopted { place, from, root, tail } => Kind::Adopted(Adopted {
             place: *place, from: from.0, root: root.map(|root| root.to_vec()),
@@ -827,6 +870,59 @@ pub(super) fn placed(record: Place) -> Result<ShardRecord> {
         places: record.places.into_iter().map(place).collect::<Result<_>>()?,
         shard: ShardId(record.shard), epoch: record.epoch, seat: record.seat,
     })
+}
+
+fn wire_flushed_giver(giver: &FlushedGiver) -> WireFlushedGiver {
+    WireFlushedGiver {
+        shard: giver.shard.0, places: giver.places.iter().map(wire_place_range).collect(),
+        space: giver.root.name.space.bytes().to_vec(), sequence: giver.root.name.seq,
+        digest: giver.root.digest.to_vec(), frontier: giver.frontier.0, through: giver.through.0,
+    }
+}
+
+fn flushed_givers(wire: Vec<WireFlushedGiver>) -> Result<Vec<FlushedGiver>> {
+    if wire.is_empty() || wire.windows(2).any(|pair| pair[0].shard >= pair[1].shard) {
+        return Err(invalid("A flushed handoff requires distinct givers in shard order"));
+    }
+    wire.into_iter().map(|giver| {
+        let places: Vec<_> = giver.places.into_iter().map(place).collect::<Result<_>>()?;
+        if places.is_empty() || places.iter().any(|place| place.cell_bounds().is_none()) {
+            return Err(invalid("A flushed giver must name at least one cell range"));
+        }
+        let root = ObjectRef {
+            name: ObjectName {
+                space: ObjectSpace::from_bytes(giver.space.try_into().map_err(|_| invalid("A flushed root space has 32 bytes"))?),
+                seq: giver.sequence,
+            },
+            digest: giver.digest.try_into().map_err(|_| invalid("A flushed root digest has 32 bytes"))?,
+        };
+        Ok(FlushedGiver { shard: ShardId(giver.shard), places, root, frontier: Version(giver.frontier), through: Lsn(giver.through) })
+    }).collect()
+}
+
+pub(super) fn flushed_place(record: FlushedPlace) -> Result<ShardRecord> {
+    let placement = record.placement.ok_or_else(|| invalid("A flushed Place requires its placement"))?;
+    if placement.seat.is_some() || placement.places.is_empty() {
+        return Err(invalid("A flushed Place moves cells to an existing seat"));
+    }
+    let places: Vec<_> = placement.places.into_iter().map(place).collect::<Result<_>>()?;
+    if places.iter().any(|place| place.cell_bounds().is_none()) {
+        return Err(invalid("A flushed Place can move only cell ranges"));
+    }
+    let shard = ShardId(placement.shard);
+    let givers = flushed_givers(record.givers)?;
+    if givers.iter().any(|giver| giver.shard == shard) {
+        return Err(invalid("A flushed Place cannot give cells to their current owner"));
+    }
+    Ok(ShardRecord::FlushedPlace { places, shard, epoch: placement.epoch, givers })
+}
+
+pub(super) fn adopted_roots(record: AdoptedRoots) -> Result<ShardRecord> {
+    let givers = flushed_givers(record.givers)?;
+    if record.place == 0 || givers.iter().any(|giver| giver.frontier.0 >= record.place) {
+        return Err(invalid("An Adopted names the Place above each flushed giver root"));
+    }
+    Ok(ShardRecord::AdoptedRoots { place: record.place, givers })
 }
 
 pub(super) fn adopted(adopted: Adopted) -> Result<ShardRecord> {

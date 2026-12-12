@@ -146,7 +146,7 @@ impl Home {
                     state.settle_home(batch.released.iter().copied());
                     resumed |= !batch.released.is_empty();
                     for frame in &batch.frames {
-                        if let Record::Shard(place @ ShardRecord::Place { .. }) = &frame.record {
+                        if let Record::Shard(place @ (ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. })) = &frame.record {
                             let meta = group_meta.as_ref().unwrap_or(&state.meta);
                             if let Ok(next) = meta.fold_shard_record(place, frame.version.0) {
                                 group_meta = Some(next);
@@ -279,7 +279,7 @@ impl Home {
                     committed_globals = true;
                 }
                 pushed |= behalf[index];
-                if shard != ShardId::HOME && let Record::Shard(ShardRecord::Adopted { place, .. }) = &record {
+                if shard != ShardId::HOME && let Record::Shard(ShardRecord::Adopted { place, .. } | ShardRecord::AdoptedRoots { place, .. }) = &record {
                     adopted.push((shard, Version(*place)));
                 }
                 state.forwarded.entry(shard).or_default().push(CommittedFrame { version, lsn, record, sections });

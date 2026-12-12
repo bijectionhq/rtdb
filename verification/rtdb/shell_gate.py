@@ -559,6 +559,15 @@ class ShellTests(unittest.TestCase):
             'for (giver, cells) in givers {',
             ('for (giver, cells) in givers.iter().take(1) {',))
 
+        self.check_rejected_replacements(shell, 'R5.5 the placement fold checks each exact predecessor share',
+            'owners.get(&giver.shard) != Some(&mask(&giver.places))',
+            ('!owners.contains_key(&giver.shard)',))
+        self.check_rejected_replacements(shell, 'R5.5 the flushed Place survives a checkpoint until its adoption',
+            'if !flushed_places.is_empty() {', ('if false {',))
+        self.check_rejected_replacements(shell, 'R5.5 Home replay folds roots without replaying a giver tail',
+            'let composed = self.transactions.head().adopt_flushed_roots(',
+            ('let composed = self.transactions.head().replay_giver_tails(',))
+
     def test_tenancy_colocation_mutants(self):
         shell = 'tenancy-colocation'
         for law, original, mutant in (

@@ -295,7 +295,7 @@ impl HomeState {
                 false
             }
         };
-        if let Record::Shard(place @ ShardRecord::Place { .. }) = record {
+        if let Record::Shard(place @ (ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. })) = record {
             match self.meta.fold_shard_record(place, version.0) {
                 Ok(meta) => self.meta = meta,
                 Err(error) => tracing::error!(%error, "Home's log holds a Place its placement map refuses"),
@@ -304,7 +304,7 @@ impl HomeState {
         // Stage 2's versioned placement records (SHARD-v1 §9).
         let mut stage_2_record = tenancy_folded;
         if let Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
-            | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. } | ShardRecord::ScanCovered { .. })) = record {
+            | ShardRecord::Adoption { .. } | ShardRecord::AdoptedRoots { .. } | ShardRecord::Reservation { .. } | ShardRecord::ScanCovered { .. })) = record {
             match self.meta.fold_shard_record(stage_2, version.0) {
                 Ok(meta) => self.meta = meta,
                 Err(error) => tracing::error!(%error, "Home's log holds a stage-2 record its placement map refuses"),
@@ -562,7 +562,7 @@ fn probe(record: &Record, sections: &rtdb_history::Entry) -> rtdb_log::segment_l
 /// - A record that only retention changes, and the version lease, hold nobody back (A21).
 pub(crate) fn reach_of(placement: &ShardPlacement, record: &Record, sections: &rtdb_history::Entry) -> Option<Reach> {
     match record {
-        Record::Shard(ShardRecord::Place { places, shard, epoch, .. }) => {
+        Record::Shard(ShardRecord::Place { places, shard, epoch, .. } | ShardRecord::FlushedPlace { places, shard, epoch, .. }) => {
             // A failover names the cells the shard holds, compared as joined ranges (SHARD-v2 R57 §2).
             let named: Vec<PlacedRange> = places.iter().map(PlacedRange::from).collect();
             if placement.epoch(*shard).is_some_and(|current| current.checked_add(1) == Some(*epoch))
@@ -982,7 +982,7 @@ impl Home {
         let ask = [GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];
         // SHARD-v2 R60 §1 F1: a `Place` is a version at which its receiver receives a record.
         let receiver: Vec<ShardId> = match &record {
-            Record::Shard(ShardRecord::Place { shard, .. }) => vec![*shard],
+            Record::Shard(ShardRecord::Place { shard, .. } | ShardRecord::FlushedPlace { shard, .. }) => vec![*shard],
             _ => Vec::new(),
         };
         let version = self.take(state, seat, GlobalGate::Owner, &ask, false, &receiver)?[0].version;

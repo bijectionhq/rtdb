@@ -4990,3 +4990,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z8, `cutover-is-a-floor`, `cutover-open-finishes-after-crash`, `reader-refuses-below-cutover-floor`, `dprime-after-cutover-reads-kinded-only`.
 - mutation-controls: IgnoreRoots, IgnoreFloor, ReadBelowMinimum, DPrimeBeforeRoots, RaiseBeforeRoots, IgnorePin or treat a logically covering idle owner root as listed at the marker.
 - shell classifications: MOVED — floor-raise-normalised-over-batch-times still checks the exact recorded coordinate through its extracted selector. LOST — none.
+
+### Custody tenancy by-reference adoption records
+
+- status: todo
+- files: rust/crates/format/src/log_record/wire/shard.rs, rust/crates/fold-persisted/src/history/shard_placement.rs, rust/crates/tx/src/replay.rs
+- obligation: A closing Place binds exactly its predecessor owner partitions. A checkpoint keeps the whole manifest pending and replay accepts a by-reference Adopted only for that manifest on its receiver.
+- maps-to: custody tenancy §R5.5; PO-1 and PO-2.
+- mutation-controls: omit a giver, accept the latest instead of the bound root, remove the checkpoint evidence, or replay a giver's transactions.

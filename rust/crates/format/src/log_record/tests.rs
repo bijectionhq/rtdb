@@ -406,12 +406,37 @@ fn a_records_scope_is_derived_from_its_kind() {
     }
     for record in shard_records() {
         let scope = match &record {
-            ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
+            ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
             | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }
             | ShardRecord::ScopedGrant { .. } | ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. }
             | ShardRecord::OwnerSegment { .. } | ShardRecord::Lease { .. } | ShardRecord::FenceIntent { .. } | ShardRecord::ScanCovered { .. } => Global,
-            ShardRecord::Xact { .. } | ShardRecord::Held { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } => Stream,
+            ShardRecord::Xact { .. } | ShardRecord::Held { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } | ShardRecord::AdoptedRoots { .. } => Stream,
         };
         assert_eq!(Record::Shard(record.clone()).scope(), scope, "{record:?}");
     }
+}
+
+
+#[test]
+fn a_flushed_place_and_its_adopted_bind_the_ordered_giver_roots() {
+    use rtdb_value::{coord::{Lsn, Version}, object::{ObjectName, ObjectRef, ObjectSpace}};
+    use shard::{FlushedGiver, PlaceRange, ShardId, ShardRecord};
+
+    let cells = |start: u64, end: u64| PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) };
+    let givers = [(1, 2, 4), (2, 4, 6)].into_iter().map(|(shard, start, end)| FlushedGiver {
+        shard: ShardId(shard), places: vec![cells(start, end)],
+        root: ObjectRef { name: ObjectName { space: ObjectSpace::from_bytes([shard as u8; 32]), seq: 4 }, digest: [3; 32] },
+        frontier: Version(7), through: Lsn(4),
+    }).collect::<Vec<_>>();
+    for operation in [
+        ShardRecord::FlushedPlace { places: vec![cells(2, 6)], shard: ShardId::HOME, epoch: 1, givers: givers.clone() },
+        ShardRecord::AdoptedRoots { place: 8, givers: givers.clone() },
+    ] {
+        let record = Record::Shard(operation);
+        assert_eq!(Record::decode(&record.encode().unwrap()).unwrap(), record);
+    }
+    let duplicate = Record::Shard(ShardRecord::AdoptedRoots { place: 8, givers: vec![givers[0].clone(); 2] });
+    assert!(Record::decode(&duplicate.encode().unwrap()).is_err());
+    let future = Record::Shard(ShardRecord::AdoptedRoots { place: 7, givers });
+    assert!(Record::decode(&future.encode().unwrap()).is_err());
 }

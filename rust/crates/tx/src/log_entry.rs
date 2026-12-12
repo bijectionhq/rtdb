@@ -480,7 +480,7 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
         Record::Beacon => false,
         // A placement moves who writes a place, never a version a cut reads; an adoption takes over frames already in
         // the log, and hides none of them.
-        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => false,
+        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::FlushedPlace { .. } | ShardRecord::AdoptedRoots { .. }) => false,
         // Stage 2's records name where a shard's stream lives and how far home grants (SHARD-v1 §9, V7): no row of any
         // cut.
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => false,
@@ -801,7 +801,7 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
     Ok(match &entry.record {
         Record::Beacon => false,
         Record::Shard(ShardRecord::Held { .. }) => false,
-        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
+        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::FlushedPlace { .. } | ShardRecord::AdoptedRoots { .. }) => true,
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => true,
         Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::Lease { .. } | ShardRecord::FenceIntent { .. }) => true,
         Record::Shard(ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. } | ShardRecord::OwnerSegment { .. }) => true,
@@ -853,7 +853,7 @@ pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
         return Ok(true);
     }
     Ok(match &entry.record {
-        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Stream { .. }) => true,
+        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Stream { .. } | ShardRecord::FlushedPlace { .. }) => true,
         Record::Shard(_) => false,
         record => masking(record)?,
     })

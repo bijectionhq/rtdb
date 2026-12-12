@@ -968,13 +968,13 @@ impl Head<HostRegisters> {
     pub fn fold_shard_record(&self, record: &ShardRecord, version: u64) -> Result<Self> {
         let mut next = self.clone();
         // R79 §3.1: home's owner row names the database itself, which the head knows and the map learns at a `Place`.
-        let placement = if matches!(record, ShardRecord::Place { .. }) {
+        let placement = if matches!(record, ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. }) {
             self.rest.1.with_home_database(self.index.cut.basis.database_id())
         } else {
             self.rest.1.clone()
         };
         next.rest.1 = placement.fold_record(record, version)?;
-        if matches!(record, ShardRecord::Place { .. }) && placement.mark_fold_state().placed_from() == 0 {
+        if matches!(record, ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. }) && placement.mark_fold_state().placed_from() == 0 {
             next.stamp_tenancy_trail_root(rtdb_history::mark_fold::TrailKind::Place, version, Version(version))?;
         }
         Ok(next)

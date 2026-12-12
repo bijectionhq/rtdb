@@ -15,6 +15,23 @@
       "require": {
         "R5.5 one composition installs every giver share": "pub\\(crate\\) fn compose_flushed_handoff[\\s\\S]*?for \\(giver, cells\\) in givers[\\s\\S]*?composed = composed\\.compose_merge\\(at, place, self\\.root\\.database_id, cells,[\\s\\S]*?next\\.root\\.merges\\.pending\\.remove\\(&place\\);\\s*next\\.root\\.merges\\.composed\\.insert\\(place, at\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "R5.5 the placement fold checks each exact predecessor share": "let owners = self\\.partition_cells_at\\(&moved, self\\.version\\)\\?;[\\s\\S]*?givers\\.iter\\(\\)\\.any\\(\\|giver\\| giver\\.shard == \\*shard \\|\\| giver\\.frontier\\.0 >= at\\s*\\|\\| owners\\.get\\(&giver\\.shard\\) != Some\\(&mask\\(&giver\\.places\\)\\)\\)",
+        "R5.5 the flushed Place survives a checkpoint until its adoption": "if !flushed_places\\.is_empty\\(\\) \\{\\s*let extended = FlushedPlacesSnapshot[\\s\\S]*?record = ShardRecord::try_decode\\(&entry\\.record\\)\\?;[\\s\\S]*?flushed_places\\.insert\\(Version\\(entry\\.at\\), record\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "R5.5 Home replay folds roots without replaying a giver tail": "Record::Shard\\(ShardRecord::AdoptedRoots \\{ place, givers \\}\\) => \\{\\s*if !self\\.rooted\\(frame_version\\) \\{\\s*let composed = self\\.transactions\\.head\\(\\)\\.adopt_flushed_roots\\(\\s*Version\\(\\*place\\), frame_version, ShardId::HOME, givers,"
+      }
     }
   ]
 }
