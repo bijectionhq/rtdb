@@ -1219,7 +1219,7 @@ impl Seats {
                     BirthPlan::Created { .. } => None,
                 };
                 let image = registered.image();
-                log.adopt_fork_with_evidence(image.root.clone(), image.basis.clone(), deadlines, certificate.as_deref()).await
+                log.adopt_fork_with_evidence(image.root.clone(), image.basis.clone(), deadlines, certificate.as_ref()).await
             }
         };
         match created {
@@ -1251,11 +1251,15 @@ impl Seats {
                 Some(birth) => birth.forked().and_then(|fork| fork.point()).and_then(|point| point.time_micros()),
                 None => observed.cut.time_micros,
             };
+            // The one inspection of the carried certificate here: the surviving version it certifies, read where it is admitted
+            // (SHARD decision 1), so a malformed certificate is refused typed before the loss receipt is built.
+            let version = rtdb_history::certificate::Certificate::open(&certificate)
+                .map_err(rtdb_history::certificate::Invalid::anomaly)?.version;
             Some(crate::records::LossRecord {
                 successor: db,
-                surviving: crate::records::SurvivingCut { position: certificate.version, time_micros },
+                surviving: crate::records::SurvivingCut { position: version, time_micros },
                 stage: crate::records::LossStage::Decided,
-                certificate: Some(Box::new(certificate)),
+                certificate: Some(certificate),
             })
         } else {
             None

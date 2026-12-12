@@ -846,6 +846,23 @@ fn a_lifecycle_receipt_round_trips_the_authenticated_cut() {
 }
 
 #[test]
+fn the_opaque_carrier_holds_todays_certificate_bytes() {
+    let world = World::new();
+    let proof = world.certificate(58);
+    let evidence = proof.evidence().unwrap();
+    assert_eq!(evidence.bytes(), serde_json::to_vec(&proof).unwrap().as_slice(), "the carrier's bytes are today's encoding");
+    assert_eq!(Certificate::open(&evidence), Ok(proof.clone()));
+    let opening = CutOpening::CriticalPlaced(evidence.clone());
+    let legacy = serde_json::to_vec(&serde_json::json!({ "CriticalPlaced": proof })).unwrap();
+    assert_eq!(serde_json::to_vec(&opening).unwrap(), legacy, "the restore receipt's bytes are unchanged");
+    assert_eq!(serde_json::from_slice::<CutOpening>(&legacy).unwrap(), opening);
+    let roster = crate::evidence::PlacedEvidence::framed(crate::evidence::EvidenceTag::ACK_ROSTER, evidence.bytes().to_vec());
+    assert_eq!(Certificate::open(&roster), Err(Invalid::Malformed), "a carrier of another tag never opens as a certificate");
+    let malformed = crate::evidence::PlacedEvidence::framed(crate::evidence::EvidenceTag::CUT_CERTIFICATE, b"{}".to_vec());
+    assert_eq!(Certificate::open(&malformed), Err(Invalid::Malformed), "malformed content is refused at admission");
+}
+
+#[test]
 fn a_placement_mark_authenticates_the_boundary_from_its_own_home() {
     let world = World::new();
     let mark = world.judge();

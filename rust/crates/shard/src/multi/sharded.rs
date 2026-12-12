@@ -563,8 +563,8 @@ impl Sharded {
         self.home.mark_reaching(after.max(cut)).await?;
         let reads = self.reads();
         let incarnation = reads.placement.mark_fold_state().incarnation().marker_position();
-        reads.authenticated_cut(self.database, cut, &selection, &ReadKind::Coverage, incarnation)
-            .await.map(Box::new).map(CutOpening::CriticalPlaced)
+        let certificate = reads.authenticated_cut(self.database, cut, &selection, &ReadKind::Coverage, incarnation).await?;
+        certificate.evidence().map(CutOpening::CriticalPlaced).map_err(certificate::Invalid::anomaly)
     }
 
     async fn certify_restore(&self, restored: &mut RestoredShards) -> Result<()> {

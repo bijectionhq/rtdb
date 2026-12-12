@@ -40,6 +40,7 @@ use crate::mark_fold::{
     FoldLeaf, MarkFold, OwnerRow, PlacementLeaf, SegmentEntry, TableLeaf, TenancyLeaf, TenureRow, TrailKind, TrailLeaf, UndoneLeaf, segment_genesis_digest,
     tree_of,
 };
+use crate::evidence::{EvidenceTag, PlacedEvidence};
 use crate::merkle::{RangeProof, TreeRoot};
 use crate::writer_evidence::authenticate_frame;
 
@@ -383,6 +384,21 @@ pub struct Certificate {
     pub tenancy: Option<TenancyProof>,
 }
 
+impl Certificate {
+    /// The one constructor of the opaque carrier of a certificate: its JSON encoding, the bytes every persisted slot already
+    /// holds. Moves to the placed-evidence leaf with the verifier.
+    pub fn evidence(&self) -> Result<PlacedEvidence, Invalid> {
+        Ok(PlacedEvidence::framed(EvidenceTag::CUT_CERTIFICATE, serde_json::to_vec(self).map_err(|_| Invalid::Malformed)?))
+    }
+
+    /// The one opener of a carried certificate, used only where a placed field is inspected. A carrier that is not a
+    /// certificate, or does not decode as one, is [`Invalid::Malformed`] (SHARD decision 1: refused at admission).
+    pub fn open(evidence: &PlacedEvidence) -> Result<Self, Invalid> {
+        if evidence.tag() != EvidenceTag::CUT_CERTIFICATE { return Err(Invalid::Malformed); }
+        serde_json::from_slice(evidence.bytes()).map_err(|_| Invalid::Malformed)
+    }
+}
+
 /// What a reply selects: its tables by oid and its cell windows (`[0, 2^64)` for a whole-table read).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Selection {
@@ -422,7 +438,7 @@ impl OpenedFrame {
 }
 
 /// The roster shipped only on an evidenced, zero-query head refresh.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AckRoster {
     pub owners: Vec<OwnerRow>,
     pub segments: Vec<SegmentEntry>,
@@ -448,6 +464,16 @@ pub enum AckVerdict {
 }
 
 impl AckRoster {
+    /// The opaque carrier of a roster, constructed only beside its verifier.
+    pub fn evidence(&self) -> Result<PlacedEvidence, Invalid> {
+        Ok(PlacedEvidence::framed(EvidenceTag::ACK_ROSTER, serde_json::to_vec(self).map_err(|_| Invalid::Malformed)?))
+    }
+
+    pub fn open(evidence: &PlacedEvidence) -> Result<Self, Invalid> {
+        if evidence.tag() != EvidenceTag::ACK_ROSTER { return Err(Invalid::Malformed); }
+        serde_json::from_slice(evidence.bytes()).map_err(|_| Invalid::Malformed)
+    }
+
     pub fn verify(
         self, certificate: &Certificate, database: [u8; 16], v: u64, state: &mut ClientState,
     ) -> Result<VerifiedAckRoster, Invalid> {
@@ -799,8 +825,8 @@ pub enum CutOpening {
         #[serde(serialize_with = "sealed_frame_serde::serialize", deserialize_with = "sealed_frame_serde::deserialize_boxed")]
         Box<SealedFrame>,
     ),
-    /// `C` is at or after the first Place: the full placed certificate.
-    CriticalPlaced(Box<Certificate>),
+    /// `C` is at or after the first Place: the full placed certificate, carried opaque ([`Certificate::evidence`]).
+    CriticalPlaced(#[serde(with = "crate::evidence::cut_certificate")] PlacedEvidence),
 }
 
 /// The evidence a reply carries of its cut.

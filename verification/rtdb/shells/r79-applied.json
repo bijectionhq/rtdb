@@ -22,7 +22,7 @@
     {
       "paths": ["rust/crates/database/src/serving.rs"],
       "require": {
-        "the evidenced zero-query head opens the same Mark's roster (R79 §3.5)": "if queries\\.is_empty\\(\\) && kind == rtdb_history::certificate::ReadKind::Head \\{\\s*rows\\.ack_roster = Some\\(reads\\.ack_roster\\(&certificate\\.judge\\.fold\\)\\?\\);"
+        "the evidenced zero-query head opens the same Mark's roster (R79 §3.5)": "if queries\\.is_empty\\(\\) && kind == rtdb_history::certificate::ReadKind::Head \\{\\s*rows\\.ack_roster = Some\\(reads\\.ack_roster\\(&certificate\\.judge\\.fold\\)\\?\\.evidence\\(\\)"
       }
     }
   ]

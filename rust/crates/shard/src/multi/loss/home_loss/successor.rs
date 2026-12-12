@@ -287,7 +287,8 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let after_checkpoint = prefix.partition_point(|(at, _)| *at <= Lsn(root_at.0));
     let (_, judged) = crate::HomeResume::of_frames(&prefix[after_checkpoint..], home.meta.as_ref().clone())?;
     let evidence = LossCertificateFrames { databases: &databases, home_through };
-    let certificate = crate::authenticate_retained_cut(&evidence, lost_database, judged.shard_placement(), cut).await?;
+    let certificate = crate::authenticate_retained_cut(&evidence, lost_database, judged.shard_placement(), cut).await?
+        .map(|certificate| certificate.evidence().map_err(rtdb_history::certificate::Invalid::anomaly)).transpose()?;
     let sources = rtdb_writer::plane::SuccessorSources { cut: birth_cut, owners: roots, certificate };
     Ok(Some(ComposedSuccessor { composed, first, retired: plan.retired, predecessors, sources }))
 }

@@ -107,6 +107,24 @@ fn a_home_loss_receipt_states_its_cut_interval_and_cause() {
     assert_eq!(serde_json::from_slice::<LifecycleOutcome>(&bytes).unwrap(), lost);
 }
 
+/// seam-f1: the loss record carries its certificate opaque and keeps the nested JSON object byte for byte. GUESSED fixture: the
+/// carrier never opens the object, so any JSON object stands in for a certificate here.
+#[test]
+fn a_loss_record_carries_its_certificate_opaque_and_byte_exact() {
+    let nested = br#"{"version":7,"judge":{"fold":[1,2]},"tenancy":null}"#;
+    let bytes = [
+        br#"{"successor":"00000000-0000-0000-0000-000000000008","surviving":{"position":7},"stage":"decided","certificate":"#.as_slice(),
+        nested, b"}",
+    ].concat();
+    let record: LossRecord = serde_json::from_slice(&bytes).unwrap();
+    let carried = record.certificate.as_ref().unwrap();
+    assert_eq!(carried.tag(), rtdb_history::evidence::EvidenceTag::CUT_CERTIFICATE);
+    assert_eq!(carried.bytes(), nested.as_slice());
+    assert_eq!(serde_json::to_vec(&record).unwrap(), bytes, "the persisted loss record is unchanged");
+    let value = serde_json::to_value(&record).unwrap();
+    assert_eq!(serde_json::from_value::<LossRecord>(value).unwrap(), record);
+}
+
 fn one_log_receipt() -> RestoreReceipt {
     let scope = ServingScope {
         r#ref: ScopeRef { database_id: Db(Uuid::from_u128(1)), writer_epoch: 3 },

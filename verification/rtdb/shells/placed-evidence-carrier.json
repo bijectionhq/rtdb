@@ -1,0 +1,51 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/history/src/evidence.rs"],
+      "require": {
+        "the carrier's one byte constructor frames the bytes without reading them (seam revision R, SHARD decision 1)": "pub fn framed\\(tag: EvidenceTag, bytes: impl Into<Arc<\\[u8\\]>>\\) -> Self \\{\\s*let bytes = bytes\\.into\\(\\);\\s*Self \\{ tag, digest: digest\\(tag, &bytes\\), bytes \\}\\s*\\}",
+        "the carrier's digest binds its tag and its bytes (N1)": "Sha256::new\\(\\)\\.chain_update\\(b\"rtdb\\.evidence\\.v1\"\\)\\.chain_update\\(tag\\.0\\.to_be_bytes\\(\\)\\)\\.chain_update\\(bytes\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/history/src/certificate.rs"],
+      "require": {
+        "a malformed parent certificate is refused at admission (SHARD decision 1)": "pub fn open\\(evidence: &PlacedEvidence\\) -> Result<Self, Invalid> \\{\\s*if evidence\\.tag\\(\\) != EvidenceTag::CUT_CERTIFICATE \\{ return Err\\(Invalid::Malformed\\); \\}\\s*serde_json::from_slice\\(evidence\\.bytes\\(\\)\\)\\.map_err\\(\\|_\\| Invalid::Malformed\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/log/src/sealed_frame.rs"],
+      "require": {
+        "the sealed birth keeps only the length framing of the parent certificate (SHARD decision 1)": "let \\(certificate, bytes\\) = rest\\.split_at_checked\\(u32::from_be_bytes\\(\\*length\\) as usize\\)\\.ok_or_else\\(malformed\\)\\?;\\s*let certificate = rtdb_history::evidence::PlacedEvidence::framed\\(rtdb_history::evidence::EvidenceTag::CUT_CERTIFICATE, certificate\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/lifecycle/seats/fork.rs"],
+      "require": {
+        "fork admission opens the carried parent certificate before any decision on it (SHARD decision 1)": "\\(None, None\\) => Ok\\(\\(\\)\\),\\s*\\(Some\\(evidence\\), Some\\(expected\\)\\) => \\{\\s*let certificate = rtdb_history::certificate::Certificate::open\\(evidence\\)\\s*\\.map_err\\(rtdb_history::certificate::Invalid::anomaly\\)\\?;\\s*if Version\\(certificate\\.version\\) == cut && certificate\\.judge\\.fold\\.incarnation\\.marker_position\\(\\) == expected"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/lifecycle/seats.rs"],
+      "require": {
+        "a loss successor's surviving version is read where its parent certificate is admitted (SHARD decision 1)": "let version = rtdb_history::certificate::Certificate::open\\(&certificate\\)\\s*\\.map_err\\(rtdb_history::certificate::Invalid::anomaly\\)\\?\\.version;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/sealed_frame.rs",
+        "rust/crates/log/src/scoped_head.rs",
+        "rust/crates/log/src/database_scope.rs",
+        "rust/crates/cell/src/records/loss.rs",
+        "rust/crates/cell/src/records/receipts.rs",
+        "rust/crates/cell/src/head_evidence.rs",
+        "rust/crates/cell/src/head_access.rs",
+        "rust/crates/database/src/feeds/adapter_read.rs",
+        "rust/crates/writer/src/pipeline/plane.rs"
+      ],
+      "forbid": {
+        "base carriers hold a cut certificate or roster only as the opaque PlacedEvidence (seam revision R)": "certificate::(?:Certificate|AckRoster)\\b"
+      }
+    }
+  ]
+}

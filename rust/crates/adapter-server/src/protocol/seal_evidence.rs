@@ -169,8 +169,8 @@ pub fn fork_birth(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb_value::er
     Ok(proto::ForkBirthEvidence {
         sealed: Some(seal_evidence(&birth.witness.genesis, birth.witness.seal.as_ref(), proto::SealKind::Exact)),
         frame: Some(frame_evidence(&birth.frame)?),
-        parent_certificate: birth.parent_certificate.as_deref()
-            .map(rtdb_adapter_api::evidence::certificate::encode).transpose()?,
+        parent_certificate: birth.parent_certificate.as_ref()
+            .map(rtdb_adapter_api::evidence::certificate::encode_evidence).transpose()?,
     })
 }
 

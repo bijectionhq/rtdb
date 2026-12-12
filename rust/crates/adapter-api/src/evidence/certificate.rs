@@ -21,6 +21,7 @@ use rtdb_value::{cell::CellRange, coord::{Lsn, Version}, error::{Anomaly, Code, 
 use crate::data::v1::{self as proto, cut_certificate::Opening};
 
 pub use rtdb_history::errors::CERTIFICATE_INVALID;
+use rtdb_history::evidence::PlacedEvidence;
 pub use rtdb_history::certificate::{AckVerdict, OwnerIdentity, VerifiedAckRoster, VerifiedBoundary};
 
 pub const UNSUPPORTED_CUT_EXTENSION: Code =
@@ -166,6 +167,11 @@ pub fn verify_ack_refresh(
         historical: wire.historical.iter().map(|step| leaves(&step.rows)).collect::<Result<_>>()?,
     };
     roster.verify(&certificate, database, cut.position, &mut state.history).map_err(Invalid::anomaly)
+}
+
+/// Encodes a carried roster for the wire, opening it at this transport edge.
+pub fn encode_roster_evidence(roster: &PlacedEvidence) -> Result<proto::AckRoster> {
+    Ok(encode_ack_roster(&core::AckRoster::open(roster).map_err(Invalid::anomaly)?))
 }
 
 pub fn encode_ack_roster(roster: &core::AckRoster) -> proto::AckRoster {
@@ -960,9 +966,18 @@ pub fn encode_single_log(version: u64, frame: &SealedFrame, tenancy: Option<&Ten
 pub fn encode_opening(version: u64, opening: &core::CutOpening) -> Result<proto::CutCertificate> {
     match opening {
         core::CutOpening::SingleLog(frame) => encode_single_log(version, frame, None),
-        core::CutOpening::CriticalPlaced(certificate) if certificate.version == version => encode(certificate),
-        core::CutOpening::CriticalPlaced(_) => Err(Invalid::Malformed.anomaly()),
+        core::CutOpening::CriticalPlaced(evidence) => {
+            let certificate = Certificate::open(evidence).map_err(Invalid::anomaly)?;
+            if certificate.version != version { return Err(Invalid::Malformed.anomaly()); }
+            encode(&certificate)
+        }
     }
+}
+
+/// Encodes a carried certificate for the wire, opening it at this transport edge (the one place a base carrier's certificate
+/// is read back; a malformed one is refused typed).
+pub fn encode_evidence(evidence: &PlacedEvidence) -> Result<proto::CutCertificate> {
+    encode(&Certificate::open(evidence).map_err(Invalid::anomaly)?)
 }
 
 /// Projects a writer's certificate to the authenticated wire fields.

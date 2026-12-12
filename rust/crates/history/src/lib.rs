@@ -6,6 +6,7 @@ pub mod edep;
 mod entry;
 pub mod erasure_time;
 pub mod errors;
+pub mod evidence;
 pub mod fence_evidence;
 pub mod fork_filter;
 mod frame_extension;

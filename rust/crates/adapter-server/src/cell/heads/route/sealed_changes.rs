@@ -165,7 +165,7 @@ impl BoundHeads {
                         ReadKind::Feed { after: request.after }
                     };
                     let certificate = archive.certify_feed(Version(cut.position), &selection, &kind).await.map_err(archive_refusal)?;
-                    page.certificate = Some(rtdb_adapter_api::evidence::certificate::encode(&certificate).map_err(archive_refusal)?);
+                    page.certificate = Some(rtdb_adapter_api::evidence::certificate::encode_evidence(&certificate).map_err(archive_refusal)?);
                 } else if placed_from != 0 && cut.position > 0 {
                     let exact = sealed.exact_cut_frame(cut.position).await.map_err(archive_refusal)?;
                     let (seal, frame) = frame_sealed_exactly(exact, &cut)?;
@@ -263,7 +263,10 @@ pub(super) async fn render_owner_page<A: Sync>(
     owner: &crate::data::decode::DecodedOwnerScope, read: TypedChangesRead<'_, A>,
     live: Option<(&rtdb_cell::head_access::LiveOwner, &CapturedHead)>,
 ) -> Reply<RowChangeResponse> {
-    let boundary_page = |certificate: rtdb_history::certificate::Certificate, tenancy_boundary: bool| -> Reply<RowChangeResponse> {
+    let boundary_page = |evidence: rtdb_history::evidence::PlacedEvidence, tenancy_boundary: bool| -> Reply<RowChangeResponse> {
+        // The boundary's cut is rendered from the certificate's own version, opened here at the transport edge.
+        let certificate = rtdb_history::certificate::Certificate::open(&evidence)
+            .map_err(|invalid| archive_refusal(invalid.anomaly()))?;
         Ok(RowChangeResponse::Page(proto::RowChangePage {
             after: read.after,
             through: Some(proto::Cut { database_id: Bytes::copy_from_slice(&database.0), position: certificate.version, time_micros: None }),
@@ -291,7 +294,7 @@ pub(super) async fn render_owner_page<A: Sync>(
             let edep_cover = head.owner_read_evidence().edep_at(Version(version))
                 .map_err(archive_refusal)?.as_ref().map(rtdb_adapter_api::evidence::edep::encode);
             let catalog = if live.is_some() { &head } else { archive.home() };
-            let cells = match certificate.proof() {
+            let cells = match certificate.proof().map_err(archive_refusal)? {
                 ArchiveOwnerProof::SingleLog { .. } => (owner.cells != CellRange::ALL).then_some(owner.cells),
                 ArchiveOwnerProof::Placed { .. } => Some(owner.cells),
             };
@@ -307,13 +310,13 @@ pub(super) async fn render_owner_page<A: Sync>(
                     // Cell completeness is carried by the owner proof, not by an interest's lexical row ranges.
                     page.range_completeness.clear();
                     use rtdb_adapter_api::evidence::certificate as wire;
-                    let (proof, time_witness) = match certificate.proof() {
+                    let (proof, time_witness) = match certificate.proof().map_err(archive_refusal)? {
                         ArchiveOwnerProof::SingleLog { frame, witness } => (
                             wire::encode_single_log(version, frame, None),
                             witness.map(wire::encode_single_log_time_witness).transpose(),
                         ),
                         ArchiveOwnerProof::Placed { certificate, witness } => (
-                            wire::encode(certificate),
+                            wire::encode_evidence(&certificate),
                             witness.map(wire::encode_time_witness).transpose(),
                         ),
                     };

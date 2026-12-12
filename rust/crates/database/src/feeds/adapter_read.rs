@@ -64,14 +64,16 @@ pub struct AdapterRows {
     pub fuse_records: BTreeMap<usize, Vec<Option<RecordedAnswer>>>,
     pub frame_digest: Option<[u8; 32]>,
     pub exact_seal: Option<rtdb_log::writer_seal::WriterSeal>,
-    pub certificate: Option<rtdb_history::certificate::Certificate>,
+    /// The placed cut's certificate, carried opaque to the transport edge.
+    pub certificate: Option<rtdb_history::evidence::PlacedEvidence>,
     pub read_bindings: Vec<rtdb_typed::read::ReadBinding>,
     pub scan: Option<ScanPage>,
     /// Catalog publications captured for Describe, including all held placed owners.
     pub coverage_publications: Vec<(ShardId, rtdb_value::coord::Version)>,
     pub frame: Option<rtdb_log::sealed_frame::FrameProof>,
     pub placed_from: Option<u64>,
-    pub ack_roster: Option<rtdb_history::certificate::AckRoster>,
+    /// The evidenced head refresh's roster, carried opaque to the transport edge.
+    pub ack_roster: Option<rtdb_history::evidence::PlacedEvidence>,
     pub work: Vec<QueryWork>,
     pub global_generations: Option<rtdb_typed::submit::GlobalGenerationsAt>,
     /// Holds the read's memory admission through response projection.

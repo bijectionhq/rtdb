@@ -37,14 +37,23 @@ fn evidence_mismatch() -> Anomaly {
     Anomaly::from_code(crate::errors::FORK_EVIDENCE, "The evidence does not anchor the parent's exact cut")
 }
 
+/// Admits the carried parent certificate (SHARD decision 1): opens it, refusing malformed content typed, and checks it certifies
+/// the parent's exact cut in the expected incarnation.
 fn require_incarnation(
-    certificate: Option<&rtdb_history::certificate::Certificate>, cut: Version,
+    certificate: Option<&rtdb_history::evidence::PlacedEvidence>, cut: Version,
     incarnation: Option<rtdb_value::coord::Lsn>,
 ) -> Result<()> {
     match (certificate, incarnation) {
         (None, None) => Ok(()),
-        (Some(certificate), Some(expected)) if Version(certificate.version) == cut
-            && certificate.judge.fold.incarnation.marker_position() == expected => Ok(()),
+        (Some(evidence), Some(expected)) => {
+            let certificate = rtdb_history::certificate::Certificate::open(evidence)
+                .map_err(rtdb_history::certificate::Invalid::anomaly)?;
+            if Version(certificate.version) == cut && certificate.judge.fold.incarnation.marker_position() == expected {
+                Ok(())
+            } else {
+                Err(evidence_mismatch())
+            }
+        }
         _ => Err(evidence_mismatch()),
     }
 }
@@ -56,7 +65,7 @@ fn unreadable_stream() -> Anomaly {
 impl Seats {
     pub(super) async fn parent_certificate(
         &self, parent: Db, cut: Version,
-    ) -> Result<Option<Box<rtdb_history::certificate::Certificate>>> {
+    ) -> Result<Option<rtdb_history::evidence::PlacedEvidence>> {
         use rtdb_shard::WriterShards as _;
 
         if let Some(serving) = self.held(parent)
@@ -71,8 +80,9 @@ impl Seats {
             })?;
             let selection = rtdb_history::certificate::Selection { tables: Vec::new(), windows: vec![rtdb_value::cell::CellRange::ALL] };
             let incarnation = reads.placement.mark_fold_state().incarnation().marker_position();
-            return reads.authenticated_cut(parent.0, cut, &selection, &rtdb_history::certificate::ReadKind::Coverage, incarnation)
-                .await.map(Box::new).map(Some);
+            let certificate = reads.authenticated_cut(parent.0, cut, &selection, &rtdb_history::certificate::ReadKind::Coverage, incarnation)
+                .await?;
+            return certificate.evidence().map(Some).map_err(rtdb_history::certificate::Invalid::anomaly);
         }
         let reader = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
         reader.load_newest_root().await?;
@@ -81,7 +91,8 @@ impl Seats {
         let from = placement.mark_fold_state().placed_from();
         if from == 0 || cut.0 < from { return Ok(None); }
         let logs = reader.certificate_logs().await?;
-        rtdb_shard::authenticate_retained_cut(logs.as_ref(), parent.0, placement, cut).await
+        rtdb_shard::authenticate_retained_cut(logs.as_ref(), parent.0, placement, cut).await?
+            .map(|certificate| certificate.evidence().map_err(rtdb_history::certificate::Invalid::anomaly)).transpose()
     }
 
     /// Prepares a two-phase fork (`PrepareFork` / `PrepareFilteredFork`): checks an existing child birth
@@ -259,9 +270,9 @@ impl Seats {
         let folded = self.fold_fork_birth(&registered).await?;
         let roots = self.fork_reaction_roots(&registered, &folded, None).await?;
         let certificate = self.parent_certificate(parent, cut).await?;
-        require_incarnation(certificate.as_deref(), cut, incarnation)?;
+        require_incarnation(certificate.as_ref(), cut, incarnation)?;
         let image = registered.image();
-        match log.adopt_fork_with_evidence(image.root.clone(), image.basis.clone(), roots, certificate.as_deref()).await {
+        match log.adopt_fork_with_evidence(image.root.clone(), image.basis.clone(), roots, certificate.as_ref()).await {
             Ok(_) => Ok(()),
             Err(error @ WriteError::Unknown(_)) => {
                 self.observe(child).await?.ok_or_else(|| write_error(error))?;

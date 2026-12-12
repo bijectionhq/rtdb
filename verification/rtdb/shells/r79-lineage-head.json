@@ -33,13 +33,13 @@
     {
       "paths": ["rust/crates/cell/src/lifecycle/seats/fork.rs"],
       "require": {
-        "a fork adopts the birth root together with its authenticated parent cut (R79 §6)": "let certificate = self\\.parent_certificate\\(parent, cut\\)\\.await\\?;\\s*require_incarnation\\(certificate\\.as_deref\\(\\), cut, incarnation\\)\\?;\\s*let image = registered\\.image\\(\\);\\s*match log\\.adopt_fork_with_evidence\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), roots, certificate\\.as_deref\\(\\)\\)\\.await"
+        "a fork adopts the birth root together with its authenticated parent cut (R79 §6)": "let certificate = self\\.parent_certificate\\(parent, cut\\)\\.await\\?;\\s*require_incarnation\\(certificate\\.as_ref\\(\\), cut, incarnation\\)\\?;\\s*let image = registered\\.image\\(\\);\\s*match log\\.adopt_fork_with_evidence\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), roots, certificate\\.as_ref\\(\\)\\)\\.await"
       }
     },
     {
       "paths": ["rust/crates/shard/src/multi/loss/home_loss/successor.rs"],
       "require": {
-        "home loss certifies the composed cut against the lost home, after survivor replay (R79 \u00a76)": "let after_checkpoint = prefix\\.partition_point\\(\\|\\(at, _\\)\\| \\*at <= Lsn\\(root_at\\.0\\)\\);\\s*let \\(_, judged\\) = crate::HomeResume::of_frames\\(&prefix\\[after_checkpoint\\.\\.\\], home\\.meta\\.as_ref\\(\\)\\.clone\\(\\)\\)\\?;\\s*let evidence = LossCertificateFrames \\{ databases: &databases, home_through \\};\\s*let certificate = crate::authenticate_retained_cut\\(&evidence, lost_database, judged\\.shard_placement\\(\\), cut\\)\\.await\\?;"
+        "home loss certifies the composed cut against the lost home, after survivor replay (R79 \u00a76)": "let after_checkpoint = prefix\\.partition_point\\(\\|\\(at, _\\)\\| \\*at <= Lsn\\(root_at\\.0\\)\\);\\s*let \\(_, judged\\) = crate::HomeResume::of_frames\\(&prefix\\[after_checkpoint\\.\\.\\], home\\.meta\\.as_ref\\(\\)\\.clone\\(\\)\\)\\?;\\s*let evidence = LossCertificateFrames \\{ databases: &databases, home_through \\};\\s*let certificate = crate::authenticate_retained_cut\\(&evidence, lost_database, judged\\.shard_placement\\(\\), cut\\)\\.await\\?"
       }
     },
     {

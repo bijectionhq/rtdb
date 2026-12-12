@@ -169,7 +169,9 @@ where
 pub struct SealedBirth {
     pub witness: WriterSeal,
     pub frame: FrameProof,
-    pub parent_certificate: Option<Box<rtdb_history::certificate::Certificate>>,
+    /// The parent's cut certificate, carried opaque: the log keeps only its length framing (SHARD decision 1), and the
+    /// extension refuses malformed content where it admits the certificate.
+    pub parent_certificate: Option<rtdb_history::evidence::PlacedEvidence>,
 }
 
 impl SealedBirth {
@@ -243,7 +245,8 @@ impl SealedBirth {
         let len = u32::try_from(witness.len()).map_err(|_| malformed())?;
         let mut bytes = Vec::new();
         if let Some(certificate) = &self.parent_certificate {
-            let evidence = serde_json::to_vec(certificate).map_err(|_| malformed())?;
+            if certificate.tag() != rtdb_history::evidence::EvidenceTag::CUT_CERTIFICATE { return Err(malformed()); }
+            let evidence = certificate.bytes();
             let size = u32::try_from(evidence.len()).map_err(|_| malformed())?;
             // A zero witness length was impossible in the earlier encoding.
             bytes.extend(0_u32.to_be_bytes());
@@ -260,7 +263,8 @@ impl SealedBirth {
         let (parent_certificate, bytes) = if let Some(rest) = bytes.strip_prefix(&0_u32.to_be_bytes()) {
             let (length, rest) = rest.split_first_chunk::<4>().ok_or_else(malformed)?;
             let (certificate, bytes) = rest.split_at_checked(u32::from_be_bytes(*length) as usize).ok_or_else(malformed)?;
-            (Some(Box::new(serde_json::from_slice(certificate).map_err(|_| malformed())?)), bytes)
+            let certificate = rtdb_history::evidence::PlacedEvidence::framed(rtdb_history::evidence::EvidenceTag::CUT_CERTIFICATE, certificate);
+            (Some(certificate), bytes)
         } else {
             (None, bytes)
         };

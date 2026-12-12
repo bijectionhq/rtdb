@@ -426,7 +426,7 @@ async fn an_idle_owner_advances_the_archives_witness_at_the_same_version() {
     let selection = Selection { tables: vec![oid], windows: vec![fixture.cells] };
     let before = archive.certify(Version(fixture.after), Version(u64::MAX), &selection, Some(seat.shard), None, false).await.unwrap();
     let ArchiveOwnerCut::Page { certificate, owner } = before else { panic!("the first page carries a timed Mark") };
-    assert!(matches!(certificate.proof(), ArchiveOwnerProof::Placed { witness: Some(TimeWitness::Judge), .. }));
+    assert!(matches!(certificate.proof().unwrap(), ArchiveOwnerProof::Placed { witness: Some(TimeWitness::Judge), .. }));
     let version = certificate.version();
     let old_time = owner.time.unwrap();
     fixture.cell.logs().set_time(4_000);
@@ -1943,6 +1943,7 @@ async fn first_placement_junction_opens_the_live_home_predecessor_and_the_split_
         Version(after), Version(fixture.through), &selection, Some(home.shard), None, false,
     ).await.unwrap() else { panic!("expected the first placement boundary") };
     let mut state = rtdb_host::database_runtime::install().evidence_client();
+    let edge = rtdb_history::certificate::Certificate::open(&edge).unwrap();
     let boundary = certificate::verify(&edge, database, fixture.after, &selection, &ReadKind::FeedBoundary { after }, &mut state.history).unwrap();
     assert!(boundary.boundary.unwrap().first_placement);
 

@@ -89,7 +89,7 @@ pub fn name_gone(state: NameGone) -> Reason {
         }
         NameGone::Rebound(db) => (GoneCause::Rebound, Some(Bytes::copy_from_slice(&db)), None, None),
         NameGone::Lost { predecessor, successor, position, time_micros, certificate } => {
-            let certificate = match certificate.as_deref().map(rtdb_adapter_api::evidence::certificate::encode).transpose() {
+            let certificate = match certificate.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_evidence).transpose() {
                 Ok(certificate) => certificate,
                 Err(error) => return crate::cell::lifecycle::refusal(&error),
             };

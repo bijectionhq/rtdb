@@ -127,7 +127,8 @@ pub struct ComposedSuccessor {
 #[derive(Clone, Debug)]
 pub struct SuccessorSources {
     pub cut: rtdb_value::coord::TimedCut,
-    pub certificate: Option<Box<rtdb_history::certificate::Certificate>>,
+    /// The lost Home's certificate of `C`, carried opaque to the successor's birth.
+    pub certificate: Option<rtdb_history::evidence::PlacedEvidence>,
     pub owners: Vec<SuccessorOwner>,
 }
 

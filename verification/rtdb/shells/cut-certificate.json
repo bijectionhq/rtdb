@@ -21,7 +21,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a requested placed cut is certified and a placed anchor cannot be served as single-log evidence (R79 §3.5, CR5)": "let certified = placed_from > 0 && position >= placed_from\\s*&& \\(strict_scan \\|\\| evidence != AdapterReadEvidence::None\\);[\\s\\S]*?reads.authenticated_cut\\([\\s\\S]*?rows.certificate = Some\\(certificate\\);[\\s\\S]*?if exact.frame.opening.header.placed\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_shard::CERTIFICATE_REQUIRED"
+        "a requested placed cut is certified and a placed anchor cannot be served as single-log evidence (R79 §3.5, CR5)": "let certified = placed_from > 0 && position >= placed_from\\s*&& \\(strict_scan \\|\\| evidence != AdapterReadEvidence::None\\);[\\s\\S]*?reads.authenticated_cut\\([\\s\\S]*?rows.certificate = Some\\(certificate\\.evidence\\(\\)\\.map_err\\(rtdb_history::certificate::Invalid::anomaly\\)\\?\\);[\\s\\S]*?if exact.frame.opening.header.placed\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_shard::CERTIFICATE_REQUIRED"
       }
     },
     {
@@ -38,7 +38,7 @@
       ],
       "require": {
         "a placed feed caps each page before the next trail leaf or serves that leaf on a single-version boundary page (R79 §3.3)": "let cap = boundary\\.into_iter\\(\\)\\.chain\\(proof_boundary\\)\\.min\\(\\)\\s*\\.map\\(\\|at\\| if request.after.checked_add\\(1\\) == Some\\(at\\) \\{ at \\} else \\{ at - 1 \\}\\);[\\s\\S]*?through: cap,[\\s\\S]*?ReadKind::FeedBoundary \\{ after: request.after \\}[\\s\\S]*?page.certificate = Some\\(rtdb_adapter_api::evidence::certificate::encode",
-        "R112 SF1 skips a leaf that misses the very selection certified by the page": "next_feed_boundary\\(state\\.trail\\(\\)\\.values\\(\\), request\\.after, state\\.placed_from\\(\\), selection\\)[\\s\\S]*?adapter_certificate\\(through\\.position, selection, &kind,[\\s\\S]*?\\.find\\(\\|leaf\\| rtdb_history::certificate::affects_selection\\(leaf, &selection\\.windows\\)\\)"
+        "R112 SF1 skips a leaf that misses the very selection certified by the page": "next_feed_boundary\\(state\\.trail\\(\\)\\.values\\(\\), request\\.after, state\\.placed_from\\(\\), selection\\)[\\s\\S]*?adapter_evidence\\(through\\.position, selection, &kind,[\\s\\S]*?\\.find\\(\\|leaf\\| rtdb_history::certificate::affects_selection\\(leaf, &selection\\.windows\\)\\)"
       }
     },
     {

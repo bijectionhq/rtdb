@@ -875,9 +875,9 @@ impl ReadCall {
                 } else {
                     ReadKind::Feed { after: request.after }
                 };
-                let certificate = self.attachment().adapter_certificate(through.position, selection, &kind, self.mark_principal()).await
+                let certificate = self.attachment().adapter_evidence(through.position, selection, &kind, self.mark_principal()).await
                     .map_err(|error| read_cut_refusal(database, Some(through.position), &error))?;
-                page.certificate = Some(rtdb_adapter_api::evidence::certificate::encode(&certificate)
+                page.certificate = Some(rtdb_adapter_api::evidence::certificate::encode_evidence(&certificate)
                     .map_err(|error| read_cut_refusal(database, Some(through.position), &error))?);
             } else if through.position > 0 {
                 let exact = self.attachment().adapter_cut_frame(through.position).await

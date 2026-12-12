@@ -7345,11 +7345,11 @@ class ShellTests(unittest.TestCase):
              "birth.image.root.as_ref() == root && &birth.image.basis == basis",
              "birth.image.root.as_ref() == root"),
             ("normal and retried cell fork adoption use the registered birth image",
-             "log.adopt_fork_with_evidence(image.root.clone(), image.basis.clone(), roots, certificate.as_deref())",
-             "log.adopt_fork_with_evidence(root.clone(), basis.clone(), roots, certificate.as_deref())"),
+             "log.adopt_fork_with_evidence(image.root.clone(), image.basis.clone(), roots, certificate.as_ref())",
+             "log.adopt_fork_with_evidence(root.clone(), basis.clone(), roots, certificate.as_ref())"),
             ("cell lifecycle births and loss successors adopt the registered image",
-             "log.adopt_fork_with_evidence(image.root.clone(), image.basis.clone(), deadlines, certificate.as_deref())",
-             "log.adopt_fork_with_evidence(root, basis, deadlines, certificate.as_deref())"),
+             "log.adopt_fork_with_evidence(image.root.clone(), image.basis.clone(), deadlines, certificate.as_ref())",
+             "log.adopt_fork_with_evidence(root, basis, deadlines, certificate.as_ref())"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -21887,7 +21887,7 @@ class ShellTests(unittest.TestCase):
             ("the child's birth CAS retains the predecessor certificate alongside the original birth (R79 §3.5)",
              "birth.parent_certificate = certificate;", ("birth.parent_certificate = &[];",)),
             ("a fork adopts the birth root together with its authenticated parent cut (R79 §6)",
-             "roots, certificate.as_deref()).await {", ("roots, None).await {",)),
+             "roots, certificate.as_ref()).await {", ("roots, None).await {",)),
             ("home loss certifies the composed cut against the lost home, after survivor replay (R79 §6)",
              "authenticate_retained_cut(&evidence, lost_database, judged.shard_placement(), cut).await?",
              ("authenticate_retained_cut(&evidence, lost_database, judged.shard_placement(), lost.frontier).await?",)),
@@ -21914,7 +21914,7 @@ class ShellTests(unittest.TestCase):
             ("the placed fork shares the writer's staging path and composes at the certified cut",
              "composed.cut.basis != proof.basis()", ("composed.at != proof.basis().position()",)),
             ("the adoption certificate agrees with the request's incarnation and version",
-             "require_incarnation(certificate.as_deref(), cut, incarnation)?;", ("",)),
+             "require_incarnation(certificate.as_ref(), cut, incarnation)?;", ("",)),
             ("the fork reply binds the signed parent version and incarnation",
              "point.cut.basis.version() != Version(cut.position)", ("false",)),
             ("the fork reply binds the signed parent version and incarnation",
@@ -21955,6 +21955,32 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("r79-restore-certificate", law, original, mutants)
 
+    def test_placed_evidence_is_carried_opaque_and_admitted_before_use(self):
+        for law, original, mutants in (
+            ("the carrier's one byte constructor frames the bytes without reading them (seam revision R, SHARD decision 1)",
+             "Self { tag, digest: digest(tag, &bytes), bytes }", ("Self { tag, digest: [0; 32], bytes }",)),
+            ("the carrier's digest binds its tag and its bytes (N1)",
+             ".chain_update(tag.0.to_be_bytes())", ("",)),
+            ("a malformed parent certificate is refused at admission (SHARD decision 1)",
+             "if evidence.tag() != EvidenceTag::CUT_CERTIFICATE { return Err(Invalid::Malformed); }", ("",)),
+            ("the sealed birth keeps only the length framing of the parent certificate (SHARD decision 1)",
+             "let (certificate, bytes) = rest.split_at_checked(u32::from_be_bytes(*length) as usize).ok_or_else(malformed)?;",
+             ("let (certificate, bytes) = rest.split_at(u32::from_be_bytes(*length) as usize);",)),
+            ("fork admission opens the carried parent certificate before any decision on it (SHARD decision 1)",
+             "(None, None) => Ok(()),\n        (Some(evidence), Some(expected)) => {",
+             ("(None, None) | (Some(_), Some(_)) => Ok(()),\n        (Some(evidence), Some(expected)) => {",)),
+            ("a loss successor's surviving version is read where its parent certificate is admitted (SHARD decision 1)",
+             ".map_err(rtdb_history::certificate::Invalid::anomaly)?.version;",
+             (".map_or(0, |certificate| certificate.version);",)),
+        ):
+            self.check_rejected_replacements("placed-evidence-carrier", law, original, mutants)
+        self.check_forbidden_replacements(
+            "placed-evidence-carrier",
+            "base carriers hold a cut certificate or roster only as the opaque PlacedEvidence (seam revision R)",
+            "carried opaque to the successor's birth.\n    pub certificate: Option<rtdb_history::evidence::PlacedEvidence>,",
+            ("carried opaque to the successor's birth.\n    pub certificate: Option<Box<rtdb_history::certificate::Certificate>>,",),
+        )
+
     def test_r79_exact_applied_judges_the_original_commit_before_raising_the_watermark(self):
         for law, original, mutants in (
             ("the placed coordinator records its ordered participants in each retained copy (R79 §3.5)",
@@ -21971,7 +21997,7 @@ class ShellTests(unittest.TestCase):
             ("the placed watermark rises only after the actual acknowledgement frame verifies (R79 §3.5)",
              "entry.segment != frame.segment || entry.genesis_digest != frame.genesis_digest", ("false",)),
             ("the evidenced zero-query head opens the same Mark's roster (R79 §3.5)",
-             "rows.ack_roster = Some(reads.ack_roster(&certificate.judge.fold)?);", ("rows.ack_roster = None;",)),
+             "rows.ack_roster = Some(reads.ack_roster(&certificate.judge.fold)?.evidence()", ("rows.ack_roster = Some(reads.ack_roster(&rtdb_history::mark_fold::MarkFold::default())?.evidence()",)),
         ):
             self.check_rejected_replacements("r79-applied", law, original, mutants)
 

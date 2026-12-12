@@ -894,7 +894,8 @@ impl HostedDatabase {
                             required()
                         })?;
                         if queries.is_empty() && kind == rtdb_history::certificate::ReadKind::Head {
-                            rows.ack_roster = Some(reads.ack_roster(&certificate.judge.fold)?);
+                            rows.ack_roster = Some(reads.ack_roster(&certificate.judge.fold)?.evidence()
+                                .map_err(rtdb_history::certificate::Invalid::anomaly)?);
                         }
                         if !globals.is_empty() {
                             let home = reads.pin_cut(&BTreeSet::from([ShardId::HOME]), version).await?;
@@ -902,7 +903,7 @@ impl HostedDatabase {
                             let held = home.part(ShardId::HOME).ok_or_else(required)?;
                             rows.global_generations = Some(global_generations_at(&held.head().meta, rows.cut, globals));
                         }
-                        rows.certificate = Some(certificate);
+                        rows.certificate = Some(certificate.evidence().map_err(rtdb_history::certificate::Invalid::anomaly)?);
                     } else if position != 0 && (strict_scan || evidence != AdapterReadEvidence::None) {
                         let exact = self.handle.adapter_cut_evidence(position).await?
                             .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::CUT_UNSEALABLE, "The cut's Exact frame is unavailable")
@@ -947,8 +948,16 @@ impl HostedDatabase {
         }).await
     }
 
+    /// Authenticates an admitted adapter cut under home's durable Mark, carried opaque to the transport edge.
+    pub async fn adapter_evidence(
+        &self, position: u64, selection: &rtdb_history::certificate::Selection, kind: &rtdb_history::certificate::ReadKind,
+        principal: Option<[u8; 32]>,
+    ) -> Result<rtdb_history::evidence::PlacedEvidence> {
+        self.adapter_certificate(position, selection, kind, principal).await?.evidence().map_err(rtdb_history::certificate::Invalid::anomaly)
+    }
+
     /// Authenticates an admitted adapter cut under home's durable Mark.
-    pub async fn adapter_certificate(
+    pub(crate) async fn adapter_certificate(
         &self, position: u64, selection: &rtdb_history::certificate::Selection, kind: &rtdb_history::certificate::ReadKind,
         principal: Option<[u8; 32]>,
     ) -> Result<rtdb_history::certificate::Certificate> {

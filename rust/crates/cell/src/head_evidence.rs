@@ -203,8 +203,8 @@ pub enum NameGone {
     Moved { pool: rtdb_store::register::Pool, route_generation: crate::records::RouteGeneration },
     Lost {
         predecessor: [u8; 16], successor: [u8; 16], position: u64, time_micros: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        certificate: Option<Box<rtdb_history::certificate::Certificate>>,
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "rtdb_history::evidence::cut_certificate::optional")]
+        certificate: Option<rtdb_history::evidence::PlacedEvidence>,
     },
 }
 

@@ -456,7 +456,8 @@ pub async fn typed_read_page(
         definitions,
         speculative: None,
         placed_from: read.placed_from,
-        ack_roster: read.ack_roster.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_ack_roster),
+        ack_roster: read.ack_roster.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_roster_evidence).transpose()
+            .map_err(|error| crate::cell::lifecycle::refusal(&error))?,
         edep_cover: read.edep_cover.as_ref().map(rtdb_adapter_api::evidence::edep::encode),
     })
 }
@@ -534,7 +535,7 @@ pub(crate) fn strict_scan_evidence(
     use rtdb_history::certificate::{Invalid, SealedFrame};
     let position = read.cut.basis.position();
     let mut certificate = match &read.certificate {
-        Some(placed) => certificate::encode(placed)?,
+        Some(placed) => certificate::encode_evidence(placed)?,
         None => {
             let frame = read.frame.as_ref().ok_or_else(|| Invalid::SingleLog.anomaly())?;
             let witness = read.exact_seal.as_ref().ok_or_else(|| Invalid::SingleLog.anomaly())?;
@@ -548,11 +549,13 @@ pub(crate) fn strict_scan_evidence(
     Ok((proto::ReadCutEvidence { certificate: Some(certificate), ..Default::default() }, opening))
 }
 
-/// Encodes the authenticated certificate and, for an Exact named cut, its owner frame when supplied.
+/// Encodes the authenticated certificate and, for an Exact named cut, its owner frame when supplied. The carried certificate
+/// is opened here, where the Exact owner is chosen from its fields.
 pub fn certified_cut_evidence(
-    certificate: &rtdb_history::certificate::Certificate, exact: bool,
+    evidence: &rtdb_history::evidence::PlacedEvidence, exact: bool,
 ) -> rtdb_value::error::Result<proto::ReadCutEvidence> {
-    use rtdb_history::certificate::OwnerEvidence;
+    use rtdb_history::certificate::{Certificate, Invalid, OwnerEvidence};
+    let certificate = &Certificate::open(evidence).map_err(Invalid::anomaly)?;
     let message = rtdb_adapter_api::evidence::certificate::encode(certificate)?;
     let owner = exact.then(|| certificate.owners.iter().find_map(|owner| match &owner.evidence {
         OwnerEvidence::Sealed(opened) if opened.frame.open().is_ok_and(|frame| frame.version == certificate.version) =>

@@ -207,10 +207,11 @@ impl HeadObservation {
         Ok(Some(proof))
     }
 
-    pub fn parent_certificate(&self) -> ReadResult<Option<rtdb_history::certificate::Certificate>> {
-        let Some(evidence) = self.register.as_ref().filter(|register| !register.parent_certificate.is_empty())
-            .map(|register| register.parent_certificate.as_ref()) else { return Ok(None) };
-        serde_json::from_slice(evidence).map(Some).map_err(|_| Refusal::Corrupted)
+    /// The parent's cut certificate retained beside a fork birth, carried opaque (SHARD decision 1): the extension refuses
+    /// malformed content where it admits the certificate.
+    pub fn parent_certificate(&self) -> ReadResult<Option<rtdb_history::evidence::PlacedEvidence>> {
+        Ok(self.register.as_ref().filter(|register| !register.parent_certificate.is_empty())
+            .map(|register| parent_certificate(&register.parent_certificate)))
     }
 
     pub fn from_parts(head: Versioned<Head>, writer_epoch: u64, last_seal: HeadVersion, cut: RecordedCut) -> Self {
@@ -226,7 +227,7 @@ impl HeadObservation {
     pub fn birth(&self, db: &DbRef) -> ReadResult<Option<SealedBirth>> {
         let mut birth = decode_birth(db, self.register.as_ref().map_or(&[], |register| register.birth.as_ref()))?;
         if let Some(birth) = &mut birth {
-            birth.parent_certificate = self.parent_certificate()?.map(Box::new);
+            birth.parent_certificate = self.parent_certificate()?;
         }
         Ok(birth)
     }
@@ -570,7 +571,7 @@ impl ScopedHeadRegisters {
         if let Some(sealed) = &mut sealed
             && !birth.parent_certificate.is_empty()
         {
-            sealed.parent_certificate = Some(serde_json::from_slice(birth.parent_certificate).map_err(|_| Refusal::Corrupted)?);
+            sealed.parent_certificate = Some(parent_certificate(birth.parent_certificate));
         }
         Ok(sealed)
     }
@@ -909,6 +910,11 @@ pub fn decode_head_record(bytes: &[u8]) -> Option<HeadRecord> {
 
 fn put_option(out: &mut Vec<u8>, present: bool) {
     out.push(u8::from(present));
+}
+
+/// The retained parent-certificate slot as the opaque carrier: its bytes are the slot's, unread.
+fn parent_certificate(slot: &[u8]) -> rtdb_history::evidence::PlacedEvidence {
+    rtdb_history::evidence::PlacedEvidence::framed(rtdb_history::evidence::EvidenceTag::CUT_CERTIFICATE, slot)
 }
 
 #[derive(Clone, Copy, Default)]

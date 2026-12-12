@@ -10,7 +10,9 @@ use crate::records::{NameRecord, suspension::{Resume, Suspension}};
 use crate::registers::Registers;
 use rtdb_log::terminal_register::TerminalEvidence;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
-use rtdb_history::{certificate::{Certificate, SealedFrame, SingleLogTimeWitness, TimeWitness, VerifiedOwnerPage}, lineage::ForkFilterOpening};
+use rtdb_history::{
+    certificate::{Invalid, SealedFrame, SingleLogTimeWitness, TimeWitness, VerifiedOwnerPage}, evidence::PlacedEvidence, lineage::ForkFilterOpening,
+};
 use rtdb_writer::DatabaseOpener;
 use uuid::Uuid;
 
@@ -164,8 +166,8 @@ impl SealedDatabase {
 /// A certified archive page, or the boundary that must be delivered on its own.
 pub enum ArchiveOwnerCut {
     Page { certificate: ArchiveOwnerCertificate, owner: VerifiedOwnerPage },
-    Boundary(Certificate),
-    TenancyBoundary(Certificate),
+    Boundary(PlacedEvidence),
+    TenancyBoundary(PlacedEvidence),
 }
 
 /// The retained cut used to open an owner head and resolve its cursor time.
@@ -173,7 +175,7 @@ pub struct ArchiveOwnerCertificate(rtdb_shard::ArchiveOwnerCertificate);
 
 pub enum ArchiveOwnerProof<'a> {
     SingleLog { frame: &'a SealedFrame, witness: Option<&'a SingleLogTimeWitness> },
-    Placed { certificate: &'a Certificate, witness: Option<&'a TimeWitness> },
+    Placed { certificate: PlacedEvidence, witness: Option<&'a TimeWitness> },
 }
 
 impl ArchiveOwnerCertificate {
@@ -183,13 +185,14 @@ impl ArchiveOwnerCertificate {
         self.0.owner_database(owner)
     }
 
-    pub fn proof(&self) -> ArchiveOwnerProof<'_> {
-        match &self.0 {
+    /// The page's proof, its placed certificate carried opaque to the transport edge.
+    pub fn proof(&self) -> Result<ArchiveOwnerProof<'_>> {
+        Ok(match &self.0 {
             rtdb_shard::ArchiveOwnerCertificate::SingleLog { frame, witness, .. } =>
                 ArchiveOwnerProof::SingleLog { frame, witness: witness.as_ref() },
             rtdb_shard::ArchiveOwnerCertificate::Placed { certificate, witness } =>
-                ArchiveOwnerProof::Placed { certificate, witness: witness.as_ref() },
-        }
+                ArchiveOwnerProof::Placed { certificate: certificate.evidence().map_err(Invalid::anomaly)?, witness: witness.as_ref() },
+        })
     }
 }
 
@@ -244,16 +247,18 @@ impl OwnerArchive {
             rtdb_shard::ArchiveOwnerCut::Page { certificate, owner } => {
                 ArchiveOwnerCut::Page { certificate: ArchiveOwnerCertificate(certificate), owner }
             }
-            rtdb_shard::ArchiveOwnerCut::Boundary(certificate) => ArchiveOwnerCut::Boundary(certificate),
-            rtdb_shard::ArchiveOwnerCut::TenancyBoundary(certificate) => ArchiveOwnerCut::TenancyBoundary(certificate),
+            rtdb_shard::ArchiveOwnerCut::Boundary(certificate) =>
+                ArchiveOwnerCut::Boundary(certificate.evidence().map_err(Invalid::anomaly)?),
+            rtdb_shard::ArchiveOwnerCut::TenancyBoundary(certificate) =>
+                ArchiveOwnerCut::TenancyBoundary(certificate.evidence().map_err(Invalid::anomaly)?),
         })
     }
 
     pub async fn certify_feed(
         &self, version: rtdb_value::coord::Version, selection: &rtdb_history::certificate::Selection,
         kind: &rtdb_history::certificate::ReadKind,
-    ) -> Result<rtdb_history::certificate::Certificate> {
-        self.databases.certify_archive_feed(self.home.state(), version, selection, kind).await
+    ) -> Result<PlacedEvidence> {
+        self.databases.certify_archive_feed(self.home.state(), version, selection, kind).await?.evidence().map_err(Invalid::anomaly)
     }
 
     pub async fn owner_head(
