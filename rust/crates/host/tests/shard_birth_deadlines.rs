@@ -316,10 +316,12 @@ async fn d_prime_reads_an_unadopted_cells_deadline_from_the_givers_listing() {
     assert!(!placement.adopted(ShardId(1), at.0));
 
     let mut listed = home.catalog().shard_roots().iter().find(|root| root.shard == ShardId(1)).unwrap().clone();
+    let receiver_head = home.shard_root_head(&listed).await.unwrap();
     listed.frontier = Version(at.0 + 1);
+    let owner = rtdb_writer::plane::SuccessorOwner { database: receiver, root: listed, head: receiver_head };
     let meta = std::sync::Arc::new(home.meta.with_shard_placement(placement));
     let home = home.with_meta(meta);
-    let sources = rtdb_shard::BirthDeadlineSources::of_successor(home, db.0, cut, &[(receiver, listed)]).await.unwrap().unwrap();
+    let sources = rtdb_shard::BirthDeadlineSources::of_successor(home, db.0, cut, &[owner]).await.unwrap().unwrap();
     let holder = sources.deadlines.listings.iter().find(|listing| listing.share.holds(cell_of)).unwrap();
     assert_eq!(holder.database, db.0);
     let (giver, _, is_home) = sources.folds().into_iter().find(|(_, cells, _)| cells.holds(cell_of)).unwrap();

@@ -460,7 +460,7 @@ async fn placed_delete_before_image(receiver: ShardId) {
         assert_eq!((delete.at, delete.event_key, &delete.key), (at.0, expected_receipt, &key));
         assert_eq!(delete.change, AdapterChange::Delete);
         assert_eq!(delete.before.len(), 1);
-        assert_eq!(delete.before[0].1.get("text"), Some(&Value::Utf8("on former owner".into())));
+        assert_eq!(delete.before[0].1.get("text"), Some(&rtdb_value::value::Value::Utf8("on former owner".into())));
     }
 }
 

@@ -155,7 +155,7 @@ async fn sealed_read(
     request: proto::SealedReadRequest,
 ) -> std::result::Result<proto::ReadPage, Reason> {
     use proto::sealed_read_reply::Outcome;
-    match verbs::sealed_read(heads, request).await.unwrap().outcome.unwrap() {
+    match verbs::sealed_read(heads, request, &rtdb_typed::read::ReadReport::default()).await.unwrap().outcome.unwrap() {
         Outcome::Page(page) => Ok(page),
         Outcome::Refusal(refusal) => Err(refusal.reason.unwrap()),
     }

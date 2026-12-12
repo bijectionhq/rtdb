@@ -294,7 +294,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms());
     let cell = CellId::new("cell").unwrap();
     let port: Arc<dyn KeeperPort> = keepers.port([7; 32], LogNode(identity.node().as_uuid().as_u128()), cell, PoolId::new("pool").unwrap());
-    let directory = directory_over(Arc::new(logkeeper::MemoryRegisters::new()));
+    let directory = directory_over(Arc::new(logkeeper::MemoryRegisters::new()), &["z0", "z1", "z2"]);
     let boundary = rtdb_log::keeper::KeeperBoundary::new(port, rtdb_log::keeper::Placement::Hints(directory));
     let refused = super::LogkeeperLogs::over(&identity, &rtdb_keys::StorageDomain::new(logkeeper_testkit::TEST_DOMAIN).unwrap(), boundary, RegisterStore::in_memory().space().clone(), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), &rtdb_effects::system::effects()).err().unwrap();

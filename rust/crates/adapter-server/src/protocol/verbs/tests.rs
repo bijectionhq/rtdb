@@ -3555,7 +3555,7 @@ fn owner_archive_tenancy_requires_the_echo_and_proof_and_uses_its_own_boundary()
         }),
         ..Default::default()
     };
-    let check = |page| directory::sealed_change_page(page, decoded.range, &interests);
+    let check = |page: &proto::RowChangePage| directory::sealed_change_page(page, decoded.range, &interests);
     assert!(check(&page).is_err());
     let progress = page.owner_complete_through.as_mut().unwrap();
     progress.certificate.as_mut().unwrap().tenancy = Some(proto::RangeProof::default());
