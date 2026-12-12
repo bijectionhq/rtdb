@@ -25,7 +25,7 @@
         "rust/crates/cell/src/due_runner.rs"
       ],
       "require": {
-        "D4 the runner purges old keys before reviewing queue shards": "result\\ =\\ self\\.registers\\.timers\\(\\)\\.purge_retired_scope_jobs\\(\\&self\\.pool\\)\\ =>\\ match\\ result\\ \\{"
+        "D4 the runner purges old keys before reviewing queue shards": "pub async fn run\\(self: Arc<Self>, cancellation: CancellationToken\\) \\{\\s*let timers = self\\.registers\\.timers\\(\\);\\s*loop \\{\\s*tokio::select! \\{\\s*\\(\\) = cancellation\\.cancelled\\(\\) => return,\\s*result = timers\\.purge_retired_scope_jobs\\(&self\\.pool\\) => match result \\{\\s*Ok\\(\\(\\)\\) => break,"
       }
     },
     {

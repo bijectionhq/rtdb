@@ -5,7 +5,7 @@
         "rust/crates/cell/src/owner_pools.rs"
       ],
       "require": {
-        "an owner retains its first physical pool across moves": "for owner in ended_owners \\{\\s*let key = self\\.key\\(db, owner\\)\\?;\\s*let location = match self\\.locations\\.read\\(&key\\)\\.await\\? \\{\\s*existing @ Some\\(_\\) => existing,\\s*None if self\\.disposal_settled\\(owner\\)\\.await\\? => None,\\s*None => match self\\.locations\\.create\\(&key, source\\)\\.await\\?",
+        "an owner retains its first physical pool across moves": "for owner in owners \\{\\s*let key = self\\.key\\(db, owner\\)\\?;\\s*let location = match self\\.locations\\.read\\(&key\\)\\.await\\? \\{\\s*existing @ Some\\(_\\) => existing,\\s*None if self\\.disposal_settled\\(owner\\)\\.await\\? => None,\\s*None => match self\\.locations\\.create\\(&key, source\\)\\.await\\?",
         "owner pools retire only after the permanent disposal receipt and elapsed key leases": "if self\\.disposal_settled\\(owner\\)\\.await\\? \\{\\s*self\\.locations\\.delete_tagged\\(key, &location\\.tag\\)\\.await\\?;\\s*return Ok\\(None\\);\\s*\\}[\\s\\S]*?let Some\\(receipt\\) = records\\.disposal_settled\\(owner\\)\\.await\\? else \\{ return Ok\\(false\\) \\};\\s*let now = KeeperTime::new\\(&self\\.home\\.database\\(owner\\)\\)\\.bounded\\(\\)\\.await\\?;\\s*Ok\\(receipt\\.lease_deadline\\.judge\\(now\\) == Verdict::Past\\)"
       }
     },
@@ -64,7 +64,7 @@
         "rust/crates/writer/src/multi/park.rs"
       ],
       "require": {
-        "a Cold park merges and certifies home history before cutting or fencing": "pub async fn park_cold\\(&mut self\\) -> Result<ColdParked> \\{\\s*let writer_epoch = match self\\.database\\.prepare_park\\(\\)\\.await \\{\\s*Ok\\(writer_epoch\\) => writer_epoch,\\s*Err\\(error\\) => return Err\\(self\\.tail_moving_or\\(error\\)\\.await\\),\\s*\\};\\s*let seat =",
+        "a Cold park merges and certifies home history before cutting or fencing": "pub async fn park_cold\\(&mut self\\) -> Result<ColdParked> \\{\\s*let merged_owners = self\\.database\\.is_sharded\\(\\);\\s*let writer_epoch = match self\\.database\\.prepare_park\\(\\)\\.await \\{\\s*Ok\\(writer_epoch\\) => writer_epoch,\\s*Err\\(error\\) => return Err\\(self\\.tail_moving_or\\(error\\)\\.await\\),\\s*\\};\\s*let seat =",
         "park preparation merges a running plane and refuses a head home does not hold": "pub\\(super\\) async fn prepare_park\\(&mut self\\) -> Result<AppendAuthority> \\{\\s*if self\\.is_sharded\\(\\) \\{\\s*self\\.plane\\(\\)\\.merge_for_park\\(self\\)\\.await\\?;\\s*\\} else \\{\\s*self\\.refresh\\(\\)\\.await\\?;\\s*\\}\\s*let writer_epoch = self\\.authority\\(\\)\\?;\\s*let head = self\\.state\\(\\)\\.transactions\\.head\\(\\);\\s*if !head\\.meta\\.shard_placement\\(\\)\\.held_by_home\\(\\) \\|\\| !head\\.catalog\\(\\)\\.shard_roots\\(\\)\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::PARK_UNSETTLED,"
       }
     },
@@ -99,7 +99,7 @@
       "require": {
         "stage keeps exact database and row subjects": "let subject = db\\.to_string\\(\\);\\s*self\\.move_subject\\(from, db, &subject, &operation\\)\\.await\\?;\\s*let root = [^\\n]*;\\s*let prefix = format!\\(\\\"\\{root\\}\\{subject\\}-\\\"\\);[\\s\\S]*?self\\.move_subject\\(from, db, subject, &operation\\)\\.await\\?;",
         "stage waits for source claims and arms the same obligation before retirement": "if entry\\.body\\.claim\\.is_some\\(\\) \\{\\s*return Err\\(rtdb_log::log_error\\(logkeeper_contract::Refusal::Busy\\)\\);\\s*\\}\\s*let destination = marker\\.moved_to\\(to, entry\\.body\\.deadline\\);\\s*self\\.arm_indexed\\(&destination, entry\\.body, ArmSchedule::Keep\\)\\.await\\?;\\s*\\}\\s*MoveInvitations::RetireFromSource => self\\.clear_disposed\\(&marker\\)\\.await\\?,",
-        "database obligations move and pool admission and cleanup invitations stay": "fn follows_database\\(self\\) -> bool \\{\\s*match self \\{\\s*Self::Erasure \\| Self::Collect \\| Self::Sweep \\| Self::PinExpiry\\s*\\| Self::RowDeadline \\| Self::RowExpiry \\| Self::AfterErase \\| Self::ScopeJob => true,\\s*Self::Orphan \\| Self::Fence \\| Self::Awake \\| Self::Unbound \\| Self::Fork \\| Self::ForkStaging\\s*\\| Self::ForkEdge \\| Self::Dispose \\| Self::RegisterDisposal => false,"
+        "database obligations move and pool admission and cleanup invitations stay": "fn follows_database\\(self\\) -> bool \\{\\s*match self \\{\\s*Self::Erasure \\| Self::Collect \\| Self::Maintenance \\| Self::Sweep \\| Self::PinExpiry\\s*\\| Self::RowDeadline \\| Self::RowExpiry \\| Self::AfterErase \\| Self::ScopeJob \\| Self::IndexExpiry => true,\\s*Self::Orphan \\| Self::Fence \\| Self::Awake \\| Self::Unbound \\| Self::Fork \\| Self::ForkStaging\\s*\\| Self::ForkEdge \\| Self::Dispose \\| Self::RegisterDisposal => false,"
       }
     },
     {

@@ -15,7 +15,7 @@
       "require": {
         "advance replaces an unclaimed occurrence only with an earlier one": "if schedule == ArmSchedule::Advance && entry\\.body\\.claim\\.is_none\\(\\) && marker\\.at < armed\\.at \\{[\\s\\S]*?entry\\.body\\.deadline = entry\\.body\\.deadline\\.min\\(marker\\.at\\);\\s*if self\\.replace_occurrence\\(&key, index\\.clone\\(\\), &work, marker\\.at, entry\\.body\\)\\.await\\?\\.is_some\\(\\)",
         "an advance while claimed sets the rearmed bit before the claim can retire": "let rearmed = if let Some\\(claim\\) = entry\\.body\\.claim\\.as_mut\\(\\)\\.filter\\(\\|claim\\| !claim\\.rearmed\\) \\{\\s*claim\\.rearmed = true;[\\s\\S]*?cas_env\\(self\\.store, &key, Some\\(&index\\.tag\\), &value, DUE_FORMAT\\)",
-        "a rearmed scope claim retimes to now": "self\\.retime_occurrence\\(work, at, attempt, \\(work\\.marker\\.kind == DueKind::ScopeJob\\)\\.then_some\\(now\\)\\)\\.await[\\s\\S]*?let at = rearm_at\\.filter\\(\\|_\\| entry\\.body\\.claim\\.as_ref\\(\\)\\.is_some_and\\(\\|claim\\| claim\\.rearmed\\)\\)\\.unwrap_or\\(at\\);",
+        "a rearmed scope claim retimes to now": "let rearm = matches!\\(work\\.marker\\.kind, DueKind::ScopeJob \\| DueKind::Maintenance\\)\\.then_some\\(now\\);\\s*self\\.retime_occurrence\\(work, at, attempt, rearm\\)\\.await[\\s\\S]*?let at = rearm_at\\.filter\\(\\|_\\| entry\\.body\\.claim\\.as_ref\\(\\)\\.is_some_and\\(\\|claim\\| claim\\.rearmed\\)\\)\\.unwrap_or\\(at\\);",
         "waiting does not add a failure": "Self::Claim \\{ \\.\\. \\} \\| Self::Wait \\| Self::Renew => prior,"
       }
     },
