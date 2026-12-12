@@ -4031,3 +4031,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.4-X X.1, X1-S, X.17, X.19, `spec/shard.allium` HolderSlotLayout and `xact-take-layout`. The locked sequencer take and the release boundary still need to bind this layout when activated.
 - mutation-controls: Include the coordinator, reverse holder order, move the decision off v+1, leave a gap before terminals, or omit the terminal overflow check.
 - shell classifications: MOVED — none. LOST — none.
+
+## R87 C.11 D3 scope root settlement (SJ6)
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{writer/scope_jobs.rs,sharded.rs,remote/seated.rs}`, `rust/crates/cell/src/due_runner/node_executor.rs`, `verification/tla/ScopeRootSettlement.tla`.
+- obligation: Settle only from a durable clean head and a clean current root confirmed by the durable Home listing. A reroot caused by this job has an older anchor row of its own erase under that listing, and Home's listing confirms the clean reroot before it answers done.
+- maps-to: R87 C.11 D3 SJ6, C.3 M8 and SJ3, `scope-root-settlement`, `ScopeDueAdvance`, `spec/shard.allium`.
+- mutation-controls: settle on head alone, settle from an unlisted root, or reroot a clean listed catalog.
+- shell classifications: MOVED — `anchor-table-compaction` binds the preserved anchor-table root obligation at the durable Home listing and binds the same pre-answer flush at the reroot branch. LOST — none.

@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/ScopeRootSettlement.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-scope-root-settlement",
+      "config": "verification/tla/ScopeRootSettlement.cfg"
+    },
+    {
+      "name": "tlc-scope-root-settlement-headonly",
+      "config": "verification/tla/ScopeRootSettlementHeadOnly.cfg",
+      "violation": "CleanHeadAndListedRoot"
+    },
+    {
+      "name": "tlc-scope-root-settlement-unlisted",
+      "config": "verification/tla/ScopeRootSettlementUnlisted.cfg",
+      "violation": "CleanHeadAndListedRoot"
+    },
+    {
+      "name": "tlc-scope-root-settlement-cleanreroot",
+      "config": "verification/tla/ScopeRootSettlementCleanReroot.cfg",
+      "violation": "RerootOnlyForListedDebt"
+    }
+  ]
+}

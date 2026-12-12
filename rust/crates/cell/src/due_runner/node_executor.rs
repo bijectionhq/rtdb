@@ -82,6 +82,8 @@ pub trait PoolDueWork: Send + Sync {
     async fn after_erase(&self, issuer: Db, after: &AfterErase) -> Result<()>;
     /// Reads the scoped job's purge premise from the issuer's durable ledger and progress records.
     async fn scope_purge_ready(&self, issuer: Db, due: &ScopeJobDue) -> Result<bool>;
+    /// Reads the current owner's sealed head and its authoritative root from Home's durable listing.
+    async fn scope_compaction_debt(&self, issuer: Db, due: &ScopeJobDue) -> Result<rtdb_shard::CompactionDebt>;
     /// Runs the scoped-erase job `due` on the writer of `issuer` this node holds, at the shard that owes it (SHARD-v2 §5.1 R56):
     /// answers what it left to a later fire ([`ScopeJobLeft`]): nothing, work that comes due at an instant of the keeper-witnessed
     /// clock, or work with no instant of its own. Refused retryably where no writer is held here.
@@ -603,6 +605,10 @@ impl PoolDueWork for NodePoolDueWork {
         rtdb_database::purge_landed(&site, due.erase).await
     }
 
+    async fn scope_compaction_debt(&self, issuer: Db, due: &ScopeJobDue) -> Result<rtdb_shard::CompactionDebt> {
+        rtdb_shard::read_compaction_debt(self.databases.opener(), self.log.database(issuer.0), due).await
+    }
+
     async fn scope_job(&self, issuer: Db, due: &ScopeJobDue) -> Result<ScopeJobLeft> {
         use rtdb_shard::{ScopeJobs, WriterShards as _};
 
@@ -881,6 +887,22 @@ impl NodeDueExecutor {
             HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => return Ok(FireOutcome::Superseded),
             HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended => {}
         }
+        use rtdb_shard::CompactionDebt;
+        let compaction = due.job == OwedScope::Compaction;
+        let already_clean = if compaction {
+            match self.work.scope_compaction_debt(issuer, due).await {
+                Ok(CompactionDebt::Superseded) => return Ok(FireOutcome::Superseded),
+                Ok(CompactionDebt::AwaitingListing) => return Ok(FireOutcome::NotYet),
+                Ok(CompactionDebt::Clean) => true,
+                Ok(CompactionDebt::Owed | CompactionDebt::Reroot) => false,
+                Err(error) => {
+                    tracing::debug!(%issuer, erase = due.erase, code = error.code.name, "Scope job awaits the durable owner head and root");
+                    return Ok(FireOutcome::NotYet);
+                }
+            }
+        } else {
+            false
+        };
         match self.work.scope_purge_ready(issuer, due).await {
             Ok(true) => {}
             Ok(false) => return Ok(FireOutcome::NotYet),
@@ -888,6 +910,9 @@ impl NodeDueExecutor {
                 tracing::debug!(%issuer, erase = due.erase, code = error.code.name, "Scope job awaits readable purge evidence");
                 return Ok(FireOutcome::NotYet);
             }
+        }
+        if already_clean {
+            return Ok(FireOutcome::Done);
         }
         if self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_none() {
             drop(self.acts.wake(issuer, false, SeatKind::Erasure).await?);
@@ -902,6 +927,13 @@ impl NodeDueExecutor {
         } else {
             ran?
         };
+        if compaction && left == ScopeJobLeft::Nothing {
+            return Ok(match self.work.scope_compaction_debt(issuer, due).await? {
+                CompactionDebt::Superseded => FireOutcome::Superseded,
+                CompactionDebt::Clean => FireOutcome::Done,
+                CompactionDebt::Owed | CompactionDebt::Reroot | CompactionDebt::AwaitingListing => FireOutcome::NotYet,
+            });
+        }
         Ok(match left {
             ScopeJobLeft::Nothing => FireOutcome::Done,
             ScopeJobLeft::Until(micros) => FireOutcome::Later { at: crate::due_queue::pacing_millis(micros) },

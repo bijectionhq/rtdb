@@ -359,7 +359,7 @@ pub(crate) async fn deliver_scope(
             writer.run_scope_job(&due, &jobs).await
         }.await;
         let ran = match ran {
-            Ok(report) if due.job == OwedScope::Compaction => rerooted(writer, flushing, report).await,
+            Ok(report) if due.job == OwedScope::Compaction => rerooted(writer, flushing, due.erase, report).await,
             ran => ran,
         };
         match ran {
@@ -411,17 +411,23 @@ async fn flush_seat(writer: &mut ShardWriter, home: &dyn HomeSide, flushing: &Fl
     }
 }
 
-/// `report`, a compaction the seat ran, once the seat's root holds no older anchor row of a purged unit (SHARD-v2 §5.1 §2): the
-/// compacted live rows are folded, so where the root the seat last wrote still holds such a row, the seat writes its root, whose
-/// anchor table holds the tombstone alone. A seat with no flush of its own cannot, and its fire is told work is left.
-pub(crate) async fn rerooted(writer: &mut ShardWriter, flushing: Option<&Flushing>, report: JobsReport) -> Result<JobsReport> {
-    if !writer.root_holds_purged_rows() {
-        return Ok(report);
-    }
-    if let Some(flushing) = flushing {
+/// A seat reroots only when Home's durable listing still holds this erase's older rows.
+async fn rerooted(writer: &mut ShardWriter, flushing: Option<&Flushing>, erase: u64, report: JobsReport) -> Result<JobsReport> {
+    use crate::{CompactionDebt, owner::writer::listed_compaction_debt};
+    let Some(flushing) = flushing else { return Ok(JobsReport { waiting: true, ..report }) };
+    let (home, _) = flushing.trim.view.view().await?;
+    let debt = listed_compaction_debt(&home, writer.head(), writer.shard(), erase).await?;
+    if debt == CompactionDebt::Reroot {
         flushing.publish(writer).await?;
+        let listed = flushing.flush.listed.at(writer.epoch());
+        if listed.is_none() {
+            return Ok(JobsReport { waiting: true, ..report });
+        }
+        let (home, _) = flushing.trim.view.view().await?;
+        let debt = listed_compaction_debt(&home, writer.head(), writer.shard(), erase).await?;
+        return Ok(JobsReport { waiting: report.waiting || debt != CompactionDebt::Clean, ..report });
     }
-    Ok(JobsReport { waiting: report.waiting || writer.root_holds_purged_rows(), ..report })
+    Ok(JobsReport { waiting: report.waiting || debt != CompactionDebt::Clean, ..report })
 }
 
 /// One pass of the seated owner's exact-cosine calibration (SHARD-v2 ix-routers): the shard's own node measures and publishes the

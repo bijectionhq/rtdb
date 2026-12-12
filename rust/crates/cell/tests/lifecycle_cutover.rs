@@ -858,6 +858,7 @@ struct RecordingPoolWork {
     purged: Mutex<BTreeSet<u64>>,
     purge_unreadable: Mutex<bool>,
     scope_left: Mutex<Option<rtdb_cell::due_runner::node_executor::ScopeJobLeft>>,
+    scope_debt: Mutex<std::collections::VecDeque<rtdb_shard::CompactionDebt>>,
     /// Whether staging of the erase's family still holds an erased unit or an unretired payload key (SHARD-v2 R53).
     staging_held: Mutex<bool>,
 }
@@ -916,6 +917,9 @@ impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "The receipt source could not be opened"));
         }
         Ok(due.job != rtdb_cell::due::OwedScope::Compaction || self.purged.lock().contains(&due.erase))
+    }
+    async fn scope_compaction_debt(&self, _issuer: Db, _due: &rtdb_cell::due::ScopeJobDue) -> Result<rtdb_shard::CompactionDebt> {
+        Ok(self.scope_debt.lock().pop_front().unwrap_or(rtdb_shard::CompactionDebt::Owed))
     }
     async fn scope_job(&self, issuer: Db, due: &rtdb_cell::due::ScopeJobDue) -> Result<rtdb_cell::due_runner::node_executor::ScopeJobLeft> {
         self.ops.lock().push(format!("scope_job:{issuer}:{:?}:{}", due.job, due.erase));
@@ -976,9 +980,12 @@ async fn a_scoped_erase_job_fires_at_its_owner_and_a_compaction_waits_for_its_er
     assert!(heads.wakes.lock().is_empty());
     assert!(work.ops.lock().iter().all(|op| !op.starts_with("scope_job:")));
 
+    use rtdb_shard::CompactionDebt;
     work.purged.lock().insert(9);
+    work.scope_debt.lock().extend([CompactionDebt::Owed, CompactionDebt::Reroot, CompactionDebt::Clean]);
+    assert_eq!(runner.fire_purpose(db, &purpose).await.unwrap(), FireOutcome::NotYet);
     assert_eq!(runner.fire_purpose(db, &purpose).await.unwrap(), FireOutcome::Done);
-    assert_eq!(*heads.wakes.lock(), vec![db], "the job's own due wakes its cold owner once its receipt landed");
+    assert_eq!(*heads.wakes.lock(), vec![db]);
     assert_eq!(work.ops.lock().iter().filter(|op| op.starts_with("scope_job:")).count(), 1);
 
     let freeze = ScopeJobDue::freeze_clear(ShardId(2), 3, Uuid::from_u128(717));

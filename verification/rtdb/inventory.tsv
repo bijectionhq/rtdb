@@ -652,6 +652,11 @@ verification/tla/ScopeDueReseat.tla	-	tla	keep	r-w2-replication	R87 owner compac
 verification/tla/ScopeDueReseatAfterServing.cfg	-	tla	keep	r-w2-replication	R87 owner compaction due recovery	design	active
 verification/tla/ScopeDueReseatGiverOnly.cfg	-	tla	keep	r-w2-replication	R87 owner compaction due recovery	design	active
 verification/tla/ScopeDueReseatIgnoreRootDebt.cfg	-	tla	keep	r-w2-replication	R87 owner compaction due recovery	design	active
+verification/tla/ScopeRootSettlement.cfg	-	tla	keep	r-w2-replication	R87 scope root settlement	design	active
+verification/tla/ScopeRootSettlement.tla	-	tla	keep	r-w2-replication	R87 scope root settlement	design	active
+verification/tla/ScopeRootSettlementCleanReroot.cfg	-	tla	keep	r-w2-replication	R87 scope root settlement	design	active
+verification/tla/ScopeRootSettlementHeadOnly.cfg	-	tla	keep	r-w2-replication	R87 scope root settlement	design	active
+verification/tla/ScopeRootSettlementUnlisted.cfg	-	tla	keep	r-w2-replication	R87 scope root settlement	design	active
 verification/tla/ScopeSettlementInput.cfg	-	tla	keep	r-w2-replication	R87 settlement input rearm race	design	active
 verification/tla/ScopeSettlementInput.tla	-	tla	keep	r-w2-replication	R87 settlement input rearm race	design	active
 verification/tla/ScopeSettlementInputBeforeWrite.cfg	-	tla	keep	r-w2-replication	R87 settlement input rearm race	design	active

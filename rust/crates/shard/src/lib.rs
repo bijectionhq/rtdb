@@ -132,7 +132,7 @@ pub use multi::topology::{
 pub use rtdb_writer::due::{DueTarget, OwedScope, ScopeJobDue};
 pub use multi::first_split::{FileScan, FirstSplitFiles, FirstSplitScan, HomeFiles, REGISTRATION_BATCH, STAGED_PAGE};
 pub use owner::writer::{
-    FREEZE_CLEAR_AFTER, JobsReport, PurgeReceipts,
+    CompactionDebt, FREEZE_CLEAR_AFTER, JobsReport, PurgeReceipts, read_compaction_debt,
     SHARD_TAIL_BELOW_HEAD, ScopeDues, ScopeJobs, assemble_unique_claims, cross_shard, row_cell, row_cell_by, ShardRequest, ShardWriter,
     ShardWriterParts,
 };

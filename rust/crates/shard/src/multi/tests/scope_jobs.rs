@@ -19,7 +19,7 @@ use super::{
     placed::{anchored, defined, name_in, put_with, register_units, unit_anchored_at},
     *,
 };
-use crate::{PurgeReceipts, ScopeDues, ScopeJobs};
+use crate::{CompactionDebt, PurgeReceipts, ScopeDues, ScopeJobs, owner::writer::compaction_debt};
 use rtdb_writer::due::{DuePurpose, DueReporter, DueSet, OwedScope, ReportPosition, ScopeJobDue};
 
 /// Folds `change` into `writer`'s own anchor table, as an owner that had folded the records of it holds it.
@@ -32,6 +32,11 @@ fn key(unit: &[u8]) -> UnitAnchorKey { UnitAnchorKey::of(unit).unwrap() }
 
 fn anchor_of(writer: &ShardWriter, unit: &UnitAnchorKey) -> Option<UnitAnchor> {
     writer.head().meta.shard_placement().unit_scopes().anchor(unit).cloned()
+}
+
+fn debt(writer: &ShardWriter, erase: u64) -> CompactionDebt {
+    let head = writer.head();
+    compaction_debt(head, head, head.meta.shard_placement(), writer.shard(), erase)
 }
 
 /// Purge receipts that landed for exactly `landed`.
@@ -49,7 +54,7 @@ impl PurgeReceipts for Purges {
 
 /// `writer` as the flush that writes its root leaves it (SHARD-v2 §5.1 §2): its catalog's image records its head, so the anchor
 /// table the root names holds the head's rows. GUESS: no page is stored; the image holds the rows in memory, as a written root's
-/// does, which is all [`ShardWriter::root_holds_purged_rows`] reads.
+/// does, which supplies the anchor table for a compaction judgement.
 fn rooted(writer: &mut ShardWriter) {
     let catalog = writer.head().catalog().with_head_image(&writer.head().meta).unwrap();
     writer.rebase(writer.head().clone().with_catalog(Arc::new(catalog))).unwrap();
@@ -128,7 +133,7 @@ async fn s2_compaction_leaves_no_place_ids_once_the_purge_receipt_landed() {
         inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at, attempt: AnchorAttempt::Unqualified });
     }
     rooted(&mut home);
-    assert!(!home.root_holds_purged_rows(), "no unit is purged yet");
+    assert_eq!(debt(&home, 9), CompactionDebt::Owed);
     let receipts = Purges { landed: BTreeSet::from([9, 12]) };
     assert_eq!(home.compact_purged(9, &receipts).await.unwrap(), 1, "only the unit named by this due compacts");
     home.catch_up().await.unwrap();
@@ -137,10 +142,10 @@ async fn s2_compaction_leaves_no_place_ids_once_the_purge_receipt_landed() {
         "the live row holds no place id: {tombstone:?}");
     assert_eq!((tombstone.closed, tombstone.plans.clone()), (Some(9), vec![[7; 32]]));
     assert!(!anchor_of(&home, &waiting).unwrap().compacted && anchor_of(&home, &waiting).unwrap().places.contains(&place));
-    assert!(home.root_holds_purged_rows(), "the root written before the compaction still holds the purged unit's places");
+    assert_eq!(debt(&home, 9), CompactionDebt::Reroot);
     assert_eq!(home.head().catalog().anchor_table().rows()[&purged].places, BTreeSet::from([place]));
     rooted(&mut home);
-    assert!(!home.root_holds_purged_rows(), "the owner's next root holds the tombstone alone");
+    assert_eq!(debt(&home, 9), CompactionDebt::Clean);
     assert_eq!(home.head().catalog().anchor_table().rows().get(&purged), Some(&tombstone));
     assert!(home.head().catalog().anchor_table().rows()[&waiting].places.contains(&place), "an unpurged unit's row stays");
     assert_eq!(home.compact_purged(9, &receipts).await.unwrap(), 0, "a compacted anchor is compacted once");
@@ -187,29 +192,27 @@ async fn s2_an_owner_whose_root_holds_no_purged_unit_writes_no_root() {
     let report = home.run_scope_job(&due, &jobs_over(Arc::new(Purges { landed: BTreeSet::from([9]) }))).await.unwrap();
     assert_eq!((report.compacted, report.waiting), (1, false));
     assert!(anchor_of(&home, &unit).unwrap().compacted, "the live row is compacted");
-    assert!(!home.root_holds_purged_rows(), "the root never held the unit: nothing is written");
+    assert_eq!(debt(&home, 9), CompactionDebt::Clean);
 }
 
-/// SHARD-v2 §5.1 §2 (R56; unrun): a compaction a seat ran is answered as it ran while the seat's current root names no purged
-/// unit's older anchor row; while it does, a seat that holds no flush of its own cannot write its root away and answers work left,
-/// and once its root holds the tombstone alone the compaction is done. GUESS: home's writer of the two-shard fixture stands in for
-/// the seat, and [`rooted`] for its flush.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn s2_a_compaction_is_done_only_once_the_seat_s_root_holds_the_tombstone_alone() {
+#[tokio::test]
+async fn a_clean_unlisted_root_does_not_settle_a_compaction() {
     let (_database, mut home, mut two) = defined().await;
     register_units(&mut home, &mut two).await;
     let unit = key(&unit_anchored_at(&home, ShardId::HOME));
     inject(&mut home, &unit, AnchorChange::Register { place: rtdb_value::id::Place::At([0x5a, 0x6b, 0x7c, 0x8d]) });
-    inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1, attempt: AnchorAttempt::Unqualified });
     inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 9, attempt: AnchorAttempt::Unqualified });
     rooted(&mut home);
-    let ran = crate::JobsReport { compacted: 1, ..crate::JobsReport::default() };
-    assert_eq!(crate::multi::remote::seated::rerooted(&mut home, None, ran.clone()).await.unwrap(), ran, "no unit is purged yet");
+    let listed = home.head().clone();
+    assert_eq!(debt(&home, 9), CompactionDebt::Owed);
     inject(&mut home, &unit, AnchorChange::Compact);
-    let left = crate::multi::remote::seated::rerooted(&mut home, None, ran.clone()).await.unwrap();
-    assert!(left.waiting && left.compacted == 1, "the root still names the purged unit's places and the seat has no flush: {left:?}");
+    assert_eq!(debt(&home, 9), CompactionDebt::Reroot);
     rooted(&mut home);
-    assert_eq!(crate::multi::remote::seated::rerooted(&mut home, None, ran.clone()).await.unwrap(), ran, "the root holds the tombstone alone");
+    let current = home.head();
+    let placement = current.meta.shard_placement();
+    assert_eq!(compaction_debt(&listed, current, placement, ShardId::HOME, 9), CompactionDebt::Reroot);
+    assert_eq!(compaction_debt(&listed, current, placement, ShardId::HOME, 12), CompactionDebt::Clean);
+    assert_eq!(compaction_debt(current, current, placement, ShardId::HOME, 9), CompactionDebt::Clean);
 }
 
 /// SHARD-v2 §5.1 K12 (R56; unrun, the fixture's family root is the ledger fixture's): a fork member resolves a family erase by a
@@ -253,7 +256,7 @@ async fn k12_a_fork_member_derives_the_family_erase_and_compacts_its_anchor_afte
     home.catch_up().await.unwrap();
     let tombstone = anchor_of(&home, &unit_digest).unwrap();
     assert!(tombstone.compacted && tombstone.places.is_empty(), "the member's anchor holds no place id after its purge: {tombstone:?}");
-    assert!(home.root_holds_purged_rows(), "the member's root still holds its inherited reference's places");
+    assert_eq!(debt(&home, closed.closed.unwrap()), CompactionDebt::Reroot);
     rooted(&mut home);
     assert_eq!(home.head().catalog().anchor_table().rows().get(&unit_digest), Some(&tombstone),
         "the member's next root holds the inherited reference as the tombstone");

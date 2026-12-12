@@ -1257,3 +1257,8 @@ entity CertifiedOwnerPage {
 -- Custody tenancy §R4.2 (SL3): a retained identity lookup goes through the sliced IID's owner at the ordered cut.
 -- It takes the greatest event precedence among retained puts, tombstones and erases regardless of the visibility projection.
 -- A different digest remainder is an IID collision, and only the absence of every retained event establishes vacancy.
+
+-- R87 C.11 D3 SJ6. A compaction answers done after a passive read proves both a clean owner head and a clean root listed at Home for its current epoch.
+-- An unlisted owner root cannot settle the job.
+-- After compacting the head, an owner reroots only while the listed catalog holds an older row of that erase.
+-- A reroot checks for Home's durable listing confirmation before answering done.

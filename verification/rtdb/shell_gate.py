@@ -9514,17 +9514,17 @@ class ShellTests(unittest.TestCase):
             ("the placement snapshot carries no anchor: its field is reserved (SHARD-v2 §5.1 §2)",
              'reserved 17;\n  reserved "anchors";', ("repeated bytes anchors = 17;",)),
             ("an owner's current root owes the compaction while the anchor table it names holds a purged unit's row other than its tombstone (SHARD-v2 §5.1 §2)",
-             "self.head().catalog().anchor_table().compactable(&tombstones).next().is_some()",
-             ("self.head().catalog().anchor_table().is_empty()", "self.head().catalog().anchor_table().compactable(&tombstones).next().is_none()")),
+             "listed.catalog().anchor_table().compactable(&tombstones).next().is_some()",
+             ("listed.catalog().anchor_table().is_empty()", "listed.catalog().anchor_table().compactable(&tombstones).next().is_none()")),
             ("a compaction is answered only once the owner's current root holds no older anchor row of a purged unit: the owner writes its root first (SHARD-v2 §5.1 §2) [home]",
-             "|| !writer.root_holds_purged_rows() {", ("|| true {",)),
+             "if debt == crate::CompactionDebt::Reroot {", ("if true {",)),
             ("a compaction is answered only once the owner's current root holds no older anchor row of a purged unit: the owner writes its root first (SHARD-v2 §5.1 §2) [home]",
-             "        self.publish().await?;\n        let left", ("        let left",)),
+             "            self.publish().await?;\n        }\n        let left = self.listed_compaction_debt", ("        }\n        let left = self.listed_compaction_debt",)),
             ("a compaction is answered only once the owner's current root holds no older anchor row of a purged unit: the owner writes its root first (SHARD-v2 §5.1 §2) [seat]",
-             "Ok(report) if due.job == OwedScope::Compaction => rerooted(writer, flushing, report).await,",
-             ("Ok(report) if false => rerooted(writer, flushing, report).await,",)),
+             "Ok(report) if due.job == OwedScope::Compaction => rerooted(writer, flushing, due.erase, report).await,",
+             ("Ok(report) if false => rerooted(writer, flushing, due.erase, report).await,",)),
             ("a compaction is answered only once the owner's current root holds no older anchor row of a purged unit: the owner writes its root first (SHARD-v2 §5.1 §2) [seat]",
-             "flushing.publish(writer).await?;", ("let _ = flushing;",)),
+             "flushing.publish(writer).await?;\n        let listed = flushing.flush.listed.at(writer.epoch());", ("let listed = flushing.flush.listed.at(writer.epoch());",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -25282,6 +25282,24 @@ class ShellTests(unittest.TestCase):
             ("X.11 Held folds no placement change",
              "ShardRecord::Held { .. } | ShardRecord::Copy",
              ("ShardRecord::Copy",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_scope_root_settlement(self):
+        shell = "scope-root-settlement"
+        for law, original, mutants in (
+            ("SJ6 the clean decision checks the home listed catalog after the owner head",
+             "let listed = home.shard_root_head(root).await?;",
+             ("let listed = head.clone();",)),
+            ("SJ6 a current owner head with a closed live anchor is owed",
+             "anchor.closed == Some(erase) && !anchor.compacted && placement.owner(unit.cell()).shard == shard",
+             ("false",)),
+            ("SJ6 a compaction completes after checking Home's listed root again",
+             "return Ok(match self.work.scope_compaction_debt(issuer, due).await? {",
+             ("return Ok(match CompactionDebt::Clean {",)),
+            ("SJ6 the owner reroots only while Home lists an older row",
+             "if debt == CompactionDebt::Reroot {\n        flushing.publish(writer).await?;",
+             ("if true {\n        flushing.publish(writer).await?;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

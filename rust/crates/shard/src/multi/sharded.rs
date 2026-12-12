@@ -1040,18 +1040,24 @@ impl Sharded {
             "No writer of the shard that owes a scoped-erase job runs here").with_context("shard", shard.0.into()))?;
         writer.catch_up().await?;
         let report = writer.run_scope_job(due, jobs).await?;
-        if due.job != rtdb_writer::due::OwedScope::Compaction || !writer.root_holds_purged_rows() {
+        if due.job != rtdb_writer::due::OwedScope::Compaction {
             return Ok(ScopeRun::Ran(report));
         }
-        // The compacted live rows are folded, but the root the owner last wrote still holds a purged unit's older anchor row
-        // (SHARD-v2 §5.1 §2): the owner writes its root now, whose anchor table holds the tombstone alone, and the root of roots
-        // lists it, so the job is done only once the owner's current root holds no such row.
-        if shard != ShardId::HOME {
-            self.flush_shard(shard).await?;
+        let debt = self.listed_compaction_debt(shard, due.erase).await?;
+        if debt == crate::CompactionDebt::Reroot {
+            if shard != ShardId::HOME {
+                self.flush_shard(shard).await?;
+            }
+            self.publish().await?;
         }
-        self.publish().await?;
-        let left = self.writers.get(&shard).is_some_and(|writer| writer.root_holds_purged_rows());
+        let left = self.listed_compaction_debt(shard, due.erase).await? != crate::CompactionDebt::Clean;
         Ok(ScopeRun::Ran(crate::JobsReport { waiting: report.waiting || left, ..report }))
+    }
+
+    async fn listed_compaction_debt(&self, shard: ShardId, erase: u64) -> Result<crate::CompactionDebt> {
+        let home = self.writers.get(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let owner = self.writers.get(&shard).ok_or_else(|| invalid("The scope job's owner has no local writer"))?;
+        crate::owner::writer::listed_compaction_debt(home.head(), owner.head(), shard, erase).await
     }
 
     /// Fences, on every shard whose writer runs here, the writes and flush of each shard database of `members` against the

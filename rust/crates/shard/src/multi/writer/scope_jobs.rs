@@ -9,9 +9,8 @@
 //! 2. **The post-purge compaction (§2).** Once a closed unit's purge receipt landed, its anchor is reduced to the tombstone
 //!    `{digest, closed, plan history}` by [`AnchorCommit::Compact`] in the live row. The anchor table persists only as the page
 //!    each root names, written from the live rows, so the owner's next root names a page that holds only the tombstone: where
-//!    the root the owner last wrote still holds an older row of a purged unit ([`ShardWriter::root_holds_purged_rows`]), the
-//!    shard runtime writes the owner's root before it answers the job, and the job is done once the owner's current root holds
-//!    no such row. An older root keeps its page only until it retires, as a rewritten data file's predecessor does. A fork
+//!    the root Home lists still holds an older row of a purged unit, the shard runtime writes and lists a clean root.
+//!    The due settles once the owner's durable head and Home's listing both hold no such row. An older root keeps its page only until it retires, as a rewritten data file's predecessor does. A fork
 //!    member's inherited reference is compacted the same way, by the member's own job after its own purge.
 //!
 //! Every job selects its work from the shard's own anchors and runs only at the anchor's current owner; nothing runs in a
@@ -84,6 +83,105 @@ pub struct JobsReport {
 }
 
 pub(crate) type StaleFreezes = BTreeMap<([u8; 32], Option<FreezeAttempt>), Vec<UnitAnchorKey>>;
+
+/// What a durable read of the owner and Home's published root proves about a compaction due.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CompactionDebt {
+    Superseded,
+    Clean,
+    Owed,
+    Reroot,
+    AwaitingListing,
+}
+
+/// Folds the current owner's sealed log over the root Home lists, without taking a seat.
+pub async fn read_compaction_debt(
+    opener: &rtdb_writer::DatabaseOpener, log: rtdb_log::DatabaseLog, due: &ScopeJobDue,
+) -> Result<CompactionDebt> {
+    use logkeeper_contract::{Head, Refusal};
+    use rtdb_value::coord::Version;
+    use crate::multi::{remote::{peers::fold_participant, topology::ReadTail}, own::own_log::ShardDatabases};
+
+    let Some(shard) = due.shard() else { return Ok(CompactionDebt::Superseded) };
+    let issuer = log.database();
+    let observed = match log.head().await {
+        Ok(observed) if !matches!(&observed.value, Head::End { .. }) => observed,
+        Ok(_) | Err(Refusal::NotFound) => return Ok(CompactionDebt::Superseded),
+        Err(error) => return Err(rtdb_log::log_error(error)),
+    };
+    let buffers = opener.buffers();
+    let home = opener.reader_at_head(log.clone(), observed, buffers.object_store().as_ref(), None).await?
+        .confirmed_head().await?;
+    if home.check_not_undone(due.erase).is_err() {
+        return Ok(CompactionDebt::Superseded);
+    }
+    let placement = home.meta.shard_placement();
+    if !placement.registers_units() {
+        return Ok(CompactionDebt::Superseded);
+    }
+    if shard == ShardId::HOME {
+        return Ok(if due.database == issuer { compaction_debt(&home, &home, placement, shard, due.erase) } else { CompactionDebt::Superseded });
+    }
+    let Some(stream) = placement.stream_of(shard).filter(|stream| stream.database() == due.database) else {
+        return Ok(CompactionDebt::Superseded);
+    };
+    let Some(listed) = home.catalog().shard_roots().iter().find(|root| root.shard == shard) else {
+        return Ok(CompactionDebt::AwaitingListing);
+    };
+    let resolver = opener.owner_pool_resolver().cloned().unwrap_or_else(|| Arc::new(log.pool()));
+    let monotonic = Arc::clone(&opener.settings().monotonic);
+    let databases = crate::LogShardDatabases::new(
+        log, resolver, Arc::clone(opener.store()), opener.record_protection(issuer).await?,
+        Arc::new(move || monotonic.now().into_std()), opener.settings().limits.unpublished_bytes,
+        opener.archive_source(issuer).await?,
+    );
+    let tail = ReadTail(databases.home_reader().await?);
+    let owner_log = databases.log_of(stream.database()).await?;
+    match owner_log.head().await {
+        Ok(observed) if matches!(observed.value, Head::End { .. }) => return Ok(CompactionDebt::Superseded),
+        Ok(_) => {}
+        Err(Refusal::NotFound) => return Ok(CompactionDebt::AwaitingListing),
+        Err(error) => return Err(rtdb_log::log_error(error)),
+    }
+    let owner = databases.reader(stream.database()).await?;
+    let (head, _, _) = fold_participant(&home, &tail, owner.as_ref(), shard, listed, Version(u64::MAX),
+        &opener.settings().memory, &buffers).await?;
+    listed_compaction_debt(&home, &head, shard, due.erase).await
+}
+
+/// Judges an owner's live work against the catalog in Home's root of roots, even if the owner has flushed again locally.
+pub(crate) async fn listed_compaction_debt(
+    home: &rtdb_fold_persisted::HeadState, head: &rtdb_fold_persisted::HeadState, shard: ShardId, erase: u64,
+) -> Result<CompactionDebt> {
+    if shard == ShardId::HOME {
+        return Ok(compaction_debt(home, head, home.meta.shard_placement(), shard, erase));
+    }
+    let Some(root) = home.catalog().shard_roots().iter().find(|root| root.shard == shard) else {
+        return Ok(CompactionDebt::AwaitingListing);
+    };
+    let listed = home.shard_root_head(root).await?;
+    let debt = compaction_debt(&listed, head, home.meta.shard_placement(), shard, erase);
+    if debt == CompactionDebt::Clean && listed.meta.shard_placement().epoch(shard) != home.meta.shard_placement().epoch(shard) {
+        return Ok(CompactionDebt::AwaitingListing);
+    }
+    Ok(debt)
+}
+
+pub(crate) fn compaction_debt(
+    listed: &rtdb_fold_persisted::HeadState, head: &rtdb_fold_persisted::HeadState,
+    placement: &rtdb_fold_persisted::history::ShardPlacement, shard: ShardId, erase: u64,
+) -> CompactionDebt {
+    let anchors = head.meta.shard_placement().unit_scopes().anchors();
+    if anchors.iter().any(|(unit, anchor)| anchor.closed == Some(erase) && !anchor.compacted && placement.owner(unit.cell()).shard == shard) {
+        return CompactionDebt::Owed;
+    }
+    let tombstones = anchors.iter().filter(|(_, anchor)| anchor.closed == Some(erase) && anchor.compacted)
+        .map(|(unit, anchor)| (*unit, anchor.clone())).collect();
+    if listed.catalog().anchor_table().compactable(&tombstones).next().is_some() {
+        return CompactionDebt::Reroot;
+    }
+    CompactionDebt::Clean
+}
 
 impl ShardWriter {
     /// This writer, arming the dues of the jobs it owes or orders through `dues` (SHARD-v2 §5.1 R56).
@@ -171,10 +269,8 @@ impl ShardWriter {
     ///
     /// - [`OwedScope::FreezeClear`]: the clear of every freeze the shard owns that stands since before the bound; one younger
     ///   waits.
-    /// - [`OwedScope::Compaction`]: the compaction of the closed anchors named by this due's erase when its purge receipt landed,
-    ///   in the live row, folded
-    ///   before it answers so that its runtime judges the root it last wrote over the compacted rows
-    ///   ([`Self::root_holds_purged_rows`]).
+    /// - [`OwedScope::Compaction`]: compacts the live anchors named by this due's erase once its receipt lands.
+    ///   The runtime checks the root Home lists over the folded compaction.
     ///
     /// Nothing is owed in a database that registers no unit: one never placed.
     pub async fn run_scope_job(&mut self, due: &ScopeJobDue, jobs: &ScopeJobs) -> Result<JobsReport> {
@@ -255,7 +351,7 @@ impl ShardWriter {
 
     /// Compacts the anchors this shard owns of the erase whose purge receipt landed (§2): [`AnchorCommit::Compact`] in
     /// the live row. Answers the number of units it asked to compact. The anchor table a root names follows at the owner's next
-    /// root ([`Self::root_holds_purged_rows`]).
+    /// root listed by Home.
     pub(crate) async fn compact_purged(&mut self, erase: u64, receipts: &dyn PurgeReceipts) -> Result<usize> {
         let units = self.closed_anchors(erase);
         if units.is_empty() || !receipts.purged(&BTreeSet::from([erase])).await?.contains(&erase) {
@@ -266,12 +362,4 @@ impl ShardWriter {
         Ok(compacted)
     }
 
-    /// Whether the root this writer last wrote or installed names an anchor table that still holds a row of a purged unit other
-    /// than its tombstone (§2): the live row is compacted, so the owner's next root writes the tombstone-only table, and the
-    /// compaction job is done only once it has. Read off the page the head's catalog names, which the install or the flush that
-    /// wrote it holds in memory. False for an owner whose table holds no purged unit, which writes nothing.
-    pub(crate) fn root_holds_purged_rows(&self) -> bool {
-        let tombstones = self.head().meta.shard_placement().unit_scopes().tombstones();
-        !tombstones.is_empty() && self.head().catalog().anchor_table().compactable(&tombstones).next().is_some()
-    }
 }
