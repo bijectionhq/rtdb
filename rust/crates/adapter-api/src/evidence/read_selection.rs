@@ -385,12 +385,15 @@ mod tests {
         let opening = |binding: &ReadBinding| {
             let mut proof = proto::CutCertificate {
                 version: 7,
-                tables: Some(proto::TableProof {
-                    classes: vec![proto::table_proof::Class { oid: 19, run: Some(proto::RangeProof {
-                        leaves: vec![Bytes::copy_from_slice(&19u32.to_be_bytes())], ..Default::default()
-                    }) }],
+                opening: Some(proto::cut_certificate::Opening::CriticalPlaced(proto::PlacedCutCertificate {
+                    tables: Some(proto::TableProof {
+                        classes: vec![proto::table_proof::Class { oid: 19, run: Some(proto::RangeProof {
+                            leaves: vec![Bytes::copy_from_slice(&19u32.to_be_bytes())], ..Default::default()
+                        }) }],
+                        ..Default::default()
+                    }),
                     ..Default::default()
-                }),
+                })),
                 ..Default::default()
             };
             seal(&cut, &mut proof, query_digest(&request), std::slice::from_ref(binding), "cell", "pool", &signer).unwrap();
