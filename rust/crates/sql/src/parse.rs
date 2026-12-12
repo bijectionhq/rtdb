@@ -892,7 +892,7 @@ impl OperandResolver<'_> {
 
     fn visit_query_body(&mut self, body: &mut ast::QueryBody) -> Result<()> {
         match body {
-            ast::QueryBody::Select(select) => self.visit_select(select),
+            ast::QueryBody::Select(select) => self.visit_select(select, false),
             ast::QueryBody::FromPipeline(pipeline) => {
                 for t in &mut pipeline.from {
                     self.visit_table_with_joins(t)?;
@@ -900,7 +900,7 @@ impl OperandResolver<'_> {
                 for tail in &mut pipeline.tails {
                     match tail {
                         ast::FromPipelineTail::Where(e) => self.visit_expr(e)?,
-                        ast::FromPipelineTail::Select(s) => self.visit_select(s)?,
+                        ast::FromPipelineTail::Select(s) => self.visit_select(s, true)?,
                     }
                 }
                 Ok(())
@@ -942,8 +942,10 @@ impl OperandResolver<'_> {
         Ok(())
     }
 
-    fn visit_select(&mut self, select: &mut ast::Select) -> Result<()> {
-        self.visit_select_items(&mut select.projection)?;
+    fn visit_select(&mut self, select: &mut ast::Select, from_pipeline: bool) -> Result<()> {
+        if !from_pipeline {
+            self.visit_select_items(&mut select.projection)?;
+        }
         for table in &mut select.from {
             self.visit_table_with_joins(table)?;
         }
@@ -955,6 +957,9 @@ impl OperandResolver<'_> {
         }
         if let Some(having) = &mut select.having {
             self.visit_expr(having)?;
+        }
+        if from_pipeline {
+            self.visit_select_items(&mut select.projection)?;
         }
         for w in &mut select.named_windows {
             for p in &mut w.spec.partition_by {
