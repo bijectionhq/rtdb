@@ -1289,7 +1289,7 @@ impl ShardWriter {
                 let context = rtdb_tx::decide::DecisionContext::for_write(frame, floor, write).with_scoped_attempt(scoped_attempt);
                 let decided = rtdb_writer::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)?;
                 if let (Some(base), Decision::Append { position, .. }) = (&base, &decided) {
-                    candidate = Some(super::turns::candidate(pipeline, reads, base, *position)?);
+                    candidate = Some(super::turns::candidate(pipeline, reads, base, Version(*position))?);
                 }
                 Ok(decided)
             }).await;

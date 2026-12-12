@@ -397,7 +397,7 @@ impl HomeState {
 
     pub(super) fn compose_mark(&mut self, prefix: &DbHead, w: Version, witnessed: Timestamp, force_full: bool) -> Result<ShardRecord> {
         let epoch = self.sequencer.home_epoch().0;
-        let tenure_from = self.control_tenure_from(prefix);
+        let tenure_from = self.control_tenure_from(prefix).map(|version| version.0);
         let vector = last_grants(self);
         let last_grant = self.marks.compose(w, vector, &self.xacts, force_full);
         let fold = prefix.shard_placement().compose_control_mark_fold(w.0, &last_grant, epoch, tenure_from)?;

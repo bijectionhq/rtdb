@@ -958,7 +958,7 @@ impl HomeLog for SegmentHomeLog {
         let first = HomeLog::next(self);
         let mut at = first;
         let mut records = Vec::with_capacity(frames.len());
-        let mut carried: Option<i64> = None;
+        let mut carried: Option<Timestamp> = None;
         // Each frame is projected into the owner's reactions at its record offset (SHARD-v2 R73): the owner's own decision,
         // or its share of a cross-shard transaction. Where the custody root holds no enrollment and no frame edits one, the
         // projection matches nothing, and the frames append as they did.
@@ -992,7 +992,7 @@ impl HomeLog for SegmentHomeLog {
                 coordinates: frame.coordinates,
             };
             let prepared = self.db_log.encode_placed(at, frame.coordinates, &mut entry).await?;
-            carried = entry.witnessed.iter().map(|folded| folded.witness.lo).chain(carried).max();
+            carried = entry.witnessed.iter().map(|folded| Timestamp(folded.witness.lo)).chain(carried).max();
             records.push((at, prepared.record));
             at = next(at)?;
         }
@@ -1059,7 +1059,7 @@ impl HomeLog for SegmentHomeLog {
         };
         if let Some(lo) = carried {
             let mut folded = self.carried.lock().unwrap_or_else(|error| error.into_inner());
-            *folded = Some(folded.map_or(Timestamp(lo), |folded| folded.max(Timestamp(lo))));
+            *folded = Some(folded.map_or(lo, |folded| folded.max(lo)));
         }
         let seat = self.db_log.seat()
             .ok_or_else(rtdb_log::no_writer)?;

@@ -37,13 +37,13 @@ pub(super) struct Candidate {
 }
 
 /// The candidate of the decision `pipeline` staged at `position`, derived over the decision's read set `reads` at its basis `base`.
-pub(super) fn candidate(pipeline: &SpeculativeHead, reads: &ReadSet, base: &HeadState, position: u64) -> Result<Candidate> {
-    let Some((at, write)) = pipeline.newest_staged().filter(|(at, _)| *at == position) else {
+pub(super) fn candidate(pipeline: &SpeculativeHead, reads: &ReadSet, base: &HeadState, version: Version) -> Result<Candidate> {
+    let Some((at, write)) = pipeline.newest_staged().filter(|(at, _)| *at == version.0) else {
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decision that appends staged its write at its version"));
     };
     Ok(Candidate {
         changes: rtdb_tx::typed::derive::candidate_changes(write, at, reads, base)?, delta: write.index().clone(),
-        version: Version(position), base: base.clone(),
+        version, base: base.clone(),
     })
 }
 

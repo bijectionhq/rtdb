@@ -67,7 +67,7 @@ fn order_error(message: &str) -> Anomaly {
 }
 
 impl HomeState {
-    pub(super) fn control_tenure_from(&self, prefix: &DbHead) -> Option<u64> {
+    pub(super) fn control_tenure_from(&self, prefix: &DbHead) -> Option<Version> {
         let epoch = self.sequencer.home_epoch().0;
         let open = prefix.shard_placement().mark_fold_state().tenures().last();
         (!open.is_some_and(|open| open.home_epoch == epoch)).then_some(self.tenure_start)
@@ -117,7 +117,7 @@ impl HomeState {
                 lease_r: lease.reservation,
                 issued: self.issued_listing(false, Some(*lease)),
                 home_epoch: self.sequencer.home_epoch().0,
-                tenure_from: self.control_tenure_from(prefix),
+                tenure_from: self.control_tenure_from(prefix).map(|version| version.0),
             },
             Control::ScopedGrant { version, coordinator, participants, scope } => {
                 if !self.xacts.owns_scoped_grant(*version, *coordinator, participants, scope) {
@@ -162,7 +162,7 @@ impl HomeState {
         match &frame.frame.record {
             Record::Shard(ShardRecord::Lease { lease_v, lease_t, lease_r, .. }) => {
                 self.own.leased(Version(*lease_v), rtdb_value::timestamp::Timestamp(*lease_t), *lease_r);
-                self.issued.landed(|shard| self.meta.shard_placement().issued(shard));
+                self.issued.landed(|shard| self.meta.shard_placement().issued(shard).map(Version));
             }
             Record::Shard(ShardRecord::Mark { w, .. }) => self.marks.landed(Version(*w)),
             _ => {}

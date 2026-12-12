@@ -32,8 +32,8 @@ pub(super) struct IssuedLedger {
 
 impl IssuedLedger {
     /// Forgets every raise the durable bounds `durable` cover: the Lease that carried it landed.
-    pub(super) fn landed(&mut self, durable: impl Fn(ShardId) -> Option<u64>) {
-        self.wanted.retain(|shard, wanted| durable(*shard).is_none_or(|bound| bound < wanted.0));
+    pub(super) fn landed(&mut self, durable: impl Fn(ShardId) -> Option<Version>) {
+        self.wanted.retain(|shard, wanted| durable(*shard).is_none_or(|bound| bound < *wanted));
     }
 }
 
@@ -73,15 +73,15 @@ impl HomeState {
                 *wanted = (*wanted).max(lease.through);
             }
         }
-        let mut listing: BTreeMap<ShardId, u64> = BTreeMap::new();
+        let mut listing: BTreeMap<ShardId, Version> = BTreeMap::new();
         if full {
-            listing.extend(self.meta.shard_placement().issued_bounds());
+            listing.extend(self.meta.shard_placement().issued_bounds().map(|(shard, version)| (shard, Version(version))));
         }
         for (&shard, &wanted) in &self.issued.wanted {
-            let held = listing.entry(shard).or_insert(wanted.0);
-            *held = (*held).max(wanted.0);
+            let held = listing.entry(shard).or_insert(wanted);
+            *held = (*held).max(wanted);
         }
-        listing.into_iter().map(|(shard, version)| MarkIssued { shard, version }).collect()
+        listing.into_iter().map(|(shard, version)| MarkIssued { shard, version: version.0 }).collect()
     }
 }
 

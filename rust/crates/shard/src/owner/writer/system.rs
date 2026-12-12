@@ -37,7 +37,7 @@ use rtdb_typed::{
     model::{Row, TableDef},
     submit::{Evidence, Refusal, SYSTEM_PRINCIPAL, Submit, SystemOrigin},
 };
-use rtdb_value::{coord::{DatabaseId, LogId}, error::{Anomaly, Result}, id::Place};
+use rtdb_value::{coord::{DatabaseId, LogId}, error::{Anomaly, Result}, id::Place, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 
 use super::{ShardRequest, ShardWriter};
@@ -141,7 +141,7 @@ impl ShardWriter {
     /// The history time this owner judges its lease's spend window by: the newest it holds, its ordering clock's or its head's. It
     /// only ever lags the history time, so an idle owner may spend past its window: at most its one block, over-admitted for a
     /// moment and charged back at its next movement (`spec/shard.allium`), never a wrong refusal.
-    fn history_now(&self) -> i64 { (self.clock)().0.max(self.head().cut().system_time.0) }
+    fn history_now(&self) -> Timestamp { (self.clock)().max(self.head().cut().system_time) }
 
     /// Holds the room `bytes` more need in this owner's block of `U` before a batch is admitted (SHARD-v2 R59). The owner of the whole
     /// of `U`, and a block with the room inside its spend window, ask nobody. Otherwise the owner borrows by a system `Xact` that
@@ -157,7 +157,7 @@ impl ShardWriter {
         let mut pause = FIRST_PAUSE;
         loop {
             let now = self.history_now();
-            let Some(Shortfall { held, need }) = self.unpublished.take_shortfall(bytes, now) else { return Ok(()) };
+            let Some(Shortfall { held, need }) = self.unpublished.take_shortfall(bytes, now.0) else { return Ok(()) };
             let max = self.unpublished.limits().unpublished_bytes;
             let borrow = SystemOrigin::EscrowBorrow { bound: RuntimeBound::UnpublishedBytes, max, owner: u64::from(self.shard.0), held, need };
             let receipt = self.system_xact(borrow).await?;
@@ -242,7 +242,7 @@ impl ShardWriter {
         let (id, owner) = (RuntimeBound::UnpublishedBytes.key().id(), u64::from(self.shard.0));
         let block = self.held_blocks().await?.into_iter().find(|held| held.bound == id && held.owner == owner).map(|held| held.block);
         let block = block.unwrap_or_default();
-        self.unpublished.lent(block.granted(), spend_until(&block));
+        self.unpublished.lent(block.granted(), spend_until(&block).0);
         Ok(())
     }
 
@@ -322,8 +322,8 @@ fn quota_restatement_due(parent: &BoundRow, owner: u64, held: u64) -> bool {
 
 /// The history time an owner stops spending a block's headroom: two thirds into its lease (`SPEND_MICROS` past the lend), before the
 /// parent may take a lapsed headroom back at the full `LEASE_MICROS`. A block never lent has none left.
-fn spend_until(block: &BlockRow) -> i64 {
-    block.lease_until.saturating_sub(LEASE_MICROS).saturating_add(SPEND_MICROS)
+fn spend_until(block: &BlockRow) -> Timestamp {
+    Timestamp(block.lease_until.saturating_sub(LEASE_MICROS).saturating_add(SPEND_MICROS))
 }
 
 #[cfg(test)]
@@ -353,12 +353,12 @@ mod tests {
         let (mut parent, mut block) = (BoundRow::new(100), BlockRow::default());
         parent.lend(1, &mut block, 10, LENT_AT).expect("room");
         let until = spend_until(&block);
-        assert_eq!(until, LENT_AT + SPEND_MICROS, "the owner spends until two thirds of the lease");
-        assert!(until < block.lease_until, "the owner stops before the parent may take the headroom back");
+        assert_eq!(until, Timestamp(LENT_AT + SPEND_MICROS), "the owner spends until two thirds of the lease");
+        assert!(until < Timestamp(block.lease_until), "the owner stops before the parent may take the headroom back");
         assert_eq!(block.lease_until, LENT_AT + LEASE_MICROS, "the parent holds the full ttl");
         assert_eq!(block.live_headroom(100, block.lease_until - 1), block.headroom, "the row's own lease is the parent's, the full ttl");
         assert_eq!(block.live_headroom(100, block.lease_until), 0);
-        assert!(spend_until(&BlockRow::default()) <= 0, "a block never lent is past its window: the owner renews before it admits");
+        assert!(spend_until(&BlockRow::default()) <= Timestamp(0), "a block never lent is past its window: the owner renews before it admits");
     }
 
     #[test]

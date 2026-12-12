@@ -174,7 +174,7 @@ struct HomeState {
     controls: VecDeque<control::Requested>,
     park_mark: control::ParkMark,
     control_tail: Option<(Version, u32)>,
-    tenure_start: u64,
+    tenure_start: Version,
     /// The cross-shard transactions in flight (SHARD-v2 §4).
     xacts: XactLedger,
     /// Stage 2: the version lease, and what home owes the shards that write their own logs (V7, §6.8).
@@ -658,7 +658,7 @@ impl Home {
                 controls: VecDeque::new(),
                 park_mark: control::ParkMark::Open,
                 control_tail,
-                tenure_start: last.0.saturating_add(1),
+                tenure_start: Version(last.0.saturating_add(1)),
                 xacts,
                 own: own::OwnStreams { unknown_through, ..Default::default() },
                 marks: mark::MarkLedger::resumed(Version(meta_mark_w)),

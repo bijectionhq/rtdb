@@ -17407,7 +17407,7 @@ class ShellTests(unittest.TestCase):
              "Share::Returning { .. } => 0,",
              ("Share::Returning { granted } => granted,",)),
             ("a borrow sends the fenced statement and only a committed block restores the local quota",
-             "self.unpublished.take_shortfall(bytes, now)",
+             "self.unpublished.take_shortfall(bytes, now.0)",
              ("self.unpublished.shortfall(bytes, now)",)),
             ("an explicit return fences before giving any credit back to the parent",
              "let held = self.unpublished.fence_spending();",
