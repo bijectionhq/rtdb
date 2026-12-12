@@ -2449,3 +2449,7 @@ entity PendingOwnerHistoryHold {
 
 -- R87 X.19, X9-E and X.28 Z11: a mixed global's owners are reserved holders of Home's take, so a coordinator retains a global decision for every owner's terminal as for any other Xact.
 -- MOVED (coordinator-trim-x9, held-terminal-trim-same-commit): the global read-only exception is deleted.
+
+-- R87 X.37.1: every share of every Xact (Commit, Refuse, Void) carries exactly one kind: Coordinator (its coordinator, once), Holder{held_at, terminal_at} (0 < held_at < v, terminal_at > v + 1, the take's slots) or Guard (no content).
+-- The encoder writes it and checks the role table; every decoder requires it: absent or unknown is format-unsupported (xact-share-kind-absent, xact-share-kind-unknown), a broken role or a missing coordinator share is LOG_CORRUPTED.
+-- Only the cutover scan reads an absent kind, as KindAbsent. Home admits a holder share only at the slots its take reserved (ADM m2). NEW (share-kind-strict).

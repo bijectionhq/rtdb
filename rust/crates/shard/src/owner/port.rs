@@ -606,10 +606,11 @@ pub trait OwnerPort: Send + Sync {
 #[cfg(test)]
 #[test]
 fn hold_gate_preserves_the_coordinators_terminal_while_releasing_earlier_writes() {
-    use rtdb_format::log_record::shard::{ShardRecord, XactOutcome};
+    use rtdb_format::log_record::shard::{Share, ShareKind, ShardRecord, XactOutcome};
     let coordinator = ShardId::HOME;
     let pending = Record::Shard(ShardRecord::Xact {
-        v: 5, transaction: [0; 32], coordinator, outcome: XactOutcome::Commit, writes: Vec::new(), scoped: None,
+        v: 5, transaction: [0; 32], coordinator, outcome: XactOutcome::Commit, scoped: None,
+        writes: vec![Share { kind: ShareKind::Coordinator, hold: None, shard: coordinator, payload: Vec::new(), sections: Vec::new() }],
     });
     let batch = FrameBatch {
         shard: coordinator, epoch: 1, home_epoch: WriterEpoch(1),

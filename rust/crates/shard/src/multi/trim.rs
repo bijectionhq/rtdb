@@ -81,9 +81,20 @@ fn oldest_uncovered(
 #[cfg(test)]
 mod tests {
     use logkeeper_contract::Lsn;
-    use rtdb_format::log_record::shard::{Share, XactOutcome};
+    use rtdb_format::log_record::shard::{HolderSlots, Share, ShareKind, XactOutcome};
 
     use super::*;
+
+    /// One share of an `Xact` at `v` coordinated by `coordinator` (R87 X.37.1): the coordinator's is its Coordinator share,
+    /// every other a Holder at slots around `v`.
+    fn share(v: u64, coordinator: ShardId, shard: ShardId, payload: Vec<u8>) -> Share {
+        let kind = if shard == coordinator {
+            ShareKind::Coordinator
+        } else {
+            ShareKind::Holder(HolderSlots { held_at: Version(v - 1), terminal_at: Version(v + 2) })
+        };
+        Share { kind, hold: None, shard, payload, sections: Vec::new() }
+    }
 
     #[test]
     fn xact_void_keeps_each_named_participant_obligation() {
@@ -92,7 +103,7 @@ mod tests {
         let frame = CommittedFrame::record(Version(18), Lsn(12), Record::Shard(ShardRecord::Xact {
             v: 10, transaction: [0; 32], coordinator, outcome: XactOutcome::Void, scoped: None,
             writes: [coordinator, holder].into_iter()
-                .map(|shard| Share { hold: None, shard, payload: Vec::new(), sections: Vec::new() }).collect(),
+                .map(|shard| share(10, coordinator, shard, Vec::new())).collect(),
         }));
         let obligations = coordinator_decisions(coordinator, &[frame]);
         assert_eq!(obligations, BTreeMap::from([(Version(10), BTreeSet::from([holder]))]));
@@ -112,13 +123,13 @@ mod tests {
         };
         let frames = [
             decision(10, XactOutcome::Commit, vec![
-                Share { hold: None, shard: coordinator, payload: vec![1], sections: Vec::new() },
-                Share { hold: None, shard: writer, payload: vec![2], sections: Vec::new() },
-                Share { hold: None, shard: reader, payload: vec![], sections: Vec::new() },
+                share(10, coordinator, coordinator, vec![1]),
+                share(10, coordinator, writer, vec![2]),
+                share(10, coordinator, reader, vec![]),
             ]),
             decision(20, XactOutcome::Refuse, vec![
-                Share { hold: None, shard: coordinator, payload: vec![], sections: Vec::new() },
-                Share { hold: None, shard: reader, payload: vec![], sections: Vec::new() },
+                share(20, coordinator, coordinator, vec![]),
+                share(20, coordinator, reader, vec![]),
             ]),
         ];
         let obligations = coordinator_decisions(coordinator, &frames);
@@ -143,7 +154,7 @@ mod tests {
             version: Version(v + 1), lsn: Lsn(v + 1), sections: Default::default(),
             record: Record::Shard(ShardRecord::Xact {
                 v, transaction: [0; 32], coordinator, outcome: XactOutcome::Refuse,
-                writes: participants.iter().map(|&shard| Share { hold: None, shard, payload: vec![], sections: Vec::new() }).collect(), scoped: None,
+                writes: participants.iter().map(|&shard| share(v, coordinator, shard, vec![])).collect(), scoped: None,
             }),
         };
         let frames = [refusal(10, &[coordinator, first, second]), refusal(20, &[coordinator, first])];

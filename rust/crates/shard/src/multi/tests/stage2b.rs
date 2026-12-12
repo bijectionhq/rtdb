@@ -7,7 +7,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Mutex};
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::shard::{AdoptedTail, CopyKind, Share, XactOutcome};
+use rtdb_format::log_record::shard::{AdoptedTail, CopyKind, Share, ShareKind, XactOutcome};
 use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
 use crate::owner::home::log::RecoveredAppend;
 use rtdb_value::coord::SpaceId;
@@ -345,17 +345,27 @@ async fn a_lost_participant_copy_is_settled_before_a_later_append_on_the_same_se
         let port = &ports[&participant];
         let seat = port.log();
         let participants = BTreeSet::from([home, participant]);
-        let grant = database.home.grant_xact(XactAsk { guards: BTreeSet::new(),
+        let granted = database.home.grant_xact(XactAsk { guards: BTreeSet::new(),
             shard: home, epoch: HOME_EPOCH.0, home_epoch: HOME_EPOCH, globals_through: Version(0),
             applied_through: Version(0), vector_seen: 0,
             ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
             joined: Vec::new(), transaction: [6; 32], participants: participants.clone(), span: None, scoped: None,
-        }).await.unwrap().grants[0];
+        }).await.unwrap();
+        let grant = granted.grants[0];
         port.forwarded(participant, Version(0), Version(0)).await.unwrap();
         database.home.xact_ready(grant.version).await.unwrap();
         let refusal = Record::Shard(ShardRecord::Xact {
             v: grant.version.0, transaction: [6; 32], coordinator: home, outcome: XactOutcome::Refuse,
-            writes: participants.into_iter().map(|shard| Share { hold: None, shard, payload: vec![], sections: Vec::new() }).collect(), scoped: None,
+            // R87 X.37.1: home's is the Coordinator share, the participant's a Holder at the slots Home's take reserved for it.
+            writes: participants.into_iter().map(|shard| Share {
+                kind: if shard == home {
+                    ShareKind::Coordinator
+                } else {
+                    ShareKind::Holder(*granted.holders.get(&shard).expect("Home's take reserved the holder's slots"))
+                },
+                hold: None, shard, payload: vec![], sections: Vec::new(),
+            }).collect(),
+            scoped: None,
         });
         database.home.submit(FrameBatch {
             terms: Default::default(), shard: home, epoch: HOME_EPOCH.0, home_epoch: HOME_EPOCH,

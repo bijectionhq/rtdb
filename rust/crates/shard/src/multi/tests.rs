@@ -1314,7 +1314,7 @@ async fn home_s_own_timed_write_that_may_write_a_global_record_runs_and_ships_wh
 /// copy and the coordinator's from its `Xact`, and a refusal, a void and an empty copy fold nothing.
 #[tokio::test]
 async fn a_shard_stream_folds_a_cross_shard_share_at_its_version_and_nothing_else_of_the_protocol() {
-    use rtdb_format::log_record::shard::{CopyKind, Share, XactOutcome};
+    use rtdb_format::log_record::shard::{CopyKind, HolderSlots, Share, ShareKind, XactOutcome};
     let database = Database::new();
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     let receipt = home.transact(&[delete(b"a", Place::Home)]).await;
@@ -1331,13 +1331,22 @@ async fn a_shard_stream_folds_a_cross_shard_share_at_its_version_and_nothing_els
 
     let xact = Record::Shard(ShardRecord::Xact {
         v: 5, transaction: [2; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Commit,
-        writes: vec![Share { hold: None, shard: ShardId::HOME, payload: share, sections: Vec::new() }, Share { hold: None, shard: ShardId(1), payload: vec![9], sections: Vec::new() }],
+        writes: vec![
+            Share { kind: ShareKind::Coordinator, hold: None, shard: ShardId::HOME, payload: share, sections: Vec::new() },
+            Share {
+                kind: ShareKind::Holder(HolderSlots { held_at: Version(4), terminal_at: Version(7) }),
+                hold: None, shard: ShardId(1), payload: vec![9], sections: Vec::new(),
+            },
+        ],
         scoped: None,
     });
     let (folds_at, _) = crate::owner::writer::stream_record(Version(6), &xact, &rtdb_history::Entry::default(), home.head(), ShardId::HOME).unwrap().unwrap();
     assert_eq!(folds_at, Version(5), "the coordinator folds its own share from its Xact, at the decision's version");
 
-    let refused = ShardRecord::Xact { v: 5, transaction: [2; 32], coordinator: ShardId(1), outcome: XactOutcome::Refuse, writes: Vec::new(), scoped: None };
+    let refused = ShardRecord::Xact {
+        v: 5, transaction: [2; 32], coordinator: ShardId(1), outcome: XactOutcome::Refuse, scoped: None,
+        writes: vec![Share { kind: ShareKind::Coordinator, hold: None, shard: ShardId(1), payload: Vec::new(), sections: Vec::new() }],
+    };
     let empty = ShardRecord::Copy { v: 5, kind: CopyKind::Xact { share: Vec::new(), sections: Vec::new() } };
     for record in [refused, empty, ShardRecord::Copy { v: 5, kind: CopyKind::Refuse }, ShardRecord::Copy { v: 5, kind: CopyKind::Void }] {
         let record = Record::Shard(record);

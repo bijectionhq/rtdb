@@ -6,7 +6,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, time::Duration};
 
 use rtdb_fold_persisted::catalog::{ShardRoot, root_name, shard_catalog_id};
-use rtdb_format::log_record::shard::{Share, XactOutcome};
+use rtdb_format::log_record::shard::{HolderSlots, Share, ShareKind, XactOutcome};
 use rtdb_value::object::ObjectRef;
 
 use super::remote_topology::Loopback;
@@ -20,8 +20,9 @@ const COORDINATOR: ShardId = ShardId(1);
 const PARTICIPANT: ShardId = ShardId(2);
 const DETECTION: Duration = Duration::from_millis(50);
 
-/// The transaction shard 1 coordinates over itself and shard 2, granted through its own port: `(v, v + 1)`.
-async fn coordinate(port: &OwnLogPort) -> ShardGrant {
+/// The transaction shard 1 coordinates over itself and shard 2, granted through its own port: `(v, v + 1)`, and the slots
+/// Home's take reserved for shard 2, its holder (R87 X1-S).
+async fn coordinate(port: &OwnLogPort) -> (ShardGrant, HolderSlots) {
     let ask = XactAsk { guards: BTreeSet::new(), vector_seen: 0, span: None, joined: Vec::new(),
         shard: COORDINATOR, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
@@ -30,14 +31,17 @@ async fn coordinate(port: &OwnLogPort) -> ShardGrant {
     };
     let granted = port.grant_xact(ask).await.unwrap();
     let [grant] = granted.grants.as_slice() else { panic!("one grant") };
-    *grant
+    (*grant, *granted.holders.get(&PARTICIPANT).expect("Home's take reserved the holder's slots"))
 }
 
 /// The coordinator's `Refuse` `Xact` (no acknowledgement of the hold is needed to refuse), appended through its port.
-async fn refuse(port: &OwnLogPort, grant: ShardGrant) -> Bound {
+async fn refuse(port: &OwnLogPort, grant: ShardGrant, slots: HolderSlots) -> Bound {
     let record = Record::Shard(ShardRecord::Xact {
         v: grant.version.0, transaction: [9; 32], coordinator: COORDINATOR, outcome: XactOutcome::Refuse,
-        writes: vec![Share { hold: None, shard: COORDINATOR, payload: Vec::new(), sections: Vec::new() }, Share { hold: None, shard: PARTICIPANT, payload: Vec::new(), sections: Vec::new() }],
+        writes: vec![
+            Share { kind: ShareKind::Coordinator, hold: None, shard: COORDINATOR, payload: Vec::new(), sections: Vec::new() },
+            Share { kind: ShareKind::Holder(slots), hold: None, shard: PARTICIPANT, payload: Vec::new(), sections: Vec::new() },
+        ],
         scoped: None,
     });
     port.submit(FrameBatch {
@@ -79,8 +83,8 @@ async fn a_dead_participant_is_failed_over_and_its_successor_writes_the_copy_so_
     let ports = loopback.staged(3).await;
     let nodes = vec!["a".to_owned(), "b".to_owned()];
     let home = &loopback.database.home;
-    let grant = coordinate(&ports[&COORDINATOR]).await;
-    let bound = refuse(&ports[&COORDINATOR], grant).await;
+    let (grant, slots) = coordinate(&ports[&COORDINATOR]).await;
+    let bound = refuse(&ports[&COORDINATOR], grant, slots).await;
     assert_eq!(home.oldest_pending_copy(COORDINATOR), Some(grant.version), "the participant's copy is not durable: the floor holds");
     assert_eq!(home.await_stalled(DETECTION).await, vec![PARTICIPANT], "the silent participant is the one stalled shard");
 
@@ -106,7 +110,7 @@ async fn a_dead_coordinator_is_failed_over_and_its_transaction_closes_with_void_
     let ports = loopback.staged(3).await;
     let nodes = vec!["a".to_owned(), "b".to_owned()];
     let home = &loopback.database.home;
-    let grant = coordinate(&ports[&COORDINATOR]).await;
+    let (grant, _) = coordinate(&ports[&COORDINATOR]).await;
     assert!(home.ack_holds(PARTICIPANT).unwrap(), "the participant acknowledged its hold, so only the coordinator's Xact is awaited");
     assert_eq!(home.await_stalled(DETECTION).await, vec![COORDINATOR]);
 
@@ -129,8 +133,8 @@ async fn collected_before_advances_after_a_participant_is_failed_over() {
     let ports = loopback.staged(3).await;
     let nodes = vec!["a".to_owned(), "b".to_owned()];
     let home = &loopback.database.home;
-    let grant = coordinate(&ports[&COORDINATOR]).await;
-    let bound = refuse(&ports[&COORDINATOR], grant).await;
+    let (grant, slots) = coordinate(&ports[&COORDINATOR]).await;
+    let bound = refuse(&ports[&COORDINATOR], grant, slots).await;
     let root = root_of(&bound, 0);
     let database = loopback.database_of(1);
     let since = home.placement().stream_of(COORDINATOR).map_or(0, |stream| stream.since);
@@ -172,8 +176,8 @@ async fn the_timer_fails_over_a_silent_participant_and_the_floor_advances() {
     let loopback = Loopback::new();
     let ports = loopback.staged(3).await;
     let home = &loopback.database.home;
-    let grant = coordinate(&ports[&COORDINATOR]).await;
-    refuse(&ports[&COORDINATOR], grant).await;
+    let (grant, slots) = coordinate(&ports[&COORDINATOR]).await;
+    refuse(&ports[&COORDINATOR], grant, slots).await;
     assert_eq!(home.oldest_pending_copy(COORDINATOR), Some(grant.version), "the participant's copy is not durable: the floor holds");
 
     let _timer = driver(&loopback, home, &[PARTICIPANT]).spawn();

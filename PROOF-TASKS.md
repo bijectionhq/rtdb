@@ -5801,3 +5801,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Every placed Xact take reserves each holder's (h_p, t_p) in the same round as (v, v+1); a holder acknowledges only by its durable Held at h_p; its terminal (an empty share included) lands exactly once at t_p while the seat keeps the take's epoch, else first at the successor epoch; a refused or lost reserved frame keeps its slot; an unheld holder of a refused or voided Xact is discharged; the coordinator's decision outlives every holder terminal. No receipt-only commit is trimmed while a holder is unresolved.
 - maps-to: R87 X.19, X1-S, X1-D, X4″, XT-TIME, X.25.2, X9-E, X.36, `held-terminal-trim-same-commit`, `reserved-holder-protocol`.
 - mutation-controls: skip reserve, ack blindly, terminal at a fresh version under the same epoch, drop empty-share terminals, release a refused reserved slot, trim on writers only.
+
+### R87 X.37.1 strict share kinds on every Xact
+
+- status: todo
+- files: `rust/crates/format/src/log_record/{shard.rs,wire/shard.rs}`, `rust/crates/shard/src/multi/xacts.rs` (`XactLedger::admit`), `rust/crates/shard/src/owner/writer/cross.rs` (`ShareRoles`, `xact_record`), `rust/crates/shard/src/multi/writer/cross_attempt.rs`, `verification/tla/XactCutoverClassification.tla`, `spec/shard.allium`.
+- obligation: Every encoded and every decoded Xact (Commit, Refuse, Void) has exactly one kind per share, exactly one Coordinator share naming its coordinator, each participant once; a Holder's slots satisfy 0 < held_at < v < v + 1 < terminal_at and equal the take's at admission; a Guard carries no content. Outside the cutover scan an absent kind is format-unsupported (absent), an unknown role format-unsupported (unknown), a broken role LOG_CORRUPTED; the scan alone maps absence to KindAbsent. SlotLedger's `admit` gains the role check; CrossCoordinator's decision writes each share under its grant role.
+- maps-to: R87 X.37.1, ADM m2, X.16, X.17, `share-kind-strict`, `MalformedIsNotLegacy`.
+- mutation-controls: encode kind None, accept an absent kind outside the scan, read an unknown role as Guard, a Guard with a payload, mismatched slots admitted, a metadata-only holder skips its terminal.

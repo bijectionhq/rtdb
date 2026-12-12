@@ -162,8 +162,17 @@ async fn a_batch_queued_behind_an_open_xact_waits_for_the_copy_and_commits_above
     let record = Record::Shard(ShardRecord::Xact {
         v: grant.version.0, transaction: [8; 32], coordinator: ShardId(1), outcome: rtdb_format::log_record::shard::XactOutcome::Commit,
         writes: vec![
-            rtdb_format::log_record::shard::Share { hold: None, shard: ShardId::HOME, payload: vec![1, 2], sections: Vec::new() },
-            rtdb_format::log_record::shard::Share { hold: None, shard: ShardId(1), payload: Vec::new(), sections: Vec::new() },
+            // R87 X.37.1: home, the holder, at the slots Home's take reserved for it; shard 1 is the coordinator.
+            rtdb_format::log_record::shard::Share {
+                kind: rtdb_format::log_record::shard::ShareKind::Holder(
+                    *granted.holders.get(&ShardId::HOME).expect("Home's take reserved the holder's slots"),
+                ),
+                hold: None, shard: ShardId::HOME, payload: vec![1, 2], sections: Vec::new(),
+            },
+            rtdb_format::log_record::shard::Share {
+                kind: rtdb_format::log_record::shard::ShareKind::Coordinator,
+                hold: None, shard: ShardId(1), payload: Vec::new(), sections: Vec::new(),
+            },
         ],
         scoped: None,
     });

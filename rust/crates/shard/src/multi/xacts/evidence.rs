@@ -203,7 +203,12 @@ pub(crate) fn coordinator_evidence(
 mod tests {
     use super::*;
     use crate::multi::xacts::take::HolderSlots;
-    use rtdb_format::log_record::shard::Share;
+    use rtdb_format::log_record::shard::{Share, ShareKind};
+
+    /// The coordinator's own share of its `Xact` (R87 X.37.1), empty.
+    fn coordinator_share(coordinator: ShardId) -> Share {
+        Share { kind: ShareKind::Coordinator, hold: None, shard: coordinator, payload: vec![], sections: vec![] }
+    }
 
     fn hold(coordinator: ShardId) -> UnsettledHold {
         UnsettledHold {
@@ -227,7 +232,7 @@ mod tests {
             coordinates: FrameCoordinates { stream, offset, ordinal: 0 },
         };
         let xact = Record::Shard(ShardRecord::Xact {
-            v: 10, transaction: [4; 32], coordinator: c, outcome: XactOutcome::Refuse, writes: Vec::new(), scoped: None,
+            v: 10, transaction: [4; 32], coordinator: c, outcome: XactOutcome::Refuse, writes: vec![coordinator_share(c)], scoped: None,
         });
         let owner = |epoch| FrameStream::Shard { shard: c.0.try_into().unwrap(), epoch, home_epoch: 7 };
         let control = entry(FrameStream::Control, 6, Record::Beacon);
@@ -243,7 +248,7 @@ mod tests {
         assert!(matches!(read_decision_slot(hold(ShardId::HOME), Version(8), frames()).unwrap(), DecisionSlot::Absent));
         let home_xact = entry(FrameStream::Home, 5, Record::Shard(ShardRecord::Xact {
             v: 10, transaction: [4; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Refuse,
-            writes: Vec::new(), scoped: None,
+            writes: vec![coordinator_share(ShardId::HOME)], scoped: None,
         }));
         let home_hold = UnsettledHold { coordinator_epoch: 7, ..hold(ShardId::HOME) };
         let observed = [EvidenceFrame::from_entry(Lsn(5), &control), EvidenceFrame::from_entry(Lsn(6), &home_xact)];
@@ -295,7 +300,10 @@ mod tests {
         let held = hold(ShardId::HOME);
         let decision = |outcome| Record::Shard(ShardRecord::Xact {
             v: held.v.0, transaction: held.transaction, coordinator: held.coordinator, outcome, scoped: None,
-            writes: vec![Share { hold: None, shard: holder, payload: vec![], sections: vec![] }],
+            writes: vec![
+                coordinator_share(held.coordinator),
+                Share { kind: ShareKind::Holder(held.slots), hold: None, shard: holder, payload: vec![], sections: vec![] },
+            ],
         });
         let commit = decision(XactOutcome::Commit);
         let opened = CoordinatorRead::OwnLog { end: CoordinatorEnd::Open, slot: DecisionSlot::Present(EvidenceFrame {
@@ -316,7 +324,8 @@ mod tests {
 
     fn void_frame(v: u64, transaction: [u8; 32]) -> Record {
         Record::Shard(ShardRecord::Xact {
-            v, transaction, coordinator: ShardId::HOME, outcome: XactOutcome::Void, scoped: None, writes: vec![],
+            v, transaction, coordinator: ShardId::HOME, outcome: XactOutcome::Void, scoped: None,
+            writes: vec![coordinator_share(ShardId::HOME)],
         })
     }
 

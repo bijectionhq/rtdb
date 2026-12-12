@@ -4,7 +4,7 @@
 
 use std::{collections::BTreeSet, time::Duration};
 
-use rtdb_format::log_record::shard::{CopyKind, Share, XactOutcome};
+use rtdb_format::log_record::shard::{CopyKind, HolderSlots, Share, ShareKind, XactOutcome};
 
 use super::*;
 
@@ -95,15 +95,24 @@ async fn x22_guard_can_take_a_later_version_without_owing_a_mark_entry() {
     assert!(granted.grants[0].version > grant.terminal.unwrap());
 }
 
+/// The slots Home's take reserved for each holder of a framed grant, as its `Granted` reply carries them (R87 X1-S).
+type Holders = std::collections::BTreeMap<ShardId, HolderSlots>;
+
+/// The role a share of `holder` carries in an `Xact` (X.37.1): a Holder at exactly the slots Home's take reserved for it.
+fn holder(holders: &Holders, holder: ShardId) -> ShareKind {
+    ShareKind::Holder(*holders.get(&holder).expect("Home's take reserved slots for every holder"))
+}
+
 /// A database whose shard 1 owns the second quarter, and the transaction shard 1 coordinates over itself and home.
-async fn opened() -> (Database, ShardGrant) {
+async fn opened() -> (Database, ShardGrant, Holders) {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
     granted(database).await
 }
 
-/// The transaction shard 1 coordinates over itself and home, granted through its own port.
-async fn granted(database: Database) -> (Database, ShardGrant) {
+/// The transaction shard 1 coordinates over itself and home, granted through its own port, with the slots Home's take
+/// reserved for its holder.
+async fn granted(database: Database) -> (Database, ShardGrant, Holders) {
     let ask = XactAsk { guards: BTreeSet::new(), vector_seen: 0, span: None, joined: Vec::new(),
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
@@ -113,7 +122,8 @@ async fn granted(database: Database) -> (Database, ShardGrant) {
     };
     let granted = database.port(PARTICIPANT).await.grant_xact(ask).await.unwrap();
     let [grant] = granted.grants.as_slice() else { panic!("one grant") };
-    (database, *grant)
+    let grant = *grant;
+    (database, grant, granted.holders)
 }
 
 #[tokio::test]
@@ -143,7 +153,7 @@ async fn span_orders_coverage_and_releases_a_principal_at_the_decision() {
     let grant = granted.grants[0];
     database.home.xact_ready(grant.version).await.unwrap();
     assert_eq!(database.home.admit_span([1; 32]).unwrap_err().code, crate::errors::SPAN_BUSY);
-    submit_xact(&database, grant, xact_of(grant, TRANSACTION, XactOutcome::Refuse, Vec::new(), Vec::new())).await.unwrap().unwrap();
+    submit_xact(&database, grant, xact_of(grant, &granted.holders, TRANSACTION, XactOutcome::Refuse, Vec::new(), Vec::new())).await.unwrap().unwrap();
     assert_ne!(database.home.admit_span([1; 32]).unwrap().grant(), turn.grant());
     assert_eq!(other.grant().principal, [2; 32]);
     assert_eq!(turn.grant().principal, [1; 32]);
@@ -188,11 +198,15 @@ fn cross_frames(database: &Database) -> Vec<(u32, Version, ShardRecord)> {
     frames
 }
 
-/// An `Xact` of the transaction at `grant`, naming home and the coordinator with the writes `home` and `own`.
-fn xact_of(grant: ShardGrant, transaction: [u8; 32], outcome: XactOutcome, home: Vec<u8>, own: Vec<u8>) -> Record {
+/// An `Xact` of the transaction at `grant`, naming home, a Holder at the slots `holders` carries for it, and the
+/// coordinator, with the writes `home` and `own`.
+fn xact_of(grant: ShardGrant, holders: &Holders, transaction: [u8; 32], outcome: XactOutcome, home: Vec<u8>, own: Vec<u8>) -> Record {
     Record::Shard(ShardRecord::Xact {
         v: grant.version.0, transaction, coordinator: PARTICIPANT, outcome,
-        writes: vec![Share { hold: None, shard: ShardId::HOME, payload: home, sections: Vec::new() }, Share { hold: None, shard: PARTICIPANT, payload: own, sections: Vec::new() }],
+        writes: vec![
+            Share { kind: holder(holders, ShardId::HOME), hold: None, shard: ShardId::HOME, payload: home, sections: Vec::new() },
+            Share { kind: ShareKind::Coordinator, hold: None, shard: PARTICIPANT, payload: own, sections: Vec::new() },
+        ],
         scoped: None,
     })
 }
@@ -204,13 +218,13 @@ async fn submit_xact(database: &Database, grant: ShardGrant, record: Record) -> 
     }).await
 }
 
-async fn commit(database: &Database, grant: ShardGrant) -> Result<Option<Bound>> {
-    submit_xact(database, grant, xact_of(grant, TRANSACTION, XactOutcome::Commit, vec![1, 2], Vec::new())).await
+async fn commit(database: &Database, grant: ShardGrant, holders: &Holders) -> Result<Option<Bound>> {
+    submit_xact(database, grant, xact_of(grant, holders, TRANSACTION, XactOutcome::Commit, vec![1, 2], Vec::new())).await
 }
 
 #[tokio::test]
 async fn a_place_waits_for_the_copy_of_a_transaction_that_holds_home() {
-    let (database, grant) = opened().await;
+    let (database, grant, holders) = opened().await;
     let v = grant.version;
     database.home.xact_ready(v).await.unwrap();
 
@@ -220,7 +234,7 @@ async fn a_place_waits_for_the_copy_of_a_transaction_that_holds_home() {
     assert!(!placing.is_finished(), "a placement change lands after the transaction's copy, never inside it");
     assert!(cross_frames(&database).iter().all(|(_, _, record)| !matches!(record, ShardRecord::Copy { .. })), "no copy lands before the Xact");
 
-    commit(&database, grant).await.unwrap().unwrap();
+    commit(&database, grant, &holders).await.unwrap().unwrap();
     assert_eq!(database.home.xact_end(v).await.unwrap(), XactEnd::Commit);
     let placed = tokio::time::timeout(Duration::from_secs(5), placing).await.expect("the Place proceeds once the copy lands").unwrap().unwrap();
     assert!(placed.through > v, "the Place takes a version above the transaction's copy");
@@ -229,20 +243,20 @@ async fn a_place_waits_for_the_copy_of_a_transaction_that_holds_home() {
 /// SHARD-v2 §1 A20: a gating global's append waits until every `Xact` below its version is decided.
 #[tokio::test]
 async fn a_gating_global_appends_only_after_every_xact_below_it_is_decided() {
-    let (database, grant) = opened().await;
+    let (database, grant, holders) = opened().await;
     database.home.xact_ready(grant.version).await.unwrap();
     let home = Arc::clone(&database.home);
     home.bar_owner_epoch(PARTICIPANT, 1).await.unwrap();
     let fencing = tokio::spawn(async move { home.fence(PARTICIPANT, 1, None).await });
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(!fencing.is_finished(), "the global waits for the Xact below it");
-    commit(&database, grant).await.unwrap().unwrap();
+    commit(&database, grant, &holders).await.unwrap().unwrap();
     tokio::time::timeout(Duration::from_secs(5), fencing).await.expect("the global lands once the Xact is decided").unwrap().unwrap();
 }
 
 #[tokio::test]
 async fn a_transaction_covers_both_versions_and_holds_each_participant_until_its_copy_lands() {
-    let (database, grant) = opened().await;
+    let (database, grant, holders) = opened().await;
     let v = grant.version;
     assert_eq!(grant.terminal, Some(Version(v.0 + 1)), "a transaction takes (v, v + 1)");
     database.home.xact_ready(v).await.unwrap();
@@ -260,7 +274,7 @@ async fn a_transaction_covers_both_versions_and_holds_each_participant_until_its
     assert_eq!(held.code, crate::errors::HELD_BEHIND);
     assert_eq!(held.context.get("version"), Some(&v.0.into()));
 
-    commit(&database, grant).await.unwrap().unwrap();
+    commit(&database, grant, &holders).await.unwrap().unwrap();
     assert_eq!(database.home.xact_end(v).await.unwrap(), XactEnd::Commit);
     let frames = cross_frames(&database);
     assert!(frames.iter().any(|(stream, at, record)| *stream == PARTICIPANT.0 && *at == Version(v.0 + 1)
@@ -282,9 +296,9 @@ async fn a_transaction_covers_both_versions_and_holds_each_participant_until_its
 /// X3: the record always lands, and a `Refuse` is copied by every participant.
 #[tokio::test]
 async fn a_refuse_is_copied_by_every_participant() {
-    let (database, grant) = opened().await;
+    let (database, grant, holders) = opened().await;
     let v = grant.version;
-    submit_xact(&database, grant, xact_of(grant, TRANSACTION, XactOutcome::Refuse, Vec::new(), Vec::new())).await.unwrap().unwrap();
+    submit_xact(&database, grant, xact_of(grant, &holders, TRANSACTION, XactOutcome::Refuse, Vec::new(), Vec::new())).await.unwrap().unwrap();
     assert_eq!(database.home.xact_end(v).await.unwrap(), XactEnd::Refuse);
     database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap();
     assert!(cross_frames(&database).iter().any(|(stream, _, record)| *stream == 0
@@ -295,16 +309,16 @@ async fn a_refuse_is_copied_by_every_participant() {
 /// A `Refuse` carries no writes.
 #[tokio::test]
 async fn a_refuse_carrying_writes_is_refused_stale() {
-    let (database, grant) = opened().await;
-    let with_writes = xact_of(grant, TRANSACTION, XactOutcome::Refuse, vec![1], Vec::new());
+    let (database, grant, holders) = opened().await;
+    let with_writes = xact_of(grant, &holders, TRANSACTION, XactOutcome::Refuse, vec![1], Vec::new());
     assert_eq!(submit_xact(&database, grant, with_writes).await.unwrap_err().code, rtdb_writer::errors::SHARD_STALE);
 }
 
 #[tokio::test]
 async fn an_xact_from_another_shard_or_epoch_or_transaction_is_refused_stale_and_no_writer_appends_a_copy() {
-    let (database, grant) = opened().await;
+    let (database, grant, holders) = opened().await;
     database.home.xact_ready(grant.version).await.unwrap();
-    let foreign = submit_xact(&database, grant, xact_of(grant, [9; 32], XactOutcome::Refuse, Vec::new(), Vec::new())).await.unwrap_err();
+    let foreign = submit_xact(&database, grant, xact_of(grant, &holders, [9; 32], XactOutcome::Refuse, Vec::new(), Vec::new())).await.unwrap_err();
     assert_eq!(foreign.code, rtdb_writer::errors::SHARD_STALE, "an Xact names its transaction");
     let copy = database.port(PARTICIPANT).await.submit(FrameBatch {
         terms: Default::default(), shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),
@@ -313,7 +327,7 @@ async fn an_xact_from_another_shard_or_epoch_or_transaction_is_refused_stale_and
     assert_eq!(copy.code, rtdb_writer::errors::SHARD_STALE, "no writer appends a participant's copy");
     let partial = Record::Shard(ShardRecord::Xact {
         v: grant.version.0, transaction: TRANSACTION, coordinator: PARTICIPANT, outcome: XactOutcome::Commit,
-        writes: vec![Share { hold: None, shard: PARTICIPANT, payload: Vec::new(), sections: Vec::new() }],
+        writes: vec![Share { kind: ShareKind::Coordinator, hold: None, shard: PARTICIPANT, payload: Vec::new(), sections: Vec::new() }],
         scoped: None,
     });
     assert_eq!(submit_xact(&database, grant, partial).await.unwrap_err().code, rtdb_writer::errors::SHARD_STALE, "an Xact names every participant");
@@ -323,7 +337,7 @@ async fn an_xact_from_another_shard_or_epoch_or_transaction_is_refused_stale_and
 /// on every participant, which write a `Void` copy, and its late `Xact` is refused.
 #[tokio::test]
 async fn a_fenced_coordinator_s_undecided_transaction_is_voided_on_every_participant() {
-    let (database, grant) = opened().await;
+    let (database, grant, holders) = opened().await;
     database.home.xact_ready(grant.version).await.unwrap();
     database.home.bar_owner_epoch(PARTICIPANT, 1).await.unwrap();
     database.home.fence(PARTICIPANT, 1, None).await.unwrap();
@@ -335,7 +349,7 @@ async fn a_fenced_coordinator_s_undecided_transaction_is_voided_on_every_partici
         .filter(|(_, _, record)| matches!(record, ShardRecord::Copy { v, kind: CopyKind::Void } if *v == grant.version.0))
         .map(|(stream, ..)| stream).collect();
     assert_eq!(voids.len(), 2, "the coordinator voids its own v too");
-    let late = commit(&database, grant).await.unwrap_err();
+    let late = commit(&database, grant, &holders).await.unwrap_err();
     assert_eq!(late.code, rtdb_writer::errors::SHARD_STALE, "no Xact of the fenced epoch lands after its fence");
 }
 
@@ -345,7 +359,7 @@ async fn a_fenced_coordinator_s_undecided_transaction_is_voided_on_every_partici
 /// it before it is granted.
 #[tokio::test]
 async fn a_reseated_home_voids_the_transactions_its_coordinators_stream_holds_no_xact_for() {
-    let (database, grant) = opened().await;
+    let (database, grant, _) = opened().await;
     database.home.xact_ready(grant.version).await.unwrap();
     database.home.mark_through(grant.version).await.unwrap();
     let (resume, meta) = HomeResume::of_frames(&database.log.frames(), DbHead::genesis([1; 16])).unwrap();
@@ -364,10 +378,10 @@ async fn a_reseated_home_voids_the_transactions_its_coordinators_stream_holds_no
 /// durable there): home's log holds no record of it, and the reseated home reads it from the coordinator's database.
 #[tokio::test]
 async fn a_reseated_home_reads_an_xact_that_sits_only_in_its_coordinators_stream_and_does_not_void_it() {
-    let (database, grant) = opened().await;
+    let (database, grant, holders) = opened().await;
     database.home.xact_ready(grant.version).await.unwrap();
     database.home.mark_through(grant.version).await.unwrap();
-    commit(&database, grant).await.unwrap().unwrap();
+    commit(&database, grant, &holders).await.unwrap().unwrap();
     let (resume, meta) = HomeResume::of_frames(&database.log.frames(), DbHead::genesis([1; 16])).unwrap();
     let epoch = WriterEpoch(database.home.home_epoch().0 + 1);
     let reseated = Home::resuming(Arc::clone(&database.log) as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), epoch, meta, resume).unwrap();
@@ -391,9 +405,9 @@ impl HomeLog for UnreadableCoordinator {
 
 #[tokio::test]
 async fn an_unreadable_coordinator_keeps_its_xact_pending_until_its_decision_is_read() {
-    let (database, grant) = opened().await;
+    let (database, grant, holders) = opened().await;
     database.home.mark_through(grant.version).await.unwrap();
-    commit(&database, grant).await.unwrap().unwrap();
+    commit(&database, grant, &holders).await.unwrap().unwrap();
     let (resume, meta) = HomeResume::of_frames(&database.log.frames(), DbHead::genesis([1; 16])).unwrap();
     let epoch = WriterEpoch(database.home.home_epoch().0 + 1);
     let home = Home::resuming(
@@ -450,9 +464,9 @@ async fn lost_copy(lands: bool) -> (Database, ShardGrant) {
     let home = Home::new(log as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
     let database = Database::over(home, inner);
     database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
-    let (database, grant) = granted(database).await;
+    let (database, grant, holders) = granted(database).await;
     database.home.xact_ready(grant.version).await.unwrap();
-    commit(&database, grant).await.unwrap().unwrap();
+    commit(&database, grant, &holders).await.unwrap().unwrap();
     (database, grant)
 }
 
@@ -494,7 +508,7 @@ async fn a_lost_copy_that_did_not_land_is_appended_again_without_a_reseat() {
 
 #[tokio::test]
 async fn a_mark_begun_while_home_owes_a_copy_leaves_the_copy_landable() {
-    let (database, grant) = opened().await;
+    let (database, grant, holders) = opened().await;
     let v = grant.version;
     database.home.xact_ready(v).await.unwrap();
     let before = database.home.stream_head(ShardId::HOME);
@@ -502,7 +516,7 @@ async fn a_mark_begun_while_home_owes_a_copy_leaves_the_copy_landable() {
     assert_eq!(database.home.stream_head(ShardId::HOME), before);
     assert!(!database.home.completeness(ShardId::HOME, v).await.unwrap());
 
-    commit(&database, grant).await.unwrap().unwrap();
+    commit(&database, grant, &holders).await.unwrap().unwrap();
     copied(&database, v).await;
     assert!(database.home.completeness(ShardId::HOME, v).await.unwrap());
 }
@@ -515,7 +529,7 @@ async fn a_follower_from_a_trimmed_root_is_complete_once_the_mark_after_home_s_c
     use std::collections::BTreeMap;
     use crate::{MarkVector, Marks};
 
-    let (database, grant) = opened().await;
+    let (database, grant, holders) = opened().await;
     let v = grant.version;
     database.home.set_mark_backstop(Duration::from_millis(20));
     database.home.xact_ready(v).await.unwrap();
@@ -523,7 +537,7 @@ async fn a_follower_from_a_trimmed_root_is_complete_once_the_mark_after_home_s_c
     let owing = MarkVector::of_placement(&database.home.placement()).expect("a Mark is durable");
     assert_eq!(owing.last_grant.get(&ShardId::HOME), Some(&v), "the Mark lists home at v while its copy is owed");
 
-    commit(&database, grant).await.unwrap().unwrap();
+    commit(&database, grant, &holders).await.unwrap().unwrap();
     copied(&database, v).await;
     assert!(database.home.unaccounted(), "the copy landed: the listing of home is stale until a Mark retracts it");
     let attached = database.home.attach();
@@ -593,9 +607,9 @@ async fn a_read_only_participant_takes_no_copy_and_its_own_writes_are_not_blocke
     let record = Record::Shard(ShardRecord::Xact {
         v: v.0, transaction: TRANSACTION, coordinator: PARTICIPANT, outcome: XactOutcome::Commit,
         writes: vec![
-            Share { hold: None, shard: ShardId::HOME, payload: vec![1, 2], sections: Vec::new() },
-            Share { hold: None, shard: PARTICIPANT, payload: Vec::new(), sections: Vec::new() },
-            Share { hold: None, shard: READER, payload: Vec::new(), sections: Vec::new() },
+            Share { kind: holder(&granted.holders, ShardId::HOME), hold: None, shard: ShardId::HOME, payload: vec![1, 2], sections: Vec::new() },
+            Share { kind: ShareKind::Coordinator, hold: None, shard: PARTICIPANT, payload: Vec::new(), sections: Vec::new() },
+            Share { kind: holder(&granted.holders, READER), hold: None, shard: READER, payload: Vec::new(), sections: Vec::new() },
         ],
         scoped: None,
     });
@@ -643,7 +657,7 @@ async fn the_writes_ahead_of_a_transaction_share_its_grant_and_its_append() {
     let frames = vec![
         ShardFrame::record(first.version, Record::Beacon),
         ShardFrame::record(second.version, Record::Beacon),
-        ShardFrame::record(grant.terminal.unwrap(), xact_of(*grant, TRANSACTION, XactOutcome::Commit, vec![1, 2], Vec::new())),
+        ShardFrame::record(grant.terminal.unwrap(), xact_of(*grant, &granted.holders, TRANSACTION, XactOutcome::Commit, vec![1, 2], Vec::new())),
     ];
     let bound = port.submit(FrameBatch {
         terms: Default::default(), shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(), frames,
@@ -656,7 +670,7 @@ async fn the_writes_ahead_of_a_transaction_share_its_grant_and_its_append() {
 
 #[tokio::test]
 async fn past_x8_a_gating_global_waiting_on_the_silent_owner_is_refused_and_an_armed_one_withdrawn() {
-    let (database, _grant) = opened().await;
+    let (database, _grant, _) = opened().await;
     let home = &database.home;
     let sections = super::gate::erase_global;
     let armed = home.begin_global_sections(sections()).await.unwrap();
@@ -679,7 +693,7 @@ async fn past_x8_a_gating_global_waiting_on_the_silent_owner_is_refused_and_an_a
 
 #[tokio::test]
 async fn a20p_stream_waits_for_home_without_taking_a_version_and_withdraws_on_loss() {
-    let (database, grant) = opened().await;
+    let (database, grant, holders) = opened().await;
     let home = &database.home;
     let stream = || Record::Shard(ShardRecord::Stream {
         shard: ShardId(2), database: uuid::Uuid::from_u128(0x22),
@@ -700,7 +714,7 @@ async fn a20p_stream_waits_for_home_without_taking_a_version_and_withdraws_on_lo
     assert_eq!(home.stream_head(ShardId::HOME), head);
 
     home.xact_ready(grant.version).await.unwrap();
-    submit_xact(&database, grant, xact_of(grant, TRANSACTION, XactOutcome::Refuse, Vec::new(), Vec::new()))
+    submit_xact(&database, grant, xact_of(grant, &holders, TRANSACTION, XactOutcome::Refuse, Vec::new(), Vec::new()))
         .await.unwrap().unwrap();
     let pending = home.begin_placement(stream()).await.unwrap();
     assert!(pending.version() > grant.terminal.unwrap());

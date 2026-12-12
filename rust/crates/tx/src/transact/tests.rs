@@ -1376,15 +1376,15 @@ fn tenancy_metadata_remains_outside_the_transaction_record_in_entries_and_shares
         admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None,
         receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
-    let ordinary = TransactionRecord::Tx(tx.clone()).to_share(ShardId::HOME)?;
+    let ordinary = TransactionRecord::Tx(tx.clone()).to_share(ShardId::HOME, rtdb_format::log_record::shard::ShareKind::Coordinator)?;
     let issued = TransactionRecord::Tx(ResolvedTransact { metadata: tx.metadata.clone().with_tenancy_edits(edits), ..tx });
     assert!(issued.encode().is_err());
-    let share = issued.to_share(ShardId::HOME)?;
+    let share = issued.to_share(ShardId::HOME, rtdb_format::log_record::shard::ShareKind::Coordinator)?;
     assert_eq!(share.payload, ordinary.payload);
     assert_eq!(share.sections.len(), 1);
     assert_eq!(share.sections[0].family(), TenancyEdits::NAME);
     let restored = TransactionRecord::from_share(share.as_ref())?;
-    assert_eq!(restored.to_share(ShardId::HOME)?, share);
+    assert_eq!(restored.to_share(ShardId::HOME, rtdb_format::log_record::shard::ShareKind::Coordinator)?, share);
     assert!(TransactionRecord::from_entry(&rtdb_history::Entry::new(share.sections)?).is_err());
     Ok(())
 }

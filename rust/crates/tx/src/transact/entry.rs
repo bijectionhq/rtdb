@@ -528,8 +528,11 @@ impl ResolvedTransact {
 }
 
 impl TransactionRecord {
-    /// The transaction in one owner's share and its placed-only sections, indexed after routing the effects.
-    pub fn to_share(&self, shard: rtdb_format::log_record::shard::ShardId) -> Result<rtdb_format::log_record::shard::Share> {
+    /// The transaction in one owner's share and its placed-only sections, indexed after routing the effects, under the share's
+    /// role in its `Xact` (R87 X.37.1).
+    pub fn to_share(
+        &self, shard: rtdb_format::log_record::shard::ShardId, kind: rtdb_format::log_record::shard::ShareKind,
+    ) -> Result<rtdb_format::log_record::shard::Share> {
         let Self::Tx(tx) = self;
         let mut sections: Vec<_> = tx.anchor_attempts_section()?.into_iter().collect();
         let mut record = tx.clone();
@@ -540,7 +543,7 @@ impl TransactionRecord {
             sections.push(Framed::encode(&stamp)?.into_untyped());
         }
         let payload = Self::Tx(record).encode()?;
-        Ok(rtdb_format::log_record::shard::Share { hold: None, shard, payload: payload.to_vec(), sections })
+        Ok(rtdb_format::log_record::shard::Share { kind, hold: None, shard, payload: payload.to_vec(), sections })
     }
 
     pub(crate) fn from_share(share: rtdb_format::log_record::shard::ShareRef<'_>) -> Result<Self> {

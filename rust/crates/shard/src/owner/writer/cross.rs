@@ -48,7 +48,7 @@ use rtdb_format::log_record::shard::FreezeAttempt;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::log_record::{Record, shard::{Share, ShardId, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::{Record, shard::{HolderSlots, Share, ShareKind, ShardId, ShardRecord, XactOutcome}};
 use rtdb_fold_persisted::{catalog::Admission, head::HeadState, history::PlaceOwner, persisted::{ReadKey, ReadSet, prefetch}};
 use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::TimedCut as Cut;
@@ -1315,7 +1315,7 @@ impl ShardWriter {
     async fn decide_cross(
         &mut self, ready: &Ready<'_>, grant: crate::ShardGrant, admission: &mut Admission, floor: Timestamp,
         opened: &dyn ClaimVerifier, participants: &BTreeSet<ShardId>, guards: &BTreeSet<ShardId>, scoped_attempt: Option<FreezeAttempt>,
-        hold: Option<(&super::hold::HoldSnapshot, &BTreeSet<rtdb_value::id::Place>)>,
+        hold: Option<(&super::hold::HoldSnapshot, &BTreeSet<rtdb_value::id::Place>)>, roles: &ShareRoles<'_>,
     ) -> Result<Decided> {
         let request: &GuardedWrite = &ready.transact;
         let buffers = Arc::clone(&self.buffers);
@@ -1459,7 +1459,7 @@ impl ShardWriter {
             .collect();
         let owners = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, Arc::clone(self.pipeline.durable().memory()), participants.clone());
         let shares = self.with_owner_corrections(shares, owners.as_ref(), &buffers).await?;
-        self.encoded(shares, &tx, participants)
+        self.encoded(shares, &tx, participants, roles)
     }
 
     /// Decides `kernel`, a router change of a place several shards own, at `grant` (SHARD-v2 R57 §3), and splits the decision
@@ -1469,7 +1469,7 @@ impl ShardWriter {
     /// which every owner holds alike, since every earlier change of it was the same `Xact`.
     async fn decide_router_cross(
         &mut self, kernel: &Request, grant: crate::ShardGrant, admission: &mut Admission, participants: &BTreeSet<ShardId>,
-        scoped_attempt: Option<FreezeAttempt>,
+        scoped_attempt: Option<FreezeAttempt>, roles: &ShareRoles<'_>,
     ) -> Result<Decided> {
         let buffers = Arc::clone(&self.buffers);
         let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
@@ -1521,9 +1521,9 @@ impl ShardWriter {
                 let edit = (owner == install.owner()).then(|| install.edit().clone());
                 (owner, share.with_owner_staging(edit))
             }).collect();
-            self.encoded(shares, &tx, participants)
+            self.encoded(shares, &tx, participants, roles)
         } else {
-            self.shares_of(head, &tx, false, participants)
+            self.shares_of(head, &tx, false, participants, roles)
         }
     }
 
@@ -1566,9 +1566,10 @@ impl ShardWriter {
     /// coordinator always has a share. SQL index metadata changes propagate to every owner.
     fn shares_of(
         &self, head: HeadState, tx: &rtdb_tx::transact::ResolvedTransact, index_metadata: bool, participants: &BTreeSet<ShardId>,
+        roles: &ShareRoles<'_>,
     ) -> Result<Decided> {
         match self.owner_shares(&head, tx, index_metadata, false, participants, &BTreeSet::new())? {
-            Ok(shares) => self.encoded(shares, tx, participants),
+            Ok(shares) => self.encoded(shares, tx, participants, roles),
             Err(missed) => Ok(missed),
         }
     }
@@ -1631,10 +1632,10 @@ impl ShardWriter {
         Ok(())
     }
 
-    /// The decision `shares` encoded, each an `Xact` share (SHARD-v2 §4 X3).
+    /// The decision `shares` encoded, each an `Xact` share (SHARD-v2 §4 X3) under its participant's role (R87 X.37.1).
     fn encoded(
         &self, shares: Vec<(ShardId, rtdb_tx::transact::ResolvedTransact)>, tx: &rtdb_tx::transact::ResolvedTransact,
-        participants: &BTreeSet<ShardId>,
+        participants: &BTreeSet<ShardId>, roles: &ShareRoles<'_>,
     ) -> Result<Decided> {
         let mut receipt = tx.receipt().clone();
         if matches!(receipt.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. })) {
@@ -1645,7 +1646,7 @@ impl ShardWriter {
         }
         let shares = shares.into_iter().map(|(shard, share)| {
             let share = share.with_xact_opening(receipt.xact_opening.clone());
-            TransactionRecord::Tx(share).to_share(shard)
+            TransactionRecord::Tx(share).to_share(shard, roles.kind(shard)?)
         }).collect::<Result<Vec<_>>>()?;
         Ok(Decided::Writes { shares, receipt })
     }
@@ -1707,18 +1708,51 @@ fn decided_transaction(decided: Result<Decision>, at: Version) -> Result<std::re
     Ok(Ok(tx))
 }
 
-/// The `Xact` of the transaction at `v` (SHARD-v2 §4 X3): its outcome and, for every participant, its share (an empty
-/// payload where it writes nothing, and for every participant of a `Refuse`).
+/// Each participant's role in the `Xact` of one framed grant (R87 X.37.1): the coordinator's own share is its `Coordinator`
+/// share, and every other participant is a `Holder` at the slots Home's take reserved for it, which the grant reply carries.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ShareRoles<'a> {
+    coordinator: ShardId,
+    holders: &'a BTreeMap<ShardId, HolderSlots>,
+}
+
+impl ShareRoles<'_> {
+    /// The kind of `shard`'s share. A participant other than the coordinator without reserved slots has no share an `Xact` can
+    /// carry: Home's reply names every holder's slots.
+    pub(super) fn kind(&self, shard: ShardId) -> Result<ShareKind> {
+        if shard == self.coordinator {
+            return Ok(ShareKind::Coordinator);
+        }
+        self.holders.get(&shard).map(|slots| ShareKind::Holder(*slots)).ok_or_else(|| Anomaly::from_code(
+            rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A holder of a framed grant has its slots from Home's take",
+        ).with_context("shard", shard.0.into()))
+    }
+
+    /// Checks that every participant has a role: without one, no `Xact` of the grant could be written, a `Refuse` included.
+    fn cover(&self, participants: &BTreeSet<ShardId>) -> Result<()> {
+        participants.iter().try_for_each(|&shard| self.kind(shard).map(drop))
+    }
+}
+
+/// The `Xact` of the transaction at `v` (SHARD-v2 §4 X3): its outcome and, for every participant, its share under its role
+/// (R87 X.37.1: an empty payload where it writes nothing, and for every participant of a `Refuse`).
 fn xact_record(
-    v: Version, transaction: [u8; 32], coordinator: ShardId, outcome: XactOutcome, shares: &[Share], participants: &BTreeSet<ShardId>,
-    scoped: Option<&ScopedAsk>,
-) -> Record {
+    v: Version, transaction: [u8; 32], outcome: XactOutcome, shares: &[Share], participants: &BTreeSet<ShardId>,
+    roles: &ShareRoles<'_>, scoped: Option<&ScopedAsk>,
+) -> Result<Record> {
     let writes = participants.iter().map(|&shard| {
-        shares.iter().find(|share| share.shard == shard).cloned()
-            .unwrap_or_else(|| Share { hold: None, shard, payload: Vec::new(), sections: Vec::new() })
-    }).collect();
+        let kind = roles.kind(shard)?;
+        Ok(match shares.iter().find(|share| share.shard == shard) {
+            Some(share) if share.kind == kind => share.clone(),
+            Some(_) => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER,
+                "A decided share carries its participant's role in the grant")),
+            None => Share { kind, hold: None, shard, payload: Vec::new(), sections: Vec::new() },
+        })
+    }).collect::<Result<_>>()?;
     // A committed scoped erase's `Xact` carries its scope (SHARD-v2 §5.1 K5); a `Refuse` carries none.
-    Record::Shard(ShardRecord::Xact { v: v.0, transaction, coordinator, outcome, writes, scoped: scoped.map(|scoped| scoped.scope.clone()) })
+    Ok(Record::Shard(ShardRecord::Xact {
+        v: v.0, transaction, coordinator: roles.coordinator, outcome, writes, scoped: scoped.map(|scoped| scoped.scope.clone()),
+    }))
 }
 
 /// The transaction an `Xact` names: a digest of its request's key, which a retry under the same key names again.

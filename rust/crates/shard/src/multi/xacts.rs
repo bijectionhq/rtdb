@@ -26,7 +26,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::log_record::{Record, shard::{CopyKind, MarkGrant, ScopedErase, Share, ShardId, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::{Record, shard::{CopyKind, MarkGrant, ScopedErase, Share, ShareKind, ShardId, ShardRecord, XactOutcome}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
 use crate::stale;
@@ -571,6 +571,20 @@ impl XactLedger {
                 if !writes.iter().all(|write| named.insert(write.shard)) || named != open.participants {
                     return Err(stale("An Xact names every participant of its transaction exactly once"));
                 }
+                // R87 X.37.1, ADM m2: each share carries its role in the take: the coordinator's is its Coordinator share, and a
+                // holder's is a Holder share at exactly the slots the take reserved for it. A Guard names no reserved holder.
+                for write in writes {
+                    let known = open.holder_slots.get(&write.shard);
+                    let agrees = match write.kind {
+                        ShareKind::Coordinator => write.shard == open.coordinator,
+                        ShareKind::Holder(slots) => write.shard != open.coordinator && known.is_none_or(|known| *known == slots),
+                        ShareKind::Guard => write.shard != open.coordinator && known.is_none(),
+                    };
+                    if !agrees {
+                        return Err(stale("An Xact share carries its participant's role and the slots the take reserved for it")
+                            .with_context("shard", write.shard.0.into()));
+                    }
+                }
                 match outcome {
                     XactOutcome::Commit => {
                         if let Some(&dead) = open.dead.first() {
@@ -952,9 +966,20 @@ mod tests {
     fn xact(v: u64, outcome: XactOutcome, writes: &[(u32, &[u8])]) -> Record {
         Record::Shard(ShardRecord::Xact {
             v, transaction: [4; 32], coordinator: ShardId(1), outcome,
-            writes: writes.iter().map(|(shard, payload)| Share { hold: None, shard: ShardId(*shard), payload: payload.to_vec(), sections: Vec::new() }).collect(),
+            writes: writes.iter().map(|(shard, payload)| share(v, ShardId(1), ShardId(*shard), payload)).collect(),
             scoped: None,
         })
+    }
+
+    /// One share of an `Xact` at `v` coordinated by `coordinator` (R87 X.37.1): the coordinator's is its Coordinator share,
+    /// every other a Holder at slots around `v`.
+    fn share(v: u64, coordinator: ShardId, shard: ShardId, payload: &[u8]) -> Share {
+        let kind = if shard == coordinator {
+            ShareKind::Coordinator
+        } else {
+            ShareKind::Holder(take::HolderSlots { held_at: Version(v - 1), terminal_at: Version(v + 2) })
+        };
+        Share { kind, hold: None, shard, payload: payload.to_vec(), sections: Vec::new() }
     }
 
     fn open(ledger: &mut XactLedger, v: u64, coordinator: u32, shards: &[u32]) {
@@ -1119,7 +1144,7 @@ mod tests {
         for coordinator in [ShardId::HOME, ShardId(1)] {
             let record = |outcome| Record::Shard(ShardRecord::Xact {
                 v: v.0, transaction: [4; 32], coordinator, outcome, scoped: None,
-                writes: [coordinator, holder].into_iter().map(|shard| Share { hold: None, shard, payload: vec![], sections: vec![] }).collect(),
+                writes: [coordinator, holder].into_iter().map(|shard| share(v.0, coordinator, shard, &[])).collect(),
             });
             let mut first_ack = XactLedger::default();
             open(&mut first_ack, v.0, coordinator.0, &[coordinator.0, holder.0]);
@@ -1312,7 +1337,8 @@ mod tests {
         open(&mut ledger, 10, 1, &[0, 1]);
         open(&mut ledger, 20, 2, &[0, 2]);
         ledger.landed(ShardId(2), &Record::Shard(ShardRecord::Xact {
-            v: 20, transaction: [4; 32], coordinator: ShardId(2), outcome: XactOutcome::Refuse, writes: Vec::new(),
+            v: 20, transaction: [4; 32], coordinator: ShardId(2), outcome: XactOutcome::Refuse,
+            writes: vec![share(20, ShardId(2), ShardId(2), &[])],
             scoped: None,
         }));
         assert!(!ledger.may_end(ShardId(0), Version(20)), "transaction 10 has not ended on shard 0");
@@ -1377,7 +1403,7 @@ mod tests {
         let frames = vec![
             (Version(21), ShardId(2), Record::Shard(ShardRecord::Xact {
                 v: 20, transaction: [20; 32], coordinator: ShardId(2), outcome: XactOutcome::Commit,
-                writes: vec![Share { hold: None, shard: ShardId(1), payload: vec![7], sections: Vec::new() }, Share { hold: None, shard: ShardId(2), payload: vec![6], sections: Vec::new() }],
+                writes: vec![share(20, ShardId(2), ShardId(1), &[7]), share(20, ShardId(2), ShardId(2), &[6])],
                 scoped: None,
             })),
         ];

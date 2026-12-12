@@ -153,7 +153,7 @@
         "rust/crates/shard/src/multi/writer/cross_attempt.rs"
       ],
       "require": {
-        "a router Xact's decision is split into a share per owner of the place": "CrossWork::Router \\{ kernel, \\.\\. \\} => self\\.decide_router_cross\\(kernel, grant, &mut admission, participants, work\\.scoped_attempt\\(\\)\\)\\.await\\s*\\.map_err"
+        "a router Xact's decision is split into a share per owner of the place": "CrossWork::Router \\{ kernel, \\.\\. \\} => self\\.decide_router_cross\\(kernel, grant, &mut admission, participants, work\\.scoped_attempt\\(\\), &roles\\)\\.await\\s*\\.map_err"
       }
     }
   ]

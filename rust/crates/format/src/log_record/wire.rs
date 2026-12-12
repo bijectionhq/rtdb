@@ -75,12 +75,12 @@ impl Record {
     pub(super) fn from_log(record: &super::Record) -> Result<Option<Self>> {
         Ok(match record {
             super::Record::Beacon => None,
-            super::Record::Shard(record) => Some(Self::from_shard(record)),
+            super::Record::Shard(record) => Some(Self::from_shard(record)?),
         })
     }
 
-    pub(super) fn from_shard(record: &super::ShardRecord) -> Self {
-        Self { kind: Some(shard::encode(record)) }
+    pub(super) fn from_shard(record: &super::ShardRecord) -> Result<Self> {
+        Ok(Self { kind: Some(shard::encode(record)?) })
     }
 
     pub(super) fn scan_xact_cutover(self) -> Result<super::XactCutoverScan> {

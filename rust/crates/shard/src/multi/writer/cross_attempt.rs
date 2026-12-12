@@ -177,6 +177,11 @@ impl ShardWriter {
         } else {
             self.port.grant_xact(request).await?
         };
+        // R87 X.37.1: every share of the transaction's `Xact` carries its role, a holder's at the slots Home's take reserved for
+        // it. A reply that misses a holder's slots leaves no `Xact` this coordinator can write, not even a `Refuse`: the
+        // transaction ends at the coordinator's fence (X7).
+        let roles = super::ShareRoles { coordinator: self.shard, holders: &granted.holders };
+        roles.cover(participants)?;
         // Every exit from here appends a `Refuse` where it does not commit (X3): a participant stays held until its copy
         // lands.
         if let Err(error) = self.take_granted(&granted).await {
@@ -224,8 +229,8 @@ impl ShardWriter {
                 Ok(Decided::Answered(Err(Anomaly::from_code(rtdb_tx::errors::WINDOW_EXPIRED, "The transaction window has expired"))))
             } else {
                 match work {
-                    CrossWork::Write(ready) | CrossWork::Scoped { ready, .. } => self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants, &parties.guards, work.scoped_attempt(), work.hold_capture()).await,
-                    CrossWork::Router { kernel, .. } => self.decide_router_cross(kernel, grant, &mut admission, participants, work.scoped_attempt()).await
+                    CrossWork::Write(ready) | CrossWork::Scoped { ready, .. } => self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants, &parties.guards, work.scoped_attempt(), work.hold_capture(), &roles).await,
+                    CrossWork::Router { kernel, .. } => self.decide_router_cross(kernel, grant, &mut admission, participants, work.scoped_attempt(), &roles).await
                         .map_err(|error| if work.stage_bindings().is_some() { binding_error(error) } else { error }),
                 }
             }
@@ -239,7 +244,7 @@ impl ShardWriter {
         let decided = match (decided, work.scoped()) {
             // A recorded refusal closes nothing: its share is the receipt alone (R65).
             (Ok(Decided::Writes { shares, receipt }), Some(scoped)) if !rtdb_tx::transact::recorded_total_bound_refusal(&receipt) => {
-                self.close_shares(shares, participants, &scoped.scope.digests().collect::<Vec<_>>()).map(|shares| Decided::Writes { shares, receipt })
+                self.close_shares(shares, participants, &scoped.scope.digests().collect::<Vec<_>>(), &roles).map(|shares| Decided::Writes { shares, receipt })
             }
             (decided, _) => decided,
         };
@@ -347,7 +352,7 @@ impl ShardWriter {
             Err(error) => (XactOutcome::Refuse, Vec::new(), Err(error)),
         };
         let committing = outcome == XactOutcome::Commit;
-        let record = xact_record(v, transaction, self.shard, outcome, &shares, participants, work.scoped().filter(|_| committing));
+        let record = xact_record(v, transaction, outcome, &shares, participants, &roles, work.scoped().filter(|_| committing))?;
         let landed = record.clone();
         let before = self.stream_applied();
         // The upper bound is enforced again on the keeper witness of the append (SHARD-v2 §6): a late `Xact` lands
@@ -403,7 +408,7 @@ impl ShardWriter {
                 // ends now rather than at the coordinator's fence; a fenced coordinator's transaction its fence voided
                 // already.
                 if committing {
-                    let refuse = xact_record(v, transaction, self.shard, XactOutcome::Refuse, &[], participants, None);
+                    let refuse = xact_record(v, transaction, XactOutcome::Refuse, &[], participants, &roles, None)?;
                     let batch = FrameBatch { terms: Default::default(), shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
                         frames: vec![ShardFrame::record(xact_at, refuse)], released: ahead,
                     };
@@ -464,7 +469,16 @@ impl ShardWriter {
         let xact_at = grant.terminal.unwrap_or(Version(v.0 + 1));
         let released = granted.grants[..granted.grants.len() - 1].iter()
             .flat_map(|ahead| std::iter::once(ahead.version).chain(ahead.terminal)).collect();
-        let refuse = xact_record(v, transaction, self.shard, XactOutcome::Refuse, &[], participants, None);
+        let roles = super::ShareRoles { coordinator: self.shard, holders: &granted.holders };
+        let refuse = match xact_record(v, transaction, XactOutcome::Refuse, &[], participants, &roles, None) {
+            Ok(refuse) => refuse,
+            Err(error) => {
+                // R87 X.37.1: no share of it has a role, so no `Refuse` can be written: its coordinator's fence ends it (X7).
+                tracing::warn!(code = %error.code, shard = self.shard.0, v = v.0, "A refusing Xact of an abandoned transaction has no roles");
+                self.uncertain = true;
+                return cause;
+            }
+        };
         let batch = FrameBatch { terms: Default::default(), shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
             frames: vec![ShardFrame::record(xact_at, refuse)], released,
         };

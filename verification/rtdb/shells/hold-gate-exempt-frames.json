@@ -30,7 +30,7 @@
         "rust/crates/shard/src/multi/writer/cross_attempt.rs"
       ],
       "require": {
-        "HX a definite Commit refusal submits Refuse in its original slot": "Err\\(error\\) if is_definite\\(&error\\) => \\{[\\s\\S]*?if committing \\{\\s*let refuse = xact_record\\(v, transaction, self.shard, XactOutcome::Refuse,[\\s\\S]*?ShardFrame::record\\(xact_at, refuse\\)[\\s\\S]*?self.port.submit\\(batch\\).await"
+        "HX a definite Commit refusal submits Refuse in its original slot": "Err\\(error\\) if is_definite\\(&error\\) => \\{[\\s\\S]*?if committing \\{\\s*let refuse = xact_record\\(v, transaction, XactOutcome::Refuse,[\\s\\S]*?ShardFrame::record\\(xact_at, refuse\\)[\\s\\S]*?self.port.submit\\(batch\\).await"
       }
     }
   ]

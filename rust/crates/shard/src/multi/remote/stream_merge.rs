@@ -216,7 +216,18 @@ fn split_home_streams(
 mod tests {
     use super::*;
     use logkeeper_contract::Lsn;
-    use rtdb_format::log_record::shard::{CopyKind, Share};
+    use rtdb_format::log_record::shard::{CopyKind, HolderSlots, Share, ShareKind};
+
+    /// One share of an `Xact` at `v` coordinated by `coordinator` (R87 X.37.1): the coordinator's is its Coordinator share,
+    /// every other a Holder at slots around `v`.
+    fn share(v: u64, coordinator: u32, shard: u32, payload: Vec<u8>) -> Share {
+        let kind = if shard == coordinator {
+            ShareKind::Coordinator
+        } else {
+            ShareKind::Holder(HolderSlots { held_at: Version(v - 1), terminal_at: Version(v + 2) })
+        };
+        Share { kind, hold: None, shard: ShardId(shard), payload, sections: Vec::new() }
+    }
 
     fn frame(version: u64, record: ShardRecord) -> CommittedFrame {
         CommittedFrame::record(Version(version), Lsn(version), Record::Shard(record))
@@ -235,7 +246,7 @@ mod tests {
     fn a_merge_takes_each_participants_writes_from_the_xact_once_with_or_without_its_copy() {
         let xact = frame(11, ShardRecord::Xact {
             v: 10, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit,
-            writes: vec![Share { hold: None, shard: ShardId(0), payload: vec![7], sections: Vec::new() }, Share { hold: None, shard: ShardId(1), payload: vec![8], sections: Vec::new() }, Share { hold: None, shard: ShardId(2), payload: vec![], sections: Vec::new() }],
+            writes: vec![share(10, 1, 0, vec![7]), share(10, 1, 1, vec![8]), share(10, 1, 2, vec![])],
             scoped: None,
         });
         let copy = frame(12, ShardRecord::Copy { v: 10, kind: CopyKind::Xact { share: vec![7], sections: Vec::new() } });
@@ -269,7 +280,7 @@ mod tests {
     fn a_refused_transaction_feeds_nothing() {
         let refused = frame(11, ShardRecord::Xact {
             v: 10, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Refuse,
-            writes: vec![Share { hold: None, shard: ShardId(0), payload: vec![], sections: Vec::new() }, Share { hold: None, shard: ShardId(1), payload: vec![], sections: Vec::new() }],
+            writes: vec![share(10, 1, 0, vec![]), share(10, 1, 1, vec![])],
             scoped: None,
         });
         let merged = merge_streams(&[read(0, vec![]), read(1, vec![refused])], &through(20), Version(0)).unwrap();

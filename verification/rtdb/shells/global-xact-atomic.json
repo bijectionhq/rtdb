@@ -30,7 +30,7 @@
         "rust/crates/shard/src/multi/writer/cross_attempt.rs"
       ],
       "require": {
-        "only a committed decision exposes its global, at the same version as its effects (R114 GX1)": "let record = xact_record\\(v, transaction, self\\.shard, outcome, &shares, participants, work\\.scoped\\(\\)\\.filter\\(\\|_\\| committing\\)\\);"
+        "only a committed decision exposes its global, at the same version as its effects (R114 GX1)": "let record = xact_record\\(v, transaction, outcome, &shares, participants, &roles, work\\.scoped\\(\\)\\.filter\\(\\|_\\| committing\\)\\)\\?;"
       }
     },
     {

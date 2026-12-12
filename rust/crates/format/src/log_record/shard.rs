@@ -139,10 +139,23 @@ impl HolderSlots {
     }
 }
 
-/// A participant's writes in a coordinator's `Xact`: the encoded transaction record of its share, empty for a participant
-/// that writes nothing.
+/// A share's role in its `Xact` (R87 X.37.1): every share of every `Xact` (`Commit`, `Refuse`, `Void`) carries exactly one.
+/// Its content class (write, metadata-only, empty, hold) is derived from its fields, never encoded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShareKind {
+    /// The `Xact`'s coordinator, named exactly once: its share folds once, from the `Xact` itself at `v + 1`.
+    Coordinator,
+    /// A participant that may write or fold at `v` (§2.11), with the slots Home's take reserved for its `Held` and terminal.
+    Holder(HolderSlots),
+    /// A named owner that only reads, guards or claims absence (X22): no payload, no sections, no hold, and it writes nothing.
+    Guard,
+}
+
+/// A participant's writes in a coordinator's `Xact`: its role, and the encoded transaction record of its share, empty for a
+/// participant that writes nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Share {
+    pub kind: ShareKind,
     pub hold: Option<HoldSpec>,
     pub shard: ShardId,
     pub payload: Vec<u8>,

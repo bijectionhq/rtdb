@@ -5,12 +5,23 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::log_record::shard::{CopyKind, Share, XactOutcome};
+use rtdb_format::log_record::shard::{CopyKind, Share, ShareKind, XactOutcome};
 use uuid::Uuid;
 
 use super::*;
 
 const TRANSACTION: [u8; 32] = [8; 32];
+
+/// One share of the `Xact` the reply `granted` frames, coordinated by `coordinator` (R87 X.37.1): the coordinator's is its
+/// Coordinator share, every other a Holder at the slots Home's take reserved for it.
+fn share(granted: &crate::Granted, coordinator: ShardId, shard: ShardId, payload: Vec<u8>) -> Share {
+    let kind = if shard == coordinator {
+        ShareKind::Coordinator
+    } else {
+        ShareKind::Holder(*granted.holders.get(&shard).expect("Home's take reserved slots for every holder"))
+    };
+    Share { kind, hold: None, shard, payload, sections: Vec::new() }
+}
 
 fn database_of(shard: u32) -> Uuid { Uuid::from_u128(0x5_0000 + u128::from(shard)) }
 
@@ -247,9 +258,7 @@ async fn a_cross_shard_transaction_commits_across_separate_logs() {
 
         let xact = Record::Shard(ShardRecord::Xact {
             v: v.0, transaction: TRANSACTION, coordinator, outcome: XactOutcome::Commit,
-            writes: participants.iter().map(|shard| Share { hold: None,
-                shard: *shard, payload: vec![1, 2], sections: Vec::new()
-            }).collect(),
+            writes: participants.iter().map(|shard| share(&granted, coordinator, *shard, vec![1, 2])).collect(),
             scoped: None,
         });
         port.submit(FrameBatch {
@@ -302,7 +311,7 @@ async fn a_quiesced_owner_still_delivers_the_preexisting_xact_obligations() {
     tokio::time::timeout(patience, port.xact_ready(grant.version)).await.unwrap().unwrap();
     let refused = Record::Shard(ShardRecord::Xact {
         v: grant.version.0, transaction: TRANSACTION, coordinator, outcome: XactOutcome::Refuse,
-        writes: [coordinator, holder].into_iter().map(|shard| Share { hold: None, shard, payload: vec![], sections: vec![] }).collect(),
+        writes: [coordinator, holder].into_iter().map(|shard| share(&granted, coordinator, shard, vec![])).collect(),
         scoped: None,
     });
     port.submit(FrameBatch {

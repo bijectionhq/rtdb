@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::log_record::shard::{CopyKind, Share, XactOutcome};
+use rtdb_format::log_record::shard::{CopyKind, Share, ShareKind, XactOutcome};
 use uuid::Uuid;
 
 use super::*;
@@ -75,11 +75,19 @@ fn xact_ask(coordinator: ShardId, participants: BTreeSet<ShardId>) -> XactAsk {
     }
 }
 
-fn committed_xact(v: Version, coordinator: ShardId, participants: &BTreeSet<ShardId>) -> Record {
+/// The committed `Xact` of the reply `granted`: the coordinator's is its Coordinator share, every other participant's a
+/// Holder at the slots Home's take reserved for it and the reply carries (R87 X.37.1).
+fn committed_xact(granted: &crate::Granted, coordinator: ShardId, participants: &BTreeSet<ShardId>) -> Record {
+    let v = granted.grants[0].version;
     Record::Shard(ShardRecord::Xact {
         v: v.0, transaction: TRANSACTION, coordinator, outcome: XactOutcome::Commit,
-        writes: participants.iter().map(|shard| Share { hold: None,
-            shard: *shard, payload: vec![1, 2], sections: Vec::new()
+        writes: participants.iter().map(|&shard| Share {
+            kind: if shard == coordinator {
+                ShareKind::Coordinator
+            } else {
+                ShareKind::Holder(*granted.holders.get(&shard).expect("Home's take reserved slots for every holder"))
+            },
+            hold: None, shard, payload: vec![1, 2], sections: Vec::new(),
         }).collect(),
         scoped: None,
     })
@@ -115,7 +123,7 @@ async fn a_cross_shard_transaction_commits_over_the_remote_port() {
     port.xact_ready(v).await.unwrap();
     port.submit(FrameBatch {
         terms: Default::default(), shard: coordinator, epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),
-        frames: vec![ShardFrame::record(grant.terminal.unwrap(), committed_xact(v, coordinator, &participants))],
+        frames: vec![ShardFrame::record(grant.terminal.unwrap(), committed_xact(&granted, coordinator, &participants))],
     }).await.unwrap().unwrap();
     assert_eq!(port.xact_end(v).await.unwrap(), XactEnd::Commit);
     for (shard, each) in remote.ports.iter().filter(|(shard, _)| **shard != coordinator) {
@@ -185,13 +193,14 @@ async fn a_decision_delivered_twice_lands_one_copy() {
     let (coordinator, participant) = (ShardId(1), ShardId(2));
     let participants = BTreeSet::from([ShardId::HOME, coordinator, participant]);
     let port = &remote.ports[&coordinator];
-    let grant = port.grant_xact(xact_ask(coordinator, participants.clone())).await.unwrap().grants[0];
+    let granted = port.grant_xact(xact_ask(coordinator, participants.clone())).await.unwrap();
+    let grant = granted.grants[0];
     let v = grant.version;
     remote.ports[&participant].forwarded(participant, Version(0), Version(0)).await.unwrap();
     port.xact_ready(v).await.unwrap();
     port.submit(FrameBatch {
         terms: Default::default(), shard: coordinator, epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),
-        frames: vec![ShardFrame::record(grant.terminal.unwrap(), committed_xact(v, coordinator, &participants))],
+        frames: vec![ShardFrame::record(grant.terminal.unwrap(), committed_xact(&granted, coordinator, &participants))],
     }).await.unwrap().unwrap();
 
     // Home hands the mail twice before the participant's port takes it: the batch is pending until a report settles it.

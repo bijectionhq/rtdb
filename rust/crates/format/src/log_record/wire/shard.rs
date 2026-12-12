@@ -5,7 +5,7 @@ use rtdb_value::{coord::{Lsn, Version}, error::{Anomaly, Result}, object::{Objec
 
 use super::{Kind, invalid};
 use crate::log_record::shard::{
-    AdoptedTail, CopyKind, FlushedGiver, HoldSpec, LastGrant, LossBatchOwner as BatchOwner, LossDecision, LossRefutation, MarkGrant, MarkIssued, PlaceRange, ReservationEvent, ScopedErase, Share, ShardId, ShardRecord,
+    AdoptedTail, CopyKind, FlushedGiver, HoldSpec, HolderSlots, LastGrant, LossBatchOwner as BatchOwner, LossDecision, LossRefutation, MarkGrant, MarkIssued, PlaceRange, ReservationEvent, ScopedErase, Share, ShareKind, ShardId, ShardRecord,
     XactOutcome,
 };
 
@@ -140,34 +140,62 @@ struct WireHolderSlots {
     terminal_at: u64,
 }
 
+/// The `reason` of the `format-unsupported` refusal of an `Xact` share without a kind: pre-cutover bytes (R87 X.37.1).
+pub const SHARE_KIND_ABSENT: &str = "xact-share-kind-absent";
+/// The `reason` of the `format-unsupported` refusal of an `Xact` share kind with no role this build knows: an empty oneof or
+/// a newer tag, which prost cannot tell apart. Mixed versions are unsupported, so this is behind-schema, never corruption.
+pub const SHARE_KIND_UNKNOWN: &str = "xact-share-kind-unknown";
+
+fn kind_unsupported(reason: &'static str, message: &str) -> Anomaly {
+    Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED, message).with_context("reason", reason.into())
+}
+
+fn corrupted(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::LOG_CORRUPTED, message) }
+
 impl Xact {
-    /// Validate every present kind before reporting an absent kind to the cutover scan.
-    pub(super) fn share_kind_absent(&self) -> Result<bool> {
-        let mut absent = false;
-        let mut coordinator = false;
+    /// R87 X.37.1: each share's kind, checked against the role table, `None` where the kind is absent. Only the cutover scan
+    /// reads an absent kind ([`scan_xact`]); every other decoder refuses it ([`read_xact`]).
+    /// - A kind with no role this build knows is `format-unsupported` (`xact-share-kind-unknown`).
+    /// - A share that breaks its role (a Coordinator not naming the coordinator, a Holder naming it or whose slots do not lie
+    ///   around the decision, a Guard naming it or carrying a payload, sections or a hold), a participant named twice, or a
+    ///   record without exactly one Coordinator share naming its coordinator, is `LOG_CORRUPTED`.
+    pub(super) fn share_kinds(&self) -> Result<Vec<Option<ShareKind>>> {
         let mut named = std::collections::BTreeSet::new();
+        let mut coordinator = false;
+        let mut kinds = Vec::with_capacity(self.writes.len());
         for share in &self.writes {
             if !named.insert(share.shard) {
-                return Err(invalid("An Xact names each participant once"));
+                return Err(corrupted("An Xact names each participant once"));
             }
             let Some(kind) = &share.kind else {
-                absent = true;
+                kinds.push(None);
                 continue;
             };
-            match kind.role.as_ref().ok_or_else(|| invalid("An Xact share kind requires a role"))? {
-                WireShareRole::Coordinator(_) if share.shard == self.coordinator => coordinator = true,
-                WireShareRole::Holder(slots) if share.shard != self.coordinator
-                    && slots.held_at > 0 && slots.held_at < self.v
-                    && self.v.checked_add(1).is_some_and(|decision| slots.terminal_at > decision) => {}
-                WireShareRole::Guard(_) if share.shard != self.coordinator
-                    && share.payload.is_empty() && share.sections.is_empty() && share.hold.is_none() => {}
-                _ => return Err(invalid("An Xact share violates its coordinator, holder or guard role")),
-            }
+            let role = kind.role.as_ref()
+                .ok_or_else(|| kind_unsupported(SHARE_KIND_UNKNOWN, "An Xact share kind names a role this build does not know"))?;
+            let content = !share.payload.is_empty() || !share.sections.is_empty() || share.hold.is_some();
+            let kind = match role {
+                WireShareRole::Coordinator(_) if share.shard == self.coordinator => {
+                    coordinator = true;
+                    ShareKind::Coordinator
+                }
+                WireShareRole::Holder(slots) if share.shard != self.coordinator => {
+                    let slots = HolderSlots { held_at: Version(slots.held_at), terminal_at: Version(slots.terminal_at) };
+                    if !slots.around(self.v) {
+                        return Err(corrupted("An Xact holder's slots lie around its decision: 0 < held_at < v and terminal_at > v + 1"));
+                    }
+                    ShareKind::Holder(slots)
+                }
+                WireShareRole::Guard(_) if share.shard != self.coordinator && !content => ShareKind::Guard,
+                _ => return Err(corrupted("An Xact share violates its coordinator, holder or guard role")),
+            };
+            kinds.push(Some(kind));
         }
+        let absent = kinds.iter().any(Option::is_none);
         if !named.contains(&self.coordinator) || (!absent && !coordinator) {
-            return Err(invalid("An Xact requires its coordinator's share"));
+            return Err(corrupted("An Xact holds exactly one Coordinator share, its coordinator's"));
         }
-        Ok(absent)
+        Ok(kinds)
     }
 }
 
@@ -223,10 +251,14 @@ mod cutover_tests {
         let mut bad_transaction = xact();
         bad_transaction.writes[0].kind = None;
         bad_transaction.transaction.clear();
-        for record in [bad_payload, bad_kind, bad_transaction] {
-            let error = ShardRecord::scan_xact_cutover(&section(record, ShardRecord::ID)).unwrap_err();
-            assert_eq!(error.code, crate::errors::INVALID_LOG_ENVELOPE);
-        }
+        // R87 X.37.1: a broken role is corruption, an unknown one behind-schema, and a bad field keeps its own code.
+        let error = ShardRecord::scan_xact_cutover(&section(bad_payload, ShardRecord::ID)).unwrap_err();
+        assert_eq!(error.code, crate::errors::LOG_CORRUPTED);
+        let error = ShardRecord::scan_xact_cutover(&section(bad_kind, ShardRecord::ID)).unwrap_err();
+        assert_eq!(error.code, crate::errors::FORMAT_UNSUPPORTED);
+        assert_eq!(error.context.get("reason"), Some(&SHARE_KIND_UNKNOWN.into()));
+        let error = ShardRecord::scan_xact_cutover(&section(bad_transaction, ShardRecord::ID)).unwrap_err();
+        assert_eq!(error.code, crate::errors::INVALID_LOG_ENVELOPE);
 
         let behind = section(xact(), SchemaId([0; 32]));
         assert_eq!(ShardRecord::scan_xact_cutover(&behind).unwrap_err().code, rtdb_value::errors::BEHIND_SCHEMA);
@@ -252,6 +284,98 @@ mod cutover_tests {
                 crate::errors::INVALID_LOG_ENVELOPE);
         }
     }
+
+    fn decode(xact: Xact) -> Result<ShardRecord> {
+        ShardRecord::try_decode(&super::super::Record { kind: Some(Kind::Xact(xact)) }.encode_to_vec())
+    }
+
+    /// R87 X.37.1 (shell share-kind-strict): every decoder reads each share's one kind, and refuses an absent or unknown kind
+    /// as `format-unsupported` with its reason, and a broken role as `LOG_CORRUPTED`.
+    #[test]
+    fn strict_decoding_reads_one_kind_per_share_and_refuses_each_violation_with_its_code() {
+        let slots = HolderSlots { held_at: Version(9), terminal_at: Version(12) };
+        let kinds = |record: ShardRecord| match record {
+            ShardRecord::Xact { writes, .. } => writes.into_iter().map(|share| share.kind).collect::<Vec<_>>(),
+            other => panic!("expected an Xact, got {other:?}"),
+        };
+        // Each kind with each content class it admits: empty (a receipt-only commit), a write, and a hold.
+        let mut written = xact();
+        written.writes[0].payload = vec![1];
+        written.writes[1].payload = vec![2];
+        let mut held = xact();
+        held.writes[1].hold = Some(WireHoldSpec { name: Some("history".into()), cut: Some(2), time: Some(0), selection: Some(vec![1]) });
+        let mut refused = xact();
+        refused.outcome = REFUSE;
+        let mut void = xact();
+        void.outcome = VOID;
+        for valid in [xact(), written, held, refused, void] {
+            assert_eq!(kinds(decode(valid).unwrap()), vec![ShareKind::Coordinator, ShareKind::Holder(slots), ShareKind::Guard]);
+        }
+
+        let unsupported = |xact: Xact, reason: &str| {
+            let error = decode(xact).unwrap_err();
+            assert_eq!(error.code, crate::errors::FORMAT_UNSUPPORTED);
+            assert_eq!(error.context.get("reason"), Some(&reason.into()));
+        };
+        for absent in 0..3 {
+            let mut kindless = xact();
+            kindless.writes[absent].kind = None;
+            unsupported(kindless, SHARE_KIND_ABSENT);
+        }
+        let mut unknown = xact();
+        unknown.writes[2].kind = Some(WireShareKind { role: None });
+        unsupported(unknown, SHARE_KIND_UNKNOWN);
+
+        let role = |shard: usize, role: WireShareRole| {
+            let mut broken = xact();
+            broken.writes[shard].kind = Some(WireShareKind { role: Some(role) });
+            broken
+        };
+        let holder = |held_at, terminal_at| WireShareRole::Holder(WireHolderSlots { held_at, terminal_at });
+        let mut guard_payload = xact();
+        guard_payload.writes[2].payload = vec![1];
+        let mut guard_hold = xact();
+        guard_hold.writes[2].hold = Some(WireHoldSpec { name: Some("history".into()), cut: Some(2), time: Some(0), selection: Some(vec![1]) });
+        let mut twice = xact();
+        twice.writes[2].shard = 2;
+        let mut no_coordinator = xact();
+        no_coordinator.writes.remove(0);
+        for corrupt in [
+            guard_payload, guard_hold, twice, no_coordinator,
+            role(0, WireShareRole::Guard(Empty {})),
+            role(0, holder(9, 12)),
+            role(1, WireShareRole::Coordinator(Empty {})),
+            role(2, WireShareRole::Coordinator(Empty {})),
+            role(1, holder(0, 12)),
+            role(1, holder(10, 12)),
+            role(1, holder(9, 11)),
+        ] {
+            assert_eq!(decode(corrupt).unwrap_err().code, crate::errors::LOG_CORRUPTED);
+        }
+    }
+
+    /// R87 X.37.1: the encoder writes every share's kind, and checks the role table as every decoder does.
+    #[test]
+    fn the_encoder_writes_each_kind_and_refuses_a_broken_role() {
+        let slots = HolderSlots { held_at: Version(9), terminal_at: Version(12) };
+        let share = |kind, shard, payload: Vec<u8>| Share { kind, hold: None, shard: ShardId(shard), payload, sections: Vec::new() };
+        let record = |writes| ShardRecord::Xact { v: 10, transaction: [4; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit, writes, scoped: None };
+        let valid = record(vec![
+            share(ShareKind::Coordinator, 1, vec![1]), share(ShareKind::Holder(slots), 2, vec![2]), share(ShareKind::Guard, 3, Vec::new()),
+        ]);
+        let Kind::Xact(wire) = encode(&valid).unwrap() else { panic!("an Xact encodes as an Xact") };
+        assert!(wire.writes.iter().all(|share| share.kind.as_ref().is_some_and(|kind| kind.role.is_some())));
+        assert_eq!(xact_of_wire(wire), valid);
+        for broken in [
+            record(vec![share(ShareKind::Coordinator, 1, vec![]), share(ShareKind::Guard, 3, vec![1])]),
+            record(vec![share(ShareKind::Holder(slots), 2, vec![])]),
+            record(vec![share(ShareKind::Coordinator, 1, vec![]), share(ShareKind::Holder(HolderSlots { held_at: Version(10), terminal_at: Version(12) }), 2, vec![])]),
+        ] {
+            assert_eq!(encode(&broken).unwrap_err().code, crate::errors::LOG_CORRUPTED);
+        }
+    }
+
+    fn xact_of_wire(wire: Xact) -> ShardRecord { super::xact(wire).unwrap() }
 }
 
 #[derive(Message)]
@@ -607,9 +731,10 @@ pub(super) fn scan_covered(covered: ScanCovered) -> Result<ShardRecord> {
     Ok(ShardRecord::ScanCovered { places })
 }
 
-pub(super) fn encode(record: &ShardRecord) -> Kind {
-    match record {
-        ShardRecord::Xact { v, transaction, coordinator, outcome, writes, scoped } => Kind::Xact(Xact {
+pub(super) fn encode(record: &ShardRecord) -> Result<Kind> {
+    Ok(match record {
+        ShardRecord::Xact { v, transaction, coordinator, outcome, writes, scoped } => {
+            let xact = Xact {
             v: *v, transaction: transaction.to_vec(), coordinator: coordinator.0,
             outcome: match outcome {
                 XactOutcome::Commit => COMMIT,
@@ -617,11 +742,22 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
                 XactOutcome::Void => VOID,
             },
             writes: writes.iter().map(|share| WireShare {
-                shard: share.shard.0, payload: share.payload.clone(), sections: wire_sections(&share.sections), kind: None,
+                shard: share.shard.0, payload: share.payload.clone(), sections: wire_sections(&share.sections),
+                kind: Some(WireShareKind { role: Some(match share.kind {
+                    ShareKind::Coordinator => WireShareRole::Coordinator(Empty {}),
+                    ShareKind::Holder(slots) => WireShareRole::Holder(WireHolderSlots {
+                        held_at: slots.held_at.0, terminal_at: slots.terminal_at.0,
+                    }),
+                    ShareKind::Guard => WireShareRole::Guard(Empty {}),
+                }) }),
                 hold: share.hold.as_ref().map(WireHoldSpec::from),
             }).collect(),
             scoped: scoped.as_ref().map(wire_scoped),
-        }),
+            };
+            // R87 X.37.1: the role table is checked on encode as on every decode.
+            xact.share_kinds()?;
+            Kind::Xact(xact)
+        }
         ShardRecord::Held { v, coordinator, coordinator_epoch, transaction, terminal_at, terminal_time, hold } => Kind::Held(Held {
             v: *v, coordinator: coordinator.0, coordinator_epoch: *coordinator_epoch,
             transaction: transaction.to_vec(), terminal_at: *terminal_at, terminal_time: Some(terminal_time.0),
@@ -722,7 +858,7 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
             lease_v: *lease_v, lease_t: *lease_t, lease_r: *lease_r, home_epoch: *home_epoch, tenure_from: *tenure_from,
             issued: issued.iter().map(|issued| WireMarkIssued { shard: issued.shard.0, version: issued.version }).collect(),
         }),
-    }
+    })
 }
 
 /// SHARD-v2 R60 L1: home's record of `shard`'s declared loss: the lost database, its successor and the bound `c0`.
@@ -994,7 +1130,25 @@ struct DecodedXact {
     scoped: Option<ScopedErase>,
 }
 
-fn read_xact(xact: Xact) -> Result<DecodedXact> {
+/// One share's content as decoded, before its kind is joined to it.
+struct ShareContent {
+    shard: ShardId,
+    payload: Vec<u8>,
+    sections: Vec<Framed>,
+    hold: Option<HoldSpec>,
+}
+
+/// The `Xact`'s fields and each share's content, with each share's kind as [`Xact::share_kinds`] checked it.
+struct XactContent {
+    v: u64,
+    transaction: [u8; 32],
+    coordinator: ShardId,
+    outcome: XactOutcome,
+    writes: Vec<(Option<ShareKind>, ShareContent)>,
+    scoped: Option<ScopedErase>,
+}
+
+fn read_content(mut xact: Xact) -> Result<XactContent> {
     let outcome = match xact.outcome {
         COMMIT => XactOutcome::Commit,
         REFUSE => XactOutcome::Refuse,
@@ -1006,17 +1160,31 @@ fn read_xact(xact: Xact) -> Result<DecodedXact> {
     {
         return Err(invalid("An Xact Void carries no writes or erase scope"));
     }
-    Ok(DecodedXact {
-        v: xact.v, transaction: transaction(xact.transaction)?, coordinator: ShardId(xact.coordinator), outcome,
-        writes: xact.writes.into_iter().map(|share| {
+    // The record's own fields keep their codes; the role table is checked next (R87 X.37.1).
+    let transaction = transaction(std::mem::take(&mut xact.transaction))?;
+    let kinds = xact.share_kinds()?;
+    Ok(XactContent {
+        v: xact.v, transaction, coordinator: ShardId(xact.coordinator), outcome,
+        writes: kinds.into_iter().zip(xact.writes).map(|(kind, share)| {
             let sections = read_sections(&share.payload, share.sections)?;
-            Ok(Share {
+            Ok((kind, ShareContent {
                 shard: ShardId(share.shard), payload: share.payload, sections,
                 hold: share.hold.map(HoldSpec::try_from).transpose()?,
-            })
+            }))
         }).collect::<Result<_>>()?,
         scoped: xact.scoped.map(scoped_erase).transpose()?,
     })
+}
+
+/// R87 X.37.1: every decoder reads an `Xact` through here, so every share carries exactly one kind its role table admits. An
+/// absent kind is refused `format-unsupported` (`xact-share-kind-absent`): only the cutover scan reads one ([`scan_xact`]).
+fn read_xact(xact: Xact) -> Result<DecodedXact> {
+    let XactContent { v, transaction, coordinator, outcome, writes, scoped } = read_content(xact)?;
+    let writes = writes.into_iter().map(|(kind, ShareContent { shard, payload, sections, hold })| {
+        let kind = kind.ok_or_else(|| kind_unsupported(SHARE_KIND_ABSENT, "An Xact share carries no participant kind"))?;
+        Ok(Share { kind, hold, shard, payload, sections })
+    }).collect::<Result<_>>()?;
+    Ok(DecodedXact { v, transaction, coordinator, outcome, writes, scoped })
 }
 
 pub(super) fn xact(xact: Xact) -> Result<ShardRecord> {
@@ -1024,12 +1192,12 @@ pub(super) fn xact(xact: Xact) -> Result<ShardRecord> {
     Ok(ShardRecord::Xact { v, transaction, coordinator, outcome, writes, scoped })
 }
 
-/// Validate the common Xact fields without constructing a replayable decision.
+/// Validate the common Xact fields without constructing a replayable decision. The only reader of an absent share kind: it
+/// maps it to [`XactCutoverScan::KindAbsent`](super::super::XactCutoverScan::KindAbsent), and every other error keeps its code.
 pub(super) fn scan_xact(xact: Xact) -> Result<super::super::XactCutoverScan> {
     use super::super::XactCutoverScan;
-    let absent = xact.share_kind_absent()?;
-    let DecodedXact { v, coordinator, outcome, .. } = read_xact(xact)?;
-    if absent {
+    let XactContent { v, coordinator, outcome, writes, .. } = read_content(xact)?;
+    if writes.iter().any(|(kind, _)| kind.is_none()) {
         if outcome == XactOutcome::Void {
             return Err(invalid("A Void decision requires all its share kinds"));
         }

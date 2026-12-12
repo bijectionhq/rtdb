@@ -612,7 +612,9 @@ impl ShardWriter {
     /// `shares` with the closure of `units` in every participant's share (SHARD-v2 §5.1 K6): a participant that writes nothing
     /// takes a share of the closure alone, derived from the coordinator's own share, so every holder of the family folds the
     /// closure at `v`. The guards are outside the participant set.
-    pub(super) fn close_shares(&self, shares: Vec<Share>, participants: &BTreeSet<ShardId>, units: &[[u8; 32]]) -> Result<Vec<Share>> {
+    pub(super) fn close_shares(
+        &self, shares: Vec<Share>, participants: &BTreeSet<ShardId>, units: &[[u8; 32]], roles: &cross::ShareRoles<'_>,
+    ) -> Result<Vec<Share>> {
         let decode = |share: &Share| -> Result<rtdb_tx::transact::ResolvedTransact> {
             let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share.as_ref())?;
             Ok(tx)
@@ -631,7 +633,7 @@ impl ShardWriter {
                     .with_owner_staging(None),
             };
             let share = share.with_closure(units)?;
-            closed.push(TransactionRecord::Tx(share).to_share(shard)?);
+            closed.push(TransactionRecord::Tx(share).to_share(shard, roles.kind(shard)?)?);
         }
         Ok(closed)
     }

@@ -50,7 +50,7 @@ impl Schema for ShardRecord {
     const ID: SchemaId = SchemaId(*b"RTDB shard operation section v1\0");
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(wire::Record::from_shard(self).encode_to_vec())
+        Ok(wire::Record::from_shard(self)?.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {

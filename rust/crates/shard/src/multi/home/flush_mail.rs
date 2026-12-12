@@ -260,7 +260,7 @@ mod tests {
 mod root_tests {
     use super::*;
     use crate::catalog_flush::{check_root_frontier, clamp_root_frontier};
-    use rtdb_format::log_record::{Record, shard::{CopyKind, ShardRecord, XactOutcome}};
+    use rtdb_format::log_record::{Record, shard::{CopyKind, HolderSlots, Share, ShareKind, ShardRecord, XactOutcome}};
     use std::collections::BTreeSet;
 
     #[test]
@@ -275,8 +275,14 @@ mod root_tests {
             }
             if decision {
                 ledger.landed(a, &Record::Shard(ShardRecord::Xact {
-                    v: v.0, transaction: [3; 32], coordinator: a, outcome: XactOutcome::Refuse,
-                    writes: Vec::new(), scoped: None,
+                    v: v.0, transaction: [3; 32], coordinator: a, outcome: XactOutcome::Refuse, scoped: None,
+                    writes: vec![
+                        Share { kind: ShareKind::Coordinator, hold: None, shard: a, payload: Vec::new(), sections: Vec::new() },
+                        Share {
+                            kind: ShareKind::Holder(HolderSlots { held_at: Version(v.0 - 1), terminal_at: Version(v.0 + 2) }),
+                            hold: None, shard: b, payload: Vec::new(), sections: Vec::new(),
+                        },
+                    ],
                 }));
             }
             let a_root = clamp_root_frontier(Version(30), ledger.first_open_fold(a, &[]));

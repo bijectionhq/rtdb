@@ -529,7 +529,7 @@ mod tests {
     #[test]
     fn staged_fence_resolves_home_only_from_the_exact_keeper_end() -> Result<()> {
         use crate::multi::xacts::{evidence::EvidenceFrame, take::HolderSlots};
-        use rtdb_format::log_record::shard::XactOutcome;
+        use rtdb_format::log_record::shard::{Share, ShareKind, XactOutcome};
 
         let read_through = Lsn(5);
         let owner_db = uuid::Uuid::from_u128(2);
@@ -543,7 +543,8 @@ mod tests {
             slots: HolderSlots { held_at: Version(8), terminal_at: Version(12) }, terminal_time: Timestamp(120),
         };
         let decision = Record::Shard(ShardRecord::Xact {
-            v: 10, coordinator, transaction: [4; 32], outcome: XactOutcome::Refuse, writes: vec![], scoped: None,
+            v: 10, coordinator, transaction: [4; 32], outcome: XactOutcome::Refuse, scoped: None,
+            writes: vec![Share { kind: ShareKind::Coordinator, hold: None, shard: coordinator, payload: vec![], sections: vec![] }],
         });
         let stream = FrameStream::Shard { shard: coordinator.0.try_into().unwrap(), epoch: 2, home_epoch: 1 };
         let present = DecisionSlot::Present(EvidenceFrame { stream, epoch: 2, version: Version(11), record: &decision });

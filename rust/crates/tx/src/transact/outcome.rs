@@ -1102,7 +1102,7 @@ mod tests {
         assert!(missing.check_anchor_attempts(&initial).is_ok());
         assert_eq!(missing.check_anchor_attempts(&admitted).unwrap_err().code, crate::errors::ENTRY_METADATA);
 
-        let share = qualified.to_share(attempt.coordinator).unwrap();
+        let share = qualified.to_share(attempt.coordinator, rtdb_format::log_record::shard::ShareKind::Coordinator).unwrap();
         let records = [
             ShardRecord::Xact {
                 v: 3, transaction: [0; 32], coordinator: share.shard, outcome: XactOutcome::Commit,
@@ -1149,7 +1149,12 @@ mod tests {
         let payload = TransactionRecord::Tx(share).encode().unwrap().to_vec();
         let xact = ShardRecord::Xact {
             v: 9, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit,
-            writes: vec![Share { hold: None, shard: ShardId(2), payload: payload.clone(), sections: Vec::new() }],
+            writes: vec![Share {
+                kind: rtdb_format::log_record::shard::ShareKind::Holder(rtdb_format::log_record::shard::HolderSlots {
+                    held_at: rtdb_value::coord::Version(8), terminal_at: rtdb_value::coord::Version(11),
+                }),
+                hold: None, shard: ShardId(2), payload: payload.clone(), sections: Vec::new(),
+            }],
             scoped: None,
         };
         let copy = ShardRecord::Copy { v: 9, kind: CopyKind::Xact { share: payload.clone(), sections: Vec::new() } };

@@ -34,7 +34,7 @@
         "rust/crates/shard/src/multi/writer/cross_attempt.rs"
       ],
       "require": {
-        "Xact shares contain the coordinator and holders only": "let participants = &parties\\.participants\\(\\)\\.collect::<BTreeSet<_>>\\(\\);[\\s\\S]*?participants: participants\\.clone\\(\\), guards: parties\\.guards\\.clone\\(\\),[\\s\\S]*?xact_record\\(v, transaction, self\\.shard, outcome, &shares, participants,"
+        "Xact shares contain the coordinator and holders only": "let participants = &parties\\.participants\\(\\)\\.collect::<BTreeSet<_>>\\(\\);[\\s\\S]*?participants: participants\\.clone\\(\\), guards: parties\\.guards\\.clone\\(\\),[\\s\\S]*?xact_record\\(v, transaction, outcome, &shares, participants, &roles,"
       }
     }
   ]

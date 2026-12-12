@@ -407,7 +407,7 @@
         "rust/crates/shard/src/multi/writer/cross_attempt.rs"
       ],
       "require": {
-        "every participant's share of a scoped erase carries the units' closure (SHARD-v2 §5.1 K6, X11)": "self\\.close_shares\\(shares,\\s*participants,\\s*\\&scoped\\.scope\\.digests\\(\\)\\.collect::<Vec<_>>\\(\\)\\)\\.map\\(\\|shares\\|\\s*Decided::Writes\\s*\\{\\s*shares,\\s*receipt\\s*\\}\\)"
+        "every participant's share of a scoped erase carries the units' closure (SHARD-v2 §5.1 K6, X11)": "self\\.close_shares\\(shares,\\s*participants,\\s*\\&scoped\\.scope\\.digests\\(\\)\\.collect::<Vec<_>>\\(\\),\\s*&roles\\)\\.map\\(\\|shares\\|\\s*Decided::Writes\\s*\\{\\s*shares,\\s*receipt\\s*\\}\\)"
       }
     },
     {

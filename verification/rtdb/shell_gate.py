@@ -2055,7 +2055,7 @@ class ShellTests(unittest.TestCase):
              'attempt.filter(|attempt| anchor.frozen_under(&plan, *attempt)).ok_or_else(||\n                Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,\n                    "An erase\'s freeze',
              ('attempt.filter(|attempt| true).ok_or_else(||\n                Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,\n                    "An erase\'s freeze',)),
             ("every participant's share of a scoped erase carries the units' closure (SHARD-v2 §5.1 K6, X11)",
-             'self.close_shares(shares, participants, &scoped.scope.digests().collect::<Vec<_>>()).map(|shares| Decided::Writes { shares, receipt })',
+             'self.close_shares(shares, participants, &scoped.scope.digests().collect::<Vec<_>>(), &roles).map(|shares| Decided::Writes { shares, receipt })',
              ('Ok::<_, Anomaly>(shares).map(|shares| Decided::Writes { shares, receipt })',)),
             ("a participant folds a scoped erase's closure at the Xact's version, with its writes (SHARD-v2 §5.1 K6, X11)",
              'Effect::Closure { units } => meta = meta.close_units(units, cut.basis.position()),',
@@ -14787,8 +14787,8 @@ class ShellTests(unittest.TestCase):
         take = "if let Err(error) = self.take_granted(&granted).await {\n            "
         check = "if let Err(error) = self.check_grant(&grant) {\n            "
         framed = "let error = Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, \"A cross-shard grant is framed\");\n            "
-        helper = "let refuse = xact_record(v, transaction, self.shard, XactOutcome::"
-        tail = "&[], participants, None);\n        let batch = FrameBatch { terms: Default::default(), shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,\n            frames: vec![ShardFrame::record(xact_at, refuse)]"
+        helper = "let refuse = match xact_record(v, transaction, XactOutcome::"
+        tail = "&[], participants, &roles, None) {"
         for original, replacement in (
             # One mutant per exit between the grant and the decision: each leaves its transaction held.
             (take + refuse, take + unrefused),
@@ -17958,7 +17958,7 @@ class ShellTests(unittest.TestCase):
              "let anchors = matches!(kernel, Request::Anchors(_) | Request::Resolve(_) | Request::HoldCopies(_))",
              ("let anchors = matches!(kernel, Request::Anchors(_) | Request::Resolve(_) | Request::HoldCopies(_) | Request::Router(_))",)),
             ("a router Xact's decision is split into a share per owner of the place",
-             "CrossWork::Router { kernel, .. } => self.decide_router_cross(kernel, grant, &mut admission, participants, work.scoped_attempt()).await",
+             "CrossWork::Router { kernel, .. } => self.decide_router_cross(kernel, grant, &mut admission, participants, work.scoped_attempt(), &roles).await",
              ("CrossWork::Router { .. } => Err(stale(\"The router is unavailable\"))",)),
             ("a router change locates its place as the shard writers locate typed places (SHARD-v2 ix-routers I3)",
              ".typed_place(&table, &place);", (".typed_place(&table, &[]);",)),
@@ -18903,6 +18903,50 @@ class ShellTests(unittest.TestCase):
             ("R87 X.19 trim protection: the coordinator keeps its decision until every holder's terminal is durable",
              "writes.iter().filter(|share| share.shard != coordinator).map",
              ("writes.iter().filter(|share| share.shard != coordinator && !share.payload.is_empty()).map",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_x37_share_kind_strict_mutants(self):
+        """R87 X.37.1: every share of every Xact carries exactly one kind, written by the encoder and required by every decoder
+        but the cutover scan; each mutant drops one refusal or the role Home checks."""
+        shell = "share-kind-strict"
+        encode = "R87 X.37.1 the encoder writes exactly one kind on every share, and checks the role table as every decoder does"
+        absent = ("R87 X.37.1 every decoder outside the cutover scan refuses an absent kind as format-unsupported "
+                  "(xact-share-kind-absent)")
+        unknown = "R87 X.37.1 a kind with no known role is format-unsupported (xact-share-kind-unknown), never read as a guard"
+        broken = "R87 X.37.1 a share that breaks its role is LOG_CORRUPTED"
+        missing = ("R87 X.37.1 a record without exactly one Coordinator share naming its coordinator, or naming a participant "
+                   "twice, is LOG_CORRUPTED")
+        scan = "R87 X.37.1 only the cutover scan reads an absent kind, as KindAbsent"
+        admit = "R87 X.37.1 ADM m2 Home admits a share only under its role in the take, a holder's at exactly its reserved slots"
+        terminal = "R87 X.37.1 a holder's share of any content class, metadata-only or empty included, still owes its terminal"
+        roles = ("R87 X.37.1 the coordinator writes each participant's share under its role, a holder's at the slots the grant "
+                 "reply carries")
+        for law, original, mutants in (
+            # encode `kind: None`.
+            (encode, "kind: Some(WireShareKind { role: Some(match share.kind {", ("kind: None.or(Some(WireShareKind { role: Some(match share.kind {",)),
+            (encode, "            xact.share_kinds()?;\n", ("",)),
+            # the decoder accepts an absent kind outside the scan.
+            (absent, "let kind = kind.ok_or_else(|| kind_unsupported(SHARE_KIND_ABSENT, ",
+             ("let kind = kind.or(Some(ShareKind::Guard)).ok_or_else(|| kind_unsupported(SHARE_KIND_ABSENT, ",)),
+            # an unknown role read as a guard.
+            (unknown, "let role = kind.role.as_ref()\n                .ok_or_else(",
+             ("let role = kind.role.as_ref().or(Some(&WireShareRole::Guard(Empty {})))\n                .ok_or_else(",)),
+            # a guard carrying a payload, and mismatched or misplaced slots.
+            (broken, "if share.shard != self.coordinator && !content => ShareKind::Guard,",
+             ("if share.shard != self.coordinator => ShareKind::Guard,",)),
+            (broken, "if !slots.around(self.v) {", ("if false && !slots.around(self.v) {",)),
+            (missing, "if !named.contains(&self.coordinator) || (!absent && !coordinator) {",
+             ("if !named.contains(&self.coordinator) {",)),
+            (scan, "if writes.iter().any(|(kind, _)| kind.is_none()) {", ("if false {",)),
+            (admit, "known.is_none_or(|known| *known == slots),", ("true,",)),
+            (admit, "ShareKind::Guard => write.shard != open.coordinator && known.is_none(),",
+             ("ShareKind::Guard => write.shard != open.coordinator,",)),
+            # a metadata-only holder skips its terminal.
+            (terminal, "*shard != coordinator && !open.timed.contains_key(shard)\n",
+             ("*shard != coordinator && (!open.timed.contains_key(shard) || open.writes.get(shard).is_some_and(|share| share.payload.is_empty()))\n",)),
+            (roles, "self.holders.get(&shard).map(|slots| ShareKind::Holder(*slots)).ok_or_else(",
+             ("self.holders.get(&shard).map(|_| ShareKind::Guard).ok_or_else(",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -30018,8 +30062,8 @@ class ShellTests(unittest.TestCase):
             ("The cutover scan reads only the known placed operation schema",
              "if !Self::reads(section.schema()) {", ("if false {",)),
             ("A cutover classification propagates malformed data before returning KindAbsent",
-             "let DecodedXact { v, coordinator, outcome, .. } = read_xact(xact)?;",
-             ("let Ok(DecodedXact { v, coordinator, outcome, .. }) = read_xact(xact) else { return Ok(XactCutoverScan::Ready) };",)),
+             "let XactContent { v, coordinator, outcome, writes, .. } = read_content(xact)?;",
+             ("let Ok(XactContent { v, coordinator, outcome, writes, .. }) = read_content(xact) else { return Ok(XactCutoverScan::Ready) };",)),
             ("A Void always requires typed shares",
              'if outcome == XactOutcome::Void {\n            return Err(invalid("A Void decision requires all its share kinds"));',
              ('if false {\n            return Err(invalid("A Void decision requires all its share kinds"));',)),
@@ -30028,11 +30072,11 @@ class ShellTests(unittest.TestCase):
             ("The scan tests canonical wire bytes before opening its dedicated decoder",
              "if wire.encode_to_vec() != bytes {", ("if false {",)),
             ("Only an absent kind is classified as legacy",
-             "match kind.role.as_ref().ok_or_else(",
-             ("match kind.role.as_ref().unwrap_or_else(",)),
+             "let role = kind.role.as_ref()\n                .ok_or_else(",
+             ("let role = kind.role.as_ref()\n                .unwrap_or_else(",)),
             ("An absent kind does not hide a later malformed role",
-             "absent = true;\n                continue;",
-             ("absent = true;\n                return Ok(absent);",)),
+             "kinds.push(None);\n                continue;",
+             ("kinds.push(None);\n                return Ok(kinds);",)),
             ("The placed Xact share reserves the optional kind at its additive tag",
              'message, optional, tag = "4")]\n    kind: Option<WireShareKind>',
              ('message, optional, tag = "3")]\n    kind: Option<WireShareKind>',)),
@@ -31185,8 +31229,8 @@ class ShellTests(unittest.TestCase):
             ("global-xact-atomic", "a mixed global waits for lower Xacts and the held owners' durable prefix (R114 A20 and X2)",
              "versions.range(..v).next().is_none()", "true", 1),
             ("global-xact-atomic", "only a committed decision exposes its global, at the same version as its effects (R114 GX1)",
-             "xact_record(v, transaction, self.shard, outcome, &shares, participants, work.scoped().filter(|_| committing))",
-             "xact_record(v, transaction, self.shard, XactOutcome::Commit, &shares, participants, work.scoped().filter(|_| committing))", 1),
+             "xact_record(v, transaction, outcome, &shares, participants, &roles, work.scoped().filter(|_| committing))",
+             "xact_record(v, transaction, XactOutcome::Commit, &shares, participants, &roles, work.scoped().filter(|_| committing))", 1),
             ("global-xact-atomic", "a redelivered global copy already covered by the owner does not fold again (R114 GX1 and X4)",
              "&& Version(v) <= head.cut().basis.version()", "&& false", 1),
             ("global-xact-gate", "the full gate requires every active owner regardless of footprint (R114 GX2-A)",

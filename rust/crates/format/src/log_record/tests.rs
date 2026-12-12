@@ -141,7 +141,7 @@ fn held_round_trips_in_the_shard_family_and_requires_a_later_terminal_slot() {
 
 #[test]
 fn r90_hold_spec_round_trips_in_the_holder_and_coordinator_streams() {
-    use shard::{HoldSpec, Share, ShardId, ShardRecord, XactOutcome};
+    use shard::{HoldSpec, HolderSlots, Share, ShareKind, ShardId, ShardRecord, XactOutcome};
     use rtdb_value::{coord::Version, timestamp::Timestamp};
 
     let spec = HoldSpec { name: "history".into(), cut: Version(2), time: Timestamp(0), selection: vec![1, 0, 3] };
@@ -155,8 +155,11 @@ fn r90_hold_spec_round_trips_in_the_holder_and_coordinator_streams() {
         ShardRecord::Xact {
             v: 10, coordinator, transaction: [4; 32], outcome: XactOutcome::Commit, scoped: None,
             writes: vec![
-                Share { shard: coordinator, payload: vec![], sections: vec![], hold: None },
-                Share { shard: participant, payload: vec![], sections: vec![], hold: Some(spec) },
+                Share { kind: ShareKind::Coordinator, shard: coordinator, payload: vec![], sections: vec![], hold: None },
+                Share {
+                    kind: ShareKind::Holder(HolderSlots { held_at: Version(9), terminal_at: Version(12) }),
+                    shard: participant, payload: vec![], sections: vec![], hold: Some(spec),
+                },
             ],
         },
     ];
@@ -202,11 +205,18 @@ fn key_parsing_accepts_only_canonical_paths() {
 }
 
 fn shard_records() -> Vec<shard::ShardRecord> {
-    use shard::{AdoptedTail, CopyKind, LastGrant, MarkGrant, PlaceRange, ReservationEvent, Share, ShardId, ShardRecord, XactOutcome};
+    use shard::{AdoptedTail, CopyKind, HolderSlots, LastGrant, MarkGrant, PlaceRange, ReservationEvent, Share, ShareKind, ShardId, ShardRecord, XactOutcome};
+    use rtdb_value::coord::Version;
     vec![
         ShardRecord::Xact {
             v: 9, transaction: [1; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Commit,
-            writes: vec![Share { hold: None, shard: ShardId::HOME, payload: vec![1, 2], sections: Vec::new() }, Share { hold: None, shard: ShardId(2), payload: vec![3], sections: Vec::new() }],
+            writes: vec![
+                Share { kind: ShareKind::Coordinator, hold: None, shard: ShardId::HOME, payload: vec![1, 2], sections: Vec::new() },
+                Share {
+                    kind: ShareKind::Holder(HolderSlots { held_at: Version(8), terminal_at: Version(12) }),
+                    hold: None, shard: ShardId(2), payload: vec![3], sections: Vec::new(),
+                },
+            ],
             scoped: None,
         },
         ShardRecord::Copy { v: 9, kind: CopyKind::Xact { share: vec![3], sections: Vec::new() } },
@@ -259,13 +269,20 @@ fn anchor_key(byte: u8) -> rtdb_value::unit_digest::UnitAnchorKey {
 }
 
 fn scoped_records() -> Vec<shard::ShardRecord> {
-    use shard::{ScopedErase, Share, ShardId, ShardRecord, XactOutcome};
+    use shard::{HolderSlots, ScopedErase, Share, ShareKind, ShardId, ShardRecord, XactOutcome};
+    use rtdb_value::coord::Version;
     let issued = ScopedErase { units: vec![anchor_key(5), anchor_key(6)], plan: [8; 32], resolves: None };
     let derived = ScopedErase { units: vec![anchor_key(5)], plan: [9; 32], resolves: Some(([1; 16], 44)) };
     vec![
         ShardRecord::Xact {
             v: 12, transaction: [2; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit,
-            writes: vec![Share { hold: None, shard: ShardId(1), payload: vec![4], sections: Vec::new() }, Share { hold: None, shard: ShardId(3), payload: vec![], sections: Vec::new() }],
+            writes: vec![
+                Share { kind: ShareKind::Coordinator, hold: None, shard: ShardId(1), payload: vec![4], sections: Vec::new() },
+                Share {
+                    kind: ShareKind::Holder(HolderSlots { held_at: Version(11), terminal_at: Version(14) }),
+                    hold: None, shard: ShardId(3), payload: vec![], sections: Vec::new(),
+                },
+            ],
             scoped: Some(issued.clone()),
         },
         ShardRecord::ScopedGrant { v: 12, coordinator: ShardId(1), participants: vec![ShardId(1), ShardId(3)], scope: issued, marked: 4 },
@@ -275,10 +292,10 @@ fn scoped_records() -> Vec<shard::ShardRecord> {
 
 #[test]
 fn an_unscoped_xact_writes_no_byte_of_the_scope() {
-    use shard::{ScopedErase, Share, ShardId, ShardRecord, XactOutcome};
+    use shard::{ScopedErase, Share, ShareKind, ShardId, ShardRecord, XactOutcome};
     let xact = |scoped: Option<ScopedErase>| Record::Shard(ShardRecord::Xact {
         v: 9, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit,
-        writes: vec![Share { hold: None, shard: ShardId(1), payload: vec![1], sections: Vec::new() }], scoped,
+        writes: vec![Share { kind: ShareKind::Coordinator, hold: None, shard: ShardId(1), payload: vec![1], sections: Vec::new() }], scoped,
     });
     let unscoped = xact(None).encode().unwrap();
     let scoped = xact(Some(ScopedErase { units: vec![anchor_key(5)], plan: [8; 32], resolves: None })).encode().unwrap();
@@ -302,9 +319,12 @@ fn a_scoped_grant_that_misnames_its_scope_or_participants_is_refused() {
 
 #[test]
 fn the_reserved_shard_record_kinds_round_trip_at_their_own_tags() {
-    use shard::{AdoptedTail, CopyKind, ShardId, ShardRecord, XactOutcome};
+    use shard::{AdoptedTail, CopyKind, Share, ShareKind, ShardId, ShardRecord, XactOutcome};
     let mut records = shard_records();
-    records.push(ShardRecord::Xact { v: 9, transaction: [1; 32], coordinator: ShardId(2), outcome: XactOutcome::Refuse, writes: vec![], scoped: None });
+    records.push(ShardRecord::Xact {
+        v: 9, transaction: [1; 32], coordinator: ShardId(2), outcome: XactOutcome::Refuse, scoped: None,
+        writes: vec![Share { kind: ShareKind::Coordinator, hold: None, shard: ShardId(2), payload: vec![], sections: Vec::new() }],
+    });
     records.push(ShardRecord::Copy { v: 9, kind: CopyKind::Refuse });
     records.push(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, tail: AdoptedTail::Copied(vec![vec![1], vec![]]) });
     records.extend(scoped_records());
@@ -403,17 +423,21 @@ fn malformed_shard_records_are_refused() {
     prost::encoding::bytes::encode(56, &copy, &mut bytes);
     assert_eq!(Record::decode(&bytes).unwrap_err().code.name, code);
     assert!(Record::decode(&Record::Shard(ShardRecord::Xact {
-        v: 1, transaction: [0; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Refuse, writes: vec![],
-        scoped: None,
+        v: 1, transaction: [0; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Refuse, scoped: None,
+        writes: vec![shard::Share { kind: shard::ShareKind::Coordinator, hold: None, shard: ShardId::HOME, payload: vec![], sections: vec![] }],
     }).encode().unwrap()).is_ok());
+    // R87 X.37.1: an Xact without its coordinator's share is refused on encode, as on every decode.
+    assert_eq!(Record::Shard(ShardRecord::Xact {
+        v: 1, transaction: [0; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Refuse, writes: vec![], scoped: None,
+    }).encode().unwrap_err().code, crate::errors::LOG_CORRUPTED);
 }
 
 #[test]
 fn xact_void_is_a_non_folding_placed_decision() {
-    use shard::{Share, ShardId, ShardRecord, XactOutcome};
+    use shard::{Share, ShareKind, ShardId, ShardRecord, XactOutcome};
     let make = |payload, scoped| Record::Shard(ShardRecord::Xact {
         v: 8, transaction: [4; 32], coordinator: ShardId(1), outcome: XactOutcome::Void,
-        writes: vec![Share { hold: None, shard: ShardId(1), payload, sections: Vec::new() }],
+        writes: vec![Share { kind: ShareKind::Coordinator, hold: None, shard: ShardId(1), payload, sections: Vec::new() }],
         scoped,
     });
     let valid = make(Vec::new(), None);

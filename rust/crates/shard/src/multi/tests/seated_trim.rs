@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use rtdb_fold_persisted::catalog::{ShardRoot, root_name, shard_catalog_id};
-use rtdb_format::log_record::shard::{Share, XactOutcome};
+use rtdb_format::log_record::shard::{HolderSlots, Share, ShareKind, XactOutcome};
 use rtdb_value::object::ObjectRef;
 use uuid::Uuid;
 
@@ -192,8 +192,9 @@ async fn the_remote_shard_s_collection_evidence_advances_after_its_trims() {
 // SHARD-v2 §4 X9: a coordinator trims `Xact(v)` only once every participant's copy is durable. The fixtures below are
 // guesses (written unrun): shard 1 coordinates over itself and home, whose copy lands once the `Xact` is decided.
 
-/// The transaction shard 1 coordinates over itself and home, granted through its own port: `(v, v + 1)`.
-async fn coordinate(seated: &Seated) -> ShardGrant {
+/// The transaction shard 1 coordinates over itself and home, granted through its own port: `(v, v + 1)`, and the slots
+/// Home's take reserved for home, its holder (R87 X1-S).
+async fn coordinate(seated: &Seated) -> (ShardGrant, HolderSlots) {
     let ask = XactAsk { guards: std::collections::BTreeSet::new(), vector_seen: 0, span: None, joined: Vec::new(),
         shard: SHARD, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0),
         applied_through: seated.writer.applied_through(),
@@ -203,16 +204,19 @@ async fn coordinate(seated: &Seated) -> ShardGrant {
     };
     let granted = seated.port.grant_xact(ask).await.unwrap();
     let [grant] = granted.grants.as_slice() else { panic!("one grant") };
-    *grant
+    (*grant, *granted.holders.get(&ShardId::HOME).expect("Home's take reserved the holder's slots"))
 }
 
 /// Appends the coordinator's `Xact` (a `Refuse`: every participant still owes a copy of it) at `v + 1`, and returns the
 /// root that covers it: its frontier is the `Xact`'s version.
-async fn decide(seated: &Seated, grant: ShardGrant) -> ShardRoot {
+async fn decide(seated: &Seated, grant: ShardGrant, slots: HolderSlots) -> ShardRoot {
     seated.loopback.database.home.xact_ready(grant.version).await.unwrap();
     let record = Record::Shard(ShardRecord::Xact {
         v: grant.version.0, transaction: [8; 32], coordinator: SHARD, outcome: XactOutcome::Refuse,
-        writes: [ShardId::HOME, SHARD].into_iter().map(|shard| Share { hold: None, shard, payload: vec![], sections: Vec::new() }).collect(),
+        writes: vec![
+            Share { kind: ShareKind::Holder(slots), hold: None, shard: ShardId::HOME, payload: vec![], sections: Vec::new() },
+            Share { kind: ShareKind::Coordinator, hold: None, shard: SHARD, payload: vec![], sections: Vec::new() },
+        ],
         scoped: None,
     });
     let bound = seated.port.submit(FrameBatch {
@@ -264,7 +268,14 @@ async fn local_xact_floor_keeps_a_decision_when_the_participant_has_only_a_strea
         version: Version(at + 1), lsn: logkeeper_contract::Lsn(at + 1), sections: Default::default(),
         record: Record::Shard(ShardRecord::Xact {
             v: at, transaction: [8; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Refuse,
-            writes: vec![Share { hold: None, shard: SHARD, payload: vec![], sections: Vec::new() }], scoped: None,
+            writes: vec![
+                Share { kind: ShareKind::Coordinator, hold: None, shard: ShardId::HOME, payload: vec![], sections: Vec::new() },
+                Share {
+                    kind: ShareKind::Holder(HolderSlots { held_at: Version(at - 1), terminal_at: Version(at + 2) }),
+                    hold: None, shard: SHARD, payload: vec![], sections: Vec::new(),
+                },
+            ],
+            scoped: None,
         }),
     };
     let observed_home = head.clone().with_meta(Arc::new(head.meta.with_shard_placement(placement)));
@@ -281,10 +292,10 @@ async fn local_xact_floor_keeps_a_decision_when_the_participant_has_only_a_strea
 async fn a_coordinator_keeps_its_xact_until_every_participant_s_copy_is_durable_and_then_trims() {
     let mut seated = seated().await;
     seated.write(0, 3).await;
-    let grant = coordinate(&seated).await;
+    let (grant, slots) = coordinate(&seated).await;
     let v = grant.version;
     assert_eq!(seated.loopback.database.home.oldest_pending_copy(SHARD), Some(v), "the granted transaction is open at its coordinator");
-    let root = decide(&seated, grant).await;
+    let root = decide(&seated, grant, slots).await;
     let listed = ListedRoot::default();
     seated.list(&listed, &root);
 
@@ -307,8 +318,8 @@ async fn a_coordinator_keeps_its_xact_until_every_participant_s_copy_is_durable_
 #[tokio::test]
 async fn a_participant_crashing_after_the_coordinator_s_trim_attempt_still_finds_the_xact() {
     let seated = seated().await;
-    let grant = coordinate(&seated).await;
-    let root = decide(&seated, grant).await;
+    let (grant, slots) = coordinate(&seated).await;
+    let root = decide(&seated, grant, slots).await;
     let listed = ListedRoot::default();
     seated.list(&listed, &root);
     let open = seated.loopback.database.home.oldest_pending_copy(SHARD).is_some();

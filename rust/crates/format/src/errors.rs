@@ -66,6 +66,18 @@ pub const INVALID_HLL: Code = Code::new(
     "rtdb.format/invalid-hll",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+/// R87 X.37.1: an `Xact` share whose kind is absent (pre-cutover bytes) or names a role this build does not know. The
+/// refusal's `reason` context says which: `xact-share-kind-absent` or `xact-share-kind-unknown`.
+pub const FORMAT_UNSUPPORTED: Code = Code::new(
+    "rtdb/format-unsupported",
+    Kind::Unsupported(UnsupportedKind::Unsupported),
+);
+/// R87 X.37.1: an `Xact` whose shares break the role table (a broken role, a participant named twice, or no single
+/// Coordinator share naming its coordinator).
+pub const LOG_CORRUPTED: Code = Code::new(
+    "rtdb/log-corrupted",
+    Kind::Fault(FaultKind::Internal),
+);
 pub const INVALID_LOG_ENVELOPE: Code = Code::new(
     "rtdb.format/invalid-log-envelope",
     Kind::Fault(FaultKind::Internal),
