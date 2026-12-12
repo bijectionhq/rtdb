@@ -170,6 +170,7 @@ The four standard isolation levels are accepted and ignored, as in the reference
 The reference lexer's only binary literal is `X('hex')`; sqlparser's `X'hex'` hexadecimal string is a grammar rejection.
 An odd-length `X('…')` body reports `Cannot parse binary string expr: X('…') - failed with message Odd number of characters.`, the reference planner's text.
 A GROUP BY element is an expression, as in the reference `ExpressionGroupingSet`: `GROUP BY 1` groups by the constant 1, not by the first output column.
+A known input column must appear in the grouping or an aggregate before a grouped expression can read it.
 `tests/grammar_rejections.rs` covers a representative of each group.
 
 Some RTDB extensions deliberately accept SQL the reference rejects and are kept:

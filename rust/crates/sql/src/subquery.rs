@@ -27,6 +27,7 @@ pub(crate) enum SubqueryValue {
 #[derive(Clone, Copy)]
 pub(crate) enum ExpressionScope<'a> {
     Columns(&'a Schema),
+    Grouped { columns: &'a Schema, source: &'a Schema },
     TablePeriod,
 }
 
@@ -34,7 +35,8 @@ impl ExpressionScope<'_> {
     /// The column a name refers to, or `None` when no visible scope has it.
     pub(crate) fn resolve(self, columns: &mut ColumnBindings, ids: &mut PlanIds, names: &[Identifier]) -> Result<Option<Expr>> {
         match self {
-            Self::Columns(schema) => columns.resolve_column(names, schema, ids),
+            Self::Columns(schema) => columns.resolve_column(names, schema, None, ids),
+            Self::Grouped { columns: schema, source } => columns.resolve_column(names, schema, Some(source), ids),
             Self::TablePeriod => {
                 let column = names.last().ok_or_else(|| error("Missing column reference"))?.normalized();
                 Err(Anomaly::from_code(crate::errors::NO_COLUMN_REFS_ALLOWED, format!("No column reference allowed in table period specification: {column}")))
@@ -46,6 +48,7 @@ impl ExpressionScope<'_> {
 pub(crate) enum ExpressionInput<'a> {
     Scalar(ExpressionScope<'a>),
     Relational(&'a mut Arc<Relation>),
+    Grouped { input: &'a mut Arc<Relation>, source: &'a Schema },
     Deferred(&'a mut DeferredExpressionInput),
 }
 
@@ -54,6 +57,7 @@ impl ExpressionInput<'_> {
         match self {
             Self::Scalar(scope) => *scope,
             Self::Relational(input) => ExpressionScope::Columns(input.schema()),
+            Self::Grouped { input, source } => ExpressionScope::Grouped { columns: input.schema(), source },
             Self::Deferred(input) => ExpressionScope::Columns(&input.schema),
         }
     }
@@ -61,15 +65,22 @@ impl ExpressionInput<'_> {
     pub(crate) fn relational_schema(&self) -> Result<&Schema> {
         match self {
             Self::Scalar(_) => Err(error("Subqueries are not allowed in this context")),
-            Self::Relational(input) => Ok(input.schema()),
+            Self::Relational(input) | Self::Grouped { input, .. } => Ok(input.schema()),
             Self::Deferred(input) => Ok(&input.schema),
+        }
+    }
+
+    pub(crate) fn group_source(&self) -> Option<&Schema> {
+        match self {
+            Self::Grouped { source, .. } => Some(source),
+            _ => None,
         }
     }
 
     pub(crate) fn attach(&mut self, attachment: ExpressionAttachment) -> Result<()> {
         match self {
             Self::Scalar(_) => Err(error("Subqueries are not allowed in this context")),
-            Self::Relational(input) => {
+            Self::Relational(input) | Self::Grouped { input, .. } => {
                 **input = attachment.bind(Arc::clone(input))?;
                 Ok(())
             }
@@ -179,7 +190,7 @@ impl ExpressionBinder<'_, '_> {
     }
 
     fn dependent(&mut self, query: &ast::Query, input: &ExpressionInput<'_>) -> Result<(Arc<Relation>, Vec<(usize, Expr)>)> {
-        self.state.columns.push_correlated(input.relational_schema()?.clone());
+        self.state.columns.push_correlated(input.relational_schema()?.clone(), input.group_source().cloned());
         let relation = self.bind_subquery(query);
         let arguments = self.state.columns.take_captures("Subquery correlation scope is unavailable")?;
         Ok((relation?, arguments))
@@ -280,7 +291,7 @@ impl ExpressionBinder<'_, '_> {
                 .unwrap());
         }
         let needle = self.materialize(needle, input)?;
-        self.state.columns.push_correlated(input.relational_schema()?.clone());
+        self.state.columns.push_correlated(input.relational_schema()?.clone(), input.group_source().cloned());
         let rows = values
             .iter()
             .zip(constructors)

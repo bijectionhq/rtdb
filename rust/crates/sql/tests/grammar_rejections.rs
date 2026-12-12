@@ -144,6 +144,8 @@ fn an_integer_grouping_element_is_a_constant_expression_not_an_output_position()
     prepare("SELECT COUNT(*) FROM docs GROUP BY 1", &Fixture, &PrepareOptions::default()).unwrap();
     let error = rejection("SELECT a, COUNT(*) FROM docs GROUP BY 1");
     assert_eq!((error.category(), error.code.name), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"));
+    assert!(error.message.as_deref().is_some_and(|message| message.contains("Column a must appear in GROUP BY")));
+    assert_eq!(rejection("SELECT absent, COUNT(*) FROM docs GROUP BY 1").code.name, "rtdb.plan/column-not-found");
 }
 
 #[test]

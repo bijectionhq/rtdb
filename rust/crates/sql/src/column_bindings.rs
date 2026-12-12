@@ -9,10 +9,12 @@ use crate::plan_ids::PlanIds;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HiddenColumn { ExplicitOnly, Internal }
 
-struct CorrelationScope { schema: Schema, captures: BTreeMap<ColumnId, (usize, Expr)>, visible: bool }
+struct CorrelationScope { schema: Schema, group_input: Option<Schema>, captures: BTreeMap<ColumnId, (usize, Expr)>, visible: bool }
 impl CorrelationScope {
-    fn new(schema: Schema) -> Self { Self { schema, captures: BTreeMap::new(), visible: true } }
-    fn from(schema: Schema) -> Self { Self { schema, captures: BTreeMap::new(), visible: false } }
+    fn new(schema: Schema, group_input: Option<Schema>) -> Self {
+        Self { schema, group_input, captures: BTreeMap::new(), visible: true }
+    }
+    fn from(schema: Schema) -> Self { Self { schema, group_input: None, captures: BTreeMap::new(), visible: false } }
     fn arguments(self) -> Vec<(usize, Expr)> { self.captures.into_values().collect() }
 }
 
@@ -47,8 +49,8 @@ impl ColumnBindings {
         self.outer_scopes.push(CorrelationScope::from(schema));
     }
 
-    pub(crate) fn push_correlated(&mut self, schema: Schema) {
-        self.outer_scopes.push(CorrelationScope::new(schema));
+    pub(crate) fn push_correlated(&mut self, schema: Schema, group_input: Option<Schema>) {
+        self.outer_scopes.push(CorrelationScope::new(schema, group_input));
     }
 
     pub(crate) fn take_captures(&mut self, unavailable: &str) -> Result<Vec<(usize, Expr)>> {
@@ -89,7 +91,7 @@ impl ColumnBindings {
     }
 
     /// The column `names` refers to in `schema` or a visible outer scope, or `None` when none has it; an ambiguous name is an error.
-    pub(crate) fn resolve_column(&mut self, names: &[Identifier], schema: &Schema, ids: &mut PlanIds) -> Result<Option<Expr>> {
+    pub(crate) fn resolve_column(&mut self, names: &[Identifier], schema: &Schema, group_input: Option<&Schema>, ids: &mut PlanIds) -> Result<Option<Expr>> {
         let schema = Schema::new(schema.fields().iter().filter(|field| self.hidden_columns.get(&field.id) != Some(&HiddenColumn::Internal)).cloned().collect())?;
         match schema.lookup(names) {
             Ok(field) => {
@@ -99,6 +101,7 @@ impl ColumnBindings {
             Err(Unresolved::Missing) => {}
             Err(unresolved) => return Err(unresolved.into_anomaly(names)),
         }
+        self.recheck_group_name(names, group_input)?;
         for scope in (0..self.outer_scopes.len()).rev() {
             if !self.outer_scopes[scope].visible { continue; }
             let schema = Schema::new(self.outer_scopes[scope].schema.fields().iter().filter(|field| self.hidden_columns.get(&field.id) != Some(&HiddenColumn::Internal)).cloned().collect())?;
@@ -107,8 +110,21 @@ impl ColumnBindings {
                 Err(Unresolved::Missing) => {}
                 Err(unresolved) => return Err(unresolved.into_anomaly(names)),
             }
+            self.recheck_group_name(names, self.outer_scopes[scope].group_input.as_ref())?;
         }
         Ok(None)
+    }
+
+    fn recheck_group_name(&self, names: &[Identifier], group_input: Option<&Schema>) -> Result<()> {
+        let Some(input) = group_input else { return Ok(()); };
+        match input.lookup(names) {
+            Ok(field) if self.hidden(field.id) != Some(HiddenColumn::Internal) => {
+                let name = names.iter().map(Identifier::normalized).collect::<Vec<_>>().join(".");
+                Err(error(format!("Column {name} must appear in GROUP BY or be used in an aggregate")))
+            }
+            Err(Unresolved::Ambiguous) => Err(Unresolved::Ambiguous.into_anomaly(names)),
+            _ => Ok(()),
+        }
     }
 
     fn capture_outer(&mut self, scope: usize, field: &Field, ids: &mut PlanIds) -> Result<Expr> {

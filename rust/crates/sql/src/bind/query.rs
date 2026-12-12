@@ -664,6 +664,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             aggregates.push(aggregate);
         }
 
+        let grouped_source = (!named_groups.is_empty() || empty_grouping_set).then(|| input.schema().clone());
         let (mut input, projected, names) = if let Some(source) = inferred_scope {
             let aggregate_fields = aggregates.iter().map(|aggregate| aggregate.field.clone()).collect();
             for aggregate in &aggregates {
@@ -685,8 +686,11 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             if !named_groups.is_empty() || !aggregates.is_empty() || empty_grouping_set {
                 input = aggregate_relation(input, named_groups, aggregates)?;
             }
-            let (projected, names) =
-                self.select_outputs(&select, order_by, &mut ExpressionInput::Relational(&mut input), &mut replacements)?;
+            let mut expression_input = match &grouped_source {
+                Some(source) => ExpressionInput::Grouped { input: &mut input, source },
+                None => ExpressionInput::Relational(&mut input),
+            };
+            let (projected, names) = self.select_outputs(&select, order_by, &mut expression_input, &mut replacements)?;
             (input, projected, names)
         };
         let mut distinct = select.distinct;
@@ -725,8 +729,11 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                         .ok_or_else(|| error("ORDER BY position is out of range"))?
                         .expression()
                 } else {
-                    self.expression_binder()
-                        .relational_expr(&expression.expr, &mut input, &order_replacements)?
+                    let mut expression_input = match &grouped_source {
+                        Some(source) => ExpressionInput::Grouped { input: &mut input, source },
+                        None => ExpressionInput::Relational(&mut input),
+                    };
+                    self.expression_binder().expr_bound(&expression.expr, &mut expression_input, &order_replacements)?
                 };
                 let descending = expression.descending.unwrap_or(false);
                 order.push(SortExpr { expr, descending, nulls_first: expression.nulls_first.unwrap_or(descending) });
@@ -785,7 +792,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         let mut bound: Vec<crate::window::BoundWindow> = Vec::new();
         for function in windows {
             let window =
-                crate::window::bind_window(&mut self.expression_binder(), schema, function, replacements, &definitions)?;
+                crate::window::bind_window(&mut self.expression_binder(), schema, input.scope(), function, replacements, &definitions)?;
             let field = window.output().clone();
             replacements.insert(ReplacementKey::Window(function.span), field);
             match bound.last_mut() {
@@ -1006,7 +1013,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                     let original_order = schema.fields().iter().map(|field| field.id).collect::<Vec<_>>();
                     let (outer, mut dependent) = if kind == JoinKind::Right { (right, left) } else { (left, right) };
                     let fields = dependent.schema().fields().to_vec();
-                    self.expressions.columns.push_correlated(outer.schema().clone());
+                    self.expressions.columns.push_correlated(outer.schema().clone(), None);
                     let predicate = self.expression_binder().relational_expr(predicate, &mut dependent, &BTreeMap::new());
                     arguments.extend(self.expressions.columns.take_captures("Join correlation scope is unavailable")?);
                     dependent = Arc::new(dependent.filter(predicate?)?);

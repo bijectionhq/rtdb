@@ -124,6 +124,7 @@ impl<'a> NamedWindows<'a> {
 pub(crate) fn bind_window(
     expressions: &mut ExpressionBinder<'_, '_>,
     schema: &Schema,
+    scope: crate::subquery::ExpressionScope<'_>,
     call: &ast::Expr,
     replacements: &Replacements,
     definitions: &NamedWindows<'_>,
@@ -186,7 +187,7 @@ pub(crate) fn bind_window(
             if null_treatment.is_some() {
                 return Err(Anomaly::from_code(crate::errors::LEAD_LAG_IGNORE_NULLS, "LEAD/LAG IGNORE NULLS is not currently supported"));
             }
-            let Expr::Column { id: column, .. } = expressions.expr(arguments[0], schema, replacements)? else {
+            let Expr::Column { id: column, .. } = expressions.expr_in(arguments[0], scope, replacements)? else {
                 return Err(Anomaly::from_code(crate::errors::LEAD_LAG_EXPR, "LEAD/LAG currently only supports column references, not arbitrary expressions"));
             };
             if name == "lead" {
@@ -210,7 +211,7 @@ pub(crate) fn bind_window(
             if !matches!(column.kind, ast::ExprKind::Ident(_) | ast::ExprKind::CompoundIdent(_)) {
                 return Err(grammar_rejected("A non-column-reference window partition key"));
             }
-            match expressions.expr(column, schema, replacements)? {
+            match expressions.expr_in(column, scope, replacements)? {
                 Expr::Column { id, .. } => Ok(id),
                 _ => Err(error("Window partitions require column references")),
             }
@@ -227,7 +228,7 @@ pub(crate) fn bind_window(
             ) {
                 return Err(error("Window ORDER BY has no output ordinal positions"));
             }
-            let expr = expressions.expr(&order.expr, schema, replacements)?;
+            let expr = expressions.expr_in(&order.expr, scope, replacements)?;
             let descending = order.descending.unwrap_or(false);
             let name = format!("_ob{}", expressions.allocate_symbol()?);
             let field = expressions.internal_field(name, expr.data_type())?;

@@ -123,7 +123,11 @@ impl ExpressionBinder<'_, '_> {
     }
 
     pub(crate) fn expr(&mut self, expression: &ast::Expr, schema: &Schema, replacements: &Replacements) -> Result<Expr> {
-        self.expr_bound(expression, &mut ExpressionInput::Scalar(ExpressionScope::Columns(schema)), replacements)
+        self.expr_in(expression, ExpressionScope::Columns(schema), replacements)
+    }
+
+    pub(crate) fn expr_in(&mut self, expression: &ast::Expr, scope: ExpressionScope<'_>, replacements: &Replacements) -> Result<Expr> {
+        self.expr_bound(expression, &mut ExpressionInput::Scalar(scope), replacements)
     }
 
     /// A complex query setting keeps its validated syntax, literals and parameter slots.
