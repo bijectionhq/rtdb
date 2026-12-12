@@ -1380,6 +1380,33 @@ entity XactCutoverSnapshot {
     }
 }
 
+-- R87 §2.4-X X1-D and XT-TIME: the prepared holder append uses the original version and time.
+-- Re-delivery can acknowledge after a holder fence only from a matching durable Held under the current Home epoch.
+-- A Refuse or Void offer releases both slots if the holder never began its append.
+-- An in-flight Held must settle before the holder can acknowledge or release it.
+entity HolderAppendAdmission {
+    hold_durable: Boolean
+    exact_hold: Boolean
+    hold_in_flight: Boolean
+    current_home_epoch: Boolean
+    current_holder_epoch: Boolean
+    acknowledged: Boolean
+    slots_released: Boolean
+    original_terminal_planned: Boolean
+
+    invariant HoldAckNeedsDurableMatchingFrame {
+        acknowledged implies current_home_epoch and hold_durable and exact_hold
+    }
+
+    invariant ReleaseNeedsUntouchedHold {
+        slots_released implies current_home_epoch and current_holder_epoch and not hold_durable and not hold_in_flight
+    }
+
+    invariant OriginalTerminalUsesOriginalHolder {
+        original_terminal_planned implies current_holder_epoch and hold_durable and exact_hold
+    }
+}
+
 -- R87 §2.4-X X.2 step 9 and X.4: recover the holder's own Held from its durable, ordered data stream.
 -- A terminal resolves the Held of its transaction at the reserved or successor version.
 -- A durable Restored interval resolves a Held by its transaction version.

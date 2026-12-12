@@ -26455,6 +26455,37 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_xact_holder_append_plan(self):
+        shell = "xact-holder-append-plan"
+        for law, original, mutants in (
+            ("The offer first checks the Home epoch and excludes the coordinator",
+             "self.home_epoch != home_epoch || self.hold.coordinator == holder",
+             ("self.hold.coordinator == holder", "self.home_epoch != home_epoch")),
+            ("Only a matching durable Held may be acknowledged and it may cross the holder epoch",
+             "if matches!(progress, HoldProgress::Durable(held) if held == self.hold) {",
+             ("if matches!(progress, HoldProgress::Appending(held) if held == self.hold) {",
+              "if matches!(progress, HoldProgress::Durable(_)) {")),
+            ("Only a matching durable Held may be acknowledged and it may cross the holder epoch",
+             "if self.grant.seat_epoch != holder_epoch {\n            return Err(",
+             ("if false {\n            return Err(",)),
+            ("An append in flight is settled before a decided offer can release its slots",
+             "Some(held) if held == self.hold => HoldAdmission::AwaitAppend,",
+             ("Some(held) if held == self.hold => HoldAdmission::Release(slots),",)),
+            ("The Held and original terminal plans keep their reserved versions and times",
+             "at: slots.held_at,\n                time: self.grant.held_time,",
+             ("at: self.hold.v,\n                time: self.grant.held_time,",
+              "at: slots.held_at,\n                time: self.grant.terminal_time,")),
+            ("The Held and original terminal plans keep their reserved versions and times",
+             "at: self.grant.versions.terminal_at, time: self.grant.terminal_time,",
+             ("at: self.hold.v, time: self.grant.terminal_time,",
+              "at: self.grant.versions.terminal_at, time: self.grant.held_time,")),
+            ("A terminal plan also requires its exact durable Held and original holder epoch",
+             "self.grant.seat_epoch != holder_epoch || durable != self.hold || durable.slots != self.grant.versions",
+             ("durable != self.hold || durable.slots != self.grant.versions",
+              "self.grant.seat_epoch != holder_epoch || durable.slots != self.grant.versions")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_void_run_crosses_successor_epochs(self):
         shell = "void-run-across-successor-chain"
         for law, original, mutants in (

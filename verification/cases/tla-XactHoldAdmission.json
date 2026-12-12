@@ -1,0 +1,32 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactHoldAdmission.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-hold-admission",
+      "config": "verification/tla/XactHoldAdmission.cfg"
+    },
+    {
+      "name": "tlc-xact-hold-admission-oldhomeaccepts",
+      "config": "verification/tla/XactHoldAdmissionOldHomeAccepts.cfg",
+      "violation": "AckNeedsHeld"
+    },
+    {
+      "name": "tlc-xact-hold-admission-ackbeforeheld",
+      "config": "verification/tla/XactHoldAdmissionAckBeforeHeld.cfg",
+      "violation": "AckNeedsHeld"
+    },
+    {
+      "name": "tlc-xact-hold-admission-oldseatappends",
+      "config": "verification/tla/XactHoldAdmissionOldSeatAppends.cfg",
+      "violation": "OnlyCurrentSeatAppends"
+    },
+    {
+      "name": "tlc-xact-hold-admission-releasestarted",
+      "config": "verification/tla/XactHoldAdmissionReleaseStarted.cfg",
+      "violation": "ReleaseNeedsUntouchedHold"
+    }
+  ]
+}

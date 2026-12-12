@@ -4588,3 +4588,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.20 and X.23, LegacyXactCheckpointDebt, CutoverRequiresCheckpointDebtOpening, cutover-refuses-orphan-mark-debt
 - mutation-controls: TrustLegacyProjection, omit the full Mark requirement, drop the covering suffix, ignore Control Marks, drop recovered Mark debt, retain stale debt after a full Mark.
 - shell classifications: MOVED — cutover-refuses-orphan-mark-debt now opens actual retained Home Marks before ruling on prior debt. LOST — none.
+
+## R87 X1-D holder append admission
+
+- status: todo
+- files: rust/crates/shard/src/multi/xacts/held.rs, spec/shard.allium, verification/tla/XactHoldAdmission.tla
+- obligation: Prove that only the exact durable Held acknowledges a hold and that it can acknowledge across holder epochs under current Home. A decided offer releases slots only when its matching Held never began. Original-epoch Held and terminal append plans use their granted versions and timestamps. Bind the plan to settled appends and coalescing during activation.
+- maps-to: R87 X.2 steps 3 and 7, X1-D, XT-TIME, HolderAppendAdmission, xact-holder-append-plan
+- mutation-controls: OldHomeAccepts, AckBeforeHeld, OldSeatAppends, ReleaseStarted, move the Held or terminal to another version or time, allow terminal planning under a different holder epoch or matching an unrelated Held.
+- shell classifications: MOVED — none. LOST — none.
