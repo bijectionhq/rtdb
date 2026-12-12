@@ -469,7 +469,8 @@ rule ErasedUnitsStayClosed {
     -- The writer seals the carrier under an exact unit before ordering, and the request commits to that proposal at the binding point.
     -- The writer can open the binding's minting cell under its exact place write grant without observing the binding row.
     -- The proposal carries the binding cell, the binding unit domain tag and fresh random bytes from the minter.
-    -- Dated RTDBIND2 units carry an unsigned six-byte Unix millisecond mint time after the cell and tag.
+    -- Public binding references carry RTDBIND2 with an unsigned six-byte Unix millisecond mint time after the cell and tag.
+    -- Public Propose, Existing, Adopt and Attach references with undated units refuse InvalidRequest with NotApplied before entering ordering or reading a descendant probe.
     -- Every creation of a dated unit checks its mint time against the keeper-witnessed lower bound plus the format's fixed five seconds, even when retirement is disabled (AD1).
     -- A domain retirement policy or a committed retirement head on any issuer in the lineage chain activates the proposal horizon.
     -- A committed head keeps that horizon active after configuration is removed.

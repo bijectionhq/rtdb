@@ -530,7 +530,9 @@ pub fn binding_ref_from_wire(binding: &proto::UnitBindingRef) -> Result<BindingR
         place: binding.place.to_vec(),
         subject: binding.subject.as_ref().try_into().map_err(|_| invalid())?,
         intent: BindingIntent::from_unit(
-            BoundUnit::from_bytes(&binding.proposed_unit).ok_or_else(invalid)?,
+            BoundUnit::from_bytes(&binding.proposed_unit)
+                .filter(|unit| unit.mint_ms().is_some())
+                .ok_or_else(invalid)?,
             binding.must_exist,
             binding.descendant.as_deref().map(|id| rtdb_value::coord::DatabaseId::from_slice(id).ok_or_else(invalid)).transpose()?,
             binding.attach_only,
@@ -554,4 +556,42 @@ pub fn binding_refs(bindings: &[proto::UnitBindingRef]) -> Result<Vec<BindingRef
         return Err(invalid_request_status("invalid ordered unit binding"));
     }
     bindings.iter().map(binding_ref_from_wire).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn undated_binding_references_are_refused_in_every_intent() {
+        let dated = BoundUnit::new_dated(54, 100, [7; 10]).unwrap();
+        let mut undated = dated.bytes();
+        undated[8..16].copy_from_slice(b"RTDBIND1");
+        for (must_exist, descendant, attach_only) in [
+            (false, None, false),
+            (true, None, false),
+            (false, Some(Bytes::from_static(&[9; 16])), false),
+            (false, Some(Bytes::from_static(&[9; 16])), true),
+        ] {
+            let mut reference = proto::UnitBindingRef {
+                place: Bytes::from_static(b"place"),
+                subject: Bytes::from_static(&[4; 32]),
+                proposed_unit: dated.bytes().into(),
+                must_exist,
+                descendant,
+                attach_only,
+            };
+            assert_eq!(binding_ref_from_wire(&reference).unwrap().intent.unit(), dated);
+            reference.proposed_unit = undated.clone().into();
+            let refusal = binding_ref_from_wire(&reference).unwrap_err();
+            assert_eq!(refusal.code(), tonic::Code::InvalidArgument);
+            assert_eq!(
+                proto::Refusal::decode(refusal.details()).unwrap(),
+                proto::Refusal::new(
+                    proto::refusal::Reason::InvalidRequest(proto::Empty {}),
+                    proto::RefusalEffect::NotApplied,
+                ),
+            );
+        }
+    }
 }

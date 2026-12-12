@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-api/src/typed/append.rs"
+      ],
+      "require": {
+        "AD1 an undated binding is refused on every wire intent": "(?s)pub fn binding_ref_from_wire.*?invalid_request_status\\(.*?intent: BindingIntent::from_unit\\(\\s*BoundUnit::from_bytes\\(&binding\\.proposed_unit\\)\\s*\\.filter\\(\\|unit\\| unit\\.mint_ms\\(\\)\\.is_some\\(\\)\\)\\s*\\.ok_or_else\\(invalid\\)\\?,\\s*binding\\.must_exist,.*?binding\\.descendant.*?binding\\.attach_only"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/erase/binding.rs"
       ],
       "require": {

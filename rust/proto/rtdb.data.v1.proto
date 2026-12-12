@@ -534,9 +534,9 @@ message UnitBindingRef {
   bytes subject = 2;  // 32-byte opaque subject at this place.
   reserved 3;
   reserved "expected_unit_digest";
-  // 32 bytes beginning with an 8-byte big-endian R97 cell.
-  // RTDBIND1 is followed by 16 bytes of entropy.
-  // RTDBIND2 is followed by 6 big-endian bytes of Unix milliseconds and 10 bytes of entropy.
+  // 32 bytes: an 8-byte big-endian R97 cell, ASCII RTDBIND2, 6 big-endian
+  // bytes of Unix milliseconds and 10 bytes of entropy.
+  // A malformed binding reference is refused InvalidRequest before ordering.
   bytes proposed_unit = 4;
   // Require a live match even on vacancy.
   bool must_exist = 5;

@@ -862,7 +862,7 @@ mod tests {
     fn ordered_binding_wire_requires_exact_proposals_and_echoes_the_refused_reference() {
         use rtdb_typed::erase::binding::{BindingIntent, BoundUnit};
 
-        let unit = BoundUnit::new(54, [3; 16]);
+        let unit = BoundUnit::new_dated(54, 100, [3; 10]).unwrap();
         let binding = proto::UnitBindingRef {
             place: b"singleton".as_slice().into(),
             subject: vec![4; 32].into(),
@@ -884,7 +884,7 @@ mod tests {
                 mutation_ordinal: Some(2), binding_ref_index: Some(1), binding_ref: Some(binding.clone()),
             }),
         );
-        let current = BoundUnit::new(54, [6; 16]);
+        let current = BoundUnit::new_dated(54, 100, [6; 10]).unwrap();
         assert_eq!(
             submit_refusal(DatabaseId([1; 16]), &tx::Refusal::BindingConflict {
                 mutation: 2, current, binding_ref_index: 1, binding_ref: decoded[0].clone(),

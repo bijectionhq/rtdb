@@ -6094,6 +6094,8 @@ class ShellTests(unittest.TestCase):
     def test_unit_binding_retirement_mutants(self):
         shell = "unit-binding-retirement"
         for law, original, mutant in (
+            ("AD1 an undated binding is refused on every wire intent",
+             ".filter(|unit| unit.mint_ms().is_some())", ""),
             ("AD1 the bound-unit parser recognizes the dated tag",
              'const V2: &\'static [u8; 8] = b"RTDBIND2";',
              'const V2: &\'static [u8; 8] = b"RTDBIND3";'),
