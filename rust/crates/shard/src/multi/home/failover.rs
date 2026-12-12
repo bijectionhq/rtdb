@@ -53,14 +53,22 @@ pub(super) enum OwnerIntake {
 pub(super) struct Registry {
     awaiting: BTreeSet<ShardId>,
     loss_evidence: BTreeMap<ShardId, (u64, Option<UnsettledHold>)>,
+    /// R87 X.37.5: each coordinator's V9′ answer, its undecided grants, kept until the round folds them (X.37.2).
+    undecided: BTreeMap<ShardId, Vec<crate::UndecidedGrant>>,
+    /// R87 X.37.2: whether the round's answers still wait to be folded into the ledger. Home grants nothing until they are.
+    unfolded: bool,
 }
 
 impl Registry {
-    /// The registry of a home that resumed with `shards` writing their own logs: a fresh home awaits none.
-    pub(super) fn seeded(shards: BTreeSet<ShardId>) -> Self { Self { awaiting: shards, loss_evidence: BTreeMap::new() } }
+    /// The registry of a home that resumed with `shards` writing their own logs: a fresh home awaits none. A round with no
+    /// owner to answer has nothing to fold: home's own `Held`s are relearned from its data stream as it resumes.
+    pub(super) fn seeded(shards: BTreeSet<ShardId>) -> Self {
+        let unfolded = !shards.is_empty();
+        Self { awaiting: shards, loss_evidence: BTreeMap::new(), undecided: BTreeMap::new(), unfolded }
+    }
 
-    /// Whether some shard has not registered: home grants nothing.
-    pub(super) fn holds(&self) -> bool { !self.awaiting.is_empty() }
+    /// Whether some shard has not registered, or the round's answers are not folded yet: home grants nothing (X.37.2).
+    pub(super) fn holds(&self) -> bool { !self.awaiting.is_empty() || self.unfolded }
 
     /// The shards that have not registered.
     pub(super) fn awaiting(&self) -> Vec<ShardId> { self.awaiting.iter().copied().collect() }
@@ -187,20 +195,32 @@ impl Home {
             self.registered(shard);
             return Ok(());
         };
-        let read_from = {
+        let (read_from, log, placement) = {
             let state = self.lock();
             if !state.registry.awaiting.contains(&shard) {
                 return Ok(());
             }
-            state.xacts.unreceived_scoped(shard, received).first().copied()
-        };
-        let frames = if let Some(first) = read_from {
-            let log = self.lock().own.readers.get(&shard).cloned().ok_or_else(|| Anomaly::from_code(
-                rtdb_log::errors::LOG_UNAVAILABLE, "The registering coordinator's stream has no reader",
+            let log = state.own.readers.get(&shard).cloned().ok_or_else(|| Anomaly::from_code(
+                rtdb_log::errors::LOG_UNAVAILABLE, "The registering owner's stream has no reader",
             ))?;
-            log.stream_end(shard, Version(first.0.saturating_sub(1))).await?
-        } else {
-            Vec::new()
+            (state.xacts.unreceived_scoped(shard, received).first().copied(), log, state.meta.shard_placement().clone())
+        };
+        let frames = match read_from {
+            Some(first) => log.stream_end(shard, Version(first.0.saturating_sub(1))).await?,
+            None => Vec::new(),
+        };
+        // R87 X.37.2, X.37.5: the holder's V9′ answer, read after its in-flight settlement (the caller holds its append
+        // boundary, SL′): its one unresolved durable `Held` (M4a), with the seat epoch and the committed time its header carries.
+        let listed = match UnsettledHold::recover(shard, &log.stream_end(shard, Version(0)).await?, placement.mark_fold_state().undone())? {
+            Some(hold) => {
+                let corrupted = |message: &str| Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, message.to_owned())
+                    .with_context("shard", shard.0.into()).with_context("version", hold.slots.held_at.0.into());
+                let stamp = log.frame_stamp(shard, hold.slots.held_at).await?
+                    .ok_or_else(|| corrupted("The listed Held's frame is not on the holder's stream"))?;
+                let time = stamp.time.ok_or_else(|| corrupted("A Held's frame header carries no committed time"))?;
+                Some((hold, stamp.epoch, time))
+            }
+            None => None,
         };
         if self.register_barred_owner_evidence(shard).await? {
             return Ok(());
@@ -208,12 +228,21 @@ impl Home {
         let lead = {
             let mut state = self.lock();
             let placement = state.meta.shard_placement();
-            if placement.epoch(shard).is_some_and(|epoch| placement.has_fence_intent(shard, epoch)) {
+            let epoch = placement.epoch(shard);
+            if epoch.is_some_and(|epoch| placement.has_fence_intent(shard, epoch)) {
                 return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED, "The registering owner epoch is barred"));
             }
-            if !state.registry.register(shard) {
+            if !state.registry.awaiting.contains(&shard) {
                 return Ok(());
             }
+            // M4b: a listed `Held` re-enters the ledger held and acknowledged at its own slots. While the seat keeps the epoch
+            // it was written under, its terminal slot stays outstanding, so the terminal lands there (X4″, V1-H).
+            if let Some((hold, held_epoch, held_time)) = &listed
+                && let Some(terminal_at) = state.xacts.relearn_held(shard, hold, *held_epoch, *held_time, epoch)?
+            {
+                state.outstanding.entry(shard).or_default().insert(terminal_at);
+            }
+            state.registry.register(shard);
             for frame in &frames {
                 state.land_xact(shard, &frame.record);
             }
@@ -223,6 +252,7 @@ impl Home {
             if let Some(unknown) = state.own.unknown_through.get_mut(&shard) {
                 *unknown = (*unknown).min(received);
             }
+            state.fold_round_if_complete()?;
             self.queue_due(&mut state) && !std::mem::replace(&mut state.appending, true)
         };
         self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
@@ -267,10 +297,39 @@ impl Home {
     /// Records that `shard`, a shard that writes its own log, registered this home's epoch: its port turned to this home.
     /// A grant waiting on the registry asks again once the last one did.
     pub(crate) fn registered(&self, shard: ShardId) {
-        let registered = self.lock().registry.register(shard);
+        let registered = {
+            let mut state = self.lock();
+            let registered = state.registry.register(shard);
+            // R87 X.37.2: a round that does not fold keeps every grant refused; the anomaly is the operator's.
+            if let Err(error) = state.fold_round_if_complete() {
+                tracing::error!(%error, "Home's V9′ round did not fold; it grants nothing");
+            }
+            registered
+        };
         if registered {
             self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
         }
+    }
+
+    /// R87 X.37.5: `coordinator`'s V9′ answer, the grants it took for framed decisions whose `Xact` its stream does not hold,
+    /// read after its in-flight settlement and sent before it registers. Kept until the round folds it with the holders'
+    /// `Held`s (X.37.2). A coordinator this home does not await (a fresh home, or one already registered) has nothing to fold.
+    /// Every listed holder is another shard, at slots around the decision `(v, v + 1)`, or the answer is `TOPOLOGY_INVALID`.
+    pub(crate) fn undecided_grants(&self, coordinator: ShardId, grants: Vec<crate::UndecidedGrant>) -> Result<()> {
+        for grant in &grants {
+            let around = |slots: &rtdb_format::log_record::shard::HolderSlots| slots.held_at.0 != 0 && slots.held_at < grant.v
+                && grant.v.0.checked_add(1).is_some_and(|decision| slots.terminal_at.0 > decision);
+            if grant.holders.iter().any(|(holder, slots)| *holder == coordinator || !around(slots)) {
+                return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
+                    "An undecided grant lists holders other than its coordinator, at slots around its decision")
+                    .with_context("shard", coordinator.0.into()).with_context("version", grant.v.0.into()));
+            }
+        }
+        let mut state = self.lock();
+        if state.registry.awaiting.contains(&coordinator) {
+            state.registry.undecided.insert(coordinator, grants);
+        }
+        Ok(())
     }
 
     /// Phase Q ends client intake but leaves the writer available for protocol work.
@@ -449,6 +508,22 @@ impl Home {
 }
 
 impl HomeState {
+    /// R87 X.37.2: once every owner answered this home's V9′ round (registered, or was failed over and its successor
+    /// registered), folds the coordinators' listings with the holders' `Held`s into the ledger. Only then does home grant
+    /// anything ([`Registry::holds`]). A round that does not fold (`LOG_CORRUPTED`, `xact-digest-mismatch`) grants nothing.
+    pub(super) fn fold_round_if_complete(&mut self) -> Result<()> {
+        if !self.registry.awaiting.is_empty() || !self.registry.unfolded {
+            return Ok(());
+        }
+        let discharged = self.xacts.fold_round(&self.registry.undecided)?;
+        if !discharged.is_empty() {
+            tracing::debug!(?discharged, "Home's V9′ round discharged never-held transactions");
+        }
+        self.registry.undecided.clear();
+        self.registry.unfolded = false;
+        Ok(())
+    }
+
     pub(super) fn intake_closed(&self, shard: ShardId) -> bool {
         matches!(self.owner_intake.get(&shard), Some(OwnerIntake::Quiescing(_) | OwnerIntake::Resting))
     }

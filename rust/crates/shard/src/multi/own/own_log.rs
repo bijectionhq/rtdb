@@ -144,6 +144,10 @@ pub const SHARD_TAIL_OVER_U: &str = "rtdb.shard/tail-over-u";
 pub struct OwnLogPort {
     shard: ShardId,
     grant_vector: Mutex<crate::multi::grant_vector::OwnerGrantVector>,
+    /// R87 X.37.5: the framed decisions this shard was granted as a coordinator, by `v`, with each holder's reserved slots
+    /// ([`Granted::holders`]), until its own stream holds their `Xact` or their versions are released. Its V9′ answer to a
+    /// resumed home lists those whose `Xact` the settled stream does not hold ([`OwnLogPort::undecided`]).
+    undecided: Mutex<BTreeMap<Version, BTreeMap<ShardId, rtdb_format::log_record::shard::HolderSlots>>>,
     /// Home, which a home failover replaces ([`OwnLogPort::follow`]): in this process ([`LocalHome`]) or across the
     /// network.
     home: Mutex<FollowingHome>,
@@ -213,7 +217,7 @@ impl OwnLogPort {
         Self {
             shard, home: Mutex::new(FollowingHome { endpoint: home, received_through: Version(0) }), databases, database, log: Mutex::new(log), appending: tokio::sync::Mutex::new(()),
             calls: AtomicU64::new(0), in_flight: Mutex::new(BTreeSet::new()), outbox: Mutex::new(VecDeque::new()),
-            flushing: tokio::sync::Mutex::new(()), seat: None, grant_vector: Mutex::default(),
+            flushing: tokio::sync::Mutex::new(()), seat: None, grant_vector: Mutex::default(), undecided: Mutex::default(),
         }
     }
 
@@ -232,6 +236,8 @@ impl OwnLogPort {
         self.log().settled_end().await?;
         home.attach_trim_storage(Arc::clone(&self.databases));
         home.read_own_log(self.shard, self.log());
+        // R87 X.37.5: the coordinator's V9′ answer, after its in-flight settlement and before it registers.
+        home.undecided_grants(self.shard, self.undecided().await?)?;
         let received_through = self.follow_home(Arc::new(LocalHome(Arc::clone(&home))));
         home.register_owner_ranges(self.shard, Some(received_through)).await
     }
@@ -242,7 +248,49 @@ impl OwnLogPort {
         self.log().settled_end().await?;
         home.attach(self.shard, self.database, self.log()).await?;
         let received_through = self.follow_home(Arc::clone(&home));
+        // R87 X.37.5: the coordinator's V9′ answer, after its in-flight settlement and before it registers.
+        home.undecided_grants(self.shard, self.undecided().await?).await?;
         home.registered(self.shard, Some(received_through)).await
+    }
+
+    /// R87 X.37.5: this coordinator's undecided grants, the V9′ answer a resumed home folds (X.37.2): every framed decision it
+    /// was granted whose `Xact` its own settled stream does not hold, with each holder's reserved slots. The caller holds the
+    /// append boundary and settled the stream's end, so no `Xact` lands meanwhile. A grant whose `Xact` the stream holds is
+    /// decided, and forgotten here.
+    async fn undecided(&self) -> Result<Vec<crate::UndecidedGrant>> {
+        let Some(first) = locked(&self.undecided).keys().next().copied() else { return Ok(Vec::new()) };
+        let decided: BTreeSet<Version> = self.log().stream_end(self.shard, Version(first.0.saturating_sub(1))).await?.into_iter()
+            .filter_map(|frame| match frame.record {
+                Record::Shard(ShardRecord::Xact { v, .. }) => Some(Version(v)),
+                _ => None,
+            }).collect();
+        let mut undecided = locked(&self.undecided);
+        undecided.retain(|v, _| !decided.contains(v));
+        Ok(undecided.iter().map(|(&v, holders)| crate::UndecidedGrant { v, holders: holders.clone() }).collect())
+    }
+
+    /// R87 X.37.5: notes a framed decision this coordinator was granted, until its `Xact` lands or its versions are released.
+    fn note_undecided(&self, granted: &Granted) {
+        if granted.holders.is_empty() {
+            return;
+        }
+        if let Some(decision) = granted.grants.iter().rev().find(|grant| grant.terminal.is_some()) {
+            locked(&self.undecided).insert(decision.version, granted.holders.clone());
+        }
+    }
+
+    /// R87 X.37.5: forgets the undecided grants `frames` decide, and those whose decision versions `released` names.
+    fn forget_undecided(&self, frames: &[crate::ShardFrame], released: &[Version]) {
+        let mut undecided = locked(&self.undecided);
+        if undecided.is_empty() {
+            return;
+        }
+        for frame in frames {
+            if let Record::Shard(ShardRecord::Xact { v, .. }) = &frame.record {
+                undecided.remove(&Version(*v));
+            }
+        }
+        undecided.retain(|v, _| !released.contains(v) && v.0.checked_add(1).is_none_or(|decision| !released.contains(&Version(decision))));
     }
 
     pub(in crate::multi) async fn report_barred_loss_evidence(&self, home: &Arc<Home>) -> Result<()> {
@@ -596,16 +644,21 @@ impl crate::OwnerPort for OwnLogPort {
                 Ok(_) => break self.admit_append(&batch).await,
             }
         };
+        if admitted.is_err() {
+            self.forget_undecided(&[], &versions);
+        }
         if let Err(error) = admitted {
             drop(self.report(Report::Release(versions)).await);
             return Err(error);
         }
         if batch.frames.is_empty() {
+            self.forget_undecided(&[], &batch.released);
             drop(self.report(Report::Landed { frames: Vec::new(), released: batch.released.clone() }).await);
             return Ok(None);
         }
         match self.append(&batch).await {
             Ok((frames, HomeAppended { seal, upper })) => {
+                self.forget_undecided(&batch.frames, &batch.released);
                 let last = frames.last().map(|frame| (frame.lsn, frame.version));
                 drop(self.report(Report::Landed { frames, released: batch.released.clone() }).await);
                 Ok(last.map(|(lsn, through)| Bound { lsn, seal, through, upper }))
@@ -613,6 +666,7 @@ impl crate::OwnerPort for OwnLogPort {
             Err(error) if crate::owner::port::is_hold_gate_refusal(&error) => {
                 let release = crate::owner::port::hold_gate_releases(&batch);
                 drop(self.report(Report::Release(release)).await);
+                self.forget_undecided(&[], &crate::owner::port::hold_gate_releases(&batch));
                 Err(error)
             }
             Err(error) => {
@@ -716,6 +770,7 @@ impl ShardPort for OwnLogPort {
             request.xact.vector_seen = locked(&self.grant_vector).seen(ask.xact.home_epoch);
             if let Some(mut reply) = self.keyed(|key| home.grant_erase_xact(key, request)).await? {
                 self.receive_grant(&home, reply.granted_mut())?;
+                self.note_undecided(reply.granted_mut());
                 return Ok(reply);
             }
         }
@@ -743,6 +798,7 @@ impl ShardPort for OwnLogPort {
             let request = XactAsk { vector_seen, ..ask.clone() };
             if let Some(mut granted) = self.keyed(|key| home.grant_xact(key, request)).await? {
                 self.receive_grant(&home, &mut granted)?;
+                self.note_undecided(&granted);
                 return Ok(granted);
             }
         }
@@ -1442,6 +1498,10 @@ impl HomeLog for MemorySeat {
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
         StreamTail::tail(&self.database.log, shard, after, Version(u64::MAX)).await
+    }
+
+    async fn frame_stamp(&self, shard: ShardId, version: Version) -> Result<Option<crate::FrameStamp>> {
+        self.database.log.frame_stamp(shard, version).await
     }
 
     async fn moved_reaction_lanes(

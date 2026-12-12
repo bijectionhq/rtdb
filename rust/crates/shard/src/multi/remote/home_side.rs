@@ -295,6 +295,9 @@ pub trait HomeSide: Send + Sync {
     async fn pushed_after(&self, seen: u64) -> Result<u64>;
     /// Registers `shard` with this home's epoch (§7 step 4).
     async fn registered(&self, shard: ShardId, received_through: Option<Version>) -> Result<()>;
+    /// R87 X.37.5: `coordinator`'s V9′ answer, its undecided grants, read after its in-flight settlement and sent before it
+    /// registers ([`Home::undecided_grants`](crate::Home)). Idempotent: a repeat replaces the answer the round keeps.
+    async fn undecided_grants(&self, coordinator: ShardId, grants: Vec<crate::UndecidedGrant>) -> Result<()>;
     /// Publishes `root`, the newest root of `shard`'s own catalog, to home's root of roots (SHARD-v2 R4): accepted from the
     /// shard's writer at its current seat epoch `epoch` only, refused `stale` otherwise. Keyed by the root and monotone, so
     /// a repeat after a lost reply answers what the first did. Answers whether home's root of roots lists a root at least
@@ -443,6 +446,9 @@ impl HomeSide for LocalHome {
     }
     async fn registered(&self, shard: ShardId, received_through: Option<Version>) -> Result<()> {
         self.0.register_owner_ranges(shard, received_through).await
+    }
+    async fn undecided_grants(&self, coordinator: ShardId, grants: Vec<crate::UndecidedGrant>) -> Result<()> {
+        self.0.undecided_grants(coordinator, grants)
     }
     async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
         self.0.publish_shard_root(shard, epoch, root).await
@@ -719,6 +725,7 @@ impl HomeSide for HomeEndpoint {
     async fn pushed(&self) -> Result<u64> { self.local.pushed().await }
     async fn pushed_after(&self, seen: u64) -> Result<u64> { self.local.pushed_after(seen).await }
     async fn registered(&self, shard: ShardId, received_through: Option<Version>) -> Result<()> { self.local.registered(shard, received_through).await }
+    async fn undecided_grants(&self, coordinator: ShardId, grants: Vec<crate::UndecidedGrant>) -> Result<()> { self.local.undecided_grants(coordinator, grants).await }
     async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
         self.local.publish_shard_root(shard, epoch, root).await
     }
@@ -869,6 +876,7 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     async fn pushed(&self) -> Result<u64> { resending(self.attempts, || self.inner.pushed()).await }
     async fn pushed_after(&self, seen: u64) -> Result<u64> { resending(self.attempts, || self.inner.pushed_after(seen)).await }
     async fn registered(&self, shard: ShardId, received_through: Option<Version>) -> Result<()> { resending(self.attempts, || self.inner.registered(shard, received_through)).await }
+    async fn undecided_grants(&self, coordinator: ShardId, grants: Vec<crate::UndecidedGrant>) -> Result<()> { resending(self.attempts, || self.inner.undecided_grants(coordinator, grants.clone())).await }
     async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
         resending(self.attempts, || self.inner.publish_shard_root(shard, epoch, root.clone())).await
     }
@@ -1090,6 +1098,7 @@ impl HomeSide for LossyHome {
     async fn pushed(&self) -> Result<u64> { lossy!(self, "pushed", self.inner.pushed()) }
     async fn pushed_after(&self, seen: u64) -> Result<u64> { lossy!(self, "pushed_after", self.inner.pushed_after(seen)) }
     async fn registered(&self, shard: ShardId, received_through: Option<Version>) -> Result<()> { lossy!(self, "registered", self.inner.registered(shard, received_through)) }
+    async fn undecided_grants(&self, coordinator: ShardId, grants: Vec<crate::UndecidedGrant>) -> Result<()> { lossy!(self, "undecided_grants", self.inner.undecided_grants(coordinator, grants)) }
     async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
         lossy!(self, "publish_shard_root", self.inner.publish_shard_root(shard, epoch, root))
     }

@@ -624,3 +624,27 @@ fn a_framed_grant_carries_its_holders_slots_over_the_wire() {
     assert_eq!(malformed(vec![(ShardId(2), slots)], vec![plain]), crate::errors::MALFORMED);
     assert_eq!(malformed(vec![(ShardId(2), slots)], Vec::new()), crate::errors::MALFORMED);
 }
+
+/// R87 X.37.5: a coordinator's undecided grants, its V9′ answer, survive the wire; a listing that names the coordinator as a
+/// holder, a holder twice, a decision twice, or slots not around the decision is malformed.
+#[test]
+fn a_coordinators_undecided_grants_survive_the_wire() {
+    use rtdb_format::log_record::shard::HolderSlots;
+    let coordinator = ShardId(1);
+    let slots = HolderSlots { held_at: Version(9), terminal_at: Version(12) };
+    let grants = vec![rtdb_shard::UndecidedGrant { v: Version(10), holders: std::collections::BTreeMap::from([(ShardId(2), slots)]) }];
+    assert_eq!(codec::undecided_grants_from(&codec::undecided_grants_to(coordinator, &grants)).unwrap(), (coordinator, grants.clone()));
+
+    let wire = codec::undecided_grants_to(coordinator, &grants);
+    let mut doubled = wire.clone();
+    doubled.grants.push(doubled.grants[0].clone());
+    let mut twice = wire.clone();
+    twice.grants[0].holders.push(twice.grants[0].holders[0].clone());
+    let mut itself = wire.clone();
+    itself.grants[0].holders[0].shard = coordinator.0;
+    let mut outside = wire;
+    outside.grants[0].holders[0].terminal_at = 11;
+    for malformed in [doubled, twice, itself, outside] {
+        assert_eq!(codec::undecided_grants_from(&malformed).unwrap_err().code, crate::errors::MALFORMED);
+    }
+}

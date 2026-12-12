@@ -122,6 +122,9 @@ struct OpenXact {
     timed: BTreeMap<ShardId, take::TimedHolderSlots>,
     /// R87 X.19, X1-D: the holders whose `Held` is durable on their own stream. A reserved holder acknowledges only by it.
     held: BTreeSet<ShardId>,
+    /// R87 X.37.2: the holders a resumed home's V9′ round released: their coordinator listed them, and their own answer listed
+    /// no durable `Held`. Their slots are holes, the coordinator is answered hold-dead, and they owe nothing for the decision.
+    released: BTreeSet<ShardId>,
     /// The erase by unit a scoped grant opened it for (SHARD-v2 §5.1 K5): its `Xact` carries exactly this scope.
     scope: Option<ScopedErase>,
     global: bool,
@@ -179,7 +182,7 @@ impl XactLedger {
         acked.retain(|shard| participants.contains(shard));
         self.open.insert(v, OpenXact {
             transaction, coordinator, coordinator_epoch, participants, acked, end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
-            scope: None, global: false, dead: BTreeSet::new(), holder_slots: BTreeMap::new(), timed: BTreeMap::new(), held: BTreeSet::new(),
+            scope: None, global: false, dead: BTreeSet::new(), holder_slots: BTreeMap::new(), timed: BTreeMap::new(), held: BTreeSet::new(), released: BTreeSet::new(),
         });
         Ok(())
     }
@@ -294,6 +297,125 @@ impl XactLedger {
         self.waiting.retain(|waiting| *waiting != owed);
         self.close(owed.v);
         true
+    }
+
+    /// R87 X.37.2, X.37.5: folds `holder`'s V9′ answer into a resumed ledger: `hold`, its one unresolved durable `Held`, listed
+    /// after its in-flight settlement, written under the seat epoch `held_epoch` and sealed at `held_time` (the frame header's
+    /// committed time). The transaction re-enters held and acknowledged at the `Held`'s own slots (M4b). While the holder's
+    /// seat `seat_epoch` is still the one the `Held` was written under, its slots stay outstanding (T1): answers the terminal
+    /// slot, which the caller keeps outstanding so the terminal lands there (X4″). A fence since released them: `None`, and the
+    /// terminal takes the successor's first granted version (X.4).
+    ///
+    /// A `Held` that disagrees with what the ledger already knows of the transaction is refused: another coordinator or other
+    /// slots are `LOG_CORRUPTED`, another transaction digest is `xact-digest-mismatch`.
+    pub(crate) fn relearn_held(
+        &mut self, holder: ShardId, hold: &held::UnsettledHold, held_epoch: u64, held_time: rtdb_value::timestamp::Timestamp,
+        seat_epoch: Option<u64>,
+    ) -> Result<Option<Version>> {
+        let corrupted = |message: &str| Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, message.to_owned())
+            .with_context("shard", holder.0.into()).with_context("version", hold.v.0.into());
+        if holder == hold.coordinator || held_time > hold.terminal_time {
+            return Err(corrupted("A relearned Held names another coordinator and is timed no later than its terminal"));
+        }
+        let open = self.open.entry(hold.v).or_insert_with(|| OpenXact {
+            transaction: hold.transaction, coordinator: hold.coordinator, coordinator_epoch: hold.coordinator_epoch,
+            participants: BTreeSet::from([hold.coordinator]), acked: BTreeSet::from([hold.coordinator]), end: None,
+            writes: BTreeMap::new(), copied: BTreeSet::new(), scope: None, global: false, dead: BTreeSet::new(),
+            holder_slots: BTreeMap::new(), timed: BTreeMap::new(), held: BTreeSet::new(), released: BTreeSet::new(),
+        });
+        if open.coordinator != hold.coordinator {
+            return Err(corrupted("A relearned Held names another coordinator than the transaction's"));
+        }
+        if open.transaction != [0; 32] && open.transaction != hold.transaction {
+            return Err(Anomaly::from_code(crate::errors::XACT_DIGEST_MISMATCH,
+                "A relearned Held names another transaction digest than the ledger's")
+                .with_context("shard", holder.0.into()).with_context("version", hold.v.0.into()));
+        }
+        if open.holder_slots.get(&holder).is_some_and(|slots| *slots != hold.slots) {
+            return Err(corrupted("A relearned Held disagrees with the slots the ledger holds for it"));
+        }
+        open.transaction = hold.transaction;
+        open.coordinator_epoch = hold.coordinator_epoch;
+        open.participants.insert(holder);
+        open.holder_slots.insert(holder, hold.slots);
+        open.held.insert(holder);
+        if !open.dead.contains(&holder) {
+            open.acked.insert(holder);
+        }
+        let relearned = if seat_epoch == Some(held_epoch) {
+            open.timed.insert(holder, take::TimedHolderSlots {
+                seat_epoch: held_epoch, versions: hold.slots, held_time, terminal_time: hold.terminal_time,
+            });
+            Some(hold.slots.terminal_at)
+        } else {
+            open.timed.remove(&holder);
+            None
+        };
+        self.held_due.retain(|owed| *owed != Owed { shard: holder, v: hold.v });
+        Ok(relearned)
+    }
+
+    /// R87 X.37.2, X.37.5: folds the coordinators' V9′ answers once every holder answered, before home grants anything. `listed`
+    /// maps each coordinator that answered to its undecided grants, `(v, each holder's reserved slots)`.
+    /// - A listed holder whose own answer listed `Held(v)` must agree on its slots, or the round is `LOG_CORRUPTED`.
+    /// - A listed holder that listed no `Held(v)` has its slots released by its own answer (T1, M4c): they are holes, it owes
+    ///   nothing, and the coordinator is answered hold-dead ([`Self::ready`]), so it refuses.
+    /// - A transaction whose coordinator answered without listing it, and that no holder reported a `Held` of, is discharged
+    ///   never-held (XD, X.21.2): it ends `Void`, and nothing is owed for it.
+    ///
+    /// Answers the discharged versions.
+    pub(crate) fn fold_round(&mut self, listed: &BTreeMap<ShardId, Vec<crate::UndecidedGrant>>) -> Result<Vec<Version>> {
+        let corrupted = |shard: ShardId, v: Version, message: &str| Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, message.to_owned())
+            .with_context("shard", shard.0.into()).with_context("version", v.0.into());
+        let mut named = BTreeSet::new();
+        for (&coordinator, grants) in listed {
+            for grant in grants {
+                named.insert(grant.v);
+                let open = self.open.entry(grant.v).or_insert_with(|| OpenXact {
+                    transaction: [0; 32], coordinator, coordinator_epoch: 0, participants: BTreeSet::from([coordinator]),
+                    acked: BTreeSet::from([coordinator]), end: None, writes: BTreeMap::new(), copied: BTreeSet::new(), scope: None,
+                    global: false, dead: BTreeSet::new(), holder_slots: BTreeMap::new(), timed: BTreeMap::new(), held: BTreeSet::new(),
+                    released: BTreeSet::new(),
+                });
+                if open.coordinator != coordinator {
+                    return Err(corrupted(coordinator, grant.v, "A coordinator lists an undecided grant another coordinator holds"));
+                }
+                if open.end.is_some() {
+                    continue;
+                }
+                for (&holder, slots) in &grant.holders {
+                    if holder == coordinator {
+                        return Err(corrupted(coordinator, grant.v, "A coordinator lists itself as a holder of its own grant"));
+                    }
+                    open.participants.insert(holder);
+                    if open.held.contains(&holder) {
+                        if open.holder_slots.get(&holder) != Some(slots) {
+                            return Err(corrupted(holder, grant.v, "A holder's Held and its coordinator disagree on its slots"));
+                        }
+                        continue;
+                    }
+                    open.timed.remove(&holder);
+                    open.holder_slots.remove(&holder);
+                    open.acked.remove(&holder);
+                    open.dead.insert(holder);
+                    open.released.insert(holder);
+                }
+            }
+        }
+        let never_held: Vec<Version> = self.open.iter().filter(|(v, open)| {
+            open.end.is_none() && open.scope.is_none() && open.held.is_empty() && listed.contains_key(&open.coordinator)
+                && !named.contains(*v)
+        }).map(|(v, _)| *v).collect();
+        for v in &never_held {
+            self.open.remove(v);
+            self.held_due.retain(|owed| owed.v != *v);
+            self.waiting.retain(|owed| owed.v != *v);
+            self.finished.insert(*v, XactEnd::Void);
+        }
+        while self.finished.len() > REMEMBERED {
+            self.finished.pop_first();
+        }
+        Ok(never_held)
     }
 
     pub(crate) fn mark_global(&mut self, v: Version) {
@@ -705,6 +827,12 @@ impl XactLedger {
             self.scoped.entry(v).or_insert(ScopedLanded { end, writes: shares, scope: Some(scope) });
         }
         let Some(open) = self.open.get_mut(&v) else { return };
+        // R87 X.37.2: a holder the V9′ round released never held, so it owes nothing for a refusal or a void. A commit never
+        // names one: its coordinator was answered hold-dead, and `admit` takes no `Xact` before every holder acknowledged.
+        if end != XactEnd::Commit {
+            let released: Vec<ShardId> = open.released.iter().copied().collect();
+            open.copied.extend(released);
+        }
         if end == XactEnd::Commit {
             open.writes = writes.iter().map(|share| (share.shard, share.clone())).collect();
             let coordinator = open.coordinator;
@@ -781,7 +909,7 @@ impl XactLedger {
         let acked: BTreeSet<ShardId> = acked.into_iter().chain([coordinator]).filter(|shard| participants.contains(shard)).collect();
         self.open.insert(v, OpenXact {
             transaction, coordinator, coordinator_epoch, participants, acked, end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
-            scope: Some(scope), global: false, dead: BTreeSet::new(), holder_slots: BTreeMap::new(), timed: BTreeMap::new(), held: BTreeSet::new(),
+            scope: Some(scope), global: false, dead: BTreeSet::new(), holder_slots: BTreeMap::new(), timed: BTreeMap::new(), held: BTreeSet::new(), released: BTreeSet::new(),
         });
         Ok(())
     }
@@ -806,7 +934,7 @@ impl XactLedger {
             let open = self.open.entry(v).or_insert_with(|| OpenXact {
                 transaction: [0; 32], coordinator, coordinator_epoch: 0, participants: participants.clone(),
                 acked: BTreeSet::from([coordinator]), end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
-                scope: None, global: false, dead: BTreeSet::new(), holder_slots: BTreeMap::new(), timed: BTreeMap::new(), held: BTreeSet::new(),
+                scope: None, global: false, dead: BTreeSet::new(), holder_slots: BTreeMap::new(), timed: BTreeMap::new(), held: BTreeSet::new(), released: BTreeSet::new(),
             });
             open.participants = participants;
             open.scope = Some(scope);
@@ -912,10 +1040,12 @@ impl XactLedger {
         scoped: impl IntoIterator<Item = (Version, &'a rtdb_fold_persisted::history::ScopedGrantEntry)>,
     ) -> Self {
         let mut ledger = Self::default();
+        // R87 X.37.2: a transaction no record of the log decides is acknowledged by its coordinator alone. A holder acknowledges
+        // again only by the durable `Held` the V9′ round relearns ([`Self::relearn_held`]), never by the Mark naming it.
         let fresh = |coordinator: ShardId, participants: BTreeSet<ShardId>| OpenXact {
-            transaction: [0; 32], coordinator, coordinator_epoch: 0, acked: participants.clone(), participants, end: None,
+            transaction: [0; 32], coordinator, coordinator_epoch: 0, acked: BTreeSet::from([coordinator]), participants, end: None,
             writes: BTreeMap::new(), copied: BTreeSet::new(), scope: None, global: false,
-            dead: BTreeSet::new(), holder_slots: BTreeMap::new(), timed: BTreeMap::new(), held: BTreeSet::new(),
+            dead: BTreeSet::new(), holder_slots: BTreeMap::new(), timed: BTreeMap::new(), held: BTreeSet::new(), released: BTreeSet::new(),
         };
         for (v, prediction) in predicted {
             let mut participants = prediction.participants.clone();
@@ -925,8 +1055,18 @@ impl XactLedger {
         for (v, grant) in scoped {
             ledger.restore_scoped(v, grant);
         }
-        for (_, shard, record) in frames {
+        for (version, shard, record) in frames {
             match record {
+                // R87 X.37.2: home's own durable `Held`, read from its data stream, is its V9′ answer: the transaction re-enters at
+                // the `Held`'s slots, held and acknowledged once it lands below. The home epoch moved, so a fence released those
+                // slots (T1): the terminal takes this home's first granted version (X.4), and no reserved slot is outstanding.
+                Record::Shard(ShardRecord::Held { v, coordinator, coordinator_epoch, transaction, terminal_at, .. }) => {
+                    let open = ledger.open.entry(Version(*v)).or_insert_with(|| fresh(*coordinator, BTreeSet::from([*coordinator])));
+                    open.transaction = *transaction;
+                    open.coordinator_epoch = *coordinator_epoch;
+                    open.participants.insert(*shard);
+                    open.holder_slots.insert(*shard, take::HolderSlots { held_at: *version, terminal_at: Version(*terminal_at) });
+                }
                 Record::Shard(ShardRecord::Xact { v, transaction, coordinator, writes, .. }) => {
                     let open = ledger.open.entry(Version(*v)).or_insert_with(|| fresh(*coordinator, BTreeSet::new()));
                     open.transaction = *transaction;
@@ -1461,5 +1601,124 @@ mod tests {
         ledger.not_landed(ShardId(2), Version(10));
         assert_eq!(ledger.take_waiting(), vec![Owed { shard: ShardId(2), v: Version(10) }]);
         assert!(ledger.lost().is_empty());
+    }
+
+    fn unsettled(v: u64, held_at: u64, terminal_at: u64) -> held::UnsettledHold {
+        held::UnsettledHold {
+            v: Version(v), coordinator: ShardId(1), coordinator_epoch: 3, transaction: [4; 32],
+            slots: take::HolderSlots { held_at: Version(held_at), terminal_at: Version(terminal_at) },
+            terminal_time: rtdb_value::timestamp::Timestamp(215),
+        }
+    }
+
+    fn undecided(v: u64, holders: &[(u32, u64, u64)]) -> crate::UndecidedGrant {
+        crate::UndecidedGrant {
+            v: Version(v),
+            holders: holders.iter().map(|&(shard, held_at, terminal_at)| {
+                (ShardId(shard), take::HolderSlots { held_at: Version(held_at), terminal_at: Version(terminal_at) })
+            }).collect(),
+        }
+    }
+
+    /// The Mark of a resumed home names holders 2 and 3 of the transaction 1 coordinates at 12.
+    fn resumed_with_mark() -> XactLedger {
+        let predicted = BTreeMap::from([(Version(12), Predicted { coordinator: ShardId(1), participants: participants(&[2, 3]) })]);
+        XactLedger::resumed(&[], &predicted, [])
+    }
+
+    /// Shell `resumed-home-relearns-slots` (R87 X.37.2): home fails over with holders at h_p and t_p, holder 2's `Held` landed
+    /// and holder 3's hold unsent. Holder 2 is relearned at its own slots and its terminal lands at t_p; holder 3 is released,
+    /// owes nothing, and the coordinator is answered hold-dead.
+    #[test]
+    fn x37_resumed_home_relearns_a_landed_held_and_releases_an_unsent_one() {
+        let mut ledger = resumed_with_mark();
+        assert_eq!(ledger.ready(Version(12)), None, "a Mark acknowledges no holder");
+        let terminal = ledger.relearn_held(ShardId(2), &unsettled(12, 8, 15), 7, rtdb_value::timestamp::Timestamp(208), Some(7)).unwrap();
+        assert_eq!(terminal, Some(Version(15)));
+        assert!(ledger.is_held(Version(12), ShardId(2)));
+        assert_eq!(ledger.terminal_slot(Owed { shard: ShardId(2), v: Version(12) }, 7), Some((Version(15), rtdb_value::timestamp::Timestamp(215))));
+
+        let listed = BTreeMap::from([(ShardId(1), vec![undecided(12, &[(2, 8, 15), (3, 9, 16)])])]);
+        assert_eq!(ledger.fold_round(&listed).unwrap(), Vec::<Version>::new());
+        let Some(Err(dead)) = ledger.ready(Version(12)) else { panic!("the coordinator is answered hold-dead") };
+        assert_eq!(dead.code, crate::errors::HOLD_DEAD);
+        assert_eq!(ledger.reserved(Version(12), ShardId(3)), None, "the released holder's slots are holes");
+
+        assert!(ledger.landed(ShardId(1), &xact(12, XactOutcome::Refuse, &[(1, b""), (2, b""), (3, b"")])));
+        assert_eq!(ledger.take_waiting(), vec![Owed { shard: ShardId(2), v: Version(12) }], "only the holder that held owes its terminal");
+        assert_eq!(ledger.terminal_slot(Owed { shard: ShardId(2), v: Version(12) }, 7), Some((Version(15), rtdb_value::timestamp::Timestamp(215))));
+    }
+
+    /// Shell `resumed-home-relearns-slots`, mutant "admit a grant before the round folds holder answers": until the fold, a holder
+    /// the Mark names is not acknowledged, so the coordinator's commit is not admitted on the Mark's word.
+    #[test]
+    fn x37_a_resumed_ledger_admits_no_commit_on_a_marks_word() {
+        let mut ledger = resumed_with_mark();
+        ledger.relearn_held(ShardId(2), &unsettled(12, 8, 15), 7, rtdb_value::timestamp::Timestamp(208), Some(7)).unwrap();
+        let holder = |shard: u32, held_at: u64, terminal_at: u64, payload: &[u8]| Share {
+            kind: ShareKind::Holder(take::HolderSlots { held_at: Version(held_at), terminal_at: Version(terminal_at) }),
+            hold: None, shard: ShardId(shard), payload: payload.to_vec(), sections: Vec::new(),
+        };
+        let commit = Record::Shard(ShardRecord::Xact {
+            v: 12, transaction: [4; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit, scoped: None,
+            writes: vec![
+                Share { kind: ShareKind::Coordinator, hold: None, shard: ShardId(1), payload: b"c".to_vec(), sections: Vec::new() },
+                holder(2, 8, 15, b"a"), holder(3, 9, 16, b"b"),
+            ],
+        });
+        // Guessed fixture: the frame lands at v + 1 under the coordinator epoch the relearned `Held` names.
+        assert!(ledger.admit(ShardId(1), 3, Version(13), &commit).is_err(), "holder 3 has not acknowledged");
+    }
+
+    /// Mutant "slots taken from the Mark": a holder relearns its slots only from its own `Held`, and a coordinator that
+    /// disagrees with them is `LOG_CORRUPTED`, as is another digest `xact-digest-mismatch`.
+    #[test]
+    fn x37_the_round_refuses_disagreeing_slots_and_digests() {
+        let mut ledger = resumed_with_mark();
+        ledger.relearn_held(ShardId(2), &unsettled(12, 8, 15), 7, rtdb_value::timestamp::Timestamp(208), Some(7)).unwrap();
+        let disagreeing = BTreeMap::from([(ShardId(1), vec![undecided(12, &[(2, 9, 15)])])]);
+        assert_eq!(ledger.fold_round(&disagreeing).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
+
+        let mut other = unsettled(12, 9, 16);
+        other.transaction = [5; 32];
+        assert_eq!(ledger.relearn_held(ShardId(3), &other, 7, rtdb_value::timestamp::Timestamp(209), Some(7)).unwrap_err().code,
+            crate::errors::XACT_DIGEST_MISMATCH);
+    }
+
+    /// A fence since the `Held` released its slots (T1): the holder is relearned held, and its terminal takes the successor's
+    /// first granted version (X.4), never the old terminal slot.
+    #[test]
+    fn x37_a_held_of_a_fenced_epoch_is_relearned_without_its_slots() {
+        let mut ledger = resumed_with_mark();
+        let terminal = ledger.relearn_held(ShardId(2), &unsettled(12, 8, 15), 7, rtdb_value::timestamp::Timestamp(208), Some(8)).unwrap();
+        assert_eq!(terminal, None);
+        assert!(ledger.is_held(Version(12), ShardId(2)));
+        assert_eq!(ledger.terminal_slot(Owed { shard: ShardId(2), v: Version(12) }, 8), None);
+    }
+
+    /// XD, X.21.2: a Mark-only transaction its answering coordinator does not list, and no holder reported a `Held` of, is
+    /// discharged never-held and ends `Void`.
+    #[test]
+    fn x37_a_mark_only_xact_nobody_reports_is_discharged_never_held() {
+        let mut ledger = resumed_with_mark();
+        let listed = BTreeMap::from([(ShardId(1), Vec::new())]);
+        assert_eq!(ledger.fold_round(&listed).unwrap(), vec![Version(12)]);
+        assert_eq!(ledger.end(Version(12)), Some(XactEnd::Void));
+        assert!(!ledger.holds(ShardId(2)) && !ledger.holds(ShardId(3)));
+    }
+
+    /// Home's own durable `Held`, read from its data stream as it resumes, re-enters held and acknowledged; the home epoch
+    /// moved, so no reserved slot of it is outstanding (X.4).
+    #[test]
+    fn x37_a_resumed_home_relearns_its_own_held_from_its_data_stream() {
+        let held = Record::Shard(ShardRecord::Held {
+            v: 12, coordinator: ShardId(1), coordinator_epoch: 3, transaction: [4; 32], terminal_at: 15,
+            terminal_time: rtdb_value::timestamp::Timestamp(215), hold: None,
+        });
+        let predicted = BTreeMap::from([(Version(12), Predicted { coordinator: ShardId(1), participants: participants(&[0]) })]);
+        let ledger = XactLedger::resumed(&[(Version(8), ShardId::HOME, held)], &predicted, []);
+        assert!(ledger.is_held(Version(12), ShardId::HOME));
+        assert_eq!(ledger.ready(Version(12)), Some(Ok(())));
+        assert_eq!(ledger.reserved(Version(12), ShardId::HOME), None);
     }
 }

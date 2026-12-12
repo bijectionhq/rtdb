@@ -388,6 +388,11 @@ impl HomeSide for GrpcHome {
         Ok(())
     }
 
+    async fn undecided_grants(&self, coordinator: ShardId, grants: Vec<rtdb_shard::UndecidedGrant>) -> Result<()> {
+        let _: pb::Done = self.call(paths::UNDECIDED_GRANTS, codec::undecided_grants_to(coordinator, &grants)).await?;
+        Ok(())
+    }
+
     async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
         let reply: pb::PublishShardRootReply = self.call(
             paths::PUBLISH_SHARD_ROOT, pb::PublishShardRootRequest { shard: shard.0, epoch, root: Some(codec::shard_root(&root)) },

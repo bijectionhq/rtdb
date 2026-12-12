@@ -261,6 +261,19 @@ message XactHolderSlots {
   uint64 terminal_at = 3;
 }
 
+// R87 X.37.5, additive: a coordinator's V9′ answer to a resumed home, read after its in-flight settlement and sent before it
+// registers: every grant it took for a framed decision whose Xact its own stream does not hold.
+message UndecidedGrantsRequest {
+  uint32 coordinator = 1;
+  repeated UndecidedGrant grants = 2;
+}
+
+// One undecided framed decision at v, with each holder's reserved slots as Home's take granted them.
+message UndecidedGrant {
+  uint64 v = 1;
+  repeated XactHolderSlots holders = 2;
+}
+
 message GrantVector {
   uint64 home_epoch = 1;
   uint64 from = 2;
@@ -897,6 +910,8 @@ service ShardPort {
   rpc Registered(ShardRequest) returns (Done);
   rpc PublishShardRoot(PublishShardRootRequest) returns (PublishShardRootReply);
   rpc XactFloor(ShardRequest) returns (XactFloorReply);
+  // R87 X.37.5: a coordinator's undecided grants, its V9′ answer. Additive.
+  rpc UndecidedGrants(UndecidedGrantsRequest) returns (Done);
   rpc HandoffTrim(ShardRequest) returns (HandoffTrimReply);
   rpc TakeReadLease(TakeReadLeaseRequest) returns (ReadLeaseReply);
   rpc RenewReadLease(ReadLeaseIdRequest) returns (ReadLeaseReply);

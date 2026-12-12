@@ -419,6 +419,13 @@ async fn registered(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ShardR
     Ok(pb::Done::default())
 }
 
+async fn undecided_grants(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::UndecidedGrantsRequest) -> Result<pb::Done> {
+    role.owns(q.coordinator)?;
+    let (coordinator, grants) = codec::undecided_grants_from(&q)?;
+    endpoint.undecided_grants(coordinator, grants).await?;
+    Ok(pb::Done::default())
+}
+
 async fn publish_shard_root(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::PublishShardRootRequest) -> Result<pb::PublishShardRootReply> {
     role.owns(q.shard)?;
     let root = codec::shard_root_from(q.root.as_ref().ok_or_else(|| malformed("shard root"))?)?;
@@ -566,6 +573,7 @@ impl Service<http::Request<Body>> for ShardService {
             paths::PUSHED => unary(endpoint, request, move |endpoint, _: pb::Empty| pushed(endpoint)),
             paths::PUSHED_AFTER => call!(pushed_after),
             paths::REGISTERED => call!(registered, role),
+            paths::UNDECIDED_GRANTS => call!(undecided_grants, role),
             paths::PUBLISH_SHARD_ROOT => call!(publish_shard_root, role),
             paths::HANDOFF_TRIM => call!(handoff_trim, role),
             paths::TAKE_READ_LEASE => call!(take_read_lease),

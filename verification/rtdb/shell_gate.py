@@ -14567,7 +14567,7 @@ class ShellTests(unittest.TestCase):
             (epoch, "meta.shard_placement().epoch(batch.shard) != Some(batch.epoch)", "meta.shard_placement().epoch(batch.shard) == Some(batch.epoch)"),
             (epoch, "frame.version <= previous", "frame.version < previous"),
             (voided, "self.xacts.end(Version(*v)) == Some(XactEnd::Void)", "self.xacts.end(Version(*v)) != Some(XactEnd::Void)"),
-            (holds, "{ !self.awaiting.is_empty() }", "{ false }"),
+            (holds, "{ !self.awaiting.is_empty() || self.unfolded }", "{ false }"),
             (registered, "if registered {", "if false {"),
             (successor, "Some(batch.epoch) != epoch", "Some(batch.epoch) == epoch"),
             (successor, "self.release(shard, &released);", "let _ = &released;"),
@@ -18947,6 +18947,36 @@ class ShellTests(unittest.TestCase):
              ("*shard != coordinator && (!open.timed.contains_key(shard) || open.writes.get(shard).is_some_and(|share| share.payload.is_empty()))\n",)),
             (roles, "self.holders.get(&shard).map(|slots| ShareKind::Holder(*slots)).ok_or_else(",
              ("self.holders.get(&shard).map(|_| ShareKind::Guard).ok_or_else(",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_x37_resumed_home_relearns_slots_mutants(self):
+        """R87 X.37.2, X.37.5: a resumed home relearns each holder's slots from its own durable Held, cross-checks them with the
+        coordinators' undecided grants, and grants nothing until the round folds; each mutant drops one of those steps."""
+        shell = "resumed-home-relearns-slots"
+        gate = "R87 X.37.2 a resumed home grants nothing until every owner answered and the round's answers are folded"
+        answer = ("R87 X.37.2 the holder's V9′ answer is its own durable Held, read after its in-flight settlement with the epoch "
+                  "and time its header carries, and the round folds once the last owner answered")
+        mark = "R87 X.37.2 a Mark acknowledges no holder: a transaction no record decides is acknowledged by its coordinator alone"
+        slots = "R87 X.37.2 a holder's slots come from its own durable Held, outstanding only under the epoch the Held was written under"
+        agree = "R87 X.37.2 a holder's Held and its coordinator must agree on its slots"
+        released = ("R87 X.37.2 a listed holder that listed no Held is released: its slots are holes, it owes nothing, and its "
+                    "coordinator is answered hold-dead")
+        never = "R87 X.37.2 XD a Mark-only transaction its answering coordinator does not list and no holder held is discharged never-held"
+        answers = "R87 X.37.5 a coordinator answers its undecided grants after its in-flight settlement and before it registers"
+        for law, original, mutants in (
+            # admit a grant before the round folds holder answers.
+            (gate, "!self.awaiting.is_empty() || self.unfolded }", ("!self.awaiting.is_empty() }",)),
+            (answer, "            state.fold_round_if_complete()?;\n", ("",)),
+            (mark, "acked: BTreeSet::from([coordinator]), participants, end: None,",
+             ("acked: participants.clone(), participants, end: None,",)),
+            # slots taken from the Mark or kept across a fence: a fresh-version terminal under the same epoch is the converse.
+            (slots, "let relearned = if seat_epoch == Some(held_epoch) {", ("let relearned = if true {",)),
+            (agree, "if open.holder_slots.get(&holder) != Some(slots) {", ("if false {",)),
+            (released, "open.dead.insert(holder);\n                    open.released.insert(holder);",
+             ("open.released.insert(holder);", "open.dead.insert(holder);")),
+            (never, "&& !named.contains(*v)", ("",)),
+            (answers, "        home.undecided_grants(self.shard, self.undecided().await?).await?;\n", ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -29301,7 +29331,7 @@ class ShellTests(unittest.TestCase):
             ("The preflight admission round waits for surviving registration answers",
              "while awaiting().is_some() {", "while false {"),
             ("Ordinary grants still wait for every registration answer",
-             "pub(super) fn holds(&self) -> bool { !self.awaiting.is_empty() }",
+             "pub(super) fn holds(&self) -> bool { !self.awaiting.is_empty() || self.unfolded }",
              "pub(super) fn holds(&self) -> bool { false }"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))

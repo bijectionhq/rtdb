@@ -72,6 +72,25 @@ impl DeadlineSink {
     }
 }
 
+/// R87 X.37.5: what a frame's signed header says of its seat ([`HomeLog::frame_stamp`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FrameStamp {
+    /// The seat epoch of the stream the frame was appended under; home's own stream carries none, and reads 0.
+    pub epoch: u64,
+    /// The committed system time the header was sealed at; `None` for an untimed frame.
+    pub time: Option<Timestamp>,
+}
+
+impl FrameStamp {
+    fn of(stream: FrameStream, time: Option<Timestamp>) -> Self {
+        let epoch = match stream {
+            FrameStream::Shard { epoch, .. } => epoch,
+            FrameStream::Home | FrameStream::Control => 0,
+        };
+        Self { epoch, time }
+    }
+}
+
 /// A frame as home appends it: its coordinates on the version line, its record, and any Pass B sections.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LoggedFrame {
@@ -194,6 +213,14 @@ pub trait HomeLog: Send + Sync {
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
         let _ = (shard, after);
         Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This home log reads no stream back"))
+    }
+
+    /// R87 X.37.5: what the signed header of `shard`'s frame at `version` carries of its seat, `None` where the log holds no such
+    /// frame: the seat epoch it was appended under and the committed time it was sealed at. A resumed home relearns a durable
+    /// `Held`'s epoch and hold time from them (X.37.2); nothing else stores either. A log that reads no frame back refuses.
+    async fn frame_stamp(&self, shard: ShardId, version: Version) -> Result<Option<FrameStamp>> {
+        let _ = (shard, version);
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This home log reads no frame header back"))
     }
 
     /// Reads the retained Home records that reconstruct an open owner-loss roster.
@@ -935,6 +962,21 @@ impl HomeLog for SegmentHomeLog {
         StreamTail::tail(self, shard, after, Version(u64::MAX)).await
     }
 
+    async fn frame_stamp(&self, shard: ShardId, version: Version) -> Result<Option<FrameStamp>> {
+        let end = self.db_log.head().await.map_err(segment_log_error)?;
+        let (_, retained) = self.db_log.read_retained(end, |at, bytes| {
+            let entry = self.db_log.decode(at, bytes)?;
+            let time = rtdb_log::segment_log::commitment::StoredFrame::opening(bytes)?.header.system_time();
+            Ok((entry.coordinates, time))
+        }).await?;
+        for Retained { at, entry: (coordinates, time), .. } in retained {
+            if stream_shard(coordinates.stream) == Some(shard) && coordinates.version(at)? == version {
+                return Ok(Some(FrameStamp::of(coordinates.stream, time)));
+            }
+        }
+        Ok(None)
+    }
+
     async fn loss_roster_records(&self) -> Result<Vec<ShardRecord>> {
         let end = self.db_log.head().await.map_err(segment_log_error)?;
         let (_, retained) = self.db_log.read_retained(end, |at, bytes| self.db_log.decode(at, bytes)).await?;
@@ -1391,6 +1433,15 @@ impl HomeLog for MemoryHomeLog {
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
         StreamTail::tail(self, shard, after, Version(u64::MAX)).await
+    }
+
+    async fn frame_stamp(&self, shard: ShardId, version: Version) -> Result<Option<FrameStamp>> {
+        for (at, frame) in self.frames() {
+            if stream_shard(frame.coordinates.stream) == Some(shard) && frame.version(at)? == version {
+                return Ok(Some(FrameStamp::of(frame.coordinates.stream, frame.time)));
+            }
+        }
+        Ok(None)
     }
 
     async fn loss_roster_records(&self) -> Result<Vec<ShardRecord>> {

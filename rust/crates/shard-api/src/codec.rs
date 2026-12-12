@@ -538,6 +538,41 @@ fn holders_from(wire: &[pb::XactHolderSlots], decision: Option<&pb::Grant>) -> R
     Ok(holders)
 }
 
+/// R87 X.37.5: a coordinator's undecided grants, its V9′ answer, for the wire.
+pub fn undecided_grants_to(coordinator: ShardId, grants: &[rtdb_shard::UndecidedGrant]) -> pb::UndecidedGrantsRequest {
+    pb::UndecidedGrantsRequest {
+        coordinator: coordinator.0,
+        grants: grants.iter().map(|grant| pb::UndecidedGrant {
+            v: grant.v.0,
+            holders: grant.holders.iter().map(|(shard, slots)| pb::XactHolderSlots {
+                shard: shard.0, held_at: slots.held_at.0, terminal_at: slots.terminal_at.0,
+            }).collect(),
+        }).collect(),
+    }
+}
+
+/// R87 X.37.5: a coordinator's undecided grants from the wire: each decision listed once, each holder named once, never the
+/// coordinator, at slots around its decision `v`.
+pub fn undecided_grants_from(wire: &pb::UndecidedGrantsRequest) -> Result<(ShardId, Vec<rtdb_shard::UndecidedGrant>)> {
+    let coordinator = ShardId(wire.coordinator);
+    let mut seen = BTreeSet::new();
+    let grants = wire.grants.iter().map(|grant| {
+        let v = Version(grant.v);
+        if !seen.insert(v) {
+            return Err(malformed("undecided grant"));
+        }
+        let mut holders = BTreeMap::new();
+        for holder in &grant.holders {
+            let slots = HolderSlots { held_at: Version(holder.held_at), terminal_at: Version(holder.terminal_at) };
+            if holder.shard == coordinator.0 || !slots.around(v) || holders.insert(ShardId(holder.shard), slots).is_some() {
+                return Err(malformed("undecided grant holder slots"));
+            }
+        }
+        Ok(rtdb_shard::UndecidedGrant { v, holders })
+    }).collect::<Result<_>>()?;
+    Ok((coordinator, grants))
+}
+
 pub fn forwarded(forwarded: &Forwarded) -> Result<pb::ForwardedReply> {
     Ok(pb::ForwardedReply {
         frames: committed_all(&forwarded.frames)?,

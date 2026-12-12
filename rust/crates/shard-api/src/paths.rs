@@ -33,6 +33,7 @@ pub const CENSUS_FENCE: &str = "/rtdb.shard.v1.ShardPort/CensusFence";
 pub const PUSHED: &str = "/rtdb.shard.v1.ShardPort/Pushed";
 pub const PUSHED_AFTER: &str = "/rtdb.shard.v1.ShardPort/PushedAfter";
 pub const REGISTERED: &str = "/rtdb.shard.v1.ShardPort/Registered";
+pub const UNDECIDED_GRANTS: &str = "/rtdb.shard.v1.ShardPort/UndecidedGrants";
 pub const PUBLISH_SHARD_ROOT: &str = "/rtdb.shard.v1.ShardPort/PublishShardRoot";
 pub const HANDOFF_TRIM: &str = "/rtdb.shard.v1.ShardPort/HandoffTrim";
 pub const TAKE_READ_LEASE: &str = "/rtdb.shard.v1.ShardPort/TakeReadLease";

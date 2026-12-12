@@ -269,6 +269,15 @@ pub struct GrantVector {
     pub time_floor: Option<Timestamp>,
 }
 
+/// R87 X.37.5: a grant a coordinator took for a framed decision at `v` whose `Xact` its own stream does not hold, with each
+/// holder's slots as Home's take reserved them ([`Granted::holders`]). A coordinator's V9′ answer lists every one, read after
+/// its in-flight settlement; a resumed home cross-checks them with the holders' `Held` listings (X.37.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UndecidedGrant {
+    pub v: Version,
+    pub holders: std::collections::BTreeMap<ShardId, rtdb_format::log_record::shard::HolderSlots>,
+}
+
 /// A grant, with every global record committed since the shard's `globals_through`, in version order, and the frames
 /// home appended on the shard's own stream on its behalf (SHARD-v2 §4: its cross-shard copies) above
 /// its `applied_through`, which it folds before it decides at the grant.
