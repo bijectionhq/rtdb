@@ -137,6 +137,8 @@ pub struct Home {
 }
 
 struct HomeState {
+    /// An open Home participant can owe a tenancy leaf if a sliced declaration has committed.
+    has_sliced_definitions: bool,
     sequencer: Sequencer,
     grant_bounds: crate::multi::grant_vector::GrantBounds,
     /// The time of the last grant handed out: the database-wide predecessor (SHARD-v1 §5).
@@ -268,6 +270,7 @@ impl HomeState {
     /// carries, a `Place` into the placement map, stage 2's records and the version lease, and a restore's cap into the
     /// predecessor. Returns whether it is a stage-2 record, which wakes a waiting grant.
     fn fold_home_meta(&mut self, version: Version, lsn: Lsn, record: &Record, sections: &rtdb_history::Entry) -> bool {
+        self.has_sliced_definitions |= resume::declares_sliced(sections);
         match admit_lazy_schemas(self.meta.clone(), sections) {
             Ok(meta) => self.meta = meta,
             Err(error) => tracing::error!(%error, "Home's log holds a schema admission its inventory refuses"),
@@ -588,7 +591,9 @@ impl Home {
     }
 
     fn open(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, meta: DbHead, resume: HomeResume) -> Arc<Self> {
-        let HomeResume { last, last_time, last_commit_ts, stream: home_stream, control_tail, globals, xacts, gating, erased_through, .. } = resume;
+        let HomeResume { last, last_time, last_commit_ts, stream: home_stream, control_tail, globals, xacts, gating, erased_through,
+            has_sliced_definitions, .. } = resume;
+        let has_sliced_definitions = has_sliced_definitions || meta.has_sliced_definitions();
         let fences = tenure::FenceOpen::new(meta.fence_incarnation());
         // SHARD-v2 §5.1 K8: every scoped grant the log recorded is a scoped transaction, decided by its `Xact` or voided by its
         // coordinator's installed end; a successor rebuilds them before it raises any mark.
@@ -651,6 +656,7 @@ impl Home {
             resumed_through: last,
             trim_storage: std::sync::OnceLock::new(),
             state: Mutex::new(HomeState {
+                has_sliced_definitions,
                 sequencer: Sequencer::home(home_epoch, last),
                 grant_bounds,
                 previous: last_time,

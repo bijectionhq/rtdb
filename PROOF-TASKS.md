@@ -4349,6 +4349,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE-rev3 §A.7 step 5′ and §A.8 SP8′.
 - mutation-controls: Use placement evidence for a tenancy boundary, omit the nested proof, or echo a different seat.
 
+## Custody tenancy CR6′ Mark admission
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/{control.rs,resume.rs}`, `spec/shard.allium`.
+- obligation: Once Home can grant a tenancy Xact, every Mark at or above its version waits for Home's durable copy.
+  Lease and other Control entries remain admissible during that wait.
+- maps-to: NOTE-rev3 §A.3 CR6′, R79 CR6, R87 §2.10.7 HC2.
+- mutation-controls: Admit the Mark on the open copy, forget a sliced declaration on resume, or block the whole Control slot.
+
 ### R87 X.21 fenced Xact digest recovery
 
 - status: todo

@@ -24,7 +24,7 @@
         "rust/crates/shard/src/multi/home/control.rs"
       ],
       "require": {
-        "a Mark is composed only once every global of home's below it folded (R79 §3.1, CR6)": "fn\\s+mark_admissible\\(\\&self\\)\\s+\\->\\s+bool\\s+\\{\\s+self\\.begun\\.is_empty\\(\\)\\s+\\&\\&\\s+self\\.lost_globals\\.is_empty\\(\\)\\s+\\}[\\s\\S]*?if\\s+matches!\\(request\\.entry,\\s+Control::Mark\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\&\\&\\s+!state\\.mark_admissible\\(\\)\\s+\\{\\s+state\\.controls\\.push_front\\(request\\);\\s+continue;\\s+\\}"
+        "a Mark is composed only once every global of home's below it folded (R79 §3.1, CR6)": "fn\\s+mark_admissible\\(\\&self\\)\\s+\\->\\s+bool\\s+\\{\\s+self\\.begun\\.is_empty\\(\\)\\s+\\&\\&\\s+self\\.lost_globals\\.is_empty\\(\\)[\\s\\S]*?if\\s+matches!\\(request\\.entry,\\s+Control::Mark\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\&\\&\\s+!state\\.mark_admissible\\(\\)\\s+\\{\\s+state\\.controls\\.push_front\\(request\\);\\s+continue;\\s+\\}"
       }
     },
     {

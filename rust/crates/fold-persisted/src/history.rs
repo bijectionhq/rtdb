@@ -819,12 +819,17 @@ pub type HostRegisters = (CensusHostRegister, ShardPlacement);
 pub type DbHead = Head<HostRegisters>;
 
 impl Head<HostRegisters> {
+    /// Whether a retained definition qualifies a table for sliced tenancy.
+    pub fn has_sliced_definitions(&self) -> bool {
+        self.index.definitions.tables.values().any(|history| {
+            history.iter().any(|defined| defined.tenancy_namespace.is_some())
+        })
+    }
+
     /// Repeats the lazy families the birth root carries in the new log's genesis.
     pub fn inherited_birth_admission(&self) -> Result<Option<SchemaAdmitted>> {
         let mut families = Vec::new();
-        if self.index.definitions.tables.values().any(|history| {
-            history.iter().any(|defined| defined.tenancy_namespace.is_some())
-        }) {
+        if self.has_sliced_definitions() {
             self.index.require_sliced_definition_schemas()?;
             families.extend([SlicedDefinitions::NAME, SlicedDefinitionsSnapshot::NAME]);
         }

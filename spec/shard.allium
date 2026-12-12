@@ -1436,6 +1436,9 @@ entity CertifiedOwnerPage {
 -- Other roster leaves carry the current tenancy root, and a Restored leaf commits the edition at the restored cut.
 -- The sequencer folds the same Home tenancy section in its live append and its resume.
 -- A possibly landed Home tenancy copy keeps the fold blocked from publishing Marks until Home reads it back.
+-- CR6′: A Home with a sliced declaration defers a Mark while any Home participant copy at or below its granted top is owed.
+-- The grant identifies the participant before it identifies the decided tenancy section, so the Mark waits on that whole class of copies.
+-- Other control entries can still append.
 
 -- Custody tenancy §R4.2 (SL3): writing or rebuilding a checked event page preserves the keyed digest remainder for every event.
 -- A checked page refuses ordinary events and carries no raw entity keys.

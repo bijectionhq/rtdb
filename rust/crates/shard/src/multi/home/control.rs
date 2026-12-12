@@ -73,7 +73,10 @@ impl HomeState {
         (!open.is_some_and(|open| open.home_epoch == epoch)).then_some(self.tenure_start)
     }
 
-    fn mark_admissible(&self) -> bool { self.begun.is_empty() && self.lost_globals.is_empty() }
+    fn mark_admissible(&self) -> bool {
+        self.begun.is_empty() && self.lost_globals.is_empty()
+            && !(self.has_sliced_definitions && self.xacts.open_through(ShardId::HOME, self.sequencer.last()))
+    }
 
     pub(super) fn control_ready(&self) -> bool {
         self.controls.iter().any(|request| !matches!(request.entry, Control::Mark { .. }) || self.mark_admissible())
@@ -296,6 +299,45 @@ mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
     use rtdb_history::frame_header::FrameCoordinates;
     use rtdb_value::coord::WriterEpoch;
+
+    #[test]
+    fn a_sliced_home_defers_the_mark_while_a_copy_is_owed_but_takes_the_lease() -> Result<()> {
+        use rtdb_fold_persisted::{catalog::roots::host_inventory, history::SlicedDefinitions, meta::BranchTable};
+        use rtdb_format::log_record::shard::CopyKind;
+        use rtdb_typed::fence::FenceNamespace;
+        use rtdb_value::{coord::{Cut, TimedCut}, id::TableRef};
+
+        let database = [1; 16];
+        let inventory = host_inventory();
+        let root = DbHead::genesis(database);
+        let sliced = root.admit_schemas(root.admitted_schemas().lazy_admissions(&inventory)?.unwrap(), &inventory)?
+            .advance(TimedCut { basis: Cut::new(database, 1), system_time: Timestamp(10) })?
+            .with_table_definitions(
+                &[(TableRef::new("app", "custody"), BranchTable::default())],
+                SlicedDefinitions::new([(0, FenceNamespace([5; 32]))].into()).as_ref(),
+                Timestamp::MIN,
+            )?;
+        for (root, sliced) in [(root, false), (sliced, true)] {
+            let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(1)));
+            let home = Home::new(log, FrameCoordinates::default(), WriterEpoch(7), Version(20), root);
+            let mut state = home.lock();
+            let coordinator = ShardId(1);
+            state.xacts.open(Version(10), [3; 32], coordinator, 1, [ShardId::HOME, coordinator].into(), [ShardId::HOME].into())?;
+            let (mark, _mark_reply) = oneshot::channel();
+            let (lease, _lease_reply) = oneshot::channel();
+            state.controls.push_back(Requested { entry: Control::Mark { purpose: MarkPurpose::Refresh, witnessed: Timestamp(20) }, reply: mark });
+            state.controls.push_back(Requested { entry: Control::Lease(Lease {
+                through: Version(21), time: Timestamp(30), reservation: 0,
+            }), reply: lease });
+            let round = state.take_controls();
+            assert!(matches!(&round[0].entry, Control::Lease(_)));
+            assert_eq!(round.len(), if sliced { 1 } else { 2 });
+            state.xacts.landed(ShardId::HOME, &Record::Shard(ShardRecord::Copy { v: 10, kind: CopyKind::Void }));
+            assert!(state.mark_admissible());
+            assert_eq!(state.take_controls().len(), usize::from(sliced));
+        }
+        Ok(())
+    }
 
     #[tokio::test]
     async fn a_quiet_mark_raises_the_current_and_resumed_grant_floor() {

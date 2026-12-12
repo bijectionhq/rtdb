@@ -2,6 +2,19 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/shard/src/multi/home/control.rs",
+        "rust/crates/shard/src/multi/home.rs",
+        "rust/crates/shard/src/multi/home/resume.rs"
+      ],
+      "require": {
+        "CR6′ a pending Home copy may hold tenancy in a sliced database": "&& !\\(self\\.has_sliced_definitions && self\\.xacts\\.open_through\\(ShardId::HOME, self\\.sequencer\\.last\\(\\)\\)\\)",
+        "CR6′ Home remembers a sliced declaration before it can order seats": "self\\.has_sliced_definitions \\|= resume::declares_sliced\\(sections\\);",
+        "CR6′ replay retains sliced declarations from the root and suffix": "let has_sliced_definitions = has_sliced_definitions \\|\\| meta\\.has_sliced_definitions\\(\\);",
+        "CR6′ a resumed Home learns sliced declarations in the suffix": "self\\.has_sliced_definitions \\|= declares_sliced\\(sections\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/multi/home/drains.rs"
       ],
       "require": {

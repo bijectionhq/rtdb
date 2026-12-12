@@ -33,6 +33,8 @@ pub struct HomeResume {
     /// (SHARD-v2 §5.1 K9): the grant's mark home starts from. `None` where it was not read: every shard then reads its ledger
     /// again at its append until home learns it.
     pub erased_through: Option<Version>,
+    /// Whether the Home prefix has seen a sliced definition beyond the resume root.
+    pub(crate) has_sliced_definitions: bool,
 }
 
 impl HomeResume {
@@ -57,6 +59,7 @@ impl HomeResume {
         Self {
             last, last_time, last_commit_ts: Timestamp::MIN, stream: None, control_tail: None, globals: Vec::new(), home_epoch: 0,
             xacts: XactLedger::default(), gating: BTreeSet::new(), erased_through: None,
+            has_sliced_definitions: false,
         }
     }
 
@@ -150,6 +153,7 @@ impl HomeResume {
     /// Raises `last_time` and `last_commit_ts` to the timestamps `record` / `sections` took, where it is a
     /// transaction, share, or restore cap.
     pub(super) fn observe(&mut self, record: &Record, sections: &rtdb_history::Entry) -> Result<()> {
+        self.has_sliced_definitions |= declares_sliced(sections);
         // Stage 2: a merged shard's frames lie in its own log, copied into the `Adopted` that took them back (SHARD-v1
         // §8 step 2), so the time they took is read from the copies: home resumes above a merged shard's last frame.
         if let Record::Shard(ShardRecord::Adopted { tail: AdoptedTail::Copied(copied), .. }) = record {
@@ -180,6 +184,12 @@ impl HomeResume {
         }
         Ok(())
     }
+}
+
+pub(super) fn declares_sliced(sections: &rtdb_history::Entry) -> bool {
+    use rtdb_fold_persisted::history::SlicedDefinitions;
+    use rtdb_value::schema::Schema;
+    sections.section(SlicedDefinitions::NAME).is_some()
 }
 
 /// Opens the one tenancy edit in Home's own frame, at the decision version rather than the Xact terminal.

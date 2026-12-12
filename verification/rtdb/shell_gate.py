@@ -16940,6 +16940,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("tenancy", law, original, mutants)
 
+    def test_tenancy_home_copy_debt_defers_only_the_mark(self):
+        for law, original, mutant in (
+            ("CR6′ a pending Home copy may hold tenancy in a sliced database",
+             "&& !(self.has_sliced_definitions && self.xacts.open_through(ShardId::HOME, self.sequencer.last()))", ""),
+            ("CR6′ Home remembers a sliced declaration before it can order seats",
+             "self.has_sliced_definitions |= resume::declares_sliced(sections);", ""),
+            ("CR6′ replay retains sliced declarations from the root and suffix",
+             "has_sliced_definitions || meta.has_sliced_definitions()", "has_sliced_definitions"),
+            ("CR6′ a resumed Home learns sliced declarations in the suffix",
+             "self.has_sliced_definitions |= declares_sliced(sections);", ""),
+        ):
+            self.check_rejected_replacements("tenancy", law, original, (mutant,))
+
     def test_a_cut_across_owners_carries_a_certificate_that_checks_the_mark_and_every_owner_s_seal(self):
         shell = "cut-certificate"
         for law, original, mutants in (
@@ -19170,8 +19183,8 @@ class ShellTests(unittest.TestCase):
             ("a zombie home's Mark under an older home epoch is refused; a new epoch closes the open tenure at its lease (R79 §3.1, V9′, CR4)",
              "Some(open) if open.home_epoch > home_epoch => Err(", ("Some(open) if open.home_epoch > home_epoch + 1 => Err(",)),
             ("a Mark is composed only once every global of home's below it folded (R79 §3.1, CR6)",
-             "fn mark_admissible(&self) -> bool { self.begun.is_empty() && self.lost_globals.is_empty() }",
-             ("fn mark_admissible(&self) -> bool { true }", "fn mark_admissible(&self) -> bool { self.begun.is_empty() }"),),
+             "self.begun.is_empty() && self.lost_globals.is_empty()",
+             ("true", "self.begun.is_empty()"),),
             ("a Control Lease or Mark opens tenure before a placed grant (R87 §2.10.7 CR4)",
              "home.ensure_lease().await?;\n        }\n        if to_owner || due",
              ("}\n        if to_owner || due",)),
