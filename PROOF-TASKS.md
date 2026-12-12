@@ -4096,3 +4096,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.4-X X.3, X.11, X.19, `spec/shard.allium` XactVoidOpening, `xact-void-reader`.
 - mutation-controls: map Void to Refuse, accept payload or scope, accept Control or another writer's stream, open at v+1, or fold a Void share.
 - shell classifications: MOVED — `xact-ledger` binds the distinct Void outcome alongside Commit and Refuse, and `coordinator-trim-x9` counts all listed non-coordinators for both refusals and voids. LOST — none.
+
+## R87 C.1 passive archive certificate planning
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{reads/certificate.rs,own/own_db.rs}`, `verification/tla/OwnerPageHandoff.tla`.
+- obligation: An archive certifier reaches only retained seals and a durable Home fold, caps the cut by owed owner coverage and the next trail leaf, and independently verifies its three-valued time bound.
+- maps-to: R87 C.1 OP2–OP6 and C.11 D1; `owner-page-handoff`, `owner-page-time-three-valued`.
+- mutation-controls: certify at the handoff under the giver, regress a cursor, or use Mark time without sealed coverage of the owner's last grant.
+- shell classifications: MOVED — the authenticated terminal archive bound is shared by the forward certificate read and the newest owner witness read. LOST — none.

@@ -24,7 +24,16 @@
         "rust/crates/shard/src/multi/own/own_db.rs"
       ],
       "require": {
-        "OP6 the archive reads an ended owner through its authenticated terminal": "Head::End \\{ end, \\.\\. \\} => \\{\\s*rtdb_log::checked_head\\(&log, &observed\\.value\\)\\?;\\s*\\*end\\s*\\}[\\s\\S]*?let read = \\|at\\| self\\.archive\\.frame\\(&log, at\\);"
+        "OP6 the archive reads an ended owner through its authenticated terminal": "Head::End \\{ end, \\.\\. \\} => \\{\\s*rtdb_log::checked_head\\(&log, &observed\\.value\\)\\?;\\s*\\*end\\s*\\}[\\s\\S]*?certificate_extent\\(database\\)\\.await\\?;[\\s\\S]*?self\\.archive\\.frame\\(&log, Lsn\\(at\\)\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/certificate.rs"
+      ],
+      "require": {
+        "OP6 archive planning stops the giver before the boundary": "Some\\(at\\) if after\\.0\\.checked_add\\(1\\) == Some\\(at\\) => Some\\(\\(Version\\(at\\), true\\)\\),\\s*Some\\(at\\) => Some\\(\\(Version\\(at - 1\\), false\\)\\),",
+        "OP6 an unavailable archive cut never regresses a cursor": "let cut = if idle \\{ limit \\} else \\{ limit\\.min\\(sealed\\) \\};\\s*if cut <= after \\{ return Err\\(missing\\(\\)\\); \\}"
       }
     }
   ]

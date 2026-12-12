@@ -1313,3 +1313,7 @@ entity CertifiedOwnerPage {
 -- The due names the closed anchor's erase at its current stream database, and the runner checks the purge receipt after arming.
 
 -- R87 C.11 D1. A merged giver's historical frames are proven against the owner row at the frame's version and cannot exceed its durable terminal fence.
+
+-- R87 C.1 OP2–OP6. Archive certification takes the newest durable Mark and the owner's retained sealed frame at or below it.
+-- An outstanding grant caps the archive cut at that frame, and the next trail leaf caps an ordinary owner page below the boundary.
+-- A dedicated boundary page opens the new placement at its own version.

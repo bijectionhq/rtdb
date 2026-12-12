@@ -25,6 +25,14 @@
       "require": {
         "OP4 wire progress matches the verified epoch and time before raising client state": "verify_wire\\(required\\(&complete\\.certificate\\)\\?, database, complete\\.version, selection, &kind, &mut next\\)\\?;[\\s\\S]*?if progress\\.epoch != complete\\.epoch \\|\\| progress\\.time\\.map\\(\\|time\\| time\\.0\\) != complete\\.time_micros[\\s\\S]*?\\*state = next;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/certificate.rs"
+      ],
+      "require": {
+        "OP4 passive archive time comes from the idle sealed Mark or a retained timed frame at the cut": "if cut == top && idle && proof\\.judge\\.frame\\.opening\\.header\\.system_time\\(\\)\\.is_some\\(\\) \\{\\s*Some\\(certificate::TimeWitness::Judge\\)\\s*\\} else \\{\\s*match self\\.latest_owner_certificate_frame\\(owner_database, owner, cut, Some\\(judge\\.fold\\.incarnation\\.marker_version\\), &judge\\.undone\\)"
+      }
     }
   ]
 }

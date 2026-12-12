@@ -50,6 +50,7 @@ pub use multi::own::own_log::{
     MemoryShardDatabases, OwnLogPort, OwnStorage, SHARD_TAIL_OVER_U, ShardDatabases, adopt_own, copied, copied_within, dispose_prepared, fail_over_own,
     merge_own_into_home, own_tail,
 };
+pub use multi::reads::certificate::ArchiveOwnerCut;
 pub use multi::own::own_db::{LogShardDatabases, OwnDbCore};
 pub use owner::reads::held::{HeldCustody, HeldParts, judge_held_record};
 pub use owner::home::turns::HomeTurns;

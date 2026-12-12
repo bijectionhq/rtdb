@@ -25548,6 +25548,13 @@ class ShellTests(unittest.TestCase):
             ("owner-page-handoff", "OP6 the archive reads an ended owner through its authenticated terminal",
              "rtdb_log::checked_head(&log, &observed.value)?;\n                *end",
              ("*end", "rtdb_log::checked_head(&log, &observed.value)?;\n                Lsn(0)")),
+            ("owner-page-handoff", "OP6 archive planning stops the giver before the boundary",
+             "Some(at) => Some((Version(at - 1), false)),", ("Some(at) => Some((Version(at), false)),",)),
+            ("owner-page-handoff", "OP6 an unavailable archive cut never regresses a cursor",
+             "if cut <= after { return Err(missing()); }", ("if false { return Err(missing()); }",)),
+            ("owner-page-time-three-valued", "OP4 passive archive time comes from the idle sealed Mark or a retained timed frame at the cut",
+             "if cut == top && idle && proof.judge.frame.opening.header.system_time().is_some() {",
+             ("if cut == top && proof.judge.frame.opening.header.system_time().is_some() {",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

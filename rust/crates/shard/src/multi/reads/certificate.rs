@@ -214,6 +214,89 @@ pub async fn authenticate_retained_cut(
         .await.map(Box::new).map(Some)
 }
 
+/// A certified archive cut before a handoff, or the dedicated page at the boundary.
+pub enum ArchiveOwnerCut {
+    Page { certificate: Certificate, owner: certificate::VerifiedOwnerPage, witness: Option<certificate::TimeWitness> },
+    Boundary(Certificate),
+}
+
+impl crate::LogShardDatabases {
+    /// Plans and proves a page using a durable Home head and retained owner seals. This call never takes a writer seat.
+    pub async fn certify_archive_owner_page(
+        &self, home: &rtdb_fold_persisted::HeadState, after: Version, through: Version, selection: &Selection, owner_hint: Option<ShardId>,
+    ) -> Result<ArchiveOwnerCut> {
+        let missing = || required(through);
+        let [window] = selection.windows.as_slice() else { return Err(missing()) };
+        let [oid] = selection.tables.as_slice() else { return Err(missing()) };
+        let database = Uuid::from_bytes(home.cut().basis.database_id());
+        let placement = home.meta.shard_placement();
+        let state = placement.mark_fold_state();
+        let judge = state.judge().ok_or_else(missing)?;
+        let top = Version(judge.fold.w);
+        let before = state.trail().range(..judge.fold.trail.size()).find_map(|(_, leaf)| (leaf.version > after.0).then_some(leaf.version));
+        let (limit, boundary) = owner_page_end(after, through.min(top), before).ok_or_else(missing)?;
+        let incarnation = judge.fold.incarnation.marker_lsn;
+        if boundary {
+            let kind = ReadKind::FeedBoundary { after: after.0 };
+            let proof = build(self, database, placement, Some(home.catalog()), limit, selection, &kind, incarnation).await?;
+            return Ok(ArchiveOwnerCut::Boundary(proof));
+        }
+        let (opening, _) = trail_at(state, judge, after.0, None).ok_or_else(missing)?;
+        if !opening.tables.iter().any(|table| table.oid == *oid) { return Err(missing()); }
+        let mut owners = opening.placement.iter().filter(|leaf| {
+            (CellRange { start: leaf.start, end: leaf.end }).intersect(window).is_some()
+        }).map(|leaf| ShardId(leaf.shard));
+        let owner = owners.next().ok_or_else(missing)?;
+        if owners.any(|other| other != owner) || owner_hint.is_some_and(|hint| hint != owner) {
+            return Err(crate::stale("The archive scope does not have the requested owner"));
+        }
+        let at_v = row(&opening.owners, owner.0).ok_or_else(missing)?;
+        let at_j = row(&judge.owners, owner.0).ok_or_else(missing)?;
+        let owner_database = if owner == ShardId::HOME { database } else { Uuid::from_bytes(at_v.row.database) };
+        let newest = self.latest_owner_certificate_frame(owner_database, owner, top, None, &[]).await?.ok_or_else(missing)?;
+        let sealed = Version(newest.open().map_err(certificate::Invalid::anomaly)?.version);
+        let idle = at_j.row.last_grant <= sealed.0;
+        let cut = if idle { limit } else { limit.min(sealed) };
+        if cut <= after { return Err(missing()); }
+        let no_time = ReadKind::OwnerPage { after: after.0, owner: owner.0, witness: None };
+        let proof = build(self, database, placement, Some(home.catalog()), cut, selection, &no_time, incarnation).await?;
+        let witness = if cut == top && idle && proof.judge.frame.opening.header.system_time().is_some() {
+            Some(certificate::TimeWitness::Judge)
+        } else {
+            match self.latest_owner_certificate_frame(owner_database, owner, cut, Some(judge.fold.incarnation.marker_version), &judge.undone).await? {
+                Some(frame) => Some(certificate::TimeWitness::OwnerFrame(Box::new(owner_opening(state, judge, at_j.row, frame).ok_or_else(missing)?))),
+                None => None,
+            }
+        };
+        let kind = ReadKind::OwnerPage { after: after.0, owner: owner.0, witness: witness.clone() };
+        let mut client = ClientState { incarnation_lsn: incarnation, ..ClientState::default() };
+        let verified = certificate::verify(&proof, database.into_bytes(), cut.0, selection, &kind, &mut client)
+            .map_err(certificate::Invalid::anomaly)?;
+        let owner = verified.owner_page.ok_or_else(missing)?;
+        Ok(ArchiveOwnerCut::Page { certificate: proof, owner, witness })
+    }
+}
+
+fn owner_page_end(after: Version, limit: Version, next_leaf: Option<u64>) -> Option<(Version, bool)> {
+    if limit <= after { return None; }
+    match next_leaf.filter(|leaf| *leaf <= limit.0) {
+        Some(at) if after.0.checked_add(1) == Some(at) => Some((Version(at), true)),
+        Some(at) => Some((Version(at - 1), false)),
+        None => Some((limit, false)),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn archive_owner_cut_stops_before_a_handoff_and_opens_the_boundary_on_the_next_page() {
+    let page = |after, through, leaf| owner_page_end(Version(after), Version(through), leaf);
+    assert_eq!(page(53, 65, Some(60)), Some((Version(59), false)));
+    assert_eq!(page(59, 65, Some(60)), Some((Version(60), true)));
+    assert_eq!(page(60, 65, None), Some((Version(65), false)));
+    assert_eq!(page(55, 58, Some(60)), Some((Version(58), false)));
+    assert_eq!(page(60, 60, None), None);
+}
+
 /// Builds and verifies the certificate against the exact selection the caller used.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn build(

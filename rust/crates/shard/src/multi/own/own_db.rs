@@ -216,6 +216,46 @@ impl LogShardDatabases {
         Ok(log)
     }
 
+    async fn certificate_extent(&self, database: Uuid) -> Result<(DatabaseLog, Lsn, Lsn)> {
+        let log = if database == self.home.database() { self.home.clone() } else { self.log_of(database).await? };
+        let observed = log.head().await.map_err(log_anomaly)?;
+        let retained = rtdb_log::restorable_floor::RetainedHistory::from_head(&observed).map_err(log_anomaly)?;
+        let end = match &observed.value {
+            Head::End { end, .. } => {
+                rtdb_log::checked_head(&log, &observed.value)?;
+                *end
+            }
+            Head::Hot { .. } | Head::Cold(..) => rtdb_log::FreshProbe::new(log.clone()).cut().await?.position(),
+        };
+        Ok((log, Lsn(retained.collected_before.max(1)), end))
+    }
+
+    pub(crate) async fn latest_owner_certificate_frame(
+        &self, database: Uuid, shard: rtdb_format::log_record::shard::ShardId, through: rtdb_value::coord::Version,
+        time_after: Option<u64>, undone: &[rtdb_history::mark_fold::UndoneLeaf],
+    ) -> Result<Option<rtdb_history::certificate::SealedFrame>> {
+        use rtdb_history::frame_header::{ControlKind, FrameHeader};
+        let (log, start, end) = self.certificate_extent(database).await?;
+        for at in (start.0..=end.0).rev() {
+            let Some(frame) = self.archive.frame(&log, Lsn(at)).await? else { continue };
+            let header = &frame.frame.opening.header;
+            if crate::multi::topology::stream_shard(header.coordinates().stream) != Some(shard)
+                || !matches!(header, FrameHeader::Continuing(_))
+                || header.control().is_some_and(|control| control.kind == ControlKind::Mark)
+            {
+                continue;
+            }
+            let version = frame.version()?;
+            if version > through { continue; }
+            if let Some(after) = time_after {
+                if version.0 <= after { break; }
+                if header.system_time().is_none() || undone.iter().any(|interval| interval.holds(version.0)) { continue; }
+            }
+            return as_certificate_frame(frame).map(Some);
+        }
+        Ok(None)
+    }
+
     /// During an interrupted move the source end still supplies the resume point to its designated receiver.
     async fn owner_head(&self, database: Uuid) -> Result<(DatabaseLog, Option<Versioned<Head>>)> {
         let mut log = self.owners.owner_pool(Db(self.home.database()), database).await?.database(database);
@@ -315,6 +355,13 @@ fn live_move(head: &Versioned<Head>) -> Option<&(logkeeper_contract::PoolId, log
         Head::End { root: None, cause: EndCause::Moved { to, last: Some(_) }, .. } => Some(to),
         _ => None,
     }
+}
+
+fn as_certificate_frame(frame: rtdb_log::sealed_frame::SealedFrame) -> Result<rtdb_history::certificate::SealedFrame> {
+    let rtdb_log::sealed_frame::SealedFrame { witness, frame } = frame;
+    let seal = witness.seal.ok_or_else(|| Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
+        "The committed frame has no Exact seal"))?;
+    Ok(rtdb_history::certificate::SealedFrame { genesis: witness.genesis, seal, opening: frame.opening, path: frame.path })
 }
 
 fn ended() -> Anomaly {
@@ -483,29 +530,14 @@ impl ShardDatabases for LogShardDatabases {
         from: rtdb_value::coord::Version, through: rtdb_value::coord::Version, judge: Option<[u8; 32]>,
     ) -> Result<Option<rtdb_history::certificate::SealedFrame>> {
         use rtdb_history::frame_header::FrameStream;
-        let log = if database == self.home.database() { self.home.clone() } else { self.log_of(database).await? };
-        let observed = log.head().await.map_err(log_anomaly)?;
-        let retained = rtdb_log::restorable_floor::RetainedHistory::from_head(&observed).map_err(log_anomaly)?;
-        let end = match &observed.value {
-            Head::End { end, .. } => {
-                rtdb_log::checked_head(&log, &observed.value)?;
-                *end
-            }
-            Head::Hot { .. } | Head::Cold(..) => rtdb_log::FreshProbe::new(log.clone()).cut().await?.position(),
-        };
-        let start = Lsn(retained.collected_before.max(1));
+        let (log, start, end) = self.certificate_extent(database).await?;
         let on_owner = |stream| crate::multi::topology::stream_shard(stream) == Some(shard);
         let read = |at| self.archive.frame(&log, at);
         let mut frame = certificate_in_stream(start, end, from, through, on_owner, judge, read).await?;
         if frame.is_none() && judge.is_some() && shard == rtdb_format::log_record::shard::ShardId::HOME {
             frame = certificate_in_stream(start, end, from, through, |stream| stream == FrameStream::Control, judge, read).await?;
         }
-        frame.map(|frame| {
-            let rtdb_log::sealed_frame::SealedFrame { witness, frame } = frame;
-            let seal = witness.seal.ok_or_else(|| Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
-                "The committed frame has no Exact seal"))?;
-            Ok(rtdb_history::certificate::SealedFrame { genesis: witness.genesis, seal, opening: frame.opening, path: frame.path })
-        }).transpose()
+        frame.map(as_certificate_frame).transpose()
     }
 
     /// Writes `root` as a root object of `database` on the checkpoint the newest writer's seat takes at its `through`,
