@@ -769,6 +769,7 @@ rule ResumeDatabaseWithCas {
 }
 
 rule RestoreDatabaseAdvancesWriterEpoch {
+    -- Completion and retry report the cold marker's physical successor of the authenticated source checkpoint, and the proof reports the signed marker version separately.
     -- Cell.Restore admits a typed serving scope, a target in that database, the retry key, and the optional kept name before lifecycle dispatch.
     -- The adapter checks the returned rewind evidence against the admitted scope and target.
     -- An in-place rewind retains the serving epoch and certifies the surviving version and the undone interval through the signed marker version.

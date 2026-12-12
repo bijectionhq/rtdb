@@ -475,7 +475,7 @@ impl LifecycleApi {
                                     position: cut.mark.cap,
                                     time_micros: cut.mark.cap_time_micros,
                                 }),
-                                source_through: cut.source_through,
+                                source_through: cut.source_through.0,
                                 source_root: Bytes::copy_from_slice(&cut.source_root),
                                 proof: Some(restore_cut_proof(&cut.proof)?),
                                 exact_frame: match &cut.proof {

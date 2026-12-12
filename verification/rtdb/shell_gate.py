@@ -18968,6 +18968,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-successor", law, original, changes)
 
+    def test_cold_restore_outcomes_keep_the_authenticated_marker_lsn(self):
+        for law, original, mutant in (
+            ("persisted restore evidence binds the checkpoint LSN to the signed marker's predecessor",
+             "|| next(Lsn(recorded.restore.through)).map_err(|_| invalid_restore())? != at",
+             "|| next(Lsn(recorded.restore.at)).map_err(|_| invalid_restore())? != at"),
+            ("initial restore and its retry report the authenticated marker LSN",
+             "let pos = receipt.restored.as_ref().map(crate::records::RestoredCut::marker_lsn)",
+             "let pos = receipt.restored.as_ref().map(|cut| Ok(logkeeper_contract::Lsn(cut.mark.at)))"),
+            ("initial restore and its retry report the authenticated marker LSN",
+             "let marker_position = receipt.restored.as_ref().map(crate::records::RestoredCut::marker_lsn)",
+             "let marker_position = receipt.restored.as_ref().map(|cut| Ok(logkeeper_contract::Lsn(cut.mark.at)))"),
+            ("the restored cut carries the checkpoint LSN to the adapter",
+             "pub source_through: Lsn,", "pub source_through: u64,"),
+            ("the restored cut writes the physical checkpoint and the logical marker into their wire fields",
+             "source_through: cut.source_through.0,", "source_through: cut.mark.at,"),
+        ):
+            self.check_rejected_replacements("restore-receipt-coordinates", law, original, (mutant,))
+
     def test_terminal_time_uses_the_checked_recorded_position(self):
         for law, original, mutant in (
             ("a terminal timestamp is available only at the observed physical position",

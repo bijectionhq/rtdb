@@ -774,6 +774,7 @@ impl RecordedRestore {
         if !input.is_empty() || scope.database != database.into_bytes() || scope.retry_digest != retry
             || !scope.proof.as_ref().is_some_and(|proof| rtdb_tx::restore_proof::authenticates_restore(proof, scope.database, rtdb_value::coord::Version(recorded.restore.position), scope.cut_time_micros))
             || rtdb_log::log_address::database(&seal.genesis.db) != database || seal.genesis.base != at
+            || next(Lsn(recorded.restore.through)).map_err(|_| invalid_restore())? != at
             || !seal.seal.is_some_and(|batch| batch.last == at && batch.span_valid(at) && batch.verifies_batch(&seal.genesis.header()))
             || sealed_restore.sealed != seal
             || sealed_restore.marker_version().0 != recorded.restore.at

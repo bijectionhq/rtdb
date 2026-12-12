@@ -732,7 +732,8 @@ impl LifecycleActs {
         }
         self.records.require_rebuildable(&self.cell, db).await?;
         if let Some((recorded_kept, receipt)) = self.heads.recorded_restore(db, retry_digest).await? {
-            let marker_position = receipt.restored.as_ref().map_or(lsn, |cut| cut.mark.at);
+            let marker_position = receipt.restored.as_ref().map(crate::records::RestoredCut::marker_lsn)
+                .transpose()?.map_or(lsn, |at| at.0);
             let writer_epoch = receipt.successor.r#ref.writer_epoch;
             return Ok(LifecycleOutcome::Restored {
                 database: db,
@@ -789,7 +790,8 @@ impl LifecycleActs {
                 let recorded = self.heads.recorded_restore(db, retry_digest).await?;
                 let (kept, receipt, marker_position, writer_epoch) = match recorded {
                     Some((recorded_kept, receipt)) => {
-                        let pos = receipt.restored.as_ref().map_or(marker_position, |cut| cut.mark.at);
+                        let pos = receipt.restored.as_ref().map(crate::records::RestoredCut::marker_lsn)
+                            .transpose()?.map_or(marker_position, |at| at.0);
                         let epoch = receipt.successor.r#ref.writer_epoch;
                         (recorded_kept.or(kept), Some(Box::new(receipt)), pos, epoch)
                     }

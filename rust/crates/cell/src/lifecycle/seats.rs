@@ -738,7 +738,7 @@ impl Seats {
                     at: restore.at,
                     cap_time_micros: scope.cut_time_micros,
                 },
-                source_through: restore.through,
+                source_through: rtdb_value::coord::Lsn(restore.through),
                 source_root: restore.root,
                 proof,
                 marker: recorded.marker,

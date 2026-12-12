@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/writer/src/multi/restore.rs"],
+      "require": {
+        "persisted restore evidence binds the checkpoint LSN to the signed marker's predecessor": "let at = sealed_restore\\.marker_position\\(\\);[\\s\\S]*?next\\(Lsn\\(recorded\\.restore\\.through\\)\\)\\.map_err\\(\\|_\\| invalid_restore\\(\\)\\)\\? != at[\\s\\S]*?sealed_restore\\.marker_version\\(\\)\\.0 != recorded\\.restore\\.at"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/lifecycle/acts/verbs.rs"],
+      "require": {
+        "initial restore and its retry report the authenticated marker LSN": "let marker_position = receipt\\.restored\\.as_ref\\(\\)\\.map\\(crate::records::RestoredCut::marker_lsn\\)\\s*\\.transpose\\(\\)\\?\\.map_or\\(lsn, \\|at\\| at\\.0\\);[\\s\\S]*?let pos = receipt\\.restored\\.as_ref\\(\\)\\.map\\(crate::records::RestoredCut::marker_lsn\\)\\s*\\.transpose\\(\\)\\?\\.map_or\\(marker_position, \\|at\\| at\\.0\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/records/restore.rs"],
+      "require": {
+        "the restored cut carries the checkpoint LSN to the adapter": "pub source_through: Lsn,[\\s\\S]*?fn marker_lsn\\(&self\\) -> rtdb_value::error::Result<Lsn> \\{\\s*rtdb_log::segment_log::next\\(logkeeper_contract::Lsn\\(self\\.source_through\\.0\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"],
+      "require": {
+        "the restored cut writes the physical checkpoint and the logical marker into their wire fields": "at: Some\\(cut\\.mark\\.at\\),[\\s\\S]*?source_through: cut\\.source_through\\.0,"
+      }
+    }
+  ]
+}
