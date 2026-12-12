@@ -217,6 +217,7 @@ entity EraseStatusAnswer {
     -- Hosted status archives the first complete, durable receipt under the issuer and exact erase cut.
     -- Startup and database open refuse enabled erase-record retirement with FormatUnsupported until CU0 and CU1 have landed.
     -- CU0 makes root erase-by-name scan bindings issued in descendant databases through authorized member reads.
+    -- Each certified owner window uses its own archived head admitted under the current family mask.
     -- CU1 supplies the dated-unit horizon and both adoption routes, with the witnessed t_birth_hi field in Parent and the durable RetirementWindows on the retirement head.
     -- The configured producer list must include typed.family-subject-scan and typed.unit-binding-adoption before the predicate can be true.
     -- In a single-owner domain with retirement policy, the archive write precedes a request for the existing collection due.

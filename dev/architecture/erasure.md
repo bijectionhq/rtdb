@@ -104,6 +104,7 @@ The carrier owner's placement snapshot preserves positive binding premises under
 The root scan delegates the caller's exact grant to each logical family member and records that member's intake ceiling.
 For a placed member, the receiving node uses SHARD's certified owner tiling at that ceiling and opens the retained owner roots without taking a writer seat.
 It checks the delegated grant, catalog visibility and live retention before reading each clipped window under the current family mask.
+The owner page receiver admits its own archived head under the mask after checking the physical database's live floor.
 All windows use the same exclusive keyset, and the member merges them in the binding query's order before advancing the cursor.
 A refusal from any selected window aborts the scan.
 Erase-by-name submits the units from the completed scan to the root's erase-by-digest path.
