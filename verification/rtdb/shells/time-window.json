@@ -32,7 +32,7 @@
       ],
       "require": {
         "home hands a batch ask's window to its sequencer": "time:\\s+ask\\.time,\\s+window:\\s+ask\\.window,\\s+slots:\\s+Slots::One,",
-        "home hands a transaction ask's window to its sequencer": "time:\\s+ask\\.ask\\.time,\\s+window:\\s+ask\\.ask\\.window,\\s+slots:\\s+Slots::Framed\\s+\\}",
+        "home hands a transaction ask's window to its sequencer": "time:\\s+ask\\.ask\\.time,\\s+window:\\s+ask\\.ask\\.window,\\s+slots:\\s+Slots::Framed,\\s+\\}",
         "home returns the sequencer's verdict on every batch grant": "time:\\s+grant\\.time,\\s+fit:\\s+grant\\.fit,\\s+commit_ts,\\s+witnessed_lo,\\s+shard:\\s+grant\\.shard,\\s+epoch:\\s+grant\\.epoch,\\s+home_epoch:\\s+grant\\.home_epoch,\\s+fence_enrollment:\\s+state\\.fences\\.grant\\(\\),\\s+\\}\\)\\.collect\\(\\);",
         "home returns the sequencer's verdict on a transaction's grant": "let granted = Granted \\{\\s*grants: taken\\.iter\\(\\)\\.map\\(\\|grant\\| ShardGrant \\{\\s*version: grant\\.version,\\s*terminal:\\s+grant\\.terminal,\\s+time:\\s+grant\\.time,\\s+fit:\\s+grant\\.fit,\\s+commit_ts,\\s+witnessed_lo: allocation_lo,\\s+shard:\\s+grant\\.shard,\\s+epoch:\\s+grant\\.epoch,\\s+home_epoch,"
       }

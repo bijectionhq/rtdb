@@ -462,9 +462,13 @@ mod tests {
         core.shard_flush().await.unwrap();
         let buffers = core.buffers();
         let sharded = core.sharded_or_refuse().unwrap();
-        let time = Timestamp(1_000_000);
+        let previous = Timestamp(1_000_001);
+        sharded.home.raise_time(previous);
         sharded.home.enter_restoring(Version(u64::MAX));
-        let marker = sharded.home.append_checked_cutover(time).await.unwrap();
+        let marker = sharded.home.append_checked_cutover(Timestamp(1_000_000)).await.unwrap();
+        let (_, time) = sharded.home.placement().xact_cutover().unwrap();
+        assert!(time >= previous);
+        assert_eq!(sharded.home.cut_time(marker.through), Some(time));
         let writer = sharded.writers.get_mut(&ShardId::HOME).unwrap();
         let head = writer.head().clone();
         let meta = head.meta.fold_shard_record(&ShardRecord::CutoverChecked { time }, marker.through.0).unwrap();
@@ -499,6 +503,7 @@ mod tests {
         sharded.home.enter_restoring(Version(u64::MAX));
         let time = Timestamp(1_000_000);
         let marker = sharded.home.append_checked_cutover(time).await.unwrap();
+        let (_, time) = sharded.home.placement().xact_cutover().unwrap();
         let writer = sharded.writers.get_mut(&ShardId::HOME).unwrap();
         let head = writer.head().clone();
         let meta = head.meta.fold_shard_record(&ShardRecord::CutoverChecked { time }, marker.through.0).unwrap();

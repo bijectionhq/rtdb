@@ -2,7 +2,7 @@
 
 use super::*;
 use super::super::{Admitted, Planned, replies_of};
-use crate::{AppendTerms, ShardFrame, XactAsk, late, multi::{erase_turn::EraseCross, xacts::XactEnd}};
+use crate::{AppendTerms, ShardFrame, XactAsk, multi::{erase_turn::EraseCross, xacts::XactEnd}};
 use rtdb_tx::time_window::WindowFit;
 
 /// The immutable footprint of a planned attempt. A write or fold obligation
@@ -136,6 +136,7 @@ impl ShardWriter {
         if let Err(error) = self.check_grant(&grant) {
             return Err(self.refuse_granted(&granted, transaction, participants, error).await);
         }
+        debug_assert!(grant.time.map_or(true, |time| time >= grant.commit_ts && time >= grant.witnessed_lo));
         let v = grant.version;
         let Some(xact_at) = grant.terminal else {
             let error = Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A cross-shard grant is framed");
@@ -203,16 +204,11 @@ impl ShardWriter {
             }
         };
 
-        // SHARD-v2 §6: the upper bound of a timed write's window, judged once here on home's witnessed upper bound.
-        let timed = match work.before() {
-            Some(before) if before <= grant.commit_ts || (work.stage_install().is_some() && grant.fit != WindowFit::Inside) => {
-                Err(if work.stage_install().is_some() {
-                    Anomaly::from_code(rtdb_writer::errors::STAGE_LEASE_LAPSED, "The stage owner's append no longer admits the lease")
-                } else {
-                    late()
-                })
-            }
-            _ => Ok(()),
+        // A stage install uses the same grant verdict and reports its own typed lease refusal.
+        let timed = if work.stage_install().is_some() && grant.fit != WindowFit::Inside {
+            Err(Anomaly::from_code(rtdb_writer::errors::STAGE_LEASE_LAPSED, "The stage owner's append no longer admits the lease"))
+        } else {
+            Ok(())
         };
         // SHARD-v2 §5.1 K9, K10: the fold set at the append, read once the participants answered, right before the `Xact`. A write
         // ahead of the transaction that lands a unit closed since its decision is refused, the writes above it are withdrawn,

@@ -147,10 +147,6 @@ impl Home {
         self.open_tenure(ask.shard != ShardId::HOME).await?;
         let fallback = ask.asks.iter().map(|ask| ask.floor).max().unwrap_or(Timestamp::MIN);
         let (witnessed_lo, witnessed) = self.log.commit_window(fallback).await?;
-        let requests = ask.asks.iter().map(|ask| GrantRequest {
-            floor: if ask.floor == Timestamp::MIN { witnessed } else { ask.floor },
-            time: ask.time, window: ask.window, slots: Slots::One,
-        }).collect::<Vec<_>>();
         let mut committed = self.globals_committed.subscribe();
         loop {
             'step: {
@@ -196,6 +192,11 @@ impl Home {
                 let windowed = ask.shard == ShardId::HOME && ask.asks.iter().any(|ask| ask.global) && !state.window_may_open();
                 state.require_unheld(ask.shard)?;
                 if !windowed && !state.armed.gates(ask.shard) {
+                    let commit_ts = witnessed.max(witnessed_lo).max(state.commit_ts);
+                    let requests = ask.asks.iter().map(|ask| GrantRequest {
+                        floor: ask.floor.max(commit_ts),
+                        time: ask.time, window: ask.window, slots: Slots::One,
+                    }).collect::<Vec<_>>();
                     let seat = Seat { shard: ask.shard, epoch: ask.epoch };
                     let grants = match self.take(&mut state, seat, gate, &requests, true, &[]) {
                         Ok(grants) => grants,
@@ -218,7 +219,6 @@ impl Home {
                         .map(|shard| state.globals_applied.get(&shard).copied().unwrap_or(Version(0)))
                         .min().unwrap_or(state.appended);
                     state.globals.retain(|global| global.version > oldest);
-                    let commit_ts = witnessed.max(state.commit_ts);
                     state.commit_ts = commit_ts;
                     let grants = grants.into_iter().map(|grant| ShardGrant {
                         version: grant.version, terminal: grant.terminal, time: grant.time, fit: grant.fit,
@@ -276,13 +276,6 @@ impl Home {
         self.open_tenure(true).await?;
         let fallback = ask.joined.iter().map(|joined| joined.floor).chain([ask.ask.floor]).max().unwrap_or(ask.ask.floor);
         let (witnessed_lo, witnessed) = self.log.commit_window(fallback).await?;
-        let floored = |floor: Timestamp| if floor == Timestamp::MIN { witnessed } else { floor };
-        // SHARD-v2 R56: the writes queued ahead of the transaction at its coordinator share its append, so home grants them
-        // first and the framed `(v, v + 1)` after in one grant: their versions are contiguous with `v`, which no other
-        // shard's grant interleaves, so no wait of a lower version ever depends on a higher one.
-        let request: Vec<GrantRequest> = ask.joined.iter().map(|joined| GrantRequest {
-            floor: floored(joined.floor), time: joined.time, window: joined.window, slots: Slots::One,
-        }).chain([GrantRequest { floor: floored(ask.ask.floor), time: ask.ask.time, window: ask.ask.window, slots: Slots::Framed }]).collect();
         let mut committed = self.globals_committed.subscribe();
         loop {
             let (allocation_lo, allocation_hi) = if erase.is_some() {
@@ -393,6 +386,13 @@ impl Home {
                 } else {
                     None
                 };
+                let commit_ts = allocation_hi.max(allocation_lo).max(state.commit_ts);
+                // R56: the joined writes and the framed transaction take contiguous versions in one grant.
+                let request: Vec<GrantRequest> = ask.joined.iter().map(|joined| GrantRequest {
+                    floor: joined.floor.max(commit_ts), time: joined.time, window: joined.window, slots: Slots::One,
+                }).chain([GrantRequest {
+                    floor: ask.ask.floor.max(commit_ts), time: ask.ask.time, window: ask.ask.window, slots: Slots::Framed,
+                }]).collect();
                 let seat = Seat { shard: ask.shard, epoch: ask.epoch };
                 if let Some(disposition) = disposition {
                     // R56/M3: a deferred erase still grants its joined writes as a contiguous plain batch.
@@ -407,7 +407,6 @@ impl Home {
                     };
                     let globals = state.globals.iter().filter(|global| global.version > ask.globals_through).cloned().collect();
                     let stream = pushed_frames(&state, ask.shard, ask.applied_through);
-                    let commit_ts = allocation_hi.max(state.commit_ts);
                     state.commit_ts = commit_ts;
                     let joined = Granted {
                         grants: grants.into_iter().map(|grant| ShardGrant {
@@ -466,7 +465,6 @@ impl Home {
                 let globals = state.globals.iter().filter(|global| global.version > ask.globals_through).cloned().collect();
                 let stream = pushed_frames(&state, ask.shard, ask.applied_through);
                 let lead = self.queue_due(&mut state) && !std::mem::replace(&mut state.appending, true);
-                let commit_ts = allocation_hi.max(state.commit_ts);
                 state.commit_ts = commit_ts;
                 let granted = Granted {
                     grants: taken.iter().map(|grant| ShardGrant {

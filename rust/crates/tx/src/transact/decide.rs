@@ -94,7 +94,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         }.map_err(crate::system_time::time_refusal)?;
         Cut { basis: Basis::new(head.basis.database_id(), position), system_time }
     };
-    let decision_time = now.max(cut.system_time);
+    let decision_time = if validation { now.max(cut.system_time) } else { cut.system_time };
     let scope = authority.map(|authority| authority.labels);
     let unrestricted = DecisionVisibility::unrestricted();
     let visibility = visibility.unwrap_or(&unrestricted);
@@ -154,7 +154,7 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
     if not_before.zip(before).is_some_and(|(start, end)| start >= end) {
         return Err(Anomaly::from_code(crate::errors::INVALID_WINDOW, "The transaction window is empty"));
     }
-    if before.is_some_and(|before| time >= before) {
+    if (crate::time_window::TimeWindow { not_before: None, before }).fit(time) == crate::time_window::WindowFit::Late {
         return Err(Anomaly::from_code(crate::errors::WINDOW_EXPIRED, "The transaction window has expired"));
     }
     if let Some(retry_after) = crate::decide::check_not_before(not_before, sample) {

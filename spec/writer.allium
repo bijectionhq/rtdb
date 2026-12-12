@@ -248,9 +248,11 @@ entity WriterState {
 
     invariant TimeWindowFilledAtGrant {
         -- SHARD-v2 §6 V11, R55: a submission carries an admitted window [not_before, before), never an instant.
-        -- Home's sequencer assigns the instant at grant, non-decreasing in version with ties ordered by version, and judges it against the window once.
-        -- Where no instant of the window is possible the grant carries the typed verdict (early or late) and the decision refuses by kind.
-        -- Every acceptance-relative term of the decision is filled from the granted instant.
+        -- The aligned writer and placed Home use the same sequencer to assign the instant at grant, non-decreasing in version with ties ordered by version.
+        -- The floor of every timed ask covers its own floor, both witnessed bounds, and the census commit timestamp.
+        -- The before fence refuses a writing decision for expiry exactly when the granted instant reaches or exceeds before.
+        -- An early or late grant carries the typed verdict, and every acceptance-relative term of the decision is filled from the granted instant.
+        -- A plain write's not_before keeps its independent witnessed-lower-bound check.
         last_commit_time_micros >= 0
     }
 
@@ -270,7 +272,8 @@ entity WriterState {
     }
 
     invariant CommitTimeRespectsCensusAndWitness {
-        -- Assigned commit time is strictly increasing in emission (equal times across versions are lawful to decode, replay and look up: SHARD-v2 V11), at least witnessed_hi, and never before any issued census as_of fence.
+        -- Assigned transaction commit times increase strictly in emission, with ties lawful to decode, replay and look up under SHARD-v2 V11.
+        -- Each assigned instant covers both witnessed bounds and every census as_of fence issued before the grant.
         last_commit_time_micros >= census_read_fence_micros
     }
 }

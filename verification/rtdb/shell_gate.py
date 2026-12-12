@@ -512,6 +512,37 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_exact_before_fence_mutants(self):
+        shell = "exact-before-fence"
+        for law, original, mutant in (
+            ("R127 floors every owner grant at the ask and all Home time bounds",
+             "let commit_ts = witnessed.max(witnessed_lo).max(state.commit_ts);",
+             "if ask.asks.iter().any(|ask| ask.floor != Timestamp::MIN && ask.floor < witnessed_lo) {\n"
+             "                        return Err(crate::late());\n"
+             "                    }\n"
+             "                    let commit_ts = witnessed.max(state.commit_ts);"),
+            ("R127 keeps the latest Keeper lower bound and raises the upper bound over it",
+             "fresh.upper().max(fence).max(lower)", "fresh.upper().max(fence)"),
+            ("R127 floors joined writes and the framed grant at the witnessed interval and census bound",
+             "floor: joined.floor.max(commit_ts)", "floor: joined.floor"),
+            ("R127 floors joined writes and the framed grant at the witnessed interval and census bound",
+             "floor: ask.ask.floor.max(commit_ts)", "floor: ask.ask.floor"),
+            ("R127 floors joined writes and the framed grant at the witnessed interval and census bound",
+             "allocation_hi.max(allocation_lo).max(state.commit_ts)", "allocation_hi.max(allocation_lo)"),
+            ("X.19 floors the marker at the predecessor and takes its version under the same lock",
+             "let time = time.max(state.previous.unwrap_or(Timestamp::MIN));", "let time = time;"),
+            ("X.19 Home resumes at or above the checked marker time",
+             ".chain(meta.shard_placement().xact_cutover().map(|(_, time)| time))", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+        self.check_forbidden_replacements(
+            shell, "R127 independent deadline refusal against the carried census timestamp",
+            "let timed = if work.stage_install().is_some() && grant.fit != WindowFit::Inside {",
+            ("let timed = if work.before().is_some_and(|before| before <= grant.commit_ts) {\n"
+             "            Err(crate::late())\n"
+             "        } else if work.stage_install().is_some() && grant.fit != WindowFit::Inside {",),
+        )
+
     def test_r100_ledger_partition_mutants(self):
         for shell, law, original, mutant in (
             ('ledger-partition-follows-place', 'K7 the scoped publisher is the owner of the anchor at the grant predecessor',
@@ -5524,9 +5555,9 @@ class ShellTests(unittest.TestCase):
             ("a witnessed time steps past the pipeline's predecessor",
              "let predecessor = self.predecessor();", "let predecessor = self.durable.head().cut();"),
             ("a witnessed grant proposes the writer's next log position in the active stream with the witnessed time",
-             "let version = stream.version(self.next)?;", "let version = stream.version(self.acknowledged)?;"),
+             "next_lsn: self.next, time: self.pipeline.grant_predecessor_time()", "next_lsn: self.acknowledged, time: self.pipeline.grant_predecessor_time()"),
             ("a witnessed grant proposes the writer's next log position in the active stream with the witnessed time",
-             "time: self.pipeline.assign_witnessed_time(witnessed)", "time: Ok(witnessed.upper())"),
+             "time: self.pipeline.grant_predecessor_time()", "time: None"),
             ("a decision takes its grant only at the granted position, aligned with the next log position",
              "if *position != grant.version.0 {", "if false {"),
             ("every seated write is witnessed by the keepers",
@@ -5555,7 +5586,7 @@ class ShellTests(unittest.TestCase):
         stored = "    let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;"
         one_now = "        let witnessed = witnessed.ok_or_else(no_writer)?;\n        let now = witnessed.lower();\n"
         group_now = "                let now = witnessed.lower();\n                if self.database.authority()?.epoch"
-        one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed)?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
+        one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed, commit_ts, rtdb_tx::time_window::TimeWindow::of(request))?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
         one_retry = "        if basis.is_none() && let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
         group_retry = "                if let Some(receipt) = self.database.write_view().retry_receipt(request, None).await? {\n                    return Ok(Planned::Answer(receipt));\n                }\n"
         took = "            self.next = next(stream.own_lsn(grant.last())?)?;\n        }\n        Ok(())"
@@ -5580,7 +5611,7 @@ class ShellTests(unittest.TestCase):
              "Ok(None)"),
             (one, one_now, one_now.replace("witnessed.lower()", "(self.database.clock)()")),
             (one, one_now, one_now.replace("witnessed.lower()", "witnessed.upper()")),
-            (one, one_grant, one_grant.replace("writer.grant_witnessed(stream, &witnessed)?",
+            (one, one_grant, one_grant.replace("writer.grant_witnessed(stream, &witnessed, commit_ts, rtdb_tx::time_window::TimeWindow::of(request))?",
                                                "writer.grant(stream, GrantRequest::of(request, now, false))?")),
             (one, one_retry, ""),
             (one, "self.database.require_speculative_basis(basis)?;\n        if let Some(turn)",
@@ -5593,12 +5624,12 @@ class ShellTests(unittest.TestCase):
     def test_a_timed_write_is_judged_at_ordering_in_one_receipted_record(self):
         # E-deadline-at-ordering: RTDB.Writer.Window deadline laws and Controls.
         shell = "window-pending"
-        judged = "a write's deadline is judged on its decision time, the later of its witnessed lower bound and its grant's assigned time"
+        judged = "an append deadline uses its granted time and a validation uses its observed head time"
         expired = "a write at or past its deadline is refused rtdb/window-expired as a caller error"
         for law, original, replacement in (
-            (judged, "let decision_time = now.max(cut.system_time);", "let decision_time = now;"),
+            (judged, "let decision_time = if validation { now.max(cut.system_time) } else { cut.system_time };", "let decision_time = now.max(cut.system_time);"),
             (judged, "time: decision_time", "time: now"),
-            (expired, "|before| time >= before", "|before| sample >= before"),
+            (expired, "}).fit(time) == crate::time_window::WindowFit::Late", "}).fit(sample) == crate::time_window::WindowFit::Late"),
             (expired, 'Anomaly::from_code(crate::errors::WINDOW_EXPIRED,', 'Anomaly::from_code(crate::errors::WINDOW_PENDING,'),
             ("a caller refusal is decided as a receipted Refused outcome with no effects and no metadata",
              "        Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Decided::default()),\n", ""),
@@ -7397,11 +7428,11 @@ class ShellTests(unittest.TestCase):
             ("taking a grant raises the last version to the grant's last",
              "self.last = self.last.max(last);", "self.last = last;"),
             ("a witnessed grant starts strictly above the last taken version at the next log position and assigns time after the pipeline predecessor",
-             "if version <= self.sequencer.last() {",
-             "if version < self.sequencer.last() {"),
+             "if stream.version(self.next)? <= self.sequencer.last() {",
+             "if stream.version(self.next)? < self.sequencer.last() {"),
             ("a witnessed grant starts strictly above the last taken version at the next log position and assigns time after the pipeline predecessor",
-             "time: self.pipeline.assign_witnessed_time(witnessed),",
-             "time: Ok(witnessed.upper()),"),
+             "time: self.pipeline.grant_predecessor_time()",
+             "time: Some(witnessed.upper())"),
             ("the grant's predecessor is the durable head's cut while nothing is staged, else the staged metadata's head",
              "if self.staged.is_empty() { self.durable.head().cut() } else { self.meta.head() }",
              "self.durable.head().cut()"),
@@ -8155,10 +8186,10 @@ class ShellTests(unittest.TestCase):
     def test_home_s_own_timed_global_write_ships_at_its_one_record(self):
         shell = "timed-global"
         for law, original, replacement in (
-            ("the cut's time is the grant's and the deadline is judged at the later of the sample and it",
-             "let decision_time = now.max(cut.system_time);", "let decision_time = now;"),
+            ("SHARD-v2 §6 and R127 judge an append deadline at its granted instant",
+             "let decision_time = if validation { now.max(cut.system_time) } else { cut.system_time };", "let decision_time = now;"),
             ("a write decided at or past its deadline is refused rtdb/window-expired",
-             "if before.is_some_and(|before| time >= before) {", "if before.is_some_and(|before| time > before) {"),
+             "}).fit(time) == crate::time_window::WindowFit::Late", "}).fit(time) == crate::time_window::WindowFit::Inside"),
             ("a caller error is refused with no effects and no metadata and still appended",
              "Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Decided::default()),",
              "Err(error) if error.is_caller_error() => (Outcome::Refused { error }, request_effects(request)),"),
@@ -8434,10 +8465,10 @@ class ShellTests(unittest.TestCase):
             ("an ungranted adapter submission must name home's writer epoch", "if epoch != home_epoch {", "if false {"),
             ("a write whose not_before the window instant has not reached is not yet, with no decision",
              "crate::decide::check_not_before(not_before, now)\n    {", "crate::decide::check_not_before(not_before, Timestamp::MAX)\n    {"),
-            ("the decision's time is the window instant raised to the grant's time",
-             "let decision_time = now.max(cut.system_time);", "let decision_time = now;"),
+            ("SHARD-v2 §6 and R127 write decisions use grant time and validations use observed head time",
+             "let decision_time = if validation { now.max(cut.system_time) } else { cut.system_time };", "let decision_time = now;"),
             ("a deadline is judged at the decision's time, expired at or past it",
-             "if before.is_some_and(|before| time >= before) {", "if before.is_some_and(|before| sample >= before) {"),
+             "}).fit(time) == crate::time_window::WindowFit::Late", "}).fit(sample) == crate::time_window::WindowFit::Late"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -13322,9 +13353,11 @@ class ShellTests(unittest.TestCase):
             ("a coordinator waits for its participants at most slot_window_max, then refuses",
              "tokio::time::timeout(SLOT_WINDOW_MAX, self.port.xact_ready(v)).await",
              "Ok::<_, tokio::time::error::Elapsed>(self.port.xact_ready(v).await)"),
-            ("a timed write's upper bound is judged once at the coordinator on home's witnessed upper bound, and enforced again at the Xact's append",
-             "Some(before) if before <= grant.commit_ts ||", "Some(before) if before < grant.commit_ts ||"),
-            ("a timed write's upper bound is judged once at the coordinator on home's witnessed upper bound, and enforced again at the Xact's append",
+            ("SHARD-v2 §6 and R127 judge the granted instant and preserve Keeper admission at the Xact append",
+             "grant.fit == WindowFit::Late && work.late_by_kind()", "grant.fit == WindowFit::Early && work.late_by_kind()"),
+            ("SHARD-v2 §6 and R127 judge the granted instant and preserve Keeper admission at the Xact append",
+             "work.stage_install().is_some() && grant.fit != WindowFit::Inside", "work.stage_install().is_some() && false"),
+            ("SHARD-v2 §6 and R127 judge the granted instant and preserve Keeper admission at the Xact append",
              "admit_before: if committing { work.before() } else { None }", "admit_before: None"),
             (admitted, "named.insert(write.shard)) || named != open.participants {", "named.insert(write.shard)) || false {"),
             (admitted, "if open.acked != open.participants {", "if false {"),
@@ -13467,10 +13500,10 @@ class ShellTests(unittest.TestCase):
             ("an abandoned transaction releases the versions of the writes that were to share its append",
              "granted.grants[..granted.grants.len() - 1].iter()", "granted.grants[..0].iter()"),
             ("home grants the writes ahead of a transaction first and its framed grant after, in one grant",
-             "slots: Slots::One,\n        }).chain([GrantRequest { floor: floored(ask.ask.floor)",
-             "slots: Slots::One,\n        }).take(0).chain([GrantRequest { floor: floored(ask.ask.floor)"),
+             "slots: Slots::One,\n                }).chain([GrantRequest {\n                    floor: ask.ask.floor.max(commit_ts)",
+             "slots: Slots::One,\n                }).take(0).chain([GrantRequest {\n                    floor: ask.ask.floor.max(commit_ts)"),
             ("home grants the writes ahead of a transaction first and its framed grant after, in one grant",
-             "window: ask.ask.window, slots: Slots::Framed }]).collect();", "window: ask.ask.window, slots: Slots::One }]).collect();"),
+             "window: ask.ask.window, slots: Slots::Framed,", "window: ask.ask.window, slots: Slots::One,"),
             ("the transaction opens at the last grant, and every grant is returned in order",
              "*taken.last().expect", "*taken.first().expect"),
             ("a partial withdraw drops the decisions at a position and above and keeps those below",
@@ -13609,8 +13642,8 @@ class ShellTests(unittest.TestCase):
         shell = "placed-row-keys"
         for law, original, replacement in (
             ("home grants a participant no version while it holds an open cross-shard transaction, so a one-shard write at a moved row's old place decides before the move or after its ending",
-             "state.require_unheld(ask.shard)?;\n                if !windowed && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grants = match",
-             "if !windowed && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grants = match"),
+             "state.require_unheld(ask.shard)?;\n                if !windowed && !state.armed.gates(ask.shard) {\n                    let commit_ts = witnessed.max(witnessed_lo).max(state.commit_ts);",
+             "if !windowed && !state.armed.gates(ask.shard) {\n                    let commit_ts = witnessed.max(witnessed_lo).max(state.commit_ts);"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -14094,8 +14127,7 @@ class ShellTests(unittest.TestCase):
         shell = "global-gate"
         grant_wait = ("                state.require_unheld(ask.shard)?;\n"
                       "                if !windowed && !state.armed.gates(ask.shard) {\n"
-                      "                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n"
-                      "                    let grants = match")
+                      "                    let commit_ts = witnessed.max(witnessed_lo).max(state.commit_ts);")
         home_gate = ("                let gate = if ask.shard == ShardId::HOME {\n                    GlobalGate::Owner\n"
                      "                } else {\n                    GlobalGate::Shard { uncommitted: state.armed.oldest_for(ask.shard) }\n"
                      "                };\n                // V6′: home's global asks")
@@ -14435,11 +14467,11 @@ class ShellTests(unittest.TestCase):
              'grants: taken.iter().map(|grant| ShardGrant {\n                        version: grant.version, terminal: grant.terminal, time: grant.time, fit: grant.fit,\n                        commit_ts, witnessed_lo: commit_ts, shard: grant.shard, epoch: grant.epoch, home_epoch,'),
             (slot, "unwrap_or(ask.ask.floor);\n        let (witnessed_lo, witnessed) = self.log.commit_window(fallback).await?;",
              "unwrap_or(ask.ask.floor);\n        let (witnessed, witnessed_lo) = self.log.commit_window(fallback).await?;"),
-            (fallback, "Ok((self.witnessed_lower().min(upper), upper))", "Ok((upper, upper))"),
-            (seated, "Ok((fresh.lower().max(self.witnessed_lower()), fresh.upper().max(fence)))",
-             "Ok((self.witnessed_lower(), fresh.upper().max(fence)))"),
-            (seated, "Ok((fresh.lower().max(self.witnessed_lower()), fresh.upper().max(fence)))",
-             "Ok((fresh.upper().max(fence), fresh.upper().max(fence)))"),
+            (fallback, "Ok((lower, upper.max(lower)))", "Ok((upper, upper))"),
+            (seated, "let lower = fresh.lower().max(self.witnessed_lower());",
+             "let lower = self.witnessed_lower();"),
+            (seated, "let lower = fresh.lower().max(self.witnessed_lower());",
+             "let lower = fresh.upper().max(fence);"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -19016,8 +19048,8 @@ class ShellTests(unittest.TestCase):
         shell = "funded-clock-range"
         law = "the writer's grant asks carry no explicit time and no lead"
         for original, replacement in (
-            ("        TimeReq::Hint { hint, .. } => TimeReq::Hint { hint, observed: floor },\n",
-             "        TimeReq::Hint { hint, .. } => TimeReq::Hint { hint, observed: floor },\n"
+            ("        TimeReq::Hint { hint, .. } => TimeReq::Hint { hint: hint.max(floor), observed: floor },\n",
+             "        TimeReq::Hint { hint, .. } => TimeReq::Hint { hint: hint.max(floor), observed: floor },\n"
              "        TimeReq::Explicit { requested, .. } => TimeReq::Explicit { requested, observed: floor },\n"),
             ("    pub time: TimeReq,\n    /// The admitted window the transaction's instant must fall in (R55)",
              "    pub time: TimeReq,\n    pub(super) lead: Option<u64>,\n"
@@ -19029,7 +19061,7 @@ class ShellTests(unittest.TestCase):
             self.check_forbidden_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(
             shell, "a grant's observation is replaced by its batch's floor",
-            "TimeReq::Hint { hint, .. } => TimeReq::Hint { hint, observed: floor },",
+            "TimeReq::Hint { hint, .. } => TimeReq::Hint { hint: hint.max(floor), observed: floor },",
             ("TimeReq::Hint { hint, observed } => TimeReq::Hint { hint, observed },",),
         )
         self.check_rejected_replacements(

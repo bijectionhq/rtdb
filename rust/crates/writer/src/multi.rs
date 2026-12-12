@@ -251,31 +251,18 @@ impl Speculation {
     /// The grant of one arrived transaction: its version, its optional second slot, and its time. At N = 1 the
     /// sequencer is in process and follows this writer's next log position and its pipeline's predecessor, so the
     /// grant is the reservation of the next records. Nothing is taken until the decision appends ([`Self::took`]).
-    #[allow(dead_code)]
-    fn grant(&self, stream: FrameCoordinates, request: GrantRequest) -> Result<Grant> {
-        let predecessor = self.pipeline.predecessor();
-        let after = Predecessor {
-            next_lsn: self.next,
-            time: (predecessor.basis.position() > 0).then_some(predecessor.system_time),
-        };
-        self.sequencer.grant(stream, after, GlobalGate::Owner, &[request])?.pop()
-            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant answers every request"))
-    }
-
-    fn grant_witnessed(&self, stream: FrameCoordinates, witnessed: &rtdb_log::Witnessed) -> Result<Grant> {
-        let version = stream.version(self.next)?;
-        if version <= self.sequencer.last() {
+    fn grant_witnessed(
+        &self, stream: FrameCoordinates, witnessed: &rtdb_log::Witnessed, commit_ts: Timestamp,
+        window: rtdb_tx::time_window::TimeWindow,
+    ) -> Result<Grant> {
+        if stream.version(self.next)? <= self.sequencer.last() {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A witnessed decision must follow earlier reservations"));
         }
-        Ok(Grant {
-            version,
-            terminal: None,
-            time: self.pipeline.assign_witnessed_time(witnessed),
-            fit: rtdb_tx::time_window::WindowFit::Inside,
-            shard: rtdb_format::log_record::shard::ShardId::HOME,
-            epoch: self.writer_epoch.epoch.0,
-            home_epoch: self.writer_epoch.epoch,
-        })
+        let after = Predecessor { next_lsn: self.next, time: self.pipeline.grant_predecessor_time() };
+        let floor = commit_ts.max(witnessed.upper()).max(witnessed.lower());
+        let request = GrantRequest { window, ..GrantRequest::observed(floor, false) };
+        self.sequencer.grant(stream, after, GlobalGate::Owner, &[request])?.pop()
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant answers every request"))
     }
 
     /// Takes `grant`'s versions, and the log positions they map to, if `decision` appends at them.

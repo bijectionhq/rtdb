@@ -4465,7 +4465,12 @@ async fn witnessed_write_grant_tracks_last_version_and_does_not_advance_on_non_a
     let before_next = spec.next;
     let before_last = spec.sequencer.last();
 
-    let grant = spec.grant_witnessed(stream, &witnessed).unwrap();
+    use rtdb_tx::time_window::{TimeWindow, WindowFit};
+    let census_floor = Timestamp(witnessed.upper().0 + 1);
+    let window = TimeWindow { before: Some(census_floor), ..TimeWindow::OPEN };
+    let grant = spec.grant_witnessed(stream, &witnessed, census_floor, window).unwrap();
+    assert_eq!(grant.time, Ok(census_floor));
+    assert_eq!(grant.fit, WindowFit::Late);
     assert_eq!(grant.version, stream.version(before_next).unwrap());
     assert_eq!(grant.frame().position, grant.version);
 
@@ -4483,6 +4488,6 @@ async fn witnessed_write_grant_tracks_last_version_and_does_not_advance_on_non_a
 
     spec.sequencer.resume(grant.version);
     spec.next = before_next;
-    let err = spec.grant_witnessed(stream, &witnessed).unwrap_err();
+    let err = spec.grant_witnessed(stream, &witnessed, census_floor, window).unwrap_err();
     assert_eq!(err.code.name, "rtdb/transaction-order");
 }

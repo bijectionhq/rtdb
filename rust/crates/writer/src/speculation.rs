@@ -24,7 +24,7 @@ use rtdb_tx::{
     decide::{DecisionContext, Dispatched, WriteContext, dispatch_request, read_keys as dispatch_read_keys},
     request::{PublicationDecision, Request},
     transact::{
-        Decision, Frame, GrantedTime, HeadState, Lookup, Metadata, PreparedAppend,
+        Decision, Frame, HeadState, Lookup, Metadata, PreparedAppend,
         Receipt, ResolvedTransact, ScopedTransact, GuardedWrite, TransactState,
         TransactionRecord, TxKey, read_keys_for_write,
     },
@@ -325,18 +325,12 @@ impl SpeculativeHead {
         if self.staged.is_empty() { self.durable.head().cut() } else { self.meta.head() }
     }
 
-    pub(crate) fn assign_witnessed_time(&self, witnessed: &rtdb_log::Witnessed) -> GrantedTime {
-        use rtdb_tx::{system_time::TimeRefusal, time::{SystemTime, assign}};
-
+    pub(crate) fn grant_predecessor_time(&self) -> Option<Timestamp> {
         let predecessor = self.predecessor();
         // A placed database can hand the log back to the aligned writer when it parks.
         let meta = &self.durable.head().meta;
         let mark_floor = meta.shard_placement().mark_time_floor().map(Timestamp);
-        let previous = (predecessor.basis.position() > 0).then_some(predecessor.system_time).max(mark_floor).max(meta.witnessed_lo())
-            .map(SystemTime::from_persisted)
-            .transpose()
-            .map_err(|_| TimeRefusal::Exhausted)?;
-        assign(previous, witnessed).map(SystemTime::into_persisted).map_err(|_| TimeRefusal::Exhausted)
+        (predecessor.basis.position() > 0).then_some(predecessor.system_time).max(mark_floor).max(meta.witnessed_lo())
     }
 
     fn require_after_decided(&self, position: u64) -> Result<()> {

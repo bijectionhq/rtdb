@@ -665,6 +665,7 @@ impl Home {
         let last_time = last_time.into_iter()
             .chain(lease.map(|lease| Timestamp(lease.through_micros)))
             .chain(meta.shard_placement().mark_time_floor().map(Timestamp))
+            .chain(meta.shard_placement().xact_cutover().map(|(_, time)| time))
             .chain(meta.witnessed_lo())
             .max();
         let commit_ts = meta.census_fold().moment_time().max(last_commit_ts);

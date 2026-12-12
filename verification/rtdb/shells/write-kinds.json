@@ -55,7 +55,7 @@
         "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
-        "home grants an ordinary batch one version per write, no terminal": "pub\\(crate\\)\\s+async\\s+fn\\s+grant_for\\([^)]*\\)\\s*->\\s*Result<Option<Granted>>\\s*\\{[^;]*;[^;]*;[^;]*;\\s*let\\s+requests\\s*=\\s*ask\\.asks\\.iter\\(\\)\\.map\\(\\|ask\\|\\s*GrantRequest\\s*\\{\\s*floor:\\s*if\\s+ask\\.floor\\s*==\\s*Timestamp::MIN\\s*\\{\\s*witnessed\\s*\\}\\s*else\\s*\\{\\s*ask\\.floor\\s*\\},\\s*time:\\s*ask\\.time,\\s*window:\\s*ask\\.window,\\s*slots:\\s*Slots::One,"
+        "home grants an ordinary batch one version per write, no terminal": "pub\\(crate\\)\\s+async\\s+fn\\s+grant_for\\([^)]*\\)\\s*->\\s*Result<Option<Granted>>\\s*\\{[\\s\\S]*?let\\s+requests\\s*=\\s*ask\\.asks\\.iter\\(\\)\\.map\\(\\|ask\\|\\s*GrantRequest\\s*\\{\\s*floor:\\s*ask\\.floor\\.max\\(commit_ts\\),\\s*time:\\s*ask\\.time,\\s*window:\\s*ask\\.window,\\s*slots:\\s*Slots::One,"
       }
     },
     {
@@ -92,8 +92,8 @@
       ],
       "require": {
         "a write whose not_before the window instant has not reached is not yet, with no decision": "&&\\s*let\\s+Some\\(retry_after\\)\\s*=\\s*crate::decide::check_not_before\\(not_before,\\s*now\\)\\s*\\{\\s*return\\s+Ok\\(Decision::NotYet\\s*\\{\\s*retry_after\\s*\\}\\);",
-        "the decision's time is the window instant raised to the grant's time": "let\\s+decision_time\\s*=\\s*now\\.max\\(cut\\.system_time\\);",
-        "a deadline is judged at the decision's time, expired at or past it": "if\\s+before\\.is_some_and\\(\\|before\\|\\s*time\\s*>=\\s*before\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::WINDOW_EXPIRED\\b"
+        "SHARD-v2 §6 and R127 write decisions use grant time and validations use observed head time": "let\\s+decision_time\\s*=\\s*if\\s+validation\\s*\\{\\s*now\\.max\\(cut\\.system_time\\)\\s*\\}\\s*else\\s*\\{\\s*cut\\.system_time\\s*\\};",
+        "a deadline is judged at the decision's time, expired at or past it": "if\\s+\\(crate::time_window::TimeWindow\\s*\\{\\s*not_before:\\s*None,\\s*before\\s*\\}\\)\\.fit\\(time\\)\\s*==\\s*crate::time_window::WindowFit::Late\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::WINDOW_EXPIRED\\b"
       }
     },
     {

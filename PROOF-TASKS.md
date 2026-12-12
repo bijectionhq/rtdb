@@ -5585,3 +5585,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
   The flag survives disposal, and an unflagged member's manifest encodes as before.
 - maps-to: scale limits rev 3 §11 E-104, `PrepareRequiresDurableFamilyPlacement`, `placed-ever`.
 - mutation-controls: ignore a failed flag write; flag the preparing child instead of its founder; serialize false; clear the flag during disposal.
+
+## R127 exact append window and X.19 marker time
+
+- status: todo
+- files: `rust/crates/{writer/src/multi/sequencer.rs,writer/src/multi.rs,shard/src/multi/home/grants.rs,shard/src/multi/home/control.rs,shard/src/multi/writer/cross_attempt.rs,tx/src/transact/decide.rs}`, `spec/{writer,shard}.allium`.
+- obligation: Aligned and placed grants share the same strict assignment and half-open fit, and each placed grant covers its ask, both witnessed bounds and the census timestamp even when a joined erase batch is deferred.
+  Prove the expiry verdict is equivalent to the assigned instant reaching before, while retaining SHARD-v2 §6 Keeper admission on the physical Xact append.
+  A checked cutover marker takes a version and a time at least the preceding line time under one Home lock, and recovery resumes at least at the marker time.
+- maps-to: SHARD-v2 §6 V11, R55, R127 item 5, R87 X.19 and `exact-before-fence`.
+- mutation-controls: refuse on a higher witnessed lower bound without flooring the grant, omit an ask or census floor, check the census timestamp as an independent deadline, append a cutover below the predecessor, or omit its recovered floor.

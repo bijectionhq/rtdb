@@ -16,7 +16,7 @@
         "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
-        "a successor uses the durable Mark floor as a grant predecessor": "let last_time = last_time\\.into_iter\\(\\)[\\s\\S]*?\\.chain\\(meta\\.shard_placement\\(\\)\\.mark_time_floor\\(\\)\\.map\\(Timestamp\\)\\)\\s*\\.chain\\(meta\\.witnessed_lo\\(\\)\\)\\s*\\.max\\(\\);[\\s\\S]*?previous: last_time,",
+        "a successor uses the durable Mark floor as a grant predecessor": "let last_time = last_time\\.into_iter\\(\\)[\\s\\S]*?\\.chain\\(meta\\.shard_placement\\(\\)\\.mark_time_floor\\(\\)\\.map\\(Timestamp\\)\\)\\s*\\.chain\\(meta\\.shard_placement\\(\\)\\.xact_cutover\\(\\)\\.map\\(\\|\\(_, time\\)\\| time\\)\\)\\s*\\.chain\\(meta\\.witnessed_lo\\(\\)\\)\\s*\\.max\\(\\);[\\s\\S]*?previous: last_time,",
         "an in-flight park Mark closes grant admission": "state\\.park_mark\\.admit_grant\\(\\)\\?;\\s*if state\\.meta\\.shard_placement\\(\\)\\.has_fence_intent\\(seat\\.shard, seat\\.epoch\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::WRITER_FENCED,[^}]*\\}\\s*let after = Predecessor"
       }
     },
@@ -42,7 +42,7 @@
         "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
-        "the aligned writer resumes at or above the durable Mark floor": "let meta = &self\\.durable\\.head\\(\\)\\.meta;\\s*let mark_floor = meta\\.shard_placement\\(\\)\\.mark_time_floor\\(\\)\\.map\\(Timestamp\\);\\s*let previous = \\(predecessor\\.basis\\.position\\(\\) > 0\\)\\.then_some\\(predecessor\\.system_time\\)\\.max\\(mark_floor\\)"
+        "the aligned writer resumes at or above the durable Mark floor": "let meta = &self\\.durable\\.head\\(\\)\\.meta;\\s*let mark_floor = meta\\.shard_placement\\(\\)\\.mark_time_floor\\(\\)\\.map\\(Timestamp\\);\\s*\\(predecessor\\.basis\\.position\\(\\) > 0\\)\\.then_some\\(predecessor\\.system_time\\)\\.max\\(mark_floor\\)"
       }
     }
   ]

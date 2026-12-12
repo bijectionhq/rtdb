@@ -234,7 +234,7 @@ impl Sequencer {
 fn observed_at(request: TimeReq, floor: i64) -> TimeReq {
     match request {
         TimeReq::Observed(_) => TimeReq::Observed(floor),
-        TimeReq::Hint { hint, .. } => TimeReq::Hint { hint, observed: floor },
+        TimeReq::Hint { hint, .. } => TimeReq::Hint { hint: hint.max(floor), observed: floor },
     }
 }
 

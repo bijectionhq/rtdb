@@ -21,7 +21,7 @@
         "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
-        "A later grant includes the durable folded HeadWitness": "previous = \\(predecessor\\.basis\\.position\\(\\) > 0\\)\\.then_some\\(predecessor\\.system_time\\)\\.max\\(mark_floor\\)\\.max\\(meta\\.witnessed_lo\\(\\)\\)"
+        "A later grant includes the durable folded HeadWitness": "\\(predecessor\\.basis\\.position\\(\\) > 0\\)\\.then_some\\(predecessor\\.system_time\\)\\.max\\(mark_floor\\)\\.max\\(meta\\.witnessed_lo\\(\\)\\)"
       }
     },
     {

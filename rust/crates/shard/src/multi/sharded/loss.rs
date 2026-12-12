@@ -1093,6 +1093,7 @@ mod tenure_fences {
             let time = Timestamp(1_000);
             sharded.home.enter_restoring(Version(u64::MAX));
             let marker = sharded.home.append_checked_cutover(time).await.unwrap();
+            let (_, time) = sharded.home.placement().xact_cutover().unwrap();
             let writer = sharded.writers.get_mut(&ShardId::HOME).unwrap();
             let head = writer.head().clone();
             let meta = head.meta.fold_shard_record(&ShardRecord::CutoverChecked { time }, marker.through.0).unwrap();

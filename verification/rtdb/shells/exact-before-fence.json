@@ -1,0 +1,51 @@
+{
+  "requires": [
+    "cross-coordinator",
+    "time-window",
+    "window-pending",
+    "witnessed-assignment"
+  ],
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/home/log.rs"
+      ],
+      "require": {
+        "R127 keeps the latest Keeper lower bound and raises the upper bound over it": "let\\s+lower\\s+=\\s+fresh\\.lower\\(\\)\\.max\\(self\\.witnessed_lower\\(\\)\\);\\s+Ok\\(\\(lower,\\s+fresh\\.upper\\(\\)\\.max\\(fence\\)\\.max\\(lower\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/grants.rs"
+      ],
+      "require": {
+        "R127 floors every owner grant at the ask and all Home time bounds": "let\\s+commit_ts\\s+=\\s+witnessed\\.max\\(witnessed_lo\\)\\.max\\(state\\.commit_ts\\);\\s+let\\s+requests\\s+=\\s+ask\\.asks\\.iter\\(\\)\\.map\\(\\|ask\\|\\s+GrantRequest\\s+\\{\\s+floor:\\s+ask\\.floor\\.max\\(commit_ts\\),[\\s\\S]*?self\\.take\\(\\&mut\\s+state,\\s+seat,\\s+gate,\\s+\\&requests,\\s+true,\\s+\\&\\[\\]\\)",
+        "R127 floors joined writes and the framed grant at the witnessed interval and census bound": "let\\s+commit_ts\\s+=\\s+allocation_hi\\.max\\(allocation_lo\\)\\.max\\(state\\.commit_ts\\);[\\s\\S]*?floor:\\s+joined\\.floor\\.max\\(commit_ts\\),[\\s\\S]*?floor:\\s+ask\\.ask\\.floor\\.max\\(commit_ts\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
+      ],
+      "forbid": {
+        "R127 independent deadline refusal against the carried census timestamp": "before\\s*<=\\s*grant\\.commit_ts|grant\\.commit_ts\\s*>=\\s*before"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/control.rs"
+      ],
+      "require": {
+        "X.19 floors the marker at the predecessor and takes its version under the same lock": "let\\s+mut\\s+state\\s+=\\s+self\\.lock\\(\\);\\s+let\\s+time\\s+=\\s+time\\.max\\(state\\.previous\\.unwrap_or\\(Timestamp::MIN\\)\\);\\s+rtdb_tx::time::SystemTime::from_persisted\\(time\\)\\?;\\s+let\\s+record\\s+=\\s+Record::Shard\\(ShardRecord::CutoverChecked\\s+\\{\\s+time\\s+\\}\\);\\s+let\\s+pending\\s+=\\s+self\\.take_global\\(\\&mut\\s+state,\\s+record,\\s+rtdb_history::Entry::default\\(\\),\\s+None\\)\\?;\\s+state\\.previous\\s+=\\s+Some\\(time\\);\\s+state\\.times\\.grant\\(pending\\.version,\\s+time\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "X.19 Home resumes at or above the checked marker time": "\\.chain\\(meta\\.shard_placement\\(\\)\\.xact_cutover\\(\\)\\.map\\(\\|\\(_,\\s+time\\)\\|\\s+time\\)\\)"
+      }
+    }
+  ]
+}

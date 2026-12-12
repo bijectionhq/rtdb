@@ -609,6 +609,26 @@ async fn a_shard_s_timed_write_is_decided_at_ordering_by_its_grant_time() {
 }
 
 #[tokio::test]
+async fn exact_before_fence_floors_an_owner_write_at_the_witnessed_lower_bound() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use rtdb_tx::transaction_api::settlement::Outcome;
+
+    let lower = Arc::new(AtomicI64::new(500));
+    let database = windowed(&lower, 800);
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await;
+    lower.store(4_000, Ordering::SeqCst);
+
+    let receipt = one.transact(&[timed(b"owner-before", ONE, 4_001)]).await.remove(0).unwrap();
+    assert_eq!(receipt.outcome, Outcome::Then);
+    assert_eq!(receipt.system_time, Timestamp(4_000));
+
+    let refused = one.transact(&[timed(b"owner-at", ONE, 4_001)]).await.remove(0).unwrap();
+    assert_eq!(refused.system_time, Timestamp(4_001));
+    assert!(matches!(refused.outcome, Outcome::Refused { error } if error.code == rtdb_tx::errors::WINDOW_EXPIRED));
+}
+
+#[tokio::test]
 async fn a_timed_write_past_its_cutoff_leaves_no_version_unwritten() {
     let database = Database::witnessed(1_500);
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();

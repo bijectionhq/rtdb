@@ -413,7 +413,7 @@ async fn cross_shard_batches_feed_census_moments_from_shared_keeper_commit_time(
     let ids1 = [id_on(&writers[0], ShardId::HOME), id_on(&writers[0], ShardId(1))];
     let r1 = writers[0].transact(&[put(b"x1", Place::Home, &ids1)]).await.remove(0).unwrap();
     writers[1].catch_up().await.unwrap();
-    assert_ne!(r1.system_time, Timestamp(50_000), "keeper commit_ts differs from local system_time");
+    assert!(r1.system_time > Timestamp(50_000), "the commit instant steps past the declaration's keeper-floored time");
     assert_eq!(writers[0].head().meta.census_fold().moment_time(), Timestamp(50_000));
     assert_eq!(writers[1].head().meta.census_fold().moment_time(), Timestamp(50_000));
 
@@ -792,6 +792,47 @@ async fn a_cross_shard_write_with_a_not_before_waits_for_the_keepers_witnessed_l
     let admitted = writers[0].transact(&[write()]).await.remove(0);
     assert!(admitted.is_ok(), "once the witnessed lower bound reaches not_before it commits: {admitted:?}");
     assert_eq!(writers[1].head().meta.witnessed_lo(), None, "a shard writer other than home folds no witness");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn exact_before_fence_floors_a_cross_write_at_the_witnessed_lower_and_census_bounds() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use rtdb_tx::transaction_api::settlement::Outcome;
+
+    let lower = Arc::new(AtomicI64::new(500));
+    let database = windowed(&lower, 800);
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let registry = Arc::new(Registry::default());
+    let mut writers = Vec::new();
+    for (shard, epoch) in [(ShardId::HOME, HOME_EPOCH.0), (ShardId(1), 1)] {
+        let mut writer = database.writer_claiming(shard, epoch, database.port(shard).await, Arc::new(NoClaims)).await;
+        registry.join(&mut writer);
+        writers.push(writer);
+    }
+    let declare = GuardedWrite {
+        then: vec![CatalogEffect::Declare { table: orders(), change: rtdb_tx::transact::Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }].into(),
+        ..delete(b"declare", Place::Home)
+    };
+    writers[0].transact(&[declare]).await.remove(0).unwrap();
+    writers[1].catch_up().await.unwrap();
+
+    let ids = [id_on(&writers[0], ShardId::HOME), id_on(&writers[0], ShardId(1))];
+    let write = |key, before| GuardedWrite {
+        window: Window { before: Some(Timestamp(before)), ..Window::default() },
+        ..put(key, Place::Home, &ids)
+    };
+    lower.store(4_000, Ordering::SeqCst);
+    let admitted = writers[0].transact(&[write(b"cross-before", 4_001)]).await.remove(0).unwrap();
+    assert_eq!(admitted.outcome, Outcome::Then);
+    assert_eq!(admitted.system_time, Timestamp(4_000));
+
+    database.home.raise_commit_ts(Timestamp(6_000));
+    let refused = writers[0].transact(&[write(b"cross-at", 6_000)]).await.remove(0).unwrap_err();
+    assert_eq!(refused.code, rtdb_tx::errors::WINDOW_EXPIRED);
+
+    let admitted = writers[0].transact(&[write(b"cross-after", 6_002)]).await.remove(0).unwrap();
+    assert_eq!(admitted.outcome, Outcome::Then);
+    assert_eq!(admitted.system_time, Timestamp(6_001));
 }
 
 /// Home's port that poisons the first cross-shard grant it answers: the grant ships a global record whose census

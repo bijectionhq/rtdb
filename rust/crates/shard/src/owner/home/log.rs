@@ -175,7 +175,8 @@ pub trait HomeLog: Send + Sync {
     /// `not_before` on it (Pass E-window). A log without a keeper round gives its newest witnessed lower bound.
     async fn commit_window(&self, fallback: Timestamp) -> Result<(Timestamp, Timestamp)> {
         let upper = self.commit_time(fallback).await?;
-        Ok((self.witnessed_lower().min(upper), upper))
+        let lower = self.witnessed_lower();
+        Ok((lower, upper.max(lower)))
     }
 
     /// Reads the database's durable census read fence, if configured.
@@ -928,7 +929,8 @@ impl HomeLog for SegmentHomeLog {
         let fresh = rtdb_log::KeeperTime::new(&seat.log).bounded().await?;
         let fence = self.census_fence().await?.unwrap_or(Timestamp::MIN);
         // The lower bound only rises: never below what an earlier append witnessed.
-        Ok((fresh.lower().max(self.witnessed_lower()), fresh.upper().max(fence)))
+        let lower = fresh.lower().max(self.witnessed_lower());
+        Ok((lower, fresh.upper().max(fence).max(lower)))
     }
 
     fn carried_witness(&self) -> Option<Timestamp> { *self.carried.lock().unwrap_or_else(|error| error.into_inner()) }
