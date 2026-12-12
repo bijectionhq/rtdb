@@ -434,7 +434,7 @@ impl ExpressionBinder<'_, '_> {
                 if *negated { Expr::unary(UnaryOp::Not, predicate) } else { predicate }
             }
             ast::ExprKind::InList { expr, list, negated } => {
-                let needle = self.expr_bound(expr, input, replacements)?;
+                let needle = self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?;
                 let predicate = self.in_list(needle, list, input)?;
                 if *negated { Expr::unary(UnaryOp::Not, predicate) } else { predicate }
             }

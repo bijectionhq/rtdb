@@ -472,8 +472,8 @@ impl<'a> ProgramRun<'a> {
                 {
                     return Ok(vec![Value::Null; mask.len()]);
                 }
-                if matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq)
-                    && (is_null_literal(left) || (is_null_literal(right) && !selects_payload(left)))
+                let predicate = matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq);
+                if predicate && (is_null_literal(left) || (is_null_literal(right) && !selects_payload(left)))
                 {
                     return Ok(vec![Value::Null; mask.len()]);
                 }
@@ -482,8 +482,13 @@ impl<'a> ProgramRun<'a> {
                 {
                     return Ok(vec![Value::Null; mask.len()]);
                 }
-                let lvals = self.eval_node_masked(left, batch, mask, ctx)?;
-                let rvals = self.eval_node_masked(right, batch, mask, ctx)?;
+                let (lvals, rvals) = if predicate && selects_payload(right) && !selects_payload(left) {
+                    let right = self.eval_node_masked(right, batch, mask, ctx)?;
+                    let left = self.eval_selected(left, batch, mask, &right, |value| !is_null(value), ctx)?;
+                    (left, right)
+                } else {
+                    (self.eval_node_masked(left, batch, mask, ctx)?, self.eval_node_masked(right, batch, mask, ctx)?)
+                };
                 let mut out = Vec::with_capacity(lvals.len());
                 for (i, (l, r)) in lvals.iter().zip(rvals.iter()).enumerate() {
                     if i & 0x3ff == 0 {

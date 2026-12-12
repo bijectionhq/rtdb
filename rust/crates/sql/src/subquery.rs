@@ -273,6 +273,14 @@ impl ExpressionBinder<'_, '_> {
         if values.is_empty() {
             return Err(error("IN requires at least one candidate"));
         }
+        if let [value] = values {
+            let mut item = value;
+            while let ast::ExprKind::Nested(inner) = &item.kind { item = inner; }
+            if matches!(item.kind, ast::ExprKind::Subquery(_)) {
+                let candidate = self.expr_bound(value, input, &Replacements::new())?;
+                return Ok(crate::expression::comparison(BinaryOp::Eq, needle, candidate));
+            }
+        }
         for value in values {
             crate::expression::validate_in_list_item(value)?;
         }
