@@ -70,7 +70,7 @@
         "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
-        "a typed submission is coordinated by the owner of its anchor's first cell, and a global that writes another shard's place is refused (SHARD-v2 §4, §5)": "let\\s*anchor\\s*=\\s*reach\\.anchor\\(placement\\)\\.ok_or_else\\(typed_global_mixed\\)\\?;\\s*let\\s*owner\\s*=\\s*placement\\.owner\\(anchor\\.anchor_cell\\(\\)\\)\\.shard;\\s*if\\s*owner\\s*!=\\s*self\\.shard\\s*\\{\\s*return\\s*Err\\(misrouted\\(placement\\.version\\(\\),\\s*owner\\)\\);\\s*\\}",
+        "a typed submission is coordinated by the owner of its anchor's first cell, and a global that writes another shard's place is refused (SHARD-v2 §4, §5)": "let\\s*anchor\\s*=\\s*reach\\.anchor\\(placement\\)\\.ok_or_else\\(typed_global_mixed\\)\\?;\\s*let\\s*owner\\s*=\\s*placement\\.owner\\(anchor\\.anchor_cell\\(\\)\\)\\.shard;\\s*if\\s*owner\\s*!=\\s*self\\.shard\\s*\\{\\s*return\\s*Err\\(misrouted\\(Version\\(placement\\.version\\(\\)\\),\\s*owner\\)\\);\\s*\\}",
         "a shard writer with no peers refuses a typed submission that reaches another shard (SHARD-v2 §4)": "if\\s*self\\.peers\\.is_none\\(\\)\\s*\\&\\&\\s*reach\\.reaches_beyond\\(placement,\\s*self\\.shard\\)\\s*\\{",
         "a typed submission's rows lie at the cells it reaches (SHARD-v2 typed place_by)": "cells\\.extend\\(rtdb_tx::typed::spread::reach\\(head\\.snapshot\\(\\),\\s*submit\\)\\.cells\\(\\)\\.iter\\(\\)\\.copied\\(\\)\\);"
       }

@@ -7405,8 +7405,8 @@ class ShellTests(unittest.TestCase):
         cross = "one doing anything but row work is refused across shards"
         for law, original, replacement in (
             ("a home-only write whose anchor's first cell another shard owns is refused definitely at home, without a reroute",
-             "return Err(home_only_anchor_elsewhere(placement.version(), placement.owner(anchor).shard));",
-             "return Err(moved(placement.version(), placement.owner(anchor).shard));"),
+             "return Err(home_only_anchor_elsewhere(Version(placement.version()), placement.owner(anchor).shard));",
+             "return Err(moved(Version(placement.version()), placement.owner(anchor).shard));"),
             ("a home-only write whose anchor's first cell another shard owns is refused definitely at home, without a reroute",
              "let anchor = request.anchor.anchor_cell();\n        if self.shard == ShardId::HOME",
              "let anchor = request.anchor.cells().first();\n        if self.shard == ShardId::HOME"),
@@ -14472,7 +14472,7 @@ class ShellTests(unittest.TestCase):
             (driver, "        self.database.plane().dispose_lost_owners(self.database, reclaim.as_ref()).await;\n", ""),
             (gated, "    if head.meta.succeeds_loss().is_none() {\n        return Ok(());\n    }\n", ""),
             (due, "head.meta.fork_edge().is_none() && head.meta.fork_caps().is_empty()", "head.meta.fork_edge().is_none() || head.meta.fork_caps().is_empty()"),
-            (due, ".filter(|(_, lost)| lost_owner_disposable(materialized, holds.iter().copied(), lost.cut))", ".filter(|(_, lost)| lost.cut > 0)"),
+            (due, ".filter(|(_, lost)| lost_owner_disposable(materialized, holds.iter().map(|after| after.map(|after| after.0)), lost.cut))", ".filter(|(_, lost)| lost.cut > 0)"),
             ("every due owner is driven through the one disposal path every ended database takes (SHARD-v2 R60 §2 H5, R1)",
              "databases.drive_disposal(owner, reclaim).await", "databases.dispose(owner).await.map(|()| true)"),
             (receipt, "        if !self.lost_owners_settled(db).await? {\n            return Ok(true);\n        }\n", ""),
@@ -16412,7 +16412,7 @@ class ShellTests(unittest.TestCase):
             ("a submission reaches beyond a shard by any read of an owner it does not name while another shard holds a range (SHARD-v2 §4)",
              "|| (self.open && placement.shards()", ("|| (false && placement.shards()",)),
             ("a typed submission is coordinated by the owner of its anchor's first cell, and a global that writes another shard's place is refused (SHARD-v2 §4, §5)",
-             "if owner != self.shard {\n                    return Err(misrouted(placement.version(), owner));", ("if false {\n                    return Err(misrouted(placement.version(), owner));",)),
+             "if owner != self.shard {\n                    return Err(misrouted(Version(placement.version()), owner));", ("if false {\n                    return Err(misrouted(Version(placement.version()), owner));",)),
             ("a typed submission is coordinated by the owner of its anchor's first cell, and a global that writes another shard's place is refused (SHARD-v2 §4, §5)",
              "let anchor = reach.anchor(placement).ok_or_else(typed_global_mixed)?;", ("let anchor = reach.anchor(placement).unwrap_or(Place::Home);",)),
             ("a typed submission is coordinated by the owner of its anchor's first cell, and a global that writes another shard's place is refused (SHARD-v2 §4, §5)",
@@ -17709,8 +17709,13 @@ class ShellTests(unittest.TestCase):
         shell = "owner-page-time-three-valued"
         self.check_rejected_replacements(
             shell, "R79 Home collection bounds versions and owner collection bounds physical positions",
-            "Self { first_lsn: Lsn(1), first_version: Version(collected_before) }",
-            ("Self { first_lsn: Lsn(collected_before.max(1)), first_version: Version(0) }",),
+            "CertificateFloor::for_home(Version(retained.collected_before))",
+            ("CertificateFloor::for_owner(Lsn(retained.collected_before))",),
+        )
+        self.check_rejected_replacements(
+            shell, "R79 Home collection bounds versions and owner collection bounds physical positions",
+            "Self { first_lsn: collected_before.max(Lsn(1)), first_version: Version(0) }",
+            ("Self { first_lsn: Lsn(1), first_version: Version(collected_before.0) }",),
         )
         self.check_rejected_replacements(
             shell, "R79 the newest evidence honors the archive floor in both coordinates",
@@ -24412,7 +24417,7 @@ class ShellTests(unittest.TestCase):
             ("a conflict of an incarnation a restore ended is refused reservation-restored at home, judged on the book's fence (SHARD-v2 R60 §3)",
              "let ended = conflict < current || ", ("let ended = ",)),
             ("a conflict of an incarnation a restore ended is refused reservation-restored at home, judged on the book's fence (SHARD-v2 R60 §3)",
-             "map_or(at, |fence| at.max(fence.marker))", ("map_or(at, |_| at)",)),
+             "map_or(at, |fence| at.max(Version(fence.marker)))", ("map_or(at, |_| at)",)),
             ("home's settlement seam refuses a pre-restore or predecessor ticket without admitting it (SHARD-v2 R60 §3)",
              "state.reservations.book.require_current(state.meta.head().basis.database_id(), ticket)", ("Ok::<(), Refusal>(())",)),
         ):
@@ -24441,7 +24446,7 @@ class ShellTests(unittest.TestCase):
             ("a redemption refused before its turn was granted consumes nothing (SHARD-v2 R40)",
              "Err(refusal) => {\n                unconsume(&**self);\n", ("Err(refusal) => {\n",)),
             ("a redemption of another incarnation's retained conflict is refused (SHARD-v2 R40)",
-             "if let Some(refusal) = stale_conflict(state, cut.basis.database_id(), conflict, id.predecessor) {",
+             "if let Some(refusal) = stale_conflict(state, cut.basis.database_id(), conflict, Version(id.predecessor)) {",
              ("if let Some(refusal) = None::<Refusal> {",)),
             ("a redemption holds the one guard its deciding attempt conflicted on (SHARD-v2 R40)",
              "held.len() != 1 =>", ("held.is_empty() =>",)),

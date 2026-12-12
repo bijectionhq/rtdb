@@ -318,7 +318,7 @@ impl ShardWriter {
         let placement = head.meta.shard_placement();
         let owner = placement.owner(cell);
         if owner.shard != self.shard {
-            return Err(moved(placement.version(), owner.shard));
+            return Err(moved(Version(placement.version()), owner.shard));
         }
         let mut admission = Admission::read(memory)?;
         let point = BTreeSet::from([rtdb_fold_persisted::persisted::ReadKey::Point { table: table.clone(), iid }]);
@@ -1315,14 +1315,14 @@ impl ShardWriter {
         // The anchor routes by its first cell, which names the coordinator only: rows decide the participants by their own cells.
         let anchor = request.anchor.anchor_cell();
         if self.shard == ShardId::HOME && home_only(request) && placement.owner(anchor).shard != ShardId::HOME {
-            return Err(home_only_anchor_elsewhere(placement.version(), placement.owner(anchor).shard));
+            return Err(home_only_anchor_elsewhere(Version(placement.version()), placement.owner(anchor).shard));
         }
         let owner = placement.owner(anchor);
         if owner.shard != self.shard {
-            return Err(moved(placement.version(), owner.shard));
+            return Err(moved(Version(placement.version()), owner.shard));
         }
         if self.shard != ShardId::HOME && home_only(request) {
-            return Err(moved(placement.version(), ShardId::HOME));
+            return Err(moved(Version(placement.version()), ShardId::HOME));
         }
         // A typed submission over placed tables is coordinated by the owner of its anchor, at the head this writer holds now
         // (SHARD-v2 §4): one whose places that owner does not all hold becomes a cross-shard transaction
@@ -1334,7 +1334,7 @@ impl ShardWriter {
                 let anchor = reach.anchor(placement).ok_or_else(typed_global_mixed)?;
                 let owner = placement.owner(anchor.anchor_cell()).shard;
                 if owner != self.shard {
-                    return Err(misrouted(placement.version(), owner));
+                    return Err(misrouted(Version(placement.version()), owner));
                 }
                 if self.peers.is_none() && reach.reaches_beyond(placement, self.shard) {
                     return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,
@@ -1343,7 +1343,7 @@ impl ShardWriter {
             }
         }
         if let Some(cell) = misplaced_row(request, self.head(), self.shard) {
-            return Err(misrouted(placement.version(), placement.owner(cell).shard));
+            return Err(misrouted(Version(placement.version()), placement.owner(cell).shard));
         }
         Ok(())
     }

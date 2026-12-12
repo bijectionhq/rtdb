@@ -61,7 +61,7 @@ use rtdb_typed::{
     },
     submit::TableChanges,
 };
-use rtdb_value::{error::{Anomaly, Result}, hash::Digest, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, hash::Digest, timestamp::Timestamp};
 use rtdb_writer::turns::ReservationLimitsSource;
 use tokio::sync::watch;
 
@@ -179,19 +179,19 @@ fn restored(turn: &LiveReservation) -> std::result::Result<Reservation, Refusal>
 
 /// The incarnation home's book judges a conflict by (SHARD-v2 R60 §3): the newest restore marker home's metadata or its book's
 /// restore fence knows. Home folds a `Restored` into its book, not into its metadata's lineage, so the fence is the newer.
-fn incarnation(state: &HomeState) -> u64 {
-    let at = state.meta.incarnation_at(state.meta.head().basis.position());
-    state.reservations.book.restore_fence().map_or(at, |fence| at.max(fence.marker))
+fn incarnation(state: &HomeState) -> Version {
+    let at = Version(state.meta.incarnation_at(state.meta.head().basis.position()));
+    state.reservations.book.restore_fence().map_or(at, |fence| at.max(Version(fence.marker)))
 }
 
 /// Whether a deciding conflict of incarnation `conflict` decided at `predecessor` belongs to an incarnation a restore ended
 /// (SHARD-v2 R60 §3), and the refusal it gets: `rtdb/reservation-restored` naming the fence's marker where home's book was fenced,
 /// otherwise today's `InvalidTicket`. `None` for a conflict of the current incarnation.
-fn stale_conflict(state: &HomeState, database: [u8; 16], conflict: u64, predecessor: u64) -> Option<Refusal> {
+fn stale_conflict(state: &HomeState, database: [u8; 16], conflict: Version, predecessor: Version) -> Option<Refusal> {
     let current = incarnation(state);
     let fence = state.reservations.book.restore_fence();
-    let ended = conflict < current || fence.is_some_and(|fence| predecessor < fence.marker)
-        || state.meta.incarnation_at(predecessor) < state.meta.incarnation_at(state.meta.head().basis.position());
+    let ended = conflict < current || fence.is_some_and(|fence| predecessor < Version(fence.marker))
+        || state.meta.incarnation_at(predecessor.0) < state.meta.incarnation_at(state.meta.head().basis.position());
     if ended {
         return Some(fence.map_or(Refusal::InvalidTicket, |fence| Refusal::Restored { database, fence }));
     }
@@ -204,10 +204,10 @@ fn lease_stopped() -> Anomaly {
 
 /// What the durable book answers a redemption of `id` by `caller`: the original grant to replay, `None` for a fresh one, or a
 /// refusal (another incarnation's conflict, or another caller of a consumed identity).
-fn redemption_state(state: &HomeState, id: ConflictId, conflict: u64, caller: Digest) -> Result<Option<Grant>> {
+fn redemption_state(state: &HomeState, id: ConflictId, conflict: Version, caller: Digest) -> Result<Option<Grant>> {
     let cut = state.meta.head();
     // SHARD-v2 R60 §3: the incarnation check stays ahead of `Replay`, so no grant of an ended incarnation is answered.
-    if let Some(refusal) = stale_conflict(state, cut.basis.database_id(), conflict, id.predecessor) {
+    if let Some(refusal) = stale_conflict(state, cut.basis.database_id(), conflict, Version(id.predecessor)) {
         return Err(rtdb_tx::transact::reservation_refused(refusal));
     }
     match state.meta.shard_placement().redemption_state(id, caller) {
@@ -232,7 +232,7 @@ impl Home {
     pub fn set_reservation_policy(&self, policy: ReservationLimitsSource) { self.lock().reservations.policy = Some(policy); }
 
     /// The original grant of a redemption the durable book holds already, read under a short hold of home's lock.
-    fn redemption_replay(&self, id: ConflictId, conflict: u64, caller: Digest) -> Result<Option<Grant>> {
+    fn redemption_replay(&self, id: ConflictId, conflict: Version, caller: Digest) -> Result<Option<Grant>> {
         redemption_state(&self.lock(), id, conflict, caller)
     }
 
@@ -270,7 +270,7 @@ impl Home {
         };
         let redeeming = conflict.deciding();
         let caller = conflict.principal();
-        let conflict_incarnation = conflict.incarnation();
+        let conflict_incarnation = Version(conflict.incarnation());
         // A replay is answered before the policy is read, under any policy, and spends nothing; the lookup is judged again under
         // the lock that grants, since a record may land meanwhile.
         if let Some(id) = redeeming && let Some(replayed) = self.redemption_replay(id, conflict_incarnation, caller)? {
@@ -315,7 +315,7 @@ impl Home {
                     // that issues the sequence: two concurrent grants never spend the same stock.
                     let live = state.reservations.charges(now);
                     let granted = state.reservations.book
-                        .reserve(database, incarnation, conflict, requirement.clone(), now, deadline, limits.turn_limits())
+                        .reserve(database, incarnation.0, conflict, requirement.clone(), now, deadline, limits.turn_limits())
                         .and_then(|grant| {
                             let proposed = LiveCharge { principal: caller, class: requirement.digest(), lease_micros: grant.lease_micros };
                             match limits.require_stock(proposed, live) {

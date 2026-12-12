@@ -15,7 +15,7 @@
 
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_unit_store::crypt::lineage::{LostOwner, lost_owner_disposable, retired_owners_of};
-use rtdb_value::error::Result;
+use rtdb_value::{coord::Version, error::Result};
 use rtdb_writer::{WriterCore, reclaim::WriterReclaim};
 use uuid::Uuid;
 
@@ -52,14 +52,14 @@ pub(crate) async fn dispose_lost_owners(core: &WriterCore, reclaim: &dyn WriterR
 /// as one at or below the cut does; a hold that lapsed is no live pin.
 fn due(head: &HeadState, retired: Vec<(Uuid, LostOwner)>) -> Vec<Uuid> {
     let materialized = head.meta.fork_edge().is_none() && head.meta.fork_caps().is_empty();
-    let holds: Vec<Option<u64>> = head.meta.live_pins(None).filter(|(_, pin)| pin.cursor_started.is_some()).map(|(_, pin)| pin.after).collect();
+    let holds: Vec<Option<Version>> = head.meta.live_pins(None).filter(|(_, pin)| pin.cursor_started.is_some()).map(|(_, pin)| pin.after.map(Version)).collect();
     disposable(materialized, &holds, retired)
 }
 
 /// [`due`] over its two facts.
-fn disposable(materialized: bool, holds: &[Option<u64>], retired: Vec<(Uuid, LostOwner)>) -> Vec<Uuid> {
+fn disposable(materialized: bool, holds: &[Option<Version>], retired: Vec<(Uuid, LostOwner)>) -> Vec<Uuid> {
     retired.into_iter()
-        .filter(|(_, lost)| lost_owner_disposable(materialized, holds.iter().copied(), lost.cut))
+        .filter(|(_, lost)| lost_owner_disposable(materialized, holds.iter().map(|after| after.map(|after| after.0)), lost.cut))
         .map(|(owner, _)| owner)
         .collect()
 }
@@ -71,21 +71,21 @@ mod tests {
     const LOST: Uuid = Uuid::from_u128(1);
     const SUCCESSOR: Uuid = Uuid::from_u128(2);
 
-    fn retired(owner: u128, cut: u64) -> (Uuid, LostOwner) { (Uuid::from_u128(owner), LostOwner { lost: LOST, successor: SUCCESSOR, cut }) }
+    fn retired(owner: u128, cut: Version) -> (Uuid, LostOwner) { (Uuid::from_u128(owner), LostOwner { lost: LOST, successor: SUCCESSOR, cut: cut.0 }) }
 
     /// SHARD-v2 R60 §2 H5 (unrun): no retired owner is due before the successor materialized its ancestry, whatever its holds say.
     #[test]
     fn nothing_is_due_before_the_successor_materialized() {
-        assert!(disposable(false, &[], vec![retired(3, 30), retired(4, 30)]).is_empty());
+        assert!(disposable(false, &[], vec![retired(3, Version(30)), retired(4, Version(30))]).is_empty());
     }
 
     /// SHARD-v2 R60 §2 H5 (unrun): a carried cursor hold at or below an owner's cut, or one that read nothing yet, keeps that owner;
     /// once every hold read past the cut, or lapsed, it is due.
     #[test]
     fn a_carried_hold_keeps_the_owners_it_may_still_read_through_until_it_passes_the_cut() {
-        let owners = || vec![retired(3, 30), retired(4, 50)];
-        assert_eq!(disposable(true, &[Some(40)], owners()), vec![Uuid::from_u128(3)], "past 30, not past 50");
-        assert!(disposable(true, &[Some(30)], owners()).is_empty(), "at the cut it still reads the owner's files");
+        let owners = || vec![retired(3, Version(30)), retired(4, Version(50))];
+        assert_eq!(disposable(true, &[Some(Version(40))], owners()), vec![Uuid::from_u128(3)], "past 30, not past 50");
+        assert!(disposable(true, &[Some(Version(30))], owners()).is_empty(), "at the cut it still reads the owner's files");
         assert!(disposable(true, &[None], owners()).is_empty(), "a cursor that read nothing yet holds at its start");
         assert_eq!(disposable(true, &[], owners()), vec![Uuid::from_u128(3), Uuid::from_u128(4)], "every hold lapsed");
     }

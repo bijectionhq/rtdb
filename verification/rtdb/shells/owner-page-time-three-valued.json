@@ -39,7 +39,7 @@
         "rust/crates/shard/src/multi/own/own_db.rs"
       ],
       "require": {
-        "R79 Home collection bounds versions and owner collection bounds physical positions": "if is_home \\{\\s*Self \\{ first_lsn: Lsn\\(1\\), first_version: Version\\(collected_before\\) \\}\\s*\\} else \\{\\s*Self \\{ first_lsn: Lsn\\(collected_before\\.max\\(1\\)\\), first_version: Version\\(0\\) \\}",
+        "R79 Home collection bounds versions and owner collection bounds physical positions": "fn for_home\\(collected_before: Version\\) -> Self \\{\\s*Self \\{ first_lsn: Lsn\\(1\\), first_version: collected_before \\}\\s*\\}\\s*fn for_owner\\(collected_before: Lsn\\) -> Self \\{\\s*Self \\{ first_lsn: collected_before\\.max\\(Lsn\\(1\\)\\), first_version: Version\\(0\\) \\}[\\s\\S]*?if database == self\\.home\\.database\\(\\) \\{\\s*CertificateFloor::for_home\\(Version\\(retained\\.collected_before\\)\\)\\s*\\} else \\{\\s*CertificateFloor::for_owner\\(Lsn\\(retained\\.collected_before\\)\\)\\s*\\}",
         "R79 the newest evidence honors the archive floor in both coordinates": "for at in \\(floor\\.first_lsn\\.0\\.\\.=end\\.0\\)\\.rev\\(\\) \\{[\\s\\S]*?let version = frame\\.version\\(\\)\\?;\\s*if version < floor\\.first_version \\{ break; \\}",
         "R79 the first evidence searches physical positions within the requested version bounds": "let from = from\\.max\\(floor\\.first_version\\);\\s*let mut frame = certificate_in_stream\\(floor\\.first_lsn, end, from, through, on_owner, judge, read\\)"
       }

@@ -63,12 +63,12 @@ struct CertificateFloor {
 }
 
 impl CertificateFloor {
-    fn from_collection(is_home: bool, collected_before: u64) -> Self {
-        if is_home {
-            Self { first_lsn: Lsn(1), first_version: Version(collected_before) }
-        } else {
-            Self { first_lsn: Lsn(collected_before.max(1)), first_version: Version(0) }
-        }
+    fn for_home(collected_before: Version) -> Self {
+        Self { first_lsn: Lsn(1), first_version: collected_before }
+    }
+
+    fn for_owner(collected_before: Lsn) -> Self {
+        Self { first_lsn: collected_before.max(Lsn(1)), first_version: Version(0) }
     }
 }
 
@@ -246,7 +246,11 @@ impl LogShardDatabases {
             }
             Head::Hot { .. } | Head::Cold(..) => rtdb_log::FreshProbe::new(log.clone()).cut().await?.position(),
         };
-        let floor = CertificateFloor::from_collection(database == self.home.database(), retained.collected_before);
+        let floor = if database == self.home.database() {
+            CertificateFloor::for_home(Version(retained.collected_before))
+        } else {
+            CertificateFloor::for_owner(Lsn(retained.collected_before))
+        };
         Ok((log, floor, end))
     }
 
@@ -705,8 +709,8 @@ mod tests {
 
     #[test]
     fn certificate_collection_keeps_offset_home_seals_and_skips_collected_owner_lsns() {
-        let home = CertificateFloor::from_collection(true, 100);
-        let owner = CertificateFloor::from_collection(false, 100);
+        let home = CertificateFloor::for_home(Version(100));
+        let owner = CertificateFloor::for_owner(Lsn(100));
         let at = Lsn(10);
         let version = FrameCoordinates::aligned(90).version(at).unwrap();
 

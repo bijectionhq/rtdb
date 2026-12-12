@@ -1234,13 +1234,13 @@ impl MemoryHomeLog {
     /// The reaction enrollments this log's database's custody holds now (SHARD-v2 R73).
     pub fn reaction_enrollment_set(&self) -> Vec<ReactionEnrollment> { self.deadlines.reaction_enrollments() }
 
-    /// Fires the armed wake of the custody slot at `row` at `at_micros`, as the pool's due runner fires a Logkeeper database's
+    /// Fires the armed wake of the custody slot at `row` at `at`, as the pool's due runner fires a Logkeeper database's
     /// (SHARD-v2 R73), and answers its event; `None` where the slot holds no armed wake. Test fixture.
     #[cfg(test)]
-    pub(crate) fn fire_armed_reaction(&self, row: &RowAddress, at_micros: i64) -> Option<uuid::Uuid> {
+    pub(crate) fn fire_armed_reaction(&self, row: &RowAddress, at: Timestamp) -> Option<uuid::Uuid> {
         let mut slots = self.deadlines.reaction_slots().remove(row)?;
         let Some(rtdb_history::row_deadline::Slot::Armed(armed)) = slots.get(REACTION_PURPOSE) else { return None };
-        slots.fire(REACTION_PURPOSE, armed.event_id, at_micros)?;
+        slots.fire(REACTION_PURPOSE, armed.event_id, at.0)?;
         self.deadlines.adopt_reactions(&|held| held == row, &std::collections::BTreeMap::from([(row.clone(), slots)]));
         Some(armed.event_id)
     }
@@ -1252,8 +1252,8 @@ impl MemoryHomeLog {
     }
 
     /// Fires this log's database's custody slot at `row` armed under `event`, as the pool's fire publishes it (SHARD-v2 R73).
-    pub fn fire_reaction(&self, row: &rtdb_history::row_deadline::RowAddress, event: uuid::Uuid, witnessed_micros: i64) -> bool {
-        self.deadlines.fire_reaction(row, event, witnessed_micros).is_some()
+    pub fn fire_reaction(&self, row: &rtdb_history::row_deadline::RowAddress, event: uuid::Uuid, witnessed: Timestamp) -> bool {
+        self.deadlines.fire_reaction(row, event, witnessed.0).is_some()
     }
 
     /// This log, its head carrying the version ceiling `ceiling` already (R60 RV3): as an older home left it.

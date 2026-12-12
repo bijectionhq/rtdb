@@ -517,7 +517,7 @@ mod tests {
     const CUT: Version = Version(15);
     const MERGE: u64 = 20;
 
-    fn sealed(database: Uuid, at: u64, version: u64, stream: FrameStream, commitment: Option<HeaderCommitment>) -> SealedFrame {
+    fn sealed(database: Uuid, at: Lsn, version: Version, stream: FrameStream, commitment: Option<HeaderCommitment>) -> SealedFrame {
         let signer = Signer::from_seed(&[1; 32]);
         let db = DbId(database.as_u128());
         let genesis = SegmentGenesis {
@@ -537,16 +537,16 @@ mod tests {
         let opening = FrameOpening {
             header: FrameHeader::Continuing(ContinuingHeader {
                 time: ContinuingTime::Untimed,
-                coordinates: FrameCoordinates { stream, offset: (version - at) as i64, ordinal: 0 },
+                coordinates: FrameCoordinates { stream, ..FrameCoordinates::aligned_at(at, version).unwrap() },
                 digest: [0; 32], placed: true, commitment,
             }),
             record_leaf: [0; 32],
         };
         let commit = opening.commitment().unwrap();
-        let root = plain_root(Lsn(at), [commit].into_iter()).unwrap();
+        let root = plain_root(at, [commit].into_iter()).unwrap();
         let chain = chain_base(genesis.id());
-        let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(at), Lsn(at - 1), chain, chain, root, Lsn(at));
-        let path = PlainBatch { seal, commits: vec![commit] }.path(Lsn(at)).unwrap();
+        let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(at.0 - 1), chain, chain, root, at);
+        let path = PlainBatch { seal, commits: vec![commit] }.path(at).unwrap();
         SealedFrame { genesis, seal, opening, path }
     }
 
@@ -609,7 +609,7 @@ mod tests {
         let placement = ShardPlacement::default().with_home_database(HOME.into_bytes())
             .fold_record(&ShardRecord::Stream { shard: GIVER_SHARD, database: GIVER }, 5).unwrap();
         let (placement, _) = mark(&placement, 8, LastGrant::Full(Vec::new()));
-        let giver = sealed(GIVER, 3, CUT.0, FrameStream::Shard { shard: NonZeroU32::MIN, epoch: 1, home_epoch: 1 }, None);
+        let giver = sealed(GIVER, Lsn(3), CUT, FrameStream::Shard { shard: NonZeroU32::MIN, epoch: 1, home_epoch: 1 }, None);
         let placement = placement.fold_record(&place(GIVER_SHARD, 1, Some("giver".to_owned())), 10).unwrap()
             .with_segment(SegmentEntry {
                 shard: GIVER_SHARD.0, epoch: 1, base_lsn: giver.genesis.base.0,
@@ -621,8 +621,8 @@ mod tests {
             MarkGrant { shard: GIVER_SHARD, version: CUT.0, owed: None },
         ]));
         let mut frames = Frames {
-            judge: sealed(HOME, 21, 21, FrameStream::Home, Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold }))),
-            home: sealed(HOME, 12, 12, FrameStream::Home, None),
+            judge: sealed(HOME, Lsn(21), Version(21), FrameStream::Home, Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold }))),
+            home: sealed(HOME, Lsn(12), Version(12), FrameStream::Home, None),
             giver: None,
         };
         let refused = authenticate_retained_cut(&frames, HOME, &placement, CUT).await.unwrap_err();

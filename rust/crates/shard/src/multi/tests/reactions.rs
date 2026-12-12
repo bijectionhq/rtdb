@@ -408,7 +408,7 @@ async fn fired_at_home() -> (Database, Vec<ShardWriter>, uuid::Uuid, Version) {
     let Some(Slot::Armed(wake)) = database.log.reaction_slots()[custody().row()].get(REACTION_PURPOSE) else {
         panic!("home's custody slot holds the matched wake");
     };
-    assert!(database.log.fire_reaction(custody().row(), wake.event_id, 200), "the pool fires home's wake");
+    assert!(database.log.fire_reaction(custody().row(), wake.event_id, Timestamp(200)), "the pool fires home's wake");
     assert_eq!(database.log.custody_firing_here(interest(), b"home"), Some(wake.event_id));
     writers[1].catch_up().await.unwrap();
     (database, writers, wake.event_id, observed)

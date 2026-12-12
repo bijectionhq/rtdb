@@ -1119,7 +1119,7 @@ impl ShardWriter {
         let placement = self.head().meta.shard_placement();
         let owner = placement.owner(request.anchor.anchor_cell());
         if owner.shard != self.shard {
-            return Err(moved(placement.version(), owner.shard));
+            return Err(moved(Version(placement.version()), owner.shard));
         }
         if let Some((_, submit)) = request.adapter_submit().filter(|(_, submit)| submit.sweep_entries().is_none()) {
             // A typed submission is a cross-shard transaction wherever its rows lie, unless it is a global record (a

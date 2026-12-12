@@ -225,7 +225,7 @@
       ],
       "require": {
         "only a successor of a lost home drives disposals, and N = 1 reads nothing (SHARD-v2 R60 §2 H5)": "if\\s+head\\.meta\\.succeeds_loss\\(\\)\\.is_none\\(\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+let\\s+retired\\s+=\\s+retired_owners_of\\(",
-        "a retired owner is due only once the successor materialized and every carried hold passed its cut (SHARD-v2 R60 §2 H5)": "let\\s+materialized\\s+=\\s+head\\.meta\\.fork_edge\\(\\)\\.is_none\\(\\)\\s+&&\\s+head\\.meta\\.fork_caps\\(\\)\\.is_empty\\(\\);[\\s\\S]*?\\.filter\\(\\|\\(_,\\s+lost\\)\\|\\s+lost_owner_disposable\\(materialized,\\s+holds\\.iter\\(\\)\\.copied\\(\\),\\s+lost\\.cut\\)\\)",
+        "a retired owner is due only once the successor materialized and every carried hold passed its cut (SHARD-v2 R60 §2 H5)": "let\\s+materialized\\s+=\\s+head\\.meta\\.fork_edge\\(\\)\\.is_none\\(\\)\\s+&&\\s+head\\.meta\\.fork_caps\\(\\)\\.is_empty\\(\\);[\\s\\S]*?\\.filter\\(\\|\\(_,\\s+lost\\)\\|\\s+lost_owner_disposable\\(materialized,\\s+holds\\.iter\\(\\)\\.map\\(\\|after\\| after\\.map\\(\\|after\\| after\\.0\\)\\),\\s+lost\\.cut\\)\\)",
         "every due owner is driven through the one disposal path every ended database takes (SHARD-v2 R60 §2 H5, R1)": "databases\\.drive_disposal\\(owner,\\s+reclaim\\)\\.await"
       }
     },

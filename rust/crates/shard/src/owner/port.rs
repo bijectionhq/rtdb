@@ -39,22 +39,22 @@ pub(crate) fn stale(message: &str) -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::SHARD_STALE, message.to_owned())
 }
 
-pub(crate) fn moved(placement: u64, owner: ShardId) -> Anomaly {
+pub(crate) fn moved(placement: Version, owner: ShardId) -> Anomaly {
     Anomaly::from_code(crate::errors::SHARD_MOVED, "The place belongs to another shard")
-        .with_context("placement", placement.into())
+        .with_context("placement", placement.0.into())
         .with_context("shard", owner.0.into())
 }
 
-pub(crate) fn misrouted(placement: u64, owner: ShardId) -> Anomaly {
+pub(crate) fn misrouted(placement: Version, owner: ShardId) -> Anomaly {
     Anomaly::from_code(crate::errors::SHARD_MISROUTED, "A row of the request lies at a place another shard owns")
-        .with_context("placement", placement.into())
+        .with_context("placement", placement.0.into())
         .with_context("shard", owner.0.into())
 }
 
-pub(crate) fn home_only_anchor_elsewhere(placement: u64, owner: ShardId) -> Anomaly {
+pub(crate) fn home_only_anchor_elsewhere(placement: Version, owner: ShardId) -> Anomaly {
     Anomaly::from_code(crate::errors::SHARD_HOME_ONLY_ANCHOR_ELSEWHERE,
         "A write only home runs is anchored at a place another shard owns")
-        .with_context("placement", placement.into())
+        .with_context("placement", placement.0.into())
         .with_context("shard", owner.0.into())
 }
 

@@ -481,7 +481,7 @@ async fn a_publish_whose_terminal_advances_a_cursor_guards_it_and_covers_it_as_i
     assert!(applied(&super::expiring::judged(&mut home, wrote).await));
     let observed = Version(home.head().cut().basis.position());
     let custody = ReactionAddress::new(placed().table_ref(), &near, interest).unwrap();
-    let event = database.log.fire_armed_reaction(custody.row(), 1).expect("home's custody slot was armed by its own put");
+    let event = database.log.fire_armed_reaction(custody.row(), Timestamp(1)).expect("home's custody slot was armed by its own put");
     let advance = |event| Part::new(Vec::new(), vec![reaction(ReactionMutation::Advance {
         interest, place: near.clone(), event, through: observed,
     })], None).unwrap();
