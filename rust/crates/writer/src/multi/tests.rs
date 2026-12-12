@@ -1912,6 +1912,30 @@ async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_ne
 }
 
 #[tokio::test]
+async fn cold_fork_restore_uses_the_inherited_version_before_the_first_frame() {
+    use rtdb_fold_persisted::{catalog::{database_id, publish::ForkEdge}, history::DbHead};
+    use rtdb_history::frame_header::FrameCoordinates;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut reader = cell.reader(DATABASE).await;
+    let state = reader.seat.health.ready_mut().unwrap();
+    let parent = [4; 16];
+    let head = state.transactions.head().clone();
+    let meta = DbHead::clone(&head.meta)
+        .with_edge(ForkEdge { predecessor: database_id(Uuid::from_bytes(parent)), through: Version(7), evidence: [0; 32] })
+        .with_ancestors(parent, 47, &DbHead::genesis(parent));
+    state.transactions.rebase(head.with_meta(Arc::new(meta))).unwrap();
+    state.head = Lsn(7);
+    state.stream = FrameCoordinates::aligned(50);
+
+    let history = reader.fork_history();
+    assert!(history.at_restore_head(Version(47)));
+    assert!(!history.at_restore_head(Version(7)));
+    assert!(!history.at_restore_head(Version(46)));
+}
+
+#[tokio::test]
 async fn due_report_uses_the_log_position_of_an_offset_head() {
     use crate::due::Disposition;
     use rtdb_history::frame_header::FrameCoordinates;

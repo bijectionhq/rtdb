@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/writer/src/multi/restore.rs"
+      ],
+      "require": {
+        "unseated fork restore admits versions through the folded inherited frontier": "let frontier = if let Some\\(inherited\\) = self\\.unwoken_version\\(\\) \\{\\s+inherited\\s+\\} else \\{\\s+head\\.cut\\(\\)\\.basis\\.version\\(\\)\\.max\\(state\\.stream\\.version\\(state\\.head\\)\\?\\)\\s+\\};\\s+if target > frontier \\{",
+        "the unseated fork is recognized by its root LSN and exposes the inherited version": "let root_lsn = meta\\.birth_root_lsn\\(\\)\\?;\\s+if state\\.head != Lsn\\(root_lsn\\.0\\) \\{ return None; \\}\\s+meta\\.inherited_birth_version\\(\\)",
+        "the unseated fork's no-op comparison uses the logical head": "pub fn at_restore_head\\(&self, version: Version\\) -> bool \\{\\s+let head = self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\);\\s+let current = self\\.unwoken_version\\(\\)\\.unwrap_or_else\\(\\|\\| Version\\(self\\.surviving_position\\(head\\.cut\\(\\)\\.basis\\.position\\(\\)\\)\\)\\);\\s+version >= current"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/lifecycle/acts.rs"
       ],
       "require": {
@@ -23,7 +33,7 @@
       ],
       "require": {
         "a fork restore's proof agrees with the exact inherited version in the fold": "RestoreCutProof::ForkBirth\\(_\\) => meta\\.succeeds_loss\\(\\)\\.is_none\\(\\)\\s+&& meta\\.inherited_birth_version\\(\\) == Some\\(version\\),",
-        "a declared-loss restore proof is restricted to its successor and birth basis": "RestoreCutProof::DeclaredLoss => meta\\.succeeds_loss\\(\\)\\.is_some\\(\\)\\s+&& version\\.0 == meta\\.birth_edge\\(\\)\\.map_or\\(0, \\|edge\\| edge\\.through\\.0\\),\\s+_ => true,"
+        "a declared-loss restore proof is restricted to its successor and birth basis": "RestoreCutProof::DeclaredLoss => meta\\.succeeds_loss\\(\\)\\.is_some\\(\\)\\s+&& version == meta\\.inherited_birth_version\\(\\)\\.unwrap_or_default\\(\\),\\s+_ => true,"
       }
     },
     {

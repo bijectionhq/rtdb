@@ -21,7 +21,7 @@ use uuid::Uuid;
 use logkeeper_contract::{Head, HeadVersion, Lsn, Next, Refusal, Sealed, SegmentRef, Versioned};
 use rtdb_log::DatabaseLog;
 use rtdb_store::register::{Cell, Db};
-use rtdb_value::coord::TerminalCut;
+use rtdb_value::coord::{TerminalCut, Version};
 
 use super::{AppendAuthority, fork::{ForkHistory, Forks}};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{Entry, next}};
@@ -333,7 +333,7 @@ impl Forks<'_> {
             None => {
                 let history = self.database.fork_history();
                 let exact = history.exact_restore_cut(log, to).await;
-                let unchanged = history.at_restore_head(to.position);
+                let unchanged = history.at_restore_head(Version(to.position));
                 if exact.is_err() || unchanged {
                     if let Some(registers) = &log.scoped_heads
                         && (unchanged || exact.as_ref().is_err_and(|error| matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Incorrect)))
@@ -812,16 +812,17 @@ impl ForkHistory<'_> {
         let floor = RestorableFloor::from_head(&observed.head).map_err(log_anomaly)?;
         if floor.position > 0 { return Ok((floor, None)); }
         let meta = &self.database.state().transactions.head().meta;
+        let root_lsn = meta.birth_root_lsn().map(|root| Lsn(root.0));
         if let Some(predecessor) = meta.succeeds_loss() {
-            let basis = meta.birth_edge().map_or(0, |edge| edge.through.0);
-            let floor = self.loss_floor(log, observed, predecessor, basis).await?;
+            let floor = self.loss_floor(log, observed, predecessor, root_lsn.unwrap_or(Lsn(0))).await?;
             return Ok((floor, Some(RestoreCutProof::DeclaredLoss)));
         }
-        let Some(edge) = meta.birth_edge() else { return Ok((floor, None)); };
-        if log.scoped_heads.is_none() && self.unwoken_birth(observed, edge.through.0) {
-            return self.unwoken_fork_floor().await;
+        let Some(root_lsn) = root_lsn else { return Ok((floor, None)); };
+        if log.scoped_heads.is_none() && self.unwoken_birth(observed, root_lsn) {
+            let version = meta.inherited_birth_version().ok_or_else(invalid_restore)?;
+            return self.unwoken_fork_floor(version).await;
         }
-        let birth = self.fork_birth_proof(log, observed, edge.through.0).await?;
+        let birth = self.fork_birth_proof(log, observed, root_lsn).await?;
         let fork = birth.forked().ok_or_else(invalid_restore)?;
         let cut = fork.branch().ok_or_else(invalid_restore)?;
         if fork.child().0 != log.database().into_bytes() || meta.inherited_birth_version() != Some(cut.cut.basis.version()) {
@@ -831,7 +832,7 @@ impl ForkHistory<'_> {
         Ok((floor, Some(RestoreCutProof::ForkBirth(birth.encode()?))))
     }
 
-    fn unwoken_birth(&self, observed: &HeadObservation, basis: u64) -> bool {
+    fn unwoken_birth(&self, observed: &HeadObservation, root_lsn: Lsn) -> bool {
         let state = self.database.state();
         matches!(
             observed.head.value,
@@ -841,26 +842,25 @@ impl ForkHistory<'_> {
                     | logkeeper_contract::RootBasis::Empty,
                 ..
             })
-        ) && state.stream.lsn(rtdb_value::coord::Version(basis)).is_some_and(|through| through == state.head)
+        ) && observed.head.value.recorded() == root_lsn && state.head == root_lsn
     }
 
-    async fn unwoken_fork_floor(&self) -> Result<(RestorableFloor, Option<RestoreCutProof>)> {
+    async fn unwoken_fork_floor(&self, version: Version) -> Result<(RestorableFloor, Option<RestoreCutProof>)> {
         use rtdb_fold_persisted::placed_roots::{ForkCut, birth_object};
         let birth = birth_object(self.database.store.as_ref(), self.database.options.database).await?
             .ok_or_else(invalid_restore)?;
         let ColdRoot::Fork(fork) = birth.decode()? else { return Err(invalid_restore()); };
-        let (position, time_micros) = match (fork.cut, &fork.filtered) {
-            (_, Some(selection)) => (selection.position, Some(selection.time.0)),
-            (ForkCut::Exact { position, time, .. }, None) => (position, Some(time.0)),
-            (ForkCut::AsOf(time), None) => (fork.at, Some(time.0)),
-            (ForkCut::Head, None) => (fork.at, None),
+        let time_micros = match (fork.cut, &fork.filtered) {
+            (_, Some(selection)) => Some(selection.time.0),
+            (ForkCut::Exact { time, .. } | ForkCut::AsOf(time), None) => Some(time.0),
+            (ForkCut::Head, None) => None,
             (ForkCut::DeclaredLoss { .. }, None) => return Err(invalid_restore()),
         };
-        Ok((RestorableFloor { position, time_micros }, None))
+        Ok((RestorableFloor { position: version.0, time_micros }, None))
     }
 
-    async fn loss_floor(&self, log: &DatabaseLog, observed: &HeadObservation, predecessor: [u8; 16], basis: u64) -> Result<RestorableFloor> {
-        let birth = self.fork_birth_proof(log, observed, basis).await?;
+    async fn loss_floor(&self, log: &DatabaseLog, observed: &HeadObservation, predecessor: [u8; 16], root_lsn: Lsn) -> Result<RestorableFloor> {
+        let birth = self.fork_birth_proof(log, observed, root_lsn).await?;
         let fork = birth.forked().ok_or_else(invalid_restore)?;
         let rtdb_history::lineage::ForkOrigin::SucceedsLoss { lost, start } = fork.origin() else {
             return Err(invalid_restore());
@@ -871,7 +871,8 @@ impl ForkHistory<'_> {
         Ok(match start {
             rtdb_history::lineage::LossStart::Empty => RestorableFloor::default(),
             rtdb_history::lineage::LossStart::At(point) => {
-                if point.cut.basis.version.0 > basis {
+                let inherited = self.database.state().transactions.head().meta.inherited_birth_version();
+                if inherited != Some(point.cut.basis.version()) {
                     return Err(invalid_restore());
                 }
                 RestorableFloor { position: point.cut.basis.version.0, time_micros: point.time_micros() }
@@ -879,7 +880,7 @@ impl ForkHistory<'_> {
         })
     }
 
-    async fn fork_birth_proof(&self, log: &DatabaseLog, observed: &HeadObservation, basis: u64) -> Result<SealedBirth> {
+    async fn fork_birth_proof(&self, log: &DatabaseLog, observed: &HeadObservation, root_lsn: Lsn) -> Result<SealedBirth> {
         let birth = observed.fork_birth(&log.db).map_err(log_anomaly)?;
         if let Some(birth) = birth {
             return Ok(birth);
@@ -894,10 +895,8 @@ impl ForkHistory<'_> {
             birth.verify()?;
             return Ok(birth);
         }
-        // The child's first record follows the predecessor root's cut on its version line (engine audit A9).
-        let through = self.database.state().stream.lsn(rtdb_value::coord::Version(basis))
-            .ok_or_else(birth_evidence_missing)?;
-        let at = next(through)?;
+        // The first child frame follows the predecessor root's physical position.
+        let at = next(root_lsn)?;
         if at > self.database.state().head {
             return Err(birth_evidence_missing());
         }
@@ -933,21 +932,35 @@ impl ForkHistory<'_> {
         })
     }
 
-    pub fn at_restore_head(&self, position: u64) -> bool {
+    fn unwoken_version(&self) -> Option<Version> {
+        let state = self.database.state();
+        let meta = &state.transactions.head().meta;
+        let root_lsn = meta.birth_root_lsn()?;
+        if state.head != Lsn(root_lsn.0) { return None; }
+        meta.inherited_birth_version()
+    }
+
+    pub fn at_restore_head(&self, version: Version) -> bool {
         let head = self.database.state().transactions.head();
-        let current = self.surviving_position(head.cut().basis.position());
-        position >= current || head.meta.birth_edge().is_some_and(|edge| current == edge.through.0)
+        let current = self.unwoken_version().unwrap_or_else(|| Version(self.surviving_position(head.cut().basis.position())));
+        version >= current
     }
 
     pub async fn exact_restore_cut(&self, log: &DatabaseLog, to: TerminalCut) -> Result<(Option<Timestamp>, Option<RestoreCutProof>)> {
         let state = self.database.state();
         let head = state.transactions.head();
-        let position = to.position;
+        let target = Version(to.position);
+        let position = target.0;
         let restores = head.meta.restores();
-        if position > head.cut().basis.position().max(state.stream.version(state.head)?.0) {
+        let frontier = if let Some(inherited) = self.unwoken_version() {
+            inherited
+        } else {
+            head.cut().basis.version().max(state.stream.version(state.head)?)
+        };
+        if target > frontier {
             return Err(unsealable_restore_cut());
         }
-        head.meta.check_retained_version(rtdb_value::coord::Version(position))?;
+        head.meta.check_retained_version(target)?;
         let observed = log.observe_head().await.map_err(log_anomaly)?;
         let (floor, inherited) = self.restore_floor(log, &observed).await?;
         if position < floor.position || restores.iter().any(|restore| restore.position < position && position < restore.at) {
@@ -956,7 +969,7 @@ impl ForkHistory<'_> {
         rtdb_fold_persisted::ledger::retirement::require_lineage_basis(
             self.database.store.as_ref(), &self.database.options.domain, self.database.options.database, position,
         ).await?;
-        let at_birth = head.meta.birth_edge().is_some_and(|edge| position <= edge.through.0);
+        let at_birth = head.meta.inherited_birth_version().is_some_and(|inherited| target <= inherited);
         let at_inherited_floor = position == floor.position && (at_birth || inherited.is_some());
         let time = if at_inherited_floor && (inherited.is_some() || floor.time_micros.is_some()) {
             floor.time_micros.map(Timestamp)
@@ -970,7 +983,7 @@ impl ForkHistory<'_> {
             Some(proof)
         } else if position == 0 && !at_birth {
             Some(RestoreCutProof::Genesis)
-        } else if at_inherited_floor && self.at_restore_head(position) {
+        } else if at_inherited_floor && self.at_restore_head(target) {
             None
         } else if at_birth && !at_inherited_floor {
             return Err(unsealable_restore_cut());

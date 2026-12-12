@@ -5996,7 +5996,7 @@ class ShellTests(unittest.TestCase):
             ("restore-scales", "a fork restore's proof agrees with the exact inherited version in the fold",
              "meta.inherited_birth_version() == Some(version)", "meta.birth_edge().is_some_and(|edge| version.0 <= edge.through.0)"),
             ("restore-scales", "a declared-loss restore proof is restricted to its successor and birth basis",
-             "version.0 == meta.birth_edge().map_or(0, |edge| edge.through.0)", "version.0 > 0"),
+             "version == meta.inherited_birth_version().unwrap_or_default()", "version.0 == meta.birth_edge().map_or(0, |edge| edge.through.0)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -6018,6 +6018,22 @@ class ShellTests(unittest.TestCase):
              "self.fork(db, kept, &name, frontier.0, None, window)", "self.fork(db, kept, &name, lsn, None, window)"),
         ):
             self.check_rejected_replacements("restore-scales", law, original, (mutant,))
+
+    def test_an_unseated_fork_uses_its_lsn_for_evidence_and_version_for_admission(self):
+        for shell, law, original, mutant in (
+            ("inherited-restore", "a forked head with no birth evidence refuses rather than reporting no birth",
+             "let at = next(root_lsn)?;", "let at = next(self.database.state().stream.own_lsn(Version(root_lsn.0))?)?;"),
+            ("inherited-restore", "rewind uses inherited proof only at the floor and exact above it",
+             "head.meta.inherited_birth_version().is_some_and(|inherited| target <= inherited)",
+             "head.meta.birth_edge().is_some_and(|edge| target <= edge.through)"),
+            ("restore-scales", "unseated fork restore admits versions through the folded inherited frontier",
+             "let frontier = if let Some(inherited) = self.unwoken_version() {", "let frontier = if let Some(inherited) = None {"),
+            ("restore-scales", "the unseated fork is recognized by its root LSN and exposes the inherited version",
+             "if state.head != Lsn(root_lsn.0) { return None; }", "if state.stream.version(state.head).ok() != Some(Version(root_lsn.0)) { return None; }"),
+            ("restore-scales", "the unseated fork's no-op comparison uses the logical head",
+             "version >= current", "version.0 >= self.database.state().head.0"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_a_sharded_restore_names_its_authenticated_predecessor_by_version(self):
         """SHARD-v2 R60 §4, L6, engine audit A9: a restore of shards names the newest restore home folded, by its version, only once it
@@ -18746,7 +18762,7 @@ class ShellTests(unittest.TestCase):
             ("rewind retirement is strictly below the observed floor", "if position < floor.position || restores.iter()",
              "if position <= floor.position || restores.iter()"),
             ("loss floor reads the signed SucceedsLoss birth for its recorded predecessor",
-             "if point.cut.basis.version.0 > basis {", "if false {"),
+             "if inherited != Some(point.cut.basis.version()) {", "if false {"),
             ("the birth proof verifies the childs opening at its singleton batch", "if seal.last != genesis.base || seal.previous_last",
              "if seal.last < genesis.base || seal.previous_last"),
             ("scoped cold restore replay compares the restored root and marker in physical log positions",

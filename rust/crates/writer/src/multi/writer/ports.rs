@@ -23,7 +23,7 @@ use crate::due::{Disposition, DueSet, ReportPosition};
 use {
     rtdb_history::fork_filter::ForkFilter,
     rtdb_typed::submit::{AdapterHandoff, AdapterWriter},
-    rtdb_value::{coord::{TimedCut as Cut, DatabaseId}, timestamp::Timestamp},
+    rtdb_value::{coord::{TimedCut as Cut, DatabaseId, Version}, timestamp::Timestamp},
 };
 
 use super::*;
@@ -535,7 +535,7 @@ impl WriterControl {
                 let result = async {
                     let history = db.fork_history();
                     history.exact_restore_cut(&log, to).await?;
-                    Ok(history.at_restore_head(to.position))
+                    Ok(history.at_restore_head(Version(to.position)))
                 }
                 .await;
                 finish(db, status, reply, result);

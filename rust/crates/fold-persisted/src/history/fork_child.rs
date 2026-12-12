@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, crate::catalog::publish::ForkEdge};
 
-use rtdb_value::{coord::{TimedCut as Cut, Version}, timestamp::Timestamp};
+use rtdb_value::{coord::{Lsn, TimedCut as Cut, Version}, timestamp::Timestamp};
 
 use crate::{census::{CensusHostRegister, LiveRows}, history::DbHead, meta::{CensusRegisterAt, Defined, HeadLimits, ForkCap, Map}};
 
@@ -15,6 +15,11 @@ pub struct BirthRoot {
 }
 
 impl DbHead {
+    /// The physical predecessor of this fork's first frame, projected from the persisted edge.
+    pub fn birth_root_lsn(&self) -> Option<Lsn> {
+        self.birth_edge().map(|edge| Lsn(edge.through.0))
+    }
+
     /// The version selected on the immediate parent's history line when this database was born.
     pub fn inherited_birth_version(&self) -> Option<Version> {
         self.index.lineage.ancestors().first().map(|parent| Version(parent.forked_at))

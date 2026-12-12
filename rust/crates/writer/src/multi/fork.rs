@@ -634,7 +634,7 @@ impl<'a> ForkHistory<'a> {
             position = position.max(raised.position);
         }
         // The annex records a sealed cut from this database's own log. Its birth proof covers the inherited boundary.
-        if head.meta.birth_edge().is_some_and(|edge| position <= edge.through.0) {
+        if head.meta.inherited_birth_version().is_some_and(|version| Version(position) <= version) {
             return Ok(RestorableFloor::default());
         }
         for restore in head.meta.restores() {

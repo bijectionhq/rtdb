@@ -8,7 +8,7 @@ pub(crate) fn matches_folded_basis(meta: &DbHead, proof: &RestoreCutProof, versi
         RestoreCutProof::ForkBirth(_) => meta.succeeds_loss().is_none()
             && meta.inherited_birth_version() == Some(version),
         RestoreCutProof::DeclaredLoss => meta.succeeds_loss().is_some()
-            && version.0 == meta.birth_edge().map_or(0, |edge| edge.through.0),
+            && version == meta.inherited_birth_version().unwrap_or_default(),
         _ => true,
     }
 }
@@ -63,5 +63,8 @@ fn a_fork_restore_proof_matches_the_folded_version_above_the_birth_lsn() {
     assert!(matches_folded_basis(&meta, &proof, Version(47)));
     assert!(!matches_folded_basis(&meta, &proof, Version(7)));
     assert!(!matches_folded_basis(&meta, &proof, Version(46)));
-    assert!(!matches_folded_basis(&meta.succeeding_loss(parent), &proof, Version(47)));
+    let successor = meta.succeeding_loss(parent);
+    assert!(!matches_folded_basis(&successor, &proof, Version(47)));
+    assert!(matches_folded_basis(&successor, &RestoreCutProof::DeclaredLoss, Version(47)));
+    assert!(!matches_folded_basis(&successor, &RestoreCutProof::DeclaredLoss, Version(7)));
 }
