@@ -1261,7 +1261,7 @@ fn scoped_evidence(
     share: &rtdb_tx::transact::ResolvedTransact, meta: &rtdb_fold_persisted::history::DbHead, owner: uuid::Uuid,
 ) -> Result<rtdb_writer::erasure::scoped::ScopedEraseEvidence> {
     let mut evidence = rtdb_writer::erasure::scoped::ScopedEraseEvidence {
-        purged_generations: share.purged_generations()?, ..Default::default()
+        purged_generations: share.purged_generations()?, edep_stamp: share.edep_stamp(), ..Default::default()
     };
     for effect in share.effects() {
         if let rtdb_tx::transact::Effect::EraseVersions { table, iid, versions, kept_counts, .. } = effect {
@@ -1948,9 +1948,8 @@ impl ShardedCore for WriterCore {
             // t_e is the erase's granted time, every share's receipt time.
             let mut time = Timestamp(0);
             for share in &erase.writes {
-                let Some(rtdb_tx::transact::TransactionRecord::Tx(tx)) = rtdb_tx::log_entry::share_transaction(share.as_ref()).ok() else {
-                    continue;
-                };
+                if share.payload.is_empty() { continue; }
+                let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share.as_ref())?;
                 time = tx.receipt().system_time;
                 let owner = shards.get(&share.shard).copied().unwrap_or(database);
                 evidence.push((erase.v, share.shard, scoped_evidence(&tx, &meta, owner)?));

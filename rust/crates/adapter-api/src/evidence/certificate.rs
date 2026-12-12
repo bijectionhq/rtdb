@@ -795,6 +795,13 @@ mod tests {
     }
 
     #[test]
+    fn owner_complete_through_distinguishes_an_absent_dependency_from_zero() {
+        let wire = proto::OwnerCompleteThrough { edep: Some(0), ..Default::default() };
+        assert_eq!(proto::OwnerCompleteThrough::decode(wire.encode_to_vec().as_slice()).unwrap().edep, Some(0));
+        assert!(proto::OwnerCompleteThrough::default().encode_to_vec().is_empty());
+    }
+
+    #[test]
     fn owner_change_wire_preserves_absent_time_and_requires_its_nested_certificate() {
         use prost::Message as _;
         let t = |time_micros| proto::OwnerCompleteThrough { owner: 2, epoch: 3, version: 11, time_micros, ..Default::default() };

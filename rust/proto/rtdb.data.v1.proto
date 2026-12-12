@@ -2852,6 +2852,8 @@ message OwnerCompleteThrough {
   TimeWitness time_witness = 6;
   // The seated span whose clipped cells the certificate covers.
   TenancyRef tenancy = 7;
+  // The maximum dependency at this owner's certified cut, including its admission mask.
+  optional uint64 edep = 8;
 }
 
 message TenancyRef {

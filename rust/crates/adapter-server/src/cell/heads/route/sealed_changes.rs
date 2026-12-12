@@ -215,6 +215,8 @@ impl BoundHeads {
             ArchiveOwnerCut::Page { certificate, owner: verified, witness } => {
                 let owner_id = ShardId(verified.owner);
                 let head = archive.owner_head(&certificate, owner_id).await.map_err(archive_refusal)?;
+                let edep = head.state().meta.index().edep_at(Version(certificate.version))
+                    .max(head.state().snapshot().lineage_erasures().admitted_edep());
                 let source = OwnerChanges { archive: &archive, head, owner: owner_id, cells: owner.cells, certificate: &certificate };
                 let response = project_typed_changes(&source, request.database, TypedChangesRead {
                     interests, after: after.0, through: Some(certificate.version), limit_groups: request.limit_groups,
@@ -234,6 +236,7 @@ impl BoundHeads {
                             time_witness: witness.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_time_witness)
                                 .transpose().map_err(archive_refusal)?,
                             tenancy: owner.tenancy.map(rtdb_adapter_api::evidence::certificate::encode_owner_tenancy),
+                            edep,
                         });
                         RowChangeResponse::Page(page)
                     }

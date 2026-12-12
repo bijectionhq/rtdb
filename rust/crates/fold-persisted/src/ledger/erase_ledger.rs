@@ -733,11 +733,12 @@ impl EraseLedger {
         &self, sealing: &UnitStore, owed: OwedEntry<'_>,
         confirmed_kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
         purged_generations: rtdb_value::unit_digest::PurgedGenerations,
+        edep_stamp: Option<u64>,
     ) -> Result<()> {
         retirement::require_entry(&self.store, &self.domain, self.database, owed.position).await?;
         write_entry(
             sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units, owed.anchors,
-            owed.resolves, &owed.scope, &owed.shards, owed.inflight, BTreeSet::new(), confirmed_kept_totals, purged_generations, None,
+            owed.resolves, &owed.scope, &owed.shards, owed.inflight, BTreeSet::new(), confirmed_kept_totals, purged_generations, edep_stamp,
         ).await
     }
 
@@ -1188,10 +1189,11 @@ mod tests {
             position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &[], versions: &[],
             units: &[[9; 32]], anchors: Default::default(), resolves: &[], scope: vec![issuer], shards: vec![participant, unrelated],
             inflight: EraseInflight::DEFAULT,
-        }, BTreeSet::from([confirmation.clone()]), Default::default()).await.unwrap();
+        }, BTreeSet::from([confirmation.clone()]), Default::default(), Some(12)).await.unwrap();
         ledger.publish_and_mark(9).await.unwrap();
         let standing = entry(units.as_ref(), "test", issuer, 9).await.unwrap();
         assert!(standing.kept_totals.is_empty());
+        assert_eq!(standing.edep_stamp, Some(12));
         assert_eq!(standing.receipt_kept_totals().cloned().collect::<Vec<_>>(), vec![confirmation]);
     }
 

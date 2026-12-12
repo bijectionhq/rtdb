@@ -498,6 +498,17 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_r103_edep_mask_mutants(self):
+        for law, original, mutant in (
+            ('R103 a scoped ledger entry carries its trusted stamp before raising the mark',
+             '}, ready.kept_totals, ready.purged_generations, ready.edep_stamp).await?;',
+             '}, ready.kept_totals, ready.purged_generations, None).await?;'),
+            ('R103 owner archive evidence includes the admission mask as well as the versioned register',
+             'let edep = head.state().meta.index().edep_at(Version(certificate.version))\n                    .max(head.state().snapshot().lineage_erasures().admitted_edep());',
+             'let edep = head.state().meta.index().edep_at(Version(certificate.version));'),
+        ):
+            self.check_rejected_replacements('edep-mask-hit', law, original, (mutant,))
+
     def test_r103_placed_owner_edep_mutants(self):
         for shell, law, original, mutant in (
             ('edep-cross-owner-max', 'R103 the cut takes the maximum of every admitted selected owner at the read version',

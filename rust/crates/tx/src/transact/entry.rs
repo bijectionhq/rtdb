@@ -422,7 +422,9 @@ impl MetadataSections {
 }
 
 fn owner_edep_stamp(stamp: Option<u64>, effects: &[Effect]) -> Option<EdepStamp> {
-    stamp.filter(|_| effects.iter().any(|effect| effect.written_table().is_some() || effect.is_erase())).map(EdepStamp)
+    stamp.filter(|_| effects.iter().any(|effect| {
+        effect.written_table().is_some() || effect.is_erase() || matches!(effect, Effect::Closure { .. })
+    })).map(EdepStamp)
 }
 
 fn attempt_qualifier(effect: &mut Effect) -> Option<&mut AnchorAttempt> {

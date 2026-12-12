@@ -41,6 +41,7 @@ pub struct ScopedEraseEvidence {
     pub versions: BTreeSet<(TableRef, Iid, EraseMark)>,
     pub kept_totals: BTreeSet<KeptTotalIdentity>,
     pub purged_generations: rtdb_value::unit_digest::PurgedGenerations,
+    pub edep_stamp: Option<u64>,
 }
 
 impl From<&OwedNotice> for ScopedEraseEvidence {
@@ -50,6 +51,7 @@ impl From<&OwedNotice> for ScopedEraseEvidence {
             versions: notice.versions().iter().cloned().collect(),
             kept_totals: notice.kept_totals().clone(),
             purged_generations: notice.purged_generations().clone(),
+            edep_stamp: notice.edep_stamp(),
         }
     }
 }
@@ -93,6 +95,7 @@ struct ReadyErase {
     versions: Vec<(TableRef, Iid, EraseMark)>,
     kept_totals: BTreeSet<KeptTotalIdentity>,
     purged_generations: rtdb_value::unit_digest::PurgedGenerations,
+    edep_stamp: Option<u64>,
 }
 
 impl ScopedEraseLedger {
@@ -149,6 +152,11 @@ impl ScopedEraseLedger {
         if erase.reports.get(&participant).is_some_and(|first| first != &evidence) {
             return Err(invalid(version, "Two reports of the same scoped erase copy disagree"));
         }
+        if let Some(stamp) = evidence.edep_stamp
+            && erase.reports.values().filter_map(|report| report.edep_stamp).any(|previous| previous != stamp)
+        {
+            return Err(invalid(version, "Durable scoped erase shares disagree on the erasure dependency stamp"));
+        }
         erase.decide(ScopedEraseOutcome::Commit(scope))?;
         erase.reports.entry(participant).or_insert(evidence);
         Ok(())
@@ -175,6 +183,7 @@ impl ScopedEraseLedger {
                         erased: reports().flat_map(|report| report.erased.iter().cloned()).collect(),
                         versions: reports().flat_map(|report| report.versions.iter().cloned()).collect(),
                         kept_totals: reports().flat_map(|report| report.kept_totals.iter().cloned()).collect(),
+                        edep_stamp: reports().find_map(|report| report.edep_stamp),
                         purged_generations,
                     });
                 }
@@ -225,7 +234,7 @@ impl ErasureView<'_> {
                 anchors: ready.scope.units.iter().copied().collect(),
                 resolves: ready.scope.resolves.as_slice(), scope: lineage, shards: grant.shards.into_values().collect(),
                 inflight: grant.inflight,
-            }, ready.kept_totals, ready.purged_generations).await?;
+            }, ready.kept_totals, ready.purged_generations, ready.edep_stamp).await?;
             self.arm_after_erase(position).await?;
             self.arm_scoped_purge().await?;
             if ledger.publish_and_mark(position).await? != position {
@@ -285,6 +294,18 @@ mod tests {
             book.report_commit(Version(5), shard, scope(), evidence).unwrap();
         }
         assert_eq!(book.next_ready().unwrap().purged_generations.get(&[8; 32]), Some(7));
+    }
+
+    #[test]
+    fn scoped_erase_preserves_the_stamp_even_when_some_shares_found_no_rows() {
+        let open = || ScopedEraseLedger::recover(Uuid::nil(), None, [grant(5)]).unwrap();
+        let stamped = |stamp| ScopedEraseEvidence { edep_stamp: Some(stamp), ..Default::default() };
+        let mut book = open();
+        book.report_commit(Version(5), ShardId(1), scope(), stamped(42)).unwrap();
+        assert!(book.report_commit(Version(5), ShardId(2), scope(), stamped(43)).is_err());
+        assert!(book.next_ready().is_none());
+        book.report_commit(Version(5), ShardId(2), scope(), ScopedEraseEvidence::default()).unwrap();
+        assert_eq!(book.next_ready().unwrap().edep_stamp, Some(42));
     }
 
     #[test]

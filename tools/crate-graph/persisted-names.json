@@ -3732,6 +3732,7 @@
    "rtdb.data.v1.OrderKey.column=1",
    "rtdb.data.v1.OrderKey.descending=2",
    "rtdb.data.v1.OwnerCompleteThrough.certificate=5",
+   "rtdb.data.v1.OwnerCompleteThrough.edep=8",
    "rtdb.data.v1.OwnerCompleteThrough.epoch=2",
    "rtdb.data.v1.OwnerCompleteThrough.owner=1",
    "rtdb.data.v1.OwnerCompleteThrough.tenancy=7",

@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/erasure/scoped.rs"
+      ],
+      "require": {
+        "R103 a scoped ledger entry carries its trusted stamp before raising the mark": "\\},\\s+ready\\.kept_totals,\\s+ready\\.purged_generations,\\s+ready\\.edep_stamp\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+      ],
+      "require": {
+        "R103 owner archive evidence includes the admission mask as well as the versioned register": "let\\s+edep\\s+=\\s+head\\.state\\(\\)\\.meta\\.index\\(\\)\\.edep_at\\(Version\\(certificate\\.version\\)\\)\\s+\\.max\\(head\\.state\\(\\)\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.admitted_edep\\(\\)\\);"
+      }
+    }
+  ]
+}
