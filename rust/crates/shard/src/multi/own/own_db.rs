@@ -154,7 +154,7 @@ impl LogShardDatabases {
     /// Whether RTDB's own durable records say `database`'s disposal finished: no disposal tombstone (the collection pass
     /// removes it last), no root object, no final retirement, and every admitted segment drop settled in both regions with
     /// the key leases it issued past their witnessed deadline (the records `resume_segment_drops` completes).
-    async fn disposal_settled(&self, log: &DatabaseLog, database: Uuid) -> Result<bool> {
+    pub(in crate::multi) async fn disposal_settled(&self, log: &DatabaseLog, database: Uuid) -> Result<bool> {
         let records = CollectionRecords::new(self.store.as_ref());
         let Some(settled) = records.disposal_settled(database).await? else { return Ok(false) };
         let now = rtdb_log::KeeperTime::new(log).bounded().await?;

@@ -65,36 +65,70 @@ pub(crate) fn check_retained<'a>(
     finish(debt)
 }
 
-pub(crate) enum OwnerPrefix<'a> {
-    Retained { log: &'a SegmentLog, end: Lsn },
+pub(crate) enum OwnerPrefix {
+    Retained { log: SegmentLog, end: Lsn },
     /// The owner's storage port certified that disposal settled and no copy remains.
     Disposed,
 }
 
 /// The placement is Home's roster as of the selected prefix.
 /// A Prepare that never installed a Place cannot hold any participant or coordinator frames.
-fn scan_roster<'a>(
-    home: Uuid, placement: &ShardPlacement, owners: BTreeMap<Uuid, OwnerPrefix<'a>>,
-) -> Result<Vec<(&'a SegmentLog, Lsn)>> {
-    let current: BTreeSet<_> = placement.independent_streams().map(|(_, owner)| owner.database()).collect();
-    let retired: BTreeSet<_> = placement.retired().map(|(_, database)| database)
-        .chain(placement.merged_streams().map(|(database, _)| database))
-        .collect();
+fn scan_roster(
+    home: Uuid, placement: &ShardPlacement, mut owners: BTreeMap<Uuid, OwnerPrefix>,
+) -> Result<Vec<(SegmentLog, Lsn)>> {
+    let (current, retired) = owner_databases(placement);
     let mut installed = Vec::new();
     for &database in current.union(&retired) {
         if database == home {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
                 "The Xact cutover owner roster aliases Home's physical database"));
         }
-        match owners.get(&database) {
+        match owners.remove(&database) {
             Some(OwnerPrefix::Retained { log, end }) if log.database == database =>
-                installed.push((*log, *end)),
+                installed.push((log, end)),
             Some(OwnerPrefix::Disposed) if !current.contains(&database) => {}
             _ => return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
                 "An owner in the Xact cutover roster lacks its retained prefix or settled disposal")),
         }
     }
     Ok(installed)
+}
+
+fn owner_databases(placement: &ShardPlacement) -> (BTreeSet<Uuid>, BTreeSet<Uuid>) {
+    let current = placement.independent_streams().map(|(_, owner)| owner.database()).collect();
+    let retired = placement.retired().map(|(_, database)| database)
+        .chain(placement.merged_streams().map(|(database, _)| database)).collect();
+    (current, retired)
+}
+
+impl crate::multi::own::own_db::LogShardDatabases {
+    /// Selects every physical stream the authenticated Home projection says might hold an Xact.
+    async fn open_cutover_roster(&self, placement: &ShardPlacement) -> Result<BTreeMap<Uuid, OwnerPrefix>> {
+        let (current, retired) = owner_databases(placement);
+        let mut owners = BTreeMap::new();
+        for &database in current.union(&retired) {
+            let log = self.log_of(database).await?;
+            if !current.contains(&database) && self.disposal_settled(&log, database).await? {
+                owners.insert(database, OwnerPrefix::Disposed);
+                continue;
+            }
+            let end = self.owner_cutover_end(&log).await?;
+            let log = if end == Lsn(0) { SegmentLog::new(database) } else { self.cutover_prefix(log, end).await? };
+            owners.insert(database, OwnerPrefix::Retained { log, end });
+        }
+        Ok(owners)
+    }
+
+    /// A passive first-open scan over a selected Home prefix and its installed roster.
+    /// Called by the hard cutover together with the strict decoder and checked-marker writer.
+    #[allow(dead_code)] // X.19 connects the scanner before activating the kind writer and reader.
+    pub(crate) async fn scan_cutover_open(
+        &self, home: (&SegmentLog, Lsn), checkpoint: (&ShardPlacement, Lsn),
+        masking_mark: Option<Version>, debt: BTreeSet<Debt>, mode: OpenMode,
+    ) -> Result<OpenAdmission> {
+        check_installed_logs(home, checkpoint, masking_mark, debt, mode,
+            async |placement| self.open_cutover_roster(placement).await).await
+    }
 }
 
 /// Reconstruct only the placement roster and checked marker from Home's installed suffix.
@@ -118,13 +152,17 @@ fn project_roster<'a>(
 /// Read-only callers select committed prefixes.
 /// The writable opener must also fence the old writers before it can persist CutoverChecked.
 /// Its ledger debt is independent of the owed entries recovered here from Home's actual Marks.
-pub(crate) async fn check_installed_logs<'a>(
+async fn check_installed_logs(
     home: (&SegmentLog, Lsn),
     (checkpoint, checkpoint_through): (&ShardPlacement, Lsn),
-    owners: BTreeMap<Uuid, OwnerPrefix<'a>>,
     masking_mark: Option<Version>,
     mut debt: BTreeSet<Debt>,
-) -> Result<()> {
+    mode: OpenMode,
+    open_owners: impl AsyncFnOnce(&ShardPlacement) -> Result<BTreeMap<Uuid, OwnerPrefix>>,
+) -> Result<OpenAdmission> {
+    if checkpoint.xact_cutover().is_some() {
+        return Ok(OpenAdmission::Proceed);
+    }
     let (log, installed_end) = home;
     let (retained_from, retained_home) = log.read_retained(installed_end, |at, bytes| {
         rtdb_tx::log_entry::scan_retained_xact_cutover(log.database, at, bytes)
@@ -133,36 +171,38 @@ pub(crate) async fn check_installed_logs<'a>(
         return Err(in_flight("A legacy Home checkpoint lacks the retained suffix that can prove its scoped debt"));
     }
     let checkpoint_at = (checkpoint, checkpoint_through);
-    let home_frames = || retained_home.iter().map(|frame| (frame.at, &frame.entry));
-    let placement = project_roster(checkpoint_at, home_frames())?;
-    let installed = scan_roster(log.database, &placement, owners)?;
-    let marks = retained_home.iter().filter_map(|frame| match (frame.entry.stream, &frame.entry.operation) {
-        (FrameStream::Home | FrameStream::Control, XactCutoverScan::Mark { through, last_grant }) => {
-            Some((*through, last_grant))
+    let placement = project_roster(checkpoint_at, retained_home.iter().map(|frame| (frame.at, &frame.entry)))?;
+    admit_open(&placement, mode, || async {
+        let marks = retained_home.iter().filter_map(|frame| match (frame.entry.stream, &frame.entry.operation) {
+            (FrameStream::Home | FrameStream::Control, XactCutoverScan::Mark { through, last_grant }) => {
+                Some((*through, last_grant))
+            }
+            _ => None,
+        });
+        let mark_debt = retained_mark_debt(checkpoint.mark_w(), marks);
+        debt.extend(retained_scoped_debt(checkpoint_at, masking_mark, retained_home.iter()
+            .map(|frame| (frame.at, frame.entry.stream, &frame.entry.operation)))?);
+        if let Ok(owed) = &mark_debt {
+            debt.extend(owed.iter().copied());
         }
-        _ => None,
-    });
-    let mark_debt = retained_mark_debt(checkpoint.mark_w(), marks);
-    debt.extend(retained_scoped_debt(checkpoint_at, masking_mark, home_frames()
-        .map(|(at, frame)| (at, frame.stream, &frame.operation)))?);
-    if let Ok(owed) = &mark_debt {
-        debt.extend(owed.iter().copied());
-    }
-    for frame in retained_home {
-        let CutoverFrame { stream, operation, .. } = frame.entry;
-        check_opened(stream, operation, &mut debt)?;
-    }
-    for (log, installed_end) in installed {
-        let (_, retained) = log.read_retained(installed_end, |at, bytes| {
-            rtdb_tx::log_entry::scan_retained_xact_cutover(log.database, at, bytes)
-        }).await?;
-        for frame in retained {
+        for frame in retained_home {
             let CutoverFrame { stream, operation, .. } = frame.entry;
             check_opened(stream, operation, &mut debt)?;
         }
-    }
-    mark_debt?;
-    finish(debt)
+        let owners = open_owners(&placement).await?;
+        let installed = scan_roster(log.database, &placement, owners)?;
+        for (log, installed_end) in installed {
+            let (_, retained) = log.read_retained(installed_end, |at, bytes| {
+                rtdb_tx::log_entry::scan_retained_xact_cutover(log.database, at, bytes)
+            }).await?;
+            for frame in retained {
+                let CutoverFrame { stream, operation, .. } = frame.entry;
+                check_opened(stream, operation, &mut debt)?;
+            }
+        }
+        mark_debt?;
+        finish(debt)
+    }).await
 }
 
 /// X.20 includes the independent scoped ledger debt.
@@ -293,6 +333,32 @@ mod tests {
         }, 3).unwrap()
     }
 
+    #[tokio::test]
+    async fn cutover_open_selects_the_roster_and_skips_it_for_a_checked_checkpoint() {
+        let home = SegmentLog::new(Uuid::from_u128(1));
+        let prepared = prepared();
+        let checked = prepared.fold_record(&ShardRecord::CutoverChecked {
+            time: rtdb_value::timestamp::Timestamp(22),
+        }, 4).unwrap();
+        let tracked = std::cell::Cell::new(false);
+        let reader = check_installed_logs(
+            (&home, Lsn(0)), (&prepared, Lsn(3)), None, BTreeSet::new(), OpenMode::ReadOnly,
+            async |placement| {
+                assert!(placement.registers_units());
+                assert!(placement.independent_streams().next().is_none());
+                tracked.set(true);
+                Ok(BTreeMap::new())
+            },
+        ).await.unwrap();
+        assert!(tracked.get());
+        assert!(matches!(reader, OpenAdmission::Proceed));
+        let already_checked = check_installed_logs(
+            (&home, Lsn(4)), (&checked, Lsn(4)), None, BTreeSet::new(), OpenMode::Writable,
+            async |_| panic!("a checked checkpoint opens without scanning either prefix"),
+        ).await.unwrap();
+        assert!(matches!(already_checked, OpenAdmission::Proceed));
+    }
+
     #[test]
     fn cutover_roster_requires_active_and_merged_owner_databases() {
         use rtdb_format::log_record::shard::PlaceRange;
@@ -311,7 +377,7 @@ mod tests {
 
         let active_log = SegmentLog::new(active);
         let merged_log = SegmentLog::new(merged);
-        let prefix = |log| OwnerPrefix::Retained { log, end: Lsn(4) };
+        let prefix = |log: &SegmentLog| OwnerPrefix::Retained { log: log.clone(), end: Lsn(4) };
         let approved = scan_roster(home, &placement, BTreeMap::from([
             (active, prefix(&active_log)), (merged, prefix(&merged_log)),
         ])).unwrap();

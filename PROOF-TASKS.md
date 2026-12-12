@@ -5492,3 +5492,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Opening a placed root with no trail refuses, and a never-placed reservation checkpoint retains its pre-H.10 schema and root identities.
 - maps-to: §2.10-H HT, H.10.1, PO-1, `hold-trail-floor`, and `spec/erasure.allium`.
 - mutation-controls: Put the trail field back inside placement.proto, publish the trail family for unplaced maps, accept an absent placed trail, or bypass the restored history floor check.
+
+### R87 X.11 and X.24 open the projected physical roster for the first-open scan
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{xacts/cutover.rs,own/own_db.rs}`, `verification/tla/XactCutoverProjection.tla`.
+- obligation: Use the authenticated Home projection to select current, retired and merged physical prefixes before accepting a clean cutover. A retired database may be omitted only after disposal settles.
+- maps-to: R87 X.11, X.20, X.23 and X.24, `cutover-owner-roster`, `OpensProjectedRoster`.
+- mutation-controls: OpenCheckpointRoster, discard a merged database, treat every retired database as disposed.
+- shell classifications: MOVED — `cutover-owner-roster` and `cutover-scoped-ledger-debt` use the selected prefix and deferred physical owner opening. LOST — none.

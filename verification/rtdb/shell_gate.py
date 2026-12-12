@@ -28488,7 +28488,13 @@ class ShellTests(unittest.TestCase):
         shell = "cutover-owner-roster"
         for law, original, mutants in (
             ("The cutover scans both current and retired physical databases",
-             "for &database in current.union(&retired) {", ("for &database in &current {",)),
+             "for &database in current.union(&retired) {\n            let log = self.log_of(database).await?;", ("for &database in &current {\n            let log = self.log_of(database).await?;",)),
+            ("The cutover scans both current and retired physical databases",
+             "for &database in current.union(&retired) {\n        if database == home {", ("for &database in &current {\n        if database == home {",)),
+            ("The retained owner search is driven by the authenticated projection",
+             "let owners = open_owners(&placement).await?;", ("let owners = open_owners(checkpoint).await?;",)),
+            ("An absent physical prefix requires settled disposal of a retired database",
+             "&& self.disposal_settled(&log, database).await?", ("&& true",)),
             ("The current roster includes a placed owner before its Stream lands",
              "placement.independent_streams().map(|(_, owner)| owner.database())",
              ("placement.own_streams().map(|(_, owner)| owner.database())",)),
@@ -28512,8 +28518,8 @@ class ShellTests(unittest.TestCase):
         shell = "cutover-scoped-ledger-debt"
         for law, original, mutants in (
             ("The scan starts scoped debt from the checkpoint and adds its suffix before inspecting decisions",
-             "debt.extend(retained_scoped_debt(checkpoint_at, masking_mark, home_frames()\n        .map(|(at, frame)| (at, frame.stream, &frame.operation)))?);",
-             ("let _ = retained_scoped_debt(checkpoint_at, masking_mark, home_frames()\n        .map(|(at, frame)| (at, frame.stream, &frame.operation)))?;",)),
+             "debt.extend(retained_scoped_debt(checkpoint_at, masking_mark, retained_home.iter()\n            .map(|frame| (frame.at, frame.entry.stream, &frame.entry.operation)))?);",
+             ("let _ = retained_scoped_debt(checkpoint_at, masking_mark, retained_home.iter()\n            .map(|frame| (frame.at, frame.entry.stream, &frame.entry.operation)))?;",)),
             ("The checkpoint covers every physical frame omitted from the retained scan",
              "if retained_from.0 > checkpoint_through.0.saturating_add(1) {",
              ("if false {",)),

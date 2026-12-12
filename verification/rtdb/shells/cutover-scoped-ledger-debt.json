@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/xacts/cutover.rs"
       ],
       "require": {
-        "The scan starts scoped debt from the checkpoint and adds its suffix before inspecting decisions": "debt\\.extend\\(retained_scoped_debt\\(checkpoint_at, masking_mark, home_frames\\(\\)\\s*\\.map\\(\\|\\(at, frame\\)\\| \\(at, frame\\.stream, &frame\\.operation\\)\\)\\)\\?\\);[\\s\\S]*?check_opened\\(stream, operation, &mut debt\\)\\?;",
+        "The scan starts scoped debt from the checkpoint and adds its suffix before inspecting decisions": "debt\\.extend\\(retained_scoped_debt\\(checkpoint_at, masking_mark, retained_home\\.iter\\(\\)\\s*\\.map\\(\\|frame\\| \\(frame\\.at, frame\\.entry\\.stream, &frame\\.entry\\.operation\\)\\)\\)\\?\\);[\\s\\S]*?check_opened\\(stream, operation, &mut debt\\)\\?;",
         "The checkpoint covers every physical frame omitted from the retained scan": "if retained_from\\.0 > checkpoint_through\\.0\\.saturating_add\\(1\\) \\{\\s*return Err\\(in_flight",
         "A retained grant already folded into the checkpoint cannot re-open scoped debt": "if at <= through \\{\\s*continue;\\s*\\}",
         "Only a durable masking boundary clears the scoped debt it covers": "scoped\\.retain\\(\\|&\\(_, v\\)\\| masking_mark\\.is_none_or\\(\\|mark\\| v > mark\\)\\);"
