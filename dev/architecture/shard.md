@@ -26,6 +26,12 @@ A database of one shard is the single writer's database: it records no placement
 Placement decisions run when explicitly requested.
 Rate-based automatic splitting remains open under SHARD-v1 §9.
 
+### One-shard hold
+
+Regional recovery must certify one cut across home and every owner before a database with multiple shards can leave the hold.
+Each participating stream must have recoverable history at that cut, including its part of every committed cross-shard transaction.
+Independent per-shard shipping positions do not establish this guarantee.
+
 ## Re-adding sharding (design principle)
 
 N = 1 is the product.
