@@ -854,6 +854,9 @@ entity UnitFamilyAtCut {
 -- An unrelated open Xact does not delay a drained Place or Stream.
 -- A requested drain owns no version, and an armed drain lasts until the record's version settles.
 -- A drain blocked on an owner past X8 is withdrawn under R60 M2.
+-- R87 X.28 Z7 bounds FIFO admission and the versionless drain to one detection interval per wait.
+-- Expiry names the blocking party and withdraws the waiting operation's ticket without acquiring a version.
+-- An armed version stays under the normal settlement rule.
 -- The SPAN admission checks Draining and Armed requests.
 -- Requested Place and Stream arms share one Home epoch sequence with scoped erase tickets.
 -- Home keeps one soft ticket for each coordinator and plan.

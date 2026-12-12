@@ -265,6 +265,20 @@ impl XactLedger {
         })
     }
 
+    /// The party whose next action would unblock a placement drain.
+    pub(super) fn placement_blocker(&self, parties: &BTreeSet<ShardId>) -> Option<ShardId> {
+        self.open.values().find_map(|open| {
+            let home_owed = open.participants.contains(&ShardId::HOME) && !open.copied.contains(&ShardId::HOME);
+            if open.end.is_some() {
+                return home_owed.then_some(ShardId::HOME);
+            }
+            if !home_owed && open.participants.is_disjoint(parties) {
+                return None;
+            }
+            Some(open.participants.difference(&open.acked).next().copied().unwrap_or(open.coordinator))
+        })
+    }
+
     /// R60 M2: identify a silent owner whose transaction is holding a placement drain.
     pub(crate) fn unreachable_for_drain(&self, parties: &BTreeSet<ShardId>, unreachable: &BTreeSet<ShardId>) -> Option<ShardId> {
         self.open.values().filter(|open| {

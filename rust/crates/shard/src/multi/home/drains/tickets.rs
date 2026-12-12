@@ -148,10 +148,13 @@ impl Drains {
     }
 
     pub(super) fn can_drain(&self, seq: u64) -> bool {
-        self.arms.get(&seq).is_some_and(|arm| {
-            arm.stage != Stage::Requested
-                || self.tickets.values().all(|ticket| ticket.id.seq >= seq || ticket.reserved.is_disjoint(&arm.parties))
-        })
+        self.arms.contains_key(&seq) && self.preceding_erase(seq).is_none()
+    }
+
+    pub(super) fn preceding_erase(&self, seq: u64) -> Option<ShardId> {
+        let arm = self.arms.get(&seq).filter(|arm| arm.stage == Stage::Requested)?;
+        self.tickets.iter().filter(|(_, ticket)| ticket.id.seq < seq && !ticket.reserved.is_disjoint(&arm.parties))
+            .min_by_key(|(_, ticket)| ticket.id.seq).map(|(plan, _)| plan.coordinator)
     }
 
     pub(super) fn next_expiry(&self) -> Option<Instant> {

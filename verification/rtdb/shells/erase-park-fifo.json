@@ -12,8 +12,9 @@
       "paths": [
         "rust/crates/shard/src/multi/home/drains/tickets.rs"
       ],
+      "note": "MOVED under R87 X.28 Z7 to the query that identifies the blocking coordinator.",
       "require": {
-        "E5 AC examines every earlier ticket including Granted": "self\\.tickets\\.values\\(\\)\\.all\\(\\|ticket\\|\\s+ticket\\.id\\.seq\\s+>=\\s+seq\\s+\\|\\|\\s+ticket\\.reserved\\.is_disjoint\\(\\&arm\\.parties\\)\\)"
+        "E5 AC examines every earlier ticket including Granted": "self\\.arms\\.contains_key\\(&seq\\) && self\\.preceding_erase\\(seq\\)\\.is_none\\(\\)[\\s\\S]*?self\\.tickets\\.iter\\(\\)\\.filter\\(\\|\\(_, ticket\\)\\| ticket\\.id\\.seq < seq && !ticket\\.reserved\\.is_disjoint\\(&arm\\.parties\\)\\)"
       }
     },
     {

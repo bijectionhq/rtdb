@@ -1075,8 +1075,8 @@ class ShellTests(unittest.TestCase):
              '(arm.stage == Stage::Requested && *seq >= self.id.seq) || self.reserved.is_disjoint(&arm.parties)',
              ('*seq >= self.id.seq || self.reserved.is_disjoint(&arm.parties)', 'arm.stage == Stage::Requested || self.reserved.is_disjoint(&arm.parties)')),
             ('erase-park-fifo', 'E5 AC examines every earlier ticket including Granted',
-             'self.tickets.values().all(|ticket| ticket.id.seq >= seq || ticket.reserved.is_disjoint(&arm.parties))',
-             ('self.tickets.values().filter(|ticket| !matches!(ticket.state, TicketState::Granted(_))).all(|ticket| ticket.id.seq >= seq || ticket.reserved.is_disjoint(&arm.parties))',)),
+             'self.tickets.iter().filter(|(_, ticket)| ticket.id.seq < seq && !ticket.reserved.is_disjoint(&arm.parties))',
+             ('self.tickets.iter().filter(|(_, ticket)| !matches!(ticket.state, TicketState::Granted(_)) && ticket.id.seq < seq && !ticket.reserved.is_disjoint(&arm.parties))',)),
             ('erase-park-fifo', 'E5 eager growth includes the receiver of an arm touching the reserved cells',
              'if arm.ranges.iter().any(|range| self.covers(range)) {\n                self.reserved.insert(arm.receiver);',
              ('if false {\n                self.reserved.insert(arm.receiver);',)),
@@ -27513,6 +27513,29 @@ class ShellTests(unittest.TestCase):
             "retention::giver_batch_times_needed(&merged, cutover, floor)\n                    || !retention::giver_disposable(",
             ("!retention::giver_disposable(", "retention::giver_batch_times_needed(&merged, cutover, floor)\n                    && !retention::giver_disposable("),
         )
+
+    def test_r87_placement_drain_yields_to_fence(self):
+        shell = "merge-drain-yields-to-fence"
+        for law, original, mutant, occurrences in (
+            ("FIFO admission has a deadline even without an expiring erase ticket",
+             "tokio::time::sleep_until(expiry.map_or(deadline, |expiry| expiry.min(deadline)))",
+             "tokio::time::sleep_until(expiry.unwrap())", 1),
+            ("The versionless Place drain refuses with the blocking party before taking a version",
+             "if Instant::now() >= deadline && let Some(shard) = state.xacts.placement_blocker(&parties) {",
+             "if false && let Some(shard) = state.xacts.placement_blocker(&parties) {", 1),
+            ("The co-location drain refuses when an incomplete owner reaches its deadline",
+             "if Instant::now() >= deadline {\n                    let blocked = state.xacts.placement_blocker(&parties)",
+             "if false {\n                    let blocked = state.xacts.placement_blocker(&parties)", 1),
+            ("A refused versionless request gives up its FIFO position and wakes the next request",
+             "state.drains.arms.remove(&self.seq);",
+             "let _ = self.seq;", 1),
+            ("admitted drains wake at the deadline without a Home event",
+             "() = tokio::time::sleep_until(deadline) => {},", "", 2),
+            ("Admission waits for the earliest intersecting erase ticket",
+             "ticket.id.seq < seq && !ticket.reserved.is_disjoint(&arm.parties)",
+             "ticket.id.seq < seq", 1),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,), occurrences=occurrences)
 
     def test_r87_checked_cutover_finishes_roots_and_floor(self):
         for shell, law, original, mutant in (

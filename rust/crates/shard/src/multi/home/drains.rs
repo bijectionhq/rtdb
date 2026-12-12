@@ -14,6 +14,7 @@ use rtdb_value::{cell::{Cell, CellMask}, coord::Version, error::{Anomaly, Result
 use tokio::time::Instant;
 
 use super::{Home, PendingGlobal, Reach, colocation::ColocationMove, home_slot_held, loss, own};
+use crate::multi::failover::driver::DETECTION_INTERVAL;
 use crate::{AskEraseTurn, AwaitEraseTurn, ErasePlan, EraseTurnAnswer};
 
 mod tickets;
@@ -21,6 +22,12 @@ mod tickets;
 fn next_sequence(seq: &mut u64) -> u64 {
     *seq = seq.checked_add(1).expect("Home arm sequence exhausted");
     *seq
+}
+
+fn drain_timed_out(shard: ShardId) -> Anomaly {
+    Anomaly::from_code(crate::errors::OWNER_UNREACHABLE,
+        "A placement operation could not settle its owner within the detection interval")
+        .with_context("shard", shard.0.into())
 }
 
 #[derive(Default)]
@@ -203,6 +210,7 @@ impl PlacementRequest {
     pub(crate) async fn admit(self) -> Result<PlacementArm> {
         let PendingArm { home, seq } = &self.pending;
         let mut committed = home.globals_committed.subscribe();
+        let deadline = Instant::now() + DETECTION_INTERVAL;
         loop {
             let expiry = {
                 let mut state = home.lock();
@@ -216,11 +224,17 @@ impl PlacementRequest {
                     state.drains.arms.get_mut(seq).expect("the FIFO head is registered").stage = Stage::Admitted;
                     break;
                 }
+                if Instant::now() >= deadline {
+                    let blocked = state.drains.arms.first_key_value()
+                        .filter(|(first, _)| *first != seq).map(|(_, arm)| arm.receiver)
+                        .or_else(|| state.drains.preceding_erase(*seq)).unwrap_or(self.receiver);
+                    return Err(drain_timed_out(blocked));
+                }
                 state.drains.next_expiry()
             };
             tokio::select! {
                 changed = committed.changed() => if changed.is_err() { return Err(home_slot_held()); },
-                () = async { tokio::time::sleep_until(expiry.expect("erase turn has an expiry")).await }, if expiry.is_some() => {},
+                () = tokio::time::sleep_until(expiry.map_or(deadline, |expiry| expiry.min(deadline))) => {},
             }
         }
         Ok(PlacementArm { request: self })
@@ -271,6 +285,7 @@ impl PlacementArm {
     pub(in crate::multi) async fn drain_for_colocation(&self, movement: &ColocationMove) -> Result<Version> {
         let PendingArm { home, seq } = &self.request.pending;
         let mut committed = home.globals_committed.subscribe();
+        let deadline = Instant::now() + DETECTION_INTERVAL;
         loop {
             {
                 let mut state = home.lock();
@@ -285,8 +300,17 @@ impl PlacementArm {
                 {
                     return Ok(through);
                 }
+                if Instant::now() >= deadline {
+                    let blocked = state.xacts.placement_blocker(&parties)
+                        .or_else(|| parties.iter().copied().find(|&party| !Home::complete_in(&state, party, through)))
+                        .unwrap_or(self.request.receiver);
+                    return Err(drain_timed_out(blocked));
+                }
             }
-            if committed.changed().await.is_err() { return Err(home_slot_held()); }
+            tokio::select! {
+                changed = committed.changed() => if changed.is_err() { return Err(home_slot_held()); },
+                () = tokio::time::sleep_until(deadline) => {},
+            }
         }
     }
 
@@ -297,6 +321,7 @@ impl PlacementArm {
     async fn begin(&self, record: Record, colocation: Option<&ColocationMove>) -> Result<PendingGlobal> {
         let PendingArm { home, seq } = &self.request.pending;
         let mut committed = home.globals_committed.subscribe();
+        let deadline = Instant::now() + DETECTION_INTERVAL;
         loop {
             let begun = 'arm: {
                 let mut state = home.lock();
@@ -312,6 +337,9 @@ impl PlacementArm {
                 let parties = arm.parties.clone();
                 if let Some(shard) = state.xacts.unreachable_for_drain(&parties, &state.unreachable) {
                     return Err(loss::unreachable(shard));
+                }
+                if Instant::now() >= deadline && let Some(shard) = state.xacts.placement_blocker(&parties) {
+                    return Err(drain_timed_out(shard));
                 }
                 if state.xacts.holds_drain(&parties) {
                     break 'arm None;
@@ -345,15 +373,21 @@ impl PlacementArm {
                             Stage::Armed { version: pending_global.version(), retained: true };
                         Some(Ok(pending_global))
                     }
-                    Err(error) if own::is_lease_due(&error) => None,
+                    Err(error) if own::is_lease_due(&error) => {
+                        if Instant::now() >= deadline {
+                            return Err(drain_timed_out(ShardId::HOME));
+                        }
+                        None
+                    }
                     Err(error) => Some(Err(error)),
                 }
             };
             if let Some(begun) = begun {
                 return begun;
             }
-            if committed.changed().await.is_err() {
-                return Err(home_slot_held());
+            tokio::select! {
+                changed = committed.changed() => if changed.is_err() { return Err(home_slot_held()); },
+                () = tokio::time::sleep_until(deadline) => {},
             }
         }
     }
@@ -426,6 +460,48 @@ mod tests {
     use rtdb_format::log_record::shard::PlaceRange;
     use rtdb_typed::tenancy::{SeatEdit, TenancySeat};
     use rtdb_value::{cell::KeyHashRange, coord::{Cut, TimedCut}, place::{FamilyId, FamilyKey}, timestamp::Timestamp};
+
+    #[tokio::test(start_paused = true)]
+    async fn r87_placement_drain_times_out_before_taking_a_version() -> Result<()> {
+        use logkeeper_contract::Lsn;
+        use rtdb_history::frame_header::FrameCoordinates;
+        use rtdb_value::coord::WriterEpoch;
+
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(1)));
+        let home = Home::new(log.clone(), FrameCoordinates::default(), WriterEpoch(7), Version(20), DbHead::genesis([1; 16]));
+        let coordinator = ShardId(1);
+        let holder = ShardId(2);
+        home.lock().xacts.open(Version(10), [3; 32], coordinator, 1, [coordinator, holder].into(), BTreeSet::new())?;
+        let started = Instant::now();
+        let Err(refusal) = home.begin_placement(Record::Shard(ShardRecord::Stream { shard: coordinator, database: uuid::Uuid::nil() })).await
+        else { panic!("A silent holder must eventually yield the placement drain") };
+        assert_eq!(refusal.code, crate::errors::OWNER_UNREACHABLE);
+        assert_eq!(refusal.context.get("shard"), Some(&holder.0.into()));
+        assert!(started.elapsed() >= DETECTION_INTERVAL);
+        assert_eq!(home.lock().sequencer.last(), Version(20));
+        assert_eq!(home.placement_request_count(), 0);
+        assert!(log.frames().is_empty());
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn r87_placement_fifo_timeout_withdraws_only_the_waiter() -> Result<()> {
+        use logkeeper_contract::Lsn;
+        use rtdb_history::frame_header::FrameCoordinates;
+        use rtdb_value::coord::WriterEpoch;
+
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(1)));
+        let home = Home::new(log, FrameCoordinates::default(), WriterEpoch(7), Version(20), DbHead::genesis([1; 16]));
+        let first = home.request_placement(ShardId(1), Vec::new()).admit().await?;
+        let Err(refusal) = home.request_placement(ShardId(2), Vec::new()).admit().await
+        else { panic!("A FIFO waiter must yield behind a stalled head") };
+        assert_eq!(refusal.code, crate::errors::OWNER_UNREACHABLE);
+        assert_eq!(refusal.context.get("shard"), Some(&1u32.into()));
+        assert_eq!(home.placement_request_count(), 1);
+        drop(first);
+        let _retry = home.request_placement(ShardId(2), Vec::new()).admit().await?;
+        Ok(())
+    }
 
     #[test]
     fn a_placement_boundary_cannot_cut_a_seated_span() -> Result<()> {

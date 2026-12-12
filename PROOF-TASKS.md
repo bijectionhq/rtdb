@@ -5062,3 +5062,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Extend R79 completeness to selections of R57 single cells, with exactly Home and the point owners and without dependence on a sibling's sealed frames or seat.
 - maps-to: recovery boundary §1 RF1–RF5, SHARD-v2 §3, R57, R79, and the N = 1 bytes oracle.
 - mutation-controls: whole-place binding, whole-place pin, Exact anchor dependency, altered cell windows or row keys, cell-scoped Count, acceptance of an anchor, and acceptance of a mismatched fired owner.
+
+### R87 X.28 Z7 placement waits
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/drains.rs`, `rust/crates/shard/src/multi/home/drains/tickets.rs`, `rust/crates/shard/src/multi/xacts.rs`, `verification/tla/XactPlacementDrain.tla`.
+- obligation: Bound FIFO admission and each versionless placement drain by the detection interval while the operation owns the mutable runtime. Timeout reports the blocking party and drops the ticket without taking a version. An allocated Place retains its ordinary durably settled arm. Extend the binding to the bounded fork and park settles in Z1.
+- maps-to: R87 X.28 Z7, A20-P, R60 M2, E.13, `merge-drain-yields-to-fence`.
+- mutation-controls: WaitWithoutBound, KeepTicket, AllocateBeforeDrain, skip the co-location deadline or let an earlier unrelated erase ticket block.
+- shell classifications: MOVED — E.13's preceding-ticket predicate now identifies the first intersecting coordinator for the refusal. LOST — none.

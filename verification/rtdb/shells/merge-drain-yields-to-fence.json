@@ -1,0 +1,26 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/drains.rs"
+      ],
+      "note": "R87 X.28 Z7, A20-P and E.13",
+      "require": {
+        "FIFO admission has a deadline even without an expiring erase ticket": "tokio::time::sleep_until\\(expiry\\.map_or\\(deadline, \\|expiry\\| expiry\\.min\\(deadline\\)\\)\\)",
+        "The versionless Place drain refuses with the blocking party before taking a version": "if Instant::now\\(\\) >= deadline \\&\\& let Some\\(shard\\) = state\\.xacts\\.placement_blocker\\(\\&parties\\) \\{\\s*                    return Err\\(drain_timed_out\\(shard\\)\\);\\s*                \\}\\s*                if state\\.xacts\\.holds_drain\\(\\&parties\\)",
+        "The co-location drain refuses when an incomplete owner reaches its deadline": "if Instant::now\\(\\) >= deadline \\{\\s*                    let blocked = state\\.xacts\\.placement_blocker\\(\\&parties\\)\\s*                        \\.or_else\\(\\|\\| parties\\.iter\\(\\)\\.copied\\(\\)\\.find\\(\\|\\&party\\| !Home::complete_in\\(\\&state, party, through\\)\\)\\)",
+        "A refused versionless request gives up its FIFO position and wakes the next request": "state\\.drains\\.arms\\.remove\\(\\&self\\.seq\\);\\s*            state\\.refresh_erase_turns\\(\\);\\s*            self\\.home\\.globals_committed\\.send_modify",
+        "admitted drains wake at the deadline without a Home event": "async fn drain_for_colocation\\([^\\x00]*?let deadline = Instant::now\\(\\) \\+ DETECTION_INTERVAL;(?:(?!^    (?:pub[^\\n]* )?async fn )[\\s\\S])*?\\(\\) = tokio::time::sleep_until\\(deadline\\) => \\{\\}[\\s\\S]*?async fn begin\\([^\\x00]*?let deadline = Instant::now\\(\\) \\+ DETECTION_INTERVAL;(?:(?!^    (?:pub[^\\n]* )?async fn )[\\s\\S])*?\\(\\) = tokio::time::sleep_until\\(deadline\\) => \\{\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/drains/tickets.rs"
+      ],
+      "note": "MOVED under Z7. Earlier intersecting erase tickets still hold FIFO admission.",
+      "require": {
+        "Admission waits for the earliest intersecting erase ticket": "arm.stage == Stage::Requested\\)\\?;\\s*self.tickets.iter\\(\\).filter\\(\\|\\(_, ticket\\)\\| ticket.id.seq < seq && !ticket.reserved.is_disjoint\\(&arm.parties\\)\\)"
+      }
+    }
+  ]
+}

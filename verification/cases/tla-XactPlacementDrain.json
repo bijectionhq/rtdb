@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactPlacementDrain.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-placement-drain",
+      "config": "verification/tla/XactPlacementDrain.cfg"
+    },
+    {
+      "name": "tlc-xact-placement-drain-wait-without-bound",
+      "config": "verification/tla/XactPlacementDrainWaitWithoutBound.cfg",
+      "violation": "DrainYields"
+    },
+    {
+      "name": "tlc-xact-placement-drain-keep-ticket",
+      "config": "verification/tla/XactPlacementDrainKeepTicket.cfg",
+      "violation": "NoLeakedTicket"
+    },
+    {
+      "name": "tlc-xact-placement-drain-allocate-before-drain",
+      "config": "verification/tla/XactPlacementDrainAllocateBeforeDrain.cfg",
+      "violation": "NoVersionBeforeDrain"
+    }
+  ]
+}
