@@ -1,6 +1,7 @@
 //! Serializes the Home and Control append groups and settles their acknowledgements.
 
 use super::*;
+use rtdb_history::frame_header::TenancyCommitment;
 
 impl Home {
     pub(super) async fn submit_ordered(&self, batch: FrameBatch, fence_read: Option<FenceRead>) -> Result<Option<Bound>> {
@@ -108,7 +109,9 @@ impl Home {
                 let verdict = fence_verdict
                     .and_then(|()| state.admit_fence_enrollment(&batch, fence_read, grouped_fence_edit))
                     .and_then(|()| Self::admit_batch(&state, group_meta.as_ref().unwrap_or(&state.meta), &batch))
-                    .and_then(|()| Self::admit_home_tenancy(group_meta.as_ref().unwrap_or(&state.meta), &batch))
+                    .and_then(|()| Self::admit_home_tenancy(
+                        group_meta.as_ref().unwrap_or(&state.meta), state.fences.incarnation_marker(), &batch,
+                    ))
                     .and_then(|()| admit_terms(&batch, lower))
                     // The cross-shard records (SHARD-v2 §4): a writer appends only its coordinator's `Xact`.
                     .and_then(|()| if on_behalf {
@@ -184,6 +187,7 @@ impl Home {
             // Home's own decisions carry their automatic-expiry delta to the append that holds them (SHARD-v2 R69).
             coordinates(batch, *version, at).map(|coordinates| LoggedFrame {
                 coordinates, record: record.clone(), sections: sections.clone(), expiries: expiries.clone(), guarded: guarded.clone(),
+                tenancy: None,
             })
         }).collect::<Result<Vec<_>>>();
         let appended = match logged {
@@ -313,6 +317,7 @@ impl Home {
     /// SL′: a Logkeeper batch is atomic. If the physical append was split, its recovered end
     /// can select a prefix of complete batches. Retry only the suffix, beginning at E + 1.
     pub(super) async fn append_versioned(&self, mut frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
+        self.stage_single_log_tenancy(self.log.next(), &mut frames)?;
         loop {
             let first = self.log.next();
             let last = Lsn(first.0 + frames.len() as u64 - 1);
@@ -328,6 +333,36 @@ impl Home {
                 }
             }
         }
+    }
+
+    /// Sample each Home frame after its own effect, before an append or any retry consumes the group.
+    fn stage_single_log_tenancy(&self, first: Lsn, frames: &mut [LoggedFrame]) -> Result<()> {
+        let (mut meta, mut marker) = {
+            let state = self.lock();
+            if state.meta.shard_placement().mark_fold_state().placed_from() != 0 {
+                return Ok(());
+            }
+            (state.meta.clone(), state.fences.incarnation_marker())
+        };
+        for (offset, frame) in frames.iter_mut().enumerate() {
+            if frame.coordinates.stream != FrameStream::Home {
+                continue;
+            }
+            if matches!(frame.record, Record::Shard(ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. })) {
+                break;
+            }
+            let version = frame.version(Lsn(first.0 + offset as u64))?;
+            meta = super::admit_lazy_schemas(meta, &frame.sections)?;
+            if let Some((at, edits)) = super::home_tenancy_edits(version, &frame.record, &frame.sections)? {
+                meta = meta.fold_home_tenancy_at(at, marker, &edits)?;
+            }
+            if let Some(restored) = super::restored_section(&frame.sections)? {
+                meta = meta.rewind_home_tenancy(version, restored.position)?;
+                marker = version;
+            }
+            frame.tenancy = Some(TenancyCommitment { tree: meta.tenancy_tree(), incarnation_marker: marker });
+        }
+        Ok(())
     }
 
     /// Requeues home's deferred submissions once a begun global record they waited on was appended or released; the
@@ -379,14 +414,14 @@ impl Home {
         Ok(())
     }
 
-    fn admit_home_tenancy(meta: &DbHead, batch: &FrameBatch) -> Result<()> {
+    fn admit_home_tenancy(meta: &DbHead, marker: Version, batch: &FrameBatch) -> Result<()> {
         if batch.shard != ShardId::HOME {
             return Ok(());
         }
         let mut prefix = meta.clone();
         for frame in &batch.frames {
             if let Some((at, edits)) = super::home_tenancy_edits(frame.version, &frame.record, &frame.sections)? {
-                prefix = super::admit_lazy_schemas(prefix, &frame.sections)?.fold_home_tenancy_at(at, &edits)?;
+                prefix = super::admit_lazy_schemas(prefix, &frame.sections)?.fold_home_tenancy_at(at, marker, &edits)?;
             }
         }
         Ok(())

@@ -57,6 +57,8 @@ impl FenceOpen {
         self.incarnation.marker = self.incarnation.marker.max(version);
     }
 
+    pub(super) fn incarnation_marker(&self) -> Version { self.incarnation.marker }
+
     pub(super) fn grant(&self) -> FenceGrant { self.grant }
 
     fn reading(&self, epoch: WriterEpoch) -> FenceRead {

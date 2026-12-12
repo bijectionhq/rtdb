@@ -1768,8 +1768,8 @@ entity PlacedFamilyMemberPage {
 -- Both modes use the same family-bound verifier.
 -- Custody tenancy §R6.2 (SP7-N1): a Home frame before first Place commits the post-effect family-major tenancy root, size and incarnation marker exactly when the tree is nonempty.
 -- A placed frame carries no tenancy header commitment.
--- Append, restore and birth emission of the single-log commitment awaits the Bijection repin.
--- Until emission is active, a retained nonempty edition without that commitment cannot answer ReadTenancy.
+-- The writer uses the resulting edition for each frame in append order, including inherited spans at birth and the rewound tree at a restore.
+-- A retained nonempty edition written before emission cannot answer ReadTenancy without a signed commitment.
 -- ReadTenancy requires Read on the declared sliced table, and the full read scope where the table is visibility-governed.
 -- The selection binds the declared tenancy namespace and physical family prefix at the cut.
 -- Each page opens its effective coordinate window under CutCertificate, including the final vacant suffix.

@@ -12,7 +12,7 @@ use rtdb_fold_persisted::{
 use rtdb_unit_store::crypt::lineage::hold_fence::{self, AppendGate};
 use rtdb_log::deadline::RowDeadlineHead;
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
-use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
+use rtdb_history::frame_header::{FrameCoordinates, FrameStream, TenancyCommitment};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{Entry, Retained, SegmentLog, log_error, next, segment_log_error}};
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
@@ -73,6 +73,8 @@ pub struct LoggedFrame {
     pub coordinates: FrameCoordinates,
     pub record: Record,
     pub sections: rtdb_history::Entry,
+    /// The post-effect edition for an unplaced Home frame, including an empty edition.
+    pub(crate) tenancy: Option<TenancyCommitment>,
     /// The automatic-expiry delta its owner's staging derived (SHARD-v2 R69), staged under this frame's append: never encoded.
     pub expiries: AutomaticExpiryEdits,
     /// The cursor advances whose guard a held participant's custody slot judged (SHARD-v2 R73): never encoded.
@@ -81,11 +83,11 @@ pub struct LoggedFrame {
 
 impl LoggedFrame {
     pub fn record(coordinates: FrameCoordinates, record: Record) -> Self {
-        Self { coordinates, record, sections: rtdb_history::Entry::default(), expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default() }
+        Self { coordinates, record, sections: rtdb_history::Entry::default(), tenancy: None, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default() }
     }
 
     pub fn sections(coordinates: FrameCoordinates, sections: rtdb_history::Entry) -> Self {
-        Self { coordinates, record: Record::Beacon, sections, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default() }
+        Self { coordinates, record: Record::Beacon, sections, tenancy: None, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default() }
     }
 
     /// The version of the frame at `at`.
@@ -1000,7 +1002,7 @@ impl HomeLog for SegmentHomeLog {
                 epoch: self.epoch, record: frame.record, fork: None, sections: frame.sections, witnessed: Vec::new(),
                 coordinates: frame.coordinates,
             };
-            let prepared = self.db_log.encode_placed(at, frame.coordinates, &mut entry).await?;
+            let prepared = self.db_log.encode_placed(at, frame.coordinates, &mut entry, frame.tenancy).await?;
             carried = entry.witnessed.iter().map(|folded| Timestamp(folded.witness.lo)).chain(carried).max();
             records.push((at, prepared.record));
             at = next(at)?;

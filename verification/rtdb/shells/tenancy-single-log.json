@@ -7,7 +7,8 @@
       "require": {
         "SP7-N1 keeps version eight and assigns one coordinate tag": "const HEADER_VERSION: u8 = 8;[\\s\\S]*?const TENANCY: u8 = 0x04;",
         "SP7-N1 refuses placed, foreign and empty commitments": "!placed && stream == FrameStream::Home && \\(1\\.\\.=MAX_LEAVES\\)\\.contains\\(&self\\.tree\\.size\\)",
-        "SP7-N1 opens root and marker inside the authenticated header": "if tag & TENANCY != 0 \\{\\s*let tree = TreeRoot::take\\(&mut bytes\\)\\.ok_or_else\\(malformed\\)\\?;\\s*let incarnation_marker = Version\\(u64::from_be_bytes\\(take\\(&mut bytes\\)\\?\\)\\);"
+        "SP7-N1 opens root and marker inside the authenticated header": "if tag & TENANCY != 0 \\{\\s*let tree = TreeRoot::take\\(&mut bytes\\)\\.ok_or_else\\(malformed\\)\\?;\\s*let incarnation_marker = Version\\(u64::from_be_bytes\\(take\\(&mut bytes\\)\\?\\)\\);",
+        "SP7-N1 writes the nonempty tree and marker behind tag 0x04": "let tenancy = self\\.tenancy\\(\\);\\s*if let Some\\(tenancy\\) = tenancy \\{[\\s\\S]*?tag \\|= TENANCY;[\\s\\S]*?bytes\\.push\\(tag\\);[\\s\\S]*?tenancy\\.tree\\.encode_into\\(&mut bytes\\);\\s*bytes\\.extend\\(tenancy\\.incarnation_marker\\.0\\.to_be_bytes\\(\\)\\);"
       }
     },
     {
@@ -42,6 +43,41 @@
       ],
       "require": {
         "SP7′ a terminal tenancy page proves the remaining window and matches its projection": "let window = match &page\\.next \\{\\s*None => query\\.window,[\\s\\S]*?verify_wire\\(wire, query\\.database, page\\.version, &selection, &kind, &mut next\\)\\?;\\s*if !verified\\.tenancy\\.iter\\(\\)\\.map\\(tenancy_entry\\)\\.eq\\(page\\.spans\\.iter\\(\\)\\.cloned\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "SP7-N1 the writer omits placed and empty commitments": "tenancy\\.filter\\(\\|commitment\\| !placed && commitment\\.tree\\.size != 0\\)",
+        "SP7-N1 genesis opens the inherited tree at marker zero": "let tenancy = header_tenancy\\(false, Some\\(TenancyCommitment \\{ tree: tenancy_tree, incarnation_marker: Version\\(0\\) \\}\\)\\);\\s*let header = HeaderInput::Genesis \\{ birth, filter, tenancy \\};",
+        "SP7-N1 the encoder gives normal and restored frames the selected commitment": "let tenancy = header_tenancy\\(placed, tenancy\\);[\\s\\S]*?Some\\(fields\\) => HeaderInput::Restored \\{ fields, placed, tenancy \\}[\\s\\S]*?control: control_of\\(&entry\\.record\\),\\s*tenancy,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "SP7-N1 a local append uses the decided fold and the restore uses its cap and new marker": "write\\.tenancy = TenancyCommitment \\{\\s*tree: self\\.database\\.head\\(\\)\\.meta\\.tenancy_tree_at\\(cap\\),\\s*incarnation_marker: write\\.version,\\s*\\};[\\s\\S]*?fn head_tenancy\\([\\s\\S]*?tree: meta\\.tenancy_tree\\(\\), incarnation_marker: meta\\.fence_incarnation\\(\\)\\.marker[\\s\\S]*?Decision::Append \\{ position, entry \\} => Planned::Append\\(Append \\{\\s*genesis: None,\\s*tenancy: head_tenancy\\(meta\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/decisions.rs"
+      ],
+      "require": {
+        "SP7-N1 a staged append takes tenancy from the resulting speculative fold": "writer\\.took\\(stream, grant, &decision\\)\\?;[\\s\\S]*?plan\\(decision, writer_epoch, stream, writer\\.pipeline\\.newest_staged\\(\\), writer\\.pipeline\\.meta\\(\\), family_mask_read\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/appender.rs"
+      ],
+      "require": {
+        "SP7-N1 Home samples each frame once before retrying and only before Place": "self\\.stage_single_log_tenancy\\(self\\.log\\.next\\(\\), &mut frames\\)\\?;\\s*loop \\{[\\s\\S]*?if state\\.meta\\.shard_placement\\(\\)\\.mark_fold_state\\(\\)\\.placed_from\\(\\) != 0 \\{\\s*return Ok\\(\\(\\)\\);[\\s\\S]*?if matches!\\(frame\\.record, Record::Shard\\(ShardRecord::Place \\{ \\.\\. \\} \\| ShardRecord::FlushedPlace \\{ \\.\\. \\}\\)\\) \\{\\s*break;",
+        "SP7-N1 Home samples the resulting edition and new restore marker": "meta = meta\\.fold_home_tenancy_at\\(at, marker, &edits\\)\\?;[\\s\\S]*?meta = meta\\.rewind_home_tenancy\\(version, restored\\.position\\)\\?;\\s*marker = version;[\\s\\S]*?frame\\.tenancy = Some\\(TenancyCommitment \\{ tree: meta\\.tenancy_tree\\(\\), incarnation_marker: marker \\}\\);"
       }
     }
   ]

@@ -211,7 +211,7 @@ impl LogShardDatabases {
         let (_, retained) = log.read_retained(end, |at, bytes| log.decode(at, bytes)).await?;
         let frames = retained.into_iter().map(|frame| (frame.at, crate::LoggedFrame {
             coordinates: frame.entry.coordinates, record: frame.entry.record, sections: frame.entry.sections,
-            expiries: Default::default(), guarded: Default::default(),
+            tenancy: None, expiries: Default::default(), guarded: Default::default(),
         })).collect();
         Ok((end, frames))
     }

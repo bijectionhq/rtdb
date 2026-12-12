@@ -18,8 +18,8 @@
       ],
       "require": {
         "SP7′ Home opens only the committed share it owes at its decision version": "Record::Shard\\(record\\) => record\\.share_of\\(\\),[\\s\\S]*?entry\\.decode_section::<TenancyEdits>\\(\\)\\?\\.map\\(\\|edits\\| \\(Version\\(at\\), edits\\)\\)",
-        "SP7′ live Home folds the committed tenancy section": "home_tenancy_edits\\(version, record, sections\\)\\.and_then\\(\\|edit\\| \\{\\s*edit\\.map\\(\\|\\(at, edits\\)\\| self\\.meta\\.fold_home_tenancy_at\\(at, &edits\\)\\)\\.transpose\\(\\)",
-        "SP7′ resumed Home folds the committed tenancy section": "home_tenancy_edits\\(version, &frame\\.record, &frame\\.sections\\)\\? \\{\\s*meta = meta\\.fold_home_tenancy_at\\(at, &edits\\)\\?;",
+        "SP7′ live Home folds the committed tenancy section": "home_tenancy_edits\\(version, record, sections\\)\\.and_then\\(\\|edit\\| \\{\\s*edit\\.map\\(\\|\\(at, edits\\)\\| self\\.meta\\.fold_home_tenancy_at\\(at, self\\.fences\\.incarnation_marker\\(\\), &edits\\)\\)\\.transpose\\(\\)",
+        "SP7′ resumed Home folds the committed tenancy section": "home_tenancy_edits\\(version, &frame\\.record, &frame\\.sections\\)\\? \\{\\s*meta = meta\\.fold_home_tenancy_at\\(at, marker, &edits\\)\\?;",
         "SP7′ a possibly landed tenancy copy bars Marks until read back": "super::resume::has_home_tenancy_edits\\(record, sections\\)[\\s\\S]*?state\\.lost_globals\\.insert"
       }
     },

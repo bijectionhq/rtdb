@@ -439,7 +439,7 @@ impl OwnLogPort {
             // The owner's own decisions carry their automatic-expiry delta to this append (SHARD-v2 R69); mail from home carries none.
             coordinates(batch, frame.version, at).map(|coordinates| LoggedFrame {
                 coordinates, record: frame.record.clone(), sections: frame.sections.clone(), expiries: frame.expiries.clone(),
-                guarded: frame.guarded.clone(),
+                guarded: frame.guarded.clone(), tenancy: None,
             })
         }).collect::<Result<Vec<_>>>()?;
         // R79 §3.2 (S2, CR9): the segment the log appends to is registered with home under the batch's epoch before any frame

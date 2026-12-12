@@ -5120,8 +5120,10 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ### Single-log tenancy root
 
 - status: todo
-- files: rust/crates/history/src/frame_header.rs, rust/crates/history/src/certificate.rs, rust/crates/fold-persisted/src/history/tenancy.rs, rust/crates/writer/src/record_protection.rs, rust/crates/shard/src/multi/reads/certificate.rs, rust/crates/database/src/serving/tenancy_read.rs, rust/crates/adapter-api/src/evidence/tenancy.rs.
-- obligation: After the separately gated writer activation, the unplaced Home frame at every version commits exactly the family-major tree and marker after its own effect, including on restores and births.
+- files: rust/crates/history/src/frame_header.rs, rust/crates/history/src/certificate.rs, rust/crates/fold-persisted/src/history/tenancy.rs, rust/crates/tx/src/log_entry.rs, rust/crates/writer/src/record_protection.rs, rust/crates/writer/src/multi/writer/append.rs, rust/crates/writer/src/multi/restore.rs, rust/crates/shard/src/multi/home/appender.rs, rust/crates/shard/src/multi/reads/certificate.rs, rust/crates/database/src/serving/tenancy_read.rs, rust/crates/adapter-api/src/evidence/tenancy.rs.
+- obligation: The unplaced Home frame at every version commits exactly the nonempty family-major tree and marker after its own effect, including on restores and births.
+  The cached root equals the latest register edition across edits, rewinds, checkpoint opens and inherited births.
+  An append retry preserves the commitment sampled for each frame, and the first Place switches emission to the trail.
   Step 3′ accepts the same leaves and owner epochs as the placed verifier over the trivial tiling and refuses single-log evidence at or above the known first Place.
   Concatenating ReadTenancy pages at one cut covers the requested coordinate window without skipped or repeated spans, including the proved empty regions.
 - maps-to: Custody tenancy §R6.2 SP7-N1, SP7′, and R79 CR5.

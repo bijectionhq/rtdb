@@ -5,6 +5,8 @@ use rtdb_unit_store::crypt::lineage::hold_fence::{self, AppendClaim, AppendGate}
 
 pub(in crate::multi) struct Append {
     pub(super) genesis: Option<rtdb_tx::log_entry::GenesisAppend>,
+    /// The frame's post-effect tenancy edition, sampled before another decision can advance it.
+    pub(super) tenancy: TenancyCommitment,
     /// The version the grant gave the frame, which its entry carries to the append (SHARD-v1 A17).
     pub(in crate::multi) version: Version,
     /// The log position the frame is appended at: today the stream's position of `version`, checked again at append.
@@ -96,6 +98,7 @@ impl Authority {
         let mut tail = [0; 32];
         let mut writes = writes;
         let singleton = writes.len() == 1;
+        let mut placed = self.db_log.placed();
         for (offset, write) in writes.iter_mut().enumerate() {
             if !acknowledged::admits_entry(self.next.0, offset, write.at.0, self.writer_epoch.epoch.0, write.entry.epoch.0) {
                 return Err(AttemptError::Local(order_error(
@@ -113,9 +116,10 @@ impl Authority {
                 if !singleton {
                     return Err(AttemptError::Local(order_error("Genesis occupies a singleton batch")));
                 }
-                self.db_log.encode_genesis(write.at, self.stream, &mut write.entry, genesis).await
+                self.db_log.encode_genesis(write.at, self.stream, &mut write.entry, genesis, write.tenancy.tree).await
             } else {
-                self.db_log.encode(write.at, self.stream, &mut write.entry).await
+                placed |= matches!(write.entry.record, Record::Shard(ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. }));
+                self.db_log.encode(write.at, self.stream, &mut write.entry, (!placed).then_some(write.tenancy)).await
             }.map_err(AttemptError::Local)?;
             if let Some(opening) = frame.restore_opening {
                 restore_opening = Some(opening);

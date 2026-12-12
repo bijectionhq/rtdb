@@ -278,7 +278,7 @@ async fn hosted_publish_refuses_a_part_staged_under_the_previous_tenure() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn read_tenancy_refuses_a_legacy_header_over_a_nonempty_single_log_edition() {
+async fn read_tenancy_proves_the_single_log_edition_at_each_cut() {
     use rtdb_database::{DatabaseHandle, serving::PlacedDatabase};
     use rtdb_history::certificate::CutEvidence;
     use rtdb_value::{coord::Version, labels::ReaderScope};
@@ -287,13 +287,49 @@ async fn read_tenancy_refuses_a_legacy_header_over_a_nonempty_single_log_edition
     let table = table("single_log");
     let definition = send(&fixture, &fixture.writer, LEFT, 1, vec![define(&table, LEFT)], vec![]).await.unwrap();
     let seat = send(&fixture, &fixture.writer, LEFT, 2, vec![edit(&table, fixture.issuer, None, Some(b"keeper"))], vec![]).await.unwrap();
-    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(fixture.writer)), Arc::clone(&fixture.cell.memory));
+    let expected = claim(&table, b"keeper", &seat);
+    let later = send(&fixture, &fixture.writer, LEFT, 3, vec![put(&table, 1)], vec![expected.clone()]).await.unwrap();
+    let vacant = send(&fixture, &fixture.writer, LEFT, 4,
+        vec![edit(&table, fixture.issuer, Some(expected.expected), None)], vec![],
+    ).await.unwrap();
+    let writer = Arc::new(fixture.writer);
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&fixture.cell.memory));
     let table = table.table_ref();
     let read = |version| driver.read_tenancy(&table, FAMILY, range(), std::num::NonZeroUsize::MIN, Version(version),
         &ReaderScope::Unrestricted, None);
-    let empty = read(definition.basis.position()).await.unwrap();
-    assert!(empty.spans.is_empty());
-    assert!(matches!(empty.evidence, CutEvidence::SingleLog { tenancy: None, .. }));
-    let Err(error) = read(seat.basis.position()).await else { panic!("a legacy header cannot certify a nonempty fold") };
-    assert_eq!(error.code, rtdb_shard::CERTIFICATE_REQUIRED);
+    for version in [definition.basis.position(), vacant.basis.position()] {
+        let empty = read(version).await.unwrap();
+        assert!(empty.spans.is_empty());
+        let CutEvidence::SingleLog { tenancy: None, frame } = empty.evidence else { panic!("empty single-log edition") };
+        assert_eq!(frame.opening.header.tenancy(), None);
+    }
+    let mut commitments = Vec::new();
+    for version in [seat.basis.position(), later.basis.position()] {
+        let page = read(version).await.unwrap();
+        let CutEvidence::SingleLog { tenancy: Some(_), frame } = page.evidence else { panic!("single-log tenancy proof") };
+        assert!(!frame.opening.header.placed());
+        let commitment = frame.opening.header.tenancy().unwrap();
+        assert_eq!(commitment.tree.size, 1);
+        assert_eq!(commitment.incarnation_marker, Version(0));
+        commitments.push(commitment);
+        let [span] = page.spans.as_slice() else { panic!("one authenticated span") };
+        assert!(span.seated);
+        assert_eq!(span.span.participant, digest(b"keeper"));
+        assert_eq!(span.span.tenure, seat.basis.position());
+        assert_eq!((span.owners[0].shard, span.owners[0].epoch), (ShardId::HOME.0, 0));
+    }
+    assert_eq!(commitments[0], commitments[1]);
+
+    fixture.clock.fetch_add(10, Ordering::SeqCst);
+    writer.restore_to(seat.system_time, None).await.unwrap();
+    let marker = writer.confirmed_head().await.unwrap().meta.fence_incarnation().marker;
+    assert!(marker > vacant.basis.version());
+    let restored = read(marker.0).await.unwrap();
+    let CutEvidence::SingleLog { tenancy: Some(_), frame } = restored.evidence else { panic!("restored single-log tenancy proof") };
+    let commitment = frame.opening.header.tenancy().unwrap();
+    assert_eq!(commitment.tree, commitments[0].tree);
+    assert_eq!(commitment.incarnation_marker, marker);
+    let [span] = restored.spans.as_slice() else { panic!("one restored span") };
+    assert!(!span.seated);
+    assert_eq!(span.span.tenure, seat.basis.position());
 }

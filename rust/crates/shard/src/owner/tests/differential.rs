@@ -375,6 +375,7 @@ async fn run(workload: &Workload) -> Result<(DifferentialCell, Vec<Json>)> {
 /// Runs `workload` at N = 1 through today's writer and records its request stream, every committed frame's kind,
 /// recorded time, plaintext and keyring unit name, and every store unit's name and plaintext.
 pub async fn capture(workload: &Workload) -> Result<Json> {
+    use rtdb_history::frame_header::{ContinuingTime, FrameHeader};
     use rtdb_unit_store::record_payload::{RecordKeys, record_object};
 
     let (cell, requests) = run(workload).await?;
@@ -387,6 +388,28 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
         let Some(record) = logs.record(DATABASE, lsn).await? else { continue };
         let stored = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes)?;
         let header = &stored.opening.header;
+        let mut golden = stored.opening.record_leaf.to_vec();
+        golden.extend([8, u8::from(header.birth().is_none())]);
+        golden.extend(header.digest());
+        match header {
+            FrameHeader::Genesis { birth, .. } => {
+                golden.push(0);
+                golden.extend(birth.canonical_bytes());
+            }
+            FrameHeader::Continuing(next) => match next.time {
+                ContinuingTime::Untimed => golden.push(0),
+                ContinuingTime::Committed(time) => {
+                    golden.push(1);
+                    golden.extend(time.0.to_be_bytes());
+                }
+                _ => panic!("{}: unexpected timed frame at {position}", workload.name),
+            },
+        }
+        let mut envelope = b"RTDB-RECORD\x01".to_vec();
+        envelope.extend((golden.len() as u32).to_be_bytes());
+        envelope.extend(golden);
+        assert_eq!(&record.bytes[..record.bytes.len() - stored.ciphertext.len()], envelope.as_slice(),
+            "{}: N = 1 opening at {position}", workload.name);
         let coordinates = header.coordinates();
         let address = coordinates.address(lsn)?;
         let opened = keys.open(address, header, &record.plain_commit, stored.ciphertext).await?;

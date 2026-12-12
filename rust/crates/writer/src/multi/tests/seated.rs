@@ -221,7 +221,11 @@ async fn adopt_window(log: &Mem, handle: &DatabaseLog, writer: &WriterCore, micr
         sections: rtdb_history::Entry::new(vec![section]).unwrap(),
         coordinates: Default::default(),
     };
-    log.accept_on_minority(segment.id, writer.db_log.encode(at, writer.state().stream, &mut entry).await.unwrap().record);
+    let meta = &writer.state().transactions.head().meta;
+    let tenancy = (!writer.db_log.placed()).then(|| rtdb_history::frame_header::TenancyCommitment {
+        tree: meta.tenancy_tree(), incarnation_marker: meta.fence_incarnation().marker,
+    });
+    log.accept_on_minority(segment.id, writer.db_log.encode(at, writer.state().stream, &mut entry, tenancy).await.unwrap().record);
 }
 
 #[tokio::test]

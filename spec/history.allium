@@ -49,7 +49,9 @@
 -- A reader accepts the commitment only on an unplaced Home frame and only for a nonempty tree.
 -- Its 48 bytes follow the ordinal and precede the restore or control commitment or the canonical birth.
 -- A birth commitment uses marker zero.
--- The writer continues to emit the prior header shape pending the Bijection repin.
+-- The writer samples the tenancy tree after the frame's effect and omits the field if the tree is empty.
+-- A Restored frame includes the rewound tree and uses its own version as the marker.
+-- Home frames at and after first Place carry PLACED and omit the tenancy field.
 
 -- The database identity is encoded as exactly 16 bytes on the adapter wire.
 value DatabaseId {

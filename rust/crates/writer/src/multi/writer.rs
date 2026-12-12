@@ -43,7 +43,7 @@ use tokio::{
 
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
-use rtdb_history::frame_header::FrameCoordinates;
+use rtdb_history::frame_header::{FrameCoordinates, TenancyCommitment};
 use rtdb_log::append_capacity::AppendKind;
 use crate::acknowledged::{self, Acknowledged};
 use rtdb_log::segment_log::{AppendFailure, Claim, retained_charge};
@@ -2170,7 +2170,7 @@ impl Writes<'_> {
             |pipeline, reads| into_tx_decision(pipeline.decide_router_kernel(&kernel, reads, context, &resident)?),
         ).await?;
         writer.took(stream, grant, &decision)?;
-        let write = match plan(decision, authority, stream, writer.pipeline.newest_staged(), family_mask_read)?.holding(admission) {
+        let write = match plan(decision, authority, stream, writer.pipeline.newest_staged(), writer.pipeline.meta(), family_mask_read)?.holding(admission) {
             Planned::Answer(receipt) => return Ok(receipt),
             Planned::Append(write) => write,
         };
@@ -2692,11 +2692,15 @@ impl Writes<'_> {
     }
 
     pub(super) async fn append_restore(
-        &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
+        &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry, cap: Version,
     ) -> Result<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
         Box::pin(async move {
             let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
             write.entry.sections = sections;
+            write.tenancy = TenancyCommitment {
+                tree: self.database.head().meta.tenancy_tree_at(cap),
+                incarnation_marker: write.version,
+            };
             self.database.write_view().require_append_admitted(&write.entry)?;
             let mut authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
             let Appended { accepted, frame_digests, restore_opening, .. } = match authority.append(vec![write], 0).await {
@@ -2721,8 +2725,10 @@ impl Writes<'_> {
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let at = writer.reserve()?;
         writer.pipeline.next_generation();
+        let tenancy = head_tenancy(writer.pipeline.meta());
         Ok(Append {
             genesis: None,
+            tenancy,
             version: self.database.state().stream.version(at)?,
             at,
             admit_before: None,
@@ -2844,11 +2850,16 @@ pub fn into_tx_decision(decision: SpeculationDecision) -> Result<Decision> {
     }
 }
 
+fn head_tenancy(meta: &rtdb_fold_persisted::history::DbHead) -> TenancyCommitment {
+    TenancyCommitment { tree: meta.tenancy_tree(), incarnation_marker: meta.fence_incarnation().marker }
+}
+
 /// The append a decision plans. The entry carries the version the grant gave it (SHARD-v1 A17); its log position is
 /// where the stream holds that version, which at N = 1 is the next one the writer reserved.
 fn plan(
     decision: Decision, writer_epoch: AppendAuthority, stream: FrameCoordinates,
     staged: Option<(u64, &rtdb_fold_persisted::live::StagedWrite)>,
+    meta: &rtdb_fold_persisted::history::DbHead,
     family_mask_read: Option<u64>,
 ) -> Result<Planned> {
     Ok(match decision {
@@ -2857,6 +2868,7 @@ fn plan(
         Decision::NeedReads(_) => return Err(order_error("A decision asked for reads after its read rounds ended")),
         Decision::Append { position, entry } => Planned::Append(Append {
             genesis: None,
+            tenancy: head_tenancy(meta),
             version: Version(position),
             at: stream.own_lsn(Version(position))?,
             admit_before: None,
@@ -4134,12 +4146,13 @@ mod waiting_tests {
         let Planned::Append(sample) = writer.writes().decide_one(&put(1, 1, "planned"), None, None, &VerifiedClaims::default(), None, None).await.unwrap()
         else { panic!("decide_one plans an append") };
         assert!(sample.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some());
-        let (_, staged) = writer.write_state.writer.as_ref().unwrap().pipeline.newest_staged().unwrap();
+        let pipeline = &writer.write_state.writer.as_ref().unwrap().pipeline;
+        let (_, staged) = pipeline.newest_staged().unwrap();
         let epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(4) };
         for offset in [0, 9] {
             let stream = FrameCoordinates::aligned_at(Lsn(7), Version(7 + offset)).unwrap();
             let decided = Decision::Append { position: 7 + offset, entry: sample.entry.sections.clone() };
-            let Planned::Append(write) = plan(decided, epoch, stream, Some((7 + offset, staged)), None).unwrap()
+            let Planned::Append(write) = plan(decided, epoch, stream, Some((7 + offset, staged)), pipeline.meta(), None).unwrap()
             else { panic!("an append decision plans an append") };
             assert_eq!(write.version, Version(7 + offset));
             assert_eq!(write.at, Lsn(7), "at N = 1 the position is the stream's position of the version");

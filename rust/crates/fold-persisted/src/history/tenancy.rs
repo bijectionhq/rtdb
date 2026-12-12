@@ -1,6 +1,6 @@
-//! Placed-only tenancy edits and the rewindable owner register.
+//! Lazy tenancy edits and the rewindable owner register.
 
-use std::{collections::BTreeMap, num::NonZeroU64, sync::Arc};
+use std::{collections::BTreeMap, num::NonZeroU64, sync::{Arc, OnceLock}};
 
 use prost::Message;
 use rtdb_format::log_record::shard::ShardId;
@@ -106,14 +106,24 @@ fn coordinate_cells(range: KeyHashRange) -> CellRange {
 }
 
 /// A checkpoint keeps the editions needed to read a retained cut and rewind to it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct TenancySnapshot(BTreeMap<FamilyKey, Arc<FamilyHistory>>);
+#[derive(Clone, Debug, Default)]
+pub(crate) struct TenancySnapshot {
+    editions: BTreeMap<FamilyKey, Arc<FamilyHistory>>,
+    // Clones share the derived root until an edit, adoption or rewind changes the latest editions.
+    root: Arc<OnceLock<TreeRoot>>,
+}
+
+impl PartialEq for TenancySnapshot {
+    fn eq(&self, other: &Self) -> bool { self.editions == other.editions }
+}
+
+impl Eq for TenancySnapshot {}
 
 impl TenancySnapshot {
-    pub(super) fn is_empty(&self) -> bool { self.0.is_empty() }
+    pub(super) fn is_empty(&self) -> bool { self.editions.is_empty() }
 
     fn at(&self, key: FamilyKey, at: Version) -> Option<&Tenancy> {
-        Self::edition_at(self.0.get(&key)?, at)
+        Self::edition_at(self.editions.get(&key)?, at)
     }
 
     fn edition_at(history: &FamilyHistory, at: Version) -> Option<&Tenancy> {
@@ -124,7 +134,7 @@ impl TenancySnapshot {
         let version = tenure(at.0)?;
         let mut staged = Vec::new();
         for (&key, change) in &edit.changes {
-            let history = self.0.get(&key);
+            let history = self.editions.get(&key);
             if history.and_then(|history| history.last_key_value()).is_some_and(|(&prior, _)| at <= prior) {
                 return Err(invalid("A tenancy edition must advance its prior version"));
             }
@@ -135,23 +145,33 @@ impl TenancySnapshot {
             staged.push((key, Arc::new(seats)));
         }
         for (key, spans) in staged {
-            Arc::make_mut(self.0.entry(key).or_default()).insert(at, spans);
+            self.insert(key, at, spans);
         }
         Ok(())
     }
 
+    fn insert(&mut self, key: FamilyKey, at: Version, spans: Arc<Tenancy>) {
+        Arc::make_mut(self.editions.entry(key).or_default()).insert(at, spans);
+        *Arc::make_mut(&mut self.root) = OnceLock::new();
+    }
+
     pub(super) fn rewind(&mut self, at: Version) {
-        self.0.retain(|_, history| {
+        let mut changed = false;
+        self.editions.retain(|_, history| {
             if history.last_key_value().is_some_and(|(&held, _)| held > at) {
                 Arc::make_mut(history).retain(|held, _| *held <= at);
+                changed = true;
             }
             !history.is_empty()
         });
+        if changed {
+            *Arc::make_mut(&mut self.root) = OnceLock::new();
+        }
     }
 
     /// Keep the edition still in force at the floor and every later edition.
     pub(super) fn trim_below(&mut self, floor: Version) {
-        for history in self.0.values_mut() {
+        for history in self.editions.values_mut() {
             if let Some((&baseline, _)) = history.range(..=floor).next_back()
                 && history.first_key_value().is_some_and(|(&first, _)| first < baseline)
             {
@@ -167,10 +187,29 @@ impl TenancySnapshot {
     }
 
     pub(super) fn require_through(&self, at: Version) -> Result<()> {
-        if self.0.values().any(|history| history.last_key_value().is_some_and(|(&held, _)| held > at)) {
+        if self.editions.values().any(|history| history.last_key_value().is_some_and(|(&held, _)| held > at)) {
             return Err(invalid("A tenancy snapshot has an edition above its checkpoint"));
         }
         Ok(())
+    }
+
+    fn leaves_at(&self, at: Version) -> Vec<TenancyLeaf> {
+        let mut leaves = Vec::new();
+        for (&key, history) in &self.editions {
+            let Some(state) = Self::edition_at(history, at) else { continue };
+            for span in state.spans() {
+                leaves.push(TenancyLeaf {
+                    cells: span.range.in_place(key.prefix), family: key.family, participant: span.participant, tenure: span.tenure.get(), decision: span.decision,
+                    seated_database: span.seated_in.database.0, seated_marker: span.seated_in.marker.0,
+                    claims_required: span.claims_required,
+                });
+            }
+        }
+        leaves
+    }
+
+    fn tree(&self) -> TreeRoot {
+        *self.root.get_or_init(|| tree_of(&self.leaves_at(Version(u64::MAX))))
     }
 }
 
@@ -247,7 +286,7 @@ impl Schema for TenancySnapshot {
     const ID: SchemaId = TENANCY_SNAPSHOT_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let editions = self.0.iter().flat_map(|(key, history)| history.iter().map(move |(&version, state)| {
+        let editions = self.editions.iter().flat_map(|(key, history)| history.iter().map(move |(&version, state)| {
             let spans = state.spans().map(|span| snapshot::Span {
                 seat: Some(seat_wire(TenancySeat { range: span.range, participant: span.participant, claims_required: span.claims_required })),
                 tenure: span.tenure.get(), decision_digest: span.decision.to_vec(), seated_in: span.seated_in.bytes().to_vec(),
@@ -279,7 +318,7 @@ impl Schema for TenancySnapshot {
                 })
             }).collect::<Result<Vec<_>>>()?;
             let spans = Tenancy::from_ordered_spans(spans).map_err(|_| invalid("A tenancy edition's spans overlap or are out of order"))?;
-            Arc::make_mut(state.0.entry(key).or_default()).insert(version, Arc::new(spans));
+            state.insert(key, version, Arc::new(spans));
             last = Some((key, version));
         }
         if state.is_empty() {
@@ -314,7 +353,7 @@ impl DbHead {
     /// The physical prefixes with retained tenancy histories.
     pub fn tenancy_prefixes(&self) -> impl Iterator<Item = [u8; 4]> + '_ {
         let mut last = None;
-        self.index.tenancy.0.keys().filter_map(move |key| {
+        self.index.tenancy.editions.keys().filter_map(move |key| {
             (last.replace(key.prefix) != Some(key.prefix)).then_some(key.prefix)
         })
     }
@@ -323,25 +362,24 @@ impl DbHead {
     pub fn tenancies_at(&self, prefix: [u8; 4], at: Version) -> impl Iterator<Item = (FamilyId, &Tenancy)> {
         let first = FamilyKey { prefix, family: FamilyId([0; 32]) };
         let last = FamilyKey { prefix, family: FamilyId([u8::MAX; 32]) };
-        self.index.tenancy.0.range(first..=last).filter_map(move |(key, history)| {
+        self.index.tenancy.editions.range(first..=last).filter_map(move |(key, history)| {
             Some((key.family, TenancySnapshot::edition_at(history, at)?))
         })
     }
 
     /// The retained home register in prefix, family and span-start order at the selected version.
     pub fn tenancy_leaves_at(&self, at: Version) -> Result<Vec<TenancyLeaf>> {
-        let mut leaves = Vec::new();
-        for &key in self.index.tenancy.0.keys() {
-            let Some(state) = self.tenancy_at(key, at) else { continue };
-            for span in state.spans() {
-                leaves.push(TenancyLeaf {
-                    cells: span.range.in_place(key.prefix), family: key.family, participant: span.participant, tenure: span.tenure.get(), decision: span.decision,
-                    seated_database: span.seated_in.database.0, seated_marker: span.seated_in.marker.0,
-                    claims_required: span.claims_required,
-                });
-            }
-        }
-        Ok(leaves)
+        Ok(self.index.tenancy.leaves_at(at))
+    }
+
+    /// The cached root of the latest folded tenancy edition, including inherited spans.
+    pub fn tenancy_tree(&self) -> TreeRoot {
+        self.index.tenancy.tree()
+    }
+
+    /// The root that an in-place restore to `cap` will carry.
+    pub fn tenancy_tree_at(&self, cap: Version) -> TreeRoot {
+        tree_of(&self.index.tenancy.leaves_at(cap))
     }
 
     /// Replaces the moved cells' tenancy shares at the Place without reissuing anyone's tenure.
@@ -350,8 +388,8 @@ impl DbHead {
     ) -> Result<Self> {
         let predecessor = Version(place.0.saturating_sub(1));
         let own = &self.index.tenancy;
-        let keys: std::collections::BTreeSet<_> = own.0.keys().copied()
-            .chain(givers.iter().flat_map(|(giver, _)| giver.index.tenancy.0.keys().copied())).collect();
+        let keys: std::collections::BTreeSet<_> = own.editions.keys().copied()
+            .chain(givers.iter().flat_map(|(giver, _)| giver.index.tenancy.editions.keys().copied())).collect();
         let mut next = self.clone();
         for key in keys {
             let before = own.at(key, predecessor);
@@ -368,11 +406,11 @@ impl DbHead {
             if before.is_some_and(|held| *held == edition) || (before.is_none() && edition.spans().next().is_none()) {
                 continue;
             }
-            let history = next.index_mut().tenancy.0.entry(key).or_default();
-            if history.last_key_value().is_some_and(|(&at, _)| at >= place) {
+            let tenancy = &mut next.index_mut().tenancy;
+            if tenancy.editions.get(&key).and_then(|history| history.last_key_value()).is_some_and(|(&at, _)| at >= place) {
                 return Err(invalid("A flushed tenure share cannot replace a later edition"));
             }
-            Arc::make_mut(history).insert(place, Arc::new(edition));
+            tenancy.insert(key, place, Arc::new(edition));
         }
         Ok(next)
     }
@@ -391,9 +429,8 @@ impl DbHead {
     }
 
     /// Advances the sequencer's independent copy of the Home trail without moving the data head's cut.
-    pub fn fold_home_tenancy_at(&self, at: Version, edits: &TenancyEdits) -> Result<Self> {
+    pub fn fold_home_tenancy_at(&self, at: Version, marker: Version, edits: &TenancyEdits) -> Result<Self> {
         let mut next = self.clone();
-        let marker = Version(self.shard_placement().mark_fold_state().incarnation().marker_version);
         next.index_mut().fold_tenancy_at(edits, at, marker)?;
         next.publish_tenancy_trail(at, edits)?;
         Ok(next)
@@ -418,7 +455,7 @@ impl DbHead {
     pub(super) fn tenancy_trail_root(&self, at: Version) -> Result<Option<TreeRoot>> {
         let had_root = self.shard_placement().mark_fold_state().trail().last_key_value()
             .is_some_and(|(_, leaf)| leaf.tenancy.is_some());
-        let has_edition = self.index.tenancy.0.values().any(|history| history.range(..=at).next_back().is_some());
+        let has_edition = self.index.tenancy.editions.values().any(|history| history.range(..=at).next_back().is_some());
         if had_root || has_edition {
             return Ok(Some(tree_of(&self.tenancy_leaves_at(at)?)));
         }
@@ -759,6 +796,7 @@ mod tests {
 
         let mut register = TenancySnapshot::default();
         register.apply(&edits, Version(1), 1)?;
+        let predecessor = register.clone();
         let remove = SeatEdit {
             seats: vec![], vacate: vec![range], replaced: vec![TenancyMatch {
                 range, participant: seat(3).participant, tenure: NonZeroU64::MIN,
@@ -768,9 +806,13 @@ mod tests {
         assert!(register.apply(&other, Version(2), 1).is_err());
         let remove = TenancyEdits::new(home.fence_incarnation(), [(left, remove)].into()).unwrap();
         register.apply(&remove, Version(2), 1)?;
+        assert_eq!(predecessor.tree().size, 2);
+        assert_eq!(register.tree().size, 1);
+        assert_eq!(register.through(Version(1)).tree(), predecessor.tree());
         let encoded = register.encode()?;
         let decoded = TenancySnapshot::try_decode(&encoded)?;
         assert_eq!(decoded, register);
+        assert_eq!(decoded.tree(), register.tree());
         assert!(decoded.at(left, Version(2)).unwrap().covering(0).is_none());
         assert_eq!(decoded.at(right, Version(2)).unwrap().covering(0).unwrap().participant, seat(4).participant);
         let mut wire = proto::TenancySnapshot::decode(encoded.as_slice()).unwrap();

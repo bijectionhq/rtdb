@@ -607,6 +607,28 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_tenancy_single_log_writer_mutants(self):
+        shell = 'tenancy-single-log'
+        for law, original, mutants in (
+            ('SP7-N1 the writer omits placed and empty commitments',
+             'tenancy.filter(|commitment| !placed && commitment.tree.size != 0)',
+             ('tenancy.filter(|commitment| commitment.tree.size != 0)',
+              'tenancy.filter(|_| !placed)')),
+            ('SP7-N1 Home samples each frame once before retrying and only before Place',
+             'self.stage_single_log_tenancy(self.log.next(), &mut frames)?;\n        loop {',
+             ('loop {\n            self.stage_single_log_tenancy(self.log.next(), &mut frames)?;',)),
+            ('SP7-N1 Home samples the resulting edition and new restore marker',
+             'meta = meta.fold_home_tenancy_at(at, marker, &edits)?;',
+             ('let _ = (at, marker, edits);',)),
+            ('SP7-N1 Home samples the resulting edition and new restore marker',
+             'marker = version;',
+             ('let _ = version;',)),
+            ('SP7-N1 the encoder gives normal and restored frames the selected commitment',
+             'control: control_of(&entry.record),\n            tenancy,',
+             ('control: control_of(&entry.record),\n            tenancy: None,',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_read_tenancy_mutants(self):
         shell = 'tenancy-single-log'
         for law, original, mutants in (
@@ -675,8 +697,8 @@ class ShellTests(unittest.TestCase):
              'let inside_seat = meta.tenancies_at(prefix, cut)',
              'let inside_seat = meta.tenancies_at(prefix, cut).take(1)'),
             ('R5.2 SP2″ the register is keyed by FamilyKey',
-             'struct TenancySnapshot(BTreeMap<FamilyKey, Arc<FamilyHistory>>);',
-             'struct TenancySnapshot(BTreeMap<[u8; 4], Arc<FamilyHistory>>);'),
+             'editions: BTreeMap<FamilyKey, Arc<FamilyHistory>>,',
+             'editions: BTreeMap<[u8; 4], Arc<FamilyHistory>>,'),
             ('R5.2 SP9‴ the authorized namespace supplies the CAS key',
              'family: FamilyId::derive(group, &namespace.0, family),',
              'family: requested_family,'),
@@ -17637,9 +17659,10 @@ class ShellTests(unittest.TestCase):
             ("SP7′ Home opens only the committed share it owes at its decision version",
              "map(|edits| (Version(at), edits))", "map(|edits| (version, edits))"),
             ("SP7′ live Home folds the committed tenancy section",
-             "|(at, edits)| self.meta.fold_home_tenancy_at(at, &edits)", "|(at, edits)| self.meta.fold_home_tenancy_at(version, &edits)"),
+             "|(at, edits)| self.meta.fold_home_tenancy_at(at, self.fences.incarnation_marker(), &edits)",
+             "|(at, edits)| self.meta.fold_home_tenancy_at(version, self.fences.incarnation_marker(), &edits)"),
             ("SP7′ resumed Home folds the committed tenancy section",
-             "meta = meta.fold_home_tenancy_at(at, &edits)?;", "let _ = (at, edits);"),
+             "meta = meta.fold_home_tenancy_at(at, marker, &edits)?;", "let _ = (at, edits);"),
             ("SP7′ a possibly landed tenancy copy bars Marks until read back",
              "super::resume::has_home_tenancy_edits(record, sections)", "false"),
         ):
@@ -20439,13 +20462,13 @@ class ShellTests(unittest.TestCase):
             ("Ok(MemoryRead { cut, result, witnesses, recorded_answers, evidence: CutEvidence::SingleLog(Box::new(todo!())) })",))
 
     def test_placed_and_control_headers_follow_home_s_log_and_the_record(self):
-        """R79 §3.1, CR8: PLACED from home's log prefix or an owner database; CONTROL only on Mark and Xact frames."""
+        """R79 §3.1 and §R6.2: PLACED starts at first Place on Home and covers every other stream."""
         for law, original, mutants in (
-            ("PLACED comes from home's log prefix, or marks an owner database's frame (R79 §3.1)",
-             "let placed = coordinates.stream != rtdb_history::frame_header::FrameStream::Home || log.placed();",
-             ("let placed = log.placed();", "let placed = true;")),
-            ("PLACED comes from home's log prefix, or marks an owner database's frame (R79 §3.1)",
-             "        log.mark_placed();\n    }", ("    }",)),
+            ("PLACED marks Home from first Place and every other stream (R79 §3.1 and §R6.2)",
+             "let placed = coordinates.stream != FrameStream::Home || tenancy.is_none()",
+             ("let placed = tenancy.is_none()", "let placed = true")),
+            ("PLACED follows each Place in the group and the committed prefix (R79 §3.1 and §R6.2)",
+             "let mut placed = self.db_log.placed();", ("let mut placed = false;",)),
             ("CONTROL appears only on Mark and Xact frames and commits to the record (R79 §3.1)",
              "&& next.commitment == shard_control(operation).map(rtdb_history::frame_header::HeaderCommitment::Control)",
              ("&& true",)),

@@ -69,6 +69,8 @@ impl HomeResume {
         let mut resume = Self::after(Version(0), None);
         let mut marks = Vec::new();
         let mut cross = Vec::new();
+        let mut marker = meta.fence_incarnation().marker
+            .max(Version(meta.shard_placement().mark_fold_state().incarnation().marker_version));
         resume.home_epoch = meta.shard_placement().mark_fold_state().tenures().last().map_or(0, |row| row.home_epoch);
         for (lsn, frame) in frames {
             let version = frame.version(*lsn)?;
@@ -102,13 +104,14 @@ impl HomeResume {
                     }
                     meta = admit_lazy_schemas(meta, &frame.sections)?;
                     if let Some((at, edits)) = home_tenancy_edits(version, &frame.record, &frame.sections)? {
-                        meta = meta.fold_home_tenancy_at(at, &edits)?;
+                        meta = meta.fold_home_tenancy_at(at, marker, &edits)?;
                     }
                     fold_history_floor(&mut meta, version, &frame.sections)?;
                     // SHARD-v2 R60 §3: a `Restored` fences the reservation book at its own record.
                     if let Some(restored) = restored_section(&frame.sections)? {
                         meta = meta.fence_reservations(version.0, restored.position.0, Some(restored.cap));
                         meta = meta.rewind_home_tenancy(version, restored.position)?;
+                        marker = version;
                     }
                     if let Record::Shard(placement @ (ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. } | ShardRecord::AdoptedRoots { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
                         | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. } | ShardRecord::ScopedGrant { .. }
@@ -275,7 +278,7 @@ mod tests {
         let empty = rtdb_history::Entry::default();
         let (version, edit) = home_tenancy_edits(Version(10), &copy, &empty)?.unwrap();
         assert_eq!(version, Version(9));
-        let projected = home.fold_home_tenancy_at(version, &edit)?;
+        let projected = home.fold_home_tenancy_at(version, home.fence_incarnation().marker, &edit)?;
         assert_eq!(projected.head(), home.head());
         let trail = projected.shard_placement().mark_fold_state().trail();
         let leaf = trail.last_key_value().unwrap().1;

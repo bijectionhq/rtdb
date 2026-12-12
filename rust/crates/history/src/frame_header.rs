@@ -8,12 +8,12 @@ use crate::fork_filter::ForkFilter;
 use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Version}, timestamp::Timestamp};
 
 /// Public facts supplied by the appender before committing to the opaque record payload. `placed` is R79 §3.1's `PLACED`,
-/// fixed at append from the log prefix the frame follows; `control` is the commitment of a Mark's or a coordinator's
-/// `Xact`'s frame, derived from its record.
+/// fixed at append; `control` is the commitment of a Mark's or a coordinator's `Xact`'s frame, derived from its record.
+/// `tenancy` is the resulting edition committed by an unplaced Home frame.
 pub enum HeaderInput<'a> {
-    Genesis { birth: Birth, filter: Option<&'a ForkFilter> },
-    Continuing { time: ContinuingTime, placed: bool, control: Option<ControlCommitment> },
-    Restored { fields: RestoredControlFields, placed: bool },
+    Genesis { birth: Birth, filter: Option<&'a ForkFilter>, tenancy: Option<TenancyCommitment> },
+    Continuing { time: ContinuingTime, placed: bool, control: Option<ControlCommitment>, tenancy: Option<TenancyCommitment> },
+    Restored { fields: RestoredControlFields, placed: bool, tenancy: Option<TenancyCommitment> },
 }
 
 impl<'a> HeaderInput<'a> {
@@ -343,9 +343,9 @@ const HEADER_RESTORE: u8 = 2;
 const HEADER_CONTROL: u8 = 3;
 const CONTROL_MARK: u8 = 0x10 | HEADER_CONTROL;
 const CONTROL_XACT: u8 = 0x20 | HEADER_CONTROL;
-/// R79 §3.1: bit 0x80 of the variant byte. A continuing frame carries it iff it lies in a placed database's history: a home
-/// versioned home frame iff a `Place` precedes it, every Control frame, and every frame of a non-home owner's own database.
-/// A database that never prepares for a split, and every genesis, never carries it.
+/// R79 §3.1 and custody tenancy §R6.2: bit 0x80 of the variant byte.
+/// It marks versioned Home frames from the first `Place`, every Control frame, and every frame of a non-home owner's own database.
+/// Every genesis has it clear.
 const PLACED: u8 = 0x80;
 const TIME: u8 = 0x03;
 /// Custody tenancy §R6.2: an unplaced Home frame commits its nonempty tenancy tree.
@@ -376,8 +376,7 @@ pub struct ContinuingHeader {
     pub time: ContinuingTime,
     pub coordinates: FrameCoordinates,
     pub digest: [u8; 32],
-    /// R79 §3.1 `PLACED`: the frame lies in a placed database's history (see [`PLACED`]). Fixed at append from the log
-    /// prefix the frame follows.
+    /// R79 §3.1 `PLACED`: the frame lies in a placed database's history (see [`PLACED`]). Fixed at append.
     pub placed: bool,
     pub tenancy: Option<TenancyCommitment>,
     /// The public commitment the frame's control record opens, if it is one: a `Restored` marker's or a home Mark's or a

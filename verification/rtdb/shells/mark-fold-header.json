@@ -5,8 +5,8 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "PLACED comes from home's log prefix, or marks an owner database's frame (R79 §3.1)": "let\\s+placed\\s+=\\s+coordinates\\.stream\\s+!=\\s+rtdb_history::frame_header::FrameStream::Home\\s+\\|\\|\\s+log\\.placed\\(\\);[\\s\\S]*?if\\s+coordinates\\.stream\\s+==\\s+rtdb_history::frame_header::FrameStream::Home\\s+\\&\\&\\s+matches!\\(entry\\.record,\\s+Record::Shard\\(rtdb_format::log_record::shard::ShardRecord::Place\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s+\\{\\s*log\\.mark_placed\\(\\);",
-        "CONTROL appears only on Mark and Xact frames and commits to the record (R79 §3.1)": "fn agrees_with_shard_header\\([\\s\\S]*?&&\\s+next\\.commitment\\s+==\\s+shard_control\\(operation\\)\\.map\\(rtdb_history::frame_header::HeaderCommitment::Control\\)\\s*\\}[\\s\\S]*?ShardRecord::Mark\\s+\\{\\s+fold,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(ControlCommitment\\s+\\{\\s+kind:\\s+ControlKind::Mark,\\s+digest:\\s+\\*fold\\s+\\}\\),[\\s\\S]*?ShardRecord::Xact\\s+\\{[\\s\\S]*?kind:\\s+ControlKind::Xact,[\\s\\S]*?_\\s+=>\\s+None,\\s*\\}[\\s\\S]*?OpenedBody::Shard\\(operation\\),\\s*FrameHeader::Continuing\\(next\\)\\)\\s*=>\\s*Ok\\(agrees_with_shard_header\\(operation, next, Lsn\\(at\\)\\)\\)"
+        "CONTROL appears only on Mark and Xact frames and commits to the record (R79 §3.1)": "fn agrees_with_shard_header\\([\\s\\S]*?&&\\s+next\\.commitment\\s+==\\s+shard_control\\(operation\\)\\.map\\(rtdb_history::frame_header::HeaderCommitment::Control\\)\\s*\\}[\\s\\S]*?ShardRecord::Mark\\s+\\{\\s+fold,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(ControlCommitment\\s+\\{\\s+kind:\\s+ControlKind::Mark,\\s+digest:\\s+\\*fold\\s+\\}\\),[\\s\\S]*?ShardRecord::Xact\\s+\\{[\\s\\S]*?kind:\\s+ControlKind::Xact,[\\s\\S]*?_\\s+=>\\s+None,\\s*\\}[\\s\\S]*?OpenedBody::Shard\\(operation\\),\\s*FrameHeader::Continuing\\(next\\)\\)\\s*=>\\s*Ok\\(agrees_with_shard_header\\(operation, next, Lsn\\(at\\)\\)\\)",
+        "PLACED marks Home from first Place and every other stream (R79 §3.1 and §R6.2)": "let placed = coordinates\\.stream != FrameStream::Home \\|\\| tenancy\\.is_none\\(\\)\\s*\\|\\| matches!\\(entry\\.record, Record::Shard\\(ShardRecord::Place \\{ \\.\\. \\} \\| ShardRecord::FlushedPlace \\{ \\.\\. \\}\\)\\);"
       }
     },
     {
@@ -15,6 +15,14 @@
       ],
       "require": {
         "a writer whose replay folded a Place seals every later home frame PLACED (R79 §3.1)": "if\\s+state\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.mark_fold_state\\(\\)\\.placed_from\\(\\)\\s+>\\s+0\\s+\\{\\s*self\\.db_log\\.mark_placed\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/append.rs"
+      ],
+      "require": {
+        "PLACED follows each Place in the group and the committed prefix (R79 §3.1 and §R6.2)": "let mut placed = self\\.db_log\\.placed\\(\\);[\\s\\S]*?placed \\|= matches!\\(write\\.entry\\.record, Record::Shard\\(ShardRecord::Place \\{ \\.\\. \\} \\| ShardRecord::FlushedPlace \\{ \\.\\. \\}\\)\\);\\s*self\\.db_log\\.encode\\(write\\.at, self\\.stream, &mut write\\.entry, \\(!placed\\)\\.then_some\\(write\\.tenancy\\)\\)"
       }
     }
   ]

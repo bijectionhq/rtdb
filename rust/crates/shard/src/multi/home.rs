@@ -283,7 +283,7 @@ impl HomeState {
             Err(error) => tracing::error!(%error, "Home's log holds a schema admission its inventory refuses"),
         }
         let tenancy_folded = match home_tenancy_edits(version, record, sections).and_then(|edit| {
-            edit.map(|(at, edits)| self.meta.fold_home_tenancy_at(at, &edits)).transpose()
+            edit.map(|(at, edits)| self.meta.fold_home_tenancy_at(at, self.fences.incarnation_marker(), &edits)).transpose()
         }) {
             Ok(Some(meta)) => {
                 self.meta = meta;
@@ -617,7 +617,8 @@ impl Home {
         let HomeResume { last, last_time, last_commit_ts, stream: home_stream, control_tail, globals, xacts, gating, erased_through,
             has_sliced_definitions, .. } = resume;
         let has_sliced_definitions = has_sliced_definitions || meta.has_sliced_definitions();
-        let fences = tenure::FenceOpen::new(meta.fence_incarnation());
+        let mut fences = tenure::FenceOpen::new(meta.fence_incarnation());
+        fences.restored_at(Version(meta.shard_placement().mark_fold_state().incarnation().marker_version));
         // SHARD-v2 §5.1 K8: every scoped grant the log recorded is a scoped transaction, decided by its `Xact` or voided by its
         // coordinator's installed end; a successor rebuilds them before it raises any mark.
         let mut xacts = xacts;
