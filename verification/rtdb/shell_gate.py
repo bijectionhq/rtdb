@@ -28826,6 +28826,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("edep-publish-scoped-cover", law, original, mutants)
 
+    def test_r123_lifecycle_cover_mutants(self):
+        for law, original, mutants in (
+            ("R123 a fork or a successor joins the client cover at the new stream's first version",
+             'let first = state.stream.version(first_lsn)?;\n                state.transactions.fold_control(|head| head.with_edep_cover_at(first, fork.edep_cover.as_ref()))?;', ('let first = state.stream.version(first_lsn)?;', 'state.transactions.fold_control(|head| head.with_edep_cover_at(Version(1), fork.edep_cover.as_ref()))?;')),
+            ('R123 a created database joins the optional cover at genesis',
+             'head.meta = Arc::new(meta.with_edep_cover_at(Version(1), edep_cover.as_ref())?);', ('head.meta = Arc::new(meta);',)),
+            ('R123 a composed birth selects every source at the certified cut',
+             'let stamps = owners.into_iter().filter_map(|owner| owner.edep_cover_at(cut));', ('let stamps = owners.into_iter().filter_map(|owner| owner.edep_cover_at(Version(u64::MAX)));',)),
+            ('R123 a placed restore rewinds before it joins the client stamp',
+             'let restored = durable.head().restored_shard(restore.clone())?;\n        let restored = restored.with_restored_edep_cover(version, sections)?;', ('let restored = durable.head().restored_shard(restore.clone())?;',)),
+            ('PO-1 the client-cover birth envelope is omitted when unenrolled',
+             'let Some(cover) = cover else { return Ok(bytes) };', ('let cover = cover.unwrap_or_default();',)),
+        ):
+            self.check_rejected_replacements("edep-birth-stamp", law, original, mutants)
+
     def test_owner_edep_binds_strict_increases_reads_and_restore(self):
         for law, original, mutant in (
             ("R103 only a strictly greater stamp raises the owner register",

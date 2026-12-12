@@ -220,7 +220,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "the restore context carries the authenticated predecessor (SHARD-v2 R60 §4, L6)": "let\\s+predecessor\\s+=\\s+super::predecessor::resolve\\(core,\\s+\\&publication\\)\\.await\\?;\\s+Ok\\(restore::RestoreContext\\s+\\{[\\s\\S]*?commit_time:\\s+core\\.commit_time\\(\\)\\.await\\?,\\s+predecessor,\\s+\\}\\)"
+        "the restore context carries the authenticated predecessor (SHARD-v2 R60 §4, L6)": "let\\s+predecessor\\s+=\\s+super::predecessor::resolve\\(core,\\s+\\&publication\\)\\.await\\?;\\s+Ok\\(restore::RestoreContext\\s+\\{[\\s\\S]*?commit_time:\\s+core\\.commit_time\\(\\)\\.await\\?,\\s+predecessor,\\s+edep_cover: None,\\s+\\}\\)"
       }
     },
     {

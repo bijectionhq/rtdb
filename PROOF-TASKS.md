@@ -5900,3 +5900,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve the admitted cover through Publish and the Xact commit and terminal. A durable scoped erase publishes the join of every admitted report, even one containing no rows, before the masking mark.
 - maps-to: R123 §10.x, SHARD-v2 R56 K7–K8, `edep-publish-scoped-cover`
 - mutation-controls: Omit the Publish stamp, drop an empty owner's stamp, take only one report, or accept a share stamp that differs from its ordered request.
+
+### R123 birth, restore and succession cover
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/history/edep_cover.rs`, `rust/crates/fold-persisted/src/placed_roots.rs`, `rust/crates/shard/src/multi/fork.rs`, `rust/crates/shard/src/multi/loss/home_loss/successor.rs`, `rust/crates/shard/src/multi/writer/adoption.rs`, `rust/crates/tx/src/replay.rs`
+- obligation: A composed birth or loss successor inherits the certified cut's cover and joins the admitted client stamp at its first new version. A restore rewinds only the owner register and joins its client stamp at the marker.
+- maps-to: R123b §10.x, mask non-rewind, `edep-birth-stamp`
+- mutation-controls: Ignore the birth stamp, use a later owner cover, stamp the old line, or add an empty envelope to an unstamped root.

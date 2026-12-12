@@ -250,9 +250,26 @@ impl DbHead {
     pub fn with_merge_edep_cover(&self, at: Version, section: Option<&rtdb_value::schema::Framed>) -> Result<Self> {
         let Some(section) = section else { return Ok(self.clone()) };
         let stamp: EdepCoverSection = section.decode()?;
+        self.with_edep_cover_at(at, Some(&stamp.0))
+    }
+
+    /// Joins a lifecycle stamp at its first new version, after inheriting or rewinding the owner.
+    pub fn with_edep_cover_at(&self, at: Version, stamp: Option<&EdepCoverStamp>) -> Result<Self> {
+        let Some(stamp) = stamp else { return Ok(self.clone()) };
         let mut next = self.clone();
-        next.index_mut().join_edep_cover_at(at, &stamp.0, &crate::catalog::roots::host_inventory())?;
+        next.index_mut().join_edep_cover_at(at, stamp, &crate::catalog::roots::host_inventory())?;
         Ok(next)
+    }
+
+    /// The registered source images of a composed birth each contribute their value at the certified cut.
+    pub fn with_inherited_edep_cover<'a>(
+        &self, cut: Version, owners: impl IntoIterator<Item = &'a IndexHead>,
+    ) -> Result<Self> {
+        let stamps = owners.into_iter().filter_map(|owner| owner.edep_cover_at(cut));
+        let inherited = EdepCoverStamp::join_all(stamps)?;
+        let mut next = self.clone();
+        next.index_mut().edep_cover = EdepRegister::default();
+        next.with_edep_cover_at(cut, inherited.as_ref())
     }
 
     /// Copies the giver's as-of-Place register to a newly split owner.

@@ -821,11 +821,13 @@ impl IndexHead {
             // An adopted owner can checkpoint a Place ahead of its last local transaction.
             edep.require_through(cut.basis.version().max(placement_version))?;
         }
+        let lineage: Lineage = snapshot(snapshots)?;
         let edep_cover: EdepRegister = snapshots.decode_section()?.unwrap_or_default();
         if !edep_cover.is_empty() {
             require_admitted_family::<EdepRegister>(&admitted)?;
             require_admitted_family::<EdepCoverSection>(&admitted)?;
-            edep_cover.require_through(cut.basis.version().max(placement_version).max(owner_frontier))?;
+            let inherited = lineage.ancestors().first().map_or(Version(0), |parent| Version(parent.forked_at));
+            edep_cover.require_through(cut.basis.version().max(placement_version).max(owner_frontier).max(inherited))?;
         }
         let mut definitions: Definitions = snapshot(snapshots)?;
         if let Some(sliced) = snapshots.decode_section::<SlicedDefinitionsSnapshot>()? {
@@ -840,7 +842,7 @@ impl IndexHead {
         Ok(Self {
             cut,
             witness: snapshot(snapshots)?,
-            lineage: snapshot(snapshots)?,
+            lineage,
             definitions,
             retention,
             admitted,

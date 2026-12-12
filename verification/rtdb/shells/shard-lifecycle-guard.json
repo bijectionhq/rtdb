@@ -37,7 +37,7 @@
         "rust/crates/fold-persisted/src/placed_roots.rs"
       ],
       "require": {
-        "a birth root is Empty without any placement field or a Fork root, and the loss successor of any other birth is refused": "Empty\\s+\\{\\s+window:\\s+Duration,\\s+lost:\\s+Option<Uuid>,\\s+census:\\s+CensusRegister\\s+\\},\\s+Root\\(RootRef\\),\\s+Fork\\(ForkRoot\\),[\\s\\S]*?_\\s+=>\\s+return\\s+Err\\(malformed\\(\"a\\s+birth\\s+root\\s+object\\s+is\\s+not\\s+on\\s+its\\s+birth\\s+basis\"\\)\\),"
+        "a birth root is Empty without any placement field or a Fork root, and the loss successor of any other birth is refused": "Empty\\s+\\{\\s+window:\\s+Duration,\\s+lost:\\s+Option<Uuid>,\\s+census:\\s+CensusRegister,\\s+edep_cover:\\s+Option<EdepCoverStamp>\\s+\\},\\s+Root\\(RootRef\\),\\s+Fork\\(ForkRoot\\),[\\s\\S]*?_\\s+=>\\s+return\\s+Err\\(malformed\\(\"a\\s+birth\\s+root\\s+object\\s+is\\s+not\\s+on\\s+its\\s+birth\\s+basis\"\\)\\),"
       }
     },
     {

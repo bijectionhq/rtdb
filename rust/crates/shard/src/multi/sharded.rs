@@ -1690,6 +1690,7 @@ async fn restore_context(core: &mut WriterCore) -> Result<restore::RestoreContex
         store: Arc::clone(core.unit_store()),
         commit_time: core.commit_time().await?,
         predecessor,
+        edep_cover: None,
     })
 }
 

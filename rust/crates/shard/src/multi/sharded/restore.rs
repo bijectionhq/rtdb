@@ -62,6 +62,7 @@ pub(crate) struct RestoreContext {
     ///
     /// [`DbHead::birth_succession`]: rtdb_fold_persisted::history::DbHead::birth_succession
     pub predecessor: Option<Version>,
+    pub edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
 }
 
 /// What a restore in place of a database of shards did (SHARD-v2 R60 §4, L6, S7): what [`rtdb_writer::Forks::restore_to`] answers at
@@ -506,11 +507,16 @@ impl Sharded {
         undone_owners.dedup();
         let cause = RestoreCause { causes: causes.clone(), undone_owners: undone_owners.clone() };
         self.home.admit_shard_schemas().await?;
-        let sections = rtdb_history::Entry::new(vec![
+        let mut sections = vec![
             Framed::encode(&section)?.into_untyped(),
             Framed::encode(&CensusSnapshot { entries: census })?.into_untyped(),
             Framed::encode(&cause)?.into_untyped(),
-        ])?;
+        ];
+        if let Some(cover) = &context.edep_cover {
+            use rtdb_fold_persisted::history::edep_cover::EdepCoverSection;
+            sections.push(Framed::encode(&EdepCoverSection(cover.clone()))?.into_untyped());
+        }
+        let sections = rtdb_history::Entry::new(sections)?;
         let mut writers: Vec<_> = std::mem::take(&mut self.writers).into_values().collect();
         let bound = crate::multi::fork::restore_with(&self.home, &mut writers, registered, sections, |version| {
             let store = Arc::clone(&context.store);

@@ -952,6 +952,7 @@ impl ShardWriter {
         };
         let durable = self.pipeline.durable();
         let restored = durable.head().restored_shard(restore.clone())?;
+        let restored = restored.with_restored_edep_cover(version, sections)?;
         let census = restored.load_restore_census(&restore, &snapshot.entries, Some(self.shard)).await?;
         self.restore_row_deadlines(position, Timestamp(cap), version).await?;
         self.rebase(restored.with_census(census))?;

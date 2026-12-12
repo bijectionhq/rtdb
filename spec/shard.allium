@@ -2486,3 +2486,9 @@ entity PendingOwnerHistoryHold {
 -- A committed scoped erase joins the cover from every admitted share, including one whose erase found no rows.
 -- The authenticated ledger stores the joined cover before publishing the masking mark.
 -- A family resolution carries the cover of the mask it resolved.
+
+-- R123 a composed birth or loss successor inherits each certified source's cover at the cut.
+-- The authenticated birth joins a supplied cover at its first new version.
+-- A restore marker rewinds each owner to the certified cut and then joins the client cover at the marker.
+-- Mask covers follow the admitted lineage and remain outside the restore rewind.
+-- Unstamped birth objects and restore entries omit the optional cover.

@@ -536,6 +536,7 @@ mod tests {
             parent: PARENT, at: pin.root_lsn.0, root: pin.root, cut: ForkCut::Exact { position, time, cap: Some(time) },
             depth: 1, window: parent.readable_window(), birth_time, filtered: None,
             shared: Some(CappedFork { owner: CHILD, digest: root.digest, time }),
+            edep_cover: None,
         });
         let decode = |root: ColdRoot| match ColdRoot::decode(&root.encode().unwrap()).unwrap() {
             ColdRoot::Fork(fork) => fork,

@@ -215,6 +215,7 @@ mod tests {
         let fork = ForkRoot {
             parent, at: physical.0, root: [3; 32], cut: ForkCut::Head,
             depth: 1, window, birth_time: Timestamp(120), filtered: None, shared: None,
+            edep_cover: None,
         };
         let basis = RootBasis::Fork { parent: Box::new(checkpoint), cap: physical };
         let head = ColdImage::of(&ColdRoot::Fork(fork.clone()), basis.clone()).unwrap();

@@ -641,7 +641,8 @@ impl TransactionRecord {
         let Some(batch) = entry.decode_section::<TxBatch>()? else {
             if entry.section(SlicedDefinitions::NAME).is_some() || entry.section(AnchorAttempts::NAME).is_some()
                 || entry.section(TenancyEdits::NAME).is_some() || entry.section(EdepStamp::NAME).is_some()
-                || entry.section(EdepCoverSection::NAME).is_some() || entry.section(OwnerCounterEdit::NAME).is_some()
+                || (entry.section(EdepCoverSection::NAME).is_some() && entry.section(rtdb_history::lineage::Restored::NAME).is_none())
+                || entry.section(OwnerCounterEdit::NAME).is_some()
             {
                 return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An owner qualifier section requires its transaction batch"));
             }

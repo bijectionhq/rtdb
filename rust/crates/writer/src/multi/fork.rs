@@ -69,7 +69,7 @@ impl ChildBasis {
     fn fork(&self, cut: ForkCut, window: Duration) -> ForkRoot {
         let parent = Uuid::from_u128(self.parent.db.db.0);
         let point = &self.point;
-        ForkRoot { parent, at: point.at, root: point.root, cut, depth: point.depth, window, birth_time: self.birth_time, filtered: None, shared: None }
+        ForkRoot { parent, at: point.at, root: point.root, cut, depth: point.depth, window, birth_time: self.birth_time, filtered: None, shared: None, edep_cover: None }
     }
 }
 
@@ -217,6 +217,7 @@ impl Forks<'_> {
         let fork = ForkRoot {
             parent: database, at: at.0, root, cut: ForkCut::Exact { position, time, cap: Some(time) }, depth: head.meta.fork_depth(), window,
             birth_time, filtered: None, shared: None,
+            edep_cover: None,
         };
         check_filtered_cut(fork.parent, Some(composed_cut.basis.version()), cut)?;
         let (parent_root, _) = registered.image(self.database.store.as_ref()).await?;
@@ -437,6 +438,7 @@ impl Forks<'_> {
         let fork = ForkRoot {
             parent: database, at: at.0, root, cut: ForkCut::Exact { position, time, cap: Some(time) }, depth, window, birth_time,
             filtered: None, shared: Some(CappedFork { owner: child, digest: written.digest, time }),
+            edep_cover: None,
         };
         let basis = RootBasis::Fork { parent: Box::new(parent.clone()), cap: parent.through };
         ColdImage::of(&ColdRoot::Fork(fork), basis)
@@ -896,6 +898,7 @@ impl Forks<'_> {
         let fork = ForkRoot {
             parent: lost_database, at: at.0, root, cut: ForkCut::DeclaredLoss { lost: lost_database }, depth: point.depth, window: point.window,
             birth_time, filtered: None, shared: Some(CappedFork { owner: child, time, digest: written.digest }),
+            edep_cover: None,
         };
         let basis = RootBasis::Fork { parent: Box::new(durable.clone()), cap: durable.through };
         let cold = ColdImage::of(&ColdRoot::Fork(fork), basis.clone())?;

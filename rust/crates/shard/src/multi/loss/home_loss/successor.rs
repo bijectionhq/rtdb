@@ -233,7 +233,8 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let time = crate::multi::sharded::restore::line_time(&heads, &buffers, cut).await?;
     let ceiling = lost.log.version_ceiling().await.map_err(rtdb_log::write_anomaly)?;
     let first = plan.first_version(ceiling, highest, RootLsn(lost.durable.through.0))?;
-    // 5. The birth at u = C.
+    // 5. The birth at u = C. Its inherited cover is folded at the certified cut;
+    // the registered cold birth joins the client contribution at F′ on the new line.
     let listings = successor_listings(&roots, &past.placement, cut)?;
     let birth_cut = TimedCut { basis: rtdb_value::coord::Cut::new(*lost_database.as_bytes(), cut.0), system_time: time };
     // D′'s cap judges every inherited file on the version line, through f_H and every surviving stream, all below F′.

@@ -5,7 +5,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a replay that folds a Restored marker names the marker's home log position as the fold's incarnation (R79 \u00a76)": "let\\s+restored\\s*=\\s*self\\.transactions\\.head\\(\\)\\.restored\\(restore\\)\\?;\\s*let\\s+meta\\s*=\\s*restored\\.meta\\.restored_at_position\\(frame_version\\.0,\\s+lsn\\.0\\);\\s*self\\.install_restore_census\\(frame_version,\\s+restored\\.with_meta\\(Arc::new\\(meta\\)\\)\\)\\.await\\?;"
+        "a replay that folds a Restored marker names the marker's home log position as the fold's incarnation (R79 \u00a76)": "let\\s+restored\\s*=\\s*self\\.transactions\\.head\\(\\)\\.restored\\(restore\\)\\?;\\s*let restored = restored\\.with_restored_edep_cover\\(frame_version, &entry\\.sections\\)\\?;\\s*let\\s+meta\\s*=\\s*restored\\.meta\\.restored_at_position\\(frame_version\\.0,\\s+lsn\\.0\\);\\s*self\\.install_restore_census\\(frame_version,\\s+restored\\.with_meta\\(Arc::new\\(meta\\)\\)\\)\\.await\\?;"
       }
     },
     {

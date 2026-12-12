@@ -323,13 +323,13 @@ impl Committed {
     pub async fn from_cold(database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration, cold: &rtdb_fold_persisted::placed_roots::ColdRoot) -> Result<Self> {
         use rtdb_fold_persisted::placed_roots::ColdRoot;
         match cold {
-            ColdRoot::Empty { window, lost, census, .. } => {
+            ColdRoot::Empty { window, lost, census, edep_cover } => {
                 let mut head = rtdb_fold_persisted::catalog::roots::empty(database, catalogs);
                 let mut meta = DbHead::clone(&head.meta).with_census_register(census.clone());
                 if let Some(lost) = lost {
                     meta = meta.succeeding_loss(*lost.as_bytes());
                 }
-                head.meta = Arc::new(meta);
+                head.meta = Arc::new(meta.with_edep_cover_at(Version(1), edep_cover.as_ref())?);
                 let mut state = Self::over(head, catalogs, receipt_retention, Lsn(1), None).await?;
                 state.born_with_window(*window)?;
                 Ok(state)
@@ -366,6 +366,8 @@ impl Committed {
                     state.stream = FrameCoordinates::aligned_at(first_lsn, first)?;
                     state.stream_fixed = true;
                 }
+                let first = state.stream.version(first_lsn)?;
+                state.transactions.fold_control(|head| head.with_edep_cover_at(first, fork.edep_cover.as_ref()))?;
                 state.expected_fork_filter_digest = fork.filtered_child(fork.parent, database).map(|image| image.filter_digest);
                 // The child's window is the one its fork root names, not the parent's its fold copied.
                 state.born_with_window(fork.window)?;
@@ -1202,6 +1204,7 @@ impl Committed {
                         };
                         // R79 §6: the incarnation is the marker's home log position, the one its header's control fields name.
                         let restored = self.transactions.head().restored(restore)?;
+                        let restored = restored.with_restored_edep_cover(frame_version, &entry.sections)?;
                         let meta = restored.meta.restored_at_position(frame_version.0, lsn.0);
                         self.install_restore_census(frame_version, restored.with_meta(Arc::new(meta))).await?;
                     }
@@ -1356,6 +1359,13 @@ impl Committed {
                 | <rtdb_fold_persisted::sections::RowAddresses as rtdb_value::schema::Schema>::NAME => {
                     if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_none() {
                         return Err(invalid("A transaction owner section requires its batch"));
+                    }
+                }
+                <rtdb_fold_persisted::history::edep_cover::EdepCoverSection as rtdb_value::schema::Schema>::NAME => {
+                    let is_tx = entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some();
+                    let is_restore = entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME).is_some();
+                    if is_tx == is_restore {
+                        return Err(invalid("A cover section requires one transaction or restore"));
                     }
                 }
                 <rtdb_fold_persisted::sections::TextEraseCorrections as rtdb_value::schema::Schema>::NAME => {
@@ -1725,6 +1735,7 @@ mod stream_index_tests {
         let cold = ColdRoot::Fork(ForkRoot {
             parent, at: root_lsn.0, root: root.digest, cut: ForkCut::Head,
             depth: 1, window, birth_time: Timestamp(200), filtered: None, shared: None,
+            edep_cover: None,
         });
         let birth = ColdImage::of(&cold, RootBasis::Fork { parent: Box::new(checkpoint), cap: through }).unwrap();
         put_birth_root(store, child, &birth, None).await.unwrap();

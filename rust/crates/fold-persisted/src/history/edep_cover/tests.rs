@@ -287,3 +287,31 @@ fn edep_ordinary_merge_joins_the_final_register_and_reopens_at_the_root_frontier
     assert_eq!(unstamped.snapshots()?.encode()?, genesis.snapshots()?.encode()?);
     Ok(())
 }
+
+#[test]
+fn edep_birth_cover_joins_certified_inputs_only_at_the_first_version() -> Result<()> {
+    use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+
+    let database = [1; 16];
+    let write = |head: &DbHead, version, stamp: &EdepCoverStamp| {
+        let at = TimedCut { basis: Cut::new(database, version), system_time: Timestamp(version as i64) };
+        head.advance(at)?.with_edep_cover_stamp(&EdepCoverSection(stamp.clone()))
+    };
+    let genesis = DbHead::genesis(database);
+    let home = stamp(&[entry("000", 2)]);
+    let remote = stamp(&[entry("01", 3)]);
+    let undone = stamp(&[entry("0", 8)]);
+    let client = stamp(&[entry("1", 5)]);
+    let home_source = write(&genesis, 2, &home)?;
+    let owner = write(&genesis, 3, &remote)?;
+    let owner = write(&owner, 4, &undone)?;
+    let inherited = genesis.with_inherited_edep_cover(Version(3), [home_source.index().as_ref(), owner.index().as_ref()])?;
+    let born = inherited.with_edep_cover_at(Version(8), Some(&client))?;
+    let parent_at_cut = home.join(&remote)?;
+    let expected = parent_at_cut.join(&client)?;
+    assert_eq!(born.index().edep_cover_at(Version(7)), Some(&parent_at_cut));
+    assert_eq!(born.index().edep_cover_at(Version(8)), Some(&expected));
+    assert!(!undone.covered_by(&expected));
+    assert!(client.covered_by(&expected));
+    Ok(())
+}

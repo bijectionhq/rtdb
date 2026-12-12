@@ -144,6 +144,7 @@ async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, globa
                     previous_marker: previous_marker.map(|marker| marker.0),
                 };
                 let restored = state.head().restored_shard(restore.clone())?;
+                let restored = restored.with_restored_edep_cover(global.version, &global.sections)?;
                 let census = restored.load_restore_census(&restore, &snapshot.entries, Some(own)).await?;
                 state.rebase(restored.with_census(census))?;
             }
