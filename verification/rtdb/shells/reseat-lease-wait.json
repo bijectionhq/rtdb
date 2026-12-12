@@ -46,6 +46,14 @@
       "require": {
         "An in-process owner enters the lease gate before dropping its log": "let mut trim_floor = reader\\.lock_trim\\(\\)\\.await;\\s*let Ok\\(now\\) = trim_floor\\.trim_instant\\(\\) else \\{ continue \\};\\s*if !trim_due[\\s\\S]*?trim_floor\\.begin_trim\\(root\\.frontier, now\\)[\\s\\S]*?match (?:self\\.)?databases\\.trim\\("
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "An owner's scoped compaction waits for predecessor leases": "fn compact_purged\\([\\s\\S]*?self\\.reader\\(\\)\\.lock_trim\\(\\)\\.await\\.trim_instant\\(\\)\\?;\\s*let compacted = units\\.len\\(\\);\\s*self\\.commit_anchors\\(AnchorCommit::Compact"
+      }
     }
   ]
 }

@@ -29381,6 +29381,12 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("lease-retake-continuation", law, original, (mutant,))
 
+    def test_r120_owner_scope_compaction_waits_for_grace(self):
+        self.check_rejected_replacements(
+            "reseat-lease-wait", "An owner's scoped compaction waits for predecessor leases",
+            "self.reader().lock_trim().await.trim_instant()?;", ("",),
+        )
+
     def test_r120_live_trims_wait_on_the_installed_owner(self):
         for law, stop in (
             ("A seated owner enters the lease gate before dropping its log", "return"),

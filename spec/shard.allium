@@ -2421,6 +2421,7 @@ entity PendingOwnerHistoryHold {
 -- The duration starts at install.
 -- An independently logged owner enters its retention gate before trimming a listed root.
 -- The placed Home owner waits before dropping covered segments.
+-- Owner scoped anchor compaction waits for the same grace before appending its rewrite.
 -- Lease tenure changes on a new Logkeeper installation even when the owner remains in the same placement epoch.
 -- An admitted operation confirms the installed Logkeeper seat through a fresh round before returning.
 -- The writer serves the lease between floor folds under the same lock used for its trim frontier.

@@ -6020,3 +6020,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve retained history for every live cursor copy at its owner until its local keeper-witnessed deadline, including after a cursor advance.
 - maps-to: audit 15 R120 §3.3 item 5, R87 R90, `scoped-cursor-floor`.
 - mutation-controls: exclude cursor copies from retention, ignore the owner's keeper witness, read a different scope's clock.
+
+### R120 grace at owner scoped anchor compaction
+
+- status: todo
+- files: `rust/crates/shard/src/multi/writer/scope_jobs.rs`, `verification/tla/OwnerReadLeaseReseat.tla`
+- obligation: Preserve predecessor lease retention through owner scoped anchor compaction.
+- maps-to: audit 15 R120 §3.3, RL2, R87 X.35.1/X.35.3, `reseat-lease-wait`.
+- mutation-controls: compact immediately on a new installation.
