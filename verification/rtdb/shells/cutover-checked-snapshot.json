@@ -1,0 +1,15 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "Only prepared snapshots can acquire the checked marker": "pub fn with_xact_cutover_checked\\(mut self\\) -> Result<Self> \\{\\s*if !self\\.registers_units\\(\\) \\{\\s*return Err\\(invalid_snapshot\\([^\\n]*\\)\\);\\s*\\}\\s*self\\.xact_cutover_checked = true;",
+        "A checked placement wraps exactly the same Mark-fold bytes": ".then\\(\\|\\| \\{\\s*let mark = self\\.mark_fold\\.encode\\(\\);\\s*if self\\.xact_cutover_checked \\{\\s*\\[XACT_CUTOVER_CHECKED_PREFIX, mark\\.as_slice\\(\\)\\]\\.concat\\(\\)\\s*\\} else \\{\\s*mark\\s*\\}\\s*\\}\\),",
+        "An unchecked snapshot stays readable with the same schema identity": "const ID: SchemaId = SHARD_PLACEMENT_SNAPSHOT_ID;[\\s\\S]*?let \\(mark_fold, xact_cutover_checked\\) = match snapshot\\.mark_fold \\{\\s*Some\\(bytes\\) => \\{\\s*let checked = bytes\\.strip_prefix\\(XACT_CUTOVER_CHECKED_PREFIX\\);\\s*let mark = MarkFoldState::decode\\(checked\\.unwrap_or\\(&bytes\\)\\)\\s*\\.ok_or_else\\(\\|\\| invalid_snapshot\\([^\\n]*\\)\\)\\?;\\s*\\(mark, checked\\.is_some\\(\\)\\)\\s*\\}",
+        "Opening a marked never-prepared snapshot is refused": "if xact_cutover_checked && !scopes\\.registers\\(\\) \\{\\s*return Err\\(invalid_snapshot"
+      }
+    }
+  ]
+}

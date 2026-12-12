@@ -4168,3 +4168,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Check the stale-request and failover cases against joined plain grants and X7 endings, including release on registration.
 - maps-to: NOTE-final §2.10-E E2–E8 and E10, SHARD-v2 §5.1 K4–K8, `spec/shard.allium`.
 - mutation-controls: freeze without a turn, skip complete-through, use only a plan, omit age margin, grant the framed request on a park, advertise a hold before Control, and refuse an unknown ticket.
+
+## R87 X.11 placed cutover checkpoint marker
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/history/shard_placement.rs`, `spec/shard.allium`, `verification/tla/XactCutoverSnapshot.tla`.
+- obligation: A checked placement checkpoint round-trips the marker and the exact prior Mark fold in the placed-only snapshot.
+  Unchecked checkpoints remain readable under the same schema and never-prepared checkpoints cannot carry the marker.
+  The first-open scan and its durable publication boundary remain part of activation.
+- maps-to: R87 §2.4-X X.11 and PO-1, `cutover-checked-snapshot`.
+- mutation-controls: mark a never-prepared placement, treat an unchecked snapshot as checked, or change the embedded Mark bytes.
+- shell classifications: MOVED — `first-split-cell-coverage` and `mark-time-floor` retain the same Mark-state encode/decode checks within the new snapshot envelope. LOST — none.

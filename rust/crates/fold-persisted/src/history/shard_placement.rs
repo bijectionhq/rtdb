@@ -232,6 +232,9 @@ pub struct ShardPlacement {
     /// Mark's `MarkFold` is computed from. Persisted in the snapshot's `mark_fold`; a database never placed holds none.
     #[serde(skip)]
     mark_fold: MarkFoldState,
+    /// X.11's first-open check. The snapshot carries it beside the Mark fold.
+    #[serde(skip)]
+    xact_cutover_checked: bool,
     /// Every state of the map since this one began, for [`ShardPlacement::owner_at`]; not persisted.
     #[serde(skip)]
     trail: PlacementTrail,
@@ -457,6 +460,18 @@ impl ShardPlacement {
     /// Whether every write and stage registers the units it lands (SHARD-v2 §5.1 K3): the database folded its first split's
     /// `Prepare`, and does from then on, merged back to one shard or not. Never in a database never placed (N = 1).
     pub fn registers_units(&self) -> bool { self.scopes.registers() }
+
+    /// Whether a placed checkpoint records the completed Xact cutover check.
+    pub fn xact_cutover_checked(&self) -> bool { self.xact_cutover_checked }
+
+    /// Record the completed check in the placement image for publication by Home.
+    pub fn with_xact_cutover_checked(mut self) -> Result<Self> {
+        if !self.registers_units() {
+            return Err(invalid_snapshot("Only a prepared database records an Xact cutover check"));
+        }
+        self.xact_cutover_checked = true;
+        Ok(self)
+    }
 
     /// Whether an erase by unit is a scoped `Xact` that gates nobody (SHARD-v2 §5.1 K1): the database folded its first
     /// `Place`, which appends only once home's registration scan completed, and is from then on. Never in a database never
@@ -1559,6 +1574,10 @@ impl Register<crate::history::IndexHead> for ShardPlacement {
     }
 }
 
+// A checked snapshot wraps its existing Mark bytes without changing the placement descriptor.
+// The leading zero is outside the Mark fold's state version.
+const XACT_CUTOVER_CHECKED_PREFIX: &[u8] = b"\0xact-cutover-checked\0";
+
 impl Schema for ShardPlacement {
     const NAME: &'static str = SHARD_PLACEMENT_SNAPSHOT_NAME;
     const ID: SchemaId = SHARD_PLACEMENT_SNAPSHOT_ID;
@@ -1623,7 +1642,14 @@ impl Schema for ShardPlacement {
                 shard: Some(merged.shard), database: Some(database.to_vec()), since: Some(merged.since), place: Some(merged.place),
                 ended: merged.ended,
             }).collect(),
-            mark_fold: (self.registers_units() || !self.mark_fold.is_empty()).then(|| self.mark_fold.encode()),
+            mark_fold: (self.registers_units() || !self.mark_fold.is_empty()).then(|| {
+                let mark = self.mark_fold.encode();
+                if self.xact_cutover_checked {
+                    [XACT_CUTOVER_CHECKED_PREFIX, mark.as_slice()].concat()
+                } else {
+                    mark
+                }
+            }),
         }.encode_to_vec())
     }
 
@@ -1762,11 +1788,15 @@ impl ShardPlacement {
         if reservation_fence.is_some_and(|fence| reservations.keys().next().is_some_and(|&first| first <= fence.through)) {
             return Err(invalid_snapshot("No live reservation lies at or below the restore fence"));
         }
-        let mark_fold = match snapshot.mark_fold {
-            Some(bytes) => MarkFoldState::decode(&bytes)
-                .ok_or_else(|| invalid_snapshot("The placement snapshot's Mark fold does not decode"))?,
+        let (mark_fold, xact_cutover_checked) = match snapshot.mark_fold {
+            Some(bytes) => {
+                let checked = bytes.strip_prefix(XACT_CUTOVER_CHECKED_PREFIX);
+                let mark = MarkFoldState::decode(checked.unwrap_or(&bytes))
+                    .ok_or_else(|| invalid_snapshot("The placement snapshot's Mark fold does not decode"))?;
+                (mark, checked.is_some())
+            }
             None if snapshot.registration.is_some() => return Err(invalid_snapshot("A prepared placement requires its Mark fold")),
-            None => MarkFoldState::default(),
+            None => (MarkFoldState::default(), false),
         };
         if mark_fold.first_split_coverage != FirstSplitCoverage::default() && snapshot.registration.is_none() {
             return Err(invalid_snapshot("Only a prepared database has first-split coverage"));
@@ -1776,6 +1806,9 @@ impl ShardPlacement {
         }
         let erased_units = erased_units(snapshot.erased_units)?;
         let scopes = unit_scopes(snapshot.registration, snapshot.markers, snapshot.scoped_grants, snapshot.binding_premises, &erased_units)?;
+        if xact_cutover_checked && !scopes.registers() {
+            return Err(invalid_snapshot("Only a prepared database records an Xact cutover check"));
+        }
         Ok(Self {
             version: snapshot.version.ok_or_else(|| field("its version"))?,
             ranges,
@@ -1801,6 +1834,7 @@ impl ShardPlacement {
             merged,
             adoptions,
             mark_fold,
+            xact_cutover_checked,
             trail: PlacementTrail::default(),
         })
     }
@@ -2459,6 +2493,35 @@ mod tests {
             assert_eq!(ShardPlacement::try_decode(&wire.encode_to_vec()).unwrap_err().code,
                 crate::errors::INVALID_PLACEMENT_SNAPSHOT);
         }
+    }
+
+    #[test]
+    fn cutover_checked_is_a_placed_snapshot_field_with_the_same_mark_bytes() {
+        let never = ShardPlacement::default();
+        assert_eq!(never.clone().with_xact_cutover_checked().unwrap_err().code, crate::errors::INVALID_PLACEMENT_SNAPSHOT);
+        let never_wire = proto::ShardPlacementSnapshot::decode(never.encode().unwrap().as_slice()).unwrap();
+        assert!(never_wire.mark_fold.is_none());
+
+        let prepared = never.fold_record(
+            &ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(1) }, 1,
+        ).unwrap();
+        let before = prepared.encode().unwrap();
+        let wire_before = proto::ShardPlacementSnapshot::decode(before.as_slice()).unwrap();
+        let mark = prepared.mark_fold_state().encode();
+        assert_eq!(wire_before.mark_fold.as_deref(), Some(mark.as_slice()));
+        assert!(!ShardPlacement::try_decode(&before).unwrap().xact_cutover_checked());
+
+        let checked = prepared.with_xact_cutover_checked().unwrap();
+        let after = checked.encode().unwrap();
+        let opened = ShardPlacement::try_decode(&after).unwrap();
+        assert!(opened.xact_cutover_checked());
+        assert_eq!(opened.mark_fold_state(), checked.mark_fold_state());
+        assert_eq!(opened.with_xact_cutover_checked().unwrap().encode().unwrap(), after);
+
+        let mut forged = proto::ShardPlacementSnapshot::decode(after.as_slice()).unwrap();
+        forged.registration = None;
+        assert_eq!(ShardPlacement::try_decode(&forged.encode_to_vec()).unwrap_err().code,
+            crate::errors::INVALID_PLACEMENT_SNAPSHOT);
     }
 
     #[test]

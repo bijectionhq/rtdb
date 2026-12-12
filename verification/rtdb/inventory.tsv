@@ -2085,3 +2085,7 @@ verification/tla/XactHeldRecovery.cfg	-	tla	keep	r87-xact	X.4 Held recovery posi
 verification/tla/XactHeldRecoveryAcceptOtherTerminal.cfg	-	tla	keep	r87-xact	X.4 Held recovery AcceptOtherTerminal	design	active
 verification/tla/XactHeldRecoveryAcceptLaterFrontier.cfg	-	tla	keep	r87-xact	X.4 Held recovery AcceptLaterFrontier	design	active
 verification/tla/XactHeldRecoveryUndoByHeldSlot.cfg	-	tla	keep	r87-xact	X.4 Held recovery UndoByHeldSlot	design	active
+verification/tla/XactCutoverSnapshot.tla	-	tla	keep	r87-xact	X.11 placed CutoverChecked snapshot	design	active
+verification/tla/XactCutoverSnapshot.cfg	-	tla	keep	r87-xact	X.11 snapshot marker positive case	design	active
+verification/tla/XactCutoverSnapshotMarkNeverPrepared.cfg	-	tla	keep	r87-xact	X.11 snapshot marker MarkNeverPrepared	design	active
+verification/tla/XactCutoverSnapshotOpenUncheckedAsChecked.cfg	-	tla	keep	r87-xact	X.11 snapshot marker OpenUncheckedAsChecked	design	active

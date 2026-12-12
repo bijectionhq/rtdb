@@ -21,7 +21,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "the checkpoint keeps the floor only for its own Mark (R87 §2.3 R96)": "(?s)if next\\.mark_w == Some\\(\\*w\\) \\{\\s*next\\.mark_fold\\.time_floor = \\*time_floor;\\s*\\}.*?mark_fold: \\(self\\.registers_units\\(\\) \\|\\| !self\\.mark_fold\\.is_empty\\(\\)\\)\\.then\\(\\|\\| self\\.mark_fold\\.encode\\(\\)\\),.*?if mark_fold\\.time_floor\\.is_some\\(\\) && snapshot\\.mark_w\\.is_none\\(\\) \\{\\s*return Err\\(invalid_snapshot"
+        "the checkpoint keeps the floor only for its own Mark (R87 §2.3 R96)": "(?s)if next\\.mark_w == Some\\(\\*w\\) \\{\\s*next\\.mark_fold\\.time_floor = \\*time_floor;\\s*\\}.*?mark_fold: \\(self\\.registers_units\\(\\) \\|\\| !self\\.mark_fold\\.is_empty\\(\\)\\)\\.then\\(\\|\\| \\{\\s*let mark = self\\.mark_fold\\.encode\\(\\);\\s*if self\\.xact_cutover_checked \\{\\s*\\[XACT_CUTOVER_CHECKED_PREFIX, mark\\.as_slice\\(\\)\\]\\.concat\\(\\)\\s*\\} else \\{\\s*mark\\s*\\}\\s*\\}\\),.*?if mark_fold\\.time_floor\\.is_some\\(\\) && snapshot\\.mark_w\\.is_none\\(\\) \\{\\s*return Err\\(invalid_snapshot"
       }
     },
     {

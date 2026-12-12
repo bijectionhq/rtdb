@@ -9490,8 +9490,8 @@ class ShellTests(unittest.TestCase):
             ("scan coverage grows by union and survives placement snapshots (R87 §8(b))",
              "coverage.home |= added.home;", ("coverage.home = added.home;",)),
             ("scan coverage grows by union and survives placement snapshots (R87 §8(b))",
-             "mark_fold: (self.registers_units() || !self.mark_fold.is_empty()).then(|| self.mark_fold.encode()),",
-             ("mark_fold: (!self.mark_fold.is_empty()).then(|| self.mark_fold.encode()),",)),
+             "mark_fold: (self.registers_units() || !self.mark_fold.is_empty()).then(|| {",
+             ("mark_fold: (!self.mark_fold.is_empty()).then(|| {",)),
             ("scan coverage grows by union and survives placement snapshots (R87 §8(b))",
              "None if snapshot.registration.is_some() => return Err(invalid_snapshot",
              ("None if false => return Err(invalid_snapshot",)),
@@ -25528,6 +25528,22 @@ class ShellTests(unittest.TestCase):
             ("X.11 Held folds no placement change",
              "ShardRecord::Held { .. } | ShardRecord::Copy",
              ("ShardRecord::Copy",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_cutover_checked_snapshot(self):
+        shell = "cutover-checked-snapshot"
+        for law, original, mutants in (
+            ("Only prepared snapshots can acquire the checked marker",
+             "pub fn with_xact_cutover_checked(mut self) -> Result<Self> {\n        if !self.registers_units() {",
+             ("pub fn with_xact_cutover_checked(mut self) -> Result<Self> {\n        if false {",)),
+            ("A checked placement wraps exactly the same Mark-fold bytes",
+             "if self.xact_cutover_checked {", ("if true {",)),
+            ("An unchecked snapshot stays readable with the same schema identity",
+             "MarkFoldState::decode(checked.unwrap_or(&bytes))",
+             ("MarkFoldState::decode(checked.unwrap())",)),
+            ("Opening a marked never-prepared snapshot is refused",
+             "if xact_cutover_checked && !scopes.registers() {", ("if false {",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

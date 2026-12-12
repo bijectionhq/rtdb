@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactCutoverSnapshot.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-cutover-snapshot",
+      "config": "verification/tla/XactCutoverSnapshot.cfg"
+    },
+    {
+      "name": "tlc-xact-cutover-snapshot-mark-never-prepared",
+      "config": "verification/tla/XactCutoverSnapshotMarkNeverPrepared.cfg",
+      "violation": "CutoverMarkerIsPlacedOnly"
+    },
+    {
+      "name": "tlc-xact-cutover-snapshot-open-unchecked-as-checked",
+      "config": "verification/tla/XactCutoverSnapshotOpenUncheckedAsChecked.cfg",
+      "violation": "UncheckedStaysUnchecked"
+    }
+  ]
+}
