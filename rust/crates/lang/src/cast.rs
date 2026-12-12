@@ -471,9 +471,17 @@ fn cast_to_decimal(value: &Value, precision: i32, scale: i32, bit_width: u16, ro
     Ok(Value::Decimal(crate::value_ops::store_coefficient(coeff, precision, scale, bit_width)?))
 }
 
-fn cast_to_text(value: &Value, ctx: &EvalContext<'_>) -> Result<String> {
+pub(crate) fn cast_to_text(value: &Value, ctx: &EvalContext<'_>) -> Result<String> {
     Ok(match value {
         Value::Utf8(s) => s.clone(),
+        Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => {
+            use std::fmt::Write as _;
+            let mut text = String::from(r"\x");
+            for byte in bytes {
+                write!(text, "{byte:02x}").expect("Writing to a String succeeds");
+            }
+            text
+        }
         Value::Bool(b) => b.to_string(),
         Value::I8(v) => v.to_string(),
         Value::I16(v) => v.to_string(),

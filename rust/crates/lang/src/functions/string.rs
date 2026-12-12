@@ -59,7 +59,7 @@ fn eval_concat_binary(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::Binary(result))
 }
 
-fn eval_str(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+fn eval_str(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let mut out = String::new();
     for arg in args {
         match arg {
@@ -78,6 +78,8 @@ fn eval_str(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
             }
             Value::Uuid(u) => out.push_str(&uuid::Uuid::from_bytes(*u).to_string()),
             Value::Uri(u) => out.push_str(u),
+            Value::Oid(_) | Value::RegClass(_) | Value::RegProc(_)
+            | Value::Binary(_) | Value::FixedSizeBinary(_) => out.push_str(&crate::cast::cast_to_text(arg, ctx)?),
             Value::List(values) | Value::FixedSizeList(values) => {
                 let view = values.view();
                 let text = crate::value_ops::float_list_text(view, 0..view.len()).unwrap_or_else(|| format!("{arg:?}"));
@@ -135,40 +137,65 @@ fn eval_upper_text(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     }
 }
 
+fn trim_byte_start(bytes: &[u8], trim: &[u8]) -> usize {
+    bytes.iter().position(|byte| !trim.contains(byte)).unwrap_or(bytes.len())
+}
+
+fn trim_byte_end(bytes: &[u8], trim: &[u8]) -> usize {
+    bytes.iter().rposition(|byte| !trim.contains(byte)).map_or(0, |index| index + 1)
+}
+
 fn eval_trim(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    if args.iter().any(is_null) {
+        return Ok(Value::Null);
+    }
     match args {
-        [Value::Null | Value::Undefined, ..] => Ok(Value::Null),
         [Value::Utf8(s)] => Ok(Value::Utf8(s.trim().to_owned())),
-        [Value::Utf8(_), Value::Null | Value::Undefined] => Ok(Value::Null),
         [Value::Utf8(s), Value::Utf8(chars)] => {
             let set: Vec<char> = chars.chars().collect();
             Ok(Value::Utf8(s.trim_matches(set.as_slice()).to_owned()))
+        }
+        [Value::Binary(bytes) | Value::FixedSizeBinary(bytes), Value::Binary(chars) | Value::FixedSizeBinary(chars)] => {
+            let start = trim_byte_start(bytes, chars);
+            let end = trim_byte_end(bytes, chars).max(start);
+            let trimmed = &bytes[start..end];
+            Ok(Value::Binary(trimmed.to_vec()))
         }
         _ => Err(str_err("TRIM requires text arguments")),
     }
 }
 
 fn eval_ltrim(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    if args.iter().any(is_null) {
+        return Ok(Value::Null);
+    }
     match args {
-        [Value::Null | Value::Undefined, ..] => Ok(Value::Null),
         [Value::Utf8(s)] => Ok(Value::Utf8(s.trim_start().to_owned())),
-        [Value::Utf8(_), Value::Null | Value::Undefined] => Ok(Value::Null),
         [Value::Utf8(s), Value::Utf8(chars)] => {
             let set: Vec<char> = chars.chars().collect();
             Ok(Value::Utf8(s.trim_start_matches(set.as_slice()).to_owned()))
+        }
+        [Value::Binary(bytes) | Value::FixedSizeBinary(bytes), Value::Binary(chars) | Value::FixedSizeBinary(chars)] => {
+            let trimmed = &bytes[trim_byte_start(bytes, chars)..];
+            Ok(Value::Binary(trimmed.to_vec()))
         }
         _ => Err(str_err("LTRIM requires text arguments")),
     }
 }
 
 fn eval_rtrim(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    if args.iter().any(is_null) {
+        return Ok(Value::Null);
+    }
     match args {
-        [Value::Null | Value::Undefined, ..] => Ok(Value::Null),
         [Value::Utf8(s)] => Ok(Value::Utf8(s.trim_end().to_owned())),
-        [Value::Utf8(_), Value::Null | Value::Undefined] => Ok(Value::Null),
         [Value::Utf8(s), Value::Utf8(chars)] => {
             let set: Vec<char> = chars.chars().collect();
             Ok(Value::Utf8(s.trim_end_matches(set.as_slice()).to_owned()))
+        }
+        [Value::Binary(bytes) | Value::FixedSizeBinary(bytes), Value::Binary(chars) | Value::FixedSizeBinary(chars)] => {
+            let trimmed = &bytes[..trim_byte_end(bytes, chars)];
+            Ok(Value::Binary(trimmed.to_vec()))
         }
         _ => Err(str_err("RTRIM requires text arguments")),
     }
@@ -178,31 +205,27 @@ fn eval_substring(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     if args.iter().any(is_null) {
         return Ok(Value::Null);
     }
-    let Some(Value::Utf8(text)) = args.first() else {
-        return Err(str_err("SUBSTRING requires text as first argument"));
-    };
-    let start_pos = args.get(1).and_then(integer).ok_or_else(|| str_err("SUBSTRING start must be integer"))?;
-    let chars: Vec<char> = text.chars().collect();
-    let start_idx = if start_pos <= 1 { 0 } else { (start_pos - 1) as usize };
-    if start_idx >= chars.len() {
-        return Ok(Value::Utf8(String::new()));
-    }
-    let out: String = match args.get(2) {
-        None => chars[start_idx..].iter().collect(),
-        Some(len_v) => {
-            let len = integer(len_v).ok_or_else(|| str_err("SUBSTRING length must be integer"))?;
-            if len < 0 {
+    let start = args.get(1).and_then(integer).ok_or_else(|| str_err("SUBSTRING start must be integer"))?;
+    let skip = usize::try_from((start - 1).max(0)).unwrap_or(usize::MAX);
+    let take = match args.get(2) {
+        None => usize::MAX,
+        Some(length) => {
+            let length = integer(length).ok_or_else(|| str_err("SUBSTRING length must be integer"))?;
+            if length < 0 {
                 return Err(Anomaly::from_code(crate::errors::NEGATIVE_SUBSTRING_LENGTH, "Negative substring length"));
             }
-            let effective_len = if start_pos < 1 {
-                (len + start_pos - 1).max(0) as usize
-            } else {
-                len as usize
-            };
-            chars[start_idx..].iter().take(effective_len).collect()
+            usize::try_from((length + (start - 1).min(0)).max(0)).unwrap_or(usize::MAX)
         }
     };
-    Ok(Value::Utf8(out))
+    match args.first() {
+        Some(Value::Utf8(text)) => Ok(Value::Utf8(text.chars().skip(skip).take(take).collect())),
+        Some(Value::Binary(bytes) | Value::FixedSizeBinary(bytes)) => {
+            let from = skip.min(bytes.len());
+            let to = from.saturating_add(take).min(bytes.len());
+            Ok(Value::Binary(bytes[from..to].to_vec()))
+        }
+        _ => Err(str_err("SUBSTRING requires a string or binary first argument")),
+    }
 }
 
 fn eval_overlay(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -473,7 +496,7 @@ pub fn defs() -> Vec<FunctionDef> {
                     params: Params::Variadic { min: 0, pattern: TypePattern::Any },
                     result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
                     kernel: Kernel::Elementwise(eval_str),
-                    volatility: Volatility::Immutable,
+                    volatility: Volatility::Stable,
                 },
             ]),
         },
@@ -565,6 +588,12 @@ pub fn defs() -> Vec<FunctionDef> {
                     kernel: Kernel::Elementwise(eval_trim),
                     volatility: Volatility::Immutable,
                 },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Binary, TypePattern::Binary]),
+                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
+                    kernel: Kernel::Elementwise(eval_trim),
+                    volatility: Volatility::Immutable,
+                },
             ]),
         },
         FunctionDef {
@@ -580,6 +609,12 @@ pub fn defs() -> Vec<FunctionDef> {
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Text, TypePattern::Text]),
                     result: utf8_nullable(),
+                    kernel: Kernel::Elementwise(eval_ltrim),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Binary, TypePattern::Binary]),
+                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
                     kernel: Kernel::Elementwise(eval_ltrim),
                     volatility: Volatility::Immutable,
                 },
@@ -601,6 +636,12 @@ pub fn defs() -> Vec<FunctionDef> {
                     kernel: Kernel::Elementwise(eval_rtrim),
                     volatility: Volatility::Immutable,
                 },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Binary, TypePattern::Binary]),
+                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
+                    kernel: Kernel::Elementwise(eval_rtrim),
+                    volatility: Volatility::Immutable,
+                },
             ]),
         },
         FunctionDef {
@@ -616,6 +657,18 @@ pub fn defs() -> Vec<FunctionDef> {
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Text, TypePattern::Int, TypePattern::Int]),
                     result: utf8_nullable(),
+                    kernel: Kernel::Elementwise(eval_substring),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Binary, TypePattern::Int]),
+                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
+                    kernel: Kernel::Elementwise(eval_substring),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Binary, TypePattern::Int, TypePattern::Int]),
+                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
                     kernel: Kernel::Elementwise(eval_substring),
                     volatility: Volatility::Immutable,
                 },
