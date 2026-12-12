@@ -194,6 +194,7 @@ entity ControlSlot {
 -- A lost append changes the table projection only when home reads the committed transaction back.
 -- R79 §3.2: an owner writer can append to a segment only after home has durably registered that segment for its shard and epoch.
 -- Owner seal packs survive trimming the covered log segment and serve retained Exact cuts.
+-- Home's collection receipt bounds certificate evidence by version, and a non-home owner's collection receipt bounds it by that owner's physical log position.
 
 -- R79's adapter verifier checks the authenticated cut fields against the requested selection and the client's prior state.
 -- The decoder refuses the unauthenticated R58 fields and any frame whose shard disagrees with either authenticated owner row.

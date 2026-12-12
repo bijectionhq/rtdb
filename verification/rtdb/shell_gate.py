@@ -17457,6 +17457,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 
+    def test_archive_certificate_collection_keeps_versions_and_lsns_distinct(self):
+        shell = "owner-page-time-three-valued"
+        self.check_rejected_replacements(
+            shell, "R79 Home collection bounds versions and owner collection bounds physical positions",
+            "Self { first_lsn: Lsn(1), first_version: Version(collected_before) }",
+            ("Self { first_lsn: Lsn(collected_before.max(1)), first_version: Version(0) }",),
+        )
+        self.check_rejected_replacements(
+            shell, "R79 the newest evidence honors the archive floor in both coordinates",
+            "if version < floor.first_version { break; }",
+            ("if version.0 < floor.first_lsn.0 { break; }",),
+        )
+        self.check_rejected_replacements(
+            shell, "R79 the first evidence searches physical positions within the requested version bounds",
+            "let from = from.max(floor.first_version);",
+            ("let from = from.max(Version(floor.first_lsn.0));",),
+        )
+
     def test_scoped_birth_proof_survives_archive_collection(self):
         retired = "manifest.packs[..manifest.seek(floor)].iter()"
         for law, original, replacement in (

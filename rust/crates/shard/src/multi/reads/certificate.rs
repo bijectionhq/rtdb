@@ -43,12 +43,12 @@ fn row(rows: &[OwnerRow], shard: u32) -> Option<ProvenRow> {
 }
 
 fn trail_at<'a>(
-    state: &'a MarkFoldState, judge: &MarkOpening, version: u64, feed_after: Option<u64>,
+    state: &'a MarkFoldState, judge: &MarkOpening, version: Version, feed_after: Option<Version>,
 ) -> Option<(&'a TrailOpening, TrailProof)> {
     let size = usize::try_from(judge.fold.trail.size()).ok()?;
-    let (&index, _) = state.trail().range(..size as u64).rev().find(|(_, leaf)| leaf.version <= version)?;
+    let (&index, _) = state.trail().range(..size as u64).rev().find(|(_, leaf)| leaf.version <= version.0)?;
     let first = match feed_after {
-        Some(after) => state.trail().range(..=index).rev().find(|(_, leaf)| leaf.version <= after)
+        Some(after) => state.trail().range(..=index).rev().find(|(_, leaf)| leaf.version <= after.0)
             .map_or(0, |(&first, _)| first),
         None => index,
     };
@@ -117,7 +117,7 @@ fn owner_opening(
     let FrameStream::Shard { shard, epoch, home_epoch } = opened.header.coordinates().stream else { return None };
     if shard.get() != current.shard { return None; }
     let row_at_u = if current.database == [0; 16] || opened.version < current.epoch_from {
-        let (at, trail) = trail_at(state, judge, opened.version, None)?;
+        let (at, trail) = trail_at(state, judge, Version(opened.version), None)?;
         Some(RowAtU { trail, row: row(&at.owners, shard.get())? })
     } else {
         None
@@ -245,9 +245,9 @@ impl crate::LogShardDatabases {
         let state = placement.mark_fold_state();
         let judge = state.judge().ok_or_else(missing)?;
         let top = Version(judge.fold.w);
-        let before = state.trail().range(..judge.fold.trail.size()).find_map(|(_, leaf)| (leaf.version > after.0).then_some(leaf.version));
+        let before = state.trail().range(..judge.fold.trail.size()).find_map(|(_, leaf)| (Version(leaf.version) > after).then_some(Version(leaf.version)));
         let (limit, boundary) = owner_page_end(after, through.min(top), before).ok_or_else(missing)?;
-        let (opening, _) = trail_at(state, judge, after.0, None).ok_or_else(missing)?;
+        let (opening, _) = trail_at(state, judge, after, None).ok_or_else(missing)?;
         if !opening.tables.iter().any(|table| table.oid == *oid) { return Err(missing()); }
         let owner = archive_scope_owner(&opening.placement, window, owner_hint)?;
         let incarnation = judge.fold.incarnation.marker_lsn;
@@ -269,7 +269,7 @@ impl crate::LogShardDatabases {
         let witness = if cut == top && idle && proof.judge.frame.opening.header.system_time().is_some() {
             Some(certificate::TimeWitness::Judge)
         } else {
-            match self.latest_owner_certificate_frame(owner_database, owner, cut, Some(judge.fold.incarnation.marker_version), &judge.undone).await? {
+            match self.latest_owner_certificate_frame(owner_database, owner, cut, Some(Version(judge.fold.incarnation.marker_version)), &judge.undone).await? {
                 Some(frame) => Some(certificate::TimeWitness::OwnerFrame(Box::new(owner_opening(state, judge, at_j.row, frame).ok_or_else(missing)?))),
                 None => None,
             }
@@ -295,11 +295,11 @@ fn archive_scope_owner(placement: &[PlacementLeaf], window: &CellRange, hint: Op
     Ok(owner)
 }
 
-fn owner_page_end(after: Version, limit: Version, next_leaf: Option<u64>) -> Option<(Version, bool)> {
+fn owner_page_end(after: Version, limit: Version, next_leaf: Option<Version>) -> Option<(Version, bool)> {
     if limit <= after { return None; }
-    match next_leaf.filter(|leaf| *leaf <= limit.0) {
-        Some(at) if after.0.checked_add(1) == Some(at) => Some((Version(at), true)),
-        Some(at) => Some((Version(at - 1), false)),
+    match next_leaf.filter(|leaf| *leaf <= limit) {
+        Some(at) if after.0.checked_add(1) == Some(at.0) => Some((at, true)),
+        Some(at) => Some((Version(at.0 - 1), false)),
         None => Some((limit, false)),
     }
 }
@@ -308,10 +308,10 @@ fn owner_page_end(after: Version, limit: Version, next_leaf: Option<u64>) -> Opt
 #[test]
 fn archive_owner_cut_stops_before_a_handoff_and_opens_the_boundary_on_the_next_page() {
     let page = |after, through, leaf| owner_page_end(Version(after), Version(through), leaf);
-    assert_eq!(page(53, 65, Some(60)), Some((Version(59), false)));
-    assert_eq!(page(59, 65, Some(60)), Some((Version(60), true)));
+    assert_eq!(page(53, 65, Some(Version(60))), Some((Version(59), false)));
+    assert_eq!(page(59, 65, Some(Version(60))), Some((Version(60), true)));
     assert_eq!(page(60, 65, None), Some((Version(65), false)));
-    assert_eq!(page(55, 58, Some(60)), Some((Version(58), false)));
+    assert_eq!(page(55, 58, Some(Version(60))), Some((Version(58), false)));
     assert_eq!(page(60, 60, None), None);
 }
 
@@ -340,10 +340,10 @@ pub(crate) async fn build(
     let w = Version(judge.fold.w);
     let judge_frame = databases.certificate_frame(database, ShardId::HOME, w, w, Some(judge.fold.digest())).await?.ok_or_else(missing)?;
     let feed_after = match kind {
-        ReadKind::Feed { after } => Some(*after),
+        ReadKind::Feed { after } => Some(Version(*after)),
         _ => None,
     };
-    let (opening, at_version) = trail_at(state, judge, version.0, feed_after).ok_or_else(missing)?;
+    let (opening, at_version) = trail_at(state, judge, version, feed_after).ok_or_else(missing)?;
     let (tables, placement_proof, selected) = selection_at(opening, selection, kind).ok_or_else(missing)?;
     let tenancy = if matches!(kind, ReadKind::Tenancy) {
         let entry = at_version.leaves.iter().rev().find(|entry| entry.version <= version.0).ok_or_else(missing)?;

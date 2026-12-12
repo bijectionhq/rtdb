@@ -31,7 +31,17 @@
         "rust/crates/shard/src/multi/reads/certificate.rs"
       ],
       "require": {
-        "OP4 passive archive time comes from the idle sealed Mark or a retained timed frame at the cut": "if cut == top && idle && proof\\.judge\\.frame\\.opening\\.header\\.system_time\\(\\)\\.is_some\\(\\) \\{\\s*Some\\(certificate::TimeWitness::Judge\\)\\s*\\} else \\{\\s*match self\\.latest_owner_certificate_frame\\(owner_database, owner, cut, Some\\(judge\\.fold\\.incarnation\\.marker_version\\), &judge\\.undone\\)"
+        "OP4 passive archive time comes from the idle sealed Mark or a retained timed frame at the cut": "if cut == top && idle && proof\\.judge\\.frame\\.opening\\.header\\.system_time\\(\\)\\.is_some\\(\\) \\{\\s*Some\\(certificate::TimeWitness::Judge\\)\\s*\\} else \\{\\s*match self\\.latest_owner_certificate_frame\\(owner_database, owner, cut, Some\\(Version\\(judge\\.fold\\.incarnation\\.marker_version\\)\\), &judge\\.undone\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/own/own_db.rs"
+      ],
+      "require": {
+        "R79 Home collection bounds versions and owner collection bounds physical positions": "if is_home \\{\\s*Self \\{ first_lsn: Lsn\\(1\\), first_version: Version\\(collected_before\\) \\}\\s*\\} else \\{\\s*Self \\{ first_lsn: Lsn\\(collected_before\\.max\\(1\\)\\), first_version: Version\\(0\\) \\}",
+        "R79 the newest evidence honors the archive floor in both coordinates": "for at in \\(floor\\.first_lsn\\.0\\.\\.=end\\.0\\)\\.rev\\(\\) \\{[\\s\\S]*?let version = frame\\.version\\(\\)\\?;\\s*if version < floor\\.first_version \\{ break; \\}",
+        "R79 the first evidence searches physical positions within the requested version bounds": "let from = from\\.max\\(floor\\.first_version\\);\\s*let mut frame = certificate_in_stream\\(floor\\.first_lsn, end, from, through, on_owner, judge, read\\)"
       }
     }
   ]

@@ -35,7 +35,7 @@ use rtdb_log::{DatabaseLog, seat::Seat, WitnessedTime, log_anomaly, write_anomal
 use rtdb_log::segment_log::{DropCoveredError, FreshHead, SeatedLog, SegmentLog, commitment::RecordProtection, log_error, segment_log_error};
 use rtdb_store::register::Db;
 use rtdb_tx::log_entry::RecordLog;
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::WriterEpoch};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Version, WriterEpoch}};
 use rtdb_writer::OwnerPoolResolver;
 use uuid::Uuid;
 
@@ -53,6 +53,24 @@ fn archive_source(core: &rtdb_writer::WriterCore) -> rtdb_writer::cut_evidence::
 
 /// How many times a disposal reads the head again after it moved or reported another end.
 const DISPOSE_ATTEMPTS: usize = 4;
+
+/// The certificate archive search bounds decoded from the head's collection receipt.
+/// Home's receipt is on the version line, while a non-home database records its local log positions.
+#[derive(Clone, Copy)]
+struct CertificateFloor {
+    first_lsn: Lsn,
+    first_version: Version,
+}
+
+impl CertificateFloor {
+    fn from_collection(is_home: bool, collected_before: u64) -> Self {
+        if is_home {
+            Self { first_lsn: Lsn(1), first_version: Version(collected_before) }
+        } else {
+            Self { first_lsn: Lsn(collected_before.max(1)), first_version: Version(0) }
+        }
+    }
+}
 
 /// The shards' own databases on Logkeeper, above their recorded pool addresses.
 pub struct LogShardDatabases {
@@ -216,7 +234,7 @@ impl LogShardDatabases {
         Ok(log)
     }
 
-    async fn certificate_extent(&self, database: Uuid) -> Result<(DatabaseLog, Lsn, Lsn)> {
+    async fn certificate_extent(&self, database: Uuid) -> Result<(DatabaseLog, CertificateFloor, Lsn)> {
         let log = if database == self.home.database() { self.home.clone() } else { self.log_of(database).await? };
         let observed = log.head().await.map_err(log_anomaly)?;
         let retained = rtdb_log::restorable_floor::RetainedHistory::from_head(&observed).map_err(log_anomaly)?;
@@ -227,16 +245,17 @@ impl LogShardDatabases {
             }
             Head::Hot { .. } | Head::Cold(..) => rtdb_log::FreshProbe::new(log.clone()).cut().await?.position(),
         };
-        Ok((log, Lsn(retained.collected_before.max(1)), end))
+        let floor = CertificateFloor::from_collection(database == self.home.database(), retained.collected_before);
+        Ok((log, floor, end))
     }
 
     pub(crate) async fn latest_owner_certificate_frame(
         &self, database: Uuid, shard: rtdb_format::log_record::shard::ShardId, through: rtdb_value::coord::Version,
-        time_after: Option<u64>, undone: &[rtdb_history::mark_fold::UndoneLeaf],
+        timed_after: Option<Version>, undone: &[rtdb_history::mark_fold::UndoneLeaf],
     ) -> Result<Option<rtdb_history::certificate::SealedFrame>> {
         use rtdb_history::frame_header::{ControlKind, FrameHeader};
-        let (log, start, end) = self.certificate_extent(database).await?;
-        for at in (start.0..=end.0).rev() {
+        let (log, floor, end) = self.certificate_extent(database).await?;
+        for at in (floor.first_lsn.0..=end.0).rev() {
             let Some(frame) = self.archive.frame(&log, Lsn(at)).await? else { continue };
             let header = &frame.frame.opening.header;
             if crate::multi::topology::stream_shard(header.coordinates().stream) != Some(shard)
@@ -246,9 +265,10 @@ impl LogShardDatabases {
                 continue;
             }
             let version = frame.version()?;
+            if version < floor.first_version { break; }
             if version > through { continue; }
-            if let Some(after) = time_after {
-                if version.0 <= after { break; }
+            if let Some(after) = timed_after {
+                if version <= after { break; }
                 if header.system_time().is_none() || undone.iter().any(|interval| interval.holds(version.0)) { continue; }
             }
             return as_certificate_frame(frame).map(Some);
@@ -530,12 +550,13 @@ impl ShardDatabases for LogShardDatabases {
         from: rtdb_value::coord::Version, through: rtdb_value::coord::Version, judge: Option<[u8; 32]>,
     ) -> Result<Option<rtdb_history::certificate::SealedFrame>> {
         use rtdb_history::frame_header::FrameStream;
-        let (log, start, end) = self.certificate_extent(database).await?;
+        let (log, floor, end) = self.certificate_extent(database).await?;
         let on_owner = |stream| crate::multi::topology::stream_shard(stream) == Some(shard);
         let read = |at| self.archive.frame(&log, at);
-        let mut frame = certificate_in_stream(start, end, from, through, on_owner, judge, read).await?;
+        let from = from.max(floor.first_version);
+        let mut frame = certificate_in_stream(floor.first_lsn, end, from, through, on_owner, judge, read).await?;
         if frame.is_none() && judge.is_some() && shard == rtdb_format::log_record::shard::ShardId::HOME {
-            frame = certificate_in_stream(start, end, from, through, |stream| stream == FrameStream::Control, judge, read).await?;
+            frame = certificate_in_stream(floor.first_lsn, end, from, through, |stream| stream == FrameStream::Control, judge, read).await?;
         }
         frame.map(as_certificate_frame).transpose()
     }
@@ -660,8 +681,6 @@ mod tests {
     use rtdb_format::log_record::{Record, shard::{AdoptedTail, ShardId, ShardRecord}};
     use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
     use rtdb_log::{CellLimits, PoolLog, keeper::{LogTier, Placement}};
-    use rtdb_value::coord::Version;
-
     use super::*;
     use crate::{multi::own::own_log::{copied_within, own_tail}, owner::home::log::LoggedFrame, test_support::{Cell, DATABASE}};
 
@@ -676,6 +695,20 @@ mod tests {
         }
         async fn bind_owner_birth(&self, _: Db, _: Uuid) -> Result<PoolLog> { Ok(self.birth.clone()) }
         fn seat_pool(&self) -> PoolLog { self.seat.clone() }
+    }
+
+    #[test]
+    fn certificate_collection_keeps_offset_home_seals_and_skips_collected_owner_lsns() {
+        let home = CertificateFloor::from_collection(true, 100);
+        let owner = CertificateFloor::from_collection(false, 100);
+        let at = Lsn(10);
+        let version = FrameCoordinates::aligned(90).version(at).unwrap();
+
+        assert!(at >= home.first_lsn);
+        assert!(version >= home.first_version);
+        assert!(Version(version.0 - 1) < home.first_version);
+        assert!(at < owner.first_lsn);
+        assert_eq!(owner.first_version, Version(0));
     }
 
     #[tokio::test(start_paused = true)]
