@@ -506,6 +506,39 @@ fn align(value: BigInt, shift: i64, maximum: usize) -> Result<BigInt> {
     Ok(value * power10(shift)?)
 }
 
+/// Adds or subtracts exact numeric operands when either operand is decimal.
+pub(crate) fn decimal_add_sub(left: &Value, right: &Value, subtract: bool) -> Option<Result<Value>> {
+    fn parts(value: &Value) -> Option<(BigInt, i32, i32)> {
+        match value {
+            Value::Decimal(value) => Some((coefficient(value), value.precision, value.scale)),
+            Value::I8(_) | Value::I16(_) | Value::I32(_) | Value::I64(_) => {
+                let value = rtdb_value::numeric::integer(value)?;
+                Some((BigInt::from(value), 32, 0))
+            }
+            _ => None,
+        }
+    }
+
+    if !matches!(left, Value::Decimal(_)) && !matches!(right, Value::Decimal(_)) {
+        return None;
+    }
+    let (left, left_precision, left_scale) = parts(left)?;
+    let (right, right_precision, right_scale) = parts(right)?;
+    let (precision, width) = if left_precision <= 32 && right_precision <= 32 {
+        (32, 128)
+    } else {
+        (64, 256)
+    };
+    let scale = left_scale.max(right_scale);
+    Some((|| {
+        let maximum = physical_digits(width)?;
+        let left = align(left, i64::from(scale) - i64::from(left_scale), maximum)?;
+        let right = align(right, i64::from(scale) - i64::from(right_scale), maximum)?;
+        let coefficient = if subtract { left - right } else { left + right };
+        Ok(Value::Decimal(store_coefficient(coefficient, precision, scale, width)?))
+    })())
+}
+
 /// Infers 32/128 or 64/256 precision/width from decimal coefficient digits.
 pub fn infer_decimal(value: &DecimalValue) -> Result<DecimalValue> {
     physical_digits(value.bit_width)?;

@@ -63,6 +63,9 @@ fn binary_num(
 }
 
 fn eval_add(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    if let [left, right] = args && let Some(result) = crate::value_ops::decimal_add_sub(left, right, false) {
+        return result;
+    }
     binary_num(
         args,
         |a, b| a.checked_add(b).ok_or_else(overflow),
@@ -71,6 +74,9 @@ fn eval_add(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
 }
 
 fn eval_sub(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    if let [left, right] = args && let Some(result) = crate::value_ops::decimal_add_sub(left, right, true) {
+        return result;
+    }
     binary_num(
         args,
         |a, b| a.checked_sub(b).ok_or_else(overflow),
