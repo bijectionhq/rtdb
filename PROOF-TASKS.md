@@ -63,28 +63,21 @@ No prover runs until the final pass: a written task names its checker command in
 - status: written 2107f6f540
 - claimed: codex-rtdb 2026-12-04T17:00:00+01:00
 - proof: the FoldMeta models now cover the surviving sub-folds, and the parked terminal path still binds its position and time check and the pure successor decision before ordering with its recovered seal.
-- question: `rtdb-log` has landed and P25 covers its replay-order binding, but `rtdb-writer` and `rtdb-erasure` have yet to take the remaining `rtdb-db` mounts.
-  Which surviving lifecycle registrations, beyond the terminal decisions and seat roll, need new mounts before that split lands?
-- answered: `dev/doc/db-split.md` assigns the destination mounts for `adapter-erase`, `append-witness`, `captured-erasure`, `custody-destroy`, `disposal-tombstone`, `drop-deadline`, `lost-roots`, `multi-replay`, `page-successors`, `predicate-erasure`, `seal-evidence`, `seat-roll`, `suspension`, `terminal-disposal`, `terminal-successor`, and `view-cache`. It also assigns the two live Verus mounts, the Lean driver bindings, and the `dst` gate registration. The mixed-write roundtrip driver is `verification/lean/mixed_journal_roundtrip.py`; mount it on `rtdb-writer/src/replay.rs`. Install each mount when its source moves, before deleting `rtdb-db`.
-- answered: preserve exactly the sub-fold method interfaces listed in this task, and `CellLifecycle`'s pure decisions as the lifecycle areas' mount points; the writer and erasure split binds to those when it lands.
-- FoldMeta sub-folds (landed `8daa5f988a`, `821e6a9609`, `bb1bc5bade`, `23e01417eb`, `f15a034fb2`, `495763d88e`, `1c1f83c00c`, then `25f0c548d6`, `eacaca1e30`, `1fd26185fb`): `FoldMeta`'s state is now `Head`, `Lineage`, `StoreFence`, `Custody`, `Retention`, `Erasure`, `Definitions` (`fold_meta/definitions.rs`), `Attachments` (`fold_meta/attachments.rs`), `FormatFloor` (`fold_meta/format_floor.rs`) and `Source` (`fold_meta/source.rs`); nothing is held flat.
-  The root encoding is now the head's protobuf register snapshots (`Head::snapshots`, bx-image); `FoldMetaWire` and its CBOR key-order test are deleted.
-  No Verus area mounts `fold_meta` today (`check_verus_bindings.py` is clean), so nothing needed re-pointing.
-  `FoldMeta::apply_effect` is now a dispatcher: each effect goes to a method on the sub-fold it changes, passed the head `Cut` (or its database id and position) rather than reading it: `Custody::{create_group, revoke_group, reserve, activate, apply_release}`, `Retention::{apply_scoped, set_window, pin_fork, release_fork, apply_pin, release_pin, expire_pins}`, `StoreFence::{apply_writer_fence, apply_writer_handoff, apply_writer_claim, raise_history_floor, retain_hold, release_hold, expire_holds}` (the writer transitions in `store/writer.rs`), `Lineage::materialize`, `Head::witness`, `Definitions::define`, `Attachments::{attach, detach}`, `FormatFloor::raise` (through `FoldMeta::raise_format_floor`) and `Source::{bind, advance, unbind}`.
-  `Witnessed` is the one effect that changes two sub-folds, `Head::witness` then `Retention::expire_pins` over the new bound, inside the same clone, so the swap stays atomic.
-  The fold area's obligations should split along the sub-folds: each sub-fold's step preserves its own invariants (custody group lifecycle, erase deadline monotonicity, Store-fence epochs, pin and hold expiry, fork caps and restores, the format floor's monotonicity, the source cursor's owner and `bound_at` checks), the dispatcher routes every `FoldMetaEffect` variant to exactly the sub-folds named here and leaves the others unchanged, a refusal leaves the whole value unchanged, and `fork_child` and `restored` carry each sub-fold as their `(1)`/`(2)`/`(3)` annotations state.
-- files: every `verification/rtdb/*/area.json` whose mounts the wave-1 and wave-2 moves touched beyond a path re-point: the `fold` area against the FoldMeta sub-folds; the lifecycle areas against `CellLifecycle`'s pure decisions; areas mounting `rtdb-db` modules now in the writer, erasure and log crates.
-- obligation: each area's obligations hold over the moved code, split along the new boundaries where the code split.
-- maps-to: `dev/doc/crate-graph-target.md`
-- mutation-controls: each area keeps its existing controls, re-pointed.
+- Current lifecycle bindings: the registrations in `verification/rtdb/shells/` bind the terminal, seat-roll, custody, erasure and replay decisions to their current cell, writer, erasure and log owners.
+  Active Verus inputs are listed in `verification/rtdb/inventory.tsv` and mounted through `verification/verus/*/area.json`.
+- Current fold bindings: `Head::fold_frame`, `Head::fold_control` and `Head::witnessed` own step application and witnessed pin expiry.
+  `Head::snapshots` carries the sub-folds in protobuf register sections.
+  Show that each applied effect changes exactly the sub-folds it owns, a refusal leaves the whole value unchanged, and fork and restore preserve or reset each surviving sub-fold under their own cuts.
+- Historical: the [crate-split plan and foreign-source fold and cursor obligations](https://github.com/bijectionhq/rtdb/blob/723fad63497994a47db0aa2a93de13ee2389a6d5/PROOF-TASKS.md#p7-area-rebinds-owed-by-the-crate-graph-waves) belong to the RTDB revision before foreign-source deletion.
+- maps-to: `spec/history.allium`, `spec/control-plane.allium` and `spec/erasure.allium`.
+- mutation-controls: preserve the registered controls that bind surviving source.
 - Fix 11 system-time port (codex-resolve-prep): confirm the public `assign` contract remains visible through the `system_time` Verus mount.
   If Verus requires wider spec visibility for the public postcondition, widen the ghost helpers `spec_assign` and `addressable_time` while preserving the system-time laws and their existing mutations.
   The two ghost helpers now match the visibility of the public `assign` contract; deferred checks use the restored `system_time` registration from P31.
-- Fix 11 slice 5 (codex-resolve): rebind the system-time replay mutation to the surviving source-abort smoothing path and its regression.
-  The classic catalog-transaction test and the `Resolving::db_op` mutation anchor were removed with ATTACH and DETACH in `0de29fb8b4`.
-  Review the funded-clock shell check for the retired owned-range validator and refresh the source-completeness evidence after the relocated resolver passes the deferred checks.
-- proof: The native replay driver now mutates source-abort smoothing and expects the regressing raw time to hit the staged-write predecessor guard.
+- Current system-time binding: `placed_untimed_row_writes_assign_time_from_keepers_and_the_predecessor` in `rust/crates/writer/src/pipeline/tests.rs` exercises consecutive ordinary appends under a conservative keeper observation.
+  The first append must advance from its predecessor if needed, and the next append with the same observation must advance again.
   The funded-clock shell still binds both live exact range validators and their shared refusal check.
+- Historical: the [Classic aborted-ingest replay control](https://github.com/bijectionhq/rtdb/blob/ed2f63475be91f50cba5a43950b2205914d5c1ab/PROOF-TASKS.md#p7-area-rebinds-owed-by-the-crate-graph-waves) belongs to the revision before its resolver was deleted.
 - proof: The seat-roll shell binds definite equivocation to the fence mark, checks the suspension release cap on covered drops and passes the sampled admission through a teardown reseal.
 
 - Node preparation cut (codex-nodeslim): refresh the source-completeness evidence for prepared reads and writes after the deferred checks.
@@ -270,20 +263,22 @@ No prover runs until the final pass: a written task names its checker command in
 ## P19 The fold area splits along the FoldMeta sub-folds
 - status: written f30cf390b0
 - answered: two positions, two roles. `forked_at` (3) is the root basis the child's fold starts from; `ForkCap` (1) is the visibility bound for reads. The lineage-cursor obligation names `ForkCap` for what the child may see and `forked_at` for where its state comes from.
-- files: `rust/crates/index/src/fold_meta.rs` and `fold_meta/{custody,retention,lineage,definitions,attachments,format_floor,source,erasure}.rs`, `rust/crates/index/src/store/writer.rs` (`StoreFence` writer transitions), landed `25f0c548d6`, `eacaca1e30`, `1fd26185fb`; `verification/verus/fold_format_floor/area.json`, `verification/rtdb/shells/fold-subfolds.json`, and `RTDB.Core.FoldMetaLaws`. The classic `fold` area was retired by `8ee9ef6490`.
-  Since the eg-s5/foldmeta move each sub-fold also answers its own queries: the erase deadline step is `Erasure::record` in `fold_meta/erasure.rs` (which `FoldMeta::record_erase` calls with the head), and the single-sub-fold queries sit on their sub-fold in `fold_meta/{restore,group_counts,fork_pins,scoped_hold,store_fence,store_holds,missing_key,custody_placement,custody_release}.rs` and `store/writer.rs`; the dispatcher and every step P20 names are unchanged.
-- obligation: each sub-fold's step preserves its own invariants — custody group lifecycle, erase deadline monotonicity, Store-fence epochs, pin and hold expiry, fork caps and restores, the format floor's monotonicity, the source cursor's owner and `bound_at` checks — and `fork_child` and `restored` carry each sub-fold as their `(1)`/`(2)`/`(3)` annotations state.
-- maps-to: `dev/doc/db.allium` FoldMeta effects; `dev/doc/crate-graph-target.md` sub-fold list
-- mutation-controls: `FormatFloor::raise` accepting a lower floor; `Source::advance` skipping the owner check; `Retention::expire_pins` keeping an expired pin — each must fail.
+- files: `rust/crates/fold-persisted/src/history.rs` and `history/{definitions,erasure,fence_floors,fork_child,lineage,pins,restore,retention,schema}.rs`, with `verification/rtdb/shells/fold-subfolds.json` and `RTDB.Core.FoldMetaLaws`.
+- obligation: preserve erasure deadline monotonicity, fence floors, witnessed pin expiry, schema admission, fork caps and the restore cut in the surviving sub-folds.
+  Verify that fork and restore carry or reinitialize each field according to the selected root and its authenticated lineage.
+- maps-to: `spec/history.allium` and `spec/erasure.allium`.
+- mutation-controls: keep an expired pin, take a later definition than the cut, or discard a fork cap that is still in force.
+- Historical: [the foreign-source sub-fold and its owner control](https://github.com/bijectionhq/rtdb/blob/723fad63497994a47db0aa2a93de13ee2389a6d5/PROOF-TASKS.md#p19-the-fold-area-splits-along-the-foldmeta-sub-folds) belong to the pre-deletion RTDB revision.
 
 - retirement floor (9b0a6098c2): root retirement counts only pins and holds (scoped and Store) live at the witnessed lower bound (`live_pins`, `Retention::live_scoped_hold_floor`, `StoreFence::live_hold_floor`); with no witness, all holds count (retire late, never early). The floor governs root retirement only, never erasure: a held root's pages are patched and punctured by the erase pass expired or not, and nothing in the erase footprint reads a hold floor (checked by reading). Mutation control: `retire_root_objects` using the unfiltered `oldest_hold_floor()` or `oldest_scoped_hold_floor()` must fail.
 ## P20 FoldMeta effect routing, and a refused effect changes nothing
 - status: written e9678a7997
-- files: `rust/crates/index/src/fold_meta.rs` (`FoldMeta::apply_effect`, the dispatcher), landed `25f0c548d6`.
-- obligation: every `FoldMetaEffect` variant reaches exactly the sub-folds P7 names and leaves every other sub-fold equal; `Witnessed` alone changes two (`Head::witness` then `Retention::expire_pins` over the new bound) within one clone; a refused effect leaves the whole `FoldMeta` value unchanged, including any sub-fold a two-sub-fold effect had already stepped.
-- maps-to: `dev/doc/db.allium` FoldMeta apply; P7 dispatcher list
-- mutation-controls: `Witnessed` stepping Retention against the old bound; a refusal after `Head::witness` that keeps the witnessed head; an effect routed to an extra sub-fold — each must fail.
-- moved (bx-meta): `FoldMetaEffect` and its dispatcher are deleted. A transaction's metadata is `rtdb_tx::transact::Metadata`, folded by one typed fold per register (`DbHead::{define, hold}`, in that order, by `Metadata::fold`), and a control frame routes through `IndexHead`'s `IndexFamily` routing (`DbHead::fold_control`); the `fold-meta` shell binds both, so the obligation now ranges over those folds rather than effect variants.
+- files: `rust/crates/fold-persisted/src/history.rs` for `Head::{fold_control, witnessed}`, `rust/crates/tx/src/transact/entry.rs` for `Metadata::fold`, and `verification/rtdb/shells/fold-meta.json`.
+- obligation: every typed step applies only to its authorized sub-folds and leaves the rest equal.
+  The witnessed step applies pin expiry over the new lower bound in the same returned head.
+  A refused step preserves the prior head, including any sub-fold partially evaluated in a candidate head.
+- maps-to: `spec/history.allium` and the current fold bindings in P7.
+- mutation-controls: expire pins against the old lower bound, keep the witnessed head after a refusal, or route a control record to an extra sub-fold.
 
 ## Held row admission correspondence
 - status: written 83f6bd0395
@@ -867,15 +862,10 @@ No prover runs until the final pass: a written task names its checker command in
 - Decide how schema erasure should handle field names that themselves contain personal data (c7, 2026-12-04).
   P8 can proceed under the page-value ruling.
 
-## Format floor source after the index split
+## Archived format-floor obligation
 
-- status: written 1965aa5c73
-- claimed: codex-rtdb 2026-12-04T18:34:29+0100
-- proof: Format floor now lives beside fold metadata and keeps its existing monotonicity proof and mutation.
-- Move `rust/crates/index/src/fold_meta/format_floor.rs` to `rust/crates/index-meta/src/format_floor.rs` with its contents intact.
-- In `verification/verus/fold_format_floor/{proof.rs,area.json}`, replace every `rust/crates/index/src/fold_meta/format_floor.rs` with `rust/crates/index-meta/src/format_floor.rs`.
-- Remove `#[path = "../../index/src/fold_meta/format_floor.rs"]` from `rust/crates/index-meta/src/lib.rs` and keep `mod format_floor;`.
-- Run `python3 verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/shell_gate.py`.
+The pre-admission format-floor task is preserved at [RTDB revision be9205186e5c](https://github.com/bijectionhq/rtdb/blob/be9205186e5cecd4be1fa83f6e38cbfaeb463841/PROOF-TASKS.md#format-floor-source-after-the-index-split).
+Per-family schema admission replaced that transition.
 
 ## Row visibility source after the index split
 
@@ -1085,25 +1075,20 @@ No prover runs until the final pass: a written task names its checker command in
   Mutation control: return success from the recorded-entry arm before re-driving key publication and mark advance.
 - proof: The placed collection and disposal effects are gated by reach and checked drop evidence, with separate controls for reach errors and retirement order.
   The receipt proof covers the ledger decision, same-position admission, deadline selection and fresh-ledger masking for an unrooted publication.
-- answered: Bind the conservative projection to `collection_evidence` and `reclaim::collection::projection::PlacedProjection`.
-  The projection retains each catalog anchor's original database, position and digest and attaches the unchanged upstream cursor to its original anchor.
-  Bind nonempty uncertified catalog, replica and source ranges to `EdgeSet::Unknown(Scope::Database)` and uncertified source inventories and intake watermarks to `None`.
-  Prove the identity-preserving projection and bind `CollectionEvidence::permits_removal` before each retirement, orphan, root and disposal sweep removal.
-  Mutation control: change the unknown coverage branch to authorize removal and require `collection_reports_each_object_retained_by_unknown_coverage_once` to reject it.
+- obligation: Bind collection to each catalog anchor's original database, position and digest, and preserve the original identity through reachability projection.
+  Uncertified generation ranges are `Coverage::Unknown` and remain retained.
+  Check reachability and authenticated range coverage before removing a root, orphan or disposal object.
+  Mutation control: authorize removal on unknown coverage.
 - mutation-controls: Bypass the birth catalog sharing test, skip the last fresh reach check, swap the tombstone and retirement effects, or acknowledge `EraseRecorded` at a different receipt position.
 
 ## Authenticated reclaim range certification
 - status: written 8dadcf8127
-- answered: Bind the authenticated reclaim ledger's coverage input to `ReclamationSnapshot::certified_edges`, decoded at the same CAS revision as its allocations and erasure state.
-  Bind `grant`, `grant_replica_trim`, `grant_source_trim` and `commit_erasure_clip` to that snapshot's coverage.
-  Replace source readiness in the authenticated disposal plan and authorization with `intake_complete` at the decision's exact cut.
-  Prove the range lookup composes adjacent certified ranges, preserves every in-range edge and yields unknown across a gap, and that an intake certificate at a different cut cannot authorize disposal.
-- mutation-controls: Skip the missing-range test in `covered` or read the nearest earlier watermark in `AtCut::intake_at`.
-- answered: Bind placed replica certification to `MultiDatabase::read_replica_frame` and `PlacedReclaim::record_readback`.
-  The former checks the committed keeper page and signature, opens the frame against the batch, and records the actual unit key leaf and its storage dependencies.
-  Bind source certification to the owning writer's applied `AdvanceSource` and the complete read-through cursor at that cut, with partitioned snapshot coverage and PostgreSQL snapshot completion checked before certification.
-  Replace the conservative placed projection with `PlacedHistory::collection` and `CollectionEvidence::permits_removal`.
-  Mutation controls: Skip range completeness, substitute the latest earlier intake cut for the exact cut, or use a cut belonging to a replaced source binding.
+- obligation: Use the authenticated root and sealed packs for the exact generation range projected by `StoredGenerations` and `CertifiedGenerations::project`.
+  Preserve the checked range and its identities through removal and disposal.
+  A gap, mismatched cut or missing generation leaves the coverage unknown.
+  Ordinary appends contribute coverage only through committed records with verified positions and the authenticated keeper evidence for their batch.
+- mutation-controls: Accept a gap as complete, accept a different cut's evidence, or count an unfinished append as certified.
+- Historical: [the foreign-source reclaim certification obligations](https://github.com/bijectionhq/rtdb/blob/723fad63497994a47db0aa2a93de13ee2389a6d5/PROOF-TASKS.md#authenticated-reclaim-range-certification) belong to the pre-deletion RTDB revision.
 - answered: In the authenticated arm binding, pass the checked `RecordedErase` from `admit_erase_recorded` to `arm_in_ledger` and compare its database and ledger position with the installed ledger and committed erase.
   Bind the generation allocation and arm proposal to the same CAS in `arm_recorded_erase`.
   Bind the confirmation to that attempt and each rotation to the matching certified checkpoint before clipping via `commit_erasure_clip`.
@@ -1113,7 +1098,7 @@ No prover runs until the final pass: a written task names its checker command in
   Record the parked rotation checkpoint only from the verified root bytes and keeper checkpoint in `certify_parked_checkpoint`.
   Bind page rewrites to `authorizes_ledger_entry` over an authenticated ledger entry and bind each regular, parked and restore clip to `authorize_clip` and `Clip::permits_puncture` before the writer punctures a record.
   Bind terminal disposal to `authorize_disposal` before predicate resolution, final retirement and the tombstone.
-  Mutation controls: Omit the arm CAS, permit a checkpoint before the acknowledgement, replace the leaf at the same position, or authorize terminal disposal with intake certified at an earlier cut.
+  Mutation controls: Omit the arm CAS, permit a checkpoint before the acknowledgement, replace the leaf at the same position, or authorize terminal disposal with coverage from an earlier cut.
 - status (proof rebindings and mutation runs, drop arm): written 0cabf49b36
 - status (loss-path disposal order): written 35b6087588 (source d2aee7a227, the pass D pure kernel; 9ed8d738e9 wired it into `erasure/src/passes/collection/loss.rs`, which constructs `CheckedEnding::lost` with the successor the lost `End` names and releases only on `disposal_verdict`, bound in `shells/lost-roots.json` and `shells/reclaim-wiring.json`; c3278f99d7's durable-point loss certification is covered by c3ac690202)
 - ruling: (coordinator 2026-12-07) re-scoped to the pass D pure kernel (d2aee7a227): CheckedEnding (a loss without a successor constructs none) and disposal_verdict. It binds once dx-erasure binds the kernel; status blocked: source.
@@ -1858,7 +1843,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 ## Pass C — control-plane models and retirement (I13-78, I13-79, I13-80, I13-91)
 
 - status: split (coordinator ruling 2026-12-07): one task per numbered item below, C1–C5. The original task text is kept here; each item carries its share of the files, obligation and mutation controls.
-- files: `rust/crates/cell/src/standing.rs` (`Standing::step`), `rust/crates/writer/src/due.rs` (`ReportPosition`, `DueSet::apply_report`, `Release::join`, `derive`), `rust/crates/cell/src/lifecycle/desk.rs` (`LifecycleDesk::admit`), `rust/crates/cell/src/lifecycle/acts.rs` (`SealPlan`, `LifecycleActs::execute_seal_plan`, `suspend`, `resume`), `rust/crates/cell/src/due_runner.rs` (`report_due`, `DueRunner::{fire_purpose, fire_work, sample_source_demand, record_failure}`), `rust/crates/cell/src/membership/{agent,pool}.rs` (`MembershipAgent::renew_once`, `PoolMembership`), `rust/crates/cell/src/pool_feed.rs` (`FeedPosition`, `classify_head`, `PoolFeed`, `FeedSubscription`) (lane cx-control).
+- files: `rust/crates/cell/src/standing.rs` (`Standing::step`), `rust/crates/writer/src/due.rs` (`ReportPosition`, `DueSet::apply_report`, `Release::join`, `derive`), `rust/crates/cell/src/lifecycle/desk.rs` (`LifecycleDesk::admit`), `rust/crates/cell/src/lifecycle/acts.rs` (`SealPlan`, `LifecycleActs::execute_seal_plan`, `suspend`, `resume`), `rust/crates/cell/src/due_runner.rs` (`report_due`, `DueRunner::{fire_purpose, fire_work, record_failure}`), `rust/crates/cell/src/membership/{agent,pool}.rs` (`MembershipAgent::renew_once`, `PoolMembership`), `rust/crates/cell/src/pool_feed.rs` (`FeedPosition`, `classify_head`, `PoolFeed`, `FeedSubscription`) (lane cx-control).
 - retire (Pass P / proof lanes): delete `RTDBTakeover` (and its composition into `RTDB.tla`), `RTDBTakeoverReceipts`, `ActiveLogletReadIndex`, `ForkPublication`, `HostedForkStage`, lease parts of `RTDBDeletion`, and `RTDBGatewayPaths`. Each model is deleted in the commit of the C item whose Lean laws replace it.
 - maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
 - format (coordinator ruling 2026-12-07):
@@ -1888,8 +1873,9 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 - status: written d297717f68 (Lean laws, ablation controls and `shells/due-report.json`; "fire once" assumes a `Done` item leaves the stored set, which `records` owns and the shell does not bind)
 - split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
-- files: `rust/crates/writer/src/due.rs` (`ReportPosition`, `DueSet::apply_report`, `Release::join`, `derive`), `rust/crates/cell/src/lifecycle/acts.rs` (`SealPlan`, `LifecycleActs::execute_seal_plan`), `rust/crates/cell/src/due_runner.rs` (`report_due`, `DueRunner::{fire_purpose, fire_work, sample_source_demand, record_failure}`) (lane cx-control).
-- obligation: `SealPlan{cover, seal, exact}` + `ReportPosition` (`Cover < Sealed(lsn)`) superset invariant: stored report is always a superset of what the committed head owes; equal covers join toward firing (`Source` lower cursor, `App` earlier instant, `Release::Superseded` over `AtEnd` by lease generation); `Release::AtEnd` fires only on `End{Dropped}` without waking; `Source` never coexists with a serving supervisor; Amendment 7 row deadlines defer while suspended and fire once after resume.
+- files: `rust/crates/writer/src/due.rs` (`ReportPosition`, `DueSet::apply_report`, `Release::join`, `derive`), `rust/crates/cell/src/lifecycle/acts.rs` (`SealPlan`, `LifecycleActs::execute_seal_plan`), `rust/crates/cell/src/due_runner.rs` (`report_due`, `DueRunner::{fire_purpose, fire_work, record_failure}`) (lane cx-control).
+- obligation: `SealPlan{cover, seal, exact}` + `ReportPosition` (`Cover < Sealed(lsn)`) superset invariant: stored report is always a superset of what the committed head owes; equal covers join toward firing (`App` earlier instant, `Release::Superseded` over `AtEnd` by lease generation); `Release::AtEnd` fires only on `End{Dropped}` without waking; Amendment 7 row deadlines defer while suspended and fire once after resume.
+- The deleted source-cursor due branch is archived with the [pre-removal Pass C2 task](https://github.com/bijectionhq/rtdb/blob/723fad63497994a47db0aa2a93de13ee2389a6d5/PROOF-TASKS.md#pass-c2--sealplan-reportposition-and-the-due-set).
 - maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
 - mutation-controls: let a cover outrank `Sealed` at the same version; let `Release::AtEnd` beat `Superseded` in join or fire on a live head; drop a row deadline while `Suspended`.
 
@@ -2163,7 +2149,10 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - files: `proof/lakefile.lean` (new), `proof/lake-manifest.json` (new), `proof/lean-toolchain` (new), `proof/RTDB/<Subsystem>/Laws.lean` (new, one per `spec/<subsystem>.allium`), `proof/RTDB/System.lean` (new); merges surviving Lean proofs from `verification/rtdb/RTDB/**`, `verification/lean/*.lean`, `verification/multi/lean/*.lean`, and `verification/ordered-index/*.lean`; migrates differential fixtures `verification/rtdb/RTDB/Repr/fixtures/{catalog,merge-key,merge-stream,temporal}.tsv`.
 - obligation:
   - Pin the external `spec-lean` elaborator as a Lake dependency in `proof/lakefile.lean` and `proof/lake-manifest.json` (never vendored).
-  - Generate `RTDB.<Subsystem>.Spec` inside the `lake build` from each `spec/<subsystem>.allium` (17 files: `rtdb`, `history`, `writer`, `read`, `catalog`, `compaction`, `reclamation`, `control-plane`, `trust`, `log`, `storage`, `transaction`, `source`, `search`, `ordered-index`, `vector`, `spatial`): `use` -> `import`, entities -> `State`, every rule -> one `Step` constructor (guards as premises, `ensures:` as post-state), every `invariant` -> `Inv_<Name>`, every named guard -> a guard-ablated `Step`, uninterpreted functions -> shared `Model` fields; fail elaboration on any prose-only rule, invariant or guarantee body.
+  - Generate `RTDB.<Subsystem>.Spec` inside the `lake build` for each checked-in `spec/<subsystem>.allium`.
+    Translate `use` to `import`, entities to `State`, each rule to a `Step` constructor with guards as premises and `ensures:` as the post-state, and each invariant to `Inv_<Name>`.
+    Translate each named guard to a guard-ablated `Step` and each uninterpreted function to a shared `Model` field.
+    Fail elaboration on any prose-only rule, invariant or guarantee body.
   - Generate `RTDB.Env` and the twenty `RTDB.System.Guarantee_<Name>` statements from `spec/rtdb.allium`.
   - Migrate and consolidate every surviving Lean theorem into `proof/RTDB/<Subsystem>/Laws.lean` and `proof/RTDB/System*.lean`:
     - redistribute `RTDB.Recovery` to `RTDB.History` (`Image`, `Install`, `Cursor`, `Framing`, `Cover`, `CoverLedger`, `Select`, `Successor`; `Controls` as ablation theorems in `RTDB.History.Laws`; `Trace` as the `history` trace schema), `RTDB.Read` (`Readiness`), `RTDB.OrderedIndex` (`OrderedIndex`, `OrderedTemporal`), and `rtdb-model` (`Oracle`);
@@ -2554,9 +2543,10 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 ## Audit 7 S8: shard-owned due firing under a claim (sc-due)
 
 - status: todo
-- files: `rust/crates/cell/src/due_queue.rs` (`DueRegisters::{retime, announce, arm_sole, rebuild, current}`), `rust/crates/cell/src/due_runner.rs` (`report_due`, `DueRunner::{review_shards, run_shard, fire_work, fire_marker, sample_sources}`).
-- obligation: (a) one invitation generation is fired at most once: a fire acts only after its CAS retires that generation (`retime(.., Attempt::Claim)`), and no other step re-indexes a retired generation; (b) no due is lost across a shard hand-off or a runner crash: at every step of `retime` the item is named by an indexed generation whose invitation is either a queue row or an entry of its shard summary's `publishing` set, which `rebuild`, `due_batch` and `repair_page` publish; (c) the act is bounded below the claim, so the successor never comes due while the act runs; (d) a report arms every invitation of its set before the record CAS, so the record never names an item the time index lacks; (e) a database's `source` chain is armed at most once per subject index CAS.
-- maps-to: `spec/control-plane.allium` `DueShardTenure`, `ClaimDueInvitation`, `ReportArmsInvitationsBeforeRecord`, `SampleSourceAsDueEntry`; `verification/rtdb/shells/due-report.json`.
+- files: `rust/crates/cell/src/due_queue.rs` (`DueRegisters::{retime, announce, arm_sole, rebuild, current}`), `rust/crates/cell/src/due_runner.rs` (`report_due`, `DueRunner::{review_shards, run_shard, fire_work, fire_marker}`).
+- obligation: (a) one invitation generation is fired at most once: a fire acts only after its CAS retires that generation (`retime(.., Attempt::Claim)`), and no other step re-indexes a retired generation; (b) no due is lost across a shard hand-off or a runner crash: at every step of `retime` the item is named by an indexed generation whose invitation is either a queue row or an entry of its shard summary's `publishing` set, which `rebuild`, `due_batch` and `repair_page` publish; (c) the act is bounded below the claim, so the successor never comes due while the act runs; (d) a report arms every invitation of its set before the record CAS, so the record never names an item the time index lacks.
+- The foreign-source invitation obligation is archived with the [pre-removal S8 task](https://github.com/bijectionhq/rtdb/blob/723fad63497994a47db0aa2a93de13ee2389a6d5/PROOF-TASKS.md#audit-7-s8-shard-owned-due-firing-under-a-claim-sc-due).
+- maps-to: `spec/control-plane.allium` `DueShardTenure`, `ClaimDueInvitation`, `ReportArmsInvitationsBeforeRecord`; `verification/rtdb/shells/due-report.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_due_report_never_falls_below_what_the_head_owes` (claim and current check dropped, the act's bound widened, ownership filter or per-batch rank check dropped, acquisition reconciliation dropped, generation filter or announcement dropped from `retime`, the retired row left behind, the sole-kind check weakened, a pool-wide relist injected).
 
 ## SHARD-v2 §4: the cross-shard `Xact` protocol in TLA+ (v2-model-laws)
