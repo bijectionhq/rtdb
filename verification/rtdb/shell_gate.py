@@ -27952,6 +27952,9 @@ class ShellTests(unittest.TestCase):
              "self.await_owners_settled_through(owners, Version(u64::MAX), patience).await",
              ("self.await_owners_settled_through(owners, Version(0), patience).await",)),
             ("Survivors run until the declared prefix settles and the cut releases later batches",
+             "        self.halt_client_intake();\n        self.home.await_owners_settled_through(&survivors",
+             ("        self.home.await_owners_settled_through(&survivors",)),
+            ("Survivors run until the declared prefix settles and the cut releases later batches",
              "self.home.fix_cut(c0);\n        self.rest().await?;",
              ("self.rest().await?;\n        self.home.fix_cut(c0);",)),
         ):

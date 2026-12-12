@@ -16,7 +16,7 @@
       ],
       "note": "R87 X.31",
       "require": {
-        "Survivors run until the declared prefix settles and the cut releases later batches": "let c0 = self\\.home\\.restoring_cut\\(\\)[^;]*;\\s*self\\.resume\\(\\);\\s*self\\.home\\.await_owners_settled_through\\(&survivors, c0, DETECTION_INTERVAL\\)\\.await\\?;\\s*self\\.home\\.fix_cut\\(c0\\);\\s*self\\.rest\\(\\)\\.await\\?;"
+        "Survivors run until the declared prefix settles and the cut releases later batches": "let c0 = self\\.home\\.restoring_cut\\(\\)[^;]*;\\s*self\\.resume\\(\\);\\s*self\\.halt_client_intake\\(\\);\\s*self\\.home\\.await_owners_settled_through\\(&survivors, c0, DETECTION_INTERVAL\\)\\.await\\?;\\s*self\\.home\\.fix_cut\\(c0\\);\\s*self\\.rest\\(\\)\\.await\\?;"
       }
     }
   ]

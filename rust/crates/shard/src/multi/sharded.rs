@@ -1073,9 +1073,7 @@ impl Sharded {
     /// back: the operation that follows runs over writers at rest. A lane whose task ended early loses its writer and
     /// its queue, and the error is the answer once every other lane is at rest.
     pub async fn rest(&mut self) -> Result<()> {
-        for lane in self.lanes.values() {
-            lane.halt();
-        }
+        self.halt_client_intake();
         for lane in self.lanes.values_mut() {
             lane.quiesce().await;
         }
@@ -1094,6 +1092,13 @@ impl Sharded {
         }
         self.fold_pushed().await;
         failed.map_or(Ok(()), Err)
+    }
+
+    /// Begin phase Q for every local lane without waiting for any writer to return.
+    fn halt_client_intake(&self) {
+        for lane in self.lanes.values() {
+            lane.halt();
+        }
     }
 
     /// Has every writer at rest fold what home appended on its behalf since it last caught up, as a running lane does

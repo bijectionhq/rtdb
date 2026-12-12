@@ -38,14 +38,19 @@ Declare ==
     /\ declared' = TRUE
     /\ UNCHANGED <<below, above, checked>>
 
-SettleBelow ==
+HaltIntake ==
     /\ phase = "Declared"
+    /\ phase' = "IntakeClosed"
+    /\ UNCHANGED <<below, above, checked, declared>>
+
+SettleBelow ==
+    /\ (phase = "IntakeClosed" \/ (phase = "Declared" /\ Mutation = "SkipHalt"))
     /\ below
     /\ below' = FALSE
     /\ UNCHANGED <<phase, above, checked, declared>>
 
 Quiesce ==
-    /\ phase = "Declared"
+    /\ (phase = "IntakeClosed" \/ (phase = "Declared" /\ Mutation = "SkipHalt"))
     /\ ~below
     /\ (Mutation # "WaitAbove" \/ ~above)
     /\ phase' = "Quiesced"
@@ -64,9 +69,10 @@ Rest ==
     /\ phase' = "Resting"
     /\ UNCHANGED <<below, above, checked, declared>>
 
-Spec == Init /\ [][Pause \/ Bar \/ Preflight \/ Seal \/ Declare \/ SettleBelow \/ Quiesce \/ FixCut \/ Rest]_vars
+Spec == Init /\ [][Pause \/ Bar \/ Preflight \/ Seal \/ Declare \/ HaltIntake \/ SettleBelow \/ Quiesce \/ FixCut \/ Rest]_vars
 SealRequiresPreflight == (phase = "Sealed" \/ declared) => checked
 RestRequiresDeclaration == phase = "Resting" => declared
-CutWaitDoesNotBlockQuiescence == phase = "Declared" /\ ~below => ENABLED Quiesce
+CutWaitDoesNotBlockQuiescence == phase = "IntakeClosed" /\ ~below => ENABLED Quiesce
+QuiesceRequiresHalt == [][((phase # "Quiesced" /\ phase' = "Quiesced") => phase = "IntakeClosed")]_vars
 RestHasNoCutWait == phase = "Resting" => ~(below \/ above)
 ==============================================================================

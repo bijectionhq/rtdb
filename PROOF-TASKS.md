@@ -5367,3 +5367,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.29 and X.28 Z6, `loss-batch-per-owner`, `ResumeFinishesSeals`.
 - mutation-controls: SkipResume, take over the checked lost database, skip checking or completing sealed owners on retry, trim the pending declaration.
 - shell classifications: MOVED — `loss-settles-before-rest`, `owner-loss-l8`, `shard-owner-loss`, `shard-remote-run`, and `own-wake` follow the shared preflight and recovery-aware boot path. LOST — none.
+
+### R87 X.31 start loss quiescence without waiting on the lane
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{sharded.rs,sharded/loss.rs}`, `verification/tla/XactLossQuiesce.tla`.
+- obligation: After the declaration, close local intake before the bounded wait while preserving the obligation arm and fixing the cut before taking any lane back.
+- maps-to: R87 X.31 and Z2, `QuiesceRequiresHalt`, `CutWaitDoesNotBlockQuiescence`.
+- mutation-controls: SkipHalt, WaitAbove, RestBeforeFix.
+- shell classifications: MOVED — `rest-quiesce-completes-acked-xact`, `shard-owner-loss`, and `loss-quiesce-excludes-condemned` bind the shared intake halt and the loss-only bound. LOST — none.

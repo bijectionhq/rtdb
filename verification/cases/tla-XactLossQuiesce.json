@@ -27,6 +27,11 @@
       "name": "tlc-xact-loss-quiesce-rest-before-declaration",
       "config": "verification/tla/XactLossQuiesceRestBeforeDeclaration.cfg",
       "violation": "RestRequiresDeclaration"
+    },
+    {
+      "name": "tlc-xact-loss-quiesce-skip-halt",
+      "config": "verification/tla/XactLossQuiesceSkipHalt.cfg",
+      "violation": "QuiesceRequiresHalt"
     }
   ]
 }

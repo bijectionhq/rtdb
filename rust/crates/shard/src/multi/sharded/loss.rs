@@ -348,6 +348,7 @@ impl Sharded {
         // X.31: a survivor may be waiting in admission above the declared bound.
         let c0 = self.home.restoring_cut().ok_or_else(|| invalid("A declared loss keeps Home paused"))?;
         self.resume();
+        self.halt_client_intake();
         self.home.await_owners_settled_through(&survivors, c0, DETECTION_INTERVAL).await?;
         self.home.fix_cut(c0);
         self.rest().await?;
