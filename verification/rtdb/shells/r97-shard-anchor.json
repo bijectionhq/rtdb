@@ -94,7 +94,7 @@
         "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
-        "R97 a derived erase freezes the issuer ledger bindings (K12)": "let\\s+units\\s+=\\s+resolution\\.erase\\.anchor_keys\\(\\)\\?\\.collect\\(\\);\\s+let\\s+resolves\\s+=\\s+Some\\(\\(resolution\\.erase\\.issuer,\\s+resolution\\.erase\\.position\\)\\);\\s+let\\s+kernel\\s+=\\s+Request::Resolve\\(resolution\\.clone\\(\\)\\);\\s+self\\.run_scoped\\(ScopedWork::Derived\\(\\&kernel\\),\\s+units,\\s+scoped_plan\\(\\&key\\.key\\),\\s+resolves\\)\\.await"
+        "R97 a derived erase freezes the issuer ledger bindings (K12)": "let\\s+units\\s+=\\s+resolution\\.erase\\.anchor_keys\\(\\)\\?\\.collect\\(\\);\\s+let\\s+resolves\\s+=\\s+Some\\(\\(resolution\\.erase\\.issuer,\\s+resolution\\.erase\\.position\\)\\);\\s+let\\s+kernel\\s+=\\s+Request::Resolve\\(resolution\\.clone\\(\\)\\);\\s+let mut joined = cross::Joined \\{ writes: &\\[\\], replies: Vec::new\\(\\) \\};\\s+self\\.run_scoped\\(ScopedWork::Derived\\(\\&kernel\\),\\s+units,\\s+scoped_plan\\(\\&key\\.key\\),\\s+resolves,\\s+&mut joined\\)\\.await"
       }
     },
     {

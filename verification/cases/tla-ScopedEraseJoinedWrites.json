@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/ScopedEraseJoinedWrites.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-scoped-erase-joined-writes",
+      "config": "verification/tla/ScopedEraseJoinedWrites.cfg"
+    },
+    {
+      "name": "tlc-scoped-erase-drops-joined",
+      "config": "verification/tla/ScopedEraseJoinedWritesDropJoined.cfg",
+      "violation": "JoinedSettledExactlyOnce"
+    },
+    {
+      "name": "tlc-scoped-erase-repeats-joined",
+      "config": "verification/tla/ScopedEraseJoinedWritesRepeatJoined.cfg",
+      "violation": "JoinedSettledExactlyOnce"
+    },
+    {
+      "name": "tlc-scoped-erase-separates-append",
+      "config": "verification/tla/ScopedEraseJoinedWritesSeparateAppend.cfg",
+      "violation": "FramedBatchContiguous"
+    }
+  ]
+}

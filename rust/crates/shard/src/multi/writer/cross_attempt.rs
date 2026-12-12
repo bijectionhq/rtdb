@@ -7,15 +7,14 @@ use rtdb_tx::time_window::WindowFit;
 
 impl ShardWriter {
     pub(in super::super) async fn transact_erase_cross(
-        &mut self, work: CrossWork<'_, '_>, participants: BTreeSet<ShardId>, erase: EraseWork<'_>,
+        &mut self, work: CrossWork<'_, '_>, participants: BTreeSet<ShardId>, erase: EraseWork<'_>, joined: &mut Joined<'_, '_>,
     ) -> Result<EraseCross> {
         self.hold_family().await?;
         if let Some(ready) = work.write() {
-            self.hold_quota_for([&*ready.transact]).await?;
+            self.hold_quota_for(joined.writes.iter().map(|ready| &*ready.transact).chain([&*ready.transact])).await?;
         }
-        let mut alone = Joined { writes: &[], replies: Vec::new() };
         let mut deferred = None;
-        match self.cross_attempt_for(work, &participants, &mut alone, Some(erase), &mut deferred).await {
+        match self.cross_attempt_for(work, &participants, joined, Some(erase), &mut deferred).await {
             Ok(Attempted::Committed(receipt)) => Ok(EraseCross::Done(receipt)),
             Ok(Attempted::Answered(reply)) => reply.map(EraseCross::Done),
             Ok(Attempted::Deferred) => Ok(EraseCross::Deferred(deferred.expect("the Home deferred grant has a disposition"))),
@@ -84,8 +83,7 @@ impl ShardWriter {
             }).await? {
                 crate::EraseGrant::Framed(granted) => granted,
                 crate::EraseGrant::Deferred { disposition, joined: plain } => {
-                    debug_assert!(joined.writes.is_empty() && plain.grants.is_empty(), "erase neighbours are sent as their own batch");
-                    self.take_granted(&plain).await?;
+                    joined.replies = self.finish_plain_grant(joined.writes, admitted, plain, &*opened, planned, &decided_under).await?;
                     *deferred = Some(disposition);
                     return Ok(Attempted::Deferred);
                 }

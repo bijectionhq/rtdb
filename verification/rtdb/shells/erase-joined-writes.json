@@ -1,0 +1,23 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/owner/writer.rs"],
+      "require": {
+        "R56 the ordered prefix reaches the scoped erase coordinator": "Ok\\(units\\) => replies\\.extend\\(self\\.transact_scoped_after\\(&ready, units, &neighbours\\)\\.await\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/writer/cross_attempt.rs"],
+      "require": {
+        "E4 the coordinator settles the plain joined grant before deferring the erase": "joined\\.replies = self\\.finish_plain_grant\\(joined\\.writes, admitted, plain, &\\*opened, planned, &decided_under\\)\\.await\\?;\\s*\\*deferred = Some\\(disposition\\);",
+        "R56 joined frames and the erase decision reach one append": "let mut frames = frames;\\s*frames\\.push\\(ShardFrame::record\\(xact_at, record\\)[^;]+;\\s*let batch = FrameBatch \\{[^}]+frames, released \\};[\\s\\S]*?self\\.port\\.submit\\(batch\\)\\.await"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/writer/scoped.rs"],
+      "require": {
+        "E4 settled neighbours are removed from the next attempt": "let writes = std::mem::take\\(&mut joined\\.writes\\);\\s*self\\.rerun_cascaded"
+      }
+    }
+  ]
+}

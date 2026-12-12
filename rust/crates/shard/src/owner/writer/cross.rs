@@ -834,9 +834,9 @@ enum Attempted {
 }
 
 /// The single-shard writes that share a cross-shard transaction's grant and append, and their answers once it is over.
-struct Joined<'a, 'b> {
-    writes: &'a [Ready<'b>],
-    replies: Vec<Result<Receipt>>,
+pub(super) struct Joined<'a, 'b> {
+    pub(super) writes: &'a [Ready<'b>],
+    pub(super) replies: Vec<Result<Receipt>>,
 }
 
 /// What a cross-shard decision came to.

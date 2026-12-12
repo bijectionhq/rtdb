@@ -85,12 +85,28 @@ impl ShardWriter {
         }
     }
 
-    /// Runs `ready`, an erase by unit of `units` with any writes beside it, as one scoped `Xact` (SHARD-v2 §5.1 K4 to K6) and
-    /// answers its receipt; the acknowledgement's wait for the mask is the plane's.
-    pub(super) async fn transact_scoped(&mut self, ready: &Ready<'_>, units: BTreeSet<UnitAnchorKey>) -> Result<Receipt> {
+    /// R56: share the eligible prefix's grant and append with the scoped allocation.
+    pub(super) async fn transact_scoped_after(
+        &mut self, ready: &Ready<'_>, units: BTreeSet<UnitAnchorKey>, neighbours: &[Ready<'_>],
+    ) -> Vec<Result<Receipt>> {
         let units: Vec<_> = units.into_iter().collect();
         let plan = scoped_plan(&ready.transact.key);
-        self.run_scoped(ScopedWork::Client(ready), units, plan, None).await
+        let gates = neighbours.iter().any(|write| self.shard == ShardId::HOME && super::may_gate(&write.transact));
+        let mut joined = cross::Joined { writes: neighbours, replies: Vec::new() };
+        if gates || self.uncertain || super::reacts(&ready.transact) {
+            self.settle_erase_neighbours(&mut joined).await;
+        }
+        let answer = self.run_scoped(ScopedWork::Client(ready), units, plan, None, &mut joined).await;
+        self.settle_erase_neighbours(&mut joined).await;
+        joined.replies.push(answer);
+        joined.replies
+    }
+
+    async fn settle_erase_neighbours(&mut self, joined: &mut cross::Joined<'_, '_>) {
+        let writes = std::mem::take(&mut joined.writes);
+        if !writes.is_empty() {
+            joined.replies = self.transact_batch(writes).await;
+        }
     }
 
     /// The fork member's write-free scoped erase uses the same ticket lifecycle as a client request.
@@ -100,17 +116,18 @@ impl ShardWriter {
             let units = resolution.erase.anchor_keys()?.collect();
             let resolves = Some((resolution.erase.issuer, resolution.erase.position));
             let kernel = Request::Resolve(resolution.clone());
-            self.run_scoped(ScopedWork::Derived(&kernel), units, scoped_plan(&key.key), resolves).await
+            let mut joined = cross::Joined { writes: &[], replies: Vec::new() };
+            self.run_scoped(ScopedWork::Derived(&kernel), units, scoped_plan(&key.key), resolves, &mut joined).await
         })
     }
 
     async fn run_scoped(
         &mut self, work: ScopedWork<'_, '_>, units: Vec<UnitAnchorKey>, plan: [u8; 32],
-        resolves: Option<([u8; 16], u64)>,
+        resolves: Option<([u8; 16], u64)>, joined: &mut cross::Joined<'_, '_>,
     ) -> Result<Receipt> {
         let run = ErasePlan { coordinator: self.shard, plan };
         let mut ticket = None;
-        let result = self.scoped_turns(work, &units, run, resolves, &mut ticket).await;
+        let result = self.scoped_turns(work, &units, run, resolves, &mut ticket, joined).await;
         if let Some(ticket) = ticket {
             let _ = self.port.withdraw_erase_turn(self.watch_turn(run, ticket, None)).await;
         }
@@ -119,7 +136,7 @@ impl ShardWriter {
 
     async fn scoped_turns(
         &mut self, work: ScopedWork<'_, '_>, units: &[UnitAnchorKey], run: ErasePlan,
-        resolves: Option<([u8; 16], u64)>, ticket: &mut Option<EraseTicket>,
+        resolves: Option<([u8; 16], u64)>, ticket: &mut Option<EraseTicket>, joined: &mut cross::Joined<'_, '_>,
     ) -> Result<Receipt> {
         let mut extra = BTreeSet::new();
         let mut snapshot = None;
@@ -128,7 +145,7 @@ impl ShardWriter {
             if let ScopedWork::Client(ready) = &work {
                 self.route(&ready.transact)?;
             }
-            let turn = match self.take_erase_turn(&work, units, run, resolves, ticket, &extra, &mut snapshot).await {
+            let turn = match self.take_erase_turn(&work, units, run, resolves, ticket, &extra, &mut snapshot, joined).await {
                 Ok(turn) => turn,
                 Err(error) if retry_erase(&error) && !self.fenced() => {
                     tokio::time::sleep(RENEW_EVERY).await;
@@ -138,7 +155,7 @@ impl ShardWriter {
             };
             let watch = self.watch_turn(run, turn.ticket, Some(turn.k));
             let port = Arc::clone(&self.port);
-            let result = renew_while(port, watch, self.erase_in_turn(&work, units, watch, turn, resolves, &extra, &mut snapshot)).await;
+            let result = renew_while(port, watch, self.erase_in_turn(&work, units, watch, turn, resolves, &extra, &mut snapshot, joined)).await;
             match result {
                 Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => snapshot = None,
                 Ok(EraseCross::Done(receipt)) => return Ok(receipt),
@@ -152,6 +169,7 @@ impl ShardWriter {
                     EraseDeferred::Current(EraseTurnAnswer::Parked(current)) => {
                         *ticket = Some(current);
                         snapshot = None;
+                        self.settle_erase_neighbours(joined).await;
                     }
                     EraseDeferred::Refreeze(current) => {
                         *ticket = Some(current.ticket);
@@ -179,6 +197,7 @@ impl ShardWriter {
     async fn take_erase_turn(
         &mut self, work: &ScopedWork<'_, '_>, units: &[UnitAnchorKey], run: ErasePlan,
         resolves: Option<([u8; 16], u64)>, ticket: &mut Option<EraseTicket>, extra: &BTreeSet<ShardId>, snapshot: &mut Option<Snapshot>,
+        joined: &mut cross::Joined<'_, '_>,
     ) -> Result<EraseTurn> {
         loop {
             let answer = match *ticket {
@@ -204,11 +223,13 @@ impl ShardWriter {
                 EraseTurnAnswer::Parked(current) => {
                     snapshot.take();
                     *ticket = Some(current);
+                    self.settle_erase_neighbours(joined).await;
                     self.catch_up().await?;
                     tokio::time::sleep(RENEW_EVERY).await;
                 }
                 EraseTurnAnswer::Granted(current) => {
                     *ticket = Some(current);
+                    self.settle_erase_neighbours(joined).await;
                     self.catch_up().await?;
                     tokio::time::sleep(RENEW_EVERY).await;
                 }
@@ -224,13 +245,14 @@ impl ShardWriter {
     async fn erase_in_turn(
         &mut self, work: &ScopedWork<'_, '_>, units: &[UnitAnchorKey], watch: AwaitEraseTurn, turn: EraseTurn,
         resolves: Option<([u8; 16], u64)>, extra: &BTreeSet<ShardId>, snapshot: &mut Option<Snapshot>,
+        joined: &mut cross::Joined<'_, '_>,
     ) -> Result<EraseCross> {
         let run = watch.run;
         if snapshot.as_ref().is_some_and(|snapshot| snapshot.freeze.attempt.epoch != self.epoch) {
             *snapshot = None;
         }
         if let Some(snapshot) = snapshot {
-            return self.allocate_scoped(work, EraseWork { run, turn, units, frozen: Some(snapshot.freeze) }, &snapshot.decision, extra).await;
+            return self.allocate_scoped(work, EraseWork { run, turn, units, frozen: Some(snapshot.freeze) }, &snapshot.decision, extra, joined).await;
         }
         let attempt = FreezeAttempt {
             coordinator: self.shard, epoch: self.epoch,
@@ -243,8 +265,9 @@ impl ShardWriter {
         anchor_owners.extend(extra);
         let planned = self.family.mark();
         let kernel = Request::Anchors(AnchorCommit::Freeze { plan: run.plan, attempt, units: units.to_vec() });
+        let mut alone = cross::Joined { writes: &[], replies: Vec::new() };
         let frozen = match self.transact_erase_cross(
-            cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: None }, anchor_owners, auth,
+            cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: None }, anchor_owners, auth, &mut alone,
         ).await? {
             EraseCross::Done(receipt) if matches!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then) => receipt,
             other => return Ok(other),
@@ -258,11 +281,11 @@ impl ShardWriter {
         };
         let freeze = FrozenErase { attempt, since: frozen.system_time };
         let snapshot = snapshot.insert(Snapshot { decision: scoped, freeze });
-        self.allocate_scoped(work, EraseWork { frozen: Some(freeze), ..auth }, &snapshot.decision, extra).await
+        self.allocate_scoped(work, EraseWork { frozen: Some(freeze), ..auth }, &snapshot.decision, extra, joined).await
     }
 
     async fn allocate_scoped(
-        &mut self, work: &ScopedWork<'_, '_>, auth: EraseWork<'_>, scoped: &ScopedDecision, extra: &BTreeSet<ShardId>,
+        &mut self, work: &ScopedWork<'_, '_>, auth: EraseWork<'_>, scoped: &ScopedDecision, extra: &BTreeSet<ShardId>, joined: &mut cross::Joined<'_, '_>,
     ) -> Result<EraseCross> {
         let mut participants = self.work_owners(work, &scoped.ask).await;
         participants.extend(extra);
@@ -271,7 +294,24 @@ impl ShardWriter {
             ScopedWork::Client(ready) => cross::CrossWork::Scoped { ready, scoped },
             ScopedWork::Derived(kernel) => cross::CrossWork::Router { kernel, planned: &planned, scoped: Some(scoped) },
         };
-        self.transact_erase_cross(work, participants, auth).await
+        let result = self.transact_erase_cross(work, participants, auth, joined).await;
+        if !joined.writes.is_empty() {
+            if joined.replies.is_empty() {
+                match &result {
+                    Err(error) if !crate::is_definite(error) => {
+                        joined.replies = joined.writes.iter().map(|_| Err(error.clone())).collect();
+                        joined.writes = &[];
+                    }
+                    _ => self.settle_erase_neighbours(joined).await,
+                }
+            } else {
+                let writes = std::mem::take(&mut joined.writes);
+                self.rerun_cascaded(writes, &mut joined.replies).await;
+                self.replan_bound_spends(writes, &mut joined.replies).await;
+                self.replan_attaches(writes, &mut joined.replies).await;
+            }
+        }
+        result
     }
 
     async fn work_owners(&self, work: &ScopedWork<'_, '_>, scope: &ScopedAsk) -> BTreeSet<ShardId> {

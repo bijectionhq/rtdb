@@ -451,18 +451,33 @@ async fn r56_a_fired_job_runs_what_it_owes_and_answers_whether_work_is_left() {
     assert_eq!((second.cleared, second.waiting, second.until), (0, false, None), "nothing is left for a later fire");
 }
 
+#[derive(Clone, Copy)]
+enum FirstScopedGrant {
+    Clear,
+    Stale,
+    Refreeze,
+    LetStand,
+}
+
 struct BeforeScopedGrant {
     inner: Arc<dyn ShardPort>,
     owner: tokio::sync::Mutex<ShardWriter>,
     unit: UnitAnchorKey,
     attempts: Mutex<Vec<FreezeAttempt>>,
-    clear_first: bool,
+    first: FirstScopedGrant,
+    joined: Mutex<Vec<usize>>,
+    scoped_appends: Mutex<Vec<usize>>,
 }
 
 #[async_trait]
 impl crate::OwnerPort for BeforeScopedGrant {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.inner.grant(ask).await }
-    async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> { self.inner.submit(batch).await }
+    async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
+        if batch.frames.iter().any(|frame| matches!(frame.record, Record::Shard(ShardRecord::Xact { scoped: Some(_), .. }))) {
+            self.scoped_appends.lock().unwrap().push(batch.frames.len());
+        }
+        self.inner.submit(batch).await
+    }
 
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
         self.inner.forwarded(shard, after, globals_after).await
@@ -486,8 +501,23 @@ impl ShardPort for BeforeScopedGrant {
     async fn await_erase_turn(&self, ask: crate::AwaitEraseTurn) -> Result<crate::EraseTurnAnswer> { self.inner.await_erase_turn(ask).await }
     async fn withdraw_erase_turn(&self, ask: crate::AwaitEraseTurn) -> Result<()> { self.inner.withdraw_erase_turn(ask).await }
 
-    async fn grant_erase_xact(&self, ask: crate::EraseXactAsk) -> Result<crate::EraseGrant> {
-        if ask.frozen.is_some() {
+    async fn grant_erase_xact(&self, mut ask: crate::EraseXactAsk) -> Result<crate::EraseGrant> {
+        if let Some(frozen) = ask.frozen.as_mut() {
+            let first = {
+                let mut joined = self.joined.lock().unwrap();
+                joined.push(ask.xact.joined.len());
+                joined.len() == 1
+            };
+            match self.first {
+                FirstScopedGrant::Refreeze => {
+                    if first {
+                        frozen.since = Timestamp::MIN;
+                    }
+                    return self.inner.grant_erase_xact(ask).await;
+                }
+                FirstScopedGrant::LetStand => return self.inner.grant_erase_xact(ask).await,
+                FirstScopedGrant::Clear | FirstScopedGrant::Stale => {}
+            }
             let mut owner = self.owner.lock().await;
             owner.catch_up().await?;
             let erasing = anchor_of(&owner, &self.unit).and_then(|anchor| anchor.erasing);
@@ -495,7 +525,7 @@ impl ShardPort for BeforeScopedGrant {
             if let Some(erasing) = erasing {
                 self.attempts.lock().unwrap().push(erasing.attempt.expect("the attempt crossed the owner copy"));
                 if first {
-                    if !self.clear_first {
+                    if matches!(self.first, FirstScopedGrant::Stale) {
                         return Err(crate::stale("Injected stale scoped allocation"));
                     }
                     owner.commit_anchors(AnchorCommit::Clear {
@@ -519,7 +549,8 @@ async fn intercept_first_scoped_grant(database: &Database, coordinator: &mut Sha
 ) -> Arc<BeforeScopedGrant> {
     let port = Arc::new(BeforeScopedGrant {
         inner: database.port(coordinator.shard()).await, owner: tokio::sync::Mutex::new(owner),
-        unit, attempts: Mutex::new(Vec::new()), clear_first,
+        unit, attempts: Mutex::new(Vec::new()), first: if clear_first { FirstScopedGrant::Clear } else { FirstScopedGrant::Stale },
+        joined: Mutex::default(), scoped_appends: Mutex::default(),
     });
     coordinator.submit_through(port.clone());
     port
@@ -591,4 +622,34 @@ async fn k12_refreezes_after_clear_and_records_the_required_resolution() {
     assert!(cross_frames(&database).iter().any(|(_, _, record)| matches!(record,
         ShardRecord::Xact { outcome: XactOutcome::Commit, scoped: Some(scope), .. }
             if scope.resolves == Some((*root.as_bytes(), 4)))));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn r56_scoped_erase_batches_local_writes_and_consumes_joined_only_reply_once() {
+    for refreeze_first in [false, true] {
+        let (database, mut home, mut two) = defined().await;
+        register_units(&mut home, &mut two).await;
+        let unit = unit_anchored_at(&two, ShardId(2));
+        let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
+        let put = anchored(&two, typed(&two, 12, Vec::new(), vec![put_with(&far, b"r56", &[&unit], None)]));
+        assert!(applied(&judged(&mut two, put).await));
+        let erase = rtdb_tx::adapter::Mutation::Erase(rtdb_tx::adapter::EraseUnits {
+            units: BTreeSet::from([unit.clone()]), permit: [1; 32], hold: None,
+        });
+        let port = Arc::new(BeforeScopedGrant {
+            inner: database.port(home.shard()).await, owner: tokio::sync::Mutex::new(two),
+            unit: key(&unit), attempts: Mutex::new(vec![]),
+            first: if refreeze_first { FirstScopedGrant::Refreeze } else { FirstScopedGrant::LetStand },
+            joined: Mutex::default(), scoped_appends: Mutex::default(),
+        });
+        home.submit_through(port.clone());
+        let local = name_in(home.head().snapshot().lineage_keys(), 0x00);
+        let write = anchored(&home, typed(&home, 13, vec![], vec![put_with(&local, b"joined", &[], None)]));
+        let erase = typed(&home, 14, vec![], vec![erase]);
+        let replies = home.run(&[write, erase]).await;
+        assert!(version(&replies[0]) < version(&replies[1]));
+        let expected_joined = if refreeze_first { vec![1, 0] } else { vec![1] };
+        assert_eq!(*port.joined.lock().unwrap(), expected_joined);
+        assert_eq!(*port.scoped_appends.lock().unwrap(), vec![if refreeze_first { 1 } else { 2 }]);
+    }
 }

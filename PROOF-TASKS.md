@@ -4353,3 +4353,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Prove each qualifying evidence source bounds the placed loss strictly below the transaction, including an in-flight Hold known to the ledger. Verify that snapping never raises the bound and that refusal precedes the declaration if the required history retired.
 - maps-to: R87 §2.4-X X.6 and X.9, CUT-C, CUT-L, and holder-lost-mid-hold.
 - mutation-controls: IgnoreLostHolder, IgnoreLostCoordinator and IgnoreFloor. Activation still owes the evidence joins and the hold-send fence.
+
+### R87 E4 and R56 scoped-erase neighbour writes
+
+- status: todo
+- files: `rust/crates/shard/src/{multi/writer/{scoped,cross_attempt}.rs,owner/writer.rs}`, `verification/tla/ScopedEraseJoinedWrites.tla`.
+- obligation: Send an eligible prefix with the erase's scoped allocation and place its decided frames and the Xact in the same append.
+  A non-grant settles the plain prefix independently, including K9/K10 and receipt recovery, and the next erase attempt carries no part of the settled prefix again.
+- maps-to: NOTE-final §2.10-E E4 M3, SHARD-v2 §4 and §5.1 K9/K10, R56, `erase-joined-writes`.
+- mutation-controls: preflush eligible writes, drop the plain reply, re-admit settled neighbours, or append the prefix and Xact separately.
+- shell classifications: MOVED — E2, E3, E.9 and R97 K12 now bind the neighbour argument; K1 and K4 bind the scoped batch dispatcher and the separate freeze; K9/K10 bind the shared plain settlement; GroupCommitQueuedWrites binds the current dispatcher. LOST — none.

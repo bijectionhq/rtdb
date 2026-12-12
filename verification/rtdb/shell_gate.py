@@ -614,8 +614,8 @@ class ShellTests(unittest.TestCase):
              '.map(|(unit, cell)| Attach { unit: *unit, cell: *cell })',
              ('.map(|(unit, cell)| Attach { unit: *unit, cell: unit.cell() })',)),
             ('R97 a derived erase freezes the issuer ledger bindings (K12)',
-             'let units = resolution.erase.anchor_keys()?.collect();\n            let resolves = Some((resolution.erase.issuer, resolution.erase.position));\n            let kernel = Request::Resolve(resolution.clone());\n            self.run_scoped(ScopedWork::Derived(&kernel), units, scoped_plan(&key.key), resolves).await',
-             ('let units = Vec::new();\n            let resolves = Some((resolution.erase.issuer, resolution.erase.position));\n            let kernel = Request::Resolve(resolution.clone());\n            self.run_scoped(ScopedWork::Derived(&kernel), units, scoped_plan(&key.key), resolves).await',)),
+             'let units = resolution.erase.anchor_keys()?.collect();\n            let resolves = Some((resolution.erase.issuer, resolution.erase.position));\n            let kernel = Request::Resolve(resolution.clone());\n            let mut joined = cross::Joined { writes: &[], replies: Vec::new() };\n            self.run_scoped(ScopedWork::Derived(&kernel), units, scoped_plan(&key.key), resolves, &mut joined).await',
+             ('let units = Vec::new();\n            let resolves = Some((resolution.erase.issuer, resolution.erase.position));\n            let kernel = Request::Resolve(resolution.clone());\n            let mut joined = cross::Joined { writes: &[], replies: Vec::new() };\n            self.run_scoped(ScopedWork::Derived(&kernel), units, scoped_plan(&key.key), resolves, &mut joined).await',)),
             ("every transaction batch is framed under the current descriptor",
              "entry.push(Framed::encode(&batch)?.into_untyped());",
              ("entry.push(Framed::from_parts(TxBatch::NAME.into(), SchemaId([0; 32]), batch.encode()?));",)),
@@ -803,14 +803,14 @@ class ShellTests(unittest.TestCase):
     def test_scoped_erase_grant_mutants(self):
         for shell, law, original, mutants in (
             ('freeze-durable-before-v', 'E2 the coordinator obtains a turn before it freezes',
-             'let turn = match self.take_erase_turn(&work, units, run, resolves, ticket, &extra, &mut snapshot).await {',
+             'let turn = match self.take_erase_turn(&work, units, run, resolves, ticket, &extra, &mut snapshot, joined).await {',
              ('let turn = prior_turn;',)),
             ('freeze-durable-before-v', 'E2 the snapshot reads every anchor owner through the durable freeze',
              'let places = self.family_of(units, Version(frozen.basis.position())).await?;',
              ('let places = self.family_of(units, Version(0)).await?;',)),
             ('snapshot-under-attempt', 'E3 the grant carries the attempt of the freeze used to read the family',
-             'let freeze = FrozenErase { attempt, since: frozen.system_time };\n        let snapshot = snapshot.insert(Snapshot { decision: scoped, freeze });\n        self.allocate_scoped(work, EraseWork { frozen: Some(freeze), ..auth }, &snapshot.decision, extra).await',
-             ('let freeze = FrozenErase { attempt, since: frozen.system_time };\n        let snapshot = snapshot.insert(Snapshot { decision: scoped, freeze });\n        self.allocate_scoped(work, EraseWork { frozen: None, ..auth }, &snapshot.decision, extra).await',)),
+             'let freeze = FrozenErase { attempt, since: frozen.system_time };\n        let snapshot = snapshot.insert(Snapshot { decision: scoped, freeze });\n        self.allocate_scoped(work, EraseWork { frozen: Some(freeze), ..auth }, &snapshot.decision, extra, joined).await',
+             ('let freeze = FrozenErase { attempt, since: frozen.system_time };\n        let snapshot = snapshot.insert(Snapshot { decision: scoped, freeze });\n        self.allocate_scoped(work, EraseWork { frozen: None, ..auth }, &snapshot.decision, extra, joined).await',)),
             ('scoped-grant-narrow', 'E4 Home parks or refreezes a ticket before it takes its framed grant',
              'Some(EraseDeferred::Refreeze(erase.turn))',
              ('None',)),
@@ -840,6 +840,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements('erase-home-failover-matrix', law, original, mutants)
 
+    def test_erase_joined_write_mutants(self):
+        for law, original, mutants in (
+            ('R56 the ordered prefix reaches the scoped erase coordinator',
+             'self.transact_scoped_after(&ready, units, &neighbours).await',
+             ('self.transact_scoped_after(&ready, units, &[]).await',)),
+            ('E4 the coordinator settles the plain joined grant before deferring the erase',
+             'joined.replies = self.finish_plain_grant(joined.writes, admitted, plain, &*opened, planned, &decided_under).await?;',
+             ('self.take_granted(&plain).await?;',)),
+            ('R56 joined frames and the erase decision reach one append',
+             'let mut frames = frames;\n        frames.push(ShardFrame::record(xact_at, record)',
+             ('let mut frames = Vec::new();\n        frames.push(ShardFrame::record(xact_at, record)',)),
+            ('E4 settled neighbours are removed from the next attempt',
+             'let writes = std::mem::take(&mut joined.writes);\n                self.rerun_cascaded',
+             ('let writes = joined.writes;\n                self.rerun_cascaded',)),
+        ):
+            self.check_rejected_replacements('erase-joined-writes', law, original, mutants)
+
     def test_scoped_erase_attempt_mutants(self):
         for shell, law, original, mutants in (
             ('refreeze-after-clear', 'E.9 each freeze retry key covers its attempt', 'Self::Freeze { plan, attempt, .. } => {\n                digest.update(b"freeze\\0");\n                digest.update(plan);\n                hash_attempt(&mut digest, *attempt);', ('Self::Freeze { plan, attempt, .. } => {\n                digest.update(b"freeze\\0");\n                digest.update(plan);',)),
@@ -867,7 +884,7 @@ class ShellTests(unittest.TestCase):
         shell = "scoped-erase"
         for law, original, mutants in (
             ('an erase by unit in a database that scopes its erases is one scoped Xact, never a gating global (SHARD-v2 §5.1 K1)',
-             'replies.push(match units {\n                    Ok(units) => self.transact_scoped(&ready, units).await,\n                    Err(error) => Err(error),\n                });\n                continue;',
+             'Ok(units) => replies.extend(self.transact_scoped_after(&ready, units, &neighbours).await),',
              ('let _ = &units;',)),
             ("a scoped erase freezes its units' anchors under its plan before it reads its family or asks its grant (SHARD-v2 §5.1 K4)",
              'let places = self.family_of(units, Version(frozen.basis.position())).await?;',
@@ -7092,22 +7109,26 @@ class ShellTests(unittest.TestCase):
         take = "a group is a prefix of the queue in arrival order: the first batch always, then batches within GROUP_FRAMES"
         run = ("every request that reaches one shard joins the batch in arrival order, an adapter submission included; "
                "a cross-shard request shares its append with the batch before it")
-        head = "            let ready = self.ready(request);\n            let claimed = self.claim_owners(&ready).await;\n            // SHARD-v2 §5.1 K1: an erase by unit in a database that scopes its erases is one scoped `Xact`, never a gating global;\n            // the writes queued ahead of it run first as their own batch.\n            if let Some(units) = self.scoped_erase_of(&ready) {\n                let neighbours = std::mem::take(&mut batch);\n                if !neighbours.is_empty() {\n                    replies.extend(self.transact_batch(&neighbours).await);\n                }\n                replies.push(match units {\n                    Ok(units) => self.transact_scoped(&ready, units).await,\n                    Err(error) => Err(error),\n                });\n                continue;\n            }\n            // SHARD-v2 R73: a reaction edit is an ordering barrier, as at N = 1: the writes queued before it run as their own\n            // batch and it runs as its own, so a stale cursor guard its owner's append refuses refuses no other write.\n            if reacts(&ready.transact) {\n                let neighbours = std::mem::take(&mut batch);\n                if !neighbours.is_empty() {\n                    replies.extend(self.transact_batch(&neighbours).await);\n                }\n                match self.cross_participants(&ready, &claimed) {\n                    Some(participants) => replies.extend(self.transact_cross_after(&[], &ready, participants).await),\n                    None => replies.extend(self.transact_batch(std::slice::from_ref(&ready)).await),\n                }\n                continue;\n            }\n            match self.cross_participants(&ready, &claimed) {"
+        head = "            let ready = self.ready(request);\n            let claimed = self.claim_owners(&ready).await;\n            // SHARD-v2 §5.1 K1 and R56: an erase by unit is the framed tail of a placed batch.\n            if let Some(units) = self.scoped_erase_of(&ready) {\n                let neighbours = std::mem::take(&mut batch);\n                match units {\n                    Ok(units) => replies.extend(self.transact_scoped_after(&ready, units, &neighbours).await),\n                    Err(error) => {\n                        replies.extend(self.transact_batch(&neighbours).await);\n                        replies.push(Err(error));\n                    }\n                }\n                continue;\n            }\n            if self.head().meta.shard_placement().registers_units() && cross::has_bindings(&ready.transact) {\n                let neighbours = std::mem::take(&mut batch);\n                if !neighbours.is_empty() {\n                    replies.extend(self.transact_batch(&neighbours).await);\n                }\n                replies.push(self.transact_binding(&ready, &claimed).await);\n                continue;\n            }\n            // SHARD-v2 R73: a reaction edit is an ordering barrier, as at N = 1: the writes queued before it run as their own\n            // batch and it runs as its own, so a stale cursor guard its owner's append refuses refuses no other write.\n            if reacts(&ready.transact) {\n                let neighbours = std::mem::take(&mut batch);\n                if !neighbours.is_empty() {\n                    replies.extend(self.transact_batch(&neighbours).await);\n                }\n                match self.cross_participants(&ready, &claimed) {\n                    Some(participants) => replies.extend(self.transact_cross_after(&[], &ready, participants).await),\n                    None => replies.extend(self.transact_batch(std::slice::from_ref(&ready)).await),\n                }\n                continue;\n            }\n            match self.cross_participants(&ready, &claimed) {"
         for law, original, replacement in (
             (take, "if taken > 0 && frames + queued.batch.frames.len() > GROUP_FRAMES {", "if taken > 0 {"),
             (take, "        taken += 1;\n        frames += queued.batch.frames.len();\n", "        taken += 1;\n        break;\n"),
             ("a group holds at most today's group size", "const GROUP_FRAMES: usize = 64;", "const GROUP_FRAMES: usize = usize::MAX;"),
             ("a group's frames are laid out by version", "        frames.sort_by_key(|(version, ..)| *version);\n", ""),
-            (run, head,
-             "            let ready = self.ready(request);\n            let claimed = self.claim_owners(&ready).await;\n            if ready.transact.adapter_submit().is_some() {\n                replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);\n            }\n            // SHARD-v2 §5.1 K1: an erase by unit in a database that scopes its erases is one scoped `Xact`, never a gating global;\n            // the writes queued ahead of it run first as their own batch.\n            if let Some(units) = self.scoped_erase_of(&ready) {\n                let neighbours = std::mem::take(&mut batch);\n                if !neighbours.is_empty() {\n                    replies.extend(self.transact_batch(&neighbours).await);\n                }\n                replies.push(match units {\n                    Ok(units) => self.transact_scoped(&ready, units).await,\n                    Err(error) => Err(error),\n                });\n                continue;\n            }\n            // SHARD-v2 R73: a reaction edit is an ordering barrier, as at N = 1: the writes queued before it run as their own\n            // batch and it runs as its own, so a stale cursor guard its owner's append refuses refuses no other write.\n            if reacts(&ready.transact) {\n                let neighbours = std::mem::take(&mut batch);\n                if !neighbours.is_empty() {\n                    replies.extend(self.transact_batch(&neighbours).await);\n                }\n                match self.cross_participants(&ready, &claimed) {\n                    Some(participants) => replies.extend(self.transact_cross_after(&[], &ready, participants).await),\n                    None => replies.extend(self.transact_batch(std::slice::from_ref(&ready)).await),\n                }\n                continue;\n            }\n            match self.cross_participants(&ready, &claimed) {"),
+            (run, head, head.replace(
+                "            // SHARD-v2 §5.1 K1 and R56:",
+                "            if ready.transact.adapter_submit().is_some() {\n"
+                "                replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);\n"
+                "            }\n            // SHARD-v2 §5.1 K1 and R56:",
+            )),
             (run, "                None => batch.push(ready),\n            }\n            if batch.len() == BATCH {",
              "                None => batch.push(ready),\n            }\n            if batch.len() == 1 {"),
             ("a batch is one grant request, one ask for each request admitted",
-             "applied_through: Version(self.pipeline.durable().cut().basis.position()), asks,\n            };\n            let granted",
-             "applied_through: Version(self.pipeline.durable().cut().basis.position()), asks: Vec::new(),\n            };\n            let granted"),
+             "applied_through: Version(self.pipeline.durable().cut().basis.position()), asks,\n        };\n        let granted",
+             "applied_through: Version(self.pipeline.durable().cut().basis.position()), asks: Vec::new(),\n        };\n        let granted"),
             ("a request refused at admission is refused alone and its batch-mates go on",
-             "Err(error) => planned[index] = Some(Planned::Reply(Err(error))),\n            }\n        }\n        let mut receipts",
-             "Err(error) => return Err(error),\n            }\n        }\n        let mut receipts"),
+             "Err(error) => planned[index] = Some(Planned::Reply(Err(error))),\n            }\n        }\n        // Settles when the attempt ends",
+             "Err(error) => return Err(error),\n            }\n        }\n        // Settles when the attempt ends"),
             ("a batch is one append to the shard's own log, its terms asking nothing of home's group",
              "terms: AppendTerms { admit_before: None }, shard: self.shard,",
              "terms: AppendTerms { admit_before: Some(Timestamp::MIN) }, shard: self.shard,"),

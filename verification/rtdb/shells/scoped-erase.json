@@ -50,7 +50,7 @@
       ],
       "require": {
         "a single shard's decision that attaches at another shard's anchor is withdrawn and runs again as an Xact with it (SHARD-v2 §5.1 K3)": "if\\s*elsewhere\\.is_empty\\(\\)\\s*\\{\\s*Ok\\(Decision::Append\\s*\\{\\s*position,\\s*entry\\s*\\}\\)\\s*\\}\\s*else\\s*\\{\\s*self\\.pipeline\\.withdraw_from\\(position\\);\\s*self\\.attaching\\.insert\\(index,\\s*elsewhere\\);",
-        "an erase by unit in a database that scopes its erases is one scoped Xact, never a gating global (SHARD-v2 §5.1 K1)": "replies\\.push\\(match units \\{\\s*Ok\\(units\\) => self\\.transact_scoped\\(&ready, units\\)\\.await,\\s*Err\\(error\\) => Err\\(error\\),\\s*\\}\\);\\s*continue;"
+        "an erase by unit in a database that scopes its erases is one scoped Xact, never a gating global (SHARD-v2 §5.1 K1)": "if let Some\\(units\\) = self\\.scoped_erase_of\\(&ready\\) \\{\\s*let neighbours = std::mem::take\\(&mut batch\\);\\s*match units \\{\\s*Ok\\(units\\) => replies\\.extend\\(self\\.transact_scoped_after\\(&ready, units, &neighbours\\)\\.await\\),[\\s\\S]*?continue;"
       }
     },
     {
@@ -74,7 +74,7 @@
         "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
-        "a scoped erase freezes its units' anchors under its plan before it reads its family or asks its grant (SHARD-v2 §5.1 K4)": "let\\s+kernel\\s+=\\s+Request::Anchors\\(AnchorCommit::Freeze\\s+\\{\\s+plan:\\s+run\\.plan,\\s+attempt,\\s+units:\\s+units\\.to_vec\\(\\)\\s+\\}\\);\\s+let\\s+frozen\\s+=\\s+match\\s+self\\.transact_erase_cross\\([\\s\\S]*?let\\s+places\\s+=\\s+self\\.family_of\\(units,\\s+Version\\(frozen\\.basis\\.position\\(\\)\\)\\)\\.await\\?;"
+        "a scoped erase freezes its units' anchors under its plan before it reads its family or asks its grant (SHARD-v2 §5.1 K4)": "let\\s+kernel\\s+=\\s+Request::Anchors\\(AnchorCommit::Freeze\\s+\\{\\s+plan:\\s+run\\.plan,\\s+attempt,\\s+units:\\s+units\\.to_vec\\(\\)\\s+\\}\\);\\s+let mut alone = cross::Joined \\{ writes: &\\[\\], replies: Vec::new\\(\\) \\};\\s+let\\s+frozen\\s+=\\s+match\\s+self\\.transact_erase_cross\\([\\s\\S]*?let\\s+places\\s+=\\s+self\\.family_of\\(units,\\s+Version\\(frozen\\.basis\\.position\\(\\)\\)\\)\\.await\\?;"
       }
     },
     {

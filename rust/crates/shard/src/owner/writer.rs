@@ -426,17 +426,16 @@ impl ShardWriter {
         for request in requests {
             let ready = self.ready(request);
             let claimed = self.claim_owners(&ready).await;
-            // SHARD-v2 §5.1 K1: an erase by unit in a database that scopes its erases is one scoped `Xact`, never a gating global;
-            // the writes queued ahead of it run first as their own batch.
+            // SHARD-v2 §5.1 K1 and R56: an erase by unit is the framed tail of a placed batch.
             if let Some(units) = self.scoped_erase_of(&ready) {
                 let neighbours = std::mem::take(&mut batch);
-                if !neighbours.is_empty() {
-                    replies.extend(self.transact_batch(&neighbours).await);
+                match units {
+                    Ok(units) => replies.extend(self.transact_scoped_after(&ready, units, &neighbours).await),
+                    Err(error) => {
+                        replies.extend(self.transact_batch(&neighbours).await);
+                        replies.push(Err(error));
+                    }
                 }
-                replies.push(match units {
-                    Ok(units) => self.transact_scoped(&ready, units).await,
-                    Err(error) => Err(error),
-                });
                 continue;
             }
             if self.head().meta.shard_placement().registers_units() && cross::has_bindings(&ready.transact) {
@@ -651,79 +650,88 @@ impl ShardWriter {
                 Err(error) => planned[index] = Some(Planned::Reply(Err(error))),
             }
         }
+        // Settles when the attempt ends, after its frames are acknowledged or its versions released (O-M1).
+        let _requested = (!admitted.is_empty()).then(|| self.progress.request());
+        if admitted.is_empty() {
+            return replies_of(planned, requests, Vec::new(), None);
+        }
+        // Opened before the grant, so no grant waits on the token keys.
+        let claims: Vec<Claim> = admitted.iter().map(|admitted| &requests[admitted.index])
+            .flat_map(|ready| ready.transact.claims().cloned()).collect();
+        let opened = self.claims.open(claims).await;
+        let asks = admitted.iter().map(|admitted| {
+            let ready = &requests[admitted.index];
+            Ask::of(&ready.transact, admitted.floor, self.shard == ShardId::HOME && may_gate(&ready.transact))
+        }).collect();
+        let ask = GrantAsk {
+            vector_seen: 0,
+            shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
+            applied_through: Version(self.pipeline.durable().cut().basis.position()), asks,
+        };
+        let granted = self.port.grant(ask).await?;
+        self.finish_plain_grant(requests, admitted, granted, &*opened, planned, &decided_under).await
+    }
+
+    /// Decides and settles a plain grant, including the joined-only reply of a deferred scoped erase.
+    async fn finish_plain_grant(
+        &mut self, requests: &[Ready<'_>], admitted: Vec<Admitted>, granted: Granted, opened: &dyn ClaimVerifier,
+        mut planned: Vec<Option<Planned>>, decided_under: &Arc<LineageErasures>,
+    ) -> Result<Vec<Result<Receipt>>> {
         let mut receipts = Vec::new();
         // Why a request committed without its receipt, or resolved as not landed, has none: its timed write's single
         // record failed to commit, or its submission's outcome was lost and the reopen found it not appended.
         let mut terminal_error = None;
-        // Settles when the attempt ends, after its frames are acknowledged or its versions released (O-M1).
-        let _requested = (!admitted.is_empty()).then(|| self.progress.request());
-        if !admitted.is_empty() {
-            // Opened before the grant, so no grant waits on the token keys.
-            let claims: Vec<Claim> = admitted.iter().map(|admitted| &requests[admitted.index])
-                .flat_map(|ready| ready.transact.claims().cloned()).collect();
-            let opened = self.claims.open(claims).await;
-            let asks = admitted.iter().map(|admitted| {
-                let ready = &requests[admitted.index];
-                Ask::of(&ready.transact, admitted.floor, self.shard == ShardId::HOME && may_gate(&ready.transact))
-            }).collect();
-            let ask = GrantAsk {
-                vector_seen: 0,
-                shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
-                applied_through: Version(self.pipeline.durable().cut().basis.position()), asks,
-            };
-            let granted = self.port.grant(ask).await?;
-            let versions: Vec<Version> = granted.grants.iter().flat_map(|grant| std::iter::once(grant.version).chain(grant.terminal)).collect();
-            let marked = granted.erased_through;
-            let decided = self.decide_granted(requests, admitted, granted, &*opened, &mut planned).await;
-            // SHARD-v2 §5.1 K9, K10: a decision that lands a unit closed between it and this append is refused, and the decisions
-            // made over it are withdrawn and decided again.
-            let decided = match decided {
-                Ok((frames, released)) => match self.folds_at_append(&decided_under, marked).await {
-                    Ok(None) => Ok((frames, released)),
-                    Ok(Some(folds)) => self.cascade(&folds, frames, released, &mut planned).map(|(frames, released, _)| (frames, released)),
-                    Err(error) => Err(error),
-                },
+        let versions: Vec<Version> = granted.grants.iter().flat_map(|grant| std::iter::once(grant.version).chain(grant.terminal)).collect();
+        let marked = granted.erased_through;
+        let decided = self.decide_granted(requests, admitted, granted, opened, &mut planned).await;
+        // SHARD-v2 §5.1 K9, K10: a decision that lands a unit closed between it and this append is refused, and the decisions
+        // made over it are withdrawn and decided again.
+        let decided = match decided {
+            Ok((frames, released)) => match self.folds_at_append(decided_under, marked).await {
+                Ok(None) => Ok((frames, released)),
+                Ok(Some(folds)) => self.cascade(&folds, frames, released, &mut planned).map(|(frames, released, _)| (frames, released)),
                 Err(error) => Err(error),
-            };
-            let (frames, released) = match decided {
-                Ok(decided) => decided,
-                Err(error) => {
-                    // Nothing was submitted: every granted version is a hole, and home's gate must not wait on it.
-                    let batch = FrameBatch { terms: Default::default(),
-                        shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames: Vec::new(), released: versions,
-                    };
-                    drop(self.port.submit(batch).await);
-                    return Err(error);
-                }
-            };
-            if !frames.is_empty() || !released.is_empty() {
-                // The earliest automatic expiry the frames arm, which the timer arms at once their append is durable (R69).
-                let armed = frames.iter().filter_map(|frame| frame.expiries.earliest_armed()).map(Timestamp).min();
-                // Where this writer's stream stood before the submission: a reopen reads what landed above it.
-                let before = self.stream_applied();
-                let batch = FrameBatch {
-                    terms: AppendTerms { admit_before: None }, shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames,
-                    released,
+            },
+            Err(error) => Err(error),
+        };
+        let (frames, released) = match decided {
+            Ok(decided) => decided,
+            Err(error) => {
+                // Nothing was submitted: every granted version is a hole, and home's gate must not wait on it.
+                let batch = FrameBatch { terms: Default::default(),
+                    shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames: Vec::new(), released: versions,
                 };
-                let submitted = match self.port.submit(batch).await {
-                    Ok(submitted) => submitted,
-                    Err(error) if is_definite(&error) => return Err(error),
-                    Err(error) => match self.reopen_lost(before).await {
-                        // Resolved: what landed is answered, and the rest was not appended and never will be.
-                        Ok(landed) => {
-                            receipts = landed;
-                            terminal_error = Some(error);
-                            None
-                        }
-                        Err(_) => return Err(error),
-                    },
-                };
-                if let Some(bound) = submitted {
-                    self.note_frame(bound.through, bound.lsn);
-                    receipts = self.pipeline.acknowledge(bound.through.0)?;
-                    self.settle_live();
-                    self.arm_appended(armed);
-                }
+                drop(self.port.submit(batch).await);
+                return Err(error);
+            }
+        };
+        if !frames.is_empty() || !released.is_empty() {
+            // The earliest automatic expiry the frames arm, which the timer arms at once their append is durable (R69).
+            let armed = frames.iter().filter_map(|frame| frame.expiries.earliest_armed()).map(Timestamp).min();
+            // Where this writer's stream stood before the submission: a reopen reads what landed above it.
+            let before = self.stream_applied();
+            let batch = FrameBatch {
+                terms: AppendTerms { admit_before: None }, shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames,
+                released,
+            };
+            let submitted = match self.port.submit(batch).await {
+                Ok(submitted) => submitted,
+                Err(error) if is_definite(&error) => return Err(error),
+                Err(error) => match self.reopen_lost(before).await {
+                    // Resolved: what landed is answered, and the rest was not appended and never will be.
+                    Ok(landed) => {
+                        receipts = landed;
+                        terminal_error = Some(error);
+                        None
+                    }
+                    Err(_) => return Err(error),
+                },
+            };
+            if let Some(bound) = submitted {
+                self.note_frame(bound.through, bound.lsn);
+                receipts = self.pipeline.acknowledge(bound.through.0)?;
+                self.settle_live();
+                self.arm_appended(armed);
             }
         }
         replies_of(planned, requests, receipts, terminal_error)

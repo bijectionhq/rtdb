@@ -833,7 +833,9 @@ entity PlacementDrainAtCut {
 -- The coordinator carries the same plan and attempt into the grant after all anchor copies have landed.
 -- Home judges the young freeze against the keeper window and checks the grown reservation and the owners of the family's places and R97 cells before allocation.
 -- A stale or parked turn and a request that needs a fresh freeze answer without a framed grant.
--- When a non-grant answers, any joined writes take their plain versions alone.
+-- An eligible prefix of queued writes joins the scoped allocation, takes the consecutive versions before the erase, and lands in the coordinator's same append.
+-- When a non-grant answers, any joined writes take their plain versions alone and settle before the erase resumes.
+-- A later attempt never re-admits the settled prefix.
 -- The grant records each unit's cell with its closure digest, so recovery and the Xact use the same scope.
 -- Home makes ScopedGrant{v, P, scope} durable before any hold or grant reply.
 -- A grant it cannot make durable is voided.
