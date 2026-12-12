@@ -37,7 +37,7 @@
         "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
-        "SPAN checks active topology drains including unversioned ones": "if\\s+state\\.drains\\.any_draining_or_armed\\(\\)\\s+\\|\\|\\s+!span::owners"
+        "SPAN checks active topology drains including unversioned ones": "if\\s+state\\.armed\\.places_pending\\(\\)\\s+\\|\\|\\s+state\\.drains\\.any_draining_or_armed\\(\\)\\s+\\|\\|\\s+!span::owners"
       }
     },
     {

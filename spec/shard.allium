@@ -1067,7 +1067,7 @@ entity SpanAdmission {
         turns_for_principal <= 1
     }
 }
--- MOVED (span-admission, shard-loss, x6-coordinator-read): keep principal exclusivity, terminal release, and placement coverage; R87 X.13 supersedes the global cap.
+-- MOVED (span-admission, shard-loss, x6-coordinator-read, placement-drain, erase-home-failover-matrix): keep principal exclusivity, terminal release, and placement coverage; R87 X.13 supersedes the global cap.
 
 -- R87 §2.1 M5a: a placed owner's append judges the logical database's durable census read fence after Home admits the batch.
 -- Each append round reads the fence afresh if configured, and the owner releases the rejected batch's versions.

@@ -13,7 +13,7 @@
         "rust/crates/shard/src/multi/home/failover.rs"
       ],
       "require": {
-        "T1 registration voids unreceived scoped grants after reading the coordinator": "for frame in &frames\\s*\\{\\s*state\\.xacts\\.landed\\(shard, &frame\\.record\\);\\s*\\}\\s*for v in state\\.xacts\\.unreceived_scoped\\(shard, received\\)\\s*\\{\\s*state\\.xacts\\.void\\(v\\);"
+        "T1 registration voids unreceived scoped grants after reading the coordinator": "for frame in &frames\\s*\\{\\s*state\\.land_xact\\(shard, &frame\\.record\\);\\s*\\}\\s*for v in state\\.xacts\\.unreceived_scoped\\(shard, received\\)\\s*\\{\\s*state\\.void_xact\\(v\\);"
       }
     },
     {

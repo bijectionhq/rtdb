@@ -1145,8 +1145,8 @@ class ShellTests(unittest.TestCase):
              'if erase.is_none() && state.drains.blocks_xact(&ask.participants) {\n                    return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING,',
              ('if false {\n                    return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING,',)),
             ('SPAN checks active topology drains including unversioned ones',
-             'if state.drains.any_draining_or_armed() ||\n                            !span::owners',
-             ('if false ||\n                            !span::owners',)),
+             'if state.armed.places_pending() || state.drains.any_draining_or_armed() ||\n                            !span::owners',
+             ('if state.armed.places_pending() || false ||\n                            !span::owners',)),
             ('A20-P waits for intersecting decisions and for Home copies',
              'self.holds(ShardId::HOME) || self.open.values().any(|open| {\n            open.end.is_none() && !open.participants.is_disjoint(parties)',
              ('self.open.values().any(|open| {\n            open.end.is_none() && !open.participants.is_disjoint(parties)', 'self.holds(ShardId::HOME) || self.open.values().any(|open| {\n            open.end.is_none()')),
@@ -1297,7 +1297,7 @@ class ShellTests(unittest.TestCase):
     def test_erase_registration_release_mutants(self):
         for law, original, mutants in (
             ('T1 registration voids unreceived scoped grants after reading the coordinator',
-             'for v in state.xacts.unreceived_scoped(shard, received) {\n                state.xacts.void(v);',
+             'for v in state.xacts.unreceived_scoped(shard, received) {\n                state.void_xact(v);',
              ('for _ in state.xacts.unreceived_scoped(shard, received) {',)),
             ('T1 the port rejects grant replies from a replaced Home',
              'if !Arc::ptr_eq(&home.endpoint, endpoint) {',
