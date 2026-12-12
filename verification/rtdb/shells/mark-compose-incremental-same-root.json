@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs"
+      ],
+      "require": {
+        "R105 a changed owner leaf replaces its hash while historical openings retain theirs": "self\\.rows\\.set\\(index,\\s+row\\);\\s+self\\.tree\\.edit\\(index\\s+as\\s+u64,\\s+row\\.leaf\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs"
+      ],
+      "require": {
+        "R105 the judge uses the current incremental owner root": "owners:\\s+self\\.owner_index\\(\\)\\.tree\\.tree_root\\(\\),\\s+segments:\\s+state\\.segments\\.root,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/merkle.rs"
+      ],
+      "require": {
+        "R105 an edited left path keeps the untouched right branch under the canonical node hash": "Self::branch\\(Self::edit\\(left,\\s+at,\\s+index,\\s+hash\\),\\s+Arc::clone\\(right\\)\\)"
+      }
+    }
+  ]
+}

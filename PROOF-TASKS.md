@@ -4358,6 +4358,16 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE-rev3 §A.3 CR6′, R79 CR6, R87 §2.10.7 HC2.
 - mutation-controls: Admit the Mark on the open copy, forget a sliced declaration on resume, or block the whole Control slot.
 
+### R105 incremental Mark commitments
+
+- status: todo
+- files: rust/crates/history/src/merkle.rs, rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs, spec/shard.allium
+- obligation: Show that the cached RFC 6962 owner tree has the same root and range proofs as the ordered rebuild after a grant delta, a full listing and every topology edit.
+  Show that a retained judge witnesses the earlier tree when a later Mark updates it, and that decoding preserves the original Mark fold bytes.
+- maps-to: NOTE-rev2 §8, SHARD-v2 §3, R79 §3.1 CR6 and §3.3, mark-compose-incremental-same-root.
+- mutation-controls: skip replacing the leaf hash, return a constant owner root, or reuse the superseded path on an edit.
+
+
 ### R87 X.21 fenced Xact digest recovery
 
 - status: todo

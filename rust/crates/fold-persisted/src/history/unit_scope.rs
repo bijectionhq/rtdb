@@ -448,9 +448,8 @@ impl UnitScopes {
     /// The scoped grants home's log recorded whose entries home still owes, by version.
     pub fn grants(&self) -> &BTreeMap<u64, ScopedGrantEntry> { &self.grants }
 
-    pub(super) fn with_home_grants(mut self, home: &Self) -> Self {
+    pub(super) fn set_home_grants(&mut self, home: &Self) {
         self.grants.clone_from(&home.grants);
-        self
     }
 
     /// Folds home's `ScopedGrant` at `v`: the grant is owed, and every grant at or below `marked` is forgotten, since its

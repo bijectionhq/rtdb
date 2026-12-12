@@ -42,6 +42,11 @@ fn row(rows: &[OwnerRow], shard: u32) -> Option<ProvenRow> {
     Some(ProvenRow { row: rows[index], proof: proof(rows, index, 1)? })
 }
 
+fn judge_row(judge: &MarkOpening, shard: u32) -> Option<ProvenRow> {
+    let (row, proof) = judge.owner(shard)?;
+    Some(ProvenRow { row, proof })
+}
+
 fn trail_at<'a>(
     state: &'a MarkFoldState, judge: &MarkOpening, version: Version, feed_after: Option<Version>,
 ) -> Option<(&'a TrailOpening, TrailProof)> {
@@ -165,7 +170,7 @@ impl crate::ShardReads {
         let proof = RangeProof::prove(state.trail_hashes().get(..size).ok_or_else(missing)?, first, leaves.len() as u64)
             .ok_or_else(missing)?;
         Ok(certificate::AckRoster {
-            owners: judge.owners.clone(), segments: judge.segments.clone(), tenures: judge.tenures.clone(),
+            owners: judge.owners().copied().collect(), segments: judge.segments.to_vec(), tenures: judge.tenures.to_vec(),
             trail: TrailProof { leaves, proof }, historical,
         })
     }
@@ -278,7 +283,7 @@ impl crate::LogShardDatabases {
             return Ok(ArchiveOwnerCut::Boundary(proof));
         }
         let at_v = row(&opening.owners, owner.0).ok_or_else(missing)?;
-        let at_j = row(&judge.owners, owner.0).ok_or_else(missing)?;
+        let at_j = judge_row(judge, owner.0).ok_or_else(missing)?;
         let owner_database = if owner == ShardId::HOME { database } else { Uuid::from_bytes(at_v.row.database) };
         let newest = self.latest_owner_certificate_frame(owner_database, owner, top, None, &[]).await?.ok_or_else(missing)?;
         let sealed = Version(newest.open().map_err(certificate::Invalid::anomaly)?.version);
@@ -459,7 +464,7 @@ pub(crate) async fn build(
     let mut owners = Vec::new();
     for shard in selected {
         let at_v = row(&opening.owners, shard).ok_or_else(missing)?;
-        let at_j = row(&judge.owners, shard).ok_or_else(missing)?;
+        let at_j = judge_row(judge, shard).ok_or_else(missing)?;
         let owed = Version(at_j.row.last_grant.min(version.0));
         let owner_db = if shard == 0 { database } else { Uuid::from_bytes(at_v.row.database) };
         let fenced = shard != 0 && at_j.row.fenced_through != 0 && at_j.row.fenced_through >= owed.0;
@@ -487,7 +492,7 @@ pub(crate) async fn build(
     }
     let certificate = Certificate {
         version: version.0, judge: HomeProof { frame: judge_frame, fold: judge.fold.clone() },
-        at_version, tables, placement: placement_proof, owners, undone: judge.undone.clone(), tenancy,
+        at_version, tables, placement: placement_proof, owners, undone: judge.undone.to_vec(), tenancy,
     };
     let mut client = ClientState { incarnation_lsn: incarnation_lsn.0, ..ClientState::default() };
     certificate::verify(&certificate, database.into_bytes(), version.0, selection, kind, &mut client)

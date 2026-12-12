@@ -158,11 +158,11 @@ pub struct ShardPlacement {
     epochs: EpochMap,
     /// Each shard whose stream lives in its own database (stage 2), by shard number.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    streams: BTreeMap<u32, OwnStream>,
+    streams: Arc<BTreeMap<u32, OwnStream>>,
     /// Each database home prepared for a shard (`Prepare`) and named in no `Stream` yet, by shard number: a new home
     /// disposes of one whose shard no `Place` names (SHARD-v1 §9 step 1).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    prepared: BTreeMap<u32, OwnStream>,
+    prepared: Arc<BTreeMap<u32, OwnStream>>,
     /// The lease of the newest durable `Mark` (V7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     lease: Option<VersionLease>,
@@ -171,51 +171,51 @@ pub struct ShardPlacement {
     mark_w: Option<u64>,
     /// The last version granted to each shard at which it owes a record, as the durable Marks list them, by shard
     /// number. A full Mark replaces it, a delta sets the shards it lists.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    last_grants: BTreeMap<u32, u64>,
+    #[serde(default, skip_serializing_if = "imbl::OrdMap::is_empty")]
+    last_grants: imbl::OrdMap<u32, u64>,
     /// Each shard's issued bound, by shard number (SHARD-v2 R60 §1 F1): no version above it is one at which the shard owes or
     /// receives a record until a later durable Mark raises it. Raised by every Mark that names the shard, full or delta, and never
     /// lowered, so a declared loss chooses its cut from it and never from `last_grants`, which a release lowers.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    issued: BTreeMap<u32, u64>,
+    #[serde(default, skip_serializing_if = "imbl::OrdMap::is_empty")]
+    issued: imbl::OrdMap<u32, u64>,
     /// The version of the newest `Place` that bumped each shard's epoch, by shard number: a shard fenced at or past a
     /// version is complete through it whatever its stream holds (V5').
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    fences: BTreeMap<u32, u64>,
+    fences: Arc<BTreeMap<u32, u64>>,
     /// The units an erase by unit closed, by the unit's digest (`rtdb_value::unit_digest::UnitDigest`), each with the
     /// version of the erase's global record, which every shard stamps at its own version (SHARD-v2 A13): the shard's
     /// erased-units ledger, which its writer reads at the version below a decision and a replay of home's log rebuilds.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    erased_units: BTreeMap<[u8; 32], u64>,
+    erased_units: Arc<BTreeMap<[u8; 32], u64>>,
     /// The node that holds each shard's writer seat, by shard number, as the `Place` that seated it recorded it
     /// (SHARD-v2 R4). A shard that runs in home's process has none. The seat is set by the same record as the shard's
     /// ranges and epoch, and a failover's `Place` moves it with the epoch.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    seats: BTreeMap<u32, String>,
+    seats: Arc<BTreeMap<u32, String>>,
     /// Every database that held a shard's stream and gave it back (`Stream` of the nil id, or of another database), by
     /// shard number: the earlier storage incarnations of the shard (SHARD-v2 R1). A history floor receipt covers a shard
     /// only once each of them is collected or gone, so the record outlives the merge that retired the database.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    retired: BTreeMap<u32, BTreeSet<[u8; 16]>>,
+    retired: Arc<BTreeMap<u32, BTreeSet<[u8; 16]>>>,
     /// Every shard database a merge gave back to home, by database (SHARD-v2 R60 P1 §4 P2′): folded at the merge's `Place`, which
     /// empties the shard, and ended at its `Stream{shard -> nil}`. Kept as `retired` is, so the retired-database pass judges P2′
     /// on the merge's `Place` and a birth finds a giver merged above its cut. A database that never merged a shard folds none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    merged: BTreeMap<[u8; 16], MergedStream>,
+    merged: Arc<BTreeMap<[u8; 16], MergedStream>>,
     /// The adoptions home recorded (`Adoption`, SHARD-v2 R63), by shard number and then by the version of the `Place` the
     /// shard adopted, each with the version of the `Adoption` record: the durable evidence that a receiver's stream holds
     /// the `Adopted` of that `Place`, which a reader that sees only home's log judges a deadline holder by. A database of
     /// one shard folds none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    adoptions: BTreeMap<u32, BTreeMap<u64, u64>>,
+    adoptions: Arc<BTreeMap<u32, BTreeMap<u64, u64>>>,
     /// The live turns of home's reservation book (`Reservation`, SHARD-v2 R40), by sequence: a `Reserved` adds one, an `Ended` or
     /// a `Lapsed` removes it. Every replay of home's log and every root checkpoint carries them, so a new home rebuilds the book
     /// and honours the tickets the old one issued. A database of one shard folds none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    reservations: BTreeMap<u64, LiveReservation>,
+    reservations: Arc<BTreeMap<u64, LiveReservation>>,
     /// Granted redemptions survive the end of their turn, so reopening a checkpoint cannot revive a consumed conflict.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    reservation_redemptions: BTreeMap<rtdb_typed::reservation::ConflictId, ReservationRedemption>,
+    reservation_redemptions: Arc<BTreeMap<rtdb_typed::reservation::ConflictId, ReservationRedemption>>,
     /// The newest in-place restore that fenced home's book (SHARD-v2 R60 §3, "Reservation book"): the restore's own fold lapses
     /// every live turn and every turn at or below its `through`, live, settled or lapsed, belongs to an incarnation it ended.
     /// Folded at the `Restored` itself on every replay of a placed database, so a home that takes over refuses every pre-restore
@@ -227,11 +227,13 @@ pub struct ShardPlacement {
     /// its writes, and, at home, the scoped grants whose entries it owes. A database never placed folds none, and encodes no
     /// byte of them.
     #[serde(default)]
-    scopes: UnitScopes,
+    scopes: Arc<UnitScopes>,
     /// The fold a home Mark commits to (R79 §3.1): the trail, the tenures, the owner segment index and the rest of what a
     /// Mark's `MarkFold` is computed from. Persisted in the snapshot's `mark_fold`; a database never placed holds none.
     #[serde(skip)]
     mark_fold: MarkFoldState,
+    #[serde(skip)]
+    owner_index: mark_fold::OwnerIndex,
     /// X.11's first-open check. The snapshot carries it beside the Mark fold.
     #[serde(skip)]
     xact_cutover_checked: bool,
@@ -448,8 +450,10 @@ impl ShardPlacement {
         self.mark_w = home.mark_w;
         self.last_grants.clone_from(&home.last_grants);
         self.issued.clone_from(&home.issued);
-        self.mark_fold.clone_from(&home.mark_fold);
-        self.scopes = self.scopes.with_home_grants(&home.scopes);
+        self.set_mark_fold_state(home.mark_fold.clone());
+        if self.scopes.grants() != home.scopes.grants() {
+            Arc::make_mut(&mut self.scopes).set_home_grants(&home.scopes);
+        }
         self
     }
 
@@ -497,7 +501,7 @@ impl ShardPlacement {
     /// The anchor `change` folded at the row of `unit` (K2, K4, K6): only the shard that owns `unit`'s anchor cell folds one.
     pub fn fold_anchor(&self, unit: &rtdb_value::unit_digest::UnitAnchorKey, change: &AnchorChange) -> Result<Self> {
         let mut next = self.clone();
-        next.scopes = self.scopes.fold_anchor(unit, change)?;
+        next.scopes = Arc::new(self.scopes.fold_anchor(unit, change)?);
         Ok(next)
     }
 
@@ -505,21 +509,21 @@ impl ShardPlacement {
     /// install restores, since the snapshot carries no anchor.
     pub(crate) fn with_anchors(&self, rows: BTreeMap<rtdb_value::unit_digest::UnitAnchorKey, UnitAnchor>) -> Self {
         let mut next = self.clone();
-        next.scopes = self.scopes.with_anchors(rows);
+        next.scopes = Arc::new(self.scopes.with_anchors(rows));
         next
     }
 
     /// The marker `(unit, place)` folded at this owner (K3).
     pub fn fold_marker(&self, unit: &[u8; 32], place: Place) -> Self {
         let mut next = self.clone();
-        next.scopes = self.scopes.fold_marker(unit, place);
+        next.scopes = Arc::new(self.scopes.fold_marker(unit, place));
         next
     }
 
     /// Records a binding verdict in the carrier owner's fold, after its marker has folded.
     pub fn fold_binding_premise(&self, point: BindingPoint, unit: BoundUnit, carrier: Place) -> Result<Self> {
         let mut next = self.clone();
-        if self.is_unit_erased(&unit.anchor().digest().0) || !next.scopes.record_binding(point, unit, carrier) {
+        if self.is_unit_erased(&unit.anchor().digest().0) || !Arc::make_mut(&mut next.scopes).record_binding(point, unit, carrier) {
             return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH, "A binding premise requires a matching live carrier registration"));
         }
         Ok(next)
@@ -527,7 +531,7 @@ impl ShardPlacement {
 
     pub(super) fn discard_binding_premises(&mut self, digests: impl IntoIterator<Item = [u8; 32]>) {
         for digest in digests {
-            self.scopes.erase_binding(&digest);
+            Arc::make_mut(&mut self.scopes).erase_binding(&digest);
         }
     }
 
@@ -544,9 +548,9 @@ impl ShardPlacement {
     pub fn with_carried_scopes(&self, carried: &CarriedScopes) -> Self {
         let mut next = self.clone();
         for (digest, &closed_at) in &carried.closures {
-            next.erased_units.entry(*digest).or_insert(closed_at);
+            Arc::make_mut(&mut next.erased_units).entry(*digest).or_insert(closed_at);
         }
-        next.scopes = self.scopes.with_carried(carried, &next.erased_units);
+        next.scopes = Arc::new(self.scopes.with_carried(carried, &next.erased_units));
         next
     }
 
@@ -639,8 +643,8 @@ impl ShardPlacement {
     pub fn close_units(&self, digests: &[[u8; 32]], at: u64) -> Self {
         let mut next = self.clone();
         for digest in digests {
-            next.erased_units.entry(*digest).or_insert(at);
-            next.scopes.erase_binding(digest);
+            Arc::make_mut(&mut next.erased_units).entry(*digest).or_insert(at);
+            Arc::make_mut(&mut next.scopes).erase_binding(digest);
         }
         next
     }
@@ -720,9 +724,9 @@ impl ShardPlacement {
         }
         // A database an earlier `Prepare` named that no `Stream` took up is orphaned by this one: it is retired, so its
         // disposal is driven to a receipt from the record as a merged shard's is, and it is never forgotten (SHARD-v2 §2).
-        let orphan = self.prepared.insert(shard.0, OwnStream { database, since: at }).map(|own| own.database).filter(|old| *old != database);
+        let orphan = Arc::make_mut(&mut self.prepared).insert(shard.0, OwnStream { database, since: at }).map(|own| own.database).filter(|old| *old != database);
         if let Some(orphan) = orphan {
-            self.retired.entry(shard.0).or_default().insert(orphan);
+            Arc::make_mut(&mut self.retired).entry(shard.0).or_default().insert(orphan);
         }
         Ok(())
     }
@@ -737,21 +741,22 @@ impl ShardPlacement {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_ORDER, "A Stream folds above the shard's last one"));
         }
         // A `Stream` that names another database than the one prepared leaves the prepared one orphaned: retired likewise.
-        if let Some(orphan) = self.prepared.remove(&shard.0).map(|own| own.database).filter(|old| *old != database) {
-            self.retired.entry(shard.0).or_default().insert(orphan);
+        if let Some(orphan) = Arc::make_mut(&mut self.prepared).remove(&shard.0).map(|own| own.database).filter(|old| *old != database) {
+            Arc::make_mut(&mut self.retired).entry(shard.0).or_default().insert(orphan);
         }
         if let Some(gave) = self.streams.get(&shard.0).map(|current| current.database).filter(|gave| *gave != database) {
-            self.retired.entry(shard.0).or_default().insert(gave);
+            Arc::make_mut(&mut self.retired).entry(shard.0).or_default().insert(gave);
             // The merge procedure finished: its `Adopted` composed the giver's root below this record (SHARD-v2 R60 P1 §4).
-            if database == [0; 16] && let Some(merged) = self.merged.get_mut(&gave).filter(|merged| merged.ended.is_none()) {
+            if database == [0; 16] && let Some(merged) = Arc::make_mut(&mut self.merged).get_mut(&gave).filter(|merged| merged.ended.is_none()) {
                 merged.ended = Some(at);
             }
         }
         if database == [0; 16] {
-            self.streams.remove(&shard.0);
+            Arc::make_mut(&mut self.streams).remove(&shard.0);
         } else {
-            self.streams.insert(shard.0, OwnStream { database, since: at });
+            Arc::make_mut(&mut self.streams).insert(shard.0, OwnStream { database, since: at });
         }
+        self.refresh_owner(shard.0);
         Ok(())
     }
 
@@ -776,11 +781,13 @@ impl ShardPlacement {
         // A giver lost between its merge's `Place` and its `Adopted` (SHARD-v2 R60 P1 §3, L-a): its successor, built from the lost
         // database's durable checkpoint and log, completes the merge, so the merge retires the successor's database.
         if let Some(lost) = lost && let Some(merging) = self.merged.get(&lost).copied().filter(|merging| merging.ended.is_none()) {
-            self.merged.remove(&lost);
-            self.merged.insert(database, merging);
+            Arc::make_mut(&mut self.merged).remove(&lost);
+            Arc::make_mut(&mut self.merged).insert(database, merging);
         }
         self.epochs.insert(shard.0, epoch);
-        self.fences.insert(shard.0, at);
+        Arc::make_mut(&mut self.fences).insert(shard.0, at);
+        self.placed_epoch(shard, current, epoch, at);
+        self.refresh_owner(shard.0);
         Ok(())
     }
 
@@ -798,15 +805,16 @@ impl ShardPlacement {
 
     fn mark_grants(&mut self, w: u64, last_grant: &LastGrant) {
         if last_grant.is_full() {
-            self.last_grants.clear();
+            self.last_grants = imbl::OrdMap::new();
         }
         for grant in last_grant.grants().iter().filter(|grant| grant.owed.is_none()) {
             self.last_grants.insert(grant.shard.0, grant.version);
         }
         for grant in last_grant.grants().iter().filter(|grant| grant.owed.is_some()) {
-            let held = self.last_grants.entry(grant.shard.0).or_insert(0);
-            *held = (*held).max(grant.version);
+            let held = self.last_grant(grant.shard).unwrap_or(0);
+            self.last_grants.insert(grant.shard.0, held.max(grant.version));
         }
+        self.fold_owner_grants(last_grant);
         self.mark_w = Some(self.mark_w.map_or(w, |held| held.max(w)));
     }
 
@@ -815,8 +823,8 @@ impl ShardPlacement {
             self.leased(lease);
         }
         for bound in issued {
-            let held = self.issued.entry(bound.shard.0).or_insert(bound.version);
-            *held = (*held).max(bound.version);
+            let held = self.issued(bound.shard).unwrap_or(0);
+            self.issued.insert(bound.shard.0, held.max(bound.version));
         }
     }
 
@@ -850,6 +858,7 @@ impl ShardPlacement {
     pub fn compose_mark_fold(
         &self, w: u64, lease_v: u64, lease_t: i64, lease_r: u64, last_grant: &LastGrant, issued: &[MarkIssued], home_epoch: u64, at: u64,
     ) -> Result<[u8; 32]> {
+        self.prepare_owner_index();
         let mut next = self.clone();
         next.mark_step(w, VersionLease { through_version: lease_v, through_micros: lease_t, through_reservation: lease_r }, last_grant, issued, home_epoch, at)?;
         Ok(next.mark_fold(w, lease_v, lease_t, home_epoch).digest())
@@ -859,6 +868,7 @@ impl ShardPlacement {
     pub fn compose_control_mark_fold(
         &self, w: u64, last_grant: &LastGrant, home_epoch: u64, tenure_from: Option<u64>,
     ) -> Result<[u8; 32]> {
+        self.prepare_owner_index();
         let mut next = self.clone();
         next.control_tenure(home_epoch, tenure_from)?;
         next.mark_grants(w, last_grant);
@@ -874,7 +884,7 @@ impl ShardPlacement {
             return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID,
                 "An adoption names a placed shard other than home and a Place the map folded below the record"));
         }
-        self.adoptions.entry(shard.0).or_default().entry(place).or_insert(at);
+        Arc::make_mut(&mut self.adoptions).entry(shard.0).or_default().entry(place).or_insert(at);
         Ok(())
     }
 
@@ -891,7 +901,7 @@ impl ShardPlacement {
                 }
                 // A turn issued before a restore whose record lands after it is never live (SHARD-v2 R60 §3).
                 if !self.fenced(sequence) {
-                    self.reservations.entry(sequence).or_insert_with(|| LiveReservation {
+                    Arc::make_mut(&mut self.reservations).entry(sequence).or_insert_with(|| LiveReservation {
                         principal: *principal, requirement: requirement.clone(), lapse: *lapse, footprint: footprint.clone(), lease_micros: None,
                     });
                 }
@@ -912,16 +922,16 @@ impl ShardPlacement {
                 {
                     return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "A redemption requires a fresh turn, a positive lease and an encoded footprint"));
                 }
-                self.reservation_redemptions.insert(conflict, receipt);
+                Arc::make_mut(&mut self.reservation_redemptions).insert(conflict, receipt);
                 // The conflict is consumed either way; a turn issued before a restore is never live (SHARD-v2 R60 §3).
                 if !self.fenced(sequence) {
-                    self.reservations.insert(sequence, LiveReservation {
+                    Arc::make_mut(&mut self.reservations).insert(sequence, LiveReservation {
                         principal: *principal, requirement: requirement.clone(), lapse: *lapse, footprint: footprint.clone(), lease_micros: Some(*lease_micros),
                     });
                 }
             }
             ReservationEvent::Ended | ReservationEvent::Lapsed => {
-                self.reservations.remove(&sequence);
+                Arc::make_mut(&mut self.reservations).remove(&sequence);
             }
         }
         Ok(())
@@ -945,7 +955,7 @@ impl ShardPlacement {
             .max(self.reservation_redemptions.values().map(|receipt| receipt.sequence).max().unwrap_or(0))
             .max(self.reservation_fence.map_or(0, |fence| fence.through));
         let mut next = self.clone();
-        next.reservations.clear();
+        Arc::make_mut(&mut next.reservations).clear();
         next.reservation_fence = Some(rtdb_typed::reservation::RestoreFence { through: issued, marker, cap, cap_time });
         // R79 §3.1, §6: the restore's undone interval, its incarnation and its trail leaf.
         next.restored_fold(marker, cap);
@@ -1385,7 +1395,7 @@ impl ShardPlacement {
             for giver in from.iter().filter(|giver| **giver != ShardId::HOME) {
                 let emptied = !next.values().any(|(_, owner)| *owner == giver.0);
                 if let Some(stream) = self.streams.get(&giver.0).filter(|_| emptied) {
-                    self.merged.entry(stream.database).or_insert(MergedStream { shard: giver.0, since: stream.since, place: at, ended: None });
+                    Arc::make_mut(&mut self.merged).entry(stream.database).or_insert(MergedStream { shard: giver.0, since: stream.since, place: at, ended: None });
                 }
                 // R79 §3.1: a merge fences the giver it empties at its final version.
                 if emptied {
@@ -1393,15 +1403,16 @@ impl ShardPlacement {
                 }
             }
         }
-        self.scopes.displace_binding_premises(&changed_owners);
+        Arc::make_mut(&mut self.scopes).displace_binding_premises(&changed_owners);
         self.ranges = next;
         let previous = self.epochs.get(&shard.0).copied();
         self.placed_epoch(shard, previous, epoch, at);
         if shard != ShardId::HOME {
             if self.epochs.get(&shard.0).is_some_and(|current| epoch > *current) {
-                self.fences.insert(shard.0, at);
+                Arc::make_mut(&mut self.fences).insert(shard.0, at);
             }
             self.epochs.insert(shard.0, epoch);
+            self.refresh_owner(shard.0);
         }
         self.version = at;
         let to = Owner { shard, epoch: self.epoch(shard) };
@@ -1416,7 +1427,7 @@ impl ShardPlacement {
         if shard == ShardId::HOME || node.is_empty() || !self.epochs.contains_key(&shard.0) {
             return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "A seat names a node and a placed shard other than home"));
         }
-        self.seats.insert(shard.0, node.to_owned());
+        Arc::make_mut(&mut self.seats).insert(shard.0, node.to_owned());
         Ok(())
     }
 
@@ -1447,20 +1458,20 @@ impl ShardPlacement {
                     next.seat(*shard, seat)?;
                 }
                 // SHARD-v2 §5.1 K1 (R56): from the first `Place` on an erase by unit is a scoped `Xact`, for good.
-                next.scopes = next.scopes.registered(Registration::Placed);
+                next.scopes = Arc::new(next.scopes.registered(Registration::Placed));
                 next.push_trail(rtdb_history::mark_fold::TrailKind::Place, at);
             }
             ShardRecord::Prepare { shard, database } => {
                 next.prepare(*shard, database.into_bytes(), at)?;
                 // SHARD-v2 §5.1 K3 (R56): from the first split's `Prepare` on every write and stage registers, for good.
-                next.scopes = next.scopes.registered(Registration::Scanning);
+                next.scopes = Arc::new(next.scopes.registered(Registration::Scanning));
             }
             ShardRecord::ScanCovered { places } => {
                 if !next.scopes.registers() {
                     return Err(invalid_snapshot("First-split coverage follows the first Prepare"));
                 }
                 let added = FirstSplitCoverage::from_places(places)?;
-                let coverage = &mut next.mark_fold.first_split_coverage;
+                let coverage = Arc::make_mut(&mut next.mark_fold.first_split_coverage);
                 coverage.home |= added.home;
                 coverage.cells = coverage.cells.union(&added.cells);
             }
@@ -1522,7 +1533,6 @@ impl ShardPlacement {
                 let previous = next.epochs.get(&shard.0).copied();
                 next.succeed(*shard, database.into_bytes(), *epoch, at)?;
                 if previous != Some(*epoch) {
-                    next.placed_epoch(*shard, previous, *epoch, at);
                     next.push_trail(rtdb_history::mark_fold::TrailKind::ShardSuccession, at);
                 }
             }
@@ -1542,7 +1552,7 @@ impl ShardPlacement {
                     coordinator: coordinator.0, participants: participants.iter().map(|shard| shard.0).collect(),
                     units: scope.units.clone(), plan: scope.plan, resolves: scope.resolves,
                 };
-                next.scopes = next.scopes.granted(*v, entry, *marked);
+                next.scopes = Arc::new(next.scopes.granted(*v, entry, *marked));
             }
         }
         Ok(next)
@@ -1798,7 +1808,7 @@ impl ShardPlacement {
             None if snapshot.registration.is_some() => return Err(invalid_snapshot("A prepared placement requires its Mark fold")),
             None => (MarkFoldState::default(), false),
         };
-        if mark_fold.first_split_coverage != FirstSplitCoverage::default() && snapshot.registration.is_none() {
+        if *mark_fold.first_split_coverage != FirstSplitCoverage::default() && snapshot.registration.is_none() {
             return Err(invalid_snapshot("Only a prepared database has first-split coverage"));
         }
         if mark_fold.time_floor.is_some() && snapshot.mark_w.is_none() {
@@ -1813,8 +1823,8 @@ impl ShardPlacement {
             version: snapshot.version.ok_or_else(|| field("its version"))?,
             ranges,
             epochs,
-            streams: streams(snapshot.streams)?,
-            prepared: streams(snapshot.prepared)?,
+            streams: Arc::new(streams(snapshot.streams)?),
+            prepared: Arc::new(streams(snapshot.prepared)?),
             lease: snapshot.lease.map(|lease| Ok::<_, Anomaly>(VersionLease {
                 through_version: lease.through_version.ok_or_else(|| field("a lease's version"))?,
                 through_micros: lease.through_micros.ok_or_else(|| field("a lease's time"))?,
@@ -1823,17 +1833,18 @@ impl ShardPlacement {
             mark_w: snapshot.mark_w,
             last_grants: versions_by_shard(snapshot.last_grants.into_iter().map(|entry| (entry.shard, entry.version)), "a last grant")?,
             issued: versions_by_shard(snapshot.issued.into_iter().map(|entry| (entry.shard, entry.version)), "an issued bound")?,
-            fences: versions_by_shard(snapshot.fences.into_iter().map(|entry| (entry.shard, entry.version)), "a fence")?,
-            erased_units,
-            scopes,
-            reservation_redemptions,
+            fences: Arc::new(versions_by_shard(snapshot.fences.into_iter().map(|entry| (entry.shard, entry.version)), "a fence")?.into_iter().collect()),
+            erased_units: Arc::new(erased_units),
+            scopes: Arc::new(scopes),
+            reservation_redemptions: Arc::new(reservation_redemptions),
             reservation_fence,
-            seats,
-            reservations,
-            retired,
-            merged,
-            adoptions,
+            seats: Arc::new(seats),
+            reservations: Arc::new(reservations),
+            retired: Arc::new(retired),
+            merged: Arc::new(merged),
+            adoptions: Arc::new(adoptions),
             mark_fold,
+            owner_index: mark_fold::OwnerIndex::default(),
             xact_cutover_checked,
             trail: PlacementTrail::default(),
         })
@@ -1955,8 +1966,8 @@ fn erased_units(entries: Vec<proto::ErasedUnitEntry>) -> Result<BTreeMap<[u8; 32
 }
 
 /// The `(shard, version)` entries of a snapshot as a map: each shard once, every field present.
-fn versions_by_shard(entries: impl Iterator<Item = (Option<u32>, Option<u64>)>, what: &str) -> Result<BTreeMap<u32, u64>> {
-    let mut versions = BTreeMap::new();
+fn versions_by_shard(entries: impl Iterator<Item = (Option<u32>, Option<u64>)>, what: &str) -> Result<imbl::OrdMap<u32, u64>> {
+    let mut versions = imbl::OrdMap::new();
     for (shard, version) in entries {
         let shard = shard.ok_or_else(|| invalid_snapshot(format!("The placement snapshot requires {what}'s shard")))?;
         let version = version.ok_or_else(|| invalid_snapshot(format!("The placement snapshot requires {what}'s version")))?;

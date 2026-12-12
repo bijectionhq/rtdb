@@ -144,7 +144,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "a full Mark replaces the vector a root checkpoint carries, a delta sets the shards it lists": "if\\s+last_grant\\.is_full\\(\\)\\s*\\{\\s*self\\.last_grants\\.clear\\(\\);\\s*\\}"
+        "a full Mark replaces the vector a root checkpoint carries, a delta sets the shards it lists": "if\\s+last_grant\\.is_full\\(\\)\\s*\\{\\s*self\\.last_grants\\s*=\\s*imbl::OrdMap::new\\(\\);\\s*\\}"
       }
     },
     {

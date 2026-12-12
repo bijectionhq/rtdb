@@ -69,7 +69,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "the placement map folds a Mark's issued bounds by maximum and never lowers one (SHARD-v2 R60 §1 F1)": "\\*held\\s*=\\s*\\(\\*held\\)\\.max\\(bound\\.version\\);"
+        "the placement map folds a Mark's issued bounds by maximum and never lowers one (SHARD-v2 R60 §1 F1)": "let held = self\\.issued\\(bound\\.shard\\)\\.unwrap_or\\(0\\);\\s*self\\.issued\\.insert\\(bound\\.shard\\.0, held\\.max\\(bound\\.version\\)\\);"
       }
     },
     {

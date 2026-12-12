@@ -27,7 +27,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "a stream given back, or replaced, retires the database that held it and the placement keeps it (SHARD-v2 R1)": "if\\s+let\\s+Some\\(gave\\)\\s+=\\s+self\\.streams\\.get\\(&shard\\.0\\)\\.map\\(\\|current\\|\\s+current\\.database\\)\\.filter\\(\\|gave\\|\\s+\\*gave\\s+!=\\s+database\\)\\s+\\{\\s+self\\.retired\\.entry\\(shard\\.0\\)\\.or_default\\(\\)\\.insert\\(gave\\);",
+        "a stream given back, or replaced, retires the database that held it and the placement keeps it (SHARD-v2 R1)": "if\\s+let\\s+Some\\(gave\\)\\s+=\\s+self\\.streams\\.get\\(&shard\\.0\\)\\.map\\(\\|current\\|\\s+current\\.database\\)\\.filter\\(\\|gave\\|\\s+\\*gave\\s+!=\\s+database\\)\\s+\\{\\s+Arc::make_mut\\(\\&mut self\\.retired\\)\\.entry\\(shard\\.0\\)\\.or_default\\(\\)\\.insert\\(gave\\);",
         "the placement snapshot carries the retired databases of each shard": "retired:\\s+self\\.retired\\.iter\\(\\)\\.flat_map\\(\\|\\(&shard,\\s+databases\\)\\|\\s+databases\\.iter\\(\\)\\.map\\(move\\s+\\|database\\|\\s+proto::RetiredStreamEntry"
       }
     },

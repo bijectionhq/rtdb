@@ -21,7 +21,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "changing a carrier place's owners invalidates old premises": "self\\.scopes\\.displace_binding_premises\\(&changed_owners\\);\\s*self\\.ranges = next;"
+        "changing a carrier place's owners invalidates old premises": "Arc::make_mut\\(\\&mut self\\.scopes\\)\\.displace_binding_premises\\(&changed_owners\\);\\s*self\\.ranges = next;"
       }
     },
     {
@@ -78,7 +78,7 @@
       ],
       "require": {
         "a carrier binding needs a positive premise and a marker at its place": "let unit = \\*self\\.binding_premises\\.by_point\\.get\\(point\\)\\?;\\s*self\\.is_marked\\(&unit\\.anchor\\(\\)\\.digest\\(\\)\\.0, carrier\\)\\.then_some\\(unit\\)",
-        "a closure deletes the positive binding premise in the same fold": "next\\.erased_units\\.entry\\(\\*digest\\)\\.or_insert\\(at\\);\\s*next\\.scopes\\.erase_binding\\(digest\\);"
+        "a closure deletes the positive binding premise in the same fold": "Arc::make_mut\\(\\&mut next\\.erased_units\\)\\.entry\\(\\*digest\\)\\.or_insert\\(at\\);\\s*Arc::make_mut\\(\\&mut next\\.scopes\\)\\.erase_binding\\(digest\\);"
       }
     },
     {
@@ -267,7 +267,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "a unit closed keeps its first version, so a record folded twice changes nothing": "next\\.erased_units\\.entry\\(\\*digest\\)\\.or_insert\\(at\\);",
+        "a unit closed keeps its first version, so a record folded twice changes nothing": "Arc::make_mut\\(\\&mut next\\.erased_units\\)\\.entry\\(\\*digest\\)\\.or_insert\\(at\\);",
         "the erased-unit ledger rests in the placement snapshot a root persists": "erased_units:\\s*self\\.erased_units\\.iter\\(\\)\\.map\\(\\|\\(digest,\\s*&version\\)\\|\\s*proto::ErasedUnitEntry\\s*\\{",
         "a placement map holding an erased unit is not absent, so its root image carries it": "&&\\s*self\\.erased_units\\.is_empty\\(\\)"
       }

@@ -498,6 +498,20 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_incremental_mark_mutants(self):
+        for law, original, mutant in (
+            ('R105 a changed owner leaf replaces its hash while historical openings retain theirs',
+             'self.rows.set(index, row);\n            self.tree.edit(index as u64, row.leaf());',
+             'self.rows.set(index, row);'),
+            ('R105 the judge uses the current incremental owner root',
+             'owners: self.owner_index().tree.tree_root(),\n            segments: state.segments.root,',
+             'owners: TreeRoot::empty(),\n            segments: state.segments.root,'),
+            ('R105 an edited left path keeps the untouched right branch under the canonical node hash',
+             'Self::branch(Self::edit(left, at, index, hash), Arc::clone(right))',
+             'Self::branch(Arc::clone(left), Arc::clone(right))'),
+        ):
+            self.check_rejected_replacements('mark-compose-incremental-same-root', law, original, (mutant,))
+
     def test_r87_step1a_freeze_clear_handoff_and_reopen(self):
         for shell, law, original, mutant in (
             ('carried-freeze-cleared', 'E.9 carries arm a freeze clear before the receiver submits Adopted',

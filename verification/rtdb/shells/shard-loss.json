@@ -42,7 +42,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "a succession raises the lost shard's epoch, fences it and moves its stream to the successor (SHARD-v2 R60 L2)": "if\\s+current\\.is_some_and\\(\\|current\\|\\s+epoch\\s+<=\\s+current\\)\\s+\\{[\\s\\S]*?\\}\\s+let\\s+lost\\s*=\\s*self\\.streams\\.get\\(&shard\\.0\\)\\.map\\(\\|stream\\|\\s*stream\\.database\\);\\s+self\\.stream\\(shard,\\s+database,\\s+at\\)\\?;[\\s\\S]*?self\\.epochs\\.insert\\(shard\\.0,\\s+epoch\\);\\s+self\\.fences\\.insert\\(shard\\.0,\\s+at\\);"
+        "a succession raises the lost shard's epoch, fences it and moves its stream to the successor (SHARD-v2 R60 L2)": "if\\s+current\\.is_some_and\\(\\|current\\|\\s+epoch\\s+<=\\s+current\\)\\s+\\{[\\s\\S]*?\\}\\s+let\\s+lost\\s*=\\s*self\\.streams\\.get\\(&shard\\.0\\)\\.map\\(\\|stream\\|\\s*stream\\.database\\);\\s+self\\.stream\\(shard,\\s+database,\\s+at\\)\\?;[\\s\\S]*?self\\.epochs\\.insert\\(shard\\.0,\\s+epoch\\);\\s+Arc::make_mut\\(\\&mut self\\.fences\\)\\.insert\\(shard\\.0,\\s+at\\);"
       }
     }
   ]

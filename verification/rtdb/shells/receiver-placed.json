@@ -41,7 +41,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "a Prepare that orphans an earlier prepared database retires it, so its disposal is driven and never forgotten (SHARD-v2 §2)": "if\\s+let\\s+Some\\(orphan\\)\\s*=\\s*orphan\\s*\\{\\s*self\\.retired\\.entry\\(shard\\.0\\)\\.or_default\\(\\)\\.insert\\(orphan\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
+        "a Prepare that orphans an earlier prepared database retires it, so its disposal is driven and never forgotten (SHARD-v2 §2)": "if\\s+let\\s+Some\\(orphan\\)\\s*=\\s*orphan\\s*\\{\\s*Arc::make_mut\\(\\&mut self\\.retired\\)\\.entry\\(shard\\.0\\)\\.or_default\\(\\)\\.insert\\(orphan\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
       }
     },
     {

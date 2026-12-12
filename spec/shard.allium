@@ -997,6 +997,13 @@ entity OwnerCensusAppend {
     }
 }
 
+-- R105 §8.1 and §8: each Mark commits to the canonical RFC 6962 roots of the R79 folds.
+-- An owner edit replaces its indexed leaf, preserving the order and hashes of the other leaves.
+-- A tail insertion appends one leaf, while a middle insertion rebuilds the affected ordering.
+-- A full listing resets omitted grants before computing the commitment.
+-- A retained Mark opening keeps its original owner rows and commitments across later edits.
+
+
 -- R87 §2.13-C HC3′: under the sequencer lock, the Mark captures w and records the maximum of the line time and keeper-witnessed lower bound.
 -- Home raises its grant floor in the same step, and a successor begins at or above the floor retained by the newest durable Mark.
 -- A placed park composes a full Control Mark after all grants and owed copies settle, before handing the log back to the aligned writer.

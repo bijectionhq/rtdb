@@ -16,13 +16,15 @@
 //!
 //! A database never placed keeps none of it, and its snapshot encodes no byte of it (CR8).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, OnceLock}};
+
+use imbl::{OrdMap, Vector};
 
 use rtdb_history::mark_fold::{
     FoldLeaf, Incarnation, MarkFold, OwnerRow, PlacementLeaf, Restoring, SegmentEntry, TableLeaf, TenureRow, TrailKind, TrailLeaf,
     UndoneLeaf, tree_of,
 };
-use rtdb_history::merkle::{Hash, Peaks, TreeRoot};
+use rtdb_history::merkle::{Hash, MerkleTree, Peaks, RangeProof, TreeRoot};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{FirstSplitCoverage, ShardPlacement, TOP};
@@ -92,16 +94,23 @@ impl TrailOpening {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MarkOpening {
     pub fold: MarkFold,
-    pub owners: Vec<OwnerRow>,
-    pub segments: Vec<SegmentEntry>,
-    pub tenures: Vec<TenureRow>,
-    pub undone: Vec<UndoneLeaf>,
+    owners: OwnerRows,
+    pub segments: Arc<Vec<SegmentEntry>>,
+    pub tenures: Arc<Vec<TenureRow>>,
+    pub undone: Arc<Vec<UndoneLeaf>>,
 }
 
 impl MarkOpening {
+    pub fn owners(&self) -> impl ExactSizeIterator<Item = &OwnerRow> { self.owners.rows.iter() }
+
+    pub fn owner(&self, shard: u32) -> Option<(OwnerRow, RangeProof)> {
+        let index = *self.owners.positions.get(&shard)?;
+        Some((self.owners.rows[index], self.owners.tree.prove(index as u64, 1)?))
+    }
+
     fn put(&self, bytes: &mut Vec<u8>) {
         put_leaf_bytes(bytes, &self.fold.encode());
-        put_list(bytes, self.owners.iter(), put_leaf);
+        put_list(bytes, self.owners(), put_leaf);
         put_list(bytes, self.segments.iter(), put_leaf);
         put_list(bytes, self.tenures.iter(), put_leaf);
         put_list(bytes, self.undone.iter(), put_leaf);
@@ -109,17 +118,87 @@ impl MarkOpening {
 
     fn take(bytes: &mut &[u8]) -> Option<Self> {
         let fold = MarkFold::decode(take_leaf_bytes(bytes)?)?;
-        let owners = take_list(bytes)?;
+        let owners = OwnerRows::of(take_list(bytes)?);
         let segments = take_list(bytes)?;
         let tenures = take_list(bytes)?;
         let undone = take_list(bytes)?;
-        if tree_of(&owners) != fold.owners || tree_of(&segments) != fold.segments
+        if owners.tree.tree_root() != fold.owners || tree_of(&segments) != fold.segments
             || tree_of(&tenures) != fold.tenures || tree_of(&undone) != fold.undone
         {
             return None;
         }
-        Some(Self { fold, owners, segments, tenures, undone })
+        Some(Self { fold, owners, segments: Arc::new(segments), tenures: Arc::new(tenures), undone: Arc::new(undone) })
     }
+}
+
+/// The position of each owner row and the RFC 6962 tree in that order.
+#[derive(Clone, Debug, Default)]
+pub(super) struct OwnerRows {
+    positions: OrdMap<u32, usize>,
+    rows: Vector<OwnerRow>,
+    tree: MerkleTree,
+}
+
+impl OwnerRows {
+    fn of(rows: Vec<OwnerRow>) -> Self {
+        let positions = rows.iter().enumerate().map(|(index, row)| (row.shard, index)).collect();
+        let tree = MerkleTree::of(&rows.iter().map(FoldLeaf::leaf).collect::<Vec<_>>());
+        Self { positions, rows: rows.into_iter().collect(), tree }
+    }
+
+    fn set_grant(&mut self, shard: u32, last_grant: u64) {
+        let Some(&index) = self.positions.get(&shard) else { return };
+        let row = OwnerRow { last_grant, ..self.rows[index] };
+        self.replace(index, row);
+    }
+
+    fn replace(&mut self, index: usize, row: OwnerRow) {
+        if self.rows[index] != row {
+            self.rows.set(index, row);
+            self.tree.edit(index as u64, row.leaf());
+        }
+    }
+
+    fn append(&mut self, row: OwnerRow) {
+        let index = self.rows.len();
+        self.positions.insert(row.shard, index);
+        self.rows.push_back(row);
+        self.tree.edit(index as u64, row.leaf());
+    }
+}
+
+impl PartialEq for OwnerRows {
+    fn eq(&self, other: &Self) -> bool { self.rows == other.rows }
+}
+
+impl Eq for OwnerRows {}
+
+/// Derived from the placement snapshot and dropped when a structural owner field changes.
+#[derive(Clone, Debug, Default)]
+pub(super) struct OwnerIndex(Arc<OnceLock<OwnerRows>>);
+
+impl PartialEq for OwnerIndex {
+    fn eq(&self, _: &Self) -> bool { true }
+}
+
+impl Eq for OwnerIndex {}
+
+/// A fold list and the commitment computed when its source changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FoldRows<L> {
+    rows: Arc<Vec<L>>,
+    root: TreeRoot,
+}
+
+impl<L: FoldLeaf> FoldRows<L> {
+    fn new(rows: Vec<L>) -> Self {
+        let root = tree_of(&rows);
+        Self { rows: Arc::new(rows), root }
+    }
+}
+
+impl<L> Default for FoldRows<L> {
+    fn default() -> Self { Self { rows: Arc::default(), root: TreeRoot::empty() } }
 }
 
 /// The fold state the placement map carries (module docs).
@@ -127,25 +206,27 @@ impl MarkOpening {
 pub struct MarkFoldState {
     /// Every trail leaf's hash, in trail order, pruned leaves included: the trail's peaks and every proof's boundary
     /// hashes are computed from them.
-    trail_hashes: Vec<Hash>,
+    trail_hashes: Arc<Vec<Hash>>,
+    trail_peaks: Peaks,
     /// The trail leaves at or above the history floor, by their index in the trail.
-    trail: BTreeMap<u64, TrailLeaf>,
-    openings: BTreeMap<u64, std::sync::Arc<TrailOpening>>,
+    trail: Arc<BTreeMap<u64, TrailLeaf>>,
+    openings: Arc<BTreeMap<u64, Arc<TrailOpening>>>,
     judge: Option<std::sync::Arc<MarkOpening>>,
     first_judge: Option<std::sync::Arc<MarkFold>>,
     /// The R96 floor for the enclosing placement's Mark version.
     pub(super) time_floor: Option<i64>,
     /// The cells whose first-split registrations are durable (R87 §8(b)).
-    pub(super) first_split_coverage: FirstSplitCoverage,
-    tenures: Vec<TenureRow>,
+    pub(super) first_split_coverage: Arc<FirstSplitCoverage>,
+    tenures: FoldRows<TenureRow>,
     /// The version each placed shard's current epoch began at, by shard number.
-    epoch_from: BTreeMap<u32, u64>,
+    epoch_from: OrdMap<u32, u64>,
     /// A merged giver's fence at its final version (R79 §3.1), by shard number.
-    merge_fences: BTreeMap<u32, u64>,
-    segments: BTreeMap<(u32, u64, u64), SegmentEntry>,
-    tables: BTreeSet<u32>,
+    merge_fences: OrdMap<u32, u64>,
+    segments: FoldRows<SegmentEntry>,
+    tables: Arc<BTreeSet<u32>>,
+    table_root: TreeRoot,
     incarnation: Incarnation,
-    undone: Vec<UndoneLeaf>,
+    undone: FoldRows<UndoneLeaf>,
     restoring: Option<Restoring>,
     placed_from: u64,
     /// The database's own id, which home's owner row names (R79 §3.1): set by the head that folds the first `Place`.
@@ -159,12 +240,18 @@ impl MarkFoldState {
     /// supersedes every entry of the same `(shard, epoch)` at or above its base, so a retried roll leaves exactly one
     /// segment per log range.
     pub fn register_segment(&mut self, entry: SegmentEntry) {
-        self.segments.retain(|&(shard, epoch, base), _| !(shard == entry.shard && epoch == entry.epoch && base >= entry.base_lsn));
-        self.segments.insert(entry.key(), entry);
+        let held = &self.segments.rows;
+        let first = held.partition_point(|segment| segment.key() < entry.key());
+        let end = held.partition_point(|segment| (segment.shard, segment.epoch) <= (entry.shard, entry.epoch));
+        if end == first + 1 && held[first] == entry {
+            return;
+        }
+        let rows = held[..first].iter().copied().chain([entry]).chain(held[end..].iter().copied());
+        self.segments = FoldRows::new(rows.collect());
     }
 
     /// The owner segment index, in index order.
-    pub fn segments(&self) -> impl Iterator<Item = &SegmentEntry> { self.segments.values() }
+    pub fn segments(&self) -> impl Iterator<Item = &SegmentEntry> { self.segments.rows.iter() }
 
     /// The trail leaves still held, by index.
     pub fn trail(&self) -> &BTreeMap<u64, TrailLeaf> { &self.trail }
@@ -178,13 +265,13 @@ impl MarkFoldState {
 
     pub fn judge(&self) -> Option<&MarkOpening> { self.judge.as_deref() }
 
-    pub fn tenures(&self) -> &[TenureRow] { &self.tenures }
+    pub fn tenures(&self) -> &[TenureRow] { &self.tenures.rows }
 
     pub fn placed_tables(&self) -> &BTreeSet<u32> { &self.tables }
 
     pub fn incarnation(&self) -> Incarnation { self.incarnation }
 
-    pub fn undone(&self) -> &[UndoneLeaf] { &self.undone }
+    pub fn undone(&self) -> &[UndoneLeaf] { &self.undone.rows }
 
     pub fn restoring(&self) -> Option<Restoring> { self.restoring }
 
@@ -194,14 +281,14 @@ impl MarkFoldState {
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = vec![STATE_VERSION];
         put_u64(&mut bytes, self.trail_hashes.len() as u64);
-        for hash in &self.trail_hashes {
+        for hash in self.trail_hashes.iter() {
             bytes.extend(hash);
         }
         put_list(&mut bytes, self.trail.iter(), |bytes, (&index, leaf)| {
             put_u64(bytes, index);
             put_leaf(bytes, leaf);
         });
-        put_list(&mut bytes, self.tenures.iter(), put_leaf);
+        put_list(&mut bytes, self.tenures.rows.iter(), put_leaf);
         put_list(&mut bytes, self.epoch_from.iter(), |bytes, (&shard, &from)| {
             bytes.extend(shard.to_be_bytes());
             put_u64(bytes, from);
@@ -210,12 +297,12 @@ impl MarkFoldState {
             bytes.extend(shard.to_be_bytes());
             put_u64(bytes, through);
         });
-        put_list(&mut bytes, self.segments.values(), put_leaf);
+        put_list(&mut bytes, self.segments.rows.iter(), put_leaf);
         put_list(&mut bytes, self.tables.iter(), |bytes, &oid| bytes.extend(oid.to_be_bytes()));
         put_u64(&mut bytes, self.incarnation.marker_lsn);
         put_u64(&mut bytes, self.incarnation.cap_version);
         put_u64(&mut bytes, self.incarnation.marker_version);
-        put_list(&mut bytes, self.undone.iter(), put_leaf);
+        put_list(&mut bytes, self.undone.rows.iter(), put_leaf);
         match self.restoring {
             None => bytes.push(0),
             Some(Restoring { c0, declared_at }) => {
@@ -263,12 +350,12 @@ impl MarkFoldState {
             }
         }
         let tenures = (0..take_u64(&mut cursor)?).map(|_| take_leaf(&mut cursor)).collect::<Option<Vec<TenureRow>>>()?;
-        let mut epoch_from = BTreeMap::new();
+        let mut epoch_from = OrdMap::new();
         for _ in 0..take_u64(&mut cursor)? {
             let shard = u32::from_be_bytes(take(&mut cursor)?);
             epoch_from.insert(shard, take_u64(&mut cursor)?);
         }
-        let mut merge_fences = BTreeMap::new();
+        let mut merge_fences = OrdMap::new();
         for _ in 0..take_u64(&mut cursor)? {
             let shard = u32::from_be_bytes(take(&mut cursor)?);
             merge_fences.insert(shard, take_u64(&mut cursor)?);
@@ -323,8 +410,13 @@ impl MarkFoldState {
         } else {
             None
         };
+        let trail_peaks = Peaks::of(&trail_hashes);
+        let table_root = table_root(&tables);
         cursor.is_empty().then_some(Self {
-            trail_hashes, trail, openings, judge, first_judge, time_floor, first_split_coverage, tenures, epoch_from, merge_fences, segments, tables, incarnation, undone, restoring, placed_from, home,
+            trail_hashes: Arc::new(trail_hashes), trail_peaks, trail: Arc::new(trail), openings: Arc::new(openings),
+            judge, first_judge, time_floor, first_split_coverage: Arc::new(first_split_coverage), tenures: FoldRows::new(tenures), epoch_from, merge_fences,
+            segments: FoldRows::new(segments.into_values().collect()), tables: Arc::new(tables), table_root, incarnation,
+            undone: FoldRows::new(undone), restoring, placed_from, home,
         })
     }
 }
@@ -358,27 +450,76 @@ impl ShardPlacement {
     /// ([`ShardPlacement::with_home_database`]), epoch 0 and no fence; every other placed shard's row names its
     /// own database (all-zero while none holds its stream), its epoch, the version that epoch began at, the version it is
     /// fenced through (a failover's or succession's fence, or a merged giver's final version) and its last grant.
-    pub fn owner_rows(&self) -> Vec<OwnerRow> {
-        let mut rows = vec![OwnerRow {
-            shard: ShardId::HOME.0, database: self.mark_fold.home, epoch: 0, epoch_from: 0, fenced_through: 0,
-            last_grant: self.last_grants.get(&ShardId::HOME.0).copied().unwrap_or(0),
-        }];
-        let shards: BTreeSet<u32> = self.epochs.keys().copied().chain(self.mark_fold.merge_fences.keys().copied()).collect();
-        for shard in shards {
-            let fence = self.fences.get(&shard).copied().unwrap_or(0).max(self.mark_fold.merge_fences.get(&shard).copied().unwrap_or(0));
-            rows.push(OwnerRow {
-                shard,
-                database: self.streams.get(&shard).map_or([0; 16], |stream| stream.database),
-                epoch: self.epochs.get(&shard).copied().unwrap_or(0),
-                epoch_from: self.mark_fold.epoch_from.get(&shard).copied().unwrap_or(0),
-                fenced_through: fence,
-                last_grant: self.last_grants.get(&shard).copied().unwrap_or(0),
-            });
-        }
-        rows
+    pub fn owner_rows(&self) -> Vec<OwnerRow> { self.owner_index().rows.iter().copied().collect() }
+
+    fn owner_index(&self) -> &OwnerRows {
+        self.owner_index.0.get_or_init(|| OwnerRows::of(self.build_owner_rows()))
     }
 
-    fn table_leaves(&self) -> Vec<TableLeaf> { self.mark_fold.tables.iter().map(|&oid| TableLeaf { oid }).collect() }
+    pub(super) fn invalidate_owner_index(&mut self) {
+        self.owner_index = OwnerIndex::default();
+    }
+
+    pub(super) fn prepare_owner_index(&self) { self.owner_index(); }
+
+    pub(super) fn refresh_owner(&mut self, shard: u32) {
+        let Some(rows) = self.owner_index.0.get() else { return };
+        let Some(row) = self.build_owner_row(shard) else { return };
+        let mut rows = rows.clone();
+        if let Some(&index) = rows.positions.get(&shard) {
+            rows.replace(index, row);
+        } else if rows.rows.back().is_none_or(|last| last.shard < shard) {
+            rows.append(row);
+        } else {
+            rows = OwnerRows::of(self.build_owner_rows());
+        }
+        self.owner_index = OwnerIndex(Arc::new(OnceLock::from(rows)));
+    }
+
+    pub(super) fn fold_owner_grants(&mut self, listing: &rtdb_format::log_record::shard::LastGrant) {
+        let Some(previous) = self.owner_index.0.get() else { return };
+        let mut rows = previous.clone();
+        if listing.is_full() {
+            for row in &previous.rows {
+                rows.set_grant(row.shard, self.last_grants.get(&row.shard).copied().unwrap_or(0));
+            }
+        } else {
+            for grant in listing.grants() {
+                rows.set_grant(grant.shard.0, self.last_grant(grant.shard).unwrap_or(0));
+            }
+        }
+        self.owner_index = OwnerIndex(Arc::new(OnceLock::from(rows)));
+    }
+
+    fn build_owner_rows(&self) -> Vec<OwnerRow> {
+        let shards = BTreeSet::from_iter(self.epochs.keys().copied()
+            .chain(self.mark_fold.merge_fences.keys().copied()).chain([ShardId::HOME.0]));
+        shards.into_iter().filter_map(|shard| self.build_owner_row(shard)).collect()
+    }
+
+    fn build_owner_row(&self, shard: u32) -> Option<OwnerRow> {
+        let version = self.last_grants.get(&shard).copied().unwrap_or(0);
+        if shard == ShardId::HOME.0 {
+            return Some(OwnerRow {
+                shard, database: self.mark_fold.home, epoch: 0, epoch_from: 0, fenced_through: 0, last_grant: version,
+            });
+        }
+        let epoch = self.epochs.get(&shard).copied();
+        let merge_fence = self.mark_fold.merge_fences.get(&shard).copied();
+        if epoch.is_none() && merge_fence.is_none() {
+            return None;
+        }
+        Some(OwnerRow {
+            shard,
+            database: self.streams.get(&shard).map_or([0; 16], |stream| stream.database),
+            epoch: epoch.unwrap_or(0),
+            epoch_from: self.mark_fold.epoch_from.get(&shard).copied().unwrap_or(0),
+            fenced_through: self.fences.get(&shard).copied().unwrap_or(0).max(merge_fence.unwrap_or(0)),
+            last_grant: version,
+        })
+    }
+
+    fn table_leaves(&self) -> Vec<TableLeaf> { table_leaves(&self.mark_fold.tables) }
 
     /// Appends the trail leaf of the roster-changing record of `kind` at version `at`: the tiling, the placed tables and
     /// the owner rows in force from it.
@@ -390,13 +531,15 @@ impl ShardPlacement {
     fn push_trail_with_tenancy(&mut self, kind: TrailKind, at: u64, tenancy: Option<TreeRoot>) {
         let opening = TrailOpening { placement: self.placement_leaves(), tables: self.table_leaves(), owners: self.owner_rows() };
         let leaf = TrailLeaf {
-            version: at, kind, placement: tree_of(&opening.placement), tables: tree_of(&opening.tables), owners: tree_of(&opening.owners),
+            version: at, kind, placement: tree_of(&opening.placement), tables: self.mark_fold.table_root, owners: self.owner_index().tree.tree_root(),
             tenancy,
         };
         let index = self.mark_fold.trail_hashes.len() as u64;
-        self.mark_fold.trail_hashes.push(leaf.leaf());
-        self.mark_fold.trail.insert(index, leaf);
-        self.mark_fold.openings.insert(index, std::sync::Arc::new(opening));
+        let hash = leaf.leaf();
+        Arc::make_mut(&mut self.mark_fold.trail_hashes).push(hash);
+        self.mark_fold.trail_peaks.push(hash);
+        Arc::make_mut(&mut self.mark_fold.trail).insert(index, leaf);
+        Arc::make_mut(&mut self.mark_fold.openings).insert(index, Arc::new(opening));
     }
 
     pub(crate) fn push_tenancy_trail(&mut self, at: u64, changed: CellRange, root: TreeRoot) {
@@ -405,11 +548,12 @@ impl ShardPlacement {
 
     /// Set the root of the placement or restore leaf being folded, before it can enter a Mark.
     pub(crate) fn set_tenancy_trail_root(&mut self, at: u64, kind: TrailKind, root: TreeRoot) {
-        if let Some(mut entry) = self.mark_fold.trail.last_entry()
+        if let Some(mut entry) = Arc::make_mut(&mut self.mark_fold.trail).last_entry()
             && entry.get().version == at && entry.get().kind == kind
         {
             entry.get_mut().tenancy = Some(root);
-            self.mark_fold.trail_hashes[*entry.key() as usize] = entry.get().leaf();
+            Arc::make_mut(&mut self.mark_fold.trail_hashes)[*entry.key() as usize] = entry.get().leaf();
+            self.mark_fold.trail_peaks = Peaks::of(&self.mark_fold.trail_hashes);
         }
     }
 
@@ -427,6 +571,7 @@ impl ShardPlacement {
     /// R79 §3.1: a merge `Place` at `at` that empties `giver` fences it at its final version, the version below the merge.
     pub(super) fn merge_fence(&mut self, giver: ShardId, at: u64) {
         self.mark_fold.merge_fences.insert(giver.0, at.saturating_sub(1));
+        self.refresh_owner(giver.0);
     }
 
     /// R79 §3.1, SHARD-v2 R60 L1: a declared loss at `at` with the bound `c0`; the lowest `c0` holds (L7).
@@ -444,8 +589,10 @@ impl ShardPlacement {
         if cap < marker {
             // The undone tree is ordered by cap (R79 §3.1), so a later restore to an earlier cut lands in its place.
             let leaf = UndoneLeaf { cap_version: cap, marker_version: marker };
-            let at = self.mark_fold.undone.partition_point(|held| (held.cap_version, held.marker_version) < (cap, marker));
-            self.mark_fold.undone.insert(at, leaf);
+            let mut rows = self.mark_fold.undone.rows.as_ref().clone();
+            let at = rows.partition_point(|held| (held.cap_version, held.marker_version) < (cap, marker));
+            rows.insert(at, leaf);
+            self.mark_fold.undone = FoldRows::new(rows);
         }
         self.mark_fold.incarnation = Incarnation { marker_lsn: 0, cap_version: cap, marker_version: marker };
         self.mark_fold.restoring = None;
@@ -464,11 +611,12 @@ impl ShardPlacement {
 
     /// R79 §3.1: the placed tables changed to `oids` at version `at`, a trail leaf of its own once the database is placed.
     pub fn with_placed_tables(&self, oids: BTreeSet<u32>, at: u64) -> Self {
-        if oids == self.mark_fold.tables {
+        if oids == *self.mark_fold.tables {
             return self.clone();
         }
         let mut next = self.clone();
-        next.mark_fold.tables = oids;
+        next.mark_fold.table_root = table_root(&oids);
+        next.mark_fold.tables = Arc::new(oids);
         if next.mark_fold.placed_from > 0 {
             next.push_trail(TrailKind::Tables, at);
         }
@@ -479,19 +627,24 @@ impl ShardPlacement {
     /// sets it, so a database never placed holds none.
     pub fn with_home_database(&self, database: [u8; 16]) -> Self {
         let mut next = self.clone();
-        next.mark_fold.home = database;
+        if next.mark_fold.home != database {
+            next.mark_fold.home = database;
+            next.refresh_owner(ShardId::HOME.0);
+        }
         next
     }
 
     /// The owner segment index entry a frame at log position `at` of `shard`'s database under `epoch` lies in (R79 §3.2, S1):
     /// the entry at or below `at`, which the next entry of `(shard, epoch)` bounds from above; `None` where none lies there.
     pub fn segment_holding(&self, shard: u32, epoch: u64, at: u64) -> Option<&SegmentEntry> {
-        self.mark_fold.segments.range((shard, epoch, 0)..=(shard, epoch, at)).next_back().map(|(_, entry)| entry)
+        let rows = &self.mark_fold.segments.rows;
+        let index = rows.partition_point(|entry| entry.key() <= (shard, epoch, at)).checked_sub(1)?;
+        rows.get(index).filter(|entry| (entry.shard, entry.epoch) == (shard, epoch))
     }
 
     /// The newest owner segment index entry of `(shard, epoch)` (R79 §3.2).
     pub fn newest_segment(&self, shard: u32, epoch: u64) -> Option<&SegmentEntry> {
-        self.mark_fold.segments.range((shard, epoch, 0)..=(shard, epoch, u64::MAX)).next_back().map(|(_, entry)| entry)
+        self.segment_holding(shard, epoch, u64::MAX)
     }
 
     /// The owner segment index, in `(shard, epoch, base_lsn)` order (R79 §3.2).
@@ -511,13 +664,13 @@ impl ShardPlacement {
         let Some(&keep) = next.mark_fold.trail.iter().filter(|(_, leaf)| leaf.version <= floor).map(|(index, _)| index).next_back() else {
             return next;
         };
-        next.mark_fold.trail.retain(|&index, _| index >= keep);
-        next.mark_fold.openings.retain(|&index, _| index >= keep);
-        let current: BTreeMap<u32, u64> = next.epochs.iter().map(|(&shard, &epoch)| (shard, epoch)).collect();
-        let epoch_from = next.mark_fold.epoch_from.clone();
-        next.mark_fold.segments.retain(|&(shard, epoch, _), _| {
-            current.get(&shard).is_some_and(|&now| epoch >= now) || epoch_from.get(&shard).is_some_and(|&from| from > floor)
-        });
+        Arc::make_mut(&mut next.mark_fold.trail).retain(|&index, _| index >= keep);
+        Arc::make_mut(&mut next.mark_fold.openings).retain(|&index, _| index >= keep);
+        let segments = next.mark_fold.segments().filter(|entry| {
+            next.epochs.get(&entry.shard).is_some_and(|&now| entry.epoch >= now)
+                || next.mark_fold.epoch_from.get(&entry.shard).is_some_and(|&from| from > floor)
+        }).copied().collect();
+        next.mark_fold.segments = FoldRows::new(segments);
         next
     }
 
@@ -525,16 +678,18 @@ impl ShardPlacement {
     /// the open row at the lease it held (`lease_before`) and opens its own from `at`; the same epoch continues its row; an
     /// older epoch is a zombie home's Mark, refused.
     pub(super) fn tenure(&mut self, home_epoch: u64, at: u64, lease_before: u64) -> Result<()> {
-        match self.mark_fold.tenures.last_mut() {
+        match self.mark_fold.tenures().last() {
             Some(open) if open.home_epoch == home_epoch => Ok(()),
             Some(open) if open.home_epoch > home_epoch => Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH, format!(
                 "A Mark of home epoch {home_epoch} follows one of home epoch {}: a zombie home's Mark", open.home_epoch,
             ))),
-            open => {
-                if let Some(open) = open {
+            _ => {
+                let mut rows = self.mark_fold.tenures.rows.as_ref().clone();
+                if let Some(open) = rows.last_mut() {
                     open.lease_v_at_end = Some(lease_before);
                 }
-                self.mark_fold.tenures.push(TenureRow { home_epoch, first_version: at, lease_v_at_end: None });
+                rows.push(TenureRow { home_epoch, first_version: at, lease_v_at_end: None });
+                self.mark_fold.tenures = FoldRows::new(rows);
                 Ok(())
             }
         }
@@ -546,13 +701,13 @@ impl ShardPlacement {
         MarkFold {
             w, lease_v, lease_t, home_epoch,
             placed_from: state.placed_from,
-            tenures: tree_of(&state.tenures),
-            trail: Peaks::of(&state.trail_hashes),
-            owners: tree_of(&self.owner_rows()),
-            segments: tree_of(&state.segments.values().copied().collect::<Vec<_>>()),
-            tables: tree_of(&self.table_leaves()),
+            tenures: state.tenures.root,
+            trail: state.trail_peaks.clone(),
+            owners: self.owner_index().tree.tree_root(),
+            segments: state.segments.root,
+            tables: state.table_root,
             incarnation: state.incarnation,
-            undone: tree_of(&state.undone),
+            undone: state.undone.root,
             restoring: state.restoring,
         }
     }
@@ -563,18 +718,27 @@ impl ShardPlacement {
         }
         self.mark_fold.judge = Some(std::sync::Arc::new(MarkOpening {
             fold,
-            owners: self.owner_rows(),
-            segments: self.mark_fold.segments.values().copied().collect(),
-            tenures: self.mark_fold.tenures.clone(),
-            undone: self.mark_fold.undone.clone(),
+            owners: self.owner_index().clone(),
+            segments: Arc::clone(&self.mark_fold.segments.rows),
+            tenures: Arc::clone(&self.mark_fold.tenures.rows),
+            undone: Arc::clone(&self.mark_fold.undone.rows),
         }));
     }
 
     /// The trail's root with its size.
-    pub fn trail_root(&self) -> TreeRoot { Peaks::of(&self.mark_fold.trail_hashes).tree_root() }
+    pub fn trail_root(&self) -> TreeRoot { self.mark_fold.trail_peaks.tree_root() }
 
-    pub(super) fn set_mark_fold_state(&mut self, state: MarkFoldState) { self.mark_fold = state; }
+    pub(super) fn set_mark_fold_state(&mut self, state: MarkFoldState) {
+        self.mark_fold = state;
+        self.invalidate_owner_index();
+    }
 }
+
+fn table_leaves(tables: &BTreeSet<u32>) -> Vec<TableLeaf> {
+    tables.iter().map(|&oid| TableLeaf { oid }).collect()
+}
+
+fn table_root(tables: &BTreeSet<u32>) -> TreeRoot { tree_of(&table_leaves(tables)) }
 
 fn put_leaf_bytes(bytes: &mut Vec<u8>, encoded: &[u8]) {
     bytes.extend((encoded.len() as u32).to_be_bytes());
@@ -627,14 +791,59 @@ mod tests {
     fn state() -> MarkFoldState {
         let mut state = MarkFoldState::default();
         state.register_segment(SegmentEntry { shard: 2, epoch: 1, base_lsn: 1, segment: [1; 16], genesis_digest: [2; 32] });
-        state.tenures.push(TenureRow { home_epoch: 3, first_version: 5, lease_v_at_end: None });
-        state.trail_hashes.push([7; 32]);
-        state.tables.insert(11);
-        state.undone.push(UndoneLeaf { cap_version: 4, marker_version: 9 });
+        state.tenures = FoldRows::new(vec![TenureRow { home_epoch: 3, first_version: 5, lease_v_at_end: None }]);
+        state.trail_hashes = Arc::new(vec![[7; 32]]);
+        state.trail_peaks.push([7; 32]);
+        state.tables = Arc::new(BTreeSet::from([11]));
+        state.table_root = table_root(&state.tables);
+        state.undone = FoldRows::new(vec![UndoneLeaf { cap_version: 4, marker_version: 9 }]);
         state.restoring = Some(Restoring { c0: 8, declared_at: 10 });
         state.placed_from = 5;
         state.home = [9; 16];
         state
+    }
+
+    #[test]
+    fn incremental_owner_fold_matches_the_ordered_rebuild() {
+        use rtdb_format::log_record::shard::{LastGrant, MarkGrant};
+        let range = |start| super::super::PlacedRange::Cells { start, end: Some(start + 10) };
+        let grant = |shard, version| MarkGrant { shard: ShardId(shard), version, owed: None };
+        let mut placement = ShardPlacement::default().with_home_database([7; 16]);
+        placement.prepare_owner_index();
+        placement.place(&[range(20)], ShardId(2), 1, 1).unwrap();
+        placement.place(&[range(60)], ShardId(5), 1, 2).unwrap();
+        placement.place(&[range(40)], ShardId(3), 1, 3).unwrap();
+        placement.stream(ShardId(3), [3; 16], 4).unwrap();
+        placement.tenure(1, 4, 0).unwrap();
+        placement = placement.with_placed_tables(BTreeSet::from([9, 2]), 5);
+        let lease = super::super::VersionLease { through_version: 100, through_micros: 10, through_reservation: 0 };
+        let listing = [
+            LastGrant::Full(vec![grant(2, 8), grant(3, 10), grant(5, 15)]),
+            LastGrant::Delta(vec![grant(3, 6), grant(2, 10)]),
+            LastGrant::Full(vec![grant(5, 13)]),
+        ];
+        for (i, listing) in listing.iter().enumerate() {
+            let at = 16 + i as u64;
+            let prior = placement.mark_fold(at, 100, 10, 1);
+            let prior_rows = placement.build_owner_rows();
+            let mut next = placement.clone();
+            next.marked(at, lease, listing, &[]);
+            let actual = next.mark_fold(at, 100, 10, 1);
+            let expected = next.build_owner_rows();
+            assert_eq!(actual.owners, tree_of(&expected));
+            assert_eq!(actual.tables, tree_of(&next.table_leaves()));
+            assert_eq!(actual.trail, Peaks::of(next.mark_fold.trail_hashes()));
+            assert_eq!(prior.owners, tree_of(&prior_rows));
+            next.retain_mark_opening(actual);
+            let bytes = next.mark_fold.encode();
+            let reloaded = MarkFoldState::decode(&bytes).unwrap();
+            assert_eq!(reloaded.encode(), bytes);
+            let judge = reloaded.judge().unwrap();
+            assert_eq!(judge.owners().copied().collect::<Vec<_>>(), expected);
+            let (row, proof) = judge.owner(3).unwrap();
+            assert!(proof.verifies(&[row.leaf()], &judge.fold.owners));
+            placement = next;
+        }
     }
 
     #[test]
@@ -666,9 +875,9 @@ mod tests {
         let mut placement = ShardPlacement::default();
         placement.tenure(3, 10, 0).unwrap();
         placement.tenure(3, 20, 50).unwrap();
-        assert_eq!(placement.mark_fold.tenures, [TenureRow { home_epoch: 3, first_version: 10, lease_v_at_end: None }], "same seat continues");
+        assert_eq!(placement.mark_fold.tenures(), [TenureRow { home_epoch: 3, first_version: 10, lease_v_at_end: None }], "same seat continues");
         placement.tenure(4, 60, 55).unwrap();
-        assert_eq!(placement.mark_fold.tenures, [
+        assert_eq!(placement.mark_fold.tenures(), [
             TenureRow { home_epoch: 3, first_version: 10, lease_v_at_end: Some(55) },
             TenureRow { home_epoch: 4, first_version: 60, lease_v_at_end: None },
         ]);
@@ -710,7 +919,7 @@ mod tests {
             cells: CellMask::of([CellRange::new(0, Some(42)).unwrap(), CellRange::new(75, None).unwrap()]),
         };
         for time_floor in [None, Some(-1)] {
-            let covered = MarkFoldState { time_floor, first_split_coverage: coverage.clone(), ..state() };
+            let covered = MarkFoldState { time_floor, first_split_coverage: Arc::new(coverage.clone()), ..state() };
             let bytes = covered.encode();
             assert_eq!(bytes[0], STATE_VERSION);
             assert_eq!(MarkFoldState::decode(&bytes), Some(covered));

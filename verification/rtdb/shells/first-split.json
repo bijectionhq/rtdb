@@ -31,7 +31,7 @@
         "rust/crates/fold-persisted/src/history/unit_scope.rs"
       ],
       "require": {
-        "the first Prepare turns registration on and the first Place scopes the database (SHARD-v2 §5.1 K1, K3, R56)": "next\\.scopes\\s*=\\s*next\\.scopes\\.registered\\(Registration::Placed\\);[\\s\\S]*?ShardRecord::Prepare\\s*\\{\\s*shard,\\s*database\\s*\\}\\s*=>\\s*\\{\\s*next\\.prepare\\(\\*shard,\\s*database\\.into_bytes\\(\\),\\s*at\\)\\?;\\s*//[^\\n]*\\n\\s*next\\.scopes\\s*=\\s*next\\.scopes\\.registered\\(Registration::Scanning\\);",
+        "the first Prepare turns registration on and the first Place scopes the database (SHARD-v2 §5.1 K1, K3, R56)": "next\\.scopes\\s*=\\s*Arc::new\\(next\\.scopes\\.registered\\(Registration::Placed\\)\\);[\\s\\S]*?ShardRecord::Prepare\\s*\\{\\s*shard,\\s*database\\s*\\}\\s*=>\\s*\\{\\s*next\\.prepare\\(\\*shard,\\s*database\\.into_bytes\\(\\),\\s*at\\)\\?;\\s*//[^\\n]*\\n\\s*next\\.scopes\\s*=\\s*Arc::new\\(next\\.scopes\\.registered\\(Registration::Scanning\\)\\);",
         "registration is one-way: it never goes back, not even when the database is merged back to one shard (SHARD-v2 §5.1 R56)": "Self\\s*\\{\\s*registration:\\s*self\\.registration\\.max\\(registration\\),\\s*\\.\\.self\\.clone\\(\\)\\s*\\}",
         "a database registers from its first Prepare and scopes its erases from its first Place, never before (SHARD-v2 §5.1 K1, K3)": "pub\\s+fn\\s+registers\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*self\\.registration\\s*>=\\s*Registration::Scanning\\s*\\}[\\s\\S]*?pub\\s+fn\\s+scoped\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*self\\.registration\\s*>=\\s*Registration::Placed\\s*\\}"
       }

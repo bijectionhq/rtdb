@@ -15,6 +15,8 @@
 //! (`left`) or wholly after (`right`) the range, in the depth-first order of the tree. A range that covers the whole tree
 //! ships no hash; a single leaf's inclusion is a range of one. Nothing here reads a clock, a key or tenant bytes.
 
+use std::sync::Arc;
+
 use sha2::{Digest as _, Sha256};
 
 /// A 32-byte SHA-256 digest.
@@ -71,6 +73,10 @@ pub struct TreeRoot {
     pub size: u64,
 }
 
+impl Default for TreeRoot {
+    fn default() -> Self { Self::empty() }
+}
+
 impl TreeRoot {
     /// The empty tree.
     pub fn empty() -> Self {
@@ -98,6 +104,94 @@ impl TreeRoot {
         }
         *bytes = rest;
         Some(Self { root: *root, size })
+    }
+}
+
+/// A shared RFC 6962 tree of already-hashed leaves.
+/// Replacing a leaf or appending one copies only its path from the root.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MerkleTree {
+    root: Option<Arc<Node>>,
+    size: u64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Node {
+    hash: Hash,
+    children: Option<(Arc<Node>, Arc<Node>)>,
+}
+
+impl Node {
+    fn leaf(hash: Hash) -> Arc<Self> { Arc::new(Self { hash, children: None }) }
+
+    fn branch(left: Arc<Self>, right: Arc<Self>) -> Arc<Self> {
+        Arc::new(Self { hash: node_hash(&left.hash, &right.hash), children: Some((left, right)) })
+    }
+
+    fn build(leaves: &[Hash]) -> Arc<Self> {
+        if let [leaf] = leaves {
+            return Self::leaf(*leaf);
+        }
+        let (left, right) = leaves.split_at(split(leaves.len() as u64) as usize);
+        Self::branch(Self::build(left), Self::build(right))
+    }
+
+    fn edit(node: &Arc<Self>, size: u64, index: u64, hash: Hash) -> Arc<Self> {
+        if index == size && size.is_power_of_two() {
+            return Self::branch(Arc::clone(node), Self::leaf(hash));
+        }
+        if size == 1 {
+            return Self::leaf(hash);
+        }
+        let at = split(size);
+        let (left, right) = node.children.as_ref().expect("an interior node has two children");
+        if index < at {
+            Self::branch(Self::edit(left, at, index, hash), Arc::clone(right))
+        } else {
+            Self::branch(Arc::clone(left), Self::edit(right, size - at, index - at, hash))
+        }
+    }
+
+    fn collect(&self, lo: u64, hi: u64, end: u64, proof: &mut RangeProof) {
+        if hi <= proof.first {
+            proof.left.push(self.hash);
+        } else if lo >= end {
+            proof.right.push(self.hash);
+        } else if let Some((left, right)) = &self.children {
+            let mid = lo + split(hi - lo);
+            left.collect(lo, mid, end, proof);
+            right.collect(mid, hi, end, proof);
+        }
+    }
+}
+
+impl MerkleTree {
+    pub fn of(leaves: &[Hash]) -> Self {
+        Self { root: (!leaves.is_empty()).then(|| Node::build(leaves)), size: leaves.len() as u64 }
+    }
+
+    pub fn tree_root(&self) -> TreeRoot {
+        TreeRoot { root: self.root.as_ref().map_or_else(empty_root, |root| root.hash), size: self.size }
+    }
+
+    /// Replaces `index`, or appends when `index` is the current size.
+    pub fn edit(&mut self, index: u64, hash: Hash) {
+        assert!(index <= self.size && index < MAX_LEAVES);
+        self.root = Some(match &self.root {
+            Some(root) => Node::edit(root, self.size, index, hash),
+            None => Node::leaf(hash),
+        });
+        self.size += u64::from(index == self.size);
+    }
+
+    pub fn prove(&self, first: u64, count: u64) -> Option<RangeProof> {
+        let end = first.checked_add(count)?;
+        if count == 0 || end > self.size {
+            return None;
+        }
+        let mut proof = RangeProof { first, ..RangeProof::default() };
+        self.root.as_ref()?.collect(0, self.size, end, &mut proof);
+        Some(proof)
     }
 }
 
@@ -231,6 +325,23 @@ mod tests {
 
     fn leaves(n: u64) -> Vec<Hash> {
         (0..n).map(|i| leaf_hash(b"test", &i.to_be_bytes())).collect()
+    }
+
+    #[test]
+    fn incremental_tree_matches_the_original_roots_and_proofs() {
+        let mut all = leaves(37);
+        let mut tree = MerkleTree::default();
+        for (index, leaf) in all.iter().enumerate() {
+            tree.edit(index as u64, *leaf);
+            assert_eq!(tree.tree_root(), TreeRoot::of(&all[..=index]));
+        }
+        let copy = tree.clone();
+        all[23] = leaf_hash(b"test", b"replaced");
+        tree.edit(23, all[23]);
+        assert_eq!(tree, MerkleTree::of(&all));
+        assert_ne!(copy.tree_root(), tree.tree_root());
+        assert_eq!(tree.prove(18, 9), RangeProof::prove(&all, 18, 9));
+        assert!(tree.prove(37, 1).is_none());
     }
 
     #[test]
