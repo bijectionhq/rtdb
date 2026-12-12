@@ -2047,8 +2047,8 @@ class ShellTests(unittest.TestCase):
              '|scoped| !scoped_owners(&placement, scoped).is_subset(&ask.participants),',
              ('|_scoped| false,',)),
             ('a ScopedGrant is durable before any hold is sent or the grant answered, and a grant it cannot make durable is voided (SHARD-v2 §5.1 K5)',
-             'if let Err(error) = home.write_scoped_grant(v, ask.shard, &ask.participants, &scoped.scope).await {\n                        home.lock().xacts.void(v);',
-             ('if let Err(error) = Ok::<(), Anomaly>(()) {\n                        home.lock().xacts.void(v);', 'if let Err(error) = home.write_scoped_grant(v, ask.shard, &ask.participants, &scoped.scope).await {',)),
+             'if let Err(error) = home.write_scoped_grant(v, ask.shard, &ask.participants, &scoped.scope).await {\n                        home.lock().void_xact(v);',
+             ('if let Err(error) = Ok::<(), Anomaly>(()) {\n                        home.lock().void_xact(v);', 'if let Err(error) = home.write_scoped_grant(v, ask.shard, &ask.participants, &scoped.scope).await {',)),
             ("a scoped erase decides only over its units' freeze standing at v − 1 and closes each anchor (SHARD-v2 §5.1 K5 X2, K6)",
              'attempt.filter(|attempt| anchor.frozen_under(&plan, *attempt)).ok_or_else(||\n                Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,\n                    "An erase\'s freeze',
              ('attempt.filter(|attempt| true).ok_or_else(||\n                Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,\n                    "An erase\'s freeze',)),
@@ -6988,7 +6988,7 @@ class ShellTests(unittest.TestCase):
             ("a succession undoes by cut and discharges every grant to the lost shard's old epoch (SHARD-v2 R60 L2, V5')",
              "                self.outstanding.remove(shard);\n", ("",)),
             ("a succession undoes by cut and discharges every grant to the lost shard's old epoch (SHARD-v2 R60 L2, V5')",
-             "                self.xacts.undo_by_cut(*shard, cut);\n", ("",)),
+             "                for v in self.xacts.undo_by_cut(*shard, cut) {\n                    self.release_span(v);\n                }\n", ("",)),
             ("a committed Xact naming a declared owner is refused (SHARD-v2 R60 L1)",
              "self.declared.contains_key(&share.shard)", ("false",)),
             ("a succession continues only in the declared successor at a cut at or below the bound (SHARD-v2 R60 L2)",
@@ -14183,7 +14183,7 @@ class ShellTests(unittest.TestCase):
              "if open.acked != open.participants {", "if false {"),
             ("a refused Xact carries no writes", "if writes.iter().any(|write| !write.payload.is_empty()) {", "if false {"),
             ("the installed end folds the Xacts read back from the coordinator's stream before it voids the rest",
-             "state.xacts.landed(coordinator, &frame.record);", "drop(frame);"),
+             "state.land_xact(coordinator, &frame.record);", "drop(frame);"),
             ("a held shard is granted no batch", held_batch, held_batch.replace("state.require_unheld(ask.shard)?;", "")),
             ("a participant's copy may land only once its transaction is decided and every lower open transaction it holds has been copied on it",
              "\n            && !self.open.range(..v).any(|(_, open)| open.participants.contains(&shard) && !open.copied.contains(&shard))", ""),
@@ -21386,7 +21386,7 @@ class ShellTests(unittest.TestCase):
             ('only Write with explicit SPAN and unrestricted Read admits the epoch-free guard (R79 S4)',
              'rights.contains(Right::Write) && rights.contains(Right::Span) && every_place_read_allowed(None, principal, name)', ('rights.contains(Right::Write) && every_place_read_allowed(None, principal, name)', 'rights.contains(Right::Span)')),
             ('a background turn takes a home reservation before the owner queue (R79 S4)',
-             'let turn = match routes.home.admit_span(principal).await {', ('let turn = match bypass(principal).await {',)),
+             'let turn = match self.home.admit_span(principal) {', ('let turn = match bypass(principal) {',)),
             ('every cross attempt, including a scoped erase, extends SPAN participants before asking for a grant (R79 S4, SHARD-v2 §5.1 K5)',
              'if work.write().and_then(|ready| ready.transact.span_grant()).is_some() {',
              ('if false {',)),
@@ -21398,14 +21398,26 @@ class ShellTests(unittest.TestCase):
             ('scoped SPAN includes every custody owner before both the erase turn and the framed grant (R79 S4, SHARD-v2 §5.1 K5)',
              'let mut parties = self.work_owners(work, &scoped.ask, scoped.hold.as_ref()).await;',
              ('let mut parties = self.scoped_participants(&scoped.ask);',)),
-            ('the FIFO admission limits both database capacity and outstanding turns per principal (R79 S4)',
+            ('Home admits at most one outstanding turn for each principal (R87 X.13)',
              'if turns.contains_key(&principal) {', ('if false {',)),
             ('home checks the reserved turn and all active owners before assigning a span version (R79 S4)',
              '!span::owners(state.meta.shard_placement()).all(|owner| ask.participants.contains(&owner) || ask.guards.contains(&owner))', ('false',)),
             ('the durable decision releases its turn (R79 S4)',
-             'open.end = Some(end);\n        if let Some(turn) = open.span.take() {\n            turn.release();', ('open.end = Some(end);\n        if let Some(turn) = open.span.take() {\n            drop(turn);',)),
+             'if let Some(turn) = self.span_decisions.remove(&v) {\n            turn.release();', ('if let Some(turn) = self.span_decisions.remove(&v) {\n            drop(turn);',)),
         ):
             self.check_rejected_replacements("span-admission", law, original, mutants)
+
+    def test_r87_span_turns_have_no_database_wide_cap(self):
+        shell = "span-guard-no-global-cap"
+        self.check_forbidden_replacements(shell,
+            "Distinct principals share no semaphore or global availability check",
+            "if turns.contains_key(&principal) {", ("if !turns.is_empty() {",))
+        self.check_rejected_replacements(shell,
+            "A second request from the same principal is refused before a ticket is assigned",
+            "if turns.contains_key(&principal) {", ("if false {",))
+        self.check_rejected_replacements(shell,
+            "Whole-table coverage includes current holders and guards after registration",
+            "ask.participants.contains(&owner) || ask.guards.contains(&owner)", ("true",))
 
     def test_r79_mark_admission_counts_principals_at_home_and_reuses_durable_marks(self):
         for law, original, mutants in (
@@ -28140,8 +28152,8 @@ class ShellTests(unittest.TestCase):
     def test_r87_lost_merge_folds_after_restored(self):
         shell = "lost-giver-fold-after-restored"
         self.check_forbidden_replacements(shell, "the loss succession never folds escrow (R87 §2.7.4)",
-            "self.xacts.undo_by_cut(*shard, cut);",
-            ("self.xacts.undo_by_cut(*shard, cut); self.fold_absent_owners();",))
+            "for v in self.xacts.undo_by_cut(*shard, cut) {",
+            ("self.fold_absent_owners(); for v in self.xacts.undo_by_cut(*shard, cut) {",))
         for law, original, mutants in (
             ("home adopts a succeeded merge giver with an ordinary copied tail (R87 §2.7.4)",
              "tail: AdoptedTail::Copied(copied) });", ("tail: AdoptedTail::Lost });",)),

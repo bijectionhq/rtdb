@@ -479,7 +479,7 @@ impl Home {
                     state.own.unknown_through.remove(&shard);
                 }
                 if let Record::Shard(ShardRecord::Xact { .. } | ShardRecord::Copy { .. }) = &frame.record {
-                    state.xacts.landed(shard, &frame.record);
+                    state.land_xact(shard, &frame.record);
                 }
                 // What home forwards the shard, as for a frame home appended itself: an `Xact`'s original, and the
                 // frames owed on its behalf that its next grant ships. A frame read back after a lost append may be

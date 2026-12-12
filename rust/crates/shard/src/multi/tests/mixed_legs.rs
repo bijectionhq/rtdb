@@ -121,7 +121,7 @@ async fn scoped_erase_span_covers_owners_outside_its_family_and_writes_without_h
     let (database, mut writers) = four_owners().await;
     let [low, one, _, _] = places(&writers[0]);
     let (unit, digest) = family_at_home(&mut writers, &low).await;
-    let turn = database.home.admit_span(super::expiring::PRINCIPAL).await.unwrap();
+    let turn = database.home.admit_span(super::expiring::PRINCIPAL).unwrap();
     let mut request = anchored(&writers[1], typed(&writers[1], 6, Vec::new(), vec![
         put(&one, b"span-erase"), erase(&unit),
     ]));

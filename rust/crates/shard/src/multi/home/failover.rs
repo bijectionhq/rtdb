@@ -215,10 +215,10 @@ impl Home {
                 return Ok(());
             }
             for frame in &frames {
-                state.xacts.landed(shard, &frame.record);
+                state.land_xact(shard, &frame.record);
             }
             for v in state.xacts.unreceived_scoped(shard, received) {
-                state.xacts.void(v);
+                state.void_xact(v);
             }
             if let Some(unknown) = state.own.unknown_through.get_mut(&shard) {
                 *unknown = (*unknown).min(received);

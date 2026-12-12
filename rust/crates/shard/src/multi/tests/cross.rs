@@ -84,14 +84,12 @@ async fn granted(database: Database) -> (Database, ShardGrant) {
 }
 
 #[tokio::test]
-async fn waiting_for_span_leaves_ordinary_grants_free_and_the_decision_reopens_span() {
+async fn span_orders_coverage_and_releases_a_principal_at_the_decision() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
-    let turn = database.home.admit_span([1; 32]).await.unwrap();
-    let mut waiting = std::pin::pin!(database.home.admit_span([2; 32]));
-    assert!(futures::poll!(&mut waiting).is_pending());
+    let turn = database.home.admit_span([1; 32]).unwrap();
+    let other = database.home.admit_span([2; 32]).unwrap();
     let ordinary = database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap();
-    assert!(futures::poll!(&mut waiting).is_pending());
     let released = ordinary.grants.iter().map(|grant| grant.version).collect();
     database.home.submit(FrameBatch {
         terms: Default::default(), shard: ShardId::HOME, epoch: HOME_EPOCH.0, home_epoch: HOME_EPOCH,
@@ -111,10 +109,35 @@ async fn waiting_for_span_leaves_ordinary_grants_free_and_the_decision_reopens_s
     let granted = port.grant_xact(request).await.unwrap();
     let grant = granted.grants[0];
     database.home.xact_ready(grant.version).await.unwrap();
-    assert!(futures::poll!(&mut waiting).is_pending());
+    assert_eq!(database.home.admit_span([1; 32]).unwrap_err().code, crate::errors::SPAN_BUSY);
     submit_xact(&database, grant, xact_of(grant, TRANSACTION, XactOutcome::Refuse, Vec::new(), Vec::new())).await.unwrap().unwrap();
-    assert_eq!(waiting.await.unwrap().grant().principal, [2; 32]);
+    assert_ne!(database.home.admit_span([1; 32]).unwrap().grant(), turn.grant());
+    assert_eq!(other.grant().principal, [2; 32]);
     assert_eq!(turn.grant().principal, [1; 32]);
+}
+
+#[tokio::test]
+async fn span_different_principals_take_concurrently_at_different_coordinators() {
+    let database = Database::new();
+    let second = ShardId(2);
+    database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
+    database.home.place(vec![quarter(0x80)], second, 1).await.unwrap();
+
+    let ask = |shard, turn, guards| XactAsk {
+        guards, vector_seen: 0, span: Some(turn), joined: Vec::new(), shard, epoch: 1, home_epoch: HOME_EPOCH,
+        globals_through: Version(0), applied_through: Version(0),
+        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
+        transaction: TRANSACTION, participants: BTreeSet::from([shard]), scoped: None,
+    };
+    let a = database.home.admit_span([1; 32]).unwrap();
+    let b = database.home.admit_span([2; 32]).unwrap();
+    let first = database.home.grant_xact(ask(PARTICIPANT, a.grant(), BTreeSet::from([ShardId::HOME, second])))
+        .await.unwrap().grants[0];
+    let later = database.home.grant_xact(ask(second, b.grant(), BTreeSet::from([ShardId::HOME, PARTICIPANT])))
+        .await.unwrap().grants[0];
+    assert!(later.version > first.terminal.unwrap());
+    assert_eq!(database.home.admit_span([1; 32]).unwrap_err().code, crate::errors::SPAN_BUSY);
+    assert_eq!(database.home.admit_span([2; 32]).unwrap_err().code, crate::errors::SPAN_BUSY);
 }
 
 /// The cross-shard records the database's logs hold (home's, and each shard's own), as `(stream, version, record)`.

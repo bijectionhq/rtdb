@@ -122,7 +122,6 @@ struct OpenXact {
     /// The erase by unit a scoped grant opened it for (SHARD-v2 §5.1 K5): its `Xact` carries exactly this scope.
     scope: Option<ScopedErase>,
     global: bool,
-    span: Option<std::sync::Arc<super::home::span::SpanTurn>>,
 }
 
 /// A scoped erase's `Xact` as it landed (SHARD-v2 §5.1 K7): its end and, committed, every participant's share and its scope,
@@ -175,7 +174,7 @@ impl XactLedger {
         acked.retain(|shard| participants.contains(shard));
         self.open.insert(v, OpenXact {
             transaction, coordinator, coordinator_epoch, participants, acked, end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
-            scope: None, global: false, span: None, dead: BTreeSet::new(), holder_slots: BTreeMap::new(),
+            scope: None, global: false, dead: BTreeSet::new(), holder_slots: BTreeMap::new(),
         });
         Ok(())
     }
@@ -193,14 +192,6 @@ impl XactLedger {
         self.open.iter().find_map(|(&v, open)| {
             (open.global && open.participants.contains(&shard) && !open.copied.contains(&shard)).then_some(v)
         })
-    }
-
-    pub(crate) fn hold_span(&mut self, v: Version, turn: std::sync::Arc<super::home::span::SpanTurn>) {
-        self.open.get_mut(&v).expect("a SPAN grant opened this Xact").span = Some(turn);
-    }
-
-    pub(crate) fn has_span(&self, grant: rtdb_tx::transact::SpanGrant) -> bool {
-        self.open.values().any(|open| open.span.as_ref().is_some_and(|turn| turn.grant() == grant))
     }
 
     pub(crate) fn undecided_through(&self, bound: Version) -> bool {
@@ -531,9 +522,6 @@ impl XactLedger {
     fn decide(&mut self, v: Version, end: XactEnd, writes: &[Share]) {
         let Some(open) = self.open.get_mut(&v).filter(|open| open.end.is_none()) else { return };
         open.end = Some(end);
-        if let Some(turn) = open.span.take() {
-            turn.release();
-        }
         // SHARD-v2 §5.1 K7: a scoped erase's outcome is home's to record, from the coordinator's stream or its installed end, for
         // its entry; a committed one's scope is its grant's (its `Xact` was admitted carrying exactly it).
         if let Some(scope) = open.scope.clone() {
@@ -609,7 +597,7 @@ impl XactLedger {
         let acked: BTreeSet<ShardId> = acked.into_iter().chain([coordinator]).filter(|shard| participants.contains(shard)).collect();
         self.open.insert(v, OpenXact {
             transaction, coordinator, coordinator_epoch, participants, acked, end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
-            scope: Some(scope), global: false, span: None, dead: BTreeSet::new(), holder_slots: BTreeMap::new(),
+            scope: Some(scope), global: false, dead: BTreeSet::new(), holder_slots: BTreeMap::new(),
         });
         Ok(())
     }
@@ -634,7 +622,7 @@ impl XactLedger {
             let open = self.open.entry(v).or_insert_with(|| OpenXact {
                 transaction: [0; 32], coordinator, coordinator_epoch: 0, participants: participants.clone(),
                 acked: BTreeSet::from([coordinator]), end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
-                scope: None, global: false, span: None, dead: BTreeSet::new(), holder_slots: BTreeMap::new(),
+                scope: None, global: false, dead: BTreeSet::new(), holder_slots: BTreeMap::new(),
             });
             open.participants = participants;
             open.scope = Some(scope);
@@ -661,32 +649,32 @@ impl XactLedger {
 
     /// The installed end of `coordinator`'s epochs below `epoch` (X7): its fence is in the log, so no later `Xact` of
     /// theirs lands, and each of their transactions the log holds no `Xact` for is voided.
-    pub(crate) fn installed(&mut self, coordinator: ShardId, epoch: u64) {
+    pub(crate) fn installed(&mut self, coordinator: ShardId, epoch: u64) -> Vec<Version> {
         let voided: Vec<Version> = self.open.iter()
             .filter(|(_, open)| open.coordinator == coordinator && open.coordinator_epoch < epoch && open.end.is_none())
             .map(|(v, _)| *v).collect();
-        for v in voided {
+        for &v in &voided {
             self.decide(v, XactEnd::Void, &[]);
         }
+        voided
     }
 
     /// Decides **undone by cut** every undecided transaction above `cut` that names `shard` (SHARD-v2 R60 L2, L3): its version is
     /// undone by the `Restored` that follows, so no copy is owed for it and no participant writes a `Void` over a `Commit`. It leaves
     /// the open set, which releases its holds, its X9 floor and A20's wait, and its end reads `Void` to a coordinator that asks.
-    pub(crate) fn undo_by_cut(&mut self, shard: ShardId, cut: Version) {
+    pub(crate) fn undo_by_cut(&mut self, shard: ShardId, cut: Version) -> Vec<Version> {
         let undone: Vec<Version> = self.open.range(Version(cut.0.saturating_add(1))..)
             .filter(|(_, open)| open.end.is_none() && (open.coordinator == shard || open.participants.contains(&shard)))
             .map(|(v, _)| *v).collect();
-        for v in undone {
-            if let Some(turn) = self.open.remove(&v).and_then(|open| open.span) {
-                turn.release();
-            }
+        for &v in &undone {
+            self.open.remove(&v);
             self.waiting.retain(|owed| owed.v != v);
             self.finished.insert(v, XactEnd::Void);
         }
         while self.finished.len() > REMEMBERED {
             self.finished.pop_first();
         }
+        undone
     }
 
     /// The first transaction `coordinator` coordinates that the ledger has not decided: a fence reads its `Xact`s back
@@ -742,7 +730,7 @@ impl XactLedger {
         let mut ledger = Self::default();
         let fresh = |coordinator: ShardId, participants: BTreeSet<ShardId>| OpenXact {
             transaction: [0; 32], coordinator, coordinator_epoch: 0, acked: participants.clone(), participants, end: None,
-            writes: BTreeMap::new(), copied: BTreeSet::new(), scope: None, global: false, span: None,
+            writes: BTreeMap::new(), copied: BTreeSet::new(), scope: None, global: false,
             dead: BTreeSet::new(), holder_slots: BTreeMap::new(),
         };
         for (v, prediction) in predicted {

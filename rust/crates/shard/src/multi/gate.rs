@@ -85,6 +85,11 @@ impl Armed {
     /// Whether a grant to `shard` waits.
     pub(crate) fn gates(&self, shard: ShardId) -> bool { self.oldest_for(shard).is_some() }
 
+    /// A whole-database SPAN takes its coverage only when no placement change is armed.
+    pub(crate) fn places_pending(&self) -> bool {
+        self.versions.values().any(|reach| matches!(reach, Reach::Shards(_)))
+    }
+
     /// Whether a gate window is open: a visible-class global is uncommitted.
     pub(crate) fn window_open(&self) -> bool { self.versions.values().any(|reach| *reach == Reach::Visible) }
 

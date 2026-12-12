@@ -53,7 +53,9 @@ impl HomeState {
                 if let Some(declared) = self.declared.get_mut(shard) {
                     declared.cut = Some(declared.cut.map_or(cut, |held| held.min(cut)));
                 }
-                self.xacts.undo_by_cut(*shard, cut);
+                for v in self.xacts.undo_by_cut(*shard, cut) {
+                    self.release_span(v);
+                }
                 // V5′ "fenced past": every version granted to the lost shard's old epoch is a hole now.
                 self.outstanding.remove(shard);
                 // R60 M2: the declaration decided every transaction that held a global back on the lost owner.

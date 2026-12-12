@@ -192,6 +192,7 @@ struct HomeState {
     tenure_start: Version,
     /// The cross-shard transactions in flight (SHARD-v2 §4).
     xacts: XactLedger,
+    span_decisions: BTreeMap<Version, Arc<span::SpanTurn>>,
     /// Stage 2: the version lease, and what home owes the shards that write their own logs (V7, §6.8).
     own: own::OwnStreams,
     /// The Marks home wrote (SHARD-v2 §3).
@@ -367,7 +368,7 @@ impl HomeState {
         use super::lost_xact::Reconciliation;
         match outcome {
             Reconciliation::Copy { shard, landed: Some(frame), .. } => {
-                self.xacts.landed(shard, &frame.record);
+                self.land_xact(shard, &frame.record);
                 let head = self.streams.entry(shard).or_insert(frame.version);
                 *head = (*head).max(frame.version);
                 self.forwarded.entry(shard).or_default().push(frame);
@@ -738,6 +739,7 @@ impl Home {
                 control_tail,
                 tenure_start: Version(last.0.saturating_add(1)),
                 xacts,
+                span_decisions: BTreeMap::new(),
                 own: own::OwnStreams { unknown_through, ..Default::default() },
                 marks: mark::MarkLedger::resumed(Version(meta_mark_w)),
                 issued: issued::IssuedLedger::default(),
@@ -770,8 +772,8 @@ impl Home {
         })
     }
 
-    pub(crate) async fn admit_span(&self, principal: [u8; 32]) -> Result<Arc<span::SpanTurn>> {
-        let turn = self.spans.admit(principal).await?;
+    pub(crate) fn admit_span(&self, principal: [u8; 32]) -> Result<Arc<span::SpanTurn>> {
+        let turn = self.spans.admit(principal)?;
         if self.lock().xacts.undecided_through(self.resumed_through) {
             return Err(span::busy());
         }
@@ -1181,12 +1183,14 @@ impl Home {
             let frames = log.stream_end(coordinator, Version(first.0.saturating_sub(1))).await?;
             let mut state = self.lock();
             for frame in frames.iter().filter(|frame| matches!(frame.record, Record::Shard(ShardRecord::Xact { .. }))) {
-                state.xacts.landed(coordinator, &frame.record);
+                state.land_xact(coordinator, &frame.record);
             }
         }
         let lead = {
             let mut state = self.lock();
-            state.xacts.installed(coordinator, epoch);
+            for v in state.xacts.installed(coordinator, epoch) {
+                state.release_span(v);
+            }
             self.queue_due(&mut state) && !std::mem::replace(&mut state.appending, true)
         };
         self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));

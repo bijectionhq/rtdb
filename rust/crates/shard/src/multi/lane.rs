@@ -166,17 +166,14 @@ impl Routes {
     pub(crate) fn enqueue(self: &Arc<Self>, job: Job) {
         let Work::Request(request) = &job.request else { return self.dispatch(job) };
         let Some(principal) = request.transact().span_waiter() else { return self.dispatch(job) };
-        let routes = Arc::clone(self);
-        tokio::spawn(async move {
-            let Job { request: Work::Request(mut request), hops, reply } = job else { unreachable!() };
-            let turn = match routes.home.admit_span(principal).await {
-                Ok(turn) => turn,
-                Err(error) => return reply.send(Err(error)),
-            };
-            request.admit_span(turn.grant());
-            let reply = Reply::Tracked(Box::new(SpanReply { reply, _turn: turn }));
-            routes.dispatch(Job { request: Work::Request(request), hops, reply });
-        });
+        let Job { request: Work::Request(mut request), hops, reply } = job else { unreachable!() };
+        let turn = match self.home.admit_span(principal) {
+            Ok(turn) => turn,
+            Err(error) => return reply.send(Err(error)),
+        };
+        request.admit_span(turn.grant());
+        let reply = Reply::Tracked(Box::new(SpanReply { reply, _turn: turn }));
+        self.dispatch(Job { request: Work::Request(request), hops, reply });
     }
 
     /// Sends `job` to the queue of the shard that owns it, or answers it `Moved` when no writer of that shard runs here.

@@ -5719,3 +5719,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Home checks placement and SPAN coverage of all named owners, but takes only for participants. A guard observes the complete durable predecessor; subsequent guard-owner grants do not delay the decision or enter its Mark.
 - maps-to: R87 §2.11 X22, X.13, `xact-guard-parties`, `xact-guard-point-predecessor`, `XactAtomic`.
 - mutation-controls: reserve a guard, record a guard in the Mark, bypass a prior ask or grant, ignore a predecessor Place, and follow a later Place.
+
+### R87 X.13 principal-wide SPAN admission
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{home/span.rs,home/grants.rs,lane.rs,gate.rs}`, `verification/tla/SpanAdmission.tla`.
+- obligation: Different principals can take at different coordinators concurrently. One database-wide turn per principal stays bound until its durable decision or established Void, with full current owner coverage after registration.
+- maps-to: R79 S4, R87 X.13, `span-guard-no-global-cap`, `OneTurnPerPrincipal`, `IndependentPrincipals`, `RequiresCoverage`.
+- mutation-controls: serialize principals with one shared slot; admit a second turn for one principal; bypass the coverage check.

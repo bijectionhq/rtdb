@@ -339,10 +339,10 @@ impl Home {
                 }
                 let turn = match ask.span {
                     Some(grant) => {
-                        if state.xacts.undecided_through(self.resumed_through) || state.xacts.has_span(grant) {
+                        if state.xacts.undecided_through(self.resumed_through) {
                             return Err(span::busy());
                         }
-                        if state.drains.any_draining_or_armed() ||
+                        if state.armed.places_pending() || state.drains.any_draining_or_armed() ||
                             !span::owners(state.meta.shard_placement()).all(|owner| ask.participants.contains(&owner) || ask.guards.contains(&owner))
                         {
                             return Err(stale("The SPAN participants do not cover the current owners"));
@@ -513,7 +513,8 @@ impl Home {
                     state.grant_bounds.note(participant, grant.version);
                 }
                 if let Some(turn) = turn {
-                    state.xacts.hold_span(grant.version, turn);
+                    turn.granted();
+                    state.span_decisions.insert(grant.version, turn);
                 }
                 let globals = state.globals.iter().filter(|global| global.version > ask.globals_through).cloned().collect();
                 let stream = pushed_frames(&state, ask.shard, ask.applied_through);
@@ -540,7 +541,7 @@ impl Home {
                     let v = granted.grants.last().map_or(Version(0), |grant| grant.version);
                     let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while it granted a scoped erase"))?;
                     if let Err(error) = home.write_scoped_grant(v, ask.shard, &ask.participants, &scoped.scope).await {
-                        home.lock().xacts.void(v);
+                        home.lock().void_xact(v);
                         let versions: Vec<Version> = granted.grants.iter().flat_map(|grant| std::iter::once(grant.version).chain(grant.terminal)).collect();
                         home.release(ask.shard, &versions);
                         self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));

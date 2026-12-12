@@ -1056,20 +1056,18 @@ entity AnchorAtCut {
 
 
 entity SpanAdmission {
-    -- R79 S4: background turns wait at home before their requests reach an owner or the sequencer.
+    -- R79 S4 and R87 X.13: Home admits a principal's turn before routing its request to an owner.
     -- The turn names one admitted principal and one database.
     -- A scoped erase with an admitted SPAN turn includes all current owners when asking for its erase turn and again after reading its frozen family.
-    -- A granted all-owner transaction holds a slot until home learns its decision.
-    span_in_flight: Integer
-    span_limit: Integer
-    ordinary_grants_waiting_for_span_capacity: Integer
+    -- Home checks every owner, rejects entry during an armed placement, and refuses while a resumed transaction's party set is unknown.
+    -- Distinct principals can hold turns concurrently, and an admitted turn is released when its Xact is decided.
     turns_for_principal: Integer
 
     invariant SpanBoundsOnlyBackgroundTurns {
-        span_in_flight <= span_limit and turns_for_principal <= 1
-            and ordinary_grants_waiting_for_span_capacity == 0
+        turns_for_principal <= 1
     }
 }
+-- MOVED (span-admission, shard-loss, x6-coordinator-read): keep principal exclusivity, terminal release, and placement coverage; R87 X.13 supersedes the global cap.
 
 -- R87 §2.1 M5a: a placed owner's append judges the logical database's durable census read fence after Home admits the batch.
 -- Each append round reads the fence afresh if configured, and the owner releases the rejected batch's versions.

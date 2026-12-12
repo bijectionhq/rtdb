@@ -1,0 +1,9 @@
+{
+  "defaults": { "tool": "tlc", "source": "verification/tla/SpanAdmission.tla" },
+  "cases": [
+    { "name": "tlc-span-admission", "config": "verification/tla/SpanAdmission.cfg" },
+    { "name": "tlc-span-admission-global-cap", "config": "verification/tla/SpanAdmissionGlobalCap.cfg", "violation": "IndependentPrincipals" },
+    { "name": "tlc-span-admission-duplicate-principal", "config": "verification/tla/SpanAdmissionDuplicatePrincipal.cfg", "violation": "OneTurnPerPrincipal" },
+    { "name": "tlc-span-admission-ignore-coverage", "config": "verification/tla/SpanAdmissionIgnoreCoverage.cfg", "violation": "RequiresCoverage" }
+  ]
+}
