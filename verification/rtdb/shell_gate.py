@@ -28809,6 +28809,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("edep-pinned-cover", law, original, mutants)
 
+    def test_r123_publication_scoped_cover_mutants(self):
+        for law, original, mutants in (
+            ('R123 Publish binds its cover before routing to owners',
+             ').await?.with_edep_stamp(edep_stamp)?.with_edep_cover(edep_cover)?;', (').await?.with_edep_stamp(edep_stamp)?;',)),
+            ('R123 erase evidence takes the stamp from the admitted share before extracting rows',
+             'edep_cover: share.edep_cover().cloned(),', ('edep_cover: None,',)),
+            ('R123 a scoped erase joins the stamp of every granted report including empty owners',
+             'edep_cover: EdepCoverStamp::join_all(reports().filter_map(|report| report.edep_cover.as_ref()))?,', ('edep_cover: reports().find_map(|report| report.edep_cover.clone()),', 'edep_cover: EdepCoverStamp::join_all(reports().filter(|report| !report.versions.is_empty()).filter_map(|report| report.edep_cover.as_ref()))?,')),
+            ('R123 the mask opens and stores the authenticated cover',
+             'erased.record_edep_cover(*issuer.as_bytes(), position, EdepCoverSection::try_decode(cover)?.0);', ('',)),
+            ('R123 a framed cover must match the admitted request after owner shaping',
+             'if self.edep_cover() != expected {', ('if false {',)),
+            ('R123 a holder that closes the unit takes the admitted cover even when its row effects are empty',
+             'self.effects.push(Effect::Closure { units: units.to_vec() });\n        let cover = self.request.as_ref().map(CanonicalRequest::edep_cover).transpose()?.flatten();\n        self.metadata.set_edep_cover(cover.as_ref(), &self.effects);', ('self.effects.push(Effect::Closure { units: units.to_vec() });\n        let cover = self.request.as_ref().map(CanonicalRequest::edep_cover).transpose()?.flatten();',)),
+        ):
+            self.check_rejected_replacements("edep-publish-scoped-cover", law, original, mutants)
+
     def test_owner_edep_binds_strict_increases_reads_and_restore(self):
         for law, original, mutant in (
             ("R103 only a strictly greater stamp raises the owner register",

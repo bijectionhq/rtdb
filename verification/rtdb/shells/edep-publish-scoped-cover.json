@@ -1,0 +1,52 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/publication.rs"
+      ],
+      "require": {
+        "R123 Publish binds its cover before routing to owners": "\\)\\.await\\?\\.with_edep_stamp\\(edep_stamp\\)\\?\\.with_edep_cover\\(edep_cover\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "require": {
+        "R123 erase evidence takes the stamp from the admitted share before extracting rows": "edep_cover:\\s*share\\.edep_cover\\(\\)\\.cloned\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/erasure/scoped.rs"
+      ],
+      "require": {
+        "R123 a scoped erase joins the stamp of every granted report including empty owners": "edep_cover:\\s*EdepCoverStamp::join_all\\(reports\\(\\)\\.filter_map\\(\\|report\\|\\s*report\\.edep_cover\\.as_ref\\(\\)\\)\\)\\?,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+      ],
+      "require": {
+        "R123 the mask opens and stores the authenticated cover": "erased\\.record_edep_cover\\(\\*issuer\\.as_bytes\\(\\),\\s*position,\\s*EdepCoverSection::try_decode\\(cover\\)\\?\\.0\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/entry.rs"
+      ],
+      "require": {
+        "R123 a framed cover must match the admitted request after owner shaping": "if\\s*self\\.edep_cover\\(\\)\\s*!=\\s*expected\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "R123 a holder that closes the unit takes the admitted cover even when its row effects are empty": "self\\.effects\\.push\\(Effect::Closure\\s*\\{\\s*units:\\s*units\\.to_vec\\(\\)\\s*\\}\\);\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*let\\s*cover\\s*=\\s*self\\.request\\.as_ref\\(\\)\\.map\\(CanonicalRequest::edep_cover\\)\\.transpose\\(\\)\\?\\.flatten\\(\\);\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*self\\.metadata\\.set_edep_cover\\(cover\\.as_ref\\(\\),\\s*\\&self\\.effects\\);"
+      }
+    }
+  ]
+}

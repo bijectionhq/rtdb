@@ -850,7 +850,7 @@ fn taints(
         })
     }).collect()));
     let owed = owed.filter(|_| !scoped).map(|notice| -> Result<_> {
-        Ok(notice.with_purged_generations(tx.purged_generations()?).with_anchors(tx.erased_anchor_keys()?).with_edep_stamp(tx.edep_stamp()))
+        Ok(notice.with_purged_generations(tx.purged_generations()?).with_anchors(tx.erased_anchor_keys()?).with_edep_stamp(tx.edep_stamp()).with_edep_cover(tx.edep_cover().cloned()))
     }).transpose()?;
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
 }

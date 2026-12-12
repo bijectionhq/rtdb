@@ -6,7 +6,7 @@
         "rust/crates/shard/src/multi/sharded/custody.rs"
       ],
       "require": {
-        "a scoped erase's participant report carries the exact generations its authenticated copy purged (R80)": "fn scoped_evidence\\([\\s\\S]*?ScopedEraseEvidence \\{\\s*purged_generations: share\\.purged_generations\\(\\)\\?,\\s*edep_stamp: share\\.edep_stamp\\(\\),\\s*\\.\\.Default::default\\(\\)\\s*\\};",
+        "a scoped erase's participant report carries the exact generations its authenticated copy purged (R80)": "fn scoped_evidence\\([\\s\\S]*?ScopedEraseEvidence \\{\\s*purged_generations: share\\.purged_generations\\(\\)\\?,\\s*edep_stamp: share\\.edep_stamp\\(\\),\\s*edep_cover: share\\.edep_cover\\(\\)\\.cloned\\(\\),\\s*\\.\\.Default::default\\(\\)\\s*\\};",
         "every committed scoped erase copy reports its evidence to the ledger (R80)": "evidence\\.push\\(\\(erase\\.v, share\\.shard, scoped_evidence\\(&tx, &meta, owner\\)\\?\\)\\);"
       }
     },

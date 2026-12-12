@@ -1448,7 +1448,7 @@ fn scoped_evidence(
     share: &rtdb_tx::transact::ResolvedTransact, meta: &rtdb_fold_persisted::history::DbHead, owner: uuid::Uuid,
 ) -> Result<rtdb_writer::erasure::scoped::ScopedEraseEvidence> {
     let mut evidence = rtdb_writer::erasure::scoped::ScopedEraseEvidence {
-        purged_generations: share.purged_generations()?, edep_stamp: share.edep_stamp(), ..Default::default()
+        purged_generations: share.purged_generations()?, edep_stamp: share.edep_stamp(), edep_cover: share.edep_cover().cloned(), ..Default::default()
     };
     for effect in share.effects() {
         if let rtdb_tx::transact::Effect::EraseVersions { table, iid, versions, kept_counts, .. } = effect {

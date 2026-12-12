@@ -2480,3 +2480,9 @@ entity PendingOwnerHistoryHold {
 -- A clock-only owner contributes no cover.
 -- Registry discovery records the owner's evidence before opening its section, including on refusal.
 -- A mask from after the cut keeps its cover when earlier owner history is selected.
+
+-- R123 Publish binds its admitted cover to the canonical request and retry identity before owner shaping.
+-- The committing owner and Xact terminal carry their share's cover.
+-- A committed scoped erase joins the cover from every admitted share, including one whose erase found no rows.
+-- The authenticated ledger stores the joined cover before publishing the masking mark.
+-- A family resolution carries the cover of the mask it resolved.

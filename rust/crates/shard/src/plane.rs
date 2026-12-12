@@ -409,9 +409,9 @@ impl Plane for ShardPlane {
             PublicationOp::Abandon { id, manifest, witnessed_lo, expires_at } => {
                 sharded.abandon_across(&ground, &buffers, &id, manifest, witnessed_lo, expires_at).await.map(PublicationAnswer::Abandoned)
             }
-            PublicationOp::Publish { id, manifest, tail, within, visibility, expiry, turn, edep_stamp, adoption } => {
+            PublicationOp::Publish { id, manifest, tail, within, visibility, expiry, turn, edep_stamp, edep_cover, adoption } => {
                 let mut request = sharded.prepare_publish_across(
-                    &ground, &buffers, &guards, &id, manifest, tail, within, visibility, expiry, turn, edep_stamp,
+                    &ground, &buffers, &guards, &id, manifest, tail, within, visibility, expiry, turn, edep_stamp, edep_cover,
                 ).await?;
                 if request.transact().seats_tenancy() {
                     let meta = sharded.home_head().ok_or_else(rtdb_log::no_writer)?.meta;

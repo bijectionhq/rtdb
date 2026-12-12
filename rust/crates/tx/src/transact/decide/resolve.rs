@@ -54,6 +54,8 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
     effects.extend(super::router::erase_models(view, &resolution.erase.units, Version(position))?);
     let stamp = view.head.snapshot().lineage_erasures().edep_stamp(resolution.erase.issuer, resolution.erase.position);
     metadata.set_edep_stamp(stamp, &effects);
+    let cover = view.head.snapshot().lineage_erasures().edep_cover(resolution.erase.issuer, resolution.erase.position)?;
+    metadata.set_edep_cover(cover.as_ref(), &effects);
     let receipt = Receipt {
         key: key.key.clone(),
         basis: cut.basis,
@@ -66,7 +68,8 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
         cancelled_deadlines: Vec::new(),
         not_after: None,
     };
-    let request = CanonicalRequest(stamp_payload([ADMISSION_DOMAIN, &resolution.admission()].concat(), stamp));
+    let payload = cover_payload([ADMISSION_DOMAIN, &resolution.admission()].concat(), cover.as_ref())?;
+    let request = CanonicalRequest(stamp_payload(payload, stamp));
     let tx = ResolvedTransact {
         fingerprint,
         receipt,

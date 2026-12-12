@@ -22,7 +22,7 @@
         "rust/crates/shard/src/multi/sharded/publication.rs"
       ],
       "require": {
-        "R103 the ordered placed publication carries the stamp before owner shaping": "\\)\\.await\\?\\.with_edep_stamp\\(edep_stamp\\)\\?;"
+        "R103 the ordered placed publication carries the stamp before owner shaping": "\\)\\.await\\?\\.with_edep_stamp\\(edep_stamp\\)\\?\\.with_edep_cover\\(edep_cover\\)\\?;"
       }
     }
   ]

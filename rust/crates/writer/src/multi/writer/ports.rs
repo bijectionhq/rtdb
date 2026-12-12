@@ -616,7 +616,7 @@ impl AfterCutControl {
             }
             Self::PublishParts { admission, id, manifest, tail, within, visibility, seal, turn, edep_stamp, adoption, reply } => {
                 let result = async {
-                    let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, edep_stamp, adoption).await?;
+                    let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, edep_stamp, None, adoption).await?;
                     // A database of shards seals its receipt as every sharded typed submit's (SHARD-v2 R37).
                     if db.is_sharded() {
                         return match seal {

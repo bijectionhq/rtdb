@@ -319,6 +319,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             let digests = closed.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect();
             decided.effects.extend(super::super::decide::router::erase_models(view, &digests, Version(position))?);
             decided.metadata.set_edep_stamp(adapter.edep_stamp, &decided.effects);
+            decided.metadata.set_edep_cover(adapter.edep_cover.as_ref(), &decided.effects);
             if let Some(settlement) = &adapter.publication_settlement {
                 decided.metadata.settle_staging(settlement.clone());
             }

@@ -132,6 +132,7 @@ pub struct AdapterSubmission {
     pub(crate) span: Option<Span>,
     pub submit: rtdb_typed::submit::Submit,
     pub(crate) edep_stamp: Option<u64>,
+    pub(crate) edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
     pub(crate) fences: FencePremises,
     pub(crate) tenancy_claims: Vec<rtdb_typed::tenancy::TenancyClaim>,
     pub(crate) tenancy_predecessor: Option<(HeadState, Basis)>,
@@ -439,6 +440,12 @@ impl GuardedWrite {
         Ok(self)
     }
 
+    /// Bind an admitted structured stamp to a typed decision and its canonical retries.
+    pub fn with_edep_cover(mut self, cover: Option<rtdb_history::edep::EdepCoverStamp>) -> Result<Self> {
+        self.adapter.as_mut().ok_or_else(invalid_record)?.edep_cover = cover;
+        Ok(self)
+    }
+
     pub fn with_fence_premises(mut self, fences: FencePremises) -> Result<Self> {
         self.adapter.as_mut().ok_or_else(invalid_record)?.fences = fences;
         Ok(self)
@@ -671,7 +678,7 @@ impl GuardedWrite {
             otherwise: Effects::default(),
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
-                principal, span: None, submit, edep_stamp: None, work: None, publication_manifest, publication_intent, publication_settlement: None,
+                principal, span: None, submit, edep_stamp: None, edep_cover: None, work: None, publication_manifest, publication_intent, publication_settlement: None,
                 fences: FencePremises::default(), tenancy_claims: Vec::new(), tenancy_predecessor: None, fence_gate: None, fence_admission: None, fence_read_count: None,
                 publication_live_until: None, owner_settlements: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
@@ -965,6 +972,7 @@ impl GuardedWrite {
             }
             None => payload,
         };
+        let payload = cover_payload(payload, self.adapter.as_ref().and_then(|submission| submission.edep_cover.as_ref()))?;
         let payload = stamp_payload(payload, self.adapter.as_ref().and_then(|submission| submission.edep_stamp));
         Ok(CanonicalRequest(match self.anchor {
             Place::Home => payload,
@@ -977,6 +985,7 @@ impl GuardedWrite {
     pub fn decode_canonical_request(bytes: &[u8]) -> Result<Self> {
         let (anchor, payload) = split_anchor(bytes);
         let (stamp, payload) = split_edep(payload)?;
+        let (cover, payload) = split_cover(payload)?;
         let (seats, payload) = crate::typed::tenancy::open_seats(payload).ok_or_else(invalid_record)?;
         let (sliced, payload) = crate::typed::sliced::open(payload).ok_or_else(invalid_record)?;
         let mut request = crate::family::proto::GuardedWrite::decode(payload)
@@ -993,6 +1002,9 @@ impl GuardedWrite {
         }
         if stamp.is_some() {
             request = request.with_edep_stamp(stamp)?;
+        }
+        if cover.is_some() {
+            request = request.with_edep_cover(cover)?;
         }
         validate_key(&request.key)?;
         if request.canonical_request()?.as_bytes() != bytes {
@@ -1049,6 +1061,28 @@ fn stamp_payload(payload: Vec<u8>, stamp: Option<u64>) -> Vec<u8> {
     }
 }
 
+const EDEP_COVER_CANONICAL: &[u8] = b"\xffrtdb.edep-cover.v1\0";
+
+fn split_cover(bytes: &[u8]) -> Result<(Option<rtdb_history::edep::EdepCoverStamp>, &[u8])> {
+    use rtdb_fold_persisted::history::edep_cover::EdepCoverSection;
+    use rtdb_value::schema::Schema;
+
+    let Some(stamped) = bytes.strip_prefix(EDEP_COVER_CANONICAL) else { return Ok((None, bytes)); };
+    let (length, rest) = stamped.split_first_chunk().ok_or_else(invalid_record)?;
+    let (encoded, payload) = rest.split_at_checked(u32::from_be_bytes(*length) as usize).ok_or_else(invalid_record)?;
+    Ok((Some(EdepCoverSection::try_decode(encoded)?.0), payload))
+}
+
+fn cover_payload(payload: Vec<u8>, stamp: Option<&rtdb_history::edep::EdepCoverStamp>) -> Result<Vec<u8>> {
+    use rtdb_fold_persisted::history::edep_cover::EdepCoverSection;
+    use rtdb_value::schema::Schema;
+
+    let Some(stamp) = stamp else { return Ok(payload); };
+    let encoded = EdepCoverSection(stamp.clone()).encode()?;
+    let length = u32::try_from(encoded.len()).map_err(|_| invalid_record())?;
+    Ok([EDEP_COVER_CANONICAL, &length.to_be_bytes(), &encoded, &payload].concat())
+}
+
 /// A [`GuardedWrite`]'s canonical encoding, as its logs record it, digests cover it
 /// and peers forward it inside [`peer`]'s encoding. [`GuardedWrite::decode_canonical_request`] decodes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1059,11 +1093,14 @@ impl CanonicalRequest {
     pub fn anchor(&self) -> Place { split_anchor(&self.0).0 }
 
     fn payload(&self) -> Result<&[u8]> {
-        let payload = split_edep(split_anchor(&self.0).1)?.1;
+        let payload = split_cover(split_edep(split_anchor(&self.0).1)?.1)?.1;
         let (_, payload) = crate::typed::tenancy::open_seats(payload).ok_or_else(invalid_record)?;
         crate::typed::sliced::open(payload).map(|(_, payload)| payload).ok_or_else(invalid_record)
     }
     fn edep_stamp(&self) -> Result<Option<u64>> { Ok(split_edep(split_anchor(&self.0).1)?.0) }
+    fn edep_cover(&self) -> Result<Option<rtdb_history::edep::EdepCoverStamp>> {
+        Ok(split_cover(split_edep(split_anchor(&self.0).1)?.1)?.0)
+    }
     pub fn as_bytes(&self) -> &[u8] { &self.0 }
 
     pub fn decode(&self) -> Result<GuardedWrite> { GuardedWrite::decode_canonical_request(&self.0) }
@@ -1456,6 +1493,10 @@ impl ResolvedTransact {
             return Err(invalid_record());
         }
         self.effects.push(Effect::Closure { units: units.to_vec() });
+        let cover = self.request.as_ref().map(CanonicalRequest::edep_cover).transpose()?.flatten();
+        self.metadata.set_edep_cover(cover.as_ref(), &self.effects);
+        let stamp = self.request.as_ref().map(CanonicalRequest::edep_stamp).transpose()?.flatten();
+        self.metadata.set_edep_stamp(stamp, &self.effects);
         Ok(self)
     }
 

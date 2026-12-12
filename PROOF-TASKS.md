@@ -5892,3 +5892,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: A pinned answer or registry refusal covers its selected owners at the cut and each admitted mask, even when the owner history is capped before a mask entry.
 - maps-to: R123 §10.x, CO-EDEP, mask non-rewind, `edep-pinned-cover`
 - mutation-controls: Use the latest owner head, omit admitted masks, or open a refusing registry section before recording its owner.
+
+### R123 Publish and scoped erase cover routing
+
+- status: todo
+- files: `rust/crates/tx/src/transact/entry.rs`, `rust/crates/shard/src/multi/sharded/publication.rs`, `rust/crates/shard/src/multi/sharded.rs`, `rust/crates/writer/src/multi/erasure/scoped.rs`, `rust/crates/fold-persisted/src/ledger/erase_ledger.rs`
+- obligation: Preserve the admitted cover through Publish and the Xact commit and terminal. A durable scoped erase publishes the join of every admitted report, even one containing no rows, before the masking mark.
+- maps-to: R123 §10.x, SHARD-v2 R56 K7–K8, `edep-publish-scoped-cover`
+- mutation-controls: Omit the Publish stamp, drop an empty owner's stamp, take only one report, or accept a share stamp that differs from its ordered request.

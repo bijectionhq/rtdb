@@ -69,6 +69,7 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 span: None,
                 submit: typed::submit_of(adapter.submit)?,
                 edep_stamp: None,
+                edep_cover: None,
                 fences: super::fences::premises_of(adapter.fences)?,
                 tenancy_claims: Vec::new(), tenancy_predecessor: None,
                 fence_gate: None,

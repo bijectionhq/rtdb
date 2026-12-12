@@ -363,6 +363,11 @@ impl LineageErasures {
         self.edep_covers.values()
     }
 
+    pub fn edep_cover(&self, issuer: [u8; 16], version: u64) -> rtdb_value::error::Result<Option<rtdb_history::edep::EdepCoverStamp>> {
+        let entries = self.edep_covers.range((issuer, version, [0; 32])..=(issuer, version, [u8::MAX; 32]));
+        rtdb_history::edep::EdepCoverStamp::join_all(entries.map(|(_, stamp)| stamp))
+    }
+
     /// Projects the issuer's source marks into one receiving history, including its whole-row tie boundary.
     /// An exact mark can only name a source in the common prefix.
     pub fn on_history(

@@ -82,6 +82,10 @@ impl Metadata {
         self.edep_stamp = owner_edep_stamp(stamp, effects);
     }
 
+    pub(super) fn set_edep_cover(&mut self, cover: Option<&rtdb_history::edep::EdepCoverStamp>, effects: &[Effect]) {
+        self.edep_cover = cover.filter(|_| writes_edep(effects)).cloned().map(EdepCoverSection);
+    }
+
     pub(super) fn scope_edep_cover(&mut self, source: &Self, effects: &[Effect]) {
         self.edep_cover = source.edep_cover.as_ref().filter(|_| writes_edep(effects)).cloned();
     }
@@ -490,6 +494,19 @@ impl ResolvedTransact {
     /// The client stamp at this transaction's owner, when the committed effects reach it.
     pub fn edep_stamp(&self) -> Option<u64> { self.metadata.edep_stamp().map(|stamp| stamp.0) }
 
+    pub fn edep_cover(&self) -> Option<&rtdb_history::edep::EdepCoverStamp> {
+        self.metadata.edep_cover.as_ref().map(|section| &section.0)
+    }
+
+    fn check_cover_binding(&self) -> Result<()> {
+        let admitted = self.request.as_ref().map(super::CanonicalRequest::edep_cover).transpose()?.flatten();
+        let expected = admitted.as_ref().filter(|_| writes_edep(&self.effects) && !matches!(self.receipt.outcome, super::Outcome::Refused { .. }));
+        if self.edep_cover() != expected {
+            return Err(invalid_record());
+        }
+        Ok(())
+    }
+
     /// A copied handoff replays the giver's rows. Its cover is folded once from the handoff's boundary.
     pub fn without_copied_edep_cover(mut self) -> Self {
         self.metadata.edep_cover = None;
@@ -597,6 +614,7 @@ impl TransactionRecord {
                 format!("Unknown cross-shard transaction section {}", section.family())));
         }
         tx.check_edep_stamp()?;
+        tx.check_cover_binding()?;
         Ok(Self::Tx(tx))
     }
 
@@ -639,6 +657,7 @@ impl TransactionRecord {
         let sections = MetadataSections::from_entry(entry)?;
         tx.metadata = sections.metadata()?;
         tx.check_edep_stamp()?;
+        tx.check_cover_binding()?;
         tx.appended = Some(sections);
         Ok(Some(Self::Tx(tx)))
     }
