@@ -2099,9 +2099,16 @@ class ShellTests(unittest.TestCase):
              'if !self.marked.insert((digest, cell)) || self.view.reads.marked(&digest, cell)? {\n                continue;\n            }\n            let anchor = self.attachable(&key, unit)?;\n            if !anchor.is_some_and(|anchor| anchor.places.contains(&place)) && self.registered.insert((digest, place)) {\n                self.effects.push(Effect::Anchor {\n                    unit: key, change: rtdb_fold_persisted::history::AnchorChange::Register { place },\n                });\n            }\n            self.effects.push(Effect::Marker { unit: digest, cell });',
              ('if !self.marked.insert((digest, cell)) || true {\n                continue;\n            }\n            let anchor = self.attachable(&key, unit)?;\n            if !anchor.is_some_and(|anchor| anchor.places.contains(&place)) && self.registered.insert((digest, place)) {\n                self.effects.push(Effect::Anchor {\n                    unit: key, change: rtdb_fold_persisted::history::AnchorChange::Register { place },\n                });\n            }\n            self.effects.push(Effect::Marker { unit: digest, cell });', 'if !self.marked.insert((digest, cell)) || self.view.reads.marked(&digest, cell)? {\n                continue;\n            }\n            let anchor = self.attachable(&key, unit)?;\n            if !anchor.is_some_and(|anchor| anchor.places.contains(&place)) && self.registered.insert((digest, place)) {\n                self.effects.push(Effect::Anchor {\n                    unit: key, change: rtdb_fold_persisted::history::AnchorChange::Register { place },\n                });\n            }', 'if !self.marked.insert((digest, cell)) || self.view.reads.marked(&digest, cell)? {\n                continue;\n            }\n            let anchor = self.attachable(&key, unit)?;\n            self.effects.push(Effect::Marker { unit: digest, cell });',)),
             ("an attach reads its anchor path and is refused Erased under a closure and retryably under a freeze, the run's own freeze admitting only its own pre-copy (SHARD-v2 §5.1 K2; REDESIGNED §2.10-H.19 U10: a hold's pre-copy is the run's own write)",
-             'match path_refusal(path.iter().map(Option::as_ref).filter(|anchor| anchor.is_none_or(|anchor| !own(&anchor)))) {',
+             'match path_refusal(path.iter().map(Option::as_ref).filter(|anchor| !anchor.is_some_and(frozen_by_this_run))) {',
              ('match path_refusal(path.iter().map(Option::as_ref).take(0)) {',
-              'match path_refusal(path.iter().map(Option::as_ref).filter(|_| false)) {')),
+              'match path_refusal(path.iter().map(Option::as_ref).filter(|_| false)) {',
+              'match path_refusal(path.iter().map(Option::as_ref)) {')),
+            ("an attach reads its anchor path and is refused Erased under a closure and retryably under a freeze, the run's own freeze admitting only its own pre-copy (SHARD-v2 §5.1 K2; REDESIGNED §2.10-H.19 U10: a hold's pre-copy is the run's own write)",
+             'let anchor = self.view.reads.anchor(&ancestor)?;',
+             ('let anchor = None;',)),
+            ("an attach reads its anchor path and is refused Erased under a closure and retryably under a freeze, the run's own freeze admitting only its own pre-copy (SHARD-v2 §5.1 K2; REDESIGNED §2.10-H.19 U10: a hold's pre-copy is the run's own write)",
+             'None => Ok(own),',
+             ('None => Ok(None),',)),
             ("an attach reads its anchor path and is refused Erased under a closure and retryably under a freeze, the run's own freeze admitting only its own pre-copy (SHARD-v2 §5.1 K2; REDESIGNED §2.10-H.19 U10: a hold's pre-copy is the run's own write)",
              'Some(AnchorRefusal::Closed) => Err(Anomaly::erased(unit.to_vec())),',
              ('Some(AnchorRefusal::Closed) => Ok(own),',)),
@@ -16430,7 +16437,8 @@ class ShellTests(unittest.TestCase):
         condition = (
             "|| ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty()\n"
             "            || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some() || adapter.edep_stamp.is_some()\n"
-            "            || submit.declares_sliced_placement() || submit.tenancy_edits().next().is_some())\n"
+            "            || submit.declares_sliced_placement() || submit.tenancy_edits().next().is_some()\n"
+            "            || submit.all_ops().any(|op| matches!(op, adapter::Mutation::AddOwnerCounter(_) | adapter::Mutation::SettleOwnerCounter(_))))\n"
             "            && crate::adapter::ordered_fingerprint(adapter, submit)\n"
             "                .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))"
         )
@@ -16441,6 +16449,7 @@ class ShellTests(unittest.TestCase):
                 condition.replace("manifest.is_some() || ", ""),
                 condition.replace(" || submit.binding_points().next().is_some()", ""),
                 condition.replace(" || adapter.edep_stamp.is_some()", ""),
+                condition.replace(" | adapter::Mutation::SettleOwnerCounter(_)", ""),
             ),
         )
         for original, mutant in (
@@ -22822,6 +22831,12 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "fold-meta", order, "head.with_table_definitions(&self.defines, self.sliced.as_ref(), floor)?;",
             ("head.with_table_definitions(&self.defines, self.sliced.as_ref(), Timestamp::MIN)?;",),
+        )
+        self.check_rejected_replacements(
+            "fold-meta", order,
+            "if edit.tenure.owner != owner.0 { return Err(invalid_record()); }\n            head = head.with_owner_counter_edit(edit)?;",
+            ("head = head.with_owner_counter_edit(edit)?;",
+             "if edit.tenure.owner != owner.0 { return Err(invalid_record()); }"),
         )
 
     def test_fold_meta_an_effect_cannot_step_an_extra_subfold(self):
