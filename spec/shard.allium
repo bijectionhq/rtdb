@@ -2417,6 +2417,8 @@ entity PendingOwnerHistoryHold {
 -- R87 X.35.1: a successor seat can admit reads as soon as it installs.
 -- Retention work on the successor waits for the read lease TTL multiplied by one plus the maximum monotonic clock-rate drift, plus the scheduling margin.
 -- The duration starts at install.
+-- An independently logged owner enters its retention gate before trimming a listed root.
+-- The placed Home owner waits before dropping covered segments.
 -- Lease tenure changes on a new Logkeeper installation even when the owner remains in the same placement epoch.
 -- An admitted operation confirms the installed Logkeeper seat through a fresh round before returning.
 -- The writer serves the lease between floor folds under the same lock used for its trim frontier.

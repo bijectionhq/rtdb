@@ -96,6 +96,34 @@ impl Seated {
 }
 
 #[tokio::test]
+async fn r120_owner_lease_grace_blocks_a_real_seated_trim() {
+    use std::time::Instant;
+    use crate::{OwnerLeaseEpoch, owner::reads::owner_leases::RESEAT_TRIM_WAIT};
+
+    let mut seated = seated().await;
+    seated.write(0, 3).await;
+    let root = seated.root();
+    let listed = ListedRoot::default();
+    seated.list(&listed, &root);
+    let before = seated.held();
+    let reader = seated.writer.reader();
+    let placement = seated.writer.epoch();
+    let installed = Instant::now();
+
+    reader.lock_trim().await.install(OwnerLeaseEpoch { placement, installed: WriterEpoch(10) }, Version(0), installed);
+    seated.trim.after(&listed, &seated.writer, seated.home.as_ref()).await;
+    assert_eq!(seated.held(), before);
+    assert_eq!(reader.lock_trim().await.retained(), Version(0));
+
+    reader.lock_trim().await.install(
+        OwnerLeaseEpoch { placement, installed: WriterEpoch(11) }, Version(0), installed - RESEAT_TRIM_WAIT,
+    );
+    seated.trim.after(&listed, &seated.writer, seated.home.as_ref()).await;
+    assert_eq!(seated.held(), 0);
+    assert_eq!(reader.lock_trim().await.retained(), root.frontier);
+}
+
+#[tokio::test]
 async fn a_listed_root_only_seeds_the_last_frame_of_its_own_stream() {
     let mut seated = seated().await;
     let since = seated.since;

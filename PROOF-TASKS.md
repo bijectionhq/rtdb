@@ -6004,3 +6004,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Confirm the installed physical writer before admitting a lease and order admission with the owner's local trim and folded floor.
 - maps-to: audit 15 R120 §3.3, RL1, RL2, R87 X.35.1, `owner-lease-port`.
 - mutation-controls: skip physical confirmation, use an unfenced cache, ignore the raised floor, bypass the trim lock.
+
+### R120 grace at the live trim boundaries
+
+- status: todo
+- files: `rust/crates/shard/src/multi/remote/seated.rs`, `rust/crates/shard/src/multi/sharded/roots.rs`, `verification/tla/OwnerReadLeaseReseat.tla`
+- obligation: Preserve predecessor leases across the grace interval on each trim path, including the placed Home owner's covered segment drop.
+- maps-to: audit 15 R120 §3.3, RL2, R87 X.35.1/X.35.3, `reseat-lease-wait`.
+- mutation-controls: drop before grace ends, skip the local trim gate after a listed root, bypass Home's grace.

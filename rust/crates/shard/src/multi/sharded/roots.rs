@@ -110,7 +110,7 @@ impl Sharded {
             let last = self.trimmed.get(shard).copied();
             let reader = self.writers.get(shard).map(|writer| writer.reader())
                 .or_else(|| self.lanes.get(shard).map(|lane| lane.reader()))?;
-            (trim_due(root, since, last, reader.pinned(), None) && clears_named_floor(root, self.named_floor(*shard)))
+            (trim_due(root, since, last, false, None) && clears_named_floor(root, self.named_floor(*shard)))
                 .then(|| (*shard, Arc::clone(port), root.clone(), since, last, reader))
         }).collect();
         for (shard, port, root, since, last, reader) in due {
@@ -127,6 +127,7 @@ impl Sharded {
                 }
             };
             let mut trim_floor = reader.lock_trim().await;
+            let Ok(now) = trim_floor.trim_instant() else { continue };
             if !trim_due(&root, since, last, reader.pinned(), open) {
                 continue;
             }
@@ -134,7 +135,10 @@ impl Sharded {
                 tracing::debug!(code = %error.code, shard = shard.0, "Home deferred the shard's trim");
                 continue;
             }
-            trim_floor.advance_retained(root.frontier);
+            if let Err(error) = trim_floor.begin_trim(root.frontier, now) {
+                tracing::debug!(code = %error.code, shard = shard.0, "The owner deferred the shard's trim");
+                continue;
+            }
             match databases.trim(database, &root, &home_head).await {
                 Ok(()) => { self.trimmed.insert(shard, root.through); }
                 Err(error) => tracing::warn!(code = %error.code, database = %database, shard = shard.0,
@@ -246,6 +250,16 @@ pub(super) async fn trim_home(core: &mut WriterCore) {
     if core.sharded().is_some_and(|sharded| {
         sharded.home.loss_roster_is_open() || !sharded.home.declared_losses().is_empty()
     }) {
+        return;
+    }
+    let reader = core.sharded().and_then(|sharded| sharded.writer(ShardId::HOME)).map(ShardWriter::reader);
+    let mut retention = match &reader {
+        Some(reader) => Some(reader.lock_trim().await),
+        None => None,
+    };
+    if let Some(retention) = &mut retention
+        && retention.trim_instant().is_err()
+    {
         return;
     }
     // A reader pinned on home (SHARD-v2 ix-interface 2) holds its log: the next flush round trims it.

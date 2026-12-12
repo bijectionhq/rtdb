@@ -305,7 +305,7 @@ impl ShardWriter {
         &self, placement_epoch: u64, action: crate::OwnerLeaseAction,
     ) -> Result<crate::OwnerLeaseAnswer> {
         if placement_epoch != self.epoch || self.fenced() {
-            return Err(Anomaly::from_code(rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ShardMoved).code(),
+            return Err(Anomaly::from_code(crate::errors::SHARD_MOVED,
                 "The running writer no longer holds the lease request's placement epoch"));
         }
         let installed = self.port.confirm_lease_epoch().await?;

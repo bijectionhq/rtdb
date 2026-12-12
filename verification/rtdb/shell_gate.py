@@ -13800,8 +13800,8 @@ class ShellTests(unittest.TestCase):
             ("an own log is trimmed only after the root of roots listing its root is published", published,
              "        self.trim_own().await;\n        let root = self.flush.publish_roots(home_writer, roots.clone()).await?;\n"
              "        self.home.roots_listed(&roots);\n        self.gate_of(ShardId::HOME).rooted_at(root.through);\n"),
-            (listed, "(trim_due(root, since, last, reader.pinned(), None)",
-             "(trim_due(root, since, last, false, None)"),
+            (listed, "if !trim_due(&root, since, last, reader.pinned(), open)",
+             "if !trim_due(&root, since, last, false, open)"),
             (listed, "let last = self.trimmed.get(shard).copied();",
              "let last = None;"),
             (listed, "let since = Version(stream.since);",
@@ -29366,6 +29366,27 @@ class ShellTests(unittest.TestCase):
              "require_retained(at, self.retained)?;", "require_retained(at, self.retained.max(raised))?;"),
         ):
             self.check_rejected_replacements("lease-retake-continuation", law, original, (mutant,))
+
+    def test_r120_live_trims_wait_on_the_installed_owner(self):
+        for law, stop in (
+            ("A seated owner enters the lease gate before dropping its log", "return"),
+            ("An in-process owner enters the lease gate before dropping its log", "continue"),
+        ):
+            self.check_rejected_replacements(
+                "reseat-lease-wait", law, f"let Ok(now) = trim_floor.trim_instant() else {{ {stop} }};",
+                ("let now = Instant::now();",),
+            )
+            self.check_rejected_replacements(
+                "reseat-lease-wait", law, "trim_floor.begin_trim(root.frontier, now)", ("Ok::<(), Anomaly>(())",),
+            )
+        self.check_rejected_replacements(
+            "reseat-lease-wait", "Retention samples monotonic time only through its passive gate",
+            "self.require_retention_ready(observed)?;", ("",),
+        )
+        self.check_rejected_replacements(
+            "reseat-lease-wait", "Home's installed owner waits before dropping covered segments",
+            "&& retention.trim_instant().is_err()", ("&& false",),
+        )
 
     def test_r87_owner_read_leases_bind_pins_and_epoch(self):
         shell = "owner-read-lease-pins"

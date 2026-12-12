@@ -667,7 +667,7 @@ impl SeatedTrim {
     pub(crate) async fn after(&self, listed: &ListedRoot, writer: &ShardWriter, home: &dyn HomeSide) {
         let Some(root) = listed.at(writer.epoch()) else { return };
         let last = *self.trimmed.lock().unwrap_or_else(|error| error.into_inner());
-        if !trim_due(&root, self.since, last, writer.reader().pinned(), None) {
+        if !trim_due(&root, self.since, last, false, None) {
             return;
         }
         let (head, open) = match self.trim_evidence(home, writer.shard(), root.frontier).await {
@@ -681,6 +681,7 @@ impl SeatedTrim {
         };
         let reader = writer.reader();
         let mut trim_floor = reader.lock_trim().await;
+        let Ok(now) = trim_floor.trim_instant() else { return };
         if !trim_due(&root, self.since, last, reader.pinned(), open) {
             return;
         }
@@ -693,7 +694,10 @@ impl SeatedTrim {
             tracing::debug!(code = %error.code, shard = writer.shard().0, "Home deferred the shard's trim");
             return;
         }
-        trim_floor.advance_retained(root.frontier);
+        if let Err(error) = trim_floor.begin_trim(root.frontier, now) {
+            tracing::debug!(code = %error.code, shard = writer.shard().0, "The owner deferred the shard's trim");
+            return;
+        }
         match self.databases.trim(self.database, &root, &head).await {
             Ok(()) => *self.trimmed.lock().unwrap_or_else(|error| error.into_inner()) = Some(root.through),
             Err(error) => tracing::warn!(code = %error.code, shard = writer.shard().0,

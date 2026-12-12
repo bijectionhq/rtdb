@@ -144,6 +144,14 @@ impl OwnerReadLeases {
         }
     }
 
+    /// Reads the monotonic lease clock only to defer retention work during predecessor grace.
+    pub(crate) fn trim_instant(&mut self) -> Result<Instant> {
+        let observed = Instant::now();
+        self.expire(observed);
+        self.require_retention_ready(observed)?;
+        Ok(observed)
+    }
+
     pub(crate) fn begin_trim(&mut self, frontier: Version, now: Instant) -> Result<()> {
         self.require_retention_ready(now)?;
         self.expire(now);
