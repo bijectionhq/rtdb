@@ -6891,7 +6891,8 @@ class ShellTests(unittest.TestCase):
             ("UB1 the predecessor evidence agrees with the granted cut and tenure",
              "if state.cut().basis.position() > peers.before.0", "if false"),
             ("UB1 the epoch belongs to the reader that supplied the durable prefix",
-             "peers.state_at_from(&reader, buffers)", "peers.state_at(shard, buffers)"),
+             "peers.state_at_from(&reader, buffers).await.map_err(|_| binding_incomplete())?",
+             "peers.state_at(shard, buffers).await.map_err(|_| binding_incomplete())?"),
             ("UB1 the epoch belongs to the reader that supplied the durable prefix",
              "if reader.epoch() != epoch {", "if false {"),
             ("UB7 only placement progress restarts a moved binding plan",
@@ -7766,7 +7767,7 @@ class ShellTests(unittest.TestCase):
             (held, "self.hold_epoch(reopened.epoch);", ""),
             (held, "receipts.extend(applied.receipt);", "drop(applied.receipt);"),
             (control, "Ok(_) if self.last_frame.is_some_and(|(last, _)| last >= grant.version) =>", "Ok(_) if true =>"),
-            (control, "self.uncertain = true;", ""),
+            (control, "self.uncertain = true;\n                    Err(error)", "Err(error)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         home = "Home reopen awaits the settled end and reads it without a marker (R87 SL′)"
@@ -10125,8 +10126,14 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
             ("a staging reply follows the owner's StagingDone: a Stage answers its manifest only after its edit is appended and acknowledged by its owner (SHARD-v2 R37)",
-             "self.commit_edits(vec![(custodian, edit)], lease_cutoff, buffers).await?;\n                self.heads(buffers).await?",
-             ("let _ = edit;\n                self.heads(buffers).await?",)),
+             "self.commit_edits(vec![(custodian, edit)], lease_cutoff, buffers).await?;",
+             ("let _ = edit;",)),
+            ("a staging reply follows the owner's StagingDone: a Stage answers its manifest only after its edit is appended and acknowledged by its owner (SHARD-v2 R37)",
+             "self.install_bound_stage(install, buffers).await?",
+             ("self.heads(buffers).await?",)),
+            ("a staging reply follows the owner's StagingDone: a Stage answers its manifest only after its edit is appended and acknowledged by its owner (SHARD-v2 R37)",
+             "if heads.get(&owner).is_some_and(|head| head.meta.staging_root() == &expected) {",
+             ("if heads.contains_key(&owner) {",)),
             ("a staging reply follows the owner's StagingDone: an Abandon answers its release only after every edit is appended and acknowledged by its owner (SHARD-v2 R37)",
              "        self.commit_edits(edits, None, buffers).await?;\n", ("",)),
         ):
@@ -22922,7 +22929,8 @@ class ShellTests(unittest.TestCase):
             (replayed, "let place = head.row_iids(table).place(&rtdb_value::id::EntityId::Binary(member.to_vec()));",
              ("let place = rtdb_value::id::Place::Home;",)),
             (reaches, "(reacts && participants.contains(&shard))", ("false",)),
-            (reaches, "shards.extend(super::custody_owners(placement));", ("",)),
+            (reaches, "if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() {\n            shards.extend(super::custody_owners(placement));",
+             ("if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() {",)),
             (barrier, "Some(participants) => replies.extend(self.transact_cross_after(&[], &ready, participants).await.into_iter().map(WriteOutcome::Answered)),",
              ("Some(participants) => replies.extend(self.transact_cross_after(&neighbours, &ready, participants).await.into_iter().map(WriteOutcome::Answered)),",)),
             (barrier, "None => replies.extend(self.transact_batch(std::slice::from_ref(&ready)).await.into_iter().map(WriteOutcome::Answered)),", ("None => batch.push(ready),",)),
@@ -26612,8 +26620,8 @@ class ShellTests(unittest.TestCase):
              "let classified = ShardRecord::scan_xact_cutover(section)?;",
              ("let classified = XactCutoverScan::Ready;",)),
             ("Preflight scans through each physical log's installed end",
-             "log.read_retained(installed_end, |at, bytes| {",
-             ("log.read_retained(Lsn(0), |at, bytes| {",)),
+             "let (_, retained) = log.read_retained(installed_end, |at, bytes| {",
+             ("let (_, retained) = log.read_retained(Lsn(0), |at, bytes| {",)),
             ("The retained scan classifies kind absence before any strict replay",
              "let classified = classify_cutover_entry(&entry)?;\n    if matches!(classified, XactCutoverScan::KindAbsent)",
              ("decode_body(bytes, header, at)?;\n    let classified = classify_cutover_entry(&entry)?;\n    if matches!(classified, XactCutoverScan::KindAbsent)",)),
