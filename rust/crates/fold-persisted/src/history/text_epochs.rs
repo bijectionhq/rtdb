@@ -439,8 +439,11 @@ impl DbHead {
         let floor = Version(self.raised_floor().map_or(0, |floor| floor.position));
         let mut next = self.clone();
         let (places, mut sources) = evidence.into_transitions();
+        let placed = owner.is_some() || !self.shard_placement().is_absent();
         for ((key, place), labels) in places {
-            if self.holds_text_partials(&key, &place) {
+            if self.holds_text_partials(&key, &place)
+                && (placed || self.index.text_epochs.partials_at(&key, &place).next().is_some())
+            {
                 let edit = sources.remove(&(key.clone(), place.clone())).filter(|_| labels.is_empty()).ok_or_else(invalid)?;
                 // A partial is only ever corrected as a shard's: its owner authors the correction owed to the anchor.
                 next.erase_text_partial(&key, &place, cut.basis.version(), &edit, owner.ok_or_else(invalid)?)?;

@@ -1251,7 +1251,8 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
     use rtdb_index::{section::SectionKey, text::epochs::{CorpusDelta, ErasePartition, PartitionDelta, PlaceEpochs, SampleSubtraction, StatisticsAxis}};
     use rtdb_value::{coord::Version, schema::Schema};
 
-    let receipt = receipt(b"key");
+    let idempotency_key = b"erase-text-replay";
+    let receipt = receipt(idempotency_key);
     let erase = Cut { basis: receipt.basis, system_time: receipt.system_time };
     let before = Cut { basis: Basis::new(receipt.basis.database_id(), 2), system_time: Timestamp(20) };
     let mut meta = DbHead::genesis(receipt.basis.database_id()).advance(before)?.admit_schemas(
@@ -1273,7 +1274,9 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
         rtdb_value::coord::SpaceId([3; 32]), meta, &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
-    );
+    ).with_declared_placements(&BTreeMap::from([(table.clone(), rtdb_value::id::PlacementClass::Home)]))?;
+    let catalog = head.catalog().with_table_catalog(Arc::new(head.snapshot().table_catalog().clone()));
+    let head = head.with_catalog(Arc::new(catalog));
     let mut replay = TransactState::new(head.clone(), budget);
     let id = EntityId::Binary(rtdb_value::place::row_key(&place, b"gone"));
     let iid = head.snapshot().row_iid(&table, &id, None)?;
@@ -1297,7 +1300,7 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
     )]))?);
     let record = TransactionRecord::Tx(ResolvedTransact {
         fingerprint: [9; 32], receipt, metadata, effects, receipt_namespace: None, admitted_at: Timestamp(30),
-        commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false,
+        commit_ts: Timestamp(30), request: Some(request(idempotency_key)), adapter_frame: None, receipt_elsewhere: false,
         foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     });
     let decoded = TransactionRecord::from_entry(&record.entry(&sections)?)?.unwrap();
