@@ -599,7 +599,7 @@ fn closing_a_protection_generation_preserves_its_resealed_successor_at_the_unit_
     }).collect::<Vec<_>>();
     let put_generation = |generation: GenerationUnit| {
         let Mutation::Put { table, mut row } = put(1, "protected", b"unit/subject") else { unreachable!() };
-        row.units = (0..rtdb_typed::model::MAX_ROW_UNITS).map(|id| vec![id as u8]).collect();
+        row.units = (0..rtdb_typed::model::MAX_ROW_UNITS).map(|id| (id as u64).to_be_bytes().to_vec()).collect();
         row.units.extend(other_protections.iter().cloned());
         row.units.insert(generation.to_unit());
         Mutation::Put { table, row }
@@ -2329,7 +2329,7 @@ fn a_custody_duty_fires_and_completes_after_its_source_closes_and_its_payload_er
     for fire_before_erase in [false, true] {
         let table = TableName::new("app", "duties").unwrap();
         let address = DutyAddress::new(table.clone(), b"custody".to_vec(), uuid::Uuid::from_u128(42)).unwrap();
-        let unit = b"source".to_vec();
+        let unit = b"unit/source".to_vec();
         let mut family = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut family, 1, vec![definition(), Mutation::Define(duty::definition(table.clone()))]);
         let birth = family.cut().basis.position();
@@ -3848,7 +3848,7 @@ fn complete_summaries_keep_quiet_until_values_or_contributors_change() {
         row.columns.insert("n".into(), Term::Value(Value::Int64(n)));
         Mutation::Put { table, row }
     };
-    apply(&mut db, 2, vec![put_n(1, 1, b"one"), put_n(2, 5, b"one"), put_n(3, 10, b"one")]);
+    apply(&mut db, 2, vec![put_n(1, 1, b"unit/one"), put_n(2, 5, b"unit/one"), put_n(3, 10, b"unit/one")]);
     let queries = [
         Shape::Count,
         Shape::Total { index: "total".into(), group: Vec::new(), frame: None },
@@ -3862,7 +3862,7 @@ fn complete_summaries_keep_quiet_until_values_or_contributors_change() {
     let held_total = db.register_held_witness(&held.sealed, Some(&held.recipe), &scope, true).unwrap();
     let registrations = [count, total, groups, held_total];
 
-    let Mutation::Put { table, mut row } = put_n(4, 8, b"one") else { unreachable!() };
+    let Mutation::Put { table, mut row } = put_n(4, 8, b"unit/one") else { unreachable!() };
     row.place = b"outside".to_vec();
     apply(&mut db, 3, vec![Mutation::Put { table, row }]);
     for held in &registrations {
@@ -3884,7 +3884,7 @@ fn complete_summaries_keep_quiet_until_values_or_contributors_change() {
     }
     let total = register(&db, &reread.witnesses[1]);
     let groups = register(&db, &reread.witnesses[2]);
-    apply(&mut db, 5, vec![put_n(1, 2, b"one")]);
+    apply(&mut db, 5, vec![put_n(1, 2, b"unit/one")]);
     let changed = Some(db.cut().basis.version());
     assert_eq!(db.witness_changes(&total, &scope, Timestamp(5)).unwrap(), changed);
     assert_eq!(db.witness_changes(&groups, &scope, Timestamp(5)).unwrap(), changed);
