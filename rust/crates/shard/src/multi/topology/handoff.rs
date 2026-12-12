@@ -257,7 +257,7 @@ mod tests {
         let placement = placement_with_a_split_place();
         let (half, whole) = (Place::At([0x50, 0, 0, 0]), Place::At([0x51, 0, 0, 0]));
         let to_two = MovedPlaces::new(&[PlaceRange::Cells { start: (0x51u64 << 32).to_be_bytes(), end: Some((0x52u64 << 32).to_be_bytes()) }], locator(placed_alpha));
-        assert_eq!(to_two.giver(&placement, 20).unwrap(), Some(ShardId(1)), "the owner of the first moved cell just below the Place");
+        assert_eq!(to_two.giver(&placement, Version(20)).unwrap(), Some(ShardId(1)), "the owner of the first moved cell just below the Place");
         assert!(to_two.gives_partial(&placement, ShardId(1), whole, Version(20)).unwrap(), "every cell the giver held of place 0x51 moves");
         assert!(!to_two.gives_partial(&placement, ShardId(1), half, Version(20)).unwrap(), "the giver keeps the cells of place 0x50, and its partial of it");
         assert!(!to_two.gives_partial(&placement, ShardId(3), whole, Version(20)).unwrap(), "a shard that held none gives none");

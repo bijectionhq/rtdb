@@ -465,6 +465,7 @@ impl ShardPort for TransientPort {
 
 #[cfg(test)]
 mod tests {
+    use crate::multi::sharded::ShardedCore as _;
     use super::*;
 
     #[test]

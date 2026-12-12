@@ -112,7 +112,7 @@ mod tests {
         let mut ledger = IssuedLedger::default();
         ledger.wanted.insert(ShardId(1), Version(100));
         ledger.wanted.insert(ShardId(2), Version(200));
-        ledger.landed(|shard| (shard == ShardId(1)).then_some(100).or((shard == ShardId(2)).then_some(150)));
+        ledger.landed(|shard| (shard == ShardId(1)).then_some(Version(100)).or((shard == ShardId(2)).then_some(Version(150))));
         assert_eq!(ledger.wanted.keys().copied().collect::<Vec<_>>(), vec![ShardId(2)], "a bound below the raise leaves it asked");
     }
 }
