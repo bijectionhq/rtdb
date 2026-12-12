@@ -16718,8 +16718,9 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         deleted = "no owner walks a head's expiry index to serve: the shard page planner and its scanner are deleted (SHARD-v2 R69)"
-        self.check_forbidden_replacements(shell, deleted, "match writer.sweep_row_expiry_page().await {",
-                                          ("match writer.sweep_expiry_page().await {",))
+        for answer in ("Ok(_) => {}", "Ok(true) => {"):
+            original = f"match writer.sweep_row_expiry_page().await {{\n                    {answer}"
+            self.check_forbidden_replacements(shell, deleted, original, (original.replace("sweep_row_expiry_page", "sweep_expiry_page"),))
         self.check_forbidden_replacements(shell, deleted, "pub const CLOCK_RETRY_MICROS",
                                           ("pub struct Schedule;\npub const CLOCK_RETRY_MICROS",
                                            "pub fn expiry_step() {}\npub const CLOCK_RETRY_MICROS"))

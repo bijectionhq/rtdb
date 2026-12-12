@@ -21,7 +21,7 @@
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
         "replay binds the reclaim receipt to the exact sealed generation in the committed parent": "&& parent\\.external\\.reclaim_receipt\\(movement\\.request\\.account, movement\\.request\\.generation\\) == Some\\(result\\)",
-        "a due receipt binds the deadline in the committed charge and ordered window": "(?s)let due = if \\*principal == adapter::SWEEP_PRINCIPAL && escrow_order\\.is_some\\(\\).*?let deadline = submit\\.escrow_due_deadline\\(\\)\\.ok_or_else\\(invalid_record\\)\\?;.*?escrow_matches\\(order, result, writes, cut, principal, due\\).*?deadline\\.0 != binding\\.deadline \\|\\| deadline > cut\\.system_time"
+        "a due receipt binds the deadline in the committed charge and ordered window": "(?s)let due = if \\*principal == adapter::SWEEP_PRINCIPAL && escrow_order\\.is_some\\(\\).*?let deadline = submit\\.escrow_due_deadline\\(\\)\\.ok_or_else\\(invalid_record\\)\\?;.*?escrow_matches\\(&order, result, writes, cut, principal, due\\).*?deadline\\.0 != binding\\.deadline \\|\\| deadline > cut\\.system_time"
       }
     }
   ]
