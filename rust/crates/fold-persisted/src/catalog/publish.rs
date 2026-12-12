@@ -12,11 +12,11 @@ use rtdb_value::cell::{CellMask, CellRange};
 
 use rtdb_fold_core::publish_step::{attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, input_available};
 
-/// The predecessor's catalog space and the version that the fork inherits.
+/// The predecessor's catalog space and the physical checkpoint the fork pins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ForkEdge {
     pub predecessor: SpaceId,
-    pub through: Version,
+    pub through: Lsn,
     pub evidence: Digest,
 }
 
@@ -1095,7 +1095,7 @@ mod fork_edge_tests {
 
     #[test]
     fn fork_edge_serde_bytes_are_unchanged() {
-        let edge = ForkEdge { predecessor: SpaceId([1; 32]), through: Version(2), evidence: [3; 32] };
+        let edge = ForkEdge { predecessor: SpaceId([1; 32]), through: Lsn(2), evidence: [3; 32] };
         let mut golden = b"\xa3\x6bpredecessor\x98\x20".to_vec();
         golden.extend([1; 32]);
         golden.extend_from_slice(b"\x67through\x02\x68evidence\x98\x20");

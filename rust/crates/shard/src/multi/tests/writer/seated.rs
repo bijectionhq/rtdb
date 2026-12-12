@@ -893,9 +893,9 @@ async fn birth_root_awake_fork_accepts_a_head_version_above_the_home_log_positio
     let buffers = writer.buffers();
     let limits = writer.catalogs().fold_meta_limits;
     let birth = writer.sharded_or_refuse().unwrap().fork_birth(CHILD, ForkFrom::Head, &buffers, limits).await.unwrap();
-    assert!(owned_version > birth.at);
+    assert!(owned_version > birth.at.0);
     assert!(birth.cut.basis.position() >= owned_version);
-    assert_eq!(birth.head.cut().basis.position(), birth.at);
+    assert_eq!(birth.head.cut().basis.position(), birth.at.0);
     assert!(birth.head.catalog().shard_roots().is_empty());
 }
 

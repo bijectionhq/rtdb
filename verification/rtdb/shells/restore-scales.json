@@ -97,7 +97,7 @@
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {
-        "a single-stream fork bounds the inherited cut by the authenticated image's version": "let parent_head = parent_meta\\.head\\(\\);\\s+let root = BirthRoot \\{ version: parent_head\\.basis\\.version\\(\\)\\.0, time: parent_head\\.system_time \\};\\s+let mut meta = DbHead::fork_child_at_root\\(&parent_meta, \\*parent\\.as_bytes\\(\\), \\*database\\.as_bytes\\(\\), pin\\.root_lsn\\.0, root, cut, edge, catalogs\\.fold_meta_limits\\)"
+        "a single-stream fork bounds the inherited cut by the authenticated image's version": "let parent_head = parent_meta\\.head\\(\\);\\s+let root = BirthRoot \\{ version: parent_head\\.basis\\.version\\(\\), time: parent_head\\.system_time \\};\\s+let mut meta = DbHead::fork_child_at_root\\(&parent_meta, \\*parent\\.as_bytes\\(\\), \\*database\\.as_bytes\\(\\), pin\\.root_lsn, root, cut, edge, catalogs\\.fold_meta_limits\\)"
       }
     },
     {

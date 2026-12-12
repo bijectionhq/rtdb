@@ -1104,7 +1104,7 @@ impl Committed {
             let catalog = fork.catalog();
             let expected = ForkEdge {
                 predecessor: rtdb_fold_persisted::catalog::database_id(parent),
-                through: Version(catalog.through.0),
+                through: catalog.through,
                 evidence: catalog.root,
             };
             let meta = &self.transactions.head().meta;

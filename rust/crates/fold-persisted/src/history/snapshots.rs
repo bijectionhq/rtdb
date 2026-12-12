@@ -10,7 +10,7 @@ use rtdb_fold_core::ancestry::Ancestor;
 use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_history::lineage::{RestoreMark, fork_pins::{ForkPins, PinnedRoot}, restore::RestoreScopeChange};
 use rtdb_value::{
-    coord::{Cut as Basis, SpaceId, TimedCut, Version},
+    coord::{Cut as Basis, Lsn, SpaceId, TimedCut, Version},
     error::{Anomaly, Result},
     id::{Iid, TableRef},
     logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit},
@@ -187,7 +187,7 @@ impl Schema for Lineage {
             id: LineageId(id16(snapshot.id, "the lineage id")?),
             edge: snapshot.edge.map(|edge| Ok::<_, Anomaly>(ForkEdge {
                 predecessor: SpaceId(id32(edge.predecessor, "a fork edge's predecessor")?),
-                through: Version(required(edge.through, "a fork edge's position")?),
+                through: Lsn(required(edge.through, "a fork edge's position")?),
                 evidence: id32(edge.evidence, "a fork edge's evidence")?,
             })).transpose()?,
             depth: required(snapshot.depth, "the fork depth")?,
@@ -1001,7 +1001,7 @@ mod tests {
     #[test]
     fn lineage_round_trips_its_edge_caps_pins_restores_and_kept_names() -> Result<()> {
         let mut lineage = Lineage::genesis([1; 16]);
-        lineage.edge = Some(ForkEdge { predecessor: SpaceId([3; 32]), through: Version(2), evidence: [4; 32] });
+        lineage.edge = Some(ForkEdge { predecessor: SpaceId([3; 32]), through: Lsn(2), evidence: [4; 32] });
         lineage.depth = 1;
         lineage.ancestors.push(Ancestor { database_id: [5; 16], forked_at: 2 });
         lineage.restore(RestoreRecord {

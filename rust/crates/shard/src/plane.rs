@@ -383,9 +383,9 @@ impl Plane for ShardPlane {
     }
 
     async fn compose_listed(
-        &self, core: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom, root: (u64, [u8; 32]),
+        &self, core: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom, root: (rtdb_value::coord::Lsn, [u8; 32]),
     ) -> Result<rtdb_writer::ComposedChild> {
-        core.shard_compose_listed(child, from, (rtdb_value::coord::Lsn(root.0), root.1)).await
+        core.shard_compose_listed(child, from, root).await
     }
 
     async fn compose_successor(

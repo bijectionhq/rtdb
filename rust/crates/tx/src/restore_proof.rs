@@ -56,7 +56,7 @@ fn a_fork_restore_proof_matches_the_folded_version_above_the_birth_lsn() {
 
     let parent = [1; 16];
     let meta = DbHead::genesis([2; 16])
-        .with_edge(ForkEdge { predecessor: database_id(Uuid::from_bytes(parent)), through: Version(7), evidence: [0; 32] })
+        .with_edge(ForkEdge { predecessor: database_id(Uuid::from_bytes(parent)), through: rtdb_value::coord::Lsn(7), evidence: [0; 32] })
         .with_ancestors(parent, 47, &DbHead::genesis(parent));
     let proof = RestoreCutProof::ForkBirth(Vec::new());
 

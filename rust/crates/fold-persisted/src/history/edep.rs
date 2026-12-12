@@ -162,7 +162,7 @@ mod tests {
         assert_eq!(restored.index().edep_at(Version(5)), Some(8));
         assert_eq!(loaded.restored_global_replica(restore)?.index().edep_at(Version(5)), Some(8));
         let child = DbHead::fork_child(&loaded, database, [2; 16], 4, Some(at(2)), ForkEdge {
-            predecessor: crate::catalog::database_id(uuid::Uuid::from_bytes(database)), through: Version(4), evidence: [5; 32],
+            predecessor: crate::catalog::database_id(uuid::Uuid::from_bytes(database)), through: rtdb_value::coord::Lsn(4), evidence: [5; 32],
         }, HeadLimits::default())?;
         assert_eq!(child.index().edep_at(Version(4)), Some(8));
         let admission = child.inherited_birth_admission()?.unwrap();

@@ -175,7 +175,7 @@ mod tests {
         assert_eq!(restored.named_generation(key, Version(3)), Some(Version(1)));
         assert_eq!(loaded.restored_global_replica(rewind).unwrap().named_generation(key, Version(3)), Some(Version(1)));
         let child = DbHead::fork_child(&loaded, database, [2; 16], 2, Some(at(1)), ForkEdge {
-            predecessor: crate::catalog::database_id(uuid::Uuid::from_bytes(database)), through: Version(2), evidence: [5; 32],
+            predecessor: crate::catalog::database_id(uuid::Uuid::from_bytes(database)), through: rtdb_value::coord::Lsn(2), evidence: [5; 32],
         }, HeadLimits::default());
         let child = child.unwrap();
         assert_eq!(child.named_generation(key, Version(2)), Some(Version(1)));

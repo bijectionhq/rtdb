@@ -191,11 +191,6 @@ pub(crate) fn require_capped(cap_floor: Version, capped: Version) -> Result<()> 
     Ok(())
 }
 
-/// The persisted fork edge stores the parent checkpoint position in its historical version-shaped field.
-fn fork_edge_position(at: Lsn) -> Version {
-    Version(at.0)
-}
-
 /// The fork child's head at birth (SHARD-v2 R60 P1 §4, u = w): the composed catalog [`child_catalog`] answered, re-stamped for
 /// the child as a fork's open stamps home's image, and fold metadata from home's at the cut ([`DbHead::fork_child_at_root`]) with:
 ///
@@ -230,9 +225,9 @@ pub fn birth_head_at(
     let BirthPoint { parent, at, root, cut, capped, root_time } = point;
     // The cap and the files it judges are on the version line: `capped`, never home's log position `at`.
     require_capped(composed.cap_floor, capped)?;
-    let edge = ForkEdge { predecessor: database_id(parent), through: fork_edge_position(at), evidence: root };
+    let edge = ForkEdge { predecessor: database_id(parent), through: at, evidence: root };
     let base = DbHead::fork_child_at_root(
-        &home.meta, *parent.as_bytes(), *child.as_bytes(), at.0, BirthRoot { version: capped.0, time: root_time },
+        &home.meta, *parent.as_bytes(), *child.as_bytes(), at, BirthRoot { version: capped, time: root_time },
         Some(cut), edge, limits,
     )?;
     let cap = ForkCap { at: capped.0, position: cut.basis.position(), system_time: cut.system_time };
@@ -313,7 +308,7 @@ pub async fn compose_listed(
     let locator = Locator::new(home, rtdb_tx::typed::placer::declared_place);
     let point = BirthPoint { parent, at, root: digest, cut, capped: root_frontier(home, &listings), root_time };
     let head = birth_head(home, &listings, composed, &placement, &locator, point, child, limits)?;
-    Ok(rtdb_writer::ComposedChild { at: at.0, root: digest, cut, head, owners: birth_owner_databases(&placement) })
+    Ok(rtdb_writer::ComposedChild { at, root: digest, cut, head, owners: birth_owner_databases(&placement) })
 }
 
 /// Judges every custody root's reaction state at `cut` before a restore of shards begins its record (SHARD-v2 R73 at N > 1, R60 §4),

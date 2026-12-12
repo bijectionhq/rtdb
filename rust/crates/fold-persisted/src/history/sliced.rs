@@ -212,7 +212,7 @@ mod tests {
             .advance(cut(2))?
             .with_table_definitions(&[(table, BranchTable::default())],
                 SlicedDefinitions::new([(0, NAMESPACE)].into()).as_ref(), Timestamp::MIN)?;
-        let edge = ForkEdge { predecessor: SpaceId([9; 32]), through: Version(2), evidence: [5; 32] };
+        let edge = ForkEdge { predecessor: SpaceId([9; 32]), through: rtdb_value::coord::Lsn(2), evidence: [5; 32] };
         let child = DbHead::fork_child(&parent, DATABASE, [8; 16], 2, None, edge.clone(), HeadLimits::default())?;
         let before_definition = DbHead::fork_child(&parent, DATABASE, [7; 16], 2, Some(cut(1)), edge, HeadLimits::default())?;
         let admission = child.inherited_birth_admission()?.unwrap();

@@ -187,8 +187,8 @@ pub fn require_versioned_listings(
 pub async fn successor_head(
     home: &rtdb_fold_persisted::head::HeadState, listings: &[crate::OwnerListing], placement: &ShardPlacement,
     locator: &rtdb_tx::typed::placer::Locator, point: crate::BirthPoint, child: Uuid, limits: rtdb_fold_persisted::meta::HeadLimits,
-    cut: Version,
 ) -> Result<rtdb_fold_persisted::head::HeadState> {
+    let cut = point.cut.basis.version();
     let metas: Vec<(ShardId, &rtdb_fold_persisted::history::DbHead)> = listings.iter().map(|listing| (listing.shard, listing.head.meta.as_ref())).collect();
     require_versioned_listings(&home.meta, &metas, placement, cut)?;
     let composed = crate::child_catalog(home.catalog(), listings, rtdb_fold_persisted::catalog::database_id(child), point.at).await?;

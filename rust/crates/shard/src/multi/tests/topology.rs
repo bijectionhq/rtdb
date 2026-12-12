@@ -508,8 +508,10 @@ async fn birth_root_listed_fork_caps_at_the_owner_version_even_when_home_lsn_is_
 
     let birth = crate::multi::fork::compose_listed(&home, parent, child, ForkFrom::Head, (at, [7; 32]), &buffers, HeadLimits::default()).await?;
     assert_eq!(birth.cut, owner.cut());
+    assert_eq!(birth.head.meta.birth_root_lsn(), Some(at));
+    assert_eq!(birth.head.meta.inherited_birth_version(), Some(frontier));
     assert_eq!(birth.head.meta.fork_caps()[0].at, frontier.0);
-    assert_eq!(birth.at, at.0);
+    assert_eq!(birth.at, at);
     assert!(birth.cut.system_time > home.cut().system_time);
     let as_of = TimedCut { basis: Cut::new(*child.as_bytes(), at.0), system_time: birth.cut.system_time };
     assert_eq!(birth.head.cut(), as_of);
@@ -567,7 +569,7 @@ async fn restore_fork_and_dprime_install_home_prefix_anchors_at_home() {
     let composed = child_catalog(home.catalog(), &listings, database_id(fork), point.at).await.unwrap();
     let fork = crate::birth_head(&home, &listings, composed, placement, &locator, point, fork, HeadLimits::default()).unwrap();
     let successor = crate::multi::loss::home_loss::successor_head(&home, &listings, placement, &locator,
-        point, uuid::Uuid::from_bytes([10; 16]), HeadLimits::default(), Version(2)).await.unwrap();
+        point, uuid::Uuid::from_bytes([10; 16]), HeadLimits::default()).await.unwrap();
     for child in [fork, successor] {
         assert_home(&child, Version(2));
         let (root, _) = write_root(&child.image().unwrap(), child.catalog(), Lsn(2), &database.store).await.unwrap();

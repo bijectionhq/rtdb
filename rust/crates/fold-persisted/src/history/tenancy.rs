@@ -592,7 +592,7 @@ mod tests {
         assert!(!at.is_seated(restored.fence_incarnation()));
 
         let child = DbHead::fork_child(&loaded, database, [2; 16], 2, Some(timed(1)), ForkEdge {
-            predecessor: crate::catalog::database_id(uuid::Uuid::from_bytes(database)), through: Version(2), evidence: [5; 32],
+            predecessor: crate::catalog::database_id(uuid::Uuid::from_bytes(database)), through: rtdb_value::coord::Lsn(2), evidence: [5; 32],
         }, HeadLimits::default())?;
         let successor = loaded.rebase_fork_birth([3; 16])?.succeeding_loss(database)
             .with_succession(1, Timestamp(1), 3, 2, [4; 32])?;

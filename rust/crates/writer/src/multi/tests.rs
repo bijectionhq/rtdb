@@ -1923,7 +1923,7 @@ async fn cold_fork_restore_uses_the_inherited_version_before_the_first_frame() {
     let parent = [4; 16];
     let head = state.transactions.head().clone();
     let meta = DbHead::clone(&head.meta)
-        .with_edge(ForkEdge { predecessor: database_id(Uuid::from_bytes(parent)), through: Version(7), evidence: [0; 32] })
+        .with_edge(ForkEdge { predecessor: database_id(Uuid::from_bytes(parent)), through: rtdb_value::coord::Lsn(7), evidence: [0; 32] })
         .with_ancestors(parent, 47, &DbHead::genesis(parent));
     state.transactions.rebase(head.with_meta(Arc::new(meta))).unwrap();
     state.head = Lsn(7);

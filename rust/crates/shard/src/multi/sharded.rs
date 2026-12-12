@@ -1347,7 +1347,7 @@ impl Sharded {
         let capped = crate::multi::fork::root_frontier(&home_head, &listings);
         let birth = crate::multi::fork::BirthPoint { parent: self.database, at, root: point.root, cut, capped, root_time: point.root_time };
         let head = birth_head(&home_head, &listings, composed, &placement, &locator, birth, child, limits)?;
-        Ok(ComposedChild { at: at.0, root: point.root, cut, head, owners: birth_owner_databases(&placement) })
+        Ok(ComposedChild { at, root: point.root, cut, head, owners: birth_owner_databases(&placement) })
     }
 
     /// Sets the policy [`WriterCore::apply_placement_policy`] asks.
@@ -2346,7 +2346,7 @@ impl ShardedCore for WriterCore {
         let ForkPoint { at, root, cut, root_time, home } = self.sharded_or_refuse()?.fork_point(from, &buffers).await?;
         let epoch = self.authority()?;
         self.publish_home_checkpoint(epoch).await?;
-        Ok(ShardedPoint { at: at.0, root, cut, through: root_time, home })
+        Ok(ShardedPoint { at, root, cut, through: root_time, home })
     }
 
     async fn shard_pin_fork(&mut self, pinned: rtdb_history::lineage::ForkPinned) -> Result<()> {

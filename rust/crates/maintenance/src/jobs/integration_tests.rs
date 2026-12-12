@@ -247,7 +247,7 @@ fn capped_fold(at: u64) -> rtdb_fold_persisted::history::DbHead {
     const PARENT: [u8; 16] = [3; 16];
     let parent = DbHead::genesis(PARENT).advance(Cut { basis: Basis::new(PARENT, at), system_time: Timestamp(200) }).unwrap();
     let cut = Cut { basis: Basis::new(PARENT, 1), system_time: Timestamp(100) };
-    let lineage = ForkEdge { predecessor: SpaceId([3; 32]), through: Version(at), evidence: [7; 32] };
+    let lineage = ForkEdge { predecessor: SpaceId([3; 32]), through: rtdb_value::coord::Lsn(at), evidence: [7; 32] };
     DbHead::fork_child(&parent, PARENT, [4; 16], at, Some(cut), lineage, HeadLimits::default()).unwrap()
 }
 

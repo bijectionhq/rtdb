@@ -117,7 +117,7 @@ fn fence_floors_keep_the_head_across_all_restore_folds_and_reenroll_the_fork() -
         Some(at(2, 200)),
         ForkEdge {
             predecessor: SpaceId::catalog(PARENT),
-            through: Version(8),
+            through: rtdb_value::coord::Lsn(8),
             evidence: [7; 32],
         },
         HeadLimits::default(),

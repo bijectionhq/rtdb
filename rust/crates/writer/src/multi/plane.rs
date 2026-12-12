@@ -378,7 +378,7 @@ pub trait Plane: Send + Sync + 'static {
     /// and every owner's root it lists at its share, at one `u`, the root's placement version. Every listed root must reach the cut
     /// and its owner's last adopted `Place`, or the fork is refused `rtdb.shard/fork-unflushed`: wake the database and fork again.
     async fn compose_listed(
-        &self, core: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom, root: (u64, [u8; 32]),
+        &self, core: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom, root: (rtdb_value::coord::Lsn, [u8; 32]),
     ) -> Result<crate::multi::fork::ComposedChild>;
 
     /// Pins `pinned`, a root of roots home published, for its child (SHARD-v2 R60 S1, P1 §6): the child's edge on that root of
@@ -479,7 +479,7 @@ impl Plane for NoPlane {
         &self, _: &WriterCore, _: rtdb_fold_persisted::persisted::history::ForkFrom,
     ) -> Result<rtdb_value::coord::TimedCut> { Err(unsupported()) }
     async fn compose_listed(
-        &self, _: &mut WriterCore, _: Uuid, _: rtdb_fold_persisted::persisted::history::ForkFrom, _: (u64, [u8; 32]),
+        &self, _: &mut WriterCore, _: Uuid, _: rtdb_fold_persisted::persisted::history::ForkFrom, _: (rtdb_value::coord::Lsn, [u8; 32]),
     ) -> Result<crate::multi::fork::ComposedChild> { Err(unsupported()) }
     async fn pin_fork(&self, _: &mut WriterCore, _: rtdb_history::lineage::ForkPinned) -> Result<()> { Err(unsupported()) }
 

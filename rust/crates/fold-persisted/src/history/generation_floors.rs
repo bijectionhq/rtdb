@@ -84,7 +84,7 @@ mod tests {
             kept: None, scope_change: None, previous_marker: None,
         })?;
         let fork = DbHead::fork_child(&checkpoint, parent, child, 2, Some(cut(1, 100)), ForkEdge {
-            predecessor: crate::catalog::database_id(uuid::Uuid::from_bytes(parent)), through: Version(2), evidence: [4; 32],
+            predecessor: crate::catalog::database_id(uuid::Uuid::from_bytes(parent)), through: rtdb_value::coord::Lsn(2), evidence: [4; 32],
         }, HeadLimits::default())?;
         for current in [head, checkpoint, restored, fork] {
             assert_eq!(current.generation_floors().get(&protection), GenerationFloor::AtLeast(8));

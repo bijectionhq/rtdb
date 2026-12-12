@@ -214,7 +214,7 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let predecessors: BTreeSet<Uuid> = std::iter::once(lost_database)
         .chain(listings.iter().filter_map(|listing| past.placement.database_at(listing.shard, cut.0)))
         .collect();
-    let composed = rtdb_writer::ComposedChild { at: root_at.0, root: lost.root, cut: birth_cut, head, owners };
+    let composed = rtdb_writer::ComposedChild { at: root_at, root: lost.root, cut: birth_cut, head, owners };
     // Seam D: the cell composes D′'s deadline state at u = C from the same listings, home's checkpoint alone listing no survivor's.
     let after_checkpoint = prefix.partition_point(|(at, _)| *at <= Lsn(root_at.0));
     let (_, judged) = crate::HomeResume::of_frames(&prefix[after_checkpoint..], home.meta.as_ref().clone())?;
@@ -234,7 +234,7 @@ async fn compose_birth_at_cut(
     let point = crate::BirthPoint {
         parent: Uuid::from_bytes(cut.basis.database_id()), at, root, cut, capped, root_time,
     };
-    successor_head(home, listings, placement, &locator, point, child, limits, cut.basis.version()).await
+    successor_head(home, listings, placement, &locator, point, child, limits).await
 }
 
 /// RC7: a D′ birth inherits floors from the newest surviving root images, including roots excluded from its row composition.

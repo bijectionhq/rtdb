@@ -4509,3 +4509,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE-final §2.10-E E.4 and E10, SHARD-v2 §7 V9′ and X7, `erase-home-failover-matrix`.
 - mutation-controls: attach the live reader before acquiring the append lock on either registration path.
 - shell classifications: MOVED — none. LOST — none.
+
+## SHARD birth checkpoint and selected version types
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/history/fork_child.rs`, `rust/crates/shard/src/multi/{fork.rs,loss/home_loss.rs,loss/home_loss/successor.rs}`, `rust/crates/tx/src/replay.rs`, `verification/tla/DPrimeCutT.tla`.
+- obligation: Preserve the birth image's selected version, retained frontier and independently checked physical predecessor through fork and D′ composition and replay.
+  Keep the persisted fork edge's scalar encoding and let D′ use one selected cut for carries and ownership.
+- maps-to: SHARD-v2 R60 P1 §4 and RV2, R87 X0 CUT-T, and the placed birth root coordinates obligation.
+- mutation-controls: `birth-root-coordinates` rejects swapping the checkpoint into the version bounds, substituting the logical frontier for the fork edge and composing D′ at the checkpoint LSN.

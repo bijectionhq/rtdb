@@ -19,7 +19,7 @@ use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::persisted::history::{ForkFrom, RestorableRange, basis_retired, before_history};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_history::fork_filter::ForkFilter;
-use rtdb_value::coord::{DatabaseId, Version};
+use rtdb_value::coord::{DatabaseId, Lsn as RootLsn, Version};
 use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_fold_persisted::catalog::publish::RootPublish};
 use uuid::Uuid;
@@ -80,7 +80,7 @@ impl ChildBasis {
 /// the parent, which the child references before its catalog is durable (§6).
 #[derive(Clone)]
 pub struct ComposedChild {
-    pub at: u64,
+    pub at: RootLsn,
     pub root: [u8; 32],
     pub cut: Cut,
     pub head: rtdb_fold_persisted::head::HeadState,
@@ -95,7 +95,7 @@ pub struct ComposedChild {
 /// owned-cells masks ([`super::plane::Plane::compose_fork`]), never reading home's root alone.
 #[derive(Clone)]
 pub struct ShardedPoint {
-    pub at: u64,
+    pub at: RootLsn,
     pub root: [u8; 32],
     pub cut: Cut,
     pub through: Timestamp,
@@ -107,7 +107,7 @@ impl ShardedPoint {
     /// line's time at that root, with the child's depth and home's history window in effect.
     fn pinned(&self, time: Timestamp) -> Result<PinnedRoot> {
         let meta = &self.home.meta;
-        Ok(PinnedRoot { at: self.at, root: self.root, cap: (time < self.through).then_some(time), depth: child_depth(meta)?, window: meta.readable_window() })
+        Ok(PinnedRoot { at: self.at.0, root: self.root, cap: (time < self.through).then_some(time), depth: child_depth(meta)?, window: meta.readable_window() })
     }
 }
 
@@ -200,13 +200,13 @@ impl Forks<'_> {
             head.meta = Arc::new(head.meta.materialized_through(capped));
         }
         let database = self.database.options.database;
-        rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), database, child, self.database.options.wall.now().as_micros(), Some((at, root))).await?;
-        rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), database, child, at, root).await?;
-        let parent = self.root_checkpoint(Lsn(at)).await?;
+        rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), database, child, self.database.options.wall.now().as_micros(), Some((at.0, root))).await?;
+        rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), database, child, at.0, root).await?;
+        let parent = self.root_checkpoint(Lsn(at.0)).await?;
         let window = rtdb_fold_persisted::placed_roots::birth_window(window.unwrap_or(head.meta.readable_window()).min(window_cap))?;
         let (position, time) = (composed_cut.basis.position(), composed_cut.system_time);
         let fork = ForkRoot {
-            parent: database, at, root, cut: ForkCut::Exact { position, time, cap: Some(time) }, depth: head.meta.fork_depth(), window,
+            parent: database, at: at.0, root, cut: ForkCut::Exact { position, time, cap: Some(time) }, depth: head.meta.fork_depth(), window,
             birth_time, filtered: None, shared: None,
         };
         check_filtered_cut(fork.parent, Some(composed_cut.basis.version()), cut)?;
@@ -366,7 +366,7 @@ impl Forks<'_> {
         if !places_owners(self.database.state().transactions.head()) {
             return Ok(None);
         }
-        plane.compose_listed(self.database, child, origin_from(origin), (origin.point.at, origin.point.root)).await.map(Some)
+        plane.compose_listed(self.database, child, origin_from(origin), (RootLsn(origin.point.at), origin.point.root)).await.map(Some)
     }
 
     /// Writes the root of `child`, a fork child of this database of more than one shard, from `composed`, the birth its shard
@@ -397,10 +397,10 @@ impl Forks<'_> {
         let ComposedChild { at, root, cut, head, owners } = composed;
         let store = Arc::clone(&self.database.store);
         let database = self.database.options.database;
-        rtdb_unit_store::crypt::lineage::open_edge(store.as_ref(), database, child, self.database.options.wall.now().as_micros(), Some((at, root))).await?;
-        rtdb_unit_store::crypt::lineage::root_edge(store.as_ref(), database, child, at, root).await?;
+        rtdb_unit_store::crypt::lineage::open_edge(store.as_ref(), database, child, self.database.options.wall.now().as_micros(), Some((at.0, root))).await?;
+        rtdb_unit_store::crypt::lineage::root_edge(store.as_ref(), database, child, at.0, root).await?;
         rtdb_unit_store::crypt::lineage::reference_owners(store.as_ref(), child, owners).await?;
-        let parent = self.root_checkpoint(Lsn(at)).await?;
+        let parent = self.root_checkpoint(Lsn(at.0)).await?;
         let window = rtdb_fold_persisted::placed_roots::birth_window(window)?;
         let depth = head.meta.fork_depth();
         let (position, time) = (cut.basis.position(), cut.system_time);
@@ -422,10 +422,10 @@ impl Forks<'_> {
         };
         let tag = rtdb_unit_store::publication::UploadTag::writer(tag_store, child, rtdb_unit_store::publication::WriterEpoch::GENESIS);
         let (keys, output) = units.publication(tag);
-        let (written, _) = write_root(&head.image()?, head.catalog(), rtdb_value::coord::Lsn(at), &output).await?;
+        let (written, _) = write_root(&head.image()?, head.catalog(), at, &output).await?;
         keys.publish().await?;
         let fork = ForkRoot {
-            parent: database, at, root, cut: ForkCut::Exact { position, time, cap: Some(time) }, depth, window, birth_time,
+            parent: database, at: at.0, root, cut: ForkCut::Exact { position, time, cap: Some(time) }, depth, window, birth_time,
             filtered: None, shared: Some(CappedFork { owner: child, digest: written.digest, time }),
         };
         let basis = RootBasis::Fork { parent: Box::new(parent.clone()), cap: parent.through };
@@ -442,7 +442,7 @@ impl Forks<'_> {
             if self.database.is_sharded() && at.is_none() {
                 let plane = self.database.plane();
                 let point = plane.fork_point(self.database, ForkFrom::Head).await?;
-                return Ok((point.at, point.root));
+                return Ok((point.at.0, point.root));
             }
             let (registered, _) = self.local_retained_root(at.map(rtdb_value::coord::Lsn)).await?;
             Ok(registered.identity())
@@ -748,9 +748,9 @@ impl Forks<'_> {
         let plane = self.database.plane();
         let point = plane.fork_point(self.database, from).await?;
         let database = self.database.options.database;
-        rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), database, child, self.database.options.wall.now().as_micros(), Some((point.at, point.root))).await?;
-        rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), database, child, point.at, point.root).await?;
-        let parent = self.root_checkpoint(Lsn(point.at)).await?;
+        rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), database, child, self.database.options.wall.now().as_micros(), Some((point.at.0, point.root))).await?;
+        rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), database, child, point.at.0, point.root).await?;
+        let parent = self.root_checkpoint(Lsn(point.at.0)).await?;
         let birth_time = self.database.keeper_time().await?.upper();
         let (version, time) = (point.cut.basis.version(), point.cut.system_time);
         Ok(ChildBasis { point: point.pinned(time)?, parent, exact: Some((version, time)), birth_time })
@@ -845,7 +845,7 @@ impl Forks<'_> {
 
         let super::plane::ComposedSuccessor { composed, first: _, retired, predecessors, sources } = successor;
         let ComposedChild { at, root, cut, head, owners } = composed;
-        if (at, root) != (point.at, point.root) {
+        if (at, root) != (RootLsn(point.at), point.root) {
             return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "A lost home's successor is born on the root of roots its edge names"));
         }
         let store = Arc::clone(&self.database.store);
@@ -867,10 +867,10 @@ impl Forks<'_> {
             .collect();
         let tag = rtdb_unit_store::publication::UploadTag::writer(Arc::clone(&store), child, rtdb_unit_store::publication::WriterEpoch::GENESIS);
         let (keys, output) = self.database.options.units.publication(tag);
-        let (written, _) = write_root(&head.image()?, head.catalog(), rtdb_value::coord::Lsn(at), &output).await?;
+        let (written, _) = write_root(&head.image()?, head.catalog(), at, &output).await?;
         keys.publish().await?;
         let fork = ForkRoot {
-            parent: lost_database, at, root, cut: ForkCut::DeclaredLoss { lost: lost_database }, depth: point.depth, window: point.window,
+            parent: lost_database, at: at.0, root, cut: ForkCut::DeclaredLoss { lost: lost_database }, depth: point.depth, window: point.window,
             birth_time, filtered: None, shared: Some(CappedFork { owner: child, time, digest: written.digest }),
         };
         let basis = RootBasis::Fork { parent: Box::new(durable.clone()), cap: durable.through };
