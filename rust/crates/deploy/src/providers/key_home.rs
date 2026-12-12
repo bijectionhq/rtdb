@@ -13,6 +13,9 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::deployment::{Deployment, KmsKeyArn};
 
+mod companion;
+use companion::CompanionBucket;
+
 /// The key home of `deployment`'s storage domain.
 pub(super) async fn open(deployment: &Deployment, effects: &Effects) -> Result<KeyHomeMedia> {
     let domain = StorageDomain::new(deployment.domain())?;
@@ -47,13 +50,13 @@ pub(super) async fn open(deployment: &Deployment, effects: &Effects) -> Result<K
 /// The domain's `BucketKeyService` on its two key media: S3 buckets with KMS clients for each key's region, or
 /// directories under one local path.
 pub(super) async fn key_service(deployment: &Deployment, effects: &Effects) -> Result<BucketKeyService> {
-    use rtdb_s3::key_bucket::{KmsDomainKey, S3KeyBucket};
+    use rtdb_s3::key_bucket::KmsDomainKey;
     use rtdb_keys::Medium;
 
     async fn medium(http: SharedHttpClient, bucket: &str, key: &KmsKeyArn) -> Medium {
         let aws = regional_config(http, key).await;
         Medium {
-            bucket: Arc::new(S3KeyBucket::new(aws_sdk_s3::Client::new(&aws), bucket)),
+            bucket: Arc::new(CompanionBucket::new(aws_sdk_s3::Client::new(&aws), bucket)),
             key: Arc::new(KmsDomainKey::new(aws_sdk_kms::Client::new(&aws), key.as_str().to_owned())),
         }
     }

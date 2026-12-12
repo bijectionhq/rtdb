@@ -8,6 +8,7 @@ publish = false
 description = "RTDB deployment assembly: the configuration document, the real providers of each deployment and the IAM policy"
 
 [dependencies]
+async-trait.workspace = true
 rtdb-budget.workspace = true
 rtdb-outbound.workspace = true
 aws-config.workspace = true

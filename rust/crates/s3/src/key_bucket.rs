@@ -1,7 +1,4 @@
-//! Amazon S3 key buckets and KMS multi-Region domain keys (Pass L §3.1, §4).
-//!
-//! Moved from `rtdb-unit-store/src/crypt/bucket/aws.rs` into the AWS leaf behind `KeyBucket` and
-//! `DomainKey`.
+//! AWS KMS multi-Region domain keys (Pass L §3.1, §4).
 
 use std::{collections::HashMap, fmt};
 
@@ -10,151 +7,12 @@ use aws_sdk_kms::{
     primitives::Blob,
     types::{KeySpec, KeyState, KeyUsageType},
 };
-use aws_sdk_s3::{
-    error::{ProvideErrorMetadata, SdkError},
-    operation::get_object::GetObjectError,
-    primitives::ByteStream,
-};
-use rtdb_keys::bucket::{
-    BucketPosture, DomainKey, EncryptionContext, KeyBucket, KeyPosture,
-};
+use rtdb_keys::bucket::{DomainKey, EncryptionContext, KeyPosture};
 use rtdb_value::error::{Anomaly, Code, Result};
 use zeroize::Zeroizing;
 
 fn unavailable(code: Code, error: impl fmt::Display) -> Anomaly {
     Anomaly::from_code(code, error.to_string())
-}
-
-/// One key bucket in one region.
-pub struct S3KeyBucket {
-    client: aws_sdk_s3::Client,
-    bucket: String,
-}
-
-impl S3KeyBucket {
-    /// `client` must be configured for the bucket's region.
-    pub fn new(client: aws_sdk_s3::Client, bucket: impl Into<String>) -> Self {
-        Self {
-            client,
-            bucket: bucket.into(),
-        }
-    }
-}
-
-#[async_trait]
-impl KeyBucket for S3KeyBucket {
-    async fn posture(&self) -> Result<BucketPosture> {
-        let head = self
-            .client
-            .head_bucket()
-            .bucket(&self.bucket)
-            .send()
-            .await
-            .map_err(|error| unavailable(crate::errors::KEY_BUCKET, error))?;
-        let region = head
-            .bucket_region()
-            .filter(|region| !region.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| {
-                Anomaly::from_code(
-                    crate::errors::KEY_BUCKET_ANSWER,
-                    "S3 HeadBucket returned no bucket region header",
-                )
-            })?;
-        let versioning = self
-            .client
-            .get_bucket_versioning()
-            .bucket(&self.bucket)
-            .send()
-            .await
-            .map_err(|error| unavailable(crate::errors::KEY_BUCKET, error))?;
-        let replication = match self
-            .client
-            .get_bucket_replication()
-            .bucket(&self.bucket)
-            .send()
-            .await
-        {
-            Ok(_) => true,
-            Err(error) if error.code() == Some("ReplicationConfigurationNotFoundError") => false,
-            Err(error) => return Err(unavailable(crate::errors::KEY_BUCKET, error)),
-        };
-        let object_lock = match self
-            .client
-            .get_object_lock_configuration()
-            .bucket(&self.bucket)
-            .send()
-            .await
-        {
-            Ok(output) => output
-                .object_lock_configuration()
-                .and_then(|configuration| configuration.object_lock_enabled())
-                .is_some(),
-            Err(error) if error.code() == Some("ObjectLockConfigurationNotFoundError") => false,
-            Err(error) => return Err(unavailable(crate::errors::KEY_BUCKET, error)),
-        };
-        Ok(BucketPosture {
-            versioning_never_enabled: versioning.status().is_none(),
-            region,
-            replication,
-            object_lock,
-        })
-    }
-
-    async fn get(&self, name: &str) -> Result<Option<Vec<u8>>> {
-        match self
-            .client
-            .get_object()
-            .bucket(&self.bucket)
-            .key(name)
-            .send()
-            .await
-        {
-            Ok(output) => {
-                let bytes = output
-                    .body
-                    .collect()
-                    .await
-                    .map_err(|error| unavailable(crate::errors::KEY_BUCKET, error))?;
-                Ok(Some(bytes.into_bytes().to_vec()))
-            }
-            Err(SdkError::ServiceError(error))
-                if matches!(error.err(), GetObjectError::NoSuchKey(_)) =>
-            {
-                Ok(None)
-            }
-            Err(error) => Err(unavailable(crate::errors::KEY_BUCKET, error)),
-        }
-    }
-
-    async fn create(&self, name: &str, bytes: &[u8]) -> Result<bool> {
-        match self
-            .client
-            .put_object()
-            .bucket(&self.bucket)
-            .key(name)
-            .if_none_match("*")
-            .body(ByteStream::from(bytes.to_vec()))
-            .send()
-            .await
-        {
-            Ok(_) => Ok(true),
-            Err(SdkError::ServiceError(error)) if error.raw().status().as_u16() == 412 => Ok(false),
-            Err(error) => Err(unavailable(crate::errors::KEY_BUCKET, error)),
-        }
-    }
-
-    async fn replace(&self, name: &str, bytes: &[u8]) -> Result<()> {
-        self.client
-            .put_object()
-            .bucket(&self.bucket)
-            .key(name)
-            .body(ByteStream::from(bytes.to_vec()))
-            .send()
-            .await
-            .map(|_| ())
-            .map_err(|error| unavailable(crate::errors::KEY_BUCKET, error))
-    }
 }
 
 /// One region's replica of a storage domain's multi-Region KMS key.

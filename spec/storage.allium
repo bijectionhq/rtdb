@@ -64,6 +64,8 @@ entity PublicationReceipt {
 -- RTDB owns publication keyrings, page leaves, fork-family lineage secrets and custody group keys.
 -- A fresh keyring lease starts before the key home read and admits the reply only before the lease ends.
 -- The shared two-bucket key home settles revisions and tombstones; Logkeeper owns its segment keys.
+-- Companion key destruction uses conditional tombstone writes on the same AWS object port and retries from fresh evidence after contention.
+
 -- Destroying a lineage settles a create-only destruction marker before deleting its key from both buckets under the existing delete-only authority.
 -- Each HTTPS exchange requires an Infrastructure grant for the exact origin and authenticates the server with the grant's pinned trust anchors.
 -- A region change or an SDK endpoint override can reach only another origin already admitted by the grant.
