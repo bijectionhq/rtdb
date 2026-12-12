@@ -5606,3 +5606,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Every mask publication is a `Publishing` instance removed only after its mark is visible, and a removed publication gates every unit until the issuer's refreshed mark reaches it (HG6, U5).
 - maps-to: §2.10-H.19.3 HG3′, HG5, HG6; H.8; `HoldGateXact`; `hold-lease-settle`, `hold-lease-before-fence`, `root-publication-exclusive`.
 - mutation-controls: read the slot before announcing, settle an `Opening` lease, compare `fence_seen` with the current generation or with another instance's add, bump the generation on a phase move, drop a publication before its mark, raise the sent extent after the guard is released, gate a member by its own instances.
+
+### §2.10-H H-e certified capture readers
+
+- status: todo
+- files: `rust/crates/shard/src/multi/family_hold.rs`, `rust/crates/writer/src/multi/erasure/hold.rs`, `rust/crates/fold-persisted/src/history/shard_placement.rs`
+- obligation: The held copies include every retained version of a held unit at every member, at its historical owners and givers, and in every member's undone intervals (HC5′).
+  A placed member's capture cut is read after every stream of the member is settled and lies at or above every version a settled stream landed; the certified read returns only once a durable Mark at or above the cut judges every grant at or below it landed or a hole.
+  A giver is read at the end of its tenure, or through the receiver of its finished merge in a read at or above the merge's end; otherwise the capture cannot complete and nothing is masked.
+  A member under a pending private rewind is captured from its base's registered retained root, a superset of both outcomes of the rewind.
+- maps-to: §2.10-H.19.3 HC5′; H.13.2; H.14; H.19 U11, G10, G11; `HoldGateXact`; `hold-capture-settled-owner`, `hold-capture-givers`, `hold-undone-everywhere`, `hold-private-rewind`.
+- mutation-controls: capture at the applied cut, skip the completeness wait, read a descendant at its current owners only, skip a disposed giver, read the receiver below the merge's end, capture undone intervals at the issuer only, settle at the base's head cut, wait for exposure.

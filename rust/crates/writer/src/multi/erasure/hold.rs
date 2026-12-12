@@ -6,7 +6,7 @@ use logkeeper_contract::{EndCause, Head, Lsn, Refusal};
 use rtdb_fold_persisted::{
     catalog::{Admission, roots::Catalogs},
     ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks},
-    placed_roots::{ColdImage, ColdRoot, object_at, recovery::walk},
+    placed_roots::{ColdImage, ColdRoot, object_at, recovery::walk, retained::RegisteredRetainedRoot},
 };
 use rtdb_log::{
     DatabaseLog, FreshCut, FreshProbe,
@@ -28,7 +28,7 @@ use rtdb_unit_store::crypt::{
 };
 use rtdb_unit_store::{cache::BufferPool, unit_store::{LineageStore, UnitStore}};
 use rtdb_value::{
-    coord::WriterEpoch,
+    coord::{Version, WriterEpoch},
     error::{Kind, NotFoundKind, Result},
     unit_digest::UnitDigest,
 };
@@ -293,7 +293,7 @@ impl FamilyCapture {
             pending.extend(children);
             if member == database {
                 let head = with_capture_masks(issuer, &core.erasure_reader.current());
-                self.capture_undone_cuts(member, &head, units, admission, &mut captured)
+                self.capture_undone_cuts(core, member, &head, Some(core.segment_log()), units, admission, &mut captured)
                     .await?;
                 if capture_issuer {
                     self.capture_hold_head(&head, units, admission, &mut captured)
@@ -333,7 +333,8 @@ impl FamilyCapture {
                 )
                 .await?;
             let head = with_capture_masks(head, &masks);
-            self.capture_undone_cuts(member, &head, units, admission, &mut captured)
+            // H.19 G10: every settled member's undone intervals, over its retained history at its settled cut.
+            self.capture_undone_cuts(core, member, &head, reader_log.as_ref(), units, admission, &mut captured)
                 .await?;
             if !head.meta.shard_placement().held_by_home() {
                 let reader_log = reader_log.as_ref().ok_or_else(hold_fence::fenced)?;
@@ -358,10 +359,15 @@ impl FamilyCapture {
         Ok(captured)
     }
 
+    /// The versions of held units in every interval a restore of `member` undid (HC5′, §2.10-H.19 G10). An undone incarnation
+    /// that placed owners is read through `placed`, the member's Home log, by the certified owner reader (§2.10-H.3).
+    #[allow(clippy::too_many_arguments)]
     pub async fn capture_undone_cuts(
         &self,
+        core: &WriterCore,
         member: Uuid,
         head: &rtdb_tx::transact::HeadState,
+        placed: Option<&SegmentLog>,
         units: &BTreeSet<Vec<u8>>,
         admission: &mut Admission,
         captured: &mut Vec<FamilyHoldVersion>,
@@ -409,34 +415,16 @@ impl FamilyCapture {
                 &mut undone,
             )
             .await?;
-            let placement = before.meta.shard_placement();
-            for shard in placement.independent_streams().map(|(shard, _)| shard) {
-                let listed = before
-                    .catalog()
-                    .shard_roots()
-                    .iter()
-                    .find(|listed| listed.shard == shard)
-                    .ok_or_else(hold_fence::fenced)?;
-                if listed.frontier.0 >= restore.at
-                    || listed.frontier.0 < placement.trail_floor()
-                    || placement
-                        .changes(listed.frontier.0, placement.version())
-                        .iter()
-                        .any(|change| change.to.shard == shard || change.from.contains(&shard))
-                    || placement.last_grant(shard).is_some_and(|grant| {
-                        grant > listed.frontier.0.max(placement.fenced_through(shard))
-                    })
-                {
-                    return Err(hold_fence::fenced());
+            // H.19 G10: an undone incarnation that placed owners is read by the certified owner reader at the cut below
+            // its restore (§2.10-H.3), never from the owner roots its root lists.
+            if !before.meta.shard_placement().held_by_home() {
+                let placed = placed.ok_or_else(hold_fence::fenced)?;
+                let owners = core.plane()
+                    .family_hold_undone_owner_heads(core, placed, &before, Lsn(restore.through), Version(restore.at))
+                    .await?;
+                for owner in owners {
+                    self.capture_hold_head(&with_capture_masks(&owner, masks), units, admission, &mut undone).await?;
                 }
-                let owner = before.shard_root_head(listed).await?;
-                self.capture_hold_head(
-                    &with_capture_masks(&owner, masks),
-                    units,
-                    admission,
-                    &mut undone,
-                )
-                .await?;
             }
             // Copies below the rewind cut belong to the surviving incarnation.
             captured.extend(undone.into_iter().filter(|version| {
@@ -468,13 +456,28 @@ impl FamilyCapture {
         instance: &FenceInstance,
         interval: Duration,
     ) -> Result<(Committed, Option<SegmentLog>)> {
-        // H.19 G11: a pending private rewind is settled by its fenced segment; its capture reads the base's retained
-        // root with H-e's certified reader, so until then it is H.2.6 `SourceUnavailable`.
         let takeover = StreamTakeover::Wake(self.due_reporter.as_deref());
-        let SettledStream::Head { head, epoch, through } = settle_stream(self.store.as_ref(), family, instance, &log, interval, takeover).await? else {
-            return Err(hold_fence::fenced());
-        };
-        self.read_settled_member(log, family, head, epoch, through).await
+        let settled = settle_stream(self.store.as_ref(), family, instance, &log, interval, takeover).await?;
+        match settled {
+            SettledStream::Head { head, epoch, through } => self.read_settled_member(log, family, head, epoch, through).await,
+            // H.19 G11 step 3: a pending private rewind settled by its fenced segment is captured from its base, whether or not
+            // the rewind landed and whether or when it is exposed; never waiting on exposure or on the restorer.
+            SettledStream::PrivateRewind { base, .. } => Ok((self.read_restore_base(log.database(), &base).await?, None)),
+        }
+    }
+
+    /// H.19 G11 step 3: the parked base of `member`'s pending private rewind, opened at the registered retained root
+    /// `open_restore_base` required. A rewind re-exposes only versions retained there, so its full retained history of held
+    /// units, undone intervals included (G10), is a superset of both outcomes of the rewind.
+    async fn read_restore_base(&self, member: Uuid, base: &Head) -> Result<Committed> {
+        let image = ColdImage::of_cold_head(base).ok_or_else(hold_fence::fenced)?;
+        let cold = image.decode()?;
+        if let ColdRoot::Root(root) = &cold {
+            RegisteredRetainedRoot::require(
+                self.store.as_ref(), member, Lsn(root.root_publish.through.0), root.root_publish.root,
+            ).await?;
+        }
+        Committed::from_cold(member, &self.catalogs, self.adapter_receipt_retention, &cold).await
     }
 
     /// H.16, H.15.2: settles every stream of each strict descendant of `issuer` for `instance`, found by one registry
@@ -663,6 +666,14 @@ pub enum StreamTakeover<'a> {
 fn takeover_blocked() -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ErasureFenced).code(),
         "A family member's stream outlived its hold lease and no successor seat took it over (TakeoverBlocked)")
+}
+
+/// A capture that cannot complete (§2.10-H.2.6, `hold-capture-blocked`), naming its `cause`: retryable, so the erase waits and
+/// asks again; never a mask over an uncaptured version.
+pub fn capture_blocked(cause: &'static str) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ErasureFenced).code(),
+        "A legal hold's capture cannot complete yet (hold-capture-blocked)")
+        .with_context("cause", cause.into())
 }
 
 /// A stream settled for an instance (HG3′).

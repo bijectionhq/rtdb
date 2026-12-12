@@ -1465,16 +1465,32 @@ impl ShardPlacement {
     pub fn historical_owners(
         &self, places: &BTreeSet<Place>, from: Version, to: Version,
     ) -> BTreeSet<(ShardId, Tenure)> {
+        self.tenures(from, to, |ranges| {
+            places.iter().flat_map(|place| match place.cells() {
+                Some(cells) => Self::givers_in(ranges, cells.start, cells.end_wide()),
+                None => BTreeSet::from([ShardId::HOME]),
+            }).collect()
+        })
+    }
+
+    /// Owners of any cell in the inclusive retained window, home included: a placed member's whole placement history, which a
+    /// legal hold over that member captures (§2.10-H.19 U11). The caller checks HT first ([`Self::require_hold_trail`]).
+    pub fn historical_owners_everywhere(&self, from: Version, to: Version) -> BTreeSet<(ShardId, Tenure)> {
+        self.tenures(from, to, |ranges| {
+            let mut owners = Self::givers_in(ranges, CellRange::ALL.start, CellRange::ALL.end_wide());
+            owners.insert(ShardId::HOME);
+            owners
+        })
+    }
+
+    /// Each continuous tenure in the inclusive window of the shards `owners` names in each trail step's ranges.
+    fn tenures(
+        &self, from: Version, to: Version, owners: impl Fn(&RangeMap) -> BTreeSet<ShardId>,
+    ) -> BTreeSet<(ShardId, Tenure)> {
         let mut history = BTreeSet::new();
         if from > to || from.0 < self.trail_floor() {
             return history;
         }
-        let owners = |ranges: &RangeMap| {
-            places.iter().flat_map(|place| match place.cells() {
-                Some(cells) => Self::givers_in(ranges, cells.start, cells.end_wide()),
-                None => BTreeSet::from([ShardId::HOME]),
-            }).collect::<BTreeSet<_>>()
-        };
         let steps = &self.trail.0;
         let first = steps.partition_point(|step| step.version <= from.0);
         let ranges = first.checked_sub(1).map_or(&self.ranges, |i| &steps[i].ranges);
@@ -2613,6 +2629,24 @@ mod tests {
     fn cell(prefix: u32, coordinate: u32) -> Cell { Cell::At(u64::from(prefix) << 32 | u64::from(coordinate)) }
 
     fn cells(start: u64, end: Option<u64>) -> PlacedRange { PlacedRange::Cells { start, end } }
+
+    // GUESSED fixture (unrun): the trail steps the three `place` calls fold.
+    #[test]
+    fn historical_owners_everywhere_name_every_tenure_of_every_cell() -> Result<()> {
+        let mut map = ShardPlacement::default();
+        let upper = cells((7u64 << 32) + 1, Some(8 << 32));
+        let other = prefixes(9, Some(10));
+        map.place(&[upper], ShardId(2), 1, 20)?;
+        map.place(&[other], ShardId(3), 1, 25)?;
+        map.place(&[upper], ShardId::HOME, 0, 30)?;
+        let tenure = |from, to| Tenure { from: Version(from), to: Version(to) };
+        assert_eq!(map.historical_owners_everywhere(Version(20), Version(35)), BTreeSet::from([
+            (ShardId::HOME, tenure(20, 35)),
+            (ShardId(2), tenure(20, 29)),
+            (ShardId(3), tenure(25, 35)),
+        ]));
+        Ok(())
+    }
 
     #[test]
     fn historical_owners_keep_the_giver_of_half_a_place_until_its_merge() -> Result<()> {

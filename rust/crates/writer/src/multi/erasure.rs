@@ -12,7 +12,7 @@ mod adoption;
 pub use adoption::DescendantBindingReader;
 pub(super) use adoption::{ProbeProgress, ProbeRound};
 mod hold;
-pub use hold::{FamilyCapture, SettledStream, StreamTakeover, descendant_hold_gate, hold_arm_wait, hold_takeover_wait, settle_stream};
+pub use hold::{FamilyCapture, SettledStream, StreamTakeover, capture_blocked, descendant_hold_gate, hold_arm_wait, hold_takeover_wait, settle_stream};
 
 /// The maximum lease of a framed Xact (§2.4-X X8).
 pub const HOLD_XACT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);

@@ -360,7 +360,10 @@ rule EraseByUnit {
     -- A fork joins the registry before its first slot read and is never refused by an instance.
     -- The eraser scans the registry once after adding its instance: a birth it misses reads the slot after the add and is gated by its ancestry.
     -- The durable writer traverses the family registry and derives each member's owners from its settled placement records.
-    -- Each independent owner contributes its authenticated listed root and settled log suffix after accounting for its placement transfers.
+    -- A placed member's capture settles every owner stream first and then takes its cut at or above every version a settled stream landed and home's settled cut.
+    -- It reads the owners certified at that cut from their registered roots and physical suffixes, re-reading home until a durable Mark judges the cut complete, at most X8 plus one detection interval.
+    -- Every owner of the member's retained window that left the placement is read certified at the end of its tenure, its history floor checked against the trail first.
+    -- A giver whose own database cannot be read is captured through the receiver of its finished merge, read at or above the merge's end; with no such source the capture cannot complete.
     -- Capture fixes the owed holder terminals at the member cut and waits at most X8 plus one detection interval.
     -- The placement trail floor stays at or below the history floor.
     -- H.10.1: A placed checkpoint carries its nonempty trail in the lazy PlacementTrailSnapshot family.
@@ -370,7 +373,9 @@ rule EraseByUnit {
     -- The issuer's scoped erase turn holds its owners and captures their versions at the predecessor of the scoped grant.
     -- The scoped Xact carries the held copies and unit closures together, and Home publishes the family mask before releasing the fence.
     -- Capture scans retained primary history and opens matching versions under their retained table generation and source visibility rule.
-    -- For each undone restore interval, capture opens the predecessor catalog bound to the restore record's root digest and includes the covered owner catalogs.
+    -- For each undone restore interval of every settled member and of the issuer, capture opens the predecessor catalog bound to the restore record's root digest.
+    -- An undone incarnation that placed owners is read by the certified owner reader at the cut below its restore.
+    -- A member under a pending private rewind is captured from its base's registered retained root over its whole retained history, undone intervals included, never waiting on the restorer or on exposure.
     -- It decodes the undone versions under the definitions of that incarnation and applies the current lineage masks.
     -- Missing predecessor roots, owner coverage or restore-chain evidence refuse before masking.
     -- It refuses before masking if any member's cut, owner coverage, registry membership or retained definition cannot be established.

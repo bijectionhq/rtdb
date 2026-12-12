@@ -288,10 +288,18 @@ pub trait Plane: Send + Sync + 'static {
     /// head there; the census of the database sums them. Callable on a follower, with no runtime started.
     async fn shard_heads_through(&self, core: &WriterCore, home: &HeadState, end: Lsn, through: Version) -> Result<Vec<HeadState>>;
 
-    /// Opens every independent owner at its settled log position while the family fence blocks admission.
+    /// The owners of a placed family member, settled for a fence instance and read certified at the member's capture cut,
+    /// with every owner of its retained window that left the placement (§2.10-H.3, H.13.2, H.14, H.19 U11). `home` is the
+    /// member's head at its settled Home position `end`.
     async fn family_hold_owner_heads(
         &self, core: &WriterCore, log: &rtdb_log::segment_log::SegmentLog, home: &HeadState, end: Lsn,
         instance: &rtdb_unit_store::crypt::lineage::hold_fence::FenceInstance,
+    ) -> Result<Vec<HeadState>>;
+
+    /// The owners of a family member's placed incarnation that its restore at `restore_at` undid, read certified at the cut below
+    /// that restore; `before` is the member's root at `through`, the newest below the restore (§2.10-H.3, H.19 G10).
+    async fn family_hold_undone_owner_heads(
+        &self, core: &WriterCore, log: &rtdb_log::segment_log::SegmentLog, before: &HeadState, through: Lsn, restore_at: Version,
     ) -> Result<Vec<HeadState>>;
 
     /// Settles every owner stream of a placed family member for a fence instance (§2.10-H.15.2, H.16).
@@ -475,6 +483,12 @@ impl Plane for NoPlane {
     async fn family_hold_owner_heads(
         &self, _: &WriterCore, _: &rtdb_log::segment_log::SegmentLog, _: &HeadState, _: Lsn,
         _: &rtdb_unit_store::crypt::lineage::hold_fence::FenceInstance,
+    ) -> Result<Vec<HeadState>> {
+        Err(rtdb_unit_store::crypt::lineage::hold_fence::fenced())
+    }
+
+    async fn family_hold_undone_owner_heads(
+        &self, _: &WriterCore, _: &rtdb_log::segment_log::SegmentLog, _: &HeadState, _: Lsn, _: Version,
     ) -> Result<Vec<HeadState>> {
         Err(rtdb_unit_store::crypt::lineage::hold_fence::fenced())
     }

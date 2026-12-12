@@ -268,6 +268,22 @@ impl LogShardDatabases {
         Ok((end, frames))
     }
 
+    /// Home's retained frames above `after`, in physical order: what a legal-hold capture folds onto the head it settled at
+    /// `after` to read home's newest Marks and placement (§2.10-H.13.2). A trim past `after` leaves the prefix unprovable.
+    pub(in crate::multi) async fn retained_home_after(&self, after: Lsn) -> Result<Vec<(Lsn, crate::LoggedFrame)>> {
+        let (log, _) = self.reading_logs(self.home.database(), self.home.clone()).await?;
+        let end = log.head().await.map_err(segment_log_error)?;
+        let (floor, retained) = log.read_retained(end, |at, bytes| log.decode(at, bytes)).await?;
+        if end < after || floor.0 > after.0.saturating_add(1) {
+            return Err(Anomaly::from_code(crate::CERTIFICATE_REQUIRED, "Home's log above the hold's settled cut is not retained")
+                .with_context("after", after.0.into()));
+        }
+        Ok(retained.into_iter().filter(|frame| frame.at > after).map(|frame| (frame.at, crate::LoggedFrame {
+            coordinates: frame.entry.coordinates, record: frame.entry.record, sections: frame.entry.sections,
+            tenancy: None, expiries: Default::default(), guarded: Default::default(), hold_mask: None,
+        })).collect())
+    }
+
     /// Reads the exact physical suffix above a certified POINT root, including a retained terminal stream.
     /// A concurrent trim can change the scan's starting position, in which case the old root cannot establish absence.
     pub(in crate::multi) async fn family_point_suffix(

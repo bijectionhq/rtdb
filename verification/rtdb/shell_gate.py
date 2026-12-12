@@ -1488,6 +1488,59 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_hold_certified_reader_mutants(self):
+        """\u00a72.10-H-e (H.3, H.13.2, H.14, H.19 U11, G10, G11 step 3): each law rejects its mutant."""
+        for shell, law, original, mutants in (
+            ('hold-capture-settled-owner', 'H.13.2 the capture cut is read after every owner stream of the member is settled, at or above every version a settled stream landed (\u00a72.10-H.13.2)',
+             'at = at.max(landed_through(dbs, home, owner, *through).await?);',
+             # capture at the applied cut
+             ('let _ = (dbs, through);',)),
+            ('hold-capture-settled-owner', "H.13.2 the certified read waits for home's completeness at the cut, re-reading home, bounded by H.1.4, then H.2.6 (\u00a72.10-H.13.2, H.2.6)",
+             '                if Instant::now() >= complete_by {',
+             # skip the completeness wait
+             ('                if true {',)),
+            ('hold-capture-settled-owner', 'H.3 the certified owner read authenticates the cut before any owner root is opened (\u00a72.10-H.3)',
+             'let (root, root_lsn, frontier) = dbs.hold_root_at(home, physical, at).await?;',
+             ('let (root, root_lsn, frontier) = dbs.hold_root_at(home, physical, Version(u64::MAX)).await?;',)),
+            ('hold-capture-givers', 'U11 a placed descendant is captured over every owner of its retained window, HT checked for it first (\u00a72.10-H.19 U11, H.2.4)',
+             'let givers = historical_heads(&dbs, &judged, &live, floor, at).await?;',
+             # descendant read at current owners only
+             ('let givers: Vec<HeadState> = Vec::new();',)),
+            ('hold-capture-givers', 'U11 a placed descendant is captured over every owner of its retained window, HT checked for it first (\u00a72.10-H.19 U11, H.2.4)',
+             'judged.meta.shard_placement().require_hold_trail(floor.0)?;',
+             ('',)),
+            ('hold-capture-givers', 'H.2.4 a giver that left the placement is read certified at the end of its tenure (\u00a72.10-H.2.4, H.19 U11)',
+             'match certified_owner_reads(dbs, judged, tenure.to, Some(&BTreeSet::from([shard]))).await {',
+             ('match certified_owner_reads(dbs, judged, at, Some(&BTreeSet::from([shard]))).await {',)),
+            ('hold-capture-givers', 'H.14 a giver no source read is captured through the receiver of its finished merge, else the capture cannot complete (\u00a72.10-H.14, H.2.6)',
+             'Err(_) => unread.push((shard, tenure)),',
+             # skip a disposed giver
+             ('Err(_) => {}',)),
+            ('hold-capture-givers', "H.14 the receiver holds a giver's rows below its Place only in a read at or above the merge's end, followed recursively (\u00a72.10-H.14)",
+             'if live.contains_key(&receiver) && ended <= at.0 {',
+             # read the receiver above the Place only
+             ('if live.contains_key(&receiver) {',)),
+            ('hold-undone-everywhere', "G10 every settled descendant member's undone intervals are captured over its retained history at its settled cut (\u00a72.10-H.19 G10)",
+             '            self.capture_undone_cuts(core, member, &head, reader_log.as_ref(), units, admission, &mut captured)\n                .await?;',
+             # issuer-only undone capture
+             ('            let _ = &reader_log;',)),
+            ('hold-undone-everywhere', "G10 an undone placed incarnation's owners are read by the certified owner reader, never from the roots its root lists (\u00a72.10-H.19 G10, H.3)",
+             'if !before.meta.shard_placement().held_by_home() {',
+             ('if false {',)),
+            ('hold-undone-everywhere', "G10 the undone incarnation is certified at the cut below its restore, over home's frames below that restore (\u00a72.10-H.19 G10)",
+             'if frame.version(lsn)? >= restore_at {',
+             ('if false {',)),
+            ('hold-private-rewind', "G11 a pending private rewind is captured from its base's registered retained root, never waiting on exposure or the restorer (\u00a72.10-H.19 G11 step 3)",
+             'SettledStream::PrivateRewind { base, .. } => Ok((self.read_restore_base(log.database(), &base).await?, None)),',
+             # settle at base's head cut; wait for exposure
+             ('SettledStream::PrivateRewind { base, .. } => { let through = base.recorded(); self.read_settled_member(log, family, base, 0, through).await }',
+              'SettledStream::PrivateRewind { .. } => Err(hold_fence::fenced()),')),
+            ('hold-private-rewind', "G11 a pending private rewind is captured from its base's registered retained root, never waiting on exposure or the restorer (\u00a72.10-H.19 G11 step 3)",
+             'RegisteredRetainedRoot::require(\n                self.store.as_ref(), member, Lsn(root.root_publish.through.0), root.root_publish.root,\n            ).await?;',
+             ('',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_trail_field_inside_placement_proto(self):
         self.check_forbidden_replacements(
             "hold-trail-floor", "H.10.1 trail field inside placement.proto",

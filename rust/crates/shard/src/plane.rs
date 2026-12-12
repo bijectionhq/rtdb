@@ -315,7 +315,13 @@ impl Plane for ShardPlane {
         &self, core: &WriterCore, log: &rtdb_log::segment_log::SegmentLog, home: &HeadState, end: Lsn,
         instance: &rtdb_unit_store::crypt::lineage::hold_fence::FenceInstance,
     ) -> Result<Vec<HeadState>> {
-        crate::multi::family_hold::owner_heads(core, log, home, end, instance).await
+        crate::multi::family_hold::placed_capture_heads(core, log, home, end, instance).await
+    }
+
+    async fn family_hold_undone_owner_heads(
+        &self, core: &WriterCore, log: &rtdb_log::segment_log::SegmentLog, before: &HeadState, through: Lsn, restore_at: Version,
+    ) -> Result<Vec<HeadState>> {
+        crate::multi::family_hold::undone_owner_heads(core, log, before, through, restore_at).await
     }
 
     async fn family_hold_settle_owners(
