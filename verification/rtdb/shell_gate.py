@@ -28197,6 +28197,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_r87_owner_loss_evidence_admission(self):
+        shell = "owner-loss-evidence-admission"
+        for law, original, mutants in (
+            ("The complete batch checks evidence before its first bar",
+             "loss.check_evidence()?;", ("let _ = loss.check_evidence();",)),
+            ("Insufficient distinct keepers refuse with UnprovenLoss",
+             "if !self.evidence.has_quorum_loss() {", ("if self.evidence.keepers.len() < 2 {",)),
+            ("A statement over 4096 bytes refuses with the typed size limit",
+             "if self.evidence.statement.len() > MAX_LOSS_STATEMENT_BYTES {",
+             ("if false {", "if self.evidence.statement.len() >= MAX_LOSS_STATEMENT_BYTES {")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_loss_batch_keeps_every_per_owner_result(self):
         shell = "loss-batch-per-owner"
         for law, original, mutant in (

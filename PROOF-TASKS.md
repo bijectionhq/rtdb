@@ -5510,3 +5510,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X22, ADM and X.13, `xact-guard-parties`, `GuardHasNoReservation`, `GuardReadsDurableOwner`, `TerminalMatchesDecision`.
 - mutation-controls: ReserveGuard, IgnoreEarlierGrant, IgnoreOldAsk, IgnoreMoved, classify a writer as guard, omit guard coverage.
 - shell classifications: MOVED — `placed-row-keys`, `reaction-custody`, `slice-handoff`, `span-admission` and `xact-hold` follow the complete named set. LOST — none.
+
+### R87 X.34.1 owner loss evidence admission
+
+- status: todo.
+- files: `rust/crates/shard/src/multi/sharded/loss.rs`, `verification/tla/XactLossFloorBeforeSeal.tla`.
+- obligation: If any proposed owner lacks a distinct Keeper quorum-loss claim or exceeds 4096 statement bytes, no member of that proposed batch is barred.
+- maps-to: R87 X.34.1 and `owner-loss-evidence-admission`.
+- mutation-controls: count duplicate keeper identities, admit a statement beyond 4096 bytes, or discard the validation refusal before barring.

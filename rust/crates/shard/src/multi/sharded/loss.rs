@@ -80,6 +80,24 @@ pub struct OwnerLoss {
     pub evidence: logkeeper_contract::LossEvidence,
 }
 
+const MAX_LOSS_STATEMENT_BYTES: usize = 4 * 1024;
+
+impl OwnerLoss {
+    fn check_evidence(&self) -> Result<()> {
+        if !self.evidence.has_quorum_loss() {
+            return Err(Anomaly::from_code(rtdb_log::errors::UNPROVEN_LOSS,
+                "An owner loss needs evidence naming a lost quorum")
+                .with_context("shard", self.shard.0.into()));
+        }
+        if self.evidence.statement.len() > MAX_LOSS_STATEMENT_BYTES {
+            return Err(Anomaly::from_code(rtdb_log::errors::RECORD_TOO_LARGE,
+                "An owner loss statement is limited to 4 KiB")
+                .with_context("shard", self.shard.0.into()));
+        }
+        Ok(())
+    }
+}
+
 /// Keeper's outcome for one physical owner in a batch.
 #[derive(Debug)]
 pub enum OwnerLossOutcome {
@@ -308,6 +326,7 @@ impl Sharded {
                 return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "The loss batch names an owner twice")
                     .with_context("shard", loss.shard.0.into()));
             }
+            loss.check_evidence()?;
             owners.push((loss, epoch));
         }
         let mut barred = Vec::with_capacity(owners.len());
@@ -736,6 +755,44 @@ mod tenure_fences {
     }
 
     #[tokio::test]
+    async fn owner_loss_evidence_rejects_an_invalid_batch_before_barring_any_owner() {
+        use crate::{ShardedCore, test_support::{Cell, DATABASE}};
+        use logkeeper_contract::KeeperId;
+        use rtdb_format::log_record::shard::PlaceRange;
+        use rtdb_writer::plane::Plane;
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut core = cell.writer(DATABASE, 1).await;
+        crate::ShardPlane::default().start(&mut core, std::num::NonZeroU32::new(3).unwrap()).await.unwrap();
+        for (shard, start) in [(ShardId(1), 0x40), (ShardId(2), 0x80)] {
+            let places = vec![PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([start + 0x20, 0, 0, 0]) }];
+            core.split_shard(ShardId::HOME, shard, places, None).await.unwrap();
+        }
+
+        let request = |shard: ShardId, keepers, size| OwnerLoss {
+            shard,
+            successor: uuid::Uuid::from_u128(123 + u128::from(shard.0)),
+            evidence: logkeeper_contract::LossEvidence { keepers, statement: vec![0; size].into() },
+        };
+        let valid = request(ShardId(1), vec![KeeperId(1), KeeperId(2)], 4096);
+        valid.check_evidence().unwrap();
+        for (invalid, code) in [
+            (request(ShardId(2), vec![KeeperId(1), KeeperId(1)], 4096), rtdb_log::errors::UNPROVEN_LOSS),
+            (request(ShardId(2), vec![KeeperId(1), KeeperId(2)], 4097), rtdb_log::errors::RECORD_TOO_LARGE),
+        ] {
+            let error = core.declare_owners_lost(vec![valid.clone(), invalid]).await.unwrap_err();
+            assert_eq!(error.code, code);
+            let home = core.sharded().unwrap().home();
+            let placement = home.placement();
+            for shard in [ShardId(1), ShardId(2)] {
+                assert!(!placement.has_fence_intent(shard, placement.epoch(shard).unwrap()));
+            }
+            assert!(home.restoring_cut().is_none());
+        }
+    }
+
+    #[tokio::test]
     async fn a_joined_time_below_the_floor_refuses_before_sealing_the_owner() {
         joined_time_below_floor_refuses_before_seal(false).await;
     }
@@ -788,7 +845,10 @@ mod tenure_fences {
         let database = core.shard_databases().unwrap();
         let context = super::super::restore_context(&mut core).await.unwrap();
         let successor = uuid::Uuid::from_u128(123);
-        let evidence = logkeeper_contract::LossEvidence { keepers: Vec::new(), statement: Default::default() };
+        let evidence = logkeeper_contract::LossEvidence {
+            keepers: vec![logkeeper_contract::KeeperId(1), logkeeper_contract::KeeperId(2)],
+            statement: Default::default(),
+        };
         let error = core.sharded_or_refuse().unwrap().lose_owners(context, vec![OwnerLoss { shard, successor, evidence }], Some(before))
             .await.unwrap_err();
         let expected = if checked {

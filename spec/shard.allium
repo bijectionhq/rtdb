@@ -2213,6 +2213,10 @@ entity CheckedCutoverFloor {
 -- A SPAN guard names all covered owners in planning.
 -- MOVED (placed-row-keys, reaction-custody, slice-handoff, xact-hold): the complete named set remains the union of the planned parties.
 
+-- R87 X.34.1 checks every proposed owner's loss evidence before barring any owner in the batch.
+-- Insufficient distinct Keeper identities refuse UnprovenLoss.
+-- The operator statement may hold at most 4096 bytes.
+
 -- R87 X.29 uses the checked physical owner head to recover a sealed but undeclared loss.
 -- The read yields the sealed successor identity.
 -- A readable non-loss head yields no loss.
