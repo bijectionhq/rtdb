@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/retention.rs"
+      ],
+      "require": {
+        "A post-cutover giver retains its batch times while the checked floor precedes its Place": "cutover\\.is_some_and\\(\\|cutover\\| place > cutover && floor\\.is_none_or\\(\\|floor\\| place > floor\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/custody.rs"
+      ],
+      "require": {
+        "Either retained batch times or P2 block disposal": "let cutover = placement\\.xact_cutover\\(\\)\\.map\\(\\|\\(at, _\\)\\| at\\);[\\s\\S]*?if let Some\\(merged\\) = placement\\.merged_stream\\(database\\)\\s*&& \\(retention::giver_batch_times_needed\\(&merged, cutover, floor\\)\\s*\\|\\| !retention::giver_disposable\\(&merged,[^\\n]*\\)\\s*\\)\\s*\\{\\s*continue;[\\s\\S]*?self\\.own\\.drive_disposal\\(database, reclaim\\)"
+      }
+    }
+  ]
+}

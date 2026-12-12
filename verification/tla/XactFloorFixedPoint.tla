@@ -1,8 +1,8 @@
 ------------------- MODULE XactFloorFixedPoint -------------------
 EXTENDS Integers, FiniteSets
 CONSTANT Mutation
-VARIABLES requested, owed, candidate, published
-vars == <<requested, owed, candidate, published>>
+VARIABLES requested, owed, candidate, published, retained
+vars == <<requested, owed, candidate, published, retained>>
 
 BatchVersions == {1, 2, 4, 5, 7, 8}
 BatchTime(v) == CASE v = 1 -> 10
@@ -30,20 +30,28 @@ Init ==
     /\ owed \in {0, 3, 5, 7}
     /\ candidate = IF Mutation = "IgnoreOpenXact" THEN requested ELSE Cap(requested, owed)
     /\ ~published
+    /\ retained
 
 Normalise ==
     /\ ~published
     /\ Observed(candidate) < candidate
     /\ candidate' = Observed(candidate)
-    /\ UNCHANGED <<requested, owed, published>>
+    /\ UNCHANGED <<requested, owed, published, retained>>
 
 Publish ==
     /\ ~published
     /\ Observed(candidate) = candidate
     /\ published' = TRUE
-    /\ UNCHANGED <<requested, owed, candidate>>
+    /\ UNCHANGED <<requested, owed, candidate, retained>>
 
-Spec == Init /\ [][Normalise \/ Publish]_vars
+CollectGiver ==
+    /\ retained
+    /\ ((published /\ candidate >= 5) \/ Mutation = "DisposeBeforeFloor")
+    /\ retained' = FALSE
+    /\ UNCHANGED <<requested, owed, candidate, published>>
+
+Spec == Init /\ [][Normalise \/ Publish \/ CollectGiver]_vars
 FloorFixedPoint == published => Normal(candidate) = candidate
 FloorBelowOpenXact == (published /\ owed # 0) => candidate < owed
+KeepMergedUntilFloor == ~retained => (published /\ candidate >= 5)
 ==========================================================================

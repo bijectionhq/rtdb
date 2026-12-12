@@ -61,6 +61,8 @@ impl Sharded {
         // Home adopts each one's held parts first (SHARD-v2 R42), so a held set that names it stays whole until the floor.
         let custody = self.held_custody(home);
         let placement = self.home.placement();
+        let cutover = placement.xact_cutover().map(|(at, _)| at);
+        let floor = self.home_head().and_then(|head| head.meta.raised_floor()).map(|floor| Version(floor.position));
         // P2′ (SHARD-v2 R60 P1 §4): every current owner's newest durable root, which a merged giver's disposal waits on.
         let durable = self.roots();
         let owners: Vec<(ShardId, Option<Version>)> = placement.own_streams()
@@ -70,7 +72,9 @@ impl Sharded {
             // A merged giver answers its moved cells below its merge's `Place`: it stays undisposed and seatable, for an H2
             // transient seat, until no later birth's cut can lie below that `Place`.
             if let Some(merged) = placement.merged_stream(database)
-                && !retention::giver_disposable(&merged, home_checkpoint, self.home.line_after(Version(merged.place())), &owners)
+                && (retention::giver_batch_times_needed(&merged, cutover, floor)
+                    || !retention::giver_disposable(&merged, home_checkpoint, self.home.line_after(Version(merged.place())), &owners)
+                )
             {
                 continue;
             }

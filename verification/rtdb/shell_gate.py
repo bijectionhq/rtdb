@@ -14842,7 +14842,7 @@ class ShellTests(unittest.TestCase):
         gate = "the retired-database pass disposes of a merged giver only once P2′ holds over it, on v_m⁺ home's line answers (SHARD-v2 R60 P1 §4)"
         rule = "P2′: the merge finished, home's checkpoint covers the Stream that ended it, and home and every owner are rooted at or above v_m⁺ (SHARD-v2 R60 P1 §4)"
         for law, original, replacement in (
-            (gate, "                && !retention::giver_disposable(", "                && retention::giver_disposable("),
+            (gate, "                    || !retention::giver_disposable(", "                    || retention::giver_disposable("),
             # P2′ on v_m, not v_m⁺.
             (gate, "self.home.line_after(Version(merged.place()))", "Some(Version(merged.place()))"),
             (rule, "checkpoint.0 >= ended && checkpoint >= after", "checkpoint >= after"),
@@ -27491,6 +27491,19 @@ class ShellTests(unittest.TestCase):
              "Ok(Version(first.0.saturating_sub(1)))", ("Ok(first)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_merged_giver_batch_times_outlive_root_coverage(self):
+        shell = "retain-giver-batch-times-before-floor"
+        self.check_rejected_replacements(
+            shell, "A post-cutover giver retains its batch times while the checked floor precedes its Place",
+            "place > cutover && floor.is_none_or(|floor| place > floor)",
+            ("place > cutover", "floor.is_none_or(|floor| place >= floor)"),
+        )
+        self.check_rejected_replacements(
+            shell, "Either retained batch times or P2 block disposal",
+            "retention::giver_batch_times_needed(&merged, cutover, floor)\n                    || !retention::giver_disposable(",
+            ("!retention::giver_disposable(", "retention::giver_batch_times_needed(&merged, cutover, floor)\n                    && !retention::giver_disposable("),
+        )
 
     def test_r87_checked_cutover_finishes_roots_and_floor(self):
         for shell, law, original, mutant in (

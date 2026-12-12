@@ -5045,3 +5045,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z3, X.27, RC5-B, `loss-preflight-after-home-failover`.
 - mutation-controls: ReadBeforeBarrier, SealBeforePreflight, SkipFixedPoint, IgnoreOpenXact, SkipFloor, SkipJoinedTime or use a strict comparison at the fixed point.
 - shell classifications: MOVED — loss-floor-tie-preflight becomes loss-preflight-after-home-failover. Its missing-time and tie checks move to the fixed-point premise per Z3. LOST — none.
+
+### R87 X.28 Z3 merged-giver batch times
+
+- status: todo
+- files: `rust/crates/shard/src/multi/sharded/retention.rs`, `rust/crates/shard/src/multi/sharded/custody.rs`, `verification/tla/XactFloorFixedPoint.tla`.
+- obligation: Preserve access to each giver's batch times in the floor search interval by keeping its retained database after its post-cutover merge until the floor reaches the merge. The existing P2′ requirements still apply. The gatherer must load the retained prefix from each such database.
+- maps-to: R87 X.28 Z3-m1, SHARD-v2 R60 P1 P2′, `retain-giver-batch-times-before-floor`.
+- mutation-controls: DisposeBeforeFloor, gate at the listed root frontier, or drop the P2′ checks.
+- shell classifications: MOVED — r60-dprime still requires P2′ before disposal alongside the floor gate. LOST — none.

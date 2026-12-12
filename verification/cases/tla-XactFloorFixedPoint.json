@@ -1,0 +1,37 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactFloorFixedPoint.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-floor-fixed-point",
+      "config": "verification/tla/XactFloorFixedPoint.cfg"
+    },
+    {
+      "name": "tlc-xact-floor-fixed-point-ignoretie",
+      "config": "verification/tla/XactFloorFixedPointIgnoreTie.cfg",
+      "violation": "FloorFixedPoint"
+    },
+    {
+      "name": "tlc-xact-floor-fixed-point-ignoreundo",
+      "config": "verification/tla/XactFloorFixedPointIgnoreUndo.cfg",
+      "violation": "FloorFixedPoint"
+    },
+    {
+      "name": "tlc-xact-floor-fixed-point-ignoreopenxact",
+      "config": "verification/tla/XactFloorFixedPointIgnoreOpenXact.cfg",
+      "violation": "FloorBelowOpenXact"
+    },
+    {
+      "name": "tlc-xact-floor-fixed-point-ignoremergedgiver",
+      "config": "verification/tla/XactFloorFixedPointIgnoreMergedGiver.cfg",
+      "violation": "FloorFixedPoint"
+    },
+    {
+      "name": "tlc-xact-floor-fixed-point-disposebeforefloor",
+      "config": "verification/tla/XactFloorFixedPointDisposeBeforeFloor.cfg",
+      "violation": "KeepMergedUntilFloor"
+    }
+  ]
+}

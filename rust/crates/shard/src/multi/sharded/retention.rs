@@ -33,6 +33,15 @@ pub(crate) fn giver_disposable(
     checkpoint.0 >= ended && checkpoint >= after && owners.iter().all(|(_, frontier)| frontier.is_some_and(|frontier| frontier >= after))
 }
 
+/// Z3 needs the giver's batch times when a later floor may still cross its merge.
+/// A pre-cutover merge already precedes the starting floor.
+pub(crate) fn giver_batch_times_needed(
+    merged: &MergedStream, cutover: Option<Version>, floor: Option<Version>,
+) -> bool {
+    let place = Version(merged.place());
+    cutover.is_some_and(|cutover| place > cutover && floor.is_none_or(|floor| place > floor))
+}
+
 /// The version a `CarriesFolded` folds through (SHARD-v2 R60 P1 K-a): the newest `Place` of `placement`'s trail above `after` whose
 /// `v⁺`, as `line_after` answers it, lies at or below `settled`, the lowest durable frontier of home's checkpoint and every owner. A
 /// carry is made only at a `Place`, so no other version holds one; `line_after` is monotone in its version, so the newest settled
@@ -87,6 +96,16 @@ mod tests {
         assert!(!giver_disposable(&merged(true), Some(Version(30)), Some(Version(23)), &[(ShardId(2), None)]), "an unrooted owner keeps it");
         assert!(!giver_disposable(&merged(true), Some(Version(30)), None, &owners(40)), "a line that shows no v⁺ yet keeps it");
         assert!(!giver_disposable(&merged(true), None, Some(Version(23)), &owners(40)), "no checkpoint of home keeps it");
+    }
+
+    #[test]
+    fn a_checked_placed_floor_keeps_the_giver_batch_times_until_its_merge() {
+        let merged = merged(true);
+        assert!(giver_batch_times_needed(&merged, Some(Version(10)), None));
+        assert!(giver_batch_times_needed(&merged, Some(Version(10)), Some(Version(19))));
+        assert!(!giver_batch_times_needed(&merged, Some(Version(10)), Some(Version(20))));
+        assert!(!giver_batch_times_needed(&merged, Some(Version(30)), Some(Version(5))));
+        assert!(!giver_batch_times_needed(&merged, None, None));
     }
 
     /// SHARD-v2 R60 P1 K-a (unrun): the carries fold through the newest `Place` whose `v⁺` every durable frontier reached, never one whose
