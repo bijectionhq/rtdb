@@ -2117,7 +2117,8 @@ message ReadRequest {
   // Omit the selector for a linearizable head read. A pool writer certifies the
   // cut and a follower answers at that exact cut after applying it. Naming a position requires
   // a database id and returns Exact frame evidence while the cut is within
-  // the published history window or retained by a pin.
+  // the published history window or retained by a pin, except a placed exact row
+  // read carries a Pinned certificate over its rows' cells.
   // Position zero is the empty prefix and uses the genesis anchor.
   optional bytes database_id = 1;
   oneof selector {
@@ -2240,11 +2241,21 @@ message ReadSelectionBindings {
     Table table = 1;
     uint32 oid = 2;
   }
+  message RowCell {
+    bytes place = 1;
+    bytes id = 2;
+    // The row's iid[0..8], read big-endian.
+    fixed64 cell = 3;
+  }
   message QueryBinding {
     // All tables in the query, including membership registries, in name order.
     repeated TableBinding tables = 1;
     // The keyed windows covering this query's logical place selection.
     repeated CellWindow windows = 2;
+    // Present for a placed exact row query. Windows are precisely the single-cell
+    // ranges of these cells. A named cut with only cell-bound queries carries a
+    // Pinned certificate without an Exact anchor.
+    repeated RowCell row_cells = 3;
   }
   repeated QueryBinding queries = 1;
   bytes seal = 2;

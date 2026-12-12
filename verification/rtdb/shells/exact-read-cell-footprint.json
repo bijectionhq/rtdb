@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_read.rs"
+      ],
+      "require": {
+        "RF4 exact row bindings use the shared keys and one window per distinct cell": "fn certificate_bindings\\([\\s\\S]*?let row_cells = point_row_cells\\(head, query\\);\\s*let windows = if !row_cells\\.is_empty\\(\\) \\{\\s*RowCell::windows\\(&row_cells\\)[\\s\\S]*?fn point_row_cells\\([\\s\\S]*?read::point_keys\\(query, !iids\\.class\\(\\)\\.is_home\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/read.rs"
+      ],
+      "require": {
+        "RF4 only row-version shapes qualify for exact cell bindings": "fn point_keys\\([\\s\\S]*?\\|\\| !matches!\\(query\\.shape, Shape::Rows \\{ \\.\\. \\} \\| Shape::PrimaryRows \\{ \\.\\. \\}\\)"
+      }
+    }
+  ]
+}

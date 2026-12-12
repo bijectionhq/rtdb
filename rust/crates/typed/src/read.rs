@@ -38,7 +38,7 @@ use sha2::{Digest, Sha256};
 use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey}, total::TotalFrame, ranked_sections::RankedSectionsAtPlace, text::epochs::{self, PartitionLimit, PublishedStatistics}, witness::{DerivedFootprint, MembershipRange, TotalTime}};
 use crate::summary_witness::{CoveredInputs, GroupInputs, MinimumWitness, SummaryWitness};
 use crate::recorded_answer::AnswerErasure;
-use crate::{index_projection::{ordered_slices, section_key}, filter::{Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, IndexKind, Row, SectionCoverage, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, Hit, TextRead}};
+use crate::{index_projection::{ordered_slices, section_key}, filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, IndexKind, Row, SectionCoverage, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, Hit, TextRead}};
 
 mod empty_range;
 mod minimum;
@@ -72,11 +72,58 @@ impl From<Read> for Query {
     }
 }
 
+/// The canonical logical (place, id) keys of a row query on a placed table.
+pub fn point_keys(query: &Query, placed: bool) -> Option<Vec<(Vec<u8>, Vec<u8>)>> {
+    let predicate = &query.predicate;
+    if !placed || predicate.table.is_legal_hold() || predicate.places.is_empty()
+        || !predicate.families.is_empty() || predicate.has_membership()
+        || !matches!(query.shape, Shape::Rows { .. } | Shape::PrimaryRows { .. })
+    {
+        return None;
+    }
+    let terms = match predicate.row_filter()? {
+        Filter::And(terms) => terms.as_slice(),
+        term => std::slice::from_ref(term),
+    };
+    let ids = terms.iter().find_map(|term| {
+        if let Filter::In { column: Column::Id, values } = term
+            && !(1..=4096).contains(&values.len())
+        {
+            return None;
+        }
+        match term {
+            Filter::Compare { .. } | Filter::In { .. } => term.pinned_ids(),
+            _ => None,
+        }
+    })?;
+    Some(predicate.places.iter().flat_map(|place| {
+        ids.iter().map(move |id| (place.clone(), id.clone()))
+    }).collect())
+}
+
+/// One logical row key and the R57 cell the pool binds it to at the read cut.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowCell {
+    pub place: Vec<u8>,
+    pub id: Vec<u8>,
+    pub cell: u64,
+}
+
+impl RowCell {
+    pub fn windows(rows: &[Self]) -> Vec<CellRange> {
+        rows.iter().map(|row| CellRange {
+            start: row.cell,
+            end: row.cell.checked_add(1),
+        }).collect::<BTreeSet<_>>().into_iter().collect()
+    }
+}
+
 /// The catalog and keyed coverage selected by one typed query.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadBinding {
     pub tables: BTreeMap<TableName, u32>,
     pub windows: Vec<CellRange>,
+    pub row_cells: Vec<RowCell>,
 }
 
 impl ReadBinding {
@@ -2231,5 +2278,54 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
         Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } | Shape::Fuse { .. }
         | Shape::Describe | Shape::UnitRows { .. } | Shape::PrimaryRows { .. } | Shape::CountContributors(_)
         | Shape::EmptyRange { .. } | Shape::StrictScan { .. } => unreachable!(),
+    }
+}
+
+#[cfg(test)]
+mod point_keys_tests {
+    use super::*;
+    use crate::{filter::Compare, query::Projection};
+
+    #[test]
+    fn exact_row_footprint_extracts_only_bounded_top_level_id_keys() {
+        let term = Filter::In { column: Column::Id, values: [b"y", b"x", b"y"].map(|id| TypedValue::Id(id.to_vec())).to_vec() };
+        let mut query = Query {
+            predicate: Predicate {
+                table: TableName::new("app", "rows").unwrap(),
+                places: [b"b".to_vec(), b"a".to_vec()].into(),
+                families: BTreeSet::new(),
+                valid: ValidSelect::All,
+                filter: Some(Filter::And(vec![
+                    Filter::Compare { column: Column::Field("visible".into()), op: Compare::Eq, value: TypedValue::Bool(true) },
+                    term.clone(),
+                ])),
+            },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 50, after: None },
+            staged: Default::default(),
+            section_after: None,
+        };
+        let keys = [(b"a", b"x"), (b"a", b"y"), (b"b", b"x"), (b"b", b"y")]
+            .map(|(place, id)| (place.to_vec(), id.to_vec()))
+            .to_vec();
+        assert_eq!(point_keys(&query, true), Some(keys.clone()));
+        query.shape = Shape::Rows { project: Projection::All, order: vec![], limit: 50, after: None };
+        assert_eq!(point_keys(&query, true), Some(keys));
+        assert_eq!(point_keys(&query, false), None);
+        query.predicate.families.insert(b"family".to_vec());
+        assert_eq!(point_keys(&query, true), None);
+        query.predicate.families.clear();
+        query.predicate.filter = Some(Filter::Or(vec![term.clone()]));
+        assert_eq!(point_keys(&query, true), None);
+        query.predicate.filter = Some(Filter::In { column: Column::Id, values: vec![TypedValue::Id(vec![1]); 4097] });
+        assert_eq!(point_keys(&query, true), None);
+        query.predicate.filter = Some(term);
+        query.shape = Shape::Count;
+        assert_eq!(point_keys(&query, true), None);
+    }
+
+    #[test]
+    fn exact_row_footprint_windows_deduplicate_the_last_cell() {
+        let row = RowCell { place: b"a".to_vec(), id: b"x".to_vec(), cell: u64::MAX };
+        assert_eq!(RowCell::windows(&[row.clone(), row]), vec![CellRange { start: u64::MAX, end: None }]);
     }
 }

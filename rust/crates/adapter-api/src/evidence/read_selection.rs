@@ -97,7 +97,7 @@ pub fn seal(
     pool: &str,
     signer: &PoolSigner,
 ) -> Result<()> {
-    use proto::read_selection_bindings::{QueryBinding, TableBinding};
+    use proto::read_selection_bindings::{QueryBinding, RowCell, TableBinding};
 
     if bindings.is_empty() || certificate.read_selection.is_some() {
         return Err(Invalid::Malformed.anomaly());
@@ -113,6 +113,11 @@ pub fn seal(
                     oid,
                 })
                 .collect(),
+            row_cells: binding.row_cells.iter().map(|row| RowCell {
+                place: Bytes::copy_from_slice(&row.place),
+                id: Bytes::copy_from_slice(&row.id),
+                cell: row.cell,
+            }).collect(),
             windows: binding
                 .windows
                 .iter()
@@ -208,6 +213,7 @@ pub fn verify(
             Ok(ReadBinding {
                 tables: tables.into_iter().collect(),
                 windows,
+                row_cells: Vec::new(),
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -249,6 +255,7 @@ mod tests {
         let bindings = [ReadBinding {
             tables: BTreeMap::from([(table, 19)]),
             windows: windows.clone(),
+            row_cells: Vec::new(),
         }];
         let signer = PoolSigner::new(1, &[7; 32]);
         seal(

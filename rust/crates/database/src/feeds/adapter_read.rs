@@ -342,7 +342,7 @@ fn read_roots(head: &CapturedHead, queries: &[Query], placed: &[TableRef]) -> Op
 pub(crate) fn certificate_bindings(
     head: &CapturedHead, queries: &[Query], cut: Cut,
 ) -> Result<Vec<rtdb_typed::read::ReadBinding>> {
-    use rtdb_typed::read::ReadBinding;
+    use rtdb_typed::read::{ReadBinding, RowCell};
     use rtdb_value::cell::CellRange;
 
     let meta = &head.fold().meta;
@@ -363,7 +363,10 @@ pub(crate) fn certificate_bindings(
             Ok((name, entry.oid))
         }).collect::<Result<_>>()?;
         let iids = head.row_iids(&predicate.table.table_ref());
-        let windows = if let rtdb_typed::query::Shape::StrictScan { cells, .. } = &query.shape {
+        let row_cells = point_row_cells(head, query);
+        let windows = if !row_cells.is_empty() {
+            RowCell::windows(&row_cells)
+        } else if let rtdb_typed::query::Shape::StrictScan { cells, .. } = &query.shape {
             vec![*cells]
         } else if predicate.has_membership() || !predicate.families.is_empty() {
             vec![CellRange::ALL]
@@ -379,7 +382,16 @@ pub(crate) fn certificate_bindings(
                 iids.place(&EntityId::Binary(place.clone())).cells().ok_or_else(required)
             }).collect::<Result<BTreeSet<_>>>()?.into_iter().collect()
         };
-        Ok(ReadBinding { tables, windows })
+        Ok(ReadBinding { tables, windows, row_cells })
+    }).collect()
+}
+
+fn point_row_cells(head: &CapturedHead, query: &Query) -> Vec<read::RowCell> {
+    let iids = head.row_iids(&query.predicate.table.table_ref());
+    read::point_keys(query, !iids.class().is_home()).into_iter().flatten().map(|(place, id)| {
+        let keyed_place = iids.place(&EntityId::Binary(place.clone()));
+        let cell = iids.table_iids().at(keyed_place, &EntityId::Binary(id.clone())).cell();
+        read::RowCell { place, id, cell }
     }).collect()
 }
 

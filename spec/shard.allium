@@ -2066,3 +2066,8 @@ entity CheckedCutoverFloor {
 -- Each holder releases both reservations when the Held was never started and waits for Keeper settlement when its append is in flight.
 -- A durable condemned Held releases its terminal reservation and retains the read gate until the durable Restored undo.
 -- Condemnation writes no terminal or Void.
+
+-- Recovery boundary §1, RF4.
+-- A placed Rows or PrimaryRows query with explicit places and a bounded top-level id restriction binds each logical key to its R57 cell.
+-- The pool seal covers every key and cell and the corresponding sorted set of single-cell windows.
+-- Other shapes retain their existing placement bindings.

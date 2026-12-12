@@ -28073,6 +28073,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_forbidden_replacements(shell, law, original, (f"{refusal}\n        {original}",))
 
+    def test_exact_read_cell_footprint_mutants(self):
+        self.check_rejected_replacements(
+            'exact-read-cell-footprint', 'RF4 only row-version shapes qualify for exact cell bindings',
+            '|| !matches!(query.shape, Shape::Rows { .. } | Shape::PrimaryRows { .. })',
+            ('|| !matches!(query.shape, Shape::Rows { .. } | Shape::PrimaryRows { .. } | Shape::Count)',),
+        )
+        self.check_rejected_replacements(
+            'exact-read-cell-footprint', 'RF4 exact row bindings use the shared keys and one window per distinct cell',
+            'RowCell::windows(&row_cells)',
+            ('vec![iids.place(&EntityId::Binary(row_cells[0].place.clone())).cells().unwrap()]',),
+        )
+
     def test_owner_single_log_evidence_mutants(self):
         for law, original, mutant in (
             ("SHARD-v2 §9 Home completeness is capped at the captured durable head and opens its Exact frame",
