@@ -42,6 +42,7 @@ struct View {
     expiry_versions: BTreeMap<(TableName, Vec<u8>), rtdb_index::projection::VersionId>,
     bound_sections: BTreeMap<rtdb_index::section::SectionKey, rtdb_index::total::clearance::ClearanceSection>,
     bindings: BTreeMap<Vec<u8>, rtdb_typed::erase::binding::BindingEvidence>,
+    binding_time: rtdb_typed::erase::binding::BindingTime,
 }
 
 impl rtdb_typed::erase::ErasedUnits for View {
@@ -53,6 +54,8 @@ fn head() -> Head {
 }
 
 impl Predecessor for View {
+    fn binding_time(&self) -> rtdb_typed::erase::binding::BindingTime { self.binding_time }
+
     fn unit_binding(&self, binding: &rtdb_typed::erase::binding::BindingRef, _: &rtdb_typed::submit::Key)
         -> Result<rtdb_typed::erase::binding::BindingEvidence, Refusal>
     {
@@ -1200,6 +1203,40 @@ fn ordered_binding_does_not_read_an_unused_arm() {
     });
     let Resolution::Append(batch) = decide_with(&view, &request).unwrap() else { panic!("expected selected put") };
     assert!(matches!(batch.outcome(), BatchOutcome::Writes { branch: Branch::Primary, writes, .. } if writes.len() == 1));
+}
+
+#[test]
+fn ordered_binding_refuses_a_stale_proposal_before_reading_and_checks_every_dated_create() {
+    use std::time::Duration;
+    use rtdb_typed::erase::binding::{self, BindingEvidence, BindingIntent, BindingRef, BindingTime, BoundUnit};
+
+    let mut view = defined();
+    view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
+    view.label_columns.insert(binding::table(), "_place".into());
+    let fresh = BoundUnit::new_dated(54, 35_000, [1; 10]).unwrap();
+    let stale = BoundUnit::new_dated(54, 34_999, [1; 10]).unwrap();
+    let binding = BindingRef { place: b"point".to_vec(), subject: [42; 32], intent: BindingIntent::Propose(fresh) };
+    let propose = |unit| {
+        let Mutation::Put { table, row } = put(b"a", "writer") else { unreachable!() };
+        submit(vec![Mutation::PutBound {
+            table, row, bindings: vec![BindingRef { intent: BindingIntent::Propose(unit), ..binding.clone() }],
+        }])
+    };
+    view.binding_time = BindingTime::new(Some(Timestamp(39_000_000)),
+        Some((Timestamp(40_000_000), Duration::from_secs(12), Duration::from_secs(2))));
+    for rejected in [stale, BoundUnit::new(54, [1; 16])] {
+        assert_eq!(decide_with(&view, &propose(rejected)).unwrap_err(),
+            Refusal::BindingProposalExpired { mutation: 0, binding_ref_index: 0 });
+    }
+    let point = binding.point(54);
+    view.bindings.insert(binding.key(), BindingEvidence::Vacant { point });
+    assert!(matches!(decide_with(&view, &propose(fresh)), Ok(Resolution::Append(_))));
+
+    view.binding_time = BindingTime::new(Some(Timestamp(1_000_000)), None);
+    let future = BoundUnit::new_dated(54, 6_001, [0; 10]).unwrap();
+    assert_eq!(decide_with(&view, &propose(future)).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+    assert_eq!(decide_with(&view, &submit(vec![put_in(b"a", &[&fresh.bytes()])])).unwrap_err(),
+        Refusal::InvalidMutation { mutation: 0 });
 }
 
 #[test]

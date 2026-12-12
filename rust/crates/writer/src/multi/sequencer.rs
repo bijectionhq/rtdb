@@ -469,7 +469,7 @@ mod tests {
         let after = Predecessor { next_lsn: Lsn(2), time: Some(Timestamp(5)) };
         assert_eq!(sequencer.grant(stream, after, GlobalGate::Owner, &request).unwrap()[0].version, Version(2));
         assert_eq!(first[0].frame(), Frame {
-            position: Version(1), time: Some(Err(TimeRefusal::Exhausted)), commit_ts: None,
+            position: Version(1), time: Some(Err(TimeRefusal::Exhausted)), commit_ts: None, witnessed_lower: None,
         });
     }
 }

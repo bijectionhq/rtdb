@@ -269,6 +269,7 @@ pub(crate) fn dispatch(
                 position: context.frame.position.0,
                 time: context.frame.time,
                 commit_ts: context.frame.commit_ts,
+                witnessed_lower: context.frame.witnessed_lower,
                 now: context.now,
                 features: context.write.features,
                 claims: context.write.claims,

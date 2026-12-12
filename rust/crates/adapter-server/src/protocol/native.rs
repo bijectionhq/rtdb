@@ -317,6 +317,12 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
             binding_ref_index: index(binding_ref_index),
             binding_ref: Some(append::binding_ref_to_wire(binding_ref)),
         }),
+        tx::Refusal::BindingProposalExpired { mutation, binding_ref_index } => {
+            Reason::BindingProposalExpired(proto::refusal::BindingProposalExpired {
+                mutation_ordinal: index(mutation),
+                binding_ref_index: index(binding_ref_index),
+            })
+        }
         tx::Refusal::BindingConflict { mutation, current, binding_ref_index, ref binding_ref } => {
             Reason::BindingConflict(proto::refusal::BindingConflict {
                 mutation_ordinal: index(mutation),

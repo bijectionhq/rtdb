@@ -36,6 +36,8 @@ pub type GrantedTime = std::result::Result<Timestamp, crate::system_time::TimeRe
 pub struct Frame {
     pub position: Version,
     pub time: Option<GrantedTime>,
+    /// The lower time bound witnessed by the keepers for this decision.
+    pub witnessed_lower: Option<Timestamp>,
     /// The batch's recorded keeper-witnessed commit time for census moments.
     pub commit_ts: Option<Timestamp>,
 }
@@ -43,7 +45,7 @@ pub struct Frame {
 impl Frame {
     /// The frame of a decision that publishes at its own version.
     pub fn at(position: Version) -> Self {
-        Self { position, time: None, commit_ts: None }
+        Self { position, time: None, commit_ts: None, witnessed_lower: None }
     }
 
     /// This frame with the time its grant assigned.
@@ -54,6 +56,10 @@ impl Frame {
     /// This frame with the keeper-witnessed commit time recorded for its batch.
     pub fn with_commit_ts(self, commit_ts: Timestamp) -> Self {
         Self { commit_ts: Some(commit_ts), ..self }
+    }
+
+    pub fn with_witnessed_lower(self, witnessed_lower: Timestamp) -> Self {
+        Self { witnessed_lower: Some(witnessed_lower), ..self }
     }
 }
 

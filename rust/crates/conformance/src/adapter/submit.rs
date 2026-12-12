@@ -241,6 +241,10 @@ fn cause(reason: Reason) -> Result<Refusal> {
                 reason.binding_ref.as_ref().ok_or("missing closed binding reference")?,
             )?,
         },
+        Reason::BindingProposalExpired(reason) => Refusal::BindingProposalExpired {
+            mutation: ordinal(reason.mutation_ordinal)?,
+            binding_ref_index: ordinal(reason.binding_ref_index)?,
+        },
         Reason::BindingConflict(reason) => Refusal::BindingConflict {
             mutation: ordinal(reason.mutation_ordinal)?,
             current: rtdb_typed::erase::binding::BoundUnit::from_bytes(&reason.current_unit)

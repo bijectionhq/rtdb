@@ -1,8 +1,9 @@
 //! Resolve a unit at its binding owner's ordered predecessor.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
-use rtdb_value::{coord::Version, hash::Digest, unit_digest::{UnitAnchorKey, UnitDigest}};
+use rtdb_value::{coord::Version, hash::Digest, timestamp::Timestamp, unit_digest::{UnitAnchorKey, UnitDigest}};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
@@ -179,26 +180,90 @@ impl BindingIntent {
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
 pub struct BoundUnit {
     cell: u64,
-    random: [u8; 16],
+    #[serde(flatten)]
+    encoding: UnitEncoding,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+enum UnitEncoding {
+    V1 { random: [u8; 16] },
+    V2 { mint_ms: [u8; 6], random10: [u8; 10] },
+}
+
+/// The immutable mint-time allowance of the RTDBIND2 format.
+pub const MINT_SKEW: Duration = Duration::from_secs(5);
+
+/// Time evidence at one ordered decision. The two bounds serve different checks.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BindingTime {
+    witnessed_lower: Option<Timestamp>,
+    horizon_micros: Option<i128>,
+}
+
+impl BindingTime {
+    pub fn new(witnessed_lower: Option<Timestamp>, horizon: Option<(Timestamp, Duration, Duration)>) -> Self {
+        let horizon_micros = horizon.map(|(commit, w_floor, skew_ceil)| {
+            i128::from(commit.0) - w_floor.as_micros() as i128 + MINT_SKEW.as_micros() as i128 + skew_ceil.as_micros() as i128
+        });
+        Self { witnessed_lower, horizon_micros }
+    }
+
+    pub fn admits_proposal(self, unit: BoundUnit) -> bool {
+        self.horizon_micros.is_none_or(|horizon| unit.mint_micros().is_some_and(|mint| mint >= horizon))
+    }
+
+    pub fn admits_create(self, unit: BoundUnit) -> bool {
+        unit.mint_micros().is_none_or(|mint| {
+            self.witnessed_lower.is_some_and(|lower| mint <= i128::from(lower.0) + MINT_SKEW.as_micros() as i128)
+        })
+    }
 }
 
 impl BoundUnit {
-    const DOMAIN: &'static [u8; 8] = b"RTDBIND1";
+    const V1: &'static [u8; 8] = b"RTDBIND1";
+    const V2: &'static [u8; 8] = b"RTDBIND2";
 
-    /// The caller supplies fresh CSPRNG bytes for a new incarnation and keeps the full unit on retry.
+    /// Constructs a legacy undated unit using caller-supplied CSPRNG bytes.
     pub fn new(cell: u64, random: [u8; 16]) -> Self {
-        Self { cell, random }
+        Self { cell, encoding: UnitEncoding::V1 { random } }
+    }
+
+    /// Constructs a dated unit from Unix milliseconds and caller-supplied CSPRNG bytes.
+    pub fn new_dated(cell: u64, mint_ms: u64, random: [u8; 10]) -> Option<Self> {
+        let [0, 0, a, b, c, d, e, f] = mint_ms.to_be_bytes() else { return None };
+        Some(Self { cell, encoding: UnitEncoding::V2 { mint_ms: [a, b, c, d, e, f], random10: random } })
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
-        let cell = u64::from_be_bytes(*bytes.first_chunk::<8>()?);
-        let random = bytes[8..].strip_prefix(Self::DOMAIN)?.try_into().ok()?;
-        Some(Self { cell, random })
+        let bytes: &[u8; 32] = bytes.try_into().ok()?;
+        let (cell, rest) = bytes.split_at(8);
+        let cell = u64::from_be_bytes(cell.try_into().ok()?);
+        let encoding = if let Some(random) = rest.strip_prefix(Self::V1) {
+            UnitEncoding::V1 { random: random.try_into().ok()? }
+        } else {
+            let (mint_ms, random) = rest.strip_prefix(Self::V2)?.split_at(6);
+            UnitEncoding::V2 { mint_ms: mint_ms.try_into().ok()?, random10: random.try_into().ok()? }
+        };
+        Some(Self { cell, encoding })
     }
 
     pub fn bytes(self) -> Vec<u8> {
-        [self.cell.to_be_bytes().as_slice(), Self::DOMAIN, &self.random].concat()
+        let cell = self.cell.to_be_bytes();
+        match self.encoding {
+            UnitEncoding::V1 { random } => [cell.as_slice(), Self::V1, &random].concat(),
+            UnitEncoding::V2 { mint_ms, random10 } => [cell.as_slice(), Self::V2, &mint_ms, &random10].concat(),
+        }
     }
+
+    pub fn mint_ms(self) -> Option<u64> {
+        match self.encoding {
+            UnitEncoding::V1 { .. } => None,
+            UnitEncoding::V2 { mint_ms: [a, b, c, d, e, f], .. } => Some(u64::from_be_bytes([0, 0, a, b, c, d, e, f])),
+        }
+    }
+
+    fn mint_micros(self) -> Option<i128> { self.mint_ms().map(|millis| i128::from(millis) * 1_000) }
 
     pub fn anchor(self) -> UnitAnchorKey {
         UnitAnchorKey::from_parts(self.cell, UnitDigest::of(&self.bytes()))
@@ -269,6 +334,52 @@ mod tests {
     use rtdb_value::unit_digest::{GenerationUnit, unit_anchor_cell};
 
     const POINT: BindingPoint = BindingPoint { cell: 0x1234_5678_aabb_ccdd, subject: [9; 32] };
+
+    #[test]
+    fn dated_bound_units_round_trip_in_byte_order_and_keep_the_same_anchor_cell() {
+        let legacy = BoundUnit::new(POINT.cell, [255; 16]);
+        let dated = BoundUnit::new_dated(POINT.cell, 0x0102_0304_0506, [7; 10]).unwrap();
+        let next = BoundUnit::new_dated(POINT.cell, 0x0102_0304_0507, [0; 10]).unwrap();
+        let other_cell = BoundUnit::new(POINT.cell + 1, [0; 16]);
+        assert_eq!(&dated.bytes()[..22], b"\x12\x34\x56\x78\xaa\xbb\xcc\xddRTDBIND2\x01\x02\x03\x04\x05\x06");
+        assert_eq!(dated.mint_ms(), Some(0x0102_0304_0506));
+        assert_eq!(legacy.mint_ms(), None);
+        assert_eq!(dated.anchor().cell(), unit_anchor_cell(&dated.bytes()).unwrap());
+        assert!(BoundUnit::new_dated(POINT.cell, 1 << 48, [0; 10]).is_none());
+        for unit in [legacy, dated, next, other_cell] {
+            assert_eq!(BoundUnit::from_bytes(&unit.bytes()), Some(unit));
+            let mut short = unit.bytes();
+            short.pop();
+            assert_eq!(BoundUnit::from_bytes(&short), None);
+        }
+        for pair in [legacy, dated, next, other_cell].windows(2) {
+            assert!(pair[0] < pair[1]);
+            assert!(pair[0].bytes() < pair[1].bytes());
+        }
+    }
+
+    #[test]
+    fn dated_creation_uses_keeper_lower_bound_even_when_commit_time_is_ahead() {
+        let lower = Timestamp(12_000_000);
+        let edge = BoundUnit::new_dated(POINT.cell, 17_000, [1; 10]).unwrap();
+        let future = BoundUnit::new_dated(POINT.cell, 17_001, [1; 10]).unwrap();
+        let disabled = BindingTime::new(Some(lower), None);
+        assert!(disabled.admits_create(edge));
+        assert!(!disabled.admits_create(future));
+        let advanced = BindingTime::new(Some(lower), Some((Timestamp(90_000_000), Duration::from_secs(90), Duration::ZERO)));
+        assert!(advanced.admits_proposal(future));
+        assert!(!advanced.admits_create(future));
+        assert!(!BindingTime::default().admits_create(edge));
+    }
+
+    #[test]
+    fn the_proposal_horizon_keeps_the_exact_boundary_and_refuses_undated_units() {
+        let time = BindingTime::new(Some(Timestamp(39_000_000)),
+            Some((Timestamp(40_000_000), Duration::from_secs(12), Duration::from_secs(2))));
+        assert!(!time.admits_proposal(BoundUnit::new(POINT.cell, [1; 16])));
+        assert!(!time.admits_proposal(BoundUnit::new_dated(POINT.cell, 34_999, [1; 10]).unwrap()));
+        assert!(time.admits_proposal(BoundUnit::new_dated(POINT.cell, 35_000, [1; 10]).unwrap()));
+    }
 
     #[test]
     fn a_binding_point_distinguishes_logical_keys_at_the_same_cell() {

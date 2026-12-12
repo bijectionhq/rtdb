@@ -403,6 +403,12 @@ rule ErasedUnitsStayClosed {
     -- The writer seals the carrier under an exact unit before ordering, and the request commits to that proposal at the binding point.
     -- The writer can open the binding's minting cell under its exact place write grant without observing the binding row.
     -- The proposal carries the binding cell, the binding unit domain tag and fresh random bytes from the minter.
+    -- Dated RTDBIND2 units carry an unsigned six-byte Unix millisecond mint time after the cell and tag.
+    -- Every creation of a dated unit checks its mint time against the keeper-witnessed lower bound plus the format's fixed five seconds, even when retirement is disabled (AD1).
+    -- A domain retirement policy or a committed retirement head on any issuer in the lineage chain activates the proposal horizon.
+    -- A committed head keeps that horizon active after configuration is removed.
+    -- Before reading binding state, the selected carrier refuses an undated proposal or a mint time below commit time minus the minimum witness window plus five seconds and the maximum skew allowance.
+    -- BindingProposalExpired identifies the mutation and the binding reference and requires a newly minted unit and resealed carrier before retry.
     -- Vacancy admits the exact proposal unless the writer required an existing binding or the proposed unit was closed.
     -- A live binding equal to the proposal attaches idempotently.
     -- A different live unit yields an unapplied binding conflict naming the incumbent, the mutation ordinal and the exact submitted reference at its zero-based index in that carrier.

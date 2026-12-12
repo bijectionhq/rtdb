@@ -1172,6 +1172,9 @@ pub enum Refusal {
         binding_ref_index: usize,
         binding_ref: crate::erase::binding::BindingRef,
     },
+    /// Mint a fresh unit and reseal before retrying this carrier. The submitted unit can never be proposed again.
+    #[serde(skip)]
+    BindingProposalExpired { mutation: usize, binding_ref_index: usize },
     /// The selected arm requires a binding read at the same predecessor.
     #[serde(skip)]
     BindingUnread { binding: crate::erase::binding::BindingRef, carrier: Key, branch: Branch },
@@ -1434,6 +1437,7 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn global_generation(&self, _record: &GlobalRef) -> Option<Version> { None }
     /// Attributes a common guard at an owner that judged the complete submission order.
     fn global_guard_ordinal(&self, index: usize) -> Option<usize> { Some(index) }
+    fn binding_time(&self) -> crate::erase::binding::BindingTime { Default::default() }
     fn unit_binding(&self, _binding: &crate::erase::binding::BindingRef, _carrier: &Key)
         -> Result<crate::erase::binding::BindingEvidence, Refusal>
     {

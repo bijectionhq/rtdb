@@ -888,7 +888,7 @@ fn bind_carrier(
     mutation: usize,
     position: Version,
 ) -> Result<(), Refusal> {
-    use crate::erase::binding::{self, BindingDecision, BindingRefusal};
+    use crate::erase::binding::{self, BindingDecision, BindingIntent, BindingRefusal};
     let invalid = || Refusal::InvalidMutation { mutation };
     if bindings.is_empty() || bindings.len() > crate::model::MAX_ROW_UNITS { return Err(invalid()); }
     let table = binding::table();
@@ -898,6 +898,7 @@ fn bind_carrier(
         return Err(invalid());
     }
     let carrier_key = Key { table: carrier_table.table_ref(), bytes: carrier.key().into() };
+    let binding_time = overlay.view.view.binding_time();
     for (binding_ref_index, binding) in bindings.iter().enumerate() {
         if binding.place.is_empty() || binding.place.len() > crate::model::MAX_KEY_BYTES {
             return Err(invalid());
@@ -905,6 +906,13 @@ fn bind_carrier(
         if !overlay.view.visibility.admits_write_label(&binding.place) {
             return Err(Refusal::ProtectedRowUnreadable);
         }
+        if let BindingIntent::Propose(unit) = binding.intent
+            && !binding_time.admits_proposal(unit)
+        {
+            return Err(Refusal::BindingProposalExpired { mutation, binding_ref_index });
+        }
+    }
+    for (binding_ref_index, binding) in bindings.iter().enumerate() {
         let evidence = overlay.view.view.unit_binding(binding, &carrier_key)?;
         let key = binding.key();
         let closed = || Refusal::BindingClosed {
@@ -926,6 +934,9 @@ fn bind_carrier(
         let unit = match decision {
             BindingDecision::Existing(unit) => unit,
             BindingDecision::Create(unit) => {
+                if !binding_time.admits_create(unit) {
+                    return Err(invalid());
+                }
                 let position = i64::try_from(position.0).map_err(|_| invalid())?;
                 issued.insert(key, unit);
                 emitted.push(Write::Put { table: table.clone(), row: binding.live_row(unit, position) });

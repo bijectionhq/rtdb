@@ -466,8 +466,8 @@ impl DatabaseOpener {
 /// which collection reads a parked database's floor.
 #[async_trait::async_trait]
 impl crate::reclaim::WriterReclaim for DatabaseOpener {
-    fn retires_erase_ledger(&self) -> bool {
-        self.reclaim.retires_erase_ledger()
+    fn erase_retirement_windows(&self) -> Option<rtdb_fold_persisted::ledger::retirement::Windows> {
+        self.reclaim.erase_retirement_windows()
     }
 
     async fn collect(
@@ -538,7 +538,11 @@ mod tests {
 
     #[async_trait::async_trait]
     impl DomainReclaim for Retiring {
-        fn retires_erase_ledger(&self) -> bool { true }
+        fn erase_retirement_windows(&self) -> Option<rtdb_fold_persisted::ledger::retirement::Windows> {
+            Some(rtdb_fold_persisted::ledger::retirement::Windows {
+                witness: Duration::from_secs(30), decision: Duration::from_secs(5), skew: Duration::from_secs(1),
+            })
+        }
 
         async fn collect(
             &self, _: &DatabaseOpener, _: &rtdb_log::DatabaseLog,

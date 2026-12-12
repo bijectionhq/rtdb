@@ -534,7 +534,9 @@ message UnitBindingRef {
   bytes subject = 2;  // 32-byte opaque subject at this place.
   reserved 3;
   reserved "expected_unit_digest";
-  // 32 bytes: big-endian R97 cell, ASCII RTDBIND1, and 16 bytes of minter entropy.
+  // 32 bytes beginning with an 8-byte big-endian R97 cell.
+  // RTDBIND1 is followed by 16 bytes of entropy.
+  // RTDBIND2 is followed by 6 big-endian bytes of Unix milliseconds and 10 bytes of entropy.
   bytes proposed_unit = 4;
   // Require a live match even on vacancy.
   bool must_exist = 5;
@@ -3892,6 +3894,10 @@ message Refusal {
     optional uint32 binding_ref_index = 3;  // Zero-based index in the carrier's PutBound.bindings.
     UnitBindingRef binding_ref = 4;  // The exact reference supplied at that index.
   }
+  message BindingProposalExpired {
+    optional uint32 mutation_ordinal = 1;
+    optional uint32 binding_ref_index = 2;  // Zero-based index in the carrier's PutBound.bindings.
+  }
   message EscrowDenied {
     enum Kind {
       KIND_UNSPECIFIED = 0;
@@ -4485,6 +4491,8 @@ message Refusal {
     Empty tenancy_unseated = 131;
     Empty tenancy_claim_missing = 132;
     Empty tenancy_claim_outside = 133;
+    // NOT_APPLIED: re-mint a dated unit and reseal the carrier. Never resend this proposal's unit bytes.
+    BindingProposalExpired binding_proposal_expired = 134;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

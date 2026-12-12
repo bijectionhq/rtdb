@@ -184,7 +184,9 @@ impl Writes<'_> {
             // A validation answers at the durable head and takes no position.
             let (head, keys) = pipeline.read_keys_for(&kernel, scope)?;
             let reads = prefetch(&head, &buffers, &keys, head.cut(), &mut admission).await?;
-            let context = rtdb_tx::decide::DecisionContext::for_write(Frame::at(Version(0)), now, write_ctx);
+            let frame = witnessed.map_or(Frame::at(Version(0)), |time| Frame::at(Version(0))
+                .with_witnessed_lower(time.lower()).with_commit_ts(time.upper()));
+            let context = rtdb_tx::decide::DecisionContext::for_write(frame, now, write_ctx);
             return match resolve_reads(
                 pipeline,
                 head,
@@ -212,7 +214,8 @@ impl Writes<'_> {
         let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;
         let prefetched = prefetched.filter(|_| scope.is_none());
         let reads = first_reads(&writer.pipeline, &head, &buffers, keys, prefetched, &mut admission).await?;
-        let context = rtdb_tx::decide::DecisionContext::for_write(grant.frame().with_commit_ts(commit_ts), now, write_ctx);
+        let frame = grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts);
+        let context = rtdb_tx::decide::DecisionContext::for_write(frame, now, write_ctx);
         let decision = resolve_reads(
             &mut writer.pipeline,
             head,
@@ -280,8 +283,9 @@ impl Writes<'_> {
                 let now = witnessed.lower();
                 if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
                 let stream = self.database.state().stream;
+                let admitted = self.database.erasure().admit_erase_ancestry(request).await?;
                 let head = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?.pipeline.meta();
-                let kernel = Request::Write(Box::new(self.database.with_local_fence_gate(request.clone(), head)?));
+                let kernel = Request::Write(Box::new(self.database.with_local_fence_gate(admitted, head)?));
                 let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
                 let commit_ts = commit_ts.max(writer.pipeline.meta().census_fold().moment_time());
                 let commit_ts = commit_ts.max(witnessed.upper());
@@ -290,7 +294,7 @@ impl Writes<'_> {
                 let reads = first_reads(&writer.pipeline, &head, &buffers, keys, prefetched, &mut admission).await?;
                 let answer_replays = rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory);
                 let context = rtdb_tx::decide::DecisionContext::for_write(
-                    grant.frame().with_commit_ts(commit_ts),
+                    grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts),
                     now,
                     rtdb_tx::decide::WriteContext::new(features, claims, None).with_visibility(visibility.as_ref())
                         .with_answer_replays(&answer_replays),

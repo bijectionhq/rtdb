@@ -237,6 +237,7 @@ struct ViewPredecessor<'view, 'reads> {
     label_columns: BTreeMap<TableName, String>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
     bindings: BTreeMap<(rtdb_typed::erase::binding::BindingRef, adapter::Key), rtdb_typed::erase::binding::BindingEvidence>,
+    binding_time: rtdb_typed::erase::binding::BindingTime,
     expiry_versions: BTreeMap<(TableName, Vec<u8>), rtdb_index::projection::VersionId>,
     unique_counts: BTreeMap<UniqueRead, u64>,
     sought: BTreeMap<Predicate, Vec<typed::Row>>,
@@ -286,6 +287,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             }),
             definitions: BTreeMap::new(), reaction_keys: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
             bindings: BTreeMap::new(),
+            binding_time: Default::default(),
             unique_counts: BTreeMap::new(), sought: BTreeMap::new(),
             changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
             hold_family: request.hold_family.clone(),
@@ -666,6 +668,8 @@ pub(super) fn erased_unit(view: &View<'_>, unit: &[u8]) -> Result<bool> {
 impl Predecessor for ViewPredecessor<'_, '_> {
     fn arm_observations_loaded(&self, branch: adapter::Branch) -> bool { self.observed_arm == Some(branch) }
 
+    fn binding_time(&self) -> rtdb_typed::erase::binding::BindingTime { self.binding_time }
+
     fn unit_binding(&self, binding: &rtdb_typed::erase::binding::BindingRef, carrier: &adapter::Key)
         -> std::result::Result<rtdb_typed::erase::binding::BindingEvidence, Refusal>
     {
@@ -1024,6 +1028,7 @@ pub(super) struct AdapterResolve<'a> {
     /// The time the grant of `position` assigned; `None` where no grant assigned one, and the observed time assigns it here.
     pub(super) time: Option<GrantedTime>,
     pub(super) commit_ts: Option<Timestamp>,
+    pub(super) witnessed_lower: Option<Timestamp>,
     pub(super) now: Timestamp,
     pub(super) canonical_request: CanonicalRequest,
     pub(super) receipt_retention: std::time::Duration,
@@ -1040,7 +1045,7 @@ pub(super) struct AdapterResolve<'a> {
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned; everything else answers at the head.
 pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
-    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention, typed_places, single_shard, binding_xact, answer_replays, committed_fence_head, scoped_attempt } = input;
+    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, witnessed_lower, now, canonical_request, receipt_retention, typed_places, single_shard, binding_xact, answer_replays, committed_fence_head, scoped_attempt } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     let fence_gate = super::FenceGate::for_predecessor(view.meta(), adapter.fence_gate);
     if let Err(refusal) = fence_gate.require_incarnation(adapter.fences.expected_incarnation) {
@@ -1090,6 +1095,11 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     };
     let assigned = assign(head(view).time.map(|time| time.0)).ok();
     let mut predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, assigned, typed_places, answer_replays)?;
+    let binding_commit = commit_ts.unwrap_or_else(|| {
+        assigned.unwrap_or(view.cut.system_time).max(view.meta().census_fold().moment_time())
+    });
+    predecessor.binding_time = rtdb_typed::erase::binding::BindingTime::new(witnessed_lower,
+        adapter.binding_retirement.map(|windows| (binding_commit, windows.w_floor, windows.skew_ceil)));
     predecessor.global_through = Version(position.saturating_sub(1));
     let binding_locator = crate::typed::placer::Locator::new(view.head, typed_places);
     let fingerprint = |submit: &adapter::Submit| crate::adapter::ordered_fingerprint(adapter, submit);

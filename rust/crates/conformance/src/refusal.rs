@@ -50,6 +50,7 @@ pub enum RefusalKind {
     GlobalChanged,
     BindingClosed,
     BindingConflict,
+    BindingProposalExpired,
     Reaction,
     At,
 }
@@ -101,6 +102,7 @@ impl From<&Refusal> for RefusalKind {
             Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } => Self::GlobalChanged,
             Refusal::BindingClosed { .. } => Self::BindingClosed,
             Refusal::BindingConflict { .. } => Self::BindingConflict,
+            Refusal::BindingProposalExpired { .. } => Self::BindingProposalExpired,
             Refusal::IncarnationChanged => Self::IncarnationChanged,
             Refusal::At { .. } => Self::At,
         }

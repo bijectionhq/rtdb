@@ -142,6 +142,10 @@ impl ErasedUnits for PredecessorView<'_> {
 impl Predecessor for PredecessorView<'_> {
     fn arm_observations_loaded(&self, branch: rtdb_typed::submit::Branch) -> bool { self.observed_arm == Some(branch) }
 
+    fn binding_time(&self) -> rtdb_typed::erase::binding::BindingTime {
+        rtdb_typed::erase::binding::BindingTime::new(Some(self.db.retention.witnessed_time()), None)
+    }
+
     fn unit_binding(
         &self, binding: &rtdb_typed::erase::binding::BindingRef, _: &rtdb_typed::submit::Key,
     ) -> Result<rtdb_typed::erase::binding::BindingEvidence, Refusal> {

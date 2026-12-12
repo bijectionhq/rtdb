@@ -56,7 +56,9 @@ pub fn repurge_unavailable() -> rtdb_value::error::Anomaly {
 /// admitted needs its pass.
 #[async_trait::async_trait]
 pub trait WriterReclaim: Send + Sync {
-    fn retires_erase_ledger(&self) -> bool;
+    fn erase_retirement_windows(&self) -> Option<rtdb_fold_persisted::ledger::retirement::Windows>;
+
+    fn retires_erase_ledger(&self) -> bool { self.erase_retirement_windows().is_some() }
 
     /// Deletes what the roots of `log`'s database retired that nothing current in its lineage still reaches, as of
     /// `head`, the head the writer's floor raise returned.
@@ -92,7 +94,9 @@ pub trait WriterReclaim: Send + Sync {
 /// through. Each call names the opener, through which collection opens a parked database to read its floor.
 #[async_trait::async_trait]
 pub trait DomainReclaim: rtdb_maintenance::jobs::SuccessorSource {
-    fn retires_erase_ledger(&self) -> bool { false }
+    fn erase_retirement_windows(&self) -> Option<rtdb_fold_persisted::ledger::retirement::Windows> { None }
+
+    fn retires_erase_ledger(&self) -> bool { self.erase_retirement_windows().is_some() }
 
     /// Deletes what `log`'s database's roots retired that nothing current in its lineage still reaches, as of `head`.
     async fn collect(

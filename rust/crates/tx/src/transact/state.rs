@@ -632,7 +632,7 @@ impl TransactState {
         claims: &dyn ClaimVerifier, authority: Option<ScopedTransact<'_>>,
     ) -> Result<Resolved> {
         let visibility = authority.map(|authority| rtdb_value::labels::ReaderScope::scoped(authority.labels.clone()).for_decision());
-        let input = Input { request, position, time: None, commit_ts: None, now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, single_shard: None, binding_xact: None, legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta), scoped_attempt: None };
+        let input = Input { request, position, time: None, commit_ts: None, witnessed_lower: None, now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, single_shard: None, binding_xact: None, legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta), scoped_attempt: None };
         resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
@@ -865,6 +865,7 @@ pub(crate) struct Input<'a> {
     pub(crate) time: Option<super::frame::GrantedTime>,
     /// The keeper-witnessed commit time recorded for the batch.
     pub(crate) commit_ts: Option<Timestamp>,
+    pub(crate) witnessed_lower: Option<Timestamp>,
     pub(crate) now: Timestamp,
     pub(crate) features: &'a [&'a str],
     pub(crate) claims: &'a dyn ClaimVerifier,
