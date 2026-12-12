@@ -40,6 +40,15 @@ pub fn key_selector(wire: Option<&proto::ChangeKeySelector>) -> Result<KeySelect
     }
 }
 
+pub(crate) fn key_selector_to_wire(key: &KeySelector) -> proto::ChangeKeySelector {
+    use proto::change_key_selector::By;
+    let by = match key {
+        KeySelector::RowId => By::RowId(proto::Empty {}),
+        KeySelector::DeclaredColumn(name) => By::DeclaredColumn(name.clone()),
+    };
+    proto::ChangeKeySelector { by: Some(by) }
+}
+
 pub fn hash_range(wire: Option<&proto::CoordinateRange>) -> Result<KeyHashRange, Status> {
     wire.and_then(|range| KeyHashRange::new(range.start, range.end))
         .ok_or_else(|| invalid("A reaction lane requires a nonempty hash range"))

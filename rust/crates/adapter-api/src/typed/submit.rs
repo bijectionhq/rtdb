@@ -4,7 +4,6 @@ use bytes::Bytes;
 use rtdb_history::row_deadline::Edit;
 use rtdb_index::total::Overflow;
 use rtdb_typed::{
-    changes::KeySelector,
     model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
     submit::{BoundedAdd, Condition, GlobalRef, Guard, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
 };
@@ -42,13 +41,8 @@ fn reaction_to_wire(edit: &ReactionMutation) -> Result<proto::ReactionEdit, Stat
             match interest.keyed() {
                 None => Edit::Enroll(enrollment),
                 Some(keyed) => {
-                    use proto::change_key_selector::By;
-                    let by = match keyed.key() {
-                        KeySelector::RowId => By::RowId(proto::Empty {}),
-                        KeySelector::DeclaredColumn(column) => By::DeclaredColumn(column.clone()),
-                    };
                     Edit::EnrollKeyed(EnrollKeyed {
-                        enrollment: Some(enrollment), key: Some(proto::ChangeKeySelector { by: Some(by) }),
+                        enrollment: Some(enrollment), key: Some(super::changes::keyed::key_selector_to_wire(keyed.key())),
                         lane_range: Some(proto::CoordinateRange { start: keyed.range().start(), end: keyed.range().end() }),
                     })
                 }
@@ -484,7 +478,7 @@ fn column_type_of(values: &[&Value]) -> Result<ColumnType, Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed::submit::PutRow;
+    use rtdb_typed::{changes::KeySelector, submit::PutRow};
 
     #[test]
     fn keyed_enrollment_is_encoded_with_its_selector_and_half_open_range() {
