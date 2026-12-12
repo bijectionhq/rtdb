@@ -10489,7 +10489,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_rejected_replacements(
             shell, "what a shard certifies as collected never passes a live cursor hold",
-            "collected_before.min(Lsn(cursor.0))", ("collected_before",))
+            "collected_before.min(cursor)", ("collected_before",))
 
     def test_an_owner_scan_stops_inside_a_commit_and_a_merge_never_outruns_an_owner(self):
         shell = "change-scan"
@@ -16853,6 +16853,9 @@ class ShellTests(unittest.TestCase):
              ("e_v.version != v => return Err(Invalid::Feed)", "after.checked_add(1) != Some(v) => return Err(Invalid::Feed)")),
             ("the inventory publishes client state only after the shared verifier and the authenticated coverage agree (R79 CR1)",
              "CellRange::coalesce(cells) != owner.cells", ("false",)),
+            ("the inventory publishes client state only after the shared verifier and the authenticated coverage agree (R79 CR1)",
+             "certificate::verify(proof, self.database, version.0, &selection, &ReadKind::Coverage, &mut next)",
+             ("certificate::verify(proof, self.database, 0, &selection, &ReadKind::Coverage, &mut next)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -26416,7 +26419,7 @@ class ShellTests(unittest.TestCase):
         shell = "owner-root-floor"
         for law, original, mutants in (
             ('a history floor raise at N > 1 is clamped to the lowest durable root among the owners whose root does not cover it (SHARD-v2 R60 RC5)',
-             'core.sharded_or_refuse()?.owner_root_floor(Version(requested)).await?', ('None::<(ShardId, Version)>',)),
+             'core.sharded_or_refuse()?.owner_root_floor(requested).await?', ('None::<(ShardId, Version)>',)),
             ('only an owner whose listed root does not cover the raise holds it back (SHARD-v2 R60 RC5)',
              'for shard in owners.into_iter().filter(|shard| !self.home.root_covers(*shard, requested)) {', ('for shard in owners.into_iter().filter(|_| false) {',)),
             ('an owner holding a raise back holds it at its listed root, at version 0 where none is listed (SHARD-v2 R60 RC5)',
