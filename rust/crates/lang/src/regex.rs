@@ -208,7 +208,7 @@ impl ReplacementTemplate {
                 '1'..='9' => {
                     let group = (next as u8) - b'0';
                     if usize::from(group) >= captures_len {
-                        return Err(Anomaly::from_code(crate::errors::UNDEFINED_GROUP, format!("Replacement references undefined capture group \\{group}")));
+                        return Err(Anomaly::from_code(crate::errors::INVALID_REPLACEMENT, format!("Replacement references undefined capture group \\{group}")));
                     }
                     if !literal.is_empty() {
                         parts.push(ReplacementPart::Literal(std::mem::take(&mut literal)));

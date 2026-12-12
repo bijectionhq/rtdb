@@ -184,10 +184,6 @@ pub const PATTERN_LIMIT: Code = Code::new(
     "rtdb.regex/pattern-limit",
     Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),
 );
-pub const UNDEFINED_GROUP: Code = Code::new(
-    "rtdb.regex/undefined-group",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const UNSUPPORTED_CONSTRUCT: Code = Code::new(
     "rtdb.regex/unsupported-construct",
     Kind::Incorrect(IncorrectKind::Invalid),
