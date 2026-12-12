@@ -1,0 +1,63 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/entry.rs"
+      ],
+      "require": {
+        "R123 the Xact author writes a cover only as an optional framed owner share section": "if let Some\\(stamp\\) = record\\.metadata\\.edep_cover\\.take\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(&stamp\\)\\?\\.into_untyped\\(\\)\\);\\s*\\}",
+        "R123 the holder and coordinator pair the authenticated cover section before folding": "tx\\.metadata\\.edep_cover = entry\\.decode_section::<EdepCoverSection>\\(\\)\\?;",
+        "R123 the owner applies its share stamp when its transaction folds": "if let Some\\(stamp\\) = &self\\.edep_cover \\{\\s*head = head\\.with_edep_cover_stamp\\(stamp\\)\\?;\\s*\\}",
+        "R123 each share retains a cover only for its own writes or erase": "self\\.edep_cover = source\\.edep_cover\\.as_ref\\(\\)\\.filter\\(\\|_\\| writes_edep\\(effects\\)\\)\\.cloned\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts.rs"
+      ],
+      "require": {
+        "R123 Home puts the committed share sections on the holder terminal": "CopyKind::Xact \\{ share: share\\.payload\\.clone\\(\\), sections: share\\.sections\\.clone\\(\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/log_record/shard.rs"
+      ],
+      "require": {
+        "R123 the terminal and coordinator use logical Xact v to fold": "Self::Copy \\{ v, kind: CopyKind::Xact \\{ share, sections \\} \\} if !share\\.is_empty\\(\\) => Some\\(\\(\\*v, ShareRef \\{ payload: share, sections \\}\\)\\),\\s*Self::Xact \\{ v, outcome: XactOutcome::Commit, coordinator, writes, \\.\\. \\} => writes\\.iter\\(\\)\\s*\\.find\\(\\|share\\| share\\.shard == \\*coordinator && !share\\.payload\\.is_empty\\(\\)\\)\\s*\\.map\\(\\|share\\| \\(\\*v, share\\.as_ref\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/log_record/wire/shard.rs"
+      ],
+      "forbid": {
+        "R123 Held has no erasure dependency field": "pub\\(super\\) struct Held \\{[^}]*\\bedep\\w*\\s*:"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/roots.rs"
+      ],
+      "require": {
+        "PO-1 the two cover schemas are admitted only lazily": "inventory\\.add_lazy::<crate::history::edep_cover::EdepCoverSection>\\(\\)[^\\n]*\\n\\s*inventory\\.add_lazy::<crate::history::edep_cover::EdepRegister>\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "PO-1 an unstamped checkpoint omits the cover register": "if !self\\.edep_cover\\.is_empty\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(&self\\.edep_cover\\)\\?\\.into_untyped\\(\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/edep_cover.rs"
+      ],
+      "require": {
+        "R123 the register joins the section at the stamped head cut": "self\\.edep_cover\\.join_at\\(self\\.cut\\.basis\\.version\\(\\), &stamp\\.0\\)\\?;"
+      }
+    }
+  ]
+}

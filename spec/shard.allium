@@ -2457,3 +2457,10 @@ entity PendingOwnerHistoryHold {
 -- A first open on the new format scans before normal replay can decode an unmarked placed prefix.
 -- A reader's replay cannot exceed the selected prefix, including a sealed prefix or an ended member's fenced suffix.
 -- MOVED (sealed-changes): the sealed reader refreshes the current ledgers after the cutover scan and prefix installation.
+
+-- R123 §10.x: a committed Xact records an optional cover stamp in each share that writes or folds an erase.
+-- The coordinator folds its own share from that decision.
+-- Each holder folds the same section from its terminal at the logical transaction version.
+-- Held, guards, refused decisions and void terminals contribute no stamp.
+-- A stamp joins the owner's surviving register by the cover-plus-floor upper-bound order.
+-- The lazy share section is absent on unstamped writes.

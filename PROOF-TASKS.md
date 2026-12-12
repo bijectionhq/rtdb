@@ -5857,3 +5857,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: A placed database's first writable open publishes CutoverChecked exactly once, on Home's data stream, at Home's timed grant of its own version (time = the version line's time at it), after the first-open scan passed over Home's prefix, every independent, retired and still-listed merged-giver database, and while the open's pause holds every owner grant; Z8's floor raise follows before the pause lifts. A placement carrying the marker is never re-scanned, so a successor (L4, D′) inherits it through the snapshot. Extends `XactCutoverReadOpen` with the writable publication step.
 - maps-to: R87 X.24, X.37.4 points 1-4, Z3, Z8, `cutover-scan-covers-retained-givers`, `cutover-before-open-replay`.
 - mutation-controls: a giver database skipped by the scan, a successor re-scans its lost predecessor, an untimed marker, a marker time not Home's grant, a second marker, publication outside the pause, a publication skipped, a marker on an owner stream.
+
+### R123 X.19 owner cover sections
+
+- status: todo
+- files: `rust/crates/tx/src/transact/entry.rs`, `rust/crates/shard/src/owner/writer/cross.rs`, `rust/crates/fold-persisted/src/history/edep_cover.rs`
+- obligation: The committing coordinator and holder folds join the authenticated share's cover stamp into their registers at the Xact's logical version.
+  Held, guard, refusal and void carry no cover stamp.
+  Unstamped frames and checkpoints preserve PO-1.
+- maps-to: R123 §10.x X.19, X.4, X.37.1, PO-1, `edep-xact-share`
+- mutation-controls: Omit the share section or its fold, use the physical terminal version, omit its round-trip to the holder terminal, or eagerly admit the owner families.

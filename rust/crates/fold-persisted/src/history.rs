@@ -12,6 +12,7 @@ pub(crate) mod edep;
 pub use edep::EdepStamp;
 use edep::Edep;
 pub mod edep_cover;
+use edep_cover::{EdepCoverSection, EdepRegister};
 mod edits;
 mod erasure;
 mod expiry_carries;
@@ -150,6 +151,7 @@ pub struct IndexHead {
     pub(crate) global_generations: GlobalGenerations,
     owner_counters: OwnerCounterSnapshot,
     edep: Edep,
+    edep_cover: EdepRegister,
     pub(crate) fence_floors: FenceFloors,
     pub(crate) tenancy: TenancySnapshot,
     /// The versioning of this owner's kept-count carries (SHARD-v2 R60 P1 K2); empty at N = 1.
@@ -192,6 +194,7 @@ enum IndexFamily {
     SetGlobals(SetGlobals),
     OwnerCounterEdit(OwnerCounterEdit),
     EdepStamp(EdepStamp),
+    EdepCoverStamp(EdepCoverSection),
     FenceEdits(FenceEdits),
     TenancyEdits(TenancyEdits),
     FencesEnrolled(FencesEnrolled),
@@ -227,6 +230,7 @@ impl IndexFamily {
             SetGlobals::NAME => Ok(Some(Self::SetGlobals(section.decode()?))),
             OwnerCounterEdit::NAME => Ok(Some(Self::OwnerCounterEdit(section.decode()?))),
             EdepStamp::NAME => Ok(Some(Self::EdepStamp(section.decode()?))),
+            EdepCoverSection::NAME => Ok(Some(Self::EdepCoverStamp(section.decode()?))),
             GenerationFloorSection::NAME => Ok(Some(Self::GenerationFloors(section.decode()?))),
             FenceEdits::NAME => Ok(Some(Self::FenceEdits(section.decode()?))),
             TenancyEdits::NAME => Ok(Some(Self::TenancyEdits(section.decode()?))),
@@ -318,6 +322,7 @@ impl IndexHead {
         GlobalGenerations::NAME,
         OwnerCounterSnapshot::NAME,
         Edep::NAME,
+        EdepRegister::NAME,
     ];
 
     /// The register snapshots that carry names (table and index names, table definitions, history pin names and the
@@ -349,6 +354,7 @@ impl IndexHead {
             global_generations: GlobalGenerations::default(),
             owner_counters: OwnerCounterSnapshot::default(),
             edep: Edep::default(),
+            edep_cover: EdepRegister::default(),
             fence_floors: FenceFloors::default(),
             tenancy: TenancySnapshot::default(),
             versioned_carries: VersionedCarries::default(),
@@ -572,6 +578,7 @@ impl IndexHead {
                 self.row_addresses.trim_below(record.position);
                 self.tenancy.trim_below(record.position);
                 self.edep.trim_below(record.position);
+                self.edep_cover.trim_below(record.position);
                 self.owner_counters.trim_below(record.position);
                 self.erasure.compact_reflections(record.position);
             }
@@ -608,6 +615,7 @@ impl IndexHead {
                 self.owner_counters.fold(&edit, self.cut.system_time, self.cut.basis.version())?;
             }
             IndexFamily::EdepStamp(stamp) => self.fold_edep_stamp(stamp, inventory)?,
+            IndexFamily::EdepCoverStamp(stamp) => self.fold_edep_cover_stamp(&stamp, inventory)?,
             IndexFamily::GenerationFloors(raised) => self.generation_floors.0.join(&raised.0),
             IndexFamily::FenceEdits(edits) => {
                 self.fence_floors.0 = edits.fold(&self.fence_floors.0, self.cut.basis.version())?.register;
@@ -676,6 +684,7 @@ impl IndexHead {
         self.global_generations.rewind(position);
         self.owner_counters.rewind(position);
         self.edep.rewind(position);
+        self.edep_cover.rewind(position);
         self.tenancy.rewind(position);
         self.text_epochs.rewind(position)?;
         self.total_clearance = Default::default();
@@ -719,6 +728,9 @@ impl IndexHead {
         }
         if !self.edep.is_empty() {
             sections.push(Framed::encode(&self.edep)?.into_untyped());
+        }
+        if !self.edep_cover.is_empty() {
+            sections.push(Framed::encode(&self.edep_cover)?.into_untyped());
         }
         if !self.generation_floors.0.is_empty() {
             sections.push(Framed::encode(&self.generation_floors)?.into_untyped());
@@ -809,6 +821,12 @@ impl IndexHead {
             // An adopted owner can checkpoint a Place ahead of its last local transaction.
             edep.require_through(cut.basis.version().max(placement_version))?;
         }
+        let edep_cover: EdepRegister = snapshots.decode_section()?.unwrap_or_default();
+        if !edep_cover.is_empty() {
+            require_admitted_family::<EdepRegister>(&admitted)?;
+            require_admitted_family::<EdepCoverSection>(&admitted)?;
+            edep_cover.require_through(cut.basis.version().max(placement_version))?;
+        }
         let mut definitions: Definitions = snapshot(snapshots)?;
         if let Some(sliced) = snapshots.decode_section::<SlicedDefinitionsSnapshot>()? {
             require_admitted_family::<SlicedDefinitionsSnapshot>(&admitted)?;
@@ -838,6 +856,7 @@ impl IndexHead {
             global_generations: snapshots.decode_section()?.unwrap_or_default(),
             owner_counters,
             edep,
+            edep_cover,
             fence_floors: snapshots.decode_section()?.unwrap_or_default(),
             tenancy,
             versioned_carries,
@@ -933,6 +952,9 @@ impl Head<HostRegisters> {
         }
         if !self.index.edep.is_empty() {
             families.extend([EdepStamp::NAME, Edep::NAME]);
+        }
+        if !self.index.edep_cover.is_empty() {
+            families.extend([EdepCoverSection::NAME, EdepRegister::NAME]);
         }
         if self.shard_placement().unit_scopes().anchors().values()
             .any(|anchor| anchor.erasing.is_some_and(|freeze| freeze.attempt.is_some()))
@@ -1196,7 +1218,7 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         if entry.section(TenancyEdits::NAME).is_some() && entry.section(TxBatch::NAME).is_none() {
             return Err(invalid("Tenancy edits require their ordered transaction batch"));
         }
-        if entry.section(EdepStamp::NAME).is_some()
+        if (entry.section(EdepStamp::NAME).is_some() || entry.section(EdepCoverSection::NAME).is_some())
             && (entry.section(TxBatch::NAME).is_none() || entry.section(Restored::NAME).is_some())
         {
             return Err(invalid("An erasure dependency stamp requires its ordered transaction batch"));

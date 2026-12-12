@@ -104,6 +104,7 @@ impl DbHead {
         index.global_generations.rewind(rtdb_value::coord::Version(position));
         index.owner_counters.rewind(rtdb_value::coord::Version(position));
         index.edep.rewind(rtdb_value::coord::Version(position));
+        index.edep_cover.rewind(rtdb_value::coord::Version(position));
         index.tenancy.rewind(rtdb_value::coord::Version(position));
         index.text_epochs.rewind(rtdb_value::coord::Version(position))?;
         index.total_clearance = Default::default();
@@ -143,6 +144,7 @@ impl DbHead {
         index.global_generations.rewind(rtdb_value::coord::Version(restore.position));
         index.owner_counters.rewind(rtdb_value::coord::Version(restore.position));
         index.edep.rewind(rtdb_value::coord::Version(restore.position));
+        index.edep_cover.rewind(rtdb_value::coord::Version(restore.position));
         index.tenancy.rewind(rtdb_value::coord::Version(restore.position));
         index.text_epochs.rewind(rtdb_value::coord::Version(restore.position))?;
         index.total_clearance = Default::default();
@@ -345,6 +347,7 @@ impl DbHead {
         }
         let mut next = self.clone();
         next.index_mut().edep.rewind(rtdb_value::coord::Version(cut));
+        next.index_mut().edep_cover.rewind(rtdb_value::coord::Version(cut));
         next.index_mut().tenancy.rewind(rtdb_value::coord::Version(cut));
         next.index_mut().lineage.record_restore(Restore {
             position: cut, cap, at: first, through, root, kept: None, scope_change: None, previous_marker: None,

@@ -9,13 +9,16 @@ use rtdb_value::{
     schema::{Schema, SchemaId},
 };
 
-use rtdb_history::edep::RecordedCoverFloor;
+use rtdb_history::{
+    admission::{SchemaAdmitted, SchemaInventory},
+    edep::RecordedCoverFloor,
+};
 pub use rtdb_history::edep::{
     CoverDomain, CoverFloor, CoverFloorVerifier, EdepCoverStamp, EdepEntry, MAX_EDEP_ENTRIES,
     SurvivorPrefix, VerifiedCoverFloor,
 };
 
-use super::snapshots::{invalid, malformed};
+use super::{DbHead, IndexHead, snapshots::{invalid, malformed}};
 use crate::{
     proto,
     schemas::{
@@ -85,6 +88,12 @@ impl EdepRegister {
         if through < self.0.len() {
             Arc::make_mut(&mut self.0).truncate(through);
         }
+    }
+
+    pub(super) fn through(&self, cap: Version) -> Self {
+        let mut capped = self.clone();
+        capped.rewind(cap);
+        capped
     }
 
     pub fn trim_below(&mut self, floor: Version) {
@@ -199,6 +208,37 @@ fn decode_authenticated_stamp(wire: proto::EdepCoverStamp) -> Result<EdepCoverSt
         })
         .collect::<Result<Vec<_>>>()?;
     EdepCoverStamp::replay_authenticated(wire.c, record, entries)
+}
+
+impl IndexHead {
+    /// The cover register on this owner's surviving line at a retained cut.
+    pub fn edep_cover_at(&self, cut: Version) -> Option<&EdepCoverStamp> {
+        self.edep_cover.at(cut)
+    }
+
+    pub(super) fn fold_edep_cover_stamp(
+        &mut self, stamp: &EdepCoverSection, inventory: &SchemaInventory,
+    ) -> Result<()> {
+        for (family, id) in [
+            (EdepCoverSection::NAME, EdepCoverSection::ID),
+            (EdepRegister::NAME, EdepRegister::ID),
+        ] {
+            if !self.admitted.schemas().any(|entry| entry == (family, id)) {
+                self.admitted = self.admitted.apply(SchemaAdmitted::from_single(family, id), inventory)?;
+            }
+        }
+        self.edep_cover.join_at(self.cut.basis.version(), &stamp.0)?;
+        Ok(())
+    }
+}
+
+impl DbHead {
+    /// Folds the stamp paired with the committing owner record at this head's cut.
+    pub fn with_edep_cover_stamp(&self, stamp: &EdepCoverSection) -> Result<Self> {
+        let mut next = self.clone();
+        next.index_mut().fold_edep_cover_stamp(stamp, &crate::catalog::roots::host_inventory())?;
+        Ok(next)
+    }
 }
 
 #[cfg(test)]

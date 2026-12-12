@@ -1628,6 +1628,7 @@ impl ResolvedTransact {
         let receipt_elsewhere = self.receipt_elsewhere || !owns.cell(self.anchor().anchor_cell());
         let mut metadata = self.metadata.clone();
         metadata.set_edep_stamp(self.edep_stamp(), &effects);
+        metadata.scope_edep_cover(&self.metadata, &effects);
         Ok(Self { metadata, effects, receipt_elsewhere, appended, ..self.clone() })
     }
 
@@ -1660,6 +1661,7 @@ impl ResolvedTransact {
             }
         }
         retained.metadata.set_edep_stamp(self.edep_stamp(), &retained.effects);
+        retained.metadata.scope_edep_cover(&self.metadata, &retained.effects);
         Ok(retained)
     }
 

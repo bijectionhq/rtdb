@@ -1717,3 +1717,69 @@ fn fence_premises_round_trip_and_bind_the_retry_and_the_publication_part() {
     assert_eq!(gate.require_incarnation(fences.expected_incarnation), Err(rtdb_typed::submit::Refusal::IncarnationChanged));
     assert_eq!(gate.require_incarnation(Some(head.fence_incarnation())), Ok(()));
 }
+
+#[test]
+fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay() -> Result<()> {
+    use rtdb_fold_persisted::history::edep_cover::{EdepCoverSection, EdepCoverStamp, EdepEntry, SurvivorPrefix};
+    use rtdb_format::log_record::{Record, shard::{CopyKind, HolderSlots, ShardRecord, ShareKind, XactOutcome}};
+    use rtdb_value::{coord::{Cut, TimedCut, Version}, schema::{Framed, Schema}};
+
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let head = HeadState::empty(
+        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(budget), rtdb_format::trie::TrieConfig::default(),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    let stamp = |bits| EdepCoverStamp::from_client(
+        0, &[EdepEntry { prefix: SurvivorPrefix::new(bits, 1)?, version: 7 }], None,
+    );
+    let first = stamp(0)?;
+    let next = stamp(0x8000_0000)?;
+    let tx = TransactionRecord::Tx(ResolvedTransact {
+        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), receipt_namespace: None,
+        effects: vec![Effect::Delete { table: TableRef::new("app", "notes"), id: EntityId::String("a".into()), valid: Interval::ALL }],
+        admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None,
+        receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+    });
+    let holder = ShardId(1);
+    let slots = HolderSlots { held_at: Version(2), terminal_at: Version(5) };
+    let mut coordinator = tx.to_share(ShardId::HOME, ShareKind::Coordinator)?;
+    let mut participant = tx.to_share(holder, ShareKind::Holder(slots))?;
+    assert!(coordinator.sections.is_empty());
+    assert!(participant.sections.is_empty());
+    let section = Framed::encode(&EdepCoverSection(next.clone()))?.into_untyped();
+    coordinator.sections.push(section.clone());
+    participant.sections.push(section.clone());
+    assert_eq!(
+        TransactionRecord::from_share(participant.as_ref())?.to_share(holder, ShareKind::Holder(slots))?,
+        participant,
+    );
+    let decision = ShardRecord::Xact {
+        v: 3, transaction: [2; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Commit,
+        writes: vec![coordinator, participant.clone()], scoped: None,
+    };
+    let terminal = ShardRecord::Copy {
+        v: 3, kind: CopyKind::Xact { share: participant.payload, sections: participant.sections },
+    };
+    let held = ShardRecord::Held {
+        v: 3, coordinator: ShardId::HOME, coordinator_epoch: 1, transaction: [2; 32],
+        terminal_at: slots.terminal_at.0, terminal_time: Timestamp(50), hold: None,
+    };
+    assert!(held.share_of().is_none());
+
+    let at = |version| TimedCut { basis: Cut::new([1; 16], version), system_time: Timestamp(10 * version as i64) };
+    let base = head.meta.advance(at(1))?.with_edep_cover_stamp(&EdepCoverSection(first.clone()))?;
+    let expected = first.join(&next)?;
+    for (owner, record) in [(ShardId::HOME, decision), (holder, terminal)] {
+        let Record::Shard(replay) = Record::decode(&Record::Shard(record).encode()?)? else { panic!("expected a shard record") };
+        let (version, share) = replay.share_of().unwrap();
+        assert_eq!(version, 3);
+        assert!(share.sections.iter().any(|entry| entry.family() == EdepCoverSection::NAME));
+        let TransactionRecord::Tx(resolved) = crate::log_entry::share_for(share, &head, owner)?;
+        let installed = resolved.metadata().fold(&base.advance(at(version))?, Timestamp::MIN, &head.snapshot().addresses(), owner)?;
+        assert_eq!(installed.index().edep_cover_at(Version(2)), Some(&first));
+        assert_eq!(installed.index().edep_cover_at(Version(version)), Some(&expected));
+    }
+    Ok(())
+}

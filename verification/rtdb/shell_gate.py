@@ -28730,6 +28730,36 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_r123_xact_share_mutants(self):
+        for law, original, mutants in (
+            ("R123 the Xact author writes a cover only as an optional framed owner share section",
+             "if let Some(stamp) = record.metadata.edep_cover.take() {",
+             ("if let Some(stamp) = None::<EdepCoverSection> {",)),
+            ("R123 the holder and coordinator pair the authenticated cover section before folding",
+             "tx.metadata.edep_cover = entry.decode_section::<EdepCoverSection>()?;",
+             ("tx.metadata.edep_cover = None;",)),
+            ("R123 the owner applies its share stamp when its transaction folds",
+             "head = head.with_edep_cover_stamp(stamp)?;", ("",)),
+            ("R123 each share retains a cover only for its own writes or erase",
+             ".filter(|_| writes_edep(effects)).cloned();", (".cloned();",)),
+            ("R123 Home puts the committed share sections on the holder terminal",
+             "sections: share.sections.clone()", ("sections: Vec::new()",)),
+            ("R123 the terminal and coordinator use logical Xact v to fold",
+             "Some((*v, ShareRef { payload: share, sections }))",
+             ("Some((v + 1, ShareRef { payload: share, sections }))",)),
+            ("R123 Held has no erasure dependency field",
+             "pub(super) struct Held {", ("pub(super) struct Held {\n    edep: Vec<u8>,",)),
+            ("PO-1 the two cover schemas are admitted only lazily",
+             "inventory.add_lazy::<crate::history::edep_cover::EdepCoverRegister>()",
+             ("inventory.add::<crate::history::edep_cover::EdepRegister>()",)),
+            ("PO-1 an unstamped checkpoint omits the cover register",
+             "if !self.edep_cover.is_empty() {", ("if true {",)),
+            ("R123 the register joins the section at the stamped head cut",
+             "self.edep_cover.join_at(self.cut.basis.version(), &stamp.0)?;",
+             ("self.edep_cover.join_at(Version(1), &stamp.0)?;",)),
+        ):
+            self.check_rejected_replacements("edep-xact-share", law, original, mutants)
+
     def test_owner_edep_binds_strict_increases_reads_and_restore(self):
         for law, original, mutant in (
             ("R103 only a strictly greater stamp raises the owner register",
