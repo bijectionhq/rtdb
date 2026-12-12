@@ -1621,11 +1621,11 @@ class ShellTests(unittest.TestCase):
         edit = "the K6 discard of a plain scoped erase edits each owner's own staging root, orders it on the owner's stream and then retires the keys no owner's root names (SHARD-v2 §5.1 K6, R37, R56)"
         removal = 'the K6 removal of a plain scoped erase is prepared per owner over the root it holds and names the closed units, nothing else (SHARD-v2 §5.1 K6, R56)'
         for law, original, mutants in (
-            (discard, "self.sharded_or_refuse()?.discard_closed_staged(&ground, &buffers, &closed).await?;",
-             ("let _ = (&ground, &buffers, &closed);", "self.sharded_or_refuse()?.discard_closed_staged(&ground, &buffers, &BTreeSet::new()).await?;")),
-            (discard, ".filter(|erase| erase.end == crate::XactEnd::Commit)\n            .flat_map(|erase| erase.scope.units",
-             (".filter(|erase| erase.end != crate::XactEnd::Commit)\n            .flat_map(|erase| erase.scope.units", ".filter(|erase| true)\n            .flat_map(|erase| erase.scope.units")),
-            (discard, "if !closed.is_empty() {\n            let ground = self.staging_ground()?;", ("if closed.is_empty() {\n            let ground = self.staging_ground()?;",)),
+            (discard, "core.sharded_or_refuse()?.discard_closed_staged(&ground, &buffers, &closed).await?;",
+             ("let _ = (&ground, &buffers, &closed);", "core.sharded_or_refuse()?.discard_closed_staged(&ground, &buffers, &BTreeSet::new()).await?;")),
+            (discard, ".filter(|erase| erase.end == crate::XactEnd::Commit)\n        .flat_map(|erase| erase.scope.units",
+             (".filter(|erase| erase.end != crate::XactEnd::Commit)\n        .flat_map(|erase| erase.scope.units", ".filter(|erase| true)\n        .flat_map(|erase| erase.scope.units")),
+            (discard, "if !closed.is_empty() {\n        let ground = core.staging_ground()?;", ("if closed.is_empty() {\n        let ground = core.staging_ground()?;",)),
             (edit, "let removals = crate::staging::discard_closed_edits(ground, &heads, closed).await?;",
              ("let removals: Vec<(ShardId, StagingRootEdit)> = Vec::new();",)),
             (edit, "self.commit_edits(removals, None, buffers).await?;\n        // A repeat after a crash", ("let _ = removals;\n        // A repeat after a crash",)),
@@ -8288,7 +8288,7 @@ class ShellTests(unittest.TestCase):
              "Ok(()) if request.hold_units().is_some() =>\n                    shard_ordinary(database, ShardRequest::Granted { transact: request, expiry }, reply).await,",
              "Ok(()) if request.hold_units().is_some() => drop(reply),"),
             ("a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry",
-             "if self.keeper_time().await?.upper() >= expiry {", "if self.keeper_time().await?.lower() >= expiry {"),
+             "if core.keeper_time().await?.upper() >= expiry {", "if core.keeper_time().await?.lower() >= expiry {"),
             ("an ungranted adapter submission must name home's writer epoch", "if epoch != home_epoch {", "if false {"),
             ("a write whose not_before the window instant has not reached is not yet, with no decision",
              "crate::decide::check_not_before(not_before, now)\n    {", "crate::decide::check_not_before(not_before, Timestamp::MAX)\n    {"),
@@ -13060,17 +13060,17 @@ class ShellTests(unittest.TestCase):
 
     def test_no_shard_decision_reads_a_wall_clock(self):
         shell = "shard-clock"
-        witnessed = "if self.keeper_time().await?.upper() >= expiry {"
+        witnessed = "if core.keeper_time().await?.upper() >= expiry {"
         self.check_forbidden_replacements(
             shell, "no shard decision reads a wall clock", witnessed,
             ("if Timestamp(self.options.wall.now().as_micros()) >= expiry {",
-             "if self.options.wall.now() >= std::time::SystemTime::UNIX_EPOCH && self.keeper_time().await?.upper() >= expiry {"),
+             "if self.options.wall.now() >= std::time::SystemTime::UNIX_EPOCH && core.keeper_time().await?.upper() >= expiry {"),
         )
         self.check_rejected_replacements(
             shell, "a shard grant is refused once the keepers' witnessed upper bound reaches its expiry", witnessed,
             ("if Timestamp(self.options.wall.now().as_micros()) >= expiry {",
-             "if self.keeper_time().await?.lower() >= expiry {",
-             "if self.keeper_time().await?.upper() > expiry {"),
+             "if core.keeper_time().await?.lower() >= expiry {",
+             "if core.keeper_time().await?.upper() > expiry {"),
         )
 
     def test_the_shard_v2_model_laws_bind_to_their_checkers(self):
@@ -20537,9 +20537,9 @@ class ShellTests(unittest.TestCase):
             ("the placed coordinator records its ordered participants in each retained copy (R79 §3.5)",
              "share.with_xact_opening(receipt.xact_opening.clone())", ("share.with_xact_opening(None)",)),
             ("an Exact placed receipt opens its owner's original archive or log (R79 §3.5)",
-             "reads.exact_applied_frame(self.options().database, &receipt).await?", ("None",)),
+             "reads.exact_applied_frame(core.options().database, &receipt).await?", ("None",)),
             ("an Exact placed receipt opens its owner's original archive or log (R79 §3.5)",
-             "self.applied_through(receipt.basis.position()).await?;\n        let seal = match",
+             "core.applied_through(receipt.basis.position()).await?;\n    let seal = match",
              ("let seal = match",)),
             ("the Xact opens at v plus one under the coordinator's control commitment (R79 §3.5)",
              "version.checked_add(1) == Some(frame.version)", ("version == frame.version",)),
