@@ -108,7 +108,7 @@
         "rust/crates/typed/src/query/fuse.rs"
       ],
       "require": {
-        "fusion carries the witnessed dependencies of every component read": "(?s)for \\(index, \\(component, answer\\)\\) in components\\.iter\\(\\)\\.zip\\(answers\\)\\.enumerate\\(\\) \\{.*?footprints\\.push\\(page\\.footprint\\);\\s*if component\\.weight\\.0 == 0\\.0 \\{ continue; \\}.*?if self\\.shares_fuse_selection\\(\\) \\{\\s*page\\.footprint\\.derived = footprints\\.iter\\(\\)\\.map\\(\\|footprint\\| footprint\\.derived\\.clone\\(\\)\\)\\s*\\.reduce\\(\\|left, right\\| left\\.zip\\(right\\)\\.map\\(\\|\\(left, right\\)\\| left\\.combine\\(right\\)\\)\\)\\.flatten\\(\\);\\s*\\}.*?Ok\\(Answer::Fused \\{ page: RankedPage \\{ rows, resume, footprint \\}, served, footprints \\}\\)"
+        "fusion carries the witnessed dependencies of every component read": "(?s)for \\(index, \\(component, answer\\)\\) in components\\.iter\\(\\)\\.zip\\(answers\\)\\.enumerate\\(\\) \\{\\s*let \\(page, vector\\) = match answer \\{[^}]*?\\{ page, served \\} => \\(page, Some\\(served\\)\\),\\s*_ => unreachable!\\(\"[^\"]+\"\\),\\s*\\};\\s*served\\.push\\(vector\\);\\s*footprints\\.push\\(page\\.footprint\\);\\s*let table = &component\\.predicate\\.table;\\s*for \\(position, \\(\\(row, extra\\), _\\)\\) in page\\.rows\\.into_iter\\(\\)\\.enumerate\\(\\) \\{.*?if self\\.shares_fuse_selection\\(\\) \\{\\s*page\\.footprint\\.derived = footprints\\.iter\\(\\)\\.map\\(\\|footprint\\| footprint\\.derived\\.clone\\(\\)\\)\\s*\\.reduce\\(\\|left, right\\| left\\.zip\\(right\\)\\.map\\(\\|\\(left, right\\)\\| left\\.combine\\(right\\)\\)\\)\\.flatten\\(\\);\\s*\\}.*?Ok\\(Answer::Fused \\{ page: RankedPage \\{ rows, resume, footprint \\}, served, footprints \\}\\)"
       }
     },
     {

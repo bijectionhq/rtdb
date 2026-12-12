@@ -3444,6 +3444,11 @@ class ShellTests(unittest.TestCase):
         law = "fusion carries the witnessed dependencies of every component read"
         self.check_rejected_replacements(
             "derived-read-footprint", law,
+            "footprints.push(page.footprint);",
+            ("if component.weight.0 == 0.0 { continue; }\n            footprints.push(page.footprint);",),
+        )
+        self.check_rejected_replacements(
+            "derived-read-footprint", law,
             ".map(|(left, right)| left.combine(right))",
             (".map(|(left, _)| left)", ".map(|(_, right)| right)"),
         )
@@ -26642,6 +26647,12 @@ class ShellTests(unittest.TestCase):
             ("a partial row page witnesses the candidates remaining after its work bound",
              "let ranges = bounds.iter().map(|bound| bound.range.clone()).collect();",
              "let ranges = bounds.iter().filter_map(|bound| bound.through(stop.suffix, stop.place, plan.reverse)).collect();"),
+            ("a partial row page witnesses the candidates remaining after its work bound",
+             "if !row_work.strict && candidates.peek().is_none() { break; }",
+             "if candidates.peek().is_none() { break; }"),
+            ("a partial row page witnesses the candidates remaining after its work bound",
+             "position: SectionPosition::Rows { suffix: stop.suffix.to_vec(), place: stop.place.to_vec() },",
+             "position: SectionPosition::Rows { suffix: stop.suffix.to_vec(), place: Vec::new() },"),
             ("section replay and serving share the exclusive ordered cursor plan",
              "plan.after_candidate(suffix.clone(), place.clone());", ""),
             ("ordered section replay groups and caps candidates before filtering",
@@ -27528,11 +27539,19 @@ class ShellTests(unittest.TestCase):
             occurrences=2,
         )
         append = "an accepted selected generation floor raise or reaction appends even without row writes or results"
+        requires_append = (
+            "Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) | Mutation::Fence(_) | "
+            "Mutation::SetTenancy(_) | Mutation::SetGlobal { .. } | "
+            "Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => false,"
+        )
         self.check_rejected_replacements(
-            shell, append,
-            "Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) | Mutation::Fence(_) | Mutation::SetTenancy(_) | Mutation::SetGlobal { .. } => false,",
-            ("Mutation::RaiseGenerationFloor { .. } => true, Mutation::Reaction(_) => false,",
-             "Mutation::RaiseGenerationFloor { .. } => false, Mutation::Reaction(_) => true,"),
+            shell, append, requires_append,
+            tuple(
+                f"{operation} => true, {requires_append.replace(operation + ' | ', '')}"
+                for operation in ("Mutation::RaiseGenerationFloor { .. }", "Mutation::Reaction(_)", "Mutation::AddOwnerCounter(_)")
+            ) + (
+                requires_append.replace(" | Mutation::SettleOwnerCounter(_) => false,", " => false, Mutation::SettleOwnerCounter(_) => true,"),
+            ),
         )
         self.check_rejected_replacements(
             shell, append,
