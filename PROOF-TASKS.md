@@ -4931,3 +4931,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Prove the pool-signed query bindings cover the exact window returned with those rows, including Home alone before placement, and that a sealed continuation remembers the digest of the signed certificate under the same retained cut.
 - maps-to: NOTE §8.2 R105, SHARD-v2 §9, strict-scan-producer.
 - mutation-controls: Omit the window, use the requested window without completing it, split an IID cell, or remember the unsigned digest.
+
+### A sole coordinator's tenancy frame
+
+- status: todo
+- files: rust/crates/shard/src/multi/xacts.rs, rust/crates/shard/src/multi/home/grants.rs, rust/crates/shard/src/owner/writer/cross.rs.
+- obligation: A sole coordinator's durable terminal closes its framed grant and creates no copy obligation. A never-placed seat does not use framed grants.
+- maps-to: custody tenancy §A.3, SHARD-v2 §4 X3–X5, §9.
+- mutation-controls: require two owners for every grant, or leave the coordinator's own copy outstanding.

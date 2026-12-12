@@ -149,7 +149,7 @@
         "rust/crates/fold-persisted/src/history/tenancy.rs"
       ],
       "require": {
-        "the ordered seat edit reads the declared namespace and home stamp before an exact CAS": "\\.tenancy_namespace\\(&table, before\\)[\\s\\S]*?SeatPredecessor \\{ namespace, incarnation, fences: self\\.meta\\.fence_floors\\(\\) \\}\\s*\\.authorize\\(principal, expected, issued_under, current\\)\\?;[\\s\\S]*?tenancy_at\\(key, before\\.version\\(\\)\\)[\\s\\S]*?held\\.replace\\(&edit, version, incarnation, self\\.meta\\.limits\\(\\)\\.tenancy_spans_per_place\\)\\?;"
+        "the ordered seat edit reads the declared namespace and home stamp before an exact CAS": "\\.tenancy_namespace\\(&table, before\\)\\s*\\.filter\\(\\|_\\| class\\.placed_by_key_place\\(\\)\\)[\\s\\S]*?SeatPredecessor \\{ namespace, incarnation, fences: self\\.meta\\.fence_floors\\(\\) \\}\\s*\\.authorize\\(principal, expected, issued_under, current\\)\\?;[\\s\\S]*?tenancy_at\\(key, before\\.version\\(\\)\\)[\\s\\S]*?held\\.replace\\(&edit, version, incarnation, self\\.meta\\.limits\\(\\)\\.tenancy_spans_per_place\\)\\?;"
       }
     },
     {
@@ -223,6 +223,14 @@
       ],
       "require": {
         "SP1′ a tenancy edit predicts its affected owners before the Xact grant": "for edit in submit\\.tenancy_edits\\(\\) \\{\\s*if let Ok\\(owners\\) = self\\.head\\(\\)\\.tenancy_owners\\(edit\\) \\{\\s*shards\\.extend\\(owners\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts.rs"
+      ],
+      "require": {
+        "SP1′ a framed seat may name its coordinator alone": "pub\\(crate\\) fn open\\([\\s\\S]*?if !participants\\.contains\\(&coordinator\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::TOPOLOGY_INVALID, \"A framed transaction names its coordinator\"\\)\\);\\s*\\}\\s*self\\.open_predicted"
       }
     }
   ]

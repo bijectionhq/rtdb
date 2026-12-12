@@ -903,7 +903,7 @@ impl ShardWriter {
         if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() {
             shards.extend(super::custody_owners(placement));
         }
-        let tenancy = ready.transact.seats_tenancy();
+        let tenancy = placement.has_placed_owners() && ready.transact.seats_tenancy();
         if tenancy {
             if let Some((_, submit)) = ready.transact.adapter_submit() {
                 for edit in submit.tenancy_edits() {

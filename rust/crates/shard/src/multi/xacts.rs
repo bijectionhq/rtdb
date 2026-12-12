@@ -141,19 +141,8 @@ impl XactLedger {
         &mut self, v: Version, transaction: [u8; 32], coordinator: ShardId, coordinator_epoch: u64,
         participants: BTreeSet<ShardId>, acked: BTreeSet<ShardId>,
     ) -> Result<()> {
-        if !participants.contains(&coordinator) || participants.len() < 2 {
-            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A cross-shard transaction names its coordinator and another participant"));
-        }
-        self.open_predicted(v, transaction, coordinator, coordinator_epoch, participants, acked)
-    }
-
-    /// The ticketed freeze may have only its coordinator as an anchor owner.
-    pub(crate) fn open_freeze(
-        &mut self, v: Version, transaction: [u8; 32], coordinator: ShardId, coordinator_epoch: u64,
-        participants: BTreeSet<ShardId>, acked: BTreeSet<ShardId>,
-    ) -> Result<()> {
         if !participants.contains(&coordinator) {
-            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A ticketed freeze names its coordinator"));
+            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A framed transaction names its coordinator"));
         }
         self.open_predicted(v, transaction, coordinator, coordinator_epoch, participants, acked)
     }
@@ -734,6 +723,19 @@ mod tests {
     fn scoped_xact(v: u64, outcome: XactOutcome, writes: &[(u32, &[u8])], scoped: Option<ScopedErase>) -> Record {
         let Record::Shard(ShardRecord::Xact { v, transaction, coordinator, outcome, writes, .. }) = xact(v, outcome, writes) else { unreachable!() };
         Record::Shard(ShardRecord::Xact { v, transaction, coordinator, outcome, writes, scoped })
+    }
+
+    #[test]
+    fn a_framed_decision_with_only_its_coordinator_closes_without_an_owed_copy() {
+        let coordinator = ShardId(1);
+        let mut ledger = XactLedger::default();
+        open(&mut ledger, 10, coordinator.0, &[coordinator.0]);
+        let decision = xact(10, XactOutcome::Commit, &[(coordinator.0, b"seat")]);
+        assert!(ledger.admit(coordinator, 3, Version(11), &decision).is_ok());
+        assert!(ledger.landed(coordinator, &decision));
+        assert_eq!(ledger.end(Version(10)), Some(XactEnd::Commit));
+        assert!(!ledger.holds(coordinator));
+        assert!(ledger.take_waiting().is_empty());
     }
 
     #[test]

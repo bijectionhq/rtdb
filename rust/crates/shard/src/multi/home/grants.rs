@@ -418,7 +418,6 @@ impl Home {
                         Some(scoped) => state.xacts.open_scoped(
                             grant.version, ask.transaction, ask.shard, ask.epoch, ask.participants.clone(), acked, scoped.scope.clone(),
                         ),
-                        None if erase.is_some() => state.xacts.open_freeze(grant.version, ask.transaction, ask.shard, ask.epoch, ask.participants.clone(), acked),
                         None => state.xacts.open(grant.version, ask.transaction, ask.shard, ask.epoch, ask.participants.clone(), acked),
                     };
                     if let Err(error) = opened {

@@ -1751,6 +1751,9 @@ entity CertifiedOwnerPage {
 -- A SetTenancy in the selected Submit or Publish arm uses the cell lineage witness and the ordered Home predecessor.
 -- The Home coordinator gives the complete edit to Home and projects the change into each affected owner's share.
 -- An ordered seat operation supplies a write even when it materializes no rows.
+-- A framed seat local to Home or a framed write with only a read-only peer may name just its coordinator.
+-- That coordinator's decision closes the transaction without creating an owed copy.
+-- A seat in a database whose placement is still wholly Home uses the single-log order.
 -- A closing Place may be issued to live owners only through a handoff which durably adopts every giver's cells.
 -- The production topology runtime awaits a live multi-giver adoption path before starting the automatic pass.
 

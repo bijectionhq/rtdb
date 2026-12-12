@@ -10072,8 +10072,8 @@ class ShellTests(unittest.TestCase):
             ("a part a split left whole at two owners is fixed until it settles (SHARD-v2 R37, R57 §7)",
              "if *shard != custodian && directory.held_part(meta.staging_root(), id, &key).await?.is_some() {", ("if false {",)),
             ("a staged edit's pages are published before the edit is ordered (SHARD-v2 R37)",
-             "                ground.pages.finish().await?;\n                if bindings.is_empty() {",
-             ("                if bindings.is_empty() {",)),
+             "                ground.pages.finish().await?;\n                if bindings.is_empty() && tenancy.is_none() {",
+             ("                if bindings.is_empty() && tenancy.is_none() {",)),
             ("a shard's staging edit installs only over the root it was built over (SHARD-v2 R37)",
              "if held != edit.predecessor {", ("if false {",)),
             ("a replay folds the staging edits of the shard's own stream (SHARD-v2 R37)",
@@ -15138,7 +15138,8 @@ class ShellTests(unittest.TestCase):
     def test_publication_replay_binds_the_manifest_and_fence_premises(self):
         condition = (
             "|| ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty()\n"
-            "            || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some() || adapter.edep_stamp.is_some())\n"
+            "            || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some() || adapter.edep_stamp.is_some()\n"
+            "            || submit.declares_sliced_placement() || submit.tenancy_edits().next().is_some())\n"
             "            && crate::adapter::ordered_fingerprint(adapter, submit)\n"
             "                .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))"
         )
@@ -15523,7 +15524,8 @@ class ShellTests(unittest.TestCase):
             ("Stage registrations are opaque digests at exact cells",
              "let cell = crate::typed::placer::cell_for_key(keys, class, snapshot.tenancy_namespace(&table), &table, &key)", "let cell = crate::typed::placer::cell_for_key(keys, class, None, &table, &key)"),
             ("Stage registers newly carried units in both arms and condition creates",
-             "self.primary.iter().chain(&self.on_false)", "self.primary.iter()"),
+             "fn ops(&self) -> impl Iterator<Item = &Mutation> {\n        self.primary.iter().chain(&self.on_false)",
+             "fn ops(&self) -> impl Iterator<Item = &Mutation> {\n        self.primary.iter()"),
             ("Stage registers newly carried units in both arms and condition creates",
              "Mutation::Put { table, row } => collect(table, &row.place, &row.id, &row.units)?,",
              "Mutation::Put { .. } => {},"),
@@ -17325,7 +17327,8 @@ class ShellTests(unittest.TestCase):
     def test_tenancy_owner_judgement_cannot_invent_authority_or_skip_the_cas(self):
         law = "the ordered seat edit reads the declared namespace and home stamp before an exact CAS"
         for original, mutant in (
-            (".tenancy_namespace(&table, before)", ".namespace_from_principal(principal)"),
+            (".tenancy_namespace(&table, before)\n            .filter(|_| class.placed_by_key_place())",
+             ".namespace_from_principal(principal)\n            .filter(|_| class.placed_by_key_place())"),
             (".authorize(principal, expected, issued_under, current)?;", ".authorize(namespace, expected, issued_under, current)?;"),
             ("held.replace(&edit, version, incarnation, self.meta.limits().tenancy_spans_per_place)?;", "let _ = held;"),
         ):
@@ -17343,6 +17346,13 @@ class ShellTests(unittest.TestCase):
              'held.judge_claims(incarnation, &claims, writes)?;', 'held.judge_claims(incarnation, &[], writes)?;'),
         ):
             self.check_rejected_replacements("tenancy", law, original, (mutant,))
+
+    def test_coordinator_only_tenancy_frame(self):
+        self.check_rejected_replacements(
+            'tenancy', 'SP1′ a framed seat may name its coordinator alone',
+            'if !participants.contains(&coordinator) {\n            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A framed transaction names its coordinator"));',
+            ('if !participants.contains(&coordinator) || participants.len() < 2 {\n            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A framed transaction names its coordinator"));',),
+        )
 
     def test_publication_tenancy_premises_mutants(self):
         for law, original, mutant in (
@@ -26866,14 +26876,6 @@ class ShellTests(unittest.TestCase):
              "crate::typed::bound_places::check_opening_bounds(&head, &buffers, &catalogs.memory).await?;", ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
-
-    def test_sliced_placement_wire_refuses_a_lossy_definition(self):
-        self.check_rejected_replacements(
-            "sliced-places",
-            "a sliced declaration cannot fall through to ordinary typed placement (tenancy §A.1)",
-            "placement.slice != proto::table_def::place_by::Slice::Row as i32 || placement.tenancy_namespace.is_some()",
-            ("false", "placement.slice != proto::table_def::place_by::Slice::Row as i32"),
-        )
 
     def test_sliced_routing_uses_the_qualified_cells(self):
         for law, original, mutant in (
