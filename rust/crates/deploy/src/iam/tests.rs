@@ -372,14 +372,22 @@ fn control_fence_recovery_can_list_and_read_the_physical_heads() {
 
     let control = section(None, "control");
     let list = statement(&control, "ControlFenceRecoveryList");
+    let enrollments = "registers/rtdb/cell/c1/cell-create/rtdb-cell/fence-enrollment";
+    assert_eq!(list["Effect"], "Allow");
     assert_eq!(strings(&list["Action"]), ["s3:ListBucket"]);
-    assert!(strings(&list["Condition"]["StringLike"]["s3:prefix"]).iter().any(|prefix| prefix == HeadCensus::PREFIX));
+    assert_eq!(strings(&list["Resource"]), [REGISTERS]);
+    assert_eq!(list["Condition"], json!({
+        "StringLike": {"s3:prefix": [HeadCensus::PREFIX, enrollments, format!("{enrollments}/*")]}
+    }));
     let address = DbRef { cell: CellId::new("c1").unwrap(), pool: PoolId::new("p1").unwrap(), db: DbId(1) };
     let key = logkeeper::head_key(&address);
     assert!(key.starts_with(HeadCensus::PREFIX));
     let get = statement(&control, "ControlFenceRecoveryHeads");
+    assert_eq!(get["Effect"], "Allow");
     assert_eq!(strings(&get["Action"]), ["s3:GetObject"]);
-    assert!(strings(&get["Resource"]).iter().any(|pattern| covers(pattern, &format!("{REGISTERS}/{key}"))));
+    let [pattern] = <[String; 1]>::try_from(strings(&get["Resource"])).unwrap();
+    assert_eq!(pattern, format!("{REGISTERS}/{}*", HeadCensus::PREFIX));
+    assert!(covers(&pattern, &format!("{REGISTERS}/{key}")));
 }
 
 #[test]

@@ -69,10 +69,10 @@
         "aws/terraform/rtdb-cell/registers-policy.generated.json.tftpl"
       ],
       "require": {
-        "the rendered swap filters target pool bindings": "\"Sid\": \"NodeKeeperHeadSwap\"[^\\n]*in node_pools[^\\n]*if bound == domain\\][^\\n]*\"s3:if-match\": \"false\""
+        "the rendered cell swap filters target pool bindings": "\"Sid\": \"NodeKeeperHeadSwap\"[^\\n]*in node_pools[^\\n]*if bound == domain\\][^\\n]*\"s3:if-match\": \"false\""
       },
       "forbid": {
-        "an allow cannot write wildcard head prefixes": "\"Effect\": \"Allow\"[^\\n]*(?:s3:PutObject|s3:\\*)[^\\n]*/head/\\*"
+        "a rendered cell allow cannot write wildcard head prefixes": "\"Effect\": \"Allow\"[^\\n]*(?:s3:PutObject|s3:\\*)[^\\n]*/head/\\*"
       }
     },
     {
@@ -80,10 +80,10 @@
         "aws/terraform/rtdb-pool/registers-policy.json.tftpl"
       ],
       "require": {
-        "the rendered swap filters target pool bindings": "\"Sid\": \"NodeKeeperHeadSwap\"[^\\n]*in node_pools[^\\n]*if bound == domain\\][^\\n]*\"s3:if-match\": \"false\""
+        "the rendered pool swap filters target pool bindings": "\"Sid\": \"NodeKeeperHeadSwap\"[^\\n]*in node_pools[^\\n]*if bound == domain\\][^\\n]*\"s3:if-match\": \"false\""
       },
       "forbid": {
-        "an allow cannot write wildcard head prefixes": "\"Effect\": \"Allow\"[^\\n]*(?:s3:PutObject|s3:\\*)[^\\n]*/head/\\*"
+        "a rendered pool allow cannot write wildcard head prefixes": "\"Effect\": \"Allow\"[^\\n]*(?:s3:PutObject|s3:\\*)[^\\n]*/head/\\*"
       }
     }
   ]

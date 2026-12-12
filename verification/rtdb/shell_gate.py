@@ -5161,6 +5161,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+        swap_condition = 'if bound == domain])}, "Condition": {"Null": {"s3:if-match": "false"'
+        for root in ("cell", "pool"):
+            self.check_rejected_replacements(
+                shell, f"the rendered {root} swap filters target pool bindings", swap_condition,
+                (swap_condition.replace("bound == domain", "true"), swap_condition.replace('"false"', '"true"')),
+            )
+            self.check_forbidden_replacements(
+                shell, f"a rendered {root} allow cannot write wildcard head prefixes",
+                "${registers}/head/${name}/*", ("${registers}/head/*",),
+            )
+
     def test_member_storage_authority_stays_with_the_cell_and_account(self):
         for law, original, mutant in (
             (
