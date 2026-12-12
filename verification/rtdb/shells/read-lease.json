@@ -29,7 +29,7 @@
         "rust/crates/shard/src/multi/home/resume.rs"
       ],
       "require": {
-        "home replay folds the history floor before serving leases (SHARD-v2 R1, A13)": "meta = admit_lazy_schemas\\(meta, &frame\\.sections\\)\\?;\\s*fold_history_floor\\(&mut meta, version, &frame\\.sections\\)\\?;"
+        "home replay folds the history floor before serving leases (SHARD-v2 R1, A13)": "meta = admit_lazy_schemas\\(meta, &frame\\.sections\\)\\?;\\s*if\\s+let\\s+Some\\(\\(at,\\s+edits\\)\\)\\s+=\\s+home_tenancy_edits\\(version,\\s+\\&frame\\.record,\\s+\\&frame\\.sections\\)\\?\\s+\\{\\s+meta\\s+=\\s+meta\\.fold_home_tenancy_at\\(at,\\s+\\&edits\\)\\?;\\s+\\}\\s*fold_history_floor\\(&mut meta, version, &frame\\.sections\\)\\?;"
       }
     },
     {

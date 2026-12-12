@@ -63,7 +63,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "a fork child of a database of shards caps at its root of roots' version frontier, never home's log position (SHARD-v2 R60 P1 §4) at the awake runtime": "let capped = crate::multi::fork::root_frontier\\(&home_head, &listings\\);\\s+let birth = crate::multi::fork::BirthPoint \\{ parent: self\\.database, at, root: point\\.root, cut, capped, root_time: point\\.through \\};"
+        "a fork child of a database of shards caps at its root of roots' version frontier, never home's log position (SHARD-v2 R60 P1 §4) at the awake runtime": "let capped = crate::multi::fork::root_frontier\\(&home_head, &listings\\);\\s+let birth = crate::multi::fork::BirthPoint \\{ parent: self\\.database, at, root: point\\.root, cut, capped, root_time: point\\.root_time \\};"
       }
     },
     {

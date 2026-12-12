@@ -29,7 +29,7 @@
         "rust/crates/shard/src/multi/home/appender.rs"
       ],
       "require": {
-        "a possibly-landed home global keeps its version gating until recovery": "if\\s*state\\.armed\\.contains\\(version\\)\\s*\\|\\|\\s*placed_tables\\.is_some\\(\\)\\s*\\{\\s*let\\s*after\\s*=\\s*before\\.get\\(&shard\\)\\.copied\\(\\)\\.unwrap_or\\(Version\\(0\\)\\);\\s*state\\.lost_globals\\.insert\\(\\*version,\\s*LostGlobal\\s*\\{\\s*after,\\s*placed_tables:\\s*placed_tables\\.clone\\(\\)\\s*\\}\\);\\s*lost\\s*=\\s*true;\\s*\\}\\s*resumed\\s*\\|=\\s*state\\.settle_begun\\(\\[\\*version\\]\\);"
+        "a possibly-landed home global keeps its version gating until recovery": "if\\s*state\\.armed\\.contains\\(version\\)\\s*\\|\\|\\s*placed_tables\\.is_some\\(\\)\\s*\\|\\|\\s*super::resume::has_home_tenancy_edits\\(record, sections\\)\\s*\\{\\s*let\\s*after\\s*=\\s*before\\.get\\(&shard\\)\\.copied\\(\\)\\.unwrap_or\\(Version\\(0\\)\\);\\s*state\\.lost_globals\\.insert\\(\\*version,\\s*LostGlobal\\s*\\{\\s*after,\\s*placed_tables:\\s*placed_tables\\.clone\\(\\)\\s*\\}\\);\\s*lost\\s*=\\s*true;\\s*\\}\\s*resumed\\s*\\|=\\s*state\\.settle_begun\\(\\[\\*version\\]\\);"
       }
     },
     {

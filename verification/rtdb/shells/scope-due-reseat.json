@@ -13,7 +13,7 @@
         "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
-        "SJ2 scope arming includes owed compactions only at the current owner": "filter\\(\\|\\(unit, anchor\\)\\| placement\\.owner\\(unit\\.cell\\(\\)\\)\\.shard == self\\.shard\\s*&& \\(!anchor\\.compacted \\|\\| still_rooted\\.contains\\(unit\\)\\)\\)\\s*\\.filter_map\\(\\|\\(_, anchor\\)\\| anchor\\.closed\\)",
+        "SJ2 scope arming includes owed compactions only at the current owner": "filter\\(\\|\\(unit, anchor\\)\\| placement\\.owner\\(unit\\.cell\\(\\)\\)\\.shard == self\\.shard\\s*&& \\(!anchor\\.compacted \\|\\| still_rooted\\.contains\\(unit\\)\\)\\)\\s*\\.filter_map\\(\\|\\(_, anchor\\)\\| anchor\\.closed\\.map\\(Version\\)\\)",
         "SJ2 seat recovery advances the due of each closed erase before serving": "for erase in owed \\{\\s*if let Some\\(\\(issuer, due\\)\\) = self\\.scope_due\\(OwedScope::Compaction, self\\.shard, erase\\) \\{\\s*dues\\.reporter\\.arm_scope_job\\(issuer, due, 0\\)\\.await\\?;"
       }
     },
@@ -30,7 +30,7 @@
         "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
-        "SJ2 the closed row and its ownership are checked in the newly folded head": "Effect::Anchor \\{ unit, change: AnchorChange::Close \\{ at, \\.\\. \\} \\}\\s*if placement\\.owner\\(unit\\.cell\\(\\)\\)\\.shard == self\\.shard\\s*&& placement\\.unit_scopes\\(\\)\\.anchor\\(unit\\)\\.is_some_and\\(\\|anchor\\| anchor\\.closed == Some\\(\\*at\\) && !anchor\\.compacted\\) => Some\\(\\*at\\)"
+        "SJ2 the closed row and its ownership are checked in the newly folded head": "Effect::Anchor \\{ unit, change: AnchorChange::Close \\{ at, \\.\\. \\} \\}\\s*if placement\\.owner\\(unit\\.cell\\(\\)\\)\\.shard == self\\.shard\\s*&& placement\\.unit_scopes\\(\\)\\.anchor\\(unit\\)\\.is_some_and\\(\\|anchor\\| anchor\\.closed == Some\\(\\*at\\) && !anchor\\.compacted\\) => Some\\(Version\\(\\*at\\)\\)"
       }
     }
   ]
