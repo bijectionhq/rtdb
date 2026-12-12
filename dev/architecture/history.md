@@ -36,6 +36,10 @@ For a declared-loss successor of an unflushed fork, it records the lost fork's s
 The fork and restore paths bind the database, physical through position and catalog digest to the same root register or fork edge that K11 walks.
 A parked fork chooses a published inventory entry before fetching its root object by position.
 A cold restore verifies the catalog of the checked predecessor head against the inventory and promotes the newly sealed root after storing its checkpoint object.
+Fork replay installs an exact registered birth catalog until the child publishes its own replacement.
+A catalog owned by another database has a reverse reference that names the exact physical root.
+An unflushed loss successor checks the lost child's registered birth before opening a new edge or reusing its projected catalog.
+Embedded fork and restore select admitted entries from the in-memory history map.
 
 The R103 owner erasure dependency register records the client stamp's strict increases along the retained version line.
 A stamped transaction carries its stamp in the lazy `EdepStamp` section alongside its batch.

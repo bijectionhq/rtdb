@@ -5,7 +5,7 @@
         "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
       "require": {
-        "root resolution visits the newest and every registered root": "let\\s+mut\\s+catalogs\\s+=\\s+vec!\\[Arc::clone\\(\\&member\\.catalog\\)\\];\\s+for\\s+root\\s+in\\s+self\\.retained_roots\\(member\\.database\\)\\.await\\?\\s+\\{\\s+if\\s+root\\s+==\\s+member\\.root\\s+\\{\\s+continue;\\s+\\}"
+        "root resolution visits the newest and every registered root": "let\\s+mut\\s+catalogs\\s+=\\s+vec!\\[Arc::clone\\(\\&member\\.catalog\\)\\];\\s+let birth = RegisteredForkBirth::current\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), member\\.database\\)\\.await\\?;\\s*let published = self\\.retained_roots\\(member\\.database\\)\\.await\\?;\\s*for root in birth\\.iter\\(\\)\\.map\\(\\|birth\\| birth\\.fork\\(\\)\\.catalog_root\\(\\)\\)\\.chain\\(published\\) \\{\\s+if\\s+root\\s+==\\s+member\\.root\\s+\\{\\s+continue;\\s+\\}"
       }
     },
     {

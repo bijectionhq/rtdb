@@ -792,6 +792,11 @@ pub async fn put_birth_root(store: &UnitStore, child: Uuid, cold: &ColdImage) ->
     let root @ (ColdRoot::Fork(_) | ColdRoot::Empty { .. }) = cold.decode()? else {
         return Err(Anomaly::from_code(crate::errors::BIRTH_ROOT, "Only a birth root, a fork child's or an empty database's, is written before its head"));
     };
+    if let ColdRoot::Fork(fork) = &root
+        && !birth_object(store, child).await?.is_some_and(|birth| birth.object() == cold.object())
+    {
+        require_fork_source(store, fork).await?;
+    }
     record_birth(store, child, &root).await?;
     let founder = rtdb_unit_store::crypt::lineage_secrets::lineage_of(store, child).await?;
     if let ColdRoot::Fork(fork) = &root && fork.shared.is_some() && fork.catalog_owner() == child {
@@ -827,6 +832,24 @@ pub async fn put_birth_root(store: &UnitStore, child: Uuid, cold: &ColdImage) ->
     Ok(())
 }
 
+/// A new edge or birth reference may keep an admitted source alive; it cannot admit an uploaded root.
+async fn require_fork_source(store: &UnitStore, fork: &ForkRoot) -> Result<()> {
+    if let ForkCut::DeclaredLoss { lost } = fork.cut
+        && fork.parent != lost
+    {
+        let birth = retained::RegisteredForkBirth::current(store, lost).await?.ok_or_else(retained::unregistered)?;
+        let mut inherited = birth.fork().clone();
+        inherited.cut = fork.cut;
+        inherited.birth_time = fork.birth_time;
+        if &inherited != fork {
+            return Err(retained::unregistered());
+        }
+    } else {
+        retained::RegisteredRetainedRoot::require(store, fork.parent, Lsn(fork.at), fork.root).await?;
+    }
+    Ok(())
+}
+
 /// The prefix a loss successor shares with the lost version line.
 /// A never-flushed fork inherits the lost child's original cut, which can be below the referenced checkpoint.
 async fn loss_source_through(store: &UnitStore, lost: Uuid, root: &ColdRoot) -> Result<u64> {
@@ -854,6 +877,7 @@ pub async fn put_unflushed_loss_successor(
         (ColdRoot::Empty { window, census, .. }, RootBasis::Empty) =>
             ColdImage::of(&ColdRoot::Empty { window, lost: Some(lost), census }, RootBasis::Empty)?,
         (ColdRoot::Fork(mut fork), RootBasis::Fork { .. }) => {
+            retained::RegisteredForkBirth::require(store, lost, &fork).await?;
             if fork.filtered.is_none() {
                 rtdb_unit_store::crypt::lineage::open_edge(store, fork.parent, successor, 0, Some((fork.at, fork.root))).await?;
                 rtdb_unit_store::crypt::lineage::root_edge(store, fork.parent, successor, fork.at, fork.root).await?;

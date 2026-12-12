@@ -11,6 +11,8 @@
 -- Page lookup, rewrite and content audit use the same source cut, which also keys cached verdicts.
 -- Different overlays are searched independently, and a shared physical page leaf is rewritten only once in the attempt.
 -- The planner and audit follow the shard catalogs named in each retained home root, even after the shard leaves placement.
+-- K11 walks the current registered fork-birth catalog until the child publishes its replacement.
+-- K11 walks the root register before open fork edges so moving an admitted root from the register to an edge cannot hide it from the walk.
 -- The outside-reach check uses those retained catalogs too, so another scope's copy protects the shared original.
 -- An old shard catalog supplies object reach and supplies no terminal log disposal evidence.
 -- Ordinary collection follows authenticated staging references from current catalog roots.

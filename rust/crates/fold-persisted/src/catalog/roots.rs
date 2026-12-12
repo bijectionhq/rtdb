@@ -8,6 +8,7 @@ use crate::head::HeadState;
 use crate::live::LiveIndex;
 use rtdb_value::coord::TimedCut as Cut;
 use crate::history::{BirthRoot, DbHead};
+use crate::placed_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use {
@@ -183,13 +184,22 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
     Ok(catalogs.following(head))
 }
 
-/// A fork child's head: `parent`'s root at `pin.root_lsn`, read in place, checked against the pinned digest, and
+/// A fork child's head: a registered parent root, read in place, checked against the pinned digest, and
 /// re-incarnated so the child's cuts name new pages under its own database id while unchanged pages keep the parent's.
 /// The child's fold metadata is `DbHead::fork_child_at_root` of the parent's at the pinned root, as of the parent's last batch
 /// at or before `pin.cap` when the fork is capped, with the parent cut as its lineage.
 /// A cap below the root's history floor is refused `basis-retired`: the root's files no longer hold every version there.
 /// Its history floor is the parent's once the pinned root's `RootPublish` is folded.
-pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: Timestamp, catalogs: &Catalogs) -> Result<HeadState> {
+pub async fn open_fork(
+    database: Uuid, registered: RegisteredRetainedRoot, cap: Option<Timestamp>, exact: Option<(Version, Timestamp)>,
+    birth_time: Timestamp, catalogs: &Catalogs,
+) -> Result<HeadState> {
+    let (through, root) = registered.identity();
+    let pin = ForkPin { root_lsn: Lsn(through), root, cap, exact };
+    open_inherited_catalog(database, registered.database(), pin, birth_time, catalogs).await
+}
+
+async fn open_inherited_catalog(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: Timestamp, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &dyn std::fmt::Display| install_refused(detail);
     let name = root_name(database_id(parent), pin.root_lsn);
     let catalog = BoundedCatalog::install(ObjectRef { name, digest: pin.root }, catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache)).await
@@ -201,6 +211,7 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: T
         return Err(refused(&"the parent's root does not match the digest the fork pinned"));
     }
     let parent_meta = catalog.head_image()?.ok_or_else(|| refused(&"the parent's root records no head"))?;
+    let catalog = catalog.with_successors(catalogs.successors.of(&parent_meta));
     let cut = match (pin.exact, pin.cap) {
         (Some((version, time)), _) => {
             if time < catalog.fold().read_floor() {
@@ -226,10 +237,16 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: T
     Ok(catalogs.following(head))
 }
 
-pub async fn open_fork_birth(database: Uuid, fork: &crate::placed_roots::ForkRoot, catalogs: &Catalogs) -> Result<HeadState> {
+pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalogs) -> Result<HeadState> {
+    let database = registered.database();
+    let fork = registered.fork();
     if fork.filtered.is_none() && fork.shared.is_none() {
-        return open_fork(database, fork.parent, ForkPin { root_lsn: Lsn(fork.at), root: fork.root, cap: None, exact: None }, fork.birth_time, catalogs).await;
+        return open_inherited_catalog(database, fork.parent, ForkPin { root_lsn: Lsn(fork.at), root: fork.root, cap: None, exact: None }, fork.birth_time, catalogs).await;
     }
+    open_projected_birth(database, fork, catalogs).await
+}
+
+async fn open_projected_birth(database: Uuid, fork: &crate::placed_roots::ForkRoot, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &str| install_refused(detail);
     let tx_id = i64::try_from(fork.at).map(TxId).map_err(|_| refused("the fork position exceeds the transaction id range"))?;
     let owner = fork.catalog_owner();
@@ -446,22 +463,24 @@ mod tests {
     async fn pinned_at(catalogs: &Catalogs, meta: &DbHead, root_lsn: Lsn) -> ForkPin {
         let empty = BoundedCatalog::empty(database_id(PARENT), Default::default(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache));
         let (root, _) = write_root(&empty.with_head_image(meta).unwrap(), &empty, root_lsn, &catalogs.store).await.unwrap();
+        rtdb_unit_store::reclaim_ledger::CollectionRecords::new(catalogs.store.as_ref())
+            .write_root_register(PARENT, 1, [(root_lsn.0, root.digest)], None).await.unwrap();
         ForkPin { root_lsn, root: root.digest, cap: None, exact: None }
+    }
+
+    async fn open_pinned_fork(pin: ForkPin, catalogs: &Catalogs) -> Result<HeadState> {
+        let registered = RegisteredRetainedRoot::require(
+            catalogs.store.as_ref(), PARENT, logkeeper_contract::Lsn(pin.root_lsn.0), pin.root,
+        ).await?;
+        open_fork(CHILD, registered, pin.cap, pin.exact, Timestamp(900), catalogs).await
     }
 
     #[tokio::test]
     async fn a_single_stream_birth_inherits_versions_above_its_pinned_lsn() {
-        use crate::placed_roots::{ForkCut, ForkRoot};
-
         let catalogs = catalogs();
         let parent = parent_meta();
         let pin = pinned_at(&catalogs, &parent, Lsn(1)).await;
-        let fork = ForkRoot {
-            parent: PARENT, at: pin.root_lsn.0, root: pin.root, cut: ForkCut::Head,
-            depth: 1, window: parent.readable_window(), birth_time: Timestamp(900), filtered: None, shared: None,
-        };
-
-        let child = open_fork_birth(CHILD, &fork, &catalogs).await.unwrap();
+        let child = open_pinned_fork(pin, &catalogs).await.unwrap();
         assert_eq!(child.meta.head().basis.version(), Version(1));
         assert_eq!(child.meta.inherited_birth_version(), Some(Version(2)));
         assert_eq!(child.meta.table(&table()).map(|definition| definition.generation), Some(2));
@@ -476,7 +495,7 @@ mod tests {
         let time = parent.head().system_time;
         let pin = ForkPin { exact: Some((Version(2), time)), ..pinned_at(&catalogs, &parent, Lsn(1)).await };
         let birth_time = Timestamp(900);
-        let head = open_fork(CHILD, PARENT, pin, birth_time, &catalogs).await.unwrap();
+        let head = open_pinned_fork(pin, &catalogs).await.unwrap();
         let image = head.catalog().with_head_image(&head.meta).unwrap();
         let (root, _) = write_root(&image, head.catalog(), pin.root_lsn, &catalogs.store).await.unwrap();
         let projected = |position| ColdRoot::Fork(ForkRoot {
@@ -489,9 +508,9 @@ mod tests {
             _ => panic!("the projected root must decode as a fork"),
         };
 
-        let reopened = open_fork_birth(CHILD, &decode(projected(2)), &catalogs).await.unwrap();
+        let reopened = open_projected_birth(CHILD, &decode(projected(2)), &catalogs).await.unwrap();
         assert_eq!(reopened.meta.inherited_birth_version(), Some(Version(2)));
-        assert!(open_fork_birth(CHILD, &decode(projected(1)), &catalogs).await.is_err());
+        assert!(open_projected_birth(CHILD, &decode(projected(1)), &catalogs).await.is_err());
     }
 
     #[tokio::test]
@@ -499,7 +518,7 @@ mod tests {
         let catalogs = catalogs();
         let parent = parent_meta();
         let pin = pinned(&catalogs, &parent).await;
-        let head = open_fork(CHILD, PARENT, pin, Timestamp(900), &catalogs).await.unwrap();
+        let head = open_pinned_fork(pin, &catalogs).await.unwrap();
         let meta = &head.meta;
         assert_eq!(meta.head().basis, Basis::new(*CHILD.as_bytes(), pin.root_lsn.0));
         assert_eq!(meta.definitions().definition_at(&table(), Timestamp(150)).map(|definition| definition.generation), Some(1),
@@ -514,7 +533,7 @@ mod tests {
         let parent = parent_meta();
         let pin = ForkPin { exact: Some((Version(1), Timestamp(100))), ..pinned(&catalogs, &parent).await };
         assert_eq!(pin.root_lsn, Lsn(2));
-        let child = open_fork(CHILD, PARENT, pin, Timestamp(900), &catalogs).await.unwrap();
+        let child = open_pinned_fork(pin, &catalogs).await.unwrap();
         assert_eq!(child.meta.table(&table()).map(|definition| definition.generation), Some(1));
     }
 
@@ -533,7 +552,7 @@ mod tests {
 
         let catalogs = catalogs();
         let at_build = parent_meta();
-        let head = open_fork(CHILD, PARENT, pinned(&catalogs, &at_build).await, Timestamp(900), &catalogs).await.unwrap();
+        let head = open_pinned_fork(pinned(&catalogs, &at_build).await, &catalogs).await.unwrap();
         assert_eq!(head.meta.admitted_schemas(), at_build.admitted_schemas());
 
         let mut future_inventory = host_inventory();
@@ -541,7 +560,7 @@ mod tests {
         let future = SchemaAdmitted::from_single(FutureFamily::NAME, FutureFamily::ID);
         let above_catalogs = self::catalogs();
         let above = parent_meta().admit_schemas(future, &future_inventory).unwrap();
-        let refusal = open_fork(CHILD, PARENT, pinned(&above_catalogs, &above).await, Timestamp(900), &above_catalogs).await.unwrap_err();
+        let refusal = open_pinned_fork(pinned(&above_catalogs, &above).await, &above_catalogs).await.unwrap_err();
         assert!(refusal.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)), "{refusal:?}");
     }
 
@@ -552,7 +571,7 @@ mod tests {
         let catalogs = catalogs();
         let register = CensusRegister::new(3, vec![CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(vec![1]) }]).unwrap();
         let parent = parent_meta().with_census_register(register.clone());
-        let head = open_fork(CHILD, PARENT, pinned(&catalogs, &parent).await, Timestamp(900), &catalogs).await.unwrap();
+        let head = open_pinned_fork(pinned(&catalogs, &parent).await, &catalogs).await.unwrap();
         assert_eq!(head.meta.census_register(), &register);
         assert_eq!(head.meta.census_register().digest(), register.digest());
         assert_eq!(head.meta.census_fold().moment_time(), Timestamp(900));

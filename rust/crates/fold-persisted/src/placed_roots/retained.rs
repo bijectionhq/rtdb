@@ -1,11 +1,11 @@
 //! Catalog identities covered by the K11 retained-root walk.
 
 use logkeeper_contract::Lsn;
-use rtdb_unit_store::{crypt::lineage, reclaim_ledger::CollectionRecords, unit_store::UnitStore};
+use rtdb_unit_store::{crypt::{lineage, lineage_secrets}, reclaim_ledger::CollectionRecords, unit_store::UnitStore};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use super::{ColdImage, ColdRoot, RootRef, object_at};
+use super::{ColdImage, ColdRoot, ForkRoot, RootRef, birth_object, object_at};
 
 /// Evidence that this exact catalog can be selected for a fork or a restore.
 /// A root object's presence or checkpoint alone is insufficient.
@@ -55,6 +55,41 @@ impl RegisteredRetainedRoot {
         }
         Err(Anomaly::from_code(crate::errors::ROOT_MISMATCH, "The root image disagrees with its registered catalog"))
     }
+}
+
+/// The current fork-birth catalog of a database that has yet to publish its own replacement.
+#[derive(Debug)]
+pub struct RegisteredForkBirth {
+    database: Uuid,
+    fork: ForkRoot,
+}
+
+impl RegisteredForkBirth {
+    pub async fn current(store: &UnitStore, database: Uuid) -> Result<Option<Self>> {
+        if RegisteredRetainedRoot::newest_published(store, database).await?.is_some() {
+            return Ok(None);
+        }
+        let Some(image) = birth_object(store, database).await? else { return Ok(None); };
+        let ColdRoot::Fork(fork) = image.decode()? else { return Ok(None); };
+        if !lineage_secrets::has_birth(store, database).await? {
+            return Err(unregistered());
+        }
+        let owner = fork.catalog_owner();
+        if owner != database
+            && lineage::birth_root_reference(store, owner, database).await? != Some((fork.at, fork.catalog_root().digest))
+        {
+            return Err(unregistered());
+        }
+        Ok(Some(Self { database, fork }))
+    }
+
+    pub async fn require(store: &UnitStore, database: Uuid, expected: &ForkRoot) -> Result<Self> {
+        Self::current(store, database).await?.filter(|birth| &birth.fork == expected).ok_or_else(unregistered)
+    }
+
+    pub fn database(&self) -> Uuid { self.database }
+
+    pub fn fork(&self) -> &ForkRoot { &self.fork }
 }
 
 pub(super) fn unregistered() -> Anomaly {

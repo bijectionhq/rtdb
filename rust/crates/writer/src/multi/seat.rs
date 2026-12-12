@@ -382,8 +382,8 @@ impl SeatLifecycle<'_> {
         self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
         self.database.seat.epoch = Some(writer_epoch);
         let unwritten = self.database.state().head == opened;
-        if matches!(cold, ColdRoot::Fork(_) | ColdRoot::Empty { .. }) && unwritten {
-            // A failover finds these bytes only as a root object, so a creator that skipped writing it is covered here.
+        if matches!(cold, ColdRoot::Empty { .. }) && unwritten {
+            // An empty birth has no inherited catalog to register before it opens.
             rtdb_fold_persisted::placed_roots::put_birth_root(self.database.store.as_ref(), self.database.options.database, &root).await?;
         }
         if matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_)) {

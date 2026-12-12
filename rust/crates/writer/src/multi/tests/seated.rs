@@ -1502,6 +1502,54 @@ async fn a_fork_at_a_past_cut_of_a_parked_parent_inherits_exactly_the_rows_at_or
 }
 
 #[tokio::test]
+async fn fork_birth_open_and_unflushed_loss_require_the_registered_birth() {
+    use rtdb_fold_persisted::placed_roots::{put_birth_root, put_unflushed_loss_successor};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (parent, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &parent, cold).await;
+    writer.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
+    let picked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
+    let birth = writer.forks().shared_birth(CHILD, &picked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+    let child = parent.sibling(CHILD);
+    rtdb_unit_store::crypt::lineage_secrets::write_birth(cell.store.as_ref(), CHILD, DATABASE).await.unwrap();
+    let head = child.adopt_fork(birth.root.clone(), birth.basis.clone()).await.unwrap();
+    let retired = rtdb_fold_persisted::errors::BASIS_RETIRED.name;
+    let refused = cell.storage.recorded_reader_state_at_head(child.clone(), head.clone()).await;
+    assert!(matches!(refused, Err(error) if error.code.name == retired));
+
+    put_birth_root(cell.store.as_ref(), CHILD, &birth).await.unwrap();
+    let reader = cell.storage.recorded_reader_state_at_head(child, head).await.unwrap();
+    assert_eq!(super::visible_docs(&reader).await, 1);
+    rtdb_unit_store::crypt::lineage::release_birth_root(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
+    let refused = put_unflushed_loss_successor(cell.store.as_ref(), CHILD, COPY, Timestamp(1_000)).await;
+    assert!(matches!(refused, Err(error) if error.code.name == retired));
+    assert!(rtdb_fold_persisted::placed_roots::birth_object(cell.store.as_ref(), COPY).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_fork_birth_cannot_register_a_source_root_removed_from_the_inventory() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (parent, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &parent, cold).await;
+    writer.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
+    let picked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
+    let window = rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
+    let birth = writer.forks().shared_birth(CHILD, &picked, window, None).await.unwrap();
+    rtdb_unit_store::crypt::lineage::close_edge(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
+    rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
+
+    let retired = rtdb_fold_persisted::errors::BASIS_RETIRED.name;
+    let refused = writer.forks().shared_birth(CHILD, &picked, window, None).await;
+    assert!(matches!(refused, Err(error) if error.code.name == retired));
+    let refused = rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &birth).await.unwrap_err();
+    assert_eq!(refused.code.name, retired);
+    assert!(rtdb_fold_persisted::placed_roots::birth_object(cell.store.as_ref(), CHILD).await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn a_capped_shared_fork_opens_its_recorded_census_with_row_reads_disabled() {
     let cell = Cell::new();
     let log = Mem::new();

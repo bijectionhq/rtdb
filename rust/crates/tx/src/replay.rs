@@ -343,7 +343,10 @@ impl Committed {
                 Ok(state)
             }
             ColdRoot::Fork(fork) => {
-                let mut head = rtdb_fold_persisted::catalog::roots::open_fork_birth(database, fork, catalogs).await?;
+                let birth = rtdb_fold_persisted::placed_roots::retained::RegisteredForkBirth::require(
+                    catalogs.store.as_ref(), database, fork,
+                ).await?;
+                let mut head = rtdb_fold_persisted::catalog::roots::open_fork_birth(&birth, catalogs).await?;
                 if let rtdb_fold_persisted::placed_roots::ForkCut::DeclaredLoss { lost } = fork.cut {
                     head.meta = Arc::new(DbHead::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
                 }

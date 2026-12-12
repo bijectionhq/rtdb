@@ -36,6 +36,63 @@
         "cold restore binds the checked head to a registered catalog before installation": "checked_head\\(log, &head\\.value\\)\\?;[\\s\\S]*?let registered = RegisteredRetainedRoot::require\\(\\s*self\\.database\\.store\\.as_ref\\(\\), log\\.database\\(\\), root\\.through, root\\.root_publish\\.root,\\s*\\)\\.await\\?;\\s*Some\\(self\\.install_registered_root\\(registered, &image\\)\\.await\\?\\)",
         "awake restore gets its capability from the flushed fork point": "let \\(registered, cap\\) = self\\.local_fork_point\\(time\\)\\.await\\?;[\\s\\S]*?Ok\\(Undo::Above\\(FlushedPoint \\{ head, registered, cap \\}\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/placed_roots/retained.rs"
+      ],
+      "require": {
+        "a fork birth names the current exact recorded catalog and any foreign owner reference": "pub async fn current\\([\\s\\S]*?RegisteredRetainedRoot::newest_published\\(store, database\\)\\.await\\?\\.is_some\\(\\)[\\s\\S]*?birth_object\\(store, database\\)\\.await\\?[\\s\\S]*?lineage_secrets::has_birth\\(store, database\\)\\.await\\?[\\s\\S]*?lineage::birth_root_reference\\(store, owner, database\\)\\.await\\? != Some\\(\\(fork\\.at, fork\\.catalog_root\\(\\)\\.digest\\)\\)[\\s\\S]*?filter\\(\\|birth\\| &birth\\.fork == expected\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/roots.rs"
+      ],
+      "require": {
+        "birth replay and fork preparation enter through sealed root handles": "pub async fn open_fork\\(\\s*database: Uuid, registered: RegisteredRetainedRoot,[\\s\\S]*?pub async fn open_fork_birth\\(registered: &RegisteredForkBirth, catalogs: &Catalogs\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/placed_roots.rs"
+      ],
+      "require": {
+        "registering a new fork birth checks its source before writing references": "if let ColdRoot::Fork\\(fork\\) = &root\\s*&& !birth_object\\(store, child\\)\\.await\\?\\.is_some_and\\(\\|birth\\| birth\\.object\\(\\) == cold\\.object\\(\\)\\)\\s*\\{\\s*require_fork_source\\(store, fork\\)\\.await\\?;\\s*\\}\\s*record_birth\\(store, child, &root\\)\\.await\\?;",
+        "unflushed loss checks the registered prior birth before pinning another edge": "\\(ColdRoot::Fork\\(mut fork\\), RootBasis::Fork \\{ \\.\\. \\}\\) => \\{\\s*retained::RegisteredForkBirth::require\\(store, lost, &fork\\)\\.await\\?;\\s*if fork\\.filtered\\.is_none\\(\\) \\{\\s*rtdb_unit_store::crypt::lineage::open_edge"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "cold fork replay checks the birth before opening its catalog": "let birth = rtdb_fold_persisted::placed_roots::retained::RegisteredForkBirth::require\\(\\s*catalogs\\.store\\.as_ref\\(\\), database, fork,\\s*\\)\\.await\\?;\\s*let mut head = rtdb_fold_persisted::catalog::roots::open_fork_birth\\(&birth, catalogs\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/plan.rs"
+      ],
+      "require": {
+        "K11 reads the root registry before the pins and includes registered birth catalogs": "read_root_register\\(database\\)\\.await\\?[\\s\\S]*?named\\.extend\\(lineage\\(store, database\\)\\.await\\?\\.edges\\.values\\(\\)\\.flat_map\\(\\|edge\\| edge\\.pinned\\(\\)\\.copied\\(\\)\\)\\);[\\s\\S]*?let birth = RegisteredForkBirth::current\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), member\\.database\\)\\.await\\?;\\s*let published = self\\.retained_roots\\(member\\.database\\)\\.await\\?;\\s*for root in birth\\.iter\\(\\)\\.map\\(\\|birth\\| birth\\.fork\\(\\)\\.catalog_root\\(\\)\\)\\.chain\\(published\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
+      "require": {
+        "cold restore prepares its frontier and resolves time through the registry check": "let cold = self\\.checked_restore_root\\(db, &observed\\.head\\.value\\)\\.await\\?;\\s*let reader = self\\.databases\\.opener\\(\\)\\.recorded_reader_at_head[\\s\\S]*?RegisteredRetainedRoot::require\\([\\s\\S]*?registered\\.bind\\(&image\\)\\?[\\s\\S]*?self\\.checked_restore_root\\(db, &head\\.value\\)\\.await\\?;[\\s\\S]*?storage\\.reader_at_head"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/embedded/src/memory.rs"
+      ],
+      "require": {
+        "embedded fork and restore use admitted history entries": "fn retained_entry\\([\\s\\S]*?self\\.history\\.get\\(&position\\)\\.ok_or_else[\\s\\S]*?Ok\\(self\\.retained_entry\\(position\\)\\?\\.state\\.as_ref\\(\\)\\)[\\s\\S]*?let retained = &self\\.retained_entry\\(at\\)\\?\\.state;[\\s\\S]*?let retained = self\\.retained\\(cap\\)\\?;"
+      }
     }
   ]
 }

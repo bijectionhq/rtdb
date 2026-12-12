@@ -5,7 +5,7 @@
         "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
       "require": {
-        "the purge plans objects through every retained home root and its listed shards": "for root in self\\.retained_roots\\(member\\.database\\)\\.await\\? \\{[\\s\\S]*?catalogs\\.push\\(Arc::new\\(installed\\.with_successors\\(successors\\)\\)\\);\\s*\\}\\s*include_listed_shards\\(catalogs\\)\\.await",
+        "the purge plans objects through every retained home root and its listed shards": "let published = self\\.retained_roots\\(member\\.database\\)\\.await\\?;\\s*for root in birth\\.iter\\(\\)\\.map\\(\\|birth\\| birth\\.fork\\(\\)\\.catalog_root\\(\\)\\)\\.chain\\(published\\) \\{[\\s\\S]*?catalogs\\.push\\(Arc::new\\(installed\\.with_successors\\(successors\\)\\)\\);\\s*\\}\\s*include_listed_shards\\(catalogs\\)\\.await",
         "retained shard roots are deduplicated by physical reference and opened through their home": "for home in &catalogs \\{\\s*for listed in home\\.shard_roots\\(\\) \\{\\s*if seen\\.insert\\(\\(listed\\.root\\.name, listed\\.root\\.digest\\)\\) \\{\\s*shards\\.push\\(Arc::new\\(home\\.install_listed\\(listed\\.root\\)\\.await\\?\\)\\);[\\s\\S]*?catalogs\\.extend\\(shards\\);",
         "outside reach also protects shard files named by another reader's retained roots": "for catalog in self\\.retained_catalogs\\(&member\\)\\.await\\? \\{\\s*reach_tables\\(&catalog, tables, &mut reached\\)\\.await\\?;\\s*\\}",
         "the erase job's plan lists, after each database it reaches, the shard stream databases that database seats and whose roots it lists (SHARD-v2 R5c)": "let\\s+shards\\s*=\\s*self\\.shard_members\\(&member,\\s*&seen_shards\\)\\.await\\?;[\\s\\S]*?members\\.push\\(member\\);\\s*members\\.extend\\(shards\\);",

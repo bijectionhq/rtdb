@@ -51,6 +51,10 @@ impl ChildBasis {
         RootBasis::Fork { parent: Box::new(self.parent.clone()), cap: self.parent.through }
     }
 
+    async fn registered(&self, store: &UnitStore) -> Result<RegisteredRetainedRoot> {
+        RegisteredRetainedRoot::require(store, Uuid::from_u128(self.parent.db.db.0), Lsn(self.point.at), self.point.root).await
+    }
+
     fn cut(&self) -> ForkCut {
         match self.exact {
             Some((version, time)) => ForkCut::Exact { position: version.0, time, cap: self.point.cap },
@@ -162,18 +166,18 @@ impl Forks<'_> {
         &mut self, child: Uuid, origin: &ChildBasis, window: Duration, filter: &ForkFilter, cut: Cut,
         staging: Option<&rtdb_store::fork_upload::staging::WritingForkStaging>,
     ) -> Result<ColdImage> {
-        use rtdb_fold_persisted::catalog::roots::{ForkPin, open_fork};
+        use rtdb_fold_persisted::catalog::roots::open_fork;
 
         filter.check()?;
+        let registered = origin.registered(self.database.store.as_ref()).await?;
         if let Some(composed) = self.compose_basis(child, origin).await? {
             return self.filtered_composed(child, composed, Some(window), window, origin.birth_time, filter, cut, staging).await;
         }
         let window = rtdb_fold_persisted::placed_roots::birth_window(window)?;
         let fork = origin.fork(origin.cut(), window);
-        let parent_root = rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), fork.parent, origin.parent.through).await?;
+        let (parent_root, _) = registered.image(self.database.store.as_ref()).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
-        let pin = ForkPin { root_lsn: rtdb_value::coord::Lsn(fork.at), root: fork.root, cap: fork.as_of(), exact: origin.exact };
-        let head = open_fork(child, fork.parent, pin, fork.birth_time, &self.database.catalogs).await?;
+        let head = open_fork(child, registered, fork.as_of(), origin.exact, fork.birth_time, &self.database.catalogs).await?;
         check_filtered_cut(fork.parent, head.meta.inherited_birth_version(), cut)?;
         self.filtered_root(child, fork, &origin.parent, parent_root, head, filter, cut, staging).await
     }
@@ -297,9 +301,10 @@ impl Forks<'_> {
         &mut self, child: Uuid, origin: &ChildBasis, window: Duration,
         staging: Option<&rtdb_store::fork_upload::staging::WritingForkStaging>,
     ) -> Result<ColdImage> {
-        use rtdb_fold_persisted::catalog::roots::{ForkPin, open_fork, write_root};
+        use rtdb_fold_persisted::catalog::roots::{open_fork, write_root};
         use rtdb_value::coord::Cut as Basis;
 
+        let registered = origin.registered(self.database.store.as_ref()).await?;
         // SHARD-v2 R60 P1 §4, §8: a parent whose root places owners other than home composes the child's birth from every owner's
         // root, never cloning home's root alone.
         if let Some(composed) = self.compose_basis(child, origin).await? {
@@ -317,8 +322,7 @@ impl Forks<'_> {
             return ColdImage::of(&ColdRoot::Fork(fork), origin.basis());
         }
         self.database.erasure_work().refresh_ledgers_now().await?;
-        let pin = ForkPin { root_lsn: rtdb_value::coord::Lsn(fork.at), root: fork.root, cap: fork.as_of(), exact: origin.exact };
-        let head = open_fork(child, fork.parent, pin, fork.birth_time, &self.database.catalogs).await?;
+        let head = open_fork(child, registered, fork.as_of(), origin.exact, fork.birth_time, &self.database.catalogs).await?;
         let head = self.database.erasure().masked(&head);
         let stage_cut = origin.exact.or_else(|| head.meta.inherited_birth_version().zip(fork.as_of()));
         let (version, time) = stage_cut.ok_or_else(|| {

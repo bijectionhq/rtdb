@@ -416,7 +416,7 @@ impl MemoryDatabase {
         Ok(())
     }
 
-    fn retained(&self, position: u64) -> Result<&State> {
+    fn retained_entry(&self, position: u64) -> Result<&Entry> {
         self.require_live()?;
         if position < self.retention.floor {
             use rtdb_value::error::{Code, CUT_RETIRED, NotFoundKind};
@@ -427,17 +427,20 @@ impl MemoryDatabase {
         if let Some(&(cap, marker)) = self.restores.iter().rev().find(|&&(cap, marker)| cap < position && position < marker) {
             return Err(Anomaly::cut_undone(self.id, marker, cap, self.history.get(&cap).and_then(|entry| entry.state.time).map(|time| time.0)));
         }
-        self.history.get(&position).map(|entry| entry.state.as_ref()).ok_or_else(|| {
+        self.history.get(&position).ok_or_else(|| {
             let kind = Kind::Busy(BusyKind::BasisAhead);
             Anomaly::from_code(kind.code(), "The memory database does not hold this cut")
         })
     }
 
+    fn retained(&self, position: u64) -> Result<&State> {
+        Ok(self.retained_entry(position)?.state.as_ref())
+    }
+
     /// Create a child at the retained cut, materializing only the selected inheritance before publishing its birth.
     pub fn fork(&self, id: [u8; 16], at: u64, token_key: [u8; 32], inherit: Option<&ForkFilter>) -> Result<Self> {
-        self.retained(at)?;
+        let retained = &self.retained_entry(at)?.state;
         let mut family = self.erasures.lock().expect("memory erase ledger");
-        let retained = &self.history[&at].state;
         let mut state = Arc::clone(retained);
         if state.generation_floors != self.state.generation_floors {
             Arc::make_mut(&mut state).generation_floors = self.state.generation_floors.clone();

@@ -1,5 +1,6 @@
 use super::super::{collection::Disposal, reach::BranchWalk};
 use rtdb_fold_persisted::placed_roots::{ColdRoot, newest_cold};
+use rtdb_fold_persisted::placed_roots::retained::RegisteredForkBirth;
 use rtdb_unit_store::reclaim_ledger::{CollectionRecords, RegisteredRoot};
 use rtdb_fold_persisted::catalog::root_ref;
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
@@ -421,23 +422,26 @@ impl<'a> ErasePlan<'a> {
 
     async fn retained_roots(&self, database: Uuid) -> Result<Vec<ObjectRef>> {
         let store = self.storage.store().as_ref();
-        let mut named: BTreeSet<RegisteredRoot> = lineage(store, database).await?
-            .edges.values().flat_map(|edge| edge.pinned().copied()).collect();
+        let mut named: BTreeSet<RegisteredRoot> = BTreeSet::new();
         if let Some(registry) = CollectionRecords::new(store).read_root_register(database).await? {
             named.extend(registry.walked().copied());
         }
+        // A fork can transfer a root from the register to an edge before the next publication replaces it.
+        named.extend(lineage(store, database).await?.edges.values().flat_map(|edge| edge.pinned().copied()));
         Ok(named.into_iter().map(|(through, digest)| root_ref(database, through, digest)).collect())
     }
 
-    /// The member's newest root, the roots its registry names, and the roots its open fork edges pin, together with
-    /// the shard catalogs named by each of those roots. Reads each root through its own successors.
+    /// The member's newest root, its current registered fork birth, the roots its registry names, and the roots its
+    /// open fork edges pin, together with the shard catalogs they name. Reads each root through its own successors.
     pub(super) async fn retained_catalogs(&self, member: &Member) -> Result<Vec<Arc<BoundedCatalog>>> {
         // The separate shard member tracks log coverage for the currently listed shard root.
         // All of its historical catalog views are reached through the home member, which published them.
         if member.keys != member.database { return Ok(vec![Arc::clone(&member.catalog)]); }
         let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let mut catalogs = vec![Arc::clone(&member.catalog)];
-        for root in self.retained_roots(member.database).await? {
+        let birth = RegisteredForkBirth::current(self.storage.store().as_ref(), member.database).await?;
+        let published = self.retained_roots(member.database).await?;
+        for root in birth.iter().map(|birth| birth.fork().catalog_root()).chain(published) {
             if root == member.root { continue; }
             let installed = BoundedCatalog::install(root, self.storage.store().clone(), self.storage.object_names(member.database).await?, Arc::clone(&cache)).await?;
             let successors = Arc::new(LineageSuccessors::resolved(Arc::clone(self.storage.store()), self.storage.units().clone(), member.database, &member.chain));

@@ -11,6 +11,9 @@ The typed hold judge validates the outer hold unit and exact generation attachme
 
 ## Retirement evidence
 
+The K11 walk includes every current registered fork-birth catalog until its database publishes its own replacement.
+It reads the retained-root register before the open fork edges to catch roots transferred from the register to an edge.
+
 Hosted EraseStatus archives the first complete R53 receipt at the issuer's erase cut.
 The archive requires the committed family-mask digest, the issuer's durable settlement and every surface settled.
 The create-only record preserves the evidence and its original observation time across repeated requests.

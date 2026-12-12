@@ -626,7 +626,7 @@ impl Seats {
         if observed.head.version != expected {
             return Err(head_moved(db, "the restore's recorded head changed"));
         }
-        let cold = RootImage::of_cold_head(&observed.head.value).map(|image| image.decode()).transpose()?;
+        let cold = self.checked_restore_root(db, &observed.head.value).await?;
         let reader = self.databases.opener().recorded_reader_at_head(self.log(db), observed.head).await?;
         let head = reader.applied_head().await?;
         let version = match cold {
@@ -636,6 +636,21 @@ impl Seats {
             _ => head.cut().basis.version(),
         };
         Ok((version, WriterEpoch(observed.writer_epoch)))
+    }
+
+    async fn checked_restore_root(&self, db: Db, head: &Head) -> Result<Option<ColdRoot>> {
+        use rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot;
+
+        let Some(image) = RootImage::of_cold_head(head) else { return Ok(None); };
+        let cold = image.decode()?;
+        if let ColdRoot::Root(root) = &cold {
+            let buffers = self.databases.opener().buffers();
+            let registered = RegisteredRetainedRoot::require(
+                buffers.object_store().as_ref(), db.0, root.through, root.root_publish.root,
+            ).await?;
+            return Ok(Some(ColdRoot::Root(registered.bind(&image)?)));
+        }
+        Ok(Some(cold))
     }
 
     /// Restores `db`, parked at `version`, to `target_position`: storage rewinds the cold cut and seals the
@@ -1447,6 +1462,7 @@ impl Seats {
             }
             Place::Here | Place::Parked { .. } => {}
         }
+        self.checked_restore_root(db, &head.value).await?;
         let storage = self.databases.opener();
         let buffers = storage.buffers();
         let database = storage.reader_at_head(log.clone(), head, buffers.object_store().as_ref(), None).await?;

@@ -3029,6 +3029,18 @@ fn a_merged_lane_pin_covers_its_oldest_constituent_frontier() {
 }
 
 #[test]
+fn embedded_fork_and_restore_refuse_an_unregistered_cut() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let head = db.cut();
+    let missing = head.basis.position() + 1;
+    let refused = db.fork([2; 16], missing, [8; 32], None);
+    assert!(matches!(refused, Err(error) if error.is(&Kind::Busy(BusyKind::BasisAhead))));
+    assert!(db.restore(missing, Timestamp(2)).unwrap_err().is(&Kind::Busy(BusyKind::BasisAhead)));
+    assert_eq!(db.cut(), head);
+}
+
+#[test]
 fn memory_reclaim_honors_witnessed_expiry_and_linked_fork_birth() {
     use rtdb_history::history_pin::FeedPinRequest;
 

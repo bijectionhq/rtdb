@@ -37,7 +37,7 @@
         "rust/crates/writer/src/multi/fork.rs"
       ],
       "require": {
-        "a filtered fork materializes the version selected by its parent fold": "let head = open_fork\\(child, fork\\.parent, pin, fork\\.birth_time, &self\\.database\\.catalogs\\)\\.await\\?;\\s+check_filtered_cut\\(fork\\.parent, head\\.meta\\.inherited_birth_version\\(\\), cut\\)\\?;[\\s\\S]*?fn check_filtered_cut\\(parent: Uuid, selected: Option<Version>, cut: Cut\\) -> Result<\\(\\)> \\{\\s+if cut\\.basis\\.database_id\\(\\) != \\*parent\\.as_bytes\\(\\) \\|\\| selected != Some\\(cut\\.basis\\.version\\(\\)\\)"
+        "a filtered fork materializes the version selected by its parent fold": "let head = open_fork\\(child, registered, fork\\.as_of\\(\\), origin\\.exact, fork\\.birth_time, &self\\.database\\.catalogs\\)\\.await\\?;\\s+check_filtered_cut\\(fork\\.parent, head\\.meta\\.inherited_birth_version\\(\\), cut\\)\\?;[\\s\\S]*?fn check_filtered_cut\\(parent: Uuid, selected: Option<Version>, cut: Cut\\) -> Result<\\(\\)> \\{\\s+if cut\\.basis\\.database_id\\(\\) != \\*parent\\.as_bytes\\(\\) \\|\\| selected != Some\\(cut\\.basis\\.version\\(\\)\\)"
       }
     },
     {
@@ -122,7 +122,7 @@
         "rust/crates/writer/src/multi/fork.rs"
       ],
       "require": {
-        "the writer's exact child basis crosses the root opener as a version": "pub\\s+struct\\s+ChildBasis\\s*\\{\\s*pub\\s+point:\\s*PinnedRoot,\\s*pub\\s+parent:\\s*Checkpoint,\\s*pub\\s+exact:\\s*Option<\\(Version,\\s*Timestamp\\)>,[\\s\\S]*?let\\s+pin\\s*=\\s*ForkPin\\s*\\{\\s*root_lsn:\\s*rtdb_value::coord::Lsn\\(fork\\.at\\),\\s*root:\\s*fork\\.root,\\s*cap:\\s*fork\\.as_of\\(\\),\\s*exact:\\s*origin\\.exact\\s*\\};"
+        "the writer's exact child basis crosses the root opener as a version": "pub\\s+struct\\s+ChildBasis\\s*\\{\\s*pub\\s+point:\\s*PinnedRoot,\\s*pub\\s+parent:\\s*Checkpoint,\\s*pub\\s+exact:\\s*Option<\\(Version,\\s*Timestamp\\)>,[\\s\\S]*?open_fork\\(child, registered, fork\\.as_of\\(\\), origin\\.exact, fork\\.birth_time, &self\\.database\\.catalogs\\)\\.await\\?;"
       }
     },
     {
