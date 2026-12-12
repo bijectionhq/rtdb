@@ -76,6 +76,8 @@ variable "identity" {
     Optional. An existing issuance function's URL and ARN, in this account, and the cell's AWS Private CA, whose
     certificate and chain become every process's trust anchors. When null (the default), identity.tf creates the cell's
     CA (`ca`) and issuance function (`issuer`). A supplied CA must have an EC key that signs with SHA256WITHECDSA.
+    A supplied issuer must authenticate the cell's keeper instance role, confirm the signed AZ ID against EC2 placement,
+    and issue the stable instance node, cell, keeper pool and AZ ID SANs over the CSR's key.
   EOT
   type = object({
     url          = string
@@ -161,11 +163,11 @@ variable "issuer_log_retention_days" {
 
 variable "keepers" {
   description = <<-EOT
-    The cell's keepers, which this module deploys through the Logkeeper `logkeeper-cluster` module it composes
-    (keepers.tf; the release manifest names that module's revision and the keeper image).
+    The cell's Logkeeper fleet (keepers.tf).
+    The release manifest names the fleet module's upstream source and the keeper image.
     - `subnet_ids`: private IPv6-enabled subnets in `serving_network.vpc_id`, one per availability zone and at least three.
-      Each zone gets its own keeper group and appears in the deployment's `keepers.zones`, where nodes read keeper hints.
-      Each keeper mints its identity at first boot and advertises its IPv6 address under `hint/<cell>/`.
+      Each regional AZ ID gets a keeper group and appears in the deployment's `keepers.zones`.
+      Each keeper obtains its identity from the RTDB issuer and advertises its IPv6 address under its certified AZ ID in `hint/<cell>/`.
     - `per_zone`, `instance_type`, `ami_id`: the keeper groups' size and hosts (Logkeeper's README).
     - `image_repository_name`, `image_digest`: the account's private ECR repository holding the Logkeeper keeper image
       and that image's digest, which must be the one the release manifest names.

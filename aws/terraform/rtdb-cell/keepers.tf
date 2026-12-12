@@ -1,4 +1,4 @@
-# The cell's keepers (round 28 item 10): RTDB composes Logkeeper's `logkeeper-cluster` module, which places one keeper
+# The cell's keeper fleet places one keeper
 # group per availability zone, mints each keeper's identity from the cell CA at first boot and advertises it under
 # `hint/<cell>/` in the cell's registers bucket. There is no roster: nodes choose a segment's members from those hints,
 # one keeper per zone. Logkeeper owns the keepers' role and grants it its hints; keepers hold no keys.
@@ -9,25 +9,29 @@
 # (rust/release/release-manifest.schema.json). The manifest producer refuses a `ref` that differs from Cargo.lock.
 
 module "keepers" {
-  source = "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster?ref=61b593153823d24fb01f727e976872dc873c6611"
+  source = "./keeper-fleet"
 
-  name                      = var.name
-  cell                      = var.cell
-  vpc_id                    = var.serving_network.vpc_id
-  private_subnet_ids        = var.keepers.subnet_ids
-  keepers_per_zone          = var.keepers.per_zone
-  instance_type             = var.keepers.instance_type
-  ami_id                    = var.keepers.ami_id
-  image_repository_name     = var.keepers.image_repository_name
-  image_digest              = var.keepers.image_digest
-  client_security_group_ids = [aws_security_group.role["node"].id, aws_security_group.role["follower"].id]
-  trusted_prefix_list_ids   = toset([var.trusted_prefix_lists.ipv6])
-  registers_bucket_name     = aws_s3_bucket.registers.bucket
-  advance_directory         = local.keeper_advance_directory
-  pki = {
-    ca_arn            = local.ca_arn
-    signing_algorithm = local.signing_algorithm
-    ca_certificate    = local.trust
+  name                  = var.name
+  cell                  = var.cell
+  vpc_id                = var.serving_network.vpc_id
+  private_subnet_ids    = var.keepers.subnet_ids
+  keepers_per_zone      = var.keepers.per_zone
+  instance_type         = var.keepers.instance_type
+  ami_id                = var.keepers.ami_id
+  image_repository_name = var.keepers.image_repository_name
+  image_digest          = var.keepers.image_digest
+  client_security_group_ids = {
+    node     = aws_security_group.role["node"].id
+    follower = aws_security_group.role["follower"].id
+  }
+  trusted_prefix_list_ids = toset([var.trusted_prefix_lists.ipv6])
+  registers_bucket_name   = aws_s3_bucket.registers.bucket
+  advance_directory       = local.keeper_advance_directory
+  issuer = {
+    url          = local.identity_url
+    function_arn = local.issuer_arn
+    https_ca_pem = var.issuer_https_ca_pem
+    cell_ca_pem  = local.trust
   }
   timings = {
     quiet_ms            = var.keepers.q_ms

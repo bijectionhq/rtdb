@@ -1,0 +1,43 @@
+output "cell" {
+  description = "The cell these keepers serve."
+  value       = var.cell
+}
+
+output "keeper_role_arn" {
+  description = "The keepers' instance role."
+  value       = aws_iam_role.keeper.arn
+}
+
+output "keeper_security_group_id" {
+  description = "The keepers' security group (TCP 5448 from clients)."
+  value       = aws_security_group.keeper.id
+}
+
+output "keeper_groups" {
+  description = "Each regional Availability Zone ID's Auto Scaling group."
+  value       = { for zone, group in aws_autoscaling_group.keeper : zone => group.name }
+}
+
+output "keeper_image" {
+  description = "The digest-pinned image embedded in the keeper launch template."
+  value       = local.keeper_image
+}
+
+output "registers" {
+  description = "The cell's registers bucket and the keepers' prefix in it. Nodes read keeper hint buckets under `keeper_prefix` (`hint/<cell>/`) to choose segment members."
+  value = {
+    bucket_name   = var.registers_bucket_name
+    bucket_arn    = local.registers_arn
+    keeper_prefix = local.keeper_prefix
+  }
+}
+
+output "timings" {
+  description = "The keepers' timings. Nodes must use the same `quiet_ms` (`q`); RTDB publishes them in its `keepers` output."
+  value       = var.timings
+}
+
+output "ca_certificate" {
+  description = "PEM trust bundle of the cell CA."
+  value       = var.issuer.cell_ca_pem
+}

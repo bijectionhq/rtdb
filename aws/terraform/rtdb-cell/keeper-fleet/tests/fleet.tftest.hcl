@@ -1,0 +1,92 @@
+mock_provider "aws" {
+  mock_data "aws_partition" {
+    defaults = { partition = "aws", dns_suffix = "amazonaws.com" }
+  }
+  mock_data "aws_region" {
+    defaults = { region = "eu-west-1" }
+  }
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "123456789012" }
+  }
+  mock_data "aws_ami" {
+    defaults = { architecture = "arm64", root_device_name = "/dev/xvda" }
+  }
+  mock_data "aws_ec2_instance_type" {
+    defaults = {
+      hypervisor              = "nitro"
+      supported_architectures = ["arm64"]
+      instance_disks          = [{ count = 1, size = 1250, type = "ssd" }]
+    }
+  }
+  mock_data "aws_subnet" {
+    defaults = {
+      vpc_id                  = "vpc-11111111"
+      map_public_ip_on_launch = false
+      ipv6_cidr_block         = "2001:db8:0:1::/64"
+    }
+  }
+}
+
+override_data {
+  target = data.aws_subnet.keeper["subnet-aaaaaaaa"]
+  values = { availability_zone = "eu-west-1b", availability_zone_id = "euw1-az1" }
+}
+override_data {
+  target = data.aws_subnet.keeper["subnet-bbbbbbbb"]
+  values = { availability_zone = "eu-west-1c", availability_zone_id = "euw1-az2" }
+}
+override_data {
+  target = data.aws_subnet.keeper["subnet-cccccccc"]
+  values = { availability_zone = "eu-west-1a", availability_zone_id = "euw1-az3" }
+}
+
+variables {
+  name                      = "cell-a"
+  cell                      = "cell-a"
+  vpc_id                    = "vpc-11111111"
+  private_subnet_ids        = ["subnet-aaaaaaaa", "subnet-bbbbbbbb", "subnet-cccccccc"]
+  client_security_group_ids = { node = "sg-11111111" }
+  ami_id                    = "ami-11111111"
+  image_repository_name     = "logkeeper"
+  image_digest              = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  registers_bucket_name     = "rtdb-registers"
+  issuer = {
+    url          = "https://issuer.lambda-url.eu-west-1.on.aws/"
+    function_arn = "arn:aws:lambda:eu-west-1:123456789012:function:cell-a-issuer"
+    https_ca_pem = "issuer endpoint anchors"
+    cell_ca_pem  = "cell certificate anchors"
+  }
+  timings = { quiet_ms = 10000 }
+}
+
+run "groups_and_discovery_use_the_physical_zone_ids" {
+  command = apply
+
+  assert {
+    condition = (
+      keys(output.keeper_groups) == tolist(["euw1-az1", "euw1-az2", "euw1-az3"]) &&
+      aws_autoscaling_group.keeper["euw1-az3"].name == "cell-a-keepers-euw1-az3" &&
+      one(aws_autoscaling_group.keeper["euw1-az3"].vpc_zone_identifier) == "subnet-cccccccc" &&
+      one(aws_autoscaling_group.keeper["euw1-az3"].tag).value == "euw1-az3"
+    )
+    error_message = "The group and its tag identify its subnet by regional AZ ID."
+  }
+
+  assert {
+    condition = (
+      toset(flatten([
+        for grant in jsondecode(aws_iam_role_policy.keeper.policy).Statement : grant.Action
+        if anytrue([for action in flatten([grant.Action]) : startswith(action, "lambda:") || startswith(action, "acm-pca:")])
+      ])) == toset(["lambda:InvokeFunctionUrl", "lambda:InvokeFunction"]) &&
+      alltrue([
+        for grant in jsondecode(aws_iam_role_policy.keeper.policy).Statement :
+        grant.Resource == var.issuer.function_arn &&
+        grant.Condition.ArnLike["ec2:SourceInstanceARN"] == "arn:aws:ec2:eu-west-1:123456789012:instance/*" &&
+        grant.Condition.NumericEquals["ec2:RoleDelivery"] == "2.0"
+        if startswith(try(grant.Sid, ""), "InvokeKeeperIssuer")
+      ]) &&
+      one(aws_launch_template.keeper.metadata_options).http_tokens == "required"
+    )
+    error_message = "Issuance grants the two URL invocation actions for IMDSv2 credentials and the cell's issuer ARN."
+  }
+}

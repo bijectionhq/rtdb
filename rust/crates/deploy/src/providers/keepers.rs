@@ -10,11 +10,15 @@ use logkeeper_net::{CaIdentityVerifier, Transport};
 use rtdb_identity::{NodeIdentity, Trust};
 use rtdb_log::keeper::{KeeperBoundary, Placement, Scale, Zones};
 use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::names::AvailabilityZoneId;
 use rtdb_keys::StorageDomain;
 
-/// The cell's zones a node reads keeper hints in: at least one, each named.
+/// The regional AZ IDs a node reads keeper hints in.
 pub fn keeper_zones(zones: impl IntoIterator<Item = String>) -> Result<Zones> {
-    Zones::new(zones).ok_or_else(|| Anomaly::from_code(crate::errors::NO_KEEPER_ZONES, "A node on keeper hints needs the cell's zones, each a valid Logkeeper zone"))
+    let invalid = || Anomaly::from_code(crate::errors::NO_KEEPER_ZONES, "A node on keeper hints needs the cell's regional Availability Zone IDs");
+    let zones = zones.into_iter().map(|name| AvailabilityZoneId::parse(&name).map(|_| name).ok_or_else(invalid))
+        .collect::<Result<Vec<_>>>()?;
+    Zones::new(zones).ok_or_else(invalid)
 }
 
 /// The node's mTLS transport to the cell's keepers, which a certificate renewal re-keys in place.
@@ -51,7 +55,7 @@ pub(super) fn open(
 
 /// The verifier of keepers' fence replies over the cell's trust anchors, the anchors the node's own identity and its
 /// peer TLS chain to. A reply verifies only under a certificate those anchors issued in the `keepers` pool, naming the
-/// replying keeper, valid when the keeper signed it.
+/// replying keeper and certifying its zone, valid when the keeper signed it.
 pub(super) fn verifier(trust: &Trust) -> Arc<dyn IdentityVerifier> {
     Arc::new(CaIdentityVerifier::new(trust.root_store()))
 }
@@ -79,6 +83,7 @@ mod tests {
         let refused = |names: &[&str]| keeper_zones(names.iter().map(|name| (*name).to_owned())).unwrap_err().code;
         assert_eq!(refused(&[]), crate::errors::NO_KEEPER_ZONES);
         assert_eq!(refused(&["euw1-az1", ""]), crate::errors::NO_KEEPER_ZONES, "an unnamed zone");
+        assert_eq!(refused(&["euw1-az1", "eu-west-1a"]), crate::errors::NO_KEEPER_ZONES);
         assert_eq!(
             keeper_zones(["use1-az2", "use1-az1", "use1-az4"].map(str::to_owned)).unwrap().names().iter().map(|zone| zone.as_str()).collect::<Vec<_>>(),
             ["use1-az1", "use1-az2", "use1-az4"],

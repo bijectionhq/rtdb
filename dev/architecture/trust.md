@@ -50,6 +50,11 @@ A keeper authenticates with the configured home-account EC2 instance role and su
 The issuer reads the caller's EC2 instance ID from the authenticated role session and checks the requested ID against `DescribeInstances` in the issuer's region through a pinned AWS transport grant.
 The issuer derives the keeper node UUID from the account, region and instance, and stamps the node, cell, `keepers` pool and one matching zone URI itself.
 Renewal repeats the same attestation against the instance's fixed placement and leaves the node ID and zone unchanged.
+The keeper launcher uses IMDSv2 to obtain the AZ ID and credentials for the cell's EC2-only instance role.
+It signs the request to the RTDB issuer function URL and authenticates that endpoint with its configured HTTPS anchors.
+The instance role's two Lambda actions are confined to the issuer URL and IMDSv2 role credentials from a home-region instance.
+Bootstrap persists the issuer's node UUID and verifies the returned certificate's cell trust chain, key and complete SAN set before serving.
+Renewal repeats those checks over the same key and local AZ ID before atomically installing the certificate.
 Zone claims from other roles, ambiguous claims, account-local AZ names, and claims inconsistent with EC2 placement are typed issuance refusals.
 `ClientDomain` is the DNS domain a cell serves clients under.
 The issuance function and `LocalAuthority::serving` name `<pool>.<domain>` in data pool certificates and `*.<domain>` in the home account's ingress certificate.

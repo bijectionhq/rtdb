@@ -119,6 +119,10 @@ rule RetireTokenKeyGeneration {
 -- A keeper issuance without exactly one matching Availability Zone ID and any request for a zone by another role return issuance-refused before signing.
 -- The issuer writes exactly one zone URI alongside the keeper's node, cell and keepers pool URIs.
 -- Renewal repeats the placement check, preserving the instance-derived node and its zone.
+-- Hosted keeper bootstrap and renewal sign the issuer URL request with IMDSv2 instance-profile credentials.
+-- The keeper role can invoke only its issuer function URL for issuance.
+-- A keeper installs a leaf only after verifying the cell chain, its own key and the complete node, cell, keeper pool and local AZ ID SAN set.
+-- Renewal verifies the persisted node and local AZ ID before replacing the certificate over the same key.
 -- At keeper transport startup, the certificate's storage domain must agree with the domain of the pool's key home.
 -- A mutual TLS peer channel admits only through the earliest expiry in the presented certificate chain.
 -- Its next connection proves the renewed identity in a full handshake.

@@ -458,11 +458,11 @@ run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
   }
 }
 
-# The composed Logkeeper module's own resources are its tests'; here only its outputs matter.
+# This suite uses the keeper fleet outputs to test the parent module.
 override_module {
   target = module.keepers
   outputs = {
-    keeper_groups            = { "eu-north-1a" = "rtdb-test-a", "eu-north-1b" = "rtdb-test-b", "eu-north-1c" = "rtdb-test-c" }
+    keeper_groups            = { "eun1-az1" = "rtdb-test-a", "eun1-az2" = "rtdb-test-b", "eun1-az3" = "rtdb-test-c" }
     keeper_security_group_id = "sg-33333333"
     keeper_role_arn          = "arn:aws:iam::123456789012:role/rtdb-test-keeper"
   }
@@ -569,12 +569,12 @@ run "the_cell_renders_node_metrics_beside_secret_engine_settings" {
 run "the_cell_composes_logkeeper_by_zone" {
   command = apply
   assert {
-    condition     = strcontains(output.pool_contract.deployment, "zones: [eu-north-1a, eu-north-1b, eu-north-1c]")
+    condition     = strcontains(output.pool_contract.deployment, "zones: [eun1-az1, eun1-az2, eun1-az3]")
     error_message = "Nodes read keeper hints in the zones of the composed keeper groups."
   }
   assert {
     condition = (
-      output.keepers.zones == ["eu-north-1a", "eu-north-1b", "eu-north-1c"] &&
+      output.keepers.zones == tolist(["eun1-az1", "eun1-az2", "eun1-az3"]) &&
       output.keepers.security_group_id == "sg-33333333" &&
       output.keepers.q_ms == 10000
     )

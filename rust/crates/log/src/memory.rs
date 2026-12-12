@@ -47,14 +47,15 @@ impl IdentitySigner for KeeperSigningKey {
     }
 }
 
-struct KeeperPublicKeys(HashMap<KeeperId, [u8; 32]>);
+struct KeeperPublicKeys(HashMap<KeeperId, ([u8; 32], Zone)>);
 
 impl IdentityVerifier for KeeperPublicKeys {
-    fn verify_identity(&self, keeper: KeeperId, _at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> bool {
-        let Some(expected) = self.0.get(&keeper) else { return false; };
-        let [key] = signature.chain() else { return false; };
-        let Ok(value) = <&[u8; 64]>::try_from(signature.signature()) else { return false; };
-        signature.scheme == ED25519 && key.as_slice() == expected.as_slice() && verify_signature(expected, kind, bytes, value)
+    fn verify_identity(&self, keeper: KeeperId, _at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Zone> {
+        let (expected, zone) = self.0.get(&keeper)?;
+        let [key] = signature.chain() else { return None; };
+        let value = <&[u8; 64]>::try_from(signature.signature()).ok()?;
+        (signature.scheme == ED25519 && key.as_slice() == expected.as_slice()
+            && verify_signature(expected, kind, bytes, value)).then(|| zone.clone())
     }
 
     fn verify_node(&self, _: NodeId, _: &CellId, _: &PoolId, _: u64, _: SignKind, _: &[u8], _: &IdentitySignature) -> bool {
@@ -190,6 +191,17 @@ impl KeeperPort for InProcessKeeperPort {
         self.caller.node
     }
 
+    fn call_member(
+        &self,
+        member: &Member,
+        request: SegRequest,
+    ) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
+        if !self.shared.members.contains(member) {
+            return Box::pin(async { Err(PortError::Unreachable) });
+        }
+        self.call(member.keeper, request)
+    }
+
     /// A held request ([`SegRequest::hold_bound`]) is held as a keeper connection holds it: decided, then
     /// decided again on each of the store's wake-ups until its bound runs out, when it is decided without waiting.
     /// Nothing polls, and dropping the call drops the wake-up.
@@ -278,8 +290,9 @@ fn open_keepers(
         let keeper = member.keeper;
         Ok((keeper, Arc::new(KeeperSigningKey { keeper, signer: signer_for(keeper)? })))
     }).collect::<Result<_>>()?;
-    let verifier: Arc<dyn IdentityVerifier> = Arc::new(KeeperPublicKeys(signers.iter()
-        .map(|(&keeper, identity)| (keeper, identity.signer.public_key())).collect()));
+    let verifier: Arc<dyn IdentityVerifier> = Arc::new(KeeperPublicKeys(members.iter()
+        .map(|member| (member.keeper, (signers[&member.keeper].signer.public_key(), member.zone.clone())))
+        .collect()));
     let mut shared = SharedKeepers {
         _root_guard: root_guard,
         root,
@@ -333,10 +346,22 @@ mod held_read_tests {
         let cell = CellId::new("cell").unwrap();
         let (keepers, _) = in_process(cell.clone(), 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
         let (separate, _) = in_process(cell, 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
-        let keeper = keepers.members()[0].keeper;
-        let signature = keepers.shared.signers[&keeper].sign(SignKind::Witness, b"reading").unwrap();
-        assert!(keepers.verifier().verify_identity(keeper, 0, SignKind::Witness, b"reading", &signature));
-        assert!(!separate.verifier().verify_identity(keeper, 0, SignKind::Witness, b"reading", &signature));
+        let member = keepers.members().remove(0);
+        let signature = keepers.shared.signers[&member.keeper].sign(SignKind::Witness, b"reading").unwrap();
+        assert_eq!(keepers.verifier().verify_identity(member.keeper, 0, SignKind::Witness, b"reading", &signature), Some(member.zone));
+        assert_eq!(separate.verifier().verify_identity(member.keeper, 0, SignKind::Witness, b"reading", &signature), None);
+    }
+
+    #[tokio::test]
+    async fn a_member_call_refuses_a_legacy_zone_name() {
+        let cell = CellId::new("cell").unwrap();
+        let (keepers, ports) = in_process(cell.clone(), 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
+        let boundary = ports.boundary([1; 32], NodeId(1), logkeeper_testkit::test_domain(), PoolId::new("pool").unwrap());
+        let member = keepers.members().remove(0);
+        let request = SegRequest::Witness { cell, nonce: [1; 32] };
+        assert!(boundary.port.call_member(&member, request.clone()).await.is_ok());
+        let legacy = Member { zone: Zone::new("eu-west-1a").unwrap(), ..member };
+        assert!(matches!(boundary.port.call_member(&legacy, request).await, Err(PortError::Unreachable)));
     }
 
     fn held_position(cell: &CellId, pool: &PoolId) -> SegRequest {

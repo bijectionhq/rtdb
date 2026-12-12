@@ -7,7 +7,7 @@ use bytes::Bytes;
 use logkeeper::{KeeperPort, LogConfig, MemoryRegisters, PortError};
 use logkeeper_contract::{
     Birth, BoxFuture, CellId, Clock, DbRef, Heads, KeeperId, KeyDigest, Lsn, Next, NoRoots, NodeId,
-    PoolId, Record, Scope, Sealed,
+    Member, PoolId, Record, Scope, Sealed,
 };
 use logkeeper_proto::{SegReply, SegRequest};
 use logkeeper_testkit::MemorySegmentKeys;
@@ -54,6 +54,11 @@ impl KeeperPort for RecordingKeeperPort {
     ) -> BoxFuture<'_, Result<SegReply, PortError>> {
         self.requests.lock().push(request.clone());
         self.inner.call(keeper, request)
+    }
+
+    fn call_member(&self, member: &Member, request: SegRequest) -> BoxFuture<'_, Result<SegReply, PortError>> {
+        self.requests.lock().push(request.clone());
+        self.inner.call_member(member, request)
     }
 }
 

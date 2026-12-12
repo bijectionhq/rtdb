@@ -101,7 +101,7 @@ fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
 
     let identities = TestIdentities::new();
     let replies = first.members.iter().take(2).map(|member| {
-        SignedFenced::sign(&identities.issue(member.keeper), first.id(), Lsn(3), three, 0).unwrap()
+        SignedFenced::sign(&identities.issue(member.keeper, member.zone.clone()), first.id(), Lsn(3), three, 0).unwrap()
     }).collect();
     let second_writer = Signer::generate().unwrap();
     let second = genesis(&second_writer, 4, Predecessor::Segment {

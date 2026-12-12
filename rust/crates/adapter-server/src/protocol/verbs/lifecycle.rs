@@ -696,21 +696,22 @@ mod seal_terminal_tests {
         use crate::protocol::seal_evidence::{self, tests::genesis};
         use logkeeper_contract::{
             Checkpoint, CheckpointEvidence, ED25519, FenceCertificate, IdentitySignature, IdentityVerifier,
-            KeeperId, Predecessor, SignKind, SignedFenced, Signer, chain_base, verify_signature,
+            KeeperId, Predecessor, SignKind, SignedFenced, Signer, Zone, chain_base, verify_signature,
         };
         use prost::Message as _;
 
         struct TrustedKeepers([[u8; 32]; 2]);
 
         impl IdentityVerifier for TrustedKeepers {
-            fn verify_identity(&self, keeper: KeeperId, _: u64, kind: SignKind, message: &[u8], signature: &IdentitySignature) -> bool {
+            fn verify_identity(&self, keeper: KeeperId, _: u64, kind: SignKind, message: &[u8], signature: &IdentitySignature) -> Option<Zone> {
                 let key = match keeper.0 {
                     1 => &self.0[0],
                     2 => &self.0[1],
-                    _ => return false,
+                    _ => return None,
                 };
-                let Ok(bytes) = signature.signature().try_into() else { return false };
-                signature.scheme == ED25519 && verify_signature(key, kind, message, &bytes)
+                let bytes = signature.signature().try_into().ok()?;
+                (signature.scheme == ED25519 && verify_signature(key, kind, message, &bytes))
+                    .then(|| Zone::new(format!("euw1-az{}", keeper.0)).unwrap())
             }
 
             fn verify_node(&self, _: logkeeper_contract::NodeId, _: &logkeeper_contract::CellId, _: &logkeeper_contract::PoolId, _: u64, _: SignKind, _: &[u8], _: &IdentitySignature) -> bool {

@@ -62,7 +62,7 @@
 #             under the domain key. It writes, creates and deletes nothing in either bucket, and opens its pool's
 #             session-state key, which a node staged, without creating it.
 #   ingress   no domain storage and no keys.
-#   keeper    no keys and no key-home access (the Logkeeper module's role): keepers store ciphertext only.
+#   keeper    no keys and no key-home access (the keeper fleet's role): keepers store ciphertext only.
 # Every process opens both buckets and may unwrap in either region, so every grant names both regions' buckets and
 # keys (`key_buckets`, `domain_keys`).
 

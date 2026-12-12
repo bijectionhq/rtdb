@@ -228,6 +228,12 @@ struct Silenceable {
     silenced: Arc<Mutex<HashMap<logkeeper_contract::SegmentId, KeyDigest>>>,
 }
 
+impl Silenceable {
+    fn silences(&self, request: &SegRequest) -> bool {
+        request.segment().is_some_and(|segment| self.silenced.lock().get(&segment) == Some(&self.inner.key()))
+    }
+}
+
 impl KeeperPort for Silenceable {
     fn key(&self) -> KeyDigest {
         self.inner.key()
@@ -238,14 +244,17 @@ impl KeeperPort for Silenceable {
     }
 
     fn call(&self, keeper: KeeperId, request: SegRequest) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
-        let key = self.inner.key();
-        let silent = request
-            .segment()
-            .is_some_and(|segment| self.silenced.lock().get(&segment) == Some(&key));
-        if silent {
+        if self.silences(&request) {
             return Box::pin(async { Err(PortError::Unreachable) });
         }
         self.inner.call(keeper, request)
+    }
+
+    fn call_member(&self, member: &Member, request: SegRequest) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
+        if self.silences(&request) {
+            return Box::pin(async { Err(PortError::Unreachable) });
+        }
+        self.inner.call_member(member, request)
     }
 }
 

@@ -1,0 +1,78 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/keeper-fleet/main.tf"
+      ],
+      "require": {
+        "the ASG keys and tags use subnet AZ IDs": "(?s)zones\\s*=\\s*\\{ for id, subnet in data\\.aws_subnet\\.keeper : subnet\\.availability_zone_id => id \\}.*?resource \\\"aws_autoscaling_group\\\" \\\"keeper\\\"\\s*\\{.*?for_each\\s*=\\s*local\\.zones.*?key\\s*=\\s*\\\"LogkeeperZone\\\"\\s*value\\s*=\\s*each\\.key"
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/keepers.tf"
+      ],
+      "require": {
+        "the cell wires its issuer URL and distinct trust bundles to the fleet": "(?s)source\\s*=\\s*\\\"\\./keeper-fleet\\\".*?issuer\\s*=\\s*\\{\\s*url\\s*=\\s*local\\.identity_url\\s*function_arn\\s*=\\s*local\\.issuer_arn\\s*https_ca_pem\\s*=\\s*var\\.issuer_https_ca_pem\\s*cell_ca_pem\\s*=\\s*local\\.trust",
+        "the node reads the AZ IDs the fleet exports": "keeper_zones\\s*=\\s*sort\\(keys\\(module\\.keepers\\.keeper_groups\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/deploy/src/providers/keepers.rs"
+      ],
+      "require": {
+        "directory configuration refuses labels other than regional AZ IDs": "AvailabilityZoneId::parse\\(&name\\)\\.map\\(\\|_\\| name\\)\\.ok_or_else\\(invalid\\)"
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/keeper-fleet/identity.tf"
+      ],
+      "require": {
+        "issuance grants only the two function URL actions for IMDSv2 instance credentials": "(?s)ArnLike\\s*=\\s*\\{ \\\"ec2:SourceInstanceARN\\\" = \\\"arn:.*?:instance/\\*\\\" \\}\\s*NumericEquals\\s*=\\s*\\{ \\\"ec2:RoleDelivery\\\" = \\\"2.0\\\" \\}.*?Principal\\s*=\\s*\\{ Service = \\\"ec2\\.amazonaws\\.com\\\" \\}.*?Action\\s*=\\s*\\\"lambda:InvokeFunctionUrl\\\"\\s*Resource\\s*=\\s*var\\.issuer\\.function_arn\\s*Condition\\s*=\\s*merge\\(local\\.source_instance, \\{\\s*StringEquals = \\{ \\\"lambda:FunctionUrlAuthType\\\" = \\\"AWS_IAM\\\" \\}.*?Action\\s*=\\s*\\\"lambda:InvokeFunction\\\"\\s*Resource\\s*=\\s*var\\.issuer\\.function_arn\\s*Condition\\s*=\\s*merge\\(local\\.source_instance, \\{\\s*Bool = \\{ \\\"lambda:InvokedViaFunctionUrl\\\" = \\\"true\\\" \\}"
+      },
+      "forbid": {
+        "the keeper has no direct Private CA grant": "acm-pca:"
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/keeper-fleet/issuer.sh"
+      ],
+      "require": {
+        "the issuer receives a signed CSR for the IMDSv2 AZ ID": "(?s)X-aws-ec2-metadata-token-ttl-seconds: 60.*?X-aws-ec2-metadata-token: \\$token.*?zone=\\$\\(imds placement/availability-zone-id\\).*?credentials=\\$\\(imds \\\"iam/security-credentials/\\$role\\\"\\).*?--cacert \\\"\\$ca\\\".*?--aws-sigv4 \\\"aws:amz:\\$region:lambda\\\".*?openssl req -new -key \\\"\\$key\\\".*?-addext \\\"subjectAltName=URI:urn:logkeeper:zone:\\$zone\\\"",
+        "the received chain must certify the local key and exactly the four SANs": "(?s)-purpose sslserver .*?-purpose sslclient .*?\\[\\[ \\$issued_key == \\\"\\$local_key\\\" \\]\\].*?expected=\\$\\(printf.*?urn:logkeeper:node:\\$id.*?urn:logkeeper:cell:\\$cell.*?urn:logkeeper:pool:keepers.*?urn:logkeeper:zone:\\$zone.*?\\[\\[ \\$actual == \\\"\\$expected\\\" \\]\\]"
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/keeper-fleet/keeper.sh"
+      ],
+      "require": {
+        "bootstrap persists the issuer's node only after verifying the identity": "(?s)issue_keeper [^\\n]*?\\$pending/private-key\\.pem[^\\n]*?\\n\\s*id=\\$\\(keeper_id \\\"\\$pending/certificate\\.pem\\\"\\)\\s*verify_keeper [^\\n]*?\\\"\\$cell\\\" \\\"\\$id\\\" \\\"\\$zone\\\"\\s*printf [^\\n]*?\\$pending/id\"\\s*mv \\\"\\$pending\\\" \\\"\\$state\\\"",
+        "renewal verifies the same key, node and local AZ ID before atomic replacement": "(?s)renew_certificate\\(\\).*?read -r id < \\\"\\$state/id\\\"\\s*zone=\\$\\(availability_zone_id\\).*?issue_keeper [^\\n]*?\\\"\\$state/private-key\\.pem\\\" \\\"\\$zone\\\" \\\"\\$work/renewed\\.pem\\\"\\s*verify_keeper \\\"\\$work/renewed\\.pem\\\" \\\"\\$state/private-key\\.pem\\\" \\\"\\$ca\\\" \\\"\\$cell\\\" \\\"\\$id\\\" \\\"\\$zone\\\".*?mv -f \\\"\\$state/certificate\\.pem\\.new\\\" \\\"\\$state/certificate\\.pem\\\""
+      },
+      "forbid": {
+        "the server configuration cannot supply a zone": "(?m)^\\s*zone:\\s*\\$zone"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/keeper/faulty.rs"
+      ],
+      "require": {
+        "the fault decorator preserves the member coordinate through the call": "self\\.call_with\\(member\\.keeper, request, move \\|request\\| self\\.inner\\.call_member\\(\\&member, request\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/memory.rs"
+      ],
+      "require": {
+        "in-process members can be called only in their provisioned zone": "(?s)fn call_member\\(.*?if !self\\.shared\\.members\\.contains\\(member\\) \\{\\s*return Box::pin\\(async \\{ Err\\(PortError::Unreachable\\) \\}\\);\\s*\\}\\s*self\\.call\\(member\\.keeper, request\\)",
+        "in-process signatures verify with the zone provisioned for the signing key": "(?s)let \\(expected, zone\\) = self\\.0\\.get\\(\\&keeper\\)\\?;.*?verify_signature\\(expected, kind, bytes, value\\)\\)\\.then\\(\\|\\| zone\\.clone\\(\\)\\)"
+      }
+    }
+  ]
+}

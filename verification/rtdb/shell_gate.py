@@ -533,6 +533,90 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_keeper_certified_zone_and_scoped_cas_mutants(self):
+        for shell, law, original, mutant in (
+            ("keeper-certified-zones", "the ASG keys and tags use subnet AZ IDs",
+             "subnet.availability_zone_id => id", "subnet.availability_zone => id"),
+            ("keeper-certified-zones", "the cell wires its issuer URL and distinct trust bundles to the fleet",
+             "https_ca_pem = var.issuer_https_ca_pem", "https_ca_pem = local.trust"),
+            ("keeper-certified-zones", "the node reads the AZ IDs the fleet exports",
+             "sort(keys(module.keepers.keeper_groups))", "data.aws_availability_zones.current.names"),
+            ("keeper-certified-zones", "directory configuration refuses labels other than regional AZ IDs",
+             "AvailabilityZoneId::parse(&name).map(|_| name).ok_or_else(invalid)", "Ok(name)"),
+            ("keeper-certified-zones", "issuance grants only the two function URL actions for IMDSv2 instance credentials",
+             '\"lambda:InvokedViaFunctionUrl\" = \"true\"', '\"lambda:InvokedViaFunctionUrl\" = \"false\"'),
+            ("keeper-certified-zones", "issuance grants only the two function URL actions for IMDSv2 instance credentials",
+             '\"ec2:RoleDelivery\" = \"2.0\"', '\"ec2:RoleDelivery\" = \"1.0\"'),
+            ("keeper-certified-zones", "the issuer receives a signed CSR for the IMDSv2 AZ ID",
+             "imds placement/availability-zone-id", "imds placement/availability-zone"),
+            ("keeper-certified-zones", "the issuer receives a signed CSR for the IMDSv2 AZ ID",
+             '--aws-sigv4 \"aws:amz:$region:lambda\"', ""),
+            ("keeper-certified-zones", "the received chain must certify the local key and exactly the four SANs",
+             '[[ $actual == \"$expected\" ]]', '[[ -n $actual ]]'),
+            ("keeper-certified-zones", "bootstrap persists the issuer's node only after verifying the identity",
+             'id=$(keeper_id \"$pending/certificate.pem\")', 'id=$(cat /proc/sys/kernel/random/uuid)'),
+            ("keeper-certified-zones", "renewal verifies the same key, node and local AZ ID before atomic replacement",
+             'verify_keeper \"$work/renewed.pem\" \"$state/private-key.pem\" \"$ca\" \"$cell\" \"$id\" \"$zone\"',
+             'verify_keeper \"$work/renewed.pem\" \"$state/private-key.pem\" \"$ca\" \"$cell\" \"$other\" \"$zone\"'),
+            ("keeper-certified-zones", "the fault decorator preserves the member coordinate through the call",
+             "self.inner.call_member(&member, request)", "self.inner.call(member.keeper, request)"),
+            ("keeper-certified-zones", "in-process members can be called only in their provisioned zone",
+             "if !self.shared.members.contains(member) {", "if false {"),
+            ("keeper-certified-zones", "in-process signatures verify with the zone provisioned for the signing key",
+             "then(|| zone.clone())", 'then(|| Zone::new("euw1-az9").unwrap())'),
+            ("scoped-head-cas", "the ambiguous scoped head is won only on exact readback",
+             "if current == bytes { CasOutcome::Won(tag) }", "if true { CasOutcome::Won(tag) }"),
+            ("scoped-head-cas", "the ambiguous scoped head is won only on exact readback",
+             "CasOutcome::Lost(()) | CasOutcome::Unknown => Err(RegisterError::Ambiguous)",
+             "CasOutcome::Lost(()) | CasOutcome::Unknown => Err(RegisterError::Lost)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+        self.check_forbidden_replacements(
+            "keeper-certified-zones", "the server configuration cannot supply a zone", "        keeper: $keeper,",
+            ("        keeper: $keeper,\n        zone: $zone,",),
+        )
+        self.check_forbidden_replacements(
+            "keeper-certified-zones", "the keeper has no direct Private CA grant", 'Action   = "lambda:InvokeFunctionUrl"',
+            ('Action   = ["lambda:InvokeFunctionUrl", "acm-pca:IssueCertificate"]',),
+        )
+
+    def test_logkeeper_fence_counts_only_zone_matching_replies(self):
+        if self.logkeeper_root is None:
+            self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
+        for law, original, changed in (
+            ("fence recovery checks identities under the predecessor segment and returns the certified quorum",
+             ".is_none_or(|m| m.zone == zone)", ".is_none_or(|_| true)"),
+            ("the member zone is checked before sending on both connections",
+             "certified(&lease, keeper, zone)?;\n                exchange(&lease, body)",
+             "exchange(&lease, body)"),
+            ("zone mismatch is a refused transport call",
+             "if *member != lease.session.zone => Err(TransportError::ZoneMismatch",
+             "if *member == lease.session.zone => Err(TransportError::ZoneMismatch"),
+            ("the TLS port checks the member and maps zone mismatch to unreachable",
+             "TransportError::ZoneMismatch { .. } => PortError::Unreachable",
+             "TransportError::ZoneMismatch { .. } => PortError::TimedOut"),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-segment-continuity", law, original, (changed,),
+                source_root=self.logkeeper_root, manifest=LOGKEEPER_SEGMENT_CONTINUITY,
+            )
+
+    def test_logkeeper_annex_settles_against_the_attempted_version_and_bytes(self):
+        if self.logkeeper_root is None:
+            self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
+        for law, original, changed in (
+            ("the annex CAS returns the written version or a matching readback",
+             "if now.version >= current.version && now.annex == current.annex {",
+             "if now.version >= current.version {"),
+            ("a seal CAS keeps the annex it read",
+             "head: value,\n            annex: current.annex.clone(),",
+             "head: value,\n            annex: Bytes::new(),"),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-restorable-floor", law, original, (changed,),
+                source_root=self.logkeeper_root, manifest=LOGKEEPER_RESTORABLE_FLOOR,
+            )
+
     def test_exact_before_fence_mutants(self):
         shell = "exact-before-fence"
         for law, original, mutant in (
@@ -8059,13 +8143,13 @@ class ShellTests(unittest.TestCase):
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
         for law, original, replacement in (
             ("birth publishes the initial head by a create-only write",
-             "if self.put_head(&record, Condition::Absent).await? {", "if self.put_head(&record, condition).await? {"),
+             "match self.put_head(&record, Condition::Absent).await? {", "match self.put_head(&record, condition).await? {"),
             ("unborn retirement occupies the same head key by a create-only write",
              ".put_if(&head_key(db), receipt.bytes().into(), Condition::Absent)",
              ".put_if(&format!(\"{}/retired\", head_key(db)), receipt.bytes().into(), Condition::Absent)"),
             ("unborn retirement occupies the same head key by a create-only write",
-             "Ok(Some((HeadSlot::RetiredUnborn(prior), _))) if prior == receipt => {",
-             "Ok(Some((HeadSlot::RetiredUnborn(prior), _))) => {"),
+             "HeadSlot::RetiredUnborn(prior) if prior == receipt => CasOutcome::Won(prior),",
+             "HeadSlot::RetiredUnborn(prior) => CasOutcome::Won(prior),"),
             ("the retirement receipt is derived from the child, feed key, reservation and decision at head version one",
              "reservation: self.reservation, decision: self.decision, head_version: HeadVersion(1),",
              "reservation: self.decision, decision: self.decision, head_version: HeadVersion(1),"),
@@ -21326,8 +21410,8 @@ class ShellTests(unittest.TestCase):
              "let annex = encode_with_birth(*epoch, *cut, &bytes, birth, *last_seal);",
              "let annex = encode_with_birth(next.version.0, *cut, &bytes, birth, *last_seal);"),
             ("writes without events go directly to the per-database register",
-             "async fn write_head(&self, key: &str, bytes: Bytes, condition: Condition) -> Result<Tag, RegisterError> {\n        self.store.put_if(key, bytes, condition).await",
-             "async fn write_head(&self, key: &str, bytes: Bytes, condition: Condition) -> Result<Tag, RegisterError> {\n        self.store.put_if(key, bytes, Condition::Absent).await"),
+             "CasOutcome::of_put(self.store.put_if(key, bytes.clone(), condition).await)?",
+             "CasOutcome::of_put(self.store.put_if(key, bytes.clone(), Condition::Absent).await)?"),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 
@@ -23536,7 +23620,7 @@ class ShellTests(unittest.TestCase):
         prepare = ("let (segment, signer, data_key) = self\n"
                    "                    .prepare(db, &current.feed_key, current.version, base, *predecessor, masking)\n"
                    "                    .await?;")
-        cas = "self.heads.put_head(&record, Condition::Matches(tag)).await?;"
+        cas = "self.heads.cas_head(&record, Condition::Matches(tag)).await;"
         self.check_rejected_replacements(
             "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
             prepare, (f"{cas}\n                {prepare}",), source_root=self.logkeeper_root, manifest=LOGKEEPER_ROLL,
@@ -23545,7 +23629,7 @@ class ShellTests(unittest.TestCase):
     def test_logkeeper_competing_seals_must_use_the_expected_tag(self):
         if self.logkeeper_root is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
-        cas = "self.heads.put_head(&record, Condition::Matches(tag)).await"
+        cas = "self.heads.cas_head(&record, Condition::Matches(tag)).await"
         self.check_rejected_replacements(
             "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
             cas, (cas.replace("Condition::Matches(tag)", "Condition::Any"),),

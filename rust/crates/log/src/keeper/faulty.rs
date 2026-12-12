@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use logkeeper::{Condition, KeeperPort, PortError, RegisterError, Objects, Tag};
-use logkeeper_contract::{BoxFuture, KeeperId, KeyDigest, NodeId};
+use logkeeper_contract::{BoxFuture, KeeperId, KeyDigest, Member, NodeId};
 use logkeeper_proto::{SegReply, SegRequest};
 use rtdb_effects::deterministic::{CallSite, Consultation, ProcessIdentity};
 
@@ -16,13 +16,35 @@ pub struct Faulty<K> {
     process: ProcessIdentity,
 }
 
-impl<K> Faulty<K> {
+impl<K: Send + Sync> Faulty<K> {
     pub fn new(inner: K, consultation: Consultation, process: ProcessIdentity) -> Self {
         Self {
             inner,
             consultation,
             process,
         }
+    }
+
+    fn call_with<'a>(
+        &'a self,
+        keeper: KeeperId,
+        request: SegRequest,
+        send: impl FnOnce(SegRequest) -> BoxFuture<'a, Result<SegReply, PortError>> + Send + 'a,
+    ) -> BoxFuture<'a, Result<SegReply, PortError>> {
+        Box::pin(async move {
+            let operation = keeper_operation(&request);
+            let site = CallSite::new("keeper", operation, format!("keeper/{}", keeper.0));
+            let lose_ack = self
+                .consultation
+                .consult_call_async(&self.process, &site)
+                .await
+                .map_err(|_| PortError::Unreachable)?;
+            let reply = send(request).await?;
+            if lose_ack {
+                return Err(PortError::Unreachable);
+            }
+            Ok(reply)
+        })
     }
 }
 
@@ -53,20 +75,12 @@ impl<K: KeeperPort + Send + Sync> KeeperPort for Faulty<K> {
         keeper: KeeperId,
         request: SegRequest,
     ) -> BoxFuture<'_, Result<SegReply, PortError>> {
-        Box::pin(async move {
-            let operation = keeper_operation(&request);
-            let site = CallSite::new("keeper", operation, format!("keeper/{}", keeper.0));
-            let lose_ack = self
-                .consultation
-                .consult_call_async(&self.process, &site)
-                .await
-                .map_err(|_| PortError::Unreachable)?;
-            let reply = self.inner.call(keeper, request).await?;
-            if lose_ack {
-                return Err(PortError::Unreachable);
-            }
-            Ok(reply)
-        })
+        self.call_with(keeper, request, move |request| self.inner.call(keeper, request))
+    }
+
+    fn call_member(&self, member: &Member, request: SegRequest) -> BoxFuture<'_, Result<SegReply, PortError>> {
+        let member = member.clone();
+        self.call_with(member.keeper, request, move |request| self.inner.call_member(&member, request))
     }
 }
 
@@ -88,6 +102,10 @@ impl KeeperPort for ArcKeeperPort {
         request: SegRequest,
     ) -> BoxFuture<'_, Result<SegReply, PortError>> {
         self.0.call(keeper, request)
+    }
+
+    fn call_member(&self, member: &Member, request: SegRequest) -> BoxFuture<'_, Result<SegReply, PortError>> {
+        self.0.call_member(member, request)
     }
 }
 

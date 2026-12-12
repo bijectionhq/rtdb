@@ -180,15 +180,18 @@ A supplied `identity` must be in the cell's account, and its CA must have an EC 
 
 == Keepers
 
-The module composes Logkeeper's `logkeeper-cluster` module (`keepers.tf`) at the Logkeeper revision RTDB's `Cargo.lock` pins; re-pin its `ref` in the same commit as the lock.
-It places one keeper group per zone of `keepers.subnet_ids`, at least three, and those zones are the deployment's `keepers.zones`, where nodes read keeper hints.
-Keepers mint their identity from the cell CA at first boot and advertise it under `hint/<cell>/`, so there is no roster.
-Logkeeper owns the keepers' role and grants the owner-feed directory prefixes of the data pools registered in `node_pools`.
+The cell composes its issuer-backed `keeper-fleet` module in `keepers.tf`.
+The release manifest records that module's upstream Logkeeper commit alongside the keeper image and pins the effective fleet source through the cell module tree.
+The fleet places one group per regional Availability Zone ID of `keepers.subnet_ids`, at least three.
+Those IDs are the deployment's `keepers.zones` and select the hint prefixes the nodes read under `hint/<cell>/`.
+Each keeper asks the RTDB issuer to certify its local key on first boot and at renewal, using its IMDSv2 credentials and AZ ID.
+An external `identity` provider must implement the same keeper issuance contract.
+The fleet grants the keepers access to the owner-feed directory prefixes of the data pools registered in `node_pools`.
 Supply the deployment's keeper clock drift bound through `keepers.advance_directory_drift_ms` when defining those pools.
 Keepers hold no keys and store ciphertext only.
 The keeper groups require private IPv6-enabled subnets in `serving_network.vpc_id`, in the home VPC at bootstrap or the shared member VPC after transit is configured.
 Each keeper listens on IPv6 TCP port 5448 and publishes its IPv6 endpoint in its `hints.advertise` list.
-The Logkeeper module consumes the Cell's trusted IPv6 prefix list and owns the rule on the keeper security group.
+The fleet consumes the Cell's trusted IPv6 prefix list and owns the rule on the keeper security group.
 Logkeeper authenticates the connecting pool certificate.
 `keepers.image_digest` must be the keeper image digest the release manifest names.
 

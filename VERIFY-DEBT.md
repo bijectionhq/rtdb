@@ -9,6 +9,13 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Standing items
 
+- Logkeeper D/I/H repin and hosted keeper issuer cutover (lk-bump6), paired with Logkeeper `7a1007700311ddfab72cf17f1e93c4ed08a193bb`.
+  Run `cargo test --locked -p rtdb-log --features memory scoped_head::tests::an_unacknowledged_head_write_wins_only_on_exact_readback`, `cargo test --locked -p rtdb-log --features memory segment_continuity`, `cargo test --locked -p rtdb-log --features memory memory::held_read_tests`, and `cargo test --locked -p rtdb-log --features memory --test recording_keeper`.
+  Run `cargo test --locked -p rtdb-deploy providers::keepers::tests`, `cargo test --locked -p rtdb-adapter-server a_terminal_fence_receipt_verifies_offline`, and `cargo test --locked -p rtdb-host --features hosted --lib logkeeper_logs::tests::owner_feed`.
+  Run `terraform -chdir=aws/terraform/rtdb-cell test`, `terraform -chdir=aws/terraform/rtdb-cell/keeper-fleet test`, `python3 -B rust/release/test_manifest.py`, and `dev/lint-vocabulary.sh`.
+  Run `bash aws/terraform/rtdb-cell/keeper-fleet/tests/identity.sh <empty-scratch-directory>` on Linux.
+  Verify bootstrap and same-key renewal against a Function URL with AWS IAM and the configured HTTPS trust, including refusal of a leaf naming any other zone, node, key or pool.
+
 - gate-hook static landing check.
   Run `python3 -B dev/test_check_static.py` from the committed tree, `python3 -B verification/rtdb/shell_gate.py --selftest`, and `dev/lint-vocabulary.sh`.
 

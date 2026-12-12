@@ -14,8 +14,12 @@ Every genesis and segment header commits to its storage domain.
 Each node holds one Logkeeper client for its certificate's pool and the domain bound by the pool's `PoolDomain` record.
 Nodes and followers share a `KeeperDirectory` with their Logkeeper mTLS transport.
 The directory learns canonical IPv6 endpoint sets from `logkeeper/keeper-hint/v9` and resolves a keeper by its identity.
-The Logkeeper transport dials IPv6 and requires the requested keeper's identity.
-Logkeeper owns the keeper-side listener and advertisement rendering.
+The Logkeeper transport dials IPv6 and matches the keeper's certificate to the ID and zone in calls addressed to genesis members.
+The keeper derives its placement, hint zone and genesis admission from the same certificate.
+Hosted discovery is initialized with regional Availability Zone IDs, so it reads the prefixes written by those keepers.
+The fence verifier counts only replies whose certified zone matches the corresponding genesis member.
+Legacy AZ-name rosters cannot be opened as hosted segments or validated from archived fence replies.
+An ambiguous scoped head write is accepted on exact readback of its stored bytes, including RTDB's annex and operation metadata.
 RTDB's in-process keeper set models each placement zone as an AWS Availability Zone ID and carries it into the segment's genesis members.
 Genesis, append, beacon and prefix trim require the authenticated owning pool.
 Segment queries, reads, descriptions, plaintext commitments, fences, repairs and covered drops may cross pools in the same cell and storage domain.

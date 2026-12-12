@@ -4,7 +4,7 @@
 #   registers.tf  the registers bucket, its policy and the control role
 #   control.tf    the control process, which registers the deployment's assignment root at the cell's genesis
 #   storage.tf    the storage domain: data bucket, key buckets, domain KMS key and its replica
-#   keepers.tf    the cell's keepers, Logkeeper's `logkeeper-cluster` module placed by zone
+#   keepers.tf    the cell's Logkeeper fleet, placed by regional AZ ID
 #   ingress.tf    the edge: the ingress service behind the internal network load balancer
 #   main.tf       the ECS cluster, the per-role security groups and execution roles, and the deployment document
 # Each pool is its own `rtdb-pool` root over output `pool_contract`, applied by Control (`Root::StorePool`). Pool

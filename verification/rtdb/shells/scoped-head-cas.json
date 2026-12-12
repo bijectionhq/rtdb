@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "the ambiguous scoped head is won only on exact readback": "(?s)CasOutcome::Unknown => \\{\\s*let observed = async \\{ Ok::<_, RegisterError>\\(self\\.store\\.get\\(key\\)\\.await\\.ok\\(\\)\\.flatten\\(\\)\\) \\};\\s*let outcome = settle\\(observed, \\|\\(current, tag\\)\\| \\{\\s*if current == bytes \\{ CasOutcome::Won\\(tag\\) \\} else \\{ CasOutcome::<_, \\(\\)>::Unknown \\}\\s*\\}\\)\\.await\\?;\\s*match outcome \\{\\s*CasOutcome::Won\\(tag\\) => Ok\\(tag\\),\\s*CasOutcome::Lost\\(\\(\\)\\) \\| CasOutcome::Unknown => Err\\(RegisterError::Ambiguous\\)"
+      }
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Run on Linux with a fresh scratch directory.
+set -euo pipefail
+
+fleet=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+source "$fleet/keeper.sh"
+source "$fleet/issuer.sh"
+
+scratch=$(cd -- "${1:?supply an empty scratch directory}" && pwd)
+[[ -z $(find "$scratch" -mindepth 1 -maxdepth 1 -print -quit) ]]
+node=13f27657-81a7-8dd1-88c4-043353d85520
+zone=euw1-az1
+issued_zone=$zone
+serial=1
+mkdir "$scratch/store" "$scratch/runtime"
+printf '%s\n' '{"cell":"cell-a"}' > "$scratch/deployment.json"
+openssl req -new -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=keeper-test-ca' \
+    -addext 'basicConstraints=critical,CA:TRUE' -keyout "$scratch/ca-key.pem" -out "$scratch/ca.pem"
+
+availability_zone_id() { printf '%s\n' "$zone"; }
+
+issuer_request() {
+    local request=$3
+    jq -er .csr "$request" | openssl base64 -A -d > "$scratch/csr.der"
+    openssl req -verify -inform DER -in "$scratch/csr.der" -noout -text |
+        grep -F "URI:urn:logkeeper:zone:$zone" >/dev/null
+    printf '%s\n' 'extendedKeyUsage=serverAuth,clientAuth' \
+        "subjectAltName=URI:urn:logkeeper:node:$node,URI:urn:logkeeper:cell:cell-a,URI:urn:logkeeper:pool:keepers,URI:urn:logkeeper:zone:$issued_zone" \
+        > "$scratch/leaf.ext"
+    openssl x509 -req -inform DER -in "$scratch/csr.der" -CA "$scratch/ca.pem" -CAkey "$scratch/ca-key.pem" \
+        -set_serial "$serial" -extfile "$scratch/leaf.ext" -days 1 -outform DER |
+        openssl base64 -A | jq -Rs '{chain: [.] }'
+}
+
+state="$scratch/store/keeper"
+id=$(prepare_keeper "$scratch/store" "$scratch/runtime" "$scratch/deployment.json" "$scratch/ca.pem" "$scratch/ca.pem" "$zone")
+[[ $id == "$node" && $(cat "$state/id") == "$node" ]]
+old_key=$(sha256sum "$state/private-key.pem")
+
+serial=2
+renew_certificate "$scratch/store" "$scratch/stopped-runtime" "$scratch/deployment.json" "$scratch/ca.pem" "$scratch/ca.pem" "$scratch/renew"
+[[ $(openssl x509 -in "$state/certificate.pem" -noout -serial) == serial=02 ]]
+[[ $(sha256sum "$state/private-key.pem") == "$old_key" && $(cat "$state/id") == "$node" ]]
+
+serial=3
+issued_zone=euw1-az2
+if (renew_certificate "$scratch/store" "$scratch/stopped-runtime" "$scratch/deployment.json" "$scratch/ca.pem" "$scratch/ca.pem" "$scratch/renew"); then
+    fail "Renewal installed a certificate for another zone"
+fi
+[[ $(openssl x509 -in "$state/certificate.pem" -noout -serial) == serial=02 ]]

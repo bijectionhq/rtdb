@@ -63,7 +63,7 @@
       }
     },
     "logkeeper": {
-      "description": "What the cell module composes: the Logkeeper revision RTDB's Cargo.lock pins, the logkeeper-cluster module at that revision, and the keeper image built from it.",
+      "description": "The Logkeeper revision in Cargo.lock, the upstream source of the keeper fleet included in the RTDB cell module tree, and the keeper image built from that revision.",
       "type": "object",
       "additionalProperties": false,
       "required": ["revision", "module", "keeper_image"],

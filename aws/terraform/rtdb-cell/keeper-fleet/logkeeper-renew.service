@@ -1,0 +1,15 @@
+[Unit]
+Description=Logkeeper keeper certificate renewal while the keeper runs (SPEC 7.3)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+RuntimeDirectory=logkeeper-renew
+RuntimeDirectoryMode=0700
+ExecStart=/usr/local/sbin/logkeeper-keeper renew
+Restart=always
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

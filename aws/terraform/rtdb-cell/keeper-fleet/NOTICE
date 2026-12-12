@@ -1,0 +1,4 @@
+RTDB's keeper fleet is derived from Logkeeper's deploy/terraform/logkeeper-cluster.
+The upstream source and full revision are recorded in UPSTREAM.
+The upstream files are covered by the Mozilla Public License 2.0.
+RTDB owns this variant's issuer integration and zone-ID group layout.

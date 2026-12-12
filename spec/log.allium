@@ -74,6 +74,13 @@ value SegmentGenesis {
     birth: history/SignedBirth?
 }
 
+-- Hosted placement uses regional Availability Zone IDs for keeper groups, discovery hints and genesis members.
+-- A keeper uses its certified zone to admit a genesis and advertise placement.
+-- A call to a genesis member requires its TLS certificate to agree with the recorded zone.
+-- A fence quorum counts only signatures whose certified zone agrees with the corresponding genesis member.
+-- A historical genesis with an account-local AZ name cannot be opened through the hosted keeper boundary.
+-- An ambiguous scoped head write succeeds on readback only if the stored bytes match the attempted write exactly.
+
 value BatchSeal {
     segment: SegmentId
     through: history/LogPosition

@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use bytes::Bytes;
 use logkeeper::{Condition, FencedPrefix, Log, RegisterError, Objects, Tag, head_key};
 use logkeeper_contract::{BatchSeal, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, Predecessor, ReadResult, RootBasis, Scope, Sealed, SegmentGenesis, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned, WriteResult};
+use logkeeper_proto::{CasOutcome, settle};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_history::frame_header::FrameStream;
 use rtdb_value::coord::Version;
@@ -544,7 +545,21 @@ impl ScopedHeadRegisters {
     }
 
     async fn write_head(&self, key: &str, bytes: Bytes, condition: Condition) -> Result<Tag, RegisterError> {
-        self.store.put_if(key, bytes, condition).await
+        let outcome = CasOutcome::of_put(self.store.put_if(key, bytes.clone(), condition).await)?;
+        match outcome {
+            CasOutcome::Won(tag) => Ok(tag),
+            CasOutcome::Lost(()) => Err(RegisterError::Lost),
+            CasOutcome::Unknown => {
+                let observed = async { Ok::<_, RegisterError>(self.store.get(key).await.ok().flatten()) };
+                let outcome = settle(observed, |(current, tag)| {
+                    if current == bytes { CasOutcome::Won(tag) } else { CasOutcome::<_, ()>::Unknown }
+                }).await?;
+                match outcome {
+                    CasOutcome::Won(tag) => Ok(tag),
+                    CasOutcome::Lost(()) | CasOutcome::Unknown => Err(RegisterError::Ambiguous),
+                }
+            }
+        }
     }
 
     pub async fn birth(&self, db: &DbRef) -> ReadResult<Option<crate::sealed_frame::SealedBirth>> {
@@ -1327,6 +1342,35 @@ mod tests {
     use super::*;
     use logkeeper::MemoryRegisters;
     use logkeeper_contract::{CellId, DbId, EMPTY_CHAIN, PoolId, RootBasis};
+
+    struct UnacknowledgedHead {
+        observed: Result<Option<(Bytes, Tag)>, RegisterError>,
+    }
+
+    impl Objects for UnacknowledgedHead {
+        fn get<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
+            Box::pin(std::future::ready(self.observed.clone()))
+        }
+
+        fn put_if<'a>(&'a self, _: &'a str, _: Bytes, _: Condition) -> BoxFuture<'a, Result<Tag, RegisterError>> {
+            Box::pin(std::future::ready(Err(RegisterError::Ambiguous)))
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unacknowledged_head_write_wins_only_on_exact_readback() {
+        let next = Bytes::from_static(b"written head and annex");
+        let tag = Tag("observed".into());
+        for (observed, expected) in [
+            (Ok(Some((next.clone(), tag.clone()))), Ok(tag.clone())),
+            (Ok(Some((Bytes::from_static(b"different head"), tag))), Err(RegisterError::Ambiguous)),
+            (Ok(None), Err(RegisterError::Ambiguous)),
+            (Err(RegisterError::Busy), Err(RegisterError::Ambiguous)),
+        ] {
+            let registers = ScopedHeadRegisters::new(Arc::new(UnacknowledgedHead { observed }));
+            assert_eq!(registers.write_head("head", next.clone(), Condition::Absent).await, expected);
+        }
+    }
 
     #[tokio::test]
     async fn busy_certification_resumes_the_same_operation() {

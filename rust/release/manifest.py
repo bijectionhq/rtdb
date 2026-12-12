@@ -3,8 +3,8 @@
 
 The manifest names, for one clean source revision: the node image with its `io.rtdb.capabilities` label, the identity
 issuer artifact, the Terraform module revision (`aws/terraform/rtdb-cell`, `aws/terraform/rtdb-pool`), the pool
-classes' default limits and sizing (`rtdb-pool`'s `pool-classes.json`), and the Logkeeper module and keeper image that
-`rtdb-cell` composes. Its schema is `release-manifest.schema.json`. The address is the
+classes' default limits and sizing (`rtdb-pool`'s `pool-classes.json`), and the keeper fleet's Logkeeper source and
+keeper image. Its schema is `release-manifest.schema.json`. The address is the
 SHA-256 of the exact JSON file. Assembling it publishes nothing.
 """
 
@@ -92,7 +92,7 @@ def check(manifest, schema=None):
     if (manifest["modules"]["cell"]["path"], manifest["modules"]["pool"]["path"]) != (MODULES["cell"], MODULES["pool"]):
         raise ValueError("the manifest names the wrong module directories")
     if manifest["logkeeper"]["module"]["ref"] != manifest["logkeeper"]["revision"]:
-        raise ValueError("the composed Logkeeper module is not at the locked Logkeeper revision")
+        raise ValueError("the keeper fleet's upstream module is not at the locked Logkeeper revision")
     if manifest["node_image"]["reference"].rsplit("@", 1)[1] != manifest["node_image"]["digest"]:
         raise ValueError("the node image reference and digest differ")
     if manifest["node_image"]["capabilities"]["features"] != sorted(manifest["node_image"]["capabilities"]["features"]):
@@ -114,14 +114,16 @@ def pool_classes(repository):
 
 
 def composed_logkeeper_ref(repository):
-    """The Logkeeper module revision `rtdb-cell` composes, from its one `source` line in keepers.tf."""
-    text = (repository / MODULES["cell"] / "keepers.tf").read_text()
+    """The upstream source of the keeper fleet included in the cell module tree."""
+    cell = repository / MODULES["cell"]
+    text = (cell / "keepers.tf").read_text()
     sources = re.findall(r'^\s*source\s*=\s*"([^"]+)"', text, re.MULTILINE)
-    if len(sources) != 1:
-        raise ValueError("rtdb-cell must compose exactly one Logkeeper module")
-    match = re.fullmatch(re.escape(LOGKEEPER_MODULE) + r"\?ref=([0-9a-f]{40})", sources[0])
+    if sources != ["./keeper-fleet"]:
+        raise ValueError("rtdb-cell must compose its issuer-backed keeper fleet")
+    upstream = (cell / "keeper-fleet" / "UPSTREAM").read_text().strip()
+    match = re.fullmatch(re.escape(LOGKEEPER_MODULE) + r"\?ref=([0-9a-f]{40})", upstream)
     if match is None:
-        raise ValueError("rtdb-cell must compose logkeeper-cluster at a full commit ref")
+        raise ValueError("the keeper fleet must record its full upstream Logkeeper commit ref")
     return match[1]
 
 
@@ -204,7 +206,7 @@ def assemble(repository, version, node_reference, node_inspection, issuer_path, 
     revision = git(repository, "rev-parse", "HEAD")
     logkeeper = locked_logkeeper_revision(repository / "Cargo.lock")
     if composed_logkeeper_ref(repository) != logkeeper:
-        raise ValueError("rtdb-cell composes another Logkeeper revision than Cargo.lock pins")
+        raise ValueError("the keeper fleet is based on another Logkeeper revision than Cargo.lock pins")
     if proof_logkeeper_ref(repository) != logkeeper:
         raise ValueError("the RTDB proof manifest pins another Logkeeper revision than Cargo.lock")
     capabilities = declared_capabilities(repository / "rust/release/capabilities.json")
