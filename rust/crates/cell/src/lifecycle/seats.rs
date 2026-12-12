@@ -734,8 +734,8 @@ impl Seats {
             successor: at(scope.successor_epoch),
             restored: Some(RestoredCut {
                 mark: crate::lifecycle::restore_points::RestoreMark {
-                    cap: restore.position,
-                    at: restore.at,
+                    cap: Version(restore.position),
+                    at: Version(restore.at),
                     cap_time_micros: scope.cut_time_micros,
                 },
                 source_through: rtdb_value::coord::Lsn(restore.through),

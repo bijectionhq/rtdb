@@ -561,8 +561,8 @@ impl HeadAccess {
         let writer_epoch = read.observed.writer_epoch;
         let last_restore = match head.restore_coverage(cut) {
             RestoreCoverage::Last(mark) => Some(RestoreMark {
-                cap: mark.position,
-                at: mark.at,
+                cap: rtdb_value::coord::Version(mark.position),
+                at: rtdb_value::coord::Version(mark.at),
                 cap_time_micros: (mark.position > 0 && mark.cap != Timestamp::MIN).then_some(mark.cap.0),
             }),
             RestoreCoverage::None => None,
@@ -587,7 +587,7 @@ impl HeadAccess {
             Some(PendingResume::Watermark(watermark)) => Some(watermark.cut),
             None => None,
         };
-        if let Some(resumed_cut) = resumed_cut && let Some(mark) = last_restore && mark.at > resumed_cut {
+        if let Some(resumed_cut) = resumed_cut && let Some(mark) = last_restore && mark.at > rtdb_value::coord::Version(resumed_cut) {
             return Err(PendingRowDuesError::Restored(mark));
         }
         if let Some(PendingResume::Cursor(position)) = &resume

@@ -465,14 +465,14 @@ impl LifecycleApi {
                         let opening = crate::protocol::seal_evidence::restored_record_opening(&wire(*database), &signed.opening)?;
                         (
                             Some(proto::ChangesRestored {
-                                cap: Some(cut.mark.cap),
-                                at: Some(cut.mark.at),
+                                cap: Some(cut.mark.cap.0),
+                                at: Some(cut.mark.at.0),
                                 cap_time_micros: cut.mark.cap_time_micros,
                             }),
                             Some(proto::RestoreCutEvidence {
                                 surviving_cut: Some(proto::Cut {
                                     database_id: wire(*database),
-                                    position: cut.mark.cap,
+                                    position: cut.mark.cap.0,
                                     time_micros: cut.mark.cap_time_micros,
                                 }),
                                 source_through: cut.source_through.0,
@@ -489,7 +489,7 @@ impl LifecycleApi {
                             Some(proto::RestoreMarkerEvidence {
                                 cut: Some(proto::Cut {
                                     database_id: wire(*database),
-                                    position: cut.mark.at,
+                                    position: cut.mark.at.0,
                                     time_micros: cut.mark.cap_time_micros,
                                 }),
                                 exact: Some(exact),

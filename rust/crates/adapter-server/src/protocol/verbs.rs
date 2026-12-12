@@ -1332,7 +1332,7 @@ fn pending_row_dues_reply(database_id: Bytes, answer: Outcome<PendingRowDuesResp
     let outcome = match answer {
         Ok(PendingRowDuesResponse::Page(page)) => Outcome::Page(page),
         Ok(PendingRowDuesResponse::Restored { cap, at, cap_time_micros }) => {
-            Outcome::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros })
+            Outcome::Restored(proto::ChangesRestored { cap: Some(cap.0), at: Some(at.0), cap_time_micros })
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PendingRowDues, reason, true)),
     };

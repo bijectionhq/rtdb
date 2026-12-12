@@ -146,7 +146,7 @@ impl HeadAuthority for FakeHeads {
                         cell: Cell::new("c1"),
                     },
                     restored: Some(RestoredCut {
-                        mark: RestoreMark { cap: target_position.0, at: source_through + 41, cap_time_micros: Some(500) },
+                        mark: RestoreMark { cap: target_position, at: rtdb_value::coord::Version(source_through + 41), cap_time_micros: Some(500) },
                         source_through: rtdb_value::coord::Lsn(source_through),
                         source_root: [7; 32],
                         proof: rtdb_history::lineage::restore::RestoreCutProof::Genesis,
@@ -716,9 +716,9 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_sus
     assert_eq!(receipt.predecessor.r#ref.writer_epoch, 3);
     assert_eq!(receipt.successor.r#ref.writer_epoch, 4);
     let cut = receipt.restored.expect("cut proof present");
-    assert_eq!(cut.mark.cap, 8);
+    assert_eq!(cut.mark.cap, rtdb_value::coord::Version(8));
     assert_eq!(cut.source_through, rtdb_value::coord::Lsn(15));
-    assert_eq!(cut.mark.at, 56);
+    assert_eq!(cut.mark.at, rtdb_value::coord::Version(56));
     assert_eq!(cut.source_root, [7; 32]);
 
     // A suspended database refuses restore.

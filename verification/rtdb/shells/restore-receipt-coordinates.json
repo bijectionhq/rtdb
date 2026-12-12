@@ -21,7 +21,7 @@
     {
       "paths": ["rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"],
       "require": {
-        "the restored cut writes the physical checkpoint and the logical marker into their wire fields": "at: Some\\(cut\\.mark\\.at\\),[\\s\\S]*?source_through: cut\\.source_through\\.0,"
+        "the restored cut writes the physical checkpoint and the logical marker into their wire fields": "at: Some\\(cut\\.mark\\.at\\.0\\),[\\s\\S]*?source_through: cut\\.source_through\\.0,"
       }
     }
   ]

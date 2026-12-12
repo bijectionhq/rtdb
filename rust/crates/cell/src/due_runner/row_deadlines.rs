@@ -1516,7 +1516,7 @@ mod tests {
 
         // (c) Pre-restore pending_row_dues continuation receives Restored discontinuity.
         let expected_mark = RestoreMark {
-            cap: r1.basis.position(), at: restore_at, cap_time_micros: Some(r1.system_time.0),
+            cap: r1.basis.version(), at: rtdb_value::coord::Version(restore_at), cap_time_micros: Some(r1.system_time.0),
         };
         assert!(matches!(
             heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), Some(pre_restore_cursor.into()), 4).await,

@@ -87,7 +87,7 @@ impl BoundHeads {
                     database_id, position: resumed_cut, time_micros: None,
                 },
                 last_restore.map(|mark| ExpiredRestore {
-                    cap: mark.cap, at: mark.at, cap_time: mark.cap_time_micros.map(Timestamp),
+                    cap: mark.cap.0, at: mark.at.0, cap_time: mark.cap_time_micros.map(Timestamp),
                 }),
             )),
             Err(PendingRowDuesError::Read(SealedChangesError::HoldExpired | SealedChangesError::Disposed | SealedChangesError::NotSealed)) => {
@@ -113,7 +113,7 @@ impl BoundHeads {
             None => proto::pending_row_dues_page::Remainder::Complete(Empty {}),
         };
         let last_restore = page.last_restore.map(|mark| proto::ChangesRestored {
-            cap: Some(mark.cap), at: Some(mark.at), cap_time_micros: mark.cap_time_micros,
+            cap: Some(mark.cap.0), at: Some(mark.at.0), cap_time_micros: mark.cap_time_micros,
         });
         let watermark = page.watermark.map(|watermark| encode_watermark(watermark, binding));
         Ok(PendingRowDuesResponse::Page(proto::PendingRowDuesPage {

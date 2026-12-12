@@ -1,5 +1,6 @@
 //! What a restore can land on and what it leaves behind: a database's restore points and a restore's marker.
 
+use rtdb_value::coord::Version;
 use serde::{Deserialize, Serialize};
 
 /// The answer to a restore-points request (O7, SPEC §5.9): how far back an as-of read reaches, and the system times
@@ -12,13 +13,13 @@ pub struct RestorePoints {
 }
 
 /// The marker a restore leaves for every change feed that crosses it (the adapter's `ChangesRestored`, from the fold's
-/// `rtdb_fold_persisted::history::Restore`): `cap`, the last commit position visible after the restore; `at`, the position
+/// `rtdb_fold_persisted::history::Restore`): `cap`, the last commit version visible after the restore; `at`, the version
 /// of the restore's own record; and the system time of the batch at `cap`, when storage reports it.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RestoreMark {
-    pub cap: u64,
-    pub at: u64,
+    pub cap: Version,
+    pub at: Version,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cap_time_micros: Option<i64>,
 }
@@ -40,4 +41,13 @@ pub struct ReadableFloor {
 pub struct RestorableRange {
     pub from_micros: i64,
     pub through_micros: i64,
+}
+
+#[cfg(test)]
+#[test]
+fn a_restore_mark_keeps_the_existing_numeric_receipt_fields() {
+    let bytes = br#"{"cap":42,"at":47,"cap_time_micros":113}"#;
+    let mark = serde_json::from_slice::<RestoreMark>(bytes).unwrap();
+    assert_eq!(mark, RestoreMark { cap: Version(42), at: Version(47), cap_time_micros: Some(113) });
+    assert_eq!(serde_json::to_vec(&mark).unwrap().as_slice(), bytes.as_slice());
 }

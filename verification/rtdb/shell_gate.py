@@ -1756,7 +1756,7 @@ class ShellTests(unittest.TestCase):
              "if let Some(PendingResume::Cursor(position)) = &resume",
              ("if let Some(PendingResume::Cursor(position) | PendingResume::Watermark(position)) = &resume",)),
             ("a restore folded above a watermark's cut is reported, not resumed over (R78)",
-             "if let Some(resumed_cut) = resumed_cut && let Some(mark) = last_restore && mark.at > resumed_cut {",
+             "if let Some(resumed_cut) = resumed_cut && let Some(mark) = last_restore && mark.at > rtdb_value::coord::Version(resumed_cut) {",
              ("if false && let Some(mark) = last_restore && mark.at > resumed_cut {",)),
             ("a due outside the scope's coordinate window is skipped before it is judged (R78)",
              "if !scope.admits_coordinate(due_coordinate(&head, &row.row)?) { continue; }",
@@ -19099,6 +19099,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-successor", law, original, changes)
 
+    def test_restore_marker_delivery_keeps_the_logical_versions(self):
+        for law, original, mutant in (
+            ("restore mark exposes only logical versions for cap and marker",
+             "pub cap: Version,\n    pub at: Version,", "pub cap: Version,\n    pub at: u64,"),
+            ("pending dues continues on the logical version line",
+             "mark.at > rtdb_value::coord::Version(resumed_cut)", "mark.at.0 > resumed_cut"),
+            ("pending dues carries typed marker versions to the wire renderer",
+             "cap: Version,\n        at: Version,", "cap: Version,\n        at: u64,"),
+        ):
+            self.check_rejected_replacements("restore-mark-versions", law, original, (mutant,))
+
     def test_collection_requires_the_settled_physical_prefix(self):
         for original, mutant in (
             ("(settled >= bound && candidate > already_collected).then_some(candidate)",
@@ -19180,7 +19191,7 @@ class ShellTests(unittest.TestCase):
             ("the restored cut carries the checkpoint LSN to the adapter",
              "pub source_through: Lsn,", "pub source_through: u64,"),
             ("the restored cut writes the physical checkpoint and the logical marker into their wire fields",
-             "source_through: cut.source_through.0,", "source_through: cut.mark.at,"),
+             "source_through: cut.source_through.0,", "source_through: cut.mark.at.0,"),
         ):
             self.check_rejected_replacements("restore-receipt-coordinates", law, original, (mutant,))
 

@@ -407,10 +407,12 @@ async fn a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_na
     };
     let receipt = node.restore(db, to.position, None).await.unwrap().unwrap();
     let marker = receipt.restored.unwrap();
-    assert_eq!(marker.mark.cap, to.position);
+    assert_eq!(marker.mark.cap, rtdb_value::coord::Version(to.position));
     assert_eq!(node.serving_scope(db).await.unwrap(), receipt.successor);
+    let signed = rtdb_log::sealed_frame::SealedRestore::decode(&marker.sealed_restore).unwrap();
     let sealed = rtdb_log::writer_seal::WriterSeal::decode(&marker.marker.sealed).unwrap();
-    assert_eq!(sealed.genesis.base.0, marker.mark.at);
+    assert_eq!(sealed.genesis.base, signed.marker_position());
+    assert_eq!(marker.mark.at, signed.marker_version());
     assert!(sealed.seal.unwrap().verifies_batch(&sealed.genesis.header()));
 
     let restored = node.session(db).await.unwrap();
@@ -471,9 +473,11 @@ async fn rewind_fork_floor(move_pools: bool) {
     let retry = Some([19; 32]);
     let receipt = serving.restore(child, to.position, retry).await.unwrap().unwrap();
     let restored = receipt.restored.as_ref().unwrap();
-    assert_eq!(restored.mark.cap, position);
+    assert_eq!(restored.mark.cap, rtdb_value::coord::Version(position));
     assert_eq!(restored.proof, RestoreCutProof::ForkBirth(birth.encode().unwrap()));
-    assert_eq!(exact_seal(Some(restored.marker.sealed.clone()), restored.mark.at).last.0, restored.mark.at);
+    let signed = rtdb_log::sealed_frame::SealedRestore::decode(&restored.sealed_restore).unwrap();
+    assert_eq!(exact_seal(Some(restored.marker.sealed.clone()), signed.marker_position().0).last, signed.marker_position());
+    assert_eq!(restored.mark.at, signed.marker_version());
     assert_eq!(serving.restore(child, to.position, retry).await.unwrap(), Some(receipt));
     assert_eq!(serving.session(child).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "inherited")]));
     if let Some(destination) = destination { destination.kill().await; }
@@ -633,7 +637,7 @@ async fn rewind_loss_floor(move_pools: bool) {
     assert_eq!(error.code.name, rtdb_value::error::CUT_RETIRED);
     let receipt = serving.restore(successor, to.position, None).await.unwrap().unwrap();
     let restored = receipt.restored.unwrap();
-    assert_eq!(restored.mark.cap, surviving_pos);
+    assert_eq!(restored.mark.cap, rtdb_value::coord::Version(surviving_pos));
     assert_eq!(restored.proof, RestoreCutProof::DeclaredLoss);
     assert_eq!(serving.session(successor).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "durable")]));
     if let Some(destination) = destination { destination.kill().await; }
@@ -1362,7 +1366,7 @@ async fn a_restore_in_place_ends_a_sessions_placement() {
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "before"), (2, "undone")]));
     let to = rtdb_value::coord::TerminalCut { position, time_micros: Some(time_micros) };
     let receipt = node.restore(db, to.position, None).await.unwrap().unwrap();
-    assert_eq!(receipt.restored.unwrap().mark.cap, to.position);
+    assert_eq!(receipt.restored.unwrap().mark.cap, rtdb_value::coord::Version(to.position));
     assert_eq!(written(&node, db).await, docs(&[(1, "before")]));
     placement_ended(&session, "the restore is a new placement").await;
     node.kill().await;
@@ -2364,9 +2368,10 @@ async fn seal_at_restore_marker(move_to_another_pool: bool) {
     let to = TerminalCut { position, time_micros: Some(cap) };
     let receipt = node.restore(parent, to.position, None).await.unwrap().unwrap();
     let marker = receipt.restored.unwrap();
+    let signed = rtdb_log::sealed_frame::SealedRestore::decode(&marker.sealed_restore).unwrap();
     let observed = node.head_evidence(parent).await.unwrap();
     assert!(matches!(observed.kind, ConfirmedKind::Parked { .. }));
-    assert_eq!(observed.position, marker.mark.at);
+    assert_eq!(observed.position, signed.marker_position().0);
     assert_eq!(observed.frame_digest, Some(marker.marker.frame_digest));
     assert_eq!(observed.time_micros, Some(cap));
 
@@ -2380,11 +2385,11 @@ async fn seal_at_restore_marker(move_to_another_pool: bool) {
     let serving = destination.as_ref().unwrap_or(&node);
     let observed = serving.head_evidence(parent).await.unwrap();
     assert!(matches!(observed.kind, ConfirmedKind::Parked { .. }));
-    assert_eq!(observed.position, marker.mark.at);
+    assert_eq!(observed.position, signed.marker_position().0);
     assert_eq!(observed.time_micros, Some(cap));
     assert_eq!(observed.frame_digest, Some(marker.marker.frame_digest));
 
-    let (successor, _) = serving.fork(parent, "successor", Some(observed.position), None).await.unwrap();
+    let (successor, _) = serving.fork(parent, "successor", Some(marker.mark.at.0), None).await.unwrap();
     let expected = TerminalCut { position: observed.position, time_micros: observed.time_micros };
     let stale = TerminalCut { position: expected.position + 1, ..expected };
     assert_eq!(seal_terminal(serving, parent, successor, stale, 0).await.unwrap_err().code.name, rtdb_value::error::HEAD_MOVED);

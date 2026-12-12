@@ -3,7 +3,7 @@
 
 use futures::stream::BoxStream;
 use rtdb_value::coord::LogId;
-use rtdb_value::coord::{DatabaseId, WriterEpoch};
+use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
 
 use crate::protocol::proto;
 
@@ -36,8 +36,8 @@ pub enum PendingRowDuesResponse {
     Page(proto::PendingRowDuesPage),
     /// A continuation cursor predated an in-place restore recorded at `at` back to `cap`.
     Restored {
-        cap: u64,
-        at: u64,
+        cap: Version,
+        at: Version,
         cap_time_micros: Option<i64>,
     },
 }
