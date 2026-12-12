@@ -81,6 +81,42 @@ fn folds_a_batch_once_and_preserves_every_amount_at_a_restore_cap() {
 }
 
 #[test]
+fn both_head_restore_paths_rewind_counters_to_the_selected_version() -> Result<()> {
+    use crate::history::restore::Restore;
+    use rtdb_value::coord::{Cut, TimedCut};
+
+    let advance = |head: &DbHead, version, time| {
+        head.advance(TimedCut {
+            basis: Cut::new(TENURE.database.0, version),
+            system_time: Timestamp(time),
+        })
+    };
+    let first = advance(&DbHead::genesis(TENURE.database.0), 1, 4)?
+        .with_owner_counter_edit(&adds(vec![add(1, 8)]))?;
+    let head = advance(&first, 2, 5)?
+        .with_owner_counter_edit(&adds(vec![add(1, 7), add(2, 3)]))?;
+    let restore = Restore {
+        position: 1,
+        cap: Timestamp(4),
+        at: 3,
+        through: 2,
+        root: [9; 32],
+        kept: None,
+        scope_change: None,
+        previous_marker: None,
+    };
+
+    for restored in [head.restored(restore.clone())?, head.restored_global_replica(restore)?] {
+        let page = restored.owner_counter_page(TENURE, Version(3), Timestamp(20), Timestamp(20), None);
+        assert_eq!(page.counters.len(), 1);
+        assert_eq!(page.counters[0].address.key, add(1, 8).key);
+        assert_eq!(page.counters[0].revision, Version(1));
+        assert_eq!(page.counters[0].amount, 8);
+    }
+    Ok(())
+}
+
+#[test]
 fn a_later_deadline_does_not_defer_an_earlier_wake() {
     let mut counters = OwnerCounterSnapshot::default();
     let later = Add {

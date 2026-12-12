@@ -13424,6 +13424,7 @@ class ShellTests(unittest.TestCase):
              'let definitions = self.tables.clone();'),
             (law5, 'index.definitions.restore_replica(restore.position, changed);\n',
              'let _ = changed;\n'),
+            (law5, 'index.owner_counters.rewind(rtdb_value::coord::Version(restore.position));\n', ''),
             (law5, 'index.row_addresses.rewind(rtdb_value::coord::Version(restore.position));\n', ''),
             (law5, 'index.tenancy.rewind(rtdb_value::coord::Version(restore.position));\n', ''),
             (law6, '.filter(|defined| defined.basis.position() <= cap)',
@@ -21163,6 +21164,11 @@ class ShellTests(unittest.TestCase):
             "        index.row_addresses.rewind(rtdb_value::coord::Version(position));\n",
             ("",),
         )
+        self.check_rejected_replacements(
+            "inherited-restore", law,
+            "        index.owner_counters.rewind(rtdb_value::coord::Version(position));",
+            ("        index.owner_counters.rewind(rtdb_value::coord::Version(at));",),
+        )
 
     def test_frame_reads_check_the_signed_opening_and_do_not_reseal(self):
         for law, original, replacement in (
@@ -23470,6 +23476,11 @@ class ShellTests(unittest.TestCase):
             shell, "restore adds its cap while preserving monotone subfolds",
             "        index.definitions.restore(position, head.basis);\n",
             ("        index.definitions.restore(position, head.basis);\n        index.erasure = Default::default();\n",),
+        )
+        self.check_rejected_replacements(
+            shell, "restore adds its cap while preserving monotone subfolds",
+            "        index.owner_counters.rewind(rtdb_value::coord::Version(position));\n",
+            ("",),
         )
         self.check_rejected_replacements(
             shell, "restoration folds the kept fork pin before reconstructing metadata",
