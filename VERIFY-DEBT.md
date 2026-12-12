@@ -5111,3 +5111,4 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
   Run `cargo test --locked -p rtdb-writer --lib adoption_birth_projects_forks_and_losses_and_rejects_a_disposing_descendant` for the lineage path and disposal check.
 
 - CU1 unsupported placed descendant probe (unrun): `cargo test --locked -p rtdb-writer --lib adopt_refuses_an_unsupported_placed_probe_without_recording_evidence`.
+- r87-xact X.29 idempotent existing successor birth (unrun): `cargo test --locked -p rtdb-shard --lib memory_owner_loss_preserves_the_original_sealed_successor`; `python3 -B verification/rtdb/shell_gate.py shard-fence loss-seal-requires-checked-head` and `--selftest`; `PATH=/Users/sachaichbiah/.claude/jobs/45919ade/tmp/bin:$PATH dev/lint-vocabulary.sh`; `python3 -B tools/crate-graph/persisted.py --check` with fresh workspace metadata.

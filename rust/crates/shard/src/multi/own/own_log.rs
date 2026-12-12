@@ -1334,7 +1334,7 @@ impl ShardDatabases for MemoryShardDatabases {
         }
         match self.create(successor).await {
             Ok(_) => {}
-            Err(error) if error.code == rtdb_log::errors::DATABASE_EXISTS => {}
+            Err(error) if error.is(&Kind::Conflict(rtdb_value::error::ConflictKind::Conflict)) => {}
             Err(error) => return Err(error),
         }
         *locked(&database.end) = Some(sealed);
@@ -1547,6 +1547,7 @@ mod registration_tests {
         databases.create(owner).await?;
         databases.take_over(owner).await?;
         assert_eq!(databases.sealed_loss_successor(owner).await?, None);
+        databases.create(successor).await?;
         databases.declare_lost(owner, successor, evidence.clone()).await?;
         databases.declare_lost(owner, successor, evidence.clone()).await?;
         assert_eq!(databases.declare_lost(owner, other, evidence).await.unwrap_err().code, rtdb_log::errors::DATABASE_ENDED);
