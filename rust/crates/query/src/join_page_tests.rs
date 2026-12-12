@@ -214,11 +214,17 @@ async fn an_empty_probe_batch_prepares_residual_metadata() {
     let execution = execution(1, 100);
     let right = numbers(1, &[]);
     let empty = Arc::new(Relation::new(right.schema().clone(), RelationNode::LiteralPages { pages: vec![vec![]] }).unwrap());
-    let theta = Expr::binary(BinaryOp::Eq, invalid_pattern(), Expr::Literal(Value::Utf8("x".into())));
+    let theta = Expr::Like {
+        expr: Box::new(Expr::Literal(Value::Utf8("x".into()))),
+        pattern: Box::new(Expr::Literal(Value::Utf8("!".into()))),
+        escape: Some('!'),
+        case_insensitive: false,
+        negated: false,
+    };
     let mut absent = open(join(numbers(0, &[1]), right, JoinKind::Inner, Some(theta.clone())), &execution).await;
     assert!(absent.next_batch().await.unwrap().is_none());
     let mut present = open(join(numbers(0, &[1]), empty, JoinKind::Inner, Some(theta)), &execution).await;
-    assert_eq!(present.next_batch().await.err().unwrap().code.name, "rtdb.lang/illegal-argument-exception");
+    assert_eq!(present.next_batch().await.err().unwrap().code, rtdb_eval::errors::INVALID_ESCAPE_SEQUENCE);
 }
 
 #[tokio::test]
