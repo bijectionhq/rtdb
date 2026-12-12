@@ -6,7 +6,7 @@
       ],
       "require": {
         "owner witness collection uses only the requested guard round (SHARD-v2 R38, R43)": "request\\.open_guard_round\\(round\\)\\.await;\\s*let Some\\(\\(_, submit\\)\\) = request\\.adapter_submit\\(\\) else \\{ return Ok\\(\\(\\)\\) \\};\\s*let guards = round\\.guards\\(submit\\);[\\s\\S]*?for guard in guards \\{",
-        "the first owner round collects only selection evidence before the judge runs (SHARD-v2 X2, R43)": "judge_witnessed\\(&head, buffers, peers\\.as_ref\\(\\), own, &mut ordered\\.request, typed_places, GuardRound::Selection\\)\\.await\\?;\\s*resolve_keys_across",
+        "the first owner round collects only selection evidence before the judge runs (SHARD-v2 X2, R43)": "judge_witnessed\\(&head, buffers, peers\\.as_ref\\(\\), own, &mut ordered\\.request, typed_places, GuardRound::Selection\\)\\.await\\?;\\s*let binding = has_bindings\\(&ordered\\.request\\);\\s*resolve_keys_across",
         "the selected arm opens at the same predecessor before its reads join the decision (SHARD-v2 X2, R43)": "if let Some\\(branch\\) = ordered\\.answers\\.requested_arm\\(\\) \\{\\s*judge_witnessed\\(&head, buffers, peers, own, &mut ordered\\.request, ordered\\.typed_places, GuardRound::Arm\\(branch\\)\\)\\.await\\?;\\s*ordered\\.answers\\.arm_loaded\\(branch\\);"
       }
     },

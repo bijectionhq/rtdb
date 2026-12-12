@@ -25251,7 +25251,7 @@ class ShellTests(unittest.TestCase):
              "let head = rtdb_tx::typed::derive::TypedProjections.restore_owner_total_clearance(&head, &self.buffers(), &self.options().memory, shard).await?;",
              ("",)),
             ("clearance-only adoptions require publishing the receiver's signed sections (R85)",
-             "|| floors || clearance)", ("|| floors)",)),
+             "|| floors || clearance || edep)", ("|| floors || edep)",)),
             ("the split lists the receiver checkpoint for its carries before recording Adopted (R85)",
              "self.flush_shard(receiver).await?;\n            self.publish().await?;", ("self.flush_shard(receiver).await?;",)),
             ("a replay completes an uncheckpointed reception before replaying later frames (R85)",
@@ -25297,8 +25297,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "a handoff receiver joins the giver's generation floors before its Adopted (R80)",
-            "Ok(self.carry_moved_state(giver, place, places)? || floors || clearance)",
-            ("Ok(self.carry_moved_state(giver, place, places)? || clearance)",),
+            "Ok(self.carry_moved_state(giver, place, places)? || floors || clearance || edep)",
+            ("Ok(self.carry_moved_state(giver, place, places)? || clearance || edep)",),
         )
         self.check_rejected_replacements(
             shell, "the handoff floor carry is a maximum join of the giver's whole register, keyed by the Place (R80)",
