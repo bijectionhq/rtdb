@@ -40,7 +40,7 @@ use rtdb_format::log_record::{Record, shard::{CopyKind, Share, ShardId, ShardRec
 use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
 use rtdb_tx::transact::TransactState;
 use rtdb_typed::fence::FenceRegister;
-use rtdb_value::{coord::{TimedCut, Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::{Lsn as RootLsn, TimedCut, Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_writer::{WriterCore, plane::{ComposedSuccessor, LostHome}};
 use uuid::Uuid;
 
@@ -156,7 +156,8 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let buffers = core.buffers();
     let mut roots: Vec<(Uuid, ShardRoot)> = Vec::new();
     let mut heads: Vec<(ShardId, HeadState)> = vec![(ShardId::HOME, home.clone())];
-    let mut highest = lost.frontier.max(Version(lost.at));
+    let root_at = RootLsn(lost.at);
+    let mut highest = lost.frontier;
     let mut surviving_fences = Vec::new();
     for seat in &mut seats {
         let shard = seat.survivor.shard;
@@ -194,7 +195,7 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let cut = plan.cut;
     let time = crate::multi::sharded::restore::line_time(&heads, &buffers, cut).await?;
     let ceiling = lost.log.version_ceiling().await.map_err(rtdb_log::write_anomaly)?;
-    let first = plan.first_version(ceiling, highest)?;
+    let first = plan.first_version(ceiling, highest, root_at)?;
     // 5. The birth at u = C.
     let listings = successor_listings(&home, &roots, &past.placement, cut).await?;
     let birth_cut = TimedCut { basis: rtdb_value::coord::Cut::new(*lost_database.as_bytes(), cut.0), system_time: time };
@@ -202,20 +203,20 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let capped = lost.frontier.max(highest);
     let limits = core.catalogs().fold_meta_limits;
     let mut head = compose_birth_at_cut(
-        &home, &heads, &listings, &past.placement, birth_cut, (lost.at, lost.root), capped, lost.child, limits,
+        &home, &heads, &listings, &past.placement, birth_cut, (root_at, lost.root), capped, lost.child, limits,
     ).await?;
     let meta = inherit_surviving_fences(&head.meta, &heads, &surviving_fences)?
         .succeeding_loss(*lost_database.as_bytes())
-        .with_succession(cut.0, time, first.0, lost.at, lost.root)?
+        .with_succession(cut.0, time, first.0, root_at.0, lost.root)?
         .with_carried_holds(&home.meta, cut.0);
     head.meta = Arc::new(meta);
     let owners: BTreeSet<Uuid> = crate::birth_owner_databases(&past.placement).into_iter().chain(plan.retired.iter().copied()).collect();
     let predecessors: BTreeSet<Uuid> = std::iter::once(lost_database)
         .chain(listings.iter().filter_map(|listing| past.placement.database_at(listing.shard, cut.0)))
         .collect();
-    let composed = rtdb_writer::ComposedChild { at: lost.at, root: lost.root, cut: birth_cut, head, owners };
+    let composed = rtdb_writer::ComposedChild { at: root_at.0, root: lost.root, cut: birth_cut, head, owners };
     // Seam D: the cell composes D′'s deadline state at u = C from the same listings, home's checkpoint alone listing no survivor's.
-    let after_checkpoint = prefix.partition_point(|(at, _)| at.0 <= lost.at);
+    let after_checkpoint = prefix.partition_point(|(at, _)| *at <= Lsn(root_at.0));
     let (_, judged) = crate::HomeResume::of_frames(&prefix[after_checkpoint..], home.meta.as_ref().clone())?;
     let evidence = LossCertificateFrames { databases: &databases, home_through };
     let certificate = crate::authenticate_retained_cut(&evidence, lost_database, judged.shard_placement(), cut).await?;
@@ -226,12 +227,12 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
 #[allow(clippy::too_many_arguments)]
 async fn compose_birth_at_cut(
     home: &HeadState, heads: &[(ShardId, HeadState)], listings: &[OwnerListing], placement: &ShardPlacement,
-    cut: TimedCut, (at, root): (u64, [u8; 32]), capped: Version, child: Uuid, limits: HeadLimits,
+    cut: TimedCut, (at, root): (RootLsn, [u8; 32]), capped: Version, child: Uuid, limits: HeadLimits,
 ) -> Result<HeadState> {
     let root_time = heads.iter().map(|(_, head)| head.cut().system_time).fold(home.cut().system_time, Timestamp::max);
     let locator = rtdb_tx::typed::placer::Locator::new(home, rtdb_tx::typed::placer::declared_place);
     let point = crate::BirthPoint {
-        parent: Uuid::from_bytes(cut.basis.database_id()), at: Version(at), root, cut, capped, root_time,
+        parent: Uuid::from_bytes(cut.basis.database_id()), at, root, cut, capped, root_time,
     };
     successor_head(home, listings, placement, &locator, point, child, limits, cut.basis.version()).await
 }
@@ -498,7 +499,7 @@ mod tests {
 
     #[tokio::test]
     async fn birth_root_dprime_accepts_a_cut_above_the_lost_log_position() {
-        let (point, head, first) = dprime_birth_fixture(12, 16, false).await;
+        let (point, head, first) = dprime_birth_fixture(RootLsn(12), 12, 16, false).await;
         assert!(point.basis.position() > head.cut().basis.position());
         assert_eq!(point.basis.version(), Version(16));
         assert_eq!(head.meta.fork_caps()[0].position, 16);
@@ -507,7 +508,7 @@ mod tests {
 
     #[tokio::test]
     async fn birth_root_dprime_accepts_a_home_head_above_the_log_position_even_for_an_earlier_cut() {
-        let (point, head, first) = dprime_birth_fixture(20, 10, false).await;
+        let (point, head, first) = dprime_birth_fixture(RootLsn(12), 20, 10, false).await;
         assert_eq!(head.cut().basis.position(), 12);
         assert_eq!(point.basis.version(), Version(10));
         assert_eq!(head.meta.fork_caps()[0].position, 10);
@@ -516,7 +517,7 @@ mod tests {
 
     #[tokio::test]
     async fn birth_root_dprime_is_readable_at_a_cut_timed_by_a_survivor_without_cells() {
-        let (point, head, _) = dprime_birth_fixture(14, 16, true).await;
+        let (point, head, _) = dprime_birth_fixture(RootLsn(12), 14, 16, true).await;
         assert_eq!(point.system_time, Timestamp(300));
         assert_eq!(head.cut().system_time, Timestamp(350));
         assert_eq!(head.live().flushed().unwrap().system_time, Timestamp(350));
@@ -528,8 +529,16 @@ mod tests {
         assert_eq!(read.cut(), as_of);
     }
 
+    #[tokio::test]
+    async fn birth_root_dprime_uses_the_home_lsn_only_for_the_child_start() {
+        let (cut, head, first) = dprime_birth_fixture(RootLsn(40), 20, 16, false).await;
+        assert_eq!(cut.basis.version(), Version(16));
+        assert_eq!(head.meta.fork_caps()[0].at, 24);
+        assert_eq!(first, Version(41));
+    }
+
     // Synthetic images of the fenced streams at the resolved D′ cut.
-    async fn dprime_birth_fixture(home_version: u64, cut: u64, time_only_owner: bool) -> (TimedCut, HeadState, Version) {
+    async fn dprime_birth_fixture(at: RootLsn, home_version: u64, cut: u64, time_only_owner: bool) -> (TimedCut, HeadState, Version) {
         use rtdb_budget::memory::MemoryBudget;
         use rtdb_fold_persisted::{
             PartitionState, catalog::{PageCache, catalog_id, roots::write_root}, live::TransactionBuffer, meta::ForkCap,
@@ -541,7 +550,6 @@ mod tests {
         let child = Uuid::from_u128(0xe);
         let owner = ShardId(1);
         let extra = ShardId(2);
-        let at = 12;
         let store = rtdb_unit_store::memory::writer();
         let memory = MemoryBudget::new(1 << 20);
         let cache = PageCache::new(Arc::clone(&memory));
@@ -604,12 +612,12 @@ mod tests {
         assert_eq!(listings.iter().map(|listing| listing.shard).collect::<Vec<_>>(), [owner]);
         let time = crate::multi::sharded::restore::line_time(&heads, &buffers, plan.cut).await.unwrap();
         let cut = TimedCut { basis: Cut::new(*parent.as_bytes(), plan.cut.0), system_time: time };
-        let first = plan.first_version(Some(Version(32)), highest).unwrap();
+        let first = plan.first_version(Some(Version(32)), highest, at).unwrap();
         let head = compose_birth_at_cut(
             &home, &heads, &listings, &placement, cut, (at, [7; 32]), highest, child, HeadLimits::default(),
         ).await.unwrap();
         assert_eq!(head.meta.fork_caps(), [ForkCap { at: highest.0, position: cut.basis.position(), system_time: time }]);
-        assert_eq!(head.meta.lineage().edge().unwrap().through, Version(at));
+        assert_eq!(head.meta.lineage().edge().unwrap().through, Version(at.0));
         (cut, head, first)
     }
 

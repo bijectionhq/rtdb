@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use rtdb_value::{coord::SpaceId, object::ObjectRef};
+use rtdb_value::{coord::{Lsn as RootLsn, SpaceId}, object::ObjectRef};
 use rtdb_format::log_record::shard::AdoptedTail;
 use rtdb_fold_persisted::catalog::{ShardRoot, root_name};
 use rtdb_history::frame_header::FrameCoordinates;
@@ -395,7 +395,7 @@ async fn a_fork_of_two_shards_is_born_at_one_shard_composing_each_owner_s_root_a
     let share = CellMask::of(placement.cells_of_at(ShardId(1), placement.version()).unwrap());
     assert_eq!(share, CellMask::of(PlacedRange::from(&quarter(0x40)).cells()), "an owner's share is the cells it holds at u = w");
     let listings = vec![OwnerListing { shard: ShardId(1), root: roots[0].clone(), head: one.head().clone(), share }];
-    let born = child_catalog(home.head().catalog(), &listings, SpaceId([9; 32]), c).await.unwrap();
+    let born = child_catalog(home.head().catalog(), &listings, SpaceId([9; 32]), RootLsn(c.0)).await.unwrap();
     assert!(born.catalog.shard_roots().is_empty(), "SHARD-v2 R60 P1 §4: the child lists no shard root; it composes each by mask");
     assert_eq!(born.catalog.places(), None, "the child is born at one shard, owning every place");
     assert!(born.catalog.pending_merges().is_empty() && born.catalog.composed_merges().is_empty(), "a birth folds no merge");
@@ -410,10 +410,10 @@ async fn a_fork_of_two_shards_is_born_at_one_shard_composing_each_owner_s_root_a
         raised.raise([7; 32], GenerationFloor::AtLeast(4));
         let floored = one.head().clone().with_meta(std::sync::Arc::new(one.head().meta.with_generation_floors(&raised)));
         let listings = vec![OwnerListing { head: floored, ..listings[0].clone() }];
-        let composed = child_catalog(home.head().catalog(), &listings, SpaceId([9; 32]), c).await.unwrap();
+        let composed = child_catalog(home.head().catalog(), &listings, SpaceId([9; 32]), RootLsn(c.0)).await.unwrap();
         let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], c.0), system_time: home.head().cut().system_time };
         let root_time = home.head().cut().system_time.max(one.head().cut().system_time);
-        let point = crate::BirthPoint { parent: uuid::Uuid::from_bytes([1; 16]), at: c, root: [4; 32], cut, capped: c, root_time };
+        let point = crate::BirthPoint { parent: uuid::Uuid::from_bytes([1; 16]), at: RootLsn(c.0), root: [4; 32], cut, capped: c, root_time };
         let locator = rtdb_tx::typed::placer::Locator::new(home.head(), slot_places);
         let child = crate::birth_head(home.head(), &listings, composed, &placement, &locator, point, uuid::Uuid::from_bytes([9; 16]),
             rtdb_fold_persisted::meta::HeadLimits::default()).unwrap();
@@ -423,14 +423,14 @@ async fn a_fork_of_two_shards_is_born_at_one_shard_composing_each_owner_s_root_a
 
     let alone = Database::new();
     let parent = alone.writer(ShardId::HOME, HOME_EPOCH.0).await;
-    let image = child_catalog(parent.head().catalog(), &[], SpaceId([9; 32]), Version(1)).await.unwrap();
+    let image = child_catalog(parent.head().catalog(), &[], SpaceId([9; 32]), RootLsn(1)).await.unwrap();
     assert!(image.catalog.shard_roots().is_empty() && image.catalog.places().is_none(), "a fork of one shard is today's");
     assert_eq!(image.cap_floor, Version(0));
     assert!(roots_for_fork(&alone.home.placement(), &RootAt, &mut [], &[], Version(1)).await.unwrap().is_empty());
 }
 
 #[tokio::test]
-async fn birth_root_listed_fork_is_readable_at_the_owner_cut_time() -> Result<()> {
+async fn birth_root_listed_fork_caps_at_the_owner_version_even_when_home_lsn_is_higher() -> Result<()> {
     use rtdb_fold_persisted::{
         catalog::{catalog_id, roots::write_root}, meta::HeadLimits, persisted::history::ForkFrom, read, sections::HistoryWindow,
     };
@@ -442,7 +442,7 @@ async fn birth_root_listed_fork_is_readable_at_the_owner_cut_time() -> Result<()
     let shard = ShardId(1);
     let owner_db = uuid::Uuid::from_bytes([2; 16]);
     let places = vec![quarter(0x40)];
-    let at = Lsn(4);
+    let at = Lsn(40);
     let owner_through = Lsn(6);
     let frontier = Version(8);
     let cut = |version, time| TimedCut { basis: Cut::new(*parent.as_bytes(), version), system_time: Timestamp(time) };
@@ -455,7 +455,7 @@ async fn birth_root_listed_fork_is_readable_at_the_owner_cut_time() -> Result<()
         .fold_shard_record(&ShardRecord::Stream { shard, database: owner_db }, 2)?
         .fold_shard_record(&ShardRecord::Place { places: places.clone(), shard, epoch: 1, seat: None }, 3)?
         .fold_control(&window, 3)?
-        .advance(cut(at.0, 200))?);
+        .advance(cut(4, 200))?);
     let owner = head(shard, DbHead::genesis(*parent.as_bytes()).advance(cut(frontier.0, 350))?);
     let image = owner.image()?.with_frontier(frontier, owner_through);
     let (root, _) = write_root(&image, owner.catalog(), owner_through, &database.store).await?;
@@ -463,8 +463,10 @@ async fn birth_root_listed_fork_is_readable_at_the_owner_cut_time() -> Result<()
     let home = home.with_catalog(Arc::new(catalog));
     let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic()));
 
-    let birth = crate::multi::fork::compose_listed(&home, parent, child, ForkFrom::Head, (at.0, [7; 32]), &buffers, HeadLimits::default()).await?;
+    let birth = crate::multi::fork::compose_listed(&home, parent, child, ForkFrom::Head, (at, [7; 32]), &buffers, HeadLimits::default()).await?;
     assert_eq!(birth.cut, owner.cut());
+    assert_eq!(birth.head.meta.fork_caps()[0].at, frontier.0);
+    assert_eq!(birth.at, at.0);
     assert!(birth.cut.system_time > home.cut().system_time);
     let as_of = TimedCut { basis: Cut::new(*child.as_bytes(), at.0), system_time: birth.cut.system_time };
     assert_eq!(birth.head.cut(), as_of);
@@ -517,7 +519,7 @@ async fn restore_fork_and_dprime_install_home_prefix_anchors_at_home() {
         head: remote, share: CellMask::of(placement.cells_of_at(ShardId(1), 2).unwrap()) };
     let listings = [owner];
     let locator = rtdb_tx::typed::placer::Locator::new(&home, slot_places);
-    let point = crate::BirthPoint { parent, at: Version(2), root: [7; 32], cut: cut(2), capped: Version(2), root_time: cut(2).system_time };
+    let point = crate::BirthPoint { parent, at: RootLsn(2), root: [7; 32], cut: cut(2), capped: Version(2), root_time: cut(2).system_time };
     let fork = uuid::Uuid::from_bytes([9; 16]);
     let composed = child_catalog(home.catalog(), &listings, database_id(fork), point.at).await.unwrap();
     let fork = crate::birth_head(&home, &listings, composed, placement, &locator, point, fork, HeadLimits::default()).unwrap();
@@ -544,7 +546,7 @@ async fn a_fork_child_s_catalog_at_one_shard_is_the_parent_s_image_byte_for_byte
     let parent = alone.writer(ShardId::HOME, HOME_EPOCH.0).await;
     let listings = birth_listings(parent.head(), &[], &alone.home.placement(), Version(1)).await.unwrap();
     assert!(listings.is_empty(), "a database of one shard has no owner but home");
-    let image = child_catalog(parent.head().catalog(), &listings, SpaceId([9; 32]), Version(1)).await.unwrap().catalog;
+    let image = child_catalog(parent.head().catalog(), &listings, SpaceId([9; 32]), RootLsn(1)).await.unwrap().catalog;
     assert_eq!(image.top_digest().unwrap(), parent.head().catalog().top_digest().unwrap(),
         "N = 1: the child's catalog is the parent's image, byte for byte (R60 §8)");
     assert!(!image.writes_masked_format().unwrap() && image.pending_merges().is_empty() && image.composed_merges().is_empty()

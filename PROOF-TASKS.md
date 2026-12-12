@@ -3990,6 +3990,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: §5.0, SHARD-v2 R60 P1 §4 and RV2, R87 X0 CUT-T, `spec/shard.allium` and `spec/history.allium`.
 - mutation-controls: `birth-root-coordinates` rejects both log-position bounds, home's head time, a listings-only maximum and a misaligned single-root delegation.
 
+## Placed birth cap under a greater physical checkpoint
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{fork.rs,loss/home_loss.rs,loss/home_loss/successor.rs}`, `verification/tla/DPrimeCutT.tla`.
+- obligation: If the parent's checkpoint LSN exceeds its inherited version frontier, the inherited cap uses the frontier, the fork edge authenticates the checkpoint LSN, and F′ still exceeds the child's checkpoint coordinate.
+- maps-to: SHARD-v2 R60 P1 §4 and RV2.
+- mutation-controls: `birth-root-coordinates` rejects anchoring the cap at the checkpoint LSN and `r60-dprime` rejects counting the checkpoint among inherited versions or omitting its bound on F′.
+
 ## Placed child time at birth (§5.0a)
 
 - status: todo

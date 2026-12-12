@@ -55,7 +55,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "a fork child of a database of shards caps at its root of roots' version frontier, never home's log position (SHARD-v2 R60 P1 §4)": "(?=[\\s\\S]*pub\\(crate\\) fn root_frontier\\(home: &HeadState, owners: &\\[OwnerListing\\], at: Version\\) -> Version \\{\\s+owners\\.iter\\(\\)\\.map\\(\\|owner\\| owner\\.head\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\s+\\.chain\\(std::iter::once\\(home\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\)\\s+\\.fold\\(at, Version::max\\))(?=[\\s\\S]*capped: root_frontier\\(home, &listings, at\\), root_time \\})"
+        "a fork child of a database of shards caps at its root of roots' version frontier, never home's log position (SHARD-v2 R60 P1 §4)": "(?=[\\s\\S]*pub\\(crate\\) fn root_frontier\\(home: &HeadState, owners: &\\[OwnerListing\\]\\) -> Version \\{\\s+owners\\.iter\\(\\)\\.map\\(\\|owner\\| owner\\.head\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\s+\\.fold\\(home\\.cut\\(\\)\\.basis\\.version\\(\\), Version::max\\))(?=[\\s\\S]*capped: root_frontier\\(home, &listings\\), root_time \\})"
       }
     },
     {
@@ -63,7 +63,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "a fork child of a database of shards caps at its root of roots' version frontier, never home's log position (SHARD-v2 R60 P1 §4) at the awake runtime": "let capped = crate::multi::fork::root_frontier\\(&home_head, &listings, at\\);\\s+let birth = crate::multi::fork::BirthPoint \\{ parent: self\\.database, at, root: point\\.root, cut, capped, root_time: point\\.through \\};"
+        "a fork child of a database of shards caps at its root of roots' version frontier, never home's log position (SHARD-v2 R60 P1 §4) at the awake runtime": "let capped = crate::multi::fork::root_frontier\\(&home_head, &listings\\);\\s+let birth = crate::multi::fork::BirthPoint \\{ parent: self\\.database, at, root: point\\.root, cut, capped, root_time: point\\.through \\};"
       }
     },
     {

@@ -5565,7 +5565,7 @@ class ShellTests(unittest.TestCase):
             ("a filtered fork of a database of shards composes first and selects over the composed head (SHARD-v2 R60 P1 §4)",
              "db.forks().filtered_composed(child, composed,", ("db.forks().composed_birth(child, composed,",)),
             ("a fork point flushes every owner, resolves the cut on the line and publishes home's root of roots with every P* owner at its fork frontier (SHARD-v2 R60 S1, P1 §4)",
-             "let home_root = self.fork_roots(Version(cut.basis.position())).await?;", ("let home_root = self.publish().await?;",)),
+             "let home_root = self.fork_roots(cut.basis.version()).await?;", ("let home_root = self.publish().await?;",)),
             ("a fork point's root of roots is written on its checkpoint before a child's basis names it (SHARD-v2 R60 S1)",
              "        let point = self.sharded_or_refuse()?.fork_point(from, &buffers).await?;\n        let epoch = self.authority()?;\n        self.publish_home_checkpoint(epoch).await?;",
              ("        let point = self.sharded_or_refuse()?.fork_point(from, &buffers).await?;",)),
@@ -5574,8 +5574,8 @@ class ShellTests(unittest.TestCase):
             ("a fork's position or time is resolved on the version line over every owner, and one with no time is refused (SHARD-v2 R60 §1)",
              "    if time == Timestamp::MIN {\n        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION,", ("    if false {\n        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION,",)),
             ("a cold fork of a root of roots composes home's image with every owner root it lists at the root's placement, each reaching its fork frontier (SHARD-v2 R60 P1 §8)",
-             "birth_listings(home, home.catalog().shard_roots(), &placement, Version(cut.basis.position()))",
-             ("birth_listings(home, &[], &placement, Version(cut.basis.position()))",)),
+             "birth_listings(home, home.catalog().shard_roots(), &placement, cut.basis.version())",
+             ("birth_listings(home, &[], &placement, cut.basis.version())",)),
             ("a cold composition resolves the cut over home's head and every owner root the root of roots lists (SHARD-v2 R60 P1 §8)",
              "        heads.push((root.shard, home.shard_root_head(root).await?));\n", ("",)),
             ("a cold composition references every owner database the root's trail names (SHARD-v2 R60 P1 §6)",
@@ -5613,7 +5613,7 @@ class ShellTests(unittest.TestCase):
             ("R60 RC6: the snap never raises the cut", "if cut > bound {", ("if false {",)),
             ("R60 H2: every owner with a database of its own that is not lost gets a transient seat", "own.iter().filter(|(shard, _)| !lost.contains_key(shard))", ("own.iter().filter(|_| true)",)),
             ("R60 P1: P* is the placement at the cut, never the map's own", "placement.cells_of_at(shard, cut.0)?", ("placement.cells_of_at(shard, placement.version())?",)),
-            ("R60 RV2: F′ lies above the ceiling, every surviving stream and the cut, and never wraps", ".max(highest_surviving)", ("",)),
+            ("R60 RV2: F′ lies above the ceiling, every surviving stream and the cut, and never wraps", ".max(inherited)", ("",)),
             ("R60 RV2: F′ lies above the ceiling, every surviving stream and the cut, and never wraps", "above.0.checked_add(1)", ("Some(above.0.wrapping_add(1))",)),
             ("R60 H5: every database a Prepare created ends as a retired owner", ".chain(prepared_past.iter().map(|(_, database)| *database))", ("",)),
             ("R60 H5: every database a Prepare created ends as a retired owner", ".chain(placement.prepared().map(|(_, stream)| stream.database()))", ("",)),
@@ -13629,9 +13629,9 @@ class ShellTests(unittest.TestCase):
             (line, "(capped >= first).then(", "(capped > first).then("),
             (line, "rtdb_value::coord::Version(capped.saturating_add(1))", "rtdb_value::coord::Version(first)"),
             (replay, "succession.or_else(|| state.transactions.head().meta.fork_line_start(first_lsn.0))", "succession"),
-            (frontier, "        .fold(at, Version::max)", "        .fold(Version(0), Version::max)"),
-            (frontier, "capped: root_frontier(home, &listings, at), root_time }", "capped: at, root_time }"),
-            (frontier + " at the awake runtime", "let capped = crate::multi::fork::root_frontier(&home_head, &listings, at);", "let capped = at;"),
+            (frontier, "        .fold(home.cut().basis.version(), Version::max)", "        .fold(Version(0), Version::max)"),
+            (frontier, "capped: root_frontier(home, &listings), root_time }", "capped: at, root_time }"),
+            (frontier + " at the awake runtime", "let capped = crate::multi::fork::root_frontier(&home_head, &listings);", "let capped = at;"),
             (filtered, "            head.meta = Arc::new(head.meta.materialized_through(capped));\n", ""),
         ):
             self.check_rejected_replacements("r60-birth", law, original, (replacement,))
@@ -14110,8 +14110,8 @@ class ShellTests(unittest.TestCase):
             (settles, "outcome: XactOutcome::Commit, writes, ..", "writes, .."),
             (settles, "|| v <= rooted || v > cut || copied.contains(&v) {", "|| v <= rooted || copied.contains(&v) {"),
             (settles, "share.shard == participant && !share.payload.is_empty()", "share.shard == participant"),
-            ("F′ lies above the lost head's version ceiling and every version a surviving stream holds (SHARD-v2 R60 RV2)", "let first = plan.first_version(ceiling, highest)?;", "let first = plan.first_version(None, highest)?;"),
-            ("F′ lies above the lost head's version ceiling and every version a surviving stream holds (SHARD-v2 R60 RV2)", "let first = plan.first_version(ceiling, highest)?;", "let first = plan.first_version(ceiling, Version(0))?;"),
+            ("F′ lies above the lost head's version ceiling and every version a surviving stream holds (SHARD-v2 R60 RV2)", "let first = plan.first_version(ceiling, highest, root_at)?;", "let first = plan.first_version(None, highest, root_at)?;"),
+            ("F′ lies above the lost head's version ceiling and every version a surviving stream holds (SHARD-v2 R60 RV2)", "let first = plan.first_version(ceiling, highest, root_at)?;", "let first = plan.first_version(ceiling, Version(0), root_at)?;"),
             ('D′ references every owner database and retires every prepared one before its catalog is durable (SHARD-v2 R60 §6, H5)', "        rtdb_unit_store::crypt::lineage::reference_owners(store.as_ref(), child, owners.iter().copied()).await?;\n", ""),
             ("D′'s inherited files are re-purged against every listing's predecessor before it serves (SHARD-v2 R60 RE5(b))", "            self.database.options.reclaim.repurge_inherited(&time, &inherited).await?;\n", "            let _ = (&time, &inherited);\n"),
         ):
@@ -14222,6 +14222,8 @@ class ShellTests(unittest.TestCase):
     def test_birth_root_coordinates(self):
         shell = "birth-root-coordinates"
         for law, original, replacement in (
+            ("the fork cap is derived from the inherited version line (SHARD-v2 R60 P1 §4)",
+             ".fold(home.cut().basis.version(), Version::max)", ".fold(Version(home.catalog().at().0), Version::max)"),
             ("the placed birth refuses a home image beyond the root version (§5.0)",
              "head.basis.position() > root.version", "head.basis.position() > at"),
             ("the placed birth refuses a cut beyond the root version (§5.0)",
@@ -14274,6 +14276,9 @@ class ShellTests(unittest.TestCase):
             ("a birth's cap judges its inherited files on the version line, never at home's log position (SHARD-v2 R60 P1 §4, RV2)", "require_capped(composed.cap_floor, capped)?;", "require_capped(composed.cap_floor, at)?;"),
             ("a birth's cap judges its inherited files on the version line, never at home's log position (SHARD-v2 R60 P1 §4, RV2)", "let cap = ForkCap { at: capped.0,", "let cap = ForkCap { at: at.0,"),
             ('D′ caps every inherited file through f_H and every surviving stream, below F′ (SHARD-v2 R60 RV2)', "let capped = lost.frontier.max(highest);", "let capped = Version(lost.at);"),
+            ('D′ caps every inherited file through f_H and every surviving stream, below F′ (SHARD-v2 R60 RV2)', "let mut highest = lost.frontier;", "let mut highest = lost.frontier.max(Version(lost.at));"),
+            ("D′ projects the physical checkpoint into the child's first version only (SHARD-v2 R60 RV2)",
+             ".max(crate::multi::fork::child_birth_version(checkpoint));", ";"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

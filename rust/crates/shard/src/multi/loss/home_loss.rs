@@ -32,7 +32,7 @@ pub(crate) use successor::{compose as compose_successor, require_unplaced_since}
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{catalog::ShardRoot, history::{PlacedRange, ShardPlacement}};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}};
+use rtdb_value::{coord::{Lsn, Version}, error::{Anomaly, Result}};
 use uuid::Uuid;
 
 /// An owner of the lost database that survives home's loss (H2): its stream's database and the epoch its placement names, and for a
@@ -107,9 +107,10 @@ impl HomeLossPlan {
         Ok(Self { cut, survivors, placed: placed_at(placement, cut)?, retired: retired_owners(placement, prepared_past) })
     }
 
-    /// `F′` (RV2): one above both the version ceiling `D`'s ended head carries and the highest version any surviving stream holds.
-    pub fn first_version(&self, ceiling: Option<Version>, highest_surviving: Version) -> Result<Version> {
-        let above = ceiling.unwrap_or(Version(0)).max(highest_surviving).max(self.cut);
+    /// `F′` (RV2) lies above the ceiling, the inherited version frontier, and the child's birth coordinate.
+    pub fn first_version(&self, ceiling: Option<Version>, inherited: Version, checkpoint: Lsn) -> Result<Version> {
+        let above = ceiling.unwrap_or_default().max(inherited).max(self.cut)
+            .max(crate::multi::fork::child_birth_version(checkpoint));
         above.0.checked_add(1).map(Version).ok_or_else(|| Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
             "The lost database issued the last version of the line; no successor version is left"))
     }
@@ -290,10 +291,10 @@ mod tests {
     #[test]
     fn the_successor_s_first_version_is_above_the_ceiling_and_every_surviving_stream() {
         let plan = HomeLossPlan::of(&placement(false), &[], Version(40), &BTreeMap::new(), &[], identity).unwrap();
-        assert_eq!(plan.first_version(Some(Version(1 << 32)), Version(50)).unwrap(), Version((1 << 32) + 1));
-        assert_eq!(plan.first_version(Some(Version(10)), Version(50)).unwrap(), Version(51));
-        assert_eq!(plan.first_version(None, Version(0)).unwrap(), Version(41), "never at or below C");
-        assert_eq!(plan.first_version(Some(Version(u64::MAX)), Version(0)).unwrap_err().code, crate::errors::TOPOLOGY_INVALID);
+        assert_eq!(plan.first_version(Some(Version(1 << 32)), Version(50), Lsn(0)).unwrap(), Version((1 << 32) + 1));
+        assert_eq!(plan.first_version(Some(Version(10)), Version(50), Lsn(0)).unwrap(), Version(51));
+        assert_eq!(plan.first_version(None, Version(0), Lsn(0)).unwrap(), Version(41), "never at or below C");
+        assert_eq!(plan.first_version(Some(Version(u64::MAX)), Version(0), Lsn(0)).unwrap_err().code, crate::errors::TOPOLOGY_INVALID);
     }
 
     #[test]

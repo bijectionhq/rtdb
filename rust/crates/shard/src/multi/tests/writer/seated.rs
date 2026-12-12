@@ -914,7 +914,7 @@ async fn birth_root_listed_fork_accepts_a_cut_above_the_parked_root_position() {
     assert!(!parked.meta.shard_placement().ranges_of(ShardId(1)).is_empty());
     assert!(owned_version > point.at);
     let birth = crate::multi::fork::compose_listed(
-        &parked, DATABASE, CHILD, ForkFrom::Position(owned_version), (point.at, point.root), &buffers, limits,
+        &parked, DATABASE, CHILD, ForkFrom::Position(owned_version), (rtdb_value::coord::Lsn(point.at), point.root), &buffers, limits,
     ).await.unwrap();
     assert_eq!(birth.cut.basis.position(), owned_version);
     assert_eq!(birth.head.cut().basis.position(), point.at);

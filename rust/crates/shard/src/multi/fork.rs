@@ -26,7 +26,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_tx::typed::placer::Locator;
 use rtdb_value::{
-    cell::CellMask, coord::{SpaceId, TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, position::{TransactionKey, TxId},
+    cell::CellMask, coord::{Lsn, SpaceId, TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, position::{TransactionKey, TxId},
     timestamp::Timestamp,
 };
 
@@ -130,17 +130,17 @@ pub async fn birth_listings_at(
 
 /// The fork child's catalog (SHARD-v2 R60 P1 §4, `compose(Birth)` at one u): `parent`, home's image at the birth's root, composed
 /// with every `P*` owner's root of `owners` at its share ([`BoundedCatalog::compose_birth`]) under the child's id `child` at
-/// `basis`, the root's position. Each file is read at the union of its listings' masks within their shares; the result lists no
+/// `at`, the root's physical position. Each file is read at the union of its listings' masks within their shares; the result lists no
 /// shard root and no place, keeps Home-prefix anchors, and its `cap_floor` is the highest data-through of every file composed.
 /// With no owner, no place and no listed root, the parent's image is reused and its open re-identifies it for the fork.
-pub async fn child_catalog(parent: &BoundedCatalog, owners: &[OwnerListing], child: SpaceId, basis: Version) -> Result<ComposedBirth> {
+pub async fn child_catalog(parent: &BoundedCatalog, owners: &[OwnerListing], child: SpaceId, at: Lsn) -> Result<ComposedBirth> {
     if owners.is_empty() && parent.places().is_none() && parent.shard_roots().is_empty() && parent.anchor_table().is_empty() {
         return Ok(ComposedBirth { catalog: parent.clone(), cap_floor: Version(0) });
     }
     let listed: Vec<(&BoundedCatalog, CellMask)> = owners.iter()
         .map(|owner| (owner.head.catalog().as_ref(), owner.share.clone()))
         .collect();
-    parent.compose_birth(child, basis, &listed).await
+    parent.compose_birth(child, child_birth_version(at), &listed).await
 }
 
 /// Whether the listing of `shard` held a cell of the logical place `name` of `table` at `u` (SHARD-v2 R60 P1 §4, K-b): one of the
@@ -161,7 +161,7 @@ fn holds_place(placement: &ShardPlacement, locator: &Locator, shard: ShardId, ta
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BirthPoint {
     pub parent: uuid::Uuid,
-    pub at: Version,
+    pub at: Lsn,
     pub root: [u8; 32],
     pub cut: TimedCut,
     pub capped: Version,
@@ -169,13 +169,16 @@ pub struct BirthPoint {
     pub root_time: Timestamp,
 }
 
-/// The version frontier of the root of roots a fork child is born on (SHARD-v2 R60 P1 §4): the highest version home's head at it and
-/// every listing's root reach, never below `at`, its position in home's log. Every composed file holds data through at most this
-/// version, so the child's cap judges inherited files through it, and its own line starts above it.
-pub(crate) fn root_frontier(home: &HeadState, owners: &[OwnerListing], at: Version) -> Version {
+/// The child starts on the physical coordinate of its parent's checkpoint (SHARD-v2 R60 P1 §4).
+/// Its subsequent frames may be offset above the parent's version cap.
+pub(super) fn child_birth_version(at: Lsn) -> Version {
+    Version(at.0)
+}
+
+/// The version frontier of the images a fork child inherits (SHARD-v2 R60 P1 §4).
+pub(crate) fn root_frontier(home: &HeadState, owners: &[OwnerListing]) -> Version {
     owners.iter().map(|owner| owner.head.cut().basis.version())
-        .chain(std::iter::once(home.cut().basis.version()))
-        .fold(at, Version::max)
+        .fold(home.cut().basis.version(), Version::max)
 }
 
 /// Refuses [`FORK_UNFLUSHED`] a birth whose composed files hold data through a version above `capped`, the version its cap judges
@@ -186,6 +189,11 @@ pub(crate) fn require_capped(cap_floor: Version, capped: Version) -> Result<()> 
             "An owner's root holds rows above the parent's root of roots; publish it and fork again"));
     }
     Ok(())
+}
+
+/// The persisted fork edge stores the parent checkpoint position in its historical version-shaped field.
+fn fork_edge_position(at: Lsn) -> Version {
+    Version(at.0)
 }
 
 /// The fork child's head at birth (SHARD-v2 R60 P1 §4, u = w): the composed catalog [`child_catalog`] answered, re-stamped for
@@ -222,7 +230,7 @@ pub fn birth_head_at(
     let BirthPoint { parent, at, root, cut, capped, root_time } = point;
     // The cap and the files it judges are on the version line: `capped`, never home's log position `at`.
     require_capped(composed.cap_floor, capped)?;
-    let edge = ForkEdge { predecessor: database_id(parent), through: at, evidence: root };
+    let edge = ForkEdge { predecessor: database_id(parent), through: fork_edge_position(at), evidence: root };
     let base = DbHead::fork_child_at_root(
         &home.meta, *parent.as_bytes(), *child.as_bytes(), at.0, BirthRoot { version: capped.0, time: root_time },
         Some(cut), edge, limits,
@@ -293,19 +301,19 @@ pub async fn listed_cut(
 #[allow(clippy::too_many_arguments)]
 pub async fn compose_listed(
     home: &HeadState, parent: uuid::Uuid, child: uuid::Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom,
-    root: (u64, [u8; 32]), buffers: &Arc<rtdb_unit_store::cache::BufferPool>, limits: HeadLimits,
+    root: (Lsn, [u8; 32]), buffers: &Arc<rtdb_unit_store::cache::BufferPool>, limits: HeadLimits,
 ) -> Result<rtdb_writer::ComposedChild> {
     let heads = listed_heads(home).await?;
     let cut = crate::multi::sharded::line_cut(parent, from, &heads, buffers).await?;
     let root_time = heads.iter().map(|(_, head)| head.cut().system_time).fold(home.cut().system_time, Timestamp::max);
     let placement = home.meta.shard_placement().clone();
-    let at = Version(root.0);
-    let listings = birth_listings(home, home.catalog().shard_roots(), &placement, Version(cut.basis.position())).await?;
+    let (at, digest) = root;
+    let listings = birth_listings(home, home.catalog().shard_roots(), &placement, cut.basis.version()).await?;
     let composed = child_catalog(home.catalog(), &listings, database_id(child), at).await?;
     let locator = Locator::new(home, rtdb_tx::typed::placer::declared_place);
-    let point = BirthPoint { parent, at, root: root.1, cut, capped: root_frontier(home, &listings, at), root_time };
+    let point = BirthPoint { parent, at, root: digest, cut, capped: root_frontier(home, &listings), root_time };
     let head = birth_head(home, &listings, composed, &placement, &locator, point, child, limits)?;
-    Ok(rtdb_writer::ComposedChild { at: at.0, root: root.1, cut, head, owners: birth_owner_databases(&placement) })
+    Ok(rtdb_writer::ComposedChild { at: at.0, root: digest, cut, head, owners: birth_owner_databases(&placement) })
 }
 
 /// Judges every custody root's reaction state at `cut` before a restore of shards begins its record (SHARD-v2 R73 at N > 1, R60 §4),
