@@ -54,16 +54,19 @@ async fn cursor_with_extra(context: &Arc<QueryContext>, pages: Vec<Vec<InputRow>
 async fn only_the_four_selected_columns_are_written_on_copied_rows() {
     let context = context();
     let (mut cursor,_,_) = cursor_with_extra(&context,vec![vec![(1,10,20),(2,12,23)]],0,30,true).await;
-    let page = cursor.next_batch().await.unwrap().unwrap();
+    let mut ids = Vec::new();
     let mut documents = Vec::new();
-    assert_eq!(page.len, 6);
-    for (row, iid) in [1, 1, 1, 2, 2, 2].into_iter().enumerate() {
-        assert_eq!(page.columns[0].value(row).unwrap(), Value::FixedSizeBinary(vec![iid; 16]));
-        assert_eq!(page.columns[4].value(row).unwrap(), Value::Null);
-        documents.push(page.columns[3].value(row).unwrap());
+    while let Some(page) = cursor.next_batch().await.unwrap() {
+        for row in 0..page.len {
+            ids.push(page.columns[0].value(row).unwrap());
+            assert_eq!(page.columns[4].value(row).unwrap(), Value::Null);
+            documents.push(page.columns[3].value(row).unwrap());
+        }
     }
+    assert_eq!(ids, [1, 1, 1, 2, 2, 2].map(|iid| Value::FixedSizeBinary(vec![iid; 16])));
     assert_eq!(documents, [Value::Null, Value::I64(7), Value::Null, Value::Null, Value::I64(7), Value::Null]);
-    drop(page);drop(cursor);assert_eq!(context.memory.used_bytes(),0);
+    drop(cursor);
+    assert_eq!(context.memory.used_bytes(), 0);
 }
 fn intervals(page: ColumnBatch) -> Vec<(i64,i64,bool)> {
     let mut rows = Vec::new();
@@ -74,12 +77,13 @@ fn intervals(page: ColumnBatch) -> Vec<(i64,i64,bool)> {
 }
 
 #[tokio::test]
-async fn page_boundaries_reset_iid_progress_and_empty_pages_remain_visible() {
+async fn iid_progress_crosses_page_boundaries_and_empty_pages_remain_visible() {
     let context = context();
     let (mut cursor,polls,dropped) = cursor(&context,vec![vec![],vec![(1,10,20)],vec![(1,30,40)]],0,50).await;
     assert!(intervals(cursor.next_batch().await.unwrap().unwrap()).is_empty());
-    assert_eq!(intervals(cursor.next_batch().await.unwrap().unwrap()),[(0,10,true),(10,20,false),(20,50,true)]);
-    assert_eq!(intervals(cursor.next_batch().await.unwrap().unwrap()),[(0,30,true),(30,40,false),(40,50,true)]);
+    assert_eq!(intervals(cursor.next_batch().await.unwrap().unwrap()),[(0,10,true),(10,20,false)]);
+    assert_eq!(intervals(cursor.next_batch().await.unwrap().unwrap()),[(20,30,true),(30,40,false)]);
+    assert_eq!(intervals(cursor.next_batch().await.unwrap().unwrap()),[(40,50,true)]);
     assert!(cursor.next_batch().await.unwrap().is_none());
     assert_eq!(polls.load(Ordering::SeqCst),4);
     drop(cursor);assert!(dropped.load(Ordering::SeqCst));assert_eq!(context.memory.used_bytes(),0);
@@ -96,7 +100,11 @@ async fn clipped_rows_and_raw_gap_progress_preserve_empty_and_inverted_intervals
         ((0,10),vec![(1,5,3)],vec![(0,5,true),(5,3,false),(3,10,true)]),
     ] {
         let (mut cursor,_,_) = cursor(&context,vec![input],bounds.0,bounds.1).await;
-        assert_eq!(intervals(cursor.next_batch().await.unwrap().unwrap()),expected);
+        let mut actual = Vec::new();
+        while let Some(page) = cursor.next_batch().await.unwrap() {
+            actual.extend(intervals(page));
+        }
+        assert_eq!(actual, expected);
         drop(cursor);assert_eq!(context.memory.used_bytes(),0);
     }
 }

@@ -14,7 +14,7 @@ use rtdb_value::{
 use crate::{expression_execution::ExpressionExecution, invalid};
 
 pub struct BatchPatchGaps {
-    input: BoxBatchCursor,
+    input: Option<BoxBatchCursor>,
     layout: PatchLayout,
     timeline: PatchTimeline,
 }
@@ -144,7 +144,7 @@ impl BatchPatchGaps {
     ) -> Result<Self> {
         let layout = PatchLayout::new(schema, columns, from, to, execution)?;
         let timeline = layout.timeline();
-        Ok(Self { input, layout, timeline })
+        Ok(Self { input: Some(input), layout, timeline })
     }
 }
 
@@ -158,7 +158,11 @@ impl BatchCursor for BatchPatchGaps {
         let context = &layout.execution.context;
         let memory = context.memory();
         context.check_cancelled()?;
-        let batch = rtdb_columnar::poll_nested_batch(self.input.as_mut()).await?;
+        let Some(input) = self.input.as_mut() else { return Ok(None) };
+        let batch = rtdb_columnar::poll_nested_batch(input.as_mut()).await?;
+        if batch.is_none() {
+            self.input = None;
+        }
         let [iid, valid_from, valid_to, document] = layout.columns;
         let capacity = batch.as_ref().map_or(Ok(1), |batch| batch.len.checked_mul(3).ok_or_else(size_error))?;
         let span_bytes = capacity.checked_mul(size_of::<PatchSpan>()).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
