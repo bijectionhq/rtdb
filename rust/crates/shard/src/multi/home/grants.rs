@@ -24,7 +24,6 @@ impl Home {
     }
 
     /// Checks one placed take through its last holder terminal before Home can take any of it.
-    #[allow(dead_code)] // The X.19 switch calls it through `take_reserved_xact`.
     pub(super) fn prepare_reserved_xact_take(
         &self, state: &mut HomeState, coordinator: Seat, joined: &[GrantRequest], decision: GrantRequest,
         holders: &BTreeMap<ShardId, u64>,
@@ -72,14 +71,14 @@ impl Home {
     /// the coordinator's joined writes and framed decision, and each holder's hold and terminal slots, every one timed on the
     /// one version line. Each holder's slots are outstanding versions of its stream from here on, until its `Held` and
     /// terminal land or a fence or release frees them.
-    #[allow(dead_code)] // The X.19 switch calls it from the Xact grant.
     pub(super) fn take_reserved_xact(
         &self, state: &mut HomeState, coordinator: Seat, joined: &[GrantRequest], decision: GrantRequest,
         holders: &BTreeMap<ShardId, u64>,
     ) -> Result<(Vec<rtdb_writer::sequencer::Grant>, BTreeMap<ShardId, crate::multi::xacts::take::TimedHolderSlots>)> {
         let take = self.prepare_reserved_xact_take(state, coordinator, joined, decision, holders)?;
+        // One round of the sequencer, as in `take`: it shortens the gap after the last gate window.
         let in_gap = state.armed.in_gap();
-        state.armed.tick();
+        Armed::tick(&mut state.armed);
         if in_gap {
             self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
         }
@@ -95,10 +94,8 @@ impl Home {
         if let Some(last) = take.coordinator.iter().map(|grant| grant.last()).max() {
             state.grant_bounds.note(coordinator.shard, last);
         }
-        let outstanding = state.outstanding.entry(coordinator.shard).or_default();
-        for grant in &take.coordinator {
-            outstanding.insert(grant.terminal.unwrap_or(grant.version));
-        }
+        state.outstanding.entry(coordinator.shard).or_default()
+            .extend(take.coordinator.iter().map(|grant| grant.terminal.unwrap_or(grant.version)));
         for (&holder, slots) in &take.holders {
             state.times.grant(slots.versions.held_at, slots.held_time);
             state.times.grant(slots.versions.terminal_at, slots.terminal_time);
@@ -515,8 +512,18 @@ impl Home {
                     self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
                     return Ok(Some(EraseGrant::Deferred { disposition, joined }));
                 }
-                let taken = match self.take(&mut state, seat, gate, &request, true, &participants) {
-                    Ok(grants) => grants,
+                // R87 X.19, X1-S: the take reserves each holder's timed hold and terminal slots around the decision, so its
+                // `Held` and its terminal land at versions no one else is granted (V1, X4″).
+                let holders: BTreeMap<ShardId, u64> = ask.participants.iter().copied().filter(|holder| *holder != ask.shard)
+                    .map(|holder| (holder, if holder == ShardId::HOME {
+                        home_epoch.0
+                    } else {
+                        state.meta.shard_placement().epoch(holder).unwrap_or(0)
+                    }))
+                    .collect();
+                let (decision, joined) = request.split_last().expect("an Xact's request ends with its framed decision");
+                let (taken, reserved) = match self.take_reserved_xact(&mut state, seat, joined, *decision, &holders) {
+                    Ok(taken) => taken,
                     // V7: the lease is being renewed; its landing wakes the wait below.
                     Err(error) if own::is_lease_due(&error) => break 'step (None, false),
                     Err(error) => return Err(error),
@@ -535,6 +542,8 @@ impl Home {
                     ),
                     None => state.xacts.open(grant.version, ask.transaction, ask.shard, ask.epoch, ask.participants.clone(), acked),
                 };
+                // X1-D: each reserved holder is owed its `Held`, and acknowledges only by it.
+                let opened = opened.and_then(|()| state.xacts.reserve(grant.version, &reserved));
                 if let Err(error) = opened {
                     if let Some(outstanding) = state.outstanding.get_mut(&ask.shard) {
                         for taken in &taken {
@@ -542,6 +551,12 @@ impl Home {
                             if let Some(terminal) = taken.terminal {
                                 outstanding.remove(&terminal);
                             }
+                        }
+                    }
+                    for (holder, slots) in &reserved {
+                        if let Some(outstanding) = state.outstanding.get_mut(holder) {
+                            outstanding.remove(&slots.versions.held_at);
+                            outstanding.remove(&slots.versions.terminal_at);
                         }
                     }
                     return Err(error);

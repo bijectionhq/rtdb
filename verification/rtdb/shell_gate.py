@@ -18793,6 +18793,25 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_x19_held_terminal_trim_same_commit_mutants(self):
+        """R87 X.19: durable Held, holder terminals and trim protection are live together; each mutant drops one of them."""
+        shell = "held-terminal-trim-same-commit"
+        for law, original, mutants in (
+            ("R87 X.19 durable Held: every Xact take reserves each holder's slots and owes its Held, acknowledged only by it",
+             "let opened = opened.and_then(|()| state.xacts.reserve(grant.version, &reserved));", ("let opened = opened;",)),
+            ("R87 X.19 durable Held: every Xact take reserves each holder's slots and owes its Held, acknowledged only by it",
+             ".filter(|holder| *holder != ask.shard)", (".filter(|holder| *holder == ShardId::HOME)",)),
+            ("R87 X.19 terminals: a reserved holder's terminal, an empty share's included, goes at its reserved slot",
+             "if let Some((at, time)) = state.xacts.terminal_slot(behalf, epoch) {",
+             ("if let Some((at, time)) = None::<(Version, Timestamp)> {",)),
+            ("R87 X.19 terminals: decide keeps no read-only shortcut for a reserved holder",
+             "*shard != coordinator && !open.timed.contains_key(shard)", ("*shard != coordinator",)),
+            ("R87 X.19 trim protection: the coordinator keeps its decision until every holder's terminal is durable",
+             "!global || matches!(outcome, XactOutcome::Refuse | XactOutcome::Void) || !share.payload.is_empty()",
+             ("matches!(outcome, XactOutcome::Refuse | XactOutcome::Void) || !share.payload.is_empty()",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_x36_mark_below_pending_terminal_mutants(self):
         """R87 X.36 and X.36.1: a Mark keeps its Control position and certifies only below every unfilled terminal slot."""
         shell = "mark-below-pending-terminal"
@@ -28088,7 +28107,7 @@ class ShellTests(unittest.TestCase):
             ("a take waiting on the lease asks its shards' issued bounds raised by the renewal it waits on (SHARD-v2 R60 §1 F1)",
              'state.want_issued(&issued, last);', ('let _ = (&issued, last);',)),
             ("a cross-shard transaction's versions name every participant (SHARD-v2 R60 §1 F1)",
-             'self.take(&mut state, seat, gate, &request, true, &participants)', ('self.take(&mut state, seat, gate, &request, true, &[])',)),
+             'let issued = state.issued_shards(coordinator.shard, &holders);', ('let issued = state.issued_shards(coordinator.shard, &[]);',)),
             ("a Place's version names its receiver (SHARD-v2 R60 §1 F1)",
              'Record::Shard(ShardRecord::Place { shard, .. } | ShardRecord::FlushedPlace { shard, .. }) => vec![*shard],', ('Record::Shard(ShardRecord::Place { .. }) => Vec::new(),',)),
             ("a shard's issued bound is raised to the lease's bound, once per lease (SHARD-v2 R60 §1 F1)",
@@ -28670,8 +28689,8 @@ class ShellTests(unittest.TestCase):
             ("Grant term validation rejects a guard with a fold obligation",
              "!ask.participants.is_disjoint(&ask.guards)", "false"),
             ("Only participants enter the grant and the Xact ledger",
-             "let participants: Vec<ShardId> = ask.participants.iter().copied().collect();",
-             "let participants: Vec<ShardId> = ask.participants.union(&ask.guards).copied().collect();"),
+             "let holders: BTreeMap<ShardId, u64> = ask.participants.iter().copied().filter(",
+             "let holders: BTreeMap<ShardId, u64> = ask.participants.union(&ask.guards).copied().filter("),
             ("Only participants receive bounds at the Xact version",
              "for &participant in &ask.participants {\n                    state.grant_bounds",
              "for &participant in ask.participants.iter().chain(&ask.guards) {\n                    state.grant_bounds"),
@@ -30697,12 +30716,12 @@ class ShellTests(unittest.TestCase):
              "heads.get(shard).is_none_or(|head| head < *version)", ("heads.get(shard).is_some_and(|head| head < *version)",)),
             ("participant stream registration is no durable copy evidence (R87 X9)",
              ".map_or(Version(0), |root| root.frontier);", (".map_or(Version(stream.since), |root| root.frontier);",)),
-            ("X9 retains every writer and every refused or voided share but skips empty committed shares",
-             "Record::Shard(ShardRecord::Xact { v, coordinator: owner, outcome, writes, .. }) if *owner == coordinator => Some(",
-             ("Record::Shard(ShardRecord::Xact { v, coordinator: owner, writes, outcome: XactOutcome::Commit, .. }) if *owner == coordinator => Some(",)),
-            ("X9 retains every writer and every refused or voided share but skips empty committed shares",
-             "matches!(outcome, XactOutcome::Refuse | XactOutcome::Void) || !share.payload.is_empty()",
-             ("true", "!share.payload.is_empty()", "*outcome == XactOutcome::Refuse")),
+            ("X9-E retains every holder's terminal, empty committed shares included (R87 X.19); only a global's read-only owner is skipped",
+             "Record::Shard(record @ ShardRecord::Xact { v, coordinator: owner, outcome, writes, .. }) if *owner == coordinator => {",
+             ("Record::Shard(record @ ShardRecord::Xact { v, coordinator: owner, writes, outcome: XactOutcome::Commit, .. }) if *owner == coordinator => {",)),
+            ("X9-E retains every holder's terminal, empty committed shares included (R87 X.19); only a global's read-only owner is skipped",
+             "!global || matches!(outcome, XactOutcome::Refuse | XactOutcome::Void) || !share.payload.is_empty()",
+             ("true", "!share.payload.is_empty()", "matches!(outcome, XactOutcome::Refuse | XactOutcome::Void) || !share.payload.is_empty()")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(shell, "the old XactFloor wire declaration has no live dispatcher (R87 hard cutover)",

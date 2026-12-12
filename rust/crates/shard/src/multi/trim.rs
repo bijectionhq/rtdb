@@ -56,16 +56,22 @@ pub(crate) async fn local_xact_floor(
     Ok(oldest_uncovered(&decisions, &heads))
 }
 
+/// X9-E (R87 X.19): a coordinator keeps each decision until every holder's terminal is durable, whatever the outcome and
+/// even for an empty share, since every reserved holder writes one at its slot. A global's read-only owner writes nothing
+/// (it holds no reserved slot), so only a global keeps the read-only exception.
 fn coordinator_decisions(coordinator: ShardId, frames: &[CommittedFrame]) -> BTreeMap<Version, BTreeSet<ShardId>> {
     frames.iter().filter_map(|frame| match &frame.record {
-        Record::Shard(ShardRecord::Xact { v, coordinator: owner, outcome, writes, .. }) if *owner == coordinator => Some((
-            Version(*v),
-            writes.iter()
-                .filter(|share| share.shard != coordinator
-                    && (matches!(outcome, XactOutcome::Refuse | XactOutcome::Void) || !share.payload.is_empty()))
-                .map(|share| share.shard)
-                .collect(),
-        )),
+        Record::Shard(record @ ShardRecord::Xact { v, coordinator: owner, outcome, writes, .. }) if *owner == coordinator => {
+            let global = super::home::global::global_share(record).is_ok_and(|at| at.is_some());
+            Some((
+                Version(*v),
+                writes.iter()
+                    .filter(|share| share.shard != coordinator
+                        && (!global || matches!(outcome, XactOutcome::Refuse | XactOutcome::Void) || !share.payload.is_empty()))
+                    .map(|share| share.shard)
+                    .collect(),
+            ))
+        }
         _ => None,
     }).collect()
 }
@@ -100,7 +106,7 @@ mod tests {
     }
 
     #[test]
-    fn local_xact_floor_skips_empty_commits_but_keeps_writers_and_refusals() {
+    fn local_xact_floor_keeps_every_holder_terminal_including_an_empty_commit_share() {
         let coordinator = ShardId(1);
         let writer = ShardId(2);
         let reader = ShardId(3);
@@ -122,14 +128,15 @@ mod tests {
             ]),
         ];
         let obligations = coordinator_decisions(coordinator, &frames);
+        // R87 X.19, X9-E: the reader's empty share is still a reserved holder's terminal the decision must outlive.
         assert_eq!(obligations, BTreeMap::from([
-            (Version(10), BTreeSet::from([writer])),
+            (Version(10), BTreeSet::from([writer, reader])),
             (Version(20), BTreeSet::from([reader])),
         ]));
         let mut heads = BTreeMap::new();
         assert_eq!(oldest_uncovered(&obligations, &heads), Some(Version(10)));
         heads.insert(writer, Version(10));
-        assert_eq!(oldest_uncovered(&obligations, &heads), Some(Version(20)));
+        assert_eq!(oldest_uncovered(&obligations, &heads), Some(Version(10)), "the empty-share holder's terminal is owed");
         heads.insert(reader, Version(20));
         assert_eq!(oldest_uncovered(&obligations, &heads), None);
     }

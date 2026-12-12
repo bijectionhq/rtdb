@@ -31,8 +31,7 @@ use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
 use crate::stale;
 
-// X.19 activates the take together with Held writes, terminal writes and trim protection.
-#[allow(dead_code)]
+// X.19: the take reserves every holder's slots; Held writes, terminals and trim protection are live with it.
 pub(super) mod take;
 
 // X.19 connects recovered holds to seat registration, the read gate and retention.
@@ -188,7 +187,6 @@ impl XactLedger {
     /// R87 X.19, X1-S: records the slots the take reserved for each holder of the transaction at `v`, and owes each its
     /// `Held` at its hold slot. Every holder named is a participant other than the coordinator, and the slots bracket the
     /// decision `(v, v + 1)`.
-    #[allow(dead_code)] // The X.19 switch calls it from the Xact grant.
     pub(crate) fn reserve(&mut self, v: Version, holders: &BTreeMap<ShardId, take::TimedHolderSlots>) -> Result<()> {
         let open = self.open.get_mut(&v).ok_or_else(|| Anomaly::from_code(
             rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Holder slots are reserved for an open transaction"))?;
@@ -255,6 +253,29 @@ impl XactLedger {
     pub(crate) fn terminal_slot(&self, owed: Owed, holder_epoch: u64) -> Option<(Version, rtdb_value::timestamp::Timestamp)> {
         let slots = self.open.get(&owed.v)?.timed.get(&owed.shard)?;
         (slots.seat_epoch == holder_epoch).then_some((slots.versions.terminal_at, slots.terminal_time))
+    }
+
+    /// R87 X.19, SL′, X.25.2: `record`, mailed to `holder` at its reserved slot `at` under the seat epoch `epoch`, was refused or
+    /// read back as not landed. The slot stays the holder's: the `Held` or terminal is owed again at the same address, never
+    /// at a fresh version. Returns whether `at` is such a slot.
+    pub(crate) fn reslot(&mut self, holder: ShardId, epoch: u64, at: Version, record: &Record) -> bool {
+        let Record::Shard(record) = record else { return false };
+        let (v, held) = match record {
+            ShardRecord::Held { v, .. } => (Version(*v), true),
+            ShardRecord::Copy { v, .. } => (Version(*v), false),
+            _ => return false,
+        };
+        let Some(slots) = self.open.get(&v).and_then(|open| open.timed.get(&holder)).copied() else { return false };
+        if slots.seat_epoch != epoch {
+            return false;
+        }
+        let owed = Owed { shard: holder, v };
+        if held && slots.versions.held_at == at {
+            self.owe_held(owed);
+            true
+        } else {
+            !held && slots.versions.terminal_at == at
+        }
     }
 
     /// R87 X.19, X1-S: a reserved holder whose `Held` never became durable owes no terminal once the transaction is decided
