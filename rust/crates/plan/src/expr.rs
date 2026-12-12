@@ -116,6 +116,26 @@ impl Expr {
                 } else {
                     result_type
                 };
+                if id == ScalarId::Extract {
+                    let [Self::Literal(Value::Utf8(field)), _] = args.as_slice() else {
+                        return Err(Anomaly::from_code(crate::errors::TYPE_ERROR, "EXTRACT requires a field name literal"));
+                    };
+                    if field != &field.to_ascii_uppercase() {
+                        return Err(Anomaly::from_code(rtdb_lang::errors::INVALID_FIELD, "EXTRACT field names must be uppercase"));
+                    }
+                    if field == "EPOCH" && arg_types[1].legs().iter().any(|ty| {
+                        matches!(ty, LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli))
+                    }) {
+                        return Err(Anomaly::from_code(rtdb_lang::errors::INVALID_FIELD,
+                            format!("EXTRACT {field} is unsupported for {:?}", arg_types[1])));
+                    }
+                    if !matches!(field.as_str(), "EPOCH" | "NANOSECOND" | "NANOSECONDS") {
+                        return Self::cast(
+                            Self::Call { dispatch, args, return_type },
+                            rtdb_lang::CastTarget::fixed(LogicalType::Scalar(ScalarType::I32)),
+                        );
+                    }
+                }
                 Ok(Self::Call { dispatch, args, return_type })
             },
             Selected::Effect { .. } => Err(Anomaly::from_code(crate::errors::EFFECT_IN_EXPRESSION, format!("Effect callable '{}' cannot appear inside a scalar expression", id.canonical_name()))),

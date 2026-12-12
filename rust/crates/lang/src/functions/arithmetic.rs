@@ -78,6 +78,20 @@ fn eval_sub(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     )
 }
 
+fn eval_date_difference(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [left, right] = args else {
+        return Err(type_mismatch("Date subtraction expects two operands"));
+    };
+    if is_null(left) || is_null(right) {
+        return Ok(Value::Null);
+    }
+    let (Some(left), Some(right)) = (left.date_days(), right.date_days()) else {
+        return Err(type_mismatch("Date subtraction requires two dates"));
+    };
+    let days = left.checked_sub(right).ok_or_else(overflow)?;
+    i32::try_from(days).map(Value::I32).map_err(|_| overflow())
+}
+
 fn eval_mul(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     binary_num(
         args,
@@ -320,7 +334,17 @@ fn binary_arith_def(id: ScalarId, func: crate::kernel::RowFn) -> FunctionDef {
 pub fn defs() -> Vec<FunctionDef> {
     vec![
         binary_arith_def(ScalarId::Add, eval_add),
-        binary_arith_def(ScalarId::Sub, eval_sub),
+        {
+            let mut def = binary_arith_def(ScalarId::Sub, eval_sub);
+            let Body::Compute(overloads) = &mut def.body else { unreachable!() };
+            overloads.push(ComputeOverload {
+                params: Params::fixed([TypePattern::Date, TypePattern::Date]),
+                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::I32)),
+                kernel: Kernel::Elementwise(eval_date_difference),
+                volatility: Volatility::Immutable,
+            });
+            def
+        },
         binary_arith_def(ScalarId::Mul, eval_mul),
         binary_arith_def(ScalarId::Div, eval_div),
         FunctionDef {
