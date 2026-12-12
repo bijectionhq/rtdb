@@ -22244,8 +22244,8 @@ class ShellTests(unittest.TestCase):
              "self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))",
              "self.visibility.get(table).map(String::as_str)"),
             ("a typed submit places the admitted principal scope on the writer decision",
-             "self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, speculation, fences, &self.cancellation",
-             "ReaderScope::Unrestricted.for_decision(), turn, work, speculation, fences, &self.cancellation"),
+             "self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, speculation, fences, order.edep_stamp, &self.cancellation",
+             "ReaderScope::Unrestricted.for_decision(), turn, work, speculation, fences, order.edep_stamp, &self.cancellation"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 
