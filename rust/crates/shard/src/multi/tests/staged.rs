@@ -286,7 +286,7 @@ pub(super) async fn run_r114(
     let acknowledge = async {
         loop {
             for &owner in owners {
-                database.home.ack_holds(owner);
+                database.home.ack_holds(owner).unwrap();
             }
             pushed.changed().await.unwrap();
         }

@@ -107,7 +107,7 @@ async fn a_dead_coordinator_is_failed_over_and_its_transaction_closes_with_void_
     let nodes = vec!["a".to_owned(), "b".to_owned()];
     let home = &loopback.database.home;
     let grant = coordinate(&ports[&COORDINATOR]).await;
-    assert!(home.ack_holds(PARTICIPANT), "the participant acknowledged its hold, so only the coordinator's Xact is awaited");
+    assert!(home.ack_holds(PARTICIPANT).unwrap(), "the participant acknowledged its hold, so only the coordinator's Xact is awaited");
     assert_eq!(home.await_stalled(DETECTION).await, vec![COORDINATOR]);
 
     let failed = fail_over_stalled(home, &*loopback.shards(), DETECTION, &nodes, &seats(&loopback, &[COORDINATOR]), None).await.unwrap();

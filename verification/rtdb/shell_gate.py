@@ -27482,6 +27482,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_lost_holder_unacked_coordinator_refuses(self):
+        shell = "lost-holder-unacked-coordinator-refuses"
+        for law, original, mutant in (
+            ("A durable FenceIntent marks unacknowledged holds under the Home lock",
+             "state.record_control(&frame);", "drop(frame.folded.clone());"),
+            ("A durable FenceIntent marks unacknowledged holds under the Home lock",
+             "self.xacts.holder_barred(*shard)", "drop(shard)"),
+            ("The earlier acknowledgement wins the race against the dead mark",
+             "open.end.is_none() && open.participants.contains(&shard) && !open.acked.contains(&shard)",
+             "open.end.is_none() && open.participants.contains(&shard)"),
+            ("A dead holder cannot acknowledge afterward",
+             "if open.dead.contains(&shard) {\n            return Err(Self::hold_dead(shard, v));",
+             "if false {\n            return Err(Self::hold_dead(shard, v));"),
+            ("A dead hold denies commit authority through readiness and admission",
+             "return Some(Err(Self::hold_dead(dead, v)));", "return Some(Ok(()));"),
+            ("A dead hold denies commit authority through readiness and admission",
+             "return Err(Self::hold_dead(dead, Version(*v)));", "return Ok(());"),
+            ("With a dead holder the undecided Xact waits on its coordinator",
+             "} else if !open.dead.is_empty() {\n                waiting.insert((open.coordinator, *v));",
+             "} else if !open.dead.is_empty() {\n                waiting.insert((*open.dead.first().unwrap(), *v));"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_r87_loss_preflight_waits_for_survivor_reports(self):
         shell = "loss-preflight-waits-survivor-registration"
         for law, original, mutant in (

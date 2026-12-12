@@ -361,7 +361,7 @@ impl HomeSide for LocalHome {
         Ok(())
     }
     async fn home_epoch(&self) -> Result<WriterEpoch> { Ok(self.0.home_epoch()) }
-    async fn ack_holds(&self, shard: ShardId) -> Result<bool> { Ok(self.0.ack_holds(shard)) }
+    async fn ack_holds(&self, shard: ShardId) -> Result<bool> { self.0.ack_holds(shard) }
     async fn handoff_trim_blocked(&self, _shard: ShardId) -> Result<bool> { Ok(self.0.handoff_trim_blocked()) }
     async fn read_floor(&self, shard: ShardId) -> Result<Option<Version>> { Ok(self.0.read_floor(shard)) }
     async fn begin_trim(&self, shard: ShardId, epoch: u64, frontier: Version) -> Result<()> {

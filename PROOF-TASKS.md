@@ -5107,3 +5107,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z4, X.26, X.5, V9′, `loss-preflight-waits-survivor-registration`.
 - mutation-controls: ReadBeforeSurvivor, excuse an owner outside this loss, excuse a lost owner before its barrier or relax the full grant barrier.
 - shell classifications: MOVED — none. LOST — none.
+
+### R87 X.28 Z5 serialize the dead-holder mark with the acknowledgement
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/control.rs`, `rust/crates/shard/src/multi/home.rs`, `rust/crates/shard/src/multi/xacts.rs`, `verification/tla/XactHoldDead.tla`.
+- obligation: If the acknowledgement lands before FenceIntent, the holder is still acknowledged. If FenceIntent folds first, a late acknowledgement fails and both readiness and admission deny the coordinator commit authority. Show the decision wakes even during the peer read when the exact holder protocol is enabled.
+- maps-to: R87 X.28 Z5, X.26, X1-D, `lost-holder-unacked-coordinator-refuses`.
+- mutation-controls: AcceptLate, KillAcknowledged, GrantDeadCommit, mark before durability or wait on the dead holder.
+- shell classifications: MOVED — xact-ledger binds acknowledgement of live participants to the typed result. LOST — none.

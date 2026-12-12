@@ -1543,16 +1543,19 @@ impl Home {
 
     /// Delivers the holds `shard` owes an acknowledgement for, which its port does as it delivers what home owes it
     /// (X1): the acknowledgement lets its coordinator append the `Xact`. Returns whether one was new.
-    pub(crate) fn ack_holds(&self, shard: ShardId) -> bool {
-        let acked = {
+    pub(crate) fn ack_holds(&self, shard: ShardId) -> Result<bool> {
+        let mut acked = false;
+        let result: Result<()> = {
             let mut state = self.lock();
-            let holds = Self::deliverable_holds(&state, shard);
-            holds.into_iter().fold(false, |acked, v| state.xacts.ack(shard, v) | acked)
+            Self::deliverable_holds(&state, shard).into_iter().try_for_each(|v| {
+                acked |= state.xacts.ack(shard, v)?;
+                Ok(())
+            })
         };
         if acked {
             self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
         }
-        acked
+        result.map(|()| acked)
     }
 
     /// Waits until every `Xact` below `version` is decided (SHARD-v2 §1, A20): a gating global's append lands only

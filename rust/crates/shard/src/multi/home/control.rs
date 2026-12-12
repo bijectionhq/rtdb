@@ -193,6 +193,7 @@ impl HomeState {
                 self.issued.landed(|shard| self.meta.shard_placement().issued(shard).map(Version));
             }
             Record::Shard(ShardRecord::Mark { w, .. }) => self.marks.landed(Version(*w)),
+            Record::Shard(ShardRecord::FenceIntent { shard, .. }) => self.xacts.holder_barred(*shard),
             _ => {}
         }
     }

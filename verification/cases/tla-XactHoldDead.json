@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactHoldDead.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-hold-dead",
+      "config": "verification/tla/XactHoldDead.cfg"
+    },
+    {
+      "name": "tlc-xact-hold-dead-accept-late",
+      "config": "verification/tla/XactHoldDeadAcceptLate.cfg",
+      "violation": "DeadNeverAcknowledged"
+    },
+    {
+      "name": "tlc-xact-hold-dead-kill-acknowledged",
+      "config": "verification/tla/XactHoldDeadKillAcknowledged.cfg",
+      "violation": "DeadNeverAcknowledged"
+    },
+    {
+      "name": "tlc-xact-hold-dead-grant-commit",
+      "config": "verification/tla/XactHoldDeadGrantDeadCommit.cfg",
+      "violation": "CommitRequiresLiveAcknowledgement"
+    }
+  ]
+}

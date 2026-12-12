@@ -1592,6 +1592,7 @@
    "rtdb.shard/giver-incomplete",
    "rtdb.shard/global-mixed",
    "rtdb.shard/handoff-slots-raced",
+   "rtdb.shard/hold-dead",
    "rtdb.shard/home-only-anchor-elsewhere",
    "rtdb.shard/home-slot-held",
    "rtdb.shard/home-unreachable",

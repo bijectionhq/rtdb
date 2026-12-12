@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/home/control.rs"],
+      "note": "R87 X.28 Z5. The same lock orders the durable barrier and acknowledgement.",
+      "require": {
+        "A durable FenceIntent marks unacknowledged holds under the Home lock": "ShardRecord::FenceIntent \\{ shard, \\.\\. \\}\\) => self\\.xacts\\.holder_barred\\(\\*shard\\),[\\s\\S]*?let mut state = self\\.lock\\(\\);[\\s\\S]*?if bound\\.is_ok\\(\\) \\{\\s*state\\.record_control\\(&frame\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/xacts.rs"],
+      "require": {
+        "The earlier acknowledgement wins the race against the dead mark": "open\\.end\\.is_none\\(\\) && open\\.participants\\.contains\\(&shard\\) && !open\\.acked\\.contains\\(&shard\\) \\{\\s*open\\.dead\\.insert\\(shard\\);",
+        "A dead holder cannot acknowledge afterward": "if open\\.dead\\.contains\\(&shard\\) \\{\\s*return Err\\(Self::hold_dead\\(shard, v\\)\\);[\\s\\S]*?open\\.acked\\.insert\\(shard\\)",
+        "A dead hold denies commit authority through readiness and admission": "XactOutcome::Commit => \\{\\s*if let Some\\(&dead\\) = open\\.dead\\.first\\(\\) \\{\\s*return Err\\(Self::hold_dead\\(dead, Version\\(\\*v\\)\\)\\);[\\s\\S]*?fn ready\\([\\s\\S]*?return Some\\(Err\\(Self::hold_dead\\(dead, v\\)\\)\\);",
+        "With a dead holder the undecided Xact waits on its coordinator": "\\} else if !open\\.dead\\.is_empty\\(\\) \\{\\s*waiting\\.insert\\(\\(open\\.coordinator, \\*v\\)\\);"
+      }
+    }
+  ]
+}

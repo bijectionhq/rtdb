@@ -97,6 +97,8 @@ struct OpenXact {
     participants: BTreeSet<ShardId>,
     /// The participants that acknowledged the hold (X1).
     acked: BTreeSet<ShardId>,
+    /// Unacknowledged holders barred by a durable FenceIntent (R87 Z5).
+    dead: BTreeSet<ShardId>,
     end: Option<XactEnd>,
     /// Each participant's share of a committed transaction, empty where it writes nothing.
     writes: BTreeMap<ShardId, Share>,
@@ -158,7 +160,7 @@ impl XactLedger {
         acked.retain(|shard| participants.contains(shard));
         self.open.insert(v, OpenXact {
             transaction, coordinator, coordinator_epoch, participants, acked, end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
-            scope: None, global: false, span: None,
+            scope: None, global: false, span: None, dead: BTreeSet::new(),
         });
         Ok(())
     }
@@ -238,6 +240,8 @@ impl XactLedger {
         for (v, open) in &self.open {
             if open.end.is_some() {
                 waiting.extend(open.participants.iter().filter(|shard| !open.copied.contains(shard)).map(|&shard| (shard, *v)));
+            } else if !open.dead.is_empty() {
+                waiting.insert((open.coordinator, *v));
             } else if open.participants.iter().any(|shard| !open.acked.contains(shard)) {
                 waiting.extend(open.participants.iter().filter(|shard| !open.acked.contains(shard)).map(|&shard| (shard, *v)));
             } else {
@@ -300,9 +304,26 @@ impl XactLedger {
             .map(|(v, _)| *v).collect()
     }
 
+    pub(crate) fn holder_barred(&mut self, shard: ShardId) {
+        for open in self.open.values_mut() {
+            if open.end.is_none() && open.participants.contains(&shard) && !open.acked.contains(&shard) {
+                open.dead.insert(shard);
+            }
+        }
+    }
+
+    fn hold_dead(shard: ShardId, v: Version) -> Anomaly {
+        Anomaly::from_code(crate::errors::HOLD_DEAD, "Home barred the holder epoch before its acknowledgement")
+            .with_context("shard", shard.0.into()).with_context("version", v.0.into())
+    }
+
     /// Records that `shard` acknowledged the hold at `v`. Returns whether it was new.
-    pub(crate) fn ack(&mut self, shard: ShardId, v: Version) -> bool {
-        self.open.get_mut(&v).is_some_and(|open| open.participants.contains(&shard) && open.acked.insert(shard))
+    pub(crate) fn ack(&mut self, shard: ShardId, v: Version) -> Result<bool> {
+        let Some(open) = self.open.get_mut(&v) else { return Ok(false) };
+        if open.dead.contains(&shard) {
+            return Err(Self::hold_dead(shard, v));
+        }
+        Ok(open.participants.contains(&shard) && open.acked.insert(shard))
     }
 
     /// The copies owed, taken out of the ledger: home appends those that are due and hands the rest back
@@ -370,6 +391,9 @@ impl XactLedger {
                 }
                 match outcome {
                     XactOutcome::Commit => {
+                        if let Some(&dead) = open.dead.first() {
+                            return Err(Self::hold_dead(dead, Version(*v)));
+                        }
                         if open.global {
                             if self.undecided_below(Version(*v)) {
                                 return Err(stale("A mixed global waits for every lower Xact decision"));
@@ -542,7 +566,7 @@ impl XactLedger {
         let acked: BTreeSet<ShardId> = acked.into_iter().chain([coordinator]).filter(|shard| participants.contains(shard)).collect();
         self.open.insert(v, OpenXact {
             transaction, coordinator, coordinator_epoch, participants, acked, end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
-            scope: Some(scope), global: false, span: None,
+            scope: Some(scope), global: false, span: None, dead: BTreeSet::new(),
         });
         Ok(())
     }
@@ -567,7 +591,7 @@ impl XactLedger {
             let open = self.open.entry(v).or_insert_with(|| OpenXact {
                 transaction: [0; 32], coordinator, coordinator_epoch: 0, participants: participants.clone(),
                 acked: BTreeSet::from([coordinator]), end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
-                scope: None, global: false, span: None,
+                scope: None, global: false, span: None, dead: BTreeSet::new(),
             });
             open.participants = participants;
             open.scope = Some(scope);
@@ -651,6 +675,9 @@ impl XactLedger {
         if open.end == Some(XactEnd::Void) {
             return Some(Err(stale("The cross-shard transaction was voided")));
         }
+        if let Some(&dead) = open.dead.first() {
+            return Some(Err(Self::hold_dead(dead, v)));
+        }
         (open.acked == open.participants).then_some(Ok(()))
     }
 
@@ -672,7 +699,7 @@ impl XactLedger {
         let mut ledger = Self::default();
         let fresh = |coordinator: ShardId, participants: BTreeSet<ShardId>| OpenXact {
             transaction: [0; 32], coordinator, coordinator_epoch: 0, acked: participants.clone(), participants, end: None,
-            writes: BTreeMap::new(), copied: BTreeSet::new(), scope: None, global: false, span: None,
+            writes: BTreeMap::new(), copied: BTreeSet::new(), scope: None, global: false, span: None, dead: BTreeSet::new(),
         };
         for (v, prediction) in predicted {
             let mut participants = prediction.participants.clone();
@@ -733,6 +760,33 @@ mod tests {
     }
 
     fn scope() -> ScopedErase { ScopedErase { units: vec![rtdb_value::unit_digest::UnitAnchorKey::of(b"test-unit").unwrap()], plan: [8; 32], resolves: None } }
+
+    #[test]
+    fn r87_a_holder_barrier_and_its_ack_are_ordered_in_the_same_ledger() {
+        let holder = ShardId(2);
+        let v = Version(10);
+        let at = Version(11);
+        for coordinator in [ShardId::HOME, ShardId(1)] {
+            let record = |outcome| Record::Shard(ShardRecord::Xact {
+                v: v.0, transaction: [4; 32], coordinator, outcome, scoped: None,
+                writes: [coordinator, holder].into_iter().map(|shard| Share { shard, payload: vec![], sections: vec![] }).collect(),
+            });
+            let mut first_ack = XactLedger::default();
+            open(&mut first_ack, v.0, coordinator.0, &[coordinator.0, holder.0]);
+            let mut first_barrier = first_ack.clone();
+            first_barrier.holder_barred(holder);
+            assert_eq!(first_barrier.ack(holder, v).unwrap_err().code, crate::errors::HOLD_DEAD);
+            assert_eq!(first_barrier.ready(v).unwrap().unwrap_err().code, crate::errors::HOLD_DEAD);
+            assert_eq!(first_barrier.admit(coordinator, 3, at, &record(XactOutcome::Commit)).unwrap_err().code, crate::errors::HOLD_DEAD);
+            assert_eq!(first_barrier.waiting_on(), BTreeSet::from([(coordinator, v)]));
+            first_barrier.admit(coordinator, 3, at, &record(XactOutcome::Refuse)).unwrap();
+
+            assert!(first_ack.ack(holder, v).unwrap());
+            first_ack.holder_barred(holder);
+            first_ack.ready(v).unwrap().unwrap();
+            first_ack.admit(coordinator, 3, at, &record(XactOutcome::Commit)).unwrap();
+        }
+    }
 
     fn scoped_xact(v: u64, outcome: XactOutcome, writes: &[(u32, &[u8])], scoped: Option<ScopedErase>) -> Record {
         let Record::Shard(ShardRecord::Xact { v, transaction, coordinator, outcome, writes, .. }) = xact(v, outcome, writes) else { unreachable!() };
@@ -826,8 +880,8 @@ mod tests {
         let committed = xact(10, XactOutcome::Commit, &[(0, &[9]), (1, &[8])]);
         assert_eq!(ledger.admit(ShardId(1), 3, Version(11), &committed).unwrap_err().code, rtdb_writer::errors::SHARD_STALE,
             "a committed Xact waits for every hold's acknowledgement");
-        assert!(ledger.ack(ShardId(0), Version(10)));
-        assert!(!ledger.ack(ShardId(0), Version(10)), "an acknowledgement is new once");
+        assert!(ledger.ack(ShardId(0), Version(10)).unwrap());
+        assert!(!ledger.ack(ShardId(0), Version(10)).unwrap(), "an acknowledgement is new once");
         assert_eq!(ledger.ready(Version(10)), Some(Ok(())));
         assert!(ledger.admit(ShardId(2), 3, Version(11), &committed).is_err(), "only the coordinator appends the Xact");
         assert!(ledger.admit(ShardId(1), 2, Version(11), &committed).is_err(), "under the epoch the transaction opened under");
@@ -860,7 +914,7 @@ mod tests {
         let mut ledger = XactLedger::default();
         open(&mut ledger, 10, 1, &[0, 1, 2]);
         assert!(ledger.holds(ShardId(2)), "a predicted participant is held until the decision");
-        assert!(ledger.ack(ShardId(0), Version(10)) && ledger.ack(ShardId(2), Version(10)));
+        assert!(ledger.ack(ShardId(0), Version(10)).unwrap() && ledger.ack(ShardId(2), Version(10)).unwrap());
         let committed = xact(10, XactOutcome::Commit, &[(0, &[9]), (1, &[8]), (2, &[])]);
         ledger.admit(ShardId(1), 3, Version(11), &committed).unwrap();
         ledger.landed(ShardId(1), &committed);

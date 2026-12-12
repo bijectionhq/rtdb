@@ -2028,6 +2028,9 @@ entity HolderTerminalAfterReopen {
 -- The loss preflight needs no time observation from the lost owner.
 -- R87 X.28 Z4. The CUT-C preflight at a resumed Home waits for each surviving owner's settled registration report.
 -- A durable FenceIntent for a lost owner satisfies the wait for that loss only.
+-- R87 X.28 Z5. Folding FenceIntent marks only outstanding unacknowledged holders of that owner dead while holding the same lock as acknowledgement.
+-- Home refuses an acknowledgement that follows the dead mark and never grants commit authority to a coordinator with a dead hold.
+-- After the mark the coordinator owes a decision and waits for no answer from the dead holder.
 -- MOVED (holder-lost-mid-hold): the existing cut and post-snap refusal use the same unsettled bound extraction.
 
 -- R87 X.28 Z1. A restore in place and an exact rewind pause grants before waiting for keyed owner settlement.
