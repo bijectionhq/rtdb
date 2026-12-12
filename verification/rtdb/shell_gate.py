@@ -12363,6 +12363,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_framed_grants_keep_their_hold_and_global_gate(self):
+        for shell, law in (
+            ("xact-ledger", "a held coordinator is granted no transaction"),
+            ("placed-row-keys", "home grants a coordinator no slot while it holds an open cross-shard transaction"),
+            ("global-gate", "a cross-shard grant takes the same gate"),
+        ):
+            self.check_rejected_replacements(
+                shell, law, "if (!held && !state.armed.gates(ask.shard)) || (disposition.is_some() && ask.joined.is_empty()) {",
+                ("if !state.armed.gates(ask.shard) || (disposition.is_some() && ask.joined.is_empty()) {",
+                 "if !held || (disposition.is_some() && ask.joined.is_empty()) {",
+                 "if (!held && !state.armed.gates(ask.shard)) || disposition.is_some() {"),
+            )
+            self.check_rejected_replacements(
+                shell, law, "return Ok(Some(EraseGrant::Deferred { disposition, joined }));", ("drop(joined);",),
+            )
+
     def test_home_s_xact_ledger_the_participant_hold_and_the_installed_end(self):
         shell = "xact-ledger"
         held = "let held = state.xacts.holds(ask.shard);\n                if !held && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    "
@@ -12384,7 +12400,6 @@ class ShellTests(unittest.TestCase):
             ("the installed end folds the Xacts read back from the coordinator's stream before it voids the rest",
              "state.xacts.landed(coordinator, &frame.record);", "drop(frame);"),
             ("a held shard is granted no batch", held_batch + "let grants = match", held_batch.replace("state.xacts.holds(ask.shard)", "false") + "let grants = match"),
-            ("a held coordinator is granted no transaction", held + "let taken = match", held.replace("state.xacts.holds(ask.shard)", "false") + "let taken = match"),
             ("a participant's copy may land only once its transaction is decided and every lower open transaction it holds has been copied on it",
              "\n            && !self.open.range(..v).any(|(_, open)| open.participants.contains(&shard) && !open.copied.contains(&shard))", ""),
             ("a transaction is decided once, and its decision owes every participant that has not copied it its copy",
@@ -12476,9 +12491,6 @@ class ShellTests(unittest.TestCase):
             ("home grants a participant no version while it holds an open cross-shard transaction, so a one-shard write at a moved row's old place decides before the move or after its ending",
              "let held = state.xacts.holds(ask.shard);\n                if !held && !windowed && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grants = match",
              "let held = false;\n                if !held && !windowed && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grants = match"),
-            ("home grants a coordinator no slot while it holds an open cross-shard transaction",
-             "let held = state.xacts.holds(ask.shard);\n                if !held && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let taken = match",
-             "let held = false;\n                if !held && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let taken = match"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -13435,6 +13447,14 @@ class ShellTests(unittest.TestCase):
              "buffer.declare_placement(table.clone(), placement.clone())?;", ""),
             ("key_placed notes nothing for a home row, refuses a delete by _id alone of a column-placed table and notes row_iid otherwise",
              "if cells.is_none() && !class.placed_by_id() {", "if false {"),
+            ("staging writes puts and deletes by their _id and a placed delete at its iid",
+             "StoredOperation::Put(cells.clone())))?;", "StoredOperation::Delete))?;"),
+            ("staging writes puts and deletes by their _id and a placed delete at its iid",
+             "buffer.delete_iid(table, *iid, *valid)?;", "buffer.delete_iid(table, Iid::default(), *valid)?;"),
+            ("staging erases by _id at row_iid and an EraseIid at its iid",
+             "buffer.erase_iid(table, *iid)?;", "buffer.erase_iid(table, Iid::default())?;"),
+            ("staging erases by _id at row_iid and an EraseIid at its iid",
+             "Interval::ALL, StoredOperation::Erase))?;", "Interval::ALL, StoredOperation::Delete))?;"),
             ("the TTL's trailing delete of a column-placed table is a DeletePlaced at the decision's entity_iid, else a Delete by _id",
              "None if by_column => Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid: self.view.reads.entity_iid(table, &id)?, valid },",
              ""),
@@ -13475,7 +13495,8 @@ class ShellTests(unittest.TestCase):
             (keying,
              "None => self.view.reads.placed_iid(table, id).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,",
              "None => Some(keys.table(table).of(id)).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,"),
-            (keying, "self.view.reads.note_keyed(table, id, iid, PlacedWrite::Delete)?;", ""),
+            (keying, "};\n        self.view.reads.note_keyed(table, id, iid, PlacedWrite::Delete)?;\n        Ok(Some(iid))",
+             "};\n        Ok(Some(iid))"),
             ("a delete by _id keys without a locality value and a DeletePlaced with its row's, each deleting at the keyed iid, else by _id",
              "Some(iid) => self.delete_at(table, row.id.clone(), iid, valid)?,",
              "Some(_) => self.write(table, row.id.clone(), valid, None)?,"),
@@ -16242,7 +16263,7 @@ class ShellTests(unittest.TestCase):
             (f"a record declares only the placements its frame's defines declare ({v})",
              "|| tx.declared_placements().iter().any(|(table, class)| declared.get(table) != Some(class))", ("", "|| false")),
             (f"a decision prefetches a typed row at the iid of the place its key carries ({v})",
-             "let typed_point = |table: &TableRef, key: &[u8]| typed_point(lineage_keys, &class(table), table, key);",
+             "let typed_point = |table: &TableRef, key: &[u8]| {\n        let placement = class(table);\n        if meta.index().tenancy_namespace(table, meta.head().basis).is_some()\n            && let Ok((iid, _)) = crate::typed::placer::sliced_address(lineage_keys, &placement, table, key)\n        {\n            return ReadKey::Point { table: table.clone(), iid };\n        }\n        typed_point(lineage_keys, &placement, table, key)\n    };",
              ("let typed_point = |table: &TableRef, key: &[u8]| point(lineage_keys, table, &entity_id(key));",)),
             (f"the one placer locates a logical place by the placement class of its table, as the lineage places a SQL locality value ({v})",
              "keys.place_of(class, &EntityId::Binary(name.to_vec()))", ("Place::Home", "keys.place_of(&PlacementClass::Home, &EntityId::Binary(name.to_vec()))")),
