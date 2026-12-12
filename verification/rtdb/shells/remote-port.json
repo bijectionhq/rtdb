@@ -7,7 +7,7 @@
       "require": {
         "a grant is answered from home's memo under its call key": "cell\\.get_or_try_init\\(\\|\\| self\\.local\\.grant\\(key, ask\\)\\)\\.await",
         "a cross-shard grant is answered from home's memo under its call key": "cell\\.get_or_try_init\\(\\|\\| self\\.local\\.grant_xact\\(key, ask\\)\\)\\.await",
-        "home forgets a memoed grant only below the oldest call in flight": "memo\\.split_off\\(&key\\.after\\)",
+        "home forgets a memoed grant only below the oldest call in flight": "let memo = ledger\\.grants\\.entry\\(shard\\)\\.or_default\\(\\);\\s*let kept = memo\\.split_off\\(&key\\.after\\);\\s*\\*memo = kept;[\\s\\S]*?let memo = ledger\\.erase_grants\\.entry\\(ask\\.xact\\.shard\\)\\.or_default\\(\\);\\s*\\*memo = memo\\.split_off\\(&key\\.after\\);",
         "home hands again every batch no report settled": "pending\\.extend\\(fresh\\);\\s*Ok\\(pending\\.clone\\(\\)\\)",
         "a report settles only the batches still pending": "found\\.push\\(pending\\.remove\\(at\\)\\)",
         "a landed copy settles the mail it names": "landed\\.contains\\(&frame\\.version\\)",

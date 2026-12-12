@@ -60,7 +60,7 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "home carries enrollment on both kinds of grant (R84 Appendix F G1)": "let grants = grants\\.into_iter\\(\\)\\.map\\(\\|grant\\| ShardGrant \\{[^}]*fence_enrollment: state\\.fences\\.grant\\(\\),[\\s\\S]*?grants: taken\\.iter\\(\\)\\.map\\(\\|grant\\| ShardGrant \\{[^}]*fence_enrollment: state\\.fences\\.grant\\(\\),"
+        "home carries enrollment on both kinds of grant (R84 Appendix F G1)": "let grants = grants\\.into_iter\\(\\)\\.map\\(\\|grant\\| ShardGrant \\{[^}]*fence_enrollment: state\\.fences\\.grant\\(\\),[\\s\\S]*?let joined = Granted \\{\\s*grants: grants\\.into_iter\\(\\)\\.map\\(\\|grant\\| ShardGrant \\{[^}]*fence_enrollment: state\\.fences\\.grant\\(\\),[\\s\\S]*?grants: taken\\.iter\\(\\)\\.map\\(\\|grant\\| ShardGrant \\{[^}]*fence_enrollment: state\\.fences\\.grant\\(\\),"
       }
     },
     {

@@ -7835,6 +7835,8 @@ class ShellTests(unittest.TestCase):
              "cell.get_or_try_init(|| self.local.grant_xact(key, ask)).await?.clone()", "self.local.grant_xact(key, ask).await"),
             ("home forgets a memoed grant only below the oldest call in flight",
              "let kept = memo.split_off(&key.after);", "let kept = memo.split_off(&key.id);"),
+            ("home forgets a memoed grant only below the oldest call in flight",
+             "*memo = memo.split_off(&key.after);", "*memo = memo.split_off(&key.id);"),
             ("home hands again every batch no report settled", "Ok(pending.clone())", "Ok(fresh_only)"),
             ("a report settles only the batches still pending",
              "found.push(pending.remove(at));", "found.push(pending[at].clone());"),
@@ -9297,7 +9299,7 @@ class ShellTests(unittest.TestCase):
             "let history_floor = rtdb_writer::flush::history_floor_in_force(&seat.log).await?;",
             ("let history_floor = 0u64;",))
         self.check_forbidden_replacements(
-            shell, "no shard database root records a literal 0 as its history floor", "reader_lease_floor: Timestamp::MIN, " + home,
+            shell, "no shard database root records a literal 0 as its history floor", "reader_lease_floor: Timestamp::MIN, writer_history_floor: history_floor,",
             ("reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,",))
 
     def test_a_visible_segment_without_a_section_is_repaired_and_never_reads_as_empty(self):
@@ -10197,8 +10199,8 @@ class ShellTests(unittest.TestCase):
               "for member in membership.members_at(&visible, Timestamp::MIN) {\n                shards.extend(owners_of(data, &member)?);",
               "for member in read.entries(&membership.range, ScanDirection::Forward).filter_map(|entry| membership.member(&entry.key)) {\n                shards.extend(owners_of(data, &member)?);")),
             ("the request-time route and the witness's route are one function, differing only in where a place's owners are taken from",
-             "source, &predicate.table.table_ref(), &predicate.places, witness.footprint().membership(), locate, registry, since, at,",
-             ("source, &predicate.table.table_ref(), &predicate.places, None, locate, registry, since, at,",)),
+             "source, &predicate.table.table_ref(), &predicate.places, witness.footprint().membership(), locate, registry, since.0, at,",
+             ("source, &predicate.table.table_ref(), &predicate.places, None, locate, registry, since.0, at,",)),
             ("only the registry rows the reader is admitted to nominate a member during discovery, so a hidden grant opens no owner (ix-placeset, R18 under R52)",
              "let visible = read.with_admitted_versions(admitted.as_ref());",
              ("let visible = read;", "let visible = read.with_admitted_versions(None);")),
@@ -12854,7 +12856,7 @@ class ShellTests(unittest.TestCase):
             (successor, "Some(batch.epoch) != epoch", "Some(batch.epoch) == epoch"),
             (successor, "self.release(shard, &released);", "let _ = &released;"),
             (successor, "self.owe_beacon(&mut state, shard)?;", "let _ = &mut state;"),
-            (successor, "self.registered(shard);", "let _ = shard;"),
+            (successor, "self.registered(shard);\n        self.pushed.send_modify", "self.pushed.send_modify"),
             (straggler, "Err(_) => Ok(self.unregistered())", "Err(_) => Ok(Vec::new())"),
             (resumed, "!placement.ranges_of(*shard).is_empty()", "true"),
             (resumed, "placement.epoch(*shard).is_some() &&", ""),
@@ -12908,7 +12910,8 @@ class ShellTests(unittest.TestCase):
              "(shard, Version(lease.through_version))", "(shard, Version(0))"),
             ("a batch is admitted only above the last version of its stream", "frame.version <= previous", "frame.version < previous"),
             ("home's log admits no frame of a shard other than home",
-             "if batch.shard != ShardId::HOME {", "if false {"),
+             'if batch.shard != ShardId::HOME {\n            return Err(stale("A shard other than home',
+             'if false {\n            return Err(stale("A shard other than home'),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -21280,8 +21283,6 @@ class ShellTests(unittest.TestCase):
 
     def test_shard_tenure_grants_carry_the_current_fold_gate(self):
         for law, original, mutant in (
-            ("home carries enrollment on both kinds of grant (R84 Appendix F G1)",
-             "fence_enrollment: state.fences.grant(),", "fence_enrollment: Default::default(),"),
             ("draining home invalidates old reads and clears enrollment on its grants (R84 Appendix F S1, G1)",
              "self.grant = FenceGrant::Pending;", ""),
             ("draining home invalidates old reads and clears enrollment on its grants (R84 Appendix F S1, G1)",
@@ -21295,8 +21296,13 @@ class ShellTests(unittest.TestCase):
             ("the owner peer wire round-trips the enrollment version (R84 Appendix F G1)",
              "Some(FenceEnrollment::Vf(vf.get()))", "None"),
         ):
-            occurrences = 2 if original.startswith("fence_enrollment:") else 1
-            self.check_rejected_replacements("shard-tenure-fences", law, original, (mutant,), occurrences=occurrences)
+            self.check_rejected_replacements("shard-tenure-fences", law, original, (mutant,))
+        enrollment = "fence_enrollment: state.fences.grant(),"
+        for end in ("\n                    }).collect();", "\n                            }).collect(),", "\n                        }).collect(),"):
+            self.check_rejected_replacements(
+                "shard-tenure-fences", "home carries enrollment on both kinds of grant (R84 Appendix F G1)",
+                enrollment + end, ("fence_enrollment: Default::default()," + end,),
+            )
 
     def test_fence_recovery_peer_rechecks_absence_and_ledger_marks(self):
         for law, original, mutant in (
@@ -22196,8 +22202,8 @@ class ShellTests(unittest.TestCase):
             ("sealed hold confirmation checks quarantine, disposal, retained end root, settled terminal decision, keeper-witnessed hold deadline, and frozen restorable floor",
              "if now.lower() >= retain_until {", "if now.upper() >= retain_until {"),
             ("opening a sealed changes reader confirms the hold before opening the closing root",
-             "let hold = self.confirm_sealed_hold(reader, pool, database).await?;",
-             "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();"),
+             "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let log = self.logs.of(&reader.pool)?",
+             "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();\n        let log = self.logs.of(&reader.pool)?"),
             ("opening a sealed reader refreshes erase and custody ledgers afresh",
              "database.erasure_work().refresh_ledgers_now().await?;",
              "let _ = database.erasure_work();"),
@@ -24970,7 +24976,7 @@ class ShellTests(unittest.TestCase):
             ("a witness naming a dynamic place family pins every owner of its window (R86)",
              "let mut owners = self.owners_across(since, at)?;", ("let mut owners = self.every_shard();",)),
             ("every membership group joins the family owners before the one witness pin (R86)",
-             "owners.extend(self.placement.owners_between(place, since, at.0)?);", ("",)),
+             "owners.extend(self.placement.owners_between(place, since.0, at.0)?);", ("",)),
             ("every membership group joins the family owners before the one witness pin (R86)",
              "return self.pin_cut(&owners, at).await;", ("return self.pin_cut(&owners, since).await;",)),
             ("tiling is checked for every membership group in the witness (R86)",
