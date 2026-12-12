@@ -858,7 +858,7 @@ mod tests {
         let inventory = host_inventory();
         let before = &empty.state().meta;
         let admission = before.admitted_schemas().lazy_admissions(&inventory)?.unwrap();
-        let definitions = SlicedDefinitions::new([(0, FenceNamespace([5; 32]))].into())?;
+        let definitions = SlicedDefinitions::new([(0, FenceNamespace([5; 32]))].into()).expect("one sliced definition");
         let meta = before.admit_schemas(admission, &inventory)?
             .advance(TimedCut { basis: Cut::new([1; 16], 1), system_time: Timestamp(10) })?
             .with_table_definitions(&[(table.clone(), BranchTable::default())], Some(&definitions), Timestamp::MIN)?;

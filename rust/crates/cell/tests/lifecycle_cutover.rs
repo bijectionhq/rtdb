@@ -880,7 +880,7 @@ struct RecordingPoolWork {
 
 #[async_trait]
 impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
-    async fn maintain(&self, db: Db) -> Result<rtdb_cell::due_runner::FireOutcome> {
+    async fn maintain(&self, db: Db, _work: &rtdb_cell::due_runner::MaintenanceWork) -> Result<rtdb_cell::due_runner::FireOutcome> {
         self.ops.lock().push(format!("maintain:{db}"));
         Ok(rtdb_cell::due_runner::FireOutcome::Done)
     }

@@ -72,6 +72,4 @@ impl ControlRecords {
         }
         Ok(())
     }
-
-    /// Deletes the birth record once the database has been disposed of.
 }

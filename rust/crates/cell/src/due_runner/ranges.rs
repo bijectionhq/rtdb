@@ -149,9 +149,10 @@ impl DueRunner {
                     }
                     Err(broadcast::error::RecvError::Closed) => break,
                 },
-                changed = review_range.wait_for(|ranges| revisions(ranges) != seen) => {
-                    let Ok(ranges) = changed else { break; };
-                    let latest = revisions(&ranges);
+                changed = async {
+                    review_range.wait_for(|ranges| revisions(ranges) != seen).await.map(|ranges| revisions(&ranges))
+                } => {
+                    let Ok(latest) = changed else { break; };
                     if latest.0 != seen.0 {
                         cursor = None;
                         repair_at = Some(self.monotonic.now().into_tokio());
