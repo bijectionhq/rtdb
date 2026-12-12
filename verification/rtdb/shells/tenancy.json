@@ -76,6 +76,14 @@
       "require": {
         "an inactive tenancy edit refuses the entire submit arm": "Some\\(Op::SetTenancy\\(_\\)\\) => Err\\(DataSubmitError::TenancyUnavailable\\),"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/tenancy.rs"
+      ],
+      "require": {
+        "the ordered seat edit reads the declared namespace and home stamp before an exact CAS": "\\.tenancy_namespace\\(&table, before\\)[\\s\\S]*?SeatPredecessor \\{ namespace, incarnation, fences: self\\.meta\\.fence_floors\\(\\) \\}\\s*\\.authorize\\(principal, expected, issued_under\\)\\?;[\\s\\S]*?tenancy_at\\(place, before\\.version\\(\\)\\)[\\s\\S]*?held\\.replace\\(&edit, version, incarnation, self\\.meta\\.limits\\(\\)\\.tenancy_spans_per_place\\)\\?;"
+      }
     }
   ]
 }

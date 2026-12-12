@@ -4040,6 +4040,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: custody tenancy §A.8 (SP8′), R87 §2.13.1 and R79 steps 3′ and 4.
 - mutation-controls: accept the echo alone, omit the tenure certificate, accept a partially covered window, allow another owner epoch or accept an inherited unseated span.
 
+## Custody tenancy SP1′ and SP9″ ordered seat authoring
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/history/tenancy.rs`, `rust/crates/typed/src/tenancy.rs`, `spec/shard.allium`.
+- obligation: Preserve the declared namespace and incarnation preconditions, use only the folded R84 P1 stamp, and prove that the authored edit repeats the decided CAS on replay.
+- maps-to: custody tenancy §A.3, P1-only review minor rn1, SP1′ and SP9″.
+- mutation-controls: bind authority from the principal on first seat, skip the local floor, or author a seat without checking its predecessor.
+
 ## Custody tenancy lazy sections and retained editions
 
 - status: todo

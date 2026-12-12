@@ -76,6 +76,8 @@ pub struct SeatEdit {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TenancyRefusal {
+    NotSliced,
+    PredecessorTooNew,
     Forbidden,
     IncarnationRequired,
     IncarnationChanged,

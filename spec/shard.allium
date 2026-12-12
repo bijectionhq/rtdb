@@ -1392,6 +1392,9 @@ entity CertifiedOwnerPage {
 -- The complete-through of a straddling span is the minimum over its certified owner windows.
 
 -- The additive SetTenancy mutation carries the existing R84 lineage issuance and derives the retained participant and decision digests from the received bytes.
+-- At the ordered home predecessor, the tenancy edit reads its immutable declared namespace, incarnation and folded stamp floor before checking the exact affected spans.
+-- The seat edit does not consult the cell register store.
+-- An accepted edit becomes an owner section carrying the predecessor incarnation, and the same CAS is checked when the section folds.
 -- Until the ordered tenancy writer is available, a submit arm carrying this operation is refused without appending.
 
 -- Custody tenancy §R4.1 (PO-1 through PO-3): the lazy edit is part of an owner transaction and travels beside the record in its placed share.

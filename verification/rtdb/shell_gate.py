@@ -16506,6 +16506,15 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("tenancy", law, original, (mutant,))
 
+    def test_tenancy_owner_judgement_cannot_invent_authority_or_skip_the_cas(self):
+        law = "the ordered seat edit reads the declared namespace and home stamp before an exact CAS"
+        for original, mutant in (
+            (".tenancy_namespace(&table, before)", ".namespace_from_principal(principal)"),
+            (".authorize(principal, expected, issued_under)?;", ".authorize(namespace, expected, issued_under)?;"),
+            ("held.replace(&edit, version, incarnation, self.meta.limits().tenancy_spans_per_place)?;", "let _ = held;"),
+        ):
+            self.check_rejected_replacements("tenancy", law, original, (mutant,))
+
     def test_tenancy_decisions_bind_spans_claims_and_the_ordered_stamp_floor(self):
         for law, original, mutants in (
             ('SP1′ the seat change replaces the exact predecessor spans and takes its tenure from the commit',

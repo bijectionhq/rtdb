@@ -267,6 +267,35 @@ impl DbHead {
     }
 }
 
+impl crate::head::HeadState {
+    /// Judge one seat edit at the caller's ordered home predecessor, before recording the owner section.
+    /// The caller must hold home's stream through the decision or be its sole writer.
+    pub fn judge_set_tenancy(
+        &self, principal: rtdb_typed::fence::FenceNamespace, expected: Option<FenceIncarnation>, version: NonZeroU64,
+        change: rtdb_typed::tenancy::SetTenancy,
+    ) -> std::result::Result<TenancyEdits, rtdb_typed::tenancy::TenancyRefusal> {
+        use rtdb_typed::tenancy::{SeatPredecessor, SetTenancy, TenancyRefusal};
+
+        let before = self.cut().basis;
+        if version.get() <= before.position() {
+            return Err(TenancyRefusal::PredecessorTooNew);
+        }
+        let SetTenancy { table, family, edit, issued_under } = change;
+        let table = table.table_ref();
+        let class = self.snapshot().placement(&table);
+        let namespace = self.meta.index().tenancy_namespace(&table, before)
+            .filter(|_| class.placed_by_key_place()).ok_or(TenancyRefusal::NotSliced)?;
+        let incarnation = self.meta.fence_incarnation();
+        SeatPredecessor { namespace, incarnation, fences: self.meta.fence_floors() }
+            .authorize(principal, expected, issued_under)?;
+        let place = self.snapshot().lineage_keys().slice_place(class.group(), &family);
+        let vacant = Tenancy::default();
+        let held = self.meta.tenancy_at(place, before.version()).unwrap_or(&vacant);
+        held.replace(&edit, version, incarnation, self.meta.limits().tenancy_spans_per_place)?;
+        Ok(TenancyEdits { incarnation, changes: [(place, edit)].into() })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_typed::tenancy;
@@ -274,6 +303,55 @@ mod tests {
 
     use super::*;
     use crate::{catalog::{publish::ForkEdge, roots::host_inventory}, history::Restore, meta::HeadLimits, sections::TxBatch};
+
+    #[test]
+    fn set_tenancy_judges_the_declared_namespace_and_home_stamp_before_recording() -> Result<()> {
+        use rtdb_typed::{fence::{FenceAuthority, FenceIssuer, FenceLineage, FenceNamespace, FenceRegister, LineageStamp}, model::TableName,
+            tenancy::{SetTenancy, TenancyRefusal}};
+        use rtdb_value::{coord::{DatabaseId, SpaceId}, id::{KEY_PLACE_COLUMN, PlacementClass}};
+
+        let table = TableName::new("app", "custody").unwrap();
+        let store = rtdb_unit_store::memory::writer();
+        let namespace = FenceNamespace([5; 32]);
+        let database = DatabaseId([1; 16]);
+        let cut = |version| TimedCut { basis: Cut::new(database.0, version), system_time: Timestamp(version as i64) };
+        let meta = DbHead::genesis(database.0);
+        let inventory = host_inventory();
+        let admissions = meta.admitted_schemas().lazy_admissions(&inventory)?.unwrap();
+        let sliced = crate::history::SlicedDefinitions::new([(0, namespace)].into()).unwrap();
+        let meta = meta.admit_schemas(admissions, &inventory)?.advance(cut(1))?.with_table_definitions(
+            &[(table.table_ref(), crate::meta::BranchTable::default())], Some(&sliced), Timestamp::MIN,
+        )?;
+        let lineage = FenceLineage::first(database);
+        let older = FenceIssuer { generation: NonZeroU64::MIN, store_epoch: 0, lineage };
+        let newest = FenceIssuer { generation: tenure(2)?, ..older };
+        let mut register = FenceRegister::default();
+        let stamp = LineageStamp::new(newest, Default::default(), lineage).unwrap();
+        register.restore_authority(namespace, FenceAuthority::new(newest, Some(stamp)).unwrap()).unwrap();
+        let meta = meta.with_fence_floors(register);
+        let incarnation = meta.fence_incarnation();
+        let head = crate::head::HeadState::empty(SpaceId([3; 32]), meta, &store,
+            crate::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+            rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys(),
+        ).with_declared_placements(&[(table.table_ref(), PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() })].into())?;
+        let range = KeyHashRange::new(10, 20).unwrap();
+        let participant = tenancy::digest(b"participant");
+        let change = SetTenancy { table, family: b"custody".to_vec(), issued_under: Some(newest),
+            edit: SeatEdit { seats: vec![TenancySeat { range, participant, claims_required: true }],
+                vacate: vec![], replaced: vec![], decision: tenancy::digest(b"decision") } };
+        let judge = |principal, expected, change| head.judge_set_tenancy(principal, expected, tenure(2).unwrap(), change);
+        assert_eq!(judge(namespace, None, change.clone()), Err(TenancyRefusal::IncarnationRequired));
+        assert_eq!(judge(FenceNamespace([9; 32]), Some(incarnation), change.clone()), Err(TenancyRefusal::Forbidden));
+        assert_eq!(judge(namespace, Some(incarnation), SetTenancy { issued_under: Some(older), ..change.clone() }),
+            Err(TenancyRefusal::LineageSuperseded));
+        let edits = judge(namespace, Some(incarnation), change.clone()).unwrap();
+        let after = head.meta.advance(cut(2))?.with_tenancy_edits(&edits)?;
+        let prefix = head.snapshot().lineage_keys().slice_place("", &change.family);
+        assert_eq!(after.tenancy_at(prefix, Version(2)).unwrap().covering(10).unwrap().tenure.get(), 2);
+        assert_eq!(head.with_meta(Arc::new(after)).judge_set_tenancy(namespace, Some(incarnation), tenure(3)?, change),
+            Err(TenancyRefusal::ExpectMismatch));
+        Ok(())
+    }
 
     #[test]
     fn tenancy_snapshots_rewind_and_keep_the_original_seating_at_birth() -> Result<()> {
