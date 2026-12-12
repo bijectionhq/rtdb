@@ -566,7 +566,7 @@ fn a_staged_absence_prefetches_changes_instead_of_rescanning_its_places() {
         request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
     assert!(keys.contains(&ReadKey::BatchTime { pos: 7 }));
     assert!(change_keys(&predicate, 7).iter().all(|key| keys.contains(key)));
-    assert!(sought_keys(&predicate).iter().all(|key| !keys.contains(key)));
+    assert!(super::predecessor::sought_keys(&predicate).iter().all(|key| !keys.contains(key)));
 }
 
 #[test]

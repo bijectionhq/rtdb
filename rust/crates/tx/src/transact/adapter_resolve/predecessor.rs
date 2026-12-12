@@ -93,7 +93,7 @@ impl GuardSeek {
 
 /// The first seeks of an `absent` guard's rows ([`GuardSeek`]): the required unit's entries; the expiry index at each
 /// place and family; or each explicit place's rows and each family's member places, or the whole table.
-fn sought_keys(predicate: &Predicate) -> Vec<ReadKey> {
+pub(super) fn sought_keys(predicate: &Predicate) -> Vec<ReadKey> {
     let name = &predicate.table;
     match GuardSeek::of(predicate) {
         GuardSeek::Units(unit) => vec![range(&Index::Units.of(name), index::unit_entries(&unit))],
