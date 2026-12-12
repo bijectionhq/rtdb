@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    changes::{DeclaredReactionKey, KeySelector, WriterChangeCursor, lanes::{LaneCommit, LaneGuard, LanePartition}},
+    changes::{DeclaredReactionKey, KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LanePartition}},
     model::{MAX_KEY_BYTES, TableDef, TableName, declared_identifier},
 };
 
@@ -264,6 +264,47 @@ pub struct ReactionFiring {
     event: Uuid,
 }
 
+/// One pending lane and its immediate neighbors, read together with their deadline slots.
+#[derive(Debug)]
+pub struct ReactionLaneLookup<C> {
+    pub key: KeySelector,
+    pub lane: Lane<C>,
+    pub previous: Option<ReactionLaneNeighbor<C>>,
+    pub next: Option<ReactionLaneNeighbor<C>>,
+}
+
+#[derive(Debug)]
+pub struct ReactionLaneNeighbor<C> {
+    pub lane: Lane<C>,
+    pub owes_work: bool,
+}
+
+/// The partition view used to read the neighboring slots from the same root.
+pub struct ReactionLaneNeighborhood<'a, C> {
+    lane: &'a Lane<C>,
+    neighbors: [Option<&'a Lane<C>>; 2],
+}
+
+impl<C: Copy + Ord> ReactionLaneNeighborhood<'_, C> {
+    pub fn neighbor_starts(&self) -> [Option<u32>; 2] {
+        self.neighbors.map(|lane| lane.map(|lane| lane.range().start()))
+    }
+
+    pub fn with_slots(self, key: KeySelector, slots: [Option<Slot>; 2]) -> ReactionLaneLookup<C> {
+        let neighbor = |lane: Option<&Lane<C>>, slot: Option<Slot>| {
+            lane.map(|lane| ReactionLaneNeighbor { lane: lane.clone(), owes_work: slot.is_some() })
+        };
+        let [previous, next] = self.neighbors;
+        let [previous_slot, next_slot] = slots;
+        ReactionLaneLookup {
+            key,
+            lane: self.lane.clone(),
+            previous: neighbor(previous, previous_slot),
+            next: neighbor(next, next_slot),
+        }
+    }
+}
+
 impl ReactionFiring {
     pub fn new(table: TableRef, row_key: &[u8], event: Uuid) -> Option<Self> {
         if event.is_nil() { return None; }
@@ -283,8 +324,11 @@ impl ReactionFiring {
         }
     }
 
-    pub fn guard<C: Copy + Ord>(&self, partition: &LanePartition<C>) -> Result<LaneGuard> {
-        partition.lane(self.start).map(|lane| lane.guard()).ok_or_else(firing_not_pending)
+    pub fn neighborhood<'a, C: Copy + Ord>(
+        &self, partition: &'a LanePartition<C>,
+    ) -> Result<ReactionLaneNeighborhood<'a, C>> {
+        let lane = partition.lane(self.start).ok_or_else(firing_not_pending)?;
+        Ok(ReactionLaneNeighborhood { lane, neighbors: partition.neighbors(self.start) })
     }
 }
 

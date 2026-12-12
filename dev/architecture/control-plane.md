@@ -490,8 +490,11 @@ The embedded writer applies the same lane decision to the passive transaction sn
 Embedded cursors resolve the original receipt to its ordinal, and a fork binds the inherited lane ranges to the child birth position.
 The Data capability `typed.keyed-reactions` advertises live enrollment, delivery and atomic cursor settlement for never-placed history.
 The `typed.reaction-lane-lookup` capability exposes `LookupReactionLane` to an enroller with unrestricted database read authority.
-The passive lookup uses the delivered slot address for a point read, verifies that its exact UUID is pending, and opens the partition from that same deadline root.
-Its answer carries the lane's current start hash and revision, which the subsequent edit must still guard.
+The passive lookup uses the delivered slot address for a point read, verifies that its exact UUID is pending, and opens the enrollment and partition from that same deadline root.
+It returns the enrollment's key selector, the lane's full current range, revision and exclusive receipt frontier for each constituent window.
+It also reads the immediate neighbors' armings and pending firings from that root and returns whether each neighbor owes work alongside its own cursor.
+The host can recover a bound Changes registration or prepare a split or merge from this reply.
+Registration checks the exact range and selector, and registration and lane edits recheck the relevant revisions.
 An R60 restore reopens the partition and its constituent cursors from the checkpoint at the cap in the same reservation as the rewound slots.
 The marker gives the reopened guards fresh revisions.
 A fork preserves the selected lane topology, sets each cursor to the child's birth cut, and scopes inherited wake generations to the child.

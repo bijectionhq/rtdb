@@ -4,7 +4,7 @@ use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard}},
     interest::Selection,
     model::{MAX_KEY_BYTES, declared_identifier},
-    submit::reaction::{ReactionFiring, ReactionLaneMutation, reaction_id},
+    submit::reaction::{ReactionFiring, ReactionLaneLookup, ReactionLaneMutation, ReactionLaneNeighbor, reaction_id},
 };
 use rtdb_value::{cell::KeyHashRange, coord::Version};
 use tonic::Status;
@@ -157,10 +157,84 @@ pub fn lane_cursor_to_wire(lane: &Lane<WriterChangeCursor>, interest: u64) -> pr
     }
 }
 
+pub fn reaction_lane_lookup_to_wire(lookup: &ReactionLaneLookup<WriterChangeCursor>) -> proto::LookupReactionLaneReply {
+    let proto::ReactionLaneCursor { guard, lane_range, windows } = lane_cursor_to_wire(&lookup.lane, 0);
+    let neighbor = |neighbor: &ReactionLaneNeighbor<WriterChangeCursor>| proto::lookup_reaction_lane_reply::Neighbor {
+        cursor: Some(lane_cursor_to_wire(&neighbor.lane, 0)),
+        owes_work: neighbor.owes_work,
+    };
+    proto::LookupReactionLaneReply {
+        guard,
+        lane_range,
+        windows,
+        key: Some(key_selector_to_wire(&lookup.key)),
+        previous: lookup.previous.as_ref().map(neighbor),
+        next: lookup.next.as_ref().map(neighbor),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use prost::Message;
+
+    #[test]
+    fn reaction_lane_lookup_encodes_current_range_and_receipt_windows() {
+        use rtdb_typed::changes::lanes::{LaneEdit, LanePartition};
+
+        let end = 1u64 << 32;
+        let range = KeyHashRange::new(5, end).unwrap();
+        let guard = |start, version| LaneGuard { start, revised_at: Version(version) };
+        let before = WriterChangeCursor::commit(Version(1));
+        let receipt = [9; 32];
+        let through = WriterChangeCursor::event(Version(4), receipt);
+        let partition = LanePartition::new(range, before, Version(2))
+            .decide(LaneEdit::Split { lane: guard(5, 2), at_hash: 10 }, Version(3)).unwrap()
+            .decide(LaneEdit::Split { lane: guard(10, 3), at_hash: 20 }, Version(4)).unwrap()
+            .decide(LaneEdit::Advance { lane: guard(10, 4), through }, Version(5)).unwrap()
+            .decide(LaneEdit::Merge { left: guard(10, 5), right: guard(20, 4) }, Version(6)).unwrap();
+        let key = KeySelector::DeclaredColumn("tenant".into());
+        let lookup = ReactionLaneLookup {
+            key: key.clone(),
+            lane: partition.lane(10).unwrap().clone(),
+            previous: Some(ReactionLaneNeighbor { lane: partition.lane(5).unwrap().clone(), owes_work: true }),
+            next: None,
+        };
+        let encoded = reaction_lane_lookup_to_wire(&lookup).encode_to_vec();
+        let reply = proto::LookupReactionLaneReply::decode(encoded.as_slice()).unwrap();
+        assert_eq!(reply.guard, Some(proto::ReactionLaneGuard { start: Some(10), revised_at: Some(6) }));
+        assert_eq!(reply.lane_range, Some(proto::CoordinateRange { start: 10, end }));
+        assert_eq!(reply.windows, [
+            proto::reaction_lane_cursor::Window {
+                range: Some(proto::CoordinateRange { start: 10, end: 20 }),
+                after: Some(proto::ChangeCursor {
+                    position: 4, event: Some(proto::ChangeEventPosition { event_key: receipt.to_vec().into(), interest: 0 }),
+                }),
+            },
+            proto::reaction_lane_cursor::Window {
+                range: Some(proto::CoordinateRange { start: 20, end }),
+                after: Some(proto::ChangeCursor { position: 1, event: None }),
+            },
+        ]);
+        assert!(reply.next.is_none());
+        let previous = reply.previous.unwrap();
+        assert!(previous.owes_work);
+        assert_eq!(previous.cursor, Some(lane_cursor_to_wire(partition.lane(5).unwrap(), 0)));
+
+        let id = Uuid::from_u128(1);
+        let rows = keyed_rows(&proto::interest::KeyedRows {
+            table: Some(proto::Table { schema: "app".into(), name: "jobs".into() }),
+            place: b"queue".to_vec().into(),
+            key: reply.key,
+            lane_range: reply.lane_range,
+            ids_only: false,
+            reaction: id.as_bytes().to_vec().into(),
+            lane: reply.guard,
+        }).unwrap();
+        assert_eq!(rows.key, key);
+        assert_eq!(rows.lane_range, lookup.lane.range());
+        assert_eq!(rows.binding, Some((id, lookup.lane.guard())));
+    }
 
     #[test]
     fn keyed_changes_wire_retains_the_key_selector_and_lane_guard() {

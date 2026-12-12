@@ -1010,10 +1010,10 @@ impl PlacedDatabase {
         self.serve(self.handle.writes.open_reaction_lane(address, principal, guard)).await
     }
 
-    /// Reads the guard of a pending keyed reaction firing from the attached writer.
+    /// Reads the lane neighborhood of a pending keyed reaction firing from the attached writer.
     pub async fn reaction_lane_for_firing(
         &self, firing: rtdb_typed::submit::reaction::ReactionFiring, principal: rtdb_value::hash::Digest,
-    ) -> Result<rtdb_typed::changes::lanes::LaneGuard> {
+    ) -> Result<rtdb_typed::submit::reaction::ReactionLaneLookup<rtdb_typed::changes::WriterChangeCursor>> {
         self.serve(self.handle.writes.reaction_lane_for_firing(firing, principal)).await
     }
 

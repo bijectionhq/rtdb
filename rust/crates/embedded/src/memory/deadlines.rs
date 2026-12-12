@@ -17,7 +17,7 @@ use uuid::Uuid;
 use rtdb_typed::{
     changes::{ChangeAction, ChangeCursor, KeySelector, KeyedSelection, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneOrigin, LanePartition, LanePublication}},
     model::TableName,
-    submit::{Mutation, Write, reaction::{AdmittedInterest, EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionFiring, ReactionRegistry}},
+    submit::{Mutation, Write, reaction::{AdmittedInterest, EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionFiring, ReactionLaneLookup, ReactionRegistry}},
 };
 
 use super::{KeyedHistory, MemoryDatabase, Result, State, StoredChange, sort_feed};
@@ -44,20 +44,26 @@ impl MemoryDatabase {
         Ok(lane)
     }
 
-    /// Reads the guard of a pending firing from this database's current snapshot.
+    /// Reads the lane neighborhood of a pending firing from this database's current snapshot.
     pub fn reaction_lane_for_firing(
         &self, firing: &ReactionFiring, principal: Digest, scope: &rtdb_value::labels::ReaderScope,
-    ) -> Result<LaneGuard> {
+    ) -> Result<ReactionLaneLookup<ChangeCursor>> {
         self.require_live()?;
         rtdb_typed::submit::reaction::require_read_scope(Some(scope))?;
-        let lane = firing.lane_address();
-        firing.require_pending(self.state.deadlines.get(lane.row()).and_then(|slots| slots.get(REACTION_PURPOSE)))?;
+        let slot_at = |address: &ReactionAddress| {
+            self.state.deadlines.get(address.row()).and_then(|slots| slots.get(REACTION_PURPOSE))
+        };
+        firing.require_pending(slot_at(&firing.lane_address()))?;
         let address = firing.address();
         let (_, reaction) = ReactionAddress::parts(&address.row().row_key).ok_or_else(stale_lane)?;
         let enrollment = self.state.reactions.enrollments().find(|entry| entry.interest.id == reaction)
             .ok_or_else(stale_lane)?;
         enrollment.require_principal(principal)?;
-        firing.guard(&self.state.reaction_partition(address, enrollment)?)
+        let key = enrollment.interest.keyed().ok_or_else(stale_lane)?.key().clone();
+        let partition = self.state.reaction_partition(address, enrollment)?;
+        let neighborhood = firing.neighborhood(&partition)?;
+        let slots = neighborhood.neighbor_starts().map(|start| start.and_then(|start| slot_at(&address.lane(start))));
+        Ok(neighborhood.with_slots(key, slots))
     }
 
     /// The ordered Submit encoding of a cursor delivered by embedded Changes.

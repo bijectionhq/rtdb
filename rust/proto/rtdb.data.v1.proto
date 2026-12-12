@@ -708,7 +708,7 @@ message RowDueEvent {
   optional bytes lineage_id = 13;
 }
 
-// Resolve the current guard of an exact keyed RowDueEvent under typed.reaction-lane-lookup.
+// Resolve the current lane of an exact keyed RowDueEvent under typed.reaction-lane-lookup.
 // The address locates the slot and the UUID must still be pending in this database.
 // Requires the enrolling principal and unrestricted database read authority.
 message LookupReactionLaneRequest {
@@ -720,9 +720,22 @@ message LookupReactionLaneRequest {
 }
 
 message LookupReactionLaneReply {
-  // The pending slot and guard were read from the same committed deadline root.
+  message Neighbor {
+    ReactionLaneCursor cursor = 1;
+    // The neighbor has an armed or fired-pending reaction slot.
+    bool owes_work = 2;
+  }
+  // The pending slot, lane cursors and neighboring slots come from the same committed deadline root.
   // Use this guard in a lane edit, which checks its revision again at ordering.
   ReactionLaneGuard guard = 1;
+  CoordinateRange lane_range = 2;
+  // Ordered, disjoint ranges tiling lane_range, each with its own exclusive cursor.
+  // Event positions here and in the neighboring cursors have interest 0.
+  repeated ReactionLaneCursor.Window windows = 3;
+  ChangeKeySelector key = 4;
+  // Immediate neighbors in the same reaction place, absent at the ends of the partition.
+  Neighbor previous = 5;
+  Neighbor next = 6;
 }
 
 // PendingRowDues is a unary Exact read with no Arrow rows. Its dues come in row order (table, then row key), each

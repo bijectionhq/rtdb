@@ -1,7 +1,7 @@
-//! An exact pending firing and its current lane guard, read at the same deadline root.
+//! An exact pending firing and its current lane neighborhood, read at the same deadline root.
 
 use super::*;
-use rtdb_adapter_api::typed::changes::keyed::{lane_guard_to_wire, reaction_firing};
+use rtdb_adapter_api::typed::changes::keyed::{reaction_firing, reaction_lane_lookup_to_wire};
 
 impl DataService {
     pub(super) async fn lookup_reaction_lane(
@@ -27,9 +27,9 @@ impl DataService {
         );
         crate::protocol::database::admit(call.database_id(), &database.0).map_err(refused)?;
         run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
-        let guard = run(&admitted, call.reaction_lane_for_firing(firing), RefusalEffect::NotApplied).await?.map_err(pre)?;
+        let lookup = run(&admitted, call.reaction_lane_for_firing(firing), RefusalEffect::NotApplied).await?.map_err(pre)?;
         run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
         self.check_read(&admitted, call.database())?;
-        Ok(Response::new(proto::LookupReactionLaneReply { guard: Some(lane_guard_to_wire(guard)) }))
+        Ok(Response::new(reaction_lane_lookup_to_wire(&lookup)))
     }
 }

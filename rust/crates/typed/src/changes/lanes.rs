@@ -1,6 +1,7 @@
 //! A reaction place's lane partition and the exclusive receipt frontier of each hash range.
 
 use std::collections::BTreeMap;
+use std::ops::Bound::{Excluded, Unbounded};
 
 use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot, Slots};
 use rtdb_value::{
@@ -204,6 +205,13 @@ impl<C: Copy + Ord> LanePartition<C> {
     }
 
     pub fn lane(&self, start: u32) -> Option<&Lane<C>> { self.0.get(&start) }
+
+    pub(crate) fn neighbors(&self, start: u32) -> [Option<&Lane<C>>; 2] {
+        [
+            self.0.range(..start).next_back().map(|(_, lane)| lane),
+            self.0.range((Excluded(start), Unbounded)).next().map(|(_, lane)| lane),
+        ]
+    }
 
     pub fn covering(&self, hash: u32) -> Option<&Lane<C>> {
         self.0.range(..=hash).next_back().map(|(_, lane)| lane).filter(|lane| lane.range().contains(hash))

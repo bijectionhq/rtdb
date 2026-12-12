@@ -2802,11 +2802,15 @@ fn embedded_keyed_submit_settles_receipts_and_wakes_across_lane_edits() {
     assert_eq!(fired[0].role, REACTION_PURPOSE);
     let firing = ReactionFiring::new(fired[0].row.table.clone(), &fired[0].row.row_key, fired[0].slot.armed.event_id).unwrap();
     let scope = ReaderScope::Unrestricted;
-    assert_eq!(db.reaction_lane_for_firing(&firing, [4; 32], &scope).unwrap(), guard(0, 2));
+    let lookup = db.reaction_lane_for_firing(&firing, [4; 32], &scope).unwrap();
+    assert_eq!(lookup.lane.guard(), guard(0, 2));
+    assert_eq!(lookup.lane.range(), range);
+    assert_eq!(lookup.lane.windows().collect::<Vec<_>>(), [(range, ChangeCursor::Commit(Version(1)))]);
+    assert_eq!(lookup.key, key);
     assert_eq!(db.reaction_lane_for_firing(&firing, [5; 32], &scope).unwrap_err().kind,
         Kind::Forbidden(ForbiddenKind::PermissionDenied));
     assert!(matches!(apply(&mut db, 3, vec![edit(LaneCommit::Advance {
-        lane: guard(0, 2), firing: fired[0].slot.armed.event_id, through,
+        lane: lookup.lane.guard(), firing: fired[0].slot.armed.event_id, through,
     })]), Evidence::Applied { .. }));
     assert_eq!(db.reaction_lane_for_firing(&firing, [4; 32], &scope).unwrap_err().kind,
         Kind::Conflict(ConflictKind::ReactionFiringNotPending));
@@ -2818,8 +2822,18 @@ fn embedded_keyed_submit_settles_receipts_and_wakes_across_lane_edits() {
     let split_fired = db.fired_deadlines(RowRange { table: None, start: &[], end: None }, None, 2).unwrap();
     assert_eq!(split_fired.len(), 1);
     assert_ne!(split_fired[0].slot.armed.event_id, fired[0].slot.armed.event_id);
+    let due = &split_fired[0];
+    let firing = ReactionFiring::new(due.row.table.clone(), &due.row.row_key, due.slot.armed.event_id).unwrap();
+    let lookup = db.reaction_lane_for_firing(&firing, [4; 32], &scope).unwrap();
+    let recovered = KeyedSelection::new(table(), b"one".to_vec(), lookup.lane.range(), lookup.key, false).unwrap();
+    assert_eq!(db.open_reaction_lane([4; 32], reaction, &recovered, lookup.lane.guard()).unwrap(), lookup.lane);
+    let neighbor = lookup.previous.or(lookup.next).unwrap();
+    assert!(!neighbor.owes_work);
+    let mut guards = [lookup.lane.guard(), neighbor.lane.guard()];
+    guards.sort_unstable_by_key(|guard| guard.start);
+    let [left, right] = guards;
     assert!(matches!(apply(&mut db, 5, vec![edit(LaneCommit::Merge {
-        left: guard(0, 4), right: guard(1 << 31, 4),
+        left, right,
     })]), Evidence::Applied { .. }));
     assert!(db.open_reaction_lane([4; 32], reaction, &selection(range), guard(0, 3)).is_err());
     let Changes::Page { groups, .. } = feed(&db, range, guard(0, 5)) else { panic!("expected merged lane progress"); };

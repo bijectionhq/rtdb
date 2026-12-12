@@ -1415,8 +1415,11 @@ value ReactionSlotTransition {
     -- The Data capabilities advertise typed.keyed-reactions for the never-placed serving path with signed receipt history.
     -- A keyed interest or lane edit requires certified coverage where a place has held multiple owners.
     -- A keyed pending due carries the reaction id, lane start and member place under the keyed custody address prefix.
-    -- LookupReactionLane binds the addressed database and finds the current R74 guard using the slot address and exact UUID of a RowDueEvent.
-    -- The same committed deadline root must hold the pending firing and the lane partition.
+    -- LookupReactionLane binds the addressed database and finds the current R74 lane using the slot address and exact UUID of a RowDueEvent.
+    -- The same committed deadline root must hold the pending firing, the enrollment and lane partition, and the immediate neighbors' slots.
+    -- The reply carries the enrollment key selector, the lane's exact current range and revision, and all its exclusive receipt-frontier windows.
+    -- Each neighbor in the reply carries its own range, revision, windows, and whether it has an armed or fired-pending slot.
+    -- Bound registration and lane edits recheck the returned revision when it is used.
     -- Lookup requires the enroller and unrestricted read authority.
     -- A firing that no longer occupies the pending slot refuses ReactionFiringNotPending.
     -- An advance requires the pending firing of the guarded lane even when an older firing named the same range.

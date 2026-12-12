@@ -5,7 +5,7 @@ use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::register::{decode_envelope, encode_envelope};
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneOrigin, LanePartition, LanePublication}},
-    submit::reaction::{ReactionAddress, ReactionFiring},
+    submit::reaction::{ReactionAddress, ReactionFiring, ReactionLaneLookup},
 };
 use rtdb_value::{cell::KeyHashRange, coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, hash::Digest};
 use uuid::Uuid;
@@ -76,14 +76,21 @@ impl RowDeadlineIndex<'_> {
         Ok((key, lane.clone()))
     }
 
-    /// Resolve a firing and its enroller's current guard at one committed deadline root.
+    /// Resolve a firing and its enroller's current lane neighborhood at one committed deadline root.
     pub async fn reaction_lane_for_firing(
         &self, roots: RowDeadlineRoots, firing: &ReactionFiring, principal: Digest, at: Version,
-    ) -> Result<LaneGuard> {
-        let lane = firing.lane_address();
-        firing.require_pending(self.slots(roots, lane.row()).await?.get(REACTION_PURPOSE))?;
-        let (_, partition) = self.reaction_lanes(roots, firing.address(), principal, at).await?;
-        firing.guard(&partition)
+    ) -> Result<ReactionLaneLookup<WriterChangeCursor>> {
+        let address = firing.address();
+        firing.require_pending(self.slots(roots, firing.lane_address().row()).await?.get(REACTION_PURPOSE))?;
+        let (key, partition) = self.reaction_lanes(roots, address, principal, at).await?;
+        let neighborhood = firing.neighborhood(&partition)?;
+        let mut slots = [None; 2];
+        for (slot, start) in slots.iter_mut().zip(neighborhood.neighbor_starts()) {
+            if let Some(start) = start {
+                *slot = self.slots(roots, address.lane(start).row()).await?.get(REACTION_PURPOSE);
+            }
+        }
+        Ok(neighborhood.with_slots(key, slots))
     }
 
     /// Stage the guarded cursor replacements and all successor wakes from the same deadline root.
@@ -325,7 +332,13 @@ mod tests {
         let firing = ReactionFiring::new(left_row.table.clone(), &left_row.row_key, fired).unwrap();
         let stale = Kind::Conflict(ConflictKind::ReactionFiringNotPending);
         assert_eq!(index.reaction_lane_for_firing(split.roots, &firing, owner, Version(3)).await.unwrap_err().kind, stale);
-        assert_eq!(index.reaction_lane_for_firing(fired_roots, &firing, owner, Version(3)).await.unwrap(), left);
+        let lookup = index.reaction_lane_for_firing(fired_roots, &firing, owner, Version(3)).await.unwrap();
+        assert_eq!(lookup.key, key);
+        assert_eq!(lookup.lane.guard(), left);
+        assert!(lookup.previous.is_none());
+        let neighbor = lookup.next.unwrap();
+        assert_eq!(&neighbor.lane, partition.lane(40).unwrap());
+        assert!(neighbor.owes_work);
         assert_eq!(
             index.reaction_lane_for_firing(fired_roots, &firing, [0; 32], Version(3)).await.unwrap_err().kind,
             Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied),
@@ -366,5 +379,59 @@ mod tests {
         let unseen = ReactionAddress::new(address.row().table.clone(), b"other", id).unwrap();
         let (_, lane) = child.open_reaction_lane(born, &unseen, owner, Version(3), left).await.unwrap();
         assert_eq!(lane.retained_after(), WriterChangeCursor::commit(Version(3)));
+    }
+
+    #[tokio::test]
+    async fn a_pending_firing_lookup_recovers_uneven_frontiers_and_can_split() {
+        let store = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 22);
+        let pool = Pool::new("pool");
+        let index = RowDeadlineIndex::new(&store, &memory, &pool, Db(Uuid::from_u128(1)));
+        let table = TableName::new("app", "jobs").unwrap();
+        let id = Uuid::from_u128(2);
+        let owner = [3; 32];
+        let range = |start, end| KeyHashRange::new(start, end).unwrap();
+        let guard = |start, version| LaneGuard { start, revised_at: Version(version) };
+        let before = WriterChangeCursor::commit(Version(0));
+        let consumed = WriterChangeCursor::event(Version(2), [4; 32]);
+        let address = ReactionAddress::new(table.table_ref(), b"queue", id).unwrap();
+        let enrollment = ReactionInterest::new_keyed(id, table, None, KeySelector::RowId, range(10, 110)).unwrap();
+        let target = DueTarget::Unsharded;
+        let roots = index.stage_reaction_enroll(RowDeadlineRoots::default(), owner, enrollment, Version(1)).await.unwrap();
+        let split = index.stage_reaction_lane(roots, &address, owner,
+            LaneCommit::Split { lane: guard(10, 1), at_hash: 40 }, Version(3), target,
+            |_, lane| Ok((lane.range().start() == 10).then_some((10, consumed))),
+        ).await.unwrap();
+        let left = address.lane(10).row().clone();
+        let event = split.armed[0].event_id;
+        let (fired, _) = index.stage_fire(split.roots, left.clone(), REACTION_PURPOSE, event, 100).await.unwrap().unwrap();
+        let advance = index.stage_reaction_lane(fired, &address, owner,
+            LaneCommit::Advance { lane: guard(10, 3), firing: event, through: consumed }, Version(4), target,
+            |_, _| Ok(None),
+        ).await.unwrap();
+        let merge = index.stage_reaction_lane(advance.roots, &address, owner,
+            LaneCommit::Merge { left: guard(10, 4), right: guard(40, 3) }, Version(5), target,
+            |_, _| Ok(Some((60, consumed))),
+        ).await.unwrap();
+        let event = merge.armed[0].event_id;
+        let (fired, _) = index.stage_fire(merge.roots, left.clone(), REACTION_PURPOSE, event, 100).await.unwrap().unwrap();
+
+        let firing = ReactionFiring::new(left.table, &left.row_key, event).unwrap();
+        let lookup = index.reaction_lane_for_firing(fired, &firing, owner, Version(5)).await.unwrap();
+        assert_eq!(lookup.lane.range(), range(10, 110));
+        assert_eq!(lookup.lane.guard(), guard(10, 5));
+        assert_eq!(lookup.lane.windows().collect::<Vec<_>>(), [(range(10, 40), consumed), (range(40, 110), before)]);
+        assert!(lookup.previous.is_none() && lookup.next.is_none());
+        let start = u64::from(lookup.lane.range().start());
+        let at_hash = u32::try_from(start + (lookup.lane.range().end() - start) / 2).unwrap();
+        let split = index.stage_reaction_lane(fired, firing.address(), owner,
+            LaneCommit::Split { lane: lookup.lane.guard(), at_hash }, Version(6), target, |_, _| Ok(None),
+        ).await.unwrap();
+
+        let (_, partition) = index.reaction_lanes(split.roots, firing.address(), owner, Version(6)).await.unwrap();
+        assert_eq!(partition.lane(10).unwrap().windows().collect::<Vec<_>>(), [(range(10, 40), consumed), (range(40, 60), before)]);
+        assert_eq!(partition.lane(60).unwrap().windows().collect::<Vec<_>>(), [(range(60, 110), before)]);
+        assert_eq!(index.reaction_lane_for_firing(split.roots, &firing, owner, Version(6)).await.unwrap_err().kind,
+            Kind::Conflict(ConflictKind::ReactionFiringNotPending));
     }
 }
