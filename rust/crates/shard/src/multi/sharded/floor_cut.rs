@@ -9,9 +9,11 @@ use rtdb_fold_persisted::{
     persisted::{batch_at, batch_written_at, recorded_batch},
 };
 use rtdb_format::log_record::shard::ShardId;
+use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_tx::floor::{FloorClamp, FloorHolder};
 use rtdb_unit_store::{cache::BufferPool, reclaim_ledger::CollectionRecords};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, object::ObjectRef, timestamp::Timestamp};
+use rtdb_writer::WriterCore;
 
 use super::{Sharded, invalid, restore::surviving};
 use crate::multi::registered_roots::RegisteredHomeRoot;
@@ -33,8 +35,31 @@ impl FloorAdvance {
 }
 
 impl Sharded {
+    /// The folded raise and the floor used by replica admission can land in different head updates.
+    pub(super) async fn finish_checked_open(
+        &mut self, core: &mut WriterCore, oldest_pin: Option<Version>,
+    ) -> Result<()> {
+        self.finish_checked_cutover(&core.buffers(), oldest_pin).await?;
+        self.acknowledge_globals().await?;
+        let raised = self.home_head().and_then(|head| head.meta.raised_floor()).ok_or_else(|| {
+            crate::multi::xacts::cutover::in_flight("The checked Xact cutover has not folded its history floor")
+        })?;
+        let version = Version(raised.position);
+        let floor = RestorableFloor { position: raised.position, time_micros: Some(raised.time.0) };
+        // The core must learn the physical Home position of the cut from the same committed prefix.
+        core.refresh().await?;
+        let home_rose = core.flush_read().raise_restorable_floor_to(core.authority()?, floor).await?;
+        let owners_rose = self.raise_shard_floors(version).await?;
+        self.retire_held_answers(self.database, version).await?;
+        let root_needs_floor = core.state().newest_root().is_none_or(|root| root.root_publish.writer_history_floor < raised.position);
+        if home_rose || owners_rose || root_needs_floor {
+            self.flush_all().await?;
+        }
+        Ok(())
+    }
+
     /// Finish an interrupted checked open before permitting any owner to receive a client grant.
-    pub(super) async fn finish_checked_cutover(
+    async fn finish_checked_cutover(
         &mut self, buffers: &Arc<BufferPool>, oldest_pin: Option<Version>,
     ) -> Result<()> {
         let placement = self.home.placement();
@@ -378,5 +403,37 @@ mod tests {
         let head = sharded.home_head().unwrap().catalog().frontier();
         sharded.finish_checked_cutover(&buffers, None).await.unwrap();
         assert_eq!(sharded.home_head().unwrap().catalog().frontier(), head);
+    }
+
+    #[tokio::test]
+    async fn checked_open_publishes_a_folded_cutover_floor_to_replica_admission() {
+        use crate::{ShardPlane, ShardedCore, test_support::{Cell, DATABASE}};
+        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+        use rtdb_writer::plane::Plane;
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut core = cell.writer(DATABASE, 1).await;
+        ShardPlane::default().start(&mut core, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+        let shard = ShardId(1);
+        core.split_shard(ShardId::HOME, shard, vec![PlaceRange::of_cells(1, 5)], None).await.unwrap();
+        core.shard_flush().await.unwrap();
+
+        let mut sharded = core.take_plane().unwrap().downcast::<Sharded>().ok().unwrap();
+        sharded.home.enter_restoring(Version(u64::MAX));
+        let time = Timestamp(1_000_000);
+        let marker = sharded.home.append_checked_cutover(time).await.unwrap();
+        let writer = sharded.writers.get_mut(&ShardId::HOME).unwrap();
+        let head = writer.head().clone();
+        let meta = head.meta.fold_shard_record(&ShardRecord::CutoverChecked { time }, marker.through.0).unwrap();
+        writer.rebase(head.with_meta(Arc::new(meta))).unwrap();
+        writer.note_frame(marker.through, marker.lsn);
+
+        sharded.finish_checked_cutover(&core.buffers(), None).await.unwrap();
+        let folded = sharded.home_head().unwrap().meta.raised_floor().unwrap();
+        assert!(sharded.home.restorable_version().await.unwrap() < Version(folded.position));
+        sharded.finish_checked_open(&mut core, None).await.unwrap();
+        assert_eq!(sharded.home.restorable_version().await.unwrap(), Version(folded.position));
+        assert!(sharded.home.restoring_cut().is_some());
     }
 }

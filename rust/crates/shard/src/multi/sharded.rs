@@ -1841,7 +1841,7 @@ impl ShardedCore for WriterCore {
             let pin = self.floor_clamp(&home_head).await?.map(|clamp| Version(clamp.at));
             let pins = sharded.shard_pins().into_iter().map(|(_, at)| at);
             let oldest = pin.into_iter().chain(pins).min();
-            sharded.finish_checked_cutover(&self.buffers(), oldest).await?;
+            sharded.finish_checked_open(self, oldest).await?;
             if cutover_owns_pause {
                 home.leave_restoring();
             }

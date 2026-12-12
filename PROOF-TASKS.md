@@ -5401,3 +5401,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z3 and Z8, `loss-preflight-after-home-failover`, `PreflightAcceptsTheExactFloor`, `SealRespectsHistoryFloor`, `SealRespectsJoinedTime`.
 - mutation-controls: RequireAboveFloor, compare the ledger's snapped version, accept a floor below the marker, ignore the joined restore time.
 - shell classifications: MOVED — `shard-owner-loss`, `loss-settles-before-rest`, and `loss-preflight-after-home-failover` bind floor dispatch and continue to protect the old preseal check. LOST — none.
+
+### R87 Z8 propagate the folded cutover floor to read admission
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{sharded.rs,sharded/floor_cut.rs}`, `verification/tla/XactCutoverFloor.tla`.
+- obligation: A checked writable open repairs a missing Keeper history floor even when the global record and listed roots already landed, and keeps admission paused until the repair settles.
+- maps-to: R87 X.28 Z8, `cutover-open-finishes-after-crash`, `WriteRequiresAdmissionFloor`.
+- mutation-controls: IgnoreAnnex, skip acknowledgement, skip Home head publication, skip local owner floor publication.
+- shell classifications: MOVED — `cutover-open-finishes-after-crash` and `shard-remote-run` bind the same front and completion order through head publication. LOST — none.

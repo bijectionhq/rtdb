@@ -15,7 +15,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "Open pauses grants before serving owners and finishes the checked cutover before releasing that pause": "if cutover_owns_pause \\{\\s*home\\.enter_restoring\\(Version\\(u64::MAX\\)\\);\\s*\\}[\\s\\S]*?sharded\\.serve_seated_elsewhere\\(\\);[\\s\\S]*?sharded\\.finish_checked_cutover\\(&self\\.buffers\\(\\), oldest\\)\\.await\\?;\\s*if cutover_owns_pause \\{\\s*home\\.leave_restoring\\(\\);"
+        "Open pauses grants before serving owners and finishes the checked cutover before releasing that pause": "if cutover_owns_pause \\{\\s*home\\.enter_restoring\\(Version\\(u64::MAX\\)\\);\\s*\\}[\\s\\S]*?sharded\\.serve_seated_elsewhere\\(\\);[\\s\\S]*?sharded\\.finish_checked_open\\(self, oldest\\)\\.await\\?;\\s*if cutover_owns_pause \\{\\s*home\\.leave_restoring\\(\\);"
       }
     },
     {
@@ -23,6 +23,7 @@
         "rust/crates/shard/src/multi/sharded/floor_cut.rs"
       ],
       "require": {
+        "A folded cutover raise reaches replica admission before writable open completes": "self\\.finish_checked_cutover\\(&core\\.buffers\\(\\), oldest_pin\\)\\.await\\?;\\s*self\\.acknowledge_globals\\(\\)\\.await\\?;[\\s\\S]*?core\\.refresh\\(\\)\\.await\\?;\\s*let home_rose = core\\.flush_read\\(\\)\\.raise_restorable_floor_to\\(core\\.authority\\(\\)\\?, floor\\)\\.await\\?;\\s*let owners_rose = self\\.raise_shard_floors\\(version\\)\\.await\\?;",
         "An idle owner receives a real frame before publishing a root through the marker": "let through = self\\.home\\.cutover_root_beacon\\(shard, marker\\)\\.await\\?;[\\s\\S]*?root\\.frontier < marker[\\s\\S]*?self\\.await_published\\(&remote\\)\\.await\\?;",
         "The floor raise is durably ordered after root publication": "self\\.publish_cutover_roots\\(marker, owners\\)\\.await\\?;[\\s\\S]*?self\\.home\\.begin_global_sections\\(sections\\)\\.await\\?\\.commit\\(\\)\\.await\\?;[\\s\\S]*?self\\.publish\\(\\)\\.await\\?;"
       }

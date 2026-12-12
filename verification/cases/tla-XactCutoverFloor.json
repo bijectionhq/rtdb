@@ -24,6 +24,11 @@
       "violation": "WriteRequiresCompletedCutover"
     },
     {
+      "name": "tlc-xact-cutover-floor-ignore-annex",
+      "config": "verification/tla/XactCutoverFloorIgnoreAnnex.cfg",
+      "violation": "WriteRequiresAdmissionFloor"
+    },
+    {
       "name": "tlc-xact-cutover-floor-ignorepin",
       "config": "verification/tla/XactCutoverFloorIgnorePin.cfg",
       "violation": "RaiseRespectsPins"
