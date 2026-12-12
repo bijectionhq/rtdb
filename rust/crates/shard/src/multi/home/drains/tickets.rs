@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use rtdb_fold_persisted::history::{PlacedRange, ShardPlacement};
-use rtdb_format::log_record::shard::ShardId;
+use rtdb_format::log_record::shard::{ShardId, TURN_CAP};
 use rtdb_value::{coord::{Version, WriterEpoch}, id::Place, unit_digest::UnitAnchorKey};
 use tokio::time::Instant;
 
@@ -10,7 +10,6 @@ use super::{Arm, Drains, Stage};
 use crate::{AskEraseTurn, AwaitEraseTurn, ErasePlan, EraseTicket, EraseTurn, EraseTurnAnswer, XactEnd};
 
 pub(super) const RENEWAL: Duration = Duration::from_millis(500);
-const TURN_CAP: Duration = crate::owner::writer::SLOT_WINDOW_MAX.saturating_mul(2);
 const TURNS_PER_SEQUENCE: u8 = 3;
 
 pub(super) struct Ticket {

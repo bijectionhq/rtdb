@@ -44,8 +44,8 @@ use super::scoped::ScopedDecision;
 #[path = "../../multi/writer/cross_attempt.rs"]
 mod cross_attempt;
 pub(in crate) use cross_attempt::XactParties;
-use rtdb_format::log_record::shard::FreezeAttempt;
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
+use rtdb_format::log_record::shard::{FreezeAttempt, SLOT_WINDOW_MAX};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::log_record::{Record, shard::{HolderSlots, Share, ShareKind, ShardId, ShardRecord, XactOutcome}};
@@ -67,11 +67,6 @@ use crate::multi::erase_turn::EraseWork;
 use crate::owner::reads::{fresh::retired_below, peers::{PeerContext, PeerReads, not_running, peer_context}};
 use super::entry::{Kind, Ready};
 use super::{READMISSIONS, ShardWriter, global_xact, home_only, may_gate, row_cells, stream_record};
-
-/// `slot_window_max` (SHARD-v2 §4 X8): how long a coordinator waits for every participant to answer before it appends
-/// `Refuse`. It drives liveness only: no outcome is ever decided by it, which only the `Xact`'s durability or the
-/// coordinator's installed end decide (X7).
-pub const SLOT_WINDOW_MAX: Duration = Duration::from_secs(5);
 
 /// How many write misses (§6.3 step 4) a cross-shard transaction retries with the shards its decision wrote before its
 /// grant names every shard.

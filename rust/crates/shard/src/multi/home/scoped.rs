@@ -17,7 +17,7 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_format::log_record::shard::{ScopedErase, Share, ShardId};
+use rtdb_format::log_record::shard::{SLOT_WINDOW_MAX, ScopedErase, Share, ShardId};
 use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
@@ -158,7 +158,7 @@ impl Home {
 pub(super) fn freeze_young(since: rtdb_value::timestamp::Timestamp, lo: rtdb_value::timestamp::Timestamp, hi: rtdb_value::timestamp::Timestamp) -> bool {
     let append_and_hold = i64::try_from((super::MARK_BACKSTOP * 2).as_micros()).expect("two append rounds fit in micros");
     let skew = hi.0.saturating_sub(lo.0);
-    let freeze_window = i64::try_from(crate::owner::writer::SLOT_WINDOW_MAX.as_micros()).expect("X8 fits in micros");
+    let freeze_window = i64::try_from(SLOT_WINDOW_MAX.as_micros()).expect("X8 fits in micros");
     since.0.saturating_add(freeze_window).saturating_sub(append_and_hold).saturating_sub(skew) > lo.0
 }
 
@@ -169,7 +169,7 @@ fn scoped_freeze_requires_a_full_append_and_hold_margin() {
 
     let since = Timestamp(1_000_000);
     let margin = i64::try_from((super::MARK_BACKSTOP * 2).as_micros()).unwrap();
-    let x8 = i64::try_from(crate::owner::writer::SLOT_WINDOW_MAX.as_micros()).unwrap();
+    let x8 = i64::try_from(SLOT_WINDOW_MAX.as_micros()).unwrap();
     let last = since.0 + x8 - margin - 10;
     assert!(freeze_young(since, Timestamp(last - 1), Timestamp(last + 9)));
     assert!(!freeze_young(since, Timestamp(last), Timestamp(last + 10)));

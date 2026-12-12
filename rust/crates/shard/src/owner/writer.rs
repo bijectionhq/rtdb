@@ -84,7 +84,7 @@ mod turns;
 
 pub use adoption::SHARD_TAIL_BELOW_HEAD;
 pub(crate) use adoption::MergeRoot;
-pub use cross::{SLOT_WINDOW_MAX, assemble_unique_claims};
+pub use cross::assemble_unique_claims;
 use crate::owner::reads::peers::{PeerReads, peer_context};
 #[cfg(test)]
 pub(crate) use cross::select_indexed_guard;

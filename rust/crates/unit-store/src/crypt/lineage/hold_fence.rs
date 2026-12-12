@@ -5,7 +5,7 @@
 //! deleted while the lineage exists, so its `gating_gen` is monotonic for the family's life (H.19.0).
 
 use super::*;
-use rtdb_format::log_record::shard::{FreezeAttempt, ShardId};
+use rtdb_format::log_record::shard::{FreezeAttempt, SLOT_WINDOW_MAX, ShardId, TURN_CAP};
 use rtdb_store::register::DEFAULT_CAS_BUDGET;
 use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::error::{BusyKind, Kind};
@@ -16,7 +16,11 @@ pub use gate::{Closes, GateCheck, GateTicket, HoldGate, HoldMarks, HOLD_LEASE, h
 const SLOT_FORMAT: u8 = 5;
 const LEASE_FORMAT: u8 = 2;
 /// H.19 U6's TURN_CAP plus X8.
-const HOLD_HEAD_GRACE_MICROS: i64 = 15_000_000;
+const HOLD_HEAD_GRACE_MICROS: i64 = {
+    let micros = TURN_CAP.saturating_add(SLOT_WINDOW_MAX).as_micros();
+    assert!(micros <= i64::MAX as u128);
+    micros as i64
+};
 
 /// One fence instance, unique for ever: its nonce is drawn at each create and compared in full everywhere (H.12, H.17).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]

@@ -35,7 +35,7 @@ use crate::multi::remote::topology::{Seat, complete_registration, fail_over_stal
 use crate::multi::remote::seat_candidates::SeatCandidates;
 use crate::multi::remote::seat_intents::{SeatIntents, Seating};
 use crate::multi::topology::FailedOver;
-use crate::owner::writer::SLOT_WINDOW_MAX;
+use rtdb_format::log_record::shard::SLOT_WINDOW_MAX;
 
 /// One detection interval (SHARD-v2 §4, §7): the period of the driver, and how long a shard may stay unregistered.
 pub const DETECTION_INTERVAL: Duration = READ_PATIENCE;

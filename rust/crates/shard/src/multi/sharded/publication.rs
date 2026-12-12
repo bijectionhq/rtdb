@@ -276,7 +276,7 @@ impl Sharded {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
         };
-        tokio::time::timeout(crate::owner::writer::SLOT_WINDOW_MAX, installed).await
+        tokio::time::timeout(rtdb_format::log_record::shard::SLOT_WINDOW_MAX, installed).await
             .map_err(|_| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The staged directory is incomplete"))?
     }
 

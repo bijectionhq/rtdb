@@ -14,13 +14,13 @@
 //! 5. **Receipt dedupe without `rest()` (H.2.8).** A retried hold erase answers from the receipt on this coordinator's durable head
 //!    before it asks a turn, and waits within its turn while an earlier attempt's `Granted{v}` is undecided.
 
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::id::Place;
 
 use rtdb_fold_persisted::{catalog::Admission, head::HeadState};
-use rtdb_format::log_record::shard::FreezeAttempt;
+use rtdb_format::log_record::shard::{FreezeAttempt, TURN_CAP};
 use rtdb_tx::{hold_copies::{HeldBy, HoldCopyCommit}, request::Request, transact::{Receipt, Resolved, TransactState, read_until}};
 use rtdb_typed::{model::TableName, submit::{CopyPresence, FamilyHoldVersion, Mutation, VersionAt}};
 use rtdb_unit_store::crypt::lineage::hold_fence::{self, FencePhase, HoldFence, HoldOpen, SlotRecord, hold_poll};
@@ -30,10 +30,7 @@ use tokio::time::Instant;
 
 use crate::{EraseTurn, HoldCapturePort, HoldSlot};
 use crate::owner::reads::peers::PeerContext;
-use super::{SLOT_WINDOW_MAX, ShardWriter, cross, entry::Ready};
-
-/// `TURN_CAP` (§2.10-E): the longest a turn holds, which bounds every wait a hold create makes inside one.
-const TURN_CAP: Duration = SLOT_WINDOW_MAX.saturating_mul(2);
+use super::{ShardWriter, cross, entry::Ready};
 
 /// The consecutive turns whose capture could not complete after which `hold-capture-blocked` is raised (§2.10-H.2.6), and the
 /// rounds an oversized inline delta is refused before it is raised with cause `CaptureTooLarge` (§2.10-H.15.7, H.15.11).

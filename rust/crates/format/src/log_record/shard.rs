@@ -1,8 +1,16 @@
 //! The record kinds SHARD-v1 and SHARD-v2 reserve for a database of more than one stream (v1 §2, §8, §9; v2 §4).
 //! A database of one stream writes none of them, and its replay refuses each with [`SHARD_RECORD_UNSUPPORTED`].
 
+use std::time::Duration;
+
 use rtdb_value::{coord::{Lsn, Version}, error::Anomaly, object::ObjectRef, timestamp::Timestamp};
 use uuid::Uuid;
+
+/// X8 bounds a coordinator's wait for participant answers.
+pub const SLOT_WINDOW_MAX: Duration = Duration::from_secs(5);
+
+/// The maximum duration of a scoped erase turn (§2.10-E).
+pub const TURN_CAP: Duration = SLOT_WINDOW_MAX.saturating_mul(2);
 
 /// The code of the refusal a database of one stream gives every [`ShardRecord`].
 pub const SHARD_RECORD_UNSUPPORTED: &str = "rtdb.format/shard-record-unsupported";

@@ -23,13 +23,13 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use rtdb_value::unit_digest::UnitAnchorKey;
 use rtdb_format::log_record::shard::FreezeAttempt;
-use rtdb_format::log_record::shard::ShardId;
+use rtdb_format::log_record::shard::{SLOT_WINDOW_MAX, ShardId};
 use rtdb_tx::anchors::AnchorCommit;
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 use rtdb_writer::due::{DueReporter, OwedScope, ScopeJobDue};
 use uuid::Uuid;
 
-use super::{SLOT_WINDOW_MAX, ShardWriter};
+use super::ShardWriter;
 
 /// How long a freeze stands before the anchor's owner may clear it (K4, X8): the bound the coordinator waits for its
 /// participants by.
