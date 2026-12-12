@@ -153,6 +153,27 @@ async fn grant_xact(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::XactGr
     Ok(pb::GrantReply { granted: granted.as_ref().map(codec::granted).transpose()?, error: None })
 }
 
+async fn ask_erase_turn(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::AskEraseTurnRequest) -> Result<pb::EraseTurnReply> {
+    role.owns(q.shard)?;
+    let call = key(q.key.as_ref())?;
+    if call.id == 0 || call.after != 0 {
+        return Err(malformed("independent erase turn key"));
+    }
+    let ask = codec::ask_erase_turn_from(q)?;
+    Ok(codec::erase_turn_answer(endpoint.ask_erase_turn(call, ask).await?))
+}
+
+async fn await_erase_turn(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::AwaitEraseTurnRequest) -> Result<pb::EraseTurnReply> {
+    role.owns(q.shard)?;
+    Ok(codec::erase_turn_answer(endpoint.await_erase_turn(codec::await_erase_turn_from(q)?).await?))
+}
+
+async fn withdraw_erase_turn(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::AwaitEraseTurnRequest) -> Result<pb::Done> {
+    role.owns(q.shard)?;
+    endpoint.withdraw_erase_turn(codec::await_erase_turn_from(q)?).await?;
+    Ok(pb::Done::default())
+}
+
 async fn xact_ready(endpoint: Arc<HomeEndpoint>, q: pb::VersionRequest) -> Result<pb::Done> {
     endpoint.xact_ready(Version(q.v)).await?;
     Ok(pb::Done::default())
@@ -468,6 +489,9 @@ impl Service<http::Request<Body>> for ShardService {
             paths::GRANT_BATCH => call!(grant_batch, role),
             paths::SUBMIT_BATCH => call!(submit_batch, role),
             paths::GRANT_XACT => call!(grant_xact, role),
+            paths::ASK_ERASE_TURN => call!(ask_erase_turn, role),
+            paths::AWAIT_ERASE_TURN => call!(await_erase_turn, role),
+            paths::WITHDRAW_ERASE_TURN => call!(withdraw_erase_turn, role),
             paths::XACT_READY => call!(xact_ready),
             paths::XACT_END => call!(xact_end),
             paths::FORWARDED => call!(forwarded),

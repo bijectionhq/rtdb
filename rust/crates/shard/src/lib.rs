@@ -77,6 +77,7 @@ pub mod reservation {
     pub use rtdb_typed::reservation::{AfterConflict, Check, ConflictId, Footprint, Grant, InvalidDescriptor, Refusal, Requirement, Rival, Standing, Ticket, Turn};
 }
 pub(crate) use owner::port::{home_only_anchor_elsewhere, late, misrouted, moved, stale};
+pub use multi::erase_turn::{AskEraseTurn, AwaitEraseTurn, ErasePlan, EraseTicket, EraseTurn, EraseTurnAnswer};
 pub use multi::port::{CoordinationPort as ShardPort, ReadLeaseGrant, Registration, ScopedAsk, XactAsk};
 pub use multi::xacts::XactEnd;
 pub use multi::marks::{MarkVector, Marks};

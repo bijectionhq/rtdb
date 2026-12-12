@@ -10,12 +10,23 @@ use rtdb_fold_persisted::history::{PlacedRange, ShardPlacement};
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
+use tokio::time::Instant;
+
 use super::{Home, PendingGlobal, Reach, home_slot_held, loss, own};
+use crate::{AskEraseTurn, AwaitEraseTurn, ErasePlan, EraseTurnAnswer};
+
+mod tickets;
+
+fn next_sequence(seq: &mut u64) -> u64 {
+    *seq = seq.checked_add(1).expect("Home arm sequence exhausted");
+    *seq
+}
 
 #[derive(Default)]
 pub(super) struct Drains {
     seq: u64,
     arms: BTreeMap<u64, Arm>,
+    tickets: BTreeMap<ErasePlan, tickets::Ticket>,
 }
 
 struct Arm {
@@ -34,11 +45,12 @@ enum Stage {
 
 impl Drains {
     fn request(&mut self, receiver: ShardId, ranges: Vec<PlacedRange>, placement: &ShardPlacement) -> u64 {
-        self.seq = self.seq.checked_add(1).expect("Home arm sequence exhausted");
+        let seq = next_sequence(&mut self.seq);
         let mut arm = Arm { receiver, ranges, parties: BTreeSet::new(), stage: Stage::Requested };
         arm.update_parties(placement);
-        self.arms.insert(self.seq, arm);
-        self.seq
+        self.arms.insert(seq, arm);
+        self.refresh(placement, Instant::now());
+        seq
     }
 
     pub(super) fn any_draining_or_armed(&self) -> bool {
@@ -52,6 +64,7 @@ impl Drains {
     pub(super) fn settle(&mut self, version: Version) {
         self.arms.retain(|_, arm| arm.stage != Stage::Armed(version));
     }
+
 }
 
 impl Arm {
@@ -71,6 +84,7 @@ impl Drop for PendingArm {
         let mut state = self.home.lock();
         if state.drains.arms.get(&self.seq).is_some_and(|arm| !matches!(arm.stage, Stage::Armed(_))) {
             state.drains.arms.remove(&self.seq);
+            state.refresh_erase_turns();
             self.home.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
         }
     }
@@ -105,16 +119,24 @@ impl Home {
         loop {
             let begun = 'arm: {
                 let mut state = self.lock();
-                if state.drains.arms.first_key_value().is_none_or(|(seq, _)| *seq != pending.seq) {
+                state.refresh_erase_turns();
+                if state.drains.arms.first_key_value().is_none_or(|(seq, _)| *seq != pending.seq)
+                    || !state.drains.can_drain(pending.seq)
+                {
                     break 'arm None;
                 }
                 let placement = state.meta.shard_placement().clone();
                 let arm = state.drains.arms.get_mut(&pending.seq).expect("the pending arm is registered");
-                if arm.stage == Stage::Requested {
+                let starting = arm.stage == Stage::Requested;
+                if starting {
                     arm.update_parties(&placement);
                     arm.stage = Stage::Draining;
                 }
                 let parties = arm.parties.clone();
+                if starting {
+                    state.refresh_erase_turns();
+                    self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+                }
                 if let Some(shard) = state.xacts.unreachable_for_drain(&parties, &state.unreachable) {
                     return Err(loss::unreachable(shard));
                 }
@@ -138,9 +160,70 @@ impl Home {
             if let Some(begun) = begun {
                 return begun;
             }
-            if committed.changed().await.is_err() {
-                return Err(home_slot_held());
+            let expiry = self.lock().drains.next_expiry();
+            tokio::select! {
+                changed = committed.changed() => if changed.is_err() { return Err(home_slot_held()); },
+                () = async { tokio::time::sleep_until(expiry.expect("erase turn has an expiry")).await }, if expiry.is_some() => {},
             }
         }
+    }
+}
+
+impl super::HomeState {
+    pub(super) fn refresh_erase_turns(&mut self) {
+        let xacts = &self.xacts;
+        self.drains.observe_erase_ends(|version| xacts.end(version));
+        self.drains.refresh(self.meta.shard_placement(), Instant::now());
+    }
+}
+
+impl Home {
+    /// Registers or rejoins the soft ticket for this coordinator and plan.
+    pub fn ask_erase_turn(&self, mut ask: AskEraseTurn) -> Result<EraseTurnAnswer> {
+        let mut state = self.lock();
+        ask.home_epoch = state.sequencer.home_epoch();
+        if !Self::current(&state, &state.meta, ask.run.coordinator, ask.coordinator_epoch, ask.home_epoch) {
+            return Err(crate::stale("An erase turn requires the current coordinator seat"));
+        }
+        state.check_not_restoring()?;
+        if state.registry.holds() {
+            return Ok(EraseTurnAnswer::AskAgain);
+        }
+        if !state.meta.shard_placement().scopes_erasure() {
+            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "An erase ticket requires a placed database"));
+        }
+        state.refresh_erase_turns();
+        let placement = state.meta.shard_placement().clone();
+        let answer = state.drains.ask_erase(ask, &placement, Instant::now());
+        self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+        Ok(answer)
+    }
+
+    /// Waits briefly for a parked ticket and renews only the exact turn the caller saw.
+    pub async fn await_erase_turn(&self, ask: AwaitEraseTurn) -> EraseTurnAnswer {
+        let mut committed = self.globals_committed.subscribe();
+        let poll_until = Instant::now() + tickets::RENEWAL / 3;
+        loop {
+            let answer = {
+                let mut state = self.lock();
+                state.refresh_erase_turns();
+                let placement = state.meta.shard_placement().clone();
+                state.drains.poll_erase(ask, &placement, Instant::now())
+            };
+            if !matches!(answer, EraseTurnAnswer::Parked(_)) || Instant::now() >= poll_until {
+                return answer;
+            }
+            tokio::select! {
+                changed = committed.changed() => if changed.is_err() { return EraseTurnAnswer::AskAgain; },
+                () = tokio::time::sleep_until(poll_until) => {},
+            }
+        }
+    }
+
+    pub fn withdraw_erase_turn(&self, ask: AwaitEraseTurn) {
+        let mut state = self.lock();
+        state.drains.withdraw_erase(ask);
+        state.refresh_erase_turns();
+        self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
     }
 }

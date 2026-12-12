@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/drains/tickets.rs"
+      ],
+      "require": {
+        "E13 only a requeue resets the number of turns consumed": "self\\.state\\s+=\\s+TicketState::Parked;\\s+if\\s+self\\.turns\\s+==\\s+TURNS_PER_SEQUENCE\\s+\\{\\s+requeue\\(self,\\s+sequence\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/drains/tickets.rs"
+      ],
+      "require": {
+        "E13 both a refusal and a void end the current turn": "Some\\(XactEnd::Refuse\\s+\\|\\s+XactEnd::Void\\)\\s+=>\\s+ticket\\.stop_turn\\(sequence\\),"
+      }
+    }
+  ]
+}

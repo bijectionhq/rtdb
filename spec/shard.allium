@@ -754,6 +754,15 @@ entity UnitFamilyAtCut {
 -- A requested drain owns no version, and an armed drain lasts until the record's version settles.
 -- A drain blocked on an owner past X8 is withdrawn under R60 M2.
 -- The SPAN admission checks Draining and Armed requests.
+-- Requested Place and Stream arms share one Home epoch sequence with scoped erase tickets.
+-- Home keeps one soft ticket for each coordinator and plan.
+-- A Requested arm waits while an earlier ticket reserves one of its parties.
+-- A ticket may take a turn only when its reservation meets neither a Draining or Armed arm nor an earlier Requested arm.
+-- A reservation grows to include current family and anchor owners and receivers of ranges covering those places or cells.
+-- A Parked ticket holds no version and survives time.
+-- Renewals of the current turn extend its lease only to the cap.
+-- Three turns consume a sequence, including turns ending in a park, refusal or void.
+-- A third non-commit ending puts the ticket at the back under a fresh sequence.
 invariant PlacementVersionsFollowTheirDrains {
     for placement in PlacementDrainAtCut:
         placement.intersecting_grants_over_drain = 0

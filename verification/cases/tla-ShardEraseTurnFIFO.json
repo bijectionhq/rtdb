@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/ShardEraseTurnFIFO.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-shard-erase-turn-fifo",
+      "config": "verification/tla/ShardEraseTurnFIFO.cfg"
+    },
+    {
+      "name": "tlc-shard-erase-turn-fifo-forgetpark",
+      "config": "verification/tla/ShardEraseTurnFIFOForgetPark.cfg",
+      "violation": "TurnBudgetSurvivesPark"
+    },
+    {
+      "name": "tlc-shard-erase-turn-fifo-ignoredraining",
+      "config": "verification/tla/ShardEraseTurnFIFOIgnoreDraining.cfg",
+      "violation": "TurnClearOfDrain"
+    },
+    {
+      "name": "tlc-shard-erase-turn-fifo-ignoregranted",
+      "config": "verification/tla/ShardEraseTurnFIFOIgnoreGranted.cfg",
+      "violation": "GrantedBlocksArm"
+    }
+  ]
+}

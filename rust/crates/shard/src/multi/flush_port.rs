@@ -53,6 +53,10 @@ impl<P: ShardPort + ?Sized> ShardPort for UnpublishedGate<P> {
 
     async fn release_read_lease(&self, id: u64) -> Result<()> { self.port.release_read_lease(id).await }
 
+    async fn ask_erase_turn(&self, ask: crate::AskEraseTurn) -> Result<crate::EraseTurnAnswer> { self.port.ask_erase_turn(ask).await }
+    async fn await_erase_turn(&self, ask: crate::AwaitEraseTurn) -> Result<crate::EraseTurnAnswer> { self.port.await_erase_turn(ask).await }
+    async fn withdraw_erase_turn(&self, ask: crate::AwaitEraseTurn) -> Result<()> { self.port.withdraw_erase_turn(ask).await }
+
     async fn grant_xact(&self, ask: crate::XactAsk) -> Result<Granted> { self.port.grant_xact(ask).await }
 
     async fn xact_ready(&self, v: Version) -> Result<()> { self.port.xact_ready(v).await }

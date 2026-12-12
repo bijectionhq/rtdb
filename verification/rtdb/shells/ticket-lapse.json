@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/drains/tickets.rs"
+      ],
+      "require": {
+        "E9 and E11 a turn lapses on silence and has a cap under renewal": "Some\\(\\(started\\s+\\+\\s+TURN_CAP\\)\\.min\\(renewed\\s+\\+\\s+RENEWAL\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/drains/tickets.rs"
+      ],
+      "require": {
+        "E11 parked and granted tickets have no time expiry": "TicketState::Parked\\s+\\|\\s+TicketState::Granted\\(_\\)\\s+=>\\s+None,"
+      }
+    }
+  ]
+}

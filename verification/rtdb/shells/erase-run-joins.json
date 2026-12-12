@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/drains/tickets.rs"
+      ],
+      "require": {
+        "E1 Home inserts at most one ticket for a coordinator and plan": "self\\.tickets\\.entry\\(ask\\.run\\)\\.or_insert_with\\(\\|\\|\\s+Ticket\\s+\\{"
+      }
+    }
+  ]
+}

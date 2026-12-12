@@ -4059,3 +4059,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 C.3 J1 SJ2; `scope-due-reseat`, `spec/shard.allium`.
 - mutation-controls: skip arming on the participant fold, arm an anchor no longer owned, or substitute a different erase's due.
 - shell classifications: MOVED — `refused-holes` and `shard-sweep` bind the same post-fold call, which still arms local freezes and retains the expiry-delta ordering. LOST — none.
+
+### R87 scoped erase Home tickets
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/drains/tickets.rs`, `rust/crates/shard/src/multi/home/drains.rs`, `rust/crates/shard/src/multi/remote/home_side.rs`, `verification/tla/ShardEraseTurnFIFO.tla`
+- obligation: Prove Home's ticket uniqueness, the AC and TC predicates across growth and parking, and the bound of three turns per sequence through parks and non-commit outcomes.
+  Extend the binding to the coordinator and allocation when their integration lands.
+- maps-to: NOTE-final §2.10-E E1, E5, E9, E10, E11, E.12, E.13 and the K5 narrowing under §11 step 1.
+- mutation-controls: start over after a park, ignore a draining party, ignore a Granted ticket, omit the receiver, skip the turn cap, expire Parked on time, and allocate a second ticket for a plan.

@@ -74,6 +74,51 @@ message XactAsk {
   uint64 vector_seen = 12;
 }
 
+// R87 §2.10-E. These names describe soft state in one Home epoch.
+message EraseTicket {
+  uint64 home_epoch = 1;
+  uint64 seq = 2;
+}
+
+message EraseTurn {
+  EraseTicket ticket = 1;
+  uint64 k = 2;
+}
+
+message EraseUnit {
+  bytes digest = 1;
+  uint64 cell = 2;
+}
+
+message AskEraseTurnRequest {
+  Call key = 1;
+  bytes plan = 2;
+  uint32 shard = 3;
+  uint64 epoch = 4;
+  uint64 home_epoch = 5;
+  repeated EraseUnit units = 6;
+  repeated bytes places_hint = 7;
+  repeated uint32 participants = 8;
+}
+
+message AwaitEraseTurnRequest {
+  bytes plan = 1;
+  uint32 shard = 2;
+  uint64 epoch = 3;
+  EraseTicket ticket = 4;
+  optional uint64 k_seen = 5;
+}
+
+message EraseTurnReply {
+  oneof state {
+    EraseTurn turn = 1;
+    EraseTicket parked = 2;
+    EraseTicket granted = 3;
+    Empty ask_again = 4;
+  }
+  rtdb.error.v1.Error error = 15;
+}
+
 message SpanAsk {
   bytes principal = 1;
   uint64 ticket = 2;
@@ -783,6 +828,9 @@ service ShardPort {
   rpc GrantBatch(GrantBatchRequest) returns (GrantBatchReply);
   rpc SubmitBatch(SubmitBatchRequest) returns (SubmitBatchReply);
   rpc GrantXact(XactGrantRequest) returns (GrantReply);
+  rpc AskEraseTurn(AskEraseTurnRequest) returns (EraseTurnReply);
+  rpc AwaitEraseTurn(AwaitEraseTurnRequest) returns (EraseTurnReply);
+  rpc WithdrawEraseTurn(AwaitEraseTurnRequest) returns (Done);
   rpc XactReady(VersionRequest) returns (Done);
   rpc XactEnd(VersionRequest) returns (XactEndReply);
   rpc Forwarded(ForwardedRequest) returns (ForwardedReply);

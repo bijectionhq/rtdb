@@ -249,6 +249,7 @@ impl HomeState {
             self.drains.settle(version);
             self.begun.remove(&version);
         }
+        self.refresh_erase_turns();
         self.begun.len() != begun
     }
 
@@ -316,6 +317,7 @@ impl HomeState {
             let placement = self.meta.shard_placement().prune_mark_fold(raised.position.0);
             self.meta = self.meta.with_shard_placement(placement);
         }
+        self.refresh_erase_turns();
         stage_2_record
     }
 
@@ -2161,6 +2163,19 @@ impl ShardPort for Home {
     /// Rewinds home's own custody root to its exact checkpoint at `cut` (SHARD-v2 R73 at N > 1, R60 §4).
     async fn restore_reactions(&self, cut: Version, cap: Timestamp, marker: Version, shard: ShardId) -> Result<()> {
         self.log.restore_reactions(cut, cap, marker, shard).await
+    }
+
+    async fn ask_erase_turn(&self, ask: crate::AskEraseTurn) -> Result<crate::EraseTurnAnswer> {
+        Home::ask_erase_turn(self, ask)
+    }
+
+    async fn await_erase_turn(&self, ask: crate::AwaitEraseTurn) -> Result<crate::EraseTurnAnswer> {
+        Ok(Home::await_erase_turn(self, ask).await)
+    }
+
+    async fn withdraw_erase_turn(&self, ask: crate::AwaitEraseTurn) -> Result<()> {
+        Home::withdraw_erase_turn(self, ask);
+        Ok(())
     }
 
     async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> {

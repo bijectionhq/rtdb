@@ -181,6 +181,18 @@ pub trait CoordinationPort: OwnerPort {
         Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port certifies no cut"))
     }
 
+    async fn ask_erase_turn(&self, _ask: crate::AskEraseTurn) -> Result<crate::EraseTurnAnswer> {
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port holds no scoped-erase tickets"))
+    }
+
+    async fn await_erase_turn(&self, _ask: crate::AwaitEraseTurn) -> Result<crate::EraseTurnAnswer> {
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port holds no scoped-erase tickets"))
+    }
+
+    async fn withdraw_erase_turn(&self, _ask: crate::AwaitEraseTurn) -> Result<()> {
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port holds no scoped-erase tickets"))
+    }
+
     /// Grants a cross-shard transaction `(v, v + 1)` and opens it at `v` (SHARD-v2 §4 X1): home holds each predicted
     /// participant until it acknowledges. Refused [`SHARD_STALE`](crate::SHARD_STALE) when the coordinator's or a participant's epoch is
     /// not current. The grant waits while the coordinator is a participant of an open transaction, and on the V6 gate

@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/drains/tickets.rs"
+      ],
+      "require": {
+        "E5 TC excludes every live drain and any earlier requested arm intersecting the reservation": "\\(arm\\.stage\\s+==\\s+Stage::Requested\\s+\\&\\&\\s+\\*seq\\s+>=\\s+self\\.id\\.seq\\)\\s+\\|\\|\\s+self\\.reserved\\.is_disjoint\\(\\&arm\\.parties\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/drains/tickets.rs"
+      ],
+      "require": {
+        "E5 AC examines every earlier ticket including Granted": "self\\.tickets\\.values\\(\\)\\.all\\(\\|ticket\\|\\s+ticket\\.id\\.seq\\s+>=\\s+seq\\s+\\|\\|\\s+ticket\\.reserved\\.is_disjoint\\(\\&arm\\.parties\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/drains/tickets.rs"
+      ],
+      "require": {
+        "E5 eager growth includes the receiver of an arm touching the reserved cells": "if\\s+arm\\.ranges\\.iter\\(\\)\\.any\\(\\|range\\|\\s+self\\.covers\\(range\\)\\)\\s+\\{\\s+self\\.reserved\\.insert\\(arm\\.receiver\\);"
+      }
+    }
+  ]
+}

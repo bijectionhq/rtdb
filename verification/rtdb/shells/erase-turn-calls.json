@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/remote/home_side.rs"
+      ],
+      "require": {
+        "T2 AskEraseTurn repeats its first answer under its own independent key": "Ok\\(\\*cell\\.get_or_try_init\\(\\|\\|\\s+self\\.local\\.ask_erase_turn\\(key,\\s+ask\\)\\)\\.await\\?\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/own/own_log.rs"
+      ],
+      "require": {
+        "T4 AskEraseTurn is outside the grant chain": "self\\.home\\(\\)\\.ask_erase_turn\\(CallKey\\s+\\{\\s+id,\\s+after:\\s+0\\s+\\},\\s+ask\\)\\.await"
+      }
+    }
+  ]
+}

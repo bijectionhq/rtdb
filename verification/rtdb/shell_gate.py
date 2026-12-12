@@ -737,6 +737,41 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("binding-copy-vacancy", law, original, mutants)
 
+    def test_erase_turn_fifo_mutants(self):
+        for shell, law, original, mutants in (
+            ('erase-park-fifo', 'E5 TC excludes every live drain and any earlier requested arm intersecting the reservation',
+             '(arm.stage == Stage::Requested && *seq >= self.id.seq) || self.reserved.is_disjoint(&arm.parties)',
+             ('*seq >= self.id.seq || self.reserved.is_disjoint(&arm.parties)', 'arm.stage == Stage::Requested || self.reserved.is_disjoint(&arm.parties)')),
+            ('erase-park-fifo', 'E5 AC examines every earlier ticket including Granted',
+             'self.tickets.values().all(|ticket| ticket.id.seq >= seq || ticket.reserved.is_disjoint(&arm.parties))',
+             ('self.tickets.values().filter(|ticket| !matches!(ticket.state, TicketState::Granted(_))).all(|ticket| ticket.id.seq >= seq || ticket.reserved.is_disjoint(&arm.parties))',)),
+            ('erase-park-fifo', 'E5 eager growth includes the receiver of an arm touching the reserved cells',
+             'if arm.ranges.iter().any(|range| self.covers(range)) {\n                self.reserved.insert(arm.receiver);',
+             ('if false {\n                self.reserved.insert(arm.receiver);',)),
+            ('turn-budget-survives-park', 'E13 only a requeue resets the number of turns consumed',
+             'self.state = TicketState::Parked;\n        if self.turns == TURNS_PER_SEQUENCE {\n            requeue(self, sequence);',
+             ('self.state = TicketState::Parked;\n        self.turns = 0;\n        if self.turns == TURNS_PER_SEQUENCE {\n            requeue(self, sequence);',)),
+            ('turn-budget-survives-park', 'E13 both a refusal and a void end the current turn',
+             'Some(XactEnd::Refuse | XactEnd::Void) => ticket.stop_turn(sequence),',
+             ('Some(XactEnd::Refuse) => ticket.stop_turn(sequence),\n                    Some(XactEnd::Void) => {}',)),
+            ('ticket-lapse', 'E9 and E11 a turn lapses on silence and has a cap under renewal',
+             'Some((started + TURN_CAP).min(renewed + RENEWAL))',
+             ('Some(started + TURN_CAP)', 'Some(renewed + RENEWAL)')),
+            ('ticket-lapse', 'E11 parked and granted tickets have no time expiry',
+             'TicketState::Parked | TicketState::Granted(_) => None,',
+             ('TicketState::Parked => Some(Instant::now()),\n            TicketState::Granted(_) => None,',)),
+            ('erase-run-joins', 'E1 Home inserts at most one ticket for a coordinator and plan',
+             'self.tickets.entry(ask.run).or_insert_with(|| Ticket {',
+             ('{ self.tickets.remove(&ask.run); self.tickets.entry(ask.run) }.or_insert_with(|| Ticket {',)),
+            ('erase-turn-calls', 'T2 AskEraseTurn repeats its first answer under its own independent key',
+             'Ok(*cell.get_or_try_init(|| self.local.ask_erase_turn(key, ask)).await?)',
+             ('self.local.ask_erase_turn(key, ask).await',)),
+            ('erase-turn-calls', 'T4 AskEraseTurn is outside the grant chain',
+             'self.home().ask_erase_turn(CallKey { id, after: 0 }, ask).await',
+             ('self.keyed(|key| self.home().ask_erase_turn(key, ask)).await',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_scoped_erase_attempt_mutants(self):
         for shell, law, original, mutants in (
             ('refreeze-after-clear', 'E.9 each freeze retry key covers its attempt', 'Self::Freeze { plan, attempt, .. } => {\n                digest.update(b"freeze\\0");\n                digest.update(plan);\n                hash_attempt(&mut digest, *attempt);', ('Self::Freeze { plan, attempt, .. } => {\n                digest.update(b"freeze\\0");\n                digest.update(plan);',)),

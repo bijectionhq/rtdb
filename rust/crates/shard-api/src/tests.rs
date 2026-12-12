@@ -569,3 +569,26 @@ async fn only_a_shard_pulls_its_own_flush_and_a_stale_epoch_is_refused() {
     assert_eq!(writer.flush_work(ShardId(2), 1).await.unwrap_err().kind, errors::FORBIDDEN.kind, "a shard pulls no other's flush");
     assert!(is_stale(&writer.flush_work(ShardId(1), 1).await.unwrap_err()), "home's placement seats no writer of shard 1 at epoch 1");
 }
+
+#[test]
+fn scoped_erase_soft_turn_messages_round_trip() {
+    use rtdb_shard::{AskEraseTurn, AwaitEraseTurn, ErasePlan, EraseTicket, EraseTurn, EraseTurnAnswer};
+    use rtdb_value::{id::Place, unit_digest::{UnitAnchorKey, UnitDigest}};
+
+    let run = ErasePlan { coordinator: ShardId(2), plan: [3; 32] };
+    let ticket = EraseTicket { home_epoch: WriterEpoch(11), seq: 9 };
+    let ask = AskEraseTurn {
+        run, coordinator_epoch: 4, home_epoch: ticket.home_epoch,
+        units: vec![UnitAnchorKey::from_parts(34, UnitDigest([2; 32]))],
+        places_hint: [Place::Home, Place::At([1, 2, 3, 4])].into(), participants: [ShardId(1), ShardId(2)].into(),
+    };
+    assert_eq!(codec::ask_erase_turn_from(codec::ask_erase_turn(None, ask.clone())).unwrap(), ask);
+    let watch = AwaitEraseTurn { run, coordinator_epoch: 4, ticket, k_seen: Some(3) };
+    assert_eq!(codec::await_erase_turn_from(codec::await_erase_turn(watch)).unwrap(), watch);
+    for answer in [
+        EraseTurnAnswer::Turn(EraseTurn { ticket, k: 3 }), EraseTurnAnswer::Parked(ticket),
+        EraseTurnAnswer::Granted(ticket), EraseTurnAnswer::AskAgain,
+    ] {
+        assert_eq!(codec::erase_turn_answer_from(codec::erase_turn_answer(answer)).unwrap(), answer);
+    }
+}

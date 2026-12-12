@@ -5,6 +5,7 @@ pub(crate) mod failover;
 pub(crate) mod first_split;
 pub(crate) mod floors;
 pub(crate) mod fork;
+pub(crate) mod erase_turn;
 pub(crate) mod gate;
 mod grant_vector;
 pub(crate) mod home;

@@ -273,3 +273,11 @@ Rebound in place (same law, new code): `first-split.json` (the node's and each s
 | V1-H and V6′ | MOVED | `placement-drain` binds Home in the drain and settlement of the armed version. The Home appender still defers a versioned frame over older outstanding Home versions. |
 | SPAN placement exclusion | MOVED | The SPAN check now reads live drains, including those with no version. |
 | K5 owner coverage | MOVED | `scoped-erase` retains owner coverage and binds the live topology drain. Ticket admission will narrow the wait. |
+
+## Scoped erase tickets (R87 step 1, §2.10-E)
+
+| Existing law | Disposition | Binding |
+| --- | --- | --- |
+| A20-P intake | MOVED | Requested arms share their sequence source with erase tickets and test AC before draining. An admitted drain still completes independently of later reservation growth. |
+| T2 and T4 | MOVED | AskEraseTurn answers a repeated independent key out of its own memo. The range-grant call chain is separate. |
+| E1, E5, E9, E11 and E13 | Added | `erase-run-joins`, `erase-park-fifo`, `ticket-lapse` and `turn-budget-survives-park` bind the Home ticket transitions. |

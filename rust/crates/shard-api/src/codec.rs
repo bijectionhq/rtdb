@@ -12,6 +12,7 @@ use rtdb_tx::{system_time::{TimeReq, TimeRefusal}, time_window::{TimeWindow, Win
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, ReservationLimit, ReservationStock, ReservationStockExhaustion, Result}, timestamp::Timestamp};
 use rtdb_wire::shard::v1 as pb;
 use rtdb_shard::{
+    AskEraseTurn, AwaitEraseTurn, ErasePlan, EraseTicket, EraseTurn, EraseTurnAnswer,
     reservation::{AfterConflict, Check, Footprint, Grant, InvalidDescriptor, Refusal, Requirement, Rival, Standing, Ticket, Turn},
     AppendTerms, Ask, BatchGranted, Report, ReserveAsk, SubmitAnswer, TurnCheckAsk, CommittedFrame, FenceGrant, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, Owing, ReadLeaseGrant, Registration, ShardFrame,
     ShardGrant, ShardRoot, StagingWork, StreamRound, XactAsk, XactEnd, DueTarget, JobsReport, OwedScope, ScopeJobDue,
@@ -197,6 +198,95 @@ pub fn xact_ask_from(wire: &pb::XactAsk) -> Result<XactAsk> {
         participants: wire.participants.iter().map(|shard| ShardId(*shard)).collect::<BTreeSet<_>>(),
         scoped: wire.scoped.as_ref().map(scoped_ask_from).transpose()?,
         span,
+    })
+}
+
+pub fn ask_erase_turn(key: Option<pb::Call>, ask: AskEraseTurn) -> pb::AskEraseTurnRequest {
+    pb::AskEraseTurnRequest {
+        key, plan: ask.run.plan.to_vec(), shard: ask.run.coordinator.0, epoch: ask.coordinator_epoch, home_epoch: ask.home_epoch.0,
+        units: ask.units.into_iter().map(|unit| pb::EraseUnit { digest: unit.digest().0.to_vec(), cell: unit.cell_number() }).collect(),
+        places_hint: ask.places_hint.into_iter().map(|place| match place {
+            rtdb_value::id::Place::Home => Vec::new(),
+            rtdb_value::id::Place::At(prefix) => prefix.to_vec(),
+        }).collect(),
+        participants: ask.participants.into_iter().map(|shard| shard.0).collect(),
+    }
+}
+
+pub fn ask_erase_turn_from(wire: pb::AskEraseTurnRequest) -> Result<AskEraseTurn> {
+    use rtdb_value::{id::Place, unit_digest::{UnitAnchorKey, UnitDigest}};
+    let mut seen = BTreeSet::new();
+    if wire.units.is_empty() {
+        return Err(malformed("erase units"));
+    }
+    let units = wire.units.into_iter().map(|unit| {
+        let digest: [u8; 32] = unit.digest.as_slice().try_into().map_err(|_| malformed("erase unit digest"))?;
+        if !seen.insert(digest) {
+            return Err(malformed("duplicate erase unit"));
+        }
+        Ok(UnitAnchorKey::from_parts(unit.cell, UnitDigest(digest)))
+    }).collect::<Result<_>>()?;
+    Ok(AskEraseTurn {
+        run: erase_plan(wire.shard, &wire.plan)?, coordinator_epoch: wire.epoch, home_epoch: WriterEpoch(wire.home_epoch), units,
+        places_hint: wire.places_hint.into_iter().map(|hint| match hint.len() {
+            0 => Ok(Place::Home),
+            4 => Ok(Place::At(hint.as_slice().try_into().expect("four bytes"))),
+            _ => Err(malformed("erase place hint")),
+        }).collect::<Result<_>>()?,
+        participants: wire.participants.into_iter().map(ShardId).collect(),
+    })
+}
+
+fn erase_plan(shard: u32, plan: &[u8]) -> Result<ErasePlan> {
+    Ok(ErasePlan { coordinator: ShardId(shard), plan: plan.try_into().map_err(|_| malformed("erase plan"))? })
+}
+
+fn erase_ticket(ticket: EraseTicket) -> pb::EraseTicket {
+    pb::EraseTicket { home_epoch: ticket.home_epoch.0, seq: ticket.seq }
+}
+
+fn erase_ticket_from(wire: pb::EraseTicket) -> Result<EraseTicket> {
+    if wire.seq == 0 {
+        return Err(malformed("erase ticket sequence"));
+    }
+    Ok(EraseTicket { home_epoch: WriterEpoch(wire.home_epoch), seq: wire.seq })
+}
+
+pub fn await_erase_turn(ask: AwaitEraseTurn) -> pb::AwaitEraseTurnRequest {
+    pb::AwaitEraseTurnRequest {
+        plan: ask.run.plan.to_vec(), shard: ask.run.coordinator.0, epoch: ask.coordinator_epoch,
+        ticket: Some(erase_ticket(ask.ticket)), k_seen: ask.k_seen,
+    }
+}
+
+pub fn await_erase_turn_from(wire: pb::AwaitEraseTurnRequest) -> Result<AwaitEraseTurn> {
+    Ok(AwaitEraseTurn {
+        run: erase_plan(wire.shard, &wire.plan)?, coordinator_epoch: wire.epoch,
+        ticket: erase_ticket_from(wire.ticket.ok_or_else(|| malformed("erase ticket"))?)?, k_seen: wire.k_seen,
+    })
+}
+
+pub fn erase_turn_answer(answer: EraseTurnAnswer) -> pb::EraseTurnReply {
+    use pb::erase_turn_reply::State;
+    let state = match answer {
+        EraseTurnAnswer::Turn(turn) => State::Turn(pb::EraseTurn { ticket: Some(erase_ticket(turn.ticket)), k: turn.k }),
+        EraseTurnAnswer::Parked(ticket) => State::Parked(erase_ticket(ticket)),
+        EraseTurnAnswer::Granted(ticket) => State::Granted(erase_ticket(ticket)),
+        EraseTurnAnswer::AskAgain => State::AskAgain(pb::Empty {}),
+    };
+    pb::EraseTurnReply { state: Some(state), error: None }
+}
+
+pub fn erase_turn_answer_from(reply: pb::EraseTurnReply) -> Result<EraseTurnAnswer> {
+    use pb::erase_turn_reply::State;
+    Ok(match reply.state.ok_or_else(|| malformed("erase turn state"))? {
+        State::Turn(turn) if turn.k != 0 => EraseTurnAnswer::Turn(EraseTurn {
+            ticket: erase_ticket_from(turn.ticket.ok_or_else(|| malformed("erase turn ticket"))?)?, k: turn.k,
+        }),
+        State::Turn(_) => return Err(malformed("turn number")),
+        State::Parked(ticket) => EraseTurnAnswer::Parked(erase_ticket_from(ticket)?),
+        State::Granted(ticket) => EraseTurnAnswer::Granted(erase_ticket_from(ticket)?),
+        State::AskAgain(_) => EraseTurnAnswer::AskAgain,
     })
 }
 
