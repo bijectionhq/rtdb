@@ -581,7 +581,8 @@ fn witness_part_at(
     let snapshot = view.head.snapshot();
     let erasures = snapshot.lineage_erasures();
     let router = if !data_empty && !learned.is_empty() && snapshot.contains_table(&lifecycle) {
-        let rows = view.reads.range(&lifecycle, &[], &[])?;
+        let (lo, hi) = crate::typed::routers::generation_bounds(&table)?;
+        let rows = view.reads.range(&lifecycle, &lo, &hi)?;
         first_router_change(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at, &owned)?
     } else {
         None
@@ -873,8 +874,7 @@ pub(super) fn first_router_change<'a>(
     events: impl Iterator<Item = &'a StoredEvent>, learned: &BTreeSet<&SectionKey>, predicate: &Predicate, at: Cut,
     owned: &dyn Fn(&[u8]) -> bool,
 ) -> Result<Option<Version>> {
-    use rtdb_index::generation::RouterGenerationState;
-    use crate::typed::routers::decode_generation;
+    use crate::typed::routers::{decode_generation, generation_transition};
 
     let mut first = None;
     for event in events.filter(|event| event_after(event, at)) {
@@ -886,12 +886,7 @@ pub(super) fn first_router_change<'a>(
         }) {
             continue;
         }
-        let version = match generation.state() {
-            RouterGenerationState::Active { activated_at } => activated_at,
-            RouterGenerationState::Tainted { tainted_at } => tainted_at,
-            RouterGenerationState::Retired { retired_at } => retired_at,
-            RouterGenerationState::Staged => continue,
-        };
+        let Some(version) = generation_transition(&generation) else { continue; };
         if version > at.basis.version() {
             first = Some(first.map_or(version, |before: Version| before.min(version)));
         }

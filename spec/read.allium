@@ -761,6 +761,11 @@ entity TypedChangeFeed {
     -- If the cursor is mid-commit, that basis is the predecessor of the partial commit.
     -- A positioned interest applies the row residual at the captured destinations and preserves ids_only.
     -- A data-only commit can deliver rows without ending the indexed selection.
+    -- Witnesses are indexed by the tables and places of their row, section, summary and membership premises.
+    -- The driver judges new witnesses, witnesses selected by covered applied activity, and clock-due witnesses.
+    -- A table-scoped router transition can select a witness without a data-row touch.
+    -- If the activity window is uncertain the driver judges all live witnesses at the held cut.
+    -- An invalidated witness is detached from the judgment index while its row deliveries drain.
     -- A registry change invalidates the interest after delivery drains through the complete invalidating commit.
     -- A registration beyond that envelope is refused LimitExceeded{READ_REQUEST_BYTES} for its id, and the feed goes on.
     -- A SealedChanges request draws from the same 4 MiB envelope across all its interests.

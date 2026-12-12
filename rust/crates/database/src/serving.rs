@@ -32,7 +32,7 @@ use crate::{
     held_read::HeldRead,
     read_capture::CapturedHead,
     read_files::DatabaseFiles,
-    read_progress::{AppliedProgress, FeedAdvance, FeedFamilyBasis, FeedWatch, InflightBasis},
+    read_progress::{AppliedProgress, FeedActivity, FeedAdvance, FeedFamilyBasis, FeedTouch, FeedWatch, InflightBasis},
     read_selector::{ReadPoint, ReadSelector},
     read_tokens::ReadTokens,
     sharded_read,
@@ -173,6 +173,8 @@ impl PlacedWitnessCut {
 
 impl AdapterWitnessHead {
     pub fn cut(&self) -> Cut { self.cut }
+
+    pub fn lineage_keys(&self) -> &rtdb_keys::lineage::LineageKeys { self.head.state().snapshot().lineage_keys() }
 
     pub fn incarnation(&self) -> u64 { self.head.incarnation_at(self.cut.basis.position()) }
 
@@ -1172,6 +1174,39 @@ impl HostedDatabase {
         self.serve(crate::feeds::read_adapter_progress(&observed.head, &self.storage, after, include_after, through, floor, line)).await
     }
 
+    /// One activity window at the same judged cut, before selecting which witnesses to evaluate.
+    pub async fn adapter_witness_activity(&self, observed: &AdapterWitnessHead, after: u64) -> FeedActivity {
+        use crate::read_progress::router_rows_changed;
+
+        let mut activity = FeedActivity::default();
+        let through = observed.cut.basis.position();
+        if through <= after { return activity; }
+        let mut heads = vec![observed.head.state().clone()];
+        if let Some(placed) = &observed.placed {
+            match placed.reads.fresh(&placed.reads.every_shard(), Some(Version(through))).await {
+                Ok(fresh) => heads.extend(fresh.heads.into_iter().filter(|part| part.shard != ShardId::HOME).map(|part| part.head)),
+                Err(_) => activity.require_judgment(),
+            }
+        }
+        for head in heads {
+            activity.add_applied(&head, after, through);
+            if activity.is_uncertain() { break; }
+            if router_rows_changed(&head, after) {
+                match self.feed_router_places(&head, after, through).await {
+                    Ok(places) => {
+                        let keys = head.snapshot().lineage_keys();
+                        for (table, place) in places {
+                            let place = keys.change_place(&table, &place);
+                            activity.record(FeedTouch::Place(table, place));
+                        }
+                    }
+                    Err(_) => activity.require_judgment(),
+                }
+            }
+        }
+        activity
+    }
+
     pub async fn adapter_live_witness(
         &self, observed: &AdapterWitnessHead, witness: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
         scope: &rtdb_value::labels::ReaderScope, now: Timestamp, report: &rtdb_typed::read::ReadReport,
@@ -1251,7 +1286,7 @@ impl HostedDatabase {
     /// Waits for a watched applied touch, a progress boundary, or a new ancestor mask.
     pub async fn adapter_wait_applied(
         &self, observed: u64, witnessed: Option<u64>, through: Option<u64>, watch: &FeedWatch,
-        family: Option<&FeedFamilyBasis>, cancellation: &CancellationToken,
+        require_control_progress: bool, family: Option<&FeedFamilyBasis>, cancellation: &CancellationToken,
     ) -> Result<FeedAdvance> {
         cancellation.run_until_cancelled(async {
             let opening = self.current_head().await?;
@@ -1265,9 +1300,9 @@ impl HostedDatabase {
             if let Some(reads) = &shards {
                 applied = applied.with_shards(reads.readers.values().cloned());
             }
-            let control_progress = watch.control_progress;
+            let control_progress = require_control_progress || watch.control_progress;
             let watch = watch.applied(opening.state());
-            let mut scanned = observed;
+            let mut scanned = observed.min(witnessed.unwrap_or(observed));
             let mut owners = std::collections::BTreeMap::new();
             loop {
                 applied.mark_seen();
@@ -1278,7 +1313,7 @@ impl HostedDatabase {
                 let local = head.cut().basis.position();
                 let fold = head.state();
                 if local > observed && (
-                    control_progress || witnessed.is_some() || through.is_some_and(|through| local >= through)
+                    control_progress || through.is_some_and(|through| local >= through)
                         || head.raised_floor().is_some_and(|floor| observed < floor.position)
                         || fold.meta.restores().last().is_some_and(|restore| restore.at > observed)
                         || fold.meta.shard_placement().version() > observed
@@ -1286,9 +1321,7 @@ impl HostedDatabase {
                 ) {
                     return Ok(FeedAdvance::Applied);
                 }
-                if witnessed.is_some_and(|at| {
-                    local > at || shards.as_ref().is_some_and(|reads| reads.readers.values().any(|reader| reader.applied().0 > at))
-                }) || watch.touched(fold, scanned, local) {
+                if watch.touched(fold, scanned, local) || self.applied_router_touches(&watch, fold, scanned, local).await {
                     return Ok(FeedAdvance::Applied);
                 }
                 scanned = scanned.max(local);
@@ -1296,10 +1329,12 @@ impl HostedDatabase {
                     let mark = fold.meta.shard_placement().mark_w().unwrap_or(local);
                     for (&shard, reader) in &reads.readers {
                         if shard == ShardId::HOME { continue; }
-                        let seen = owners.entry(shard).or_insert(observed);
+                        let seen = owners.entry(shard).or_insert(observed.min(witnessed.unwrap_or(observed)));
                         if let Some(head) = reader.head() {
                             let available = head.cut().basis.position().min(mark);
-                            if watch.touched(&head, *seen, available) {
+                            if watch.touched(&head, *seen, available)
+                                || self.applied_router_touches(&watch, &head, *seen, available).await
+                            {
                                 return Ok(FeedAdvance::Applied);
                             }
                             *seen = (*seen).max(available);
@@ -1309,6 +1344,25 @@ impl HostedDatabase {
                 applied.changed(self.runtime_now() + Duration::from_secs(30)).await?;
             }
         }).await.unwrap_or_else(|| Err(Anomaly::from_code(crate::errors::OPERATION_CANCELLED, "Operation was cancelled")))
+    }
+
+    async fn applied_router_touches(
+        &self, watch: &crate::read_progress::AppliedFeedWatch<'_>, head: &rtdb_fold_persisted::HeadState, after: u64, through: u64,
+    ) -> bool {
+        if through <= after || !watch.watches_router() || !crate::read_progress::router_rows_changed(head, after) {
+            return false;
+        }
+        self.feed_router_places(head, after, through).await.map_or(true, |places| places.into_iter().any(|(table, place)| {
+            watch.observes(&table, Some(head.snapshot().lineage_keys().change_place(&table, &place)))
+        }))
+    }
+
+    async fn feed_router_places(
+        &self, head: &rtdb_fold_persisted::HeadState, after: u64, through: u64,
+    ) -> Result<BTreeSet<(TableRef, Vec<u8>)>> {
+        self.serve(rtdb_tx::typed::routers::changed_router_places(
+            head, self.storage.engine_files(), Version(after), head.cut(), Version(through),
+        )).await
     }
 
     /// Waits until this database's writer raises the restorable floor above `observed`, including a raise before the

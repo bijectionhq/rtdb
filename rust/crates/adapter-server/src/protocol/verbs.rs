@@ -5,9 +5,7 @@
 //! only decodes the request and encodes the reply (Pass N §3.3: decode, then port). A cell verb's port is its bound
 //! route ([`BoundHeads`], [`BoundLifecycle`]); a data verb's port is the bound data call's method the service passes in.
 
-use rtdb_typed::summary_witness::SummaryWitness;
-use rtdb_typed::filter::WitnessSelection;
-use rtdb_typed::interest::{PlaceFamilyRows, WitnessInterest};
+use rtdb_typed::interest::PlaceFamilyRows;
 use rtdb_typed::read::ReadReport;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
@@ -37,7 +35,7 @@ use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}};
 
 use crate::protocol::{
     APPEND_ENVELOPE, DecodedSubmit, RefusalEffect, SubmitAnswer, SubmitOrder, Verb,
-    interests::{Admission, AuthorityHandle, InterestId, InterestIndex, KeyedInterest, Target},
+    interests::{Admission, AuthorityHandle, InterestId, InterestIndex, KeyedInterest, Target, WatchedWitness},
     ports::{
         EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,
         SubmitResult, Subscription, SuspensionRead, WriterBinding,
@@ -298,6 +296,8 @@ pub struct FeedRead<'a, A> {
     pub after: u64,
     pub after_event: Option<&'a proto::ChangeEventPosition>,
     pub open: &'a DecodedChangesOpen,
+    pub witness_after: Option<u64>,
+    pub drain_through: Option<u64>,
 }
 
 impl<A> Clone for FeedRead<'_, A> {
@@ -338,7 +338,7 @@ pub(crate) fn changes_read_refusal(reason: proto::refusal::Reason, report: &Read
 pub struct WitnessAdvances {
     pub observed: Option<u64>,
     pub invalidated: Vec<proto::WitnessInvalidated>,
-    pub next_expiry: Option<WallTime>,
+    pub stable: Vec<(InterestId, Option<WallTime>)>,
 }
 
 /// The ports of a live change feed on the database its call is bound to. The call's own credentials opened the feed and
@@ -368,18 +368,18 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     }
 
     async fn admit_witness(
-        &self, admission: &Admission<Self::Authority>, sealed: &[u8], report: &ReadReport,
-    ) -> Outcome<rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>>;
+        &self, admission: &Admission<Self::Authority>, sealed: &[u8], positioned: bool, report: &ReadReport,
+    ) -> Outcome<WatchedWitness>;
 
     async fn admit_indexed_selection(
         &self, admission: &Admission<Self::Authority>, selection: rtdb_typed::interest::IndexedSelection,
         basis: u64, positioned: bool, charge: &mut rtdb_budget::memory::MemoryReservation, report: &ReadReport,
-    ) -> Outcome<WitnessInterest>;
+    ) -> Outcome<WatchedWitness>;
 
     async fn admit_held_witness(
         &self, admission: &Admission<Self::Authority>, sealed: &[u8], recipe: Option<&[u8]>, positioned: bool,
         charge: &mut rtdb_budget::memory::MemoryReservation, report: &ReadReport,
-    ) -> Outcome<WitnessInterest>;
+    ) -> Outcome<WatchedWitness>;
 
     /// One page of `read`, from one snapshot of the head, each interest's events read as its own scope reads them:
     /// each active authority is checked before the read and again after the snapshot it answers from. Failure is
@@ -557,7 +557,6 @@ pub fn change_feed<P: ChangeFeedPort>(
         let mut floor_seen = floors.as_ref().and_then(|floors| floors.database_floor.as_ref()).map_or(0, |cut| cut.position);
         // Whether a page read is owed: after a registration or an advance, until a read moves the position no further.
         let mut owed = false;
-        let mut witness_expiry = None;
         let mut witness_position = position;
         let mut pending_invalidations = BTreeMap::<InterestId, proto::WitnessInvalidated>::new();
         let mut certificate_pages = rtdb_adapter_api::evidence::certificate::PageCertificates::default();
@@ -565,8 +564,13 @@ pub fn change_feed<P: ChangeFeedPort>(
         loop {
             let reading = !interests.is_empty();
             let lapse = interests.next_lapse();
-            let witnessed = interests.witnesses().next().map(|_| witness_position);
-            let read = FeedRead { interests: &interests, after: position, after_event: after_event.as_ref(), open: &open };
+            let witnessed = interests.has_witnesses().then_some(witness_position);
+            let witness_expiry = interests.next_witness_expiry();
+            let drain_through = pending_invalidations.values().filter_map(|pending| pending.observed.as_ref().map(|cut| cut.position)).max();
+            let read = FeedRead {
+                interests: &interests, after: position, after_event: after_event.as_ref(), open: &open,
+                witness_after: witnessed, drain_through,
+            };
             // The branches run after the select, where `try_stream!` sees their `?`.
             let step = tokio::select! {
                 biased;
@@ -700,7 +704,10 @@ pub fn change_feed<P: ChangeFeedPort>(
                     let seen = retained.as_ref().map_or(0, |floor| floor.collected_before);
                     collection_update = port.retained_floor_advanced(seen.max(next.collected_before));
                     if next.collected_before > seen {
-                        owed |= interests.witnesses().next().is_some();
+                        if interests.has_witnesses() {
+                            interests.require_witness_judgment();
+                            owed = true;
+                        }
                         retained = Some(next.clone());
                         let delivered = port.retained_floor_for(&mut next, &interests, None).await;
                         if !delivered.is_empty() {
@@ -763,20 +770,24 @@ pub fn change_feed<P: ChangeFeedPort>(
                                 break;
                             }
                         }
-                        witness_expiry = advances.next_expiry;
+                        for (id, expiry) in advances.stable {
+                            interests.witness_observed(id, expiry);
+                        }
                         if let Some(observed) = advances.observed { witness_position = witness_position.max(observed); }
                         for invalidated in advances.invalidated {
                             fields::outcome_cut(invalidated.observed.as_ref(), &bound.0)?;
                             if !matches!(interests.target(invalidated.id), Some(Target::Witnessed(_))) {
                                 Err(internal_status("a witness advance names no live witnessed interest", RefusalEffect::NotApplied))?;
                             }
+                            interests.witness_invalidated(invalidated.id);
                             pending_invalidations.entry(invalidated.id).or_insert(invalidated);
                         }
                         let delivered = pending_invalidations.extract_if(.., |id, invalidated| {
                             let Some(Target::Witnessed(witness)) = interests.target(*id) else { return true; };
                             let observed = invalidated.observed.as_ref().expect("checked witness cut").position;
-                            witness.drained(position, after_event.is_some(), observed)
+                            witness.interest.drained(position, after_event.is_some(), observed)
                         }).collect::<Vec<_>>();
+                        owed |= progressed && !pending_invalidations.is_empty();
                         for (id, invalidated) in delivered {
                             if interests.unregister(id) {
                                 yield reply(Reply::WitnessInvalidated(invalidated));
@@ -917,8 +928,7 @@ async fn register<P: ChangeFeedPort>(
             Target::Keyed(KeyedInterest { rows, lane })
         }
         proto::interest::Target::Witnessed(sealed) => {
-            let witness = port.admit_witness(admission, sealed, report).await?;
-            Target::Witnessed(WitnessInterest::new(witness, None, positioned))
+            Target::Witnessed(port.admit_witness(admission, sealed, positioned, report).await?)
         }
         proto::interest::Target::HeldAnswer(sealed) => {
             let witness = port.admit_held_witness(admission, sealed, None, positioned, reservation, report).await?;
@@ -1915,7 +1925,6 @@ where
         let mut subscriptions = HashMap::<u64, AbortHandle>::new();
         let mut events = FuturesUnordered::new();
         loop {
-            let read = FeedRead { interests: &interests, after: position, after_event: after_event.as_ref(), open: &open };
             // The branches run after the select, where `try_stream!` sees their `?`.
             let step = tokio::select! {
                 command = commands.next() => WatchStep::Command(command),

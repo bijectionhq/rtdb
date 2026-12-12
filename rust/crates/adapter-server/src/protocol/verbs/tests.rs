@@ -1,7 +1,5 @@
 use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError, AppendMode};
 use crate::protocol::interests::SealedInterests;
-use rtdb_typed::summary_witness::SummaryWitness;
-use rtdb_typed::filter::WitnessSelection;
 use rtdb_value::labels::ReaderScope;
 use std::sync::{
     Mutex,
@@ -1261,8 +1259,8 @@ impl verbs::ChangeFeedPort for FeedBackend {
     }
 
     async fn admit_witness(
-        &self, _: &Admission<Vec<u8>>, _: &[u8], _: &ReadReport,
-    ) -> Outcome<rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>> {
+        &self, _: &Admission<Vec<u8>>, _: &[u8], _: bool, _: &ReadReport,
+    ) -> Outcome<WatchedWitness> {
         Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
     }
 
@@ -1279,14 +1277,14 @@ impl verbs::ChangeFeedPort for FeedBackend {
 
     async fn admit_held_witness(
         &self, _: &Admission<Vec<u8>>, _: &[u8], _: Option<&[u8]>, _: bool, _: &mut rtdb_budget::memory::MemoryReservation, _: &ReadReport,
-    ) -> Outcome<WitnessInterest> {
+    ) -> Outcome<WatchedWitness> {
         Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
     }
 
     async fn admit_indexed_selection(
         &self, _: &Admission<Vec<u8>>, _: rtdb_typed::interest::IndexedSelection, _: u64, _: bool,
         _: &mut rtdb_budget::memory::MemoryReservation, _: &ReadReport,
-    ) -> Outcome<WitnessInterest> {
+    ) -> Outcome<WatchedWitness> {
         Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
     }
 

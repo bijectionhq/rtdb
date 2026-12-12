@@ -469,6 +469,12 @@ impl IndexHead {
 
     pub fn defined_at(&self, table: &TableRef) -> Option<Cut> { self.definitions.defined_at(table) }
 
+    pub fn changed_tables_after(&self, after: rtdb_value::coord::Version) -> impl Iterator<Item = &TableRef> {
+        let definitions = self.changed_catalog().is_some_and(|cut| cut.version() > after);
+        definitions.then_some(&self.definitions.tables).into_iter().flat_map(|tables| tables.iter())
+            .filter_map(move |(table, history)| history.last().is_some_and(|entry| entry.basis.version() > after).then_some(table))
+    }
+
     pub fn changed_catalog(&self) -> Option<Cut> { self.definitions.changed_catalog() }
 
     pub fn group_count_epoch(&self, table: &TableRef, constraint: &str) -> Option<u64> {

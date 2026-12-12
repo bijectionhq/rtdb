@@ -11,14 +11,12 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::RightSet;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant};
-use rtdb_index::witness::{PlaceCensusHold, WitnessEvidence};
+use rtdb_index::witness::PlaceCensusHold;
 use rtdb_cell::pool_reads::OwnerFeedRegistration;
 use rtdb_trust::capability::RootRef;
 use rtdb_typed::{
     changes::{WriterChangeCursor, lanes::Lane},
-    filter::WitnessSelection,
-    interest::{IndexedSelection, Selection as Rows, WitnessInterest},
-    summary_witness::SummaryWitness,
+    interest::{IndexedSelection, Selection as Rows},
 };
 use rtdb_value::{coord::Version, timestamp::Timestamp};
 
@@ -26,7 +24,7 @@ use crate::{
     data::{adapter::principal_pin_name, decode::{DecodedOwnerScope, DecodedSealedChanges}},
     protocol::{
         ChangeFeedPort, FeedPage, FeedRead, SealedChangeResponse, database::to_wire,
-        interests::{Admission, InterestId, InterestIndex},
+        interests::{Admission, InterestId, InterestIndex, WatchedWitness},
         pages::{TypedChangesRead, cursor_expired, feed_pin_refusal, feed_pin_replaced},
         verbs::WitnessAdvances,
     },
@@ -367,22 +365,22 @@ impl ChangeFeedPort for OwnerFeedPort {
     }
 
     async fn admit_witness(
-        &self, _: &Admission<Self::Authority>, _: &[u8], _: &rtdb_typed::read::ReadReport,
-    ) -> Reply<WitnessEvidence<WitnessSelection, SummaryWitness>> {
+        &self, _: &Admission<Self::Authority>, _: &[u8], _: bool, _: &rtdb_typed::read::ReadReport,
+    ) -> Reply<WatchedWitness> {
         Err(invalid_owner_feed())
     }
 
     async fn admit_indexed_selection(
         &self, _: &Admission<Self::Authority>, _: IndexedSelection, _: u64, _: bool, _: &mut rtdb_budget::memory::MemoryReservation,
         _: &rtdb_typed::read::ReadReport,
-    ) -> Reply<WitnessInterest> {
+    ) -> Reply<WatchedWitness> {
         Err(invalid_owner_feed())
     }
 
     async fn admit_held_witness(
         &self, _: &Admission<Self::Authority>, _: &[u8], _: Option<&[u8]>, _: bool, _: &mut rtdb_budget::memory::MemoryReservation,
         _: &rtdb_typed::read::ReadReport,
-    ) -> Reply<WitnessInterest> {
+    ) -> Reply<WatchedWitness> {
         Err(invalid_owner_feed())
     }
 

@@ -64,6 +64,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- y2-rtdb touch- and clock-selected witness judgment. Built: no. From the repository root, run `cargo test --locked -p rtdb-adapter-server --lib witnesses`, `cargo test --locked -p rtdb-tx --lib a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_places`, the sealed live witness tests and the change-feed and suspension mutation controls.
+
 - y2-rtdb place matching and page images. Built: no. From the repository root, run `cargo test --locked -p rtdb-adapter-server --lib`, `cargo test --locked -p rtdb-adapter-api --lib typed::changes`, and the change projection shell mutations. Regenerate the adapter protobuf descriptors and wire inventory, including the Bijection mirror.
 
 - y2-rtdb scoped applied wake. Built: no. From the repository root, run `cargo test --locked -p rtdb-adapter-server --lib an_applied_write_outside_the_watched_table_or_place_does_not_open_a_page` and the change-feed shell mutation checks.

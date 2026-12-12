@@ -144,6 +144,49 @@ fn router_key(id: &RouterGenerationId) -> Result<String> {
     serde_json::to_string(id).map_err(|_| invalid_record())
 }
 
+/// Range of canonical generation ids for `table`. The table is the first field of the
+/// router scope and the scope is the first field of the encoded id.
+pub(crate) fn generation_bounds(table: &rtdb_value::id::TableRef) -> Result<(Vec<u8>, Vec<u8>)> {
+    let table = serde_json::to_string(table).map_err(|_| invalid_record())?;
+    let prefix = format!(r#"{{"scope":{{"table":{table},"#).into_bytes();
+    Ok(rtdb_value::index_key::prefix_range(prefix))
+}
+
+/// The version at which a generation changed its readers' routing.
+pub(crate) fn generation_transition(generation: &RouterGeneration) -> Option<Version> {
+    match generation.state() {
+        RouterGenerationState::Staged => None,
+        RouterGenerationState::Active { activated_at } => Some(activated_at),
+        RouterGenerationState::Tainted { tainted_at } => Some(tainted_at),
+        RouterGenerationState::Retired { retired_at } => Some(retired_at),
+    }
+}
+
+/// The logical places whose routing changed in this held activity window.
+pub async fn changed_router_places(
+    head: &HeadState, storage: &Arc<BufferPool>, after: Version, cut: TimedCut, through: Version,
+) -> Result<BTreeSet<(rtdb_value::id::TableRef, Vec<u8>)>> {
+    use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
+
+    let lifecycle = router_generations_table();
+    if !head.snapshot().contains_table(&lifecycle) { return Ok(BTreeSet::new()); }
+    let mut admission = Admission::read(storage.read_memory())?;
+    let keys = BTreeSet::from([ReadKey::Range { table: lifecycle.clone(), lo: Vec::new(), hi: Vec::new() }]);
+    let reads = prefetch(head, storage, &keys, cut, &mut admission).await?;
+    let mut places = BTreeSet::new();
+    for (_, events) in reads.range(&lifecycle, &[], &[])? {
+        for event in events {
+            let StoredOperation::Put(cells) = &event.operation else { continue; };
+            let generation = decode_generation(cells)?;
+            if generation_transition(&generation).is_some_and(|at| after < at && at <= through) {
+                let scope = &generation.id().scope;
+                places.insert((scope.table.clone(), scope.place.clone()));
+            }
+        }
+    }
+    Ok(places)
+}
+
 pub fn router_row_id(id: &RouterGenerationId) -> Result<EntityId> {
     Ok(EntityId::String(router_key(id)?))
 }

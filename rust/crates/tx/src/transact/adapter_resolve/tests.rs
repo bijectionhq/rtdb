@@ -200,7 +200,7 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
 #[test]
 fn a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_places() {
     use rtdb_index::generation::{Coverage, RouterGeneration, RouterScope};
-    use {rtdb_typed::filter::ValidSelect, crate::typed::routers::generation_cells};
+    use {rtdb_typed::filter::ValidSelect, crate::typed::routers::{generation_bounds, generation_cells}};
 
     let predicate = Predicate {
         table: table(), places: BTreeSet::from([b"here".to_vec()]), families: BTreeSet::new(),
@@ -221,6 +221,16 @@ fn a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_pla
     let active = staged(b"here", key.identity).activate(Version(10), coverage).unwrap();
     let tainted = active.clone().taint(Version(14)).unwrap();
     let retired = tainted.clone().retire(Version(15)).unwrap();
+    let other_table = RouterGeneration::staged(RouterScope {
+        table: rtdb_value::id::TableRef::new("app", format!("{}_other", key.table.table)),
+        projection: key.identity, table_generation: key.generation, place: b"here".to_vec(),
+    }, Version(9)).activate(Version(11), coverage).unwrap();
+    let (lo, hi) = generation_bounds(&key.table).unwrap();
+    for (generation, wanted) in [(tainted.clone(), true), (retired.clone(), true), (other_table, false)] {
+        let cells = generation_cells(&generation).unwrap();
+        let Some(rtdb_value::value::Value::Utf8(id)) = cells.get("_id") else { panic!("router key"); };
+        assert_eq!(lo.as_slice() <= id.as_bytes() && id.as_bytes() < hi.as_slice(), wanted);
+    }
     let old_or_unrelated = [
         event(10, active),
         event(11, staged(b"away", key.identity).activate(Version(11), coverage).unwrap()),

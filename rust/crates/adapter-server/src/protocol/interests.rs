@@ -8,17 +8,20 @@
 
 mod intervals;
 mod place;
+mod witnesses;
 
 use place::{PlaceInterests, Shape};
+use witnesses::Witnesses;
+pub use witnesses::WatchedWitness;
 
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::{ValidSelect, WitnessSelection};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
-use rtdb_typed::interest::{IndexedSelection, PlaceFamilyRows, Selection, WitnessInterest};
+use rtdb_typed::interest::{IndexedSelection, PlaceFamilyRows, Selection};
 use rtdb_typed::changes::{WriterChangeCursor, lanes::Lane};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_effects::WallTime;
@@ -56,12 +59,14 @@ pub struct InterestIndex<A = ()> {
     authorities: BTreeMap<AuthorityHandle, AuthorityEntry<A>>,
     keyed: BTreeSet<InterestId>,
     latest: BTreeSet<InterestId>,
+    witnesses: Witnesses,
+    applied_watch: OnceLock<rtdb_database::read_progress::FeedWatch>,
     lapses: BTreeSet<(WallTime, AuthorityHandle)>,
 }
 
 impl<A> Default for InterestIndex<A> {
     fn default() -> Self {
-        Self { interests: BTreeMap::new(), tables: BTreeMap::new(), authorities: BTreeMap::new(), keyed: BTreeSet::new(), latest: BTreeSet::new(), lapses: BTreeSet::new() }
+        Self { interests: BTreeMap::new(), tables: BTreeMap::new(), authorities: BTreeMap::new(), keyed: BTreeSet::new(), latest: BTreeSet::new(), witnesses: Witnesses::default(), applied_watch: OnceLock::new(), lapses: BTreeSet::new() }
     }
 }
 
@@ -81,7 +86,7 @@ struct Registered {
 pub enum Target {
     Selection(Selection),
     LatestRows(PlaceFamilyRows),
-    Witnessed(WitnessInterest),
+    Witnessed(WatchedWitness),
     Keyed(KeyedInterest),
 }
 
@@ -101,7 +106,7 @@ impl Target {
         match self {
             Self::Selection(selection) => Some(selection),
             Self::LatestRows(rows) => Some(rows.selection()),
-            Self::Witnessed(witness) => witness.rows(),
+            Self::Witnessed(witness) => witness.interest.rows(),
             Self::Keyed(_) => None,
         }
     }
@@ -301,20 +306,24 @@ impl<A> InterestIndex<A> {
         match &target {
             Target::Keyed(_) => { self.keyed.insert(id); }
             Target::LatestRows(_) => { self.latest.insert(id); }
-            Target::Selection(_) | Target::Witnessed(_) => {}
+            Target::Witnessed(witness) => self.witnesses.insert(id, witness),
+            Target::Selection(_) => {}
         }
         entry.interests.insert(id);
         self.interests.insert(id, Registered { target, shape, handle, _charge: charge });
+        self.applied_watch.take();
         Ok(())
     }
 
     /// Drops the interest `id`, releasing its charge; whether it was live.
     pub fn unregister(&mut self, id: InterestId) -> bool {
         let Some(Registered { target, shape, handle, .. }) = self.interests.remove(&id) else { return false };
+        self.applied_watch.take();
         let entry = self.authorities.get_mut(&handle).expect("a live interest has an authority");
         entry.interests.remove(&id);
         self.keyed.remove(&id);
         self.latest.remove(&id);
+        if let Target::Witnessed(witness) = &target { self.witnesses.remove(id, witness); }
         let Some(selection) = target.selection() else { return true };
         let Some(table) = self.tables.get_mut(&selection.table) else { return true };
         let shape = shape.expect("a selection has an index shape");
@@ -361,34 +370,57 @@ impl<A> InterestIndex<A> {
         })
     }
 
-    pub(crate) fn applied_watch(&self) -> rtdb_database::read_progress::FeedWatch {
-        let mut watch = rtdb_database::read_progress::FeedWatch::default();
-        for (table, interests) in &self.tables {
-            if interests.every_place.is_empty() && interests.families.is_empty() {
-                for place in interests.places.keys() {
-                    watch.place(table.table_ref(), place);
+    pub(crate) fn applied_watch(&self) -> &rtdb_database::read_progress::FeedWatch {
+        self.applied_watch.get_or_init(|| {
+            let mut watch = rtdb_database::read_progress::FeedWatch::default();
+            for (table, interests) in &self.tables {
+                if interests.every_place.is_empty() && interests.families.is_empty() {
+                    for place in interests.places.keys() {
+                        watch.place(table.table_ref(), place);
+                    }
+                } else {
+                    watch.whole(table.table_ref());
                 }
-            } else {
-                watch.whole(table.table_ref());
             }
-        }
-        for (_, keyed, _) in self.keyed() {
-            watch.place(keyed.rows.selection.table.table_ref(), keyed.place());
-            watch.control_progress |= keyed.rows.binding.is_some();
-        }
-        watch
+            for (_, keyed, _) in self.keyed() {
+                watch.place(keyed.rows.selection.table.table_ref(), keyed.place());
+                watch.control_progress |= keyed.rows.binding.is_some();
+            }
+            self.witnesses.add_to(&mut watch);
+            watch
+        })
     }
 
-    pub fn witnesses(&self) -> impl Iterator<Item = (InterestId, &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>, &ReaderScope)> {
-        self.interests.iter().filter_map(move |(&id, registered)| match &registered.target {
-            Target::Selection(_) | Target::LatestRows(_) | Target::Keyed(_) => None,
-            Target::Witnessed(witness) => Some((id, &witness.evidence, &self.held_admission(registered).scope)),
+    pub fn has_witnesses(&self) -> bool { !self.witnesses.is_empty() }
+
+    pub fn require_witness_judgment(&mut self) { self.witnesses.require_judgment(); }
+
+    pub fn next_witness_expiry(&self) -> Option<WallTime> { self.witnesses.next_expiry() }
+
+    pub fn witness_candidates<'a>(
+        &'a self, activity: &rtdb_database::read_progress::FeedActivity, now: WallTime,
+    ) -> impl Iterator<Item = (InterestId, &'a rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>, &'a ReaderScope)> + use<'a, A> {
+        self.witnesses.candidates(activity, now).into_iter().map(move |id| {
+            let registered = &self.interests[&id];
+            let Target::Witnessed(witness) = &registered.target else { unreachable!("the witness index names a witness") };
+            (id, &witness.interest.evidence, &self.held_admission(registered).scope)
         })
+    }
+
+    pub fn witness_observed(&mut self, id: InterestId, expiry: Option<WallTime>) {
+        self.witnesses.observed(id, expiry);
+    }
+
+    pub fn witness_invalidated(&mut self, id: InterestId) {
+        if let Some(Target::Witnessed(witness)) = self.interests.get(&id).map(|registered| &registered.target) {
+            self.witnesses.remove(id, witness);
+            self.applied_watch.take();
+        }
     }
 
     pub fn valid(&self, id: InterestId) -> ValidSelect {
         match self.target(id) {
-            Some(Target::Witnessed(witness)) => witness.evidence.selection().valid,
+            Some(Target::Witnessed(witness)) => witness.interest.evidence.selection().valid,
             _ => ValidSelect::All,
         }
     }

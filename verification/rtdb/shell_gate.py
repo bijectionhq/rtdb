@@ -24591,12 +24591,12 @@ class ShellTests(unittest.TestCase):
             ("suspension", "reads check the writer scope after capturing each chunk",
              "reading.bound_scope_after_snapshot(snapshot).await", "reading.bound_scope().await"),
             ("suspension", "changes check the writer scope before polling and after capturing the page",
-             "let (advances, invalid) = self.witness_advances(request.interests, witness_head).await;\n"
+             "let (advances, invalid) = self.witness_advances(request.interests, witness_head, request.witness_after.unwrap_or(request.after)).await;\n"
              "        let snapshot = self.opened.monotonic.now();\n"
              "        let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;",
              "let snapshot = self.opened.monotonic.now();\n"
              "        let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;\n"
-             "        let (advances, invalid) = self.witness_advances(request.interests, witness_head).await;"),
+             "        let (advances, invalid) = self.witness_advances(request.interests, witness_head, request.witness_after.unwrap_or(request.after)).await;"),
             ("suspension", "writer scope is checked against the held admission and the live writer seat",
              "let admission = self.seat.admission.suspension;",
              "let admission = WriterAdmission::Serving { retired_through: 0 };"),

@@ -6,7 +6,6 @@
 //! (feed holds, erase status) and its erasures.
 
 
-use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::WitnessSelection;
 use rtdb_typed::interest::{IndexedSelection, WitnessInterest};
 use rtdb_adapter_api::typed as typed_wire;
@@ -2229,10 +2228,10 @@ mod tests {
             let mut interests = InterestIndex::default();
             assert!(interests.register_authority(1, admission, None));
             let admission = interests.admission(1).unwrap();
-            let witness = port.admit_witness(admission, &sealed, &Default::default()).await.unwrap();
-            interests.register_target(10, Target::Witnessed(WitnessInterest::new(witness, None, true)), 1, None).unwrap();
-            let witness = port.admit_witness(interests.admission(1).unwrap(), &home_seal, &Default::default()).await.unwrap();
-            interests.register_target(9, Target::Witnessed(WitnessInterest::new(witness, None, true)), 1, None).unwrap();
+            let witness = port.admit_witness(admission, &sealed, true, &Default::default()).await.unwrap();
+            interests.register_target(10, Target::Witnessed(witness), 1, None).unwrap();
+            let witness = port.admit_witness(interests.admission(1).unwrap(), &home_seal, true, &Default::default()).await.unwrap();
+            interests.register_target(9, Target::Witnessed(witness), 1, None).unwrap();
             let mut charge = cell.memory.try_reserve(0).unwrap();
             let witness = port.admit_held_witness(
                 interests.admission(1).unwrap(), &held_answer, Some(recipe), true, Arc::get_mut(&mut charge).unwrap(), &Default::default(),
@@ -2248,7 +2247,7 @@ mod tests {
                 interests.admission(1).unwrap(), selection, before, true, Arc::get_mut(&mut capture_charge).unwrap(), &Default::default(),
             ).await.unwrap();
             assert!(capture_charge.bytes() > 0);
-            assert!(witness.rows().unwrap().ids_only);
+            assert!(witness.interest.rows().unwrap().ids_only);
             interests.register_target(12, Target::Witnessed(witness), 1, Some(capture_charge)).unwrap();
             let mut mismatch = cell.memory.try_reserve(0).unwrap();
             assert!(matches!(port.admit_held_witness(
@@ -2279,7 +2278,7 @@ mod tests {
                 ..Default::default()
             }).unwrap();
             let FeedPage::Read(RowChangeResponse::Page(progress), advances) = port.change_page(
-                FeedRead { interests: &interests, after: before, after_event: open.starting.event.as_ref(), open: &open },
+                FeedRead { interests: &interests, after: before, after_event: open.starting.event.as_ref(), open: &open, witness_after: None, drain_through: None },
             ).await.unwrap() else { panic!("expected witnessed progress"); };
             assert!(progress.groups.is_empty());
             assert_eq!(progress.after_event, open.starting.event);
@@ -2299,7 +2298,7 @@ mod tests {
             let (rows, _) = send(4, vec![put(1, b"direct\0compound"), put(2, b"team\0empty")], Vec::new()).await.unwrap();
             let after = grant.basis.position();
             let FeedPage::Read(RowChangeResponse::Page(first), _) = port.change_page(
-                FeedRead { interests: &interests, after, after_event: None, open: &open },
+                FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, drain_through: None },
             ).await.unwrap() else { panic!("expected the first witnessed event"); };
             assert_eq!(first.through.as_ref().unwrap().position, rows.basis.position());
             assert_eq!(first.groups[0].events.len(), 1);
@@ -2307,7 +2306,7 @@ mod tests {
             assert_eq!(first.groups[0].events[0].id.as_ref(), &[1]);
             assert!(first.through_event.is_some());
             let FeedPage::Read(RowChangeResponse::Page(second), _) = port.change_page(
-                FeedRead { interests: &interests, after: rows.basis.position(), after_event: first.through_event.as_ref(), open: &open },
+                FeedRead { interests: &interests, after: rows.basis.position(), after_event: first.through_event.as_ref(), open: &open, witness_after: None, drain_through: None },
             ).await.unwrap() else { panic!("expected the resumed witnessed event"); };
             assert_eq!(second.groups[0].events.len(), 1);
             assert_eq!(second.groups[0].events[0].interest, 11);
@@ -2406,10 +2405,10 @@ mod tests {
             let admission = port.admit_authority(&proto::InterestAuthority::default()).await.unwrap();
             let mut interests = InterestIndex::default();
             assert!(interests.register_authority(1, admission, None));
-            let witness = port.admit_witness(interests.admission(1).unwrap(), &sealed, &Default::default()).await.unwrap();
-            interests.register_target(10, Target::Witnessed(WitnessInterest::new(witness, None, false)), 1, None).unwrap();
+            let witness = port.admit_witness(interests.admission(1).unwrap(), &sealed, false, &Default::default()).await.unwrap();
+            interests.register_target(10, Target::Witnessed(witness), 1, None).unwrap();
             let open = typed_changes();
-            let read_feed = FeedRead { interests: &interests, after: page.cut.as_ref().unwrap().position, after_event: None, open: &open };
+            let read_feed = FeedRead { interests: &interests, after: page.cut.as_ref().unwrap().position, after_event: None, open: &open, witness_after: None, drain_through: None };
 
             let put = |name: &str| typed::Mutation::Put {
                 table: table.clone(),
@@ -2436,7 +2435,7 @@ mod tests {
             assert!(matches!(stale.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 }))));
             let mut tampered = sealed.to_vec();
             *tampered.last_mut().unwrap() ^= 1;
-            assert!(matches!(port.admit_witness(interests.admission(1).unwrap(), &tampered, &Default::default()).await, Err(Reason::InvalidReadWitness(_))));
+            assert!(matches!(port.admit_witness(interests.admission(1).unwrap(), &tampered, true, &Default::default()).await, Err(Reason::InvalidReadWitness(_))));
             let invalid = decide(6, None, Some(typed::Guard::Witnessed { sealed: tampered })).await;
             assert_eq!(invalid.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness)));
             let family_guard = || Some(typed::Guard::Witnessed { sealed: family_seal.to_vec() });
@@ -2645,7 +2644,7 @@ mod tests {
                 assert!(interests.register_authority(1, Admission { authority: interest, scope: ReaderScope::Unrestricted, lapses_at: None }, None));
                 interests.register(1, every_row(), 1, None).unwrap();
                 let open = typed_changes();
-                port.change_page(FeedRead { interests: &interests, after, after_event: None, open: &open }).await
+                port.change_page(FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, drain_through: None }).await
             });
             tokio::select! {
                 () = pause.ready.notified() => pending,
@@ -2693,7 +2692,7 @@ mod tests {
             let selection = rtdb_typed::interest::Selection { places: [b"home".to_vec()].into(), ..every_row() };
             interests.register(1, selection, 1, None).unwrap();
             let open = typed_changes();
-            let read = FeedRead { interests: &interests, after, after_event: None, open: &open };
+            let read = FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, drain_through: None };
             assert!(matches!(port.page(read).await.unwrap(), FeedPage::Read(RowChangeResponse::Page(_), _)));
 
             let put = |table, place: &[u8]| typed::Mutation::Put {
@@ -2887,7 +2886,7 @@ mod tests {
             let bound = make_call(read).bind(replica(writer, &request), Right::Read).unwrap();
             let port = FeedPort::new(bound, None, RequestOrigin::default(), None, None);
             let page = port.change_page(FeedRead {
-                interests: &interests, after: declaration.basis.position(), after_event: None, open: &typed_changes(),
+                interests: &interests, after: declaration.basis.position(), after_event: None, open: &typed_changes(), witness_after: None, drain_through: None,
             }).await.unwrap();
             let FeedPage::Read(RowChangeResponse::Page(page), _) = page else { panic!("expected Changes page") };
             assert_eq!(page.groups.iter().flat_map(|group| &group.events).map(|event| event.interest).collect::<Vec<_>>(), [2]);
