@@ -40,6 +40,12 @@ Finish ==
     /\ phase' = "Answered"
     /\ UNCHANGED <<owed, running>>
 
-Spec == Init /\ [][Pause \/ Settle \/ Rest \/ Refuse \/ Finish]_vars
+ParkMark ==
+    /\ (phase = "Resting" \/ (phase = "Paused" /\ Mutation = "MarkBeforeRest"))
+    /\ phase' = "Parked"
+    /\ UNCHANGED <<owed, running>>
+
+Spec == Init /\ [][Pause \/ Settle \/ Rest \/ Refuse \/ Finish \/ ParkMark]_vars
 RestNeverAwaitsSettlement == ~running => ~owed
+ParkMarkAfterSettlement == phase = "Parked" => ~running /\ ~owed
 ==========================================================================

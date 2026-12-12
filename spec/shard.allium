@@ -2043,6 +2043,8 @@ entity HolderTerminalAfterReopen {
 -- R87 X.28 Z1. A restore in place and an exact rewind pause grants before waiting for keyed owner settlement.
 -- Home and every independent owner settle with the lanes running before the writer halts the lanes and flushes the roots.
 -- The restore releases its pause when it answers, including a refusal before settlement.
+-- After merging the other owners, park lets Home's lane settle its outstanding grants and Xacts before taking the writer back.
+-- The park Mark rechecks settlement under the Home lock before it seals grants.
 
 -- R87 X.28 Z3. The next placed floor is prepared from the batch coordinates of all retained owner views, including merged givers.
 -- Cap the target below the first Xact with unsettled holders.

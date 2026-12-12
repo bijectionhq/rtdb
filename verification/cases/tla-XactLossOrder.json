@@ -12,6 +12,11 @@
       "name": "tlc-xact-restore-rest-before-settle",
       "config": "verification/tla/XactLossOrderRestBeforeSettle.cfg",
       "violation": "RestNeverAwaitsSettlement"
+    },
+    {
+      "name": "tlc-xact-park-mark-before-rest",
+      "config": "verification/tla/XactLossOrderMarkBeforeRest.cfg",
+      "violation": "ParkMarkAfterSettlement"
     }
   ]
 }

@@ -5134,3 +5134,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z11, V6′, X1-S, `xact-take-respects-global-gate`.
 - mutation-controls: IgnoreHolder, ignore coordinator or allocate while returning a parked proposal.
 - shell classifications: MOVED — none. LOST — none.
+
+### R87 X.28 Z1 settle Home before park
+
+- status: todo
+- files: `rust/crates/shard/src/multi/sharded.rs`, `rust/crates/shard/src/multi/home/mark.rs`, `verification/tla/XactLossOrder.tla`.
+- obligation: After the merges, the Home lane keeps running until grants and Xact obligations relevant to the park Mark settle. Timeout leaves the lane running and names a blocking party. The control slot still confirms settlement after the lane halts.
+- maps-to: R87 X.28 Z1 and Z7, HC2, `park-settles-home-holds`.
+- mutation-controls: MarkBeforeRest, omit the running settlement round or leave its wait unbounded.
+- shell classifications: MOVED — pool-due-move binds the same merge and one-stream check across the preceding settlement round. LOST — none.

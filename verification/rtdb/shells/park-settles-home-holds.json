@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/sharded.rs"],
+      "note": "R87 X.28 Z1. The Home lane stays running during the final placed park settlement.",
+      "require": {
+        "Park lets Home settle its work before resting the lane and publishing the park Mark": "pub async fn merge_for_park\\([\\s\\S]*?merged\\.push\\(self\\.merge\\(shard\\)\\.await\\?\\);\\s*\\}\\s*if !self\\.home\\.placement\\(\\)\\.is_absent\\(\\) \\{\\s*self\\.resume\\(\\);\\s*self\\.home\\.await_park_settled\\(crate::multi::failover::driver::DETECTION_INTERVAL\\)\\.await\\?;\\s*\\}\\s*self\\.rest\\(\\)\\.await\\?;[\\s\\S]*?self\\.home\\.write_park_mark\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/home/mark.rs"],
+      "require": {
+        "Park waits on the Mark's own settlement predicate within its bound": "fn await_park_settled\\([\\s\\S]*?state\\.park_grants_settled\\(state\\.sequencer\\.last\\(\\)\\)[\\s\\S]*?while blocking\\(\\)\\.is_some\\(\\)[\\s\\S]*?match tokio::time::timeout\\(patience, wait\\)\\.await"
+      }
+    }
+  ]
+}

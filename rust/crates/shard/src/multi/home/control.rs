@@ -565,7 +565,11 @@ mod tests {
             home.take(&mut state, seat, super::super::GlobalGate::Owner, &[ask], true, &[]).unwrap()[0].version
         };
         assert_eq!(home.write_park_mark().await.unwrap_err().code, rtdb_writer::errors::PARK_UNSETTLED);
+        let timed_out = home.await_park_settled(std::time::Duration::ZERO).await.unwrap_err();
+        assert_eq!(timed_out.code, crate::errors::OWNER_UNREACHABLE);
+        assert_eq!(timed_out.context.get("shard").and_then(|shard| shard.as_u64()), Some(0));
         home.release(ShardId::HOME, &[issued]);
+        home.await_park_settled(std::time::Duration::ZERO).await.unwrap();
         home.write_mark().await.unwrap();
         let marked = home.write_park_mark().await.unwrap();
         assert_eq!(marked.through, issued);

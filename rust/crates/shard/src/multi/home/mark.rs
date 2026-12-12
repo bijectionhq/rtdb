@@ -284,6 +284,37 @@ impl Home {
             .ok_or_else(|| stopped("Home's park Mark had no frame"))
     }
 
+    /// Once the owners have merged, let Home's running lane settle the work a park Mark needs.
+    pub(crate) async fn await_park_settled(&self, patience: Duration) -> Result<()> {
+        let blocking = || {
+            let state = self.lock();
+            if state.park_grants_settled(state.sequencer.last()) {
+                return None;
+            }
+            state.xacts.waiting_on().first().map(|(shard, _)| *shard)
+                .or_else(|| state.outstanding.iter().find(|(_, versions)| !versions.is_empty()).map(|(&shard, _)| shard))
+                .or(Some(ShardId::HOME))
+        };
+        let mut changed = self.globals_committed.subscribe();
+        let wait = async {
+            while blocking().is_some() {
+                if changed.changed().await.is_err() {
+                    return Err(stopped("Home stopped while settling its park"));
+                }
+            }
+            Ok(())
+        };
+        match tokio::time::timeout(patience, wait).await {
+            Ok(settled) => settled,
+            Err(_) => match blocking() {
+                None => Ok(()),
+                Some(shard) => Err(Anomaly::from_code(crate::errors::OWNER_UNREACHABLE,
+                    "An owner did not settle the work Home's park Mark needs within the detection interval")
+                    .with_context("shard", shard.0.into())),
+            },
+        }
+    }
+
     async fn write_unconditional_mark(self: &Arc<Self>, purpose: MarkPurpose) -> Result<Bound> {
         let landed = self.request_mark(purpose).await?
             .ok_or_else(|| stopped("Home's unconditional Mark had no frame"))?;

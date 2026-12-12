@@ -1197,6 +1197,10 @@ impl Sharded {
         for shard in shards {
             merged.push(self.merge(shard).await?);
         }
+        if !self.home.placement().is_absent() {
+            self.resume();
+            self.home.await_park_settled(crate::multi::failover::driver::DETECTION_INTERVAL).await?;
+        }
         self.rest().await?;
         let home_writer = self.writers.get(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         parks_as_one(&self.home, home_writer)?;

@@ -27611,6 +27611,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,), occurrences=occurrences)
 
+    def test_r87_park_settles_before_reclaiming_home(self):
+        shell = "park-settles-home-holds"
+        law = "Park lets Home settle its work before resting the lane and publishing the park Mark"
+        original = ("self.home.await_park_settled(crate::multi::failover::driver::DETECTION_INTERVAL).await?;\n"
+                    "        }\n        self.rest().await?;")
+        self.check_rejected_replacements(shell, law, original, (
+            "self.rest().await?;\n        }\n        self.home.await_park_settled(crate::multi::failover::driver::DETECTION_INTERVAL).await?;",
+            "}\n        self.rest().await?;",
+        ))
+        self.check_rejected_replacements(shell, "Park waits on the Mark's own settlement predicate within its bound",
+                                         "match tokio::time::timeout(patience, wait).await {", ("match wait.await {",))
+
     def test_r87_restore_settles_before_reclaiming_lanes(self):
         shell = "restore-settles-holders-before-rest"
         for law, original, mutant in (
