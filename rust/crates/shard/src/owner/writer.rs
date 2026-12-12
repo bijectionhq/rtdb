@@ -435,19 +435,24 @@ impl ShardWriter {
     /// and the batch is one grant and one append. A cross-shard transaction shares its append with the writes queued ahead
     /// of it (SHARD-v2 §4 X4, R56): they are granted with it, decided before it, and land in the same append as its `Xact`.
     pub async fn run(&mut self, requests: &[ShardRequest]) -> Vec<Result<Receipt>> {
-        let queued = self.run_queued(requests).await;
+        let mut queued = self.run_queued(requests).await.into_iter().collect::<std::collections::VecDeque<_>>();
         let mut replies = Vec::with_capacity(requests.len());
-        for (request, mut outcome) in requests.iter().zip(queued) {
-            loop {
-                match outcome {
-                    WriteOutcome::Answered(answer) => {
-                        replies.push(answer);
-                        break;
+        while let Some(outcome) = queued.pop_front() {
+            let next = replies.len();
+            match outcome {
+                WriteOutcome::Answered(answer) => replies.push(answer),
+                WriteOutcome::Parked(ParkedWrite::Take) => {
+                    let later = queued.iter().take_while(|outcome| matches!(outcome, WriteOutcome::Parked(ParkedWrite::Take))).count();
+                    queued.drain(..later);
+                    tokio::time::sleep(RENEW_EVERY).await;
+                    let retried = self.run_queued(&requests[next..next + 1 + later]).await;
+                    for outcome in retried.into_iter().rev() {
+                        queued.push_front(outcome);
                     }
-                    WriteOutcome::Parked(pending) => {
-                        tokio::time::sleep(RENEW_EVERY).await;
-                        outcome = self.resume_scoped(request, pending).await;
-                    }
+                }
+                WriteOutcome::Parked(pending) => {
+                    tokio::time::sleep(RENEW_EVERY).await;
+                    queued.push_front(self.resume_scoped(&requests[next], pending).await);
                 }
             }
         }
@@ -515,9 +520,13 @@ impl ShardWriter {
             replies.extend(self.transact_batch(&batch).await.into_iter().map(WriteOutcome::Answered));
         }
         // SHARD-v2 R40: an attempt answered with a receipt settled, and its reservation's turn ends.
-        for (request, reply) in requests.iter().zip(&replies) {
-            if let WriteOutcome::Answered(answer) = reply {
-                self.finish_turns(std::slice::from_ref(request), std::slice::from_ref(answer)).await;
+        for (request, reply) in requests.iter().zip(&mut replies) {
+            match reply {
+                WriteOutcome::Answered(Err(error)) if crate::errors::is_take_deferred(error) => {
+                    *reply = WriteOutcome::Parked(ParkedWrite::Take);
+                }
+                WriteOutcome::Answered(answer) => self.finish_turns(std::slice::from_ref(request), std::slice::from_ref(answer)).await,
+                WriteOutcome::Parked(_) => {}
             }
         }
         replies
@@ -605,6 +614,9 @@ impl ShardWriter {
                 Ok(replies) => return replies,
                 Err(error) => {
                     self.pipeline.withdraw();
+                    if crate::errors::is_take_deferred(&error) {
+                        return requests.iter().map(|_| Err(error.clone())).collect();
+                    }
                     // Anything but a definite refusal leaves the outcome unknown.
                     self.uncertain |= !is_definite(&error);
                     let retry = is_stale(&error) && readmissions < READMISSIONS && match self.catch_up().await {

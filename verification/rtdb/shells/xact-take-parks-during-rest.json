@@ -1,0 +1,30 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/home/grants.rs"],
+      "note": "R87 X.28 Z2 and Z11",
+      "require": {
+        "A held writer gets the blocking Xact version before any new grant": "fn require_unheld[\\s\\S]*?if let Some\\(v\\) = self\\.xacts\\.held_behind\\(shard\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::HELD_BEHIND,[^\\n]*\\n\\s*\\.with_context\\(\"version\", v\\.0\\.into\\(\\)\\)\\);",
+        "A quiescing resting or gated holder parks before the take": "state\\.require_unheld\\(ask\\.shard\\)\\?;\\s*if let Some\\(blocked\\) = std::iter::once\\(ask\\.shard\\)\\.chain\\(participants\\.iter\\(\\)\\.copied\\(\\)\\)\\.find\\(\\|&shard\\| \\{\\s*state\\.armed\\.gates\\(shard\\) \\|\\| \\(shard != ask\\.shard && state\\.intake_closed\\(shard\\)\\)\\s*\\}\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::TAKE_DEFERRED,[\\s\\S]*?let taken = match self\\.take"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/owner/writer.rs"],
+      "require": {
+        "A versionless deferral parks the request without ending its turn": "WriteOutcome::Answered\\(Err\\(error\\)\\) if crate::errors::is_take_deferred\\(error\\) => \\{\\s*\\*reply = WriteOutcome::Parked\\(ParkedWrite::Take\\);\\s*\\}\\s*WriteOutcome::Answered\\(answer\\) => self\\.finish_turns"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/lane.rs"],
+      "require": {
+        "The lane retries a parked take through dispatch": "if matches!\\(pending, ParkedWrite::Take\\) \\{\\s*routes\\.dispatch\\(Job \\{ request, hops, reply \\}\\);\\s*continue;"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/remote/seated.rs"],
+      "require": {
+        "Home's wake prompts a seated retry": "pushed = home\\.pushed_after\\(seen\\)[\\s\\S]*?if has_parked \\{\\s*erase_wake\\.set\\(tokio::time::sleep\\(Duration::ZERO\\)\\);"
+      }
+    }
+  ]
+}

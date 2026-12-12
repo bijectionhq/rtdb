@@ -294,6 +294,9 @@ async fn drive(
                 if changed.is_err() {
                     break;
                 }
+                if has_parked {
+                    erase_wake.as_mut().reset(tokio::time::Instant::now());
+                }
                 let shard = writer.shard();
                 let owed = routes.home().owes_globals(shard);
                 if (owed || routes.home().stream_head(shard).is_some_and(|head| head > writer.stream_through()))
@@ -332,10 +335,14 @@ async fn drive(
                         writer.abandon_scoped(pending).await;
                         continue;
                     }
+                    if matches!(pending, ParkedWrite::Take) {
+                        routes.dispatch(Job { request, hops, reply });
+                        continue;
+                    }
                     let outcome = match &request {
                         Work::Request(request) => writer.resume_scoped(request, pending).await,
                         Work::Resolve(resolution) => writer.poll_derived(resolution, Some(pending)).await,
-                        Work::Anchors { .. } => unreachable!("anchor maintenance never parks a turn"),
+                        Work::Anchors { commit, .. } => WriteOutcome::from_grant_result(writer.commit_anchors(commit.clone()).await),
                     };
                     match outcome {
                         WriteOutcome::Parked(pending) => parked.push_back((request, hops, reply, pending)),
@@ -414,11 +421,12 @@ async fn drive(
             if commit.is_first_split_scan() && reply.is_closed() {
                 continue;
             }
-            match writer.commit_anchors(commit.clone()).await {
-                Err(error) if error.code == crate::errors::SHARD_MOVED && hops < REROUTES => {
+            match WriteOutcome::from_grant_result(writer.commit_anchors(commit.clone()).await) {
+                WriteOutcome::Answered(Err(error)) if error.code == crate::errors::SHARD_MOVED && hops < REROUTES => {
                     moved.push(Job { request: Work::Anchors { at, commit }, hops: hops + 1, reply });
                 }
-                result => reply.send(result),
+                WriteOutcome::Parked(pending) => parked.push_back((Work::Anchors { at, commit }, hops, reply, pending)),
+                WriteOutcome::Answered(result) => reply.send(result),
             }
         }
         if !moved.is_empty() {

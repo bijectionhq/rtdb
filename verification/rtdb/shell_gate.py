@@ -10368,7 +10368,7 @@ class ShellTests(unittest.TestCase):
             ("a Stage's attach runs at its custodian's lane while every lane runs (SHARD-v2 R56 K3, R37)",
              "Work::Anchors { at, .. } => self.home.placement().owner(*at).shard,", ("Work::Anchors { .. } => ShardId::HOME,",)),
             ("a Stage's attach runs at its custodian's lane while every lane runs (SHARD-v2 R56 K3, R37)",
-             "match writer.commit_anchors(commit.clone()).await {", ("match Ok::<Receipt, Anomaly>(Receipt::default()) {",)),
+             "match WriteOutcome::from_grant_result(writer.commit_anchors(commit.clone()).await) {", ("match WriteOutcome::from_grant_result(Ok(Receipt::default())) {",)),
             ("a Stage of an abandoned publication is refused at every owner while one retains its receipt (SHARD-v2 R37)",
              "if directory.retains_abandonment(meta.staging_root(), id, meta.witnessed_lo()).await? {", ("if false {",)),
             ("a part a split left whole at two owners is fixed until it settles (SHARD-v2 R37, R57 §7)",
@@ -13308,20 +13308,18 @@ class ShellTests(unittest.TestCase):
             ("placed-row-keys", "home grants a coordinator no slot while it holds an open cross-shard transaction"),
             ("global-gate", "a cross-shard grant takes the same gate"),
         ):
-            self.check_rejected_replacements(
-                shell, law, "if (!held && !state.armed.gates(ask.shard)) || (disposition.is_some() && ask.joined.is_empty()) {",
-                ("if !state.armed.gates(ask.shard) || (disposition.is_some() && ask.joined.is_empty()) {",
-                 "if !held || (disposition.is_some() && ask.joined.is_empty()) {",
-                 "if (!held && !state.armed.gates(ask.shard)) || disposition.is_some() {"),
-            )
+            held = "state.require_unheld(ask.shard)?;\n                if let Some(blocked)"
+            self.check_rejected_replacements(shell, law, held, ("if let Some(blocked)",))
+            self.check_rejected_replacements(shell, law,
+                "state.armed.gates(shard) || (shard != ask.shard && state.intake_closed(shard))",
+                ("state.armed.gates(ask.shard) || (shard != ask.shard && state.intake_closed(shard))",))
             self.check_rejected_replacements(
                 shell, law, "return Ok(Some(EraseGrant::Deferred { disposition, joined }));", ("drop(joined);",),
             )
 
     def test_home_s_xact_ledger_the_participant_hold_and_the_installed_end(self):
         shell = "xact-ledger"
-        held = "let held = state.xacts.holds(ask.shard);\n                if !held && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    "
-        held_batch = held.replace("!held && ", "!held && !windowed && ")
+        held_batch = "state.require_unheld(ask.shard)?;\n                if !windowed && !state.armed.gates(ask.shard) {"
         for law, original, replacement in (
             ("opening a transaction holds every participant and owes nothing before the decision",
              "acked.insert(coordinator);\n        acked.retain", "acked.retain"),
@@ -13338,7 +13336,7 @@ class ShellTests(unittest.TestCase):
             ("a refused Xact carries no writes", "if writes.iter().any(|write| !write.payload.is_empty()) {", "if false {"),
             ("the installed end folds the Xacts read back from the coordinator's stream before it voids the rest",
              "state.xacts.landed(coordinator, &frame.record);", "drop(frame);"),
-            ("a held shard is granted no batch", held_batch + "let grants = match", held_batch.replace("state.xacts.holds(ask.shard)", "false") + "let grants = match"),
+            ("a held shard is granted no batch", held_batch, held_batch.replace("state.require_unheld(ask.shard)?;", "")),
             ("a participant's copy may land only once its transaction is decided and every lower open transaction it holds has been copied on it",
              "\n            && !self.open.range(..v).any(|(_, open)| open.participants.contains(&shard) && !open.copied.contains(&shard))", ""),
             ("a transaction is decided once, and its decision owes every participant that has not copied it its copy",
@@ -13409,8 +13407,8 @@ class ShellTests(unittest.TestCase):
             ("a lost copy is owed again only once the read back holds none and the participant has not copied the transaction",
              "self.open.get(&v).is_some_and(|open| !open.copied.contains(&shard))", "true"),
             ("a participant takes no version until its copy landed",
-             "self.open.values().any(|open| open.participants.contains(&shard) && !open.copied.contains(&shard))",
-             "self.open.values().any(|open| open.participants.contains(&shard) && !open.copied.contains(&shard) && !self.lost.keys().any(|(lost, _)| *lost == shard))"),
+             "(open.participants.contains(&shard) && !open.copied.contains(&shard)).then_some(v)",
+             "(open.participants.contains(&shard) && !self.lost.keys().any(|(lost, _)| *lost == shard)).then_some(v)"),
             ("only a landed copy ends the transaction on its participant, clearing its lost and refused marks",
              "self.refusals.remove(&(shard, v));\n                if let Some(open)", "if let Some(open)"),
             (recover, "let end = match self.log.settled_end().await {", "let end = match Ok::<Lsn, Anomaly>(Lsn(u64::MAX)) {"),
@@ -13428,8 +13426,8 @@ class ShellTests(unittest.TestCase):
         shell = "placed-row-keys"
         for law, original, replacement in (
             ("home grants a participant no version while it holds an open cross-shard transaction, so a one-shard write at a moved row's old place decides before the move or after its ending",
-             "let held = state.xacts.holds(ask.shard);\n                if !held && !windowed && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grants = match",
-             "let held = false;\n                if !held && !windowed && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grants = match"),
+             "state.require_unheld(ask.shard)?;\n                if !windowed && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grants = match",
+             "if !windowed && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grants = match"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -13607,7 +13605,7 @@ class ShellTests(unittest.TestCase):
             (resumed, "!placement.ranges_of(*shard).is_empty()", "true"),
             (resumed, "placement.epoch(*shard).is_some() &&", ""),
             (resumed, "failover::Takeover::new(Version(lease.through_version)", "failover::Takeover::new(Version(u64::MAX)"),
-            (waits, "if state.registry.holds() {\n                    break 'step false;", "if false {\n                    break 'step false;"),
+            (waits, "if state.registry.holds() {\n                    break 'step;", "if false {\n                    break 'step;"),
             (waits, "if state.registry.holds() {\n                    break 'step (None, false);", "if false {\n                    break 'step (None, false);"),
             (refused, "home_epoch == home &&", "home_epoch <= home &&"),
             (follows, "home.register_owner_ranges(self.shard, Some(received_through)).await", "Ok(())"),
@@ -13911,8 +13909,8 @@ class ShellTests(unittest.TestCase):
 
     def test_the_global_record_gate_holds_for_other_shards_and_never_for_home(self):
         shell = "global-gate"
-        grant_wait = ("                let held = state.xacts.holds(ask.shard);\n"
-                      "                if !held && !windowed && !state.armed.gates(ask.shard) {\n"
+        grant_wait = ("                state.require_unheld(ask.shard)?;\n"
+                      "                if !windowed && !state.armed.gates(ask.shard) {\n"
                       "                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n"
                       "                    let grants = match")
         home_gate = ("                let gate = if ask.shard == ShardId::HOME {\n                    GlobalGate::Owner\n"
@@ -14129,8 +14127,8 @@ class ShellTests(unittest.TestCase):
         shell = "xact-hold"
         for law, original, replacement in (
             ("a shard is held while an open transaction names it and it has not copied it",
-             "self.open.values().any(|open| open.participants.contains(&shard) && !open.copied.contains(&shard))",
-             "self.open.values().any(|open| false)"),
+             "(open.participants.contains(&shard) && !open.copied.contains(&shard)).then_some(v)",
+             "false.then_some(v)"),
             ("a cross-shard write's participants are the owners of every row cell it writes and the decider",
              ".map(|cell| placement.owner(cell).shard).collect();", ".map(|_| self.shard).collect();"),
             ("a cross-shard write's participants are the owners of every row cell it writes and the decider",
@@ -27573,6 +27571,27 @@ class ShellTests(unittest.TestCase):
             "holders.keys().copied().find(|&shard| armed.gates(shard))",
         ))
         self.check_rejected_replacements(shell, law, "return Ok(XactTakePlan::ParkedOn(shard));", ("let _ = shard;",))
+
+    def test_r87_xact_take_parks_without_versions(self):
+        shell = "xact-take-parks-during-rest"
+        for law, original, mutant in (
+            ("A held writer gets the blocking Xact version before any new grant",
+             "if let Some(v) = self.xacts.held_behind(shard) {", "if let Some(v) = None {"),
+            ("A quiescing resting or gated holder parks before the take",
+             "state.armed.gates(shard) || (shard != ask.shard && state.intake_closed(shard))",
+             "state.armed.gates(shard)"),
+            ("A quiescing resting or gated holder parks before the take",
+             "state.armed.gates(shard) || (shard != ask.shard && state.intake_closed(shard))",
+             "shard != ask.shard && state.intake_closed(shard)"),
+            ("A versionless deferral parks the request without ending its turn",
+             "*reply = WriteOutcome::Parked(ParkedWrite::Take);", "*reply = WriteOutcome::Answered(Err(error.clone()));"),
+            ("The lane retries a parked take through dispatch",
+             "if matches!(pending, ParkedWrite::Take) {\n                        routes.dispatch(Job { request, hops, reply });",
+             "if matches!(pending, ParkedWrite::Take) {\n                        drop(reply);"),
+            ("Home's wake prompts a seated retry",
+             "erase_wake.set(tokio::time::sleep(Duration::ZERO));", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_r87_xact_take_layout_uses_ordered_holder_slots(self):
         shell = "xact-take-layout"

@@ -18,9 +18,9 @@
         "rust/crates/shard/src/multi/sharded/submission.rs"
       ],
       "require": {
-        "rest takes back each lane's writer and queue": "Ok\\(\\(writer,\\s*queue\\)\\)\\s*=>\\s*\\{\\s*self\\.writers\\.insert\\(shard,\\s*writer\\);\\s*self\\.queues\\.insert\\(shard,\\s*queue\\);",
+        "rest takes back each lane's writer and queue": "Ok\\(\\(writer,\\s*queue\\)\\)\\s*=>\\s*\\{\\s*self\\.home\\.rest_owner_intake\\(shard\\);\\s*self\\.writers\\.insert\\(shard,\\s*writer\\);\\s*self\\.queues\\.insert\\(shard,\\s*queue\\);",
         "resume gives each writer's queue to its next lane": "let\\s*queue\\s*=\\s*self\\.queues\\.remove\\(\\&shard\\)\\.unwrap_or_else\\(\\|\\|\\s*self\\.routes\\.open\\(shard\\)\\);",
-        "resume routes again the requests of a shard that runs no writer": "for\\s*\\(shard,\\s*mut\\s*queue\\)\\s*in\\s*std::mem::take\\(\\&mut\\s*self\\.queues\\)\\s*\\{\\s*self\\.routes\\.close\\(shard\\);\\s*while\\s*let\\s*Ok\\(job\\)\\s*=\\s*queue\\.try_recv\\(\\)\\s*\\{\\s*self\\.routes\\.dispatch\\(job\\);",
+        "resume routes again the requests of a shard that runs no writer": "for\\s*\\(shard,\\s*mut\\s*queue\\)\\s*in\\s*std::mem::take\\(\\&mut\\s*self\\.queues\\)\\s*\\{\\s*self\\.routes\\.close\\(shard\\);\\s*self\\.home\\.resume_owner_intake\\(shard\\);\\s*while\\s*let\\s*Ok\\(job\\)\\s*=\\s*queue\\.try_recv\\(\\)\\s*\\{\\s*self\\.routes\\.dispatch\\(job\\);",
         "a reply dropped unanswered is a fault, not a silent success": "\\.unwrap_or_else\\(\\|_\\|\\s*Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::TRANSACTION_ORDER,\\s*\"A\\s*shard\\s*writer\\s*answers\\s*every\\s*request\"\\)\\)\\);"
       }
     },

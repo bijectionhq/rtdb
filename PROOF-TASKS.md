@@ -5446,3 +5446,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   A different unit's closure leaves the pending write admissible.
 - maps-to: §2.10-H HG2, SHARD-v2 §5.1 K9, `hold-gate-per-unit`.
 - mutation-controls: Refuse every changed mark, check the newest decision's mark for the whole group, include already-resolved family masks as row writes, or admit a write of the newly closed unit.
+
+### R87 Z2 and Z11 park writes without taking versions
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{home/grants.rs,lane.rs,remote/seated.rs,writer/scoped.rs}`, `verification/tla/XactTakeParking.tla`.
+- obligation: A held coordinator or holder can serve existing obligations while a new client grant is parked. A framed take names no quiescing, resting or globally gated holder, and no global gate is bypassed by its coordinator.
+- maps-to: R87 X.28 Z2 and Z11, `xact-take-parks-during-rest`, `GrantRequiresReadiness`, `EventuallyGranted`.
+- mutation-controls: IgnoreHold, IgnoreIntake, IgnoreGate, answer a versionless deferral, or drop its parked continuation.
+- shell classifications: MOVED — `global-gate`, `home-failover`, `lost-copy`, `placed-row-keys`, `shard-lanes`, `shard-runtime`, `staged-sharded`, `xact-hold` and `xact-ledger` follow versionless deferral and its custody transitions. LOST — none.

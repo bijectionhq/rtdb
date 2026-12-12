@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/xacts.rs"
       ],
       "require": {
-        "a shard is held while an open transaction names it and it has not copied it": "pub\\(crate\\)\\s*fn\\s*holds\\(\\&self,\\s*shard:\\s*ShardId\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.open\\.values\\(\\)\\.any\\(\\|open\\|\\s*open\\.participants\\.contains\\(\\&shard\\)\\s*\\&\\&\\s*!open\\.copied\\.contains\\(\\&shard\\)\\)\\s*\\}"
+        "a shard is held while an open transaction names it and it has not copied it": "fn holds\\(&self, shard: ShardId\\) -> bool \\{\\s*self\\.held_behind\\(shard\\)\\.is_some\\(\\)\\s*\\}[\\s\\S]*?fn held_behind\\([\\s\\S]*?\\(open\\.participants\\.contains\\(&shard\\) && !open\\.copied\\.contains\\(&shard\\)\\)\\.then_some\\(v\\)"
       }
     },
     {
@@ -43,7 +43,7 @@
         "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
-        "a held shard is granted nothing": "let\\s+held\\s*=\\s*state\\.xacts\\.holds\\(ask\\.shard\\);\\s*if\\s*!held\\s*\\&\\&\\s*(?:!windowed\\s*\\&\\&\\s*)?!state\\.armed\\.gates\\(ask\\.shard\\)\\s*\\{"
+        "a held shard is granted nothing": "if let Some\\(v\\) = self\\.xacts\\.held_behind\\(shard\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::HELD_BEHIND,[\\s\\S]*?state\\.require_unheld\\(ask\\.shard\\)\\?;\\s*if !windowed && !state\\.armed\\.gates\\(ask\\.shard\\) \\{"
       }
     }
   ]

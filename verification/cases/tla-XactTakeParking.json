@@ -1,0 +1,12 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactTakeParking.tla"
+  },
+  "cases": [
+    { "name": "tlc-xact-take-parking", "config": "verification/tla/XactTakeParking.cfg" },
+    { "name": "tlc-xact-take-parking-ignore-hold", "config": "verification/tla/XactTakeParkingIgnoreHold.cfg", "violation": "GrantRequiresReadiness" },
+    { "name": "tlc-xact-take-parking-ignore-intake", "config": "verification/tla/XactTakeParkingIgnoreIntake.cfg", "violation": "GrantRequiresReadiness" },
+    { "name": "tlc-xact-take-parking-ignore-gate", "config": "verification/tla/XactTakeParkingIgnoreGate.cfg", "violation": "GrantRequiresReadiness" }
+  ]
+}

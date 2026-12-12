@@ -11,6 +11,37 @@ use super::*;
 const PARTICIPANT: ShardId = ShardId(1);
 const TRANSACTION: [u8; 32] = [8; 32];
 
+#[tokio::test]
+async fn r87_xact_take_parks_before_granting_a_quiescing_resting_or_gated_owner() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
+    let request = XactAsk {
+        vector_seen: 0, span: None, joined: Vec::new(),
+        shard: ShardId::HOME, epoch: HOME_EPOCH.0, home_epoch: HOME_EPOCH,
+        globals_through: Version(0), applied_through: Version(0),
+        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
+        transaction: TRANSACTION, participants: BTreeSet::from([ShardId::HOME, PARTICIPANT]), scoped: None,
+    };
+
+    let mut arm = ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH);
+    arm.asks[0].global = true;
+    let armed = database.home.grant(arm).await.unwrap().grants[0].version;
+    let deferred = database.home.grant_xact(request.clone()).await.unwrap_err();
+    assert_eq!(deferred.code, crate::errors::TAKE_DEFERRED);
+    assert_eq!(deferred.context.get("shard"), Some(&PARTICIPANT.0.into()));
+    database.home.submit(FrameBatch {
+        terms: Default::default(), shard: ShardId::HOME, epoch: HOME_EPOCH.0, home_epoch: HOME_EPOCH,
+        released: vec![armed], frames: Vec::new(),
+    }).await.unwrap();
+
+    database.home.quiesce_owner_intake(std::iter::once(PARTICIPANT));
+    assert_eq!(database.home.grant_xact(request.clone()).await.unwrap_err().code, crate::errors::TAKE_DEFERRED);
+    database.home.rest_owner_intake(PARTICIPANT);
+    assert_eq!(database.home.grant_xact(request.clone()).await.unwrap_err().code, crate::errors::TAKE_DEFERRED);
+    database.home.resume_owner_intake(PARTICIPANT);
+    assert_eq!(database.home.grant_xact(request).await.unwrap().grants[0].version, Version(armed.0 + 1));
+}
+
 /// A database whose shard 1 owns the second quarter, and the transaction shard 1 coordinates over itself and home.
 async fn opened() -> (Database, ShardGrant) {
     let database = Database::new();
@@ -143,8 +174,9 @@ async fn a_transaction_covers_both_versions_and_holds_each_participant_until_its
     assert!(!database.home.completeness(ShardId::HOME, v).await.unwrap(), "a participant is incomplete through v until its copy");
     assert!(!database.home.complete_through(PARTICIPANT, v));
 
-    let held = tokio::time::timeout(Duration::from_millis(50), database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH))).await;
-    assert!(held.is_err(), "a participant takes no version above an open transaction");
+    let held = database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap_err();
+    assert_eq!(held.code, crate::errors::HELD_BEHIND);
+    assert_eq!(held.context.get("version"), Some(&v.0.into()));
 
     commit(&database, grant).await.unwrap().unwrap();
     assert_eq!(database.home.xact_end(v).await.unwrap(), XactEnd::Commit);
@@ -470,8 +502,8 @@ async fn a_read_only_participant_takes_no_copy_and_its_own_writes_are_not_blocke
     let grant = granted.grants[0];
     let v = grant.version;
     database.home.xact_ready(v).await.unwrap();
-    let held = tokio::time::timeout(Duration::from_millis(50), database.port(READER).await.grant(ask(READER, 1, HOME_EPOCH))).await;
-    assert!(held.is_err(), "a predicted participant takes no version above v before the decision");
+    let held = database.port(READER).await.grant(ask(READER, 1, HOME_EPOCH)).await.unwrap_err();
+    assert_eq!(held.code, crate::errors::HELD_BEHIND);
 
     let record = Record::Shard(ShardRecord::Xact {
         v: v.0, transaction: TRANSACTION, coordinator: PARTICIPANT, outcome: XactOutcome::Commit,
@@ -520,8 +552,8 @@ async fn the_writes_ahead_of_a_transaction_share_its_grant_and_its_append() {
     assert!(first.time.unwrap() < second.time.unwrap() && second.time.unwrap() < grant.time.unwrap(), "instants rise with the versions");
     database.home.xact_ready(grant.version).await.unwrap();
 
-    let held = tokio::time::timeout(Duration::from_millis(50), database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH))).await;
-    assert!(held.is_err(), "the participant takes nothing above v before its copy, whatever shares the coordinator's append");
+    let held = database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap_err();
+    assert_eq!(held.code, crate::errors::HELD_BEHIND);
 
     let frames = vec![
         ShardFrame::record(first.version, Record::Beacon),

@@ -87,6 +87,7 @@ pub(crate) struct ScopedRun {
 pub(super) struct CoordinatorRuns(BTreeSet<[u8; 32]>);
 
 pub(crate) enum ParkedWrite {
+    Take,
     Owner(ScopedRun),
     Waiting(BTreeSet<UnitAnchorKey>),
     WaitingForDerived,
@@ -95,6 +96,15 @@ pub(crate) enum ParkedWrite {
 pub(crate) enum WriteOutcome {
     Answered(Result<Receipt>),
     Parked(ParkedWrite),
+}
+
+impl WriteOutcome {
+    pub(crate) fn from_grant_result(answer: Result<Receipt>) -> Self {
+        match answer {
+            Err(error) if crate::errors::is_take_deferred(&error) => Self::Parked(ParkedWrite::Take),
+            answer => Self::Answered(answer),
+        }
+    }
 }
 
 impl ScopedRun {
@@ -143,6 +153,7 @@ impl ShardWriter {
     pub(crate) async fn resume_scoped(&mut self, request: &super::ShardRequest, pending: ParkedWrite) -> WriteOutcome {
         let ready = self.ready(request);
         let outcome = match pending {
+            ParkedWrite::Take => return self.run_queued(std::slice::from_ref(request)).await.remove(0),
             ParkedWrite::Owner(run) => {
                 let mut joined = cross::Joined { writes: &[], replies: Vec::new() };
                 self.run_scoped(ScopedWork::Client(&ready), run, &mut joined).await
@@ -199,6 +210,7 @@ impl ShardWriter {
 
     pub(crate) async fn poll_derived(&mut self, resolution: &FamilyResolution, pending: Option<ParkedWrite>) -> WriteOutcome {
         let run = match pending {
+            Some(ParkedWrite::Take) => unreachable!("a derived erase retains its turn while a take parks"),
             Some(ParkedWrite::Owner(run)) => run,
             Some(ParkedWrite::WaitingForDerived) | None => match self.start_derived(resolution) {
                 Ok(Some(run)) => run,
@@ -270,6 +282,7 @@ impl ShardWriter {
                 }
                 EraseDeferred::Current(EraseTurnAnswer::AskAgain) => *ticket = None,
             },
+            Err(error) if crate::errors::is_take_deferred(&error) => {}
             Err(error) if retry_erase(&error) && !self.fenced() => {
                 if !crate::is_stale(&error) {
                     *snapshot = None;

@@ -286,7 +286,13 @@ impl XactLedger {
     /// Whether `shard` takes no version now: it is a participant of an open transaction whose copy it has not written.
     /// Its later work waits for the copy, which folds below it (X4, X5).
     pub(crate) fn holds(&self, shard: ShardId) -> bool {
-        self.open.values().any(|open| open.participants.contains(&shard) && !open.copied.contains(&shard))
+        self.held_behind(shard).is_some()
+    }
+
+    pub(crate) fn held_behind(&self, shard: ShardId) -> Option<Version> {
+        self.open.iter().find_map(|(&v, open)| {
+            (open.participants.contains(&shard) && !open.copied.contains(&shard)).then_some(v)
+        })
     }
 
     /// A20-P waits for intersecting decisions and for every frame Home owes under X4.

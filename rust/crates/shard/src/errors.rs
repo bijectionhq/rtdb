@@ -72,6 +72,14 @@ pub const RESTORING: Code = Code::new("rtdb.shard/restoring", Kind::Busy(BusyKin
 pub const OWNER_UNREACHABLE: Code = Code::new("rtdb.shard/owner-unreachable", Kind::Busy(BusyKind::Busy));
 /// A durable epoch barrier preceded this holder's acknowledgement.
 pub(crate) const HOLD_DEAD: Code = Code::new("rtdb.shard/hold-dead", Kind::Conflict(ConflictKind::ShardStale));
+/// A client's grant yielded to its owner's pending Xact work.
+pub(crate) const HELD_BEHIND: Code = Code::new("rtdb.shard/held-behind", Kind::Busy(BusyKind::Busy));
+/// A framed take yielded before reserving any version.
+pub(crate) const TAKE_DEFERRED: Code = Code::new("rtdb.shard/take-deferred", Kind::Busy(BusyKind::Busy));
+
+pub(crate) fn is_take_deferred(error: &rtdb_value::error::Anomaly) -> bool {
+    error.code == HELD_BEHIND || error.code == TAKE_DEFERRED
+}
 /// Internal evidence of a newer binding owner or tenure than the attempted grant.
 pub(crate) const BINDING_MOVED: Code = Code::new("rtdb.shard/binding-moved", Kind::Busy(BusyKind::Busy));
 

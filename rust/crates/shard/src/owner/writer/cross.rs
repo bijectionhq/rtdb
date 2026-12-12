@@ -1038,7 +1038,8 @@ impl ShardWriter {
                 }
                 Err(error) => {
                     self.pipeline.withdraw();
-                    self.uncertain |= !is_definite(&error) && !error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::SpanBusy));
+                    self.uncertain |= !is_definite(&error) && !crate::errors::is_take_deferred(&error)
+                        && !error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::SpanBusy));
                     let retry = is_stale(&error) && readmissions < READMISSIONS && match self.catch_up().await {
                         Ok(()) => !self.fenced(),
                         Err(_) => false,
@@ -1113,6 +1114,7 @@ impl ShardWriter {
                 replies.push(self.transact_cross_from(CrossWork::Write(ready), participants, 1).await);
                 replies
             }
+            Err(error) if crate::errors::is_take_deferred(&error) => vec![Err(error); neighbours.len() + 1],
             Err(error) => {
                 self.pipeline.withdraw();
                 self.uncertain |= !is_definite(&error);

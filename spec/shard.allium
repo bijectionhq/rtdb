@@ -2199,6 +2199,11 @@ entity CheckedCutoverFloor {
 -- R87 Z2 keeps a quiescing writer available for protocol work until its caller takes it back.
 -- Home excludes a resting writer from Xact stall detection.
 -- Resuming the writer starts a new detection interval even if it entered and left rest between the driver's samples.
+-- A grant attempted by a held writer yields its blocking Xact version without taking a version of its own.
+-- Before Home takes a framed grant, each participant that would receive a hold must be available to its lane.
+-- An armed global gates the entire take if it gates any owner that would receive a version.
+-- A parked take retries through its lane and keeps its admitted turn until it answers or is cancelled.
+-- MOVED (global-gate, home-failover, lost-copy, placed-row-keys, shard-lanes, shard-runtime, staged-sharded, xact-hold, xact-ledger): the existing admission and custody laws cover a grant that can yield to its lane.
 
 -- R87 X.29 uses the checked physical owner head to recover a sealed but undeclared loss.
 -- The read yields the sealed successor identity.

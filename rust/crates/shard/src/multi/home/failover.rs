@@ -377,6 +377,12 @@ impl Home {
     }
 }
 
+impl HomeState {
+    pub(super) fn intake_closed(&self, shard: ShardId) -> bool {
+        matches!(self.owner_intake.get(&shard), Some(OwnerIntake::Quiescing(_) | OwnerIntake::Resting))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

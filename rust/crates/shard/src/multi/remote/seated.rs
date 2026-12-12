@@ -339,6 +339,9 @@ async fn drive(
                         tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard writer did not fold its headroom after a restore");
                     }
                     calibrate(&mut writer).await;
+                    if has_parked {
+                        erase_wake.set(tokio::time::sleep(Duration::ZERO));
+                    }
                 }
                 Err(error) => {
                     tracing::debug!(code = %error.code, shard = writer.shard().0, "Home did not answer a seated shard writer; it asks again");
