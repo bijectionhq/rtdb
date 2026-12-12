@@ -668,13 +668,13 @@ fn catalog_pages(
                     ("nspacl", Cell::Null),
                 ])? { yield page; }
             },
-            VirtualRelationId::PgProc => {
+            VirtualRelationId::PgProc => for &name in rtdb_lang::pg_catalog::PROCEDURES {
                 if let Some(page) = record!(output, [
-                    ("oid", Cell::I32(name_oid("array_in"))),
-                    ("proname", Cell::Str("array_in")),
+                    ("oid", Cell::I32(name_oid(name))),
+                    ("proname", Cell::Str(name)),
                     ("pronamespace", Cell::I32(name_oid("pg_catalog"))),
                 ])? { yield page; }
-            }
+            },
             VirtualRelationId::PgDatabase => for database in context.catalog.database_names() {
                 if let Some(page) = record!(output, [
                     ("oid", Cell::I32(name_oid(database))),

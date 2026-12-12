@@ -14,6 +14,9 @@ pub fn name_oid(name: &str) -> i32 {
     ValueHash::catalog_oid(&[name])
 }
 
+/// Routines exposed by the virtual `pg_catalog.pg_proc` relation.
+pub const PROCEDURES: &[&str] = &["array_in"];
+
 /// Persisted table OIDs take precedence; virtual tables derive from `ValueHash`.
 pub fn table_oid(allocated: Option<i32>, table: &TableRef) -> i32 {
     allocated.unwrap_or_else(|| ValueHash::catalog_oid(&[&table.schema, &table.table]))
@@ -102,8 +105,9 @@ impl CatalogNamePort for CatalogNamesAdapter<'_> {
         catalog.relation_oid(None, name, self.scope)
     }
 
-    fn resolve_regproc(&self, _name: &str, _search_path: &[String]) -> Result<Option<i32>> {
-        Ok(None)
+    fn resolve_regproc(&self, name: &str, _search_path: &[String]) -> Result<Option<i32>> {
+        let (schema, name) = name.split_once('.').unwrap_or(("pg_catalog", name));
+        Ok((schema == "pg_catalog" && PROCEDURES.contains(&name)).then(|| name_oid(name)))
     }
 
     fn format_regclass(&self, oid: i32) -> Result<Option<String>> {
@@ -113,8 +117,12 @@ impl CatalogNamePort for CatalogNamesAdapter<'_> {
         catalog.relation_name(oid, self.scope)
     }
 
-    fn format_regproc(&self, _oid: i32) -> Result<Option<String>> {
-        Ok(None)
+    fn format_regproc(&self, oid: i32) -> Result<Option<String>> {
+        let name = PROCEDURES.iter().copied().find(|name| name_oid(name) == oid);
+        if let Some(name) = name {
+            self.scope.reserve(name.len())?;
+        }
+        Ok(name.map(str::to_owned))
     }
 }
 

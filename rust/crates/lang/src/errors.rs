@@ -9,11 +9,11 @@ pub const INVALID_TIMEZONE: Code = Code::new(
 );
 
 pub const UNKNOWN_PROCEDURE: Code = Code::new(
-    "rtdb.catalog/unknown-procedure",
+    "rtdb.sql/unknown-proc",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const UNKNOWN_RELATION: Code = Code::new(
-    "rtdb.catalog/unknown-relation",
+    "rtdb.sql/unknown-relation",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const NO_ENTROPY: Code = Code::new(
