@@ -209,6 +209,7 @@ Stream preparation, the Place, and any merge detachment drain and settle their o
 
 An owner-scoped Changes open binds one table and cell window to the logical database's published route and the installed owner stream.
 For cross-pool Changes and SealedChanges, the target compares the ingress-authorized pool with that logical route and returns Moved when the installed owner is elsewhere.
+The target Data listener advertises and accepts the owner-relay feature once its pool watch and owner archive reader are attached.
 The opener and each live interest derive their rights and label scope from capability chains admitted against the same client key under the cell roots.
 An owner page uses the owner's folded catalog and checks a requested named hold against its own keeper witness before and after projection.
 Home's retained Mark judges completeness, and a placement or tenancy boundary is emitted on its own page.

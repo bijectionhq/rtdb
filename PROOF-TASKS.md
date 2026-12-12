@@ -4786,3 +4786,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: A fenced append's point query is equivalent to membership in the captured scoped closure. The selected publisher contains the full unit set and a missing candidate page fails closed.
 - maps-to: R100 LF1 and X18′, SHARD-v2 §5.1 K7–K9, `lazy-mask-per-unit`.
 - mutation-controls: use the ordinary unit list instead of the selected publisher's verified digest page.
+
+### R112 owner relay target capability
+
+- status: todo
+- files: `rust/crates/adapter-server/src/{data/service.rs,cell/heads/route/owner_feed.rs}`
+- obligation: Extend RX1 with agreement between advertisement and feature admission at a Data target, and prove that both routed feed verbs perform the owner checks before delivery.
+- maps-to: SHARD-v2 §3, R112 RX1, `owner-feed-routed`.
+- mutation-controls: advertise on an unassembled target, ignore the missing archive reader, or bypass the target's feature check.

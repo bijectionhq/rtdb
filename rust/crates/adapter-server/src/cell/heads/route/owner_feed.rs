@@ -111,6 +111,10 @@ struct OwnerSnapshot {
 }
 
 impl NodeHeads {
+    pub(crate) fn supports_owner_feeds(&self) -> bool {
+        self.pool_watch.get().is_some() && self.sealed_changes_reader.get().is_some()
+    }
+
     pub fn attach_owner_feed_home(&self, home: Arc<dyn rtdb_cell::pool_reads::FollowerHome>) {
         let _ = self.owner_feed_home.set(home);
     }

@@ -52,6 +52,7 @@ use rtdb_database::{
 };
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_value::{cell::Cell, coord::{Cut, DatabaseId}, error::Anomaly, labels::DecisionVisibility};
+use rtdb_wire::grpc::pool::OWNER_RELAY_FEATURE;
 use tonic::{
     Request, Response, Status, Streaming,
     body::Body,
@@ -201,11 +202,23 @@ fn handoff(egress: &ConnectionEgress, grant: DeliveryGrant, cutoff: Option<Deliv
     egress.admit(grant, cutoff).map_err(pre)
 }
 
-fn require_features(metadata: &MetadataMap) -> Result<(), Status> {
+fn listener_supports_feature(feature: &str, owner_feeds: bool) -> bool {
+    feature != OWNER_RELAY_FEATURE || owner_feeds
+}
+
+fn advertised_capabilities(owner_feeds: bool) -> proto::Capabilities {
+    let mut reply = verbs::capabilities();
+    reply.features.retain(|name| listener_supports_feature(name, owner_feeds));
+    reply
+}
+
+fn require_features(metadata: &MetadataMap, owner_feeds: bool) -> Result<(), Status> {
     for value in metadata.get_all(REQUIRE_FEATURES).iter() {
         let names = value.to_str().map_err(|_| invalid_request_status("invalid x-rtdb-require metadata"))?;
         for name in names.split(',').map(str::trim).filter(|name| !name.is_empty()) {
-            if !verbs::data_features().iter().any(|feature| feature == name) {
+            if !listener_supports_feature(name, owner_feeds)
+                || !verbs::data_features().iter().any(|feature| feature == name)
+            {
                 let message = "A required Data feature is unavailable";
                 let refusal = proto::Refusal::new(
                     Reason::Unsupported(proto::refusal::Unsupported { feature: name.into() }),
@@ -337,6 +350,14 @@ fn read_right(admitted: &Admitted) -> Result<(), Status> {
 }
 
 impl DataService {
+    fn supports_owner_feeds(&self) -> bool {
+        matches!(&self.0.routes, DataRoutes::Pool(routes) if routes.heads.supports_owner_feeds())
+    }
+
+    fn require_features(&self, metadata: &MetadataMap) -> Result<(), Status> {
+        require_features(metadata, self.supports_owner_feeds())
+    }
+
     /// Pool ingress, on a pool member.
     fn ingress(&self) -> Option<&Arc<dyn AdapterIngress>> {
         match &self.0.routes {
@@ -374,7 +395,7 @@ impl DataService {
     }
 
     async fn read_index(&self, request: Request<proto::ReadIndexRequest>) -> Result<Response<proto::ReadIndexReply>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         if !admitted.origin().relayed {
             return Err(forbidden_status("A read index requires a pool peer relay"));
@@ -390,7 +411,7 @@ impl DataService {
     }
 
     async fn place(&self, request: Request<proto::PlaceRequest>) -> Result<Response<proto::PlaceReply>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
         let encoded_bytes = body.encoded_len();
@@ -419,7 +440,7 @@ impl DataService {
         use rtdb_typed::place_census::{Next, Start};
         use proto::{place_census_reply, place_census_request};
 
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let egress = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
@@ -656,7 +677,7 @@ impl DataService {
     }
 
     async fn read(&self, request: Request<proto::ReadRequest>) -> Result<Response<Replies<proto::ReadReply>>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let egress = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
         let admitted = Admitted::of(&request)?;
         let (request_metadata, _, mut body) = request.into_parts();
@@ -810,7 +831,7 @@ impl DataService {
     /// index, each under its own authority, charged to the call's memory. Every reply is re-checked against the feed's
     /// attachment before it leaves.
     async fn changes(&self, request: Request<Streaming<proto::ChangesCommand>>) -> Result<Response<Replies<proto::ChangesReply>>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         use proto::changes_command::Command;
         let admitted = Admitted::of(&request)?;
         let origin = admitted.origin();
@@ -949,7 +970,7 @@ impl DataService {
     }
 
     async fn pin_feed(&self, request: Request<proto::PinFeedRequest>) -> Result<Response<proto::PinFeedReply>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
@@ -969,7 +990,7 @@ impl DataService {
     }
 
     async fn release_feed_pin(&self, request: Request<proto::ReleaseFeedPinRequest>) -> Result<Response<proto::ReleaseFeedPinReply>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
@@ -989,7 +1010,7 @@ impl DataService {
     }
 
     async fn handoff(&self, request: Request<proto::HandoffRequest>) -> Result<Response<proto::HandoffReply>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
@@ -1013,7 +1034,7 @@ impl DataService {
     }
 
     async fn erase_status(&self, request: Request<proto::EraseStatusRequest>) -> Result<Response<proto::EraseStatusReply>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
@@ -1038,7 +1059,7 @@ impl DataService {
     /// Raises a database's history floor on its writer, as an erase status is served: under the database's own authority
     /// it wakes a parked database for erasure; one bound to a writer epoch asks the serving writer.
     async fn raise_floor(&self, request: Request<proto::RaiseFloorRequest>) -> Result<Response<proto::RaiseFloorReply>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
@@ -1062,7 +1083,7 @@ impl DataService {
     /// others is refused `InvalidRequest`. Replies follow request order, and the session ends after a session-ending
     /// refusal.
     async fn submit(&self, request: Request<Streaming<SubmitRequest>>) -> Result<Response<Replies<proto::SubmitReply>>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, mut requests) = request.into_parts();
         let Some(first) = run(&admitted, requests.message(), RefusalEffect::NotApplied).await?
@@ -1213,7 +1234,7 @@ impl DataService {
     }
 
     async fn sealed_changes(&self, request: Request<proto::SealedChangesRequest>) -> Result<Response<proto::SealedChangesReply>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         read_right(&admitted)?;
         let origin = admitted.origin();
@@ -1235,7 +1256,7 @@ impl DataService {
     }
 
     async fn sealed_read(&self, request: Request<proto::SealedReadRequest>) -> Result<Response<proto::SealedReadReply>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         read_right(&admitted)?;
         let body = request.into_inner();
@@ -1246,7 +1267,7 @@ impl DataService {
     }
 
     async fn pending_row_dues(&self, request: Request<proto::PendingRowDuesRequest>) -> Result<Response<proto::PendingRowDuesReply>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         read_right(&admitted)?;
         let body = request.into_inner();
@@ -1255,7 +1276,7 @@ impl DataService {
     }
 
     async fn retained_footprint(&self, request: Request<proto::RetainedFootprintRequest>) -> Result<Response<proto::RetainedFootprintReply>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let body = request.into_inner();
         let backend = self.heads(&admitted, None)?;
@@ -1263,7 +1284,7 @@ impl DataService {
     }
 
     async fn retained_floor(&self, request: Request<proto::RetainedFloorRequest>) -> Result<Response<proto::RetainedFloorReply>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let body = request.into_inner();
         let backend = self.heads(&admitted, None)?;
@@ -1271,7 +1292,7 @@ impl DataService {
     }
 
     async fn restorable_floors(&self, request: Request<proto::RestorableFloorsRequest>) -> Result<Response<proto::RestorableFloorsReply>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let body = request.into_inner();
         let backend = self.heads(&admitted, None)?;
@@ -1279,7 +1300,7 @@ impl DataService {
     }
 
     async fn logical_census(&self, request: Request<proto::LogicalCensusRequest>) -> Result<Response<proto::LogicalCensusReply>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let body = request.into_inner();
         let backend = self.heads(&admitted, None)?;
@@ -1287,9 +1308,9 @@ impl DataService {
     }
 
     async fn capabilities(&self, request: Request<proto::Empty>) -> Result<Response<proto::Capabilities>, Status> {
-        require_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         Admitted::of(&request)?;
-        Ok(Response::new(verbs::capabilities()))
+        Ok(Response::new(advertised_capabilities(self.supports_owner_feeds())))
     }
 }
 
@@ -1506,12 +1527,12 @@ mod tests {
     fn required_feature_headers_are_forwarded_and_refuse_with_the_missing_name() {
         let mut metadata = MetadataMap::new();
         metadata.append(REQUIRE_FEATURES, "typed.describe, typed.stage-lease, typed.speculative-read".parse().unwrap());
-        metadata.append(REQUIRE_FEATURES, rtdb_wire::grpc::pool::OWNER_RELAY_FEATURE.parse().unwrap());
-        require_features(&metadata).unwrap();
+        metadata.append(REQUIRE_FEATURES, OWNER_RELAY_FEATURE.parse().unwrap());
+        require_features(&metadata, true).unwrap();
         metadata.append(REQUIRE_FEATURES, "typed.total-frame, typed.future".parse().unwrap());
 
         let forwarded = relayed(&metadata, ());
-        let error = require_features(forwarded.metadata()).unwrap_err();
+        let error = require_features(forwarded.metadata(), true).unwrap_err();
         assert_eq!(error.code(), tonic::Code::FailedPrecondition);
         let wire = error.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap();
         let detail = rtdb_wire::error::v1::Error::decode(wire).unwrap();
@@ -1632,6 +1653,30 @@ mod tests {
             let decoded = proto::PlaceReply::decode(reply.encode_to_vec().as_slice()).unwrap();
             assert_eq!((decoded.cell, decoded.owner_hint, decoded.unit_prefix), (expected_cell, owner, Some(expected_prefix)));
         }
+    }
+
+    #[test]
+    fn owner_relay_is_negotiated_only_where_both_feed_handlers_are_available() {
+        let mut metadata = MetadataMap::new();
+        metadata.append(REQUIRE_FEATURES, OWNER_RELAY_FEATURE.parse().unwrap());
+        for (path, route) in [
+            (data_paths::CHANGES, Route::OwnerChanges),
+            (data_paths::SEALED_CHANGES, Route::OwnerSealedChanges),
+        ] {
+            assert!(rtdb_wire::grpc::pool::owner_feed_path(path));
+            assert_eq!(DataService::route(path), Some(route));
+        }
+
+        let reply = advertised_capabilities(true);
+        let wire = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(wire.features.iter().filter(|name| name.as_str() == OWNER_RELAY_FEATURE).count(), 1);
+        require_features(&metadata, true).unwrap();
+        let reply = advertised_capabilities(false);
+        assert!(reply.features.iter().all(|name| name != OWNER_RELAY_FEATURE));
+        let error = require_features(&metadata, false).unwrap_err();
+        let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
+        assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == OWNER_RELAY_FEATURE));
+        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
     }
 
     #[test]

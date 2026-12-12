@@ -27322,6 +27322,15 @@ class ShellTests(unittest.TestCase):
             ("RX1 each interest chain is readmitted against the routed proof",
              "chains.subscription(chain, origin.proof, opener, now)",
              "chains.subscription(chain, ConnectionProof::Keyed(chain_subject), opener, now)"),
+            ("RX1 the release declares the owner relay feature",
+             '"changes.owner-relay",', '"changes.future-owner-relay",'),
+            ("RX1 a target has the watch and archive reader for both owner feeds",
+             "self.pool_watch.get().is_some() && self.sealed_changes_reader.get().is_some()",
+             "self.pool_watch.get().is_some()"),
+            ("RX1 negotiation and advertisement use the target owner's installed feed routes",
+             "require_features(metadata, self.supports_owner_feeds())", "require_features(metadata, true)"),
+            ("RX1 negotiation and advertisement use the target owner's installed feed routes",
+             "advertised_capabilities(self.supports_owner_feeds())", "advertised_capabilities(true)"),
         ):
             self.check_rejected_replacements("owner-feed-routed", law, original, (mutant,))
 

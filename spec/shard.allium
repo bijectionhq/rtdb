@@ -1745,6 +1745,7 @@ entity CertifiedOwnerPage {
 -- A straddling scope or a stale owner hint answers Moved even when the next page is at a trail boundary.
 
 -- R112 RX1. Only Changes and SealedChanges with an owner scope can use a certificate-authorized pool different from the destination.
+-- The target advertises and negotiates changes.owner-relay when its Data listener has the owner feed's pool watch and archive reader.
 -- The target confirms that the authorized pool is the logical database's current route and that the scope's owner head is installed in the destination pool.
 -- A different installed pool is reported as Moved with that pool and the logical route generation.
 -- The stream and each live interest are separately admitted under the cell's grant roots using the connection key.

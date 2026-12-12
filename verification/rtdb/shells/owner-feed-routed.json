@@ -63,6 +63,30 @@
       "require": {
         "RX1 live owner projection reads its definition from the owner catalog": "let catalog = if live\\.is_some\\(\\) \\{ &head \\} else \\{ archive\\.home\\(\\) \\};[\\s\\S]*?read_definition\\(self\\.catalog, &self\\.archive\\.files\\(\\), table\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/release/capabilities.json"
+      ],
+      "require": {
+        "RX1 the release declares the owner relay feature": "\"changes\\.owner-relay\""
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+      ],
+      "require": {
+        "RX1 a target has the watch and archive reader for both owner feeds": "fn supports_owner_feeds\\(&self\\) -> bool \\{\\s*self\\.pool_watch\\.get\\(\\)\\.is_some\\(\\) && self\\.sealed_changes_reader\\.get\\(\\)\\.is_some\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "RX1 negotiation and advertisement use the target owner's installed feed routes": "(?s)reply\\.features\\.retain\\(\\|name\\| listener_supports_feature\\(name, owner_feeds\\)\\);.*?if !listener_supports_feature\\(name, owner_feeds\\).*?matches!\\(&self\\.0\\.routes, DataRoutes::Pool\\(routes\\) if routes\\.heads\\.supports_owner_feeds\\(\\)\\).*?require_features\\(metadata, self\\.supports_owner_feeds\\(\\)\\).*?advertised_capabilities\\(self\\.supports_owner_feeds\\(\\)\\)"
+      }
     }
   ]
 }
