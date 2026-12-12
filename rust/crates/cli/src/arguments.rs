@@ -91,8 +91,10 @@ impl Arguments {
             "due-signing-key" => (&["config", "cell", "pool", "version"], false),
             "bind-pool-domain" => (&["config", "pool"], false),
             "pool-domains" => (&["config", "pools"], false),
-            _ if let Some(extension) = extension => (extension.flags, true),
-            _ => return Err(usage(format!("Unknown command {command}"))),
+            _ => (
+                extension.ok_or_else(|| usage(format!("Unknown command {command}")))?.flags,
+                true,
+            ),
         };
         let mut flags = BTreeMap::new();
         let mut iterator = arguments.iter().peekable();
