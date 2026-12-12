@@ -48,10 +48,19 @@ pub fn declared_place(head: &HeadState, table: &TableRef, name: &[u8]) -> Place 
     }
 }
 
-/// The coordinate of the row stored at `key` of `table`: the first four bytes of the row's keyed digest, which a placed row's
-/// iid carries at `iid[4..8]` (`Iid::placed`), so a cell is the same before and after a row is placed anywhere.
-pub fn coordinate_of(keys: &LineageKeys, table: &TableRef, key: &[u8]) -> u32 {
-    keys.row_coordinate(table, key)
+/// The declared row coordinate within its physical place.
+/// A sliced row requires the coordinate in its member name; a row of any other table uses the keyed digest.
+pub fn coordinate_of(keys: &LineageKeys, table: &TableRef, key: &[u8], sliced: bool) -> Result<u32> {
+    if sliced {
+        return rtdb_value::place::split_key(key).and_then(|(name, _)| rtdb_value::place::member_coordinate(name))
+            .ok_or_else(malformed_member);
+    }
+    Ok(keys.row_coordinate(table, key))
+}
+
+fn malformed_member() -> Anomaly {
+    Anomaly::from_code(crate::errors::SLICE_COORDINATE_MALFORMED,
+        "A sliced place requires a member beginning with eight lowercase hexadecimal digits")
 }
 
 /// The cell of the typed row stored at `key` of `table` lying at `place`: `Home` at `Home`, otherwise `place` and the row's
@@ -59,7 +68,7 @@ pub fn coordinate_of(keys: &LineageKeys, table: &TableRef, key: &[u8]) -> u32 {
 pub fn cell_in(keys: &LineageKeys, table: &TableRef, place: Place, key: &[u8]) -> Cell {
     match place {
         Place::Home => Cell::Home,
-        Place::At(_) => Cell::in_place(place, coordinate_of(keys, table, key)),
+        Place::At(_) => Cell::in_place(place, coordinate_of(keys, table, key, false).expect("ordinary keys always have a digest coordinate")),
     }
 }
 
@@ -100,10 +109,7 @@ pub fn place_row(head: &HeadState, table: &rtdb_typed::model::TableName, key: &[
 pub(crate) fn sliced_address(
     keys: &LineageKeys, class: &PlacementClass, table: &TableRef, key: &[u8],
 ) -> Result<(Iid, [u8; rtdb_format::event::KEY_CHECK_WIDTH])> {
-    keys.sliced_row_address(class.group(), table, key).ok_or_else(|| Anomaly::from_code(
-        crate::errors::SLICE_COORDINATE_MALFORMED,
-        "A sliced place requires a member beginning with eight lowercase hexadecimal digits",
-    ))
+    keys.sliced_row_address(class.group(), table, key).ok_or_else(malformed_member)
 }
 
 /// The iid of the typed row stored at `key` of `table`, whose placement class is `class`: its 16-byte iid at `Home`, and

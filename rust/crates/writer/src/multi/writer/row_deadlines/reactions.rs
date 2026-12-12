@@ -45,12 +45,12 @@ impl ReactionInterests {
     pub fn observe_rows<'a>(
         &self, rows: impl IntoIterator<Item = (&'a TableRef, &'a [u8])>, keys: &LineageKeys, decision: &mut ReactionDecision,
     ) -> Result<()> {
-        self.0.observe(decision, rows, |table, key| coordinate_of(keys, table, key))
+        self.0.observe(decision, rows, |table, key| coordinate_of(keys, table, key, false).expect("ordinary keys always have a digest coordinate"))
     }
 }
 
 pub(super) fn observe(index: &InterestIndex, owner: &ResolvedTransact, keys: &LineageKeys, decision: &mut ReactionDecision) -> Result<()> {
-    index.observe(decision, owner.effects().iter().filter_map(changed_key), |table, key| coordinate_of(keys, table, key))
+    index.observe(decision, owner.effects().iter().filter_map(changed_key), |table, key| coordinate_of(keys, table, key, false).expect("ordinary keys always have a digest coordinate"))
 }
 
 /// A decided frame's signed observations, before the deadline reservation resolves their current lanes.

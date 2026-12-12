@@ -1144,6 +1144,7 @@ entity DPrimeCopyAppend {
 -- The sliced row IID uses that prefix, its member coordinate and the first eight bytes of its keyed row digest.
 -- The remaining 24 bytes of the same keyed row digest give its key check.
 -- The Place RPC locates a sliced row's cell from its retained declaration even when the row has no versions.
+-- A keyed row change or exact-erase route of a sliced table signs its member coordinate from the declaration at the written cut.
 -- A coordinate window is left-inclusive and right-exclusive, with the exclusive end at most 2^32.
 -- The data API reserves fields 2 and 3 of PlaceBy for the slice and its tenancy namespace.
 -- A reader of the wire declaration refuses either field's sliced form until it can preserve it in a durable definition.

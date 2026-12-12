@@ -937,7 +937,7 @@ fn stage_over(
             let receipt = rtdb_format::event::writer_change_key(table, header);
             let lineage = base.snapshot().lineage_keys();
             if let Some(key) = keyed_effect_key(effect)
-                && let Some(mut address) = keyed_address_for_key(lineage, table, key, header.iid, receipt)
+                && let Some(mut address) = keyed_address_for_key(lineage, table, key, header.iid, receipt, sliced.is_some())?
             {
                 if let Some(columns) = receipt_keys.and_then(|selected| selected.0.get(table)) {
                     let row = (table, header.iid);
@@ -1062,7 +1062,8 @@ fn stage_over(
     };
     crate::typed::derive::fold_total_clearance(base, &mut meta, effects, &index, histories)?;
     if address_admitted && before.shard_placement().is_absent() {
-        for (table, route) in keyed_exact_erase_addresses(keys, effects) {
+        let sliced = |table: &TableRef| meta.index().tenancy_namespace(table, cut.basis).is_some();
+        for (table, route) in keyed_exact_erase_addresses(keys, effects, sliced)? {
             row_slots.push(RowSlot { table: table.clone(), writer_receipt: route.writer_receipt });
             keyed_rows.push(route);
         }
@@ -1139,30 +1140,51 @@ fn keyed_effect_key(effect: &Effect) -> Option<&[u8]> {
     }
 }
 
-fn keyed_address_for_key(keys: &LineageKeys, table: &TableRef, key: &[u8], iid: Iid, writer_receipt: [u8; 32]) -> Option<KeyedRowAddress> {
-    if !typed_data_table(table) { return None; }
-    let (place, _) = rtdb_value::place::split_key(key)?;
-    Some(KeyedRowAddress {
-        writer_receipt, iid, place_digest: keys.change_place(table, place), row_hash: keys.row_coordinate(table, key),
+fn keyed_address_for_key(
+    keys: &LineageKeys, table: &TableRef, key: &[u8], iid: Iid, writer_receipt: [u8; 32], sliced: bool,
+) -> Result<Option<KeyedRowAddress>> {
+    if !typed_data_table(table) { return Ok(None); }
+    let row_hash = crate::typed::placer::coordinate_of(keys, table, key, sliced)?;
+    let Some((place, _)) = rtdb_value::place::split_key(key) else { return Ok(None); };
+    Ok(Some(KeyedRowAddress {
+        writer_receipt, iid, place_digest: keys.change_place(table, place), row_hash,
         column_coordinates: BTreeMap::new(),
-    })
+    }))
 }
 
 /// Exact erasures have no buffered writer event. Sign their ledger position and the position of a possible
 /// survivor repair while the effect still holds the typed storage key. Projection decides whether a survivor exists.
 fn keyed_exact_erase_addresses<'a>(
-    keys: &'a LineageKeys, effects: &'a [Effect],
-) -> impl Iterator<Item = (&'a TableRef, KeyedRowAddress)> + 'a {
+    keys: &LineageKeys, effects: &'a [Effect], sliced: impl Fn(&TableRef) -> bool,
+) -> Result<Vec<(&'a TableRef, KeyedRowAddress)>> {
     let mut seen = BTreeSet::new();
-    effects.iter().filter_map(move |effect| {
-        let Effect::EraseVersions { table, id: EntityId::Binary(key), iid, versions, .. } = effect else { return None; };
-        (!versions.is_empty() && seen.insert((table, *iid))).then_some((table, key, *iid))
-    }).flat_map(move |(table, key, iid)| {
-        [ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage].into_iter().filter_map(move |order| {
+    let mut addresses = Vec::new();
+    for effect in effects {
+        let Effect::EraseVersions { table, id: EntityId::Binary(key), iid, versions, .. } = effect else { continue; };
+        if versions.is_empty() || !seen.insert((table, *iid)) { continue; }
+        for order in [ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage] {
             let receipt = change_event_key(table, order, &[&iid.0]);
-            keyed_address_for_key(keys, table, key, iid, receipt).map(|route| (table, route))
-        })
-    })
+            if let Some(address) = keyed_address_for_key(keys, table, key, *iid, receipt, sliced(table))? {
+                addresses.push((table, address));
+            }
+        }
+    }
+    Ok(addresses)
+}
+
+#[cfg(test)]
+#[test]
+fn keyed_sliced_change_routes_use_member_coordinates() {
+    let keys = LineageKeys::derive(&[8; 32]).unwrap();
+    let table = TableRef::new("app", "custody");
+    let key = rtdb_value::place::row_key(b"custody\0deadbeef", b"row");
+    let (iid, _) = keys.sliced_row_address("", &table, &key).unwrap();
+    let address = keyed_address_for_key(&keys, &table, &key, iid, [4; 32], true).unwrap().unwrap();
+    assert_eq!(address.row_hash, 0xdead_beef);
+    assert_eq!(address.place_digest, keys.change_place(&table, b"custody\0deadbeef"));
+    let malformed = rtdb_value::place::row_key(b"custody\0DEADBEEF", b"row");
+    assert_eq!(keyed_address_for_key(&keys, &table, &malformed, iid, [4; 32], true).unwrap_err().code,
+        crate::errors::SLICE_COORDINATE_MALFORMED);
 }
 
 #[cfg(test)]
@@ -1178,7 +1200,7 @@ fn keyed_exact_erasure_signs_the_ledger_and_repair_in_the_row_id_namespace() {
         ends_visible: false, kept_counts: BTreeSet::new(),
     };
     let effects = [erase.clone(), erase];
-    let routes = keyed_exact_erase_addresses(&keys, &effects).collect::<Vec<_>>();
+    let routes = keyed_exact_erase_addresses(&keys, &effects, |_| false).unwrap();
     let receipts = [ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage].map(|order| change_event_key(&table, order, &[&iid.0]));
     assert_eq!(routes.iter().map(|(_, route)| route.writer_receipt).collect::<Vec<_>>(), receipts);
     for (held, route) in routes {
@@ -1238,10 +1260,10 @@ fn keyed_row_address_uses_the_logical_place_and_the_r73_row_coordinate() {
     let row = rtdb_value::place::row_key(b"input", b"x");
     let iid = Iid([5; 16]);
     let effect = Effect::Delete { table: table.clone(), id: EntityId::Binary(row.clone()), valid: Interval::ALL };
-    let position = keyed_address_for_key(&keys, &table, keyed_effect_key(&effect).unwrap(), iid, [4; 32]).unwrap();
+    let position = keyed_address_for_key(&keys, &table, keyed_effect_key(&effect).unwrap(), iid, [4; 32], false).unwrap().unwrap();
     assert_eq!(position.writer_receipt, [4; 32]);
     assert_eq!(position.iid, iid);
-    assert_eq!(position.row_hash, crate::typed::placer::coordinate_of(&keys, &table, &row));
+    assert_eq!(position.row_hash, crate::typed::placer::coordinate_of(&keys, &table, &row, false).unwrap());
     assert_eq!(position.place_digest, keys.change_place(&table, b"input"));
     assert_ne!(position.place_digest, keys.change_place(&table, b"output"));
 }

@@ -10860,7 +10860,7 @@ class ShellTests(unittest.TestCase):
         shell = "one-placer"
         for law, original, mutants in (
             ("a typed row's cell is its place and its coordinate, from the one placer (SHARD-v2 R57 §1)",
-             "Place::At(_) => Cell::in_place(place, coordinate_of(keys, table, key)),",
+             "Place::At(_) => Cell::in_place(place, coordinate_of(keys, table, key, false).expect(\"ordinary keys always have a digest coordinate\")),",
              ("Place::At(_) => Cell::in_place(place, 0),", "Place::At(_) => Cell::in_place(place, coordinate_of(keys, table, b\"\")),")),
             ("a row's coordinate is the first four bytes of its keyed digest, which a placed iid carries at iid[4..8]",
              'u32::from_be_bytes(digest[..4].try_into().expect("a row digest contains four bytes"))',
@@ -22211,9 +22211,9 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(shell, "no sole-owner refusal of a split member place survives in the matcher (SHARD-v2 R73, R57 \u00a71)",
-            "    index.observe(decision, owner.effects().iter().filter_map(changed_key), |table, key| coordinate_of(keys, table, key))",
+            "    index.observe(decision, owner.effects().iter().filter_map(changed_key), |table, key| coordinate_of(keys, table, key, false).expect(\"ordinary keys always have a digest coordinate\"))",
             ("    rtdb_fold_persisted::history::ShardPlacement::default().require_sole_owner(rtdb_value::id::Place::Home)?;\n"
-             "    index.observe(decision, owner.effects().iter().filter_map(changed_key), |table, key| coordinate_of(keys, table, key))",))
+             "    index.observe(decision, owner.effects().iter().filter_map(changed_key), |table, key| coordinate_of(keys, table, key, false).expect(\"ordinary keys always have a digest coordinate\"))",))
 
     def test_a_staged_publication_carrying_reaction_edits_settles_in_one_xact_over_every_custody_owner(self):
         """SHARD-v2 R73, R37, R57 §7: sharded Stage and Publish admit reaction edits as inline Submit does and settle them in the reaction Xact."""
@@ -24321,8 +24321,12 @@ class ShellTests(unittest.TestCase):
             ("None => BTreeMap::new(),",))
         self.check_rejected_replacements(shell,
             "an exact single-owner erase signs the ledger and repair routes before folding the receipt index (R74)",
-            "[ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage].into_iter().filter_map(move |order|",
-            ("[ChangeEventOrder::Ledger].into_iter().filter_map(move |order|",))
+            "for order in [ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage] {",
+            ("for order in [ChangeEventOrder::Ledger] {",))
+        self.check_rejected_replacements(shell,
+            "SL1 keyed row and exact-erase coordinates use the folded slice at the written cut",
+            "let row_hash = crate::typed::placer::coordinate_of(keys, table, key, sliced)?;",
+            ("let row_hash = keys.row_coordinate(table, key);",))
         self.check_rejected_replacements(shell,
             "a possible survivor repair with no image does not produce a keyed marker (R74)",
             "!is_exact_image_change_key(&position.key) && admits_reader(&request.scope, &access)",

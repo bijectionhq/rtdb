@@ -16,7 +16,7 @@
         "rust/crates/writer/src/multi/writer/row_deadlines/reactions.rs"
       ],
       "require": {
-        "the shard owner projects its resolved row effects without a sole-owner check (SHARD-v2 R73)": "pub fn decide\\(&self, owner: &ResolvedTransact, keys: &LineageKeys\\) -> Result<ReactionDecision> \\{[\\s\\S]*?self\\.observe\\(owner, keys, &mut decision\\)\\?;[\\s\\S]*?observe\\(&self\\.0, owner, keys, decision\\)[\\s\\S]*?index\\.observe\\(decision, owner\\.effects\\(\\)\\.iter\\(\\)\\.filter_map\\(changed_key\\), \\|table, key\\| coordinate_of\\(keys, table, key\\)\\)"
+        "the shard owner projects its resolved row effects without a sole-owner check (SHARD-v2 R73)": "pub fn decide\\(&self, owner: &ResolvedTransact, keys: &LineageKeys\\) -> Result<ReactionDecision> \\{[\\s\\S]*?self\\.observe\\(owner, keys, &mut decision\\)\\?;[\\s\\S]*?observe\\(&self\\.0, owner, keys, decision\\)[\\s\\S]*?index\\.observe\\(decision, owner\\.effects\\(\\)\\.iter\\(\\)\\.filter_map\\(changed_key\\), \\|table, key\\| coordinate_of\\(keys, table, key, false\\)\\.expect\\(\"ordinary keys always have a digest coordinate\"\\)\\)"
       },
       "forbid": {
         "no sole-owner refusal of a split member place survives in the matcher (SHARD-v2 R73, R57 §1)": "require_sole_owner"
