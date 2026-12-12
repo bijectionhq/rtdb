@@ -663,15 +663,8 @@ impl<'b> Parser<'b> {
     }
 
     fn parse_control_param_name(&mut self) -> Result<ObjectName, ParseError> {
-        let start = self.current().span;
-        let mut parts = vec![self.parse_ident()?];
-        while self.eat_punct(Punct::Dot) {
-            parts.push(self.parse_ident()?);
-        }
-        Ok(ObjectName {
-            span: start.merge(self.prev_span()),
-            parts,
-        })
+        let name = self.parse_ident()?;
+        Ok(ObjectName { span: name.span, parts: vec![name] })
     }
 
     // -----------------------------------------------------------------------
