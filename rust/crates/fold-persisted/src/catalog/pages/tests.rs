@@ -1,3 +1,4 @@
+use rtdb_format::log_record::shard::PlaceRange;
 use rtdb_store::ObjectRead;
 
 use rtdb_seal::layout::FIXED;
