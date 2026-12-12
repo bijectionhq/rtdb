@@ -91,24 +91,24 @@ pub fn advertised(bound: &NetAddress, host: Option<&str>) -> Result<String> {
     bound.require_member_family()?;
     let NetAddress::Tcp(bound) = bound else { return Ok(bound.to_string()) };
     let invalid = || Anomaly::from_code(crate::errors::ADVERTISE, "A wildcard listener needs a routable advertised IP or DNS name");
-    match host {
-        None if !bound.ip().is_unspecified() => Ok(bound.to_string()),
+    let endpoint = match host {
+        None if !bound.ip().is_unspecified() => bound.to_string(),
         Some(host) => {
             if let Ok(address) = host.parse::<std::net::IpAddr>() {
-                rtdb_net::require_member_ip(address)?;
-                if address.is_unspecified() { return Err(invalid()); }
-                return Ok(SocketAddr::new(address, bound.port()).to_string());
-            }
-            if !host.is_empty() && host.len() <= 253 && host.split('.').all(|part| {
+                SocketAddr::new(address, bound.port()).to_string()
+            } else if !host.is_empty() && host.len() <= 253 && host.split('.').all(|part| {
                 !part.is_empty() && part.len() <= 63 && !part.starts_with('-') && !part.ends_with('-')
                     && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
             }) {
-                return Ok(format!("{}:{}", host.to_ascii_lowercase(), bound.port()));
+                format!("{}:{}", host.to_ascii_lowercase(), bound.port())
+            } else {
+                return Err(invalid());
             }
-            Err(invalid())
         }
-        None => Err(invalid()),
-    }
+        None => return Err(invalid()),
+    };
+    rtdb_net::check_member_literal(&endpoint)?;
+    Ok(endpoint)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

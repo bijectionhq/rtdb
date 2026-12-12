@@ -4997,6 +4997,7 @@ name = "rtdb-net"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "logkeeper-proto",
  "parking_lot",
  "rcgen",
  "rtdb-crypto",

@@ -50,9 +50,7 @@ impl MemberRole {
             Self::Control { addr } | Self::Follower { addr, .. } => (addr, None),
         };
         for endpoint in std::iter::once(addr).chain(peer_cache) {
-            if let Ok(address) = endpoint.parse::<std::net::SocketAddr>() {
-                rtdb_net::require_member_ip(address.ip())?;
-            }
+            rtdb_net::check_member_literal(endpoint)?;
         }
         Ok(())
     }

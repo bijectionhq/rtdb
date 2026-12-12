@@ -613,7 +613,7 @@ Each member account retains its private VPC, IPv6-enabled attachment to its own 
 Every member pool binds that network and its account-local ECS cluster in the cell region.
 RTDB's AWS listeners use IPv6-only wildcard sockets for nodes, workers, followers, control and ingress.
 Advertised RTDB task addresses use the private subnet's IPv6 assignment.
-Member endpoints, including peer-cache endpoints, must use native IPv6.
+Member endpoints, including peer-cache endpoints, must use native IPv6 under the address contract shared with Logkeeper.
 Publication and membership reads refuse IPv4 literals and IPv4-mapped IPv6 with the typed `MemberIpv4` error.
 Member DNS lookups refuse a result containing an IPv4 address before dialing any address.
 Incoming peer TLS checks the address family before admitting the certificate.
@@ -631,6 +631,7 @@ The control tasks stay in the home VPC.
 The gateways use static routes to peer IPv6 aggregates over regional peering.
 The network owner installs static IPv6 routes to local VPC attachments with propagation disabled.
 Member subnet admission checks only the IPv6 ranges, so each VPC can use the same local-only IPv4 block.
+The only IPv4 rule on RTDB task groups is TCP 443 egress for AWS HTTPS endpoints through local NAT.
 Home and member ingress rules reference the trusted IPv6 list once per transit-reachable role and TCP port.
 The Cell validates that the list contains exactly the gateway ranges, including the Home ranges on the home gateway.
 Jobs, follower reads and peer cache use same-VPC role groups.

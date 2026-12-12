@@ -767,6 +767,13 @@ run "the_edge_admits_one_trusted_ipv6_prefix_list_per_port" {
     )
     error_message = "Home peer and control listeners admit the same trusted ranges."
   }
+  assert {
+    condition = length(aws_vpc_security_group_egress_rule.role_aws_https) == length(aws_security_group.role) && alltrue([
+      for rule in aws_vpc_security_group_egress_rule.role_aws_https :
+      rule.cidr_ipv4 == "0.0.0.0/0" && rule.ip_protocol == "tcp" && rule.from_port == 443 && rule.to_port == 443
+    ])
+    error_message = "Each role has only the local AWS HTTPS egress rule for IPv4."
+  }
 }
 
 run "the_control_process_registers_the_deployments_assignment_root_at_genesis" {

@@ -132,6 +132,7 @@ resource "aws_ecs_service" "control" {
     aws_iam_role_policy.control_due_signing,
     aws_iam_role_policy_attachment.execution,
     aws_vpc_security_group_egress_rule.role_ipv6,
+    aws_vpc_security_group_egress_rule.role_aws_https,
     aws_vpc_security_group_ingress_rule.control_trusted,
   ]
   tags = var.tags

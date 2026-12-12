@@ -34,7 +34,9 @@ The deployment translates node, worker and follower zone names to the home cell'
 
 Apply `rtdb-pool/modules/member-network` once per trusted member VPC using the member account's provider in the cell region.
 Pass the cell's `pool_contract` as `cell` and the member VPC, its selected gateway key and accepted attachment, private IPv6-enabled subnets keyed by physical AZ ID, and distinct private route tables as `network`.
-The network owner associates each private route table with the supplied subnets and provides IPv6 egress for AWS APIs, using DNS64 and NAT64 for IPv4-only destinations.
+The network owner associates each private route table with the supplied subnets and provides egress for AWS APIs.
+For task subnets with local IPv4, the IPv4 HTTPS egress rule supports AWS endpoints via the VPC's NAT path.
+IPv6-only tasks reach IPv4-only AWS endpoints through DNS64 and NAT64.
 The home network owner associates the attachment on the selected Cell gateway's transit table and adds the static route to the VPC's IPv6 range with propagation disabled.
 Use one IPv6-enabled attachment subnet in each task AZ.
 The module routes the trusted home and member IPv6 ranges through the member's own gateway and owns the VPC's RTDB role groups.

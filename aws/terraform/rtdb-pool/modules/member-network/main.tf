@@ -153,6 +153,16 @@ resource "aws_vpc_security_group_egress_rule" "tcp" {
   cidr_ipv6         = "::/0"
 }
 
+# AWS HTTPS endpoints reached through the VPC's local NAT path (Round 63 item 5).
+resource "aws_vpc_security_group_egress_rule" "aws_https" {
+  for_each          = local.roles
+  security_group_id = aws_security_group.role[each.key].id
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
 resource "aws_vpc_security_group_ingress_rule" "local_listener" {
   for_each                     = local.local_listeners
   security_group_id            = aws_security_group.role[each.value.target].id
@@ -185,6 +195,7 @@ output "network" {
   depends_on = [
     aws_route.peer,
     aws_vpc_security_group_egress_rule.tcp,
+    aws_vpc_security_group_egress_rule.aws_https,
     aws_vpc_security_group_ingress_rule.local_listener,
     aws_vpc_security_group_ingress_rule.trusted,
   ]

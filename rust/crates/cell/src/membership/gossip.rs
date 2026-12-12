@@ -279,7 +279,7 @@ mod tests {
             node: rtdb_store::register::NodeId::new(format!("member-{index}")),
             instance: Default::default(),
             zone: "a".into(),
-            role: MemberRole::Control { addr: format!("[::1]:{index}") },
+            role: MemberRole::Control { addr: "[::1]:7000".into() },
             expires_at_millis: now + 600_000,
             utilization: 0.0,
             writer_append_capacity: None,

@@ -126,6 +126,13 @@ run "member_roles_route_ipv6_with_overlapping_local_ipv4" {
     ])
     error_message = "Each member role has one IPv6 egress rule."
   }
+  assert {
+    condition = length(aws_vpc_security_group_egress_rule.aws_https) == 3 && alltrue([
+      for rule in aws_vpc_security_group_egress_rule.aws_https :
+      rule.cidr_ipv4 == "0.0.0.0/0" && rule.ip_protocol == "tcp" && rule.from_port == 443 && rule.to_port == 443
+    ])
+    error_message = "Each role has only the local AWS HTTPS egress rule for IPv4."
+  }
 }
 
 run "a_member_subnet_outside_its_ipv6_gateway_range_is_refused" {

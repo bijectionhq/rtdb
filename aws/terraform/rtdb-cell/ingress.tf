@@ -45,6 +45,16 @@ resource "aws_vpc_security_group_egress_rule" "role_ipv6" {
   cidr_ipv6         = "::/0"
 }
 
+# AWS HTTPS endpoints reached through the VPC's local NAT path (Round 63 item 5).
+resource "aws_vpc_security_group_egress_rule" "role_aws_https" {
+  for_each          = local.role_kinds
+  security_group_id = aws_security_group.role[each.key].id
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
 # Workers and ingress use node membership on the peer listener. The ingress also routes HTTP/2 requests to it.
 resource "aws_vpc_security_group_ingress_rule" "peer" {
   for_each          = local.trusted_prefix_lists
@@ -333,6 +343,7 @@ resource "aws_ecs_service" "ingress" {
     aws_lb_listener.ingress,
     aws_vpc_security_group_ingress_rule.ingress,
     aws_vpc_security_group_egress_rule.role_ipv6,
+    aws_vpc_security_group_egress_rule.role_aws_https,
   ]
   tags = var.tags
 }

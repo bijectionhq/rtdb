@@ -43,7 +43,7 @@ impl NetAddress {
     /// Validates a concrete member endpoint before binding, dialing or admitting it.
     pub fn require_member_family(&self) -> Result<()> {
         match self {
-            Self::Tcp(addr) => require_member_ip(addr.ip()),
+            Self::Tcp(addr) => require_member_address(*addr),
             Self::Memory(_) => Ok(()),
         }
     }
@@ -71,12 +71,26 @@ impl NetAddress {
     }
 }
 
-/// IPv4-mapped IPv6 addresses use IPv4 on the wire and are also refused.
-pub fn require_member_ip(ip: std::net::IpAddr) -> Result<()> {
-    if ip.to_canonical().is_ipv4() {
-        return Err(Anomaly::from_code(errors::MEMBER_IPV4, format!("Cell member networking requires IPv6: {ip}")));
+/// Checks a concrete socket address against the Cell and Logkeeper member address contract.
+pub fn require_member_address(address: SocketAddr) -> Result<()> {
+    logkeeper_proto::member_address(address).map(drop).map_err(member_address_refusal)
+}
+
+/// Checks a literal advertisement immediately. Names are checked at resolution.
+pub fn check_member_literal(endpoint: &str) -> Result<()> {
+    match logkeeper_proto::member_endpoint(endpoint) {
+        Ok(_) | Err(logkeeper_proto::MemberAddressError::NotLiteral) => Ok(()),
+        Err(error) => Err(member_address_refusal(error)),
     }
-    Ok(())
+}
+
+fn member_address_refusal(error: logkeeper_proto::MemberAddressError) -> Anomaly {
+    use logkeeper_proto::MemberAddressError;
+    let code = match error {
+        MemberAddressError::Ipv4 | MemberAddressError::Ipv4Mapped => errors::MEMBER_IPV4,
+        MemberAddressError::NotLiteral | MemberAddressError::NotEndpoint => errors::ADDRESS_KIND,
+    };
+    Anomaly::from_code(code, error.to_string())
 }
 
 impl From<SocketAddr> for NetAddress {

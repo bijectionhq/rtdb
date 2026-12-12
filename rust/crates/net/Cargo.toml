@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+logkeeper-proto.workspace = true
 parking_lot.workspace = true
 rtdb-crypto.workspace = true
 rtdb-effects.workspace = true

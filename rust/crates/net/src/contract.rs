@@ -454,6 +454,17 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_member_literal_requires_a_dialable_ipv6_endpoint() {
+        assert!(crate::check_member_literal("[::1]:5432").is_ok());
+        for endpoint in ["[::]:5432", "[ff02::1]:5432", "[::1]:0"] {
+            assert_eq!(crate::check_member_literal(endpoint).unwrap_err().code, crate::errors::ADDRESS_KIND);
+        }
+        for endpoint in ["10.0.0.7:5432", "[::ffff:10.0.0.7]:5432"] {
+            assert_eq!(crate::check_member_literal(endpoint).unwrap_err().code, crate::errors::MEMBER_IPV4);
+        }
+    }
+
     #[tokio::test]
     async fn an_rsa_peer_is_usable_without_deriving_a_connection_proof() {
         let key = KeyPair::generate_for(&rcgen::PKCS_RSA_SHA256).unwrap();

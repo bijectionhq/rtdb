@@ -832,7 +832,7 @@ mod tests {
             zone: "a".into(),
             role: MemberRole::Node {
                 writer_key: [0xaa; 32],
-                addr: "[::1]:0".into(),
+                addr: "[::1]:7000".into(),
                 peer_cache: None,
                 cache: None,
                 schemas: Default::default(),

@@ -553,6 +553,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The network owner installs a static IPv6 route for each VPC attachment on its gateway and disables propagation.
 -- Member VPCs route only trusted IPv6 home and peer ranges through their own gateway.
 -- Subnet admission checks IPv6 coverage and allows the same local-only IPv4 block in different VPCs.
+-- Local IPv4 egress from RTDB roles is limited to AWS HTTPS endpoints on TCP 443 through the local VPC's NAT path.
 -- Each transit-reachable role listener admits the single trusted IPv6 list once per port.
 -- With member transit enabled, the trusted IPv6 list contains exactly the gateway aggregates and the Home ranges assigned to the home gateway.
 -- Jobs, follower reads and peer cache use the member's local role groups.

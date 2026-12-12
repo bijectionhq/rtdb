@@ -17,7 +17,7 @@
       ],
       "forbid": {
         "cell transit has no configured attachment propagation": "^\\s*resource \"aws_ec2_transit_gateway_route_table_propagation\"",
-        "role rules carry no IPv4 CIDR": "^\\s*cidr_ipv4\\s*="
+        "IPv4 CIDRs appear only in AWS HTTPS egress rules": "(?s)^resource \"(?!aws_vpc_security_group_egress_rule\" \"(?:role_aws_https|aws_https)\" \\{)[^\"]+\" \"[^\"]+\" \\{(?:(?!^\\}).)*?^\\s*cidr_ipv4\\s*="
       }
     },
     {
@@ -82,8 +82,10 @@
         "rust/crates/net/src/lib.rs"
       ],
       "require": {
-        "native and mapped IPv4 return the member address refusal": "if ip\\.to_canonical\\(\\)\\.is_ipv4\\(\\) \\{\\s+return Err\\(Anomaly::from_code\\(errors::MEMBER_IPV4,",
-        "all DNS answers are checked before dialing": "for addr in &addrs \\{\\s+addr\\.require_member_family\\(\\)\\?;\\s+\\}"
+        "native and mapped IPv4 return the member address refusal": "MemberAddressError::Ipv4 \\| MemberAddressError::Ipv4Mapped => errors::MEMBER_IPV4",
+        "all DNS answers are checked before dialing": "for addr in &addrs \\{\\s+addr\\.require_member_family\\(\\)\\?;\\s+\\}",
+        "socket addresses use Logkeeper's member contract": "logkeeper_proto::member_address\\(address\\)\\.map\\(drop\\)\\.map_err\\(member_address_refusal\\)",
+        "literal endpoints use Logkeeper's member contract": "match logkeeper_proto::member_endpoint\\(endpoint\\) \\{"
       }
     },
     {
@@ -100,7 +102,7 @@
       ],
       "require": {
         "peer TLS checks the remote IP before admitting identity": "stream\\.peer_addr\\(\\)\\.require_member_family\\(\\)\\?;\\s+let chain = stream\\.peer_chain\\(",
-        "an advertised IP is checked before publication": "if let Ok\\(address\\) = host\\.parse::<std::net::IpAddr>\\(\\) \\{\\s+rtdb_net::require_member_ip\\(address\\)\\?;"
+        "an advertised IP is checked before publication": "rtdb_net::check_member_literal\\(&endpoint\\)\\?;\\s+Ok\\(endpoint\\)"
       }
     },
     {
@@ -148,6 +150,22 @@
       },
       "forbid": {
         "RTDB has no keeper family fallback": "\\b(?:own_ip|preferred_by|Family::Ipv4)\\b"
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/ingress.tf"
+      ],
+      "require": {
+        "the Cell permits local IPv4 egress only on HTTPS": "resource \"aws_vpc_security_group_egress_rule\" \"role_aws_https\" \\{(?:(?!^\\})[\\s\\S])*?ip_protocol\\s*= \"tcp\"\\s+from_port\\s*= 443\\s+to_port\\s*= 443\\s+cidr_ipv4\\s*= \"0\\.0\\.0\\.0/0\""
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-pool/modules/member-network/main.tf"
+      ],
+      "require": {
+        "members permit local IPv4 egress only on HTTPS": "resource \"aws_vpc_security_group_egress_rule\" \"aws_https\" \\{(?:(?!^\\})[\\s\\S])*?ip_protocol\\s*= \"tcp\"\\s+from_port\\s*= 443\\s+to_port\\s*= 443\\s+cidr_ipv4\\s*= \"0\\.0\\.0\\.0/0\""
       }
     }
   ]

@@ -297,7 +297,7 @@ async fn a_membership_checkpoint_reads_back_from_its_shards_and_retires_below_it
             node: NodeId::new(format!("n{index}")),
             instance: Uuid::from_u128(index),
             zone: "z1".into(),
-            role: MemberRole::Control { addr: format!("[fd00::1]:{index}") },
+            role: MemberRole::Control { addr: "[fd00::1]:7000".into() },
         })
         .collect();
     assert_eq!(records.read_membership_view(&pool, 0).await.unwrap(), Some(Vec::new()));
@@ -335,7 +335,7 @@ async fn listing_members_reads_every_record_beyond_one_batch_of_concurrent_reads
             node: node.clone(),
             instance: Uuid::from_u128(index as u128),
             zone: "z1".into(),
-            role: MemberRole::Control { addr: format!("[fd00::1]:{index}") },
+            role: MemberRole::Control { addr: "[fd00::1]:7000".into() },
             expires_at_millis: 1_000,
             utilization: 0.0,
             writer_append_capacity: None,

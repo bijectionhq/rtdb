@@ -4413,10 +4413,17 @@ class ShellTests(unittest.TestCase):
             "destination_ipv6_cidr_block = each.value.cidr", ("destination_cidr_block = each.value.cidr",),
         )
         self.check_forbidden_replacements(
-            shell, "role rules carry no IPv4 CIDR",
-            'cidr_ipv6         = "::/0"\n}\n\nresource "aws_vpc_security_group_ingress_rule" "local_listener"',
-            ('cidr_ipv4         = "0.0.0.0/0"\n}\n\nresource "aws_vpc_security_group_ingress_rule" "local_listener"',),
+            shell, "IPv4 CIDRs appear only in AWS HTTPS egress rules",
+            "security_group_id            = aws_security_group.role[each.value.target].id\n"
+            "  referenced_security_group_id = aws_security_group.role[each.value.source].id",
+            ("security_group_id            = aws_security_group.role[each.value.target].id\n"
+             '  cidr_ipv4                    = "0.0.0.0/0"',),
         )
+        for law in ("the Cell permits local IPv4 egress only on HTTPS", "members permit local IPv4 egress only on HTTPS"):
+            self.check_rejected_replacements(
+                shell, law, "from_port         = 443\n  to_port           = 443",
+                ("from_port         = 1\n  to_port           = 65535",),
+            )
         self.check_forbidden_replacements(
             shell, "local IPv4 is outside the member subnet precondition",
             'cidrhost("${split("/", subnet.ipv6_cidr_block)[0]}/${split("/", cidr)[1]}"',
@@ -4454,7 +4461,12 @@ class ShellTests(unittest.TestCase):
         shell = "member-network-ipv6"
         for law, original, mutant in (
             ("native and mapped IPv4 return the member address refusal",
-             "if ip.to_canonical().is_ipv4() {", "if ip.is_ipv4() {"),
+             "MemberAddressError::Ipv4 | MemberAddressError::Ipv4Mapped => errors::MEMBER_IPV4,",
+             "MemberAddressError::Ipv4 | MemberAddressError::Ipv4Mapped => errors::ADDRESS_KIND,"),
+            ("socket addresses use Logkeeper's member contract",
+             "logkeeper_proto::member_address(address).map(drop).map_err(member_address_refusal)", "Ok(())"),
+            ("literal endpoints use Logkeeper's member contract",
+             "match logkeeper_proto::member_endpoint(endpoint) {", "match endpoint.parse::<SocketAddr>() {"),
             ("all DNS answers are checked before dialing",
              "for addr in &addrs {\n        addr.require_member_family()?;\n    }", ""),
             ("a concrete member bind is checked before the transport is opened",
@@ -4462,7 +4474,7 @@ class ShellTests(unittest.TestCase):
             ("peer TLS checks the remote IP before admitting identity",
              "stream.peer_addr().require_member_family()?;", ""),
             ("an advertised IP is checked before publication",
-             "rtdb_net::require_member_ip(address)?;", ""),
+             "rtdb_net::check_member_literal(&endpoint)?;", ""),
             ("peer record admission returns address refusal",
              "let member = self.read_member(pool, &node).await?;", "let member = self.read_member(pool, &node).await.ok().flatten();"),
             ("a listed member is checked before routing can use it",

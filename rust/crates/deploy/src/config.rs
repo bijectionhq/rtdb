@@ -279,14 +279,14 @@ impl Process {
             Self::Ingress(ingress) => (ingress.listen, ingress.flight_listen, None),
         };
         for addr in std::iter::once(listen).chain(flight) {
-            rtdb_net::require_member_ip(addr.ip())?;
+            rtdb_net::require_member_address(addr)?;
             if local && !addr.ip().is_loopback() {
                 return Err(invalid("A local cell's processes listen on IPv6 loopback addresses"));
             }
         }
         if let Some(host) = advertise_host {
             if let Ok(ip) = host.parse() {
-                rtdb_net::require_member_ip(ip)?;
+                rtdb_net::require_member_address(SocketAddr::new(ip, listen.port()))?;
             }
             if local {
                 return Err(invalid("A local cell's processes advertise their IPv6 loopback address"));

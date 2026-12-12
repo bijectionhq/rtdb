@@ -4723,12 +4723,14 @@ name = "rtdb-net"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "logkeeper-proto",
  "parking_lot",
  "rtdb-crypto",
  "rtdb-effects",
  "rtdb-value",
  "rustls",
  "rustls-pki-types",
+ "socket2",
  "tokio",
  "tokio-rustls",
  "tokio-util",

@@ -58,6 +58,8 @@ output "pool_contract" {
     aws_ram_resource_association.member_transit,
     aws_ram_resource_association.trusted_prefix_list,
     aws_ec2_transit_gateway_route.peer,
+    aws_vpc_security_group_egress_rule.role_ipv6,
+    aws_vpc_security_group_egress_rule.role_aws_https,
     aws_lambda_permission.member_url,
     aws_lambda_permission.member_invoke,
     aws_s3_bucket_policy.registers,
