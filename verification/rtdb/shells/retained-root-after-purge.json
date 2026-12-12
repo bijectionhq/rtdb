@@ -1,0 +1,22 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/placed_roots/retained.rs"
+      ],
+      "note": "R104 RC-K11 G1 (scale limits rev 3 §7.1). A provisional pin does not make an unregistered root installable.",
+      "require": {
+        "validation follows the provisional pin and precedes its admission": "let pin = lineage::begin_fork_root_pin\\(store, self\\.database, child, now, target\\)\\.await\\?;\\s*if let Err\\(error\\) = Self::require\\(store, self\\.database, self\\.through, self\\.digest\\)\\.await \\{\\s*pin\\.cancel\\(store\\)\\.await\\?;\\s*return Err\\(error\\);\\s*\\}\\s*if pin\\.admit\\(store\\)\\.await\\?",
+        "an open candidate cannot authorize itself": "edges\\.values\\(\\)\\.any\\(\\|edge\\| edge\\.roots\\.contains\\(&target\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage.rs"
+      ],
+      "require": {
+        "admission promotes only the exact root held by the same edge revision": "if edge\\.newest != Some\\(self\\.root\\) \\{[^}]*return Err[\\s\\S]*?edge\\.roots\\.push\\(self\\.root\\);\\s*edge\\.newest = edge\\.roots\\.first\\(\\)\\.copied\\(\\);\\s*self\\.manifest\\.swap\\(store, &self\\.observed, encode\\(&self\\.lineage\\)\\?\\)\\.await"
+      }
+    }
+  ]
+}

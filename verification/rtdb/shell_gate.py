@@ -6310,6 +6310,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
+    def test_r104_root_pin_is_checked_after_the_edge_is_open(self):
+        for law, original, mutant in (
+            ("validation follows the provisional pin and precedes its admission",
+             "let pin = lineage::begin_fork_root_pin(store, self.database, child, now, target).await?;",
+             "let pin = Self::require(store, self.database, self.through, self.digest).await?;"),
+            ("admission promotes only the exact root held by the same edge revision",
+             "self.manifest.swap(store, &self.observed, encode(&self.lineage)?).await\n",
+             "Ok(true)\n"),
+            ("an open candidate cannot authorize itself",
+             "edge.roots.contains(&target)", "edge.pinned().any(|root| *root == target)"),
+            ("the cold fork pins and rechecks its registered image before installing the catalog",
+             "registered.pin_fork(self.database.store.as_ref(), child, self.database.options.wall.now().as_micros()).await?;",
+             "let _ = registered;"),
+        ):
+            shell = "registered-retained-roots" if law.startswith("the cold fork") else "retained-root-after-purge"
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_retained_root_installation_cannot_use_an_unregistered_listing(self):
         shell = "registered-retained-roots"
         self.check_forbidden_replacements(
@@ -6324,7 +6341,7 @@ class ShellTests(unittest.TestCase):
             ("an image must match the admitted physical position and catalog digest",
              "&& (root.root_publish.through, root.root_publish.root) == self.identity()",
              ""),
-            ("the cold fork admits a registered image before it opens a child's edge",
+            ("the cold fork pins and rechecks its registered image before installing the catalog",
              "let root = registered.bind(image)?;",
              "let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()); };"),
             ("a fork birth names the current exact recorded catalog and any foreign owner reference",

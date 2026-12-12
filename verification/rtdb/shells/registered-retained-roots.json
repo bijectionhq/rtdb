@@ -23,7 +23,7 @@
         "rust/crates/fold-persisted/src/placed_roots/retained.rs"
       ],
       "require": {
-        "the capability requires an exact root in the K11 register or a fork edge": "let target = \\(through\\.0, digest\\);[\\s\\S]*?register\\.walked\\(\\)\\.any\\(\\|root\\| \\*root == target\\)[\\s\\S]*?edge\\.pinned\\(\\)\\.any\\(\\|root\\| \\*root == target\\)[\\s\\S]*?return Ok\\(Self \\{ database, through, digest \\}\\)",
+        "the capability requires an exact root in the K11 register or a fork edge": "let target = \\(through\\.0, digest\\);[\\s\\S]*?register\\.walked\\(\\)\\.any\\(\\|root\\| \\*root == target\\)[\\s\\S]*?edge\\.roots\\.contains\\(&target\\)[\\s\\S]*?return Ok\\(Self \\{ database, through, digest \\}\\)",
         "cold selection takes a published identity from the inventory": "read_root_register\\(database\\)\\.await\\?;\\s*Ok\\(register\\.and_then\\(\\|register\\| register\\.root_published\\(\\)\\.max\\(\\)\\)",
         "an image must match the admitted physical position and catalog digest": "\\(root\\.root_publish\\.through, root\\.root_publish\\.root\\) == self\\.identity\\(\\)\\s*&& \\(root\\.through == self\\.through \\|\\| root\\.through\\.0\\.checked_sub\\(1\\) == Some\\(self\\.through\\.0\\)\\)"
       },
@@ -34,7 +34,7 @@
         "rust/crates/writer/src/multi/fork.rs"
       ],
       "require": {
-        "the cold fork admits a registered image before it opens a child's edge": "async fn fork_over\\(\\s*&mut self, registered: RegisteredRetainedRoot, image: &ColdImage,[\\s\\S]*?\\blet root = registered\\.bind\\(image\\)\\?;[\\s\\S]*?lineage::open_edge\\(",
+        "the cold fork pins and rechecks its registered image before installing the catalog": "async fn fork_over\\(\\s*&mut self, registered: RegisteredRetainedRoot, image: &ColdImage,[\\s\\S]*?\\blet root = registered\\.bind\\(image\\)\\?;[\\s\\S]*?registered\\.pin_fork\\([^;]*\\)\\.await\\?;[\\s\\S]*?self\\.database\\.install_committed",
         "the declared-loss checkpoint passes the inventory guard before fork or D prime composition": "let registered = self\\.registered_root\\(root\\.root_publish\\.through, digest\\)\\.await\\?;\\s*let \\(point, _\\) = self\\.fork_over\\(registered, &image, child, ForkFrom::Head\\)\\.await\\?;[\\s\\S]*?plane\\.compose_successor\\(self\\.database, ask\\)\\.await"
       }
     },

@@ -23,11 +23,24 @@ impl RegisteredRetainedRoot {
         let target = (through.0, digest);
         let register = CollectionRecords::new(store).read_root_register(database).await?;
         if register.is_some_and(|register| register.walked().any(|root| *root == target))
-            || lineage::lineage(store, database).await?.edges.values().any(|edge| edge.pinned().any(|root| *root == target))
+            || lineage::lineage(store, database).await?.edges.values().any(|edge| edge.roots.contains(&target))
         {
             return Ok(Self { database, through, digest });
         }
         Err(unregistered())
+    }
+
+    /// Converts the provisional edge pin to a source only after rechecking K11's walk.
+    pub async fn pin_fork(self, store: &UnitStore, child: Uuid, now: i64) -> Result<()> {
+        let target = (self.through.0, self.digest);
+        loop {
+            let pin = lineage::begin_fork_root_pin(store, self.database, child, now, target).await?;
+            if let Err(error) = Self::require(store, self.database, self.through, self.digest).await {
+                pin.cancel(store).await?;
+                return Err(error);
+            }
+            if pin.admit(store).await? { return Ok(()); }
+        }
     }
 
     /// Picks a published candidate from the inventory. Pending uploads still protect files for K11,
@@ -120,4 +133,31 @@ impl RegisteredForkBirth {
 
 pub(super) fn unregistered() -> Anomaly {
     Anomaly::from_code(crate::errors::BASIS_RETIRED, "The root is absent from the retained-root inventory")
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn retained_root_after_purge_refuses_a_candidate_removed_before_its_pin() {
+        let store = rtdb_unit_store::memory::units();
+        let [parent, child, keeper] = [1, 2, 3].map(Uuid::from_u128);
+        let point = (7, [4; 32]);
+        let records = CollectionRecords::new(&store);
+        records.write_root_register(parent, 1, [point], None).await.unwrap();
+        let root = RegisteredRetainedRoot::require(&store, parent, Lsn(point.0), point.1).await.unwrap();
+        records.write_root_register(parent, 1, [(8, [5; 32])], None).await.unwrap();
+
+        assert_eq!(root.pin_fork(&store, child, 10).await.unwrap_err().code, crate::errors::BASIS_RETIRED);
+        assert!(lineage::edges(&store, parent).await.unwrap().is_empty());
+
+        records.write_root_register(parent, 1, [point], None).await.unwrap();
+        root.pin_fork(&store, keeper, 11).await.unwrap();
+        records.write_root_register(parent, 1, [(8, [5; 32])], None).await.unwrap();
+        root.pin_fork(&store, child, 12).await.unwrap();
+        let edges = lineage::edges(&store, parent).await.unwrap();
+        assert_eq!(edges[&lineage::edge_key(child)].roots, vec![point]);
+    }
 }

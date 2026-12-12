@@ -5560,3 +5560,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Start from each retained prefix of the roster, including a refutation with no new placement and a placement after a refutation. Only undecided owners can be asked again. A resumed declaration requires every roster outcome and each survivor's settled evidence, from the report or the exact fenced end.
 - maps-to: R87 X.32 LP-2 and X.34 through X.34.3, `DeclaredBoundCoversSurvivorHelds`.
 - mutation-controls: PresumeBarredLost and the `loss-refuted-owner-held-evidence` and `loss-batch-roster` shell controls.
+
+## R104 G1 provisional fork pin
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/placed_roots/retained.rs`, `rust/crates/unit-store/src/crypt/lineage.rs`, `rust/crates/writer/src/multi/fork.rs`, `spec/shard.allium`.
+- obligation: If selection races deregistration, K11 either walks the pinned root before it can be installed or the cold fork refuses it. An unvalidated provisional edge cannot serve as coverage for itself or a concurrent fork.
+- maps-to: scale limits rev 3 §7.1 RC-K11 G1 and `retained-root-after-purge`.
+- mutation-controls: check before pin, accept a provisional edge as source evidence, install without the checked pin.

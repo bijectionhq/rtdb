@@ -1995,6 +1995,9 @@ entity MixedGlobalOwnerGrant {
 -- The root of roots binds each listed owner's physical catalog by its exact address and digest.
 -- A fork, kept fork, restore or loss successor uses a registered Home root and only the owner catalogs authenticated by its listings.
 -- A fork edge preserves the chosen Home root for the child.
+-- A cold fork pins the candidate before rechecking the retained walk.
+-- A provisional pin preserves the object but does not authorize installing it.
+-- The installation requires coverage from the inventory or an admitted fork edge and releases a failed candidate.
 -- A placed Home catalog's physical address is the beacon, and its keeper checkpoint covers the immediately following publication.
 -- An owner trim registers its checkpoint before it drops history.
 -- D′ begins replay from the authenticated lost Home checkpoint's owner listing whenever the listing covers the owner's retained prefix.

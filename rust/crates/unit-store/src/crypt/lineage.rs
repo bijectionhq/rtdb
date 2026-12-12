@@ -198,6 +198,72 @@ pub async fn root_edge(store: &UnitStore, parent: Uuid, child: Uuid, at: u64, ro
     }).await
 }
 
+/// A candidate pinned against one exact revision of the lineage manifest.
+pub struct ForkRootPin {
+    manifest: Manifest,
+    observed: Observed,
+    lineage: Lineage,
+    child: String,
+    root: (u64, [u8; 32]),
+}
+
+impl ForkRootPin {
+    /// Admits the validated root only if the pin remained continuously held.
+    pub async fn admit(mut self, store: &UnitStore) -> Result<bool> {
+        let edge = self.lineage.edges.get_mut(&self.child).ok_or_else(fork_pin_moved)?;
+        if edge.roots.contains(&self.root) {
+            return self.manifest.is_current(store, &self.observed).await;
+        }
+        if edge.newest != Some(self.root) {
+            return Err(fork_pin_moved());
+        }
+        edge.roots.push(self.root);
+        edge.newest = edge.roots.first().copied();
+        self.manifest.swap(store, &self.observed, encode(&self.lineage)?).await
+    }
+
+    /// Releases the failed candidate if the same revision still holds it.
+    pub async fn cancel(mut self, store: &UnitStore) -> Result<()> {
+        let Some(edge) = self.lineage.edges.get_mut(&self.child) else { return Ok(()); };
+        if edge.newest != Some(self.root) || edge.roots.contains(&self.root) { return Ok(()); }
+        edge.newest = edge.roots.first().copied();
+        if edge.newest.is_none() {
+            self.lineage.edges.remove(&self.child);
+        }
+        self.manifest.swap(store, &self.observed, encode(&self.lineage)?).await?;
+        Ok(())
+    }
+}
+
+fn fork_pin_moved() -> Anomaly {
+    Anomaly::from_code(crate::errors::FORK_EDGE_MISSING, "The fork's candidate pin moved before it was admitted")
+}
+
+/// Pins a candidate for validation without publishing it as an admitted source.
+pub async fn begin_fork_root_pin(
+    store: &UnitStore, parent: Uuid, child: Uuid, now: i64, root: (u64, [u8; 32]),
+) -> Result<ForkRootPin> {
+    let child = edge_key(child);
+    edit(store, parent, |lineage| {
+        let edge = lineage.edges.entry(child.clone()).or_insert_with(|| ForkEdge {
+            opened: now, newest: None, roots: Vec::new(),
+        });
+        if edge.pinned().any(|held| *held == root) { return Ok(false); }
+        if edge.newest.is_some_and(|pending| !edge.roots.contains(&pending)) {
+            return Err(fork_pin_moved());
+        }
+        edge.newest = Some(root);
+        Ok(true)
+    }).await?;
+    let manifest = manifest(parent);
+    let observed = manifest.read(store).await?;
+    let lineage = decode(observed.bytes.as_ref())?;
+    if !lineage.edges.get(&child).is_some_and(|edge| edge.pinned().any(|held| *held == root)) {
+        return Err(fork_pin_moved());
+    }
+    Ok(ForkRootPin { manifest, observed, lineage, child, root })
+}
+
 /// Closes the edge from `parent` to `child`, once the child's own pin or its abort has settled the fork. A child that
 /// was born stays one of `parent`'s children.
 pub async fn close_edge(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
