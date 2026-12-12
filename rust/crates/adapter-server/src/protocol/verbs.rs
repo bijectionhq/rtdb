@@ -510,6 +510,7 @@ pub fn change_feed<P: ChangeFeedPort>(
         let mut interests = InterestIndex::<P::Authority>::default();
         let mut position = starting.position;
         let mut after_event = starting.event.clone();
+        let mut owner_time = None;
         let mut acknowledged = starting;
         // The floors the feed last read, the baseline each advance is compared with; `None` when it carries none.
         let mut floors = match port.floors().await {
@@ -696,7 +697,8 @@ pub fn change_feed<P: ChangeFeedPort>(
                         awaiting_certificate = false;
                         let through = page.through.as_ref().map_or(position, |cut| cut.position);
                         owed = through > position || page.through_event != after_event;
-                        if owed {
+                        if owed || rtdb_adapter_api::evidence::certificate::idle_owner_page_time(&page) > owner_time {
+                            owner_time = owner_time.max(page.owner_complete_through.as_ref().and_then(|owner| owner.time_micros));
                             if open.reuse_certificates {
                                 reduce_feed_certificate(&mut page, &mut certificate_pages)?;
                             }

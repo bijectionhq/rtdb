@@ -137,7 +137,7 @@ impl Home {
     /// F2, the age-bounded flush (SHARD-v2 R60 §1): once a full Mark landed, every owner whose listed root's frontier is below the
     /// previous full Mark's `w_prev` and that holds something above that frontier (a shard's durable issued bound, home's stream
     /// head, above it) owes `FlushThrough{w_prev}`. This bounds every owner's lag, and with it what a loss undoes, at about two full
-    /// Marks of the version line. The bound is in versions: an idle home writes no Mark, and then the line does not advance either.
+    /// Marks of the version line. The bound is in versions, which R96 time-floor Marks do not advance.
     /// No decision reads a clock.
     pub(super) fn age_flush(&self) {
         let (w_prev, due) = {

@@ -147,7 +147,7 @@
         "rust/crates/adapter-server/src/protocol/verbs.rs"
       ],
       "require": {
-        "the live stream emits cursor progress at the same commit": "owed = through > position \\|\\| page\\.through_event != after_event;\\s*if owed \\{\\s*if open\\.reuse_certificates \\{\\s*reduce_feed_certificate\\(&mut page, &mut certificate_pages\\)\\?;\\s*\\}\\s*position = through;\\s*after_event = page\\.through_event\\.clone\\(\\);\\s*yield reply\\(Reply::Page\\(page\\)\\);"
+        "the live stream emits cursor progress at the same commit": "owed = through > position \\|\\| page\\.through_event != after_event;\\s*if owed \\|\\| rtdb_adapter_api::evidence::certificate::idle_owner_page_time\\(&page\\) > owner_time \\{[\\s\\S]*?if open\\.reuse_certificates \\{\\s*reduce_feed_certificate\\(&mut page, &mut certificate_pages\\)\\?;\\s*\\}\\s*position = through;\\s*after_event = page\\.through_event\\.clone\\(\\);\\s*yield reply\\(Reply::Page\\(page\\)\\);"
       }
     },
     {

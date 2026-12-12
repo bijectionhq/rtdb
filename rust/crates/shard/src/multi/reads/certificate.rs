@@ -315,7 +315,11 @@ impl crate::LogShardDatabases {
         let top = Version(judge.fold.w);
         let next = next_owner_boundary(state.trail().range(..judge.fold.trail.size()).map(|(_, leaf)| leaf), after, window);
         let limit = through.min(top);
-        let (limit, boundary) = plan_owner_page(after, limit, next.map(|leaf| Version(leaf.version)), partial).ok_or_else(missing)?;
+        let (limit, boundary) = if after == top && limit == top {
+            (top, false)
+        } else {
+            plan_owner_page(after, limit, next.map(|leaf| Version(leaf.version)), partial).ok_or_else(missing)?
+        };
         let (opening, _) = trail_at(state, judge, after, None).ok_or_else(missing)?;
         if !opening.tables.iter().any(|table| table.oid == *oid) { return Err(missing()); }
         let owner = archive_scope_owner(&opening.placement, window, owner_hint)?;
@@ -352,11 +356,13 @@ impl crate::LogShardDatabases {
         let sealed = Version(newest.open().map_err(certificate::Invalid::anomaly)?.version);
         let idle = at_j.row.last_grant <= sealed.0;
         let cut = if idle { limit } else { limit.min(sealed) };
-        if cut < after || (cut == after && !partial) { return Err(missing()); }
+        if cut < after { return Err(missing()); }
         let no_time = ReadKind::OwnerPage { after: after.0, owner: owner.0, witness: None, tenancy };
         let proof = build(self, database, placement, Some(home), cut, selection, &no_time, incarnation).await?;
         let witness = if cut == top && idle && proof.judge.frame.opening.header.system_time().is_some() {
             Some(certificate::TimeWitness::Judge)
+        } else if cut == after && !partial {
+            return Err(missing());
         } else {
             match self.latest_owner_certificate_frame(owner_database, owner, cut, Some(Version(judge.fold.incarnation.marker_version)), &judge.undone).await? {
                 Some(frame) => Some(certificate::TimeWitness::OwnerFrame(Box::new(owner_opening(state, judge, at_j.row, frame).ok_or_else(missing)?))),

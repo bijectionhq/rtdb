@@ -600,6 +600,19 @@ pub fn verify_tenancy_owner_change_page(
     verify_owner_progress(page, database, after, selection, owner, Some(tenancy), state)
 }
 
+/// Recognizes the wire shape of a placed owner's time-only page. The caller still verifies its certificate.
+pub fn idle_owner_page_time(page: &proto::RowChangePage) -> Option<i64> {
+    let progress = page.owner_complete_through.as_ref()?;
+    if page.through.as_ref()?.position != page.after || progress.version != page.after
+        || !page.groups.is_empty() || page.after_event.is_some() || page.through_event.is_some()
+        || progress.certificate.as_ref()?.judge.is_none()
+        || !matches!(&progress.time_witness.as_ref()?.source, Some(proto::time_witness::Source::Judge(_)))
+    {
+        return None;
+    }
+    progress.time_micros
+}
+
 fn verify_owner_progress(
     page: &proto::RowChangePage, database: [u8; 16], after: u64, selection: &Selection, owner: u32,
     tenancy: Option<&proto::TenancyRef>, state: &mut ClientState,
@@ -608,7 +621,7 @@ fn verify_owner_progress(
     let cut = required(&page.through)?;
     let complete = required(&page.owner_complete_through)?;
     if cut.database_id.as_ref() != database || page.after != after || cut.position < after || cut.position > complete.version
-        || (cut.position == after && page.after_event.as_ref().is_none_or(|start| {
+        || (cut.position == after && idle_owner_page_time(page).is_none() && page.after_event.as_ref().is_none_or(|start| {
             start.event_key.len() != 32 || page.through_event.as_ref().is_some_and(|end| {
                 end.event_key.len() != 32 || (&end.event_key, end.interest) <= (&start.event_key, start.interest)
             })

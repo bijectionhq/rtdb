@@ -5007,3 +5007,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.11, X.24, X.28 Z8, PO-1, `cutover-marker-home-data`, `cutover-checked-snapshot`, `cutover-scan-gates-every-unmarked-open`.
 - mutation-controls: BeforePrepare, FromControl, IgnoreTime, MoveMarker, strip the time from the checkpoint, or let a reader propose the marker.
 - shell classifications: MOVED — cutover-checked-snapshot and cutover-scan-gates-every-unmarked-open bind the marker's authenticated coordinate instead of a Boolean. The adoption, first-split coverage and Mark time floor shells follow the same checkpoint encoding. LOST — none.
+
+### R96 idle owner time floor
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/mark.rs`, `rust/crates/shard/src/multi/home/control.rs`, `rust/crates/shard/src/multi/own/own_db.rs`, `rust/crates/shard/src/multi/reads/certificate.rs`, `rust/crates/adapter-api/src/evidence/certificate.rs`, `spec/shard.allium`, `verification/tla/ControlMarkHeader.tla`.
+- obligation: Extend HC3′ with a live registration and a quiet, idle owner.
+  Under advancing keeper lower bounds and fair Control appends, a versionless Mark must eventually raise time at the same certified cut.
+  Its time must be the maximum of the existing line floor and the witnessed lower bound and constrain every subsequent grant, including across Home failover.
+  An empty page may use the higher Mark time only for the Mark's own cut and a sealed owner with no uncovered grant.
+  A never-placed database emits no periodic Mark.
+- maps-to: R87 §2.3 R96, C.1 HC3′ and OP4, SHARD-v2 §3, §6 and §9, `owner-idle-time-floor`.
+- mutation-controls: No Mark while idle, use the keeper upper bound, take the earliest matching seal, or raise time at an uncovered owner.

@@ -1,0 +1,54 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/mark.rs"
+      ],
+      "require": {
+        "R96 a quiet placed Home submits a time-floor Mark": "else if placed && time_floor_due \\{\\s*home\\.request_mark\\(MarkPurpose::TimeFloor\\)\\.await",
+        "R96 pace the clock sample independently of grant traffic": "const TIME_FLOOR_INTERVAL: Duration = Duration::from_secs\\(1\\);[\\s\\S]*?if time_floor_due \\{\\s*next_time_floor = tokio::time::Instant::now\\(\\) \\+ TIME_FLOOR_INTERVAL;",
+        "R96 sample the keeper lower bound before joining the control slot": "let \\(witnessed, _\\) = self\\.log\\.commit_window\\(Timestamp::MAX\\)\\.await\\?;\\s*self\\.append_control\\(Control::Mark \\{ purpose, witnessed \\}\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/control.rs"
+      ],
+      "require": {
+        "R96 the slot refuses an idle refresh without placed state or an advanced keeper bound": "MarkPurpose::TimeFloor if placement\\.mark_fold_state\\(\\)\\.placed_from\\(\\) == 0\\s*\\|\\| \\*witnessed <= placement\\.mark_time_floor\\(\\)\\.map_or\\(Timestamp::MIN, Timestamp\\)\\s*\\|\\| self\\.times\\.at\\(top\\)\\.max\\(self\\.previous\\)\\.is_some_and\\(\\|time\\| time > \\*witnessed\\) => return Ok\\(None\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/own/own_db.rs"
+      ],
+      "require": {
+        "R96 the newest matching Control seal supplies the time when folds repeat": "if let Some\\(digest\\) = judge && shard == rtdb_format::log_record::shard::ShardId::HOME \\{[\\s\\S]*?for at in \\(floor\\.first_lsn\\.0\\.\\.=end\\.0\\)\\.rev\\(\\)[\\s\\S]*?control\\.kind == ControlKind::Mark && control\\.digest == digest"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/certificate.rs"
+      ],
+      "require": {
+        "R96 an idle owner can advance time at the same certified cut": "if after == top && limit == top \\{\\s*\\(top, false\\)[\\s\\S]*?if cut == top && idle && proof\\.judge\\.frame\\.opening\\.header\\.system_time\\(\\)\\.is_some\\(\\) \\{\\s*Some\\(certificate::TimeWitness::Judge\\)\\s*\\} else if cut == after && !partial \\{\\s*return Err\\(missing\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+      ],
+      "require": {
+        "R96 a live placed owner feed keeps a Home registration": "if snapshot\\.archive\\.home\\(\\)\\.shard_placement\\(\\)\\.mark_fold_state\\(\\)\\.placed_from\\(\\) > 0\\s*&& let Some\\(home\\) = self\\.heads\\.owner_feed_home\\.get\\(\\)\\s*&& let Err\\(error\\) = self\\.registration\\.get_or_try_init\\(\\|\\| \\{\\s*HomeRegistration::open\\(home\\.port_of\\(self\\.authority\\.database\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
+      "require": {
+        "R96 the live feed emits only a higher time at the same cut": "if owed \\|\\| rtdb_adapter_api::evidence::certificate::idle_owner_page_time\\(&page\\) > owner_time \\{\\s*owner_time = owner_time\\.max\\(page\\.owner_complete_through"
+      }
+    }
+  ]
+}

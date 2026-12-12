@@ -24,6 +24,7 @@ pub(super) enum Control {
 
 pub(super) enum MarkPurpose {
     Refresh,
+    TimeFloor,
     Cover(Version),
     Park,
 }
@@ -167,11 +168,14 @@ impl HomeState {
             Control::Mark { purpose, witnessed } => {
                 match purpose {
                     MarkPurpose::Cover(target) if self.marks.durable_w() >= *target => return Ok(None),
+                    MarkPurpose::TimeFloor if placement.mark_fold_state().placed_from() == 0
+                        || *witnessed <= placement.mark_time_floor().map_or(Timestamp::MIN, Timestamp)
+                        || self.times.at(top).max(self.previous).is_some_and(|time| time > *witnessed) => return Ok(None),
                     MarkPurpose::Park if !self.park_grants_settled(top) => {
                         return Err(Anomaly::from_code(rtdb_writer::errors::PARK_UNSETTLED,
                             "Home still has unsettled grants or copies at park"));
                     }
-                    MarkPurpose::Refresh | MarkPurpose::Cover(_) | MarkPurpose::Park => {}
+                    MarkPurpose::Refresh | MarkPurpose::TimeFloor | MarkPurpose::Cover(_) | MarkPurpose::Park => {}
                 }
                 self.compose_mark(prefix, top, *witnessed, matches!(purpose, MarkPurpose::Park))?
             }
@@ -519,6 +523,31 @@ mod tests {
             assert!(grant.version > mark.through);
             assert!(grant.time.unwrap() >= Timestamp(500));
         }
+    }
+
+    #[tokio::test]
+    async fn an_idle_refresh_waits_for_the_keeper_to_reach_the_line_and_seals_each_floor_once() -> Result<()> {
+        use rtdb_format::log_record::shard::PlaceRange;
+
+        let owner = ShardId(1);
+        let database = uuid::Uuid::from_u128(2);
+        let meta = DbHead::genesis([1; 16])
+            .fold_shard_record(&ShardRecord::Prepare { shard: owner, database }, 1)?
+            .fold_shard_record(&ShardRecord::Stream { shard: owner, database }, 2)?
+            .fold_shard_record(&ShardRecord::Place {
+                places: vec![PlaceRange::of_cells(1, 5)], shard: owner, epoch: 1, seat: None,
+            }, 3)?;
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(4)));
+        let home = Home::new(log.clone(), FrameCoordinates::default(), WriterEpoch(7), Version(3), meta);
+        home.lock().previous = Some(Timestamp(500));
+        let mark = |micros| Control::Mark { purpose: MarkPurpose::TimeFloor, witnessed: Timestamp(micros) };
+
+        assert!(home.append_control(mark(499)).await?.is_none());
+        assert_eq!(home.append_control(mark(500)).await?.unwrap().through, Version(3));
+        assert!(home.append_control(mark(500)).await?.is_none());
+        assert_eq!(home.placement().mark_time_floor(), Some(500));
+        assert_eq!(log.frames().len(), 1);
+        Ok(())
     }
 
     #[tokio::test]

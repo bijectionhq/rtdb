@@ -13198,7 +13198,7 @@ class ShellTests(unittest.TestCase):
         forbidden = (
             ("no shard writer or home appends an idle marker, and no replay or read knows one (SHARD-v2 §3)",
              "    pub async fn settle(&mut self) -> Result<()> {", "    pub async fn mark_idle(&mut self) -> Result<()> {"),
-            ("no shard lane or writer runs an idle timer: nothing is written while idle (SHARD-v2 §3)",
+            ("no shard lane or unsharded writer runs an idle timer (SHARD-v2 §3 and R96)",
              "    let mut pushed = routes.home().pushed();\n",
              "    let mut cover_due = tokio::time::interval(std::time::Duration::from_millis(100));\n    let mut pushed = routes.home().pushed();\n"),
             ("a database of one stream writes no Mark (SHARD-v2 §9): only home's own Mark writer builds the record",
@@ -13249,8 +13249,8 @@ class ShellTests(unittest.TestCase):
              "if mark_admissible && mark.is_none() {", "if mark_admissible {"),
             ("the backstop runs only while a registration is live and ends with the last one",
              "if state.marks.live(Instant::now()) == 0 {", "if state.marks.live(Instant::now()) == usize::MAX {"),
-            ("the backstop writes only while some grant is unaccounted for",
-             "state.marks.unaccounted(&vector, &state.xacts)\n                };", "{ let _ = &vector; true }\n                };"),
+            ("the grant backstop refreshes the vector when some grant is unaccounted for",
+             "state.marks.unaccounted(&vector, &state.xacts)", "{ let _ = &vector; true }"),
             ("a reseated home takes its open transactions from the Marks of its log, from the newest full one",
              ".skip(newest_full.unwrap_or(0))", ".skip(0)"),
             ("a reseated home decides a transaction its log holds no Xact for by its coordinator's stream, never by voiding it",
@@ -28097,8 +28097,8 @@ class ShellTests(unittest.TestCase):
             ("owner-page-handoff", "OP6 archive planning stops the giver before the boundary",
              "Some(at) => Some((Version(at.0 - 1), false)),", ("Some(at) => Some((at, false)),",)),
             ("owner-page-handoff", "OP6 an unavailable archive cut never regresses a cursor",
-             "if cut < after || (cut == after && !partial) { return Err(missing()); }",
-             ("if false { return Err(missing()); }", "if cut < after { return Err(missing()); }")),
+             "if cut < after { return Err(missing()); }",
+             ("if false { return Err(missing()); }",)),
             ("owner-page-time-three-valued", "OP4 passive archive time comes from the idle sealed Mark or a retained timed frame at the cut",
              "if cut == top && idle && proof.judge.frame.opening.header.system_time().is_some() {",
              ("if cut == top && proof.judge.frame.opening.header.system_time().is_some() {",)),
@@ -28222,6 +28222,33 @@ class ShellTests(unittest.TestCase):
              "self.outstanding.values().all(BTreeSet::is_empty)", ("true",)),
         ):
             self.check_rejected_replacements("owner-page-mark", law, original, mutants)
+
+    def test_idle_owner_time_floor_mutants(self):
+        for law, original, replacement in (
+            ("R96 a quiet placed Home submits a time-floor Mark",
+             "home.request_mark(MarkPurpose::TimeFloor).await.map(|_| ())", "Ok(())"),  # no Mark while idle
+            ("R96 a quiet placed Home submits a time-floor Mark", "else if placed && time_floor_due {", "else if time_floor_due {"),
+            ("R96 pace the clock sample independently of grant traffic",
+             "\n                    next_time_floor = tokio::time::Instant::now() + TIME_FLOOR_INTERVAL;",
+             "\n                    next_time_floor = tokio::time::Instant::now();"),
+            ("R96 sample the keeper lower bound before joining the control slot",
+             "let (witnessed, _) = self.log.commit_window(Timestamp::MAX).await?;",
+             "let (_, witnessed) = self.log.commit_window(Timestamp::MAX).await?;"),
+            ("R96 the slot refuses an idle refresh without placed state or an advanced keeper bound",
+             "*witnessed <= placement.mark_time_floor().map_or(Timestamp::MIN, Timestamp)", "false"),
+            ("R96 the slot refuses an idle refresh without placed state or an advanced keeper bound",
+             "self.times.at(top).max(self.previous).is_some_and(|time| time > *witnessed)", "false"),
+            ("R96 the newest matching Control seal supplies the time when folds repeat",
+             "for at in (floor.first_lsn.0..=end.0).rev() {\n                let Some(frame) = read(Lsn(at)).await? else { continue };",
+             "for at in floor.first_lsn.0..=end.0 {\n                let Some(frame) = read(Lsn(at)).await? else { continue };"),
+            ("R96 an idle owner can advance time at the same certified cut", "if after == top && limit == top {", "if false {"),
+            ("R96 an idle owner can advance time at the same certified cut", "else if cut == after && !partial {", "else if false {"),
+            ("R96 a live placed owner feed keeps a Home registration",
+             "HomeRegistration::open(home.port_of(self.authority.database()))", "futures::future::pending()"),
+            ("R96 the live feed emits only a higher time at the same cut",
+             "idle_owner_page_time(&page) > owner_time", "idle_owner_page_time(&page).is_some()"),
+        ):
+            self.check_rejected_replacements("owner-idle-time-floor", law, original, (replacement,))
 
     def test_r87_scope_due_pending_purge_mutants(self):
         for law, original, mutants in (

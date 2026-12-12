@@ -190,6 +190,7 @@ pub(crate) fn change_page<A>(
         if !super::directory::owner_change_evidence(page, through, open.through, owner.tenancy)
             || (page.placement_boundary || page.tenancy_boundary) && page.after_event.is_some()
             || through == page.after && (page.after_event.is_none() || page.through_event == page.after_event)
+                && rtdb_adapter_api::evidence::certificate::idle_owner_page_time(page).is_none()
         {
             return Err(invalid());
         }

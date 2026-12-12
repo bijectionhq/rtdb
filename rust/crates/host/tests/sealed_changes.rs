@@ -406,6 +406,55 @@ async fn owner_page_rows_equal_home_feed_rows_clipped_to_the_cells() {
 }
 
 #[tokio::test]
+async fn an_idle_owner_advances_the_archives_witness_at_the_same_version() {
+    use rtdb_adapter_api::evidence::certificate::verify_owner_change_page;
+    use rtdb_history::certificate::{ClientState, Selection, TimeWitness};
+    use rtdb_shard::{ArchiveOwnerCut, WriterShards};
+    use rtdb_value::coord::Version;
+
+    let fixture = LiveOwnerFixture::new().await;
+    let (archive, seat, _) = fixture.owner().await;
+    let oid = archive.home().state().snapshot().table_entry(&table().table_ref()).unwrap().oid;
+    let selection = Selection { tables: vec![oid], windows: vec![fixture.cells] };
+    let before = archive.certify(Version(fixture.after), Version(u64::MAX), &selection, Some(seat.shard), None, false).await.unwrap();
+    let ArchiveOwnerCut::Page { certificate, owner, witness: Some(TimeWitness::Judge) } = before else {
+        panic!("the first page carries a timed Mark")
+    };
+    let version = certificate.version();
+    let old_time = owner.time.unwrap();
+    fixture.cell.logs().set_time(4_000);
+    let witnessed = fixture.access.feed_pin_witness("pool", fixture.database.0).await.unwrap();
+    assert!(old_time < witnessed);
+    let reads = fixture.writer.shard_reads().await.unwrap().unwrap();
+    let _registration = reads.attach().await.unwrap();
+
+    let route = NodeHeads::new(fixture.access);
+    route.attach_sealed_changes_reader(fixture.reader);
+    let authorized = route.bind(reader(&["orders"]).await, None);
+    let mut request = sealed_request(fixture.database, version, Some(version), 10);
+    request.owner_scope = Some(proto::OwnerScope {
+        table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
+        cells: Some(proto::CellWindow { start: fixture.cells.start, end: fixture.cells.end }),
+        owner_hint: Some(seat.shard.0),
+        tenancy: None,
+    });
+    let page = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let page = sealed_changes(&authorized, request.clone()).await.unwrap();
+            if page.owner_complete_through.as_ref().and_then(|owner| owner.time_micros) > Some(old_time.0) {
+                break page;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+    }).await.expect("Home's backstop must publish a new time with no transactions");
+    assert!(page.groups.is_empty());
+    assert_eq!(page.through.as_ref().unwrap().position, version);
+    let mut state = ClientState::default();
+    let verified = verify_owner_change_page(&page, fixture.database.0.into_bytes(), version, &selection, seat.shard.0, &mut state).unwrap();
+    assert_eq!(verified.owner_page.unwrap().time, Some(witnessed));
+}
+
+#[tokio::test]
 async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log() {
     use rtdb_adapter_api::evidence::certificate::verify_owner_change_page;
     use rtdb_history::certificate::{ClientState, Selection, SINGLE_LOG_TILE};

@@ -24,7 +24,7 @@
         "rust/crates/shard/src/multi/home/own.rs"
       ],
       "forbid": {
-        "no shard lane or writer runs an idle timer: nothing is written while idle (SHARD-v2 §3)": "tokio::time::interval"
+        "no shard lane or unsharded writer runs an idle timer (SHARD-v2 §3 and R96)": "tokio::time::interval"
       }
     },
     {
@@ -184,7 +184,7 @@
         "rust/crates/shard/src/multi/home/mark.rs"
       ],
       "require": {
-        "the backstop writes only while some grant is unaccounted for": "state\\.marks\\.unaccounted\\(\\&vector,\\s+\\&state\\.xacts\\)[\\s\\S]*?if\\s+due\\s+\\&\\&\\s+let\\s+Err\\(error\\)\\s+=\\s+home\\.write_mark\\(\\)\\.await"
+        "the grant backstop refreshes the vector when some grant is unaccounted for": "state\\.marks\\.unaccounted\\(\\&vector,\\s+\\&state\\.xacts\\)[\\s\\S]*?if unaccounted \\{\\s*home\\.write_mark\\(\\)\\.await"
       }
     },
     {

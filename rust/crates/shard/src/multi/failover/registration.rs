@@ -7,8 +7,8 @@ use crate::ShardPort;
 use super::{ShardReader, ShardReads, not_running};
 
 /// A follower's or a feed's registration with home (SHARD-v2 §3), opened through a [`ShardPort`], so that it reaches
-/// a home on another pool node wherever the port does. While it lives, home writes the backstop Mark whenever some grant
-/// is unaccounted for, which a reader that sees only logs cannot otherwise advance past. It renews itself every third
+/// a home on another pool node wherever the port does. While it lives, Home writes backstop Marks for unaccounted grants
+/// and for the keeper-witnessed time floor of an idle placed database. It renews itself every third
 /// of the lease home answers (one small call that appends nothing); a renewal that fails is tried again at the next, and
 /// the lease lapsing at home is what ends it: when the handle drops, or the node cannot reach home, home stops writing.
 #[derive(Debug)]

@@ -33,7 +33,7 @@
       ],
       "require": {
         "OP6 archive planning stops the giver before the boundary": "Some\\(at\\) if after\\.0\\.checked_add\\(1\\) == Some\\(at\\.0\\) => Some\\(\\(at, true\\)\\),\\s*Some\\(at\\) => Some\\(\\(Version\\(at\\.0 - 1\\), false\\)\\),\\s*None => Some\\(\\(limit, false\\)\\),",
-        "OP6 an unavailable archive cut never regresses a cursor": "let cut = if idle \\{ limit \\} else \\{ limit\\.min\\(sealed\\) \\};\\s*if cut < after \\|\\| \\(cut == after && !partial\\) \\{ return Err\\(missing\\(\\)\\); \\}",
+        "OP6 an unavailable archive cut never regresses a cursor": "let cut = if idle \\{ limit \\} else \\{ limit\\.min\\(sealed\\) \\};\\s*if cut < after \\{ return Err\\(missing\\(\\)\\); \\}",
         "OP1 archive admission checks the scope and hint before opening a boundary": "let owner = archive_scope_owner\\(&opening\\.placement, window, owner_hint\\)\\?;[\\s\\S]*?if boundary \\{",
         "OP1 archive admission refuses both a straddling scope and a stale hint": "if owners\\.any\\(\\|other\\| other != owner\\) \\|\\| hint\\.is_some_and\\(\\|hint\\| hint != owner\\) \\{\\s*return Err\\(moved\\(\\)\\);"
       }

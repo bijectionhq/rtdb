@@ -52,7 +52,9 @@ pub(crate) fn sealed_change_page(
         return Err(invalid());
     }
     if request.owner_scoped {
-        if !owner_change_evidence(page, through, request.through, request.owner_tenancy) || through <= page.after {
+        if !owner_change_evidence(page, through, request.through, request.owner_tenancy)
+            || (through == page.after && rtdb_adapter_api::evidence::certificate::idle_owner_page_time(page).is_none())
+        {
             return Err(invalid());
         }
         return change_groups(page, interests, through, false);

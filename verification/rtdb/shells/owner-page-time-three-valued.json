@@ -31,7 +31,7 @@
         "rust/crates/shard/src/multi/reads/certificate.rs"
       ],
       "require": {
-        "OP4 passive archive time comes from the idle sealed Mark or a retained timed frame at the cut": "if cut == top && idle && proof\\.judge\\.frame\\.opening\\.header\\.system_time\\(\\)\\.is_some\\(\\) \\{\\s*Some\\(certificate::TimeWitness::Judge\\)\\s*\\} else \\{\\s*match self\\.latest_owner_certificate_frame\\(owner_database, owner, cut, Some\\(Version\\(judge\\.fold\\.incarnation\\.marker_version\\)\\), &judge\\.undone\\)"
+        "OP4 passive archive time comes from the idle sealed Mark or a retained timed frame at the cut": "if cut == top && idle && proof\\.judge\\.frame\\.opening\\.header\\.system_time\\(\\)\\.is_some\\(\\) \\{\\s*Some\\(certificate::TimeWitness::Judge\\)\\s*\\} else if cut == after && !partial \\{\\s*return Err\\(missing\\(\\)\\);\\s*\\} else \\{\\s*match self\\.latest_owner_certificate_frame\\(owner_database, owner, cut, Some\\(Version\\(judge\\.fold\\.incarnation\\.marker_version\\)\\), &judge\\.undone\\)"
       }
     },
     {
@@ -41,7 +41,7 @@
       "require": {
         "R79 Home collection bounds versions and owner collection bounds physical positions": "fn for_home\\(collected_before: Version\\) -> Self \\{\\s*Self \\{ first_lsn: Lsn\\(1\\), first_version: collected_before \\}\\s*\\}\\s*fn for_owner\\(collected_before: Lsn\\) -> Self \\{\\s*Self \\{ first_lsn: collected_before\\.max\\(Lsn\\(1\\)\\), first_version: Version\\(0\\) \\}[\\s\\S]*?if database == self\\.home\\.database\\(\\) \\{\\s*let retained = rtdb_log::restorable_floor::RetainedHistory::from_head\\(&observed\\)\\.map_err\\(log_anomaly\\)\\?;\\s*CertificateFloor::for_home\\(Version\\(retained\\.collected_before\\)\\)\\s*\\} else \\{\\s*CertificateFloor::for_owner\\(owner_collected_before\\(&self\\.archive, &log\\)\\.await\\?\\)\\s*\\}",
         "R79 the newest evidence honors the archive floor in both coordinates": "for at in \\(floor\\.first_lsn\\.0\\.\\.=end\\.0\\)\\.rev\\(\\) \\{[\\s\\S]*?let version = frame\\.version\\(\\)\\?;\\s*if version < floor\\.first_version \\{ break; \\}",
-        "R79 the first evidence searches physical positions within the requested version bounds": "let from = from\\.max\\(floor\\.first_version\\);\\s*let mut frame = certificate_in_stream\\(floor\\.first_lsn, end, from, through, on_owner, judge, read\\)"
+        "R79 the first evidence searches physical positions within the requested version bounds": "let from = from\\.max\\(floor\\.first_version\\);[\\s\\S]*?let frame = certificate_in_stream\\(floor\\.first_lsn, end, from, through, on_owner, judge, read\\)"
       }
     }
   ]

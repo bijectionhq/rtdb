@@ -1073,6 +1073,9 @@ entity OwnerCensusAppend {
 -- The placement snapshot keeps the optional time floor in the Mark fold payload at the same w as its folded last-grant vector.
 -- The current payload carries the same scan coverage and a floor-presence bit for every Mark, including a Mark with no floor.
 -- A Mark lacking both a line time and a witnessed lower bound supplies no time evidence.
+-- R96: while a follower, feed or archiver registration is live, placed Home samples the keeper time every time-floor interval as part of its existing Mark backstop.
+-- The backstop's idle refresh uses the same Control slot and appends only when the witnessed lower bound exceeds the durable Mark time floor and reaches the current line time.
+-- An idle refresh keeps the grant top and gives later grants the new floor before releasing the sequencer lock.
 -- MOVED (mark-fold-replay, shard-records): the fold and record admission binding includes the extra field and still verifies the same R79 digest.
 entity DurableMarkTime {
     recorded_time: Integer?
@@ -1659,10 +1662,18 @@ entity CertifiedOwnerPage {
     witness_version: Integer?
     witness_time: Integer?
     time: Integer?
+    time_only: Boolean
+    positioned: Boolean
 
     invariant WithinOwnerTenure {
-        trail_from <= after and after < through
+        trail_from <= after and after <= through
+        (after == through and not positioned) implies time_only
         (handoff != null) implies through < handoff
+    }
+
+    invariant IdleTimeOnlyPageUsesMark {
+        time_only implies after == through and through == judge_top and time != null and time == judge_time
+            and sealed_through != null and sealed_through >= last_grant
     }
 
     invariant AuthenticatedTimeLowerBound {
@@ -1830,6 +1841,9 @@ entity PlacedFamilyMemberPage {
 -- A finished merge's durable Home root may serve the retained rows it carried.
 -- Retained puts and deletes are clipped to the certified cell window before projection, masking and pagination.
 -- An archive checks the current family closure again before returning the page.
+-- If successive Control Marks share a version and digest, a certificate opens the newest matching seal.
+-- At the cursor's version, an empty owner page may carry fresh time from a timed Mark proving that the owner is complete through that version.
+-- The live feed registers with Home and delivers a time-only page when it raises the time already delivered.
 -- OP5 gives each intervening trail leaf that affects the scope its own boundary page.
 -- OP1 admits a single owner at the archive cursor before opening either kind of page.
 -- A straddling scope or a stale owner hint answers Moved even when the next page is at a trail boundary.

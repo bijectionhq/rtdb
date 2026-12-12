@@ -625,15 +625,25 @@ impl ShardDatabases for LogShardDatabases {
         &self, database: Uuid, shard: rtdb_format::log_record::shard::ShardId,
         from: rtdb_value::coord::Version, through: rtdb_value::coord::Version, judge: Option<[u8; 32]>,
     ) -> Result<Option<rtdb_history::certificate::SealedFrame>> {
-        use rtdb_history::frame_header::FrameStream;
+        use rtdb_history::frame_header::{ControlKind, FrameStream};
         let (log, floor, end) = self.certificate_extent(database).await?;
         let on_owner = |stream| crate::multi::topology::stream_shard(stream) == Some(shard);
         let read = |at| self.archive.frame(&log, at);
         let from = from.max(floor.first_version);
-        let mut frame = certificate_in_stream(floor.first_lsn, end, from, through, on_owner, judge, read).await?;
-        if frame.is_none() && judge.is_some() && shard == rtdb_format::log_record::shard::ShardId::HOME {
-            frame = certificate_in_stream(floor.first_lsn, end, from, through, |stream| stream == FrameStream::Control, judge, read).await?;
+        if let Some(digest) = judge && shard == rtdb_format::log_record::shard::ShardId::HOME {
+            // Idle Marks can share a version and fold digest while sealing successively greater times.
+            for at in (floor.first_lsn.0..=end.0).rev() {
+                let Some(frame) = read(Lsn(at)).await? else { continue };
+                let header = &frame.frame.opening.header;
+                if header.coordinates().stream != FrameStream::Control { continue; }
+                let version = frame.version()?;
+                if version < from { break; }
+                if version <= through && header.control().is_some_and(|control| control.kind == ControlKind::Mark && control.digest == digest) {
+                    return as_certificate_frame(frame).map(Some);
+                }
+            }
         }
+        let frame = certificate_in_stream(floor.first_lsn, end, from, through, on_owner, judge, read).await?;
         frame.map(as_certificate_frame).transpose()
     }
 

@@ -12,7 +12,8 @@
 //! that falls inside it): on demand, when a reader or a feed asks ([`Home::mark_through`]); and as a backstop every `mark_backstop` while a follower or feed registration is live and
 //! some grant is unaccounted for ([`Home::attach`]). A reader or a feed asks, and registers, through the shard port
 //! ([`ShardPort::mark`](crate::ShardPort::mark), [`ShardPort::register`](crate::ShardPort::register)), so
-//! both reach home wherever the port does; a registration is a lease that a renewal extends without an append. Never while home is idle, and never at N = 1, where no Home runs.
+//! both reach home wherever the port does; a registration is a lease that a renewal extends without an append.
+//! R96 also uses that registration to refresh the keeper-witnessed floor at the same version while placed Home is idle.
 //!
 //! **What it commits to (R79 §3.1).** Every Mark carries the writer epoch of the home that wrote it and the digest of the
 //! [`MarkFold`](rtdb_history::mark_fold::MarkFold) of home's log at it, which its frame's `HEADER_CONTROL` commitment
@@ -42,6 +43,9 @@ pub const MARK_FULL_EVERY: u32 = 16;
 /// `mark_backstop`'s default: how often a Mark is written while a follower or feed is attached and a grant is
 /// unaccounted for. Tunable per home ([`Home::set_mark_backstop`]).
 pub const MARK_BACKSTOP: Duration = Duration::from_millis(100);
+
+/// How often the backstop samples the keeper clock for R96 when there is no grant to account for.
+const TIME_FLOOR_INTERVAL: Duration = Duration::from_secs(1);
 
 /// How long a follower's or feed's registration lives without being renewed ([`Attached::touch`]): it expires like a
 /// lease, so a node that went away stops costing home appends.
@@ -303,8 +307,8 @@ impl Home {
         self.append_control(Control::Mark { purpose, witnessed }).await
     }
 
-    /// Registers a follower or a feed with home (SHARD-v2 §3): while any registration is live and some grant is
-    /// unaccounted for, home writes a backstop Mark every `mark_backstop`. The registration is a lease of [`ATTACH_TTL`]:
+    /// Registers a follower or a feed with home (SHARD-v2 §3 and R96) for the grant and time-floor backstop.
+    /// The registration is a lease of [`ATTACH_TTL`]:
     /// `held`, the id of one this caller holds, is renewed by it, which costs a map entry and no append; with `None`, or
     /// an id home does not hold (it expired, or home was reseated), a new registration is taken and its id answered.
     /// This is what [`ShardPort::register`](crate::ShardPort::register) answers in process and over the wire.
@@ -353,13 +357,15 @@ impl Home {
         }
         let home = Arc::downgrade(self);
         drop(runtime.spawn(async move {
+            let mut next_time_floor = tokio::time::Instant::now() + TIME_FLOOR_INTERVAL;
             loop {
                 let Some(strong) = home.upgrade() else { return };
                 let period = strong.mark_backstop();
                 drop(strong);
-                tokio::time::sleep(period).await;
+                tokio::time::sleep(period.min(next_time_floor.saturating_duration_since(tokio::time::Instant::now()))).await;
                 let Some(home) = home.upgrade() else { return };
-                let due = {
+                let time_floor_due = tokio::time::Instant::now() >= next_time_floor;
+                let (unaccounted, placed) = {
                     let mut guard = home.lock();
                     let state = &mut *guard;
                     if state.marks.live(Instant::now()) == 0 {
@@ -367,10 +373,20 @@ impl Home {
                         return;
                     }
                     let vector = last_grants(state);
-                    state.marks.unaccounted(&vector, &state.xacts)
+                    (state.marks.unaccounted(&vector, &state.xacts), state.meta.shard_placement().mark_fold_state().placed_from() > 0)
                 };
-                if due && let Err(error) = home.write_mark().await {
+                let written = if unaccounted {
+                    home.write_mark().await.map(|_| ())
+                } else if placed && time_floor_due {
+                    home.request_mark(MarkPurpose::TimeFloor).await.map(|_| ())
+                } else {
+                    Ok(())
+                };
+                if let Err(error) = written {
                     tracing::debug!(%error, "Home's backstop Mark failed");
+                }
+                if time_floor_due {
+                    next_time_floor = tokio::time::Instant::now() + TIME_FLOOR_INTERVAL;
                 }
             }
         }));

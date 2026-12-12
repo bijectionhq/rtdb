@@ -11,6 +11,7 @@ use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::RightSet;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant};
 use rtdb_index::witness::{PlaceCensusHold, WitnessEvidence};
+use rtdb_shard::HomeRegistration;
 use rtdb_trust::capability::RootRef;
 use rtdb_typed::{
     changes::{WriterChangeCursor, lanes::Lane},
@@ -45,6 +46,7 @@ pub(crate) struct OwnerFeedPort {
     opener: Arc<Principal>,
     monotonic: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
+    registration: tokio::sync::OnceCell<HomeRegistration>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -188,7 +190,8 @@ impl OwnerFeedPort {
         } else {
             None
         };
-        let port = Self { heads, authority, scope, opening_seat: snapshot.seat, local_pool, pin, chains, origin, opener, monotonic, wall };
+        let port = Self { heads, authority, scope, opening_seat: snapshot.seat, local_pool, pin, chains, origin, opener, monotonic, wall,
+            registration: Default::default() };
         port.check_snapshot(after, &port.opening_seat).await?;
         Ok(port)
     }
@@ -382,6 +385,14 @@ impl ChangeFeedPort for OwnerFeedPort {
         let lapsed = self.lapsed(read.interests).await;
         if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }
         let snapshot = self.capture(read.after).await?;
+        if snapshot.archive.home().shard_placement().mark_fold_state().placed_from() > 0
+            && let Some(home) = self.heads.owner_feed_home.get()
+            && let Err(error) = self.registration.get_or_try_init(|| {
+                HomeRegistration::open(home.port_of(self.authority.database()))
+            }).await
+        {
+            tracing::debug!(%error, "The owner feed could not register with Home");
+        }
         let page = self.read_page(read, &snapshot).await;
         let lapsed = self.lapsed(read.interests).await;
         if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }
