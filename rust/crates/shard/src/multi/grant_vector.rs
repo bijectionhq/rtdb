@@ -13,14 +13,14 @@ const CHANGE_HORIZON: u64 = 1024;
 /// Upper bounds on versions issued to each owner, including participant copies.
 /// A release can make a bound conservative. Home still knows the exact obligations.
 #[derive(Default)]
-pub(super) struct GrantBounds {
+pub(in crate::multi) struct GrantBounds {
     generation: u64,
     owners: BTreeMap<ShardId, (Version, u64)>,
     changed_at: BTreeMap<u64, ShardId>,
 }
 
 impl GrantBounds {
-    pub(super) fn note(&mut self, shard: ShardId, through: Version) {
+    pub(in crate::multi) fn note(&mut self, shard: ShardId, through: Version) {
         if let Some(&(old, stamp)) = self.owners.get(&shard) {
             if old >= through {
                 return;
@@ -32,7 +32,7 @@ impl GrantBounds {
         self.changed_at.insert(self.generation, shard);
     }
 
-    pub(super) fn update(
+    pub(in crate::multi) fn update(
         &self, home_epoch: WriterEpoch, seen: u64, top: Version, time_floor: Option<Timestamp>,
     ) -> GrantVector {
         let to = self.generation;
@@ -45,14 +45,14 @@ impl GrantBounds {
 }
 
 #[derive(Default)]
-pub(super) struct OwnerGrantVector(Option<GrantVector>);
+pub(in crate::multi) struct OwnerGrantVector(Option<GrantVector>);
 
 impl OwnerGrantVector {
-    pub(super) fn seen(&self, epoch: WriterEpoch) -> u64 {
+    pub(in crate::multi) fn seen(&self, epoch: WriterEpoch) -> u64 {
         self.0.as_ref().filter(|held| held.home_epoch == epoch).map_or(0, |held| held.to)
     }
 
-    pub(super) fn apply(&mut self, mut update: GrantVector) {
+    pub(in crate::multi) fn apply(&mut self, mut update: GrantVector) {
         if update.from != 0 {
             let Some(mut held) = self.0.take() else { return };
             if update.home_epoch != held.home_epoch || update.from != held.to || update.top < held.top {
@@ -64,7 +64,7 @@ impl OwnerGrantVector {
         self.0 = Some(update);
     }
 
-    pub(super) fn proves(&self, shard: ShardId, through: Version, durable: Version) -> bool {
+    pub(in crate::multi) fn proves(&self, shard: ShardId, through: Version, durable: Version) -> bool {
         self.0.as_ref().is_some_and(|held| {
             let last = held.changed.get(&shard).copied().unwrap_or(Version(0));
             through <= held.top && last <= durable

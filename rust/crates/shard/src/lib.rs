@@ -109,9 +109,10 @@ pub use multi::fork::{
 pub use multi::birth_deadlines::{BirthDeadlineSources, BirthDeadlines, BirthPlacementVersion, DeadlineListing, Recarry};
 pub use multi::loss::home_loss::{CarriedHold, HomeLossPlan, Survivor, carry_places, require_versioned_listings, successor_head, successor_listings};
 pub use owner::reads::fresh::{
-    FreshRead, GrantRequested, HomeRegistration, READ_PATIENCE, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardHead, ShardProgress, ShardReader, ShardReads, DeadlineHolders, DeadlineOwner,
+    FreshRead, HomeRegistration, READ_PATIENCE, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardHead, ShardReader, ShardReads, DeadlineHolders, DeadlineOwner,
     BirthCellOf, Unadopted, birth_cell_of, deadline_owner_in, deadline_owner_in_at, fresh_across, reaction_holders_in, reaction_holders_in_at, retired_below,
 };
+pub use owner::reads::fresh::monitor::{GrantRequested, ShardProgress};
 pub use multi::reads::certified::CertifiedRounds;
 pub use multi::reads::family_member::{
     FamilyMemberOwnerPage, FamilyMemberOwnerPoint, FamilyMemberOwnerPointRead, FamilyMemberOwnerRead,
@@ -124,8 +125,8 @@ pub use owner::reads::peers::PeerReads;
 pub use owner::reads::pinned::{PinnedCut, PinnedShard, RegistryAdmission};
 pub use owner::reads::ranked::{OwnerStatistics, RankedCut, observed_epochs};
 pub use owner::reads::owner_lease_port::{OwnerLeaseAction, OwnerLeaseAnswer, OwnerLeaseCut, OwnerLeaseGrant};
-pub use owner::reads::owner_leases::{OwnerLeaseEpoch, OwnerLeaseKey, READ_LEASE_MAX, READ_LEASE_TTL};
-pub(crate) use owner::reads::owner_leases::OwnerReadLeases;
+pub use owner::monitor::owner_leases::{OwnerLeaseEpoch, OwnerLeaseKey, READ_LEASE_MAX, READ_LEASE_TTL};
+pub(crate) use owner::monitor::owner_leases::OwnerReadLeases;
 pub use multi::reads::owner_lease_client::{OwnerLeasePort, OwnerLeases};
 pub use multi::reads::read_lease::ReadLease;
 pub use owner::reads::index_read::{IndexSections, SectionSource};

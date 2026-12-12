@@ -99,7 +99,7 @@ pub(crate) use system::quota_restatement_timer;
 use entry::{Kind, Ready};
 
 use super::family::FamilyClosure;
-use crate::owner::reads::fresh::{ShardProgress, ShardReader};
+use crate::owner::reads::fresh::{ShardReader, monitor::ShardProgress};
 use rtdb_fold_core::erasure::LineageErasures;
 use crate::{
     AppendTerms, Ask, FrameBatch, GlobalRecord, GrantAsk, Granted, ShardFrame, ShardGrant, ShardPort, is_definite, is_stale,

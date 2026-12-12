@@ -98,7 +98,7 @@ impl Seated {
 #[tokio::test]
 async fn r120_owner_lease_grace_blocks_a_real_seated_trim() {
     use std::time::Instant;
-    use crate::{OwnerLeaseEpoch, owner::reads::owner_leases::RESEAT_TRIM_WAIT};
+    use crate::{OwnerLeaseEpoch, owner::monitor::owner_leases::RESEAT_TRIM_WAIT};
 
     let mut seated = seated().await;
     seated.write(0, 3).await;

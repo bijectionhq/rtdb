@@ -146,7 +146,7 @@ pub struct Home {
 
 struct HomeState {
     sequencer: Sequencer,
-    grant_bounds: crate::multi::grant_vector::GrantBounds,
+    grant_bounds: crate::multi::monitor::grant_vector::GrantBounds,
     /// The time of the last grant handed out: the database-wide predecessor (SHARD-v1 §5).
     previous: Option<Timestamp>,
     /// The highest keeper-witnessed commit timestamp granted or observed across shards.
@@ -753,7 +753,7 @@ impl Home {
             Some(lease) => meta.shard_placement().own_streams().map(|(shard, _)| (shard, Version(lease.through_version))).collect(),
             None => BTreeMap::new(),
         };
-        let mut grant_bounds = crate::multi::grant_vector::GrantBounds::default();
+        let mut grant_bounds = crate::multi::monitor::grant_vector::GrantBounds::default();
         grant_bounds.note(ShardId::HOME, last);
         for shard in meta.shard_placement().shards() {
             grant_bounds.note(shard, last);

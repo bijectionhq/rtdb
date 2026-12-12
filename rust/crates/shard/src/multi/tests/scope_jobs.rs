@@ -146,7 +146,7 @@ async fn s2_compaction_leaves_no_place_ids_once_the_purge_receipt_landed() {
     assert_eq!(error.code, rtdb_writer::errors::INCOMPLETE);
     assert_eq!(debt(&home, Version(9)), CompactionDebt::Owed);
 
-    let elapsed = crate::owner::reads::owner_leases::RESEAT_TRIM_WAIT;
+    let elapsed = crate::owner::monitor::owner_leases::RESEAT_TRIM_WAIT;
     reader.lock_trim().await.install(
         crate::OwnerLeaseEpoch { placement: placed, installed: WriterEpoch(101) }, Version(0), installed - elapsed,
     );

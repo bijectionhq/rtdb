@@ -143,7 +143,7 @@ pub const SHARD_TAIL_OVER_U: &str = "rtdb.shard/tail-over-u";
 /// The port of a shard writing its own log (stage 2).
 pub struct OwnLogPort {
     shard: ShardId,
-    grant_vector: Mutex<crate::multi::grant_vector::OwnerGrantVector>,
+    grant_vector: Mutex<crate::multi::monitor::grant_vector::OwnerGrantVector>,
     /// R87 X.37.5: the framed decisions this shard was granted as a coordinator, by `v`, with each holder's reserved slots
     /// ([`Granted::holders`]), until its own stream holds their `Xact` or their versions are released. Its V9′ answer to a
     /// resumed home lists those whose `Xact` the settled stream does not hold ([`OwnLogPort::undecided`]).

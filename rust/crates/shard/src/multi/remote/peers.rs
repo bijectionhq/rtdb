@@ -28,7 +28,7 @@ use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}};
 use crate::owner::reads::exact::fold_exact;
 use crate::owner::home::log::HomeLog;
 use crate::multi::own::own_log::{ShardDatabases, own_tail};
-use crate::owner::reads::fresh::{ShardProgress, ShardReader};
+use crate::owner::reads::fresh::{ShardReader, monitor::ShardProgress};
 use crate::multi::topology::{StreamTail, global_records};
 use crate::{PeerReads, ShardPort};
 

@@ -1,6 +1,7 @@
 pub(crate) mod family;
 pub(crate) mod flush;
 pub(crate) mod home;
+pub(crate) mod monitor;
 pub(crate) mod named_floors;
 pub(crate) mod passive;
 pub(crate) mod reply;

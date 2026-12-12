@@ -13,7 +13,7 @@
 //!
 //! At N = 1 a read touches one shard, home, whose grants are the database writer's own reservations: nothing waits.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicU64, Ordering}}, time::{Duration, Instant}};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::{Duration, Instant}};
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
@@ -25,6 +25,7 @@ use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_typed::submit::global_changes::{Cursor, Page};
 
 use crate::{OwnerLeaseEpoch, OwnerReadLeases, ShardPort};
+use self::monitor::{AppliedHead, ShardProgress};
 
 #[path = "../../multi/reads/reader_lease.rs"]
 mod reader_lease;
@@ -32,7 +33,7 @@ mod reader_lease;
 mod registration;
 
 pub use registration::HomeRegistration;
-use rtdb_writer::read_pins::{ReadPin, ReadPins};
+use rtdb_writer::read_pins::ReadPin;
 
 /// The code of the refusal of a fresh read whose shard was not complete through the read's version within the read's
 /// patience: a shard whose writer died stays incomplete until home fences its epoch (V9).
@@ -48,227 +49,242 @@ pub const READ_PATIENCE: Duration = Duration::from_secs(10);
 const FIRST_PAUSE: Duration = Duration::from_millis(1);
 const LONGEST_PAUSE: Duration = Duration::from_millis(50);
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Progress {
-    /// The highest version the writer's state has applied: its acknowledged head.
-    applied: Version,
-    /// The versions of the `Place` records this shard's writer folded that gave it cells another shard owned, whose `Adopted`
-    /// it has not yet appended (SHARD-v2 R57 §3.1): until it does, the partials of those cells are not yet the shard's, and a
-    /// read of a place it owns waits.
-    handoffs: BTreeSet<Version>,
-    /// A checkpoint can persist a closing Place and its side state before it contains the durable adoption.
-    flushed_handoffs: BTreeSet<Version>,
-    /// The number of grant requests issued so far; each request is numbered by the count before it.
-    issued: u64,
-    /// The requests issued and not yet settled: committed, released, refused or voided.
-    unsettled: BTreeSet<u64>,
-    /// The `Place` versions whose `Adopted` the shard's durable stream holds (SHARD-v2 R63): a place a `Place` gave this
-    /// shard is served, and its deadline slots answered, only once its `Place` is among them.
-    adopted: BTreeSet<Version>,
-    /// The frontier of the newest root of the shard's own that home lists: a `Place` below it was adopted before that root
-    /// was written, whatever the tail above it still holds.
-    rooted: Version,
-}
+// Keep the monitor at the source path bound by the fresh-read and retention shells.
+pub(crate) mod monitor {
+    //! Published heads, adoption, grant settlement and retention pins.
 
-/// One immutable publication couples the folded state to the stream version it covers.
-#[derive(Clone, Debug)]
-pub(crate) struct AppliedHead {
-    through: Version,
-    pub(crate) head: HeadState,
-}
+    use std::{collections::BTreeSet, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
-/// A shard writer's progress as its fresh reads see it (a Monitor Object): its acknowledged head, the state it applied
-/// there, the grant requests it has in flight, and the epoch it writes under. The writer updates it; any number of
-/// readers wait on it.
-#[derive(Debug)]
-pub struct ShardProgress {
-    progress: watch::Sender<Progress>,
-    /// The state the writer last applied, which the serving layer reads a fresh read from (SHARD-v1 §4).
-    published: watch::Sender<Option<AppliedHead>>,
-    /// The `(shard, epoch)` epoch the writer holds now: a self-recovery fence moves it, and every reader of the writer
-    /// applies the one reader rule under it from then on (V9).
-    epoch: AtomicU64,
-    /// The versions pinned readers hold, with how many hold each: the retention floor of this shard's database
-    /// ([`ReadPin`]).
-    pins: Arc<ReadPins>,
-    /// Serialises local pin admission with a trim and remembers the lowest cut still eligible for a pin.
-    trim_floor: tokio::sync::Mutex<OwnerReadLeases>,
-    /// Whether the shard's writer runs on another node, or the progress is a follower's: its state is read through its database
-    /// ([`crate::RemotePeers`]), and no trim or compaction of that database reads [`ShardProgress::pin`]. A cut over it holds its
-    /// retention as a read lease at home instead ([`crate::ReadLease`], SHARD-v2 ix-interface 2).
-    remote: bool,
-}
+    use rtdb_fold_persisted::head::HeadState;
+    use rtdb_value::{coord::{Version, WriterEpoch}, error::Result, timestamp::Timestamp};
+    use rtdb_writer::read_pins::{ReadPin, ReadPins};
+    use tokio::sync::watch;
 
-impl ShardProgress {
-    pub fn new(applied: Version, epoch: u64) -> Arc<Self> {
-        Self::with_location(applied, epoch, false)
+    use crate::{OwnerLeaseEpoch, OwnerReadLeases};
+    use super::require_retained;
+
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    struct Progress {
+        /// The highest version the writer's state has applied: its acknowledged head.
+        applied: Version,
+        /// The versions of the `Place` records this shard's writer folded that gave it cells another shard owned, whose `Adopted`
+        /// it has not yet appended (SHARD-v2 R57 §3.1): until it does, the partials of those cells are not yet the shard's, and a
+        /// read of a place it owns waits.
+        handoffs: BTreeSet<Version>,
+        /// A checkpoint can persist a closing Place and its side state before it contains the durable adoption.
+        flushed_handoffs: BTreeSet<Version>,
+        /// The number of grant requests issued so far; each request is numbered by the count before it.
+        issued: u64,
+        /// The requests issued and not yet settled: committed, released, refused or voided.
+        unsettled: BTreeSet<u64>,
+        /// The `Place` versions whose `Adopted` the shard's durable stream holds (SHARD-v2 R63): a place a `Place` gave this
+        /// shard is served, and its deadline slots answered, only once its `Place` is among them.
+        adopted: BTreeSet<Version>,
+        /// The frontier of the newest root of the shard's own that home lists: a `Place` below it was adopted before that root
+        /// was written, whatever the tail above it still holds.
+        rooted: Version,
     }
 
-    /// The progress of a shard whose writer runs elsewhere, as a coordinator or follower reads it ([`ShardProgress::is_remote`]).
-    pub fn remote(applied: Version, epoch: u64) -> Arc<Self> {
-        Self::with_location(applied, epoch, true)
+    /// One immutable publication couples the folded state to the stream version it covers.
+    #[derive(Clone, Debug)]
+    pub(crate) struct AppliedHead {
+        pub(super) through: Version,
+        pub(crate) head: HeadState,
     }
 
-    fn with_location(applied: Version, epoch: u64, remote: bool) -> Arc<Self> {
-        let pins = Arc::new(ReadPins::default());
-        let lease_epoch = OwnerLeaseEpoch { placement: epoch, installed: WriterEpoch(0) };
-        let trim_floor = tokio::sync::Mutex::new(OwnerReadLeases::new(lease_epoch, Arc::clone(&pins), Version(0)));
-        Arc::new(Self {
-            progress: watch::channel(Progress { applied, ..Progress::default() }).0, published: watch::channel(None).0,
-            epoch: AtomicU64::new(epoch), pins, trim_floor, remote,
-        })
+    /// A shard writer's progress as its fresh reads see it (a Monitor Object): its acknowledged head, the state it applied
+    /// there, the grant requests it has in flight, and the epoch it writes under. The writer updates it; any number of
+    /// readers wait on it.
+    #[derive(Debug)]
+    pub struct ShardProgress {
+        progress: watch::Sender<Progress>,
+        /// The state the writer last applied, which the serving layer reads a fresh read from (SHARD-v1 §4).
+        pub(super) published: watch::Sender<Option<AppliedHead>>,
+        /// The `(shard, epoch)` epoch the writer holds now: a self-recovery fence moves it, and every reader of the writer
+        /// applies the one reader rule under it from then on (V9).
+        epoch: AtomicU64,
+        /// The versions pinned readers hold, with how many hold each: the retention floor of this shard's database
+        /// ([`ReadPin`]).
+        pins: Arc<ReadPins>,
+        /// Serialises local pin admission with a trim and remembers the lowest cut still eligible for a pin.
+        pub(super) trim_floor: tokio::sync::Mutex<OwnerReadLeases>,
+        /// Whether the shard's writer runs on another node, or the progress is a follower's: its state is read through its database
+        /// ([`crate::RemotePeers`]), and no trim or compaction of that database reads [`ShardProgress::pin`]. A cut over it holds its
+        /// retention as a read lease at home instead ([`crate::ReadLease`], SHARD-v2 ix-interface 2).
+        remote: bool,
     }
 
-    /// Whether the shard's database is trimmed and compacted by a writer this reader shares no memory with.
-    pub fn is_remote(&self) -> bool { self.remote }
+    impl ShardProgress {
+        pub fn new(applied: Version, epoch: u64) -> Arc<Self> {
+            Self::with_location(applied, epoch, false)
+        }
 
-    /// Holds retention at `at` on this shard until the returned pin drops: its log and files are neither trimmed nor
-    /// flushed away while any pin is held ([`ShardProgress::pinned_floor`]), and the shard's history floor stays at or
-    /// below the pinned version's system time ([`ShardProgress::pinned_floor_time`]).
-    pub async fn pin(self: &Arc<Self>, at: Version) -> Result<ReadPin> {
-        let floor = self.trim_floor.lock().await;
-        require_retained(at, floor.retained())?;
-        let time = self.published.borrow().as_ref().map(|applied| applied.head.meta.head())
-            .filter(|cut| cut.basis.position() <= at.0).map_or(Timestamp::MIN, |cut| cut.system_time);
-        Ok(self.pins.pin(at, time))
+        /// The progress of a shard whose writer runs elsewhere, as a coordinator or follower reads it ([`ShardProgress::is_remote`]).
+        pub fn remote(applied: Version, epoch: u64) -> Arc<Self> {
+            Self::with_location(applied, epoch, true)
+        }
+
+        fn with_location(applied: Version, epoch: u64, remote: bool) -> Arc<Self> {
+            let pins = Arc::new(ReadPins::default());
+            let lease_epoch = OwnerLeaseEpoch { placement: epoch, installed: WriterEpoch(0) };
+            let trim_floor = tokio::sync::Mutex::new(OwnerReadLeases::new(lease_epoch, Arc::clone(&pins), Version(0)));
+            Arc::new(Self {
+                progress: watch::channel(Progress { applied, ..Progress::default() }).0, published: watch::channel(None).0,
+                epoch: AtomicU64::new(epoch), pins, trim_floor, remote,
+            })
+        }
+
+        /// Whether the shard's database is trimmed and compacted by a writer this reader shares no memory with.
+        pub fn is_remote(&self) -> bool { self.remote }
+
+        /// Holds retention at `at` on this shard until the returned pin drops: its log and files are neither trimmed nor
+        /// flushed away while any pin is held ([`ShardProgress::pinned_floor`]), and the shard's history floor stays at or
+        /// below the pinned version's system time ([`ShardProgress::pinned_floor_time`]).
+        pub async fn pin(self: &Arc<Self>, at: Version) -> Result<ReadPin> {
+            let floor = self.trim_floor.lock().await;
+            require_retained(at, floor.retained())?;
+            let time = self.published.borrow().as_ref().map(|applied| applied.head.meta.head())
+                .filter(|cut| cut.basis.position() <= at.0).map_or(Timestamp::MIN, |cut| cut.system_time);
+            Ok(self.pins.pin(at, time))
+        }
+
+        /// The lowest version a pinned reader holds on this shard, `None` while none does: what the shard's trim and
+        /// flush consult before dropping anything a two-phase read may still read.
+        pub fn pinned_floor(&self) -> Option<Version> { self.pins.floor() }
+
+        /// The lowest system time a pinned reader holds on this shard, `None` while none does: the bound the shard's history
+        /// floor (`reader_lease_floor`) and compaction horizon stay at or below.
+        pub fn pinned_floor_time(&self) -> Option<Timestamp> { self.pins.floor_time() }
+
+        /// The epoch the writer holds now.
+        pub fn epoch(&self) -> u64 { self.epoch.load(Ordering::Acquire) }
+
+        /// Records that the writer holds `epoch` from now on: the epoch a fence of its own stream gave it.
+        pub fn hold_epoch(&self, epoch: u64) { self.epoch.store(epoch, Ordering::Release); }
+
+        /// The writer's acknowledged head.
+        pub fn applied(&self) -> Version { self.progress.borrow().applied }
+
+        /// Publishes `head`, the state the writer applied through `applied`, before the head moves: a read that sees the
+        /// head at `applied` finds a state holding every frame at or below it.
+        pub fn publish(&self, head: &HeadState, applied: Version) {
+            self.published.send_replace(Some(AppliedHead { through: applied, head: head.clone() }));
+            self.progress.send_if_modified(|progress| {
+                let moved = applied > progress.applied;
+                progress.applied = progress.applied.max(applied);
+                moved
+            });
+        }
+
+        /// The state the writer last published, `None` before its first.
+        pub fn head(&self) -> Option<HeadState> { self.published.borrow().as_ref().map(|state| state.head.clone()) }
+
+        /// Records that the shard's durable stream holds the `Adopted` of the `Place` at `place` (SHARD-v2 R63).
+        pub fn note_adopted(&self, place: Version) {
+            self.progress.send_if_modified(|progress| {
+                let removed = progress.flushed_handoffs.remove(&place);
+                progress.adopted.insert(place) || removed
+            });
+        }
+
+        /// Records the frontier of the newest root of the shard's own that home lists: every `Place` below it was adopted.
+        pub fn note_rooted(&self, frontier: Version) {
+            self.progress.send_if_modified(|progress| {
+                let moved = frontier > progress.rooted;
+                progress.rooted = progress.rooted.max(frontier);
+                moved
+            });
+        }
+
+        /// Whether the shard has adopted the `Place` at `place`: its `Adopted` is in the durable stream, or a root of the shard's
+        /// own above it is listed (the one rule a start's adoption judges, `adopt_received`).
+        pub fn adopted(&self, place: Version) -> bool {
+            let progress = self.progress.borrow();
+            progress.adopted.contains(&place) || (!progress.flushed_handoffs.contains(&place) && progress.rooted > place)
+        }
+
+        /// Waits until the writer's acknowledged head moves above `seen`.
+        pub async fn applied_after(&self, seen: Version) {
+            let mut progress = self.progress.subscribe();
+            // The sender lives as long as `self`, so the wait ends only once the predicate holds.
+            drop(progress.wait_for(|progress| progress.applied > seen).await);
+        }
+
+        /// Waits until the writer's acknowledged head reaches `through`.
+        pub async fn applied_through_at_least(&self, through: Version) {
+            let mut progress = self.progress.subscribe();
+            // The sender lives as long as `self`, so the wait ends only once the predicate holds.
+            drop(progress.wait_for(|progress| progress.applied >= through).await);
+        }
+
+        /// Records that the writer's state applied through `applied`.
+        pub fn applied_through(&self, applied: Version) {
+            self.progress.send_if_modified(|progress| {
+                let moved = applied > progress.applied;
+                progress.applied = progress.applied.max(applied);
+                moved
+            });
+        }
+
+        /// Records that the `Place` at `place` gave this shard cells another shard owned, and its `Adopted` is not appended yet.
+        pub fn handoff_pending(&self, place: Version) {
+            self.progress.send_modify(|progress| { progress.handoffs.insert(place); });
+        }
+
+        pub(crate) fn flushed_handoff_pending(&self, place: Version) {
+            self.progress.send_modify(|progress| {
+                progress.handoffs.insert(place);
+                progress.flushed_handoffs.insert(place);
+            });
+        }
+
+        /// Waits until no handoff at or below `through` is pending: every partial a `Place` at or below the cut moved here is held.
+        pub async fn adopted_through(&self, through: Version) {
+            let mut progress = self.progress.subscribe();
+            // The sender lives as long as `self`, so the wait ends only once the predicate holds.
+            drop(progress.wait_for(|progress| progress.handoffs.iter().all(|place| {
+                *place > through || progress.adopted.contains(place)
+                    || (!progress.flushed_handoffs.contains(place) && progress.rooted > *place)
+            })).await);
+        }
+
+        /// Records a grant request about to be sent, before it leaves the writer, so a read that begins while it is on the
+        /// wire waits for it. The request settles when the returned guard drops.
+        pub fn request(self: &Arc<Self>) -> GrantRequested {
+            let mut ticket = 0;
+            self.progress.send_modify(|progress| {
+                ticket = progress.issued;
+                progress.issued += 1;
+                progress.unsettled.insert(ticket);
+            });
+            GrantRequested { progress: Arc::clone(self), ticket }
+        }
+
+        /// The number of grant requests issued so far: a read waits for every one below it.
+        pub fn issued(&self) -> u64 { self.progress.borrow().issued }
+
+        /// Waits until every grant request numbered below `issued` has settled.
+        pub async fn settled(&self, issued: u64) {
+            let mut progress = self.progress.subscribe();
+            // The sender lives as long as `self`, so the wait ends only once the predicate holds.
+            drop(progress.wait_for(|progress| progress.unsettled.first().is_none_or(|first| *first >= issued)).await);
+        }
     }
 
-    /// The lowest version a pinned reader holds on this shard, `None` while none does: what the shard's trim and
-    /// flush consult before dropping anything a two-phase read may still read.
-    pub fn pinned_floor(&self) -> Option<Version> { self.pins.floor() }
-
-    /// The lowest system time a pinned reader holds on this shard, `None` while none does: the bound the shard's history
-    /// floor (`reader_lease_floor`) and compaction horizon stay at or below.
-    pub fn pinned_floor_time(&self) -> Option<Timestamp> { self.pins.floor_time() }
-
-    /// The epoch the writer holds now.
-    pub fn epoch(&self) -> u64 { self.epoch.load(Ordering::Acquire) }
-
-    /// Records that the writer holds `epoch` from now on: the epoch a fence of its own stream gave it.
-    pub fn hold_epoch(&self, epoch: u64) { self.epoch.store(epoch, Ordering::Release); }
-
-    /// The writer's acknowledged head.
-    pub fn applied(&self) -> Version { self.progress.borrow().applied }
-
-    /// Publishes `head`, the state the writer applied through `applied`, before the head moves: a read that sees the
-    /// head at `applied` finds a state holding every frame at or below it.
-    pub fn publish(&self, head: &HeadState, applied: Version) {
-        self.published.send_replace(Some(AppliedHead { through: applied, head: head.clone() }));
-        self.progress.send_if_modified(|progress| {
-            let moved = applied > progress.applied;
-            progress.applied = progress.applied.max(applied);
-            moved
-        });
+    /// A grant request in flight: it settles when this guard drops, after the writer acknowledged, released or withdrew
+    /// what the grant decided.
+    #[must_use]
+    #[derive(Debug)]
+    pub struct GrantRequested {
+        progress: Arc<ShardProgress>,
+        ticket: u64,
     }
 
-    /// The state the writer last published, `None` before its first.
-    pub fn head(&self) -> Option<HeadState> { self.published.borrow().as_ref().map(|state| state.head.clone()) }
-
-    /// Records that the shard's durable stream holds the `Adopted` of the `Place` at `place` (SHARD-v2 R63).
-    pub fn note_adopted(&self, place: Version) {
-        self.progress.send_if_modified(|progress| {
-            let removed = progress.flushed_handoffs.remove(&place);
-            progress.adopted.insert(place) || removed
-        });
-    }
-
-    /// Records the frontier of the newest root of the shard's own that home lists: every `Place` below it was adopted.
-    pub fn note_rooted(&self, frontier: Version) {
-        self.progress.send_if_modified(|progress| {
-            let moved = frontier > progress.rooted;
-            progress.rooted = progress.rooted.max(frontier);
-            moved
-        });
-    }
-
-    /// Whether the shard has adopted the `Place` at `place`: its `Adopted` is in the durable stream, or a root of the shard's
-    /// own above it is listed (the one rule a start's adoption judges, `adopt_received`).
-    pub fn adopted(&self, place: Version) -> bool {
-        let progress = self.progress.borrow();
-        progress.adopted.contains(&place) || (!progress.flushed_handoffs.contains(&place) && progress.rooted > place)
-    }
-
-    /// Waits until the writer's acknowledged head moves above `seen`.
-    pub async fn applied_after(&self, seen: Version) {
-        let mut progress = self.progress.subscribe();
-        // The sender lives as long as `self`, so the wait ends only once the predicate holds.
-        drop(progress.wait_for(|progress| progress.applied > seen).await);
-    }
-
-    /// Waits until the writer's acknowledged head reaches `through`.
-    pub async fn applied_through_at_least(&self, through: Version) {
-        let mut progress = self.progress.subscribe();
-        // The sender lives as long as `self`, so the wait ends only once the predicate holds.
-        drop(progress.wait_for(|progress| progress.applied >= through).await);
-    }
-
-    /// Records that the writer's state applied through `applied`.
-    pub fn applied_through(&self, applied: Version) {
-        self.progress.send_if_modified(|progress| {
-            let moved = applied > progress.applied;
-            progress.applied = progress.applied.max(applied);
-            moved
-        });
-    }
-
-    /// Records that the `Place` at `place` gave this shard cells another shard owned, and its `Adopted` is not appended yet.
-    pub fn handoff_pending(&self, place: Version) {
-        self.progress.send_modify(|progress| { progress.handoffs.insert(place); });
-    }
-
-    pub(crate) fn flushed_handoff_pending(&self, place: Version) {
-        self.progress.send_modify(|progress| {
-            progress.handoffs.insert(place);
-            progress.flushed_handoffs.insert(place);
-        });
-    }
-
-    /// Waits until no handoff at or below `through` is pending: every partial a `Place` at or below the cut moved here is held.
-    pub async fn adopted_through(&self, through: Version) {
-        let mut progress = self.progress.subscribe();
-        // The sender lives as long as `self`, so the wait ends only once the predicate holds.
-        drop(progress.wait_for(|progress| progress.handoffs.iter().all(|place| {
-            *place > through || progress.adopted.contains(place)
-                || (!progress.flushed_handoffs.contains(place) && progress.rooted > *place)
-        })).await);
-    }
-
-    /// Records a grant request about to be sent, before it leaves the writer, so a read that begins while it is on the
-    /// wire waits for it. The request settles when the returned guard drops.
-    pub fn request(self: &Arc<Self>) -> GrantRequested {
-        let mut ticket = 0;
-        self.progress.send_modify(|progress| {
-            ticket = progress.issued;
-            progress.issued += 1;
-            progress.unsettled.insert(ticket);
-        });
-        GrantRequested { progress: Arc::clone(self), ticket }
-    }
-
-    /// The number of grant requests issued so far: a read waits for every one below it.
-    pub fn issued(&self) -> u64 { self.progress.borrow().issued }
-
-    /// Waits until every grant request numbered below `issued` has settled.
-    pub async fn settled(&self, issued: u64) {
-        let mut progress = self.progress.subscribe();
-        // The sender lives as long as `self`, so the wait ends only once the predicate holds.
-        drop(progress.wait_for(|progress| progress.unsettled.first().is_none_or(|first| *first >= issued)).await);
-    }
-}
-
-/// A grant request in flight: it settles when this guard drops, after the writer acknowledged, released or withdrew
-/// what the grant decided.
-#[must_use]
-#[derive(Debug)]
-pub struct GrantRequested {
-    progress: Arc<ShardProgress>,
-    ticket: u64,
-}
-
-impl Drop for GrantRequested {
-    fn drop(&mut self) {
-        let ticket = self.ticket;
-        self.progress.progress.send_modify(|progress| { progress.unsettled.remove(&ticket); });
+    impl Drop for GrantRequested {
+        fn drop(&mut self) {
+            let ticket = self.ticket;
+            self.progress.progress.send_modify(|progress| { progress.unsettled.remove(&ticket); });
+        }
     }
 }
 

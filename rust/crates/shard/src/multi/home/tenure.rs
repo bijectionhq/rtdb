@@ -18,7 +18,7 @@ use rtdb_value::{
     schema::Schema,
 };
 
-use crate::{Bound, FenceGrant, FrameBatch, owner::reads::fresh::AppliedHead};
+use crate::{Bound, FenceGrant, FrameBatch, owner::reads::fresh::monitor::AppliedHead};
 
 use super::{Home, HomeState};
 
