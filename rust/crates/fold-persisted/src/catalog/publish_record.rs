@@ -39,9 +39,22 @@ impl publication::File {
         Sha256::digest(self.descriptor_body()).into()
     }
 
+    /// Inline and backfilled index objects, including failed-build markers.
+    pub fn index_objects(&self) -> impl Iterator<Item = ([u8; 32], ObjectName)> + '_ {
+        let inline = self.sections.iter().filter_map(|section| {
+            let identity = section.identity.as_deref()?.try_into().ok()?;
+            Some((identity, object_name(section.object.as_ref()?)?))
+        });
+        let backfilled = self.artefacts.iter().filter_map(|file| {
+            let (identity, _) = file.index_sidecar_key().expect("checked sidecar")?;
+            Some((identity, object_name(file.object.as_ref()?)?))
+        });
+        inline.chain(backfilled)
+    }
+
     /// Every object the descriptor names: its data, its metadata and each derived file.
     pub fn object_names(&self) -> impl Iterator<Item = ObjectName> + '_ {
-        self.objects().filter_map(|object| ObjectName::try_from(object.name.clone()?).ok())
+        self.objects().filter_map(object_name)
     }
 
     /// Every object the descriptor names, with what its stored bytes are sealed under, if they are sealed.
@@ -67,6 +80,10 @@ impl publication::File {
         }
         Ok(())
     }
+}
+
+fn object_name(object: &publication::PhysicalObject) -> Option<ObjectName> {
+    object.name.clone()?.try_into().ok()
 }
 
 impl publication::Summary {
@@ -246,10 +263,16 @@ impl Retirement {
     /// Whether this retirement drops `file`.
     pub fn matches(&self, file: &publication::DerivedFile) -> bool {
         match self {
-            Self::Version { .. } => file.metadata.as_ref().is_some_and(|record| Self::of(record).as_ref() == Some(self)),
+            Self::Version { .. } => file.index_sidecar_key().is_ok_and(|key| key.is_none())
+                && file.metadata.as_ref().is_some_and(|record| Self::of(record).as_ref() == Some(self)),
             Self::File(name) => file.object.as_ref().and_then(|object| object.name.clone())
                 .and_then(|held| ObjectName::try_from(held).ok()) == Some(*name),
         }
+    }
+
+    /// A signed section is removed only by its exact object name.
+    pub(super) fn matches_section(&self, section: &publication::IndexSection) -> bool {
+        matches!(self, Self::File(name) if section.object.as_ref().and_then(object_name) == Some(*name))
     }
 
     /// The retirement of the definition version `record` was derived for.
@@ -447,6 +470,12 @@ impl PublishRecord {
 
     /// The live tries a derived publication extends; empty for any other publication.
     pub fn derivations(&self) -> &[Derivation] { &self.derivations }
+
+    /// One backfill publication carries one section identity and generation.
+    pub fn index_backfill(&self) -> Option<([u8; 32], u64)> {
+        self.derivations.iter().flat_map(Derivation::artefacts)
+            .find_map(|(_, file)| file.index_sidecar_key().expect("checked sidecar"))
+    }
 
     /// The definition versions whose derived files this publication drops, before it adds its derivations'.
     pub fn retirements(&self) -> &[Retirement] { &self.retirements }

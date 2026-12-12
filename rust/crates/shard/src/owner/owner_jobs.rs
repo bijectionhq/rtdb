@@ -61,6 +61,7 @@ impl Sharded {
         let writer = self.writers.get(&owner).ok_or_else(|| invalid("No writer of that shard runs here"))?;
         let event = CatalogEvent::Publish(record.clone());
         let head = writer.head().make_event_resident(&event).await?;
+        rtdb_tx::typed::derive::TypedProjections.check_section_publication(&head, self.factory.buffers(), record).await?;
         let at = Version(writer.applied_through().0.max(head.catalog().at().0).saturating_add(1));
         let last_restore = head.meta.restores().last().map(|restore| Version(restore.at));
         let horizon = crate::multi::floors::named_floor::owner_horizon(&head.meta, horizon);

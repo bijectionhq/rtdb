@@ -247,6 +247,11 @@ pub fn declarations_at(meta: &crate::history::DbHead, version: rtdb_value::coord
 /// live file lacks: a staged generation's backfill, and the repair of a section a merge could not carry.
 #[async_trait::async_trait]
 pub trait Projections: Send + Sync {
+    /// Projection identities with an expired stage in retained history and no current or retained reader.
+    async fn detached_stages(
+        &self, head: &HeadState, storage: &Arc<BufferPool>, table: &TableRef,
+    ) -> Result<BTreeSet<[u8; 32]>>;
+
     async fn maintained(
         &self, head: &HeadState, storage: &Arc<BufferPool>, now: Timestamp, table: &TableRef,
     ) -> Result<Maintained>;
@@ -257,6 +262,12 @@ pub struct NoIndexes;
 
 #[async_trait::async_trait]
 impl Projections for NoIndexes {
+    async fn detached_stages(
+        &self, _head: &HeadState, _storage: &Arc<BufferPool>, _table: &TableRef,
+    ) -> Result<BTreeSet<[u8; 32]>> {
+        Ok(BTreeSet::new())
+    }
+
     async fn maintained(
         &self, _head: &HeadState, _storage: &Arc<BufferPool>, _now: Timestamp, _table: &TableRef,
     ) -> Result<Maintained> {

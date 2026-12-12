@@ -620,6 +620,7 @@ impl FlushWriter<'_> {
         }
         let event = CatalogEvent::Publish(record.clone());
         let resident = self.database.state().transactions.head().make_event_resident(&event).await?;
+        rtdb_tx::typed::derive::TypedProjections.check_section_publication(&resident, &self.database.buffers, &record).await?;
         self.database.seat.health.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident.clone())?;
         let at = {
             let state = self.database.state();

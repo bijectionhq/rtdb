@@ -929,6 +929,28 @@ pub struct TypedProjections;
 
 #[async_trait::async_trait]
 impl Projections for TypedProjections {
+    async fn detached_stages(
+        &self, head: &HeadState, storage: &Arc<BufferPool>, table: &TableRef,
+    ) -> Result<BTreeSet<[u8; 32]>> {
+        use rtdb_fold_persisted::persisted::{ReadKey, read_with_limit};
+
+        let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(BTreeSet::new()) };
+        let registry = cells::definitions();
+        let id = cells::definition_id(&name);
+        let iid = rtdb_columnar::EntityIdRef::Binary(&id).iid_in(&head.snapshot().lineage_keys().table(&registry));
+        let cut = head.cut();
+        let reads = read_with_limit(head, storage, &BTreeSet::from([ReadKey::Point { table: registry.clone(), iid }]), cut, REGISTRY_READ_BYTES).await?;
+        let events = reads.point(&registry, iid)?;
+        let current = registry_definitions(events.to_vec())?.remove(&name);
+        let mut history = Vec::new();
+        for event in events {
+            if let StoredOperation::Put(stored) = &event.operation {
+                history.push(cells::decode_definition(stored)?);
+            }
+        }
+        Ok(detached_stage_identities(current.as_ref(), &history, cut.system_time))
+    }
+
     async fn maintained(
         &self, head: &HeadState, storage: &Arc<BufferPool>, now: Timestamp, table: &TableRef,
     ) -> Result<Maintained> {
@@ -937,7 +959,71 @@ impl Projections for TypedProjections {
     }
 }
 
+fn detached_stage_identities(
+    current: Option<&Defined>, history: &[Defined], now: Timestamp,
+) -> BTreeSet<[u8; 32]> {
+    use rtdb_typed::index_projection::{clearance_keys, staged_projections};
+
+    let mut protected = BTreeSet::new();
+    if let Some(current) = current {
+        // The ordered decision must remove the lease before its files can retire.
+        for stage in &current.staged {
+            protected.extend(staged_projections(&current.def, stage).map(|p| p.identity()));
+        }
+    }
+
+    let mut candidates = BTreeSet::new();
+    for defined in history {
+        protected.extend(section_keys(&defined.def, 0).map(|(.., key)| key.identity));
+        protected.extend(clearance_keys(&defined.def, 0).map(|key| key.identity));
+        for stage in defined.staged.iter().filter(|stage| stage.expires_at_micros <= now.0) {
+            candidates.extend(staged_projections(&defined.def, stage).map(|p| p.identity()));
+        }
+    }
+    candidates.difference(&protected).copied().collect()
+}
+
 impl TypedProjections {
+    /// A retirement planned at a catalog root must still be safe at the writer's ordering point.
+    pub async fn check_section_publication(
+        &self, head: &HeadState, storage: &Arc<BufferPool>, record: &rtdb_fold_persisted::catalog::PublishRecord,
+    ) -> Result<()> {
+        use rtdb_fold_persisted::catalog::Retirement;
+        use rtdb_value::error::{ConflictKind, Kind};
+
+        let retired: BTreeSet<_> = record.retirements().iter().filter_map(|retirement| match retirement {
+            Retirement::File(name) => Some(*name),
+            Retirement::Version { .. } => None,
+        }).collect();
+        let backfill = record.index_backfill();
+        let added: BTreeSet<_> = record.wire().outputs.iter().flat_map(|file| file.index_objects())
+            .map(|(identity, _)| identity).collect();
+        if retired.is_empty() && added.is_empty() && backfill.is_none() { return Ok(()); }
+        let Ok(table) = head.catalog().published_table(record) else { return Ok(()) };
+        let moved = || Anomaly::from_code(Kind::Conflict(ConflictKind::PublicationMoved).code(),
+            "Index section publication no longer matches the ordered table definition");
+        if let Some((identity, generation)) = backfill {
+            let maintained = self.maintained(head, storage, head.cut().system_time, table).await?;
+            if !maintained.keys.iter().any(|key| key.identity == identity && key.generation == generation) {
+                return Err(moved());
+            }
+        }
+        let retiring: BTreeSet<_> = if retired.is_empty() {
+            BTreeSet::new()
+        } else {
+            let tries = head.catalog().tries(table).await?;
+            tries.files().iter().flat_map(|file| file.descriptor.index_objects())
+                .filter_map(|(identity, name)| retired.contains(&name).then_some(identity)).collect()
+        };
+        if !retiring.is_empty() || !added.is_empty() {
+            let detached = self.detached_stages(head, storage, table).await?;
+            if !retiring.is_subset(&detached) || !added.is_disjoint(&detached) {
+                return Err(moved());
+            }
+        }
+        Ok(())
+    }
+
     /// Open the exact owner summaries from the admitted root's existing signed sections before serving decisions.
     pub async fn restore_total_clearance(
         &self, head: &HeadState, storage: &Arc<BufferPool>, budget: &Arc<rtdb_budget::memory::MemoryBudget>,
@@ -1124,6 +1210,27 @@ mod tests {
             expires: false,
             place_by: None,
         })
+    }
+
+    #[test]
+    fn only_a_detached_stage_without_a_retained_active_definition_can_retire() {
+        let active = parts();
+        let mut unattached = active.clone();
+        let index = unattached.def.indexes.pop().unwrap();
+        let mut held = unattached.clone();
+        held.staged.push(rtdb_typed::model::StagedIndex {
+            index, added_columns: Vec::new(), target_expires: false, owner: b"first".to_vec(),
+            expires_at_micros: 10,
+        });
+        let history = std::slice::from_ref(&held);
+        let (_, _, key) = section_keys(&active.def, 0).next().unwrap();
+        assert!(detached_stage_identities(Some(&unattached), history, Timestamp(9)).is_empty());
+        assert!(detached_stage_identities(Some(&held), history, Timestamp(10)).is_empty());
+        assert_eq!(detached_stage_identities(Some(&unattached), history, Timestamp(10)), [key.identity].into());
+        let mut renewed = held.clone();
+        renewed.staged[0].expires_at_micros = 20;
+        assert!(detached_stage_identities(Some(&renewed), history, Timestamp(10)).is_empty());
+        assert!(detached_stage_identities(Some(&unattached), &[held, active], Timestamp(10)).is_empty());
     }
 
     fn row(id: &[u8], part: &[u8]) -> Row {

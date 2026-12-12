@@ -71,6 +71,20 @@ impl JobDispatcher {
         Ok(replan || router_work)
     }
 
+    /// Settles the detached sections at the catalog owners for a one-shot stage expiry.
+    pub async fn retire_index_stage(
+        &self, db_id: Uuid, writer: &dyn JobWriter, table: &rtdb_value::id::TableRef,
+    ) -> Result<bool> {
+        let mut owed = false;
+        if let Some(home) = writer.job_root().await? {
+            owed |= self.jobs.retire_stage_sections(db_id, home, table, writer).await?;
+        }
+        for root in writer.owner_roots().await? {
+            owed |= self.jobs.retire_stage_sections(db_id, root, table, writer).await?;
+        }
+        Ok(owed)
+    }
+
     /// The newest root of the catalog `root` lies in: home's, or that of the shard `root` names.
     async fn current_root(db_writer: &dyn JobWriter, root: &JobRoot) -> Result<Option<JobRoot>> {
         match root.owner {

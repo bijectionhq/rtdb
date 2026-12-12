@@ -517,6 +517,11 @@ rule RefuseStageHeld {
 -- A current stage with a different lease or projection validates without removal.
 -- A deciding cut earlier than the deadline refuses retryably and leaves the invitation pending.
 -- The invitation follows the database through parking, takeover and pool movement.
+-- After the ordered expiry settles, the invitation also settles retirement at the catalog owners.
+-- A stale or retried expiry can settle detached sections without removing a different lease.
+-- A catalog publication retires the exact inline or backfilled object names only while its writer can still prove that their staged projection is detached.
+-- Any current stage and any retained active definition protect their projection.
+-- Older roots and other owners keep their custody until their own references retire.
 
 rule RefuseDefineWhileBuilding {
     -- Coverage counts retained files, durable live segments and speculative writes at the decision basis.

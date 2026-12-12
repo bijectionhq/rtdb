@@ -299,7 +299,8 @@ impl TableCat {
             .flat_map(|&(derivation, live)| derivation.artefacts().iter().filter(move |(name, file)| !held(live, *name, file)).map(|(name, _)| *name))
             .collect();
         let retiring = record.retirements().iter()
-            .any(|retirement| self.live_files().any(|live| live.descriptor.artefacts.iter().any(|file| retirement.matches(file))));
+            .any(|retirement| self.live_files().any(|live| live.descriptor.artefacts.iter().any(|file| retirement.matches(file))
+                || live.descriptor.sections.iter().any(|section| retirement.matches_section(section))));
         if fresh.is_empty() && !retiring { return Decision::AlreadyApplied; }
         // `at` is the log position this catalog folds the record at, as the planning cut `base` is (engine audit A39).
         if Lsn(at.0) <= record.publication().base { return Decision::BaseNotBeforePublication; }
@@ -569,14 +570,18 @@ impl TableCat {
     fn derive(&self, record: &PublishRecord) -> Self {
         let mut next = self.clone();
         let retired = |file: &publication::DerivedFile| record.retirements().iter().any(|retirement| retirement.matches(file));
+        let retire_section = |section: &publication::IndexSection| record.retirements().iter().any(|retirement| retirement.matches_section(section));
+        let retiring = |file: &publication::File| file.artefacts.iter().any(retired) || file.sections.iter().any(retire_section);
         if !record.retirements().is_empty() {
             for (prefix, leaf) in &self.leaves {
-                if !leaf.live.values().any(|live| live.descriptor.artefacts.iter().any(retired)) { continue; }
+                if !leaf.live.values().any(|live| retiring(&live.descriptor)) { continue; }
                 let updated = Arc::make_mut(next.leaves.get_mut(prefix).expect("source leaf"));
                 for (name, entry) in &leaf.live {
-                    if entry.descriptor.artefacts.iter().any(retired) {
+                    if retiring(&entry.descriptor) {
                         let live = updated.live.get_mut(name).expect("source live file");
-                        Arc::make_mut(&mut live.descriptor).artefacts.retain(|file| !retired(file));
+                        let descriptor = Arc::make_mut(&mut live.descriptor);
+                        descriptor.artefacts.retain(|file| !retired(file));
+                        descriptor.sections.retain(|section| !retire_section(section));
                     }
                 }
             }

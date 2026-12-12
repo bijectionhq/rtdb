@@ -620,7 +620,13 @@ impl Residency {
                 SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted(),
             ).await?;
             return match receipt.adapter {
-                Some(Evidence::Applied { .. } | Evidence::Validated { .. }) => Ok(false),
+                Some(Evidence::Applied { .. } | Evidence::Validated { .. }) => {
+                    let cancellation = seat.bind_maintenance()?;
+                    seat.writer().flush().await?;
+                    let owed = self.jobs.retire_index_stage(db.0, seat.writer(), &expiry.table.table_ref()).await?;
+                    if cancellation.is_cancelled() { return Err(not_held()); }
+                    Ok(owed)
+                }
                 Some(Evidence::Unrecorded(Refusal::OutsideWindow(WindowSide::Early))) => Ok(true),
                 other => Err(Anomaly::from_code(crate::errors::DUE_EXECUTOR, format!("Index stage expiry answered {other:?}"))),
             };
