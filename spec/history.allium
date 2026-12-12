@@ -119,6 +119,16 @@ entity HistoryFold {
     -- The census declaration in force at the head and the one the index head's live rows are counted under (Pass B §3.4, TB-37).
     census_declared: Integer
     census_counted: Integer
+    -- R103: one opaque client stamp per owner, represented by its retained strict increases.
+    -- An admitted stamped transaction joins the current maximum with its stamp at the transaction's version.
+    -- Restore and fork take the value at their selected cap, and a floor raise keeps its predecessor value.
+    owner_edep: Map<Version, Integer>
+
+    invariant OwnerEdepIncreasesOnTheSurvivingLine {
+        for earlier in owner_edep.keys():
+            for later in owner_edep.keys() where earlier.value < later.value:
+                owner_edep[earlier] < owner_edep[later]
+    }
 
     invariant FoldMatchesImagePlusSuffix {
         -- Checkpoint + suffix law: installing any complete root image and replaying its admitted suffix yields the exact fold of the prefix.

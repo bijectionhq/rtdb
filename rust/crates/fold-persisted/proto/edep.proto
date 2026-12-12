@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+message EdepStamp {
+  optional uint64 stamp = 1;
+}
+
+message Edep {
+  message Increase {
+    uint64 version = 1;
+    uint64 stamp = 2;
+  }
+  repeated Increase increases = 1;
+}

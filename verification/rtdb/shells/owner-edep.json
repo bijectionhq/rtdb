@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/fold-persisted/src/history/edep.rs"],
+      "require": {
+        "R103 only a strictly greater stamp raises the owner register": "if self\\.0\\.last\\(\\)\\.is_none_or\\(\\|\\(_, previous\\)\\| stamp\\.0 > \\*previous\\) \\{\\s*Arc::make_mut\\(&mut self\\.0\\)\\.push\\(\\(version, stamp\\.0\\)\\);",
+        "R103 a read uses the retained prefix at its cut": "let through = self\\.0\\.partition_point\\(\\|\\(at, _\\)\\| \\*at <= version\\);\\s*self\\.0\\[\\.\\.through\\]\\.last\\(\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/history/restore.rs"],
+      "require": {
+        "R103 restore rewinds the owner register to the data cap": "index\\.edep\\.rewind\\(rtdb_value::coord::Version\\(position\\)\\);"
+      }
+    }
+  ]
+}

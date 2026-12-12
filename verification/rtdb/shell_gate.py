@@ -25947,6 +25947,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("sliced-places", law, original, mutants)
 
+    def test_owner_edep_binds_monotonicity_reads_and_restore(self):
+        for law, original, mutant in (
+            ("R103 only a strictly greater stamp raises the owner register",
+             "stamp.0 > *previous", "stamp.0 != *previous"),
+            ("R103 a read uses the retained prefix at its cut",
+             "self.0[..through].last()", "self.0.last()"),
+            ("R103 restore rewinds the owner register to the data cap",
+             "index.edep.rewind(rtdb_value::coord::Version(position));", ""),
+        ):
+            self.check_rejected_replacements("owner-edep", law, original, (mutant,))
+
     def test_sliced_declarations_leave_ordinary_descriptors_and_admission_frozen(self):
         manifest = RULES / "placed-only-descriptors-frozen.json"
         checks = json.loads(manifest.read_text())["checks"]

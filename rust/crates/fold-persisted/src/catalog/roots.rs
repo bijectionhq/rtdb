@@ -117,6 +117,8 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::history::StagingRootEdit>().expect("unique schema family");
     inventory.add_lazy::<crate::history::GlobalGenerations>().expect("unique schema family");
     inventory.add_lazy::<crate::history::SetGlobals>().expect("unique schema family");
+    inventory.add_lazy::<crate::history::EdepStamp>().expect("unique schema family");
+    inventory.add_lazy::<crate::history::edep::Edep>().expect("unique schema family");
     inventory.add::<crate::history::GenerationFloorSection>().expect("unique schema family");
     inventory.add_lazy::<crate::history::FenceFloors>().expect("unique schema family");
     inventory.add_lazy::<crate::history::FenceEdits>().expect("unique schema family");

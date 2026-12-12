@@ -48,6 +48,18 @@
    "schema_id": "proto:a73c530c39f9cfb314442f13cecb88d15e6aac35506522035ef44488a5528061",
    "proto_scope": "rtdb.fold.DefinitionsSnapshot"
   },
+  "rtdb.fold.Edep": {
+   "crate": "rtdb-fold-persisted",
+   "type": "Edep",
+   "schema_id": "proto:968f73833a123775056fa15e9aa54bb8cb2f1bf8a6090233771e89e176bd22ad",
+   "proto_scope": "rtdb.fold.Edep"
+  },
+  "rtdb.fold.EdepStamp": {
+   "crate": "rtdb-fold-persisted",
+   "type": "EdepStamp",
+   "schema_id": "proto:968f73833a123775056fa15e9aa54bb8cb2f1bf8a6090233771e89e176bd22ad",
+   "proto_scope": "rtdb.fold.EdepStamp"
+  },
   "rtdb.fold.ErasureSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Erasure",
@@ -4780,6 +4792,10 @@
    "rtdb.fold.DefinitionsSnapshot.tables=1",
    "rtdb.fold.DroppedSketches.oid=1",
    "rtdb.fold.DroppedSketches.through=2",
+   "rtdb.fold.Edep.Increase.stamp=2",
+   "rtdb.fold.Edep.Increase.version=1",
+   "rtdb.fold.Edep.increases=1",
+   "rtdb.fold.EdepStamp.stamp=1",
    "rtdb.fold.EraseDeadlineEntry.admitted=3",
    "rtdb.fold.EraseDeadlineEntry.at=1",
    "rtdb.fold.EraseDeadlineEntry.deadline=2",
@@ -7579,6 +7595,9 @@
    "rtdb.fold.DefinedEntry",
    "rtdb.fold.DefinitionsSnapshot",
    "rtdb.fold.DroppedSketches",
+   "rtdb.fold.Edep",
+   "rtdb.fold.Edep.Increase",
+   "rtdb.fold.EdepStamp",
    "rtdb.fold.EmptyType",
    "rtdb.fold.EraseDeadlineEntry",
    "rtdb.fold.ErasedUnitEntry",

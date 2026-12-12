@@ -37,6 +37,12 @@ The fork and restore paths bind the database, physical through position and cata
 A parked fork chooses a published inventory entry before fetching its root object by position.
 A cold restore verifies the catalog of the checked predecessor head against the inventory and promotes the newly sealed root after storing its checkpoint object.
 
+The R103 owner erasure dependency register records the client stamp's strict increases along the retained version line.
+A stamped transaction carries its stamp in the lazy `EdepStamp` section alongside its batch.
+The owner's `IndexHead::edep_at` reads the last increase at or below a selected version.
+A root checkpoints a nonempty register in the lazy `Edep` section, and a birth repeats the admission of the lazy families its root carries.
+A restore or fork caps the register with its data cut, and a raised floor keeps the value in force at that floor.
+
 R84 stores tenure fences in the optional `rtdb.fold.FenceFloors` checkpoint section.
 In-place restore and replica restore retain the head's entries, seals and local enrollment bits and clear all confirmations.
 A new database joins fence floors from the latest source listings and owes enrollment for every inherited ledger.
