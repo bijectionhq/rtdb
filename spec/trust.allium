@@ -117,6 +117,7 @@ rule RetireTokenKeyGeneration {
 -- A mutual TLS peer channel admits only through the earliest expiry in the presented certificate chain.
 -- Its next connection proves the renewed identity in a full handshake.
 -- A configured user or OIDC subject has no data rights without an explicit database and label grant.
+-- An account's database grant can assert reader scope when it explicitly grants that right, write access and all labels.
 -- OIDC grants match the subject only under the configured issuer.
 -- The configured single-root mode grants its built-in local account access independently of user-list and OIDC grants.
 

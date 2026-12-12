@@ -96,11 +96,21 @@ fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
         _ => return Err(invalid("A grant's access is DENY, READ, READ_AND_HANDOFF_WRITER or READ_WRITE")),
     };
     let mut labels = YamlFields::new(grant.require("labels")?, "grant labels")?;
+    let all_labels = labels.boolean("all")? == Some(true);
+    let assert_reader_scope = grant.boolean("assertReaderScope")? == Some(true);
     grant.finish()?;
+    let rights = if assert_reader_scope {
+        if !all_labels || !rights.contains(Right::Write) {
+            return Err(invalid("Asserting a reader scope requires READ_WRITE access and all labels"));
+        }
+        rights.with(Right::AssertReaderScope)
+    } else {
+        rights
+    };
     let read_protected = |requested: bool| {
         if requested && rights.contains(Right::Read) { rights.with(Right::ReadProtected) } else { rights }
     };
-    let policy = if labels.boolean("all")? == Some(true) {
+    let policy = if all_labels {
         PolicyGrant::rights(read_protected(true))
     } else {
         let mut decode_labels = |key| -> Result<_> {

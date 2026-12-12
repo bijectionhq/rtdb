@@ -172,6 +172,24 @@ fn a_user_list_grants_databases_per_user() {
     assert!(decode("authn: !UserList\n  users: {}\n  grants:\n    alice:\n      shop: {access: READ}").is_err());
 }
 
+#[test]
+fn asserting_reader_scope_requires_explicit_write_and_all_labels() {
+    let config = |grant| decode(&format!("authn: !UserList\n  users: {{alice: !Argon2id encoded}}\n  grants: {{alice: {{store: {grant}}}}}"));
+    for (assertion, expected) in [("", false), (", assertReaderScope: true", true)] {
+        let config = config(format!("{{access: READ_WRITE, labels: {{all: true}}{assertion}}}")).unwrap();
+        let AuthConfig::UserList { grants, .. } = config.auth else { panic!() };
+        let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
+        let rights = if expected { rights.with(Right::AssertReaderScope) } else { rights };
+        assert_eq!(grants["alice"]["store"], rtdb_auth::PolicyGrant::rights(rights));
+    }
+    for grant in [
+        "{access: READ, labels: {all: true}, assertReaderScope: true}",
+        "{access: READ_WRITE, labels: {read: [editor], write: [editor]}, assertReaderScope: true}",
+    ] {
+        assert!(config(grant.to_owned()).is_err(), "{grant}");
+    }
+}
+
 #[cfg(feature = "multi")]
 #[test]
 fn installation_administration_grants_require_explicit_principals_and_flight() {
