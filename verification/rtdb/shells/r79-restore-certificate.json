@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "a placed restore or owner loss opens all owners in a Mark through its marker (R79 \u00a73.5, \u00a76)": "self\\.home\\.mark_through\\(after\\.max\\(cut\\)\\)\\.await\\?;[\\s\\S]*?ReadKind::Coverage[\\s\\S]*?restored\\.certificate = self\\.lifecycle_certificate\\(\\*cut, \\*marker\\)\\.await\\?;"
+        "a placed restore or owner loss opens all owners in a Mark through its marker (R79 \u00a73.5, \u00a76)": "self\\.home\\.mark_reaching\\(after\\.max\\(cut\\)\\)\\.await\\?;[\\s\\S]*?ReadKind::Coverage[\\s\\S]*?restored\\.certificate = self\\.lifecycle_certificate\\(\\*cut, \\*marker\\)\\.await\\?;"
       }
     },
     {

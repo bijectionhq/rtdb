@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/home/mark.rs"
       ],
       "require": {
-        "HC3 prime raises the sequencer floor to the maximum of the line and witnessed lower bound": "let time = self\\.times\\.at\\(w\\)\\.into_iter\\(\\)\\.chain\\(self\\.previous\\)\\s*\\.chain\\(\\(witnessed != Timestamp::MIN\\)\\.then_some\\(witnessed\\)\\)\\.max\\(\\);\\s*self\\.previous = time;\\s*let time_floor = time\\.map\\(\\|time\\| time\\.0\\);",
+        "HC3 prime raises the sequencer floor to the maximum of the line and witnessed lower bound": "let time = if w == top \\{\\s*let time = self\\.times\\.at\\(w\\)\\.into_iter\\(\\)\\.chain\\(self\\.previous\\)\\s*\\.chain\\(\\(witnessed != Timestamp::MIN\\)\\.then_some\\(witnessed\\)\\)\\.max\\(\\);\\s*self\\.previous = time;\\s*time\\s*\\} else \\{\\s*None\\s*\\};\\s*let time_floor = time\\.map\\(\\|time\\| time\\.0\\);",
         "the park Mark lists the full grant vector": "let full = force_full \\|\\| self\\.since_full\\.is_none_or",
         "park checks both unsettled grants and owed copies": "fn park_grants_settled[\\s\\S]*?self\\.outstanding\\.values\\(\\)\\.all\\(BTreeSet::is_empty\\)\\s*&& !self\\.xacts\\.undecided_through\\(top\\)\\s*&& self\\.xacts\\.owed_entries\\(&BTreeSet::new\\(\\), true\\)\\.is_empty\\(\\)\\s*&& Home::complete_in\\(self, ShardId::HOME, top\\)"
       }

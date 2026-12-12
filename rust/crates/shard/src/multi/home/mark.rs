@@ -349,6 +349,25 @@ impl Home {
         Ok(self.lock().marks.durable_w())
     }
 
+    /// R87 X.36: waits until a durable Mark certifies `through`, clamped to the last granted version. A Mark composed while a
+    /// holder's terminal is outstanding certifies below that terminal's slot ([`HomeState::mark_cut`]), so this asks again as
+    /// terminals land, release or are condemned; each is bounded by X8 and the fence, so the wait is too. A caller that must answer
+    /// a cut no prior acknowledgement lies above (R49) waits here; a reader that can refuse `SHARD_INCOMPLETE` asks
+    /// [`Self::mark_through`] instead.
+    pub(crate) async fn mark_reaching(self: &Arc<Self>, through: Version) -> Result<Version> {
+        let mut changed = self.globals_committed.subscribe();
+        loop {
+            drop(changed.borrow_and_update());
+            let marked = self.mark_through(through).await?;
+            if marked >= through.min(self.lock().sequencer.last()) {
+                return Ok(marked);
+            }
+            if let Ok(Err(_)) = tokio::time::timeout(self.mark_backstop(), changed.changed()).await {
+                return Err(stopped("Home stopped while a Mark waited on a holder's terminal"));
+            }
+        }
+    }
+
     async fn request_mark(self: &Arc<Self>, purpose: MarkPurpose) -> Result<Option<Bound>> {
         // Witness before joining the control queue, so a clock round cannot hold up an independent Lease.
         let (witnessed, _) = self.log.commit_window(Timestamp::MAX).await?;
@@ -459,16 +478,35 @@ impl HomeState {
             && Home::complete_in(self, ShardId::HOME, top)
     }
 
-    pub(super) fn compose_mark(&mut self, prefix: &DbHead, w: Version, witnessed: Timestamp, force_full: bool) -> Result<ShardRecord> {
+    /// R87 X.36, X.36.1: the cut a Mark stamped at the Control position `top` certifies. It lies below every holder's unfilled
+    /// reserved terminal slot ([`XactLedger::certifiable_through`]), live or fenced, so no certificate at or above a holder's
+    /// missing terminal is ever judged complete. It never falls below the newest durable Mark's cut: that Mark was composed
+    /// under the same cap when every slot still unfilled had not yet been granted, so the cut stays monotone for readers and
+    /// clients that keep the highest cut they verified.
+    pub(super) fn mark_cut(&self, top: Version) -> Version {
+        let capped = self.xacts.certifiable_through().map_or(top, |cap| cap.min(top));
+        capped.max(self.marks.durable_w().min(top))
+    }
+
+    pub(super) fn compose_mark(&mut self, prefix: &DbHead, top: Version, witnessed: Timestamp, force_full: bool) -> Result<ShardRecord> {
         let epoch = self.sequencer.home_epoch().0;
         let tenure_from = self.control_tenure_from(prefix).map(|version| version.0);
+        // X.36.1: the frame stays at its Control position `top`; its record and fold carry the certified cut `w ≤ top`.
+        let w = self.mark_cut(top);
         let vector = last_grants(self);
         let last_grant = self.marks.compose(w, vector, &self.xacts, force_full);
         let fold = prefix.shard_placement().compose_control_mark_fold(w.0, &last_grant, epoch, tenure_from)?;
-        // The Control slot holds the sequencer lock from capturing w through reserving this time floor.
-        let time = self.times.at(w).into_iter().chain(self.previous)
-            .chain((witnessed != Timestamp::MIN).then_some(witnessed)).max();
-        self.previous = time;
+        // The Control slot holds the sequencer lock from capturing w through reserving this time floor. A Mark that certifies
+        // below its position knows no line time at its cut, since versions above the cut may share it: it carries none and
+        // reserves none.
+        let time = if w == top {
+            let time = self.times.at(w).into_iter().chain(self.previous)
+                .chain((witnessed != Timestamp::MIN).then_some(witnessed)).max();
+            self.previous = time;
+            time
+        } else {
+            None
+        };
         let time_floor = time.map(|time| time.0);
         let issued = if last_grant.is_full() {
             prefix.shard_placement().issued_bounds().map(|(shard, version)| MarkIssued { shard, version }).collect()

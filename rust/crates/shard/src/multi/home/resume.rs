@@ -33,8 +33,6 @@ pub struct HomeResume {
     /// (SHARD-v2 §5.1 K9): the grant's mark home starts from. `None` where it was not read: every shard then reads its ledger
     /// again at its append until home learns it.
     pub erased_through: Option<Version>,
-    /// Whether the Home prefix has seen a sliced definition beyond the resume root.
-    pub(crate) has_sliced_definitions: bool,
 }
 
 impl HomeResume {
@@ -59,7 +57,6 @@ impl HomeResume {
         Self {
             last, last_time, last_commit_ts: Timestamp::MIN, stream: None, control_tail: None, globals: Vec::new(), home_epoch: 0,
             xacts: XactLedger::default(), gating: BTreeSet::new(), erased_through: None,
-            has_sliced_definitions: false,
         }
     }
 
@@ -160,7 +157,6 @@ impl HomeResume {
     /// Raises `last_time` and `last_commit_ts` to the timestamps `record` / `sections` took, where it is a
     /// transaction, share, or restore cap.
     pub(super) fn observe(&mut self, record: &Record, sections: &rtdb_history::Entry) -> Result<()> {
-        self.has_sliced_definitions |= declares_sliced(sections);
         // Stage 2: a merged shard's frames lie in its own log, copied into the `Adopted` that took them back (SHARD-v1
         // §8 step 2), so the time they took is read from the copies: home resumes above a merged shard's last frame.
         if let Record::Shard(ShardRecord::Adopted { tail: AdoptedTail::Copied(copied), .. }) = record {
@@ -191,12 +187,6 @@ impl HomeResume {
         }
         Ok(())
     }
-}
-
-pub(super) fn declares_sliced(sections: &rtdb_history::Entry) -> bool {
-    use rtdb_fold_persisted::history::SlicedDefinitions;
-    use rtdb_value::schema::Schema;
-    sections.section(SlicedDefinitions::NAME).is_some()
 }
 
 /// Opens the one tenancy edit in Home's own frame, at the decision version rather than the Xact terminal.
@@ -341,5 +331,41 @@ mod tests {
         crate::HomeLog::append(&log, frames.into_iter().map(|(_, frame)| frame).collect()).await.unwrap();
         let tail = crate::StreamTail::tail(&log, ShardId::HOME, Version(0), Version(8)).await.unwrap();
         assert_eq!(tail.iter().map(|frame| frame.version).collect::<Vec<_>>(), vec![Version(2), Version(8)]);
+    }
+
+    /// R87 X.36.1: a Mark keeps its Control position and certifies a cut below it; replay folds it in Control order, and
+    /// refuses a cut above the position or below an earlier Mark's.
+    #[test]
+    fn x36_a_control_mark_certifies_below_its_position_and_replays_in_order() {
+        let meta = DbHead::genesis([1; 16]);
+        let prepare = ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2) };
+        let prepared = meta.fold_shard_record(&prepare, 2).unwrap();
+        let lease = lease(Version(30), Some(Version(11)));
+        let leased = prepared.fold_shard_control(&lease, 10).unwrap();
+        let mark = |prefix: &DbHead, w: u64| {
+            let last_grant = LastGrant::Full(vec![MarkGrant { shard: ShardId(1), version: 9, owed: None }]);
+            let fold = prefix.shard_placement().compose_control_mark_fold(w, &last_grant, 7, None).unwrap();
+            ShardRecord::Mark { w, lease_v: 0, lease_t: 0, lease_r: 0, last_grant, issued: vec![], home_epoch: 7, fold,
+                time_floor: None, tenure_from: None }
+        };
+        let capped = mark(&leased, 8);
+        let frames = vec![
+            logged(Lsn(2), Version(2), 0, FrameStream::Home, prepare),
+            logged(Lsn(3), Version(10), 0, FrameStream::Control, lease),
+            logged(Lsn(4), Version(10), 1, FrameStream::Control, capped.clone()),
+        ];
+        let (resume, next) = HomeResume::of_frames(&frames, meta).unwrap();
+        assert_eq!(resume.control_tail, Some((Version(10), 1)), "the Mark keeps its Control position");
+        assert_eq!(next.shard_placement().mark_w(), Some(8), "the certified cut is the fold's w, not the frame version");
+
+        let above = mark(&leased, 11);
+        assert_eq!(leased.fold_shard_control(&above, 10).unwrap_err().code, rtdb_fold_persisted::errors::FOLD_MISMATCH,
+            "a Mark never certifies past its own position");
+        let marked = leased.fold_shard_control(&capped, 10).unwrap();
+        let regressed = mark(&marked, 7);
+        assert_eq!(marked.fold_shard_control(&regressed, 12).unwrap_err().code, rtdb_fold_persisted::errors::FOLD_MISMATCH,
+            "a later Mark never certifies below an earlier one");
+        let same = mark(&marked, 8);
+        assert!(marked.fold_shard_control(&same, 12).is_ok(), "a capped Mark may repeat the cut it certified");
     }
 }

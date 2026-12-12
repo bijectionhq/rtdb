@@ -547,7 +547,7 @@ impl Sharded {
     ) -> Result<Option<Box<rtdb_history::certificate::Certificate>>> {
         let placed_from = self.home.placement().mark_fold_state().placed_from();
         if placed_from == 0 || cut.0 < placed_from { return Ok(None); }
-        self.home.mark_through(after.max(cut)).await?;
+        self.home.mark_reaching(after.max(cut)).await?;
         let reads = self.reads();
         let selection = rtdb_history::certificate::Selection {
             tables: Vec::new(), windows: vec![rtdb_value::cell::CellRange::ALL],
@@ -566,7 +566,7 @@ impl Sharded {
 
     async fn certify_first_placement(&self, place: Version) -> Result<()> {
         if self.home.placement().mark_fold_state().placed_from() == place.0 {
-            self.home.mark_through(place).await?;
+            self.home.mark_reaching(place).await?;
         }
         Ok(())
     }

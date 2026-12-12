@@ -644,7 +644,9 @@ pub(crate) async fn build(
     let state = placement.mark_fold_state();
     let judge = state.judge().filter(|judge| judge.fold.w >= version.0).ok_or_else(missing)?;
     let w = Version(judge.fold.w);
-    let judge_frame = databases.certificate_frame(database, ShardId::HOME, w, w, Some(judge.fold.digest())).await?.ok_or_else(missing)?;
+    // R87 X.36.1: the judge's frame keeps its Control position at or above the cut it certifies; its digest names it.
+    let judge_frame = databases.certificate_frame(database, ShardId::HOME, w, Version(u64::MAX), Some(judge.fold.digest())).await?
+        .ok_or_else(missing)?;
     let feed_after = match kind {
         ReadKind::Feed { after } | ReadKind::OwnerPage { after, .. } => Some(Version(*after)),
         _ => None,
@@ -676,7 +678,8 @@ pub(crate) async fn build(
         let at_j = judge_row(judge, shard).ok_or_else(missing)?;
         let owed = Version(at_j.row.last_grant.min(version.0));
         let owner_db = if shard == 0 { database } else { Uuid::from_bytes(at_v.row.database) };
-        let fenced = shard != 0 && at_j.row.fenced_through != 0 && at_j.row.fenced_through >= owed.0;
+        // R87 X.36: a fence the judge's fold reached above its certified cut proves nothing (the verifier's step 4).
+        let fenced = shard != 0 && at_j.row.fenced_through != 0 && at_j.row.fenced_through >= owed.0 && at_j.row.fenced_through <= w.0;
         let unadopted = unadopted_givers.contains(&ShardId(shard));
         let incomplete = || Anomaly::from_code(INCOMPLETE, "A pending merge giver has no available sealed frame at or above its owed version")
             .with_context("shard", shard.into()).with_context("version", owed.0.into());

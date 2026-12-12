@@ -5775,3 +5775,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve malformed-frame errors when the share kind is absent. Check the original decision slot in both physical and copied frames and authenticate the owner from the stream or giver.
 - maps-to: R87 X.11 R3-3, `cutover-scan-classifies-kind-absent`, `cutover-refuses-orphan-mark-debt`, `MalformedIsNotLegacy`.
 - mutation-controls: accept the wrong owner, accept the wrong version, classify a kindless Void as legacy.
+
+### R87 X.36/X.36.1 a Mark certifies below every pending terminal
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{xacts.rs,home/mark.rs,home/control.rs,reads/certificate.rs}`, `rust/crates/history/src/certificate.rs`, `rust/crates/fold-persisted/src/history/shard_placement.rs`, `spec/shard.allium`.
+- obligation: A Control Mark at position t certifies w ≤ t, never below an earlier Mark's w, and w lies below every holder's unfilled reserved terminal slot (home's own debt and a holder of unknown slots below v). The verifier authenticates fold.w ≤ judge.version (strictly below only for an untimed Control Mark), asserts v ≤ fold.w, and accepts Fenced evidence only for fenced_through ≤ fold.w. Together: no certified cut ≥ v judges a holder of Xact(v) complete before its terminal is durable, live or fenced.
+- maps-to: R87 X.36, X.36.1, CR6′ (rebound), L-V5, `mark-below-pending-terminal`, `cut-verifier`, `tenancy`.
+- mutation-controls: compose at the top, drop the durable-w floor, ignore live holders, cap at the terminal slot itself, accept v > w, accept a fence above w, stamp the Mark at w, authenticate only w == version, locate the judge frame at w only.

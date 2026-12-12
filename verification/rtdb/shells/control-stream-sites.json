@@ -69,7 +69,7 @@
         "rust/crates/history/src/certificate.rs"
       ],
       "require": {
-        "only a Control or legacy Home Mark can judge": "control\\.kind\\s*==\\s*ControlKind::Mark\\s*\\&\\&\\s*control\\.digest\\s*==\\s*fold\\.digest\\(\\)[\\s\\S]*?!matches!\\(judge\\.header\\.coordinates\\(\\)\\.stream,\\s*FrameStream::Control\\s*\\|\\s*FrameStream::Home\\)[\\s\\S]*?!marks_fold\\s*\\|\\|\\s*judge\\.version\\s*!=\\s*fold\\.w"
+        "only a Control or legacy Home Mark can judge": "control\\.kind\\s*==\\s*ControlKind::Mark\\s*\\&\\&\\s*control\\.digest\\s*==\\s*fold\\.digest\\(\\)[\\s\\S]*?!matches!\\(judge\\.header\\.coordinates\\(\\)\\.stream,\\s*FrameStream::Control\\s*\\|\\s*FrameStream::Home\\)[\\s\\S]*?!marks_fold\\s*\\|\\|\\s*fold\\.w\\s*>\\s*judge\\.version"
       }
     },
     {
@@ -93,7 +93,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "Control Mark uses the durable lease and checks its fold digest": "if\\s*\\*w\\s*!=\\s*at\\s*\\{[\\s\\S]*?next\\.mark_grants\\(\\*w,\\s*last_grant\\);[\\s\\S]*?next\\.lease\\.map_or\\(\\(0,\\s*0\\)[\\s\\S]*?if\\s*opening\\.digest\\(\\)\\s*!=\\s*\\*fold\\s*\\{"
+        "Control Mark uses the durable lease and checks its fold digest": "if\\s*\\*w\\s*>\\s*at\\s*\\|\\|\\s*self\\.mark_w\\.is_some_and\\(\\|held\\|\\s*\\*w\\s*<\\s*held\\)\\s*\\{[\\s\\S]*?next\\.mark_grants\\(\\*w,\\s*last_grant\\);[\\s\\S]*?next\\.lease\\.map_or\\(\\(0,\\s*0\\)[\\s\\S]*?if\\s*opening\\.digest\\(\\)\\s*!=\\s*\\*fold\\s*\\{"
       }
     },
     {

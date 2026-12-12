@@ -59,7 +59,8 @@ pub struct Restoring {
 /// The fold of home's log at a Mark (R79 §3.1 `MarkFold v1`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct MarkFold {
-    /// The Mark's `w`, which is its frame's header version.
+    /// The Mark's `w`, the cut it certifies (R87 X.36.1): at or below its frame's header version, which keeps the frame's
+    /// Control position.
     pub w: u64,
     pub lease_v: u64,
     pub lease_t: i64,

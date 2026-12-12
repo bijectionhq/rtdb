@@ -530,7 +530,8 @@ async fn a_follower_from_a_trimmed_root_is_complete_once_the_mark_after_home_s_c
     let retracted = MarkVector::of_placement(&database.home.placement()).unwrap();
     assert_eq!(retracted.last_grant.get(&ShardId::HOME), Some(&Version(0)), "home owes nothing any more");
     assert_eq!(Marks::newest(Some(retracted)).complete_through(v, &trimmed), Some(true));
-    assert_eq!(Marks::newest(Some(owing)).complete_through(v, &trimmed), Some(false), "the stale vector holds a reader back");
+    assert_eq!(owing.w, Version(v.0 - 1), "R87 X.36: the Mark written while home owed its copy certifies only below v");
+    assert_eq!(Marks::newest(Some(owing)).complete_through(v, &trimmed), None, "the capped Mark never judges v");
 }
 
 /// SHARD-v2 §6, R55: home's sequencer assigns each instant at grant and judges it against the window the ask carries.

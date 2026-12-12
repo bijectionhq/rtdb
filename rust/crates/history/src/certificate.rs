@@ -257,7 +257,10 @@ impl HomeProof {
         let fold = &self.fold;
         let marks_fold = judge.header.control().is_some_and(|control| control.kind == ControlKind::Mark && control.digest == fold.digest());
         if judge.database != database || !matches!(judge.header.coordinates().stream, FrameStream::Control | FrameStream::Home)
-            || !judge.header.placed() || !marks_fold || judge.version != fold.w
+            || !judge.header.placed() || !marks_fold || fold.w > judge.version
+            // R87 X.36.1: only a Control Mark certifies below its position, and such a Mark carries no line time.
+            || (fold.w < judge.version
+                && (judge.header.coordinates().stream != FrameStream::Control || judge.header.system_time().is_some()))
         {
             return Err(Invalid::Judge);
         }
@@ -1023,7 +1026,9 @@ pub fn verify(
         let owed = row.last_grant.min(v);
         match &owner.evidence {
             OwnerEvidence::Fenced => {
-                if row.fenced_through < owed {
+                // R87 X.36, X.36.1: the judge's rows answer only through its certified cut, so a fence the fold reached above
+                // `w` (where a holder's terminal may still be owed) proves nothing.
+                if row.fenced_through < owed || row.fenced_through > fold.w {
                     return Err(Invalid::Incomplete);
                 }
             }

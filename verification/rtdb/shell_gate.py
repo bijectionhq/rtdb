@@ -11764,9 +11764,10 @@ class ShellTests(unittest.TestCase):
              "let at = rounds.certify(self).await?;\n        self.pin_cut_for(&BTreeSet::new(), at).await"))
         self.check_rejected_replacements(
             shell, "home reads its newest granted version first and answers it only once a durable Mark under its tenure covers it (SHARD-v2 R49)",
-            "let granted = self.lock().sequencer.last();\n        self.mark_through(granted).await?;\n        Ok(granted)",
+            "let granted = self.lock().sequencer.last();\n        self.mark_reaching(granted).await?;\n        Ok(granted)",
             ("let granted = self.lock().sequencer.last();\n        Ok(granted)",
-             "self.mark_through(Version(0)).await?;\n        let granted = self.lock().sequencer.last();\n        Ok(granted)"))
+             "self.mark_reaching(Version(0)).await?;\n        let granted = self.lock().sequencer.last();\n        Ok(granted)",
+             "let granted = self.lock().sequencer.last();\n        self.mark_through(granted).await?;\n        Ok(granted)"))
         self.check_rejected_replacements(
             shell, "a port that cannot reach home's tenure certifies nothing",
             "async fn certify_cut(&self) -> Result<Version> {\n        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,",
@@ -15452,7 +15453,7 @@ class ShellTests(unittest.TestCase):
             ("control-stream-sites", "only a Control or legacy Home Mark can judge",
              "FrameStream::Control | FrameStream::Home", "FrameStream::Home"),
             ("control-stream-sites", "only a Control or legacy Home Mark can judge",
-             "!marks_fold || judge.version != fold.w", "judge.version != fold.w"),
+             "!marks_fold || fold.w > judge.version", "fold.w > judge.version"),
             ("control-stream-sites", "certificate search tests the frame stream before its version bound",
              "if !selected(header.coordinates().stream) {", "if false {"),
             ("control-stream-sites", "lost globals are matched only on Home",
@@ -18730,18 +18731,65 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("tenancy", law, original, mutants)
 
-    def test_tenancy_home_copy_debt_defers_only_the_mark(self):
-        for law, original, mutant in (
-            ("CR6′ a pending Home copy may hold tenancy in a sliced database",
-             "&& !(self.has_sliced_definitions && self.xacts.open_through(ShardId::HOME, self.sequencer.last()))", ""),
-            ("CR6′ Home remembers a sliced declaration before it can order seats",
-             "self.has_sliced_definitions |= resume::declares_sliced(sections);", ""),
-            ("CR6′ replay retains sliced declarations from the root and suffix",
-             "has_sliced_definitions || meta.has_sliced_definitions()", "has_sliced_definitions"),
-            ("CR6′ a resumed Home learns sliced declarations in the suffix",
-             "self.has_sliced_definitions |= declares_sliced(sections);", ""),
+    def test_tenancy_home_copy_debt_caps_the_mark(self):
+        """CR6′, rebound by R87 X.36: a pending Home copy caps the certified cut below its v instead of deferring the Mark."""
+        for law, original, mutants in (
+            ("CR6′ (rebound by R87 X.36) a pending Home copy, which may hold tenancy, caps the certifiable cut below its v in every database",
+             "                .filter(|_| debt.holder != ShardId::HOME);",
+             ("                ;",)),
+            ("CR6′ (rebound by R87 X.36) a pending Home copy, which may hold tenancy, caps the certifiable cut below its v in every database",
+             "None => Version(debt.v.0.saturating_sub(1)),",
+             ("None => debt.v,", "None => Version(u64::MAX),")),
+            ("CR6′ (rebound by R87 X.36) every Mark certifies only the capped cut",
+             "let w = self.mark_cut(top);", ("let w = top;",)),
         ):
-            self.check_rejected_replacements("tenancy", law, original, (mutant,))
+            self.check_rejected_replacements("tenancy", law, original, mutants)
+
+    def test_x36_mark_below_pending_terminal_mutants(self):
+        """R87 X.36 and X.36.1: a Mark keeps its Control position and certifies only below every unfilled terminal slot."""
+        shell = "mark-below-pending-terminal"
+        cap = ("X.36 every holder whose terminal has not landed caps the certified cut one below its reserved terminal slot, "
+               "a live holder as a fenced one, and home or a holder of unknown slots below its v (CR6′)")
+        for law, original, mutants in (
+            # Mark at the fence end over an unfilled reserved slot.
+            ("X.36.1 a Mark composes its record and fold at the capped cut, never below the durable one",
+             "let w = self.mark_cut(top);", ("let w = top;",)),
+            ("X.36.1 a Mark composes its record and fold at the capped cut, never below the durable one",
+             "capped.max(self.marks.durable_w().min(top))", ("capped",)),
+            # The cap ignores live holders.
+            (cap, "self.unsettled_holders().map(|debt| {",
+             ("self.unsettled_holders().filter(|debt| self.open.get(&debt.v).is_some_and(|open| open.dead.contains(&debt.holder))).map(|debt| {",)),
+            (cap, "Some(slots) => Version(slots.terminal_at.0.saturating_sub(1)),",
+             ("Some(slots) => slots.terminal_at,",)),
+            # The verifier accepts v > w.
+            ("X.36 the verifier asserts v ≤ fold.w",
+             "if certificate.version != v || v > fold.w {", ("if certificate.version != v {",)),
+            ("X.36 a fence the judge's fold reached above its certified cut proves nothing",
+             "if row.fenced_through < owed || row.fenced_through > fold.w {", ("if row.fenced_through < owed {",)),
+            # Stamp the Mark at w (regresses Control order).
+            ("X.36 an open Xact caps the Mark instead of holding it back, and the Mark keeps its Control position",
+             "let folded = prefix.fold_shard_control(&record, top.0)?;",
+             ("let folded = prefix.fold_shard_control(&record, match &record { ShardRecord::Mark { w, .. } => *w, _ => top.0 })?;",)),
+            ("X.36 an open Xact caps the Mark instead of holding it back, and the Mark keeps its Control position",
+             "self.begun.is_empty() && self.lost_globals.is_empty()\n    }",
+             ("self.begun.is_empty() && self.lost_globals.is_empty() && self.xacts.certifiable_through().is_none()\n    }",)),
+            ("X.36.1 replay folds a Control Mark at its position, certifying at or below it and never below an earlier Mark",
+             "if *w > at || self.mark_w.is_some_and(|held| *w < held) {", ("if *w != at {", "if *w > at {")),
+            # A consumer uses the frame version as the cut.
+            ("X.36.1 a judge authenticates at or above its certified cut",
+             "|| !marks_fold || fold.w > judge.version", ("|| !marks_fold || judge.version != fold.w",)),
+            ("X.36.1 the server finds the judge frame at or above the cut it certifies and uses a fence only through that cut",
+             "databases.certificate_frame(database, ShardId::HOME, w, Version(u64::MAX), Some(judge.fold.digest()))",
+             ("databases.certificate_frame(database, ShardId::HOME, w, w, Some(judge.fold.digest()))",)),
+            ("X.36.1 the server finds the judge frame at or above the cut it certifies and uses a fence only through that cut",
+             "&& at_j.row.fenced_through <= w.0;", (";",)),
+            ("X.36.1 the first placement Mark is found at or above the cut it certifies",
+             "Lsn(1), end, at, Version(u64::MAX), |stream| stream == FrameStream::Control,",
+             ("Lsn(1), end, at, at, |stream| stream == FrameStream::Control,",)),
+            ("X.36 a caller that answers a certified cut waits until a Mark reaches it",
+             "if marked >= through.min(self.lock().sequencer.last()) {", ("if true {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_scoped_tenancy_copies_follow_the_deciding_placement(self):
         for law, original, mutants in (
@@ -21312,10 +21360,10 @@ class ShellTests(unittest.TestCase):
             ("the ordered Mark append retains the first placed opening after durability (R79 §3.5)",
              "self.retain_placement_mark().await?;\n        Ok(landed)",
              ("Ok(landed)",)),
-            ("first placement evidence searches Home and Control by their separate version orders (R87 V1-H)",
-             "Lsn(1), end, at, at, |stream| stream == FrameStream::Control, Some(fold.digest()),",
-             ("Lsn(1), end, at, at, |stream| stream == FrameStream::Home, Some(fold.digest()),",
-              "Lsn(1), end, at, at, |_| true, Some(fold.digest()),")),
+            ("first placement evidence searches Home and Control by their separate version orders, from the cut the Mark certifies (R87 V1-H, X.36.1)",
+             "Lsn(1), end, at, Version(u64::MAX), |stream| stream == FrameStream::Control, Some(fold.digest()),",
+             ("Lsn(1), end, at, Version(u64::MAX), |stream| stream == FrameStream::Home, Some(fold.digest()),",
+              "Lsn(1), end, at, Version(u64::MAX), |_| true, Some(fold.digest()),")),
             ("the child's birth CAS retains the predecessor certificate alongside the original birth (R79 §3.5)",
              "birth.parent_certificate = certificate;", ("birth.parent_certificate = &[];",)),
             ("a fork adopts the birth root together with its authenticated parent cut (R79 §6)",
@@ -21357,7 +21405,8 @@ class ShellTests(unittest.TestCase):
     def test_r79_restore_proves_the_surviving_cut_and_committed_incarnation(self):
         for law, original, mutants in (
             ("a placed restore or owner loss opens all owners in a Mark through its marker (R79 §3.5, §6)",
-             "self.home.mark_through(after.max(cut)).await?;", ("self.home.mark_through(cut).await?;",)),
+             "self.home.mark_reaching(after.max(cut)).await?;",
+             ("self.home.mark_reaching(cut).await?;", "self.home.mark_through(after.max(cut)).await?;")),
             ("the durable restore receipt carries the runtime's certificate (R79 §3.5)",
              "certificate: restored.certificate,", ("certificate: None,",)),
             ("the restore's Mark binds the cap version and the marker's home log position before changing incarnation (R79 §6)",
@@ -21471,14 +21520,17 @@ class ShellTests(unittest.TestCase):
     def test_the_one_cut_certificate_verifier(self):
         """R79 §3.3, §3.5, §5: the one verifier's steps, CR1–CR5, and no watermark before verification."""
         for law, original, mutants in (
-            ("the judge is home's Mark of D over its fold's digest at w, with v ≤ w (R79 §3.3 step 1)",
+            ("the judge is home's Mark of D over its fold's digest at a certified cut w at or below its position, only an untimed Control Mark below it, with v ≤ w (R79 §3.3 step 1, R87 X.36.1)",
              "let judge = self.frame.open()?;", ("let judge = unchecked;",)),
-            ("the judge is home's Mark of D over its fold's digest at w, with v ≤ w (R79 §3.3 step 1)",
+            ("the judge is home's Mark of D over its fold's digest at a certified cut w at or below its position, only an untimed Control Mark below it, with v ≤ w (R79 §3.3 step 1, R87 X.36.1)",
              "if judge.database != database || !matches!", ("if !matches!",)),
-            ("the judge is home's Mark of D over its fold's digest at w, with v ≤ w (R79 §3.3 step 1)",
-             "|| !judge.header.placed() || !marks_fold || judge.version != fold.w",
-             ("|| !judge.header.placed() || judge.version != fold.w",)),
-            ("the judge is home's Mark of D over its fold's digest at w, with v ≤ w (R79 §3.3 step 1)",
+            ("the judge is home's Mark of D over its fold's digest at a certified cut w at or below its position, only an untimed Control Mark below it, with v ≤ w (R79 §3.3 step 1, R87 X.36.1)",
+             "|| !judge.header.placed() || !marks_fold || fold.w > judge.version",
+             ("|| !judge.header.placed() || fold.w > judge.version", "|| !judge.header.placed() || !marks_fold")),
+            ("the judge is home's Mark of D over its fold's digest at a certified cut w at or below its position, only an untimed Control Mark below it, with v ≤ w (R79 §3.3 step 1, R87 X.36.1)",
+             "&& (judge.header.coordinates().stream != FrameStream::Control || judge.header.system_time().is_some()))",
+             ("&& judge.header.coordinates().stream != FrameStream::Control)",)),
+            ("the judge is home's Mark of D over its fold's digest at a certified cut w at or below its position, only an untimed Control Mark below it, with v ≤ w (R79 §3.3 step 1, R87 X.36.1)",
              "let judge_time = certificate.judge.authenticated_header(database)?.system_time();\n    if certificate.version != v || v > fold.w",
              ("if certificate.version != v || v > fold.w",
               "let judge_time = certificate.judge.authenticated_header(database)?.system_time();\n    if certificate.version != v")),
@@ -21492,10 +21544,12 @@ class ShellTests(unittest.TestCase):
              "if shards != owners.iter().copied().collect::<Vec<_>>() {", ("if !owners.iter().all(|owner| shards.contains(owner)) {",)),
             ("the placement run is contiguous and tiles every window (CR1)",
              "CellRange::tiles(&parts, &window).ok()?;", ("let _ = CellRange::tiles(&parts, &window);",)),
-            ("every owner is sealed in [min(last_grant, v), J.w] or fenced at or past that bound (CR2, L-V5)",
+            ("every owner is sealed in [min(last_grant, v), J.w] or fenced at or past that bound and no later than J.w (CR2, L-V5, R87 X.36)",
              "let owed = row.last_grant.min(v);", ("let owed = row.last_grant;", "let owed = v;")),
-            ("every owner is sealed in [min(last_grant, v), J.w] or fenced at or past that bound (CR2, L-V5)",
+            ("every owner is sealed in [min(last_grant, v), J.w] or fenced at or past that bound and no later than J.w (CR2, L-V5, R87 X.36)",
              "if frame.version < owed || frame.version > fold.w {", ("if frame.version < owed {",)),
+            ("every owner is sealed in [min(last_grant, v), J.w] or fenced at or past that bound and no later than J.w (CR2, L-V5, R87 X.36)",
+             "if row.fenced_through < owed || row.fenced_through > fold.w {", ("if row.fenced_through < owed {",)),
             ("a non-home frame's epoch and database are the row's in force at u, its segment J's at L, its home epoch a tenure's at u (CR3, CR4)",
              "if row.epoch != epoch || row.database != frame.database {", ("if row.epoch != epoch {", "if row.database != frame.database {")),
             ("a non-home frame's epoch and database are the row's in force at u, its segment J's at L, its home epoch a tenure's at u (CR3, CR4)",
@@ -21548,8 +21602,10 @@ class ShellTests(unittest.TestCase):
 
     def test_mark_time_floor_uses_the_line_and_survives_replay(self):
         for law, original, replacement in (
-            ("a Mark carries the timed grant at its own cut (R87 §2.3 R96)",
+            ("a Mark carries the timed grant at its own cut, and a Mark certifying below its position carries and reserves none (R87 §2.3 R96, X.36.1)",
              "let time_floor = time.map(|time| time.0);", "let time_floor = Some(lease_t);"),
+            ("a Mark carries the timed grant at its own cut, and a Mark certifying below its position carries and reserves none (R87 §2.3 R96, X.36.1)",
+             "        } else {\n            None\n        };\n        let time_floor", "        } else {\n            self.times.at(top)\n        };\n        let time_floor"),
             ("the optional time floor has an additive wire tag and round-trips (R87 §2.3 R96)",
              "fold, time_floor: mark.time_floor,", "fold, time_floor: None,"),
             ("the checkpoint keeps the floor only for its own Mark (R87 §2.3 R96)",

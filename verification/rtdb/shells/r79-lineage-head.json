@@ -15,7 +15,7 @@
     {
       "paths": ["rust/crates/shard/src/owner/home/log.rs"],
       "require": {
-        "first placement evidence searches Home and Control by their separate version orders (R87 V1-H)": "let frame = certificate_in_stream\\(\\s*Lsn\\(1\\), end, at, at, \\|stream\\| stream == FrameStream::Home, Some\\(fold\\.digest\\(\\)\\),[\\s\\S]*?None => certificate_in_stream\\(\\s*Lsn\\(1\\), end, at, at, \\|stream\\| stream == FrameStream::Control, Some\\(fold\\.digest\\(\\)\\),"
+        "first placement evidence searches Home and Control by their separate version orders, from the cut the Mark certifies (R87 V1-H, X.36.1)": "let frame = certificate_in_stream\\(\\s*Lsn\\(1\\), end, at, Version\\(u64::MAX\\), \\|stream\\| stream == FrameStream::Home, Some\\(fold\\.digest\\(\\)\\),[\\s\\S]*?None => certificate_in_stream\\(\\s*Lsn\\(1\\), end, at, Version\\(u64::MAX\\), \\|stream\\| stream == FrameStream::Control, Some\\(fold\\.digest\\(\\)\\),"
       }
     },
     {

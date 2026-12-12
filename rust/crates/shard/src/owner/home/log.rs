@@ -470,15 +470,16 @@ impl HomeLog for SegmentHomeLog {
             "The original seal of the first placement Mark is unavailable").with_context("cut", fold.w.into());
         let archive = self.archive.as_ref().ok_or_else(required)?;
         let end = self.db_log.head().await.map_err(segment_log_error)?;
+        // R87 X.36.1: a Mark frame sits at or above the cut its fold certifies; the digest names it.
         let at = Version(fold.w);
         let frame = certificate_in_stream(
-            Lsn(1), end, at, at, |stream| stream == FrameStream::Home, Some(fold.digest()),
+            Lsn(1), end, at, Version(u64::MAX), |stream| stream == FrameStream::Home, Some(fold.digest()),
             |lsn| archive.original_frame(&seat.log, lsn),
         ).await?;
         let frame = match frame {
             Some(frame) => frame,
             None => certificate_in_stream(
-                Lsn(1), end, at, at, |stream| stream == FrameStream::Control, Some(fold.digest()),
+                Lsn(1), end, at, Version(u64::MAX), |stream| stream == FrameStream::Control, Some(fold.digest()),
                 |lsn| archive.original_frame(&seat.log, lsn),
             ).await?.ok_or_else(required)?,
         };

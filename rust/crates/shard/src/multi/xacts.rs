@@ -214,6 +214,26 @@ impl XactLedger {
             .collect()
     }
 
+    /// R87 X.36: the highest cut a Mark may certify, `None` where no holder's terminal is outstanding. Every holder of an open
+    /// transaction whose terminal has not landed caps it one below its reserved terminal slot, a live holder as much as a fenced
+    /// one. Two holders cap it below the transaction's own `v` instead, below any slot they could hold:
+    /// - home (CR6′, rebound by X.36): its copy may carry the tenancy leaf home folds at `v`, so no certified cut reaches `v`
+    ///   before the leaf is in home's trail;
+    /// - a holder whose slots home has not learned (a resumed home before its V9′ round).
+    ///
+    /// An undone or condemned transaction leaves the open set once its cut is fixed ([`Self::undo_by_cut`]), and its released
+    /// slots stop capping.
+    pub(crate) fn certifiable_through(&self) -> Option<Version> {
+        self.unsettled_holders().map(|debt| {
+            let slots = self.open.get(&debt.v).and_then(|open| open.holder_slots.get(&debt.holder))
+                .filter(|_| debt.holder != ShardId::HOME);
+            match slots {
+                Some(slots) => Version(slots.terminal_at.0.saturating_sub(1)),
+                None => Version(debt.v.0.saturating_sub(1)),
+            }
+        }).min()
+    }
+
     pub(crate) fn unsettled_holders(&self) -> impl Iterator<Item = HolderDebt> + '_ {
         self.open.iter().flat_map(|(&v, open)| {
             open.participants.iter()
@@ -808,6 +828,29 @@ mod tests {
 
         ledger.open.get_mut(&Version(12)).unwrap().copied.insert(holder);
         assert_eq!(ledger.fork_blocker(Version(12), &[]), None);
+    }
+
+    #[test]
+    fn x36_a_mark_certifies_below_every_unfilled_reserved_terminal_slot() {
+        let (live, fenced) = (ShardId(2), ShardId(3));
+        let mut ledger = XactLedger::default();
+        assert_eq!(ledger.certifiable_through(), None, "nothing outstanding leaves the cut at the top");
+        open(&mut ledger, 12, 1, &[1, 2, 3]);
+        assert_eq!(ledger.certifiable_through(), Some(Version(11)), "a holder of unknown slots caps below the transaction's v");
+        let xact = ledger.open.get_mut(&Version(12)).unwrap();
+        xact.holder_slots.insert(live, take::HolderSlots { held_at: Version(9), terminal_at: Version(16) });
+        xact.holder_slots.insert(fenced, take::HolderSlots { held_at: Version(10), terminal_at: Version(15) });
+        assert_eq!(ledger.certifiable_through(), Some(Version(14)), "the oldest unfilled terminal slot caps the cut");
+        ledger.open.get_mut(&Version(12)).unwrap().copied.insert(fenced);
+        assert_eq!(ledger.certifiable_through(), Some(Version(15)), "a live holder caps as a fenced one does");
+        ledger.undo_by_cut(ShardId(1), Version(11));
+        assert_eq!(ledger.certifiable_through(), None, "a transaction undone by cut releases its slots");
+
+        // CR6′: home's own copy caps below v even with its slots known, since it may carry a tenancy leaf folded at v.
+        open(&mut ledger, 20, 1, &[0, 1]);
+        let xact = ledger.open.get_mut(&Version(20)).unwrap();
+        xact.holder_slots.insert(ShardId::HOME, take::HolderSlots { held_at: Version(18), terminal_at: Version(23) });
+        assert_eq!(ledger.certifiable_through(), Some(Version(19)));
     }
 
     #[test]

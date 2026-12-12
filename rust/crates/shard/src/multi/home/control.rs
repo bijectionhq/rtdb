@@ -82,9 +82,10 @@ impl HomeState {
         (!open.is_some_and(|open| open.home_epoch == epoch)).then_some(self.tenure_start)
     }
 
+    /// R87 X.36: an open `Xact` no longer holds a Mark back; the Mark is composed at the capped cut instead
+    /// ([`HomeState::mark_cut`]).
     fn mark_admissible(&self) -> bool {
         self.begun.is_empty() && self.lost_globals.is_empty()
-            && !(self.has_sliced_definitions && self.xacts.open_through(ShardId::HOME, self.sequencer.last()))
     }
 
     pub(super) fn control_ready(&self) -> bool {
@@ -184,6 +185,8 @@ impl HomeState {
             Control::Mark { purpose, witnessed } => {
                 match purpose {
                     MarkPurpose::Cover(target) if self.marks.durable_w() >= *target => return Ok(None),
+                    // R87 X.36: while a holder's terminal caps the cut at or below the durable one, a new Mark covers nothing.
+                    MarkPurpose::Cover(_) if self.mark_cut(top) <= self.marks.durable_w() => return Ok(None),
                     MarkPurpose::TimeFloor if placement.mark_fold_state().placed_from() == 0
                         || *witnessed <= placement.mark_time_floor().map_or(Timestamp::MIN, Timestamp)
                         || self.times.at(top).max(self.previous).is_some_and(|time| time > *witnessed) => return Ok(None),
@@ -563,7 +566,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sliced_home_defers_the_mark_while_a_copy_is_owed_but_takes_the_lease() -> Result<()> {
+    fn x36_an_owed_copy_caps_the_mark_instead_of_holding_it_back() -> Result<()> {
         use rtdb_fold_persisted::{catalog::roots::host_inventory, history::SlicedDefinitions, meta::BranchTable};
         use rtdb_format::log_record::shard::CopyKind;
         use rtdb_typed::fence::FenceNamespace;
@@ -579,7 +582,7 @@ mod tests {
                 SlicedDefinitions::new([(0, FenceNamespace([5; 32]))].into()).as_ref(),
                 Timestamp::MIN,
             )?;
-        for (root, sliced) in [(root, false), (sliced, true)] {
+        for root in [root, sliced] {
             let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(1)));
             let home = Home::new(log, FrameCoordinates::default(), WriterEpoch(7), Version(20), root);
             let mut state = home.lock();
@@ -591,12 +594,13 @@ mod tests {
             state.controls.push_back(Requested { entry: Control::Lease(Lease {
                 through: Version(21), time: Timestamp(30), reservation: 0,
             }), reply: lease });
+            assert!(state.mark_admissible(), "an owed copy no longer holds the Mark back");
             let round = state.take_controls();
             assert!(matches!(&round[0].entry, Control::Lease(_)));
-            assert_eq!(round.len(), if sliced { 1 } else { 2 });
+            assert_eq!(round.len(), 2);
+            assert_eq!(state.mark_cut(Version(20)), Version(9), "home's owed copy at 10 caps the cut below 10 (CR6′)");
             state.xacts.landed(ShardId::HOME, &Record::Shard(ShardRecord::Copy { v: 10, kind: CopyKind::Void }));
-            assert!(state.mark_admissible());
-            assert_eq!(state.take_controls().len(), usize::from(sliced));
+            assert_eq!(state.mark_cut(Version(20)), Version(20), "the landed copy lifts the cap");
         }
         Ok(())
     }

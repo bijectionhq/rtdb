@@ -620,6 +620,42 @@ fn a_frame_newer_than_the_judge_or_short_of_what_is_owed_is_refused() {
 }
 
 #[test]
+fn x36_a_control_judge_certifies_below_its_position_and_its_rows_answer_only_through_w() {
+    let world = World::new();
+    let fold = world.fold();
+    let control = HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
+    let judge = |version: u64, stream, time| HomeProof {
+        frame: sealed(&world.home, HOME, version, ContinuingHeader { time, ..header(version, version, stream, true, Some(control)) }),
+        fold: fold.clone(),
+    };
+    let at = |proof: HomeProof| {
+        let mut certificate = world.certificate(58);
+        certificate.judge = proof;
+        check(&certificate, 58, &ReadKind::Pinned, &mut ClientState::default())
+    };
+    let verified = at(judge(64, FrameStream::Control, ContinuingTime::Untimed)).unwrap();
+    assert_eq!(verified.w, world.w, "the certified cut is the fold's w, not the judge frame's position");
+    assert_eq!(at(judge(59, FrameStream::Control, ContinuingTime::Untimed)).unwrap_err(), Invalid::Judge,
+        "a Mark never certifies past its own position");
+    assert_eq!(at(judge(64, FrameStream::Home, ContinuingTime::Untimed)).unwrap_err(), Invalid::Judge,
+        "only a Control Mark may stand below its position");
+    assert_eq!(at(judge(64, FrameStream::Control, ContinuingTime::Committed(Timestamp(80)))).unwrap_err(), Invalid::Judge,
+        "a Mark below its position carries no line time");
+    assert_eq!(refused(&world, world.w + 1, &mut ClientState::default()), Invalid::Judge, "v ≤ fold.w");
+
+    // A holder fenced above the certified cut may still owe its terminal: the fence proves nothing there.
+    let mut fenced = World::new();
+    fenced.rows[1].fenced_through = fenced.w + 1;
+    let mut certificate = fenced.certificate(58);
+    certificate.owners[1].evidence = OwnerEvidence::Fenced;
+    assert_eq!(check(&certificate, 58, &ReadKind::Pinned, &mut ClientState::default()), Err(Invalid::Incomplete));
+    fenced.rows[1].fenced_through = fenced.w;
+    let mut certificate = fenced.certificate(58);
+    certificate.owners[1].evidence = OwnerEvidence::Fenced;
+    assert!(check(&certificate, 58, &ReadKind::Pinned, &mut ClientState::default()).is_ok(), "a fence at the cut stands");
+}
+
+#[test]
 fn a_zombie_home_mark_and_a_grant_above_its_tenure_s_lease_are_refused() {
     let world = World::new();
     let mut state = ClientState { home_epoch_floor: 5, ..ClientState::default() };

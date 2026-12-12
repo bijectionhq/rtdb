@@ -39,15 +39,12 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home/control.rs",
-        "rust/crates/shard/src/multi/home.rs",
-        "rust/crates/shard/src/multi/home/resume.rs"
+        "rust/crates/shard/src/multi/xacts.rs",
+        "rust/crates/shard/src/multi/home/mark.rs"
       ],
       "require": {
-        "CR6′ a pending Home copy may hold tenancy in a sliced database": "&& !\\(self\\.has_sliced_definitions && self\\.xacts\\.open_through\\(ShardId::HOME, self\\.sequencer\\.last\\(\\)\\)\\)",
-        "CR6′ Home remembers a sliced declaration before it can order seats": "self\\.has_sliced_definitions \\|= resume::declares_sliced\\(sections\\);",
-        "CR6′ replay retains sliced declarations from the root and suffix": "let has_sliced_definitions = has_sliced_definitions \\|\\| meta\\.has_sliced_definitions\\(\\);",
-        "CR6′ a resumed Home learns sliced declarations in the suffix": "self\\.has_sliced_definitions \\|= declares_sliced\\(sections\\);"
+        "CR6′ (rebound by R87 X.36) a pending Home copy, which may hold tenancy, caps the certifiable cut below its v in every database": "let slots = self\\.open\\.get\\(&debt\\.v\\)\\.and_then\\(\\|open\\| open\\.holder_slots\\.get\\(&debt\\.holder\\)\\)\\s*\\.filter\\(\\|_\\| debt\\.holder != ShardId::HOME\\);\\s*match slots \\{\\s*Some\\(slots\\) => Version\\(slots\\.terminal_at\\.0\\.saturating_sub\\(1\\)\\),\\s*None => Version\\(debt\\.v\\.0\\.saturating_sub\\(1\\)\\),\\s*\\}",
+        "CR6′ (rebound by R87 X.36) every Mark certifies only the capped cut": "let capped = self\\.xacts\\.certifiable_through\\(\\)\\.map_or\\(top, \\|cap\\| cap\\.min\\(top\\)\\);[\\s\\S]*?let w = self\\.mark_cut\\(top\\);"
       }
     },
     {

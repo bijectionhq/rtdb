@@ -1724,8 +1724,11 @@ impl ShardPlacement {
             ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued, home_epoch, fold, time_floor, tenure_from } => {
                 let lease = VersionLease { through_version: *lease_v, through_micros: *lease_t, through_reservation: *lease_r };
                 if control {
-                    if *w != at {
-                        return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH, "A Control Mark's header version must equal its w"));
+                    // R87 X.36.1: a Control Mark keeps its Control position `at`; `w` is the cut it certifies, at or below that
+                    // position and never below an earlier Mark's cut.
+                    if *w > at || self.mark_w.is_some_and(|held| *w < held) {
+                        return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH,
+                            "A Control Mark certifies a cut at or below its header version and at or above the previous Mark's"));
                     }
                     next.control_tenure(*home_epoch, *tenure_from)?;
                     next.mark_grants(*w, last_grant);
