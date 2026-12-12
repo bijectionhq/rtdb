@@ -64,7 +64,7 @@ fn list_column_expansion(len: usize, (list, list_owner): (&Column, &Arc<MemoryRe
         ListInput::Bound(expected) => (Some(expected), false, false),
         ListInput::Unbound { outer, narrow_ordinality } => (None, outer, narrow_ordinality),
     };
-    let skip_empty_variable_lists = expected.is_some_and(|ty| {
+    let skip_empty_variable_lists = expected.is_none_or(|ty| {
         let ty = match ty { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
         !matches!(ty, LogicalType::List { kind: ListKind::FixedSizeList(_), .. })
     });
@@ -89,6 +89,7 @@ fn list_column_expansion(len: usize, (list, list_owner): (&Column, &Arc<MemoryRe
                     let offsets = list.value_offsets();
                     offsets[offset] == offsets[offset + 1]
                 }) {
+                    if outer { runs.push(row, None, narrow_ordinality, memory)?; }
                     continue;
                 }
                 let layout = (Arc::as_ptr(field), logical.map(std::ptr::from_ref));
