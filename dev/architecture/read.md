@@ -230,7 +230,7 @@ Rows, counts and groups without a signed data plan capture a row-history depende
 The registry dependencies retain their ordered intervals and fixed valid windows.
 This route is advertised as `typed.place-set-row-witness`.
 Live redemption certifies the current version line, pins the witness's owner routes, and matches their signed commits together.
-The feed waits for a version after its last witness judgment independently of its row cursor, including an intra-commit event position.
+The feed tracks the applied activity examined for witnesses independently of its row cursor, including when a row page stops inside a commit.
 A registry-only commit can wake a positioned interest without a matching row event.
 The transaction collector takes the ownership predicate of one pinned part under each section's table.
 Each part reads a changed registry row's history only where it owns that row's cell at the judging cut.
@@ -315,7 +315,9 @@ It drops before-images and keeps schema, range and address-only erasure events i
 The coalescer holds one address per distinct point and does not change the resumable cursor, including partial commits.
 Embedded `MemoryDatabase::latest_rows` applies the same page projection after the embedded authority and mask.
 Admission checks the Write right for a cursor pin before opening the writer route, and the decoded cursor, limits and seal requirement drive the feed and its reply checks.
-Its Active Object (`rtdb_adapter_server::protocol::verbs::change_feed`) holds a persistent interest index (`rtdb_adapter_server::protocol::interests::InterestIndex`): the client registers, renews and unregisters one interest at a time, each charged to the feed's memory (at most 64 MiB), and never resends the set.
+Its Active Object (`rtdb_adapter_server::protocol::verbs::change_feed`) holds a persistent interest index (`rtdb_adapter_server::protocol::interests::InterestIndex`).
+Authority entries and interests share the feed's 64 MiB residency limit.
+The client registers and unregisters interest IDs individually and refreshes credentials by authority handle.
 With `typed.byte-budgeted-selectors`, a Changes selection registration and a complete SealedChanges request use the shared 4 MiB Read envelope.
 A wide Changes registration that exceeds this byte budget is refused at its interest id and the stream continues.
 An exact-destination `PlaceSetUnion` in `Selection.filter` selects its distinct literal places with the union's residual in both Changes and SealedChanges.
@@ -324,7 +326,8 @@ Registration resolves the registry at the feed cursor's complete basis in the in
 The feed charges the captured destinations and registry dependencies, and positioned pages deliver row events there with the residual and `ids_only`.
 Data changes can deliver events while the interest stays live.
 The existing witnessed feed drains through the complete commit that invalidates a registry dependency.
-After a registration or an applied advance the feed reads each interested table's touches after its own position under the table's definition at the head, only at the key ranges of its interests' explicit places (`InterestIndex::table_read`; the whole table only when an interest on it follows every place or a place family), finds the interests reading each touched row by table and place through the index, matches their filters, and pushes one page by batch, each event naming its interest's id.
+A page reads the interested tables under their definitions at the applied head, limited to explicit place ranges unless an interest follows the whole table or a place family.
+Each event names its interest's ID and retains its writer receipt.
 The stream's credentials admit opening under Read and cursor-pin controls under Write.
 A feed registers each credential with `RegisterAuthority` before using its handle in `RegisterInterest`.
 The port admits the capability chain against the stream's SPKI-bound client key and binds any writer epoch to the database.
@@ -348,6 +351,32 @@ The port checks each active authority once before a page and once after its snap
 A failed check or expiry ends the handle and all its interests before further delivery.
 `RenewAuthority` refreshes a live handle under the same admitted scope and target admission constraints, preserving its interests and the feed cursor.
 `UnregisterAuthority` releases an unused handle.
+### Changes feed cost contract
+
+Credential admission and renewal run once per authority handle.
+Each active handle is checked once before reading a page and once after its snapshot.
+A failed check or an expired credential ends the handle's interests and releases their charges.
+
+An attached feed at a complete cursor waits for applied writer addresses in a watched table and explicit place.
+A place-family selector uses a table-wide wake because its storage keys span several ranges.
+The first read after registration and a partially consumed commit still require a page.
+Restore, erasure and retention boundaries, certificate progress and bound lane controls can also demand a read.
+The feed uses a conservative wake when the writer's retained addresses cannot establish the affected range.
+
+Within each place bucket, puts probe row IDs, equality prefixes and ordered keyset intervals using both before and after images.
+Other filters stay in the residual bucket, and address-only changes can reach the entire place bucket.
+The full selection, validity and visibility checks still govern each candidate.
+A full projection references one image entry in the page's Arrow stream for its table, shared across eligible interests and commit groups.
+Those streams contain only images referenced by events in the delivered prefix.
+
+Witness work follows the indexed tables and places of signed posting ranges, routing inputs, summary contributors and memberships.
+An indexed min-heap also selects clock-due witnesses when no rows changed.
+Router transitions select the affected table and place and the evaluator seeks the lifecycle records for that table.
+An uncertain activity window calls for the ordinary witness judgment at the held cut.
+Each witness keeps its own judgment and any pending invalidation drains through the required row cursor.
+
+### Cursor pins and witnessed changes
+
 A single-owner feed can enroll its starting cursor with `ChangesOpen.cursor_pin_id`.
 `CursorPinned` reports the acknowledged cursor and fixed keeper deadline before the feed reads any interests.
 `AcknowledgeCursor` moves the retained commit only through delivered coverage and receives `CursorAcknowledged` after the writer's decision.
@@ -356,7 +385,7 @@ The feed paces the warning from the authoritative keeper interval using a monoto
 The same principal can reopen the enrollment at its acknowledged commit before expiry.
 `Interest.target.witnessed` redeems the same `ReadFootprint.derived` used by typed guards under the interest's own effective read scope.
 The witness cut must be retained at registration and for each evaluation.
-Renewal rechecks the held witness context against the fresh authority.
+A handle renewal preserves the effective scope bound by its witnesses.
 `Interest.held_answer` accepts `Answer.recorded_answer` from a committed indexed PlaceSet read under `typed.held-answer-interest`.
 `Interest.held_answer_with_recipe` accepts a committed answer's handle and matching `Answer.answer_recipe` under `typed.held-answer-interest-recipe`.
 Registration authenticates the recipe against the held answer and opens the retained dependency directly under the feed memory budget.
