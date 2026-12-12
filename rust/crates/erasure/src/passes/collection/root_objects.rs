@@ -50,7 +50,7 @@ pub(super) async fn retire_root_objects(
     if super::coverage::StoredGenerations::read(store.as_ref(), domain, db).await?.stored() != Coverage::Known {
         return Ok(0);
     }
-    let catalog = BoundedCatalog::install(root_ref(db, newest.root_publish.through.0, newest.root_publish.root), store.clone(), names, cache).await?;
+    let catalog = BoundedCatalog::install(root_ref(db, newest.root_publish.through, newest.root_publish.root), store.clone(), names, cache).await?;
     let meta = catalog.head_image()?;
     let restorable_time = [
         restorable.time_micros.map_or(Timestamp::MIN, Timestamp),

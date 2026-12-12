@@ -129,7 +129,7 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let newest = match RegisteredRetainedRoot::newest_published(store.as_ref(), lost_database).await? {
         Some(root) if root.identity() != registered.identity() => {
             let (at, digest) = root.identity();
-            rtdb_unit_store::crypt::lineage::root_edge(store.as_ref(), lost_database, lost.child, at, digest).await?;
+            rtdb_unit_store::crypt::lineage::root_edge(store.as_ref(), lost_database, lost.child, at.0, digest).await?;
             Some(RegisteredHomeRoot::open(home.catalog(), root).await?)
         }
         _ => None,

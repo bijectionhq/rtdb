@@ -610,6 +610,14 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
     };
     assert!(reopened.sharded());
     let (_, newest) = reopened.root_publishes.as_ref().unwrap();
+    let units = cell.units();
+    let registered = crate::multi::registered_roots::require_home(units.as_ref(), DATABASE, &home_root).await.unwrap();
+    let (catalog_lsn, digest) = registered.identity();
+    assert_eq!(catalog_lsn, home_root.through);
+    assert_eq!(newest.at, end);
+    assert_ne!(catalog_lsn.0, newest.at.0);
+    assert_ne!(Version(catalog_lsn.0), home_root.frontier);
+    assert_eq!(rtdb_fold_persisted::catalog::root_ref(DATABASE, catalog_lsn, digest), home_root.root);
     assert_eq!(newest.root_publish.chain, expected, "home's RootPublish carries the frame chain at its beacon");
     assert_ne!(expected, [0; 32]);
     assert_eq!(reopened.transactions.head().catalog().shard_roots(), &[root.clone()][..]);

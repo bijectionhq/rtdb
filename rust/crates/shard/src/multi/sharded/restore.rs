@@ -384,15 +384,15 @@ impl Sharded {
         &self, store: &UnitStore, now: Timestamp, registered: RegisteredRetainedRoot, pinned: &rtdb_history::lineage::ForkPinned,
     ) -> Result<()> {
         let (at, root) = registered.identity();
-        if registered.database() != self.database || (at, root) != (pinned.at.0, pinned.root) {
+        if registered.database() != self.database || (at, root) != (pinned.at, pinned.root) {
             return Err(retired_root());
         }
         let current = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         let root_of_roots = RegisteredHomeRoot::open(current.catalog(), registered).await?;
         let root_head = root_of_roots.catalog().head_image()?.ok_or_else(retired_root)?;
         let child = pinned.child.uuid();
-        rtdb_unit_store::crypt::lineage::open_edge(store, self.database, child, now.0, Some((at, root))).await?;
-        rtdb_unit_store::crypt::lineage::root_edge(store, self.database, child, at, root).await?;
+        rtdb_unit_store::crypt::lineage::open_edge(store, self.database, child, now.0, Some((at.0, root))).await?;
+        rtdb_unit_store::crypt::lineage::root_edge(store, self.database, child, at.0, root).await?;
         for owner in crate::birth_owner_databases(root_head.shard_placement()) {
             self.own.reference(None, owner).await?;
         }
@@ -474,7 +474,7 @@ impl Sharded {
         let previous_marker = home_head.meta.last_restore_marker();
         require_predecessor(previous_marker, context.predecessor)?;
         let restore: rtdb_fold_persisted::history::RestoreRecord = rtdb_fold_persisted::history::Restore {
-            position: cut.0, cap, at: 0, through, root: digest,
+            position: cut.0, cap, at: 0, through: through.0, root: digest,
             kept: kept.as_ref().map(|kept| rtdb_fold_persisted::history::KeptFork { child: kept.child.0, name: kept.name.clone() }),
             scope_change: None, previous_marker: previous_marker.map(|marker| marker.0),
         };
@@ -493,7 +493,7 @@ impl Sharded {
         }
         context.publication.keys.publish().await?;
         let section = rtdb_history::lineage::Restored {
-            cap: cap.0, position: cut, at: rtdb_value::coord::Lsn(through), root: digest, kept: kept.clone(),
+            cap: cap.0, position: cut, at: through, root: digest, kept: kept.clone(),
             scope_change: None, previous_marker,
         };
         // S7: why the restore happened, and the owners with a write above the cut, beside the `Restored` it explains.

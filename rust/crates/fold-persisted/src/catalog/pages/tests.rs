@@ -18,7 +18,7 @@ fn catalog_page_and_root_keys_preserve_persisted_bytes() {
     let page = ObjectName { space: space.into(), seq: 5 };
     assert_eq!(page_key(&page).unwrap().as_str(),
         "catalog/c6c0b7123312536c562d38ab19a48f203ed08715d546fbf282df786630b5e49e/0000000000000005");
-    let root = root_ref(database, 5, [6; 32]);
+    let root = root_ref(database, Lsn(5), [6; 32]);
     assert_eq!(root_key(&root, &rtdb_keys::memory::object_name_key()).unwrap().as_str(),
         "catalog/c6c0b7123312536c562d38ab19a48f203ed08715d546fbf282df786630b5e49e/c000000000000005-9586a62c02708e0de75f14839515d69efe3ea8b91dda8baf08b8a384becbdcf0");
 }

@@ -34,7 +34,7 @@
         "rust/crates/shard/src/multi/sharded/restore.rs"
       ],
       "require": {
-        "a kept or explicit fork pin must name a registered predecessor before opening its edge": "async fn protect_pin\\([\\s\\S]*?registered: RegisteredRetainedRoot,[\\s\\S]*?registered\\.database\\(\\) != self\\.database \\|\\| \\(at, root\\) != \\(pinned\\.at\\.0, pinned\\.root\\)[\\s\\S]*?RegisteredHomeRoot::open\\(current\\.catalog\\(\\), registered\\)\\.await\\?;[\\s\\S]*?lineage::open_edge",
+        "a kept or explicit fork pin must name a registered predecessor before opening its edge": "async fn protect_pin\\([\\s\\S]*?registered: RegisteredRetainedRoot,[\\s\\S]*?registered\\.database\\(\\) != self\\.database \\|\\| \\(at, root\\) != \\(pinned\\.at, pinned\\.root\\)[\\s\\S]*?RegisteredHomeRoot::open\\(current\\.catalog\\(\\), registered\\)\\.await\\?;[\\s\\S]*?lineage::open_edge",
         "a placed restore carries its checked predecessor to the ordered append": "let registered = require_home\\(&context\\.store, context\\.database, home_root\\)\\.await\\?;\\s*let \\(through, digest\\) = registered\\.identity\\(\\);[\\s\\S]*?restore_with\\(&self\\.home, &mut writers, registered, sections,"
       }
     },

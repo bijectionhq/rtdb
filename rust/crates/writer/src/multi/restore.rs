@@ -131,23 +131,23 @@ impl Forks<'_> {
                 Undo::Above(point) => point,
             };
             let (through, root) = point.registered.identity();
-            let kept = keep_undone.map(|name| self.kept_fork(name, through)).transpose()?;
+            let kept = keep_undone.map(|name| self.kept_fork(name, through.0)).transpose()?;
             if let Some(kept) = &kept {
                 let pinned = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkPinned {
-                    child: kept.child, at: rtdb_value::coord::Lsn(through), root,
+                    child: kept.child, at: through, root,
                 })?.into_untyped();
                 point.head.meta.fold_control(&pinned, point.head.meta.head().basis.position())?;
                 let store = self.database.store.as_ref();
                 let parent = point.registered.database();
                 let child = kept.child.uuid();
-                rtdb_unit_store::crypt::lineage::open_edge(store, parent, child, self.database.options.wall.now().as_micros(), Some((through, root))).await?;
-                rtdb_unit_store::crypt::lineage::root_edge(store, parent, child, through, root).await?;
+                rtdb_unit_store::crypt::lineage::open_edge(store, parent, child, self.database.options.wall.now().as_micros(), Some((through.0, root))).await?;
+                rtdb_unit_store::crypt::lineage::root_edge(store, parent, child, through.0, root).await?;
             }
             let previous_marker = point.head.meta.last_restore_marker();
             let at_lsn = self.database.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next;
             let at_version = self.database.state().stream.version(at_lsn)?;
             let restore = Restore {
-                position, cap: point.cap, at: at_version.0, through, root,
+                position, cap: point.cap, at: at_version.0, through: through.0, root,
                 kept: kept.as_ref().map(|kept| rtdb_fold_persisted::history::KeptFork { child: kept.child.0, name: kept.name.clone() }),
                 scope_change: None,
                 previous_marker: previous_marker.map(|marker| marker.0),
@@ -156,7 +156,7 @@ impl Forks<'_> {
             let census = point.head.census_at_restore(&restore, time, &self.database.buffers, &self.database.options.memory).await?;
             let digest = self.database.persist_census_snapshot(writer_epoch, at_lsn.0, &census).await?;
             let restored_section = rtdb_history::lineage::Restored {
-                cap: point.cap.0, position: rtdb_value::coord::Version(position), at: rtdb_value::coord::Lsn(through), root, kept: kept.clone(), scope_change: None,
+                cap: point.cap.0, position: rtdb_value::coord::Version(position), at: through, root, kept: kept.clone(), scope_change: None,
                 previous_marker,
             };
             let census_section = rtdb_fold_persisted::sections::CensusSnapshot {
@@ -203,7 +203,7 @@ impl Forks<'_> {
             if let Err(error) = self.database.flush_writer().publish_catalog(writer_epoch).await {
                 tracing::warn!(code = %error.code.name, "The publish after a restore did not finish; the next flush publishes the caps");
             }
-            Ok(Restored { cap: point.cap, at: through, root, kept })
+            Ok(Restored { cap: point.cap, at: through.0, root, kept })
         }).await
     }
 
@@ -213,10 +213,10 @@ impl Forks<'_> {
         let (registered, cap) = self.local_fork_point(time).await?;
         let (at, root) = registered.identity();
         let Some(cap) = cap else {
-            return Ok(Undo::Nothing(Restored { cap: time, at, root, kept: None }));
+            return Ok(Undo::Nothing(Restored { cap: time, at: at.0, root, kept: None }));
         };
         let head = self.database.state().transactions.head().clone();
-        if head.cut().basis.position() > at || !head.live().last_writes().is_empty() {
+        if !head.live().last_writes().is_empty() {
             return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED,
                 "Rows remain above the restore's flush; restore again"));
         }
@@ -635,7 +635,7 @@ impl Forks<'_> {
         let cold = image.decode()?;
         let parked = if let ColdRoot::Root(root) = &cold {
             let registered = RegisteredRetainedRoot::require(
-                self.database.store.as_ref(), log.database(), root.through, root.root_publish.root,
+                self.database.store.as_ref(), log.database(), Lsn(root.root_publish.through.0), root.root_publish.root,
             ).await?;
             Some(self.install_registered_root(registered, &image).await?)
         } else {

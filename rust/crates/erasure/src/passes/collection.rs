@@ -385,7 +385,7 @@ where F: Future<Output = Result<bool>> + Send,
     Ok(true)
 }
 
-fn db_root(db: Uuid, through: u64, digest: [u8; 32]) -> DbRoot { DbRoot { db, root: root_ref(db, through, digest) } }
+fn db_root(db: Uuid, through: u64, digest: [u8; 32]) -> DbRoot { DbRoot { db, root: root_ref(db, rtdb_value::coord::Lsn(through), digest) } }
 
 async fn archive_floor_bound(
     archive: &rtdb_unit_store::seal_archive::Archive<'_>, head: Option<&Versioned<Head>>,
@@ -608,7 +608,7 @@ impl<'a> BranchProbes<'a> {
 
     async fn pages(&self, root: CatalogRoot) -> Result<impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static> {
         let storage = self.storage;
-        Ok(reachable_index_pages(root_ref(root.0, root.1, root.2), storage.store().clone(),
+        Ok(reachable_index_pages(root_ref(root.0, rtdb_value::coord::Lsn(root.1), root.2), storage.store().clone(),
             storage.object_names(root.0).await?, Arc::clone(&self.cache)))
     }
 
@@ -1029,7 +1029,7 @@ impl Reclamation<'_> {
             .flat_map(|(_, record)| record.retired.iter().map(|object| object.key().as_str())).collect();
         let names = self.storage.object_names(db).await?;
         for (_, record) in records {
-            let top = rtdb_fold_persisted::catalog::root_key(&root_ref(db, record.at, record.root), &names)?;
+            let top = rtdb_fold_persisted::catalog::root_key(&root_ref(db, rtdb_value::coord::Lsn(record.at), record.root), &names)?;
             if superseded.contains(top.as_str()) {
                 landed.insert((record.at, record.root));
             }

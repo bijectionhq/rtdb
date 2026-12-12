@@ -455,7 +455,8 @@ impl Forks<'_> {
                 return Ok((point.at.0, point.root));
             }
             let (registered, _) = self.local_retained_root(at.map(rtdb_value::coord::Lsn)).await?;
-            Ok(registered.identity())
+            let (at, root) = registered.identity();
+            Ok((at.0, root))
         }).await
     }
 
@@ -499,7 +500,7 @@ impl Forks<'_> {
             let (registered, cap) = self.local_fork_point(time).await?;
             let (at, root) = registered.identity();
             let meta = &self.database.state().transactions.head().meta;
-            Ok(PinnedRoot { at, root, cap, depth: meta.fork_depth().saturating_add(1), window: meta.readable_window() })
+            Ok(PinnedRoot { at: at.0, root, cap, depth: meta.fork_depth().saturating_add(1), window: meta.readable_window() })
         }).await
     }
 
@@ -560,7 +561,8 @@ impl Forks<'_> {
                 if pin.at != at {
                     return Err(fork_conflict());
                 }
-                return Ok(self.registered_root(rtdb_value::coord::Lsn(pin.at), pin.root).await?.identity());
+                let (at, root) = self.registered_root(rtdb_value::coord::Lsn(pin.at), pin.root).await?.identity();
+                return Ok((at.0, root));
             }
             let (through, root) = match self.database.fork_history().newest_retained_publish(Some(at)) {
                 Some((_, through, root)) if through == at => (through, root),
@@ -578,7 +580,7 @@ impl Forks<'_> {
                 return Ok((through, root));
             }
             rtdb_unit_store::crypt::lineage::open_edge(
-                self.database.store.as_ref(), registered.database(), child.uuid(), self.database.options.wall.now().as_micros(), Some(registered.identity()),
+                self.database.store.as_ref(), registered.database(), child.uuid(), self.database.options.wall.now().as_micros(), Some((through, root)),
             ).await?;
             rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), registered.database(), child.uuid(), through, root).await?;
             self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
@@ -746,17 +748,17 @@ impl Forks<'_> {
                 None => self.local_retained_root(None).await?.0,
             };
             let (at, root) = registered.identity();
-            let (_, root_publish) = self.database.fork_history().newest_retained(Some(at))
-                .filter(|(_, root_publish)| (root_publish.through.0, root_publish.root) == (at, root))
+            let (_, root_publish) = self.database.fork_history().newest_retained(Some(at.0))
+                .filter(|(_, root_publish)| (root_publish.through, root_publish.root) == (at, root))
                 .ok_or_else(basis_retired)?;
             let t_through = root_publish.t_through;
-            rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), registered.database(), child, self.database.options.wall.now().as_micros(), Some(registered.identity())).await?;
-            rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, at, root).await?;
+            rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), registered.database(), child, self.database.options.wall.now().as_micros(), Some((at.0, root))).await?;
+            rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, at.0, root).await?;
             let (image, _) = registered.image(self.database.store.as_ref()).await?;
             let parent = checkpoint(image)?;
             let birth_time = self.database.keeper_time().await?.upper();
             let window = self.database.state().transactions.head().meta.readable_window();
-            Ok(ChildBasis { point: PinnedRoot { at, root, cap: cap.filter(|cap| *cap < t_through), depth, window }, parent, exact, birth_time })
+            Ok(ChildBasis { point: PinnedRoot { at: at.0, root, cap: cap.filter(|cap| *cap < t_through), depth, window }, parent, exact, birth_time })
         }).await
     }
 

@@ -45,7 +45,7 @@ impl FootprintInventory {
         let cold = image.decode()?;
         let (root_position, catalog) = match &cold {
             ColdRoot::Root(root) => {
-                let catalog = catalog::root_ref(database, root.root_publish.through.0, root.root_publish.root);
+                let catalog = catalog::root_ref(database, root.root_publish.through, root.root_publish.root);
                 (image.through, Some(catalog))
             }
             ColdRoot::Fork(fork) => (Lsn(0), Some(fork.catalog_root())),

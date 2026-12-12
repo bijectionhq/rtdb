@@ -657,7 +657,7 @@ impl LogShardDatabases {
     async fn trim_registered(&self, database: Uuid, registered: crate::multi::registered_roots::RegisteredOwnerRoot) -> Result<()> {
         let root = registered.root();
         if RegisteredRetainedRoot::newest_published(self.store.as_ref(), database).await?
-            .is_some_and(|registered| registered.identity().0 > root.through.0)
+            .is_some_and(|registered| registered.identity().0 > root.through)
         {
             return Ok(());
         }

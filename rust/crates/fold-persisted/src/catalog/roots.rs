@@ -195,7 +195,7 @@ pub async fn open_fork(
     birth_time: Timestamp, catalogs: &Catalogs,
 ) -> Result<HeadState> {
     let (through, root) = registered.identity();
-    let pin = ForkPin { root_lsn: Lsn(through), root, cap, exact };
+    let pin = ForkPin { root_lsn: through, root, cap, exact };
     open_inherited_catalog(database, registered.database(), pin, birth_time, catalogs).await
 }
 

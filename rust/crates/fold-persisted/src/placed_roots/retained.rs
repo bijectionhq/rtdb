@@ -2,7 +2,7 @@
 
 use logkeeper_contract::{Lsn, RootBasis};
 use rtdb_unit_store::{crypt::{lineage, lineage_secrets}, reclaim_ledger::CollectionRecords, unit_store::UnitStore};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{coord::Lsn as CatalogLsn, error::{Anomaly, Result}};
 use uuid::Uuid;
 
 use super::{ColdImage, ColdRoot, ForkRoot, RootRef, birth_object, object_at};
@@ -38,7 +38,9 @@ impl RegisteredRetainedRoot {
 
     pub fn database(self) -> Uuid { self.database }
 
-    pub fn identity(self) -> (u64, [u8; 32]) { (self.through.0, self.digest) }
+    /// The catalog publication's physical position and digest.
+    /// The checked root object may be stored at the following LSN in a placed Home batch.
+    pub fn identity(self) -> (CatalogLsn, [u8; 32]) { (CatalogLsn(self.through.0), self.digest) }
 
     pub async fn image(self, store: &UnitStore) -> Result<(ColdImage, RootRef)> {
         let image = match object_at(store, self.database, self.through).await {
@@ -55,7 +57,7 @@ impl RegisteredRetainedRoot {
 
     pub fn bind(self, image: &ColdImage) -> Result<RootRef> {
         if let ColdRoot::Root(root) = image.decode()?
-            && (root.root_publish.through.0, root.root_publish.root) == self.identity()
+            && (root.root_publish.through, root.root_publish.root) == self.identity()
             && (root.through == self.through || root.through.0.checked_sub(1) == Some(self.through.0))
         {
             return Ok(root);

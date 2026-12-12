@@ -311,7 +311,6 @@ pub async fn compose_listed(
     let root_time = heads.iter().map(|(_, head)| head.cut().system_time).fold(home.cut().system_time, Timestamp::max);
     let placement = home.meta.shard_placement().clone();
     let (at, digest) = root.identity();
-    let at = Lsn(at);
     let listings = birth_listings(home, &registered, &placement, cut.basis.version()).await?;
     let composed = child_catalog(home.catalog(), &listings, database_id(child), at).await?;
     let locator = Locator::new(home, rtdb_tx::typed::placer::declared_place);
@@ -418,7 +417,7 @@ where
     let Some(restored) = sections.decode_section::<rtdb_history::lineage::Restored>()? else {
         return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A restore of shards is home's Restored entry"));
     };
-    if registered.identity() != (restored.at.0, restored.root) {
+    if registered.identity() != (restored.at, restored.root) {
         return Err(crate::multi::registered_roots::retired());
     }
     let cap = rtdb_value::timestamp::Timestamp(restored.cap);

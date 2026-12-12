@@ -11,6 +11,8 @@
 -- The history kernel supplies fork selection, feed pin policy and physical erasure time bounds to both the durable fold and the portable typed engine.
 -- Fork and restore admit an exact physical catalog identity from the retained-root inventory K11 walks: the root register or an open fork edge.
 -- A stored root object or checkpoint alone cannot authorize installing that catalog.
+-- Restore admits the catalog by the publication's physical identity and checks its coverage on the version line.
+-- The placed Home checkpoint can be one LSN later than the beacon naming the catalog.
 -- A cold fork chooses from published inventory entries; a checked cold head may name a catalog still registered as pending.
 -- Fork birth installs only the exact registered birth image until a published root of the child replaces it.
 -- An inherited birth catalog has an exact reverse reference under its owner.

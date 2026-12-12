@@ -687,7 +687,7 @@ class ShellTests(unittest.TestCase):
             ("installable owner listings come from the digest-bound Home catalog for their database",
              "if owner != Some(database) {", "if false {"),
             ("a kept or explicit fork pin must name a registered predecessor before opening its edge",
-             "(at, root) != (pinned.at.0, pinned.root)", "false"),
+             "(at, root) != (pinned.at, pinned.root)", "false"),
             ("a placed restore carries its checked predecessor to the ordered append",
              "restore_with(&self.home, &mut writers, registered, sections,", "restore_with(&self.home, &mut writers, sections,"),
             ("owner trim opens the registered Home listing and registers its checkpoint before dropping",
@@ -6000,7 +6000,7 @@ class ShellTests(unittest.TestCase):
              "register.walked().any(|root| *root == target)",
              "register.walked().next().is_some()"),
             ("an image must match the admitted physical position and catalog digest",
-             "&& (root.root_publish.through.0, root.root_publish.root) == self.identity()",
+             "&& (root.root_publish.through, root.root_publish.root) == self.identity()",
              ""),
             ("the cold fork admits a registered image before it opens a child's edge",
              "let root = registered.bind(image)?;",
@@ -21458,6 +21458,24 @@ class ShellTests(unittest.TestCase):
              "let _ = root;"),
         ):
             self.check_rejected_replacements("lost-roots", law, original, (mutant,))
+
+    def test_registered_catalog_identity_and_restore_coverage_keep_their_coordinates(self):
+        self.check_rejected_replacements(
+            "registered-retained-roots", "registered catalog identity stays on the beacon's physical line",
+            "(root.root_publish.through, root.root_publish.root) == self.identity()",
+            ("(CatalogLsn(root.through.0), root.root_publish.root) == self.identity()",
+             "(CatalogLsn(root.root_publish.frontier.0), root.root_publish.root) == self.identity()"),
+        )
+        self.check_rejected_replacements(
+            "registered-retained-roots", "cold restore binds the checked head to a registered catalog before installation",
+            "log.database(), Lsn(root.root_publish.through.0), root.root_publish.root,",
+            ("log.database(), root.through, root.root_publish.root,",),
+        )
+        self.check_forbidden_replacements(
+            "restore-scales", "awake restore does not compare the head version with the catalog LSN",
+            'if !head.live().last_writes().is_empty() {\n            return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED,',
+            ('if head.cut().basis.position() > at.0 || !head.live().last_writes().is_empty() {\n            return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED,',),
+        )
 
     def test_repurge_coverage_carries_the_inherited_physical_root_position(self):
         self.check_rejected_replacements(

@@ -126,8 +126,8 @@ pub fn database_id(database: uuid::Uuid) -> SpaceId {
 pub fn catalog_id(database: uuid::Uuid, shard: ShardId) -> SpaceId { shard_catalog_id(database_id(database), shard) }
 
 /// The top page address and digest recorded for a database root.
-pub fn root_ref(db_id: uuid::Uuid, through: u64, digest: [u8; 32]) -> ObjectRef {
-    ObjectRef { name: root_name(database_id(db_id), Lsn(through)), digest }
+pub fn root_ref(db_id: uuid::Uuid, through: Lsn, digest: [u8; 32]) -> ObjectRef {
+    ObjectRef { name: root_name(database_id(db_id), through), digest }
 }
 
 /// Persists `census` as content-addressed catalog pages under `database` and returns its root digest and object keys.

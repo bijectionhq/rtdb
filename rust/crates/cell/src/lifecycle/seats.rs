@@ -656,7 +656,7 @@ impl Seats {
         if let ColdRoot::Root(root) = &cold {
             let buffers = self.databases.opener().buffers();
             let registered = RegisteredRetainedRoot::require(
-                buffers.object_store().as_ref(), db.0, root.through, root.root_publish.root,
+                buffers.object_store().as_ref(), db.0, Lsn(root.root_publish.through.0), root.root_publish.root,
             ).await?;
             return Ok(Some(ColdRoot::Root(registered.bind(&image)?)));
         }

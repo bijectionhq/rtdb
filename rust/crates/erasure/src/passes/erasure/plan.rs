@@ -407,7 +407,7 @@ impl<'a> ErasePlan<'a> {
         let store = self.storage.store();
         let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let (root, through, born_of) = match newest_cold(store.as_ref(), database).await? {
-            Some(ColdRoot::Root(root)) => (root_ref(database, root.root_publish.through.0, root.root_publish.root), root.root_publish.through, None),
+            Some(ColdRoot::Root(root)) => (root_ref(database, root.root_publish.through, root.root_publish.root), root.root_publish.through, None),
             Some(ColdRoot::Fork(fork)) => (fork.catalog_root(), Lsn(fork.at), (fork.catalog_owner() == fork.parent).then_some(fork.parent)),
             Some(ColdRoot::Empty { .. }) | None => return Ok(None),
         };
@@ -430,7 +430,7 @@ impl<'a> ErasePlan<'a> {
         }
         // A fork can transfer a root from the register to an edge before the next publication replaces it.
         named.extend(lineage(store, database).await?.edges.values().flat_map(|edge| edge.pinned().copied()));
-        Ok(named.into_iter().map(|(through, digest)| root_ref(database, through, digest)).collect())
+        Ok(named.into_iter().map(|(through, digest)| root_ref(database, Lsn(through), digest)).collect())
     }
 
     /// The member's newest root, its current registered fork birth, the roots its registry names, and the roots its

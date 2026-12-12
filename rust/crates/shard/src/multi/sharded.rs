@@ -2119,7 +2119,7 @@ impl ShardedCore for WriterCore {
             Err(error) => return Err(error),
         }
         CollectionRecords::new(store.as_ref()).write_root_register(
-            self.options().database, self.home_writer_epoch()?, [registered.identity()], None,
+            self.options().database, self.home_writer_epoch()?, [(through.0, digest)], None,
         ).await
     }
 

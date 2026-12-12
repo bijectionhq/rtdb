@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/writer/src/multi/restore.rs"
+      ],
+      "note": "SHARD-v2 \u00a71. The registered publication establishes awake restore coverage by version.",
+      "forbid": {
+        "awake restore does not compare the head version with the catalog LSN": "head\\.cut\\(\\)\\.basis\\.(?:position|version)\\(\\)\\s*>\\s*(?:at|through)\\b"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/multi/fork.rs"
       ],
       "require": {
