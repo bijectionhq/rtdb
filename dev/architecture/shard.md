@@ -55,6 +55,9 @@ The pinned verifier decodes Control before the writer emits it.
 Placed cut certificates require the R79 judge and trail, with each owner frame bound to its rows at the cut and at the judge.
 For a merge giver, the server uses its Place fence only after Home's catalog shows the merge composed at Adopted or the giver's stream has ended.
 A retained certificate built from placement alone requires a sealed frame for an unended merge giver or refuses Busy `rtdb.shard/incomplete`.
+CU0-S derives a family member's selected owners from the settled placement trail at its fixed version ceiling.
+The shard seam clips the keyed windows to those owners and supplies each with an R79 owner-page certificate and the same logical keyset.
+MR supplies the receiving-side checks and reads each window under its own delegation admission.
 The R58 field numbers and names are reserved, and a certificate carrying only that evidence refuses as certificate-invalid.
 Home serializes Lease, ScopedGrant, OwnerSegment and Mark in one Control slot without taking sequencer versions.
 The slot skips a Mark while a begun or lost global blocks its fold.

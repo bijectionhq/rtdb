@@ -4972,3 +4972,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z3, RC5-B, V11, `floor-raise-normalised-over-batch-times`, `FloorFixedPoint`, `FloorBelowOpenXact`.
 - mutation-controls: IgnoreTie, IgnoreUndo, IgnoreOpenXact, IgnoreMergedGiver, use the upper bound of a gap as a recorded batch position, or stop after one normalisation pass.
 - shell classifications: MOVED — none. LOST — none. The legacy preflight and its shell remain in force until the fixed-point floor is installed.
+
+### CU0-S placed family member windows
+
+- status: todo
+- files: rust/crates/shard/src/multi/reads/family_member.rs, rust/crates/shard/src/multi/reads/certificate.rs, spec/shard.allium.
+- obligation: Given a settled Home head and an admitted logical selection, the complete disjoint R79 tiling contributes only pages at the fixed member ceiling and only after the receiving owner admits the delegation.
+  Establish failure without release when any owner or its evidence is unavailable, including across a handoff.
+- maps-to: Child-only units rev 2 §1.4, R79 §3.3, SHARD-v2 §3.
+- mutation-controls: Take only the first tile, use Home's newer cut, ignore an owner's refusal, or project before checking its delegation.

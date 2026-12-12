@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/reads/family_member.rs"],
+      "require": {
+        "CU0-S visits every authenticated tile of the keyed selection": "let coverage = certificate::verify\\(&proof, ceiling\\.database_id\\(\\), at\\.0, selection, &ReadKind::Pinned, &mut client\\)[\\s\\S]*?for tile in coverage\\.owner_windows \\{",
+        "CU0-S certifies the clipped owner at the fixed ceiling": "let scope = Selection \\{ tables: vec!\\[\\*table\\], windows: vec!\\[window\\] \\};\\s*let kind = ReadKind::OwnerPage \\{ after: at\\.0, owner: tile\\.shard, witness: None, tenancy: None \\};[\\s\\S]*?build\\(logs, database, placement, Some\\(home\\), at, &scope, &kind, incarnation\\)\\.await\\?",
+        "CU0-S dispatches each placed tile under its own delegation and propagates refusal": "let page = FamilyMemberOwnerPage \\{ ceiling, table: \\*table, window, owner, owner_database, certificate: &certificate, query \\};\\s*pages\\.push\\(read_page\\(reader, delegation, &page\\)\\.await\\?\\);",
+        "CU0-S checks the delegation before projecting any owner rows": "let admission = reader\\.admit_owner\\(delegation, page\\)\\.await\\?;\\s*reader\\.read_owner\\(admission, page\\)\\.await"
+      }
+    }
+  ]
+}

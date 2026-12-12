@@ -788,4 +788,106 @@ mod tests {
         assert_eq!(owner(&historical, cell, Version(MERGE)), Some(ShardId::HOME));
         assert_eq!(owner(&historical, rtdb_value::cell::Cell::At(window.start - 1), CUT), None);
     }
+
+    #[tokio::test]
+    async fn a_family_member_page_keeps_its_old_owners_and_checks_each_delegation() {
+        use std::sync::Mutex;
+
+        use rtdb_fold_persisted::{catalog::PageCache, history::DbHead};
+        use rtdb_typed::{erase::binding::SubjectScan, filter::Keyset, model::Value};
+        use rtdb_value::{coord::{Cut, SpaceId}, error::{ForbiddenKind, Kind}, labels::ProtectedRowUnreadable};
+
+        use crate::{ArchiveOwnerCertificate, FamilyMemberOwnerPage, FamilyMemberOwnerRead, FamilyMemberPage, read_placed_family_member};
+
+        // The stub stands in for CU0 MR's receiving checks and returns the certified route it would read.
+        type Route = (ShardId, Uuid, CellRange);
+        struct MemberRead {
+            denied: Option<ShardId>,
+            admitted: Mutex<Vec<ShardId>>,
+        }
+
+        #[async_trait::async_trait]
+        impl FamilyMemberOwnerRead for MemberRead {
+            type Delegation = Cut;
+            type Admission = ShardId;
+            type Page = Route;
+
+            async fn admit_owner(&self, delegated: &Cut, page: &FamilyMemberOwnerPage<'_>) -> Result<ShardId> {
+                self.admitted.lock().unwrap().push(page.owner);
+                if self.denied == Some(page.owner) || delegated != &page.ceiling {
+                    return Err(ProtectedRowUnreadable.into());
+                }
+                Ok(page.owner)
+            }
+
+            async fn read_owner(&self, admitted: ShardId, page: &FamilyMemberOwnerPage<'_>) -> Result<Route> {
+                assert_eq!(admitted, page.owner);
+                assert_eq!(page.ceiling.version(), CUT);
+                let rtdb_typed::query::Shape::Rows { after: Some(after), .. } = &page.query.shape else {
+                    panic!("The logical keyset must reach every owner")
+                };
+                assert_eq!(after.0[0], Value::Int64(8));
+                let ArchiveOwnerCertificate::Placed(proof) = page.certificate else { panic!("Expected a placed proof") };
+                let selection = Selection { tables: vec![page.table], windows: vec![page.window] };
+                let kind = ReadKind::OwnerPage { after: CUT.0, owner: page.owner.0, witness: None, tenancy: None };
+                let mut client = ClientState::default();
+                let verified = certificate::verify(proof, HOME.into_bytes(), CUT.0, &selection, &kind, &mut client).unwrap();
+                assert_eq!(verified.owner_page.unwrap().owner, page.owner.0);
+                Ok((page.owner, page.owner_database, page.window))
+            }
+        }
+
+        let place = |shard, seat| ShardRecord::Place {
+            places: vec![PlaceRange::Prefixes { start: [5, 0, 0, 0], end: Some([6, 0, 0, 0]) }], shard, epoch: 1, seat,
+        };
+        let placement = ShardPlacement::default().with_home_database(HOME.into_bytes())
+            .fold_record(&ShardRecord::Stream { shard: GIVER_SHARD, database: GIVER }, 5).unwrap();
+        let (placement, _) = mark(&placement, 8, LastGrant::Full(Vec::new()));
+        let giver = sealed(GIVER, Lsn(3), CUT, FrameStream::Shard { shard: NonZeroU32::MIN, epoch: 1, home_epoch: 1 }, None);
+        let placement = placement.fold_record(&place(GIVER_SHARD, Some("giver".to_owned())), 10).unwrap()
+            .with_segment(SegmentEntry {
+                shard: GIVER_SHARD.0, epoch: 1, base_lsn: giver.genesis.base.0,
+                segment: giver.genesis.id().0.to_be_bytes(), genesis_digest: segment_genesis_digest(&giver.genesis.bytes()),
+            })
+            .with_placed_tables(BTreeSet::from([7]), 11)
+            .fold_record(&place(ShardId::HOME, None), MERGE).unwrap();
+        let (placement, fold) = mark(&placement, 21, LastGrant::Full(vec![
+            MarkGrant { shard: ShardId::HOME, version: 12, owed: None },
+            MarkGrant { shard: GIVER_SHARD, version: CUT.0, owed: None },
+        ]));
+        let mut frames = Frames {
+            judge: sealed(HOME, Lsn(21), Version(21), FrameStream::Home, Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold }))),
+            home: sealed(HOME, Lsn(12), Version(12), FrameStream::Home, None),
+            giver: Some(giver),
+        };
+        let home = HeadState::empty(
+            SpaceId([3; 32]), DbHead::genesis(HOME.into_bytes()).with_shard_placement(placement),
+            &rtdb_unit_store::memory::writer(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+            Default::default(), rtdb_keys::memory::lineage_keys(),
+        );
+        let boundary = 5 << 56;
+        let window = |start, end| CellRange { start, end: Some(end) };
+        let selection = Selection { tables: vec![7], windows: vec![window(boundary - 4, boundary + 20)] };
+        let query = SubjectScan::new(BTreeSet::from([vec![5]]), BTreeSet::new(), [4; 32], CUT).unwrap()
+            .page(10, Some(Keyset(vec![Value::Int64(8), Value::Binary(vec![1]), Value::Id(vec![4])])));
+        let ceiling = Cut::new(HOME.into_bytes(), CUT.0);
+        let request = || FamilyMemberPage { ceiling, selection: &selection, query: &query, delegation: &ceiling };
+        let allowed = MemberRead { denied: None, admitted: Mutex::default() };
+        assert_eq!(read_placed_family_member(&frames, &home, request(), &allowed).await.unwrap(), [
+            (ShardId::HOME, HOME, window(boundary - 4, boundary)),
+            (GIVER_SHARD, GIVER, window(boundary, boundary + 20)),
+        ]);
+        assert_eq!(*allowed.admitted.lock().unwrap(), [ShardId::HOME, GIVER_SHARD]);
+
+        let denied = MemberRead { denied: Some(GIVER_SHARD), admitted: Mutex::default() };
+        let error = read_placed_family_member(&frames, &home, request(), &denied).await.unwrap_err();
+        assert!(error.is(&Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable)));
+        assert_eq!(*denied.admitted.lock().unwrap(), [ShardId::HOME, GIVER_SHARD]);
+
+        frames.giver = None;
+        let missing = MemberRead { denied: None, admitted: Mutex::default() };
+        let error = read_placed_family_member(&frames, &home, request(), &missing).await.unwrap_err();
+        assert_eq!(error.code, INCOMPLETE);
+        assert!(missing.admitted.lock().unwrap().is_empty());
+    }
 }

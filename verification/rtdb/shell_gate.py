@@ -27792,6 +27792,25 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_placed_family_member_read(self):
+        shell = "placed-family-member-read"
+        for law, original, mutants in (
+            ("CU0-S visits every authenticated tile of the keyed selection",
+             "for tile in coverage.owner_windows {",
+             ("for tile in coverage.owner_windows.into_iter().take(1) {",)),
+            ("CU0-S certifies the clipped owner at the fixed ceiling",
+             "build(logs, database, placement, Some(home), at, &scope, &kind, incarnation).await?",
+             ("build(logs, database, placement, Some(home), home.cut().basis.version(), &scope, &kind, incarnation).await?",)),
+            ("CU0-S dispatches each placed tile under its own delegation and propagates refusal",
+             "let page = FamilyMemberOwnerPage { ceiling, table: *table, window, owner, owner_database, certificate: &certificate, query };\n"
+             "        pages.push(read_page(reader, delegation, &page).await?);",
+             ("if let Ok(page) = read_page(reader, delegation, &page).await { pages.push(page); }",)),
+            ("CU0-S checks the delegation before projecting any owner rows",
+             "let admission = reader.admit_owner(delegation, page).await?;",
+             ("let admission = trusted_home_grant();",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_erase_retirement_refused_until_safe(self):
         shell = "erase-retirement-refused-until-safe"
         for law, original, mutant in (
