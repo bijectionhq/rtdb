@@ -607,7 +607,13 @@ impl HeadState {
         let shares: Vec<_> = opened.iter().map(|(head, cells)| (head, cells.clone())).collect();
         let composed = self.composed_flushed_handoff(place, at, &shares).await?;
         if owner != ShardId::HOME {
-            return Ok(composed);
+            let mut moved = CellMask::default();
+            let tenancies: Vec<_> = opened.iter().map(|(giver, cells)| {
+                moved = moved.union(cells);
+                (giver.meta.as_ref(), cells.clone())
+            }).collect();
+            let carried = composed.meta.with_flushed_tenancy_shares(place, &moved, &tenancies)?;
+            return Ok(composed.with_meta(Arc::new(carried)));
         }
         let meta = composed.meta.fold_shard_record(&ShardRecord::AdoptedRoots { place: place.0, givers: givers.to_vec() }, at.0)?;
         Ok(composed.with_meta(Arc::new(meta)))

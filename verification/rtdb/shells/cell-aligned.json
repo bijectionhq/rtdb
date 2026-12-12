@@ -10,7 +10,7 @@
         "a Place of no cell is refused": "if u128::from\\(start\\) >= end \\{\\s*return Err\\(invalid\\(\\\"A Place names an empty cell range\\\"\\)\\)"
       },
       "forbid": {
-        "no Place range boundary is masked, shifted or truncated by the fold that carves the map": "\\bfn\\s+place\\b(?:(?!\\bfn\\s)[\\s\\S])*?\\b(?:start|end)\\s*(?:<<|>>|&(?!&))|\\bfn\\s+place\\b(?:(?!\\bfn\\s)[\\s\\S])*?\\b(?:start|end)\\.(?:rotate_left|rotate_right|wrapping_\\w+)\\(|\\bfn\\s+place\\b(?:(?!\\bfn\\s)[\\s\\S])*?\\b(?:start|end)\\s+as\\s+u(?:8|16|32)\\b"
+        "no Place range boundary is masked, shifted or truncated by the fold that carves the map": "\\bfn\\s+place_cells\\b(?:(?!\\bfn\\s)[\\s\\S])*?\\b(?:start|end)\\s*(?:<<|>>|&(?!&))|\\bfn\\s+place_cells\\b(?:(?!\\bfn\\s)[\\s\\S])*?\\b(?:start|end)\\.(?:rotate_left|rotate_right|wrapping_\\w+)\\(|\\bfn\\s+place_cells\\b(?:(?!\\bfn\\s)[\\s\\S])*?\\b(?:start|end)\\s+as\\s+u(?:8|16|32)\\b"
       }
     }
   ]

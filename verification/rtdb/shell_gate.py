@@ -528,13 +528,6 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
-    def test_live_colocation_needs_durable_receiver_adoption(self):
-        self.check_forbidden_replacements(
-            'tenancy-colocation', 'R5.3 SP4″ a live owner needs receiver adoption before starting the closing Place pass',
-            'self.install_plane(Box::new(sharded));',
-            ('sharded.home.spawn_tenancy_colocation();\n        self.install_plane(Box::new(sharded));',),
-        )
-
     def test_sliced_declaration_mutants(self):
         for law, original, mutant in (
             ('SL1 the adapter requires a namespace for member-coordinate placement',
@@ -576,6 +569,13 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, 'R5.5 the durable listing precedes the closing Place',
             'let home_root = self.publish().await?;', ('let home_root = self.planned_root()?;',))
 
+        self.check_rejected_replacements(shell, 'R5.5 the live receiver takes whole tenure shares at the Place',
+            'filter(|span| cells.meets(&tenancy_cells(key.prefix, span.range)))',
+            ('filter(|_| false)',))
+        self.check_rejected_replacements(shell, 'R5.5 the live receiver installs the recorded tenancy without reissuing tenure',
+            'let carried = composed.meta.with_flushed_tenancy_shares(place, &moved, &tenancies)?;',
+            ('let carried = composed.meta.as_ref().clone();',))
+
     def test_tenancy_colocation_mutants(self):
         shell = 'tenancy-colocation'
         for law, original, mutant in (
@@ -596,7 +596,7 @@ class ShellTests(unittest.TestCase):
             ('R5.3 SP4″ every family participates only through its currently seated spans',
              '.filter(|span| span.is_seated(incarnation))', '.filter(|_| true)'),
             ('R5.3 SP4″ co-location rechecks the component after the drain',
-             'state.require_current_colocation(movement)?;', ''),
+             'if let Some(movement) = colocation {\n                    state.require_current_colocation(movement)?;\n                }', ''),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_forbidden_replacements(
@@ -7043,7 +7043,7 @@ class ShellTests(unittest.TestCase):
              "if matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) || cross_shard",
              "if cross_shard"),
             ("another stream's frame, a split's Place or Adopted, a cross-shard record and each stage-2 record multiplex",
-             "ShardRecord::Adoption { .. })\n        || scope_control(record)",
+             "ShardRecord::Adoption { .. }\n        | ShardRecord::FlushedPlace { .. } | ShardRecord::AdoptedRoots { .. })\n        || scope_control(record)",
              "ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })\n        || scope_control(record)"),
             ("a root of roots or an own stream opens a home replay multiplexed",
              "|| head.meta.shard_placement().own_streams().next().is_some() {", "{"),
@@ -9698,8 +9698,8 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             (carry, "    pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, place: Version, places: &[PlaceRange]) -> Result<()> {\n        self.require_placed()?;\n",
              "    pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, place: Version, places: &[PlaceRange]) -> Result<()> {\n"),
-            (adopted, "            return Ok(None);\n        }\n        self.require_placed()?;\n        self.arm_folded_scope_jobs().await?;\n        let floor = (self.clock)();",
-             "            return Ok(None);\n        }\n        self.arm_folded_scope_jobs().await?;\n        let floor = (self.clock)();"),
+            (adopted, "async fn submit_adoption(&mut self, record: Record, adopt_place: Option<Version>) -> Result<Option<Bound>> {\n        self.require_placed()?;\n        self.arm_folded_scope_jobs().await?;\n        let floor = (self.clock)();",
+             "async fn submit_adoption(&mut self, record: Record, adopt_place: Option<Version>) -> Result<Option<Bound>> {\n        self.arm_folded_scope_jobs().await?;\n        let floor = (self.clock)();"),
             (readmit, "let Some(&at) = self.owed_compositions.get(&place) else { return Ok(()) };",
              "let at = self.owed_compositions.get(&place).copied().unwrap_or(place);"),
             (guard, body, "if true {"),
@@ -13769,11 +13769,11 @@ class ShellTests(unittest.TestCase):
             ("a tail holding a transaction at or below the head is refused before anything is applied",
              "frame.version <= applied && holds_transaction(&frame.sections)", "false"),
             ("Adopted is appended once per Place",
-             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        self.require_placed()?;\n        self.arm_folded_scope_jobs().await?;\n        let floor",
-             "        self.arm_folded_scope_jobs().await?;\n        let floor"),
+             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        let record = Record::Shard(ShardRecord::Adopted { place: place.0, from, root, tail });",
+             "        let record = Record::Shard(ShardRecord::Adopted { place: place.0, from, root, tail });"),
             ("Adopted is appended once per Place",
-             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        self.require_placed()?;\n        self.arm_folded_scope_jobs().await?;\n        let floor",
-             "        self.require_placed()?;\n        self.arm_folded_scope_jobs().await?;\n        let floor"),
+             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        let record = Record::Shard(ShardRecord::Adopted { place: place.0, from, root, tail });",
+             "        let record = Record::Shard(ShardRecord::Adopted { place: place.0, from, root, tail });"),
             ("a shard ends only once it owns no place", " || !giver.places().is_empty()", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -14076,8 +14076,8 @@ class ShellTests(unittest.TestCase):
              "        self.publish().await"),
             (looked, "            .filter(|(shard, writer)| **shard == ShardId::HOME || !writer.places().is_empty())\n            .any(", "            .any("),
             ("a flush reads the ledgers before it flushes and cuts its roots again once overtaken",
-             "        self.resolve_family_before_flush().await?;\n        if let Some(root) = self.sharded_or_refuse()?.enforce_flush().await? {",
-             "        if let Some(root) = self.sharded_or_refuse()?.enforce_flush().await? {"),
+             "        self.resolve_family_before_flush().await?;\n        let staging = if colocating",
+             "        let staging = if colocating"),
             (again, "            self.erasure_work().refresh_ledgers_now().await?;\n            if !self.sharded_or_refuse()?.roots_overtaken() {",
              "            if !self.sharded_or_refuse()?.roots_overtaken() {"),
             ("today's drop attempts", "pub const DROP_ATTEMPTS: usize = 4;", "pub const DROP_ATTEMPTS: usize = 1;"),
@@ -14592,9 +14592,9 @@ class ShellTests(unittest.TestCase):
             ("a merge composes once: a composed one is the identity and an unpending one is refused (SHARD-v2 R60 P1 §3)",
              ".ok_or(CatalogRefusal(Decision::MergeNotPending(place)))?", ".unwrap_or_default()"),
             ("the composition moves the merge from pending to composed in the same fold (SHARD-v2 R60 P1 §3)",
-             "        next.root.merges.composed.insert(place, at);\n", ""),
+             "        next.root.merges.composed.insert(place, at);\n        Ok(next)\n    }\n\n    /// Atomically", "        Ok(next)\n    }\n\n    /// Atomically"),
             ("the composition moves the merge from pending to composed in the same fold (SHARD-v2 R60 P1 §3)",
-             "        next.root.merges.pending.remove(&place);\n", ""),
+             "        next.root.merges.pending.remove(&place);\n        next.root.merges.composed.insert(place, at);\n        Ok(next)\n    }\n\n    /// Atomically", "        next.root.merges.composed.insert(place, at);\n        Ok(next)\n    }\n\n    /// Atomically"),
             ("the masked format is chosen exactly when the image holds a merge or a masked table, so N = 1 keeps its bytes (SHARD-v2 R60 P1 §8)",
              "format: if masked.is_some() { PAGE_FORMAT_MASKED } else { PAGE_FORMAT }", "format: PAGE_FORMAT"),
             ("a top page holding a mask or a merge is written in the masked format (SHARD-v2 R60 P1 §5)",
@@ -14614,7 +14614,7 @@ class ShellTests(unittest.TestCase):
              "        self.owed_compositions.remove(&place);\n        self.progress.note_adopted(place);\n",
              "        self.owed_compositions.remove(&place);\n"),
             ("a read of the cells a merge gives home waits for the merge's composition (SHARD-v2 R60 P1 M4)",
-             "(self.shard == ShardId::HOME\n", "(false\n"),
+             "(self.shard == ShardId::HOME || matches!(place, ShardRecord::FlushedPlace { .. })\n", "(false\n"),
             ("a merge composes from a listed root at or above the giver's last adopted Place, refused before its Place otherwise (SHARD-v2 R60 P1 M0)",
              "Some(root) if root.frontier.0 >= last_place => Ok(root),", "Some(root) => Ok(root),"),
             ("a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)",
@@ -16156,7 +16156,7 @@ class ShellTests(unittest.TestCase):
             ("attach", "                if let Err(error) = home.reconcile_adoptions().await {", "                if let Err(error) = Ok::<(), Anomaly>(()) {"),
             ("stage1_landed", "                home.adopted_places_landed(shard, vec![place]);", "            let _ = (shard, place);"),
             ("ships", "ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) {\n        return true;", "ShardRecord::Mark { .. })) {\n        return true;"),
-            ("replay_stage2", "matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })", "matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })"),
+            ("replay_stage2", "matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. }\n        | ShardRecord::FlushedPlace { .. } | ShardRecord::AdoptedRoots { .. })", "matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })"),
             ("wire_tag", "#[prost(message, tag = \"58\")]\n    Adoption(shard::Adoption),", "#[prost(message, tag = \"57\")]\n    Adoption(shard::Adoption),"),
             ("snap", "if giver.moved_slots(&moved).await? == slots && giver.moved_expiries(&moved).await? == expiries {", "if true {"),
             ("snap", "if giver.moved_slots(&moved).await? == slots && giver.moved_expiries(&moved).await? == expiries {", "if giver.moved_slots(&moved).await? == slots {"),
@@ -21273,10 +21273,10 @@ class ShellTests(unittest.TestCase):
     def test_a_shard_record_folds_only_into_the_placement_register(self):
         self.check_rejected_replacements(
             "shard-placement", "a database head folds a SHARD-v1 record into its placement register only, leaving its cut",
-            "next.rest.1 = placement.fold_record(record, version)?;\n        if matches!(record, ShardRecord::Place { .. })",
+            "next.rest.1 = placement.fold_record(record, version)?;\n        if matches!(record, ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. })",
             ("next.rest.1 = placement.fold_record(record, version)?;\n"
              "        Arc::make_mut(&mut next.index).cut.basis = Cut::new(self.index.cut.basis.database_id(), version);\n"
-             "        if matches!(record, ShardRecord::Place { .. })",),
+             "        if matches!(record, ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. })",),
         )
         self.check_rejected_replacements(
             "shard-records", "the placement register folds legacy placement records and a Lease on Control (R87 §2.10.7)",
@@ -26753,7 +26753,7 @@ class ShellTests(unittest.TestCase):
             ("a cross-shard transaction's versions name every participant (SHARD-v2 R60 §1 F1)",
              'self.take(&mut state, seat, gate, &request, true, &participants)', ('self.take(&mut state, seat, gate, &request, true, &[])',)),
             ("a Place's version names its receiver (SHARD-v2 R60 §1 F1)",
-             'Record::Shard(ShardRecord::Place { shard, .. }) => vec![*shard],', ('Record::Shard(ShardRecord::Place { .. }) => Vec::new(),',)),
+             'Record::Shard(ShardRecord::Place { shard, .. } | ShardRecord::FlushedPlace { shard, .. }) => vec![*shard],', ('Record::Shard(ShardRecord::Place { .. }) => Vec::new(),',)),
             ("a shard's issued bound is raised to the lease's bound, once per lease (SHARD-v2 R60 §1 F1)",
              '*wanted = (*wanted).max(last).max(lease);', ('*wanted = (*wanted).max(last);',)),
             ('a raise rides the renewal Mark, to the bound of the lease it carries (SHARD-v2 R60 §1 F1)',

@@ -13,7 +13,7 @@
         "rust/crates/fold-persisted/src/catalog/pages/compose.rs"
       ],
       "require": {
-        "R5.5 one composition installs every giver share": "pub\\(crate\\) fn compose_flushed_handoff[\\s\\S]*?for \\(giver, cells\\) in givers[\\s\\S]*?composed = composed\\.compose_merge\\(at, place, self\\.root\\.database_id, cells,[\\s\\S]*?next\\.root\\.merges\\.pending\\.remove\\(&place\\);\\s*next\\.root\\.merges\\.composed\\.insert\\(place, at\\);"
+        "R5.5 one composition installs every giver share": "pub\\(crate\\) fn compose_flushed_handoff[\\s\\S]*?for \\(giver, cells\\) in givers \\{[\\s\\S]*?composed = composed\\.compose_merge\\(at, place, self\\.root\\.database_id, cells,[\\s\\S]*?next\\.root\\.merges\\.pending\\.remove\\(&place\\);\\s*next\\.root\\.merges\\.composed\\.insert\\(place, at\\);"
       }
     },
     {
@@ -55,6 +55,22 @@
       ],
       "require": {
         "R5.5 the durable listing precedes the closing Place": "let home_root = self\\.publish\\(\\)\\.await\\?;[\\s\\S]*?arm\\.close_colocation\\(&movement, givers\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/tenancy.rs"
+      ],
+      "require": {
+        "R5.5 the live receiver takes whole tenure shares at the Place": "with_flushed_tenancy_shares[\\s\\S]*?giver\\.tenancy_at\\(key, predecessor\\)[\\s\\S]*?filter\\(\\|span\\| cells\\.meets\\(&tenancy_cells\\(key\\.prefix, span\\.range\\)\\)\\)[\\s\\S]*?Arc::make_mut\\(history\\)\\.insert\\(place, Arc::new\\(edition\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head.rs"
+      ],
+      "require": {
+        "R5.5 the live receiver installs the recorded tenancy without reissuing tenure": "if owner != ShardId::HOME \\{[\\s\\S]*?let carried = composed\\.meta\\.with_flushed_tenancy_shares\\(place, &moved, &tenancies\\)\\?;\\s*return Ok\\(composed\\.with_meta\\(Arc::new\\(carried\\)\\)\\);"
       }
     }
   ]

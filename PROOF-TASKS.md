@@ -4765,9 +4765,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 - status: todo
 - files: rust/crates/shard/src/multi/home/drains.rs, rust/crates/shard/src/multi/sharded/colocation.rs, rust/crates/shard/src/multi/writer/adoption.rs, rust/crates/shard/src/multi/remote/seated.rs, spec/shard.allium
-- obligation: The A20-P drain stabilizes every giver prefix before Home selects its durable roots. Exactly one receiver append commits the matched manifest, and restart or re-seat composes it without replaying transactions or changing the receiver's unrelated cells. Prove the by-reference objects remain reachable between flushing, adoption and receiver checkpointing.
+- obligation: The A20-P drain stabilizes every giver prefix before Home selects its durable roots. Exactly one receiver append commits the matched manifest, and restart or re-seat composes it without replaying transactions or changing the receiver's unrelated cells. Prove the by-reference objects remain reachable between flushing, adoption and receiver checkpointing. The receiving register must take every moved family seat and vacancy at the Place without changing its tenure or affecting other families.
 - maps-to: custody tenancy §R5.3 SP4″ and §R5.5, SHARD-v2 §1 A20 and §4 X2.
-- mutation-controls: authorize a Place before a giver's root covers the drain, emit one Adopted per giver, grant a receiver write before its adoption, or trim the only root protecting a pending handoff.
+- mutation-controls: authorize a Place before a giver's root covers the drain, emit one Adopted per giver, grant a receiver write before its adoption, or trim the only root protecting a pending handoff, or omit a moved tenancy share.
 
 ## Custody tenancy co-location
 

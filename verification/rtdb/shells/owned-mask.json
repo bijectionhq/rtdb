@@ -21,7 +21,7 @@
       "require": {
         "the catalog routes its pending merges into every table's decide and fold, none for a table placed at Home (SHARD-v2 R60 P1 R1)": "if\\s+self\\.schema\\.placement\\(table\\)\\.is_home\\(\\)\\s*\\{\\s*MergeFence::NONE\\s*\\}\\s*else\\s*\\{\\s*MergeFence::of\\(&self\\.root\\.merges\\.pending\\)\\s*\\}",
         "a merge composes once: a composed one is the identity and an unpending one is refused (SHARD-v2 R60 P1 §3)": "if\\s+self\\.merge_composed\\(place\\)\\s*\\{\\s*return\\s+Ok\\(self\\.clone\\(\\)\\);\\s*\\}\\s*let\\s+moved\\s*=\\s*self\\.root\\.merges\\.pending\\.get\\(&place\\)\\.cloned\\(\\)\\.ok_or\\(CatalogRefusal\\(Decision::MergeNotPending\\(place\\)\\)\\)\\?;",
-        "the composition moves the merge from pending to composed in the same fold (SHARD-v2 R60 P1 §3)": "next\\.root\\.merges\\.pending\\.remove\\(&place\\);\\s*next\\.root\\.merges\\.composed\\.insert\\(place,\\s*at\\);"
+        "the composition moves the merge from pending to composed in the same fold (SHARD-v2 R60 P1 \u00a73)": "pub fn compose_merge\\((?:(?!\\n    pub\\(|\\n    pub fn)[\\s\\S])*?next\\.root\\.merges\\.pending\\.remove\\(&place\\);\\s*next\\.root\\.merges\\.composed\\.insert\\(place, at\\);"
       }
     },
     {

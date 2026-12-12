@@ -777,7 +777,9 @@ impl IndexHead {
             Some(tenancy) => {
                 require_admitted_family::<TenancySnapshot>(&admitted)?;
                 require_admitted_family::<TenancyEdits>(&admitted)?;
-                tenancy.require_through(cut.basis.version())?;
+                let placement = snapshots.decode_section::<ShardPlacement>()?;
+                let through = cut.basis.version().max(Version(placement.as_ref().map_or(0, ShardPlacement::version)));
+                tenancy.require_through(through)?;
                 tenancy
             }
             None => TenancySnapshot::default(),

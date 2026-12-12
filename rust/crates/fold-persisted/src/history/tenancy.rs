@@ -349,6 +349,39 @@ impl DbHead {
         Ok(leaves)
     }
 
+    /// Replaces the moved cells' tenancy shares at the Place without reissuing anyone's tenure.
+    pub(crate) fn with_flushed_tenancy_shares(
+        &self, place: Version, moved: &CellMask, givers: &[(&DbHead, CellMask)],
+    ) -> Result<Self> {
+        let predecessor = Version(place.0.saturating_sub(1));
+        let own = &self.index.tenancy;
+        let keys: std::collections::BTreeSet<_> = own.0.keys().copied()
+            .chain(givers.iter().flat_map(|(giver, _)| giver.index.tenancy.0.keys().copied())).collect();
+        let mut next = self.clone();
+        for key in keys {
+            let before = own.at(key, predecessor);
+            let mut spans: Vec<_> = before.into_iter().flat_map(Tenancy::spans).copied()
+                .filter(|span| !moved.meets(&tenancy_cells(key.prefix, span.range))).collect();
+            for (giver, cells) in givers {
+                spans.extend(giver.tenancy_at(key, predecessor).into_iter().flat_map(Tenancy::spans).copied()
+                    .filter(|span| cells.meets(&tenancy_cells(key.prefix, span.range))));
+            }
+            spans.sort_unstable_by_key(|span| span.range.start());
+            spans.dedup();
+            let edition = Tenancy::from_ordered_spans(spans)
+                .map_err(|_| invalid("Adopted tenancy shares disagree on an overlapping span"))?;
+            if before.is_some_and(|held| *held == edition) || (before.is_none() && edition.spans().next().is_none()) {
+                continue;
+            }
+            let history = next.index_mut().tenancy.0.entry(key).or_default();
+            if history.last_key_value().is_some_and(|(&at, _)| at >= place) {
+                return Err(invalid("A flushed tenure share cannot replace a later edition"));
+            }
+            Arc::make_mut(history).insert(place, Arc::new(edition));
+        }
+        Ok(next)
+    }
+
     pub fn with_tenancy_edits(&self, edits: &TenancyEdits) -> Result<Self> {
         let mut next = self.clone();
         next.index_mut().fold_tenancy(edits)?;
@@ -524,6 +557,46 @@ mod tests {
         FamilyKey { prefix, family: FamilyId([id; 32]) }
     }
     use crate::{catalog::{publish::ForkEdge, roots::host_inventory}, history::Restore, meta::HeadLimits, sections::TxBatch};
+
+    #[test]
+    fn colocation_carries_whole_family_seats_and_vacancy_at_the_place() -> Result<()> {
+        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+
+        let db = [1; 16];
+        let inventory = host_inventory();
+        let genesis = DbHead::genesis(db);
+        let admission = genesis.admitted_schemas().lazy_admissions(&inventory)?.unwrap();
+        let open = genesis.admit_schemas(admission, &inventory)?;
+        let left = family([0; 4], 1);
+        let right = family([0; 4], 2);
+        let stale = family([0; 4], 3);
+        let unaffected = family([0; 4], 4);
+        let seat = |head: &DbHead, key, at, start, end| -> Result<DbHead> {
+            let head = head.advance(TimedCut { basis: Cut::new(db, at), system_time: Timestamp(at as i64) })?;
+            let edit = SeatEdit {
+                seats: vec![TenancySeat { range: KeyHashRange::new(start, end).unwrap(), participant: [1; 32], claims_required: true }],
+                vacate: vec![], replaced: vec![], decision: [2; 32],
+            };
+            head.with_tenancy_edits(&TenancyEdits::new(head.fence_incarnation(), [(key, edit)].into()).unwrap())
+        };
+        let receiver = seat(&seat(&open, stale, 1, 10, 20)?, unaffected, 2, 60, 80)?
+            .fold_shard_record(&ShardRecord::Place {
+                places: vec![PlaceRange::of_cells(10, 30)], shard: ShardId(3), epoch: 1, seat: None,
+            }, 5)?;
+        let give_left = seat(&open, left, 3, 10, 24)?;
+        let give_right = seat(&seat(&open, left, 3, 10, 24)?, right, 4, 20, 40)?;
+        let cells = |start, end| CellMask::of([CellRange::new(start, Some(end)).unwrap()]);
+        let adopted = receiver.with_flushed_tenancy_shares(
+            Version(5), &cells(10, 30), &[(&give_left, cells(10, 20)), (&give_right, cells(20, 30))],
+        )?;
+        let reopened = DbHead::restore(&adopted.snapshots()?, &inventory)?;
+        assert!(reopened.tenancy_at(left, Version(4)).is_none());
+        assert_eq!(reopened.tenancy_at(left, Version(5)).unwrap().covering(23).unwrap().tenure.get(), 3);
+        assert!(reopened.tenancy_at(right, Version(5)).unwrap().covering(39).unwrap().claims_required);
+        assert!(reopened.tenancy_at(stale, Version(5)).unwrap().spans().next().is_none());
+        assert!(reopened.tenancy_at(unaffected, Version(5)).unwrap().covering(60).is_some());
+        Ok(())
+    }
 
     #[test]
     fn a_straddling_tenancy_edit_removes_the_whole_old_seat_from_both_owners() -> Result<()> {
