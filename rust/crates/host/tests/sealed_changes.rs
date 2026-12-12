@@ -726,7 +726,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     let page1 = sealed_changes(&authorized, sealed_request(db, floor_pos, None, 1)).await.unwrap();
     assert_exact_seal(&page1, receipt_put);
     assert_eq!(events(&page1), [(receipt_put, b"receipt".to_vec(), "put")]);
-    assert_eq!(page1.groups[0].rows.len(), 1);
+    assert_eq!(page1.rows.len(), 1);
 
     // Page 2: the subsequent delete of `receipt` is delivered on its own page, without hiding page 1's write.
     let page2 = sealed_changes(&authorized, sealed_request(db, receipt_put, None, 1)).await.unwrap();

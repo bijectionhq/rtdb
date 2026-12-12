@@ -2,7 +2,7 @@
 
 pub mod keyed;
 
-use std::collections::BTreeMap;
+use std::{borrow::Borrow, collections::{BTreeMap, HashMap}};
 
 use bytes::Bytes;
 use rtdb_typed::{
@@ -24,90 +24,144 @@ pub fn register_authority(handle: u64, credential: proto::InterestAuthority) -> 
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct InterestChange {
+pub struct InterestChange<Image = Row> {
     pub interest: u64,
-    pub change: HostedChange,
+    pub change: HostedChange<Image>,
     pub writer_receipt: Option<proto::ChangeWriterReceipt>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum HostedChange {
-    Row(RowChange),
+pub enum HostedChange<Image = Row> {
+    Row(RowChange<Image>),
     /// The end is a storage-key bound and may be the successor of a place prefix rather than a row key.
     ErasedRange { table: TableName, place: Vec<u8>, id: Vec<u8>, end: Option<Vec<u8>> },
     /// An erased image identified only by the event's table and writer receipt.
     ErasedAddress { table: TableName },
 }
 
-/// Encode one group, including each interest's projected rows.
-pub fn to_wire(group: ChangeGroup<InterestChange>, tables: &BTreeMap<TableName, Defined>) -> Result<proto::RowChangeGroup, Status> {
-    use proto::row_event::Event;
-
-    let invalid = || invalid_request_status("invalid typed change group");
-    let mut rows = BTreeMap::<TableName, Vec<Row>>::new();
-    let mut events = Vec::with_capacity(group.events.len());
-    for InterestChange { interest, change, writer_receipt } in group.events {
-        let (table, place, id, before, event) = match change {
-            HostedChange::Row(RowChange { table, place, id, before, action }) => {
-                let mut append = |row| {
-                    let table_rows = rows.entry(table.clone()).or_default();
-                    let index = u32::try_from(table_rows.len()).map_err(|_| invalid())?;
-                    table_rows.push(row);
-                    Ok(index)
-                };
-                let before = before.into_iter().map(&mut append).collect::<Result<Vec<_>, Status>>()?;
-                let event = match action {
-                    ChangeAction::Put(row) => Event::Put(append(row)?),
-                    ChangeAction::Touched => Event::Touched(proto::Empty {}),
-                    ChangeAction::Delete => Event::Delete(proto::Empty {}),
-                    ChangeAction::Erased => Event::Erased(proto::Empty {}),
-                    ChangeAction::ErasedAddress => {
-                        if writer_receipt.is_none() || !place.is_empty() || !id.is_empty() || !before.is_empty() {
-                            return Err(invalid());
-                        }
-                        Event::ErasedAddress(proto::Empty {})
-                    }
-                    ChangeAction::Schema => Event::Schema(proto::Empty {}),
-                };
-                (table, place, id, before, event)
-            }
-            HostedChange::ErasedRange { table, place, id, end } => {
-                let start = rtdb_value::place::row_key(&place, &id);
-                let range = proto::ByteRange { start: start.into(), end: end.map(Into::into) };
-                (table, place, id, Vec::new(), Event::ErasedRange(range))
-            }
-            HostedChange::ErasedAddress { table } => {
-                if writer_receipt.is_none() {
-                    return Err(invalid());
-                }
-                (table, Vec::new(), Vec::new(), Vec::new(), Event::ErasedAddress(proto::Empty {}))
-            }
-        };
-        events.push(proto::RowEvent {
-            interest, table: Some(super::table_to_wire(&table)), place: place.into(), id: id.into(), before, event: Some(event), writer_receipt,
-        });
-    }
-    let rows = rows.into_iter().map(|(table, rows)| {
-        let def = tables.get(&table).ok_or_else(invalid)?;
-        let arrow_ipc = super::rows::encode(&def.def, &rows, None)?;
-        Ok(proto::TableRows { table: Some(super::table_to_wire(&table)), arrow_ipc })
-    }).collect::<Result<_, Status>>()?;
-    Ok(proto::RowChangeGroup { at: group.at.0, events, rows })
+pub struct EncodedChanges {
+    pub groups: Vec<proto::RowChangeGroup>,
+    pub rows: Vec<proto::TableRows>,
 }
 
-/// Decode one group with each row reference bound to the event's table, place and id.
-pub fn from_wire(group: &proto::RowChangeGroup, tables: &BTreeMap<TableName, Defined>) -> Result<ChangeGroup<InterestChange>, Status> {
+impl EncodedChanges {
+    /// The encoded event and image fields of a page.
+    pub fn encoded_len(&self) -> usize {
+        use prost::encoding::message;
+        self.groups.iter().map(|group| message::encoded_len(3, group)).sum::<usize>()
+            + self.rows.iter().map(|table| message::encoded_len(16, table)).sum::<usize>()
+    }
+}
+
+type ImageKey<'a> = (
+    &'a [u8], &'a [u8], i64, Option<i64>, Option<i64>, &'a BTreeMap<String, rtdb_typed::model::Value>,
+);
+
+#[derive(Default)]
+struct Images<'a> {
+    by_ref: HashMap<*const Row, u32>,
+    by_value: HashMap<ImageKey<'a>, u32>,
+    rows: Vec<&'a Row>,
+}
+
+impl<'a> Images<'a> {
+    fn intern(&mut self, row: &'a Row) -> Result<u32, Status> {
+        let address = std::ptr::from_ref(row);
+        if let Some(&index) = self.by_ref.get(&address) {
+            return Ok(index);
+        }
+        let key = (row.place.as_slice(), row.id.as_slice(), row.valid.from, row.valid.to, row.expires, &row.columns);
+        let index = match self.by_value.entry(key) {
+            std::collections::hash_map::Entry::Occupied(held) => *held.get(),
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                let index = u32::try_from(self.rows.len()).map_err(|_| invalid())?;
+                self.rows.push(row);
+                slot.insert(index);
+                index
+            }
+        };
+        self.by_ref.insert(address, index);
+        Ok(index)
+    }
+}
+
+fn invalid() -> Status { invalid_request_status("invalid typed change page") }
+
+/// Encode events in cursor order, sharing each visible image throughout the page's table stream.
+pub fn to_wire<'a, Image: Borrow<Row> + 'a>(
+    groups: impl IntoIterator<Item = (Version, &'a [InterestChange<Image>])>, tables: &BTreeMap<TableName, Defined>,
+) -> Result<EncodedChanges, Status> {
     use proto::row_event::Event;
 
-    let invalid = || invalid_request_status("invalid typed change group");
+    let mut images = BTreeMap::<&TableName, Images<'_>>::new();
+    let groups = groups.into_iter().map(|(at, group)| {
+        let mut events = Vec::with_capacity(group.len());
+        for InterestChange { interest, change, writer_receipt } in group {
+            let (table, place, id, before, event) = match change {
+                HostedChange::Row(RowChange { table, place, id, before, action }) => {
+                    let mut image = |row: &'a Image| images.entry(table).or_default().intern(row.borrow());
+                    let before = before.iter().map(&mut image).collect::<Result<Vec<_>, Status>>()?;
+                    let event = match action {
+                        ChangeAction::Put(row) => Event::Put(image(row)?),
+                        ChangeAction::Touched => Event::Touched(proto::Empty {}),
+                        ChangeAction::Delete => Event::Delete(proto::Empty {}),
+                        ChangeAction::Erased => Event::Erased(proto::Empty {}),
+                        ChangeAction::ErasedAddress => {
+                            if writer_receipt.is_none() || !place.is_empty() || !id.is_empty() || !before.is_empty() {
+                                return Err(invalid());
+                            }
+                            Event::ErasedAddress(proto::Empty {})
+                        }
+                        ChangeAction::Schema => Event::Schema(proto::Empty {}),
+                    };
+                    (table, place.as_slice(), id.as_slice(), before, event)
+                }
+                HostedChange::ErasedRange { table, place, id, end } => {
+                    let start = rtdb_value::place::row_key(place, id);
+                    let range = proto::ByteRange { start: start.into(), end: end.as_ref().map(|end| Bytes::copy_from_slice(end)) };
+                    (table, place.as_slice(), id.as_slice(), Vec::new(), Event::ErasedRange(range))
+                }
+                HostedChange::ErasedAddress { table } => {
+                    if writer_receipt.is_none() { return Err(invalid()); }
+                    (table, &[][..], &[][..], Vec::new(), Event::ErasedAddress(proto::Empty {}))
+                }
+            };
+            events.push(proto::RowEvent {
+                interest: *interest, table: Some(super::table_to_wire(table)), place: Bytes::copy_from_slice(place),
+                id: Bytes::copy_from_slice(id), before, event: Some(event), writer_receipt: writer_receipt.clone(),
+            });
+        }
+        Ok(proto::RowChangeGroup { at: at.0, events })
+    }).collect::<Result<_, Status>>()?;
+    let rows = images.into_iter().map(|(table, images)| {
+        let def = tables.get(table).ok_or_else(invalid)?;
+        let rows = images.rows.into_iter().map(|row| {
+            let mut row = row.clone();
+            row.units.clear();
+            row
+        }).collect::<Vec<_>>();
+        let arrow_ipc = super::rows::encode(&def.def, &rows, None)?;
+        Ok(proto::TableRows { table: Some(super::table_to_wire(table)), arrow_ipc })
+    }).collect::<Result<_, Status>>()?;
+    Ok(EncodedChanges { groups, rows })
+}
+
+/// Decode a page with each image reference bound to the event's table, place and id.
+pub fn from_wire(page: &proto::RowChangePage, tables: &BTreeMap<TableName, Defined>) -> Result<Vec<ChangeGroup<InterestChange>>, Status> {
     let mut rows = BTreeMap::new();
-    for stream in &group.rows {
+    for stream in &page.rows {
         let table = super::table(stream.table.as_ref())?;
         let def = tables.get(&table).ok_or_else(invalid)?;
         if rows.insert(table, super::rows::decode(&def.def, &stream.arrow_ipc)?).is_some() {
             return Err(invalid());
         }
     }
+    page.groups.iter().map(|group| decode_group(group, &rows)).collect()
+}
+
+fn decode_group(group: &proto::RowChangeGroup, rows: &BTreeMap<TableName, Vec<Row>>) -> Result<ChangeGroup<InterestChange>, Status> {
+    use proto::row_event::Event;
+
     let events = group.events.iter().map(|event| {
         if event.writer_receipt.as_ref().is_some_and(|receipt| {
             receipt.event_key.len() != 32 || receipt.commit.as_ref().is_none_or(|cut| {
@@ -201,23 +255,24 @@ mod tests {
         change.before.push(row(2, "last version"));
         change.action = ChangeAction::Delete;
         let group = ChangeGroup { at: Version(9), events: vec![event(vec![row(1, "before")], row(1, "after")), delete] };
-        let mut wire = to_wire(group.clone(), &tables).unwrap();
-        assert_eq!(wire.events[0].before, [0]);
-        assert_eq!(wire.events[0].event, Some(proto::row_event::Event::Put(1)));
-        assert_eq!(wire.events[1].before, [2]);
-        assert_eq!(wire.events[1].event, Some(proto::row_event::Event::Delete(proto::Empty {})));
-        assert_eq!(from_wire(&wire, &tables).unwrap(), group);
+        let EncodedChanges { groups, rows } = to_wire([(group.at, group.events.as_slice())], &tables).unwrap();
+        let mut wire = proto::RowChangePage { groups, rows, ..Default::default() };
+        assert_eq!(wire.groups[0].events[0].before, [0]);
+        assert_eq!(wire.groups[0].events[0].event, Some(proto::row_event::Event::Put(1)));
+        assert_eq!(wire.groups[0].events[1].before, [2]);
+        assert_eq!(wire.groups[0].events[1].event, Some(proto::row_event::Event::Delete(proto::Empty {})));
+        assert_eq!(from_wire(&wire, &tables).unwrap(), [group]);
 
-        wire.events[0].writer_receipt.as_mut().unwrap().commit.as_mut().unwrap().position = 8;
+        wire.groups[0].events[0].writer_receipt.as_mut().unwrap().commit.as_mut().unwrap().position = 8;
         assert!(from_wire(&wire, &tables).is_err());
-        wire.events[0].writer_receipt.as_mut().unwrap().commit.as_mut().unwrap().position = 9;
-        wire.events[0].before = vec![2];
+        wire.groups[0].events[0].writer_receipt.as_mut().unwrap().commit.as_mut().unwrap().position = 9;
+        wire.groups[0].events[0].before = vec![2];
         assert!(from_wire(&wire, &tables).is_err());
     }
 
     #[test]
     fn an_erased_address_requires_a_receipt_and_rejects_row_material() {
-        let event = InterestChange {
+        let event: InterestChange = InterestChange {
             interest: 7,
             change: HostedChange::ErasedAddress { table: TableName::new("app", "records").unwrap() },
             writer_receipt: Some(proto::ChangeWriterReceipt {
@@ -226,18 +281,19 @@ mod tests {
             }),
         };
         let group = ChangeGroup { at: Version(9), events: vec![event] };
-        let mut wire = to_wire(group.clone(), &BTreeMap::new()).unwrap();
-        assert_eq!(from_wire(&wire, &BTreeMap::new()).unwrap(), group);
+        let EncodedChanges { groups, rows } = to_wire([(group.at, group.events.as_slice())], &BTreeMap::new()).unwrap();
+        let mut wire = proto::RowChangePage { groups, rows, ..Default::default() };
+        assert_eq!(from_wire(&wire, &BTreeMap::new()).unwrap(), [group]);
         for change in [
             (Bytes::from_static(b"place"), Bytes::new(), vec![]),
             (Bytes::new(), Bytes::from_static(b"key"), vec![]),
             (Bytes::new(), Bytes::new(), vec![0]),
         ] {
-            (wire.events[0].place, wire.events[0].id, wire.events[0].before) = change;
+            (wire.groups[0].events[0].place, wire.groups[0].events[0].id, wire.groups[0].events[0].before) = change;
             assert!(from_wire(&wire, &BTreeMap::new()).is_err());
         }
-        wire.events[0].before.clear();
-        wire.events[0].writer_receipt = None;
+        wire.groups[0].events[0].before.clear();
+        wire.groups[0].events[0].writer_receipt = None;
         assert!(from_wire(&wire, &BTreeMap::new()).is_err());
     }
 }

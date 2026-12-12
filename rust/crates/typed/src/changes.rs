@@ -226,18 +226,18 @@ pub fn retain_latest_rows<T, K: Ord>(groups: &mut Vec<ChangeGroup<T>>, mut key: 
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RowChange {
+pub struct RowChange<Image = Row> {
     pub table: TableName,
     pub place: Vec<u8>,
     pub id: Vec<u8>,
     /// Readable prior images over the valid-time slices replaced by this event.
-    pub before: Vec<Row>,
-    pub action: ChangeAction,
+    pub before: Vec<Image>,
+    pub action: ChangeAction<Image>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum ChangeAction {
-    Put(Row),
+pub enum ChangeAction<Image = Row> {
+    Put(Image),
     Touched,
     Delete,
     Erased,
@@ -246,7 +246,7 @@ pub enum ChangeAction {
     Schema,
 }
 
-impl RowChange {
+impl<Image> RowChange<Image> {
     /// Point changes can be applied as a whole-row replacement or removal.
     pub fn coalescing_key(&mut self) -> Option<Vec<u8>> {
         self.before.clear();
@@ -257,12 +257,12 @@ impl RowChange {
         }
     }
 
-    /// Match the interest after storage has masked erased rows and determined which images its authority reads.
-    pub fn select(self, selection: &Selection, visible: bool, at: i64) -> Option<Self> {
-        self.select_valid(selection, ValidSelect::All, visible, at)
-    }
-
-    pub fn select_valid(mut self, selection: &Selection, valid: ValidSelect, visible: bool, at: i64) -> Option<Self> {
+    /// Projects the change with the same predicate for owned and shared images, after storage masks its reads.
+    /// The caller strips memberships from images before exposing them.
+    pub fn select_valid_with(
+        mut self, selection: &Selection, valid: ValidSelect, visible: bool, at: i64,
+        row: impl Fn(&Image) -> &Row,
+    ) -> Option<Self> {
         if selection.table != self.table
             || (!matches!(self.action, ChangeAction::Schema) && !selection.admits_place(&self.place))
         {
@@ -274,7 +274,10 @@ impl RowChange {
             self.before.clear();
             return visible.then_some(self);
         }
-        let matches = |row: &Row| valid.admits(&row.valid) && row.live_at(at) && selection.matches(row);
+        let matches = |image: &Image| {
+            let row = row(image);
+            valid.admits(&row.valid) && row.live_at(at) && selection.matches(row)
+        };
         self.before.retain(matches);
         if let ChangeAction::Put(after) = &self.action {
             if visible && matches(after) {
@@ -292,9 +295,21 @@ impl RowChange {
         if selection.ids_only || matches!(self.action, ChangeAction::Erased | ChangeAction::Schema) {
             self.before.clear();
         }
-        for row in &mut self.before { row.units.clear(); }
-        if let ChangeAction::Put(after) = &mut self.action { after.units.clear(); }
         Some(self)
+    }
+}
+
+impl RowChange {
+    /// Match the interest after storage has masked erased rows and determined which images its authority reads.
+    pub fn select(self, selection: &Selection, visible: bool, at: i64) -> Option<Self> {
+        self.select_valid(selection, ValidSelect::All, visible, at)
+    }
+
+    pub fn select_valid(self, selection: &Selection, valid: ValidSelect, visible: bool, at: i64) -> Option<Self> {
+        let mut selected = self.select_valid_with(selection, valid, visible, at, |row| row)?;
+        for row in &mut selected.before { row.units.clear(); }
+        if let ChangeAction::Put(after) = &mut selected.action { after.units.clear(); }
+        Some(selected)
     }
 }
 

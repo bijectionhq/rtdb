@@ -17020,7 +17020,7 @@ class ShellTests(unittest.TestCase):
             ("a typed change read drops a row expired at its batch's time",
              "if visible && matches(after) {", "if visible && selection.matches(after) {"),
             ("the hosted change projection takes its batch time from the touch position",
-             ".select_valid(selection, read.interests.valid(interest), touch.visible, time.0)", ".select_valid(selection, read.interests.valid(interest), touch.visible, 0)"),
+             ".select_valid_with(selection, read.interests.valid(interest), touch.visible, time.0, Arc::as_ref)", ".select_valid_with(selection, read.interests.valid(interest), touch.visible, 0, Arc::as_ref)"),
             ("the hosted change projection takes its batch time from the touch position",
              "times.get(&touch.at).ok_or_else(incomplete)?", "times.get(&read.after).ok_or_else(incomplete)?"),
             ("a before image must also be live at the batch's time",

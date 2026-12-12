@@ -277,9 +277,9 @@ impl Runner for Adapter {
                 Outcome::Registered(registered)
                     if registered.id == 1 && registered.after == after => {}
                 Outcome::Page(page) => {
-                    let end = page.through.ok_or("changes page lacks its bound")?.position;
-                    for group in page.groups.iter().filter(|group| group.at <= through) {
-                        for event in typed::changes::from_wire(group, &self.definitions)?.events {
+                    let end = page.through.as_ref().ok_or("changes page lacks its bound")?.position;
+                    for group in typed::changes::from_wire(&page, &self.definitions)?.into_iter().filter(|group| group.at.0 <= through) {
+                        for event in group.events {
                             if event.interest != 1 {
                                 return Err("unexpected changes interest".into());
                             }

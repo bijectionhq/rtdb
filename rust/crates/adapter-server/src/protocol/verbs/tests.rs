@@ -1313,7 +1313,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
         let head = *self.head.borrow();
         let head = read.open.through.map_or(head, |limit| head.min(limit));
         let table = rtdb_adapter_api::typed::selection(&items_selection()).unwrap().table;
-        let events = read.interests.reading(&table, b"home").map(|(interest, ..)| proto::RowEvent {
+        let events = read.interests.reading(&table, b"home", None).map(|(interest, ..)| proto::RowEvent {
             interest,
             table: Some(items()),
             place: Bytes::from_static(b"home"),
@@ -1326,7 +1326,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
             }),
         }).collect::<Vec<_>>();
         let groups = if head > read.after && !events.is_empty() {
-            vec![proto::RowChangeGroup { at: head, events, rows: vec![] }]
+            vec![proto::RowChangeGroup { at: head, events }]
         } else {
             vec![]
         };
@@ -1334,7 +1334,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
             edep_cover: None,
             certificate: read.open.through.map(|_| proto::CutCertificate { version: head, ..Default::default() }),
             frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None, tenancy_boundary: false,
-            after: read.after, through: Some(cut(head)), groups, sealed: None,
+            after: read.after, through: Some(cut(head)), groups, rows: Vec::new(), sealed: None,
             after_event: None, through_event: None,
             range_completeness: Vec::new(),
         }), Default::default()))
@@ -2024,6 +2024,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
         after: 4,
         through: Some(cut(7)),
         groups: vec![],
+        rows: Vec::new(),
         sealed: None,
         after_event: None, through_event: None,
         range_completeness: Vec::new(),
@@ -2048,7 +2049,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
         before: Vec::new(),
         writer_receipt: Some(proto::ChangeWriterReceipt { commit: Some(cut(7)), event_key: Bytes::from_static(&[7; 32]) }),
     };
-    let group = |events| proto::RowChangeGroup { at: 7, events, rows: vec![] };
+    let group = |events| proto::RowChangeGroup { at: 7, events };
     page.groups = vec![group(vec![event(7, "items", proto::row_event::Event::Touched(proto::Empty {}))])];
     assert!(data::change_page(&page, &open, 4, None, &interests).is_ok());
     for invalid in [
@@ -3651,7 +3652,6 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         through: Some(cut(3)),
         groups: vec![proto::RowChangeGroup {
             at: 3,
-            rows: Vec::new(),
             events: vec![proto::RowEvent {
                 interest: 9,
                 table: Some(table.clone()),
@@ -3660,6 +3660,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
                 ..Default::default()
             }],
         }],
+        rows: Vec::new(),
         sealed,
         after_event: None, through_event: None,
         range_completeness: Vec::new(),
@@ -3689,7 +3690,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         edep_cover: None,
         certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None, tenancy_boundary: false,
         after: 0, through: Some(proto::Cut { database_id: to_wire(BOUND), position: 0, time_micros: None }),
-        groups: Vec::new(), sealed: None,
+        groups: Vec::new(), rows: Vec::new(), sealed: None,
         after_event: None, through_event: None,
         range_completeness: Vec::new(),
     };

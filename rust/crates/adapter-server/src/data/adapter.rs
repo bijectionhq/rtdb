@@ -847,7 +847,7 @@ impl ReadCall {
                         database_id: to_wire(database), position: through,
                         time_micros: times.get(&through).filter(|_| through > 0).map(|time| time.0),
                     }),
-                    groups: Vec::new(), sealed: None,
+                    groups: Vec::new(), rows: Vec::new(), sealed: None,
                     after_event: request.after_event.cloned(), through_event: None,
                     range_completeness: Vec::new(),
                 }),

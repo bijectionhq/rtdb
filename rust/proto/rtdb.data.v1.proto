@@ -3255,7 +3255,7 @@ message RowEvent {
   repeated uint32 before = 11;
   ChangeWriterReceipt writer_receipt = 12;
   oneof event {
-    // The row's index in the group's rows.
+    // The row's index in the page's stream for this table.
     uint32 put = 5;
     Empty touched = 6;
     Empty delete = 7;
@@ -3281,10 +3281,10 @@ message ChangeWriterReceipt {
 }
 
 message RowChangeGroup {
+  reserved 3;
+  reserved "rows";
   uint64 at = 1;
   repeated RowEvent events = 2;
-  // The before and put rows, one stream per table in event order.
-  repeated TableRows rows = 3;
 }
 
 message RowChangePage {
@@ -3313,6 +3313,8 @@ message RowChangePage {
   reserved 14;
   reserved "edep_max";
   EdepStamp edep_cover = 15;
+  // Shared before and put images. An event's indexes name this page's stream for its table.
+  repeated TableRows rows = 16;
 }
 
 message OwnerCompleteThrough {

@@ -64,6 +64,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- y2-rtdb place matching and page images. Built: no. From the repository root, run `cargo test --locked -p rtdb-adapter-server --lib`, `cargo test --locked -p rtdb-adapter-api --lib typed::changes`, and the change projection shell mutations. Regenerate the adapter protobuf descriptors and wire inventory, including the Bijection mirror.
+
 - y2-rtdb scoped applied wake. Built: no. From the repository root, run `cargo test --locked -p rtdb-adapter-server --lib an_applied_write_outside_the_watched_table_or_place_does_not_open_a_page` and the change-feed shell mutation checks.
 
 - y2-rtdb authority handles. Built: no. From the repository root, run `cargo test --locked -p rtdb-adapter-server --lib`, `cargo test --locked -p rtdb-host --test flight adapter`, and the change-feed and suspension shell mutation checks. Regenerate the adapter protobuf descriptors and wire inventory, including the Bijection mirror.

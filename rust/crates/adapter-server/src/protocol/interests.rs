@@ -6,6 +6,11 @@
 //! time, charges interests and their shared authorities to feed memory; a sealed read builds one
 //! for its request alone, every interest under the request's authority.
 
+mod intervals;
+mod place;
+
+use place::{PlaceInterests, Shape};
+
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::{ValidSelect, WitnessSelection};
 use std::{
@@ -50,12 +55,13 @@ pub struct InterestIndex<A = ()> {
     tables: BTreeMap<TableName, TableInterests>,
     authorities: BTreeMap<AuthorityHandle, AuthorityEntry<A>>,
     keyed: BTreeSet<InterestId>,
+    latest: BTreeSet<InterestId>,
     lapses: BTreeSet<(WallTime, AuthorityHandle)>,
 }
 
 impl<A> Default for InterestIndex<A> {
     fn default() -> Self {
-        Self { interests: BTreeMap::new(), tables: BTreeMap::new(), authorities: BTreeMap::new(), keyed: BTreeSet::new(), lapses: BTreeSet::new() }
+        Self { interests: BTreeMap::new(), tables: BTreeMap::new(), authorities: BTreeMap::new(), keyed: BTreeSet::new(), latest: BTreeSet::new(), lapses: BTreeSet::new() }
     }
 }
 
@@ -67,6 +73,7 @@ struct AuthorityEntry<A> {
 
 struct Registered {
     target: Target,
+    shape: Option<Shape>,
     handle: AuthorityHandle,
     _charge: Option<Arc<MemoryReservation>>,
 }
@@ -104,9 +111,9 @@ impl Target {
 /// of its interests.
 #[derive(Default)]
 struct TableInterests {
-    every_place: BTreeSet<InterestId>,
-    places: HashMap<Vec<u8>, BTreeSet<InterestId>>,
-    families: HashMap<Vec<u8>, BTreeSet<InterestId>>,
+    every_place: PlaceInterests,
+    places: HashMap<Vec<u8>, PlaceInterests>,
+    families: HashMap<Vec<u8>, PlaceInterests>,
     scopes: Vec<(ReaderScope, usize)>,
 }
 
@@ -276,42 +283,47 @@ impl<A> InterestIndex<A> {
             return Err(DuplicateInterest(id));
         }
         let entry = self.authorities.get_mut(&handle).expect("the interest authority was admitted");
-        if let Some(selection) = target.selection() {
+        let shape = target.selection().map(|selection| {
+            let shape = Shape::of(selection.filter.as_ref());
             let table = self.tables.entry(selection.table.clone()).or_default();
             if selection.every_place() {
-                table.every_place.insert(id);
+                table.every_place.insert(id, &shape);
             }
             for place in &selection.places {
-                table.places.entry(place.clone()).or_default().insert(id);
+                table.places.entry(place.clone()).or_default().insert(id, &shape);
             }
             for family in &selection.families {
-                table.families.entry(family.clone()).or_default().insert(id);
+                table.families.entry(family.clone()).or_default().insert(id, &shape);
             }
             table.add_scope(&entry.admission.scope);
-        }
-        if matches!(&target, Target::Keyed(_)) {
-            self.keyed.insert(id);
+            shape
+        });
+        match &target {
+            Target::Keyed(_) => { self.keyed.insert(id); }
+            Target::LatestRows(_) => { self.latest.insert(id); }
+            Target::Selection(_) | Target::Witnessed(_) => {}
         }
         entry.interests.insert(id);
-        self.interests.insert(id, Registered { target, handle, _charge: charge });
+        self.interests.insert(id, Registered { target, shape, handle, _charge: charge });
         Ok(())
     }
 
     /// Drops the interest `id`, releasing its charge; whether it was live.
     pub fn unregister(&mut self, id: InterestId) -> bool {
-        let Some(Registered { target, handle, .. }) = self.interests.remove(&id) else { return false };
+        let Some(Registered { target, shape, handle, .. }) = self.interests.remove(&id) else { return false };
         let entry = self.authorities.get_mut(&handle).expect("a live interest has an authority");
         entry.interests.remove(&id);
         self.keyed.remove(&id);
+        self.latest.remove(&id);
         let Some(selection) = target.selection() else { return true };
         let Some(table) = self.tables.get_mut(&selection.table) else { return true };
-        table.every_place.remove(&id);
-        let drop_from = |entries: &mut HashMap<Vec<u8>, BTreeSet<InterestId>>, keys: &BTreeSet<Vec<u8>>| {
+        let shape = shape.expect("a selection has an index shape");
+        if selection.every_place() { table.every_place.remove(id, &shape); }
+        let drop_from = |entries: &mut HashMap<Vec<u8>, PlaceInterests>, keys: &BTreeSet<Vec<u8>>| {
             for key in keys {
-                if let Some(ids) = entries.get_mut(key) {
-                    ids.remove(&id);
-                    if ids.is_empty() { entries.remove(key); }
-                }
+                let placed = entries.get_mut(key).expect("a selection has its place bucket");
+                placed.remove(id, &shape);
+                if placed.is_empty() { entries.remove(key); }
             }
         };
         drop_from(&mut table.places, &selection.places);
@@ -335,9 +347,9 @@ impl<A> InterestIndex<A> {
     }
 
     pub fn latest_rows(&self) -> impl Iterator<Item = &PlaceFamilyRows> {
-        self.interests.values().filter_map(|registered| match &registered.target {
-            Target::LatestRows(rows) => Some(rows),
-            Target::Selection(_) | Target::Witnessed(_) | Target::Keyed(_) => None,
+        self.latest.iter().map(move |id| {
+            let Target::LatestRows(rows) = &self.interests[id].target else { unreachable!("the latest index names a latest-row target") };
+            rows
         })
     }
 
@@ -440,7 +452,7 @@ impl<A> InterestIndex<A> {
     pub fn reading_markers<'a>(&'a self, table: &TableName)
         -> impl Iterator<Item = (InterestId, &'a ReaderScope)> + 'a
     {
-        self.tables.get(table).into_iter().flat_map(|interests| interests.every_place.iter().copied())
+        self.tables.get(table).into_iter().flat_map(|interests| interests.every_place.all.iter().copied())
             .filter_map(|id| {
                 let registered = self.interests.get(&id)?;
                 let selection = registered.target.selection()?;
@@ -460,21 +472,32 @@ impl<A> InterestIndex<A> {
         TableRead::Places(ranges)
     }
 
-    /// The interests of `table` that read `place`, ascending by id, each once, with the label scope each reads under.
+    /// Candidates for a put, including each before image so a row leaving a selection produces a delete.
+    /// For an erase or delete, consider all place subscribers: a visible address can be delivered without an image.
     pub fn reading<'a>(
         &'a self, table: &TableName, place: &[u8],
-    ) -> impl Iterator<Item = (InterestId, &'a Selection, &'a ReaderScope)> + 'a {
-        let ids = self.tables.get(table).map(|interests| {
-            let mut ids = interests.every_place.clone();
-            if let Some(placed) = interests.places.get(place) { ids.extend(placed); }
-            if let Some(family) = interests.families.get(rtdb_value::place::family_of(place)) { ids.extend(family); }
-            ids
-        }).unwrap_or_default();
+        put: Option<(&[u8], &[Arc<rtdb_typed::model::Row>], &Arc<rtdb_typed::model::Row>)>,
+    ) -> impl Iterator<Item = (InterestId, &'a Selection, &'a ReaderScope)> + use<'a, A> {
+        let mut ids = BTreeSet::new();
+        if let Some(interests) = self.tables.get(table) {
+            let buckets = std::iter::once(&interests.every_place)
+                .chain(interests.places.get(place))
+                .chain(interests.families.get(rtdb_value::place::family_of(place)));
+            for bucket in buckets {
+                if let Some((id, before, after)) = put {
+                    let images = before.iter().chain([after]).map(Arc::as_ref);
+                    bucket.probe(id, images, &mut ids);
+                } else {
+                    ids.extend(&bucket.all);
+                }
+            }
+        }
         ids.into_iter().filter_map(move |id| {
             let registered = self.interests.get(&id)?;
             Some((id, registered.target.selection()?, &self.held_admission(registered).scope))
         })
     }
+
 }
 
 #[cfg(test)]
@@ -498,7 +521,7 @@ mod tests {
     }
 
     fn reading(index: &InterestIndex, name: &str, place: &[u8]) -> Vec<InterestId> {
-        index.reading(&table(name), place).map(|(id, ..)| id).collect()
+        index.reading(&table(name), place, None).map(|(id, ..)| id).collect()
     }
 
     #[test]
@@ -515,6 +538,100 @@ mod tests {
         assert_eq!(reading(&index, "other", b"home"), [5]);
         assert!(reading(&index, "absent", b"home").is_empty());
         assert!(index.any_every_place());
+    }
+
+    #[test]
+    fn shaped_candidates_preserve_the_linear_projection_for_generated_puts() {
+        use rtdb_typed::{
+            changes::{ChangeAction, RowChange},
+            filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey},
+            model::{Row, ValidTime, Value},
+        };
+
+        let row = |id, score, name: &str| Arc::new(Row {
+            id: vec![id], place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+            columns: BTreeMap::from([("score".into(), Value::Int64(score)), ("name".into(), Value::Utf8(name.into()))]),
+        });
+        let equal = |score| Filter::Compare { column: Column::Field("score".into()), op: Compare::Eq, value: Value::Int64(score) };
+        let prefix = Filter::Prefix { column: Column::Field("name".into()), prefix: Value::Utf8("ok".into()) };
+        let mut index = InterestIndex::with_scope(ReaderScope::Unrestricted);
+        for id in 0..192u64 {
+            let score = (id * 73 % 23) as i64;
+            let order = vec![OrderKey { column: Column::Field("score".into()), descending: id % 2 == 0 }];
+            let filter = match id % 6 {
+                0 => Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![(id % 17) as u8]) },
+                1 => equal(score),
+                2 => Filter::And(vec![equal(score), prefix.clone()]),
+                3 | 4 => {
+                    let scores = if order[0].descending { [score + 5, score] } else { [score, score + 5] };
+                    Filter::And(vec![
+                        Filter::Keyset { key: Keyset::of(&order, &row(0, scores[0], "")), order: order.clone(), side: KeysetSide::After },
+                        Filter::Keyset { key: Keyset::of(&order, &row(5, scores[1], "")), order, side: KeysetSide::Through },
+                    ])
+                }
+                _ => Filter::Or(vec![prefix.clone(), equal(score)]),
+            };
+            let mut selected = selection("items", &[b"home"], &[]);
+            selected.filter = Some(filter);
+            index.register(id, selected, 0, None).unwrap();
+        }
+        for id in (0..192u64).step_by(7) { assert!(index.unregister(id)); }
+        let name = table("items");
+        for bits in 0..257u32 {
+            let id = (bits * 47 % 17) as u8;
+            let before = row(id, i64::from(bits * 73 % 31), if bits % 3 == 0 { "ok earlier" } else { "earlier" });
+            let after = row(id, i64::from(bits * 59 % 31), if bits % 3 == 1 { "ok later" } else { "later" });
+            let change = RowChange {
+                table: name.clone(), place: b"home".to_vec(), id: vec![id],
+                before: vec![before], action: ChangeAction::Put(after),
+            };
+            let ChangeAction::Put(after) = &change.action else { unreachable!() };
+            let project = |(id, selection, _): (InterestId, &Selection, &ReaderScope)| {
+                let action = change.clone().select_valid_with(selection, ValidSelect::All, true, 0, Arc::as_ref)?.action;
+                Some((id, action))
+            };
+            let shaped = index.reading(&name, b"home", Some((&[id], &change.before, after))).filter_map(project).collect::<Vec<_>>();
+            let linear = index.reading(&name, b"home", None).filter_map(project).collect::<Vec<_>>();
+            assert_eq!(shaped, linear, "generated row {bits}");
+        }
+    }
+
+    #[test]
+    fn before_images_probe_intervals_and_residuals_still_decide_delivery() {
+        use rtdb_typed::{
+            changes::{ChangeAction, RowChange},
+            filter::{Column, Filter, Keyset, KeysetSide, OrderKey},
+            model::{Row, ValidTime, Value},
+        };
+        let row = |score| Arc::new(Row {
+            id: b"a".to_vec(), place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+            columns: BTreeMap::from([("score".into(), Value::Int64(score)), ("name".into(), Value::Utf8("included".into()))]),
+        });
+        let order = vec![OrderKey { column: Column::Field("score".into()), descending: false }];
+        let range = Filter::Keyset { key: Keyset::of(&order, &row(10)), order, side: KeysetSide::Through };
+        let mut index = InterestIndex::with_scope(ReaderScope::Unrestricted);
+        for (id, filter) in [
+            (1, range),
+            (2, Filter::Prefix { column: Column::Field("name".into()), prefix: Value::Utf8("excluded".into()) }),
+            (3, Filter::Prefix { column: Column::Field("name".into()), prefix: Value::Utf8("included".into()) }),
+        ] {
+            let mut selected = selection("items", &[b"home"], &[]);
+            selected.filter = Some(filter);
+            index.register(id, selected, 0, None).unwrap();
+        }
+        let name = table("items");
+        let before = [row(3)];
+        let after = row(15);
+        let change = RowChange {
+            table: name.clone(), place: b"home".to_vec(), id: b"a".to_vec(),
+            before: before.to_vec(), action: ChangeAction::Put(Arc::clone(&after)),
+        };
+        let candidates = index.reading(&name, b"home", Some((b"a", &before, &after))).collect::<Vec<_>>();
+        assert_eq!(candidates.iter().map(|(id, ..)| *id).collect::<Vec<_>>(), [1, 2, 3]);
+        let projected = candidates.into_iter().filter_map(|(id, selection, _)| {
+            Some((id, change.clone().select_valid_with(selection, ValidSelect::All, true, 0, Arc::as_ref)?.action))
+        }).collect::<Vec<_>>();
+        assert_eq!(projected, [(1, ChangeAction::Delete), (3, ChangeAction::Put(after))]);
     }
 
     #[test]
@@ -617,7 +734,7 @@ mod tests {
         index.register(2, selection("items", &[], &[]), 2, None).unwrap();
         index.register(3, selection("items", &[b"home"], &[]), 1, None).unwrap();
         assert_eq!(index.scopes(&table("items")).collect::<Vec<_>>(), [&scoped(b"red"), &ReaderScope::Unrestricted]);
-        let read = index.reading(&table("items"), b"home").map(|(id, _, scope)| (id, scope.clone())).collect::<Vec<_>>();
+        let read = index.reading(&table("items"), b"home", None).map(|(id, _, scope)| (id, scope.clone())).collect::<Vec<_>>();
         assert_eq!(read, [(1, scoped(b"red")), (2, ReaderScope::Unrestricted), (3, scoped(b"red"))]);
         assert_eq!(index.active_authorities().map(|(id, authority, _)| (id, authority)).collect::<Vec<_>>(), [(1, &"reader"), (2, &"writer")]);
         index.unregister(2);
@@ -663,7 +780,7 @@ mod tests {
         assert_eq!(index.interest_authority(3), Some(&"other"));
         assert!(!index.unregister_authority(7));
         assert_eq!(index.end_authority(7), BTreeSet::from([1, 2]));
-        assert_eq!(index.reading(&table("items"), b"home").map(|(id, ..)| id).collect::<Vec<_>>(), [3]);
+        assert_eq!(index.reading(&table("items"), b"home", None).map(|(id, ..)| id).collect::<Vec<_>>(), [3]);
         assert_eq!(budget.used_bytes(), 0);
     }
 
