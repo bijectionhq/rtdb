@@ -251,12 +251,19 @@ pub fn default_decimal_type() -> LogicalType {
     })
 }
 
+/// Tie-breaking for decimal casts in a bound query.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DecimalRounding {
+    HalfUp,
+    HalfEven,
+}
+
 /// Explicit cast target type shared by `rtdb-lang::cast`, `rtdb-plan::Expr::Cast`, SQL, and XTQL.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CastTarget {
     Logical(LogicalType),
-    DecimalDefault,
-    Decimal { precision: i32, scale: i32, bit_width: u16 },
+    DecimalDefault(DecimalRounding),
+    Decimal { precision: i32, scale: i32, bit_width: u16, rounding: DecimalRounding },
     Varchar { max_len: Option<u32> },
     Char { len: Option<u32> },
     Timestamp { unit: TimeUnit, timezone: CastTimezone, precision: Option<i64> },
@@ -288,6 +295,7 @@ impl CastTarget {
                 precision,
                 scale,
                 bit_width,
+                rounding: DecimalRounding::HalfUp,
             },
             LogicalType::Scalar(ScalarType::Timestamp { unit, timezone }) => Self::Timestamp {
                 unit,
@@ -315,8 +323,14 @@ impl CastTarget {
 
     /// Constructs a decimal cast target, checking RTDB's 64-digit precision limit.
     pub fn decimal(precision: Option<i64>, scale: Option<i64>) -> Result<Self> {
+        Self::decimal_with_rounding(precision, scale, DecimalRounding::HalfUp)
+    }
+
+    pub fn decimal_with_rounding(
+        precision: Option<i64>, scale: Option<i64>, rounding: DecimalRounding,
+    ) -> Result<Self> {
         let Some(precision) = precision else {
-            return Ok(Self::DecimalDefault);
+            return Ok(Self::DecimalDefault(rounding));
         };
         if precision > 64 {
             return Err(Anomaly::from_code(crate::errors::UNSUPPORTED_PRECISION, format!("Unsupported precision: {precision}")));
@@ -331,6 +345,7 @@ impl CastTarget {
             precision,
             scale,
             bit_width: if precision <= 32 { 128 } else { 256 },
+            rounding,
         })
     }
 
@@ -354,11 +369,12 @@ impl CastTarget {
     pub fn logical_type(&self) -> LogicalType {
         match self {
             Self::Logical(ty) => ty.clone(),
-            Self::DecimalDefault => default_decimal_type(),
+            Self::DecimalDefault(_) => default_decimal_type(),
             Self::Decimal {
                 precision,
                 scale,
                 bit_width,
+                ..
             } => LogicalType::Scalar(ScalarType::Decimal {
                 precision: *precision,
                 scale: *scale,
@@ -406,7 +422,7 @@ impl CastTarget {
                     return leg;
                 }
                 match self {
-                    Self::DecimalDefault => {
+                    Self::DecimalDefault(_) => {
                         if matches!(leg, LogicalType::Scalar(ScalarType::Decimal { .. })) {
                             leg
                         } else {

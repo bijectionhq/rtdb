@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use crate::context::EvalContext;
 use crate::kernel::Operand;
 use crate::lift::lift_unary;
-use crate::types::{CastTarget, CastTimezone};
+use crate::types::{CastTarget, CastTimezone, DecimalRounding};
 use crate::volatility::Volatility;
 
 /// Planned cast decision produced at bind time and executed at run time.
@@ -206,12 +206,12 @@ fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -
             }
             Ok(Value::Utf8(text))
         }
-        CastTarget::DecimalDefault => match value {
+        CastTarget::DecimalDefault(rounding) => match value {
             Value::Decimal(_) => Ok(value.clone()),
-            _ => cast_to_decimal(value, 64, 9, 256),
+            _ => cast_to_decimal(value, 64, 9, 256, *rounding),
         },
-        CastTarget::Decimal { precision, scale, bit_width } => {
-            cast_to_decimal(value, *precision, *scale, *bit_width)
+        CastTarget::Decimal { precision, scale, bit_width, rounding } => {
+            cast_to_decimal(value, *precision, *scale, *bit_width, *rounding)
         }
         CastTarget::Timestamp { unit, timezone, precision } => {
             let zone_owned: Option<String> = match timezone {
@@ -317,7 +317,7 @@ fn cast_to_scalar(value: &Value, scalar: &ScalarType, ctx: &EvalContext<'_>) -> 
         S::U64 => cast_to_i128(value).and_then(|v| u64::try_from(v).map(Value::U64).map_err(|_| overflow())),
         S::F32 => cast_to_f64(value).map(|v| Value::F32(v as f32)),
         S::F64 => cast_to_f64(value).map(Value::F64),
-        S::Decimal { precision, scale, bit_width } => cast_to_decimal(value, *precision, *scale, *bit_width),
+        S::Decimal { precision, scale, bit_width } => cast_to_decimal(value, *precision, *scale, *bit_width, DecimalRounding::HalfUp),
         S::Utf8 => cast_to_text(value, ctx).map(Value::Utf8),
         S::Binary => match value {
             Value::Binary(b) | Value::FixedSizeBinary(b) => Ok(Value::Binary(b.clone())),
@@ -420,7 +420,7 @@ fn cast_to_f64(value: &Value) -> Result<f64> {
     }
 }
 
-fn cast_to_decimal(value: &Value, precision: i32, scale: i32, bit_width: u16) -> Result<Value> {
+fn cast_to_decimal(value: &Value, precision: i32, scale: i32, bit_width: u16, rounding: DecimalRounding) -> Result<Value> {
     let bd = match value {
         Value::Decimal(d) => {
             let unscaled = BigInt::from_signed_bytes_be(&d.unscaled);
@@ -438,7 +438,11 @@ fn cast_to_decimal(value: &Value, precision: i32, scale: i32, bit_width: u16) ->
     if extra > 0 && !num_traits::Zero::is_zero(&bd) && i128::from(bd.digits()) + extra > i128::from(maximum) {
         return Err(overflow());
     }
-    let scaled = bd.with_scale_round(i64::from(scale), bigdecimal::RoundingMode::HalfUp);
+    let rounding = match rounding {
+        DecimalRounding::HalfUp => bigdecimal::RoundingMode::HalfUp,
+        DecimalRounding::HalfEven => bigdecimal::RoundingMode::HalfEven,
+    };
+    let scaled = bd.with_scale_round(i64::from(scale), rounding);
     if scaled.digits() > maximum {
         return Err(overflow());
     }

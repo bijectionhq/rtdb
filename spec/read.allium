@@ -12,6 +12,7 @@
 -- Text-to-time, timestamp and duration casts truncate the requested fractional precision in the target unit.
 -- A one-dimensional PostgreSQL text array cast decodes its elements and nulls before applying the concrete element cast.
 -- A non-null decimal cast requires positive precision and a rounded coefficient that fits that precision.
+-- The bound decimal cast carries the dialect rule for rounding ties: SQL uses half up and XTQL uses half even.
 -- Database serving owns captured file reads and change feeds consumed by the native protocol.
 -- ReadFences under Read observes one committed head and returns its incarnation, sealed ranges and current confirmations in the selected namespace.
 -- Point entries are named with their last-change version and page in ascending key order strictly after the cursor.
