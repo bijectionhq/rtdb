@@ -29,7 +29,7 @@ use crate::protocol::{
     RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, WriterBinding, anomaly_refusal,
     proto::{self, refusal::Reason},
     receipt_submit,
-    interests::{Admission, InterestId, InterestIndex},
+    interests::{Admission, InterestId, InterestIndex, KeyedInterest},
     verbs::WitnessAdvances,
 };
 use rtdb_database::{MinCut, ReplicaRead};
@@ -602,7 +602,7 @@ impl ReadCall {
                 .map(|leaf| leaf.version)
         });
         let cap = boundary.map(|at| if request.after.checked_add(1) == Some(at) { at } else { at - 1 });
-        let polled = if request.interests.tables().next().is_none() {
+        let polled = if request.interests.tables().next().is_none() && request.interests.keyed().next().is_none() {
             use rtdb_database::feeds::AdapterChanges;
             let head = witness_head.ok_or(Reason::IncompleteHistory(proto::Empty {}))?;
             let progress = self.attachment().adapter_changes_progress(head, request.after, request.after_event.is_some(), cap).await

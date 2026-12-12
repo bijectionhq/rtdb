@@ -493,7 +493,10 @@ Each constituent seek starts at its exclusive frontier or at the later transport
 The certified routing caller supplies the authorized historical owner receipts and the common window bound.
 `Interest.keyed_rows` names the key and hash range at an exact place, and can bind the durable guard of a reaction lane.
 `InterestRegistered.lane_cursor` carries all constituent windows when a registration binds a reaction lane.
-The host refuses keyed registration as `Unindexed` until it can certify and serve that window.
+The host admits the never-placed signed history and requires a bound interest's transport start to cover its oldest constituent frontier.
+The live projector reads keyed interests separately from the table's ordinary scans and sends each keyed receipt only to the requesting interest.
+A bound interest ends if the durable enrollment or lane guard is displaced before delivery.
+An independent live row-ID range can use the keyed projection without an enrollment, while a declared-column range binds an enrollment.
 The owner page bounds examined matching receipts before opening point histories and returns the last examined receipt when another match exceeds the allowance.
 When it exhausts the matching postings, it returns the certified upper cursor, including for a range without visible images.
 The reader opens histories by the selected IIDs and runs the ordinary masking, visibility and before-image projection at those receipts.

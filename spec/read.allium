@@ -580,6 +580,9 @@ entity TypedFeedPage {
     -- An exhausted lane page can advance through the certified frontier even when no image is visible.
     -- The public keyed interest names one exact place, its key selector and hash range, and optionally the durable reaction lane guard.
     -- If the host cannot certify the keyed route, it refuses the interest and leaves other interests live.
+    -- A bound live registration returns the current lane cursor and requires a transport start at or before its oldest constituent frontier.
+    -- Each live keyed projection feeds only the interest that selected its range.
+    -- The host reopens each bound guard before and after projection and ends the interest if it loses the lane while reading.
     -- The ordinary point-image and mask projection applies at each selected receipt.
     -- Marker admission uses the receipt's existing visibility evidence and never exposes the row's IID.
     -- The boundary receipt stays eligible there because higher interest ids can still need that same event.

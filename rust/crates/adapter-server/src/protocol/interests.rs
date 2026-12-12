@@ -14,6 +14,7 @@ use std::{
 };
 
 use rtdb_typed::interest::{IndexedSelection, PlaceFamilyRows, Selection, WitnessInterest};
+use rtdb_typed::changes::{WriterChangeCursor, lanes::Lane};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_effects::WallTime;
 use rtdb_typed::model::TableName;
@@ -65,6 +66,18 @@ pub enum Target {
     Selection(Selection),
     LatestRows(PlaceFamilyRows),
     Witnessed(WitnessInterest),
+    Keyed(KeyedInterest),
+}
+
+pub struct KeyedInterest {
+    pub rows: typed_wire::changes::keyed::KeyedRows,
+    pub lane: Lane<WriterChangeCursor>,
+}
+
+impl KeyedInterest {
+    pub fn place(&self) -> &[u8] {
+        self.rows.selection.places.first().expect("a keyed interest names one place")
+    }
 }
 
 impl Target {
@@ -73,6 +86,7 @@ impl Target {
             Self::Selection(selection) => Some(selection),
             Self::LatestRows(rows) => Some(rows.selection()),
             Self::Witnessed(witness) => witness.rows(),
+            Self::Keyed(_) => None,
         }
     }
 }
@@ -259,13 +273,20 @@ impl<A> InterestIndex<A> {
     pub fn latest_rows(&self) -> impl Iterator<Item = &PlaceFamilyRows> {
         self.interests.values().filter_map(|registered| match &registered.target {
             Target::LatestRows(rows) => Some(rows),
-            Target::Selection(_) | Target::Witnessed(_) => None,
+            Target::Selection(_) | Target::Witnessed(_) | Target::Keyed(_) => None,
+        })
+    }
+
+    pub fn keyed(&self) -> impl Iterator<Item = (InterestId, &KeyedInterest, &Admission<A>)> {
+        self.interests.iter().filter_map(|(&id, registered)| match &registered.target {
+            Target::Keyed(keyed) => Some((id, keyed, &registered.admission)),
+            Target::Selection(_) | Target::LatestRows(_) | Target::Witnessed(_) => None,
         })
     }
 
     pub fn witnesses(&self) -> impl Iterator<Item = (InterestId, &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>, &ReaderScope)> {
         self.interests.iter().filter_map(|(&id, registered)| match &registered.target {
-            Target::Selection(_) | Target::LatestRows(_) => None,
+            Target::Selection(_) | Target::LatestRows(_) | Target::Keyed(_) => None,
             Target::Witnessed(witness) => Some((id, &witness.evidence, &registered.admission.scope)),
         })
     }

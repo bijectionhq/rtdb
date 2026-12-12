@@ -134,7 +134,13 @@
         "rust/crates/adapter-server/src/protocol/verbs.rs"
       ],
       "require": {
-        "the wire keyed selector cannot fall through to ordinary Changes without certified routing (R74)": "proto::interest::Target::KeyedRows\\(selection\\) => \\{\\s*if !positioned \\{ return Err\\(invalid\\(\\)\\); \\}\\s*typed_wire::changes::keyed::keyed_rows\\(selection\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;\\s*return Err\\(proto::refusal::Reason::Unindexed\\(proto::Empty \\{\\}\\)\\);"
+        "the wire keyed selector cannot fall through to ordinary Changes without certified routing (R74)": "(?s)proto::interest::Target::KeyedRows\\(selection\\) => \\{\\s*if !positioned \\{ return Err\\(invalid\\(\\)\\); \\}\\s*let rows = typed_wire::changes::keyed::keyed_rows\\(selection\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;.*?let \\(admission, lane\\) = port\\.admit_keyed\\(&authority, &rows, after\\)\\.await\\?;[^{}]*\\(Target::Keyed\\(KeyedInterest \\{ rows, lane \\}\\), admission\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/data/adapter/change_feed.rs"],
+      "require": {
+        "live keyed Changes requires certified history and the current bound lane (R74)": "(?s)call\\.attachment\\(\\)\\.require_keyed_history\\(\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;.*?let lane = call\\.open_bound_lane\\(rows\\)\\.await\\?;\\s*if after > lane\\.retained_after\\(\\).*?\\.adapter_keyed_changes\\(request, interest\\.place\\(\\), &interest\\.rows\\.key, &interest\\.lane, self\\.cancellation\\)"
       }
     }
   ]

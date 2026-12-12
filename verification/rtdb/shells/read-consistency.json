@@ -21,7 +21,7 @@
         "rust/crates/adapter-server/src/protocol/verbs.rs"
       ],
       "require": {
-        "indexed Changes captures from the preceding complete cut of a partial cursor": "(?s)let basis = position\\.saturating_sub\\(u64::from\\(after_event\\.is_some\\(\\)\\)\\);\\s*match register\\(port\\.as_ref\\(\\), &mut interests, &memory, &registration, interest, basis,.*?let \\(admission, witness\\) = port\\.admit_indexed_selection\\(&authority, selection, basis, positioned, reservation\\)\\.await\\?;\\s*\\(Target::Witnessed\\(witness\\), admission\\)"
+        "indexed Changes captures from the preceding complete cut of a partial cursor": "(?s)let after = proto::ChangeCursor \\{ position, event: after_event\\.clone\\(\\) \\};\\s*match register\\(port\\.as_ref\\(\\), &mut interests, &memory, &registration, interest, &after,.*?let basis = after\\.position\\.saturating_sub\\(u64::from\\(after\\.event\\.is_some\\(\\)\\)\\);\\s*let \\(admission, witness\\) = port\\.admit_indexed_selection\\(&authority, selection, basis, positioned, reservation\\)\\.await\\?;\\s*\\(Target::Witnessed\\(witness\\), admission\\)"
       }
     },
     {

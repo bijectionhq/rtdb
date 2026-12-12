@@ -1,6 +1,11 @@
 //! Typed change-feed reads and the per-interest delivery authority.
 
 use super::*;
+use rtdb_adapter_api::typed::changes::keyed::KeyedRows;
+use rtdb_typed::{
+    changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LanePartition}},
+    submit::reaction::ReactionAddress,
+};
 
 /// The typed change feed of the database the call that opened it is bound to: the ports of `verbs::change_feed`. The
 /// service binds a feed only to the catalog attachment where the database's writer applies, so its head advances with
@@ -91,6 +96,8 @@ impl FeedPort {
     pub(crate) async fn change_page(&self, request: FeedRead<'_, ReadCall>) -> Outcome<FeedPage> {
         let lapsed = interests_lapsed(request.interests, None).await;
         if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }
+        let lapsed = self.keyed_lapsed(request.interests).await;
+        if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }
         self.require_feed_family().await?;
         let attachment = self.opened.attachment();
         let head = if request.interests.witnesses().next().is_some() {
@@ -100,6 +107,8 @@ impl FeedPort {
         };
         let page = self.opened.poll_changes(request, head.as_ref()).await;
         let witness_head = head.as_ref().filter(|_| matches!(&page, Ok(RowChangeResponse::Page(_))));
+        let lapsed = self.keyed_lapsed(request.interests).await;
+        if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }
         let (advances, invalid) = self.witness_advances(request.interests, witness_head).await;
         let snapshot = self.opened.monotonic.now();
         let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;
@@ -107,6 +116,18 @@ impl FeedPort {
         if !invalid.is_empty() { return Ok(FeedPage::Lapsed(invalid)); }
         self.require_feed_family().await?;
         page.map(|page| FeedPage::Read(page, advances))
+    }
+
+    async fn keyed_lapsed(&self, interests: &InterestIndex<ReadCall>) -> Vec<(InterestId, Reason)> {
+        let mut ended = Vec::new();
+        for (id, keyed, admission) in interests.keyed() {
+            if keyed.rows.binding.is_some()
+                && let Err(reason) = admission.authority.open_bound_lane(&keyed.rows).await
+            {
+                ended.push((id, reason));
+            }
+        }
+        ended
     }
 
     async fn witness_advances(
@@ -170,6 +191,17 @@ async fn interests_lapsed(interests: &InterestIndex<ReadCall>, snapshot: Option<
 }
 
 impl ReadCall {
+    async fn open_bound_lane(&self, rows: &KeyedRows) -> Outcome<Lane<WriterChangeCursor>> {
+        let invalid = || Reason::InvalidRequest(proto::Empty {});
+        let (reaction, guard) = rows.binding.ok_or_else(invalid)?;
+        let place = rows.selection.places.first().ok_or_else(invalid)?;
+        let address = ReactionAddress::new(rows.selection.table.table_ref(), place, reaction).ok_or_else(invalid)?;
+        let (key, lane) = self.attachment().open_reaction_lane(address, submit_principal(&self.principal), guard).await
+            .map_err(|error| refusal_of(&error))?;
+        if key != rows.key || lane.range() != rows.lane_range { return Err(invalid()); }
+        Ok(lane)
+    }
+
     /// An interest's own scope: its principal is still provisioned on the database, and its writer epoch lease and
     /// capability or configured credentials still hold.
     async fn interest_scope(&self) -> Outcome<()> {
@@ -220,6 +252,29 @@ impl ChangeFeedPort for FeedPort {
         opened.attachment().adapter_definition(&selection.table, &opened.cancellation).await
             .map_err(|error| read_cut_refusal(opened.database_id(), None, &error))?;
         Ok(admission)
+    }
+
+    async fn admit_keyed(
+        &self, authority: &proto::InterestAuthority, rows: &KeyedRows, after: WriterChangeCursor,
+    ) -> Outcome<(Admission<ReadCall>, Lane<WriterChangeCursor>)> {
+        let admission = self.admit(authority, &rows.selection).await?;
+        let call = &admission.authority;
+        call.attachment().require_keyed_history().await.map_err(|error| refusal_of(&error))?;
+        let lane = if rows.binding.is_some() {
+            let lane = call.open_bound_lane(rows).await?;
+            if after > lane.retained_after() { return Err(Reason::IncompleteHistory(proto::Empty {})); }
+            lane
+        } else {
+            if rows.key != KeySelector::RowId {
+                return Err(Reason::Unindexed(proto::Empty {}));
+            }
+            let before = after.version().0.saturating_sub(u64::from(after.receipt().is_some()));
+            let baseline = WriterChangeCursor::commit(Version(before));
+            LanePartition::new(rows.lane_range, baseline, Version(0)).lane(rows.lane_range.start())
+                .expect("an initial lane covers the request range").clone()
+        };
+        call.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
+        Ok((admission, lane))
     }
 
     async fn admit_witness(
@@ -377,5 +432,12 @@ impl TypedChangeSource for AttachedChanges<'_> {
 
     async fn touches(&self, request: rtdb_database::feeds::AdapterChangesRequest) -> Outcome<rtdb_database::feeds::AdapterChanges> {
         self.attachment.adapter_changes(request, self.cancellation).await.map_err(|error| refusal_of(&error))
+    }
+
+    async fn keyed_touches(
+        &self, request: rtdb_database::feeds::AdapterChangesRequest, interest: &KeyedInterest,
+    ) -> Outcome<rtdb_database::feeds::AdapterChanges> {
+        self.attachment.adapter_keyed_changes(request, interest.place(), &interest.rows.key, &interest.lane, self.cancellation)
+            .await.map_err(|error| refusal_of(&error))
     }
 }

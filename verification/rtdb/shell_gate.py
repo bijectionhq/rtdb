@@ -23098,7 +23098,7 @@ class ShellTests(unittest.TestCase):
             ("indexed Changes admits the registration scope and charges retained evidence before installation",
              "charge.grow_to(charge.bytes().saturating_add(captured.saturating_mul(4)))", "Ok(())"),
             ("indexed Changes captures from the preceding complete cut of a partial cursor",
-             "let basis = position.saturating_sub(u64::from(after_event.is_some()));", "let basis = position;"),
+             "let basis = after.position.saturating_sub(u64::from(after.event.is_some()));", "let basis = after.position;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -24300,9 +24300,12 @@ class ShellTests(unittest.TestCase):
             "Ok(staged.roots)", ("Ok(next)",))
         self.check_rejected_replacements(shell,
             "the wire keyed selector cannot fall through to ordinary Changes without certified routing (R74)",
-            "typed_wire::changes::keyed::keyed_rows(selection).map_err(|_| invalid())?;\n"
-            "            return Err(proto::refusal::Reason::Unindexed(proto::Empty {}));",
-            ("(Target::Selection(unfiltered), admission)",))
+            "(Target::Keyed(KeyedInterest { rows, lane }), admission)",
+            ("(Target::Selection(rows.selection), admission)",))
+        live_lane = "live keyed Changes requires certified history and the current bound lane (R74)"
+        self.check_rejected_replacements(shell, live_lane,
+            "call.attachment().require_keyed_history().await.map_err(|error| refusal_of(&error))?;", ("",))
+        self.check_rejected_replacements(shell, live_lane, "if after > lane.retained_after()", ("if false",))
         immutable = "an ordered put guards the declared key before changing the arm overlay (R74)"
         self.check_rejected_replacements(shell, immutable, "overlay.guard_reaction_keys(&write)?;", ("",))
         self.check_rejected_replacements(shell, immutable, "self.view.view.versions(table, &row_key)?",

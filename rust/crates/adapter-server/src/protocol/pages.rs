@@ -18,7 +18,7 @@ use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, RowChange, gr
 use rtdb_typed::model::{Defined, TableName};
 
 use crate::protocol::{
-    Outcome, RowChangeResponse, database::to_wire, interests::{InterestIndex, TableRead, Target}, proto::{self, refusal::Reason},
+    Outcome, RowChangeResponse, database::to_wire, interests::{InterestIndex, KeyedInterest, TableRead, Target}, proto::{self, refusal::Reason},
 };
 
 /// The head a typed change page reads: an attached database's, or a terminally sealed history's.
@@ -29,6 +29,10 @@ pub trait TypedChangeSource: Send + Sync {
 
     /// The touches of one table the request selects.
     async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges>;
+
+    async fn keyed_touches(&self, _request: AdapterChangesRequest, _interest: &KeyedInterest) -> Outcome<AdapterChanges> {
+        Err(Reason::Unindexed(proto::Empty {}))
+    }
 }
 
 /// One typed change page's selection: the feed's interests, each under its own admission, the exclusive cursor, the
@@ -86,7 +90,9 @@ async fn project_change_window<A>(
     let scan_after = scanned.map_or(read.after, |(at, _)| at);
     let scan_receipt = scanned.map(|(_, key)| key).or(after_event);
     let mut tables = BTreeMap::new();
-    for table in read.interests.tables() {
+    let keyed = || read.interests.keyed();
+    for table in read.interests.tables().chain(keyed().map(|(_, interest, _)| &interest.rows.selection.table)) {
+        if tables.contains_key(table) { continue; }
         let def = source.definition(table).await?;
         tables.insert(table.clone(), def);
     }
@@ -99,34 +105,42 @@ async fn project_change_window<A>(
     let mut touched = Vec::with_capacity(tables.len());
     let mut touch_memory = Vec::new();
     let mut times = BTreeMap::new();
-    for name in tables.keys() {
+    let ordinary_scans = read.interests.tables().flat_map(|name| {
         let ranges = match read.interests.table_read(name) {
             TableRead::Whole => Vec::new(),
             TableRead::Places(ranges) => ranges,
         };
         // Each scope reads the table once: a touch it withholds or hides reaches none of that scope's interests.
-        for scope in read.interests.scopes(name) {
-            let changes = source.touches(AdapterChangesRequest {
-                table: name.table_ref(), ranges: ranges.clone(), after: scan_after, after_event: scan_receipt,
-                through: read.through, scope: scope.clone(), scan_events: read.event_pages.map(ChangeLimits::event_limit),
-            }).await?;
-            match changes {
-                AdapterChanges::Restored { cap, at, cap_time } => {
-                    return Ok(ProjectedChanges::Answer(RowChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) }));
-                }
-                AdapterChanges::Expired { floor, floor_time, last_restore } => {
-                    let floor = proto::Cut { database_id: to_wire(database), position: floor, time_micros: floor_time.map(|time| time.0) };
-                    return Err(cursor_expired(floor, last_restore));
-                }
-                // A place that moved owners changes where its touches were read, never which touches the page holds: interests
-                // select by place, so the placement events (`placements`) need no re-routing here and the page's wire shape is unchanged.
-                AdapterChanges::Touches { seen: table_seen, through: table_through, through_event, touches, markers, times: table_times, memory, .. } => {
-                    seen = seen.min(table_seen);
-                    frontier = frontier.min((table_through, through_event.map_or(CommitEnd::Complete, CommitEnd::Event)));
-                    times.extend(table_times);
-                    touched.push((name, scope, touches, markers));
-                    touch_memory.push(memory);
-                }
+        read.interests.scopes(name).map(move |scope| (name, scope, ranges.clone(), None))
+    });
+    let keyed_scans = keyed().map(|(id, interest, admission)| {
+        (&interest.rows.selection.table, &admission.scope, Vec::new(), Some((id, interest)))
+    });
+    for (name, scope, ranges, keyed) in ordinary_scans.chain(keyed_scans) {
+        let request = AdapterChangesRequest {
+            table: name.table_ref(), ranges, after: scan_after, after_event: scan_receipt,
+            through: read.through, scope: scope.clone(), scan_events: read.event_pages.map(ChangeLimits::event_limit),
+        };
+        let changes = match keyed {
+            Some((_, interest)) => source.keyed_touches(request, interest).await?,
+            None => source.touches(request).await?,
+        };
+        match changes {
+            AdapterChanges::Restored { cap, at, cap_time } => {
+                return Ok(ProjectedChanges::Answer(RowChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) }));
+            }
+            AdapterChanges::Expired { floor, floor_time, last_restore } => {
+                let floor = proto::Cut { database_id: to_wire(database), position: floor, time_micros: floor_time.map(|time| time.0) };
+                return Err(cursor_expired(floor, last_restore));
+            }
+            // A place that moved owners changes where its touches were read, never which touches the page holds: interests
+            // select by place, so the placement events (`placements`) need no re-routing here and the page's wire shape is unchanged.
+            AdapterChanges::Touches { seen: table_seen, through: table_through, through_event, touches, markers, times: table_times, memory, .. } => {
+                seen = seen.min(table_seen);
+                frontier = frontier.min((table_through, through_event.map_or(CommitEnd::Complete, CommitEnd::Event)));
+                times.extend(table_times);
+                touched.push((name, scope, keyed, touches, markers));
+                touch_memory.push(memory);
             }
         }
     }
@@ -147,7 +161,7 @@ async fn project_change_window<A>(
             event_key: event_key.to_vec().into(),
         })
     };
-    for (name, scope, touches, markers) in touched {
+    for (name, scope, keyed, touches, markers) in touched {
         let def = &tables[name];
         for touch in touches {
             if touch.at < read.after || (touch.at == read.after && read.after_event.is_none())
@@ -172,7 +186,9 @@ async fn project_change_window<A>(
                     HostedChange::Row(RowChange { table: name.clone(), place: place.to_vec(), id: id.to_vec(), before, action })
                 }
             };
-            for (interest, selection, read_as) in read.interests.reading(name, place) {
+            let selected = keyed.map(|(id, interest)| (id, &interest.rows.selection, scope));
+            let ordinary = keyed.is_none().then(|| read.interests.reading(name, place)).into_iter().flatten();
+            for (interest, selection, read_as) in selected.into_iter().chain(ordinary) {
                 if read_as != scope { continue; }
                 if touch.at == read.after && read.after_event.is_some_and(|after| {
                     (touch.event_key.as_slice(), interest) <= (after.event_key.as_ref(), after.interest)
@@ -201,7 +217,9 @@ async fn project_change_window<A>(
                 {
                     continue;
                 }
-                for (interest, read_as) in read.interests.reading_markers(name) {
+                let selected = keyed.map(|(id, _)| (id, scope));
+                let ordinary = keyed.is_none().then(|| read.interests.reading_markers(name)).into_iter().flatten();
+                for (interest, read_as) in selected.into_iter().chain(ordinary) {
                     if read_as != scope || (at == read.after && read.after_event.is_some_and(|after| {
                         (key.as_slice(), interest) <= (after.event_key.as_ref(), after.interest)
                     })) {
@@ -528,6 +546,53 @@ mod tests {
         let read = TypedChangesRead { interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
         project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap();
         source.0.into_inner().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_keyed_feed_delivers_its_signed_marker_without_opening_the_ordinary_scan() {
+        use rtdb_typed::changes::{KeySelector, WriterChangeCursor, lanes::LanePartition};
+        use rtdb_value::cell::KeyHashRange;
+
+        struct KeyedMarkers(Recording);
+        #[async_trait::async_trait]
+        impl TypedChangeSource for KeyedMarkers {
+            async fn definition(&self, table: &TableName) -> Outcome<Defined> { self.0.definition(table).await }
+
+            async fn touches(&self, _: AdapterChangesRequest) -> Outcome<AdapterChanges> {
+                panic!("a keyed interest never opens an ordinary scan");
+            }
+
+            async fn keyed_touches(&self, request: AdapterChangesRequest, interest: &KeyedInterest) -> Outcome<AdapterChanges> {
+                assert_eq!(interest.place(), b"home");
+                assert_eq!(interest.rows.key, KeySelector::RowId);
+                self.0.touches(request).await
+            }
+        }
+
+        let range = KeyHashRange::new(0, 100).unwrap();
+        let partition = LanePartition::new(range, WriterChangeCursor::commit(Version(0)), Version(1));
+        let mut interests = InterestIndex::default();
+        interests.register_target(21, Target::Keyed(KeyedInterest {
+            rows: typed_wire::changes::keyed::KeyedRows {
+                selection: selection("items", &[b"home"]), lane_range: range, key: KeySelector::RowId, binding: None,
+            },
+            lane: partition.lane(0).unwrap().clone(),
+        }), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        let receipt = [7; 32];
+        let marker = rtdb_shard::Marker {
+            position: rtdb_shard::EventPosition { at: Version(2), key: receipt },
+            table: TableRef::new("app", "items"),
+        };
+        let source = KeyedMarkers(Recording(Mutex::default(), Vec::new(), vec![marker]));
+        let read = TypedChangesRead {
+            interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(ChangeLimits::default()),
+        };
+        let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
+            else { panic!("expected a keyed page"); };
+        assert!(page.range_completeness.is_empty());
+        let event = &page.groups[0].events[0];
+        assert_eq!(event.interest, 21);
+        assert_eq!(event.writer_receipt.as_ref().unwrap().event_key.as_ref(), &receipt[..]);
     }
 
     #[tokio::test]

@@ -903,6 +903,21 @@ impl PlacedDatabase {
         self.serve(self.handle.writes.open_reaction_lane(address, principal, guard)).await
     }
 
+    /// Admits the signed receipt history needed by a never-placed keyed interest.
+    pub async fn require_keyed_history(&self) -> Result<()> {
+        use rtdb_fold_persisted::sections::RowAddresses;
+        use rtdb_value::schema::Schema;
+        self.serve(async {
+            let head = self.current_head().await?;
+            if !head.shard_placement().is_absent() || !head.fold().meta.admitted_schemas().schemas()
+                .any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID)
+            {
+                return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Keyed Changes requires complete signed receipt history"));
+            }
+            Ok(())
+        }).await
+    }
+
     /// The typed change feed of a table placed across shards (SHARD-v2): every shard's stream read complete through one
     /// version (home's Mark, V5'), with touches read from their original owners or from the current custodians of carried
     /// history, merged by version, and the placement changes of the window beside them.

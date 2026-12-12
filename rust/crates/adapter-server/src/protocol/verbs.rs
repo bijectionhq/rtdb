@@ -31,11 +31,12 @@ use crate::data::decode::{
 };
 use rtdb_effects::WallTime;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedPinRequest};
+use rtdb_typed::changes::WriterChangeCursor;
 use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}};
 
 use crate::protocol::{
     APPEND_ENVELOPE, DecodedSubmit, RefusalEffect, SubmitAnswer, SubmitOrder, Verb,
-    interests::{Admission, InterestId, InterestIndex, Target},
+    interests::{Admission, InterestId, InterestIndex, KeyedInterest, Target},
     ports::{
         EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,
         SubmitResult, Subscription, SuspensionRead, WriterBinding,
@@ -332,6 +333,13 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
         &self, authority: &proto::InterestAuthority, selection: &rtdb_typed::interest::Selection,
     ) -> Outcome<Admission<Self::Authority>>;
 
+    async fn admit_keyed(
+        &self, _authority: &proto::InterestAuthority, _rows: &typed_wire::changes::keyed::KeyedRows,
+        _after: rtdb_typed::changes::WriterChangeCursor,
+    ) -> Outcome<(Admission<Self::Authority>, rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>)> {
+        Err(proto::refusal::Reason::Unindexed(proto::Empty {}))
+    }
+
     async fn admit_witness(
         &self, authority: &proto::InterestAuthority, sealed: &[u8],
     ) -> Outcome<(Admission<Self::Authority>, rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>)>;
@@ -546,13 +554,13 @@ pub fn change_feed<P: ChangeFeedPort>(
                         let interest = registration.interest.as_ref()
                             .ok_or_else(|| invalid_request_status("A registration names its interest"))?;
                         let id = interest.id;
-                        let basis = position.saturating_sub(u64::from(after_event.is_some()));
-                        match register(port.as_ref(), &mut interests, &memory, &registration, interest, basis, open.event_limits.is_some()).await {
-                            Ok(lapses_at) => {
+                        let after = proto::ChangeCursor { position, event: after_event.clone() };
+                        match register(port.as_ref(), &mut interests, &memory, &registration, interest, &after, open.event_limits.is_some()).await {
+                            Ok((lapses_at, lane_cursor)) => {
                                 owed = true;
                                 yield reply(Reply::Registered(proto::InterestRegistered {
                                     id, after: position, lapses_at_micros: lapses_at.map(WallTime::as_micros),
-                                    after_event: after_event.clone(), lane_cursor: None,
+                                    after_event: after_event.clone(), lane_cursor,
                                 }));
                                 if let Some(mut baseline) = retained.clone().filter(|floor| floor.collected_before > 0) {
                                     let delivered = port.retained_floor_for(&mut baseline, &interests, Some(id)).await;
@@ -770,9 +778,9 @@ async fn register<P: ChangeFeedPort>(
     memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     registration: &proto::RegisterInterest,
     interest: &proto::Interest,
-    basis: u64,
+    after: &proto::ChangeCursor,
     positioned: bool,
-) -> Outcome<Option<WallTime>> {
+) -> Outcome<(Option<WallTime>, Option<proto::ReactionLaneCursor>)> {
     use prost::Message as _;
     let invalid = || proto::refusal::Reason::InvalidRequest(proto::Empty {});
     if interests.target(interest.id).is_some() {
@@ -801,6 +809,7 @@ async fn register<P: ChangeFeedPort>(
                     (Target::Selection(selection), admission)
                 }
                 typed_wire::ChangeSelection::Indexed(selection) => {
+                    let basis = after.position.saturating_sub(u64::from(after.event.is_some()));
                     let (admission, witness) = port.admit_indexed_selection(&authority, selection, basis, positioned, reservation).await?;
                     (Target::Witnessed(witness), admission)
                 }
@@ -815,8 +824,17 @@ async fn register<P: ChangeFeedPort>(
         }
         proto::interest::Target::KeyedRows(selection) => {
             if !positioned { return Err(invalid()); }
-            typed_wire::changes::keyed::keyed_rows(selection).map_err(|_| invalid())?;
-            return Err(proto::refusal::Reason::Unindexed(proto::Empty {}));
+            let rows = typed_wire::changes::keyed::keyed_rows(selection).map_err(|_| invalid())?;
+            let at = Version(after.position);
+            let after = match &after.event {
+                Some(event) => WriterChangeCursor::event(at, event.event_key.as_ref().try_into().map_err(|_| invalid())?),
+                None => WriterChangeCursor::commit(at),
+            };
+            let (admission, lane) = port.admit_keyed(&authority, &rows, after).await?;
+            let window_bytes = lane.windows().count() as u64 * std::mem::size_of::<(rtdb_value::cell::KeyHashRange, WriterChangeCursor)>() as u64;
+            reservation.grow_to(reservation.bytes().saturating_add(window_bytes.saturating_mul(4)))
+                .map_err(|_| change_feed_bytes_refusal())?;
+            (Target::Keyed(KeyedInterest { rows, lane }), admission)
         }
         proto::interest::Target::Witnessed(sealed) => {
             let (admission, witness) = port.admit_witness(&authority, sealed).await?;
@@ -834,8 +852,12 @@ async fn register<P: ChangeFeedPort>(
         }
     };
     let lapses_at = admission.lapses_at;
+    let lane_cursor = match &target {
+        Target::Keyed(keyed) if keyed.rows.binding.is_some() => Some(typed_wire::changes::keyed::lane_cursor_to_wire(&keyed.lane, interest.id)),
+        _ => None,
+    };
     interests.register_target(interest.id, target, admission, Some(charge)).map_err(|_| invalid())?;
-    Ok(lapses_at)
+    Ok((lapses_at, lane_cursor))
 }
 
 /// Renews the live interest `renewal` names under the authority it presents, admitted by `port` for the interest's own
@@ -856,6 +878,7 @@ async fn renew<P: ChangeFeedPort>(
         Target::Selection(selection) => port.admit(&authority, selection).await?,
         Target::LatestRows(rows) => port.admit(&authority, rows.selection()).await?,
         Target::Witnessed(witness) => port.renew_witness(&authority, &witness.evidence).await?,
+        Target::Keyed(keyed) => port.admit_keyed(&authority, &keyed.rows, keyed.lane.retained_after()).await?.0,
     };
     let lapses_at = admission.lapses_at;
     interests.renew(renewal.id, admission, Some(charge));

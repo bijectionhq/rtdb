@@ -1179,6 +1179,7 @@ struct FeedBackend {
     pin_commands: Arc<Mutex<Vec<(u64, rtdb_history::history_pin::CursorPinCommand)>>>,
     restored: Option<(u64, u64)>,
     refused: Option<proto::refusal::Reason>,
+    keyed_lane: Option<rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>>,
     /// The floor position the writer raised the head to, and the floors a read answers (none: the feed carries none).
     floor: Arc<tokio::sync::watch::Sender<u64>>,
     floors: Arc<Mutex<Option<proto::RestorableFloors>>>,
@@ -1196,6 +1197,7 @@ impl FeedBackend {
             pin_commands: Default::default(),
             restored: None,
             refused: None,
+            keyed_lane: None,
             floor: Arc::new(tokio::sync::watch::channel(0).0),
             floors: Default::default(),
             retained: Arc::new(tokio::sync::watch::channel(None).0),
@@ -1253,6 +1255,16 @@ impl verbs::ChangeFeedPort for FeedBackend {
         &self, _: &proto::InterestAuthority, _: &[u8],
     ) -> Outcome<(Admission<Vec<u8>>, rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>)> {
         Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
+    }
+
+    async fn admit_keyed(
+        &self, authority: &proto::InterestAuthority, rows: &rtdb_adapter_api::typed::changes::keyed::KeyedRows,
+        after: rtdb_typed::changes::WriterChangeCursor,
+    ) -> Outcome<(Admission<Vec<u8>>, rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>)> {
+        let lane = self.keyed_lane.as_ref().filter(|lane| after <= lane.retained_after()
+            && rows.binding.is_some_and(|(_, guard)| lane.guard() == guard))
+            .ok_or(proto::refusal::Reason::Unindexed(proto::Empty {}))?;
+        Ok((self.admit(authority, &rows.selection).await?, lane.clone()))
     }
 
     async fn admit_held_witness(
@@ -1522,6 +1534,36 @@ async fn a_keyed_wire_interest_never_admits_an_ordinary_selection() {
     assert!(matches!(refused.refusal.unwrap().reason, Some(Reason::Unindexed(_))));
     assert!(backend.reads().is_empty());
     assert!(!verbs::capabilities().features.iter().any(|name| name == rtdb_adapter_api::typed::changes::keyed::FEATURE));
+}
+
+#[tokio::test]
+async fn a_bound_keyed_registration_returns_its_guard_and_complete_constituent_frontier() {
+    use proto::{changes_command::Command, changes_reply::Outcome, interest::Target};
+    use rtdb_typed::changes::{WriterChangeCursor, lanes::LanePartition};
+    use rtdb_value::{cell::KeyHashRange, coord::Version};
+
+    let range = KeyHashRange::new(17, 100).unwrap();
+    let partition = LanePartition::new(range, WriterChangeCursor::commit(Version(2)), Version(3));
+    let lane = partition.lane(17).unwrap();
+    let backend = FeedBackend { keyed_lane: Some(lane.clone()), ..FeedBackend::at(4) };
+    let open = proto::ChangesOpen { event_pages: Some(proto::ChangePageOptions::default()), ..feed_open(2) };
+    let (commands, mut replies) = open_feed(&backend, open, 1 << 20);
+    let selection = proto::interest::KeyedRows {
+        table: at_home().table,
+        place: Bytes::from_static(b"home"),
+        key: Some(proto::ChangeKeySelector { by: Some(proto::change_key_selector::By::RowId(proto::Empty {})) }),
+        lane_range: Some(proto::CoordinateRange { start: 17, end: 100 }),
+        reaction: uuid::Uuid::from_u128(1).as_bytes().to_vec().into(),
+        lane: Some(proto::ReactionLaneGuard { start: Some(17), revised_at: Some(3) }),
+        ..Default::default()
+    };
+    commands.unbounded_send(Ok(proto::ChangesCommand { command: Some(Command::RegisterInterest(proto::RegisterInterest {
+        interest: Some(proto::Interest { id: 11, target: Some(Target::KeyedRows(selection)) }), authority: None,
+    })) })).unwrap();
+    let Outcome::Registered(registered) = next_outcome(&mut replies).await else { panic!("expected an admitted lane") };
+    assert_eq!(registered.id, 11);
+    assert_eq!(registered.after, 2);
+    assert_eq!(registered.lane_cursor, Some(rtdb_adapter_api::typed::changes::keyed::lane_cursor_to_wire(lane, 11)));
 }
 
 #[tokio::test]
