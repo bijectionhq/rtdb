@@ -498,6 +498,23 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_r103_placed_owner_edep_mutants(self):
+        for shell, law, original, mutant in (
+            ('edep-cross-owner-max', 'R103 the cut takes the maximum of every admitted selected owner at the read version',
+             'self.parts.values().filter_map(|part| part.head().meta.index().edep_at(self.version)).max()',
+             'self.parts.values().take(1).filter_map(|part| part.head().meta.index().edep_at(self.version)).max()'),
+            ('edep-cross-owner-max', 'R103 time-only streams contribute no register to the selected window',
+             'Ok(self.parts.values().filter_map(|part| part.head().meta.index().edep_at(self.version)).max())',
+             'Ok(self.parts.values().filter_map(|part| part.head().meta.index().edep_at(part.head().cut().basis.version())).max())'),
+            ('edep-carried-on-place', 'R103 the receiver joins the giver register as of the handoff version',
+             'let Some(stamp) = giver.edep_at(place) else { return Ok(self.clone()) };',
+             'let Some(stamp) = self.index().edep_at(place) else { return Ok(self.clone()) };'),
+            ('edep-carried-on-place', 'R103 a carried dependency requires the pre-Adopted carry publication',
+             'Ok(self.carry_moved_state(giver, place, places)? || floors || clearance || edep)',
+             'Ok(self.carry_moved_state(giver, place, places)? || floors || clearance)'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_r105_scan_and_feed_prover_mutants(self):
         for shell, law, original, mutant in (
             ('scan-page-window-proof', 'R105 the prover opens only the leaves between the completed window boundaries',

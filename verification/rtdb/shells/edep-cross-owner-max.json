@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/reads/pinned.rs"
+      ],
+      "require": {
+        "R103 the cut takes the maximum of every admitted selected owner at the read version": "self\\.parts\\.values\\(\\)\\.filter_map\\(\\|part\\|\\s+part\\.head\\(\\)\\.meta\\.index\\(\\)\\.edep_at\\(self\\.version\\)\\)\\.max\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/reads/pinned.rs"
+      ],
+      "require": {
+        "R103 time-only streams contribute no register to the selected window": "Ok\\(self\\.parts\\.values\\(\\)\\.filter_map\\(\\|part\\|\\s+part\\.head\\(\\)\\.meta\\.index\\(\\)\\.edep_at\\(self\\.version\\)\\)\\.max\\(\\)\\)"
+      }
+    }
+  ]
+}

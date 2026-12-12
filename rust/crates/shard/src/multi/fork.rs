@@ -246,6 +246,7 @@ pub fn birth_head_at(
     }
     let frontiers: Vec<&DbHead> = kept.iter().map(|(listing, _)| *listing).collect();
     let meta = meta.with_birth_purge_frontiers(&frontiers);
+    let meta = meta.with_birth_edep(cut.basis.version(), frontiers.iter().map(|listing| listing.index().as_ref()))?;
     // R80: the birth's generation floors are the maximum of every listing's register, home's and each owner's, so no owner
     // the composition reads can carry a lower admission floor into the child (or into D′, the successor of a lost home) than
     // the one a raise or an exact purge it folded set; the fork's own inheritance from home's image is one term of the join.

@@ -126,6 +126,8 @@ entity HistoryFold {
     -- R103: one opaque client stamp per owner, represented by its retained strict increases.
     -- An admitted stamped transaction joins the current maximum with its stamp at the transaction's version.
     -- Restore and fork take the value at their selected cap, and a floor raise keeps its predecessor value.
+    -- A placed handoff joins the giver's retained value at the Place version into the receiver's register.
+    -- A composed birth uses the maximum of the selected inherited owners at its cut.
     owner_edep: Map<Version, Integer>
 
     invariant OwnerEdepIncreasesOnTheSurvivingLine {

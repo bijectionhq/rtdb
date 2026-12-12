@@ -158,6 +158,13 @@ impl PinnedCut {
     /// The version every part is complete through and read at.
     pub fn version(&self) -> Version { self.version }
 
+    /// The coarse R103 dependency of the owners selected for this window at the pinned cut.
+    /// A stream held only to establish the cut's clock contributes no stamp.
+    pub fn owner_edep_max(&self) -> Result<Option<u64>> {
+        self.require_held()?;
+        Ok(self.parts.values().filter_map(|part| part.head().meta.index().edep_at(self.version)).max())
+    }
+
     /// The shards the cut holds, in shard order.
     pub fn shards(&self) -> impl Iterator<Item = ShardId> + '_ { self.parts.keys().copied() }
 

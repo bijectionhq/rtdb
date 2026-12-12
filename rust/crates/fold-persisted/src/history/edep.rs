@@ -49,6 +49,16 @@ impl Edep {
         Ok(())
     }
 
+    /// Joins a handoff's value from its logical boundary through the rest of the owner line.
+    fn carry(&mut self, place: Version, stamp: u64) {
+        if self.at(place).is_some_and(|held| held >= stamp) {
+            return;
+        }
+        let first = self.0.partition_point(|(at, _)| *at < place);
+        let end = self.0.partition_point(|(_, held)| *held <= stamp);
+        Arc::make_mut(&mut self.0).splice(first..end, [(place, stamp)]);
+    }
+
     pub(super) fn rewind(&mut self, cap: Version) {
         let through = self.0.partition_point(|(at, _)| *at <= cap);
         if through < self.0.len() {
@@ -106,12 +116,17 @@ impl IndexHead {
     pub fn edep_at(&self, cut: Version) -> Option<u64> { self.edep.at(cut) }
 
     pub(super) fn fold_edep_stamp(&mut self, stamp: EdepStamp, inventory: &SchemaInventory) -> Result<()> {
+        self.admit_edep(inventory)?;
+        self.edep.fold(self.cut.basis.version(), stamp)
+    }
+
+    fn admit_edep(&mut self, inventory: &SchemaInventory) -> Result<()> {
         for (family, id) in [(EdepStamp::NAME, EdepStamp::ID), (Edep::NAME, Edep::ID)] {
             if !self.admitted.schemas().any(|entry| entry == (family, id)) {
                 self.admitted = self.admitted.apply(SchemaAdmitted::from_single(family, id), inventory)?;
             }
         }
-        self.edep.fold(self.cut.basis.version(), stamp)
+        Ok(())
     }
 }
 
@@ -122,6 +137,32 @@ impl DbHead {
         next.index_mut().fold_edep_stamp(stamp, &crate::catalog::roots::host_inventory())?;
         Ok(next)
     }
+
+    /// Inherit the giver's as-of value at a folded Place. A retry or a dominated maximum is idempotent.
+    pub fn with_handed_edep(&self, giver: &IndexHead, place: Version) -> Result<Self> {
+        let Some(stamp) = giver.edep_at(place) else { return Ok(self.clone()) };
+        if place.0 == 0 || place.0 > self.shard_placement().version() {
+            return Err(invalid("An erasure dependency carry requires a folded Place"));
+        }
+        let mut next = self.clone();
+        let index = next.index_mut();
+        index.admit_edep(&crate::catalog::roots::host_inventory())?;
+        index.edep.carry(place, stamp);
+        Ok(next)
+    }
+
+    /// A composed birth has one owner whose initial dependency is the maximum of the images it inherited at the cut.
+    pub fn with_birth_edep<'a>(&self, cut: Version, owners: impl IntoIterator<Item = &'a IndexHead>) -> Result<Self> {
+        let stamp = owners.into_iter().filter_map(|owner| owner.edep_at(cut)).max();
+        let mut next = self.clone();
+        let index = next.index_mut();
+        index.edep = Edep::default();
+        if let Some(stamp) = stamp {
+            index.fold_edep_stamp(EdepStamp(stamp), &crate::catalog::roots::host_inventory())?;
+        }
+        Ok(next)
+    }
+
 }
 
 #[cfg(test)]
@@ -131,6 +172,25 @@ mod tests {
 
     use super::*;
     use crate::{catalog::{publish::ForkEdge, roots::host_inventory}, history::restore::Restore, meta::HeadLimits, sections::TxBatch};
+
+    #[test]
+    fn carried_owner_edep_joins_at_the_place_and_rewinds() -> Result<()> {
+        let mut receiver = Edep::default();
+        receiver.fold(Version(2), EdepStamp(7))?;
+        receiver.fold(Version(8), EdepStamp(11))?;
+        receiver.fold(Version(9), EdepStamp(20))?;
+        receiver.carry(Version(5), 14);
+        receiver.carry(Version(5), 14);
+        receiver.carry(Version(6), 13);
+        assert_eq!(receiver.at(Version(4)), Some(7));
+        assert_eq!(receiver.at(Version(5)), Some(14));
+        assert_eq!(receiver.at(Version(8)), Some(14));
+        assert_eq!(receiver.at(Version(9)), Some(20));
+        let mut restored = Edep::try_decode(&receiver.encode()?)?;
+        restored.rewind(Version(4));
+        assert_eq!(restored.at(Version(9)), Some(7));
+        Ok(())
+    }
 
     #[test]
     fn owner_edep_replays_checkpoints_and_rewinds() -> Result<()> {

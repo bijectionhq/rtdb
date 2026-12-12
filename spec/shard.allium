@@ -1000,6 +1000,11 @@ entity OwnerCensusAppend {
     }
 }
 
+-- R103 CO-EDEP and CO-CARRY: the coarse register carries one stamp per owner.
+-- At a Place or merge, the receiving owner joins the giver's as-of stamp at the placement boundary before publishing Adopted.
+-- A read's owner contribution is the maximum of the retained values of its selected owners at the read cut.
+-- A pinned stream held only to establish the cut's clock contributes no stamp.
+
 -- R105 §8.1 and §8: each Mark commits to the canonical RFC 6962 roots of the R79 folds.
 -- An owner edit replaces its indexed leaf, preserving the order and hashes of the other leaves.
 -- A tail insertion appends one leaf, while a middle insertion rebuilds the affected ordering.

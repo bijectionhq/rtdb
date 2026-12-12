@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/edep.rs"
+      ],
+      "require": {
+        "R103 the receiver joins the giver register as of the handoff version": "let\\s+Some\\(stamp\\)\\s+=\\s+giver\\.edep_at\\(place\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(self\\.clone\\(\\)\\)\\s+\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/adoption.rs"
+      ],
+      "require": {
+        "R103 a carried dependency requires the pre-Adopted carry publication": "Ok\\(self\\.carry_moved_state\\(giver,\\s+place,\\s+places\\)\\?\\s+\\|\\|\\s+floors\\s+\\|\\|\\s+clearance\\s+\\|\\|\\s+edep\\)"
+      }
+    }
+  ]
+}

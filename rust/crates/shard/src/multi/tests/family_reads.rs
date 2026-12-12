@@ -40,6 +40,36 @@ fn reads_of(database: &Database, home: &ShardWriter, two: &ShardWriter, family: 
     }
 }
 
+#[tokio::test]
+async fn pinned_owner_edep_max_uses_each_selected_owners_value_at_the_cut() {
+    use rtdb_fold_persisted::history::EdepStamp;
+
+    let (database, mut home, mut two) = defined().await;
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let (near, far) = (name_in(&keys, 0xC0), name_in(&keys, 0x80));
+    let stamp = |owner: &mut ShardWriter, value| {
+        let head = owner.head().clone();
+        let meta = head.meta.with_edep_stamp(EdepStamp(value)).unwrap();
+        owner.rebase(head.with_meta(Arc::new(meta))).unwrap();
+    };
+    let local = anchored(&home, typed(&home, 10, Vec::new(), vec![put_with(&near, b"home", &[], None)]));
+    assert!(applied(&judged(&mut home, local).await));
+    stamp(&mut home, 3);
+    let far_write = anchored(&two, typed(&two, 11, Vec::new(), vec![put_with(&far, b"other", &[], None)]));
+    assert!(applied(&judged(&mut two, far_write).await));
+    stamp(&mut two, 9);
+    let cut = two.applied_through();
+    let later = anchored(&two, typed(&two, 12, Vec::new(), vec![put_with(&far, b"later", &[], None)]));
+    assert!(applied(&judged(&mut two, later).await));
+    stamp(&mut two, 20);
+    let reads = reads_of(&database, &home, &two, crate::FamilyClosure::alone());
+    let selected = BTreeSet::from([ShardId::HOME, ShardId(2)]);
+    let both = reads.pin_cut(&selected, cut).await.unwrap();
+    assert_eq!(both.owner_edep_max().unwrap(), Some(9));
+    let home_only = reads.pin_cut(&BTreeSet::from([ShardId::HOME]), cut).await.unwrap();
+    assert_eq!(home_only.owner_edep_max().unwrap(), Some(3));
+}
+
 /// R52: rows carrying a unit, written on home and on shard 2 before the family root erased the unit, read as absent at both
 /// owners on every read path the runtime serves (a fresh read, a pinned cut, a cut over places, a certified cut), once the
 /// root's entry is under its masking mark, though neither writer folded the erase and no member resolved it. A row without the

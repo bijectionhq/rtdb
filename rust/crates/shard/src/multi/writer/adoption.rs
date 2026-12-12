@@ -387,10 +387,18 @@ impl ShardWriter {
     /// So do the exact Total clearance contributions of the moved entities (SHARD-v2 R85, [`Self::receive_total_clearance`]).
     pub(crate) fn carry_kept_totals(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {
         let floors = self.carry_generation_floors(giver, place)?;
+        let edep = if !places.is_empty() && giver.meta.index().edep_at(place).is_some() {
+            let head = self.head().clone();
+            let meta = head.meta.with_handed_edep(giver.meta.index(), place)?;
+            self.rebase(head.with_meta(Arc::new(meta)))?;
+            true
+        } else {
+            false
+        };
         self.receive_total_clearance(giver, place)?;
         // An open receiver can repeat this carry after a failed publication. Its signed sections still need that checkpoint.
         let clearance = !self.adopted(place) && self.head().meta.total_clearance().keys().next().is_some();
-        Ok(self.carry_moved_state(giver, place, places)? || floors || clearance)
+        Ok(self.carry_moved_state(giver, place, places)? || floors || clearance || edep)
     }
 
     /// Installs at this receiver, before the `Adopted` of the `Place` at `place`, the exact Total clearance contributions

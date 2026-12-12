@@ -781,7 +781,10 @@ impl IndexHead {
         if !edep.is_empty() {
             require_admitted_family::<Edep>(&admitted)?;
             require_admitted_family::<EdepStamp>(&admitted)?;
-            edep.require_through(cut.basis.version())?;
+            // An adopted owner can checkpoint a Place ahead of its last local transaction.
+            let placement = snapshots.decode_section::<ShardPlacement>()?;
+            let through = cut.basis.version().max(Version(placement.as_ref().map_or(0, ShardPlacement::version)));
+            edep.require_through(through)?;
         }
         let mut definitions: Definitions = snapshot(snapshots)?;
         if let Some(sliced) = snapshots.decode_section::<SlicedDefinitionsSnapshot>()? {

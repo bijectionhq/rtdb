@@ -4376,6 +4376,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE-rev3 §A.3 SP1′ and SP2′, SHARD-v2 X2 and X3.
 - mutation-controls: Copy solely to row owners, use the planning head, or omit a straddling replacement.
 
+### R103 placed erasure dependencies
+
+- status: todo
+- files: rust/crates/fold-persisted/src/history/edep.rs, rust/crates/shard/src/multi/writer/adoption.rs, rust/crates/shard/src/owner/reads/pinned.rs, spec/history.allium and spec/shard.allium
+- obligation: Prove that the receiver's maximum over an owner trail dominates each inherited cell's dependency at a cut and rewinds with the retained cut.
+  A composed birth joins its selected owner registers, and a read considers selected owners rather than all streams pinned as time sources.
+- maps-to: NOTE §6 R103, CO-EDEP and CO-CARRY, edep-cross-owner-max and edep-carried-on-place.
+- mutation-controls: choose only the coordinator, choose speculative head instead of cut, or omit the receiver's carry.
+
 ### R105 scan continuity and reused page evidence
 
 - status: todo
