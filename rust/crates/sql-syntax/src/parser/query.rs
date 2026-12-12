@@ -9,6 +9,7 @@ impl Parser<'_> {
         let mut ctes = Vec::new();
         loop {
             let c_start = self.current().span;
+            let materialized = self.eat_kw("MATERIALIZED").then_some(true);
             let alias = self.parse_ident()?;
             let columns = if self.eat_punct(Punct::LParen) {
                 let cols = self.parse_ident_list()?;
@@ -18,14 +19,6 @@ impl Parser<'_> {
                 Vec::new()
             };
             self.expect_kw("AS")?;
-            let materialized = if self.eat_kw("MATERIALIZED") {
-                Some(true)
-            } else if self.eat_kw("NOT") {
-                self.expect_kw("MATERIALIZED")?;
-                Some(false)
-            } else {
-                None
-            };
             self.expect_punct(Punct::LParen)?;
             let query = self.parse_query()?;
             self.expect_punct(Punct::RParen)?;

@@ -3047,7 +3047,7 @@ mod tests {
     #[test]
     fn parses_select_with_exclude_rename_temporal_clauses_and_windows() {
         let sql = "SETTING DEFAULT VALID_TIME AS OF TIMESTAMP '2026-01-01T00:00:00Z' \
-                   WITH cte AS MATERIALIZED (SELECT * EXCLUDE (_id) RENAME (a AS b) FROM docs FOR VALID_TIME ALL) \
+                   WITH MATERIALIZED cte AS (SELECT * EXCLUDE (_id) RENAME (a AS b) FROM docs FOR VALID_TIME ALL) \
                    SELECT x, SUM(y) OVER w FROM cte WINDOW w AS (PARTITION BY x ORDER BY y DESC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)";
         let stmt = parse_statement(sql, &mut budget()).unwrap();
         let Statement::Query(query) = stmt.statement else { panic!("expected query") };
