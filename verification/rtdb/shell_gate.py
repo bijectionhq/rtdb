@@ -498,6 +498,23 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_r106_bulk_closure_mutants(self):
+        for shell, law, original, mutant in (
+            ('bulk-mask-before-unfence', 'BK1 publish every digest page before the mark that admits it',
+             'keys.extend(objects.keys(units, bulk.set).await?);',
+             'keys.push(entry_key(domain, issuer, position)?);'),
+            ('bulk-mask-refuses-write', 'BK1 family membership consults the live bulk set',
+             'self.closed.contains_key(unit) || self.bulk.values().any(|mask| mask.units.binary_search(unit).is_ok())',
+             'self.closed.contains_key(unit)'),
+            ('bulk-mask-refuses-write', 'BK1 the write fold consults committed family membership',
+             'self.committed.closes(unit) || self.copies.shard_placement().is_unit_erased(unit)',
+             'self.copies.shard_placement().is_unit_erased(unit)'),
+            ('bulk-retire-after-resolution', 'BK2 ordinary retirement requires an entry without a bulk closure',
+             'if entry.bulk_closure.is_some() || now.lower() <= entry.inflight().ok()?.deadline(entry.t_e) { return None; }',
+             'if now.lower() <= entry.inflight().ok()?.deadline(entry.t_e) { return None; }'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_r103_edep_mask_mutants(self):
         for law, original, mutant in (
             ('R103 a scoped ledger entry carries its trusted stamp before raising the mark',

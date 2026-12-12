@@ -4597,3 +4597,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.2 steps 3 and 7, X1-D, XT-TIME, HolderAppendAdmission, xact-holder-append-plan
 - mutation-controls: OldHomeAccepts, AckBeforeHeld, OldSeatAppends, ReleaseStarted, move the Held or terminal to another version or time, allow terminal planning under a different holder epoch or matching an unrelated Held.
 - shell classifications: MOVED — none. LOST — none.
+
+## R106 bulk ledger admission
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/ledger/{bulk,erase_ledger,retirement}.rs`, `rust/crates/fold-core/src/erasure/mask.rs`, `rust/crates/shard/src/multi/writer/fold_set.rs`
+- obligation: a marked bulk entry masks all of its digest pages including held exclusions across log rewinds, refuses later attachments, and remains live under ordinary retirement.
+- maps-to: `spec/erasure.allium` family read, BK1 and BK2, SHARD-v2 R52 and K2/K3.
+- mutation-controls: advance before publishing page keys, omit the bulk set at the marker check, skip held units in admission, and retire against the empty ordinary unit list.

@@ -157,6 +157,7 @@ pub struct LineageErasures {
     /// The units the chain's erases by unit closed, each by its domain-separated digest
     /// (`rtdb_value::unit_digest::UnitDigest`), with each unit's earliest recorded in-flight deadline.
     closed: BTreeMap<[u8; 32], Timestamp>,
+    bulk: BTreeMap<([u8; 16], u64), BulkUnitMask>,
     purged_generations: rtdb_value::unit_digest::PurgedGenerations,
     /// The legal deadline (`erase_by`) of each closed unit, the earliest where several erases closed it: the time by which the
     /// physical-removal job must have removed every version of the unit from the database's data and derived files (X20).
@@ -169,6 +170,13 @@ pub struct LineageErasures {
     read_through: BTreeMap<[u8; 16], u64>,
     /// The in-flight deadline each erase recorded, by its admission time: the earliest where two share one.
     inflight_until: BTreeMap<Timestamp, Timestamp>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct BulkUnitMask {
+    root: [u8; 32],
+    units: Arc<[[u8; 32]]>,
+    deadline: Timestamp,
 }
 
 /// One table's masks: its erased iids, each with the latest erase mark at or below which its versions read as absent,
@@ -403,6 +411,12 @@ impl LineageErasures {
         }
     }
 
+    pub fn close_bulk(
+        &mut self, issuer: [u8; 16], position: u64, root: [u8; 32], units: Arc<[[u8; 32]]>, deadline: Timestamp,
+    ) {
+        self.bulk.entry((issuer, position)).or_insert(BulkUnitMask { root, units, deadline });
+    }
+
     /// Records the legal deadline `erase_by` of the erase that closed `units`; the earliest is kept.
     pub fn due_units(&mut self, units: impl IntoIterator<Item = [u8; 32]>, erase_by: Timestamp) {
         for unit in units {
@@ -415,26 +429,35 @@ impl LineageErasures {
     pub fn closed_due(&self) -> impl Iterator<Item = ([u8; 32], Timestamp)> + '_ { self.due.iter().map(|(unit, due)| (*unit, *due)) }
 
     /// Whether an erase of the chain closed the unit whose digest is `unit`.
-    pub fn closes(&self, unit: &[u8; 32]) -> bool { self.closed.contains_key(unit) }
+    pub fn closes(&self, unit: &[u8; 32]) -> bool {
+        self.closed.contains_key(unit) || self.bulk.values().any(|mask| mask.units.binary_search(unit).is_ok())
+    }
 
     /// Whether a lineage closure can stand in for the local anchor's closure.
     /// An inherited mask still awaiting its member resolution cannot close the member's anchor.
     pub fn closes_on_member(&self, unit: &[u8; 32]) -> bool {
-        self.closes(unit) && !self.family.iter().any(|(key, erase)| {
+        self.closed.contains_key(unit) && !self.family.iter().any(|(key, erase)| {
             !self.resolved.contains(key) && erase.units.contains(unit)
         })
     }
 
-    pub fn has_closed_units(&self) -> bool { !self.closed.is_empty() }
+    pub fn has_closed_units(&self) -> bool { !self.closed.is_empty() || !self.bulk.is_empty() }
 
-    pub fn closed_units(&self) -> impl Iterator<Item = [u8; 32]> + '_ { self.closed.keys().copied() }
+    pub fn closed_units(&self) -> impl Iterator<Item = [u8; 32]> + '_ {
+        let bulk_units = (!self.bulk.is_empty()).then(|| {
+            self.closed.keys().copied().chain(self.bulk.values().flat_map(|mask| mask.units.iter().copied()))
+                .collect::<BTreeSet<_>>()
+        });
+        self.closed.keys().copied().take(if bulk_units.is_none() { self.closed.len() } else { 0 })
+            .chain(bulk_units.into_iter().flatten())
+    }
 
     /// An inherited mask can reach versions beyond the coordinates in the issuer's ledger.
-    pub fn has_inherited_unit_masks(&self) -> bool { !self.family.is_empty() }
+    pub fn has_inherited_unit_masks(&self) -> bool { !self.family.is_empty() || !self.bulk.is_empty() }
 
     /// An inherited mask has no position on the receiving member's feed.
     pub fn inherited_unit_masks_advanced_since(&self, captured: &Self) -> bool {
-        self.family.keys().any(|erase| !captured.family.contains_key(erase))
+        self.family.keys().any(|erase| !captured.family.contains_key(erase)) || self.bulk_advanced_since(captured)
     }
 
     /// Records the erase by unit `issuer` issued at `position`, closing `units`: an entry of a ledger read as the
@@ -473,6 +496,11 @@ impl LineageErasures {
     /// Whether a captured read missed a unit closure or this member's resolution of a family erase.
     pub fn family_advanced_since(&self, captured: &Self) -> bool {
         self.closed.keys().any(|unit| !captured.closes(unit)) || !self.resolved.is_subset(&captured.resolved)
+            || self.bulk_advanced_since(captured)
+    }
+
+    fn bulk_advanced_since(&self, captured: &Self) -> bool {
+        self.bulk.keys().any(|key| !captured.bulk.contains_key(key))
     }
 
     /// Commits to the erasure admission a paged read must retain across calls.
@@ -499,6 +527,14 @@ impl LineageErasures {
                 digest.update(database);
                 digest.update(version.to_be_bytes());
                 digest.update(stamp.to_be_bytes());
+            }
+        }
+        if !self.bulk.is_empty() {
+            digest.update(b"rtdb.read/bulk-closure\0");
+            for ((issuer, position), mask) in &self.bulk {
+                digest.update(issuer);
+                digest.update(position.to_be_bytes());
+                digest.update(mask.root);
             }
         }
         digest.finalize().into()
@@ -541,6 +577,9 @@ impl LineageErasures {
     /// Adds every mask, closure and in-flight deadline `other` holds.
     fn merge(&mut self, other: &Self) {
         self.close_generations(&other.purged_generations);
+        for (&key, mask) in &other.bulk {
+            self.bulk.entry(key).or_insert_with(|| mask.clone());
+        }
         for (&unit, &deadline) in &other.closed {
             self.close_units([unit], deadline);
         }
@@ -615,6 +654,10 @@ impl LineageErasures {
         let missed_units = self.closed.iter().filter_map(|(unit, deadline)| {
             (!held.closes(unit)).then_some(*deadline)
         });
+        let missed_bulk = self.bulk.iter().filter_map(|(key, mask)| {
+            (!held.bulk.contains_key(key)).then_some(mask.deadline)
+        });
+        let missed_units = missed_units.chain(missed_bulk);
         if self.own_read_through == held.own_read_through && self.read_through == held.read_through {
             return missed_units.min();
         }
@@ -699,7 +742,7 @@ impl LineageErasures {
         self.table(table).is_some_and(|iids| iids.explain(page))
     }
 
-    pub fn is_empty(&self) -> bool { self.tables.values().all(ErasedIids::is_empty) && self.closed.is_empty() }
+    pub fn is_empty(&self) -> bool { self.tables.values().all(ErasedIids::is_empty) && !self.has_closed_units() }
 
     /// How many subjects, exact versions, feed boundaries and closed units the ledger view holds.
     pub fn subjects(&self) -> usize {
@@ -710,7 +753,7 @@ impl LineageErasures {
                 LedgerTarget::Exact(sources) => 1 + sources.len(),
             }
         }).sum();
-        masked + boundaries + self.closed.len() + self.edep_stamps.len()
+        masked + boundaries + self.closed.len() + self.edep_stamps.len() + self.bulk.values().map(|mask| mask.units.len()).sum::<usize>()
     }
 
     /// One table's erases grouped by mark, each the set of iids whose latest erase it is.

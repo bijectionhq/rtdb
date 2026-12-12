@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/ledger/retirement.rs"
+      ],
+      "require": {
+        "BK2 ordinary retirement requires an entry without a bulk closure": "if\\s+entry\\.bulk_closure\\.is_some\\(\\)\\s+\\|\\|\\s+now\\.lower\\(\\)\\s+<=\\s+entry\\.inflight\\(\\)\\.ok\\(\\)\\?\\.deadline\\(entry\\.t_e\\)\\s+\\{\\s+return\\s+None;\\s+\\}"
+      }
+    }
+  ]
+}

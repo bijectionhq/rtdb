@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-core/src/erasure/mask.rs"
+      ],
+      "require": {
+        "BK1 family membership consults the live bulk set": "self\\.closed\\.contains_key\\(unit\\)\\s+\\|\\|\\s+self\\.bulk\\.values\\(\\)\\.any\\(\\|mask\\|\\s+mask\\.units\\.binary_search\\(unit\\)\\.is_ok\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/fold_set.rs"
+      ],
+      "require": {
+        "BK1 the write fold consults committed family membership": "self\\.committed\\.closes\\(unit\\)\\s+\\|\\|\\s+self\\.copies\\.shard_placement\\(\\)\\.is_unit_erased\\(unit\\)"
+      }
+    }
+  ]
+}

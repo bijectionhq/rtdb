@@ -169,7 +169,7 @@ pub fn retire_through(
     issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedSubjects, floor: u64, archive: Option<&ArchivedPurge>,
     windows: Windows, now: Witnessed, previous: Option<Retirement>,
 ) -> Option<EligibleRetirement> {
-    if now.lower() <= entry.inflight().ok()?.deadline(entry.t_e) { return None; }
+    if entry.bulk_closure.is_some() || now.lower() <= entry.inflight().ok()?.deadline(entry.t_e) { return None; }
     if archive?.evidence.family_mask_digest != Some(erase_ledger::family_mask_digest(issuer, &entry.units, subjects)) {
         return None;
     }
@@ -255,7 +255,7 @@ mod tests {
             inflight_micros: 3_600_000_000, units: vec![[8; 32]], resolves: vec![],
             purged_generations: Default::default(), shards: vec![], anchors: BTreeSet::new(), kept_totals: BTreeSet::new(),
             confirmed_kept_totals: BTreeSet::new(),
-            edep_stamp: None,
+            edep_stamp: None, bulk_closure: None,
         };
         let receipt = ArchivedPurge {
             erased: TimedCut { basis: Cut::new(database.0, position), system_time: entry.t_e },

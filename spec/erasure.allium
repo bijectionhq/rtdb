@@ -241,7 +241,16 @@ entity EraseStatusAnswer {
     -- The log line is punctured only once every database the erase reached carries the puncture in its log.
     -- The objects and backups lines are punctured only once every landing the job recorded has been judged.
     -- The receipt lists the databases the erase reached, the issuing root first, and for an erase by unit every database
-    -- covered at a position it settled from (rule FamilyEraseCompletesInTwoPhases).
+    -- covered at a position it settled from (-- R106 BK1 and BK2 extend the erasure ledger with an optional bulk closure.
+-- Its mark covers a content-addressed index of sorted digest pages and the optional set of held digests.
+-- Publication makes every referenced page available before the mark can name the closure.
+-- Admitted family masks hide each digest in the live bulk set at every cut and refuse its attachment on later writes.
+-- The ledger entry survives a rewind of the member's log.
+-- The bulk mask itself gives no evidence that a local anchor has been resolved.
+-- A resolution batch skips held digests, which remain masked.
+-- Ordinary entry retirement cannot retire a bulk closure using evidence for an empty per-unit list.
+
+rule FamilyEraseCompletesInTwoPhases).
     -- A pending answer to an erase by unit states whether the erase is masked across the family (family_masked).
     -- The receipt carries the key posture, the audit digest and the count of held copies the erase made in sys.held.
     -- Hosted durable settlement includes the erase position covered by each member and the completed issuer rewrite or clear claim, the member's settled disposal end, or its audited coverage watermark.
