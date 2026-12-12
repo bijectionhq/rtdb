@@ -88,6 +88,24 @@ impl Adapter {
         Ok(())
     }
 
+    pub async fn require_pool(&mut self, expected: &str) -> Result<()> {
+        let request = self.request(cell::ServingScopeRequest {
+            database_id: Bytes::copy_from_slice(&self.target.id),
+            writer_epoch: self.target.writer_epoch,
+        });
+        let reply = self.cell.serving_scope(request).await?.into_inner();
+        let Some(cell::serving_scope_reply::Outcome::Scope(scope)) = reply.outcome else {
+            return Err("adapter refused the Atlas fixture's serving scope".into());
+        };
+        if reply.database_id.as_ref() != self.target.id
+            || scope.r#ref.as_ref().is_none_or(|scope| scope.database_id.as_ref() != self.target.id)
+            || scope.pool != expected
+        {
+            return Err("adapter serves a different database or pool than Atlas commissioned".into());
+        }
+        Ok(())
+    }
+
     fn request<T>(&self, body: T) -> Request<T> {
         let mut request = Request::new(body);
         let headers = request.metadata_mut();

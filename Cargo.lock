@@ -4186,6 +4186,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-typed",
  "rtdb-value",
+ "serde",
  "serde_json",
  "tokio",
  "tokio-stream",
