@@ -474,6 +474,8 @@ rule ErasedUnitsStayClosed {
     -- Every creation of a dated unit checks its mint time against the keeper-witnessed lower bound plus the format's fixed five seconds, even when retirement is disabled (AD1).
     -- A domain retirement policy or a committed retirement head on any issuer in the lineage chain activates the proposal horizon.
     -- A committed head keeps that horizon active after configuration is removed.
+    -- Embedded admission uses the same proposal horizon at its deciding timestamp when a proposal window is configured, and requires a witnessed lower bound for creation with or without that window.
+    -- The embedded proposal window follows forks and remains in force across restores.
     -- Before reading binding state, the selected carrier refuses an undated proposal or a mint time below commit time minus the minimum witness window plus five seconds and the maximum skew allowance.
     -- BindingProposalExpired identifies the mutation and the binding reference and requires a newly minted unit and resealed carrier before retry.
     -- Adopt names a linked descendant and passes the ordinary binding closure check at the selected arm's ordered predecessor.

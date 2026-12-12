@@ -3,7 +3,7 @@
 use super::*;
 use rtdb_typed::{
     changes::DeclaredReactionKey,
-    erase::binding::{AdoptionEvidence, check_probe_batch},
+    erase::binding::{AdoptionEvidence, BindingTime, check_probe_batch},
     submit::reaction::DeclaredReactionKeys,
 };
 
@@ -19,6 +19,7 @@ pub(super) struct PredecessorView<'a> {
     units: Vec<UnitVersion>,
     observed_arm: Option<rtdb_typed::submit::Branch>,
     adoption: AdoptionEvidence,
+    binding_time: BindingTime,
     reaction_keys: BTreeMap<TableName, Vec<DeclaredReactionKey>>,
 }
 
@@ -76,6 +77,7 @@ impl<'a> PredecessorView<'a> {
     pub(super) fn new(
         db: &'a MemoryDatabase, reflected: &'a CarryBook, clearance: &'a ClearanceIndex, submit: &Submit,
         erased: &'a BTreeSet<UnitDigest>, family: &'a purge::Family, visibility: &'a DecisionVisibility,
+        binding_time: BindingTime,
     ) -> Result<Self, Refusal> {
         let requested = submit.erased_units();
         let mut units = Vec::new();
@@ -106,7 +108,7 @@ impl<'a> PredecessorView<'a> {
         let scope = visibility.read_scope();
         let mut view = Self {
             db, reflected, clearance, family, erased, scope, changes: Vec::new(), indexed_guards: BTreeMap::new(),
-            units, observed_arm: None, adoption, reaction_keys,
+            units, observed_arm: None, adoption, reaction_keys, binding_time,
         };
         view.read_guards(submit.selection_guards());
         Ok(view)
@@ -163,9 +165,7 @@ impl ErasedUnits for PredecessorView<'_> {
 impl Predecessor for PredecessorView<'_> {
     fn arm_observations_loaded(&self, branch: rtdb_typed::submit::Branch) -> bool { self.observed_arm == Some(branch) }
 
-    fn binding_time(&self) -> rtdb_typed::erase::binding::BindingTime {
-        rtdb_typed::erase::binding::BindingTime::new(Some(self.db.retention.witnessed_time()), None)
-    }
+    fn binding_time(&self) -> BindingTime { self.binding_time }
 
     fn binding_adoption(&self) -> Option<&AdoptionEvidence> { Some(&self.adoption) }
 

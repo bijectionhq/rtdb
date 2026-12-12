@@ -119,14 +119,15 @@ fn embedded_ordered_binding_uses_the_caller_unit_and_refuses_a_closed_proposal()
     use rtdb_value::labels::WriteLabels;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    db.witness_time(Timestamp(0));
     apply(&mut db, 1, vec![definition(), Mutation::DefineGoverned {
         def: binding::definition(), visibility: Visibility { column: rtdb_typed::model::PLACE.into() },
     }]);
     let place = b"singleton".to_vec();
     let subject = [7; 32];
     let cell = db.binding_cell(&place, &subject);
-    let old = BoundUnit::new(cell, [1; 16]);
-    let next = BoundUnit::new(cell, [2; 16]);
+    let old = BoundUnit::new_dated(cell, 0, [1; 10]).unwrap();
+    let next = BoundUnit::new_dated(cell, 0, [2; 10]).unwrap();
     let scope = ReaderScope::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([place.clone()].into()));
     let submit = |db: &mut MemoryDatabase, time: u8, unit| {
         let Mutation::Put { table, mut row } = put(time, "body", b"fixture!") else { unreachable!() };
@@ -154,6 +155,45 @@ fn embedded_ordered_binding_uses_the_caller_unit_and_refuses_a_closed_proposal()
 }
 
 #[test]
+fn embedded_binding_enforces_the_inherited_proposal_horizon_and_witnessed_lower_bound() {
+    use std::time::Duration;
+    use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
+
+    let mut parent = MemoryDatabase::create([1; 16], [9; 32])
+        .with_binding_proposal_window(Duration::from_secs(12), Duration::from_secs(2));
+    apply(&mut parent, 1, vec![definition(), Mutation::DefineGoverned {
+        def: binding::definition(), visibility: Visibility { column: "_place".into() },
+    }]);
+    let mut db = parent.fork([2; 16], parent.head, [8; 32], None).unwrap();
+    let place = b"point".to_vec();
+    let subject = [7; 32];
+    let cell = db.binding_cell(&place, &subject);
+    let bound_put = |mint_ms| {
+        let Mutation::Put { table, mut row } = put(2, "body", b"fixture") else { unreachable!() };
+        row.units.clear();
+        Submit {
+            database_id: LogId::of(DatabaseId([2; 16])).bytes(),
+            retry_key: vec![2; 16],
+            guards: vec![], alternative: None, within: None,
+            ops: vec![Mutation::PutBound {
+                table, row, bindings: vec![BindingRef {
+                    place: place.clone(), subject,
+                    intent: BindingIntent::Propose(BoundUnit::new_dated(cell, mint_ms, [1; 10]).unwrap()),
+                }],
+            }],
+        }
+    };
+    let submit = |db: &mut MemoryDatabase, mint_ms| {
+        db.submit(&bound_put(mint_ms), [4; 32], &DecisionVisibility::unrestricted(), Timestamp(40_000_000))
+    };
+    assert_eq!(submit(&mut db, 35_000), Err(Refusal::InvalidMutation { mutation: 0 }));
+    db.witness_time(Timestamp(39_000_000));
+    assert_eq!(submit(&mut db, 34_999), Err(Refusal::BindingProposalExpired { mutation: 0, binding_ref_index: 0 }));
+    assert_eq!(submit(&mut db, 44_001), Err(Refusal::InvalidMutation { mutation: 0 }));
+    assert!(matches!(submit(&mut db, 35_000), Ok(Evidence::Applied { .. })));
+}
+
+#[test]
 fn embedded_family_subject_hits_keep_the_members_exact_labels_and_ceiling() {
     use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit, SubjectHit};
     use rtdb_value::labels::{LabelScope, ProtectedRowUnreadable};
@@ -164,7 +204,8 @@ fn embedded_family_subject_hits_keep_the_members_exact_labels_and_ceiling() {
     }]);
     let subject = [7; 32];
     let issue = |db: &mut MemoryDatabase, time, place: &[u8]| {
-        let unit = BoundUnit::new(db.binding_cell(place, &subject), [time; 16]);
+        db.witness_time(Timestamp(0));
+        let unit = BoundUnit::new_dated(db.binding_cell(place, &subject), 0, [time; 10]).unwrap();
         let binding = BindingRef { place: place.to_vec(), subject, intent: BindingIntent::Propose(unit) };
         let Mutation::Put { table, mut row } = put(time, "body", b"fixture") else { unreachable!() };
         row.units.clear();
@@ -220,14 +261,16 @@ fn lineage_attach_journals_child_units_and_adoption_replaces_only_its_attachment
     use rtdb_value::labels::WriteLabels;
 
     let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
+    parent.witness_time(Timestamp(0));
     let governed = |def| Mutation::DefineGoverned { def, visibility: Visibility { column: "_place".into() } };
     apply(&mut parent, 1, vec![definition(), governed(binding::definition()), governed(binding::attachment_definition())]);
     let birth = parent.cut().basis.position();
     let mut child = parent.fork([2; 16], birth, [8; 32], None).unwrap();
+    child.witness_time(Timestamp(0));
     let descendant = DatabaseId(child.id);
     let subject = [7; 32];
     let place = |n: u8| vec![n];
-    let unit = |n| BoundUnit::new(parent.binding_cell(&place(n), &subject), [n; 16]);
+    let unit = |n| BoundUnit::new_dated(parent.binding_cell(&place(n), &subject), 0, [n; 10]).unwrap();
     let [first, second] = [unit(1), unit(2)];
     let bound_put = |id, place, intent| {
         let Mutation::Put { table, mut row } = put(id, "journal", b"fixture") else { unreachable!() };

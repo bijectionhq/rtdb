@@ -3,6 +3,15 @@
 use super::*;
 
 impl MemoryDatabase {
+    /// Applies the hosted binding proposal horizon at each local commit.
+    /// Forks inherit the window, and restoring a retained cut leaves the window in force.
+    pub fn with_binding_proposal_window(
+        mut self, witness_window: std::time::Duration, max_skew: std::time::Duration,
+    ) -> Self {
+        self.binding_proposal_window = Some((witness_window, max_skew));
+        self
+    }
+
     pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp) -> Result<Evidence, Refusal> {
         self.submit_stamped(request, principal, visibility, time, ErasureStamp::default())
     }
@@ -131,10 +140,14 @@ impl MemoryDatabase {
         let mut family = family.lock().expect("memory erase ledger");
         let id = DatabaseId(self.id);
         if !family.open(id) { return Err(Refusal::EvidenceUnavailable); }
+        let binding_time = rtdb_typed::erase::binding::BindingTime::new(
+            self.retention.witnessed_lower(),
+            self.binding_proposal_window.map(|(window, skew)| (time, window, skew)),
+        );
         let erased = family.closed_units(id);
         let reflected = family.reflect(id, &self.state).map_err(|_| Refusal::EvidenceUnavailable)?;
         let clearance = self.state.reflected_clearance(&erased, family.erase_epoch()).map_err(|_| Refusal::EvidenceUnavailable)?;
-        let mut view = PredecessorView::new(self, &reflected, &clearance, request, &erased, &family, visibility)?;
+        let mut view = PredecessorView::new(self, &reflected, &clearance, request, &erased, &family, visibility, binding_time)?;
         let resolution = loop {
             let verdict = SubmitJudge::judge_at(&view, visibility, principal, request, time, |request| fingerprint(request, stamp), |previous| {
                 if let Some(previous) = previous && time.0 <= previous {

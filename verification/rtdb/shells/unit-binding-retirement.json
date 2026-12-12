@@ -46,6 +46,14 @@
     },
     {
       "paths": [
+        "rust/crates/embedded/src/memory/submissions.rs"
+      ],
+      "require": {
+        "AD1 embedded decisions carry the witnessed lower bound and ordered proposal horizon": "let binding_time = rtdb_typed::erase::binding::BindingTime::new\\(\\s*self\\.retention\\.witnessed_lower\\(\\),\\s*self\\.binding_proposal_window\\.map\\(\\|\\(window, skew\\)\\| \\(time, window, skew\\)\\),\\s*\\);[\\s\\S]*?let mut view = PredecessorView::new\\([^\\n]*binding_time\\)\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/multi/erasure/adoption.rs"
       ],
       "require": {

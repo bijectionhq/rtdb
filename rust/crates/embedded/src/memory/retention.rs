@@ -93,6 +93,8 @@ impl Retention {
         self.witnessed_lo.unwrap_or(Timestamp::MIN)
     }
 
+    pub(super) fn witnessed_lower(&self) -> Option<Timestamp> { self.witnessed_lo }
+
     pub(super) fn pins_before(&self, at: Timestamp) -> u64 {
         self.holds.values().filter(|pin| pin.time < at).count() as u64
     }

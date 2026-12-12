@@ -130,6 +130,7 @@ An erase copy removes its unit's premise as it folds the closure, so closure ret
 Placement invalidates premises at a place when its owner set changes.
 The receiver can install current premises with the transferred markers before adoption.
 CU1 checks every dated binding creation against the keeper-witnessed lower bound and applies the durable proposal horizon at the ordered Submit or Publish cut.
+Embedded databases use the same check against their explicit time witness and apply the same proposal horizon when opened with a witness window and maximum skew.
 Adopt first checks the descendant's witnessed birth and inherited ledger prefixes.
 An older adoption uses the authorized member-read route to get the live binding's issuance version and applied erase-ledger marks.
 For a placed member, each point uses the certified owner of its binding cell at the settled member ceiling.

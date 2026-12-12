@@ -125,6 +125,7 @@ pub struct MemoryDatabase {
     head: u64,
     birth: u64,
     retention: retention::Retention,
+    binding_proposal_window: Option<(std::time::Duration, std::time::Duration)>,
     state: Arc<State>,
     history: BTreeMap<u64, Entry>,
     keyed_history: KeyedHistory,
@@ -373,6 +374,7 @@ impl MemoryDatabase {
         member.remember(birth, &state);
         Self {
             id, key, row_iids, head: birth, birth, retention: retention::Retention::at(birth), state, history, erasures,
+            binding_proposal_window: None,
             keyed_history: KeyedHistory::default(),
             named_global_history: BTreeMap::new(),
             receipts: BTreeMap::new(), reservations: reservation::Book::default(), reservation_limits: None,
@@ -499,6 +501,7 @@ impl MemoryDatabase {
         let member = family.join(DatabaseId(id), Some((DatabaseId(self.id), Version(at))))?;
         let mut child = Self::born(id, token_key, Arc::clone(&self.row_iids), at, state, Arc::clone(&self.erasures), member);
         child.reservation_limits = self.reservation_limits;
+        child.binding_proposal_window = self.binding_proposal_window;
         let erased = family.closed_units(DatabaseId(id));
         if !erased.is_empty() { child.purge_payloads(&erased); }
         self.retention.fork(at, &mut child.retention);
