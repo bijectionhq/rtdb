@@ -201,10 +201,10 @@ impl FeedPort {
 async fn interests_lapsed(
     interests: &InterestIndex<ReadCall>, snapshot: Option<rtdb_effects::Tick>,
 ) -> Vec<(crate::protocol::interests::AuthorityHandle, Reason)> {
-    interests.authorities_lapsed(async |call| match snapshot {
+    interests.authorities_lapsed(|call| async move { match snapshot {
         Some(snapshot) => call.interest_scope_after_snapshot(snapshot).await,
         None => call.interest_scope().await,
-    }).await
+    } }).await
 }
 
 impl ReadCall {

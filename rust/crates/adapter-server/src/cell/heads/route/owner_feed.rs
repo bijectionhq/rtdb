@@ -385,7 +385,7 @@ impl ChangeFeedPort for OwnerFeedPort {
     }
 
     async fn page(&self, read: FeedRead<'_, Self::Authority>) -> Reply<FeedPage> {
-        let lapsed = read.interests.authorities_lapsed(async |principal| self.check_interest(principal).await).await;
+        let lapsed = read.interests.authorities_lapsed(|principal| self.check_interest(principal)).await;
         if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
         let snapshot = self.capture_for_time(read.after, read.open.through, read.after_event.is_some()).await?;
         if snapshot.archive.home().shard_placement().mark_fold_state().placed_from() > 0
@@ -397,7 +397,7 @@ impl ChangeFeedPort for OwnerFeedPort {
             tracing::debug!(%error, "The owner feed could not register with Home");
         }
         let page = self.read_page(read, &snapshot).await;
-        let lapsed = read.interests.authorities_lapsed(async |principal| self.check_interest(principal).await).await;
+        let lapsed = read.interests.authorities_lapsed(|principal| self.check_interest(principal)).await;
         if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
         snapshot.archive.check_family_closure().await.map_err(|error| refusal(&error))?;
         self.check_snapshot(read.after, &snapshot.seat).await?;

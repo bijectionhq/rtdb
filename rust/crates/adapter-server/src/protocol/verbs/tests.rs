@@ -1289,7 +1289,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
     }
 
     async fn page(&self, read: verbs::FeedRead<'_, Vec<u8>>) -> Outcome<verbs::FeedPage> {
-        let lapsed = read.interests.authorities_lapsed(async |chain| {
+        let lapsed = read.interests.authorities_lapsed(|chain| async move {
             if self.revoked.lock().unwrap().contains(chain) {
                 Err(proto::refusal::Reason::Forbidden(proto::Empty {}))
             } else {

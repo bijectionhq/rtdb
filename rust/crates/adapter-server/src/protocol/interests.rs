@@ -439,9 +439,12 @@ impl<A> InterestIndex<A> {
     }
 
     /// Checks each authority used by a live interest once at this authorization boundary.
-    pub(crate) async fn authorities_lapsed<R>(
-        &self, mut check: impl AsyncFnMut(&A) -> Result<(), R>,
-    ) -> Vec<(AuthorityHandle, R)> {
+    pub(crate) async fn authorities_lapsed<'a, R, F>(
+        &'a self, mut check: impl FnMut(&'a A) -> F,
+    ) -> Vec<(AuthorityHandle, R)>
+    where
+        F: std::future::Future<Output = Result<(), R>>,
+    {
         let mut lapsed = Vec::new();
         for (handle, authority, _) in self.active_authorities() {
             if let Err(reason) = check(authority).await {
@@ -782,10 +785,10 @@ mod tests {
         }
         let checks = std::cell::Cell::new(0);
         for expected in [1, 2] {
-            let lapsed = index.authorities_lapsed(async |principal| {
+            let lapsed = index.authorities_lapsed(|principal| {
                 assert_eq!(*principal, "reader");
                 checks.set(checks.get() + 1);
-                Ok::<_, ()>(())
+                std::future::ready(Ok::<_, ()>(()))
             }).await;
             assert!(lapsed.is_empty());
             assert_eq!(checks.get(), expected);
