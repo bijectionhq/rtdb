@@ -27300,6 +27300,16 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_xact_take_observes_each_party_global_gate(self):
+        shell = "xact-take-respects-global-gate"
+        law = "A gated coordinator or holder parks the entire take before it reserves any slot"
+        original = "std::iter::once(coordinator.shard).chain(holders.keys().copied()).find(|&shard| armed.gates(shard))"
+        self.check_rejected_replacements(shell, law, original, (
+            "std::iter::once(coordinator.shard).find(|&shard| armed.gates(shard))",
+            "holders.keys().copied().find(|&shard| armed.gates(shard))",
+        ))
+        self.check_rejected_replacements(shell, law, "return Ok(XactTakePlan::ParkedOn(shard));", ("let _ = shard;",))
+
     def test_r87_xact_take_layout_uses_ordered_holder_slots(self):
         shell = "xact-take-layout"
         for law, original, mutants in (

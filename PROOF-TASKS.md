@@ -5125,3 +5125,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Step 3′ accepts the same leaves and owner epochs as the placed verifier over the trivial tiling and refuses single-log evidence at or above the known first Place.
 - maps-to: Custody tenancy §R6.2 SP7-N1, SP7′, and R79 CR5.
 - mutation-controls: Omit a later nonempty commitment, use the predecessor tree on an edit, carry the old marker across restore, carry the field on a placed frame, bypass the first Place bound, set the bit for an empty tree, or bump header version.
+
+### R87 X.28 Z11 gate covers every slot of a take
+
+- status: todo
+- files: `rust/crates/shard/src/multi/xacts/take.rs`, `verification/tla/XactTakeGate.tla`.
+- obligation: If a global gates the coordinator or any holder, the proposal parks before asking the sequencer for any slot. A global concerning only another owner does not gate the take. Connect the proposed park to the live writer outcome and wake it after the armed global settles.
+- maps-to: R87 X.28 Z11, V6′, X1-S, `xact-take-respects-global-gate`.
+- mutation-controls: IgnoreHolder, ignore coordinator or allocate while returning a parked proposal.
+- shell classifications: MOVED — none. LOST — none.

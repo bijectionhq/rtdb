@@ -1,0 +1,17 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactTakeGate.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-take-gate",
+      "config": "verification/tla/XactTakeGate.cfg"
+    },
+    {
+      "name": "tlc-xact-take-gate-ignore-holder",
+      "config": "verification/tla/XactTakeGateIgnoreHolder.cfg",
+      "violation": "TakeExcludesArmedParties"
+    }
+  ]
+}

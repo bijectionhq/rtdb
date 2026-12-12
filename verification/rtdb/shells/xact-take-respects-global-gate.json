@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/xacts/take.rs"],
+      "exclude": ["#[cfg(test)]"],
+      "note": "R87 X.28 Z11. A global with reach to a holder gates both its slots.",
+      "require": {
+        "A gated coordinator or holder parks the entire take before it reserves any slot": "std::iter::once\\(coordinator\\.shard\\)\\.chain\\(holders\\.keys\\(\\)\\.copied\\(\\)\\)\\.find\\(\\|&shard\\| armed\\.gates\\(shard\\)\\) \\{\\s*return Ok\\(XactTakePlan::ParkedOn\\(shard\\)\\);[\\s\\S]*?let grants = sequencer\\.grant_to"
+      }
+    }
+  ]
+}
