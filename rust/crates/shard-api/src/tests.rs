@@ -343,7 +343,7 @@ async fn a_remote_turn_is_reserved_checked_and_ended_over_the_wire() {
     let own = writer.order_turn(TurnAsk { database: [1; 16], principal: [7; 32], turn: &holder, now: Timestamp(21), changes: &at_a, delta: &delta }).await.unwrap();
     assert_eq!(own.turn, Some(grant.ticket.sequence()), "the holder's ticket is admitted over the wire");
     let stranger = TurnAsk { database: [1; 16], principal: [9; 32], turn: &holder, now: Timestamp(21), changes: &at_a, delta: &delta };
-    assert_eq!(writer.order_turn(stranger).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_INVALID, "another principal's claim is refused in-band");
+    assert_eq!(writer.order_turn(stranger).await.unwrap_err().kind, rtdb_tx::errors::RESERVATION_INVALID.kind, "another principal's claim is refused in-band");
 
     writer.finish_turn(&grant.ticket).await.unwrap();
     assert!(endpoint.home().live_turns().is_empty(), "the settled attempt's turn ended at home");
@@ -351,14 +351,14 @@ async fn a_remote_turn_is_reserved_checked_and_ended_over_the_wire() {
 
     let follower = client(&endpoint, CallerRole::Follower);
     assert_eq!(follower.reserve(reserve(Err(rtdb_shard::reservation::Refusal::EmptyFootprint))).await.unwrap_err().kind, errors::FORBIDDEN.kind);
-    assert_eq!(writer.reserve(reserve(Err(rtdb_shard::reservation::Refusal::EmptyFootprint))).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_FOOTPRINT,
-        "a refusal home gives travels in-band with its code");
+    assert_eq!(writer.reserve(reserve(Err(rtdb_shard::reservation::Refusal::EmptyFootprint))).await.unwrap_err().kind, rtdb_tx::errors::RESERVATION_FOOTPRINT.kind,
+        "a refusal home gives travels in-band with its kind");
 }
 
 /// SHARD-v2 R40: a redemption crosses the wire as the `Reserve` verb that carries the deciding identity. Home consumes the identity
 /// in its record: the first redemption of a conflict is granted, the same attempt of the same caller asking again (a lost reply),
 /// from this shard or another, gets the original grant, a different caller of the identity is refused in-band with
-/// `reservation-redeemed`, and a different conflict is its own grant. (Unrun; fixture as the turn test above.)
+/// a conflict, and a different conflict is its own grant. (Unrun; fixture as the turn test above.)
 #[tokio::test]
 async fn a_remote_redemption_is_single_use_over_the_wire() {
     use std::num::{NonZeroU32, NonZeroU64};
@@ -392,10 +392,10 @@ async fn a_remote_redemption_is_single_use_over_the_wire() {
     stranger.conflict = AfterConflict::new([1; 16], [8; 32], 0, Ok(vec![Footprint::Predicate(predicate.clone())]))
         .redeeming(ConflictId { predecessor: 0, attempt: [7; 32] });
     let refused = one.reserve(stranger).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_REDEEMED, "a different caller of the identity is refused in-band");
+    assert_eq!(refused.kind, rtdb_tx::errors::RESERVATION_REDEEMED.kind, "a different caller of the identity is refused in-band");
     assert_eq!(endpoint.home().live_turns(), vec![granted.ticket.sequence()], "a replay or a refusal issues no turn");
     let new_attempt = one.reserve(redeem(8)).await.unwrap_err();
-    assert_eq!(new_attempt.code, rtdb_tx::errors::RESERVATION_REDEEMED, "the same caller with a different attempt is refused");
+    assert_eq!(new_attempt.kind, rtdb_tx::errors::RESERVATION_REDEEMED.kind, "the same caller with a different attempt is refused");
     let mut other_caller = redeem(8);
     other_caller.conflict = AfterConflict::new([1; 16], [8; 32], 0, Ok(vec![Footprint::Predicate(predicate.clone())]))
         .redeeming(ConflictId { predecessor: 0, attempt: [8; 32] });

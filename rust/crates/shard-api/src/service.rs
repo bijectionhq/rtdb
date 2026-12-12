@@ -2,8 +2,8 @@
 //!
 //! One [`ShardService`] serves one accepted peer connection, whose caller the host identified from its certificate
 //! ([`CallerRole`]). A call the role may not make is refused before it reaches home; a shard writer's call that names
-//! another shard is refused in-band [`FORBIDDEN`]. Home's own refusals travel in the reply's error field with their
-//! codes, never as a gRPC status, so only a lost call looks lost.
+//! another shard is refused in-band [`FORBIDDEN`]. The reply’s error field carries Home's typed refusal kind.
+//! A gRPC transport failure signals a lost call.
 
 use std::{
     convert::Infallible,
