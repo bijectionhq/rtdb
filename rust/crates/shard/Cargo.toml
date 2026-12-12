@@ -27,6 +27,7 @@ rtdb-typed.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-writer.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
@@ -44,7 +45,6 @@ rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-erasure = { workspace = true, features = ["test-support"] }
 rtdb-log = { workspace = true, features = ["test-fixtures"] }
 rtdb-observe.workspace = true
-serde_json.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

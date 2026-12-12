@@ -111,7 +111,7 @@ mod tests {
         let ledger_or_marks = [(LOST, Version(13))];
         let floor = RaisedFloor { position: 8, time: Timestamp(100) };
         let plan = |joined, at| preflight_owner_loss(
-            &lost, Version(20), joined, Some(floor), holds, ledger_or_marks, |candidate| {
+            &lost, Version(20), joined, Some(floor), holds, ledger_or_marks, move |candidate| {
                 assert_eq!(candidate, joined.unwrap_or(Version(11)));
                 ready(Ok(at))
             },

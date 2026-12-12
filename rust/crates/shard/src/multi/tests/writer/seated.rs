@@ -2,6 +2,7 @@
 
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot};
 use rtdb_store::ObjectRead;
+use rtdb_tx::log_entry::RecordLog as _;
 use std::sync::MutexGuard;
 
 use logkeeper_contract::{
@@ -2888,7 +2889,7 @@ async fn an_owner_writer_archives_its_full_packs_in_its_own_database_before_it_a
 async fn a_parked_erase_is_served_before_a_local_split() {
     use crate::{EraseTurnAnswer, multi::erase_runs::scoped_run};
     use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-    use rtdb_tx::adapter::{EraseUnits, Mutation, Submit};
+    use rtdb_typed::submit::{EraseUnits, Mutation, Submit};
     use rtdb_tx::transaction_api::settlement::Outcome;
     use rtdb_value::{coord::{DatabaseId, LogId}, id::Place};
 

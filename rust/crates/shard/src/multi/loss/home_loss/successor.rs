@@ -649,7 +649,7 @@ mod tests {
             &home, &heads, &listings, &placement, cut, (at, [7; 32]), highest, child, HeadLimits::default(),
         ).await.unwrap();
         assert_eq!(head.meta.fork_caps(), [ForkCap { at: highest.0, position: cut.basis.position(), system_time: time }]);
-        assert_eq!(head.meta.fork_edge().unwrap().through, Version(at.0));
+        assert_eq!(head.meta.fork_edge().unwrap().through, RootLsn(at.0));
         (cut, head, first)
     }
 

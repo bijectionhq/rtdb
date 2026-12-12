@@ -275,7 +275,7 @@ mod tests {
     fn cutover_roster_requires_active_and_merged_owner_databases() {
         use rtdb_format::log_record::shard::PlaceRange;
 
-        let (home, active, merged, unused) = [1, 2, 3, 4].map(uuid::Uuid::from_u128);
+        let [home, active, merged, unused] = [1, 2, 3, 4].map(uuid::Uuid::from_u128);
         let place = |start, end| vec![PlaceRange::Prefixes { start: u32::to_be_bytes(start), end: Some(u32::to_be_bytes(end)) }];
         let placement = ShardPlacement::default()
             .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: active }, 2).unwrap()

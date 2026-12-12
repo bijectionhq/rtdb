@@ -1,4 +1,4 @@
-#![cfg_attr(test, recursion_limit = "256")]
+#![recursion_limit = "256"]
 
 //! The shard runtime (SHARD-v1 §0, §3, V6, V9, SHARD-v2 §2): N shard writers in one process, each over its own Logkeeper
 //! database, behind a port that can go over the network later.

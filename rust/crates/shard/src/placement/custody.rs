@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_fold_persisted::{head::HeadState, history::{DbHead, IndexHead, ShardPlacement}};
+use rtdb_fold_persisted::{head::HeadState, history::{IndexHead, ShardPlacement}};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_index::section::{Section, SignedEntry};
 use rtdb_value::{cell::{Cell, CellRange}, coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}};
@@ -41,14 +41,14 @@ pub fn admits_historical(placement: &ShardPlacement, shard: ShardId, cut: Versio
 /// The caller reads the durable owner fold: adoption restricts the giver's files and tail to received cells and carries
 /// their original R61 addresses. An older live image can outlast its address register.
 pub fn authenticate_carried_predecessor(
-    home: &DbHead, holder: &IndexHead, table: &TableRef, cell: Cell, delete: EventPosition, previous: EventPosition,
+    home: &HeadState, holder: &IndexHead, table: &TableRef, cell: Cell, delete: EventPosition, previous: EventPosition,
 ) -> Result<()> {
-    let placement = home.shard_placement();
+    let placement = home.meta.shard_placement();
     let delete_owner = placement.owner_at(cell, delete.at.0)?.shard;
     let previous_owner = (previous.at.0 >= placement.trail_floor())
         .then(|| placement.owner_at(cell, previous.at.0)).transpose()?.map(|owner| owner.shard);
     if previous_owner != Some(delete_owner) {
-        let custody = placement.custody_judged(cell, delete.at.0, u64::MAX, home.index().catalog().shard_roots())?;
+        let custody = placement.custody_judged(cell, delete.at.0, u64::MAX, home.catalog().shard_roots())?;
         if !custody.adopted {
             return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The delete owner has not adopted the row history"));
         }

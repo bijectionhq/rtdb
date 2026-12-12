@@ -2109,7 +2109,7 @@ impl ShardedCore for WriterCore {
         let registered = RegisteredRetainedRoot::require(store.as_ref(), self.options().database, through, digest).await?;
         match registered.image(store.as_ref()).await {
             Ok(_) => {}
-            Err(error) if error.code == rtdb_blob::error::MISSING_OBJECT => {
+            Err(error) if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) => {
                 let depth = self.state().transactions.head().meta.fork_depth();
                 self.flush_read().put_root_object_at(epoch, newest.root_publish, depth, newest.at).await?;
                 registered.image(store.as_ref()).await?;

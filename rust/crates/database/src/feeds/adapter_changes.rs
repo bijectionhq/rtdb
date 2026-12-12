@@ -280,7 +280,7 @@ pub async fn read_adapter_changes_from_floor(
         through = position.at.0;
         through_time = time(through).await?;
     }
-    let touches = collect_touches(head, storage, request, &mut budget, after, after_time, through, through_time, frontier, &time, &head.fold().meta, None).await?;
+    let touches = collect_touches(head, storage, request, &mut budget, after, after_time, through, through_time, frontier, &time, head.fold(), None).await?;
     let markers = read_address_markers([(ShardId::HOME, index)], request, through, frontier, &touches, &mut budget, None)?;
     let times = page_times(&touches, &markers, through, through_time, &time).await?;
     Ok(AdapterChanges::Touches {
@@ -513,7 +513,7 @@ async fn read_adapter_change_window(
     let through_time = line_time(&source, owners, line, through).await?;
     let mut touches = Vec::new();
     for owner in owners {
-        for touch in collect_touches(owner.head, storage, request, &mut budget, after, after_time, through, through_time, frontier, &time, &home.fold().meta, cells).await? {
+        for touch in collect_touches(owner.head, storage, request, &mut budget, after, after_time, through, through_time, frontier, &time, home.fold(), cells).await? {
             if owns(owner.shard, &touch)? { touches.push(touch); }
         }
     }
@@ -743,7 +743,7 @@ fn admits_local_marker(head: &IndexHead, commit: &RowAddresses, request: &Adapte
 async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, budget: &mut ReadBudget,
     after: u64, after_time: Timestamp, through: u64, through_time: Timestamp, frontier: Option<EventPosition>,
-    time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::history::DbHead,
+    time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::HeadState,
     cells: Option<rtdb_value::cell::CellRange>,
 ) -> Result<Vec<AdapterTouch>> {
     let AdapterChangesRequest { table, ranges, scope, .. } = request;
@@ -765,9 +765,9 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     let mut erase_times = BTreeMap::new();
     let mut touches = Vec::new();
     let mut seen_keys = BTreeSet::new();
-    let erasures = RangeErasures::new(head, order, table);
+    let erasures = RangeErasures::new(head, &order.meta, table);
     let row_iids = head.row_iids(table);
-    let placed_history = (!order.shard_placement().is_absent() && !row_iids.class().is_home()).then_some(order);
+    let placed_history = (!order.meta.shard_placement().is_absent() && !row_iids.class().is_home()).then_some(order);
     let withheld = false;
     for (lo, hi, held) in ranges {
         let mut latest_erasures = BTreeMap::<&[u8], Option<u64>>::new();
@@ -846,7 +846,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     erase_times: &mut BTreeMap<u64, Timestamp>, through: u64, includes: &(impl Fn(u64) -> bool + Sync),
     includes_time: &(impl Fn(Timestamp) -> bool + Sync), within_frontier: &(impl Fn(u64, [u8; 32]) -> bool + Sync),
     time_at: &(impl Fn(u64) -> Fut + Sync), touches: &mut Vec<AdapterTouch>,
-    placed_history: Option<&rtdb_fold_persisted::history::DbHead>,
+    placed_history: Option<&rtdb_fold_persisted::HeadState>,
 ) -> Result<Option<u64>> {
     let (table, scope) = (&request.table, &request.scope);
     let withheld = false;
@@ -997,7 +997,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
 /// R18 uses the global definition at the predecessor's recorded version.
 /// The current R52 mask has already classified the candidate slice at this delete's receipt.
 fn readable_carried_predecessor(
-    home: &rtdb_fold_persisted::history::DbHead, head: &CapturedHead, table: &TableRef, iid: Iid,
+    home: &rtdb_fold_persisted::HeadState, head: &CapturedHead, table: &TableRef, iid: Iid,
     delete: EventPosition, previous: &StoredEvent, cells: &StructFields<Value>, scope: &ReaderScope,
 ) -> Result<bool> {
     let Some(at) = recorded_position(previous).map(Version) else { return Ok(false); };
@@ -1008,7 +1008,7 @@ fn readable_carried_predecessor(
         EventPosition { at, key: writer_change_key(table, previous.header()) })?;
     let visibility = match rtdb_value::labels::Visibility::builtin(table) {
         Some(visibility) => Some(visibility),
-        None => match home.definition_at_version(table, at).filter(|definition| !definition.dropped) {
+        None => match home.meta.definition_at_version(table, at).filter(|definition| !definition.dropped) {
             Some(definition) => definition.visibility.as_ref(),
             None => return Ok(false),
         },

@@ -729,17 +729,18 @@ pub fn reaction_holders_in_at(
     Ok(if holders.len() == 1 { DeadlineHolders::One(holders.remove(0)) } else { DeadlineHolders::Custodians(holders) })
 }
 
-/// The cell a birth's deadline selector reads a row's slots at (SHARD-v2 R60 P1 §4): `row_cell_by` over the
+/// The cell a birth's deadline selector reads a row's slots at (SHARD-v2 R60 P1 §4): use the
 /// child's typed `locator`, whose lineage keys are the parent's, so the child's cells are the parent's. In a debug build it
 /// checks that a placed typed row's cell is its iid's first eight bytes, the cell the catalog's `PartitionShare` reads it at.
 pub fn birth_cell_of(locator: &rtdb_tx::typed::placer::Locator, head: &HeadState) -> BirthCellOf {
     let locator = locator.clone();
     let head = head.clone();
     Arc::new(move |row: &rtdb_history::row_deadline::RowAddress| {
-        let cell = crate::owner::writer::row_cell_by(&locator, &row.table, &row.row_key);
+        let cell = locator.cell(&row.table, &row.row_key);
         if cfg!(debug_assertions)
             && let rtdb_value::cell::Cell::At(_) = cell
             && rtdb_typed::model::typed_table(&row.table.schema, &row.table.table)
+            && head.snapshot().tenancy_namespace(&row.table).is_none()
             && let Ok(iid) = rtdb_tx::typed::placer::row_iid(
                 head.snapshot().lineage_keys(), head.snapshot().placement(&row.table), &row.table, &row.row_key)
         {

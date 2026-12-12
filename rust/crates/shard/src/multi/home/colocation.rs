@@ -218,7 +218,7 @@ mod tests {
     #[tokio::test]
     async fn tenancy_colocation_closes_the_component_and_leaves_an_abutting_family_alone() -> Result<()> {
         let meta = seated(&[(10, 30), (25, 60), (60, 80)], vec![cells(27, 40), cells(50, 80)])?;
-        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(1)));
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)));
         let home = Home::new(log, FrameCoordinates::default(), WriterEpoch(7), Version(2), meta);
         let plan = home.lock().colocation_pass([PREFIX])?.moves.pop().unwrap();
         assert_eq!(plan.hull, CellRange::new(10, Some(60))?);

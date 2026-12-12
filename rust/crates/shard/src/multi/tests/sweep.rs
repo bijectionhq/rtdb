@@ -132,7 +132,7 @@ async fn a_seated_writer_sweeps_due_rows_without_a_client_request() {
     assert!(applied(&judged(&mut writer, put).await));
     assert_eq!(indexed_rows(&database.log), [row(b"home", b"idle")]);
 
-    let running = RunningShard::spawn(writer, database.home.clone(), uuid::Uuid::from_bytes([1; 16]));
+    let running = RunningShard::spawn(writer, Arc::new(crate::LocalHome(database.home.clone())), uuid::Uuid::from_bytes([1; 16]));
     tokio::time::timeout(std::time::Duration::from_secs(2), async {
         while !indexed_rows(&database.log).is_empty() {
             tokio::time::sleep(std::time::Duration::from_millis(1)).await;
