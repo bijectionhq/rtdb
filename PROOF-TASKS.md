@@ -5245,3 +5245,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.11, X.24, X.28 Z8, `cutover-owner-roster`, `ScansInstalledOwners` and `OnlyInstalledRoster`.
 - mutation-controls: SkipSuffix, AcceptForeign, ReplayCovered, or use LSN instead of the authenticated version.
 - shell classifications: MOVED — `cutover-owner-roster`, `cutover-refuses-orphan-mark-debt` and `cutover-scoped-ledger-debt` retain the physical suffix, debt and installed-end checks. LOST — none.
+
+### CU1 placed family member POINT dispatch
+
+- status: todo
+- files: rust/crates/shard/src/multi/reads/family_member.rs, rust/crates/shard/src/multi/reads/certificate.rs, spec/shard.allium.
+- obligation: Prove each authorized key uses the certified owner of its singleton cell at the member ceiling, including when a place is split, and that absent coverage or denied admission cannot produce a released batch.
+  The reply has exactly one admitted result per original ordinal, including distinct keys sharing a cell.
+- maps-to: Child-only units rev 2 §§1.4 and 2.3, CU1 AD2, R79 §3.3, SHARD-v2 §3, placed-family-member-point.
+- mutation-controls: Certify a newer cut, drop one required owner, skip delegation re-admission, or return NotLive without an admitted read.

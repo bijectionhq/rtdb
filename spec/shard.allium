@@ -1717,6 +1717,25 @@ entity PlacedFamilyMemberPage {
     }
 }
 
+-- CU1 extends CU0-S with exact binding points at one settled member ceiling.
+-- The member derives each cell from its authorized binding key at that ceiling.
+-- The verified tiling maps each singleton range to one owner and its authenticated database.
+-- The owner admits the delegated write before reading the exact binding and its co-located anchor at the same cut.
+-- A freeze remains a freeze, and NotLive needs a successful exact read under the delegated authority.
+-- The reply releases all admitted verdicts in request order under one delivery bound.
+entity PlacedFamilyMemberPoints {
+    ceiling: Integer
+    answered_through: Integer
+    complete_singleton_tiling: Boolean
+    all_points_admitted: Boolean
+    released_in_request_order: Boolean
+
+    invariant CompleteAtCeiling {
+        released_in_request_order implies
+            (answered_through == ceiling and complete_singleton_tiling and all_points_admitted)
+    }
+}
+
 -- Custody tenancy §A.4 and §A.7 (SP6′ and SP7′): placed readers accept a legacy trail entry, an entry with a tenancy root, or a tenancy edit with its root and changed cell hull.
 -- R5.2 (SP7″): The v2 tenancy leaf includes its family digest and the tree orders by prefix, family digest and span start.
 -- A tenancy proof opens consecutive spans and the neighbours that establish vacancy at the selected window edges.

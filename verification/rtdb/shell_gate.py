@@ -28242,22 +28242,34 @@ class ShellTests(unittest.TestCase):
 
     def test_placed_family_member_read(self):
         shell = "placed-family-member-read"
-        for law, original, mutants in (
+        for law, original, mutants, *occurrences in (
             ("CU0-S visits every authenticated tile of the keyed selection",
-             "for tile in coverage.owner_windows {",
-             ("for tile in coverage.owner_windows.into_iter().take(1) {",)),
+             "for tile in &coverage.owner_windows {",
+             ("for tile in coverage.owner_windows.iter().take(1) {",)),
             ("CU0-S certifies the clipped owner at the fixed ceiling",
              "build(logs, database, placement, Some(home), at, &scope, &kind, incarnation).await?",
              ("build(logs, database, placement, Some(home), home.cut().basis.version(), &scope, &kind, incarnation).await?",)),
             ("CU0-S dispatches each placed tile under its own delegation and propagates refusal",
-             "let page = FamilyMemberOwnerPage { ceiling, table: *table, window, owner, owner_database, certificate: &certificate, query };\n"
-             "        pages.push(read_page(reader, delegation, &page).await?);",
-             ("if let Ok(page) = read_page(reader, delegation, &page).await { pages.push(page); }",)),
+             "pages.push(read_page(reader, delegation, &page).await?);",
+             ("if let Ok(page) = read_page(reader, delegation, &page).await { pages.push(page); }",),
+             2),
             ("CU0-S checks the delegation before projecting any owner rows",
              "let admission = reader.admit_owner(delegation, page).await?;",
              ("let admission = trusted_home_grant();",)),
         ):
-            self.check_rejected_replacements(shell, law, original, mutants)
+            self.check_rejected_replacements(shell, law, original, mutants, occurrences=next(iter(occurrences), 1))
+
+    def test_placed_family_member_point(self):
+        for law, original, mutants in (
+            ("CU1 POINT proves every requested singleton at the member ceiling before dispatch",
+             "let certificate = certify_window(logs, home, ceiling, table, owner, *window).await?;",
+             ("let certificate = certify_window(logs, home, home.cut().basis, table, owner, *window).await?;",)),
+            ("CU1 POINT reads each key only through its owner admission",
+             "let admission = reader.admit_point(delegation, &point).await?;\n        replies.push(reader.read_point(admission, &point).await?);",
+             ("let admission = trust_home();\n        replies.push(reader.read_point(admission, &point).await?);",
+              "replies.push(NotLive);")),
+        ):
+            self.check_rejected_replacements("placed-family-member-point", law, original, mutants)
 
     def test_retirement_gate(self):
         law = "retirement stays closed pending CU0, CU1, t_birth_hi, RetirementWindows and both producers"

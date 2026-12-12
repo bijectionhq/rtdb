@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/family_member.rs"
+      ],
+      "require": {
+        "CU1 POINT proves every requested singleton at the member ceiling before dispatch": "let selection = Selection \\{ tables: vec!\\[table\\], windows: cells\\.iter\\(\\)\\.copied\\(\\)\\.map\\(singleton\\)\\.collect\\(\\) \\};\\s*let coverage = certify_coverage\\(logs, home, ceiling, &selection\\)\\.await\\?;[\\s\\S]*?if owners\\.next\\(\\)\\.is_some\\(\\) \\{\\s*return Err\\(missing\\(ceiling\\)\\);\\s*\\}[\\s\\S]*?let owner_database = owner_database\\(coverage, owner, ceiling\\)\\?;\\s*let certificate = certify_window\\(logs, home, ceiling, table, owner, \\*window\\)\\.await\\?;[\\s\\S]*?for \\(ordinal, point\\) in points\\.iter\\(\\)\\.enumerate\\(\\)",
+        "CU1 POINT reads each key only through its owner admission": "let admission = reader\\.admit_point\\(delegation, &point\\)\\.await\\?;\\s*replies\\.push\\(reader\\.read_point\\(admission, &point\\)\\.await\\?\\);"
+      }
+    }
+  ]
+}

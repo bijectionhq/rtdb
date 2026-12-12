@@ -1,4 +1,6 @@
-//! CU0-S owner routing for an authorized family member read.
+//! Certified owner routing for authorized family member pages and binding points.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::{head::HeadState, history::Registration};
 use rtdb_format::log_record::shard::ShardId;
@@ -48,23 +50,68 @@ pub trait FamilyMemberOwnerRead: Sync {
     async fn read_owner(&self, admission: Self::Admission, page: &FamilyMemberOwnerPage<'_>) -> Result<Self::Page>;
 }
 
-/// Enumerates the owners from the member's settled placement and reads every selected window, or refuses the entire step.
-/// The caller supplies the member's settled Home head and merges the resulting owner pages by the logical query's keyset.
-pub async fn read_placed_family_member<R: FamilyMemberOwnerRead>(
-    logs: &dyn CertificateFrames, home: &HeadState, request: FamilyMemberPage<'_, R::Delegation>, reader: &R,
-) -> Result<Vec<R::Page>> {
-    let FamilyMemberPage { ceiling, selection, query, delegation } = request;
-    let missing = || Anomaly::from_code(crate::CERTIFICATE_REQUIRED,
-        "A placed family member page requires certified owner coverage at its ceiling")
-        .with_context("cut", ceiling.position().into());
+/// One exact storage key and its cell as derived by the member's binding catalog.
+pub struct FamilyMemberPoint {
+    pub key: Vec<u8>,
+    pub cell: u64,
+}
+
+pub struct FamilyMemberPoints<'a, D> {
+    pub ceiling: Cut,
+    pub table: u32,
+    pub points: &'a [FamilyMemberPoint],
+    pub delegation: &'a D,
+}
+
+/// One exact binding point addressed to its certified physical owner.
+pub struct FamilyMemberOwnerPoint<'a> {
+    pub ceiling: Cut,
+    pub table: u32,
+    pub ordinal: usize,
+    pub point: &'a FamilyMemberPoint,
+    pub owner: ShardId,
+    pub owner_database: Uuid,
+    pub certificate: &'a ArchiveOwnerCertificate,
+}
+
+/// The receiving owner admits the exact key before reading that key and its anchor at the ceiling.
+#[async_trait::async_trait]
+pub trait FamilyMemberOwnerPointRead: Sync {
+    type Delegation: Sync;
+    type Admission: Send;
+    type Value: Send;
+
+    async fn admit_point(
+        &self, delegation: &Self::Delegation, point: &FamilyMemberOwnerPoint<'_>,
+    ) -> Result<Self::Admission>;
+
+    async fn read_point(
+        &self, admission: Self::Admission, point: &FamilyMemberOwnerPoint<'_>,
+    ) -> Result<Self::Value>;
+}
+
+fn missing(ceiling: Cut) -> Anomaly {
+    Anomaly::from_code(crate::CERTIFICATE_REQUIRED,
+        "A placed family member read requires certified owner coverage at its ceiling")
+        .with_context("cut", ceiling.position().into())
+}
+
+enum MemberCoverage {
+    Single(ArchiveOwnerCertificate),
+    Placed(certificate::Verified),
+}
+
+async fn certify_coverage(
+    logs: &dyn CertificateFrames, home: &HeadState, ceiling: Cut, selection: &Selection,
+) -> Result<MemberCoverage> {
     let placement = home.meta.shard_placement();
-    let [table] = selection.tables.as_slice() else { return Err(missing()) };
+    let [table] = selection.tables.as_slice() else { return Err(missing(ceiling)) };
     if ceiling.database_id() != home.cut().basis.database_id()
         || placement.unit_scopes().registration() == Registration::Never
         || selection.windows.is_empty()
         || selection.windows.iter().any(|window| u128::from(window.start) >= window.end_wide())
     {
-        return Err(missing());
+        return Err(missing(ceiling));
     }
     let at = ceiling.version();
     home.meta.check_retained_version(at)?;
@@ -72,46 +119,73 @@ pub async fn read_placed_family_member<R: FamilyMemberOwnerRead>(
     let database = Uuid::from_bytes(ceiling.database_id());
     let state = placement.mark_fold_state();
     let incarnation = state.incarnation().marker_position();
-    let mut pages = Vec::new();
+    let mut client = ClientState { incarnation_lsn: incarnation, ..ClientState::default() };
     if state.placed_from() == 0 || at.0 < state.placed_from() {
-        // A pre-Place ceiling uses the Home stream's exact frame and still checks the delegated grant.
-        let frame = logs.certificate_frame(database, ShardId::HOME, at, at, None).await?.ok_or_else(missing)?;
+        let frame = logs.certificate_frame(database, ShardId::HOME, at, at, None).await?
+            .ok_or_else(|| missing(ceiling))?;
         let witness = frame.opening.header.system_time().map(|_| TimeWitness::Judge);
         let kind = ReadKind::OwnerPage { after: at.0, owner: ShardId::HOME.0, witness, tenancy: None };
         let whole = Selection { tables: vec![*table], windows: vec![CellRange::ALL] };
-        let mut client = ClientState { incarnation_lsn: incarnation, ..ClientState::default() };
         certificate::verify_single_log_owner_cut(&frame, None, ceiling.database_id(), at.0, &whole, &kind, &mut client)
             .map_err(certificate::Invalid::anomaly)?;
-        let certificate = ArchiveOwnerCertificate::SingleLog { version: at.0, frame: Box::new(frame) };
-        for window in CellRange::coalesce(selection.windows.clone()) {
-            let page = FamilyMemberOwnerPage {
-                ceiling, table: *table, window, owner: ShardId::HOME, owner_database: database, certificate: &certificate, query,
-            };
-            pages.push(read_page(reader, delegation, &page).await?);
-        }
-        return Ok(pages);
+        return Ok(MemberCoverage::Single(ArchiveOwnerCertificate::SingleLog { version: at.0, frame: Box::new(frame) }));
     }
-
-    // R79 authenticates the complete tiling before any owner is asked for data.
     let proof = build(logs, database, placement, Some(home), at, selection, &ReadKind::Pinned, incarnation).await?;
-    let mut client = ClientState { incarnation_lsn: incarnation, ..ClientState::default() };
     let coverage = certificate::verify(&proof, ceiling.database_id(), at.0, selection, &ReadKind::Pinned, &mut client)
         .map_err(certificate::Invalid::anomaly)?;
     if coverage.owner_windows.is_empty() {
-        return Err(missing());
+        return Err(missing(ceiling));
     }
-    for tile in coverage.owner_windows {
-        let owner = ShardId(tile.shard);
-        let owner_database = coverage.rows.iter().find(|row| row.shard == tile.shard)
-            .map(|row| Uuid::from_bytes(row.database)).ok_or_else(missing)?;
-        let window = CellRange { start: tile.start, end: tile.end };
-        let scope = Selection { tables: vec![*table], windows: vec![window] };
-        let kind = ReadKind::OwnerPage { after: at.0, owner: tile.shard, witness: None, tenancy: None };
-        let certificate = ArchiveOwnerCertificate::Placed(Box::new(
-            build(logs, database, placement, Some(home), at, &scope, &kind, incarnation).await?,
-        ));
-        let page = FamilyMemberOwnerPage { ceiling, table: *table, window, owner, owner_database, certificate: &certificate, query };
-        pages.push(read_page(reader, delegation, &page).await?);
+    Ok(MemberCoverage::Placed(coverage))
+}
+
+fn owner_database(coverage: &certificate::Verified, owner: ShardId, ceiling: Cut) -> Result<Uuid> {
+    coverage.rows.iter().find(|row| row.shard == owner.0)
+        .map(|row| Uuid::from_bytes(row.database)).ok_or_else(|| missing(ceiling))
+}
+
+async fn certify_window(
+    logs: &dyn CertificateFrames, home: &HeadState, ceiling: Cut, table: u32, owner: ShardId, window: CellRange,
+) -> Result<ArchiveOwnerCertificate> {
+    let at = ceiling.version();
+    let database = Uuid::from_bytes(ceiling.database_id());
+    let placement = home.meta.shard_placement();
+    let incarnation = placement.mark_fold_state().incarnation().marker_position();
+    let scope = Selection { tables: vec![table], windows: vec![window] };
+    let kind = ReadKind::OwnerPage { after: at.0, owner: owner.0, witness: None, tenancy: None };
+    Ok(ArchiveOwnerCertificate::Placed(Box::new(
+        build(logs, database, placement, Some(home), at, &scope, &kind, incarnation).await?,
+    )))
+}
+
+/// Enumerates the owners from the member's settled placement and reads every selected window, or refuses the entire step.
+/// The caller supplies the member's settled Home head and merges the resulting owner pages by the logical query's keyset.
+pub async fn read_placed_family_member<R: FamilyMemberOwnerRead>(
+    logs: &dyn CertificateFrames, home: &HeadState, request: FamilyMemberPage<'_, R::Delegation>, reader: &R,
+) -> Result<Vec<R::Page>> {
+    let FamilyMemberPage { ceiling, selection, query, delegation } = request;
+    let coverage = certify_coverage(logs, home, ceiling, selection).await?;
+    let table = selection.tables[0];
+    let mut pages = Vec::new();
+    match coverage {
+        MemberCoverage::Single(certificate) => {
+            let owner = ShardId::HOME;
+            let owner_database = Uuid::from_bytes(ceiling.database_id());
+            for window in CellRange::coalesce(selection.windows.clone()) {
+                let page = FamilyMemberOwnerPage { ceiling, table, window, owner, owner_database, certificate: &certificate, query };
+                pages.push(read_page(reader, delegation, &page).await?);
+            }
+        }
+        MemberCoverage::Placed(coverage) => {
+            for tile in &coverage.owner_windows {
+                let owner = ShardId(tile.shard);
+                let owner_database = owner_database(&coverage, owner, ceiling)?;
+                let window = CellRange { start: tile.start, end: tile.end };
+                let certificate = certify_window(logs, home, ceiling, table, owner, window).await?;
+                let page = FamilyMemberOwnerPage { ceiling, table, window, owner, owner_database, certificate: &certificate, query };
+                pages.push(read_page(reader, delegation, &page).await?);
+            }
+        }
     }
     Ok(pages)
 }
@@ -121,4 +195,56 @@ async fn read_page<R: FamilyMemberOwnerRead>(
 ) -> Result<R::Page> {
     let admission = reader.admit_owner(delegation, page).await?;
     reader.read_owner(admission, page).await
+}
+
+impl FamilyMemberPoint {
+    pub fn window(&self) -> CellRange {
+        singleton(self.cell)
+    }
+}
+
+fn singleton(cell: u64) -> CellRange {
+    CellRange { start: cell, end: cell.checked_add(1) }
+}
+
+/// Certifies every exact cell at one ceiling, then returns one reply per authorized key in request order.
+pub async fn read_placed_family_member_points<R: FamilyMemberOwnerPointRead>(
+    logs: &dyn CertificateFrames, home: &HeadState, request: FamilyMemberPoints<'_, R::Delegation>, reader: &R,
+) -> Result<Vec<R::Value>> {
+    let FamilyMemberPoints { ceiling, table, points, delegation } = request;
+    let cells: BTreeSet<_> = points.iter().map(|point| point.cell).collect();
+    let selection = Selection { tables: vec![table], windows: cells.iter().copied().map(singleton).collect() };
+    let coverage = certify_coverage(logs, home, ceiling, &selection).await?;
+    let mut placements = BTreeMap::new();
+    if let MemberCoverage::Placed(coverage) = &coverage {
+        for window in &selection.windows {
+            let mut owners = coverage.owner_windows.iter().filter(|tile| {
+                (CellRange { start: tile.start, end: tile.end }).overlaps(window)
+            });
+            let tile = owners.next().filter(|tile| {
+                (CellRange { start: tile.start, end: tile.end }).covers(window)
+            }).ok_or_else(|| missing(ceiling))?;
+            if owners.next().is_some() {
+                return Err(missing(ceiling));
+            }
+            let owner = ShardId(tile.shard);
+            let owner_database = owner_database(coverage, owner, ceiling)?;
+            let certificate = certify_window(logs, home, ceiling, table, owner, *window).await?;
+            placements.insert(window.start, (owner, owner_database, certificate));
+        }
+    }
+    let mut replies = Vec::with_capacity(points.len());
+    for (ordinal, point) in points.iter().enumerate() {
+        let (owner, owner_database, certificate) = match &coverage {
+            MemberCoverage::Single(certificate) => (ShardId::HOME, Uuid::from_bytes(ceiling.database_id()), certificate),
+            MemberCoverage::Placed(_) => {
+                let (owner, owner_database, certificate) = placements.get(&point.cell).ok_or_else(|| missing(ceiling))?;
+                (*owner, *owner_database, certificate)
+            }
+        };
+        let point = FamilyMemberOwnerPoint { ceiling, table, ordinal, point, owner, owner_database, certificate };
+        let admission = reader.admit_point(delegation, &point).await?;
+        replies.push(reader.read_point(admission, &point).await?);
+    }
+    Ok(replies)
 }

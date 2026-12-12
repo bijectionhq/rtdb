@@ -963,4 +963,100 @@ mod tests {
         assert_eq!(error.code, INCOMPLETE);
         assert!(missing.admitted.lock().unwrap().is_empty());
     }
+
+    #[tokio::test]
+    async fn family_member_points_follow_the_two_owners_of_one_split_place() {
+        use std::sync::Mutex;
+
+        use rtdb_fold_persisted::{catalog::PageCache, history::DbHead};
+        use rtdb_value::{coord::{Cut, SpaceId}, error::{ForbiddenKind, Kind}, labels::ProtectedRowUnreadable};
+
+        use crate::{FamilyMemberOwnerPoint, FamilyMemberOwnerPointRead, FamilyMemberPoint,
+            FamilyMemberPoints, read_placed_family_member_points};
+
+        type Route = (ShardId, Uuid, Vec<u8>);
+        struct Receiver {
+            reads: Mutex<Vec<ShardId>>,
+        }
+
+        #[async_trait::async_trait]
+        impl FamilyMemberOwnerPointRead for Receiver {
+            type Delegation = Option<ShardId>;
+            type Admission = ShardId;
+            type Value = Route;
+
+            async fn admit_point(&self, denied: &Option<ShardId>, point: &FamilyMemberOwnerPoint<'_>) -> Result<ShardId> {
+                if *denied == Some(point.owner) {
+                    return Err(ProtectedRowUnreadable.into());
+                }
+                Ok(point.owner)
+            }
+
+            async fn read_point(&self, admitted: ShardId, point: &FamilyMemberOwnerPoint<'_>) -> Result<Route> {
+                assert_eq!(admitted, point.owner);
+                assert_eq!(point.ceiling, Cut::new(HOME.into_bytes(), CUT.0));
+                assert_eq!(point.certificate.owner_database(admitted), Some(point.owner_database));
+                let ArchiveOwnerCertificate::Placed(proof) = point.certificate else { panic!("Expected placed proof") };
+                let selected = Selection { tables: vec![point.table], windows: vec![point.point.window()] };
+                let kind = ReadKind::OwnerPage { after: CUT.0, owner: admitted.0, witness: None, tenancy: None };
+                let verified = certificate::verify(proof, HOME.into_bytes(), CUT.0, &selected, &kind, &mut ClientState::default()).unwrap();
+                assert_eq!(verified.owner_windows, [PlacementLeaf {
+                    start: point.point.cell, end: point.point.cell.checked_add(1), shard: admitted.0,
+                }]);
+                self.reads.lock().unwrap().push(admitted);
+                Ok((admitted, point.owner_database, point.point.key.clone()))
+            }
+        }
+
+        let first = 5_u64 << 56;
+        let middle = first + (1 << 31);
+        let placement = ShardPlacement::default().with_home_database(HOME.into_bytes())
+            .fold_record(&ShardRecord::Stream { shard: GIVER_SHARD, database: GIVER }, 5).unwrap();
+        let (placement, _) = mark(&placement, 8, LastGrant::Full(Vec::new()));
+        let giver = sealed(GIVER, Lsn(3), CUT, FrameStream::Shard { shard: NonZeroU32::MIN, epoch: 1, home_epoch: 1 }, None);
+        let placement = placement.fold_record(&ShardRecord::Place {
+            places: vec![PlaceRange::of_cells(middle, u128::from(first + (1 << 32)))],
+            shard: GIVER_SHARD, epoch: 1, seat: Some("giver".to_owned()),
+        }, 10).unwrap().with_segment(SegmentEntry {
+            shard: GIVER_SHARD.0, epoch: 1, base_lsn: giver.genesis.base.0,
+            segment: giver.genesis.id().0.to_be_bytes(), genesis_digest: segment_genesis_digest(&giver.genesis.bytes()),
+        }).with_placed_tables(BTreeSet::from([7]), 11);
+        let (placement, fold) = mark(&placement, 21, LastGrant::Full(vec![
+            MarkGrant { shard: ShardId::HOME, version: 12, owed: None },
+            MarkGrant { shard: GIVER_SHARD, version: CUT.0, owed: None },
+        ]));
+        let mut frames = Frames {
+            judge: sealed(HOME, Lsn(21), Version(21), FrameStream::Home, Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold }))),
+            home: sealed(HOME, Lsn(12), Version(12), FrameStream::Home, None),
+            giver: Some(giver),
+        };
+        let home = HeadState::empty(
+            SpaceId([3; 32]), DbHead::genesis(HOME.into_bytes()).with_shard_placement(placement),
+            &rtdb_unit_store::memory::writer(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+            Default::default(), rtdb_keys::memory::lineage_keys(),
+        );
+        let points = [
+            FamilyMemberPoint { cell: middle, key: b"upper".to_vec() },
+            FamilyMemberPoint { cell: middle - 1, key: b"lower".to_vec() },
+            FamilyMemberPoint { cell: middle, key: b"same cell".to_vec() },
+        ];
+        let request = |delegation| FamilyMemberPoints { ceiling: Cut::new(HOME.into_bytes(), CUT.0), table: 7, points: &points, delegation };
+        let receiver = Receiver { reads: Mutex::default() };
+        assert_eq!(read_placed_family_member_points(&frames, &home, request(&None), &receiver).await.unwrap(), [
+            (GIVER_SHARD, GIVER, b"upper".to_vec()), (ShardId::HOME, HOME, b"lower".to_vec()),
+            (GIVER_SHARD, GIVER, b"same cell".to_vec()),
+        ]);
+
+        receiver.reads.lock().unwrap().clear();
+        let denied = Some(GIVER_SHARD);
+        let error = read_placed_family_member_points(&frames, &home, request(&denied), &receiver).await.unwrap_err();
+        assert!(error.is(&Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable)));
+        assert!(receiver.reads.lock().unwrap().is_empty());
+
+        frames.giver = None;
+        let error = read_placed_family_member_points(&frames, &home, request(&None), &receiver).await.unwrap_err();
+        assert_eq!(error.code, crate::CERTIFICATE_REQUIRED);
+        assert!(receiver.reads.lock().unwrap().is_empty());
+    }
+
 }
