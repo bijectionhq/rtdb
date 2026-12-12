@@ -1797,7 +1797,7 @@ impl WriteView<'_> {
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         Ok(Authority {
             db_log: self.database.db_log.clone(),
-            hold_admission: self.database.family_hold_append_gate(self.database.options.database),
+            hold_admission: self.database.family_hold_append_gate(),
             domain: self.database.options.domain.clone(),
             masking_marks: self.database.options.masking_marks.clone(),
             erase_ledger_bytes: self.database.options.erase_ledger_bytes,

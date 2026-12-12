@@ -186,7 +186,7 @@ pub(crate) async fn owner_heads(
             return Err(fenced());
         }
         let physical = databases.log_of(stream.database()).await?;
-        let (held, _, through) = settled_family_cut(store, &physical).await?;
+        let (held, _, through) = settled_family_cut(store, Uuid::from_bytes(core.options().units.lineage().0), &physical).await?;
         let (reader, _) = databases.reading_logs(stream.database(), physical).await?;
         let seat = reader.seat().ok_or_else(fenced)?;
         let listed_through = Lsn(listed.through.0);

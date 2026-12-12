@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_fold_core::erasure::LineageErasures;
+use rtdb_unit_store::crypt::lineage::hold_fence::MaskPublication;
 use rtdb_value::{coord::{Lsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -198,9 +199,9 @@ impl ErasureWork<'_> {
                 return Ok(());
             };
             if let Some(marks) = self.database.options.masking_marks.as_ref()
-                && marks.read(self.database.options.database).await?.erase.is_some_and(|at| at >= position)
+                && let Some(at) = marks.read(self.database.options.database).await?.erase.filter(|&at| at >= position)
             {
-                return Ok(());
+                return self.database.erasure().finish_mark_publication(at).await;
             }
             let finished = async {
                 self.database.discard_stages_closed_at(position).await?;
@@ -293,7 +294,7 @@ impl ErasureView<'_> {
             self.write_ledger_entry(&ledger, position).await?;
         }
         self.arm_after_erase(position).await?;
-        ledger.publish_and_mark(position).await?;
+        self.publish_mask(&ledger, position).await?;
         Ok(())
     }
 
@@ -305,9 +306,21 @@ impl ErasureView<'_> {
             let ledger = self.database.erase_ledger();
             self.write_ledger_entry(&ledger, position).await?;
             self.arm_after_erase(position).await?;
-            ledger.publish_and_mark(position).await?;
+            self.publish_mask(&ledger, position).await?;
         }
         Ok(())
+    }
+
+    async fn publish_mask(&self, ledger: &rtdb_fold_persisted::ledger::erase_ledger::EraseLedger, position: u64) -> Result<u64> {
+        let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let fence = MaskPublication::acquire(self.database.store.as_ref(), &seat.log, position).await?;
+        let marked = ledger.publish_and_mark(position).await?;
+        fence.finish().await?;
+        Ok(marked)
+    }
+
+    async fn finish_mark_publication(&self, through: u64) -> Result<()> {
+        MaskPublication::finish_through(self.database.store.as_ref(), self.database.options.database, through).await
     }
 
     /// Arms each follow-up the erase at `position` owes as a due of this database targeted at the owner that owes it

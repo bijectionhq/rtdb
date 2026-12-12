@@ -75,12 +75,12 @@ impl WriterCore {
             .newest(self.options.units.lineage().0)
     }
 
-    pub fn family_hold_append_gate(&self, stream: Uuid) -> Option<hold_fence::AppendGate> {
+    pub fn family_hold_append_gate(&self) -> Option<hold_fence::AppendGate> {
         hold_fence::AppendGate::descendant(
             Arc::clone(&self.store),
             Uuid::from_bytes(self.options.units.lineage().0),
             self.options.database,
-            stream,
+            &self.db_log.seat()?.log,
         )
     }
 
@@ -447,7 +447,7 @@ impl FamilyCapture {
         log: DatabaseLog,
         founder: Uuid,
     ) -> Result<(Committed, Option<SegmentLog>)> {
-        let (head, epoch, through) = settled_family_cut(self.store.as_ref(), &log).await?;
+        let (head, epoch, through) = settled_family_cut(self.store.as_ref(), founder, &log).await?;
         let member = log.database();
         let (image, reader) = match &head {
             Head::Cold(_) => (
@@ -538,10 +538,11 @@ async fn family_member_address(mut log: DatabaseLog) -> Result<DatabaseLog> {
 /// A newer installed tenure (or a parked cut) fixes the prefix of every preceding writer.
 pub async fn settled_family_cut(
     store: &rtdb_unit_store::unit_store::UnitStore,
+    root: Uuid,
     log: &DatabaseLog,
 ) -> Result<(Head, u64, Lsn)> {
-    let claims = hold_fence::append_claims(store, log.database()).await?;
     let (observed, epoch) = log.head_with_epoch().await.map_err(rtdb_log::log_error)?;
+    let claim_through = hold_fence::append_claim_through(store, root, log, epoch).await?;
     log.check_head(&observed.value)
         .map_err(rtdb_log::log_error)?;
     let fresh = FreshProbe::new(log.clone()).cut().await?;
@@ -550,9 +551,7 @@ pub async fn settled_family_cut(
         (Head::Cold(image), FreshCut::Cold { .. }) => image.cut.through == through,
         (head @ Head::Hot { .. }, FreshCut::Hot { segment, .. }) => {
             head.segment().is_some_and(|own| own.id == segment)
-                && claims.into_iter().all(|(admitted, last)| {
-                    last <= through.0 || (log.scoped_heads.is_some() && admitted < epoch)
-                })
+                && claim_through <= through.0
         }
         _ => false,
     };

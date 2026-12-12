@@ -1,12 +1,16 @@
-//! A family root's open legal-hold fence. It contains selectors, never row images.
+//! A family root's fence for legal-hold capture, descendant appends and mask publication.
 
 use super::*;
+use logkeeper_contract::{DbRef, Head};
+use rtdb_store::StoredObject;
+use rtdb_log::{DatabaseLog, FreshCut, FreshProbe};
 use rtdb_format::log_record::shard::{FreezeAttempt, ShardId};
 use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::error::{BusyKind, Kind};
 use std::sync::Arc;
 
-const FORMAT: u8 = 1;
+const FORMAT: u8 = 3;
+const CLAIM_FORMAT: u8 = 1;
 const FENCE_FORMAT: u8 = 2;
 const LEASE_FORMAT: u8 = 1;
 
@@ -109,7 +113,23 @@ pub struct HoldFence {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Record {
+enum Record {
+    Hold(Capture),
+    Publishing { position: u64, capture: Option<Capture> },
+}
+
+impl Record {
+    fn capture(&self) -> Option<&Capture> {
+        match self {
+            Self::Hold(capture) => Some(capture),
+            Self::Publishing { capture, .. } => capture.as_ref(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Capture {
     fence: HoldFence,
     phase: Phase,
 }
@@ -148,23 +168,23 @@ impl HoldFence {
     pub async fn through_writer(store: &UnitStore, root: Uuid, epoch: u64) -> Result<Option<Self>> {
         Ok(read(store, &key(root)?)
             .await?
-            .map(|(record, _)| record.fence)
+            .and_then(|(record, _)| record.capture().map(|capture| capture.fence.clone()))
             .filter(|fence| fence.writer_epoch <= epoch))
     }
 
     /// Commits the fence before any member cut is read. An identical request can resume it.
     pub async fn open(&self, store: &UnitStore, root: Uuid) -> Result<()> {
         let key = key(root)?;
-        let record = Record {
+        let record = Record::Hold(Capture {
             fence: self.clone(),
             phase: Phase::Capturing {
                 births: BTreeSet::new(),
             },
-        };
+        });
         match store.create(&key, encode(&record)?).await? {
             CreateOutcome::Created(_) => Ok(()),
             CreateOutcome::Occupied => match read(store, &key).await? {
-                Some((held, _)) if held.fence == *self => Ok(()),
+                Some((Record::Hold(held), _)) if held.fence == *self => Ok(()),
                 _ => Err(fenced()),
             },
         }
@@ -179,7 +199,7 @@ impl HoldFence {
     ) -> Result<()> {
         let key = key(root)?;
         loop {
-            let Some((mut held, tag)) = read(store, &key).await? else {
+            let Some((Record::Hold(mut held), tag)) = read(store, &key).await? else {
                 return Err(fenced());
             };
             if held.fence != *self {
@@ -201,7 +221,7 @@ impl HoldFence {
                 }
             }
             if matches!(
-                store.replace(&key, &tag, encode(&held)?).await?,
+                store.replace(&key, &tag, encode(&Record::Hold(held))?).await?,
                 ReplaceOutcome::Replaced(_)
             ) {
                 return Ok(());
@@ -216,7 +236,7 @@ impl HoldFence {
             let Some((held, tag)) = read(store, &key).await? else {
                 return Ok(());
             };
-            if held.fence != *self {
+            if !matches!(held, Record::Hold(capture) if capture.fence == *self) {
                 return Err(fenced());
             }
             if store.delete_tagged(&key, &tag).await? {
@@ -242,25 +262,18 @@ fn encode(record: &Record) -> Result<Bytes> {
 }
 
 async fn read(store: &UnitStore, key: &ObjectKey) -> Result<Option<(Record, Tag)>> {
-    let Some((bytes, tag)) = store.get_tagged(key).await? else {
-        return Ok(None);
-    };
-    let body = unframed(
-        &bytes,
-        FORMAT,
-        crate::errors::LINEAGE_MANIFEST_FORMAT,
-        "A family hold fence",
-    )?;
-    let fence = serde_json::from_slice(body).map_err(|_| malformed())?;
-    Ok(Some((fence, tag)))
+    read_hold_record(store, key, FORMAT, "A family hold fence").await
 }
 
 /// Registers a birth's capture obligation after its family link is visible and before publishing its head.
 pub async fn admit_birth(store: &UnitStore, root: Uuid, child: Uuid) -> Result<()> {
     let key = key(root)?;
     loop {
-        let Some((mut held, tag)) = read(store, &key).await? else {
+        let Some((held, tag)) = read(store, &key).await? else {
             return Ok(());
+        };
+        let Record::Hold(mut held) = held else {
+            return Err(fenced());
         };
         match &mut held.phase {
             Phase::Captured { members } => {
@@ -277,7 +290,7 @@ pub async fn admit_birth(store: &UnitStore, root: Uuid, child: Uuid) -> Result<(
             }
         }
         if matches!(
-            store.replace(&key, &tag, encode(&held)?).await?,
+            store.replace(&key, &tag, encode(&Record::Hold(held))?).await?,
             ReplaceOutcome::Replaced(_)
         ) {
             return Ok(());
@@ -306,7 +319,7 @@ pub async fn require_erase_turn(
     id: [u8; 32],
     epoch: u64,
 ) -> Result<()> {
-    let Some((record, _)) = read(store, &key(database)?).await? else {
+    let Some((Record::Hold(record), _)) = read(store, &key(database)?).await? else {
         return Err(fenced());
     };
     if record.fence.id != id
@@ -409,7 +422,7 @@ fn hold_gated() -> Anomaly {
 pub struct AppendGate {
     store: Arc<UnitStore>,
     root: Uuid,
-    stream: Uuid,
+    log: DbRef,
 }
 
 pub struct AppendClaim {
@@ -430,12 +443,12 @@ impl AppendGate {
         store: Arc<UnitStore>,
         root: Uuid,
         member: Uuid,
-        stream: Uuid,
+        log: &DatabaseLog,
     ) -> Option<Self> {
         (member != root).then_some(Self {
             store,
             root,
-            stream,
+            log: log.db.clone(),
         })
     }
 
@@ -449,15 +462,11 @@ impl AppendGate {
 
     pub async fn admit(&self, epoch: u64, first: u64, last: u64, gated: &HoldGate) -> Result<Option<AppendClaim>> {
         if gated.is_exempt() { return Ok(None); }
-        let name = format!(
-            "{}/hold-appends/{epoch:016x}-{first:016x}-{last:016x}-{}",
-            self.stream.simple(),
-            Uuid::new_v4().simple()
-        );
-        let claim_key = Passthrough::register_entry(Register::Lineage, &name)?
-            .key()
-            .clone();
-        let CreateOutcome::Created(tag) = self.store.create(&claim_key, framed(FORMAT, &[])).await?
+        let directory = claim_directory(self.root, Some(Uuid::from_u128(self.log.db.0)))?;
+        let name = format!("{}/{}", directory.as_str(), Uuid::new_v4().simple());
+        let claim_key = ObjectKey::new(name)?;
+        let extent = AppendExtent { log: self.log.clone(), epoch, first, last };
+        let Some(tag) = write_hold_record(&self.store, &claim_key, None, CLAIM_FORMAT, &extent).await?
         else {
             return Err(fenced());
         };
@@ -467,8 +476,17 @@ impl AppendGate {
             tag,
         };
         let verdict = read(&self.store, &key(self.root)?).await.and_then(|record| {
-            if let Some((record, _)) = record { gated.check_fence(&record.fence)?; }
-            Ok(())
+            match record {
+                Some((Record::Hold(capture), _)) => gated.check_fence(&capture.fence),
+                Some((Record::Publishing { .. }, _)) => {
+                    if gated.frames.iter().any(|(_, frame)| matches!(frame, GatedFrame::Commit(_))) {
+                        Err(hold_gated())
+                    } else {
+                        Err(fenced())
+                    }
+                }
+                None => Ok(()),
+            }
         });
         if let Err(error) = verdict {
             claim.settle().await;
@@ -478,54 +496,155 @@ impl AppendGate {
     }
 }
 
-/// Read before sampling the physical log. A later registration must see the open fence.
-pub async fn append_claims(store: &UnitStore, stream: Uuid) -> Result<Vec<(u64, u64)>> {
-    let prefix = format!(
-        "{}/{}/hold-appends",
-        Register::Lineage.root(),
-        stream.simple()
-    );
-    let directory = ObjectKey::new(prefix)?;
-    let mut after = None;
-    let mut claims = Vec::new();
-    loop {
-        let page = store
-            .list_page(&directory, after.as_ref(), CHILD_PAGE_SIZE)
-            .await?;
-        for object in &page {
-            let name = object
-                .key
-                .as_str()
-                .rsplit('/')
-                .next()
-                .ok_or_else(malformed)?;
-            let mut fields = name.split('-');
-            let (Some(epoch), Some(first), Some(last), Some(nonce), None) = (
-                fields.next(),
-                fields.next(),
-                fields.next(),
-                fields.next(),
-                fields.next(),
-            ) else {
-                return Err(malformed());
-            };
-            let number = |field: &str| u64::from_str_radix(field, 16).map_err(|_| malformed());
-            let (epoch, first, last) = (number(epoch)?, number(first)?, number(last)?);
-            if first == 0 || last < first || Uuid::try_parse(nonce).is_err() {
-                return Err(malformed());
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AppendExtent {
+    log: DbRef,
+    epoch: u64,
+    first: u64,
+    last: u64,
+}
+
+fn claim_directory(root: Uuid, stream: Option<Uuid>) -> Result<ObjectKey> {
+    let directory = format!("{}/{}/hold-appends", Register::Lineage.root(), root.simple());
+    Ok(ObjectKey::new(match stream {
+        Some(stream) => format!("{directory}/{}", stream.simple()),
+        None => directory,
+    })?)
+}
+
+struct AppendClaims<'a> {
+    store: &'a UnitStore,
+    directory: ObjectKey,
+    after: Option<ObjectKey>,
+}
+
+impl<'a> AppendClaims<'a> {
+    fn new(store: &'a UnitStore, root: Uuid, stream: Option<Uuid>) -> Result<Self> {
+        Ok(Self { store, directory: claim_directory(root, stream)?, after: None })
+    }
+
+    async fn page(&mut self) -> Result<Option<Vec<StoredObject>>> {
+        let page = self.store.list_page(&self.directory, self.after.as_ref(), CHILD_PAGE_SIZE).await?;
+        self.after = page.last().map(|object| object.key.clone());
+        Ok((!page.is_empty()).then_some(page))
+    }
+
+    async fn read(&self, key: &ObjectKey) -> Result<Option<(AppendExtent, Tag)>> {
+        let Some((extent, tag)) = read_hold_record::<AppendExtent>(self.store, key, CLAIM_FORMAT, "A descendant append claim").await? else {
+            return Ok(None);
+        };
+        if extent.first == 0 || extent.last < extent.first {
+            return Err(malformed());
+        }
+        Ok(Some((extent, tag)))
+    }
+}
+
+/// A fresh cut taken after this scan must cover the last pending extent of the selected tenure.
+pub async fn append_claim_through(store: &UnitStore, root: Uuid, log: &DatabaseLog, epoch: u64) -> Result<u64> {
+    let mut claims = AppendClaims::new(store, root, Some(log.database()))?;
+    let mut through = 0;
+    while let Some(page) = claims.page().await? {
+        for object in page {
+            if let Some((extent, _)) = claims.read(&object.key).await?
+                && extent.log == log.db
+                && !(log.scoped_heads.is_some() && extent.epoch < epoch)
+            {
+                through = through.max(extent.last);
             }
-            claims.push((epoch, last));
         }
-        if page.len() < CHILD_PAGE_SIZE {
-            return Ok(claims);
+    }
+    Ok(through)
+}
+
+/// Holds off new descendant appends until the published mark is visible.
+pub struct MaskPublication<'a> {
+    store: &'a UnitStore,
+    root: Uuid,
+    position: u64,
+}
+
+impl<'a> MaskPublication<'a> {
+    pub async fn acquire(store: &'a UnitStore, log: &DatabaseLog, position: u64) -> Result<Self> {
+        let root = log.database();
+        let key = key(root)?;
+        loop {
+            let (capture, tag) = match read(store, &key).await? {
+                Some((Record::Publishing { position: held, .. }, _)) if held == position => break,
+                Some((Record::Publishing { .. }, _)) => return Err(fenced()),
+                Some((Record::Hold(capture), tag)) => (Some(capture), Some(tag)),
+                None => (None, None),
+            };
+            let record = Record::Publishing { position, capture };
+            if write_hold_record(store, &key, tag.as_ref(), FORMAT, &record).await?.is_some() {
+                break;
+            }
         }
-        after = page.into_iter().last().map(|object| object.key);
+
+        // Every append that saw the prior phase had already registered its physical extent.
+        let mut claims = AppendClaims::new(store, root, None)?;
+        while let Some(page) = claims.page().await? {
+            for object in page {
+                let Some((extent, tag)) = claims.read(&object.key).await? else { continue };
+                require_settled(log, extent).await?;
+                store.delete_tagged(&object.key, &tag).await?;
+            }
+        }
+        Ok(Self { store, root, position })
+    }
+
+    pub async fn finish(self) -> Result<()> {
+        Self::finish_through(self.store, self.root, self.position).await
+    }
+
+    /// Recovery also releases a publication whose mark landed before the publisher stopped.
+    pub async fn finish_through(store: &UnitStore, root: Uuid, through: u64) -> Result<()> {
+        let key = key(root)?;
+        loop {
+            let Some((Record::Publishing { position, capture }, tag)) = read(store, &key).await? else {
+                return Ok(());
+            };
+            if position > through {
+                return Ok(());
+            }
+            let released = if let Some(capture) = capture {
+                matches!(store.replace(&key, &tag, encode(&Record::Hold(capture))?).await?, ReplaceOutcome::Replaced(_))
+            } else {
+                store.delete_tagged(&key, &tag).await?
+            };
+            if released {
+                return Ok(());
+            }
+        }
+    }
+}
+
+async fn require_settled(root: &DatabaseLog, extent: AppendExtent) -> Result<()> {
+    if extent.log.cell != root.db.cell {
+        return Err(fenced());
+    }
+    let mut log = root.sibling(Uuid::from_u128(extent.log.db.0));
+    log.db = extent.log;
+    let (observed, epoch) = log.head_with_epoch().await.map_err(rtdb_log::log_error)?;
+    log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
+    if matches!(&observed.value, Head::End { .. }) || (log.scoped_heads.is_some() && epoch > extent.epoch) {
+        return Ok(());
+    }
+    let fresh = FreshProbe::new(log).cut().await?;
+    match (&observed.value, fresh) {
+        (Head::Cold(image), FreshCut::Cold { through, .. }) if image.cut.through == through && through.0 >= extent.last => Ok(()),
+        (head @ Head::Hot { .. }, FreshCut::Hot { segment, target, .. })
+            if head.segment().is_some_and(|head| head.id == segment) && target.0 >= extent.last => Ok(()),
+        _ => Err(fenced()),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+use logkeeper_contract::{DbRef, Head};
+use rtdb_log::{DatabaseLog, FreshCut, FreshProbe};
 
     #[test]
     fn hold_gate_refuses_only_matching_writes_and_all_unit_operations() {

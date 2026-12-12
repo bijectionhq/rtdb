@@ -3835,7 +3835,7 @@ async fn a_legal_hold_captures_an_awake_members_settled_prefix() {
     let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
     let through = child.state().head.0;
-    let gate = child.family_hold_append_gate(CHILD).unwrap();
+    let gate = child.family_hold_append_gate().unwrap();
     let claim = gate.admit(child.authority().unwrap().epoch.0, through, through, &restore_claim_group()).await.unwrap().unwrap();
 
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
@@ -3855,7 +3855,7 @@ async fn a_legal_hold_refuses_an_append_beyond_the_awake_members_settled_prefix(
     let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
     let pending = child.state().head.0 + 1;
-    let gate = child.family_hold_append_gate(CHILD).unwrap();
+    let gate = child.family_hold_append_gate().unwrap();
     let claim = gate.admit(child.authority().unwrap().epoch.0, pending, pending, &restore_claim_group()).await.unwrap().unwrap();
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
     let refused = root.writes().adapter_submit(epoch, PRINCIPAL, erase.clone(), rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap_err();
@@ -3865,6 +3865,35 @@ async fn a_legal_hold_refuses_an_append_beyond_the_awake_members_settled_prefix(
     claim.settle().await;
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
+}
+
+#[tokio::test]
+async fn ordinary_mask_publication_waits_for_an_admitted_descendant_extent() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_unit_store::crypt::lineage::hold_fence::MaskPublication;
+    use rtdb_value::error::{BusyKind, Kind};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, _) = writer_with_history(&cell).await;
+    let (child, _) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    let gate = child.family_hold_append_gate().unwrap();
+    let epoch = child.authority().unwrap().epoch.0;
+    let pending = child.state().head.0 + 1;
+    let group = restore_claim_group();
+    let claim = gate.admit(epoch, pending, pending, &group).await.unwrap().unwrap();
+    let log = &root.db_log.seat().unwrap().log;
+
+    let refused = MaskPublication::acquire(&root.store, log, 1).await.err().unwrap();
+    assert_eq!(refused.kind, Kind::Busy(BusyKind::ErasureFenced));
+    claim.settle().await;
+
+    let publication = MaskPublication::acquire(&root.store, log, 1).await.unwrap();
+    let refused = gate.admit(epoch, pending, pending, &group).await.err().unwrap();
+    assert_eq!(refused.kind, Kind::Busy(BusyKind::ErasureFenced));
+    publication.finish().await.unwrap();
+
+    gate.admit(epoch, pending, pending, &group).await.unwrap().unwrap().settle().await;
 }
 
 async fn append_after_root_unit_erase(written: &[u8], with_hold: bool) -> (Result<Vec<Receipt>>, Vec<Value>) {

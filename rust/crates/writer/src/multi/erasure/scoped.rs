@@ -212,6 +212,9 @@ impl ErasureView<'_> {
             Anomaly::from_code(ERASE_LEDGER, "Scoped erasure requires a durable masking mark")
         })?;
         let marked = marks.read(database).await?.erase.map(Version);
+        if let Some(through) = marked {
+            self.finish_mark_publication(through.0).await?;
+        }
         ScopedEraseLedger::recover(database, marked, installed)
     }
 
@@ -240,7 +243,7 @@ impl ErasureView<'_> {
                 grant.publishers.into_iter().map(|publisher| publisher.0).collect()).await?;
             self.arm_after_erase(position).await?;
             self.arm_scoped_purge().await?;
-            if ledger.publish_and_mark(position).await? != position {
+            if self.publish_mask(&ledger, position).await? != position {
                 return Err(invalid(grant.version, "Another erase publisher passed the scoped erase"));
             }
             owed.published(grant.version);
