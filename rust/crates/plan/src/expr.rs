@@ -1,5 +1,5 @@
 use rtdb_lang::{ComputeDispatch, FunctionCatalog, Resolved, ScalarId, Selected, TemporalArithOp};
-use rtdb_value::{error::{Anomaly, Result}, ordered::OrderedSet, logical::{ListKind, LogicalType, ScalarType}, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, ordered::OrderedSet, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, value::Value};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -95,7 +95,28 @@ impl Expr {
                 if id == ScalarId::Round && let Some(target) = Self::decimal_round_target(&args, &arg_types[0])? {
                     return Self::cast(args.remove(0), target);
                 }
-                Ok(Self::Call { dispatch, args, return_type: result_type })
+                let return_type = if matches!(
+                    id, ScalarId::CurrentTimestamp | ScalarId::LocalTimestamp | ScalarId::CurrentTime | ScalarId::LocalTime
+                ) && !args.is_empty() {
+                    let [Self::Literal(precision)] = args.as_slice() else {
+                        return Err(Anomaly::from_code(crate::errors::TYPE_ERROR, "Clock precision requires an integer literal"));
+                    };
+                    let precision = rtdb_value::numeric::integer(precision)
+                        .and_then(|value| i64::try_from(value).ok())
+                        .ok_or_else(|| Anomaly::from_code(crate::errors::TYPE_ERROR, "Clock precision requires an integer literal"))?;
+                    let unit = rtdb_lang::clock_unit(rtdb_lang::fractional_precision(precision, false)?);
+                    LogicalType::Scalar(match id {
+                        ScalarId::CurrentTimestamp => ScalarType::Timestamp { unit, timezone: Some("UTC".into()) },
+                        ScalarId::LocalTimestamp => ScalarType::Timestamp { unit, timezone: None },
+                        _ => {
+                            let bit_width = if matches!(unit, TimeUnit::Second | TimeUnit::Millisecond) { 32 } else { 64 };
+                            ScalarType::Time { unit, bit_width }
+                        }
+                    })
+                } else {
+                    result_type
+                };
+                Ok(Self::Call { dispatch, args, return_type })
             },
             Selected::Effect { .. } => Err(Anomaly::from_code(crate::errors::EFFECT_IN_EXPRESSION, format!("Effect callable '{}' cannot appear inside a scalar expression", id.canonical_name()))),
         }

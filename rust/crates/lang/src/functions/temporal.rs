@@ -30,20 +30,37 @@ fn overflow() -> Anomaly {
     Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error")
 }
 
-fn instant_micros(inst: Instant) -> Result<i64> {
-    inst.seconds()
-        .checked_mul(1_000_000)
-        .and_then(|s| s.checked_add(i64::from(inst.nanos() / 1_000)))
-        .ok_or_else(overflow)
+/// Clock results use the smallest Arrow unit that can carry the declared precision.
+pub fn clock_unit(precision: u32) -> TimeUnit {
+    match precision {
+        0 => TimeUnit::Second,
+        1..=3 => TimeUnit::Millisecond,
+        4..=6 => TimeUnit::Microsecond,
+        _ => TimeUnit::Nanosecond,
+    }
 }
 
-fn eval_current_timestamp(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    let micros = instant_micros(ctx.statement_instant.as_instant())?;
-    Ok(Value::Timestamp {
-        value: micros,
-        unit: TimeUnit::Microsecond,
-        timezone: Some(ctx.timezone.to_string()),
-    })
+fn clock_precision(args: &[Value]) -> Result<u32> {
+    let Some(value) = args.first() else { return Ok(6); };
+    let precision = integer(value).and_then(|value| i64::try_from(value).ok())
+        .ok_or_else(|| time_err("Clock precision requires an integer"))?;
+    crate::fractional_precision(precision, false)
+}
+
+fn clock_ticks(seconds: i64, nanos: u32, precision: u32) -> Result<(i64, TimeUnit)> {
+    let unit = clock_unit(precision);
+    let per_second = unit.units_per_second();
+    let quantum = (per_second / 10i64.pow(precision)).max(1);
+    let subsecond = i64::from(nanos) / (1_000_000_000 / per_second) / quantum * quantum;
+    let value = seconds.checked_mul(per_second)
+        .and_then(|value| value.checked_add(subsecond)).ok_or_else(overflow)?;
+    Ok((value, unit))
+}
+
+fn eval_current_timestamp(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let instant = ctx.statement_instant.as_instant();
+    let (value, unit) = clock_ticks(instant.seconds(), instant.nanos(), clock_precision(args)?)?;
+    Ok(Value::Timestamp { value, unit, timezone: Some(ctx.timezone.to_string()) })
 }
 
 fn eval_current_date(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
@@ -51,27 +68,26 @@ fn eval_current_date(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::calendar_date(local.date(), DateUnit::Day))
 }
 
-fn eval_current_time(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    let local = ctx.timezone.local_datetime(ctx.statement_instant.as_instant())?;
-    Ok(Value::Time {
-        value: (local.nano_of_day() / 1_000) as i64,
-        unit: TimeUnit::Microsecond,
-        bit_width: 64,
-    })
+fn clock_time(seconds: i64, nanos: u32, args: &[Value]) -> Result<Value> {
+    let (value, unit) = clock_ticks(seconds, nanos, clock_precision(args)?)?;
+    let bit_width = if matches!(unit, TimeUnit::Second | TimeUnit::Millisecond) { 32 } else { 64 };
+    Ok(Value::Time { value, unit, bit_width })
 }
 
-fn eval_local_timestamp(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+fn eval_current_time(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let utc = ctx.statement_instant.as_instant();
+    clock_time(utc.seconds().rem_euclid(86_400), utc.nanos(), args)
+}
+
+fn eval_local_time(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let local = ctx.timezone.local_datetime(ctx.statement_instant.as_instant())?;
-    let micros = local
-        .epoch_second()
-        .checked_mul(1_000_000)
-        .and_then(|s| s.checked_add(i64::from(local.nano() / 1_000)))
-        .ok_or_else(overflow)?;
-    Ok(Value::Timestamp {
-        value: micros,
-        unit: TimeUnit::Microsecond,
-        timezone: None,
-    })
+    clock_time(i64::from(local.second_of_day()), local.nano(), args)
+}
+
+fn eval_local_timestamp(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let local = ctx.timezone.local_datetime(ctx.statement_instant.as_instant())?;
+    let (value, unit) = clock_ticks(local.epoch_second(), local.nano(), clock_precision(args)?)?;
+    Ok(Value::Timestamp { value, unit, timezone: None })
 }
 
 fn eval_current_timezone(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
@@ -574,13 +590,13 @@ pub fn defs() -> Vec<FunctionDef> {
                 ComputeOverload {
                     params: Params::fixed([]),
                     result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Time { unit: TimeUnit::Microsecond, bit_width: 64 })),
-                    kernel: Kernel::Elementwise(eval_current_time),
+                    kernel: Kernel::Elementwise(eval_local_time),
                     volatility: Volatility::Stable,
                 },
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Int]),
                     result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Time { unit: TimeUnit::Microsecond, bit_width: 64 })),
-                    kernel: Kernel::Elementwise(eval_current_time),
+                    kernel: Kernel::Elementwise(eval_local_time),
                     volatility: Volatility::Stable,
                 },
             ]),
@@ -630,7 +646,7 @@ pub fn defs() -> Vec<FunctionDef> {
                     volatility: Volatility::Immutable,
                 },
                 ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::Temporal, TypePattern::Text]),
+                    params: Params::fixed([TypePattern::Text, TypePattern::ZonedTimestamp, TypePattern::Text]),
                     result: ResultRule::SameAsArg(1),
                     kernel: Kernel::Elementwise(eval_date_trunc),
                     volatility: Volatility::Immutable,

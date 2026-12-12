@@ -2896,17 +2896,15 @@ impl<'b> Parser<'b> {
     }
 
     fn eat_with_or_without_time_zone(&mut self) -> Result<bool, ParseError> {
-        if self.eat_kw("WITH") {
-            self.expect_kw("TIME")?;
-            self.expect_kw("ZONE")?;
-            Ok(true)
-        } else if self.eat_kw("WITHOUT") {
-            self.expect_kw("TIME")?;
-            self.expect_kw("ZONE")?;
-            Ok(false)
-        } else {
-            Ok(false)
+        let with_time_zone = self.eat_kw("WITH");
+        if !with_time_zone && !self.eat_kw("WITHOUT") {
+            return Ok(false);
         }
+        if !self.eat_kw("TIMEZONE") {
+            self.expect_kw("TIME")?;
+            self.expect_kw("ZONE")?;
+        }
+        Ok(with_time_zone)
     }
 
     fn parse_u64_literal(&mut self) -> Result<u64, ParseError> {

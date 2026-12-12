@@ -926,7 +926,7 @@ pub(crate) fn bare_scalar_name(name: &rtdb_plan::Identifier, parts: usize) -> Op
         "current_catalog" | "current_database" if parts <= 2 => Some(B::CurrentDatabase),
         "current_user" if parts <= 2 => Some(B::CurrentUser),
         "current_schema" if parts <= 2 => Some(B::CurrentSchema),
-        "current_timestamp" if parts == 1 => Some(B::CurrentTimestamp),
+        "current_timestamp" | "now" if parts == 1 => Some(B::CurrentTimestamp),
         "current_date" if parts == 1 => Some(B::CurrentDate),
         "current_time" if parts == 1 => Some(B::CurrentTime),
         "current_timezone" if parts == 1 => Some(B::CurrentTimezone),
