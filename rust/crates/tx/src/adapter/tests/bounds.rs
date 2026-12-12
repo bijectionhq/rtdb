@@ -114,7 +114,8 @@ fn outcome_at(resolution: Result<Resolution, Refusal>) -> BatchOutcome {
 }
 
 fn denied(resolution: Result<Resolution, Refusal>) -> Refusal {
-    let BatchOutcome::Refused(cause) = outcome_at(resolution) else { panic!("a refused batch") };
+    let outcome = outcome_at(resolution);
+    let BatchOutcome::Refused(cause) = outcome else { panic!("expected a refusal, got {outcome:?}") };
     cause
 }
 
@@ -190,9 +191,13 @@ fn a_zero_maximum_selects_the_cleared_fit_arm_without_allocating_a_block() {
         };
         let BatchOutcome::Writes { branch, writes, fit_denials, .. } = outcome(&empty, &request) else { panic!("selected arm") };
         assert_eq!((branch, fit_denials), (expected_branch, expected_denials));
-        let [Write::Put { table, row }] = writes.as_slice() else { panic!("one row and no escrow writes") };
-        assert_eq!(table, &seats());
-        assert_eq!(row.id.as_slice(), expected_row);
+        let rows: Vec<_> = writes.iter().filter_map(|write| match write {
+            Write::Put { table, row } if *table == seats() => Some(row.id.as_slice()),
+            _ => None,
+        }).collect();
+        assert_eq!(rows, [expected_row]);
+        let (_, blocks) = moved(&writes);
+        assert!(blocks.is_empty(), "A bound of zero lends no block");
     }
 }
 
@@ -368,11 +373,13 @@ fn a_spend_past_the_bound_refuses_capacity_exceeded_and_a_refund_is_never_refuse
 }
 
 /// Two owners: `Home` (0) has spent its block of 4, shard 7 holds 6 of which it spent 2.
-fn two_owners() -> View {
-    let mut view = view(10, "", &[]);
-    with_parent(&mut view, &key(10, ""), &BoundRow { mode: Mode::Lending, external: Default::default(), max: 10, free: 0, debt: 0, blocks: [(0, 4), (7, 6)].into(), asked: Default::default() });
-    with_block(&mut view, &key(10, ""), 0, &BlockRow { spent: 4, headroom: 0, lease_until: ALIVE, lent_under: 10 });
-    with_block(&mut view, &key(10, ""), 7, &BlockRow { spent: 2, headroom: 4, lease_until: ALIVE, lent_under: 10 });
+fn two_owners() -> View { two_owners_for("") }
+
+fn two_owners_for(sum: &str) -> View {
+    let mut view = view(10, sum, &[]);
+    with_parent(&mut view, &key(10, sum), &BoundRow { mode: Mode::Lending, external: Default::default(), max: 10, free: 0, debt: 0, blocks: [(0, 4), (7, 6)].into(), asked: Default::default() });
+    with_block(&mut view, &key(10, sum), 0, &BlockRow { spent: 4, headroom: 0, lease_until: ALIVE, lent_under: 10 });
+    with_block(&mut view, &key(10, sum), 7, &BlockRow { spent: 2, headroom: 4, lease_until: ALIVE, lent_under: 10 });
     view
 }
 
@@ -1162,7 +1169,7 @@ fn the_first_crossing_merges_every_owners_effects_by_submitted_ordinal() {
         capacity(false, &[0, 1, 2, 3, 4], (4, 4)).at(SubmitSite::Primary),
         "home nets 2 and shard 7 nets 3 against 4 free: only the fifth mutation, at shard 7, crosses",
     );
-    let mut sum = two_owners();
+    let mut sum = two_owners_for("amount");
     sum.owners.insert(seat(b"a", 0).key(), 7);
     let threes = vec![put_seat(b"a", 3), put_seat(b"b", 3)];
     assert_eq!(

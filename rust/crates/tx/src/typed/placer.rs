@@ -117,7 +117,10 @@ pub fn place_row(head: &HeadState, table: &rtdb_typed::model::TableName, key: &[
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "A typed storage key requires a place and an id"));
     }
     let table = table.table_ref();
-    if !head.snapshot().contains_table(&table) && !rtdb_typed::bound::is_parent_table(&table) {
+    if !head.snapshot().contains_table(&table)
+        && head.meta.definition(&table, head.meta.head().basis).is_none()
+        && !rtdb_typed::bound::is_parent_table(&table)
+    {
         return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, format!("The catalog has no table {table}")));
     }
     let cell = sliced_cell(head, &table, key)?.unwrap_or_else(|| declared_cell(head, &table, key));

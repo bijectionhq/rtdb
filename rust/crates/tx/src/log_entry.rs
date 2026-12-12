@@ -1080,7 +1080,7 @@ mod tests {
         // A filtered fork's genesis on a stream with a non-zero offset is refused: its filter is staged at the birth address.
         for offset in [1, 7] {
             let error = log.encode_genesis(Lsn(5), FrameCoordinates::aligned(offset), &mut entry(), &forked(), TreeRoot::empty()).await.unwrap_err();
-            assert_eq!(error.code.name, "rtdb.log/plain-commitment", "offset {offset}");
+            assert_eq!(error.code.name, "rtdb.history/invalid-birth", "offset {offset}");
         }
         // SHARD-v2 R60 P1 §4: an unfiltered fork child composed from a database of shards starts its line above its birth cap; its
         // genesis above its log position passes the genesis checks and reaches sealing, which this unprotected log refuses for

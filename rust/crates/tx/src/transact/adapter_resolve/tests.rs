@@ -198,7 +198,7 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
 }
 
 #[test]
-fn a_vector_witness_detects_new_router_activation_or_taint_only_at_its_places() {
+fn a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_places() {
     use rtdb_index::generation::{Coverage, RouterGeneration, RouterScope};
     use {rtdb_typed::filter::ValidSelect, crate::typed::routers::generation_cells};
 
@@ -225,9 +225,9 @@ fn a_vector_witness_detects_new_router_activation_or_taint_only_at_its_places() 
         event(10, active),
         event(11, staged(b"away", key.identity).activate(Version(11), coverage).unwrap()),
         event(12, staged(b"here", [3; 32]).activate(Version(12), coverage).unwrap()),
-        event(15, retired),
     ];
     assert_eq!(first_router_change(old_or_unrelated.iter(), &projected, &predicate, at, &|_| true).unwrap(), None);
+    assert_eq!(first_router_change([event(15, retired)].iter(), &projected, &predicate, at, &|_| true).unwrap(), Some(Version(15)));
     let changes = [
         event(14, tainted),
         event(13, staged(b"here", key.identity).activate(Version(13), coverage).unwrap()),

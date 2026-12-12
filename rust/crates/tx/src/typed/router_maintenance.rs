@@ -510,13 +510,14 @@ mod tests {
 
     #[test]
     fn sql_router_training_reads_the_signed_locality_and_skips_non_numeric_rows() {
-        use rtdb_index::{projection::vector_generation_prefix, section::ValidSlice};
+        use rtdb_index::{projection::{VersionId, vector_generation_prefix}, section::ValidSlice};
         use rtdb_value::id::EntityId;
 
         let east = EntityId::String("east".into()).handle_bytes();
         let west = EntityId::String("west".into()).handle_bytes();
         let key = |place: &[u8], generation| {
             let mut key = vector_generation_prefix(place, generation);
+            VersionId { iid: [1; 16], system_from: 0, version: 1, ordinal: 0 }.encode(&mut key);
             ValidSlice { from: 0, to: 10 }.append(&mut key);
             key
         };

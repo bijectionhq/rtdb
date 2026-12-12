@@ -925,7 +925,11 @@ fn a_kept_total_carry_follows_its_row_s_cell_and_is_not_counted_again_by_a_shard
         rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
-    );
+    ).with_declared_placements(&BTreeMap::from([
+        (TableRef::new("app", "items"), rtdb_value::id::PlacementClass::PlaceBy {
+            column: rtdb_value::id::KEY_PLACE_COLUMN.into(),
+        }),
+    ]))?;
     let erase = |place: &[u8], iid: [u8; 16]| Effect::EraseVersions {
         table: TableRef::new("app", "items"), id: EntityId::Binary(rtdb_value::place::row_key(place, b"r1")),
         iid: rtdb_value::id::Iid(iid), versions: Vec::new(), ends_visible: true,
@@ -1227,9 +1231,8 @@ fn ordered_erase_replay(
         legacy.install_text_epochs(key.clone(), b"legacy".to_vec(), PlaceEpochs::from_corpus(Version(2),
             CorpusDelta { documents: 1, length: 1, frequencies: BTreeMap::new() })?);
         let legacy = TransactState::new(head.clone().with_meta(Arc::new(legacy)), Arc::clone(&memory));
-        assert_eq!(legacy.index_reads(&record), BTreeSet::from([
-            rtdb_fold_persisted::persisted::ReadKey::Point { table: table.clone(), iid },
-        ]));
+        assert!(legacy.index_reads(&record).is_empty(),
+            "A numeric history at another place does not require the erased row");
     }
     let mut masks = LineageErasures::default();
     masks.erase_version(&table, iid, mark, (erase.system_time, erase.basis.position()));
