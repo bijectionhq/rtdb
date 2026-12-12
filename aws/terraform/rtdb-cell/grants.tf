@@ -180,6 +180,18 @@ locals {
       local.data_list,
       local.data_read,
       local.data_write,
+      {
+        Sid      = "ReadRecoveryHistoryBucket"
+        Effect   = "Allow"
+        Action   = ["s3:GetBucketVersioning", "s3:ListBucket"]
+        Resource = aws_s3_bucket.recovery_history.arn
+      },
+      {
+        Sid      = "SettleRecoveryHistory"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Resource = "${aws_s3_bucket.recovery_history.arn}/*"
+      },
       local.key_posture,
       local.key_list,
       {

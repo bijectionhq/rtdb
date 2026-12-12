@@ -99,6 +99,11 @@ mock_provider "aws" {
   }
 }
 
+override_resource {
+  target = aws_s3_bucket.recovery_history
+  values = { arn = "arn:aws:s3:::rtdb-test-history-123456789012-eu-west-1" }
+}
+
 override_data {
   target = data.aws_ec2_managed_prefix_list.trusted["ipv6"]
   values = {
@@ -188,6 +193,13 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
       ])
     )
     error_message = "Home data, both key buckets and registers admit the named role of any enrolled pool."
+  }
+  assert {
+    condition = toset([
+      for statement in jsondecode(aws_s3_bucket_policy.replica["history"].policy).Statement : statement.Sid
+      if startswith(statement.Sid, "DenyHistoryMember") && statement.Effect == "Deny"
+    ]) == toset(["DenyHistoryMemberWrongOrg", "DenyHistoryMemberWrongOu", "DenyHistoryMemberWrongPool"])
+    error_message = "A foreign node role must match the cell's organization, OU, and account-scoped pool tag."
   }
 }
 
@@ -544,6 +556,7 @@ run "the_cell_pins_aws_api_origins_for_tasks_and_the_issuer" {
     condition = (
       strcontains(output.pool_contract.launcher, base64encode(var.aws_https_ca_pem)) &&
       strcontains(output.pool_contract.launcher, "https://s3.eu-north-1.amazonaws.com") &&
+      strcontains(output.pool_contract.launcher, "https://${aws_s3_bucket.recovery_history.bucket}.s3.eu-west-1.amazonaws.com") &&
       strcontains(output.pool_contract.launcher, "https://kms.eu-west-1.amazonaws.com") &&
       strcontains(output.pool_contract.launcher, "https://monitoring.eu-north-1.amazonaws.com") &&
       strcontains(output.pool_contract.launcher, "export RTDB_AWS_METADATA=ecs") &&
@@ -628,25 +641,30 @@ run "the_cell_provisions_its_storage_domain" {
       aws_kms_replica_key.domain.primary_key_arn == aws_kms_key.domain.arn &&
       output.storage.data_bucket_name == "rtdb-test-data-123456789012-eu-north-1" &&
       output.storage.primary_key_bucket_name == "rtdb-test-keys-123456789012-eu-north-1" &&
-      output.storage.replica_key_bucket_name == "rtdb-test-keys-123456789012-eu-west-1"
+      output.storage.replica_key_bucket_name == "rtdb-test-keys-123456789012-eu-west-1" &&
+      output.storage.recovery_history_bucket_name == "rtdb-test-history-123456789012-eu-west-1"
     )
-    error_message = "The cell provisions the data bucket, both key buckets and the multi-Region key with its replica."
+    error_message = "The cell provisions the data, key and recovery history buckets and the multi-Region KMS key pair."
   }
   assert {
     condition = (
-      keys(aws_s3_bucket_policy.primary) == ["data", "keys"] && keys(aws_s3_bucket_policy.replica) == ["keys"] &&
+      keys(aws_s3_bucket_policy.primary) == ["data", "keys"] && keys(aws_s3_bucket_policy.replica) == ["history", "keys"] &&
       contains([for statement in data.aws_iam_policy_document.bucket["primary_keys"].statement : statement.sid], "DenyRetainedCopies") &&
-      contains([for statement in data.aws_iam_policy_document.bucket["replica_keys"].statement : statement.sid], "DenyRetainedCopies")
+      contains([for statement in data.aws_iam_policy_document.bucket["replica_keys"].statement : statement.sid], "DenyRetainedCopies") &&
+      toset(flatten([
+        for statement in data.aws_iam_policy_document.bucket["replica_history"].statement : statement.actions
+        if statement.sid == "DenyRetainedCopies" && statement.effect == "Deny"
+      ])) == toset(["s3:PutBucketVersioning", "s3:PutBucketObjectLockConfiguration"])
     )
-    error_message = "Each bucket is policed, and the key buckets forbid retained copies."
+    error_message = "Key and recovery history buckets forbid versioning and Object Lock."
   }
 }
 
-run "the_cell_replicates_only_rtdb_key_home_and_forbids_s3_replication" {
+run "the_cell_forbids_s3_replication_on_every_storage_bucket" {
   command = apply
   assert {
     condition = (
-      keys(data.aws_iam_policy_document.bucket) == ["primary_data", "primary_keys", "replica_keys"] &&
+      keys(data.aws_iam_policy_document.bucket) == ["primary_data", "primary_keys", "replica_history", "replica_keys"] &&
       alltrue([for name, document in data.aws_iam_policy_document.bucket : contains(
         flatten([for statement in document.statement : statement.actions if statement.sid == "DenyReplication" && statement.effect == "Deny"]),
         "s3:PutReplicationConfiguration",
@@ -656,14 +674,40 @@ run "the_cell_replicates_only_rtdb_key_home_and_forbids_s3_replication" {
   }
   assert {
     condition = (
-      keys(aws_s3_bucket_policy.replica) == ["keys"] &&
+      keys(aws_s3_bucket_policy.replica) == ["history", "keys"] &&
       aws_s3_bucket.replica_keys.bucket == "rtdb-test-keys-123456789012-eu-west-1"
     )
-    error_message = "The recovery region holds the key home's replica bucket and no data or registers bucket."
+    error_message = "The recovery region holds the replica key and history buckets."
   }
   assert {
     condition     = aws_kms_replica_key.domain.primary_key_arn == aws_kms_key.domain.arn
     error_message = "The only multi-Region key the cell replicates is RTDB's own domain key: no caller's KMS root is replicated."
+  }
+}
+
+run "the_recovery_history_bucket_refuses_other_principals" {
+  command = apply
+  assert {
+    condition = length([
+      for statement in jsondecode(aws_s3_bucket_policy.replica["history"].policy).Statement : statement.Sid
+      if try(
+        statement.Sid == "DenyHistoryOutsideNodeRoles" && statement.Effect == "Deny" &&
+        statement.Principal == "*" &&
+        toset(statement.Condition.ArnNotLike["aws:PrincipalArn"]) == toset(["arn:aws:iam::123456789012:role/rtdb.${var.cell}.*.node"]) &&
+        contains(statement.Action, "s3:*Object*") &&
+        contains(statement.Resource, "${aws_s3_bucket.recovery_history.arn}/*"),
+        false,
+      )
+    ]) == 1
+    error_message = "Other principals are explicitly denied history object access regardless of IAM grants."
+  }
+  assert {
+    condition = (
+      contains([for g in jsondecode(output.pool_contract.grants.node) : g.Sid], "SettleRecoveryHistory") &&
+      !contains([for g in jsondecode(output.pool_contract.grants.worker) : g.Sid], "SettleRecoveryHistory") &&
+      !contains([for g in jsondecode(output.pool_contract.grants.follower) : g.Sid], "SettleRecoveryHistory")
+    )
+    error_message = "Only node grants carry access to recovery history objects."
   }
 }
 

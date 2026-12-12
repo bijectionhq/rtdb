@@ -122,17 +122,19 @@ output "keepers" {
 }
 
 output "storage" {
-  description = "The storage domain: the data bucket, the key home's primary bucket and its replica in the recovery region, and the multi-Region domain key with its replica."
+  description = "The storage domain's data, key and recovery history buckets, and its multi-Region KMS key pair."
   value = {
-    domain                  = local.domain
-    data_bucket_name        = aws_s3_bucket.data.bucket
-    data_bucket_arn         = aws_s3_bucket.data.arn
-    primary_key_bucket_name = aws_s3_bucket.primary_keys.bucket
-    primary_key_bucket_arn  = aws_s3_bucket.primary_keys.arn
-    replica_key_bucket_name = aws_s3_bucket.replica_keys.bucket
-    replica_key_bucket_arn  = aws_s3_bucket.replica_keys.arn
-    kms_key_arn             = aws_kms_key.domain.arn
-    replica_kms_key_arn     = aws_kms_replica_key.domain.arn
+    domain                       = local.domain
+    data_bucket_name             = aws_s3_bucket.data.bucket
+    data_bucket_arn              = aws_s3_bucket.data.arn
+    primary_key_bucket_name      = aws_s3_bucket.primary_keys.bucket
+    primary_key_bucket_arn       = aws_s3_bucket.primary_keys.arn
+    replica_key_bucket_name      = aws_s3_bucket.replica_keys.bucket
+    replica_key_bucket_arn       = aws_s3_bucket.replica_keys.arn
+    recovery_history_bucket_name = aws_s3_bucket.recovery_history.bucket
+    recovery_history_bucket_arn  = aws_s3_bucket.recovery_history.arn
+    kms_key_arn                  = aws_kms_key.domain.arn
+    replica_kms_key_arn          = aws_kms_replica_key.domain.arn
   }
 }
 

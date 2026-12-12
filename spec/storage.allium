@@ -103,6 +103,10 @@ entity PublicationReceipt {
 -- An absence claim requires exhaustive coverage and no unreadable entries.
 -- A member withdrawal can use an independent tagged miss only when its provider can certify that absence.
 
+-- The recovery history bucket uses the cell's recovery region and domain KMS replica.
+-- Its object access is explicitly denied to principals other than the cell's node roles, subject to the member OU and pool-tag gates.
+-- Replication is disabled on every storage bucket; versioning and Object Lock are disabled on recovery history and key buckets.
+
 -- Every unit publisher supplies a pager explicitly.
 -- Arrow IPC data uses schema, dictionary, record-batch and footer boundaries.
 -- Live, flushed and compacted event pages share one operation layout and one encoding of assigned event positions.

@@ -88,6 +88,7 @@ locals {
     "${aws_s3_bucket.registers.bucket}.${local.s3_primary}",
     "${aws_s3_bucket.primary_keys.bucket}.${local.s3_primary}",
     "${aws_s3_bucket.replica_keys.bucket}.${local.s3_replica}",
+    "${aws_s3_bucket.recovery_history.bucket}.${local.s3_replica}",
     "kms.${local.region}.${local.aws_suffix}",
     "kms.${var.recovery_region}.${local.aws_suffix}",
     "monitoring.${local.region}.${local.aws_suffix}",

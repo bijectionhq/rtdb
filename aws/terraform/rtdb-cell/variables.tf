@@ -58,11 +58,10 @@ variable "private_subnet_ids" {
 
 variable "recovery_region" {
   description = <<-EOT
-    The storage domain's recovery region, where the replica key bucket and the domain key's replica live. Control
+    The storage domain's recovery region, home to the recovery history bucket, replica key bucket and domain key replica. Control
     chooses it when it creates the cell, from the cell's residency terms, and it never changes for the cell's life
     (dev/architecture/storage.md, "Recovery region"). Configure the `aws.replica` provider for this region; the module
-    refuses a provider in any other region, and a recovery region equal to the primary's. The module replicates nothing
-    else there: no data, no registers, and no key but its own domain key.
+    refuses a provider in any other region, and a recovery region equal to the primary's.
   EOT
   type        = string
   validation {

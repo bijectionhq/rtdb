@@ -73,7 +73,6 @@ RTDB does not choose it and keeps no table of it: the cell module takes it as `r
 
 ### What is replicated, and by whom
 
-Only the key home crosses regions.
 Every key object the domain holds (publication keyrings, lineage keys and their KEKs, Logkeeper segment keys, token-key and due-signing generations) has a copy in the primary key bucket, in the serving region, and one in the replica key bucket, in the recovery region.
 Both copies are under the domain's own multi-Region KMS key, whose replica the module creates in the recovery region; it is RTDB's key, and the only key the module replicates.
 RTDB writes and destroys both copies itself: keyhome writes the primary first and then follows the secondary, and `BucketKeyService` writes and tombstones both buckets.
@@ -83,13 +82,20 @@ The deployment admits that port only for two distinct, never-versioned key bucke
 `Keyrings::settle` (through `UnitKeyrings::settle`) reads the primary, follows its revision into the secondary, and answers live or retired only once the secondary holds it; RTDB asks it wherever an answer depends on the recovery region's copy.
 Both key buckets are unversioned, and their policies deny versioning, Object Lock and replication, so a tombstone or a puncture leaves no readable copy behind it.
 
-Nothing else is replicated.
-The data bucket, the registers bucket and Logkeeper's segments live in the serving region alone.
-S3 replication is forbidden on every storage bucket, and every bucket policy denies enabling it: it requires versioning and does not carry a permanent version delete to the replica, so a purged row would stay readable under a live key in a region no erase reaches.
-Any data copy RTDB adds for region loss must be written by RTDB itself into unversioned storage, with its purge returning only once every copy is purged.
-
 No caller's KMS root is replicated.
 A Bijection assignment, receipt or archive key stays in its own region: verifying durable evidence needs only public keys, which the caller's ledger keeps, and grant chains live five minutes at most.
+
+### Recovery history storage
+
+The cell provisions a dedicated unversioned history bucket in the recovery region, encrypted with the cell domain key's replica.
+The bucket policy explicitly denies data access by principals outside the cell's node roles, including a member node role outside the admitted organization and OU or without an account-scoped pool tag.
+The key and history buckets deny enabling versioning and Object Lock.
+Every storage bucket denies S3 replication because a permanent version delete would leave the replica readable.
+
+RTDB's history shipping protocol uses this bucket for already sealed Logkeeper segments and register checkpoints.
+An erase that uses physical deletion must include all history copies before issuing a purge receipt.
+A puncture must settle in both key homes before the replica can count as erased.
+The bucket and grants provide the destination for shipping, whose runtime hookup is tracked separately.
 
 ### Erasure across regions
 
@@ -106,5 +112,5 @@ A generation `BucketKeyService` destroyed only in the serving region reads `Dest
 A region loss is a Control-declared event; RTDB decides nothing about it.
 A cell rebuilt in the recovery region is a new RTDB cell: it gets fresh registers, a fresh deployment and identity, fresh pool signers and fresh grant roots, and its callers mint fresh roots of their own.
 It receives history, never keys (RG-673(2)): whatever Control restores into it arrives as history, which the new cell seals under its own keys.
-Since RTDB replicates no data today, the lost serving region's databases come back only from history that survived outside it.
+A regional rebuild requires a durable prefix in the recovery history bucket or another surviving source of history.
 The lost cell's recovery key bucket and domain-key replica are not adopted by the new cell; they keep the lost cell's erasures exact (every purge and destruction reaches them) until the lost cell is retired.

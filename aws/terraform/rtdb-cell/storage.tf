@@ -1,5 +1,5 @@
-# The cell's storage domain (one per cell, shared by every pool): the data bucket, the key home's primary and replica
-# buckets, and the multi-Region domain key with its replica in the recovery region.
+# The cell's storage domain (one per cell, shared by every pool): data, the two key buckets, the recovery history
+# bucket, and the multi-Region domain key.
 
 data "aws_region" "replica" {
   provider = aws.replica
@@ -103,19 +103,66 @@ resource "aws_s3_bucket" "replica_keys" {
   tags     = var.tags
 }
 
+resource "aws_s3_bucket" "recovery_history" {
+  provider = aws.replica
+  bucket   = "${var.name}-history-${local.account}-${data.aws_region.replica.region}"
+  tags     = var.tags
+}
+
 locals {
   primary_buckets = { for role in ["data", "keys"] : role => {
     bucket = role == "data" ? aws_s3_bucket.data : aws_s3_bucket.primary_keys
     key    = aws_kms_key.domain.arn
   } }
-  replica_buckets = { keys = {
-    bucket = aws_s3_bucket.replica_keys
-    key    = aws_kms_replica_key.domain.arn
-  } }
+  replica_buckets = {
+    keys = {
+      bucket = aws_s3_bucket.replica_keys
+      key    = aws_kms_replica_key.domain.arn
+    }
+    history = {
+      bucket = aws_s3_bucket.recovery_history
+      key    = aws_kms_replica_key.domain.arn
+    }
+  }
   buckets = merge(
-    { for role, bucket in local.primary_buckets : "primary_${role}" => merge(bucket, { keys = role == "keys" }) },
-    { for role, bucket in local.replica_buckets : "replica_${role}" => merge(bucket, { keys = true }) },
+    { for role, bucket in local.primary_buckets : "primary_${role}" => merge(bucket, { keys = role == "keys", unversioned = role == "keys" }) },
+    { for role, bucket in local.replica_buckets : "replica_${role}" => merge(bucket, { keys = role == "keys", unversioned = true }) },
   )
+
+  home_history_role   = "arn:${local.partition}:iam::${local.account}:role/rtdb.${var.cell}.*.node"
+  member_history_role = try(local.member_conditions.node.ArnLike["aws:PrincipalArn"], null)
+  history_io_actions = [
+    "s3:*Object*", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts", "s3:ListBucket*", "s3:Replicate*",
+  ]
+  # Use an explicit deny so that broad IAM permissions in the home account cannot grant access.
+  # Member node roles must also meet the same account, pool tag and OU predicates as their grant.
+  history_access_boundary = concat([
+    {
+      Sid       = "DenyHistoryOutsideNodeRoles"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = local.history_io_actions
+      Resource  = [aws_s3_bucket.recovery_history.arn, "${aws_s3_bucket.recovery_history.arn}/*"]
+      Condition = {
+        ArnNotLike = { "aws:PrincipalArn" = compact([local.home_history_role, local.member_history_role]) }
+      }
+    },
+  ], [
+    for sid, boundary in {
+      WrongOrg  = { StringNotEquals = { "aws:PrincipalOrgID" = local.member_org } }
+      WrongPool = { StringNotLike = { "aws:PrincipalTag/rtdb_pool" = "m-$${aws:PrincipalAccount}-*" } }
+      WrongOu   = { "ForAllValues:StringNotEquals" = { "aws:PrincipalOrgPaths" = try(var.cell_accounts.organization_path, null) } }
+    } : {
+      Sid       = "DenyHistoryMember${sid}"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = local.history_io_actions
+      Resource  = [aws_s3_bucket.recovery_history.arn, "${aws_s3_bucket.recovery_history.arn}/*"]
+      Condition = merge(boundary, {
+        ArnNotLike = { "aws:PrincipalArn" = local.home_history_role }
+      })
+    } if var.cell_accounts != null
+  ])
   member_due_key_read = {
     Sid      = "ReadPoolDueSigningKeys"
     Effect   = "Allow"
@@ -269,8 +316,7 @@ data "aws_iam_policy_document" "bucket" {
   }
   # S3 replication is forbidden on every storage bucket (round 28 G4). It requires versioning and does not carry a
   # permanent version delete to the replica, so a purged or punctured copy would stay readable in the other region,
-  # where no erase reaches it. RTDB itself writes and destroys every copy that crosses regions: the key home's replica
-  # bucket below, and nothing else.
+  # where no erase reaches it. RTDB itself writes and destroys every copy that crosses regions.
   statement {
     sid       = "DenyReplication"
     effect    = "Deny"
@@ -281,10 +327,9 @@ data "aws_iam_policy_document" "bucket" {
       identifiers = ["*"]
     }
   }
-  # BucketKeyService and the key home refuse a key bucket that was ever versioned or locked: a replaced generation or
-  # punctured keyring must leave no readable copy.
+  # Replaced keys and purged history must leave no retained versions.
   dynamic "statement" {
-    for_each = each.value.keys ? [true] : []
+    for_each = each.value.unversioned ? [true] : []
     content {
       sid       = "DenyRetainedCopies"
       effect    = "Deny"
@@ -381,7 +426,8 @@ resource "aws_s3_bucket_policy" "replica" {
     Statement = concat(
       jsondecode(data.aws_iam_policy_document.bucket["replica_${each.key}"].json).Statement,
       local.member_storage_policy["replica_${each.key}"],
+      [for statement in local.history_access_boundary : statement if each.key == "history"],
     )
   })
-  depends_on = [aws_s3_bucket_public_access_block.replica]
+  depends_on = [aws_s3_bucket_public_access_block.replica, aws_s3_bucket_server_side_encryption_configuration.replica]
 }

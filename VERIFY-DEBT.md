@@ -76,6 +76,9 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- Recovery history bucket admission: `terraform -chdir=aws/terraform/rtdb-cell test`.
+
+
 - seam-f1 SHARD decision 7 placed birth admission (unrun).
   Run `cargo test --locked -p rtdb-shard --lib multi::loss::home_loss::successor`, `cargo test --locked -p rtdb-shard --lib multi::tests::topology`, and `cargo test --locked -p rtdb-host --features shard,hosted --test shard_home_loss`.
   Run `python3 -B verification/rtdb/shell_gate.py --selftest` for the placed-birth admission mutants and `dev/lint-vocabulary.sh` for the Cargo-backed checks.
