@@ -104,6 +104,10 @@ data "aws_ec2_managed_prefix_list" "trusted" {
       condition     = self.owner_id == local.account && self.address_family == "IPv6" && self.max_entries == 64 && length(self.entries) > 0
       error_message = "The nonempty trusted IPv6 prefix list must belong to the cell account and have a capacity of 64 entries."
     }
+    postcondition {
+      condition     = var.member_transit == null || toset([for entry in self.entries : entry.cidr]) == local.member_peer_cidrs
+      error_message = "The Cell's trusted IPv6 prefix list must contain exactly the gateway aggregates and the Home ranges carried by the home gateway."
+    }
   }
 }
 
@@ -142,7 +146,6 @@ locals {
       if left.gateway != right.gateway
     ]
   ])
-  trusted_cidrs = toset([for entry in data.aws_ec2_managed_prefix_list.trusted["ipv6"].entries : entry.cidr])
   peering_routes = merge({}, [
     for key, peering in local.member_peerings : {
       for route in concat(
@@ -218,15 +221,6 @@ resource "aws_ram_resource_association" "member_transit" {
         cidrhost("${split("/", pair.right)[0]}/${min(tonumber(split("/", pair.left)[1]), tonumber(split("/", pair.right)[1]))}", 0), false
       )])
       error_message = "Different gateways must own disjoint trusted ranges."
-    }
-    precondition {
-      condition = alltrue([for range in local.gateway_ranges : anytrue([
-        for admitted in local.trusted_cidrs : try(
-          tonumber(split("/", range.cidr)[1]) >= tonumber(split("/", admitted)[1]) &&
-          cidrhost("${split("/", range.cidr)[0]}/${split("/", admitted)[1]}", 0) == cidrhost(admitted, 0), false
-        )
-      ])])
-      error_message = "Each gateway range must be covered by the Cell's trusted IPv6 prefix list."
     }
   }
 }

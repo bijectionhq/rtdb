@@ -554,6 +554,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- Member VPCs route only trusted IPv6 home and peer ranges through their own gateway.
 -- Subnet admission checks IPv6 coverage and allows the same local-only IPv4 block in different VPCs.
 -- Each transit-reachable role listener admits the single trusted IPv6 list once per port.
+-- With member transit enabled, the trusted IPv6 list contains exactly the gateway aggregates and the Home ranges assigned to the home gateway.
 -- Jobs, follower reads and peer cache use the member's local role groups.
 -- Customer workloads use separate per-member sandbox VPCs outside the trusted list and transit.
 -- Routed reachability gives no lifecycle or peer authority: the existing protocol checks still authenticate process, cell and pool where required.

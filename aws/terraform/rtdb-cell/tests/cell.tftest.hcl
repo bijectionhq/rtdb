@@ -107,7 +107,7 @@ override_data {
     address_family = "IPv6"
     max_entries    = 64
     owner_id       = "123456789012"
-    entries        = [{ cidr = "fd00::/8", description = "trusted" }]
+    entries        = [{ cidr = "fd00:1::/40", description = "home aggregate" }]
   }
 }
 
@@ -115,9 +115,9 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
   command = apply
   variables {
     serving_network = {
-      vpc_id               = "vpc-22222222"
-      subnet_ids           = ["subnet-33333333", "subnet-44444444"]
-      nlb_subnet_ids       = ["subnet-55555555", "subnet-66666666"]
+      vpc_id                = "vpc-22222222"
+      subnet_ids            = ["subnet-33333333", "subnet-44444444"]
+      nlb_subnet_ids        = ["subnet-55555555", "subnet-66666666"]
       member_attachment_id = "tgw-attach-22222222"
     }
     cell_accounts = {
@@ -191,13 +191,74 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
   }
 }
 
+run "a_trusted_prefix_list_rejects_an_unrouted_ipv6_range" {
+  command = plan
+  variables {
+    serving_network = {
+      vpc_id                = "vpc-22222222"
+      subnet_ids            = ["subnet-33333333", "subnet-44444444"]
+      nlb_subnet_ids        = ["subnet-55555555", "subnet-66666666"]
+      member_attachment_id = "tgw-attach-22222222"
+    }
+    cell_accounts = {
+      organization_path                  = "o-abcdefghij/r-abcd/ou-abcd-efghijkl/"
+      organization_management_account_id = "456789012345"
+    }
+    member_transit = {
+      home_gateway       = "home"
+      home_attachment_id = "tgw-attach-11111111"
+      gateways = {
+        home = {
+          gateway_id     = "tgw-11111111"
+          route_table_id = "tgw-rtb-11111111"
+          peer_cidrs     = ["fd00:1::/40"]
+        }
+      }
+      peerings = {}
+    }
+  }
+  override_data {
+    target = data.aws_ec2_transit_gateway_vpc_attachment.serving[0]
+    values = {
+      vpc_id             = "vpc-22222222"
+      vpc_owner_id       = "234567890123"
+      transit_gateway_id = "tgw-11111111"
+    }
+  }
+  override_data {
+    target = data.aws_subnet.serving
+    values = {
+      vpc_id          = "vpc-22222222"
+      owner_id        = "234567890123"
+      cidr_block      = "10.64.1.0/24"
+      ipv6_cidr_block = "fd00:1:1::/64"
+    }
+  }
+  override_data {
+    target = data.aws_ec2_managed_prefix_list.trusted["ipv6"]
+    values = {
+      id             = "pl-22222222"
+      arn            = "arn:aws:ec2:eu-north-1:123456789012:prefix-list/pl-22222222"
+      address_family = "IPv6"
+      max_entries    = 64
+      owner_id       = "123456789012"
+      entries = [
+        { cidr = "fd00:1::/40", description = "home aggregate" },
+        { cidr = "fd00:3::/56", description = "sandbox" },
+      ]
+    }
+  }
+
+  expect_failures = [data.aws_ec2_managed_prefix_list.trusted["ipv6"]]
+}
+
 run "a_peered_cell_routes_ipv6_with_overlapping_local_ipv4" {
   command = apply
   variables {
     serving_network = {
-      vpc_id               = "vpc-22222222"
-      subnet_ids           = ["subnet-33333333", "subnet-44444444"]
-      nlb_subnet_ids       = ["subnet-55555555", "subnet-66666666"]
+      vpc_id                = "vpc-22222222"
+      subnet_ids            = ["subnet-33333333", "subnet-44444444"]
+      nlb_subnet_ids        = ["subnet-55555555", "subnet-66666666"]
       member_attachment_id = "tgw-attach-22222222"
     }
     cell_accounts = {
@@ -222,6 +283,20 @@ run "a_peered_cell_routes_ipv6_with_overlapping_local_ipv4" {
       peerings = {
         home-next = { requester = "home", accepter = "next", attachment_id = "tgw-attach-33333333" }
       }
+    }
+  }
+  override_data {
+    target = data.aws_ec2_managed_prefix_list.trusted["ipv6"]
+    values = {
+      id             = "pl-22222222"
+      arn            = "arn:aws:ec2:eu-north-1:123456789012:prefix-list/pl-22222222"
+      address_family = "IPv6"
+      max_entries    = 64
+      owner_id       = "123456789012"
+      entries = [
+        { cidr = "fd00:1::/40", description = "home aggregate" },
+        { cidr = "fd00:2::/40", description = "next aggregate" },
+      ]
     }
   }
   override_data {
@@ -290,9 +365,9 @@ run "a_cell_gateway_cannot_publish_an_ipv4_range" {
   command = plan
   variables {
     serving_network = {
-      vpc_id               = "vpc-22222222"
-      subnet_ids           = ["subnet-33333333", "subnet-44444444"]
-      nlb_subnet_ids       = ["subnet-55555555", "subnet-66666666"]
+      vpc_id                = "vpc-22222222"
+      subnet_ids            = ["subnet-33333333", "subnet-44444444"]
+      nlb_subnet_ids        = ["subnet-55555555", "subnet-66666666"]
       member_attachment_id = "tgw-attach-22222222"
     }
     cell_accounts = {
@@ -319,9 +394,9 @@ run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
   command = apply
   variables {
     serving_network = {
-      vpc_id               = "vpc-22222222"
-      subnet_ids           = ["subnet-33333333", "subnet-44444444"]
-      nlb_subnet_ids       = ["subnet-55555555", "subnet-66666666"]
+      vpc_id                = "vpc-22222222"
+      subnet_ids            = ["subnet-33333333", "subnet-44444444"]
+      nlb_subnet_ids        = ["subnet-55555555", "subnet-66666666"]
       member_attachment_id = "tgw-attach-22222222"
     }
     cell_accounts = {

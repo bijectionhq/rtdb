@@ -33,6 +33,7 @@ module "keepers" {
     quiet_ms            = var.keepers.q_ms
     segment_expiry_secs = var.keepers.segment_expiry_secs
   }
+  depends_on = [data.aws_ec2_managed_prefix_list.trusted]
 }
 
 locals {

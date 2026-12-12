@@ -303,7 +303,7 @@ process:
     let diagnostic = attach(node.as_bytes(), std::ptr::null(), 4097);
     assert!(diagnostic.error.message.as_deref().is_some_and(|message| message.contains("4096")));
     let limited = node.replace("maxRecordBytes: 64", "maxRecordBytes: 64, memoryLimitBytes: 1");
-    let worker = document("worker: {listen: '127.0.0.1:0'}");
+    let worker = document("worker: {listen: '[::1]:0'}");
     let refused: [(&[u8], &str); 4] = [
         (b"not a document", "configuration document"),
         (br#"["--peer", "127.0.0.1:0"]"#, "configuration document"),

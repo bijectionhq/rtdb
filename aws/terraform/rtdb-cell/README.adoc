@@ -96,6 +96,7 @@ Configure `cell_accounts.organization_path` with the exact path of the dedicated
 Enable AWS RAM sharing within the organization so the cell root can share the gateway set and trusted IPv6 prefix list with the dedicated OU.
 The network owner provisions the regional gateways, accepted peerings and IPv6-enabled home and member attachments.
 Give each gateway disjoint trusted ranges, including the home VPC ranges on its home gateway.
+The Cell's trusted IPv6 prefix list contains exactly the ranges named by the gateway set.
 The network owner associates each peering and VPC attachment with the receiving gateway's route table, installs a static IPv6 route to each attached VPC, and installs the home subnet IPv6 return routes.
 Leave route propagation disabled on every attachment.
 The cell root places the inter-gateway static routes to each peer's IPv6 aggregates and publishes the ready share and range set in `pool_contract`.
@@ -220,7 +221,8 @@ It renders the read follower's statements too: a node's reads, `kms:Decrypt` onl
 The internal NLB admits the Cell's trusted IPv6 prefix list once per port.
 Store publishes one wildcard AAAA alias to the NLB, whose target groups reach the ingress tasks over IPv6.
 The Network Load Balancer requires dual-stack subnets to expose IPv6, so its subnets are supplied separately from the Fargate task subnets.
-Use IPv6-only task subnets to launch Fargate tasks with IPv6-only egress to AWS services.
+Use IPv6-only task subnets in a Region that supports them to launch Fargate with IPv6-only egress.
+For these tasks, supply the Amazon ECR dual-stack image URI and IPv6 egress to AWS services.
 Every workload that runs customer code lives in the member's separate sandbox VPC, whose ranges are absent from the trusted list and which has no transit attachment.
 Home ingress serves bootstrap only.
 When the Cell enables member transit, its Store NLB and ingress tasks move to the trusted member VPC that supplies `serving_network`, alongside its Cell-owned pools and keepers.

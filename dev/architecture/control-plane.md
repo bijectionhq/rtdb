@@ -632,6 +632,7 @@ The gateways use static routes to peer IPv6 aggregates over regional peering.
 The network owner installs static IPv6 routes to local VPC attachments with propagation disabled.
 Member subnet admission checks only the IPv6 ranges, so each VPC can use the same local-only IPv4 block.
 Home and member ingress rules reference the trusted IPv6 list once per transit-reachable role and TCP port.
+The Cell validates that the list contains exactly the gateway ranges, including the Home ranges on the home gateway.
 Jobs, follower reads and peer cache use same-VPC role groups.
 Peer operations still use their existing cell, pool and role authentication, and gossip authenticates the serving node whose published membership it reads.
 Customer code runs in each member's separate sandbox VPC, from an address pool absent from the trusted list and transit.
