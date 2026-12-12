@@ -18,6 +18,7 @@ use rtdb_format::census::CensusRegister;
 
 use super::{
     BirthPlan, Born, LifecycleActs, NameWrite, PostSealRecord, PreparedFork, SealOp, SealOutcome, SealPlan,
+    VerifiedDiscardBirth,
 };
 use crate::decide::LossEvidence;
 use crate::due::{Disposition, DueSet, EndDisposition};
@@ -505,9 +506,11 @@ impl LifecycleActs {
                         }
                     };
                     let birth = match prior_birth {
-                        Some(bytes) => DiscardedBirth::Sealed(bytes),
-                        None if end_position == target.cut.position => DiscardedBirth::EndedBeforeSeal,
-                        None => return Err(conflict()),
+                        VerifiedDiscardBirth::Sealed(bytes) => DiscardedBirth::Sealed(bytes),
+                        VerifiedDiscardBirth::Unsealed { root_lsn } if Lsn(end_position) == root_lsn => {
+                            DiscardedBirth::EndedBeforeSeal
+                        }
+                        VerifiedDiscardBirth::Unsealed { .. } => return Err(conflict()),
                     };
                     ForkDiscardFence::Born {
                         head_version: end_version,

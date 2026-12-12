@@ -2189,8 +2189,11 @@ async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn discard_of_an_unsigned_fork_checks_the_selected_version_instead_of_the_root_lsn() {
-    use rtdb_cell::{lifecycle::acts::BirthPlan, records::ForkDiscardTarget};
+async fn discard_of_an_unsigned_fork_fences_the_child_root_lsn() {
+    use rtdb_cell::{
+        lifecycle::acts::{BirthPlan, VerifiedDiscardBirth},
+        records::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget},
+    };
     use rtdb_value::coord::TerminalCut;
 
     let cell = Cell::new();
@@ -2207,14 +2210,32 @@ async fn discard_of_an_unsigned_fork_checks_the_selected_version_instead_of_the_
     assert!(born.birth_bytes.is_empty());
     assert!(born.lsn > version);
 
-    let mut target = ForkDiscardTarget {
+    let target = ForkDiscardTarget {
         parent, cut: TerminalCut { position: version, time_micros: Some(time) },
         filter: None, feed_key: Vec::new(),
     };
-    assert_eq!(node.seats().verify_discard_birth(child, &target).await.unwrap(), None);
-    target.cut.position = born.lsn;
-    let error = node.seats().verify_discard_birth(child, &target).await.unwrap_err();
+    assert_eq!(
+        node.seats().verify_discard_birth(child, &target).await.unwrap(),
+        VerifiedDiscardBirth::Unsealed { root_lsn: rtdb_value::coord::Lsn(born.lsn) },
+    );
+    let mut wrong = target.clone();
+    wrong.cut.position = born.lsn;
+    let error = node.seats().verify_discard_birth(child, &wrong).await.unwrap_err();
     assert_eq!(error.code.name, rtdb_log::errors::FORK_DISPOSITION.name);
+
+    let order = ForkDiscard { reservation: [3; 32], decision: [4; 32] };
+    for _ in 0..2 {
+        let LifecycleOutcome::ForkDiscarded { fence_bytes, .. } =
+            node.acts().discard_fork(child, order, target.clone()).await.unwrap()
+        else {
+            panic!("expected the discard outcome");
+        };
+        let fence: ForkDiscardFence = serde_json::from_slice(&fence_bytes).unwrap();
+        assert!(matches!(
+            fence,
+            ForkDiscardFence::Born { position, birth: DiscardedBirth::EndedBeforeSeal, .. } if position == born.lsn
+        ));
+    }
     node.kill().await;
 }
 

@@ -846,6 +846,7 @@ rule AttachPublishesAReservedFork {
     -- The fork retry identity is a nonnegative big-endian Unix millisecond timestamp followed by a 24-byte nonce.
     -- DiscardFork takes the original order, and a Fork reply binds its signed child birth to the admitted parent cut and filter presence.
     -- Before the child seals a birth, DiscardFork binds the registered birth image to the checked head and compares the requested version with the ancestry opened from that image.
+    -- Its EndedBeforeBirthSeal fence requires the child's checked drop to end at the physical position of that registered birth image.
     -- A fork inheriting from one stream projects its row reactions at the inherited version folded from the registered birth.
     -- Cell.Attach decodes the reserved child, original fork retry key, optional name, and grants before dispatch.
     -- A successful reply must prove the fork birth of that child.

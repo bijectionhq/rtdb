@@ -175,6 +175,13 @@ pub struct Born {
     pub loss_cut: Option<crate::records::LossRecord>,
 }
 
+/// Birth evidence for an occupied fork that is being discarded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VerifiedDiscardBirth {
+    Sealed(Vec<u8>),
+    Unsealed { root_lsn: Lsn },
+}
+
 /// Record writes executed after the seal confirms and before the exact report lands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PostSealRecord {
@@ -282,9 +289,9 @@ pub trait HeadAuthority: Send + Sync {
     /// Reads the recorded restore receipt (including its cut proof and marker seal) for `retry_digest`,
     /// if storage already recorded that restore for `db`.
     async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>>;
-    /// Checks a born fork child's signed birth (if present) against the discard's `(parent, cut, filter,
-    /// feed_key)` before ending it by drop.
-    async fn verify_discard_birth(&self, child: Db, target: &ForkDiscardTarget) -> Result<Option<Vec<u8>>>;
+    /// Checks the occupied child's birth against the discard request and returns its signed birth
+    /// or the authenticated physical position where the unsealed child inherited its root.
+    async fn verify_discard_birth(&self, child: Db, target: &ForkDiscardTarget) -> Result<VerifiedDiscardBirth>;
     /// Retires an unborn reserved child, answering either the keepers' fence receipt bytes or `Occupied`
     /// when a head already exists for `child`.
     async fn retire_unborn(&self, child: Db, order: ForkDiscard, expected_feed_key: &[u8]) -> Result<RetireOutcome>;
@@ -865,8 +872,8 @@ mod tests {
             Ok(None)
         }
 
-        async fn verify_discard_birth(&self, _child: Db, _target: &ForkDiscardTarget) -> Result<Option<Vec<u8>>> {
-            Ok(None)
+        async fn verify_discard_birth(&self, _child: Db, _target: &ForkDiscardTarget) -> Result<VerifiedDiscardBirth> {
+            unreachable!("the trace only retires unborn forks")
         }
 
         async fn retire_unborn(&self, child: Db, _order: ForkDiscard, _expected_feed_key: &[u8]) -> Result<RetireOutcome> {

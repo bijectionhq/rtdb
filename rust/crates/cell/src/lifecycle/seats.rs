@@ -47,7 +47,7 @@ use sha2::{Digest, Sha256};
 use rtdb_format::census::CensusRegister;
 
 mod fence_recovery;
-use super::acts::{SealOutcome, WriterSeat};
+use super::acts::{SealOutcome, VerifiedDiscardBirth, WriterSeat};
 use super::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
 use super::shard_topology::ShardSplit;
 use crate::seat::Seat;
@@ -784,17 +784,15 @@ impl Seats {
         Ok(())
     }
 
-    /// Checks a born fork child's signed birth (if present) against the discard's `(parent, cut, filter,
-    /// feed_key)`. Returns the signed birth bytes when present and verified, `None` when the child ended
-    /// before sealing a birth.
-    pub async fn verify_discard_birth(&self, child: Db, target: &ForkDiscardTarget) -> Result<Option<Vec<u8>>> {
+    /// Checks the occupied child's signed birth or registered birth image against the discard request.
+    pub async fn verify_discard_birth(&self, child: Db, target: &ForkDiscardTarget) -> Result<VerifiedDiscardBirth> {
         let conflict = || {
             Anomaly::from_code(rtdb_log::errors::FORK_DISPOSITION, "The disposal names another fork reservation")
         };
         let log = self.log(child);
         let expected_key = rtdb_log::feed_key::at_birth(&target.feed_key, child.0);
         let feed_key = logkeeper_contract::FeedKey::new(expected_key).ok_or_else(conflict)?;
-        let Some(observed) = self.observe(child).await? else { return Ok(None); };
+        let observed = self.observe(child).await?.ok_or_else(conflict)?;
         let birth = if log.scoped_heads.is_some() {
             observed.fork_birth(&log.db).map_err(log_error)?
         } else {
@@ -812,7 +810,7 @@ impl Seats {
             {
                 return Err(conflict());
             }
-            return Ok(Some(birth.encode()?));
+            return Ok(VerifiedDiscardBirth::Sealed(birth.encode()?));
         }
         let storage = self.databases.opener();
         let buffers = storage.buffers();
@@ -852,7 +850,7 @@ impl Seats {
         if folded.inherited_birth_version() != Some(requested) {
             return Err(conflict());
         }
-        Ok(None)
+        Ok(VerifiedDiscardBirth::Unsealed { root_lsn: rtdb_value::coord::Lsn(image.through.0) })
     }
 
     /// The keeper-witnessed system time of `db`'s cut at `version`, from its writer here or its newest root.

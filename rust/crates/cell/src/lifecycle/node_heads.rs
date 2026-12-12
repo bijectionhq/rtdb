@@ -15,7 +15,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_format::census::CensusRegister;
 
-use super::acts::{BirthPlan, Born, HeadAuthority, PreparedFork, SealOp, SealOutcome, WriterSeat};
+use super::acts::{BirthPlan, Born, HeadAuthority, PreparedFork, SealOp, SealOutcome, VerifiedDiscardBirth, WriterSeat};
 use super::desk::HeadView;
 use super::restore_points::RestorePoints;
 use super::shard_topology::ShardSplit;
@@ -242,7 +242,7 @@ impl HeadAuthority for NodeHeads {
         self.seats.recorded_restore(db, retry_digest).await
     }
 
-    async fn verify_discard_birth(&self, child: Db, target: &ForkDiscardTarget) -> Result<Option<Vec<u8>>> {
+    async fn verify_discard_birth(&self, child: Db, target: &ForkDiscardTarget) -> Result<VerifiedDiscardBirth> {
         self.seats.verify_discard_birth(child, target).await
     }
 

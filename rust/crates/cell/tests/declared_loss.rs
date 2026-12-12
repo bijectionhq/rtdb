@@ -7,7 +7,7 @@ use rtdb_cell::due::{Disposition, DueReporter, DueSet, ReportPosition};
 use rtdb_cell::lifecycle::shard_topology::ShardSplit;
 use rtdb_cell::lifecycle::acts::{
     BirthPlan, Born, HeadAuthority, LifecycleActs, PreparedFork, SealOp, SealOutcome,
-    WriterSeat,
+    VerifiedDiscardBirth, WriterSeat,
 };
 use rtdb_cell::lifecycle::desk::HeadView;
 use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
@@ -125,7 +125,9 @@ impl HeadAuthority for QuietHeads {
     async fn install_quarantine_successor(&self, _: Db, _: &QuarantineEvidenceRecord, _: &[u8], _: u64) -> Result<()> { Ok(()) }
     async fn verify_terminal_children(&self, _: Db, _: &TerminalSealEvidenceRecord) -> Result<()> { Ok(()) }
     async fn recorded_restore(&self, _: Db, _: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> { Ok(None) }
-    async fn verify_discard_birth(&self, _: Db, _: &ForkDiscardTarget) -> Result<Option<Vec<u8>>> { Ok(None) }
+    async fn verify_discard_birth(&self, _: Db, _: &ForkDiscardTarget) -> Result<VerifiedDiscardBirth> {
+        Err(Anomaly::from_code(NOT_FOUND, "missing"))
+    }
     async fn retire_unborn(&self, _: Db, _: ForkDiscard, _: &[u8]) -> Result<RetireOutcome> { unreachable!() }
     async fn await_quiet(&self, _: Db) -> Result<()> {
         self.monotonic.sleep(Duration::from_millis(QUIET_MS)).await;

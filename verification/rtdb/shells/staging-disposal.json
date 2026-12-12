@@ -77,7 +77,7 @@
         "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "the unsealed fork witness takes the inherited source cut": "None\\s+if\\s+end_position\\s*==\\s*target\\.cut\\.position\\s*=>\\s*DiscardedBirth::EndedBeforeSeal,",
+        "the unsealed fork witness takes the inherited source cut": "VerifiedDiscardBirth::Unsealed \\{ root_lsn \\} if Lsn\\(end_position\\) == root_lsn => \\{\\s+DiscardedBirth::EndedBeforeSeal\\s+\\}\\s+VerifiedDiscardBirth::Unsealed \\{ \\.\\. \\} => return Err\\(conflict\\(\\)\\),",
         "discard reclaims on the named reservation feed key": "let\\s+expected_feed_key\\s*=\\s*rtdb_log::feed_key::at_birth\\(&target\\.feed_key,\\s*child\\.0\\);[\\s\\S]*?self\\.heads\\.retire_unborn\\(child,\\s*order,\\s*&expected_feed_key\\)\\.await\\?"
       }
     },

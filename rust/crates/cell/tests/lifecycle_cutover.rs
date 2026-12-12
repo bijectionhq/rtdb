@@ -15,7 +15,7 @@ use rtdb_cell::decide::Place;
 use rtdb_cell::due::{Disposition, DueReporter, DueSet, ReportPosition};
 use rtdb_cell::lifecycle::shard_topology::ShardSplit;
 use rtdb_cell::lifecycle::acts::{
-    BirthPlan, Born, HeadAuthority, LifecycleActs, PreparedFork, SealOp, SealOutcome, WriterSeat,
+    BirthPlan, Born, HeadAuthority, LifecycleActs, PreparedFork, SealOp, SealOutcome, VerifiedDiscardBirth, WriterSeat,
 };
 use rtdb_cell::lifecycle::desk::{
     AccessAuthorizer, ActDispatcher, CallerScope, HeadView, LifecycleAct, LifecycleDesk, LifecycleRead,
@@ -35,7 +35,7 @@ use rtdb_cell::standing::{Standing, TerminalDecision};
 use rtdb_format::census::CensusRegister;
 use rtdb_value::place::Selector;
 use rtdb_history::fork_filter::{ForkFilter, ForkFilterEntry};
-use rtdb_value::coord::{TerminalCut, Version, WriterEpoch};
+use rtdb_value::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::id::TableRef;
@@ -265,8 +265,13 @@ impl HeadAuthority for FakeHeads {
         Ok(self.restores.lock().get(&(db, retry_digest)).cloned())
     }
 
-    async fn verify_discard_birth(&self, child: Db, _target: &ForkDiscardTarget) -> Result<Option<Vec<u8>>> {
-        Ok(self.births.lock().get(&child).cloned())
+    async fn verify_discard_birth(&self, child: Db, _target: &ForkDiscardTarget) -> Result<VerifiedDiscardBirth> {
+        if let Some(birth) = self.births.lock().get(&child).cloned() {
+            return Ok(VerifiedDiscardBirth::Sealed(birth));
+        }
+        let heads = self.heads.lock();
+        let (_, lsn, _, _) = heads.get(&child).unwrap();
+        Ok(VerifiedDiscardBirth::Unsealed { root_lsn: Lsn(*lsn) })
     }
 
     async fn retire_unborn(&self, child: Db, _order: ForkDiscard, _expected_feed_key: &[u8]) -> Result<RetireOutcome> {

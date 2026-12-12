@@ -59,9 +59,18 @@
     },
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/acts.rs"
+      ],
+      "require": {
+        "the discard authority carries typed physical evidence for an unsealed birth": "pub enum VerifiedDiscardBirth \\{\\s+Sealed\\(Vec<u8>\\),\\s+Unsealed \\{ root_lsn: Lsn \\},\\s+\\}[\\s\\S]*?async fn verify_discard_birth\\(&self, child: Db, target: &ForkDiscardTarget\\) -> Result<VerifiedDiscardBirth>;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
+        "unsigned discard carries the checked root LSN independently of the selected version": "pub async fn verify_discard_birth\\(&self, child: Db, target: &ForkDiscardTarget\\) -> Result<VerifiedDiscardBirth>[\\s\\S]*?let folded = self\\.fold_fork_birth\\(&registered\\)\\.await\\?;\\s+if folded\\.inherited_birth_version\\(\\) != Some\\(requested\\) \\{\\s+return Err\\(conflict\\(\\)\\);\\s+\\}\\s+Ok\\(VerifiedDiscardBirth::Unsealed \\{ root_lsn: rtdb_value::coord::Lsn\\(image\\.through\\.0\\) \\}\\)",
         "unsigned discard opens the inherited version of the checked registered birth": "let requested = Version\\(target\\.cut\\.position\\);[\\s\\S]*?RegisteredForkBirth::current\\([\\s\\S]*?Head::Cold\\(cold\\) if cold\\.root == image\\.root => &cold\\.basis,[\\s\\S]*?\\*through == image\\.through && \\*digest == logkeeper_contract::root_digest\\(&image\\.root\\)[\\s\\S]*?if basis != &image\\.basis \\|\\| fork\\.parent != target\\.parent\\.0[\\s\\S]*?self\\.fold_fork_birth\\(&registered\\)\\.await\\?;\\s+if folded\\.inherited_birth_version\\(\\) != Some\\(requested\\) \\{\\s+return Err\\(conflict\\(\\)\\);"
       }
     }

@@ -19339,6 +19339,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("fork-discard-fence", law, original, (mutant,))
 
+    def test_unsigned_discard_fences_the_checked_child_root(self):
+        self.check_rejected_replacements(
+            "fork-discard-fence",
+            "the discard authority carries typed physical evidence for an unsealed birth",
+            "Unsealed { root_lsn: Lsn },", ("Unsealed { root_lsn: u64 },",),
+        )
+        self.check_rejected_replacements(
+            "fork-discard-fence",
+            "unsigned discard carries the checked root LSN independently of the selected version",
+            "VerifiedDiscardBirth::Unsealed { root_lsn: rtdb_value::coord::Lsn(image.through.0) }",
+            ("VerifiedDiscardBirth::Unsealed { root_lsn: rtdb_value::coord::Lsn(requested.0) }",),
+        )
+        self.check_rejected_replacements(
+            "staging-disposal", "the unsealed fork witness takes the inherited source cut",
+            "if Lsn(end_position) == root_lsn",
+            ("if end_position == target.cut.position", "if true"),
+        )
+
     def test_cut_evidence_keeps_versions_typed_at_the_log_and_stream_ports(self):
         for law, original, mutant in (
             ("fork birth evidence authenticates a logical version",
