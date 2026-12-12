@@ -61,6 +61,8 @@ self_describing_skips=(
   'rust/crates/storage/src/reclaim/image.rs:key_settlements'
   # The root register is a JSON collection envelope.
   'rust/crates/unit-store/src/reclaim_ledger.rs:first_split_scan'
+  # The lineage manifest is encoded as its own JSON object.
+  'rust/crates/unit-store/src/crypt/lineage.rs:placed_ever'
   # The binary record writes a receipt through `record_receipt`, which leaves this out.
   'rust/crates/tx/src/transact.rs:adapter'
   'rust/crates/tx/src/transact/receipts.rs:(installed|receipt_namespace|workload|workload_digest)'

@@ -5576,3 +5576,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: A placed member never restores or forks below its selected birth version. A fork cut covers both floors at registration; the Keeper observation after registration upper-bounds a parent floor raised concurrently.
 - maps-to: scale limits rev 3 §7.2 BF0, R60, `child-floor-is-birth`.
 - mutation-controls: admit a child restore below birth; ignore the parent floor; omit the check at child adoption.
+
+## R104 durable family placement flag
+
+- status: todo
+- files: `rust/crates/unit-store/src/crypt/lineage.rs`, `rust/crates/shard/src/owner/home/log.rs`, `spec/shard.allium`.
+- obligation: Every durable Prepare has a preceding durable founder flag, including after a lost CAS response or concurrent first Prepare on siblings.
+  The flag survives disposal, and an unflagged member's manifest encodes as before.
+- maps-to: scale limits rev 3 §11 E-104, `PrepareRequiresDurableFamilyPlacement`, `placed-ever`.
+- mutation-controls: ignore a failed flag write; flag the preparing child instead of its founder; serialize false; clear the flag during disposal.

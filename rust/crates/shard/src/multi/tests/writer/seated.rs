@@ -461,7 +461,7 @@ async fn home_appends_only_its_own_stream_to_its_seated_log_and_refuses_another_
     let rtdb_writer::Role::Writer(epoch) = writer.role() else { panic!("a woken database writes") };
     let head = writer.state().head;
     let stream = writer.state().stream;
-    let home_log = Arc::new(SegmentHomeLog::new(writer.segment_log().clone(), epoch, head).unwrap());
+    let home_log = Arc::new(SegmentHomeLog::new(writer.segment_log().clone(), cell.units(), epoch, head).unwrap());
     let home = Home::new(Arc::clone(&home_log) as Arc<dyn HomeLog>, stream, epoch, stream.version(head).unwrap(),
         writer.head().meta.as_ref().clone());
     let placed = home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1)
@@ -1667,7 +1667,7 @@ async fn a_reopened_receiver_restores_clearance_before_replaying_its_tail() {
     let participant_log = crate::ShardDatabases::reader(databases.as_ref(), database).await.unwrap();
     let home_log = writer.segment_log();
     let end = home_log.head().await.unwrap();
-    let tail = crate::SegmentHomeLog::new(home_log.clone(), rtdb_value::coord::WriterEpoch(0), end).unwrap();
+    let tail = crate::SegmentHomeLog::new(home_log.clone(), cell.units(), rtdb_value::coord::WriterEpoch(0), end).unwrap();
     let (followed, _, _) = crate::multi::remote::peers::fold_participant(
         &writer.head(), &tail, participant_log.as_ref(), ShardId(1), &root, rtdb_value::coord::Version(u64::MAX),
         &writer.options().memory, &writer.buffers(),
@@ -1922,6 +1922,33 @@ async fn faulted(cell: &Cell) -> (Arc<FaultLog<MemoryLog>>, WriterCore) {
 }
 
 #[tokio::test]
+async fn prepare_waits_for_the_durable_placed_ever_flag() {
+    use crate::{HomeLog, LoggedFrame, SegmentHomeLog};
+    use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+    use rtdb_history::frame_header::FrameCoordinates;
+    use rtdb_unit_store::{crypt::lineage, errors::LINEAGE_UNRESOLVED};
+
+    let cell = Cell::new();
+    let (_, mut writer) = faulted(&cell).await;
+    writer.set_shards(std::num::NonZeroU32::new(2).unwrap());
+    let home = writer.shard_runtime().unwrap().home;
+    let end = writer.segment_log().head().await.unwrap();
+    let empty_units = Arc::new(rtdb_unit_store::memory::units());
+    let unavailable = SegmentHomeLog::new(writer.segment_log().clone(), empty_units, home.home_epoch(), end).unwrap();
+    let frame = LoggedFrame::record(FrameCoordinates::default(), Record::Shard(ShardRecord::Prepare {
+        shard: ShardId(1), database: Uuid::from_u128(42),
+    }));
+    assert_eq!(unavailable.append(vec![frame]).await.unwrap_err().code, LINEAGE_UNRESOLVED);
+    assert_eq!(writer.segment_log().head().await.unwrap(), end);
+    assert!(!lineage::lineage(cell.store.as_ref(), DATABASE).await.unwrap().placed_ever());
+
+    let (prepare, _) = home.begin_prepare(ShardId(1), DATABASE).unwrap();
+    let prepare = prepare.commit().await.unwrap();
+    assert!(writer.segment_log().head().await.unwrap() >= prepare.lsn);
+    assert!(lineage::lineage(cell.store.as_ref(), DATABASE).await.unwrap().placed_ever());
+}
+
+#[tokio::test]
 async fn lost_append_reseals_in_place_with_the_logkeeper_contract_writer() {
     use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
     use rtdb_history::frame_header::FrameStream;
@@ -2044,7 +2071,7 @@ async fn a_participant_on_another_machine_is_read_over_a_flushed_root_and_the_fr
     let Ok(reopened) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None).await else {
         panic!("home's log replays from scratch");
     };
-    let tail = Arc::new(SegmentHomeLog::new(writer.segment_log().clone(), rtdb_value::coord::WriterEpoch(0), end).unwrap()) as Arc<dyn StreamTail>;
+    let tail = Arc::new(SegmentHomeLog::new(writer.segment_log().clone(), cell.units(), rtdb_value::coord::WriterEpoch(0), end).unwrap()) as Arc<dyn StreamTail>;
     let view = Arc::new(ViewOfHome { head: reopened.transactions.head().clone(), tail });
     let heads = Arc::new(DatabaseHeads::new(Arc::clone(&databases), view, Arc::clone(&writer.options().memory), writer.buffers()));
 

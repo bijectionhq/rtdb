@@ -41,7 +41,7 @@ pub(crate) async fn read_only_floor(core: &WriterCore, log: &DatabaseLog) -> Res
         let databases = LogShardDatabases::over_reader(core, log.clone())?;
         let end = core.state().head;
         let retained = databases.cutover_prefix(log.clone(), end).await?;
-        let home_log = SegmentHomeLog::new(retained, WriterEpoch(0), end)?;
+        let home_log = SegmentHomeLog::new(retained, Arc::clone(core.unit_store()), WriterEpoch(0), end)?;
         let home_frames = home_log.stream_end_at(ShardId::HOME, Version(0), end).await?;
         let globals: Vec<_> = home_frames.into_iter()
             .filter(|frame| ships_to_shards(&frame.record, &frame.sections))

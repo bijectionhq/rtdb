@@ -508,7 +508,7 @@ impl LogShardDatabases {
     fn segment_home_log(&self, database: Uuid, seat: SeatedLog, head: Lsn, writes: bool) -> Result<(SegmentLog, Arc<dyn HomeLog>)> {
         let epoch = seat.epoch;
         let db_log = SegmentLog::new(database).with_record_protection(Arc::clone(&self.protection)).seated(seat);
-        let mut segment = SegmentHomeLog::new(db_log.clone(), epoch, head)?;
+        let mut segment = SegmentHomeLog::new(db_log.clone(), Arc::clone(&self.store), epoch, head)?;
         if writes && self.registering {
             let hold_admission = rtdb_unit_store::crypt::lineage::hold_fence::AppendGate::descendant(
                 Arc::clone(&self.store), Uuid::from_bytes(self.archive.units.lineage().0), self.home.database(), &db_log.seat().ok_or_else(rtdb_log::no_writer)?.log,

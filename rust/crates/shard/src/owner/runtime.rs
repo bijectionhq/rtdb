@@ -144,7 +144,7 @@ impl RuntimeCore for WriterCore {
         let archive = rtdb_writer::cut_evidence::ArchiveSource {
             store: Arc::clone(self.unit_store()), domain: self.options().domain.clone(), units: self.options().units.clone(),
         };
-        let mut segment = SegmentHomeLog::new(self.segment_log().clone(), epoch, head)?
+        let mut segment = SegmentHomeLog::new(self.segment_log().clone(), Arc::clone(self.unit_store()), epoch, head)?
             .with_hold_admission(self.family_hold_append_gate(), &self.options().domain, self.options().erase_ledger_bytes)
             .with_archive(archive.feed(self.options().database, epoch));
         if let Some(seat) = self.segment_log().seat() {

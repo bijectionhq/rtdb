@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/owner/home/log.rs"],
+      "note": "R104 E-104, scale limits rev 3 §11.",
+      "require": {
+        "Prepare waits for durable placement on its own family before the append": "async fn append\\(&self, frames: Vec<LoggedFrame>\\) -> Result<HomeAppended> \\{\\s*if frames\\.iter\\(\\)\\.any\\(\\|frame\\| matches!\\(&frame\\.record, Record::Shard\\(ShardRecord::Prepare \\{ \\.\\. \\}\\)\\)\\) \\{\\s*lineage::mark_placed_ever\\(&self\\.units, self\\.db_log\\.database\\)\\.await\\?;\\s*\\}\\s*let first = HomeLog::next\\(self\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/unit-store/src/crypt/lineage.rs"],
+      "note": "R104 E-104, scale limits rev 3 §11.",
+      "require": {
+        "placement becomes durable once by CAS on the founder": "let founder = super::lineage_secrets::lineage_of\\(store, member\\)\\.await\\?;\\s*edit\\(store, founder, \\|lineage\\| \\{\\s*if lineage\\.unlinked \\{ return Err\\(unlinked\\(\\)\\); \\}\\s*if lineage\\.placed_ever \\{ return Ok\\(false\\); \\}\\s*lineage\\.placed_ever = true;\\s*Ok\\(true\\)[\\s\\S]*?if !change\\(&mut lineage\\)\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*if manifest\\.swap\\(store, &observed, encode\\(&lineage\\)\\?\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}",
+        "unflagged lineage bytes omit the placement flag": "#\\[serde\\(rename = \"placed_ever\", default, skip_serializing_if = \"std::ops::Not::not\"\\)\\]\\s*placed_ever: bool,",
+        "founder disposal preserves the placement flag before removing active lineage": "if lineage\\.placed_ever\\(\\) \\{[\\s\\S]*?let tombstone = Lineage \\{ placed_ever: true, unlinked: true, \\.\\.Lineage::default\\(\\) \\};\\s*if self\\.swap\\(store, &observed, encode\\(&tombstone\\)\\?\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*continue;\\s*\\}\\s*if store\\.delete_tagged"
+      }
+    }
+  ]
+}

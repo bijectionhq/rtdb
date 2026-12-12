@@ -82,6 +82,8 @@ pub struct Lineage {
     live_children: u64,
     child_edit: Option<ChildEdit>,
     unlinked: bool,
+    #[serde(rename = "placed_ever", default, skip_serializing_if = "std::ops::Not::not")]
+    placed_ever: bool,
 }
 
 impl Lineage {
@@ -91,6 +93,11 @@ impl Lineage {
     pub fn has_live_children(&self) -> bool { self.live_children != 0 }
 
     pub fn has_pending_child_edit(&self) -> bool { self.child_edit.is_some() }
+
+    /// The family founder has admitted a first placement attempt.
+    pub fn placed_ever(&self) -> bool { self.placed_ever }
+
+    fn is_placed_tombstone(&self) -> bool { self.placed_ever && self.unlinked }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,8 +156,24 @@ impl Manifest {
     async fn remove(&self, store: &UnitStore) -> Result<()> {
         let key = self.key()?;
         loop {
-            let Some((_, tag)) = store.get_tagged(&key).await? else { return Ok(()) };
-            if store.delete_tagged(&key, &tag).await? { return Ok(()); }
+            let observed = self.read(store).await?;
+            let Some(tag) = observed.tag.as_ref() else { return Ok(()) };
+            let lineage = decode(observed.bytes.as_ref())?;
+            if lineage.placed_ever() {
+                if lineage.is_placed_tombstone() { return Ok(()); }
+                if let Some(pending) = lineage.child_edit {
+                    finish_child_edit(store, self.database, pending).await?;
+                    continue;
+                }
+                if lineage.has_live_children() || !lineage.edges.is_empty() {
+                    return Err(Anomaly::from_code(crate::errors::LINEAGE_MANIFEST,
+                        "A placed founder still has children or open fork edges"));
+                }
+                let tombstone = Lineage { placed_ever: true, unlinked: true, ..Lineage::default() };
+                if self.swap(store, &observed, encode(&tombstone)?).await? { return Ok(()); }
+                continue;
+            }
+            if store.delete_tagged(&key, tag).await? { return Ok(()); }
         }
     }
 }
@@ -167,6 +190,17 @@ fn encode(lineage: &Lineage) -> Result<bytes::Bytes> {
     Ok(framed(FORMAT, &serde_json::to_vec(lineage).map_err(|_| malformed())?))
 }
 
+/// Records the family's first placement attempt before Home can append `Prepare`.
+pub async fn mark_placed_ever(store: &UnitStore, member: Uuid) -> Result<()> {
+    let founder = super::lineage_secrets::lineage_of(store, member).await?;
+    edit(store, founder, |lineage| {
+        if lineage.unlinked { return Err(unlinked()); }
+        if lineage.placed_ever { return Ok(false); }
+        lineage.placed_ever = true;
+        Ok(true)
+    }).await
+}
+
 /// The key `parent`'s manifest names its fork edge to `child` by, the one form every edge is opened, rooted and closed
 /// under.
 pub fn edge_key(child: Uuid) -> String { child.simple().to_string() }
@@ -178,6 +212,7 @@ pub async fn open_edge(
 ) -> Result<()> {
     let child = edge_key(child);
     edit(store, parent, |lineage| {
+        if lineage.is_placed_tombstone() { return Err(unlinked()); }
         if lineage.edges.contains_key(&child) { return Ok(false); }
         lineage.edges.insert(child.clone(), ForkEdge { opened: now, newest, roots: Vec::new() });
         Ok(true)
@@ -245,6 +280,7 @@ pub async fn begin_fork_root_pin(
 ) -> Result<ForkRootPin> {
     let child = edge_key(child);
     edit(store, parent, |lineage| {
+        if lineage.is_placed_tombstone() { return Err(unlinked()); }
         let edge = lineage.edges.entry(child.clone()).or_insert_with(|| ForkEdge {
             opened: now, newest: None, roots: Vec::new(),
         });
@@ -635,6 +671,12 @@ async fn change_child(store: &UnitStore, parent: Uuid, child: Uuid, change: Chil
     loop {
         let observed = register.read(store).await?;
         let mut current = decode(observed.bytes.as_ref())?;
+        if current.is_placed_tombstone() {
+            return match change {
+                ChildChange::Link(_) => Err(unlinked()),
+                ChildChange::Unlink => Ok(()),
+            };
+        }
         if let Some(pending) = current.child_edit {
             finish_child_edit(store, parent, pending).await?;
             continue;
@@ -755,8 +797,10 @@ pub async fn lineage(store: &UnitStore, database: Uuid) -> Result<Lineage> {
     decode(manifest(database).read(store).await?.bytes.as_ref())
 }
 
+/// Whether `database` still has a lineage manifest for active collection.
 pub async fn exists(store: &UnitStore, database: Uuid) -> Result<bool> {
-    Ok(manifest(database).read(store).await?.bytes.is_some())
+    let observed = manifest(database).read(store).await?;
+    Ok(observed.bytes.is_some() && !decode(observed.bytes.as_ref())?.is_placed_tombstone())
 }
 
 pub async fn descendants(store: &UnitStore, database: Uuid) -> Result<Vec<Uuid>> {
@@ -800,7 +844,7 @@ pub async fn edges(store: &UnitStore, parent: Uuid) -> Result<ForkEdges> {
     Ok(lineage(store, parent).await?.edges)
 }
 
-/// Removes `database`'s manifest.
+/// Removes `database`'s active lineage, retaining any founder placement flag.
 pub async fn remove(store: &UnitStore, database: Uuid) -> Result<()> {
     manifest(database).remove(store).await?;
     for index in [CHILDREN, LOSSES, BIRTH_ROOTS, REFERENCES, LOST_OWNERS, RETIRED_OWNERS] {
@@ -842,6 +886,54 @@ mod tests {
     use super::*;
 
     const FORK: Birth = Birth::Fork { at: 7, as_of: None };
+
+    #[tokio::test]
+    async fn never_placed_n1_lineage_bytes_match_the_golden_manifest() {
+        const GOLDEN: &[u8] = b"\x06{\"born_of\":null,\"edges\":{},\"live_children\":0,\"child_edit\":null,\"unlinked\":false}";
+        let store = crate::memory::units();
+        let [founder, child] = [1, 2].map(Uuid::from_u128);
+        super::super::lineage_secrets::write_birth(&store, founder, founder).await.unwrap();
+        assert!(!exists(&store, founder).await.unwrap());
+        open_edge(&store, founder, child, 9_000, None).await.unwrap();
+        close_edge(&store, founder, child).await.unwrap();
+        let stored = manifest(founder).read(&store).await.unwrap().bytes.unwrap();
+        assert_eq!(stored.as_ref(), GOLDEN);
+        assert!(!decode(Some(&Bytes::from_static(GOLDEN))).unwrap().placed_ever());
+    }
+
+    #[tokio::test]
+    async fn placed_ever_is_written_once_at_the_founder_and_survives_disposal() {
+        let store = crate::memory::units();
+        let [founder, child, sibling, unrelated] = [1, 2, 3, 4].map(Uuid::from_u128);
+        for (database, parent) in [(founder, founder), (child, founder), (sibling, founder), (unrelated, unrelated)] {
+            super::super::lineage_secrets::write_birth(&store, database, parent).await.unwrap();
+        }
+        for member in [child, sibling] {
+            record_child(&store, founder, member, FORK, None).await.unwrap();
+        }
+        let (one, two) = tokio::join!(mark_placed_ever(&store, child), mark_placed_ever(&store, sibling));
+        one.unwrap();
+        two.unwrap();
+        assert!(lineage(&store, founder).await.unwrap().placed_ever());
+        assert!(!lineage(&store, child).await.unwrap().placed_ever());
+        assert!(!exists(&store, unrelated).await.unwrap());
+
+        let register = manifest(founder);
+        let placed = register.read(&store).await.unwrap();
+        mark_placed_ever(&store, founder).await.unwrap();
+        assert!(register.is_current(&store, &placed).await.unwrap());
+        assert!(remove(&store, founder).await.is_err());
+        for member in [child, sibling] {
+            forget_child(&store, founder, member).await.unwrap();
+            remove(&store, member).await.unwrap();
+            assert!(lineage(&store, founder).await.unwrap().placed_ever());
+        }
+        remove(&store, founder).await.unwrap();
+        remove(&store, founder).await.unwrap();
+        assert!(!exists(&store, founder).await.unwrap());
+        assert!(lineage(&store, founder).await.unwrap().placed_ever());
+        assert_eq!(mark_placed_ever(&store, founder).await.unwrap_err().code, crate::errors::LINEAGE_UNLINKED);
+    }
 
     #[tokio::test]
     async fn a_birth_witness_survives_edge_closure_and_republication() {

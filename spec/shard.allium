@@ -825,6 +825,26 @@ invariant AFirstPlaceFollowsHomesRegistrationScan {
         split.scoped_erases_missing_home_copy_during_scan = 0
 }
 
+-- R104 E-104 (scale limits rev 3 §11).
+-- Home waits for the founder's durable placed_ever flag before appending Prepare for any family member.
+-- The first Prepare attempt sets the flag by compare-and-swap on the founder's lineage manifest.
+-- Later attempts observe the flag without rewriting the manifest.
+-- Merge-back and disposal cannot clear it.
+-- The unflagged lineage manifest keeps its N = 1 bytes.
+-- Rust: unit-store lineage::mark_placed_ever and SegmentHomeLog::append.
+invariant PrepareRequiresDurableFamilyPlacement {
+    for history in FamilyPlacementHistory:
+        history.prepare_appended implies history.placement_flag_durable_before_prepare
+        history.flag_previously_durable implies history.flag_still_durable
+}
+
+entity FamilyPlacementHistory {
+    prepare_appended: Boolean
+    placement_flag_durable_before_prepare: Boolean
+    flag_previously_durable: Boolean
+    flag_still_durable: Boolean
+}
+
 entity FirstSplitAtCut {
     cut: history/Cut
     moved_before_coverage: Integer

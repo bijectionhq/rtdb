@@ -11,6 +11,7 @@ use rtdb_fold_persisted::{
     row_deadlines::{RowDeadlineIndex, RowSelector, armed_timers, pending_timers},
 };
 use rtdb_unit_store::crypt::lineage::hold_fence::{self, AppendGate, HoldGate};
+use rtdb_unit_store::{crypt::lineage, unit_store::UnitStore};
 use rtdb_log::deadline::RowDeadlineHead;
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_history::frame_header::{FrameCoordinates, FrameStream, TenancyCommitment};
@@ -342,6 +343,7 @@ pub trait HomeLog: Send + Sync {
 /// stream, its epochs and its signed offset, and the group's seal is the keepers' committed seal over its last frame.
 pub struct SegmentHomeLog {
     db_log: SegmentLog,
+    units: Arc<UnitStore>,
     epoch: WriterEpoch,
     census_fence: Option<CensusFence>,
     hold_admission: Option<HoldAdmission>,
@@ -383,9 +385,9 @@ impl HoldAdmission {
 
 impl SegmentHomeLog {
     /// Home's log over `db_log`, seated under the writer epoch `epoch`, whose acknowledged head is `head`.
-    pub fn new(db_log: SegmentLog, epoch: WriterEpoch, head: Lsn) -> Result<Self> {
+    pub fn new(db_log: SegmentLog, units: Arc<UnitStore>, epoch: WriterEpoch, head: Lsn) -> Result<Self> {
         Ok(Self {
-            db_log, epoch, census_fence: None, hold_admission: None, deadlines: None, enrolled: Mutex::new(None), next: Mutex::new(next(head)?),
+            db_log, units, epoch, census_fence: None, hold_admission: None, deadlines: None, enrolled: Mutex::new(None), next: Mutex::new(next(head)?),
             carried: Mutex::new(None), archive: None, placement_mark_published: std::sync::atomic::AtomicBool::new(false),
         })
     }
@@ -1012,6 +1014,9 @@ impl HomeLog for SegmentHomeLog {
     /// roots it decides over the earlier appends' and settles them in order once acknowledged, as the unsharded writer's
     /// deadline writes do (`DeadlineWriter::append`).
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
+        if frames.iter().any(|frame| matches!(&frame.record, Record::Shard(ShardRecord::Prepare { .. }))) {
+            lineage::mark_placed_ever(&self.units, self.db_log.database).await?;
+        }
         let first = HomeLog::next(self);
         let mut at = first;
         let mut records = Vec::with_capacity(frames.len());

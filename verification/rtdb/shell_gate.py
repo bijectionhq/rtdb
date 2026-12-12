@@ -6367,6 +6367,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("child-floor-is-birth", law, original, (mutant,))
 
+    def test_r104_prepare_requires_durable_family_placement(self):
+        for law, original, mutant in (
+            ("Prepare waits for durable placement on its own family before the append",
+             "lineage::mark_placed_ever(&self.units, self.db_log.database).await?;",
+             "let _ = lineage::mark_placed_ever(&self.units, self.db_log.database).await;"),
+            ("placement becomes durable once by CAS on the founder",
+             "edit(store, founder, |lineage| {", "edit(store, member, |lineage| {"),
+            ("unflagged lineage bytes omit the placement flag",
+             ', skip_serializing_if = "std::ops::Not::not")', ')'),
+            ("founder disposal preserves the placement flag before removing active lineage",
+             "let tombstone = Lineage { placed_ever: true, unlinked: true, ..Lineage::default() };",
+             "let tombstone = Lineage { unlinked: true, ..Lineage::default() };"),
+        ):
+            self.check_rejected_replacements("placed-ever", law, original, (mutant,))
+
     def test_r104_root_pin_is_checked_after_the_edge_is_open(self):
         for law, original, mutant in (
             ("validation follows the provisional pin and precedes its admission",

@@ -1758,7 +1758,7 @@ impl ShardedCore for WriterCore {
         let databases = self.shard_databases()?;
         let log = databases.reader(stream.database()).await?;
         // Home's log read through a seat that appends nothing.
-        let source = SegmentHomeLog::new(self.segment_log().clone(), rtdb_value::coord::WriterEpoch(0), end)?;
+        let source = SegmentHomeLog::new(self.segment_log().clone(), Arc::clone(self.unit_store()), rtdb_value::coord::WriterEpoch(0), end)?;
         let frames = own_tail(log.as_ref(), shard, listed.frontier, through).await?;
         let globals = super::topology::global_records(&source, listed.frontier, through).await?;
         let mut state = TransactState::new(head, Arc::clone(&self.options().memory));

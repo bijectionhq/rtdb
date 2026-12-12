@@ -229,6 +229,7 @@ entity EraseStatusAnswer {
     -- The retained ledger excludes entries in the retired prefix even during an interrupted sweep.
     -- Exact entry access checks retirement on both sides of the object read and refuses EraseRetired for a retired entry.
     -- Single-owner collection computes one minimum over checkpoint-verified published roots of all lineage members, including forks and loss successors.
+    -- R104 E-104 keeps the existing retirement authorization and floor checks while the flagged family's hand-down pass is pending.
     -- A member stays in the floor calculation until its disposal has settled, and an unavailable member floor prevents retirement.
     -- A disposal publishes its retention edge before unlinking the live fork, and releases it only after the disposal receipt lands.
     -- Collection examines a prefix of committed entries and stops at the first one whose cut is at or above the family minimum or whose complete purge receipt is not archived.
