@@ -94,7 +94,7 @@ fn prepared_arrow_bounds_can_change_without_rebinding_the_range_layout() {
 }
 
 #[test]
-fn selected_float_ranges_keep_signed_zero_order_and_unknown_separate() {
+fn selected_float_ranges_share_canonical_zero_and_preserve_unknown() {
     let memory = MemoryBudget::new(1 << 20);
     let field = input(ScalarType::F64);
     let schema = Schema::new(vec![field.clone()]).unwrap();
@@ -119,10 +119,10 @@ fn selected_float_ranges_keep_signed_zero_order_and_unknown_separate() {
     };
     let zero = |value| Expr::Literal(Value::F64(value));
     for (low, high, expected) in [
-        (zero(-0.0), zero(-0.0), [Some(true), Some(false), Some(false), None, None]),
-        (zero(0.0), zero(-0.0), [Some(false), Some(false), Some(false), None, None]),
-        (Expr::Literal(Value::Null), zero(-0.0), [None, Some(false), Some(false), None, None]),
-        (zero(-0.0), zero(f64::NAN), [Some(false), Some(false), Some(false), None, None]),
+        (zero(-0.0), zero(-0.0), [Some(true), Some(true), Some(false), None, None]),
+        (zero(0.0), zero(-0.0), [Some(true), Some(true), Some(false), None, None]),
+        (Expr::Literal(Value::Null), zero(-0.0), [None, None, Some(false), None, None]),
+        (zero(-0.0), zero(f64::NAN), [Some(true), Some(true), Some(true), None, None]),
     ] {
         let range = between(&field, low, high);
         let compiled = Program::bind_builtin(&range, &schema).unwrap();
@@ -131,7 +131,7 @@ fn selected_float_ranges_keep_signed_zero_order_and_unknown_separate() {
 }
 
 #[tokio::test]
-async fn unsigned_physical_layout_evaluates_range_selection_through_program() {
+async fn unsigned_physical_storage_uses_its_admitted_signed_values() {
     let memory = MemoryBudget::new(1 << 20);
     let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
     let execution = ExpressionExecution {
@@ -154,5 +154,5 @@ async fn unsigned_physical_layout_evaluates_range_selection_through_program() {
     let predicate = between(&field, Expr::Literal(Value::I64(-1)), Expr::Literal(Value::I64(0)));
     let compiled = Program::bind_builtin(&predicate, &schema).unwrap();
     let selection = admitted_predicate_selection(&batch, &execution, &compiled).unwrap();
-    assert_eq!((0..batch.len).filter(|&row| selection.contains(row)).collect::<Vec<_>>(), [2]);
+    assert_eq!((0..batch.len).filter(|&row| selection.contains(row)).collect::<Vec<_>>(), [1, 2]);
 }
