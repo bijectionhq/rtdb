@@ -2393,3 +2393,7 @@ entity PendingOwnerHistoryHold {
         (acknowledged and admitting_retention and not terminal_folded) implies memory_pin
     }
 }
+
+-- R87 X.11 and X.24 scan a read-only open through the same selected physical Home prefix as replay.
+-- Frames after that prefix do not affect that opening's classification.
+-- A closing root without a running reader still supplies the checked physical cut for the scan.

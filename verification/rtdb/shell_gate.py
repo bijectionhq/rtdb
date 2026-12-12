@@ -29447,6 +29447,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_cutover_reader_scans_only_the_selected_physical_prefix(self):
+        for law, original, mutants in (
+            ("The read-only scanner uses the selected Home prefix",
+             "databases.scan_cutover_open((home, end), (placement, checkpoint), masking_mark, BTreeSet::new(), OpenMode::ReadOnly).await?;",
+             ("databases.scan_cutover_open((home, home.head().await?), (placement, checkpoint), masking_mark, BTreeSet::new(), OpenMode::ReadOnly).await?;",
+              "databases.scan_cutover_open((home, checkpoint), (placement, checkpoint), masking_mark, BTreeSet::new(), OpenMode::ReadOnly).await?;")),
+            ("A sealed opening opens the selected prefix without a running reader",
+             "databases.cutover_prefix(log.clone(), end).await?", ("return Ok(());",)),
+        ):
+            self.check_rejected_replacements("cutover-reader-selected-prefix", law, original, mutants)
+
     def test_r87_cutover_refuses_orphan_mark_debt(self):
         shell = "cutover-refuses-orphan-mark-debt"
         for law, original, mutants in (

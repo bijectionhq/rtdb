@@ -5677,3 +5677,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   HC3′ bounds every instance's lifetime by TURN_CAP + X8 + one failover + one mask publication + rho + HOLD_ARM_WAIT + X8 + one seat failover.
 - maps-to: §2.10-H.4; H.19.3 HC3′; H.19.5 liveness; H.15.7; H.19 G6, G7, U6, U8, U10; `hold-stream-takeover`, `hold-issuer-handoff`, `hold-sibling-issuers`, `hold-capture-large`, `hold-gate-exempt-frames`, `hold-gate-store-down`.
 - mutation-controls: wait for (d) without a takeover, re-scan until quiet, no queue, own freeze refuses its pre-copy, inline everything, recovery only after renew, a failed renew admits gated sends on a stale view, renew waits for settlement under the lock.
+
+### X.11/X.24 selected read-only scan prefix
+
+- status: todo
+- files: `rust/crates/shard/src/multi/xacts/cutover.rs`, `verification/tla/XactCutoverReadPrefix.tla`
+- obligation: The scan classifies the exact selected Home prefix, including a sealed prefix opened without a live seat. It admits a clean selected prefix even if a later commit uses the old format, and refuses a kindless share inside the selected prefix.
+- maps-to: R87 X.11, X.20, X.23, X.24, `cutover-reader-selected-prefix`
+- mutation-controls: Scan through the moving latest head, skip a selected sealed prefix, or classify a shorter prefix than replay.

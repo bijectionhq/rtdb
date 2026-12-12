@@ -6,7 +6,7 @@ use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::{XactCutoverScan, shard::{LastGrant, ShardId, ShardRecord}};
 use rtdb_history::frame_header::FrameStream;
-use rtdb_log::segment_log::SegmentLog;
+use rtdb_log::{DatabaseLog, segment_log::SegmentLog};
 use rtdb_tx::log_entry::CutoverFrame;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::Framed};
 use uuid::Uuid;
@@ -121,7 +121,6 @@ impl crate::multi::own::own_db::LogShardDatabases {
 
     /// A passive first-open scan over a selected Home prefix and its installed roster.
     /// Called by the hard cutover together with the strict decoder and checked-marker writer.
-    #[allow(dead_code)] // X.19 connects the scanner before activating the kind writer and reader.
     pub(crate) async fn scan_cutover_open(
         &self, home: (&SegmentLog, Lsn), checkpoint: (&ShardPlacement, Lsn),
         masking_mark: Option<Version>, debt: BTreeSet<Debt>, mode: OpenMode,
@@ -129,6 +128,36 @@ impl crate::multi::own::own_db::LogShardDatabases {
         check_installed_logs(home, checkpoint, masking_mark, debt, mode,
             async |placement| self.open_cutover_roster(placement).await).await
     }
+}
+
+/// Checks the selected physical prefix before first-open replay.
+#[allow(dead_code)] // Installed together with the strict decoder at X.19.
+pub(crate) async fn scan_read_open(
+    core: &rtdb_writer::WriterCore, log: &DatabaseLog, home: Option<&SegmentLog>,
+    checkpoint: &rtdb_tx::replay::Committed, end: Lsn,
+) -> Result<()> {
+    use crate::multi::own::own_db::LogShardDatabases;
+
+    let placement = checkpoint.transactions.head().meta.shard_placement();
+    let checkpoint = checkpoint.head;
+    if placement.xact_cutover().is_some() || (!placement.registers_units() && end == checkpoint) {
+        return Ok(());
+    }
+    let databases = LogShardDatabases::over_reader(core, log.clone())?;
+    let selected;
+    let home = match home {
+        Some(home) => home,
+        None => {
+            selected = if end == Lsn(0) { SegmentLog::new(log.database()) } else { databases.cutover_prefix(log.clone(), end).await? };
+            &selected
+        }
+    };
+    let masking_mark = match &core.options().masking_marks {
+        Some(marks) => marks.read(log.database()).await?.erase.map(Version),
+        None => None,
+    };
+    databases.scan_cutover_open((home, end), (placement, checkpoint), masking_mark, BTreeSet::new(), OpenMode::ReadOnly).await?;
+    Ok(())
 }
 
 /// Reconstruct only the placement roster and checked marker from Home's installed suffix.
@@ -331,6 +360,42 @@ mod tests {
         ShardPlacement::default().fold_record(&ShardRecord::Prepare {
             shard: ShardId(1), database: uuid::Uuid::from_bytes([7; 16]),
         }, 3).unwrap()
+    }
+
+    #[tokio::test]
+    async fn cutover_read_scan_rejects_kindless_only_inside_the_selected_prefix() -> Result<()> {
+        use rtdb_format::log_record::Record;
+        use rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, HeaderInput};
+        use rtdb_value::timestamp::Timestamp;
+
+        use crate::{HomeLog, LoggedFrame, SegmentHomeLog, test_support::{Cell, DATABASE}};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let writer = cell.writer(DATABASE, 1).await;
+        let rtdb_writer::Role::Writer(epoch) = writer.role() else { panic!("The fixture needs an awake writer") };
+        let prefix = writer.state().head;
+        let log = writer.segment_log();
+        let home = SegmentHomeLog::new(log.clone(), epoch, prefix)?;
+        home.append(vec![LoggedFrame::record(FrameCoordinates::default(), Record::Shard(ShardRecord::Prepare {
+            shard: ShardId(1), database: Uuid::from_u128(17),
+        }))]).await?;
+        let selected = log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
+        let at = home.next();
+        let coordinates = FrameCoordinates::aligned_at(at, Version(V.0 + 1))?;
+        let body = rtdb_history::Entry::new(vec![home_commit(&[])])?.encode()?;
+        let frame = log.frame(at, coordinates, epoch, &body, false, false, HeaderInput::Continuing {
+            time: ContinuingTime::Committed(Timestamp(200)), placed: true, control: None, tenancy: None,
+        }).await?;
+        log.append(vec![(at, frame.record)]).await.map_err(rtdb_log::segment_log::segment_log_error)?;
+
+        let physical = cell.logs.observer(DATABASE);
+        scan_read_open(&writer, &physical, Some(log), writer.state(), selected).await?;
+        let refusal = scan_read_open(&writer, &physical, Some(log), writer.state(), at).await.unwrap_err();
+        assert_eq!(refusal.code, rtdb_fold_persisted::errors::FORMAT_UNSUPPORTED);
+        assert_eq!(refusal.context.get("reason"), Some(&"xact-in-flight-at-cutover".into()));
+        assert_eq!(cell.committed(DATABASE).await, at);
+        Ok(())
     }
 
     #[tokio::test]

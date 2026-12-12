@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactCutoverReadPrefix.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-cutover-read-prefix",
+      "config": "verification/tla/XactCutoverReadPrefix.cfg"
+    },
+    {
+      "name": "tlc-xact-cutover-read-prefix-latest",
+      "config": "verification/tla/XactCutoverReadPrefixLatest.cfg",
+      "violation": "SelectedPrefix"
+    },
+    {
+      "name": "tlc-xact-cutover-read-prefix-skip-sealed",
+      "config": "verification/tla/XactCutoverReadPrefixSkipSealed.cfg",
+      "violation": "SelectedPrefix"
+    },
+    {
+      "name": "tlc-xact-cutover-read-prefix-stop-early",
+      "config": "verification/tla/XactCutoverReadPrefixStopEarly.cfg",
+      "violation": "SelectedPrefix"
+    }
+  ]
+}
