@@ -132,11 +132,12 @@ async fn expression_derived_tables_keep_a_single_value_and_capture_visible_sourc
     }
     assert_eq!(query("SELECT * FROM (VALUES (5)) q(n), (q.n) AS t(v)", false).await.unwrap(),
         [vec![V::I64(5), V::I64(5)]]);
-    assert_eq!(query("SELECT * FROM ((SELECT 5) AS q)", false).await.unwrap(), [vec![V::I64(5)]]);
+    for source in ["SELECT * FROM (SELECT 5)", "SELECT * FROM ((SELECT 5) AS q)"] {
+        assert_eq!(query(source, false).await.unwrap(), [vec![V::I64(5)]], "{source}");
+    }
     for (source, expected) in [
         ("SELECT * FROM ABS(1) AS t(a,b)", "Errors planning SQL statement:\n  - Table projection mismatch for t (a,b)"),
         ("SELECT * FROM SUM(42) AS t(x)", "Aggregates are not allowed in this context"),
-        ("SELECT * FROM (SELECT 5)", "Subqueries are not allowed in this context"),
     ] {
         assert_eq!(query(source, false).await.unwrap_err().message.as_deref(), Some(expected), "{source}");
     }
@@ -210,14 +211,20 @@ fn list_tables_discard_nonlist_payloads_but_preserve_controls_and_polymorphic_bo
     ).unwrap();
     let effects = det.effects();
     det.block_on(async move {
-        for source in ["SELECT * FROM UNNEST(1) AS t(x)", "SELECT * FROM UNNEST(1/0) AS t(x)", "SELECT * FROM UNNEST(PERIOD(DATE '2020-01-03',DATE '2020-01-01')) AS t(x)", "SELECT * FROM UNNEST(PG_SLEEP(60.0)) AS t(x)", "SELECT * FROM UNNEST(CASE WHEN FALSE THEN ARRAY[1] ELSE 42 END) AS t(x)"] {
+        for source in ["SELECT * FROM UNNEST(1) AS t(x)", "SELECT * FROM UNNEST(1/0) AS t(x)", "SELECT * FROM UNNEST(PERIOD(DATE '2020-01-03',DATE '2020-01-01')) AS t(x)", "SELECT * FROM UNNEST(CASE WHEN FALSE THEN ARRAY[1] ELSE 42 END) AS t(x)"] {
             assert!(tokio::time::timeout(std::time::Duration::from_secs(1),query_with(source,false,Some(&effects))).await.unwrap().unwrap().is_empty(),"{source}");
         }
         assert_eq!(query_with("SELECT * FROM UNNEST(CASE WHEN TRUE THEN ARRAY[1] ELSE 42 END) AS t(x)",false,Some(&effects)).await.unwrap(),[vec![V::I64(1)]]);
         for source in ["SELECT * FROM UNNEST(CASE WHEN 1/0=0 THEN ARRAY[1] ELSE 42 END) AS t(x)", "SELECT * FROM UNNEST(CASE WHEN FALSE THEN ARRAY[1] ELSE 1/0 END) AS t(x)"] {
             assert!(query_with(source,false,Some(&effects)).await.is_err(),"{source}");
         }
-        assert!(tokio::time::timeout(std::time::Duration::from_secs(1),query_with("SELECT * FROM UNNEST(CASE WHEN FALSE THEN ARRAY[1] ELSE PG_SLEEP(60.0) END) AS t(x)",false,Some(&effects))).await.is_err());
+        for source in [
+            "SELECT * FROM UNNEST(PG_SLEEP(60.0)) AS t(x)",
+            "SELECT * FROM UNNEST(CASE WHEN FALSE THEN ARRAY[1] ELSE PG_SLEEP(60.0) END) AS t(x)",
+        ] {
+            let error = query_with(source, false, Some(&effects)).await.unwrap_err();
+            assert_eq!(error.code.name, "rtdb.plan/effect-in-expression", "{source}");
+        }
     });
 }
 

@@ -1210,9 +1210,6 @@ impl Execution {
     pub async fn evaluate_invocation(&self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_eval::Program, row: &[Value]) -> Result<Value> {
         self.expressions().evaluate_invocation(scope, invocation, row).await
     }
-    pub async fn evaluate_list_invocation(&self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_eval::Program, row: rtdb_eval::ExpressionRow<'_>) -> Result<Vec<Value>> {
-        self.expressions().evaluate_list_invocation(scope, invocation, row).await
-    }
     pub async fn open_list(&self, expression: rtdb_plan::Expr, page_rows: Option<std::num::NonZeroUsize>) -> Result<rtdb_query_operators::list::ListCursor<QueryContext>> {
         let scope = self.scope()?;
         let schema = rtdb_plan::Schema::default();
@@ -1253,14 +1250,26 @@ impl Execution {
             }
             return Ok(ListCursor::from_expressions(programs, execution, Some(reservation), page_rows, Arc::clone(&self.context)));
         }
+        use rtdb_value::logical::ListKind;
         let logical = expression.data_type();
-        if logical != LogicalType::Nothing
-            && logical.legs().into_iter().all(|leg| !matches!(leg.unencoded(), LogicalType::List { .. }))
+        if logical != LogicalType::Nothing && logical.legs().into_iter().all(|leg| !matches!(leg.unencoded(),
+            LogicalType::List { kind: ListKind::List | ListKind::Set | ListKind::FixedSizeList(_), .. }))
         {
             return Ok(ListCursor::from_values(Vec::new(), None, page_rows, Arc::clone(&self.context)));
         }
         let program = self.prepare_expression(&expression, &schema, &scope)?;
-        let values = self.evaluate_list_invocation(&scope, &program, rtdb_eval::ExpressionRow::Values(&[])).await?;
+        let values = match self.evaluate_invocation(&scope, &program, &[]).await? {
+            Value::List(items) | Value::FixedSizeList(items) => {
+                if items.scalar_values().is_none() {
+                    use rtdb_budget::allocation::{checked_add, checked_mul};
+                    let slots = checked_mul(items.len(), std::mem::size_of::<Value>())?;
+                    scope.reserve(checked_add(slots, items.retained_payload_bytes()?)?)?;
+                }
+                items.into_values()
+            }
+            Value::Set(items) => items,
+            _ => Vec::new(),
+        };
         Ok(ListCursor::from_values(values, scope.into_reservation()?, page_rows, Arc::clone(&self.context)))
     }
 }
