@@ -348,8 +348,10 @@ impl Home {
         // gate shut until home reads its stream back.
         Arc::clone(self).recover_lost().await;
         let mut state = self.lock();
-        let shards: Vec<ShardId> = state.meta.shard_placement().own_streams()
-            .filter_map(|(shard, _)| state.meta.shard_placement().epoch(shard).map(|_| shard)).collect();
+        let placement = state.meta.shard_placement();
+        let shards: Vec<ShardId> = placement.own_streams().filter_map(|(shard, _)| {
+            placement.epoch(shard).filter(|epoch| !placement.has_fence_intent(shard, *epoch)).map(|_| shard)
+        }).collect();
         for shard in shards {
             self.owe_beacon(&mut state, shard)?;
         }

@@ -5358,3 +5358,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.29, R60 L1 and L7, `loss-batch-per-owner`, `SealsAreDeclared`, `BatchAnswersEveryOwner`.
 - mutation-controls: AbortAfterRefusal, return early after a single owner fails, hide a sealed owner because Home's restore is pending.
 - shell classifications: MOVED — `shard-owner-loss` and `loss-settles-before-rest` bind the per-owner preflight and the minimum over durable declarations. `owner-loss-l8` follows each owner’s recovery bound, and `shard-lifecycle-guard` follows the single owner through the batch receipt. LOST — none.
+
+### R87 X.29 finish checked loss seals on wake and retry
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{home/loss.rs,home/own.rs,sharded.rs,sharded/loss.rs,sharded/roots.rs}`, `verification/tla/OwnerLossBatch.tla`.
+- obligation: Home keeps the declaration sources to reconstruct the pending cut, checks each barred physical head, and completes every checked loss before starting the client runtime or attempting another seal.
+- maps-to: R87 X.29 and X.28 Z6, `loss-batch-per-owner`, `ResumeFinishesSeals`.
+- mutation-controls: SkipResume, take over the checked lost database, skip checking or completing sealed owners on retry, trim the pending declaration.
+- shell classifications: MOVED — `loss-settles-before-rest`, `owner-loss-l8`, `shard-owner-loss`, `shard-remote-run`, and `own-wake` follow the shared preflight and recovery-aware boot path. LOST — none.

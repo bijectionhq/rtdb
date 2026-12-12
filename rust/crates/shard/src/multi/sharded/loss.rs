@@ -45,6 +45,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, t
 
 use super::restore::{RestoreContext, RestoredShards, line_batch_at, line_time, snap_ties, surviving};
 use super::{OwnLogPort, ShardWriter, Sharded, invalid};
+use crate::HomeLog as _;
 use crate::multi::failover::driver::DETECTION_INTERVAL;
 use crate::multi::registered_roots::{RegisteredHomeRoot, RegisteredOwnerRoot, retired as retired_root};
 use rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot;
@@ -122,7 +123,63 @@ struct PlannedOwnerLoss {
     c0: Version,
 }
 
+/// A checked irreversible Keeper decision, whether or not Home recorded its declaration yet.
+pub(super) struct SealedOwnerLoss {
+    pub(super) shard: ShardId,
+    pub(super) lost: uuid::Uuid,
+    successor: uuid::Uuid,
+}
+
 impl Sharded {
+    /// Reinstalls Home's pause before opening any surviving owner or granting it a beacon.
+    pub(super) async fn recover_recorded_losses(&self) -> Result<()> {
+        let placement = self.home.placement();
+        let Some(pause) = placement.mark_fold_state().restoring() else { return Ok(()) };
+        let frames = self.log.stream_end(ShardId::HOME, Version(pause.declared_at.saturating_sub(1))).await?;
+        self.home.recover_loss_declarations(&frames)
+    }
+
+    pub(super) async fn scan_undeclared_owner_losses(&self) -> Result<Vec<SealedOwnerLoss>> {
+        let placement = self.home.placement();
+        let declared = self.home.declared_losses();
+        let mut sealed = Vec::new();
+        for (shard, stream) in placement.independent_streams() {
+            let lost = stream.database();
+            if !placement.epoch(shard).is_some_and(|epoch| placement.has_fence_intent(shard, epoch))
+                || declared.iter().any(|&(owner, database, ..)| owner == shard && database == lost)
+            {
+                continue;
+            }
+            if let Some(successor) = self.own.sealed_loss_successor(lost).await? {
+                sealed.push(SealedOwnerLoss { shard, lost, successor });
+            }
+        }
+        Ok(sealed)
+    }
+
+    /// Completes already sealed heads through the same preflight used by a fresh loss.
+    pub(super) async fn complete_owner_loss_seals(&self, sealed: Vec<SealedOwnerLoss>) -> Result<()> {
+        if sealed.is_empty() {
+            return Ok(());
+        }
+        self.home.enter_restoring(Version(u64::MAX));
+        let accounted = sealed.iter().map(|seal| seal.shard)
+            .chain(self.home.declared_losses().into_iter().map(|(shard, ..)| shard)).collect();
+        self.home.await_loss_registration(&accounted, DETECTION_INTERVAL).await?;
+        let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let mut unfinished = None;
+        for SealedOwnerLoss { shard, lost, successor } in sealed {
+            let result = async {
+                let c0 = self.preflight_owner_bound(&home_head, shard, None).await?;
+                self.home.declare_owner_lost(shard, lost, successor, c0).await
+            };
+            if let Err(error) = result.await {
+                unfinished.get_or_insert(error);
+            }
+        }
+        unfinished.map_or(Ok(()), Err)
+    }
+
     /// The durable state `shard`'s successor continues: the newest root of it that home's durable root of roots lists. An owner's
     /// own database keeps root objects only as its trim's checkpoints of that same root (`LogShardDatabases::trim`), and nothing
     /// opens a shard from them, so this root's frontier is `f_s` (R60 §1). An owner no listed root holds is a split's receiver lost
@@ -164,18 +221,29 @@ impl Sharded {
         let already_paused = self.home.restoring_cut().is_some();
         self.home.enter_restoring(Version(u64::MAX));
         self.resume();
+        let sealed = self.scan_undeclared_owner_losses().await?;
+        self.complete_owner_loss_seals(sealed).await?;
+        let recovered: BTreeMap<_, _> = self.home.declared_losses().into_iter().map(|(shard, _, successor, ..)| (shard, successor)).collect();
+        let mut owners = BTreeMap::new();
+        let losses: Vec<_> = losses.into_iter().filter(|loss| {
+            if let Some(&successor) = recovered.get(&loss.shard) {
+                owners.insert(loss.shard, OwnerLossOutcome::Declared { successor });
+                false
+            } else {
+                true
+            }
+        }).collect();
         let planned = self.plan_owner_losses(&losses, time).await;
         let planned = match planned {
             Ok(planned) => planned,
             Err(error) => {
-                if !already_paused {
+                if !already_paused && self.home.declared_losses().is_empty() {
                     self.home.leave_restoring();
                 }
                 return Err(error);
             }
         };
 
-        let mut owners = BTreeMap::new();
         let mut unfinished = None;
         for PlannedOwnerLoss { request: loss, lost, c0 } in planned {
             let outcome = match self.own.declare_lost(lost, loss.successor, loss.evidence).await {
@@ -220,6 +288,9 @@ impl Sharded {
             }
             let epoch = placement.epoch(loss.shard).filter(|_| placement.stream_of(loss.shard).is_some())
                 .ok_or_else(|| Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "Only an owner writing a database of its own is declared lost"))?;
+            if placement.stream_of(loss.shard).is_some_and(|stream| stream.database() == loss.successor) {
+                return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A loss successor must differ from the installed owner"));
+            }
             if !seen.insert(loss.shard) {
                 return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "The loss batch names an owner twice")
                     .with_context("shard", loss.shard.0.into()));
@@ -239,18 +310,22 @@ impl Sharded {
         let mut planned = Vec::with_capacity(barred.len());
         check_loss_floors(&home_head, None, time)?;
         for (loss, lost) in barred {
-            let durable = self.durable_state(&home_head, loss.shard).await?;
-            let bounded = self.loss_bound(loss.shard, durable.frontier())?;
-            // Only a sealed owner's bound participates in the final minimum.
-            let c0 = bounded.map_or(Version(u64::MAX), |bound| self.home.snap_ties(bound));
-            check_loss_floors(&home_head, bounded.map(|_| c0), time)?;
+            let c0 = self.preflight_owner_bound(&home_head, loss.shard, time).await?;
             planned.push(PlannedOwnerLoss { request: loss.clone(), lost, c0 });
         }
         Ok(planned)
     }
 
+    async fn preflight_owner_bound(&self, home_head: &HeadState, shard: ShardId, time: Option<Timestamp>) -> Result<Version> {
+        let durable = self.durable_state(home_head, shard).await?;
+        let bounded = self.loss_bound(shard, durable.frontier())?;
+        let c0 = bounded.map_or(Version(u64::MAX), |bound| self.home.snap_ties(bound));
+        check_loss_floors(home_head, bounded.map(|_| c0), time)?;
+        Ok(c0)
+    }
+
     /// The procedure after the declarations (R60 L1 step 5 to L6), over every owner home holds declared lost.
-    async fn lose_declared(&mut self, context: &RestoreContext, time: Option<Timestamp>) -> Result<RestoredShards> {
+    pub(super) async fn lose_declared(&mut self, context: &RestoreContext, time: Option<Timestamp>) -> Result<RestoredShards> {
         let declared = self.home.declared_losses();
         if declared.is_empty() {
             return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "No owner is declared lost"));

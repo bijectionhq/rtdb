@@ -77,6 +77,27 @@ impl HomeState {
 }
 
 impl Home {
+    /// Rebuilds the runtime pause and pending successions from Home's retained data stream.
+    pub(crate) fn recover_loss_declarations(&self, frames: &[crate::CommittedFrame]) -> Result<()> {
+        let mut state = self.lock();
+        let Some(pause) = state.meta.shard_placement().mark_fold_state().restoring() else { return Ok(()) };
+        if !frames.first().is_some_and(|frame| frame.version.0 == pause.declared_at
+            && matches!(frame.record, Record::Shard(ShardRecord::ShardLossDeclared { .. }))) {
+            return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+                "Home's pending loss has no retained declaration at its recorded version"));
+        }
+        for frame in frames {
+            if let Record::Shard(record @ (ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. })) = &frame.record {
+                state.fold_loss(record);
+            }
+        }
+        if state.restoring.is_none_or(|restoring| restoring.held_above != Version(pause.c0)) {
+            return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+                "Home's retained declarations disagree with its recorded loss bound"));
+        }
+        Ok(())
+    }
+
     /// The ledger includes the unsettled holders recovered from a resumed Home's owed Marks.
     pub(crate) fn first_unsettled_xact(&self) -> Option<(Version, ShardId)> {
         self.lock().xacts.unsettled_holders().next().map(|debt| (debt.v, debt.coordinator))
@@ -178,5 +199,41 @@ impl PendingGlobal {
     /// Whether this record waits on A20 at its commit: a gating global does, unless it is a loss record (R60 R1).
     pub(super) fn waits_on_a20(&self) -> bool {
         self.gate && !self.record.as_ref().is_some_and(|record| exempt_from_a20(record) || super::drains::is_topology_record(record))
+    }
+}
+
+#[cfg(test)]
+mod resume_tests {
+    use super::*;
+    use logkeeper_contract::Lsn;
+    use rtdb_fold_persisted::history::DbHead;
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_history::frame_header::FrameCoordinates;
+    use rtdb_value::coord::WriterEpoch;
+
+    #[test]
+    fn loss_resume_rebuilds_the_pause_and_successions_from_home_data() -> Result<()> {
+        let shard = ShardId(1);
+        let lost = uuid::Uuid::from_u128(2);
+        let successor = uuid::Uuid::from_u128(3);
+        let declared = ShardRecord::ShardLossDeclared { shard, lost, successor, c0: 4 };
+        let succeeded = ShardRecord::ShardSuccession { shard, database: successor, epoch: 2, cut: 4 };
+        let meta = DbHead::genesis([1; 16])
+            .fold_shard_record(&ShardRecord::Prepare { shard, database: lost }, 1)?
+            .fold_shard_record(&ShardRecord::Stream { shard, database: lost }, 2)?
+            .fold_shard_record(&ShardRecord::Place { shard, epoch: 1, seat: None, places: vec![PlaceRange::of_cells(1, 5)] }, 3)?
+            .fold_shard_record(&declared, 5)?.fold_shard_record(&succeeded, 6)?;
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(7)));
+        let home = Home::new(log, FrameCoordinates::default(), WriterEpoch(7), Version(6), meta);
+        let frame = |at, record| crate::CommittedFrame {
+            version: Version(at), lsn: Lsn(at), record: Record::Shard(record), sections: rtdb_history::Entry::default(),
+        };
+        assert_eq!(home.recover_loss_declarations(&[]).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
+        let pending = [frame(5, declared), frame(6, succeeded)];
+        home.recover_loss_declarations(&pending)?;
+        home.recover_loss_declarations(&pending)?;
+        assert_eq!(home.restoring_cut(), Some(Version(4)));
+        assert_eq!(home.declared_losses(), [(shard, lost, successor, Version(4), Some(Version(4)))]);
+        Ok(())
     }
 }

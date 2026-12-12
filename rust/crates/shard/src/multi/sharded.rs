@@ -28,6 +28,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{
     catalog::{Limits, ShardRoot, UnpublishedBudget, catalog_id, shard_catalog_id, write_census_snapshot},
     census::CensusFold,
+    head::HeadState,
     history::ShardPlacement,
     sections::{CensusRegisterEdit, CensusSnapshot, LineageMask, PersistedCensus, Punctured},
 };
@@ -231,7 +232,8 @@ impl Sharded {
     async fn seat_unseated(&self) -> Result<rtdb_fold_persisted::history::ShardPlacement> {
         if let Some(node) = &self.node {
             let placement = self.home.placement();
-            for shard in placement.shards().filter(|shard| placement.seat_of(*shard).is_none() && !placement.ranges_of(*shard).is_empty()) {
+            for shard in placement.shards().filter(|shard| placement.seat_of(*shard).is_none() && !placement.ranges_of(*shard).is_empty()
+                && placement.epoch(*shard).is_none_or(|epoch| !placement.has_fence_intent(*shard, epoch))) {
                 self.home.seat_unseated(shard, node).await?;
             }
         }
@@ -1430,7 +1432,7 @@ pub trait ShardedCore: Send + Sync {
     /// - A root that covers frames of the shard's own log is recorded in the shard's `U` account, and that log is trimmed
     ///   below it once home's next root of roots lists it; a root at or below its `Stream` is home's log's. A database home prepared and never named
     ///   in a `Stream` is disposed of.
-    async fn wake_own_shards(&self, sharded: &mut Sharded, home_head: &rtdb_fold_persisted::head::HeadState) -> Result<()>;
+    async fn wake_own_shards(&self, sharded: &mut Sharded, home_head: &HeadState, lost: &BTreeSet<uuid::Uuid>) -> Result<()>;
     fn sharded_or_refuse(&mut self) -> Result<&mut Sharded>;
     /// Answers `request` through the shard writer that owns its anchor place ([`Sharded::transact`]).
     async fn shard_transact(&mut self, request: &GuardedWrite) -> Result<Receipt>;
@@ -1789,15 +1791,22 @@ impl ShardedCore for WriterCore {
             sharded.writers[&ShardId::HOME].restore_row_deadlines(Version(restore.position), restore.cap, Version(restore.at)).await?;
         }
         let placement = home.placement();
+        sharded.recover_recorded_losses().await?;
+        let sealed = sharded.scan_undeclared_owner_losses().await?;
+        let lost: BTreeSet<_> = sealed.iter().map(|seal| seal.lost)
+            .chain(home.declared_losses().into_iter().map(|(_, database, ..)| database)).collect();
+        if !lost.is_empty() {
+            home.enter_restoring(Version(u64::MAX));
+        }
         if placement.registers_units() {
             home.admit_shard_schemas().await?;
         }
         if placement.own_streams().next().is_some() {
-            self.wake_own_shards(&mut sharded, &home_head).await?;
+            self.wake_own_shards(&mut sharded, &home_head, &lost).await?;
         }
         // A fork's child and a declared loss inherit escrow rows listing owners this placement does not name (SHARD-v2 R59): home folds
         // them into its own before it serves, so no block stays listed for a shard that does not exist here.
-        if let Some(home_writer) = sharded.writers.get_mut(&ShardId::HOME) {
+        if lost.is_empty() && let Some(home_writer) = sharded.writers.get_mut(&ShardId::HOME) {
             home_writer.fold_absent_owners().await?;
             home_writer.arm_folded_scope_jobs().await?;
         }
@@ -1816,7 +1825,14 @@ impl ShardedCore for WriterCore {
         });
         // SHARD-v2 R4: a wake with a shard seated on another node serves it at once; the writer owns the front.
         sharded.serve_seated_elsewhere();
-        if checked_cutover {
+        sharded.complete_owner_loss_seals(sealed).await?;
+        let resume_loss = !home.declared_losses().is_empty();
+        if resume_loss && let Some((marker, _)) = placement.xact_cutover()
+            && home_head.meta.raised_floor().is_none_or(|floor| floor.position < marker.0)
+        {
+            return Err(crate::multi::xacts::cutover::in_flight("A pending loss predates completion of the Xact cutover floor"));
+        }
+        if checked_cutover && !resume_loss {
             let pin = self.floor_clamp(&home_head).await?.map(|clamp| Version(clamp.at));
             let pins = sharded.shard_pins().into_iter().map(|(_, at)| at);
             let oldest = pin.into_iter().chain(pins).min();
@@ -1827,21 +1843,43 @@ impl ShardedCore for WriterCore {
         }
         sharded.flush_due().notify_one();
         self.install_plane(Box::new(sharded));
+        if resume_loss {
+            let finish = async {
+                let context = restore_context(self).await?;
+                let restored = self.sharded_or_refuse()?.lose_declared(&context, None).await?;
+                publish_marker(self, &restored).await
+            };
+            if let Err(error) = finish.await {
+                drop(self.take_plane());
+                return Err(error);
+            }
+        }
         if placement.scopes_erasure() && let Err(error) = self.recover_scoped_hold().await {
             tracing::warn!(code = %error.code.name, "The preceding writer's family hold has unsettled scoped evidence");
         }
         Ok(())
     }
 
-    async fn wake_own_shards(&self, sharded: &mut Sharded, home_head: &rtdb_fold_persisted::head::HeadState) -> Result<()> {
+    async fn wake_own_shards(&self, sharded: &mut Sharded, home_head: &HeadState, lost: &BTreeSet<uuid::Uuid>) -> Result<()> {
         let databases = Arc::clone(&sharded.own);
         let home = Arc::clone(&sharded.home);
         let placement = sharded.seat_unseated().await?;
-        let globals_through = home.stream_head(ShardId::HOME).unwrap_or(Version(0));
         let own: Vec<(ShardId, uuid::Uuid, Version)> = placement.own_streams()
             .map(|(shard, stream)| (shard, stream.database(), Version(stream.since))).collect();
         for (shard, database, since) in own {
-            let Some(epoch) = placement.epoch(shard).filter(|_| !placement.ranges_of(shard).is_empty()) else { continue };
+            let Some(mut epoch) = placement.epoch(shard).filter(|_| !placement.ranges_of(shard).is_empty()) else { continue };
+            if lost.contains(&database) {
+                continue;
+            }
+            let sealed = if placement.has_fence_intent(shard, epoch) {
+                let log = databases.take_over(database).await?;
+                home.read_own_log(shard, Arc::clone(&log));
+                let seat = placement.seat_of(shard).or(sharded.node.as_deref()).map(str::to_owned);
+                epoch = home.fence(shard, epoch, seat).await?;
+                Some(log)
+            } else {
+                None
+            };
             // A shard placement seats on another node runs there (SHARD-v2 R4): this node starts only the shards it is
             // seated for; an unseated one was seated here above, and runs in process only where no node is named.
             if sharded.runs_elsewhere(&placement, shard) {
@@ -1862,9 +1900,13 @@ impl ShardedCore for WriterCore {
             // tail then re-seats (`TransactState::fold_place`).
             let head = rtdb_tx::typed::derive::TypedProjections.restore_owner_total_clearance(&head, &self.buffers(), &self.options().memory, shard).await?;
             let frontier = listed.as_ref().map_or(Version(0), |root| root.frontier);
-            let log = databases.take_over(database).await?;
+            let log = match sealed {
+                Some(log) => log,
+                None => databases.take_over(database).await?,
+            };
             let trim_floor = databases.retained_floor(database).await?;
             let frames = own_tail(log.as_ref(), shard, frontier, Version(u64::MAX)).await?;
+            let globals_through = home.stream_head(ShardId::HOME).unwrap_or(Version(0));
             let globals = super::topology::global_records(sharded.log.as_ref(), frontier, globals_through).await?;
             let port = Arc::new(OwnLogPort::new(shard, Arc::clone(&home), Arc::clone(&databases), database, log));
             let durable = TransactState::new(head, Arc::clone(&self.options().memory));

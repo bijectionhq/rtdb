@@ -2233,3 +2233,9 @@ entity CheckedCutoverFloor {
 -- Home records every sealed owner even when another Keeper refutes its loss.
 -- The receipt preserves every owner outcome while an interrupted restoration remains retryable.
 -- MOVED (shard-owner-loss, loss-settles-before-rest): the preflight binds each seal and its own bound before the minimum over durable declarations.
+-- Home keeps every source declaration in its retained stream until the Restored that completes it.
+-- On wake and batch retry, Home reads the checked heads of the barred current owner databases before attempting another seal.
+-- A checked loss is declared through the same bounded preflight and its ended database is never taken over.
+-- MOVED (loss-settles-before-rest, owner-loss-l8, shard-owner-loss): fresh and resumed seals share the owner's bound and floor preflight.
+-- MOVED (shard-remote-run): the eager peer front admits survivor reports before loss recovery can install the client runtime.
+-- MOVED (own-wake): the continuing owner reuses the already fenced seat when it is finishing a durable fence intent.

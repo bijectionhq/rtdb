@@ -47,7 +47,7 @@ where
 /// An outstanding Mark or ledger entry, bound to its coordinator by Home's recovery.
 pub(crate) type Debt = (ShardId, Version);
 
-fn in_flight(message: &'static str) -> Anomaly {
+pub(in crate::multi) fn in_flight(message: &'static str) -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::FORMAT_UNSUPPORTED, message)
         .with_context("reason", "xact-in-flight-at-cutover".into())
 }

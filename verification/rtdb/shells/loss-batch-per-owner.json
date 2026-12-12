@@ -10,6 +10,33 @@
         "A sealed owner is reported even if Home has to retry the declaration": "if let Err\\(error\\) = self\\.home\\.declare_owner_lost\\(loss\\.shard, lost, loss\\.successor, c0\\)\\.await \\{\\s*unfinished\\.get_or_insert\\(error\\);\\s*\\}\\s*OwnerLossOutcome::Declared \\{ successor: loss\\.successor \\}",
         "The receipt carries the sealed owners even while restore is incomplete": "Ok\\(OwnerLossBatch \\{ owners, restoration \\}\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "require": {
+        "Home resumes loss declarations and checks barred heads before taking over owners": "sharded\\.recover_recorded_losses\\(\\)\\.await\\?;\\s*let sealed = sharded\\.scan_undeclared_owner_losses\\(\\)\\.await\\?;[\\s\\S]*?self\\.wake_own_shards\\(&mut sharded, &home_head, &lost\\)\\.await\\?;",
+        "Home completes sealed losses before installing the client runtime": "sharded\\.complete_owner_loss_seals\\(sealed\\)\\.await\\?;\\s*let resume_loss = !home\\.declared_losses\\(\\)\\.is_empty\\(\\);[\\s\\S]*?self\\.install_plane\\(Box::new\\(sharded\\)\\);",
+        "The owner opener does not take over a checked lost database": "if lost\\.contains\\(&database\\) \\{\\s*continue;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/loss.rs"
+      ],
+      "require": {
+        "A retry examines sealed heads before attempting another seal": "let sealed = self\\.scan_undeclared_owner_losses\\(\\)\\.await\\?;\\s*self\\.complete_owner_loss_seals\\(sealed\\)\\.await\\?;[\\s\\S]*?let planned = self\\.plan_owner_losses\\(&losses, time\\)\\.await;",
+        "Only a checked End Lost provides the successor used to complete its declaration": "if let Some\\(successor\\) = self\\.own\\.sealed_loss_successor\\(lost\\)\\.await\\? \\{\\s*sealed\\.push\\(SealedOwnerLoss \\{ shard, lost, successor \\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/roots.rs"
+      ],
+      "require": {
+        "Home cannot trim the source declarations of the pending restore": "async fn trim_home\\(core: &mut WriterCore\\) \\{\\s*//[^\\n]*\\n\\s*if core\\.sharded\\(\\)\\.is_some_and\\(\\|sharded\\| !sharded\\.home\\.declared_losses\\(\\)\\.is_empty\\(\\)\\) \\{\\s*return;"
+      }
     }
   ]
 }
