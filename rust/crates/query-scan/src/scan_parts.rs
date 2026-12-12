@@ -62,6 +62,8 @@ impl<W: ScanEvaluator> Fragment<W> {
                 };
                 Ok(FragmentState::Remote { batches: batches.into() })
             }
+            Err(error) if error.code.name == rtdb_blob::error::ERASED_UNDER_VIEW.name
+                || error.code.name == rtdb_fold_persisted::errors::BASIS_RETIRED.name => Err(error),
             Err(error) if error.category() == rtdb_value::error::AnomalyCategory::Unavailable => Ok(FragmentState::Local),
             Err(error) => Err(error),
         }
