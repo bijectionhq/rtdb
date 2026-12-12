@@ -5464,3 +5464,22 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z8, `reader-refuses-below-cutover-floor`, `ReadsRespectCutover`.
 - mutation-controls: ReadAtMarker, omit an owner, trust a root with missing suffix, bypass the read-only floor, or take the lesser admission floor.
 - shell classifications: MOVED — none. LOST — none.
+
+### R87 X.33 roots below open owner folds
+
+- status: todo
+- files: `rust/crates/shard/src/catalog_flush.rs`, `rust/crates/shard/src/multi/{home/flush_mail.rs,home/own.rs,own/own_db.rs,xacts.rs,xacts/held.rs}`, `verification/tla/XactLossFloorBeforeSeal.tla`.
+- obligation: Every published frontier stays below the first fold whose record the root cannot include, even after Home resumes without a Mark for the hold.
+  Both lost owners restore at one cut selected with their durable issued bounds.
+- maps-to: R87 X.33 P-ROOT and F1, `both-parties-lost-unmarked`, `RootBelowOpenFold`.
+- mutation-controls: FrontierPastOpenFold, ignore applied-through when clamping, omit an undecided coordinator, or forget issued bounds on Home resume.
+
+### R87 X.32 complete evidence for a loss batch
+
+- status: todo
+- files: `verification/tla/XactLossFloorBeforeSeal.tla`, `rust/crates/shard/src/multi/{home/control.rs,sharded/loss.rs}`.
+- obligation: A sealed owner's declaration remains below each open Held of an actual survivor, including after Home resumes.
+  The outcome model is written.
+  The runtime correspondence needs a durable source of the batch roster, proposed successors and authenticated loss evidence to retry the still-barred owners.
+- maps-to: R87 X.32 LP-2 and X.29 resume, `DeclaredBoundCoversSurvivorHelds`.
+- mutation-controls: PresumeBarredLost.

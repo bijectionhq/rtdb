@@ -47,6 +47,16 @@
       "name": "tlc-xact-loss-floor-before-seal-ignore-lost-holder-debt",
       "config": "verification/tla/XactLossFloorBeforeSealIgnoreLostHolderDebt.cfg",
       "violation": "SealRespectsLostHolderDebt"
+    },
+    {
+      "name": "tlc-xact-loss-floor-before-seal-presumebarredlost",
+      "config": "verification/tla/XactLossFloorBeforeSealPresumeBarredLost.cfg",
+      "violation": "DeclaredBoundCoversSurvivorHelds"
+    },
+    {
+      "name": "tlc-xact-loss-floor-before-seal-frontierpastopenfold",
+      "config": "verification/tla/XactLossFloorBeforeSealFrontierPastOpenFold.cfg",
+      "violation": "RootBelowOpenFold"
     }
   ]
 }

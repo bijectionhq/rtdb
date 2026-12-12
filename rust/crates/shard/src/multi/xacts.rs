@@ -278,6 +278,12 @@ impl XactLedger {
         waiting
     }
 
+    /// The oldest local fold still owed by a coordinator or holder (X.33).
+    pub(super) fn first_open_fold(&self, owner: ShardId, undone: &[rtdb_history::mark_fold::UndoneLeaf]) -> Option<Version> {
+        self.open.iter().filter(|(v, _)| !undone.iter().any(|interval| interval.holds(v.0)))
+            .find_map(|(&v, open)| (open.participants.contains(&owner) && !open.copied.contains(&owner)).then_some(v))
+    }
+
     /// The coordinators of the transactions the ledger has not decided.
     pub(crate) fn undecided_coordinators(&self) -> BTreeSet<ShardId> {
         self.open.values().filter(|open| open.end.is_none()).map(|open| open.coordinator).collect()

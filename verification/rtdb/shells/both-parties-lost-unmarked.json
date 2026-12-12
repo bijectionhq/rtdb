@@ -1,0 +1,63 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/catalog_flush.rs"
+      ],
+      "note": "R87 X.33 P-ROOT and F1",
+      "require": {
+        "Clamp the holder root after joining the log and applied frontiers": "clamp_root_frontier\\(last_frame\\.max\\(writer\\.applied_through\\(\\)\\),\\ first_open\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts.rs"
+      ],
+      "note": "R87 X.33 P-ROOT and F1",
+      "require": {
+        "An undecided coordinator contributes its own open fold": "\\(open\\.participants\\.contains\\(\\&owner\\)\\ \\&\\&\\ !open\\.copied\\.contains\\(\\&owner\\)\\)\\.then_some\\(v\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/issued.rs"
+      ],
+      "note": "R87 X.33 P-ROOT and F1",
+      "require": {
+        "Read the issued bound from the durable placement after failover": "self\\.lock\\(\\)\\.meta\\.shard_placement\\(\\)\\.issued\\(shard\\)\\.map\\(Version\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts/held.rs"
+      ],
+      "require": {
+        "The terminal has to belong to the rooted physical prefix": "let open = Self::recover\\(holder, &frames\\[\\.\\.split\\], undone\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/own.rs"
+      ],
+      "require": {
+        "Home checks the proposed frontier before accepting an owner root": "check_root_frontier\\(root\\.frontier, first_open\\)\\?;[\\s\\S]*?state\\.own\\.published\\.insert"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/own/own_db.rs"
+      ],
+      "require": {
+        "The owner checkpoint cannot trim an unsettled Held": "if root\\.frontier >= hold\\.slots\\.held_at \\{[\\s\\S]*?self\\.trim_registered\\(database, owner\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/remote/seated.rs"
+      ],
+      "require": {
+        "The remote flush requests the cap for its physical prefix": "flush_work\\(self\\.shard, self\\.epoch, Some\\(through\\)\\)\\.await\\?\\.first_open_fold;\\s*let root = flush\\.flush_shard\\(writer, first_open\\)\\.await\\?;"
+      }
+    }
+  ]
+}

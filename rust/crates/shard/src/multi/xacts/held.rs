@@ -60,6 +60,26 @@ impl UnsettledHold {
         Ok(open)
     }
 
+    /// The root has folded through its own physical position.
+    /// A later Held or a terminal beyond that prefix cannot justify a higher frontier.
+    pub(crate) fn for_root(
+        holder: ShardId, frames: &[CommittedFrame], undone: &[UndoneLeaf], through: Option<logkeeper_contract::Lsn>,
+    ) -> Result<Option<Self>> {
+        let split = through.map_or(frames.len(), |through| frames.partition_point(|frame| frame.lsn <= through));
+        let open = Self::recover(holder, &frames[..split], undone)?;
+        if let Some(hold) = open {
+            return Ok(Some(hold));
+        }
+        let first_held = frames[split..].iter().find(|frame| {
+            matches!(&frame.record, Record::Shard(ShardRecord::Held { v: version, .. })
+                if !undone.iter().any(|interval| interval.holds(*version)))
+        });
+        match first_held {
+            Some(frame) => Self::recover(holder, std::slice::from_ref(frame), undone),
+            None => Ok(None),
+        }
+    }
+
     /// Use the original slot when the reopened seat retains the Held frame's placement epoch.
     /// The caller supplies the Held epoch from the authenticated owner frame.
     pub(crate) fn terminal_after_reopen(
@@ -244,6 +264,21 @@ mod tests {
             home_epoch: WriterEpoch(5),
             disposition,
         }
+    }
+
+    #[test]
+    fn an_unmarked_held_clamps_the_root_until_its_own_terminal_is_in_the_prefix() -> Result<()> {
+        let owner = ShardId(2);
+        let held = held(8, 10, 15);
+        let terminal = terminal(15, 10, CopyKind::Void);
+        let frames = [held, terminal];
+        for through in [Lsn(5), Lsn(6), Lsn(12)] {
+            let open = UnsettledHold::for_root(owner, &frames, &[], Some(through))?.unwrap();
+            assert_eq!(open.v, Version(10));
+            assert_eq!(crate::catalog_flush::clamp_root_frontier(Version(35), Some(open.v)), Version(9));
+        }
+        assert_eq!(UnsettledHold::for_root(owner, &frames, &[], Some(Lsn(13)))?, None);
+        Ok(())
     }
 
     #[test]

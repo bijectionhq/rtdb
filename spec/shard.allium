@@ -2261,3 +2261,11 @@ entity CheckedCutoverFloor {
 -- R87 X.31. After declaring a loss, Home closes local client intake while leaving the obligation arms available.
 -- The keyed wait observes only grants through the declaration, and the cut releases higher grants before Home takes the writers back.
 -- MOVED (rest-quiesce-completes-acked-xact, shard-owner-loss, loss-quiesce-excludes-condemned): loss quiescence shares the intake halt with ordinary rest, and only loss bounds the wait.
+
+-- R87 X.33 P-ROOT. A placed root covers versions strictly below every Xact whose fold record the owner has yet to make durable.
+-- The holder's record is its terminal and the coordinator's record is its decision.
+-- The root takes the minimum of the frontier from both last_frame and applied_through and the first open fold version minus one.
+-- A root proposed through an open fold is corrupt.
+-- A trim checkpoint also stops strictly below the Held slot of any unresolved holder.
+-- Home's durable issued bounds recover from the lease and placement checkpoint, including when a Mark never reported the Xact.
+-- If both parties are lost, their roots keep every share of a transaction at the common cut, or the cut undoes every share.

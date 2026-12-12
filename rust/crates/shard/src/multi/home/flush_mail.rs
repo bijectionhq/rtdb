@@ -25,6 +25,14 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 use tokio::sync::watch;
 
 use super::{Home, HomeState};
+use crate::multi::xacts::held::UnsettledHold;
+
+/// The covering root Home asks for and the oldest fold the owner must still keep above its root.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FlushWork {
+    pub through: Option<Version>,
+    pub first_open_fold: Option<Version>,
+}
 
 /// How often a wait for a covering root looks again without a wake: a root listed before the last frame below the cut landed is
 /// covering from that landing on, which wakes nothing. Liveness only; no decision reads it.
@@ -117,11 +125,43 @@ impl Home {
         self.roots_due.notify_one();
     }
 
-    /// The flush `shard`'s seat under `epoch` owes (`HomeSide::flush_work`): the version its root must cover, `None` where it owes
-    /// none or a listed root covers it already. A seat that is not the shard's now is refused `stale`.
-    pub fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> {
+    /// Seat flush mail and, for a specific root prefix, the first fold that must remain above it.
+    /// Only the current seat can request either value.
+    pub async fn flush_work(&self, shard: ShardId, epoch: u64, root_through: Option<logkeeper_contract::Lsn>) -> Result<FlushWork> {
         self.require_seat(shard, epoch)?;
-        Ok(self.flush_owed(shard))
+        let first_open_fold = match root_through {
+            Some(through) => self.root_open_fold(shard, Some(through)).await?,
+            None => None,
+        };
+        self.require_seat(shard, epoch)?;
+        Ok(FlushWork { through: self.flush_owed(shard), first_open_fold })
+    }
+
+    /// Read the retained data stream as well as the ledger: a Held can precede
+    /// any Mark that would report it to a resumed Home.
+    pub(crate) async fn root_open_fold(&self, shard: ShardId, through: Option<logkeeper_contract::Lsn>) -> Result<Option<Version>> {
+        let held = self.root_open_hold(shard, through).await?.map(|hold| hold.v);
+        let state = self.lock();
+        let undone = state.meta.shard_placement().mark_fold_state().undone();
+        let held = held.filter(|v| !undone.iter().any(|interval| interval.holds(v.0)));
+        let open = state.xacts.first_open_fold(shard, undone);
+        Ok(held.into_iter().chain(open).min())
+    }
+
+    pub(in crate::multi) async fn root_open_hold(&self, shard: ShardId, through: Option<logkeeper_contract::Lsn>) -> Result<Option<UnsettledHold>> {
+        let placement = self.placement();
+        if placement.xact_cutover().is_none() {
+            return Ok(None);
+        }
+        let reader = if let Some(stream) = placement.stream_of(shard) {
+            let databases = self.trim_storage.get().ok_or_else(|| Anomaly::from_code(
+                rtdb_log::errors::LOG_UNAVAILABLE, "Home has no storage for the owner's root evidence"))?;
+            databases.reader(stream.database()).await?
+        } else {
+            Arc::clone(&self.log)
+        };
+        let frames = reader.stream_end(shard, Version(0)).await?;
+        UnsettledHold::for_root(shard, &frames, placement.mark_fold_state().undone(), through)
     }
 
     /// The flush `shard` owes and no listed root covers, settling a due a listed root covers.
@@ -213,5 +253,38 @@ mod tests {
         mail.settle(ShardId(1), Version(12));
         assert_eq!(mail.owed(ShardId(1)), None);
         assert!(mail.all().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod root_tests {
+    use super::*;
+    use crate::catalog_flush::{check_root_frontier, clamp_root_frontier};
+    use rtdb_format::log_record::{Record, shard::{CopyKind, ShardRecord, XactOutcome}};
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn both_parties_lost_unmarked_rewinds_if_either_fold_is_missing() -> Result<()> {
+        let (a, b) = (ShardId(1), ShardId(2));
+        let v = Version(20);
+        for (decision, terminal, expected) in [(true, false, 19), (true, true, 30), (false, true, 19)] {
+            let mut ledger = crate::multi::xacts::XactLedger::default();
+            ledger.open(v, [3; 32], a, 1, BTreeSet::from([a, b]), BTreeSet::from([a, b]))?;
+            if terminal {
+                ledger.landed(b, &Record::Shard(ShardRecord::Copy { v: v.0, kind: CopyKind::Void }));
+            }
+            if decision {
+                ledger.landed(a, &Record::Shard(ShardRecord::Xact {
+                    v: v.0, transaction: [3; 32], coordinator: a, outcome: XactOutcome::Refuse,
+                    writes: Vec::new(), scoped: None,
+                }));
+            }
+            let a_root = clamp_root_frontier(Version(30), ledger.first_open_fold(a, &[]));
+            let b_root = clamp_root_frontier(Version(30), ledger.first_open_fold(b, &[]));
+            assert_eq!(a_root.min(b_root), Version(expected));
+        }
+        let error = check_root_frontier(v, Some(v)).unwrap_err();
+        assert_eq!(error.code, rtdb_log::errors::LOG_CORRUPTED);
+        Ok(())
     }
 }

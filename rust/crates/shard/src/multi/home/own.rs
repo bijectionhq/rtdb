@@ -146,10 +146,13 @@ impl Home {
     /// epoch is. Keyed by the root and monotone: a root no newer than the one held changes nothing, so a repeat after a lost
     /// reply is the same answer. Answers whether home's root of roots lists a root at least as new already ([`Home::roots_listed`]);
     /// the caller asks again until it does when it needs the root durable there.
-    pub fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
+    pub async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
         if shard == ShardId::HOME || root.shard != shard || root.places.is_empty() {
             return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A published root is a root of a shard other than home that owns a place"));
         }
+        self.require_seat(shard, epoch)?;
+        let first_open = self.root_open_fold(shard, Some(logkeeper_contract::Lsn(root.through.0))).await?;
+        crate::catalog_flush::check_root_frontier(root.frontier, first_open)?;
         let mut state = self.lock();
         let placement = state.meta.shard_placement();
         if placement.epoch(shard) != Some(epoch) || placement.seat_of(shard).is_none() {
@@ -158,6 +161,8 @@ impl Home {
         if placement.flushed_places().any(|(_, _, givers)| givers.iter().any(|giver| giver.shard == shard && giver.root != root.root)) {
             return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "The closing Place still references the listed giver root"));
         }
+        let first_open = state.xacts.first_open_fold(shard, placement.mark_fold_state().undone());
+        crate::catalog_flush::check_root_frontier(root.frontier, first_open)?;
         let key = (root.frontier, root.through);
         let newer = state.own.published.get(&shard).is_none_or(|held| (held.frontier, held.through) < key);
         let listed = state.own.listed.get(&shard).is_some_and(|listed| *listed >= key);

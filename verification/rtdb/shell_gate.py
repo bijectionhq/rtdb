@@ -12562,7 +12562,7 @@ class ShellTests(unittest.TestCase):
         law4 = "home's group is appended exclusively, its root chained"
         law5 = "home folds its Publish records at the group's versions, as a replay does"
         law6 = "the root covers the beacon's slot"
-        law7 = "the RootPublish's frontier is the beacon's version and through its position"
+        law7 = "the RootPublish clamps the beacon's version and keeps its physical position (X.33)"
         law8 = "home's returned entry names the beacon right before its root"
         law9 = "only home's catalog takes the root of roots"
         law10 = "home's catalog id is the database id, every other shard's a domain-separated hash of the database and the shard"
@@ -12577,10 +12577,10 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             (law0, 'let id = catalog_id(self.database, shard);',
              'let id = catalog_id(self.database, ShardId::HOME);'),
-            (law1, '(version.max(writer.applied_through()), Lsn(lsn.0))',
-             '(version, Lsn(lsn.0))'),
-            (law1, '(version.max(writer.applied_through()), Lsn(lsn.0))',
-             '(version.max(writer.applied_through()), Lsn(lsn.0 - 1))'),
+            (law1, 'clamp_root_frontier(last_frame.max(writer.applied_through()), first_open)',
+             'clamp_root_frontier(last_frame, first_open)'),
+            (law1, 'let through = Lsn(through.0);\n        let frontier =',
+             'let through = Lsn(through.0 - 1);\n        let frontier ='),
             (law2, '.with_frontier(frontier, through);',
              '.with_frontier(frontier, Lsn(0));'),
             (law3, 'let count = written.records.len() + dropping + 2;',
@@ -12589,12 +12589,12 @@ class ShellTests(unittest.TestCase):
              'home_handle.append_exclusive(count, None,'),
             (law5, '|index| slots[index].0).await?;',
              '|_| above).await?;'),
-            (law6, 'slots[records.len() + dropping];\n            let through',
-             'slots[records.len()];\n            let through'),
-            (law7, 'frontier: beacon, through, root: root.digest,',
-             'frontier: Version(beacon.0 + 1), through, root: root.digest,'),
-            (law8, 'let beacon = Version(bound.through.0 - 1);',
-             'let beacon = bound.through;'),
+            (law6, 'slots[records.len() + dropping];\n            let first_open',
+             'slots[records.len()];\n            let first_open'),
+            (law7, 'frontier, through, root: root.digest,',
+             'frontier: beacon, through, root: root.digest,'),
+            (law8, 'let (bound, (published, root, frontier), sealed)',
+             'let (bound, (published, root, _), sealed)'),
             (law8, 'through: Lsn(bound.lsn.0 - 1) })',
              'through: bound.lsn })'),
             (law9, 'home_writer.head().catalog().with_shard_roots(roots)?',
@@ -14324,7 +14324,7 @@ class ShellTests(unittest.TestCase):
 
     def test_an_exact_read_takes_each_shard_root_complete_against_its_frontier(self):
         shell = "shard-image"
-        HOME_IMAGE_CHECK = ("            if !catalog.image_complete(beacon) {\n"
+        HOME_IMAGE_CHECK = ("            if !catalog.image_complete(frontier) {\n"
                             "                return Err(Anomaly::from_code(crate::errors::SHARD_IMAGE_INCOMPLETE, \"Home's image is incomplete at its root's frontier\"));\n"
                             "            }\n")
         HOME_ROOT_WRITTEN = "            let (root, image) = write_root(&catalog, &since, through, &publication.store).await?;"
@@ -14347,16 +14347,16 @@ class ShellTests(unittest.TestCase):
             ("a shard's root records the frontier and position its entry carries",
              "?.with_frontier(frontier, through);", "?.with_frontier(Version(through.0), through);"),
             ("a shard's flush publishes its root only when its image is complete, as home's flush does",
-             "if !catalog.image_complete(frontier) {", "if false && !catalog.image_complete(frontier) {"),
-            ("home's flush judges its image against the beacon, Busy when incomplete, before its root is written",
-             "if !catalog.image_complete(beacon) {", "if false && !catalog.image_complete(beacon) {"),
-            ("home's flush judges its image against the beacon, Busy when incomplete, before its root is written",
-             "if !catalog.image_complete(beacon) {", "if !catalog.image_complete(Version(through.0)) {"),
+             "if !catalog.image_complete(frontier) {\n            return", "if false && !catalog.image_complete(frontier) {\n            return"),
+            ("home's flush judges its image against its clamped frontier, Busy when incomplete, before its root is written (X.33)",
+             "if !catalog.image_complete(frontier) {\n                return", "if false && !catalog.image_complete(frontier) {\n                return"),
+            ("home's flush judges its image against its clamped frontier, Busy when incomplete, before its root is written (X.33)",
+             "if !catalog.image_complete(frontier) {\n                return", "if !catalog.image_complete(Version(through.0)) {\n                return"),
             # RTDB.Repr.ShardFlush.flushHome: Busy before the root is written, so a refused group appends nothing.
-            ("home's flush judges its image against the beacon, Busy when incomplete, before its root is written",
+            ("home's flush judges its image against its clamped frontier, Busy when incomplete, before its root is written (X.33)",
              "crate::errors::SHARD_IMAGE_INCOMPLETE, \"Home's",
              "rtdb_log::errors::LOG_UNAVAILABLE, \"Home's"),
-            ("home's flush judges its image against the beacon, Busy when incomplete, before its root is written",
+            ("home's flush judges its image against its clamped frontier, Busy when incomplete, before its root is written (X.33)",
              HOME_IMAGE_CHECK + HOME_ROOT_WRITTEN, HOME_ROOT_WRITTEN + "\n" + HOME_IMAGE_CHECK),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -14371,8 +14371,8 @@ class ShellTests(unittest.TestCase):
                    "        let publication = self.publications.publication();\n"
                    "        let (root, image) = write_root(&catalog, &since, through, &publication.store).await?;")
         for original, replacement in (
-            ("if !catalog.image_complete(frontier) {", "if !catalog.image_complete(Version(through.0)) {"),
-            ("if !catalog.image_complete(frontier) {", "if false && !catalog.image_complete(frontier) {"),
+            ("if !catalog.image_complete(frontier) {\n            return", "if !catalog.image_complete(Version(through.0)) {\n            return"),
+            ("if !catalog.image_complete(frontier) {\n            return", "if false && !catalog.image_complete(frontier) {\n            return"),
             (check + written, written + "\n" + check),
             ("crate::errors::SHARD_IMAGE_INCOMPLETE, \"The shard's", "rtdb_log::errors::LOG_UNAVAILABLE, \"The shard's"),
         ):
@@ -15279,7 +15279,7 @@ class ShellTests(unittest.TestCase):
              "self.last_frame.is_none_or(|last| (cut, lsn) > last)",
              "self.last_frame.is_none_or(|(last, _)| cut > last)"),
             ("X0-1 the survivor root publishes the noted frontier and physical through LSN",
-             "(version.max(writer.applied_through()), Lsn(lsn.0))", "(version.max(writer.applied_through()), Lsn(version.0))"),
+             "let through = Lsn(through.0);\n        let frontier =", "let through = Lsn(last_frame.0);\n        let frontier ="),
             ("X0-1 snaps the cut over the replayed owner heads and composes the birth at that cut",
              "Cut::new(*lost_database.as_bytes(), cut.0)", "Cut::new(*lost_database.as_bytes(), highest.0)"),
             ("X0-3 Copy evidence for every kind comes from the survivor's own stream",
@@ -26996,7 +26996,7 @@ class ShellTests(unittest.TestCase):
         shell = "flush-mail"
         for law, original, mutants in (
             ("a seat pulls the flush home owes it only under the epoch home's placement seats it at, and any other seat is refused stale (SHARD-v2 R60 S3, R4, V9)",
-             "        self.require_seat(shard, epoch)?;\n        Ok(self.flush_owed(shard))", ("        Ok(self.flush_owed(shard))",)),
+             "        self.require_seat(shard, epoch)?;\n        let first_open_fold", ("        let first_open_fold",)),
             ("an owner owes one flush, the highest posted: a lower due is implied by it (SHARD-v2 R60 S3)",
              "*held = (*held).max(through);", ("*held = through;",)),
             ("a due is settled only by a listed root that covers it, and a due raised since stays owed (SHARD-v2 R60 S3)",
@@ -27004,7 +27004,7 @@ class ShellTests(unittest.TestCase):
             ("a listed root covers a version it reaches, or one its owner's stream holds nothing above it through and can land nothing below (SHARD-v2 R60 S3, V5)",
              "&& Home::complete_in(self, shard, through))", (")",)),
             ("a posted flush wakes the seats that pull it and the flush pipeline of the writers home runs (SHARD-v2 R60 S3)",
-             "        self.roots_due.notify_one();\n    }\n\n    /// The flush `shard`'s seat", ("    }\n\n    /// The flush `shard`'s seat",)),
+             "        self.roots_due.notify_one();\n    }\n\n    /// Seat flush mail and, for a specific root prefix", ("    }\n\n    /// Seat flush mail and, for a specific root prefix",)),
             ("a wait for a covering root is refused Busy once its patience passes, never answered as covered (SHARD-v2 R60 S3, A2)",
              ".map_err(|_| uncovered(shard, frontier))", (".or(Ok(()))",)),
             ("a root that does not cover the version yet is a Busy refusal (SHARD-v2 R60 S3)",
@@ -27029,9 +27029,23 @@ class ShellTests(unittest.TestCase):
             ("home's durable root of roots seeds what it lists at the runtime's start (SHARD-v2 R60 S3)",
              "        home.roots_listed(home_head.catalog().shard_roots());\n", ("",)),
             ("only a shard's own writer pulls its flush over the wire (SHARD-v2 R60 S3)",
-             "    role.owns(q.shard)?;\n    let through = endpoint.flush_work(", ("    let through = endpoint.flush_work(",)),
+             "    role.owns(q.shard)?;\n    let work = endpoint.flush_work(", ("    let work = endpoint.flush_work(",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_both_parties_lost_unmarked_mutants(self):
+        for law, original, mutant in (
+            ('Clamp the holder root after joining the log and applied frontiers',
+             'clamp_root_frontier(last_frame.max(writer.applied_through()), first_open)',
+             'last_frame.max(writer.applied_through())'),
+            ('An undecided coordinator contributes its own open fold',
+             '(open.participants.contains(&owner) && !open.copied.contains(&owner)).then_some(v)',
+             '(open.coordinator != owner && open.participants.contains(&owner) && !open.copied.contains(&owner)).then_some(v)'),
+            ('Read the issued bound from the durable placement after failover',
+             'self.lock().meta.shard_placement().issued(shard).map(Version)',
+             'self.stream_head(shard)'),
+        ):
+            self.check_rejected_replacements("both-parties-lost-unmarked", law, original, (mutant,))
 
     def test_a_shard_s_issued_bound_is_durable_before_any_version_above_it_and_never_falls(self):
         # SHARD-v2 R60 §1 F1: home takes no version a shard writing its own log owes or receives a record at above its durable

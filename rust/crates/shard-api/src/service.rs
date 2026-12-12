@@ -440,8 +440,12 @@ async fn staging_done(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::Stag
 
 async fn flush_work(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::FlushWorkRequest) -> Result<pb::FlushWorkReply> {
     role.owns(q.shard)?;
-    let through = endpoint.flush_work(ShardId(q.shard), q.epoch).await?;
-    Ok(pb::FlushWorkReply { through: through.map(|through| through.0), error: None })
+    let work = endpoint.flush_work(ShardId(q.shard), q.epoch, q.root_through.map(logkeeper_contract::Lsn)).await?;
+    Ok(pb::FlushWorkReply {
+        through: work.through.map(|through| through.0),
+        first_open_fold: work.first_open_fold.map(|v| v.0),
+        error: None,
+    })
 }
 
 async fn floor_work(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::FloorWorkRequest) -> Result<pb::FloorWorkReply> {

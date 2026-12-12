@@ -815,8 +815,22 @@ impl ShardDatabases for LogShardDatabases {
         use crate::multi::registered_roots::{RegisteredHomeRoot, retired};
         let store = self.store.as_ref();
         let registered = RegisteredRetainedRoot::newest_published(store, self.home.database()).await?.ok_or_else(retired)?;
-        let home = RegisteredHomeRoot::open(home.catalog(), registered).await?;
-        let owner = home.owner_in(root.shard, database)?.filter(|owner| owner.root() == root).ok_or_else(retired)?;
+        let registered_home = RegisteredHomeRoot::open(home.catalog(), registered).await?;
+        let owner = registered_home.owner_in(root.shard, database)?.filter(|owner| owner.root() == root).ok_or_else(retired)?;
+        if home.meta.shard_placement().xact_cutover().is_some()
+            && let Some(hold) = super::super::xacts::held::UnsettledHold::for_root(
+                root.shard,
+                &self.reader(database).await?.stream_end(root.shard, Version(0)).await?,
+                home.meta.shard_placement().mark_fold_state().undone(),
+                None,
+            )?
+        {
+            crate::catalog_flush::check_root_frontier(root.frontier, Some(hold.v))?;
+            if root.frontier >= hold.slots.held_at {
+                return Err(Anomaly::from_code(crate::errors::SHARD_ROOT_UNLISTED,
+                    "The checkpoint would trim an unsettled Held"));
+            }
+        }
         self.trim_registered(database, owner).await
     }
 }

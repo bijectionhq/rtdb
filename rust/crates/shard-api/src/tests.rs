@@ -542,11 +542,11 @@ async fn only_a_shard_pulls_its_own_named_floors_and_a_stale_epoch_is_refused() 
 async fn only_a_shard_pulls_its_own_flush_and_a_stale_epoch_is_refused() {
     let endpoint = endpoint();
     let follower = client(&endpoint, CallerRole::Follower);
-    assert_eq!(follower.flush_work(ShardId(1), 1).await.unwrap_err().kind, errors::FORBIDDEN.kind);
+    assert_eq!(follower.flush_work(ShardId(1), 1, None).await.unwrap_err().kind, errors::FORBIDDEN.kind);
 
     let writer = client(&endpoint, CallerRole::Shard(ShardId(1)));
-    assert_eq!(writer.flush_work(ShardId(2), 1).await.unwrap_err().kind, errors::FORBIDDEN.kind, "a shard pulls no other's flush");
-    assert!(is_stale(&writer.flush_work(ShardId(1), 1).await.unwrap_err()), "home's placement seats no writer of shard 1 at epoch 1");
+    assert_eq!(writer.flush_work(ShardId(2), 1, None).await.unwrap_err().kind, errors::FORBIDDEN.kind, "a shard pulls no other's flush");
+    assert!(is_stale(&writer.flush_work(ShardId(1), 1, None).await.unwrap_err()), "home's placement seats no writer of shard 1 at epoch 1");
 }
 
 #[test]

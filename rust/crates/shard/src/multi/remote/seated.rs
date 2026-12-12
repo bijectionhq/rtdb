@@ -456,7 +456,7 @@ pub(crate) async fn deliver_floors(writer: &mut ShardWriter, home: &dyn HomeSide
 /// due it pulled, `None` where home owes none. A flush that fails leaves the due posted, and the seat asks again.
 pub(crate) async fn deliver_flush(writer: &mut ShardWriter, home: &dyn HomeSide, flushing: &Flushing) -> Result<Option<Version>> {
     let (shard, epoch) = (writer.shard(), writer.epoch());
-    let Some(through) = home.flush_work(shard, epoch).await? else { return Ok(None) };
+    let Some(through) = home.flush_work(shard, epoch, None).await?.through else { return Ok(None) };
     if let Err(error) = flush_seat(writer, home, flushing).await {
         tracing::warn!(code = %error.code, shard = shard.0, through = through.0,
             "A seated shard did not flush through the version home owes it; it asks again");
@@ -729,12 +729,14 @@ impl SeatedFlush {
 
 #[async_trait::async_trait]
 impl ShardFlush for SeatedFlush {
-    async fn flush(&self, writer: &mut ShardWriter, through: Version) -> Result<ShardRoot> {
+    async fn flush(&self, writer: &mut ShardWriter, _through: Version) -> Result<ShardRoot> {
         if writer.shard() != self.shard || writer.epoch() != self.epoch {
             return Err(crate::stale("This flush publishes the root of another shard or epoch"));
         }
         let flush = self.flush_now().await?;
-        let root = flush.flush(writer, through).await?;
+        let through = writer.last_frame().map_or(logkeeper_contract::Lsn(0), |(_, through)| through);
+        let first_open = self.home.flush_work(self.shard, self.epoch, Some(through)).await?.first_open_fold;
+        let root = flush.flush_shard(writer, first_open).await?;
         for _ in 0..LISTED_ATTEMPTS {
             if self.home.publish_shard_root(self.shard, self.epoch, root.clone()).await? {
                 self.listed.record(self.epoch, &root);

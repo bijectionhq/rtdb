@@ -774,12 +774,16 @@ message ScopeDoneRequest {
 message FlushWorkRequest {
   uint32 shard = 1;
   uint64 epoch = 2;
+  // R87 X.33: physical prefix being flushed, absent when polling for mail.
+  optional uint64 root_through = 3;
 }
 
 // through: the version the shard's durable root must cover; absent where home owes the shard no flush.
 message FlushWorkReply {
   optional uint64 through = 1;
   rtdb.error.v1.Error error = 15;
+  // R87 X.33: the oldest local fold whose record is not durable.
+  optional uint64 first_open_fold = 16;
 }
 
 // R76, additive: the floor mail. Every named history hold of the database (a data Hold, a time pin) is kept by every owner as a

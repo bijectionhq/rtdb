@@ -43,7 +43,7 @@
         "rust/crates/shard/src/multi/own/own_db.rs"
       ],
       "require": {
-        "owner trim opens the registered Home listing and registers its checkpoint before dropping": "let owner = home\\.owner_in\\(root\\.shard, database\\)\\?\\.filter\\(\\|owner\\| owner\\.root\\(\\) == root\\)\\.ok_or_else\\(retired\\)\\?;\\s*self\\.trim_registered\\(database, owner\\)\\.await[\\s\\S]*?inventory\\.write_root_register\\(database, seat\\.epoch\\.0, \\[\\(root\\.through\\.0, root\\.root\\.digest\\)\\], None\\)\\.await\\?;[\\s\\S]*?resume_segment_drops"
+        "owner trim opens the registered Home listing and registers its checkpoint before dropping": "let owner = registered_home\\.owner_in\\(root\\.shard, database\\)\\?\\.filter\\(\\|owner\\| owner\\.root\\(\\) == root\\)\\.ok_or_else\\(retired\\)\\?;[\\s\\S]*?self\\.trim_registered\\(database, owner\\)\\.await[\\s\\S]*?inventory\\.write_root_register\\(database, seat\\.epoch\\.0, \\[\\(root\\.through\\.0, root\\.root\\.digest\\)\\], None\\)\\.await\\?;[\\s\\S]*?resume_segment_drops"
       },
       "forbid": {
         "owner checkpoint and floor selection cannot use object listings": "\\b(?:newest_object|durable_point)\\("

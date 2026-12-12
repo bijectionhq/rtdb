@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/home/flush_mail.rs"
       ],
       "require": {
-        "a seat pulls the flush home owes it only under the epoch home's placement seats it at, and any other seat is refused stale (SHARD-v2 R60 S3, R4, V9)": "pub\\s*fn\\s*flush_work\\(\\&self,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64\\)\\s*\\->\\s*Result<Option<Version>>\\s*\\{\\s*self\\.require_seat\\(shard,\\s*epoch\\)\\?;",
+        "a seat pulls the flush home owes it only under the epoch home's placement seats it at, and any other seat is refused stale (SHARD-v2 R60 S3, R4, V9)": "pub async fn flush_work\\(&self, shard: ShardId, epoch: u64, root_through: Option<logkeeper_contract::Lsn>\\) -> Result<FlushWork> \\{\\s*self\\.require_seat\\(shard, epoch\\)\\?;",
         "an owner owes one flush, the highest posted: a lower due is implied by it (SHARD-v2 R60 S3)": "\\*held\\s*=\\s*\\(\\*held\\)\\.max\\(through\\);",
         "a due is settled only by a listed root that covers it, and a due raised since stays owed (SHARD-v2 R60 S3)": "if\\s*owed\\.get\\(\\&shard\\)\\.is_some_and\\(\\|through\\|\\s*\\*through\\s*<=\\s*covered\\)\\s*\\{\\s*owed\\.remove\\(\\&shard\\);\\s*\\}",
         "a listed root covers a version it reaches, or one its owner's stream holds nothing above it through and can land nothing below (SHARD-v2 R60 S3, V5)": "frontier\\s*>=\\s*through\\s*\\|\\|\\s*\\(shard\\s*!=\\s*ShardId::HOME\\s*\\&\\&\\s*self\\.streams\\.get\\(\\&shard\\)\\.is_none_or\\(\\|head\\|\\s*\\*head\\s*<=\\s*frontier\\)\\s*\\&\\&\\s*Home::complete_in\\(self,\\s*shard,\\s*through\\)\\)",

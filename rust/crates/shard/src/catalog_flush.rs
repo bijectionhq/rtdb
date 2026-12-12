@@ -44,6 +44,19 @@ use rtdb_writer::flush_cut::{PublicationStores, flush_cut};
 use rtdb_writer::flush::{CATALOG_CODEC, Publications};
 use crate::{FamilyClosure, Home, ShardFlush, ShardWriter};
 
+pub(crate) fn clamp_root_frontier(frontier: Version, first_open: Option<Version>) -> Version {
+    first_open.map_or(frontier, |v| frontier.min(Version(v.0.saturating_sub(1))))
+}
+
+pub(crate) fn check_root_frontier(frontier: Version, first_open: Option<Version>) -> Result<()> {
+    if let Some(v) = first_open.filter(|v| frontier >= *v) {
+        return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+            "The root frontier reaches an unsettled owner fold")
+            .with_context("frontier", frontier.0.into()).with_context("xact", v.0.into()));
+    }
+    Ok(())
+}
+
 /// The stage-1 flush of every shard of one database into its own catalog.
 pub struct CatalogFlush {
     /// The database: each shard's catalog id is derived from it and the shard's number.
@@ -220,8 +233,12 @@ impl CatalogFlush {
 
     /// Flushes `writer`, a shard other than home: its root, written under its catalog id with its places and frontier,
     /// is not appended anywhere; home's next root lists it.
-    async fn flush_shard(&self, writer: &mut ShardWriter) -> Result<ShardRoot> {
+    pub(crate) async fn flush_shard(&self, writer: &mut ShardWriter, first_open: Option<Version>) -> Result<ShardRoot> {
         let shard = writer.shard();
+        let (last_frame, through) = writer.last_frame().unwrap_or((Version(0), logkeeper_contract::Lsn(0)));
+        let through = Lsn(through.0);
+        let frontier = clamp_root_frontier(last_frame.max(writer.applied_through()), first_open);
+        check_root_frontier(frontier, first_open)?;
         let places: Vec<PlaceRange> = writer.places().iter().map(crate::multi::topology::place_range).collect();
         if places.is_empty() {
             return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A shard that owns no place has no root to publish"));
@@ -248,11 +265,6 @@ impl CatalogFlush {
             let event = CatalogEvent::DropSketches(drops);
             let head = head.make_event_resident(&event).await?;
             head.step(folded_at.max(writer.applied_through()), &event)?
-        };
-        // The root covers the shard's last frame: a transaction, or its `Adopted`, whose version the frontier is.
-        let (frontier, through) = match writer.last_frame() {
-            Some((version, lsn)) => (version.max(writer.applied_through()), Lsn(lsn.0)),
-            None => (writer.applied_through(), Lsn(0)),
         };
         let catalog = head.catalog().with_head_image(head.meta.as_ref())?.with_frontier(frontier, through);
         // As home's flush: a root whose image leaves a table's last write unflushed, or flushed past the root's frontier,
@@ -306,7 +318,8 @@ impl CatalogFlush {
         let mut live: Vec<_> = inventory.read_root_register(database).await?
             .iter().flat_map(|register| register.root_published()).collect();
         let prior = live.clone();
-        let (bound, (published, root), sealed) = home_handle.append_exclusive(count, Some(chain), |slots: Vec<(Version, logkeeper_contract::Lsn)>| async move {
+        let snapshot_through = writer.last_frame().map_or(logkeeper_contract::Lsn(0), |(_, through)| through);
+        let (bound, (published, root, frontier), sealed) = home_handle.append_exclusive(count, Some(chain), |slots: Vec<(Version, logkeeper_contract::Lsn)>| async move {
             // The root names the state a replay holds after the record before its `RootPublish`, which folded the
             // witnesses of every frame of the log, the group's first frame carrying those no frame carried yet.
             let head = Self::fold_witnessed(&home, head)?;
@@ -325,13 +338,17 @@ impl CatalogFlush {
                 folded.step(slots[records.len()].0, &event)?
             };
             let (beacon, beacon_at) = slots[records.len() + dropping];
+            let first_open = home.root_open_fold(ShardId::HOME, Some(snapshot_through)).await?;
+            let frontier = clamp_root_frontier(beacon, first_open);
+            check_root_frontier(frontier, first_open)?;
             let through = Lsn(beacon_at.0);
             let meta = Arc::clone(&folded.meta);
             // As a shard's flush: the root of roots lists home among the roots the union of exact reads across shards
-            // takes complete against their frontiers, so home's image is judged against its own, the beacon, before the
+            // takes complete against their frontiers, so home's image is judged against its clamped frontier before the
             // root is written. The group's versions are holes, and nothing of it is appended, if it is not.
             let catalog = folded.catalog().with_head_image(meta.as_ref())?;
-            if !catalog.image_complete(beacon) {
+            let catalog = if frontier < beacon { catalog.with_frontier(frontier, through) } else { catalog };
+            if !catalog.image_complete(frontier) {
                 return Err(Anomaly::from_code(crate::errors::SHARD_IMAGE_INCOMPLETE, "Home's image is incomplete at its root's frontier"));
             }
             let (root, image) = write_root(&catalog, &since, through, &publication.store).await?;
@@ -347,7 +364,7 @@ impl CatalogFlush {
             inventory.write_retirement(database, &retirement).await?;
             inventory.write_root_register(database, epoch, prior, Some((through.0, root.digest))).await?;
             let root_publish = RootPublish {
-                frontier: beacon, through, root: root.digest, codec: CATALOG_CODEC, chain: [0; 32], fold: image.fold_digest()?,
+                frontier, through, root: root.digest, codec: CATALOG_CODEC, chain: [0; 32], fold: image.fold_digest()?,
                 t_through: meta.head().system_time, reader_lease_floor: Timestamp::MIN, writer_history_floor: history_floor.0,
             };
             // The head goes on from the published image, with the root's own publication folded, as a replay of the
@@ -367,7 +384,7 @@ impl CatalogFlush {
             }
             appended.push(rtdb_history::Entry::default());
             appended.push(rtdb_history::Entry::single(&RootPublishSection(root_publish))?);
-            Ok((appended, (published, (root, image))))
+            Ok((appended, (published, (root, image), frontier)))
         }).await?;
         let (root, image) = root;
         let identity = (bound.lsn.0 - 1, root.digest);
@@ -379,8 +396,7 @@ impl CatalogFlush {
         self.rooted(ShardId::HOME, root, image);
         live.push(identity);
         inventory.write_root_register(database, epoch, live, None).await?;
-        let beacon = Version(bound.through.0 - 1);
-        Ok(ShardRoot { shard: ShardId::HOME, places: vec![PlaceRange::Home], root, frontier: beacon, through: Lsn(bound.lsn.0 - 1) })
+        Ok(ShardRoot { shard: ShardId::HOME, places: vec![PlaceRange::Home], root, frontier, through: Lsn(bound.lsn.0 - 1) })
     }
 
     /// `head` with the keeper witnesses of home's whole log folded: every frame's already appended and those the group's
@@ -414,6 +430,16 @@ impl ShardFlush for CatalogFlush {
     /// a caller that needs a frontier at or above some version checks the root it gets. Home's flush publishes the root
     /// of roots as its catalog lists it.
     async fn flush(&self, writer: &mut ShardWriter, _through: Version) -> Result<ShardRoot> {
-        if writer.shard() == ShardId::HOME { self.flush_home(writer).await } else { self.flush_shard(writer).await }
+        if writer.shard() == ShardId::HOME {
+            return self.flush_home(writer).await;
+        }
+        let first_open = if let Some(home) = &self.home {
+            let through = writer.last_frame().map_or(logkeeper_contract::Lsn(0), |(_, through)| through);
+            home.root_open_fold(writer.shard(), Some(through)).await?
+        } else {
+            // The transient D′ seat has already replayed only the chosen cut.
+            None
+        };
+        self.flush_shard(writer, first_open).await
     }
 }

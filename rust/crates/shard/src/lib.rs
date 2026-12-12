@@ -59,6 +59,7 @@ pub use multi::remote::peers::{Adoption, DatabaseHeads, HomeView, ParticipantHea
 #[cfg(test)]
 pub(crate) use multi::remote::topology::repeated_split_for_tests;
 pub use multi::remote::topology::{ReadTail, RemoteMerged, Seat, adopt_over, adopt_over_lost, complete_registration, database_of, fail_over_remote, fail_over_stalled, give_back_remote, merge_remote, prepare_own, split_remote};
+pub use multi::home::flush_mail::FlushWork;
 pub use multi::remote::home_side::{BatchGranted, CallKey, DropReplies, HomeEndpoint, HomeSide, LocalHome, LossyHome, Owing, RemoteShardPort, Report, Resending, SubmitAnswer, grant_batch_over, submit_over, is_peer_lost, peer_lost, resending};
 pub use multi::remote::seated::{SeatedCore, Assigned, Plan, Reconciled, RunningShard, SeatedFactory, SeatedHost, ShardHandle, ShardNode, assigned, plan, start_seated};
 pub use multi::remote::seat_candidates::{SeatCandidate, SeatCandidates};

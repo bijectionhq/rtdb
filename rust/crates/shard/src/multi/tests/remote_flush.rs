@@ -36,24 +36,24 @@ async fn a_flush_is_pulled_by_its_seat_and_settled_by_the_root_it_publishes() {
     let (loopback, side, mut writer) = seated().await;
     let home = Arc::clone(&loopback.database.home);
     let v = Version(version(&writer.transact(&[delete(b"a", ONE)]).await[0]));
-    assert_eq!(side.flush_work(SEAT, 1).await.unwrap(), None, "nothing is owed before a post");
+    assert_eq!(side.flush_work(SEAT, 1, None).await.unwrap().through, None, "nothing is owed before a post");
 
     home.flush_through(SEAT, v);
     home.flush_through(SEAT, Version(v.0 - 1));
-    assert_eq!(side.flush_work(SEAT, 1).await.unwrap(), Some(v), "a lower due is implied by the one held");
-    assert_eq!(side.flush_work(SEAT, 1).await.unwrap(), Some(v), "a pull repeated is the same answer");
-    assert!(side.flush_work(SEAT, 2).await.is_err() && side.flush_work(ShardId(1), 1).await.is_err(), "only the seat under its epoch pulls");
+    assert_eq!(side.flush_work(SEAT, 1, None).await.unwrap().through, Some(v), "a lower due is implied by the one held");
+    assert_eq!(side.flush_work(SEAT, 1, None).await.unwrap().through, Some(v), "a pull repeated is the same answer");
+    assert!(side.flush_work(SEAT, 2, None).await.is_err() && side.flush_work(ShardId(1), 1, None).await.is_err(), "only the seat under its epoch pulls");
     assert_eq!(home.flushes_owed(), vec![(SEAT, v)]);
 
     let below = listed_root(writer.head(), SEAT, Version(v.0 - 1));
     side.publish_shard_root(SEAT, 1, below.clone()).await.unwrap();
     home.roots_listed(&[below]);
-    assert_eq!(side.flush_work(SEAT, 1).await.unwrap(), Some(v), "a root below the seat's frame covers nothing of it");
+    assert_eq!(side.flush_work(SEAT, 1, None).await.unwrap().through, Some(v), "a root below the seat's frame covers nothing of it");
 
     let covering = listed_root(writer.head(), SEAT, v);
     side.publish_shard_root(SEAT, 1, covering.clone()).await.unwrap();
     home.roots_listed(&[covering]);
-    assert_eq!(side.flush_work(SEAT, 1).await.unwrap(), None, "the listed root answered the due");
+    assert_eq!(side.flush_work(SEAT, 1, None).await.unwrap().through, None, "the listed root answered the due");
     assert!(home.flushes_owed().is_empty());
 }
 

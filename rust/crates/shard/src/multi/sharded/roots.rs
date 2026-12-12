@@ -145,6 +145,9 @@ impl Sharded {
 
     pub(super) async fn check_home_xact_trim(&self) -> Result<()> {
         let home = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        if self.home.root_open_hold(ShardId::HOME, None).await?.is_some() {
+            return Err(Anomaly::from_code(crate::errors::SHARD_ROOT_UNLISTED, "The checkpoint would trim Home's unsettled Held"));
+        }
         let decisions = self.log.tail(ShardId::HOME, Version(0), Version(u64::MAX)).await?;
         let open = crate::multi::trim::local_xact_floor(
             ShardId::HOME, &decisions, self.own.as_ref(), &home, self.log.as_ref(),

@@ -311,7 +311,7 @@ pub trait HomeSide: Send + Sync {
     /// The flush home owes `shard`'s seat under `epoch` (SHARD-v2 R60 S3): the version its durable root, published with
     /// [`HomeSide::publish_shard_root`], must cover; `None` where it owes none or home's root of roots lists a root that covers it.
     /// The publication is the answer. A seat that does not hold the shard's epoch is refused `stale`.
-    async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>>;
+    async fn flush_work(&self, shard: ShardId, epoch: u64, root_through: Option<logkeeper_contract::Lsn>) -> Result<crate::FlushWork>;
     /// The whole set of the database's live named history holds home owes `shard`'s seat under `epoch` (R76), stamped with the version
     /// of home's line it holds through: the seat keeps it in its own stream and acknowledges the stamp. The whole set is handed every
     /// time, never a delta, so a reply lost or a seat that crashed before it acknowledged takes it again, which lands nothing. A seat
@@ -445,13 +445,13 @@ impl HomeSide for LocalHome {
         self.0.register_owner_ranges(shard, received_through).await
     }
     async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
-        self.0.publish_shard_root(shard, epoch, root)
+        self.0.publish_shard_root(shard, epoch, root).await
     }
     async fn staging_work(&self, shard: ShardId, epoch: u64) -> Result<Vec<StagingWork>> { self.0.staging_work(shard, epoch) }
     async fn staging_done(&self, shard: ShardId, epoch: u64, ids: Vec<rtdb_value::hash::Digest>) -> Result<()> {
         self.0.staging_done(shard, epoch, &ids)
     }
-    async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> { self.0.flush_work(shard, epoch) }
+    async fn flush_work(&self, shard: ShardId, epoch: u64, root_through: Option<logkeeper_contract::Lsn>) -> Result<crate::FlushWork> { self.0.flush_work(shard, epoch, root_through).await }
     async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors> { self.0.floor_work(shard, epoch) }
     async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()> { self.0.floor_done(shard, epoch, through) }
     async fn register_segment(&self, registration: rtdb_history::mark_fold::SegmentEntry, seat: Option<String>) -> Result<()> {
@@ -726,7 +726,7 @@ impl HomeSide for HomeEndpoint {
     async fn staging_done(&self, shard: ShardId, epoch: u64, ids: Vec<rtdb_value::hash::Digest>) -> Result<()> {
         self.local.staging_done(shard, epoch, ids).await
     }
-    async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> { self.local.flush_work(shard, epoch).await }
+    async fn flush_work(&self, shard: ShardId, epoch: u64, root_through: Option<logkeeper_contract::Lsn>) -> Result<crate::FlushWork> { self.local.flush_work(shard, epoch, root_through).await }
     async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors> { self.local.floor_work(shard, epoch).await }
     async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()> { self.local.floor_done(shard, epoch, through).await }
     async fn register_segment(&self, registration: rtdb_history::mark_fold::SegmentEntry, seat: Option<String>) -> Result<()> {
@@ -878,8 +878,8 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     async fn staging_done(&self, shard: ShardId, epoch: u64, ids: Vec<rtdb_value::hash::Digest>) -> Result<()> {
         resending(self.attempts, || self.inner.staging_done(shard, epoch, ids.clone())).await
     }
-    async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> {
-        resending(self.attempts, || self.inner.flush_work(shard, epoch)).await
+    async fn flush_work(&self, shard: ShardId, epoch: u64, root_through: Option<logkeeper_contract::Lsn>) -> Result<crate::FlushWork> {
+        resending(self.attempts, || self.inner.flush_work(shard, epoch, root_through)).await
     }
     async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors> {
         resending(self.attempts, || self.inner.floor_work(shard, epoch)).await
@@ -1099,8 +1099,8 @@ impl HomeSide for LossyHome {
     async fn staging_done(&self, shard: ShardId, epoch: u64, ids: Vec<rtdb_value::hash::Digest>) -> Result<()> {
         lossy!(self, "staging_done", self.inner.staging_done(shard, epoch, ids))
     }
-    async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> {
-        lossy!(self, "flush_work", self.inner.flush_work(shard, epoch))
+    async fn flush_work(&self, shard: ShardId, epoch: u64, root_through: Option<logkeeper_contract::Lsn>) -> Result<crate::FlushWork> {
+        lossy!(self, "flush_work", self.inner.flush_work(shard, epoch, root_through))
     }
     async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors> {
         lossy!(self, "floor_work", self.inner.floor_work(shard, epoch))

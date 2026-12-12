@@ -405,9 +405,14 @@ impl HomeSide for GrpcHome {
         Ok(())
     }
 
-    async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> {
-        let reply: pb::FlushWorkReply = self.call(paths::FLUSH_WORK, pb::FlushWorkRequest { shard: shard.0, epoch }).await?;
-        Ok(reply.through.map(Version))
+    async fn flush_work(&self, shard: ShardId, epoch: u64, root_through: Option<logkeeper_contract::Lsn>) -> Result<rtdb_shard::FlushWork> {
+        let reply: pb::FlushWorkReply = self.call(paths::FLUSH_WORK, pb::FlushWorkRequest {
+            shard: shard.0, epoch, root_through: root_through.map(|through| through.0),
+        }).await?;
+        Ok(rtdb_shard::FlushWork {
+            through: reply.through.map(Version),
+            first_open_fold: reply.first_open_fold.map(Version),
+        })
     }
 
     async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors> {

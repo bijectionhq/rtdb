@@ -20,9 +20,9 @@ use crate::{Bound, FrameBatch, Forwarded, GrantAsk, Granted, Reopened, ShardWrit
 /// Flushes one shard writer into its own catalog (SHARD-v1 §8 "Flush").
 #[async_trait::async_trait]
 pub trait ShardFlush: Send + Sync {
-    /// Flushes `writer`'s live index through at least the version `through` into its catalog, named under its catalog
-    /// id with its places' level-0 parts, publishes the root, rebases `writer` on it, and returns the root as the root
-    /// of roots lists it: its frontier at or above `through`, and the log position its replay resumes after.
+    /// Flushes `writer`'s live index into its catalog, publishes the root and rebases `writer` on it.
+    /// The caller checks whether the returned root covers its requested `through`.
+    /// An unsettled fold can leave the root frontier below that version (X.33).
     async fn flush(&self, writer: &mut ShardWriter, through: Version) -> Result<ShardRoot>;
 }
 
