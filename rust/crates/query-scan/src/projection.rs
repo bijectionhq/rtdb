@@ -226,7 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn stored_list_projection_uses_arrow_for_contiguous_and_sparse_rows() {
+    fn stored_list_projection_lends_contiguous_rows_and_gathers_sparse_rows() {
         use arrow_array::Int64Array;
         use rtdb_format::event::{StoredEvent, StoredOperation};
         use rtdb_value::{id::Iid, time::Interval, logical::ScalarType, ordered::StructFields};
@@ -269,15 +269,20 @@ mod tests {
                 system_time: Interval::ALL,
             });
             let batch = gather(&rows, std::slice::from_ref(&source), std::slice::from_ref(&field), &memory, |_| Ok(None)).unwrap();
-            let array = conform_column(&batch.columns[0], &logical, &arrow_field).unwrap();
-            let output = array.as_any().downcast_ref::<ListArray>().unwrap();
-            for (index, value) in selection.into_iter().enumerate() {
-                let values = output.value(index);
-                assert_eq!(values.as_any().downcast_ref::<Int64Array>().unwrap().values().as_ref(), &[i64::from(value)]);
-            }
+            let column = &batch.columns[0];
             if selection == [0, 1] {
+                let Column::Selected(selected) = column else { panic!("Expected a retained list range") };
+                let ((array, _, _), span) = selected.fragment_source(0..2).unwrap();
+                assert_eq!(span, 0..2);
+                let output = array.as_any().downcast_ref::<ListArray>().unwrap();
                 let output_values = output.values().as_any().downcast_ref::<Int64Array>().unwrap();
                 assert_eq!(output_values.values().as_ptr(), input.as_ptr());
+            } else {
+                let array = conform_column(column, &logical, &arrow_field).unwrap();
+                assert!(array.as_any().downcast_ref::<ListArray>().is_some());
+            }
+            for (index, value) in selection.into_iter().enumerate() {
+                assert_eq!(column.value(index).unwrap(), Value::list(vec![Value::I64(i64::from(value))]));
             }
         }
     }
@@ -319,7 +324,9 @@ mod tests {
 
     #[test]
     fn a_projection_absent_from_every_page_is_an_arrow_null_array() {
-        let column = stored(&[], &Arc::new(vec![(0, 0), (0, 1)]), "missing").unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        let (column, charge) = stored(&[], &Arc::new(vec![(0, 0), (0, 1)]), "missing", &memory).unwrap();
+        assert!(charge.is_none());
         assert!(matches!(&column, Column::Arrow { array, .. } if array.data_type() == &DataType::Null && array.len() == 2));
         assert_eq!(column.value(0).unwrap(), Value::Null);
     }
