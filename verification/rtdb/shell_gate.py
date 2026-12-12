@@ -206,6 +206,8 @@ def check_shell(root, manifest, *, chain=()):
     return failures
 
 
+REFUSED_HOLES_AT_ONCE = ("a refused batch takes every version it names out of its shard's outstanding set at once, except a "
+                         "reserved Held or terminal slot home owes under its holder's current epoch (R87 X.19 SL\u2032)")
 VISIBLE_DISPATCH = "at N > 1 a scoped write is refused and every other write reaches its shard writer carrying the admitted caller's visibility (SHARD-v2 §4)"
 PUBLISH_BINDING_REFUSALS = (
     "if matches!(cause.site_and_cause().1, Refusal::BindingConflict { .. } | Refusal::BindingClosed { .. }\n"
@@ -9000,12 +9002,35 @@ class ShellTests(unittest.TestCase):
             ("    pub fn restore_globals(&self, _frames: &[CommittedFrame]) {}\n\n    /// The placement map as of home's committed global records.\n",),
         )
 
+    def test_x19_a_refused_reserved_held_keeps_its_slot_and_is_owed_again(self):
+        """R87 X.19, SL′: a reserved Held or terminal home owes under its holder's current epoch, refused by admission or read
+        back as not landed, keeps its slot outstanding and is owed again at it, so its holder is never left held."""
+        shell = "reserved-holder-protocol"
+        for law, original, mutants in (
+            ("R87 X.19 SL′ a refused reserved Held under its holder's epoch is owed again at its own slot, and never once durable",
+             "        self.owe_held(Owed { shard: holder, v });\n        Some(self.retry_at_once", ("        Some(self.retry_at_once",)),
+            ("R87 X.19 SL′ a refused reserved Held under its holder's epoch is owed again at its own slot, and never once durable",
+             "if slots.versions.held_at != at || self.is_held(v, holder) {", ("if slots.versions.held_at != at {",)),
+            # The gap itself: the slot leaves the outstanding set, so the owed Held waits for it for ever.
+            ("R87 X.19 SL′ a refused reserved Held or terminal under its holder's current epoch keeps its slot outstanding",
+             "                    self.outstanding.entry(batch.shard).or_default().insert(frame.version);\n", ("",)),
+            # A fenced seat's slot is not kept: its successor never writes the old epoch's Held.
+            ("R87 X.19 SL′ a refused reserved Held or terminal under its holder's current epoch keeps its slot outstanding",
+             "let current = Home::seat_epoch(self, batch.shard) == Some(batch.epoch);", ("let current = true;",)),
+            ("R87 X.19 SL′ home's own refused owed batch keeps a reserved slot through refuse_owed",
+             "let (released, again) = state.refuse_owed(&batch);",
+             ("let (released, again) = (batch.frames.iter().map(|frame| frame.version).collect(), false);",)),
+            ("R87 X.19 SL′ a holder port's refused or unlanded owed batch keeps a reserved slot through refuse_owed",
+             "let (versions, _) = self.lock().refuse_owed(batch);",
+             ("let versions: Vec<Version> = batch.frames.iter().map(|frame| frame.version).collect();",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_refused_batch_s_versions_are_holes_at_once_and_a_lost_one_s_at_the_next_frame(self):
         shell = "refused-holes"
         for law, original, replacement in (
-            ("a refused batch takes every version it names out of its shard's outstanding set at once",
-             "let refused: Vec<Version> = batch.frames.iter().map(|frame| frame.version).chain(batch.released.iter().copied()).collect();",
-             "let refused: Vec<Version> = Vec::new();"),
+            (REFUSED_HOLES_AT_ONCE, "batch.frames.iter().map(|frame| frame.version).collect()\n", "Vec::new()\n"),
+            (REFUSED_HOLES_AT_ONCE, "refused.extend(batch.released.iter().copied());", ""),
             ("a landed frame passes every outstanding version of its stream at or below it and becomes the stream's last",
              "outstanding.split_off(&Version(version.0.saturating_add(1)))", "outstanding.split_off(&Version(u64::MAX))"),
             ("a landed frame passes every outstanding version of its stream at or below it and becomes the stream's last",

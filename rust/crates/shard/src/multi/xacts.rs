@@ -255,27 +255,29 @@ impl XactLedger {
         (slots.seat_epoch == holder_epoch).then_some((slots.versions.terminal_at, slots.terminal_time))
     }
 
-    /// R87 X.19, SL′, X.25.2: `record`, mailed to `holder` at its reserved slot `at` under the seat epoch `epoch`, was refused or
-    /// read back as not landed. The slot stays the holder's: the `Held` or terminal is owed again at the same address, never
-    /// at a fresh version. Returns whether `at` is such a slot.
-    pub(crate) fn reslot(&mut self, holder: ShardId, epoch: u64, at: Version, record: &Record) -> bool {
-        let Record::Shard(record) = record else { return false };
+    /// R87 X.19, SL′, X.25.2: `record`, owed to `holder` at its reserved slot `at` under the seat epoch `epoch`, which is still
+    /// the holder's current one, was refused or read back as not landed. The slot stays the holder's: the `Held` or terminal
+    /// is owed again at the same address and time, never at a fresh version, and the caller keeps `at` outstanding until it is
+    /// durable. Returns `None` where `at` is no such slot (its version is released), and otherwise whether to retry at once:
+    /// a refused `Held` counts toward [`IMMEDIATE_RETRIES`] as a refused copy does ([`Self::refused`]), which owes and counts
+    /// a terminal itself.
+    pub(crate) fn reslot(&mut self, holder: ShardId, epoch: u64, at: Version, record: &Record) -> Option<bool> {
+        let Record::Shard(record) = record else { return None };
         let (v, held) = match record {
             ShardRecord::Held { v, .. } => (Version(*v), true),
             ShardRecord::Copy { v, .. } => (Version(*v), false),
-            _ => return false,
+            _ => return None,
         };
-        let Some(slots) = self.open.get(&v).and_then(|open| open.timed.get(&holder)).copied() else { return false };
-        if slots.seat_epoch != epoch {
-            return false;
+        let slots = self.open.get(&v).and_then(|open| open.timed.get(&holder)).copied()
+            .filter(|slots| slots.seat_epoch == epoch)?;
+        if !held {
+            return (slots.versions.terminal_at == at).then_some(false);
         }
-        let owed = Owed { shard: holder, v };
-        if held && slots.versions.held_at == at {
-            self.owe_held(owed);
-            true
-        } else {
-            !held && slots.versions.terminal_at == at
+        if slots.versions.held_at != at || self.is_held(v, holder) {
+            return None;
         }
+        self.owe_held(Owed { shard: holder, v });
+        Some(self.retry_at_once(holder, v))
     }
 
     /// R87 X.19, X1-S: a reserved holder whose `Held` never became durable owes no terminal once the transaction is decided
@@ -627,6 +629,7 @@ impl XactLedger {
                 // R87 X.19, X1-D: a durable `Held` is the holder's acknowledgement.
                 let v = Version(*v);
                 self.held_due.retain(|owed| *owed != Owed { shard, v });
+                self.refusals.remove(&(shard, v));
                 let Some(open) = self.open.get_mut(&v) else { return false };
                 if open.participants.contains(&shard) && open.held.insert(shard) {
                     if !open.dead.contains(&shard) {
@@ -714,9 +717,7 @@ impl XactLedger {
             (Record::Shard(ShardRecord::Copy { v, .. }), None) => {
                 let v = Version(*v);
                 self.owe(Owed { shard, v });
-                let refusals = self.refusals.entry((shard, v)).or_default();
-                *refusals = refusals.saturating_add(1);
-                *refusals <= IMMEDIATE_RETRIES
+                self.retry_at_once(shard, v)
             }
             (Record::Shard(ShardRecord::Copy { v, .. }), Some(after)) => {
                 self.lost.insert((shard, Version(*v)), after);
@@ -724,6 +725,14 @@ impl XactLedger {
             }
             _ => false,
         }
+    }
+
+    /// Counts one more refusal in a row of the frame home owes `shard` for the transaction at `v`, and answers whether it is
+    /// retried at once, in home's next group: at most [`IMMEDIATE_RETRIES`] times, then at the next landing, release or grant.
+    fn retry_at_once(&mut self, shard: ShardId, v: Version) -> bool {
+        let refusals = self.refusals.entry((shard, v)).or_default();
+        *refusals = refusals.saturating_add(1);
+        *refusals <= IMMEDIATE_RETRIES
     }
 
     /// The copies whose append's outcome home lost, as `(participant, v, stream head before the append)`: once a later
@@ -1036,6 +1045,35 @@ mod tests {
         held.landed(ShardId(1), &xact(12, XactOutcome::Refuse, &[(1, b""), (2, b"")]));
         assert!(!held.discharge_unheld(owed), "a durable Held owes its terminal");
         assert_eq!(held.record(owed).unwrap(), Record::Shard(ShardRecord::Copy { v: 12, kind: CopyKind::Refuse }));
+    }
+
+    /// R87 X.19, SL′: a refused reserved `Held` under its holder's current epoch keeps its slot and is owed again at the same
+    /// slot and time, retried at once a bounded number of times; a refusal off the slot, under another epoch or after the
+    /// `Held` landed releases the version instead.
+    #[test]
+    fn x19_a_refused_reserved_held_is_owed_again_at_its_slot() {
+        let holder = ShardId(2);
+        let mut ledger = XactLedger::default();
+        open(&mut ledger, 12, 1, &[1, 2]);
+        ledger.reserve(Version(12), &BTreeMap::from([(holder, reserved_slots(5, 10, 15))])).unwrap();
+        let owed = Owed { shard: holder, v: Version(12) };
+        assert_eq!(ledger.take_held_due(), vec![owed]);
+        let (at, time, held) = ledger.held_frame(owed, 5).unwrap();
+        assert_eq!(ledger.reslot(holder, 6, at, &held), None, "another epoch's slot is released");
+        assert_eq!(ledger.reslot(holder, 5, Version(11), &held), None, "a version off the slot is released");
+        assert!(ledger.take_held_due().is_empty());
+        for _ in 0..IMMEDIATE_RETRIES {
+            assert_eq!(ledger.reslot(holder, 5, at, &held), Some(true));
+        }
+        assert_eq!(ledger.reslot(holder, 5, at, &held), Some(false), "a recurring refusal waits for the next landing");
+        assert_eq!(ledger.take_held_due(), vec![owed], "the Held is owed once, again");
+        assert_eq!(ledger.held_frame(owed, 5), Some((at, time, held.clone())), "at the same slot and time");
+        assert!(ledger.landed(holder, &held));
+        assert_eq!(ledger.reslot(holder, 5, at, &held), None, "a durable Held is owed nothing");
+        ledger.landed(ShardId(1), &xact(12, XactOutcome::Commit, &[(1, b"c"), (2, b"")]));
+        let terminal = ledger.record(owed).unwrap();
+        assert_eq!(ledger.reslot(holder, 5, Version(15), &terminal), Some(false), "a terminal keeps its slot too");
+        assert_eq!(ledger.reslot(holder, 5, Version(16), &terminal), None);
     }
 
     #[test]

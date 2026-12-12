@@ -23,7 +23,7 @@
         "rust/crates/shard/src/multi/home/appender.rs"
       ],
       "require": {
-        "a refused batch takes every version it names out of its shard's outstanding set at once": "let\\s*refused:\\s*Vec<Version>\\s*=\\s*batch\\.frames\\.iter\\(\\)\\.map\\(\\|frame\\|\\s*frame\\.version\\)\\.chain\\(batch\\.released\\.iter\\(\\)\\.copied\\(\\)\\)\\.collect\\(\\);\\s*if\\s*let\\s*Some\\(outstanding\\)\\s*=\\s*state\\.outstanding\\.get_mut\\(\\&batch\\.shard\\)\\s*\\{\\s*for\\s*version\\s*in\\s*\\&refused\\s*\\{\\s*outstanding\\.remove\\(version\\);\\s*\\}\\s*\\}"
+        "a refused batch takes every version it names out of its shard's outstanding set at once, except a reserved Held or terminal slot home owes under its holder's current epoch (R87 X.19 SL\u2032)": "let mut refused: Vec<Version> = if on_behalf \\{\\s*let \\(released, again\\) = state\\.refuse_owed\\(&batch\\);\\s*retry \\|= again;\\s*released\\s*\\} else \\{\\s*batch\\.frames\\.iter\\(\\)\\.map\\(\\|frame\\| frame\\.version\\)\\.collect\\(\\)\\s*\\};\\s*refused\\.extend\\(batch\\.released\\.iter\\(\\)\\.copied\\(\\)\\);\\s*if let Some\\(outstanding\\) = state\\.outstanding\\.get_mut\\(&batch\\.shard\\) \\{\\s*for version in &refused \\{\\s*outstanding\\.remove\\(version\\);\\s*\\}\\s*\\}"
       }
     },
     {

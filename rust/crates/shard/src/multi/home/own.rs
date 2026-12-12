@@ -498,31 +498,11 @@ impl Home {
     }
 
     /// Records that `batch`, which home owed `shard`, was refused, or its port read back that it did not land: a
-    /// copy is owed again, under the shard's epoch then; a beacon's version is a hole.
+    /// copy is owed again, under the shard's epoch then; a reserved `Held` or terminal keeps its slot outstanding and is
+    /// owed again at it (R87 X.19, SL′, [`HomeState::refuse_owed`]); a beacon's version is a hole.
     pub(crate) fn refused_own(self: &Arc<Self>, batch: &FrameBatch) {
-        let versions: Vec<Version> = {
-            let mut state = self.lock();
-            let mut released = Vec::new();
-            let mut reslotted = None;
-            for frame in &batch.frames {
-                state.xacts.refused(batch.shard, &frame.record, None);
-                // R87 X.19, SL′, X.25.2: a reserved Held or terminal keeps its slot and is owed again at it.
-                if state.xacts.reslot(batch.shard, batch.epoch, frame.version, &frame.record) {
-                    state.outstanding.entry(batch.shard).or_default().insert(frame.version);
-                    reslotted = Some(reslotted.map_or(frame.version, |lowest: Version| lowest.min(frame.version)));
-                } else {
-                    released.push(frame.version);
-                }
-            }
-            // Nothing of the holder's lies above an unlanded reserved slot (V1-H), so its stream ends below it.
-            if let Some(lowest) = reslotted
-                && let Some(head) = state.streams.get_mut(&batch.shard)
-                && *head >= lowest
-            {
-                *head = Version(lowest.0.saturating_sub(1));
-            }
-            released
-        };
+        // The release queues whatever is owed again, the reslotted frames included.
+        let (versions, _) = self.lock().refuse_owed(batch);
         self.release(batch.shard, &versions);
     }
 

@@ -270,6 +270,37 @@ impl HomeState {
         self.begun.len() != begun
     }
 
+    /// Records that `batch`, which home owed `batch.shard` and appends or mails on its behalf, was refused, or read back as not
+    /// landed. A copy is owed again ([`XactLedger::refused`]). R87 X.19, SL′, X.25.2: a reserved `Held` or terminal whose seat
+    /// still holds the epoch the take reserved it under keeps its slot OUTSTANDING, so the holder stays incomplete below it and
+    /// its frame is owed again at the same slot and time ([`XactLedger::reslot`]); nothing of the holder's lies above an
+    /// unlanded reserved slot (V1-H), so its stream ends below it. Returns every other version of the batch, which the caller
+    /// releases, and whether the owed frames are retried at once.
+    fn refuse_owed(&mut self, batch: &FrameBatch) -> (Vec<Version>, bool) {
+        let current = Home::seat_epoch(self, batch.shard) == Some(batch.epoch);
+        let mut released = Vec::new();
+        let mut retry = false;
+        let mut reslotted: Option<Version> = None;
+        for frame in &batch.frames {
+            retry |= self.xacts.refused(batch.shard, &frame.record, None);
+            match current.then(|| self.xacts.reslot(batch.shard, batch.epoch, frame.version, &frame.record)).flatten() {
+                Some(again) => {
+                    retry |= again;
+                    self.outstanding.entry(batch.shard).or_default().insert(frame.version);
+                    reslotted = Some(reslotted.map_or(frame.version, |lowest| lowest.min(frame.version)));
+                }
+                None => released.push(frame.version),
+            }
+        }
+        if let Some(lowest) = reslotted
+            && let Some(head) = self.streams.get_mut(&batch.shard)
+            && *head >= lowest
+        {
+            *head = Version(lowest.0.saturating_sub(1));
+        }
+        (released, retry)
+    }
+
     /// Forgets the begun records at `versions` and leaves the gate as it is: a begun record whose append's outcome was
     /// lost no longer defers home's own batches above it, but stays armed until home learns whether it landed
     /// ([`Self::recovered_global`]). Returns whether a begun record left.

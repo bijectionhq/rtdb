@@ -126,14 +126,18 @@ impl Home {
                         batch.frames.iter().try_for_each(|frame| state.xacts.admit(batch.shard, batch.epoch, frame.version, &frame.record))
                     });
                 if let Err(error) = verdict {
-                    if on_behalf {
-                        for frame in &batch.frames {
-                            retry |= state.xacts.refused(batch.shard, &frame.record, None);
-                        }
-                    }
                     // A refusal is definite: nothing of the batch is appended, now or later, so its versions are
-                    // holes at once and `last_grant` and completeness (V5) go on past them.
-                    let refused: Vec<Version> = batch.frames.iter().map(|frame| frame.version).chain(batch.released.iter().copied()).collect();
+                    // holes at once and `last_grant` and completeness (V5) go on past them. R87 X.19, SL′: a reserved
+                    // `Held` or terminal home owed under its holder's current epoch is the exception: its slot stays
+                    // outstanding and it is owed again at it, so the holder is never left held.
+                    let mut refused: Vec<Version> = if on_behalf {
+                        let (released, again) = state.refuse_owed(&batch);
+                        retry |= again;
+                        released
+                    } else {
+                        batch.frames.iter().map(|frame| frame.version).collect()
+                    };
+                    refused.extend(batch.released.iter().copied());
                     if let Some(outstanding) = state.outstanding.get_mut(&batch.shard) {
                         for version in &refused {
                             outstanding.remove(version);
@@ -141,7 +145,7 @@ impl Home {
                     }
                     if batch.shard == ShardId::HOME {
                         state.settle_home(refused);
-                    resumed = true;
+                        resumed = true;
                     }
                     drop(reply.send(Err(error)));
                     continue;

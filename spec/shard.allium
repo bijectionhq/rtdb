@@ -2442,3 +2442,7 @@ entity PendingOwnerHistoryHold {
 
 -- MOVED (xact-ledger, placed-row-keys, global-gate): the held coordinator and armed global still gate both grant paths before they take versions.
 -- MOVED (scoped-erase, owner-page-mark): coverage checks distinguish guard and write owners, and the park mutant removes the gate from the live take.
+
+-- R87 X.19 and SL′: a reserved Held or terminal that Home owes a holder, refused by admission or read back as not landed, keeps its slot outstanding while the holder's seat keeps the take's epoch.
+-- It is owed again at the same slot and time, never at a fresh version, so a holder is never left held by a refusal.
+-- MOVED (refused-holes): a refused batch's versions are holes at once except such a reserved slot.
