@@ -1667,7 +1667,15 @@ mod stream_index_tests {
 
     #[tokio::test]
     async fn a_fork_genesis_binds_the_parent_version_and_child_lsn_independently() {
-        use rtdb_fold_persisted::{catalog::roots, placed_roots::{ColdRoot, ForkCut, ForkRoot}};
+        use logkeeper_contract::{
+            BatchSeal, CellId, Checkpoint, CheckpointEvidence, DbId, DbRef, DomainId, FeedKey,
+            KeeperId, LOG_FORMAT, Member, NodeId, PoolId, Predecessor, RootBasis,
+            SegmentGenesis, Signer, Zone, chain_base, root_digest,
+        };
+        use rtdb_fold_persisted::{
+            catalog::roots,
+            placed_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef, publication, put_birth_root},
+        };
         use rtdb_history::lineage::{ForkCatalog, ForkGenesis, ForkOrigin, ForkPoint, ForkedBirth};
         use rtdb_value::coord::{Cut, Lsn as RootLsn, TimedCut};
 
@@ -1682,10 +1690,40 @@ mod stream_index_tests {
         let image = parent_head.catalog().with_head_image(&meta).unwrap();
         let (root, _) = roots::write_root(&image, parent_head.catalog(), root_lsn, &catalogs.store).await.unwrap();
         let window = meta.readable_window();
+        let store = catalogs.store.as_ref();
+        put_birth_root(store, parent, &ColdImage::empty(window).unwrap(), None).await.unwrap();
+        let through = Lsn(root_lsn.0);
+        let last_masking = Lsn(0);
+        let signer = Signer::from_seed(&[1; 32]);
+        let db = DbRef { cell: CellId::new("test").unwrap(), pool: PoolId::new("test").unwrap(), db: DbId(parent.as_u128()) };
+        let genesis = SegmentGenesis {
+            domain: DomainId::new("test").unwrap(), format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db),
+            db: db.clone(), writer: [1; 32], writer_node: NodeId(1), segment_key: signer.public_key(),
+            base: Lsn(1), predecessor: Predecessor::Empty, masking_base: last_masking, nonce: 1,
+            members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("zone-{id}")).unwrap() }).collect(),
+        };
+        let batch_seal = BatchSeal::sign_batch(&signer, genesis.id(), through, Lsn(0), chain_base(genesis.id()), [2; 32], [3; 32], through);
+        let published = RootRef {
+            root_publish: RootPublish {
+                frontier: parent_version, through: root_lsn, root: root.digest, codec: 1, chain: batch_seal.chain,
+                fold: [0; 32], t_through: system_time, reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+            },
+            through, last_masking, depth: 0,
+        };
+        let parent_root = ColdRoot::Root(published.clone()).encode().unwrap();
+        let checkpoint = Checkpoint {
+            db, through, chain: batch_seal.chain, root: root_digest(&parent_root), last_masking,
+            evidence: CheckpointEvidence::Committed { genesis: genesis.header(), batch_seal },
+        };
+        publication::put_root(store, parent, 1, &published, checkpoint.clone()).await.unwrap();
+        rtdb_unit_store::reclaim_ledger::CollectionRecords::new(store)
+            .write_root_register(parent, 1, [(root_lsn.0, root.digest)], None).await.unwrap();
         let cold = ColdRoot::Fork(ForkRoot {
             parent, at: root_lsn.0, root: root.digest, cut: ForkCut::Head,
             depth: 1, window, birth_time: Timestamp(200), filtered: None, shared: None,
         });
+        let birth = ColdImage::of(&cold, RootBasis::Fork { parent: Box::new(checkpoint), cap: through }).unwrap();
+        put_birth_root(store, child, &birth, None).await.unwrap();
         let mut state = Committed::from_cold(child, &catalogs, window, &cold).await.unwrap();
         let lsn = Lsn(8);
         assert_eq!(state.stream.version(lsn).unwrap(), Version(48));
