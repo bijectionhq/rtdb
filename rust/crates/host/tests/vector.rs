@@ -94,7 +94,12 @@ async fn vector_index_definitions_require_their_options_and_show_in_the_catalog(
         let result = session.state_mut().execute_tx(vec![sql(statement).into()], AutonomousTxOptions::default()).await;
         assert!(result.map_or(true, |result| !result.committed()), "{statement}");
     }
-    commit(&mut session, "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding) PARTITION BY (label) WITH (dimensions = 2, method = 'ivf', recall = 0.95)").await;
+    let declaration = "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding) PARTITION BY (label) WITH (dimensions = 2, method = 'ivf', recall = 0.95)";
+    let prepare = format!("{declaration} PREPARE OWNER 'fixture' UNTIL {}", i64::MAX);
+    commit(&mut session, &prepare).await;
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
+    commit(&mut session, declaration).await;
     commit(&mut session, "CREATE VECTOR INDEX IF NOT EXISTS vecs_embedding ON vecs (embedding) WITH (dimensions = 2, method = 'ivf', recall = 0.5)").await;
     let definition = rows(session.query_sql("SELECT table, name, kind, columns, partition_columns, options FROM xt.indexes WHERE name = 'vecs_embedding'", vec![]).await.unwrap()).await;
     assert_eq!(definition.len(), 1);
