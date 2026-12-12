@@ -20,7 +20,9 @@ impl DataService {
         let target = publication_target(target(&body))?;
         let effect = RefusalEffect::MayHaveApplied;
         match self.writer(&admitted, &target.name, target.writer_epoch, Right::Write, WriterPurpose::Serving).await? {
-            Placed::Here(call, _held) => {
+            Placed::Here(mut call, _held) => {
+                let digest = rtdb_adapter_api::evidence::member_read::message_digest(&body);
+                call.descendant_reader = self.descendant_reader(&admitted, &metadata, digest);
                 let database = Arc::clone(call.database());
                 let reply = run(&admitted, local(call, target, body, wire_bytes), effect).await??;
                 self.check(&admitted, &database, effect)?;
@@ -56,7 +58,9 @@ impl DataService {
         let effect = RefusalEffect::MayHaveApplied;
         let pages: Replies<proto::PublicationReplyPage> =
             match self.writer(&admitted, &target.name, target.writer_epoch, Right::Write, WriterPurpose::Serving).await? {
-                Placed::Here(call, held) => {
+                Placed::Here(mut call, held) => {
+                    let digest = rtdb_adapter_api::evidence::member_read::message_digest(&body);
+                    call.descendant_reader = self.descendant_reader(&admitted, &metadata, digest);
                     let database = Arc::clone(call.database());
                     let pages = run(&admitted, call.publish_reply_pages(target, body, admitted.memory()), effect).await??;
                     let service = self.clone();

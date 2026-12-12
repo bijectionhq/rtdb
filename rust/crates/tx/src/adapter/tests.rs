@@ -43,6 +43,7 @@ struct View {
     bound_sections: BTreeMap<rtdb_index::section::SectionKey, rtdb_index::total::clearance::ClearanceSection>,
     bindings: BTreeMap<Vec<u8>, rtdb_typed::erase::binding::BindingEvidence>,
     binding_time: rtdb_typed::erase::binding::BindingTime,
+    binding_adoption: Option<rtdb_typed::erase::binding::AdoptionEvidence>,
 }
 
 impl rtdb_typed::erase::ErasedUnits for View {
@@ -55,6 +56,7 @@ fn head() -> Head {
 
 impl Predecessor for View {
     fn binding_time(&self) -> rtdb_typed::erase::binding::BindingTime { self.binding_time }
+    fn binding_adoption(&self) -> Option<&rtdb_typed::erase::binding::AdoptionEvidence> { self.binding_adoption.as_ref() }
 
     fn unit_binding(&self, binding: &rtdb_typed::erase::binding::BindingRef, _: &rtdb_typed::submit::Key)
         -> Result<rtdb_typed::erase::binding::BindingEvidence, Refusal>
@@ -1237,6 +1239,40 @@ fn ordered_binding_refuses_a_stale_proposal_before_reading_and_checks_every_date
     assert_eq!(decide_with(&view, &propose(future)).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
     assert_eq!(decide_with(&view, &submit(vec![put_in(b"a", &[&fresh.bytes()])])).unwrap_err(),
         Refusal::InvalidMutation { mutation: 0 });
+}
+
+#[test]
+fn ordered_adoption_requires_live_descendant_evidence_and_checks_parent_closure() {
+    use rtdb_typed::erase::binding::{self, AdoptionBirth, AdoptionEvidence, BindingEvidence, BindingIntent, BindingRef, BoundUnit, DescendantBindingProbe};
+    use rtdb_value::coord::DatabaseId;
+
+    let mut view = defined();
+    view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
+    view.label_columns.insert(binding::table(), "_place".into());
+    let descendant = DatabaseId([3; 16]);
+    let unit = BoundUnit::new(54, [3; 16]);
+    let binding = BindingRef { place: b"point".to_vec(), subject: [42; 32], intent: BindingIntent::Adopt { unit, descendant } };
+    let Mutation::Put { table, row } = put(b"a", "writer") else { unreachable!() };
+    let request = submit(vec![Mutation::PutBound { table, row, bindings: vec![binding.clone()] }]);
+    assert_eq!(decide_with(&view, &request).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+
+    view.binding_adoption = Some(AdoptionEvidence {
+        births: [(descendant, AdoptionBirth { through: Version(7), t_birth_hi: None, basis: BTreeMap::new() })].into(),
+        ..Default::default()
+    });
+    assert_eq!(decide_with(&view, &request).unwrap_err(),
+        Refusal::DescendantBindingUnread { bindings: vec![binding.clone()], branch: Branch::Primary });
+
+    view.binding_adoption.as_mut().unwrap().probes.insert(binding.clone(),
+        DescendantBindingProbe::Live { unit, issued: Version(8), basis: BTreeMap::new() });
+    view.bindings.insert(binding.key(), BindingEvidence::Closed);
+    assert_eq!(decide_with(&view, &request).unwrap_err(), Refusal::BindingClosed {
+        mutation: 0, binding_ref_index: 0, binding_ref: binding.clone(),
+    });
+    view.bindings.insert(binding.key(), BindingEvidence::Vacant { point: binding.point(54) });
+    let Resolution::Append(batch) = decide_with(&view, &request).unwrap() else { panic!("expected an adopted carrier") };
+    let BatchOutcome::Writes { bindings, .. } = batch.outcome() else { panic!("expected writes") };
+    assert_eq!(bindings[0].adopted_from, Some(descendant));
 }
 
 #[test]

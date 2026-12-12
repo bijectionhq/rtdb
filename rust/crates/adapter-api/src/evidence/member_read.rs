@@ -7,7 +7,7 @@ use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::error::{Anomaly, ForbiddenKind, Kind, Result};
 use sha2::{Digest, Sha256};
 
-use crate::data::v1::{MemberReadDelegation, ReadRequest};
+use crate::data::v1::{DescendantBindingProbeRequest, MemberReadDelegation, ReadRequest};
 
 #[derive(PartialEq, Eq)]
 struct Statement {
@@ -59,7 +59,18 @@ fn digest(delegation: &MemberReadDelegation) -> [u8; 32] {
 }
 
 pub fn request_digest(request: &ReadRequest) -> [u8; 32] {
+    message_digest(request)
+}
+
+pub fn message_digest(request: &impl Message) -> [u8; 32] {
     Sha256::digest(request.encode_to_vec()).into()
+}
+
+pub fn descendant_probe_digest(request: &DescendantBindingProbeRequest) -> [u8; 32] {
+    let mut unsigned = request.clone();
+    unsigned.delegation = None;
+    Sha256::new_with_prefix(b"rtdb.data.v1/descendant-binding-probe/v1\0")
+        .chain_update(unsigned.encode_to_vec()).finalize().into()
 }
 
 pub fn seal(
@@ -101,7 +112,7 @@ impl VerifiedDelegation {
 
 pub fn verify(
     delegation: &MemberReadDelegation,
-    request: &ReadRequest,
+    request_digest: [u8; 32],
     member: [u8; 16],
     cell: &str,
     pool: &str,
@@ -115,7 +126,7 @@ pub fn verify(
         || statement.activation != slot.version()
         || statement.digest != digest(delegation)
         || delegation.member.as_ref() != member.as_slice()
-        || delegation.request_digest.as_ref() != request_digest(request).as_slice()
+        || delegation.request_digest.as_ref() != request_digest.as_slice()
     {
         return Err(invalid());
     }
@@ -146,15 +157,15 @@ mod tests {
         };
         seal(&mut delegation, "cell", "pool", &signer).unwrap();
         let slot = signer.slot();
-        let verified = verify(&delegation, &request, member, "cell", "pool", &slot).unwrap();
+        let verified = verify(&delegation, request_digest(&request), member, "cell", "pool", &slot).unwrap();
         assert!(verified.require_live(105, 5).is_ok());
         assert!(verified.require_live(106, 5).is_err());
-        assert!(verify(&delegation, &request, member, "cell", "other", &slot).is_err());
-        assert!(verify(&delegation, &request, [8; 16], "cell", "pool", &slot).is_err());
+        assert!(verify(&delegation, request_digest(&request), member, "cell", "other", &slot).is_err());
+        assert!(verify(&delegation, request_digest(&request), [8; 16], "cell", "pool", &slot).is_err());
         assert!(
             verify(
                 &delegation,
-                &ReadRequest::default(),
+                request_digest(&ReadRequest::default()),
                 member,
                 "cell",
                 "pool",
@@ -163,6 +174,6 @@ mod tests {
             .is_err()
         );
         delegation.grant_chain = vec![3; 32].into();
-        assert!(verify(&delegation, &request, member, "cell", "pool", &slot).is_err());
+        assert!(verify(&delegation, request_digest(&request), member, "cell", "pool", &slot).is_err());
     }
 }

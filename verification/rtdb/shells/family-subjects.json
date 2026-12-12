@@ -27,7 +27,7 @@
       ],
       "require": {
         "MR verifies the pool scope in the signed statement": "if\\s+statement\\.cell\\s+!=\\s+cell\\s+\\|\\|\\s+statement\\.pool\\s+!=\\s+pool\\s+\\|\\|\\s+statement\\.activation\\s+!=\\s+slot\\.version\\(\\)",
-        "MR verifies the canonical request digest": "\\|\\|\\s+delegation\\.request_digest\\.as_ref\\(\\)\\s+!=\\s+request_digest\\(request\\)\\.as_slice\\(\\)",
+        "MR verifies the canonical request digest": "\\|\\|\\s+delegation\\.request_digest\\.as_ref\\(\\)\\s+!=\\s+request_digest\\.as_slice\\(\\)",
         "MR allows the skew ceiling at expiry": "now\\s+>\\s+self\\.not_after\\.saturating_add\\(skew_ceil_micros\\)"
       }
     },

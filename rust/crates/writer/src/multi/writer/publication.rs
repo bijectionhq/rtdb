@@ -444,6 +444,12 @@ impl WriterCore {
             .with_turn(turn);
         pages.finish().await?;
         let resolved = self.apply_serial_transaction(&request, order, None).await?;
+        if matches!(&resolved.receipt.adapter, Some(rtdb_typed::submit::Evidence::Unrecorded(refusal))
+            if matches!(refusal.site_and_cause().1, rtdb_typed::submit::Refusal::DescendantBindingUnread { .. }
+                | rtdb_typed::submit::Refusal::BindingProbeRetired | rtdb_typed::submit::Refusal::BindingProposalExpired { .. }))
+        {
+            return Ok(resolved.receipt);
+        }
         self.retire_staged_payload_keys().await?;
         Ok(resolved.receipt)
     }

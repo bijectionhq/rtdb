@@ -632,6 +632,13 @@ impl LineageErasures {
         self.read_through.get(&database).copied()
     }
 
+    /// The issuer marks actually applied by this captured mask.
+    pub fn applied_ledger_mark(&self, database: [u8; 16]) -> super::LedgerMark {
+        super::LedgerMark(std::iter::once((database, self.own_read_through))
+            .chain(self.read_through.iter().map(|(&issuer, &through)| (issuer, Some(through))))
+            .collect())
+    }
+
     /// Records that the ledger of `database`, another of the chain, was read through its newest entry, `newest`.
     pub fn read_through(&mut self, database: [u8; 16], newest: Option<u64>) {
         match newest {

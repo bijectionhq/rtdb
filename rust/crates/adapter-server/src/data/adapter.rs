@@ -207,6 +207,7 @@ pub(crate) struct Call<D> {
     pub(crate) cancellation: CancellationToken,
     /// The writer epoch the call is bound to; `None` for a call under the database's own authority.
     pub(crate) writer_epoch: Option<u64>,
+    pub(super) descendant_reader: Option<Arc<dyn rtdb_writer::erasure::DescendantBindingReader>>,
     /// Test only: where a race test holds a change poll between its captured page and its final scope check. Only
     /// [`Call::paused_after_capture`], itself test only, sets it.
     #[cfg(test)]
@@ -241,7 +242,7 @@ impl Call<()> {
         cancellation: CancellationToken, writer_epoch: Option<u64>,
     ) -> Self {
         Self {
-            monotonic, wall, database: (), principal, cancellation, writer_epoch,
+            monotonic, wall, database: (), principal, cancellation, writer_epoch, descendant_reader: None,
             #[cfg(test)]
             captured: None,
         }
@@ -255,7 +256,7 @@ impl Call<()> {
 
     pub(crate) fn bind<D: Serves>(self, database: D, needed: Right) -> rtdb_value::error::Result<Call<D>> {
         let Self {
-            monotonic, wall, database: (), principal, cancellation, writer_epoch,
+            monotonic, wall, database: (), principal, cancellation, writer_epoch, descendant_reader,
             #[cfg(test)]
             captured,
         } = self;
@@ -279,7 +280,7 @@ impl Call<()> {
             }
         }
         Ok(Call {
-            monotonic, wall, database, principal, cancellation, writer_epoch,
+            monotonic, wall, database, principal, cancellation, writer_epoch, descendant_reader,
             #[cfg(test)]
             captured,
         })
@@ -1019,7 +1020,7 @@ impl WriteCall {
         let (receipt, exact) = self.attachment()
             .adapter_submit_ordered(
                 epoch, principal, submit, seal, grant,
-                self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, speculation, fences, tenancy_claims, order.edep_stamp, None, &self.cancellation,
+                self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, speculation, fences, tenancy_claims, order.edep_stamp, self.descendant_reader.clone(), &self.cancellation,
             ).await
             .map_err(|error| refusal_of(&error))?;
         let mut reply = self.submit_receipt(writer.database, &receipt, exact, kind).await?;

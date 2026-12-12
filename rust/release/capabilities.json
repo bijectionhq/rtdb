@@ -95,6 +95,7 @@
     "typed.speculative-read",
     "typed.stage-lease",
     "typed.total-frame",
+    "typed.unit-binding-adoption",
     "typed.unit-id-minimum",
     "units.home-prefix"
   ]

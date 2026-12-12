@@ -206,7 +206,7 @@ impl WriteCall {
         }).transpose()?;
         let (receipt, exact) = self.attachment().adapter_publish(
             AdapterWriter { db_log: writer.db_log, epoch: writer.epoch.0 }, submit_grant(&self.principal),
-            id, manifest, terminal.as_ref(), within, visibility, seal, turn, request.edep_stamp, None, &self.cancellation,
+            id, manifest, terminal.as_ref(), within, visibility, seal, turn, request.edep_stamp, self.descendant_reader.clone(), &self.cancellation,
         )
             .await.map_err(|error| writer_refusal(Verb::Publish, error))?;
         let mut result = self.submit_receipt(writer.database, &receipt, exact, kind).await

@@ -36,7 +36,7 @@ impl ProbeRound {
         let Some(Evidence::Unrecorded(Refusal::DescendantBindingUnread { bindings, .. })) = &receipt.adapter else {
             return Ok(ProbeProgress::Return);
         };
-        let Some(reader) = &self.reader else { return Ok(ProbeProgress::Return); };
+        let reader = self.reader.as_ref().ok_or(rtdb_value::labels::ProtectedRowUnreadable)?;
         let descendant = bindings.first().and_then(|binding| binding.intent.descendant())
             .filter(|&member| bindings.iter().all(|binding| binding.intent.descendant() == Some(member)))
             .ok_or_else(|| crate::multi::writer::order_error("The decision requested an invalid descendant probe"))?;
@@ -81,8 +81,10 @@ impl ErasureView<'_> {
             adoption.probes.clone_from(&previous.probes);
         }
         for descendant in descendants {
-            if let Some(birth) = adoption_birth(store, database, descendant, adoption.frontiers.keys().copied()).await? {
-                adoption.births.insert(descendant, birth);
+            match adoption_birth(store, database, descendant, adoption.frontiers.keys().copied()).await {
+                Ok(Some(birth)) => { adoption.births.insert(descendant, birth); }
+                Ok(None) => {}
+                Err(_) => { adoption.unavailable_births.insert(descendant); }
             }
         }
         Ok(request.with_binding_adoption(adoption))

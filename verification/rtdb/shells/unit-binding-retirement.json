@@ -15,17 +15,17 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "AD1 a stale or undated proposal refuses before the carrier reads binding state": "if let BindingIntent::Propose\\(unit\\) = binding\\.intent\\s*&& !binding_time\\.admits_proposal\\(unit\\)\\s*\\{\\s*return Err\\(Refusal::BindingProposalExpired \\{ mutation, binding_ref_index \\}\\);\\s*\\}\\s*\\}\\s*for \\(binding_ref_index, binding\\) in bindings\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*let evidence = overlay\\.view\\.view\\.unit_binding",
+        "AD1 a stale or undated proposal refuses before the carrier reads binding state": "(?s)if let BindingIntent::Propose\\(unit\\) = binding\\.intent\\s*&& !binding_time\\.admits_proposal\\(unit\\)\\s*\\{\\s*return Err\\(Refusal::BindingProposalExpired \\{ mutation, binding_ref_index \\}\\);\\s*\\}\\s*\\}\\s*for \\(binding_ref_index, binding\\) in bindings\\.iter\\(\\)\\.enumerate\\(\\) \\{(?:(?!\\n\\}).)*?let evidence = overlay\\.view\\.view\\.unit_binding",
         "AD1 every ordered creation runs the mint admission check": "BindingDecision::Create\\(unit\\) => \\{\\s*if !binding_time\\.admits_create\\(unit\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*let position",
         "AD1 a plain Put refuses both bound-unit formats": "Mutation::Put \\{ table, row \\} \\| Mutation::PutBound \\{ table, row, \\.\\. \\} => \\{[\\s\\S]*?if \\*table == crate::erase::binding::table\\(\\) \\|\\| row\\.units\\.iter\\(\\)\\.any\\(\\|unit\\| crate::erase::binding::BoundUnit::from_bytes\\(unit\\)\\.is_some\\(\\)\\) \\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);"
       }
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/erasure.rs"
+        "rust/crates/writer/src/multi/erasure/adoption.rs"
       ],
       "require": {
-        "AD1 existing retirement heads activate the horizon when configuration is absent": "let mut windows = options\\.reclaim\\.erase_retirement_windows\\(\\)\\.map\\(RetirementWindows::from_config\\);\\s*for issuer in self\\.database\\.chain_of\\(ancestors\\)\\.await\\? \\{\\s*if let Some\\(\\(_, durable\\)\\) = retirement::frontier_with_windows[\\s\\S]*?windows = Some\\(windows\\.map_or\\(durable, \\|current\\| current\\.join\\(durable\\)\\)\\);"
+        "AD1 existing retirement heads activate the horizon when configuration is absent": "let mut windows = options\\.reclaim\\.erase_retirement_windows\\(\\)\\.map\\(RetirementWindows::from_config\\);\\s*let mut adoption = AdoptionEvidence::default\\(\\);\\s*for issuer in self\\.database\\.chain_of\\(ancestors\\)\\.await\\? \\{\\s*if let Some\\(\\(frontier, durable\\)\\) = retirement::frontier_with_windows[\\s\\S]*?windows = Some\\(windows\\.map_or\\(durable, \\|current\\| current\\.join\\(durable\\)\\)\\);"
       }
     },
     {
@@ -42,6 +42,32 @@
       ],
       "require": {
         "AD1 the lineage manifest stores the upper keeper witness for fork and loss births": "BirthEvidence::Witnessed\\(witnessed\\)\\) => \\(Some\\(witnessed\\.upper\\(\\)\\), None\\),[\\s\\S]*?record_loss\\(store, lost, child, version\\.0, t_birth_hi\\)\\.await\\?;[\\s\\S]*?record_child\\(store, fork\\.parent, child, birth, t_birth_hi\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/erase/binding.rs"
+      ],
+      "require": {
+        "AD1 the birth route requires the witnessed date and all projected frontiers": "birth\\.t_birth_hi\\.is_some_and\\(\\|upper\\| unit\\.minted_after\\(upper\\)\\) && covers_frontiers\\(&birth\\.basis\\)",
+        "AD1 the fallback requires the exact unit, a new issuance, and a current probe basis": "DescendantBindingProbe::Live \\{ unit: live, issued, basis \\} if \\*live == unit && \\*issued > birth\\.through => \\{\\s*if covers_frontiers\\(basis\\) \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(AdoptionRefusal::Retired\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"
+      ],
+      "require": {
+        "AD2 a probe re-admits the member audience and write label before reading": "\\.member_authority\\(\\s*delegation, member_read::descendant_probe_digest\\(&request\\), member, Right::Write,\\s*\\)\\.await\\?;[\\s\\S]*?authorized_member\\(routing, member, &authority, origin\\)\\.await\\?;[\\s\\S]*?!visibility\\.admits_write_label\\(&binding\\.place\\)[\\s\\S]*?return Err\\(protected\\(\\)\\);[\\s\\S]*?database\\.descendant_binding_probe\\(source, &visibility"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "AD2 a probe uses the authenticated label before opening the binding point": "pub async fn probe_descendant_bindings[\\s\\S]*?if bindings\\.iter\\(\\)\\.any\\(\\|binding\\| \\{\\s*binding\\.intent\\.descendant\\(\\) != Some\\(member\\) \\|\\| !visibility\\.admits_write_label\\(&binding\\.place\\)[\\s\\S]*?return Err\\(rtdb_value::labels::ProtectedRowUnreadable\\.into\\(\\)\\);[\\s\\S]*?let rows = entity_rows\\(view, &def, &key\\)\\?;",
+        "AD1 carrier replay requires the exact recorded adoption premise": "BindingPremise \\{ carrier: owner, point: held, decision, adopted_from: Some\\(from\\) \\}\\s*if \\*owner == carrier && \\*held == point && decision\\.unit\\(\\) == unit && \\*from == descendant"
       }
     }
   ]

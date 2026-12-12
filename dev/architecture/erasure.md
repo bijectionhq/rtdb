@@ -111,3 +111,7 @@ The carrier can reuse a premise with a marker for its own carrier place.
 An erase copy removes its unit's premise as it folds the closure, so closure retirement cannot restore liveness.
 Placement invalidates premises at a place when its owner set changes.
 The receiver can install current premises with the transferred markers before adoption.
+CU1 checks every dated binding creation against the keeper-witnessed lower bound and applies the durable proposal horizon at the ordered Submit or Publish cut.
+Adopt first checks the descendant's witnessed birth and inherited ledger prefixes.
+An older adoption uses the authorized member-read route to get the live binding's issuance version and applied erase-ledger marks.
+The deciding writer rechecks those marks before attaching the unit and records the descendant with the carrier premise.

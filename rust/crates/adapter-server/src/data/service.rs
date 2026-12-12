@@ -137,7 +137,7 @@ impl NamedService for DataService {
 impl AdmittedRoutes for DataService {
     fn route(path: &str) -> Option<Route> {
         match path {
-            data_paths::FAMILY_MEMBER_PAGE => Some(Route::PoolPeer),
+            data_paths::FAMILY_MEMBER_PAGE | data_paths::DESCENDANT_BINDING_PROBE => Some(Route::PoolPeer),
             data_paths::SUBMIT | data_paths::ADMIT_PUBLICATION_PART | data_paths::PUBLISH | data_paths::PUBLISH_PAGES | data_paths::ABANDON
             | data_paths::ERASE_STATUS | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
             | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE => Some(Route::Writer),
@@ -210,7 +210,7 @@ fn handoff(egress: &ConnectionEgress, grant: DeliveryGrant, cutoff: Option<Deliv
 fn listener_supports_feature(feature: &str, owner_feeds: bool, family_subjects: bool) -> bool {
     match feature {
         OWNER_RELAY_FEATURE => owner_feeds,
-        family_subjects::FEATURE => family_subjects,
+        family_subjects::FEATURE | "typed.unit-binding-adoption" => family_subjects,
         _ => true,
     }
 }
@@ -1173,7 +1173,8 @@ impl DataService {
             }
             None => self.attachment(&admitted, &name, None)?,
         };
-        let call = self.unbound(&admitted, writer_epoch).bind(database, Right::Write).map_err(pre)?;
+        let mut call = self.unbound(&admitted, writer_epoch).bind(database, Right::Write).map_err(pre)?;
+        let first_digest = rtdb_adapter_api::evidence::member_read::message_digest(&first);
         let first = first_decoded.unwrap_or_else(|| DecodedSubmit::decode(&first, first_wire_bytes));
         let binding = match &first {
             Ok(frame) => run(&admitted, async {
@@ -1193,9 +1194,9 @@ impl DataService {
         let replies: Replies<proto::SubmitReply> = Box::pin(async_stream::try_stream! {
             let _held = held;
             // The submit read ahead to bind the session goes first.
-            let mut pending = Some((first, first_charge));
+            let mut pending = Some((first, first_charge, first_digest));
             loop {
-                let (request, _charged) = match pending.take() {
+                let (request, _charged, digest) = match pending.take() {
                     Some(request) => request,
                     None => {
                         let Some(request) = run(&admitted, requests.message(), RefusalEffect::NotApplied).await?
@@ -1206,10 +1207,12 @@ impl DataService {
                         }
                         let wire_bytes = request.encoded_len();
                         let charged = charge(admitted.memory(), wire_bytes, 32)?;
-                        (DecodedSubmit::decode(&request, wire_bytes), charged)
+                        let digest = rtdb_adapter_api::evidence::member_read::message_digest(&request);
+                        (DecodedSubmit::decode(&request, wire_bytes), charged, digest)
                     }
                 };
                 let request = request?;
+                call.descendant_reader = service.descendant_reader(&admitted, &metadata, digest);
                 let database_id = to_wire(request.database);
                 let (decided, mut progress) = tokio::sync::oneshot::channel();
                 let submitted = session.submit(request, |writer, order| call.submit(writer, order, decided));
@@ -1520,6 +1523,7 @@ impl Service<http::Request<Body>> for DataService {
             data_paths::READ_TENANCY => unary!(service, request, read_tenancy, proto::ReadTenancyRequest, proto::TenancyPage),
             data_paths::READ_INDEX => unary!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
             data_paths::FAMILY_MEMBER_PAGE => unary!(service, request, family_member_page, proto::FamilyMemberPageRequest, proto::FamilyMemberPageReply),
+            data_paths::DESCENDANT_BINDING_PROBE => unary!(service, request, descendant_binding_probe, proto::DescendantBindingProbeRequest, proto::DescendantBindingProbeReply),
             data_paths::PLACE => unary!(service, request, place, proto::PlaceRequest, proto::PlaceReply),
             data_paths::READ_FENCES => unary!(service, request, read_fences, proto::ReadFencesRequest, proto::FencePage),
             data_paths::WATCH_INDEX_COVERAGE => unary!(service, request, watch_index_coverage, proto::WatchIndexCoverageRequest, proto::WatchIndexCoverageReply),

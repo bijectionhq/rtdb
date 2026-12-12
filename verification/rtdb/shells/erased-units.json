@@ -14,7 +14,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "the carrier share folds the verdict at its named binding point": "Effect::BindingPremise \\{ carrier, point, decision \\} => \\{\\s*meta = meta\\.with_shard_placement\\(meta\\.shard_placement\\(\\)\\.fold_binding_premise\\(\\*point, decision\\.unit\\(\\), carrier\\.place\\(\\)\\)\\?\\);"
+        "the carrier share folds the verdict at its named binding point": "Effect::BindingPremise \\{ carrier, point, decision, adopted_from \\} => \\{\\s*if meta\\.shard_placement\\(\\)\\.registers_units\\(\\) \\{\\s*meta = meta\\.with_shard_placement\\(meta\\.shard_placement\\(\\)\\.fold_binding_premise\\(\\*point, decision\\.unit\\(\\), carrier\\.place\\(\\)\\)\\?\\);"
       }
     },
     {
@@ -95,7 +95,7 @@
       "require": {
         "binding write authority is checked before observing the point": "(?s)if !overlay\\.view\\.visibility\\.admits_write_label\\(&binding\\.place\\) \\{\\s*return Err\\(Refusal::ProtectedRowUnreadable\\);\\s*\\}(?:(?!\\n\\}).)*?let evidence = overlay\\.view\\.view\\.unit_binding\\(binding, &carrier_key\\)\\?;",
         "a selected carrier attaches its resolved unit and may create its live binding in the same arm": "(?s)if let Mutation::PutBound \\{ bindings, \\.\\. \\} = op && !defer_bindings \\{.*?bind_carrier\\(&overlay, table, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation, identity\\.position\\)\\?;\\s*\\}\\s*emitted\\.push\\(Write::Put \\{ table: table\\.clone\\(\\), row \\}\\);",
-        "a bound put neither creates twice in its overlay nor attaches a unit the same arm closes": "(?s)evidence\\.decide\\(binding\\.intent, issued\\.get\\(&key\\)\\.copied\\(\\)\\).*?issued\\.insert\\(key, unit\\);\\s*emitted\\.push\\(Write::Put \\{ table: table\\.clone\\(\\), row: binding\\.live_row\\(unit, position\\) \\}\\);.*?if closing\\.contains\\(&bytes\\) \\{ return Err\\(closed\\(\\)\\); \\}\\s*carrier\\.units\\.insert\\(bytes\\);",
+        "a bound put neither creates twice in its overlay nor attaches a unit the same arm closes": "(?s)evidence\\.decide\\(intent, issued\\.get\\(&key\\)\\.copied\\(\\)\\).*?issued\\.insert\\(key, unit\\);\\s*emitted\\.push\\(Write::Put \\{ table: table\\.clone\\(\\), row: binding\\.live_row\\(unit, position\\) \\}\\);.*?if closing\\.contains\\(&bytes\\) \\{ return Err\\(closed\\(\\)\\); \\}\\s*carrier\\.units\\.insert\\(bytes\\);",
         "the binding cell's owner is checked at the ordered predecessor before resolving a point": "(?s)let owner = placement\\.owner_at\\(Cell::At\\(cell\\), before\\)\\?\\.shard;.*?\\[owner, anchor, carrier_owner\\]\\.into_iter\\(\\)\\.any\\(\\|shard\\| \\{\\s*shard != coordinator && xact\\.is_none_or\\(\\|xact\\| !xact\\.participants\\.contains\\(&shard\\)\\).*?let rows = entity_rows\\(self\\.view, def, &key\\)\\?;"
       }
     },

@@ -20,6 +20,8 @@ use sha2::{Digest, Sha256};
 use super::*;
 use crate::data::adapter::{FamilyMemberRouting, FamilyMemberTarget};
 
+mod descendant;
+
 pub(super) const FEATURE: &str = "typed.family-subject-scan";
 const MAX_TIME: Duration = Duration::from_secs(30);
 const DEFAULT_SKEW_CEIL: Duration = Duration::from_secs(5);
@@ -213,8 +215,8 @@ impl Delivery {
     }
 }
 
-struct MemberPage {
-    reply: proto::FamilyMemberPageReply,
+struct MemberPage<R = proto::FamilyMemberPageReply> {
+    reply: R,
     delivery: Delivery,
 }
 
@@ -469,8 +471,9 @@ impl DataService {
     async fn member_authority<'a>(
         &self,
         delegation: &'a proto::MemberReadDelegation,
-        query: &proto::ReadRequest,
+        request_digest: [u8; 32],
         member: DatabaseId,
+        needed: Right,
     ) -> Result<MemberAuthority<'a>, Status> {
         let (key, account) = delegation
             .principal
@@ -494,7 +497,7 @@ impl DataService {
             .ok_or_else(incomplete)?;
         let delegation = member_read::verify(
             delegation,
-            query,
+            request_digest,
             member.0,
             chain.cell().as_str(),
             pool,
@@ -502,7 +505,7 @@ impl DataService {
         )
         .map_err(member_error)?;
         let capability = roots.admit(&chain, *key, now).map_err(member_error)?;
-        if capability.pool().as_str() != pool || !capability.rights().contains(Right::Read) {
+        if capability.pool().as_str() != pool || !capability.rights().contains(needed) {
             return Err(protected());
         }
         Ok(MemberAuthority {
@@ -523,29 +526,20 @@ impl DataService {
     ) -> Result<MemberPage, Status> {
         let delegation = request.delegation.as_ref().ok_or_else(protected)?;
         let query = request.query.as_ref().ok_or_else(protected)?;
-        let verified = self.member_authority(delegation, query, member).await?;
-        routing
-            .admit_family_member(member, verified.account, verified.capability.coverage())
-            .await
-            .map_err(member_error)?;
-        let skew_ceil = routing
-            .member_read_skew(member)
-            .await
-            .map_err(member_error)?
-            .unwrap_or(DEFAULT_SKEW_CEIL);
-        let skew_ceil_micros = i64::try_from(skew_ceil.as_micros()).map_err(|_| incomplete())?;
-        verified
-            .delegation
-            .require_live(self.0.wall.now().as_micros(), skew_ceil_micros)
-            .map_err(member_error)?;
-        let authority = OwnerGrant { authority: verified, routing, wall: self.0.wall.as_ref(), member, skew_ceil_micros };
+        let verified = self
+            .member_authority(delegation, member_read::request_digest(query), member, Right::Read)
+            .await?;
+        let (target, skew_ceil_micros) = self.authorized_member(routing, member, &verified, origin).await?;
+        let authority = OwnerGrant {
+            authority: verified,
+            routing,
+            wall: self.0.wall.as_ref(),
+            member,
+            skew_ceil_micros,
+        };
         let keyset = request.keyset.as_ref().map(typed::keyset).transpose()?;
         let routed = origin.relayed;
-        match routing
-            .family_member_target(member, origin)
-            .await
-            .map_err(member_error)?
-        {
+        match target {
             FamilyMemberTarget::Writer(WriterTarget::Peer(peer)) if !routed => {
                 let mut client = relay(peer).await.map_err(|_| incomplete())?;
                 let response = client.family_member_page(request).await.map_err(|error| {
@@ -624,6 +618,31 @@ impl DataService {
             }
             _ => Err(incomplete()),
         }
+    }
+
+    async fn authorized_member(
+        &self,
+        routing: &dyn FamilyMemberRouting,
+        member: DatabaseId,
+        authority: &MemberAuthority<'_>,
+        origin: RequestOrigin,
+    ) -> Result<(FamilyMemberTarget, i64), Status> {
+        routing
+            .admit_family_member(member, authority.account, authority.capability.coverage())
+            .await
+            .map_err(member_error)?;
+        let skew_ceil = routing
+            .member_read_skew(member)
+            .await
+            .map_err(member_error)?
+            .unwrap_or(DEFAULT_SKEW_CEIL);
+        let skew_ceil_micros = i64::try_from(skew_ceil.as_micros()).map_err(|_| incomplete())?;
+        authority
+            .delegation
+            .require_live(self.0.wall.now().as_micros(), skew_ceil_micros)
+            .map_err(member_error)?;
+        let target = routing.family_member_target(member, origin).await.map_err(member_error)?;
+        Ok((target, skew_ceil_micros))
     }
 
     async fn local_family_subject_page(

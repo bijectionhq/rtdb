@@ -195,6 +195,7 @@ pub struct AdoptionEvidence {
     pub frontiers: BTreeMap<DatabaseId, Version>,
     pub births: BTreeMap<DatabaseId, AdoptionBirth>,
     pub probes: BTreeMap<BindingRef, DescendantBindingProbe>,
+    pub unavailable_births: BTreeSet<DatabaseId>,
 }
 
 #[derive(Clone, Debug)]
@@ -214,6 +215,7 @@ pub enum DescendantBindingProbe {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AdoptionRefusal {
     InvalidDescendant,
+    Unavailable,
     ProbeRequired,
     Retired,
     Closed,
@@ -222,6 +224,7 @@ pub enum AdoptionRefusal {
 
 impl AdoptionEvidence {
     pub fn admits(&self, binding: &BindingRef, unit: BoundUnit, descendant: DatabaseId) -> Result<(), AdoptionRefusal> {
+        if self.unavailable_births.contains(&descendant) { return Err(AdoptionRefusal::Unavailable); }
         let birth = self.births.get(&descendant).ok_or(AdoptionRefusal::InvalidDescendant)?;
         let covers_frontiers = |basis: &BTreeMap<DatabaseId, Version>| {
             self.frontiers.iter().all(|(issuer, frontier)| basis.get(issuer).is_some_and(|mark| frontier <= mark))
@@ -421,9 +424,9 @@ pub struct CarrierBinding {
 
 impl BindingPoint {
     pub fn decide(self, intent: BindingIntent, state: BindingState) -> Result<BindingDecision, BindingRefusal> {
-        if matches!(intent, BindingIntent::Adopt { .. }) { return Err(BindingRefusal::Closed); }
         let proposed = intent.unit();
         match (intent, state) {
+            (BindingIntent::Adopt { .. }, _) => Err(BindingRefusal::Closed),
             (_, BindingState::Freezing) => Err(BindingRefusal::Park),
             (_, BindingState::Closed) => Err(BindingRefusal::Closed),
             _ if proposed.cell != self.cell => Err(BindingRefusal::WrongCell),
@@ -431,7 +434,7 @@ impl BindingPoint {
             (_, BindingState::Live(unit)) if unit == proposed => Ok(BindingDecision::Existing(unit)),
             (_, BindingState::Live(current)) => Err(BindingRefusal::Conflict { current }),
             (BindingIntent::Propose(unit), BindingState::Vacant) => Ok(BindingDecision::Create(unit)),
-            (BindingIntent::Existing(_) | BindingIntent::Adopt { .. }, BindingState::Vacant) => Err(BindingRefusal::Closed),
+            (BindingIntent::Existing(_), BindingState::Vacant) => Err(BindingRefusal::Closed),
         }
     }
 }
@@ -505,6 +508,42 @@ mod tests {
         assert!(!time.admits_proposal(BoundUnit::new(POINT.cell, [1; 16])));
         assert!(!time.admits_proposal(BoundUnit::new_dated(POINT.cell, 34_999, [1; 10]).unwrap()));
         assert!(time.admits_proposal(BoundUnit::new_dated(POINT.cell, 35_000, [1; 10]).unwrap()));
+    }
+
+    #[test]
+    fn adoption_falls_back_to_a_live_child_only_probe_when_the_birth_basis_is_old() {
+        let parent = DatabaseId([1; 16]);
+        let descendant = DatabaseId([2; 16]);
+        let legacy = BoundUnit::new(POINT.cell, [1; 16]);
+        let at_birth = BoundUnit::new_dated(POINT.cell, 6_000, [1; 10]).unwrap();
+        let later = BoundUnit::new_dated(POINT.cell, 6_001, [1; 10]).unwrap();
+        let basis = BTreeMap::from([(parent, Version(8))]);
+        let mut evidence = AdoptionEvidence {
+            frontiers: basis.clone(),
+            births: [(descendant, AdoptionBirth { through: Version(9), t_birth_hi: Some(Timestamp(1_000_000)), basis })].into(),
+            ..Default::default()
+        };
+        let binding = |unit| BindingRef {
+            place: b"point".to_vec(), subject: [7; 32], intent: BindingIntent::Adopt { unit, descendant },
+        };
+        assert_eq!(evidence.admits(&binding(later), later, descendant), Ok(()));
+        assert_eq!(evidence.admits(&binding(at_birth), at_birth, descendant), Err(AdoptionRefusal::ProbeRequired));
+        assert_eq!(evidence.admits(&binding(legacy), legacy, descendant), Err(AdoptionRefusal::ProbeRequired));
+        evidence.frontiers.insert(parent, Version(11));
+        assert_eq!(evidence.admits(&binding(later), later, descendant), Err(AdoptionRefusal::ProbeRequired));
+        let live = |issued, mark| DescendantBindingProbe::Live {
+            unit: legacy, issued: Version(issued), basis: [(parent, Version(mark))].into(),
+        };
+        for (probe, expected) in [
+            (live(9, 11), Err(AdoptionRefusal::Closed)),
+            (live(10, 10), Err(AdoptionRefusal::Retired)),
+            (live(10, 11), Ok(())),
+            (DescendantBindingProbe::Freezing, Err(AdoptionRefusal::Freezing)),
+            (DescendantBindingProbe::NotLive, Err(AdoptionRefusal::Closed)),
+        ] {
+            evidence.probes.insert(binding(legacy), probe);
+            assert_eq!(evidence.admits(&binding(legacy), legacy, descendant), expected);
+        }
     }
 
     #[test]

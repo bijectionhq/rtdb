@@ -542,6 +542,23 @@ fn check_binding_writes(
             _ => false,
         });
         if !has_attachment { return Err(invalid_record()); }
+        let carrier_table = table.table_ref();
+        let carrier_present = effects.iter().any(|effect| matches!(effect, Effect::Put { table, cells, .. }
+            if *table == carrier_table && matches!(cells.get("_id"), Some(Value::Binary(id)) if *id == key)));
+        if carrier_present {
+            let carrier = crate::typed::placer::declared_cell(head, &carrier_table, &key);
+            for binding in bindings {
+                let Some(descendant) = binding.intent.descendant() else { continue; };
+                let unit = binding.intent.unit();
+                let point = binding.point(unit.anchor().cell_number());
+                if !effects.iter().any(|effect| matches!(effect,
+                    Effect::BindingPremise { carrier: owner, point: held, decision, adopted_from: Some(from) }
+                    if *owner == carrier && *held == point && decision.unit() == unit && *from == descendant))
+                {
+                    return Err(invalid_record());
+                }
+            }
+        }
     }
     for effect in effects {
         let Effect::BindingPremise { carrier, point, decision, adopted_from } = effect else { continue; };

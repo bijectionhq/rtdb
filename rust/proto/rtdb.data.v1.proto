@@ -2218,6 +2218,35 @@ message FamilyMemberPageReply {
   uint64 edep_max = 4;
 }
 
+// Internal point probes use the same member authority as family pages.
+message DescendantBindingProbeRequest {
+  MemberReadDelegation delegation = 1;
+  bytes parent_request_digest = 2;
+  repeated UnitBindingRef bindings = 3;
+}
+
+message DescendantBindingProbeReply {
+  repeated BindingProbeResult bindings = 1;
+  repeated BindingProbeMark basis = 2;
+}
+
+message BindingProbeResult {
+  message Live {
+    bytes unit = 1;
+    uint64 issued = 2;
+  }
+  oneof state {
+    Live live = 1;
+    Empty freezing = 2;
+    Empty not_live = 3;
+  }
+}
+
+message BindingProbeMark {
+  bytes issuer = 1;
+  uint64 through = 2;
+}
+
 message PlaceRequest {
   string database = 1;
   optional bytes database_id = 2;
@@ -4642,6 +4671,7 @@ service Data {
   rpc ReadIndex(ReadIndexRequest) returns (ReadIndexReply);
   rpc ReadTenancy(ReadTenancyRequest) returns (TenancyPage);
   rpc FamilyMemberPage(FamilyMemberPageRequest) returns (FamilyMemberPageReply);
+  rpc DescendantBindingProbe(DescendantBindingProbeRequest) returns (DescendantBindingProbeReply);
   rpc WatchIndexCoverage(WatchIndexCoverageRequest) returns (WatchIndexCoverageReply);
   rpc Place(PlaceRequest) returns (PlaceReply);
   rpc PlaceCensus(PlaceCensusRequest) returns (PlaceCensusReply);

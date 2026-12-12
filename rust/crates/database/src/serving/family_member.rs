@@ -8,7 +8,7 @@ use rtdb_shard::{
     FamilyMemberOwnerPage, FamilyMemberOwnerRead, FamilyMemberPage, LogShardDatabases,
 };
 use rtdb_typed::{
-    erase::binding::{self, SubjectScan},
+    erase::binding::{self, BindingRef, DescendantBindingProbe, SubjectScan},
     filter::{Keyset, Predicate},
     query::{Shape, effective_limit},
     read::ReadBinding,
@@ -16,10 +16,10 @@ use rtdb_typed::{
 use rtdb_unit_store::{HeldView, ReadContext};
 use rtdb_value::{
     cell::CellRange,
-    coord::{Cut, TimedCut, Version},
+    coord::{Cut, DatabaseId, TimedCut, Version},
     error::{Anomaly, Code, Kind, Result, UnsupportedKind},
     hash::Digest,
-    labels::{ProtectedRowUnreadable, ReaderScope, RowAccess},
+    labels::{DecisionVisibility, ProtectedRowUnreadable, ReaderScope, RowAccess},
     timestamp::Timestamp,
 };
 use rtdb_writer::DatabaseOpener;
@@ -285,6 +285,54 @@ fn merge_subject_rows(
 }
 
 impl PlacedDatabase {
+    /// Probe after member-specific audience and write authority have been established.
+    pub async fn descendant_binding_probe(
+        &self, source: MemberRead, visibility: &DecisionVisibility, bindings: &[BindingRef],
+        cancellation: &CancellationToken,
+    ) -> Result<(Vec<DescendantBindingProbe>, Arc<dyn AdapterReadDelivery>)> {
+        if bindings.iter().any(|binding| !visibility.admits_write_label(&binding.place)) {
+            return Err(ProtectedRowUnreadable.into());
+        }
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                if matches!(source, MemberRead::Writer) {
+                    self.handle().confirm_linearizable().await?;
+                }
+                let handle = &self.handle;
+                let site = handle.writes.erase_site().await?;
+                let birth = rtdb_unit_store::crypt::lineage::lineage(&site.store, site.database).await?
+                    .born_of.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The member birth is unavailable"))?;
+                let admission = handle.admit_replica_read(None).await?;
+                let capture = async {
+                    match source {
+                        MemberRead::Writer => handle.linearizable_head().await,
+                        MemberRead::Dormant => handle.writes.replayed_head().await.map(crate::read_capture::CapturedHead::from),
+                    }
+                };
+                let (probes, delivery) = handle.protected_answer(Arc::clone(&self.memory), &admission, capture, None, None,
+                    |head, ctx| async move {
+                        let storage = self.storage.with_read_context(&ctx);
+                        let fold = head.fold();
+                        let table = binding::table().table_ref();
+                        if fold.meta.table(&table).is_some()
+                            && crate::visibility::visibility_at_cut(&head, &table, head.cut().basis)
+                                .is_none_or(|column| column.column != rtdb_typed::model::PLACE)
+                        {
+                            return Err(ProtectedRowUnreadable.into());
+                        }
+                        let form = fold.snapshot().lineage_erasures().applied_ledger_mark(self.database_id());
+                        let basis = form.0.into_iter().filter_map(|(id, mark)| mark.map(|mark| (DatabaseId(id), Version(mark)))).collect();
+                        let mut reads = rtdb_fold_persisted::catalog::Admission::read(&self.memory)?;
+                        rtdb_tx::transact::probe_descendant_bindings(
+                            fold, storage.engine_files(), &mut reads, visibility, bindings, Version(birth.source_through), &basis,
+                        ).await
+                    },
+                ).await?;
+                Ok((probes, delivery as Arc<dyn AdapterReadDelivery>))
+            }).await.ok_or_else(|| Anomaly::from_code(crate::errors::REQUEST_CANCELLED, "The request was cancelled"))?
+        }).await
+    }
+
     /// A placed member uses its certified intake cut for each owner page. A single-log member
     /// keeps its ordinary fresh read with issuance bounded by the intake position.
     pub async fn family_subject_page(

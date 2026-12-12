@@ -409,6 +409,16 @@ rule ErasedUnitsStayClosed {
     -- A committed head keeps that horizon active after configuration is removed.
     -- Before reading binding state, the selected carrier refuses an undated proposal or a mint time below commit time minus the minimum witness window plus five seconds and the maximum skew allowance.
     -- BindingProposalExpired identifies the mutation and the binding reference and requires a newly minted unit and resealed carrier before retry.
+    -- Adopt names a linked descendant and passes the ordinary binding closure check at the selected arm's ordered predecessor.
+    -- The birth route requires a date strictly later than the descendant's witnessed parent-record birth upper bound plus the format allowance.
+    -- The birth route also requires every deciding lineage ledger's frontier at or below the descendant's birth cut, projected through the shared source prefixes.
+    -- If either birth premise is unavailable, the writer probes the member through the same pool's authorized member-read route.
+    -- The member reopens the delegated grant, checks its own database audience and the binding's write label before reading the point (AD2).
+    -- A live probe reports the exact unit, an issuance version strictly above the member's birth cut, and the ledger marks applied at its held head.
+    -- A freezing binding parks for a fresh read, and a missing, closed or inherited binding refuses BindingClosed.
+    -- The deciding predecessor requires every retirement frontier at or below the probe's marks.
+    -- An overtaken probe refuses EraseRetired so a retry captures a new member cut.
+    -- The carrier's durable binding premise names the descendant whose birth or live probe admitted it.
     -- Vacancy admits the exact proposal unless the writer required an existing binding or the proposed unit was closed.
     -- A live binding equal to the proposal attaches idempotently.
     -- A different live unit yields an unapplied binding conflict naming the incumbent, the mutation ordinal and the exact submitted reference at its zero-based index in that carrier.
