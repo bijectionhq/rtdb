@@ -234,6 +234,8 @@ entity EraseStatusAnswer {
     -- R104 E-104 keeps the existing retirement authorization and floor checks while the flagged family's hand-down pass is pending.
     -- R130 stages immutable closure pages and lineage censuses before the retirement cutover.
     -- The page names its origin partition, retired interval, exact unit set, mint lower bound, closing cut and census.
+    -- The page and census use separate content-address domains, and reads verify the exact canonical body.
+    -- The page's R106 digest set is stored by origin partition and round outside the selector namespace removed by an ordinary erase retirement sweep.
     -- Its replay window on the origin's line starts at the persisted exact-mask minimum only when every decision and reachable census floor supports that minimum.
     -- The origin window includes the mint version, so a birth at that version is still in reach.
     -- An ancestor's window ends at the origin's birth cut projected onto that ancestor's line.

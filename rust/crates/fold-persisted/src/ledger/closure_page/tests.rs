@@ -25,6 +25,34 @@ fn page(issuer: Uuid, min_mint: Option<u64>) -> ClosurePage {
     }
 }
 
+#[tokio::test]
+async fn page_residue_objects_are_idempotent_and_outlive_entry_selectors() {
+    use crate::ledger::erase_ledger;
+
+    let origin = Uuid::from_u128(1);
+    let store = rtdb_unit_store::memory::units();
+    let pages = RetirementPages::new(&store, "domain");
+    let census = LineageCensus::new(origin, [(origin, member(None, 110, 0))].into()).unwrap();
+    let mut page = page(origin, Some(50));
+    page.census = pages.write_census(&census).await.unwrap();
+    assert_eq!(pages.write_census(&census).await.unwrap(), page.census);
+    assert_eq!(pages.read_census(origin, page.census).await.unwrap(), census);
+
+    let units: Vec<_> = (0_u64..4097).map(|value| {
+        let mut unit = [0; 32];
+        unit[..8].copy_from_slice(&value.to_be_bytes());
+        unit
+    }).collect();
+    page.units = pages.write_units(page.origin, page.through, &units).await.unwrap();
+    let digest = pages.write_page(&page).await.unwrap();
+    assert_eq!(pages.write_page(&page).await.unwrap(), digest);
+    assert_eq!(pages.read_page(page.origin, digest).await.unwrap(), page);
+    assert!(pages.contains(&page, &units[4096]).await.unwrap());
+    assert!(!pages.contains(&page, &[255; 32]).await.unwrap());
+    let selectors = erase_ledger::page_prefix("domain", origin, page.through.0).unwrap();
+    assert!(store.list(Some(&selectors)).await.unwrap().is_empty());
+}
+
 #[test]
 fn page_residue_requires_the_whole_subtree_to_pass_its_census_heads() {
     let [origin, holder, child] = [1, 2, 3].map(Uuid::from_u128);

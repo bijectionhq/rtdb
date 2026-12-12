@@ -2731,6 +2731,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_r130_pages_authenticate_independent_evidence(self):
+        for law, original, mutant in (
+            ("immutable retirement evidence is verified by type and content on read",
+             "if content_digest(kind, &bytes) != digest {", "if false {"),
+            ("the unit root is written at the retirement namespace for the origin partition",
+             "DigestPages::for_retirement(self.domain, origin.issuer, origin.partition.0, through.0)",
+             "DigestPages::new(self.domain, origin.issuer, through.0)"),
+            ("retirement digest sets survive erasure selector removal",
+             "let prefix = super::closure_page::retirement_prefix(self.domain, self.issuer)?;",
+             "let prefix = page_prefix(self.domain, self.issuer, self.position)?;"),
+        ):
+            self.check_rejected_replacements("page-content-address", law, original, (mutant,))
+
     def test_r130_page_replay_windows(self):
         for shell, law, original, mutant in (
             ("page-residue-covers-subtree", "every member of the holder's subtree must clear the page",

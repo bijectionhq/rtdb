@@ -127,25 +127,44 @@ pub(super) struct DigestPages<'a> {
     domain: &'a str,
     issuer: Uuid,
     position: u64,
-    publisher: Option<u32>,
+    owner: PageOwner,
+}
+
+#[derive(Clone, Copy)]
+enum PageOwner {
+    Erase(Option<u32>),
+    Retirement(u32),
 }
 
 impl<'a> DigestPages<'a> {
     pub(super) fn new(domain: &'a str, issuer: Uuid, position: u64) -> Self {
-        Self { domain, issuer, position, publisher: None }
+        Self { domain, issuer, position, owner: PageOwner::Erase(None) }
     }
 
     pub(super) fn for_publisher(self, publisher: u32) -> Self {
-        Self { publisher: Some(publisher), ..self }
+        Self { owner: PageOwner::Erase(Some(publisher)), ..self }
+    }
+
+    pub(super) fn for_retirement(domain: &'a str, issuer: Uuid, partition: u32, position: u64) -> Self {
+        Self { domain, issuer, position, owner: PageOwner::Retirement(partition) }
     }
 
     fn key(&self, kind: &str, hash: Hash) -> Result<ObjectKey> {
         let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
-        let name = match self.publisher {
-            Some(publisher) => format!("partition-{publisher:08x}-{kind}-{hex}"),
-            None => format!("bulk-{kind}-{hex}"),
-        };
-        Ok(page_prefix(self.domain, self.issuer, self.position)?.join(&ObjectKey::new(name)?)?)
+        match self.owner {
+            PageOwner::Erase(publisher) => {
+                let name = match publisher {
+                    Some(publisher) => format!("partition-{publisher:08x}-{kind}-{hex}"),
+                    None => format!("bulk-{kind}-{hex}"),
+                };
+                Ok(page_prefix(self.domain, self.issuer, self.position)?.join(&ObjectKey::new(name)?)?)
+            }
+            PageOwner::Retirement(partition) => {
+                let prefix = super::closure_page::retirement_prefix(self.domain, self.issuer)?;
+                let name = format!("{partition:08x}/sets/{:016x}/{kind}-{hex}", self.position);
+                Ok(prefix.join(&ObjectKey::new(name)?)?)
+            }
+        }
     }
 
     pub(super) async fn write(&self, sealing: &UnitStore, digests: &[[u8; 32]]) -> Result<DigestSet> {

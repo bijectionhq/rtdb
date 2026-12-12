@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rtdb_blob::key::ObjectKey;
 use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{cell::CellMask, coord::Version, error::Result};
@@ -11,7 +12,15 @@ use uuid::Uuid;
 pub use super::bulk::DigestSet;
 use super::erase_ledger::corrupt;
 
+mod objects;
+pub use objects::RetirementPages;
+
 pub type PageDigest = [u8; 32];
+
+pub(super) fn retirement_prefix(domain: &str, database: Uuid) -> Result<ObjectKey> {
+    rtdb_log::terminal_register::component("domain", domain)?;
+    Ok(ObjectKey::new(format!("data/{domain}/erase-ledger/retirement/{}", database.simple()))?)
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ClosureOrigin {
