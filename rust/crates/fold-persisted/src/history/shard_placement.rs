@@ -2165,7 +2165,7 @@ impl PlacementTrail {
                 version: Some(step.version),
                 cells: prior.is_none().then(|| encode_cells(&step.ranges)).unwrap_or_default(),
                 epochs: step.epochs.iter().filter(|(shard, epoch)| {
-                    prior.is_none_or(|prior| prior.epochs.get(shard) != Some(*epoch))
+                    prior.is_none_or(|prior| prior.epochs.get(*shard) != Some(*epoch))
                 }).map(|(&shard, &epoch)| proto::ShardEpochEntry { shard: Some(shard), epoch: Some(epoch) }).collect(),
                 change: step.change.as_ref().map(PlacementChange::trail_snapshot),
             };

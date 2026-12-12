@@ -439,16 +439,16 @@ impl AppendGate {
             self.stream.simple(),
             Uuid::new_v4().simple()
         );
-        let key = Passthrough::register_entry(Register::Lineage, &name)?
+        let claim_key = Passthrough::register_entry(Register::Lineage, &name)?
             .key()
             .clone();
-        let CreateOutcome::Created(tag) = self.store.create(&key, framed(FORMAT, &[])).await?
+        let CreateOutcome::Created(tag) = self.store.create(&claim_key, framed(FORMAT, &[])).await?
         else {
             return Err(fenced());
         };
         let claim = AppendClaim {
             store: Arc::clone(&self.store),
-            key,
+            key: claim_key,
             tag,
         };
         let verdict = read(&self.store, &key(self.root)?).await.and_then(|record| {
