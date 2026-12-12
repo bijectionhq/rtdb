@@ -6053,6 +6053,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_an_offset_fork_genesis_authenticates_the_inherited_version_and_physical_successor(self):
+        for shell, law, original, mutant in (
+            ("restore-scales", "fork genesis checks physical adjacency and the selected version of its authenticated fold",
+             "next(Lsn(catalog.through.0)).ok() != Some(lsn)", "catalog.through.0.checked_add(1) != Some(frame_version.0)"),
+            ("restore-scales", "fork genesis checks physical adjacency and the selected version of its authenticated fold",
+             "|| meta.inherited_birth_version() != Some(fork.selected_version())", ""),
+            ("restore-scales", "the writer signs the inherited version of its authenticated cold birth",
+             "basis: Cut::new(fork.parent.into_bytes(), version.0)", "basis: Cut::new(fork.parent.into_bytes(), fork.at)"),
+            ("r60-birth", "a fork child's own line starts above its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)",
+             ".chain(inherited).max()?", ".max()?"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_a_sharded_restore_names_its_authenticated_predecessor_by_version(self):
         """SHARD-v2 R60 §4, L6, engine audit A9: a restore of shards names the newest restore home folded, by its version, only once it
         resolves through the restore index to its signed opening or is the successor's birth mark."""
@@ -13841,9 +13854,9 @@ class ShellTests(unittest.TestCase):
         frontier = "a fork child of a database of shards caps at its root of roots' version frontier, never home's log position (SHARD-v2 R60 P1 §4)"
         filtered = 'a filtered composed child, whose rows are written anew, keeps no cap of the composed birth (SHARD-v2 R60 P1 §4)'
         for law, original, replacement in (
-            (line, "(capped >= first).then(", "(capped > first).then("),
-            (line, "rtdb_value::coord::Version(capped.saturating_add(1))", "rtdb_value::coord::Version(first)"),
-            (replay, "succession.or_else(|| state.transactions.head().meta.fork_line_start(first_lsn.0))", "succession"),
+            (line, "(capped.0 >= first.0).then(", "(capped.0 > first.0).then("),
+            (line, "Version(capped.0.saturating_add(1))", "Version(first.0)"),
+            (replay, "succession.or_else(|| state.transactions.head().meta.fork_line_start(rtdb_value::coord::Lsn(first_lsn.0)))", "succession"),
             (frontier, "        .fold(home.cut().basis.version(), Version::max)", "        .fold(Version(0), Version::max)"),
             (frontier, "capped: root_frontier(home, &listings), root_time }", "capped: at, root_time }"),
             (frontier + " at the awake runtime", "let capped = crate::multi::fork::root_frontier(&home_head, &listings);", "let capped = at;"),

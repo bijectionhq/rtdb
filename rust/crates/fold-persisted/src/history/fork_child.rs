@@ -46,14 +46,13 @@ impl DbHead {
     /// This child with `cap` among its fork caps (SHARD-v2 R60 P1 §4): a birth at N > 1 reads every composed file under the cap of its
     /// cut, since an owner's root holds rows above the cut even where home's image stands at it, which [`Self::fork_child`] alone
     /// would leave uncapped. A cap already held changes nothing.
-    /// Where this fork child's own line starts when not at `first`, the version of its first log position (SHARD-v2 R60 P1 §4):
-    /// one above the highest version a cap of its birth judges inherited files through. A child composed from a database of
-    /// shards caps at its parent's root of roots' version frontier, which lies above the log position it is born at, so its own
-    /// versions start above that frontier, or its cap would cap its own files. A child of one aligned stream caps at its root's
-    /// position, below `first`: `None`, its line continues at its log positions.
-    pub fn fork_line_start(&self, first: u64) -> Option<rtdb_value::coord::Version> {
-        let capped = self.index.lineage.fork_caps().iter().map(|cap| cap.at).max()?;
-        (capped >= first).then(|| rtdb_value::coord::Version(capped.saturating_add(1)))
+    /// The version at the child's first LSN when inherited versions require an offset.
+    /// Shared births start above their inherited cut and every applicable birth cap.
+    /// A filtered birth materializes its selection under the child's aligned line.
+    pub fn fork_line_start(&self, first: Lsn) -> Option<Version> {
+        let inherited = self.inherited_birth_version().filter(|_| self.filtered_birth_census().is_none());
+        let capped = self.index.lineage.fork_caps().iter().map(|cap| Version(cap.at)).chain(inherited).max()?;
+        (capped.0 >= first.0).then(|| Version(capped.0.saturating_add(1)))
     }
 
     pub fn with_birth_cap(&self, cap: ForkCap) -> Self {
@@ -353,11 +352,11 @@ mod tests {
     #[test]
     fn a_fork_child_s_line_starts_above_its_highest_birth_cap_only_once_the_cap_passes_its_first_position() {
         let cap = |at| ForkCap { at, position: 30, system_time: Timestamp(300) };
-        assert_eq!(DbHead::genesis(CHILD).fork_line_start(11), None, "a child with no cap continues at its log positions");
-        assert_eq!(DbHead::genesis(CHILD).with_birth_cap(cap(10)).fork_line_start(11), None, "a cap at its root's position");
+        assert_eq!(DbHead::genesis(CHILD).fork_line_start(Lsn(11)), None, "a child with no cap continues at its log positions");
+        assert_eq!(DbHead::genesis(CHILD).with_birth_cap(cap(10)).fork_line_start(Lsn(11)), None, "a cap at its root's position");
         let composed = DbHead::genesis(CHILD).with_birth_cap(cap(12)).with_birth_cap(cap(40));
-        assert_eq!(composed.fork_line_start(11), Some(Version(41)), "above the root of roots' version frontier");
-        assert_eq!(DbHead::genesis(CHILD).with_birth_cap(cap(11)).fork_line_start(11), Some(Version(12)), "a cap at its first position");
+        assert_eq!(composed.fork_line_start(Lsn(11)), Some(Version(41)), "above the root of roots' version frontier");
+        assert_eq!(DbHead::genesis(CHILD).with_birth_cap(cap(11)).fork_line_start(Lsn(11)), Some(Version(12)), "a cap at its first position");
     }
 
     /// SHARD-v2 R60 P1 §4 (unrun): a composed birth caps every composed file at its cut even where home's image stands at the cut,

@@ -259,6 +259,8 @@ impl ForkGenesis {
 
     pub fn parent(self) -> DatabaseId { self.point.cut.basis.database }
 
+    pub fn selected_version(self) -> Version { self.point.cut.basis.version() }
+
     pub fn filter(self) -> Option<FilterDigest> { self.point.filter }
 
     pub fn encode(origin: ForkedBirth, catalog: ForkCatalog, opening: Option<&ForkFilterOpening>) -> Result<(Self, Entry)> {
@@ -282,8 +284,9 @@ impl ForkGenesis {
 
     fn check(origin: ForkedBirth, catalog: ForkCatalog, opening: Option<&ForkFilterOpening>) -> Result<Self> {
         let point = origin.point().ok_or_else(|| invalid("A fork catalog requires a signed parent cut"))?;
-        if point.cut.basis.version.0 > catalog.through.0 || catalog.cap_time.is_some_and(|cap| Some(cap) != point.time_micros()) {
-            return Err(invalid("The fork cut is outside the pinned catalog"));
+        // The catalog's LSN addresses the image. Replay checks the selected version against the opened fold.
+        if catalog.cap_time.is_some_and(|cap| Some(cap) != point.time_micros()) {
+            return Err(invalid("The fork cut time disagrees with the pinned catalog cap"));
         }
         let opens_filter = match (point.filter, opening) {
             (None, None) => true,

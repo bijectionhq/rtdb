@@ -351,7 +351,7 @@ async fn a_fork_child_of_shards_caps_at_its_root_frontier_and_writes_above_it() 
     let head = seated.applied_head().await.unwrap();
     let capped = head.meta.fork_caps().iter().map(|cap| cap.at).max().expect("the composed child holds its birth cap");
     assert!(capped >= position, "the cap judges inherited files through the root of roots' version frontier, at or above the cut");
-    assert_eq!(head.meta.fork_line_start(fork.at + 1), (capped > fork.at).then(|| rtdb_value::coord::Version(capped + 1)));
+    assert_eq!(head.meta.fork_line_start(rtdb_value::coord::Lsn(fork.at + 1)), (capped > fork.at).then(|| rtdb_value::coord::Version(capped + 1)));
 
     let child_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(seated.database_id())).bytes();
     let child_epoch = seated.adapter_writer().await.unwrap().epoch;

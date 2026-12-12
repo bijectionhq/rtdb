@@ -364,6 +364,7 @@ impl SeatLifecycle<'_> {
         self.database.seat.seat(version, opened);
         self.database.clear_exact_mirror();
         let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold).await?;
+        let cold_birth_version = state.transactions.head().meta.inherited_birth_version();
         let cold_cut_time = {
             let cut = state.transactions.head().cut();
             (cut.basis.position() > 0 && cut.system_time != Timestamp::MIN).then_some(cut.system_time)
@@ -390,11 +391,12 @@ impl SeatLifecycle<'_> {
         }
         match &cold {
             ColdRoot::Fork(fork) => {
-                let (position, time_micros) = match fork.cut {
-                    rtdb_fold_persisted::placed_roots::ForkCut::Exact { position, time, .. } => (position, Some(time.0)),
+                let version = cold_birth_version.ok_or_else(|| Anomaly::from_code(crate::errors::FORK_PARENT, "The fork birth has no inherited version"))?;
+                let time_micros = match fork.cut {
+                    rtdb_fold_persisted::placed_roots::ForkCut::Exact { time, .. } => Some(time.0),
                     rtdb_fold_persisted::placed_roots::ForkCut::DeclaredLoss { .. } =>
-                        (fork.at, fork.as_of().or(cold_cut_time).map(|time| time.0)),
-                    _ => (fork.at, fork.as_of().map(|time| time.0)),
+                        fork.as_of().or(cold_cut_time).map(|time| time.0),
+                    _ => fork.as_of().map(|time| time.0),
                 };
                 let child = self.database.options.database;
                 use rtdb_history::lineage::{ForkOrigin, ForkPoint, ForkedBirth, LossStart};
@@ -403,7 +405,7 @@ impl SeatLifecycle<'_> {
                 let staged = selected.map(|image| image.sealed_filter.clone());
                 let point = ForkPoint {
                     cut: TimedCut {
-                        basis: Cut::new(fork.parent.into_bytes(), selected.map_or(position, |image| image.position)),
+                        basis: Cut::new(fork.parent.into_bytes(), version.0),
                         system_time: selected.map_or_else(|| time_micros.map_or(Timestamp::MIN, Timestamp), |image| image.time),
                     },
                     filter: selected.map(|image| image.filter_digest.into()),

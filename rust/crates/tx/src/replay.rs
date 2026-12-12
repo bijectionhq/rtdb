@@ -350,11 +350,10 @@ impl Committed {
                 let succession = head.meta.birth_succession();
                 let mut state = Self::over(head, catalogs, receipt_retention, next(Lsn(fork.at))?, None).await?;
                 // SHARD-v2 R60 RV2: the successor `D′` of a lost home of shards places its first frame at `F′`, through the aligned
-                // offset its birth fixes (A6), above every version the lost line used. Every other birth's first frame fixes it.
-                // A fork child composed from a database of shards places its first frame above its birth cap, its parent's root of
-                // roots' version frontier (R60 P1 §4); at one aligned stream the cap lies below its first log position.
+                // offset its birth fixes (A6), above every version the lost line used. Other shared forks must start
+                // above their inherited cut and caps, including a one-stream fork of a parent with an aligned offset.
                 let first_lsn = next(Lsn(fork.at))?;
-                if let Some(first) = succession.or_else(|| state.transactions.head().meta.fork_line_start(first_lsn.0)) {
+                if let Some(first) = succession.or_else(|| state.transactions.head().meta.fork_line_start(rtdb_value::coord::Lsn(first_lsn.0))) {
                     state.stream = FrameCoordinates::aligned_at(first_lsn, first)?;
                     state.stream_fixed = true;
                 }
@@ -1105,16 +1104,18 @@ impl Committed {
                 through: Version(catalog.through.0),
                 evidence: catalog.root,
             };
-            if self.root.is_some() || Some(frame_version.0) != catalog.through.0.checked_add(1)
+            let meta = &self.transactions.head().meta;
+            if self.root.is_some() || next(Lsn(catalog.through.0)).ok() != Some(lsn)
                 || self.head.0.checked_add(1) != Some(lsn.0)
-                || self.transactions.head().meta.birth_edge() != Some(expected)
+                || meta.birth_edge() != Some(expected)
+                || meta.inherited_birth_version() != Some(fork.selected_version())
             {
                 return Err(invalid("A fork child's genesis must name its inherited catalog"));
             }
             if fork.filter().map(|digest| digest.0) != self.expected_fork_filter_digest {
                 return Err(invalid("The genesis opens another filter than its birth root"));
             }
-            let inherited = self.transactions.head().meta.inherited_birth_admission()?;
+            let inherited = meta.inherited_birth_admission()?;
             if entry.sections.decode_section::<rtdb_history::admission::SchemaAdmitted>()? != inherited {
                 return Err(invalid("The genesis does not admit exactly its inherited lazy families"));
             }
@@ -1645,6 +1646,47 @@ mod scan_tests {
 #[cfg(test)]
 mod stream_index_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_fork_genesis_binds_the_parent_version_and_child_lsn_independently() {
+        use rtdb_fold_persisted::{catalog::roots, placed_roots::{ColdRoot, ForkCut, ForkRoot}};
+        use rtdb_history::lineage::{ForkCatalog, ForkGenesis, ForkOrigin, ForkPoint, ForkedBirth};
+        use rtdb_value::coord::{Cut, Lsn as RootLsn, TimedCut};
+
+        let parent = Uuid::from_u128(10);
+        let child = Uuid::from_u128(11);
+        let catalogs = crate::follower::tests::test_catalogs();
+        let parent_head = roots::empty(parent, &catalogs);
+        let root_lsn = RootLsn(7);
+        let parent_version = Version(47);
+        let system_time = Timestamp(100);
+        let meta = parent_head.meta.advance(TimedCut { basis: Cut::new(parent.into_bytes(), parent_version.0), system_time }).unwrap();
+        let image = parent_head.catalog().with_head_image(&meta).unwrap();
+        let (root, _) = roots::write_root(&image, parent_head.catalog(), root_lsn, &catalogs.store).await.unwrap();
+        let window = meta.readable_window();
+        let cold = ColdRoot::Fork(ForkRoot {
+            parent, at: root_lsn.0, root: root.digest, cut: ForkCut::Head,
+            depth: 1, window, birth_time: Timestamp(200), filtered: None, shared: None,
+        });
+        let mut state = Committed::from_cold(child, &catalogs, window, &cold).await.unwrap();
+        let lsn = Lsn(8);
+        assert_eq!(state.stream.version(lsn).unwrap(), Version(48));
+        let coordinates = state.stream;
+        let sections = state.transactions.head().meta.inherited_birth_admission().unwrap().as_ref()
+            .map(rtdb_history::Entry::single).transpose().unwrap().unwrap_or_default();
+        let entries = |version: Version| {
+            let cut = TimedCut { basis: Cut::new(parent.into_bytes(), version.0), system_time };
+            let origin = ForkedBirth::new(child.into(), ForkOrigin::Branch { from: ForkPoint { cut, filter: None } }).unwrap();
+            let (genesis, _) = ForkGenesis::encode(origin, ForkCatalog { through: root_lsn, root: root.digest, cap_time: None }, None).unwrap();
+            Entry { epoch: WriterEpoch(2), witnessed: Vec::new(), fork: Some(genesis), coordinates, record: Record::Beacon, sections: sections.clone() }
+        };
+
+        assert_eq!(state.apply(lsn, entries(Version(7)), 0).await.unwrap_err().code, crate::errors::MULTI_REPLAY);
+        assert_eq!(state.head, Lsn(7));
+        state.apply(lsn, entries(parent_version), 0).await.unwrap();
+        assert_eq!(state.head, lsn);
+        assert_eq!(state.forked.unwrap().1.root_lsn, root_lsn);
+    }
 
     #[tokio::test]
     async fn scoped_restore_replay_checks_root_adjacency_on_the_offset_log() {

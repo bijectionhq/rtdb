@@ -2,6 +2,22 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "fork genesis checks physical adjacency and the selected version of its authenticated fold": "if self\\.root\\.is_some\\(\\) \\|\\| next\\(Lsn\\(catalog\\.through\\.0\\)\\)\\.ok\\(\\) != Some\\(lsn\\)\\s+\\|\\| self\\.head\\.0\\.checked_add\\(1\\) != Some\\(lsn\\.0\\)\\s+\\|\\| meta\\.birth_edge\\(\\) != Some\\(expected\\)\\s+\\|\\| meta\\.inherited_birth_version\\(\\) != Some\\(fork\\.selected_version\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/seat.rs"
+      ],
+      "require": {
+        "the writer signs the inherited version of its authenticated cold birth": "let cold_birth_version = state\\.transactions\\.head\\(\\)\\.meta\\.inherited_birth_version\\(\\);[\\s\\S]*?let version = cold_birth_version\\.ok_or_else\\([\\s\\S]*?basis: Cut::new\\(fork\\.parent\\.into_bytes\\(\\), version\\.0\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/multi/restore.rs"
       ],
       "require": {
