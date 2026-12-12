@@ -27783,6 +27783,15 @@ class ShellTests(unittest.TestCase):
     def test_r87_floor_raise_normalises_over_persisted_batch_coordinates(self):
         shell = "floor-raise-normalised-over-batch-times"
         for law, original, mutants in (
+            ("A checked floor samples every installed owner",
+             "self.live_fork_heads(&owners, buffers)", ("self.live_fork_heads(&BTreeSet::new(), buffers)",)),
+            ("Retained merged givers supply their own batch views",
+             "heads.push(head);", ("drop(head);",)),
+            ("The live selector caps using Home ledger debt",
+             "self.home.first_unsettled_xact()", ("None",)),
+            ("The ordinary raise appends the checked selection and its recorded time",
+             "let (raised_to, recorded_time, clamp) = normalised.unwrap_or_else", (
+                 "let (raised_to, recorded_time, clamp) = None.unwrap_or_else",)),
             ("Cap the raise below the first unsettled Xact",
              "target = cap;", ("target = requested;",)),
             ("Snap ties and project undone cuts until the position is fixed",

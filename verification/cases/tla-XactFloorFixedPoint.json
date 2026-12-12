@@ -24,6 +24,11 @@
       "violation": "FloorBelowOpenXact"
     },
     {
+      "name": "tlc-xact-floor-fixed-point-bypass-live-selection",
+      "config": "verification/tla/XactFloorFixedPointBypassLiveSelection.cfg",
+      "violation": "LiveRaiseUsesSelection"
+    },
+    {
       "name": "tlc-xact-floor-fixed-point-ignoremergedgiver",
       "config": "verification/tla/XactFloorFixedPointIgnoreMergedGiver.cfg",
       "violation": "FloorFixedPoint"

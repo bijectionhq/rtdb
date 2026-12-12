@@ -77,6 +77,11 @@ impl HomeState {
 }
 
 impl Home {
+    /// The ledger includes the unsettled holders recovered from a resumed Home's owed Marks.
+    pub(crate) fn first_unsettled_xact(&self) -> Option<(Version, ShardId)> {
+        self.lock().xacts.unsettled_holders().next().map(|debt| (debt.v, debt.coordinator))
+    }
+
     /// Appends `ShardLossDeclared` for `shard`, whose stream lived in `lost` and continues in `successor`, with the bound `c0`
     /// (R60 L1). Home is *Restoring* from its landing. A repeat for the same shard lowers `c0` (L7).
     pub async fn declare_owner_lost(self: &Arc<Self>, shard: ShardId, lost: uuid::Uuid, successor: uuid::Uuid, c0: Version) -> Result<Bound> {

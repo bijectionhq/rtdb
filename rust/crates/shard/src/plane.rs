@@ -619,11 +619,17 @@ pub(crate) async fn raise_floor_sharded(core: &mut WriterCore, requested: Versio
     {
         clamp = Some(FloorClamp { holder: FloorHolder::OwnerRoot, at: at.0, shard: (shard != ShardId::HOME).then_some(shard.0) });
     }
-    let clamp = clamp.filter(|clamp| Version(clamp.at) < requested);
-    let raised_to = clamp.map_or(requested, |clamp| Version(clamp.at));
+    let buffers = core.buffers();
+    let normalised = core.sharded().ok_or_else(no_writer)?.select_placed_floor(requested, clamp, &buffers).await?;
+    let (raised_to, recorded_time, clamp) = normalised.unwrap_or_else(|| {
+        let clamp = clamp.filter(|clamp| Version(clamp.at) < requested);
+        (clamp.map_or(requested, |clamp| Version(clamp.at)), None, clamp)
+    });
     let in_force = core.sharded().ok_or_else(no_writer)?.home().restorable_version().await?;
     if raised_to > in_force && head.meta.raised_floor().is_none_or(|raised| raised_to > Version(raised.position)) {
-        let time = {
+        let time = if let Some(time) = recorded_time {
+            time
+        } else {
             let reads = core.sharded().ok_or_else(no_writer)?.reads();
             let source = SectionSource::new(core.buffers(), Arc::clone(&core.options().memory));
             let cut = reads.pin_cut(&BTreeSet::from([ShardId::HOME]), raised_to).await?;

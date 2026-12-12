@@ -2098,6 +2098,9 @@ entity HolderTerminalAfterReopen {
 -- When the open-Xact cap binds, the reply names the coordinator except for Home.
 -- When normalisation lowers the capped target again, the reply names the tie group without an owner.
 -- After the cutover, a merged giver can be disposed only once the floor reaches its merge, in addition to the earlier retention requirements.
+-- MOVED (floor-raise, shared-line time): a checked placed raise takes the selected time from its persisted owner batch views.
+-- The live raise includes every installed owner and every post-marker merged giver whose merge lies above the previous floor.
+-- Home supplies its oldest holder debt from the ledger, including the owed entries recovered from Marks.
 entity PlacedHistoryFloorCandidate {
     position: Integer
     requested: Integer

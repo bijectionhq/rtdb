@@ -5322,3 +5322,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z2, X8, `rest-quiesce-completes-acked-xact`, `rest-quiesce-bounded`, `RestTerminates`, `NoRefusalWithLiveParties`.
 - mutation-controls: StopObligations, RefuseAtHalt, take the first writer before the other lanes reach their intake boundaries, or require a client wake at a seated owner.
 - shell classifications: MOVED — `shard-lanes`, `scoped-erase`, `shard-sweep`, `volatile-escrow-restatement`, `shard-calibration`, and `shard-quota` rebind to the intake guard and reordered push and command arms. LOST — none.
+
+### R87 Z3 publish the selected placed floor
+
+- status: todo
+- files: `rust/crates/shard/src/{plane.rs,multi/sharded/floor_cut.rs,multi/home/loss.rs}`, `verification/tla/XactFloorFixedPoint.tla`.
+- obligation: A checked placed floor raise uses the retained batch views of every installed owner and retained post-marker giver, preserves the first holder debt's cap, and logs only the resulting fixed point and its time.
+- maps-to: R87 X.28 Z3 and X.30, `floor-raise-normalised-over-batch-times`, `LiveRaiseUsesSelection`.
+- mutation-controls: BypassLiveSelection, IgnoreMergedGiver, IgnoreOpenXact, ReportRequested, RefuseClamp.
+- shell classifications: MOVED — the checked `floor-raise` shared-line time obligation also binds the persisted owner views. LOST — none.

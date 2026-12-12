@@ -1,17 +1,20 @@
 //! R87 X.28 Z3. Coordinate a placed history floor using the owners' retained batch rows.
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_persisted::{
+    catalog::{ShardRoot, catalog_id, root_name},
     head::HeadState, history::{DbHead, RaisedFloor},
+    placed_roots::retained::RegisteredRetainedRoot,
     persisted::{batch_at, batch_written_at, recorded_batch},
 };
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::floor::{FloorClamp, FloorHolder};
-use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_unit_store::{cache::BufferPool, reclaim_ledger::CollectionRecords};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, object::ObjectRef, timestamp::Timestamp};
 
-use super::restore::surviving;
+use super::{Sharded, invalid, restore::surviving};
+use crate::multi::registered_roots::RegisteredHomeRoot;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum FloorAdvance {
@@ -25,6 +28,66 @@ impl FloorAdvance {
             Self::Unchanged(at) => *at,
             Self::Raised(floor) => Version(floor.position),
         }
+    }
+}
+
+impl Sharded {
+    /// Once the cutover starts, every ordinary raise computes the same normal form as loss recovery.
+    pub(crate) async fn select_placed_floor(
+        &self, requested: Version, clamp: Option<FloorClamp>, buffers: &Arc<BufferPool>,
+    ) -> Result<Option<(Version, Option<Timestamp>, Option<FloorClamp>)>> {
+        let placement = self.home.placement();
+        let Some((marker, _)) = placement.xact_cutover() else { return Ok(None) };
+        let home = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let old = home.meta.raised_floor().map(|floor| Version(floor.position));
+        let mut heads = Vec::new();
+        if clamp.map_or(requested, |held| Version(held.at).min(requested)) > old.unwrap_or(Version(0)) {
+            let owners: BTreeSet<_> = placement.independent_streams().map(|(shard, _)| shard).collect();
+            heads.extend(self.live_fork_heads(&owners, buffers).await?.into_iter().map(|(_, head)| head));
+            for (database, merged) in placement.merged_streams() {
+                if merged.ended().is_none() || !super::retention::giver_batch_times_needed(&merged, Some(marker), old) {
+                    continue;
+                }
+                let shard = merged.shard();
+                let root = self.giver_batch_root(&home, shard, database).await?;
+                let log = self.own.reader(database).await?;
+                let (head, _, _) = crate::multi::remote::peers::fold_participant(
+                    &home, self.log.as_ref(), log.as_ref(), shard, &root, Version(merged.place()), &self.memory, buffers,
+                ).await?;
+                heads.push(head);
+            }
+        }
+        let first = self.home.first_unsettled_xact();
+        let (advance, clamp) = select_raise(&home.meta, &heads, buffers, requested, clamp, first).await?;
+        let time = match advance {
+            FloorAdvance::Raised(floor) => Some(floor.time),
+            FloorAdvance::Unchanged(_) => None,
+        };
+        Ok(Some((advance.position(), time, clamp)))
+    }
+
+    async fn giver_batch_root(&self, home: &HeadState, shard: ShardId, database: uuid::Uuid) -> Result<ShardRoot> {
+        let store = self.flush.units();
+        if let Some(registered) = RegisteredRetainedRoot::newest_published(store, database).await? {
+            let (_, image) = registered.image(store).await?;
+            let root = image.root_publish;
+            return Ok(ShardRoot { shard, places: Vec::new(), frontier: root.frontier, through: root.through,
+                root: ObjectRef { name: root_name(catalog_id(self.database, shard), root.through), digest: root.root } });
+        }
+        // A giver may have merged before taking its first trim checkpoint. Its former Home listing still names its base.
+        if let Some(inventory) = CollectionRecords::new(store).read_root_register(self.database).await? {
+            let mut candidates: Vec<_> = inventory.root_published().collect();
+            candidates.sort_unstable_by(|a, b| b.cmp(a));
+            for (through, digest) in candidates {
+                let registered = RegisteredRetainedRoot::require(store, self.database, logkeeper_contract::Lsn(through), digest).await?;
+                let listed = RegisteredHomeRoot::open(home.catalog(), registered).await?;
+                if let Some(owner) = listed.owner_in(shard, database)? {
+                    return Ok(owner.root().clone());
+                }
+            }
+        }
+        Err(Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_UNRETAINED,
+            "The placed floor needs the retained batch times of a merged owner").with_context("shard", shard.0.into()))
     }
 }
 
@@ -191,5 +254,20 @@ mod tests {
         let heads = [owner(&[(2, 10), (4, 20), (12, 40)]), owner(&[(7, 20), (15, 50)])];
         let floor = cutover_minimum(&heads[0].meta, &heads, &buffers, Version(4), Timestamp(20)).await.unwrap();
         assert_eq!(floor, RaisedFloor { position: 7, time: Timestamp(20) });
+    }
+
+    #[tokio::test]
+    async fn floor_selection_can_clamp_without_reading_retired_batch_rows() {
+        use rtdb_fold_persisted::sections::HistoryFloorRaised;
+        use rtdb_value::schema::Framed;
+
+        let buffers = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+        let head = owner(&[(7, 21), (12, 40)]);
+        let section = Framed::encode(&HistoryFloorRaised { position: Version(7), time: 21 }).unwrap().into_untyped();
+        let home = head.meta.fold_control(&section, 12).unwrap();
+        let (advance, clamp) = select_raise(&home, &[], &buffers, Version(9), None, Some((Version(8), ShardId(1))))
+            .await.unwrap();
+        assert_eq!(advance, FloorAdvance::Unchanged(Version(7)));
+        assert_eq!(clamp, Some(FloorClamp { holder: FloorHolder::OpenXact, at: 7, shard: Some(1) }));
     }
 }

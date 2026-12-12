@@ -40,9 +40,10 @@ Normalise ==
 
 Publish ==
     /\ ~published
-    /\ Observed(candidate) = candidate
+    /\ (Observed(candidate) = candidate \/ Mutation = "BypassLiveSelection")
     /\ published' = TRUE
-    /\ UNCHANGED <<requested, owed, candidate, retained>>
+    /\ candidate' = IF Mutation = "BypassLiveSelection" THEN requested ELSE candidate
+    /\ UNCHANGED <<requested, owed, retained>>
 
 CollectGiver ==
     /\ retained
@@ -53,6 +54,7 @@ CollectGiver ==
 Spec == Init /\ [][Normalise \/ Publish \/ CollectGiver]_vars
 FloorFixedPoint == published => Normal(candidate) = candidate
 FloorBelowOpenXact == (published /\ owed # 0) => candidate < owed
+LiveRaiseUsesSelection == FloorFixedPoint /\ FloorBelowOpenXact
 KeepMergedUntilFloor == ~retained => (published /\ candidate >= 5)
 ClampAt(asked, capped, effective) ==
     IF effective < capped THEN "TieGroup"
