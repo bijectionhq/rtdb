@@ -930,6 +930,25 @@ mod tests {
     }
 
     #[test]
+    fn an_inherited_bulk_mask_has_a_deadline_without_resolving_the_member() {
+        let masked = [7; 32];
+        let absent = [8; 32];
+        let mut issuer = LineageErasures::default();
+        issuer.close_bulk([1; 16], 5, [3; 32], vec![masked, [9; 32]].into(), Timestamp(40));
+
+        let held = LineageErasures::default();
+        let mut member = held.clone();
+        member.extend_inherited(&issuer);
+
+        assert!(member.closes(&masked));
+        assert!(!member.closes(&absent));
+        assert!(!member.closes_on_member(&masked));
+        let unrecorded = |_| panic!("a bulk closure always has a recorded deadline");
+        assert_eq!(member.earliest_unheld_deadline(&held, unrecorded), Some(Timestamp(40)));
+        assert_eq!(member.earliest_unheld_deadline(&member, unrecorded), None);
+    }
+
+    #[test]
     fn a_family_erase_is_owed_by_every_other_member_until_its_own_ledger_resolves_it() {
         let root = [1; 16];
         let (gone, other) = ([7; 32], [8; 32]);

@@ -1176,7 +1176,7 @@ class ShellTests(unittest.TestCase):
             ('refreeze-after-clear', 'E.9 the coordinator starts the attempt at its durable head', 'let attempt = FreezeAttempt {\n            coordinator: self.shard, epoch: self.epoch,\n            h: self.pipeline.durable().cut().basis.position(),\n        };', ('let attempt = FreezeAttempt { coordinator: self.shard, epoch: self.epoch, h: 0 };',)),
             ('k12-refreeze-after-clear', "E.9 K12 re-freezes after the member's own decision refuses", 'Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => *snapshot = None,', ('Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => return Ok(receipt),', 'Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => {},')),
             ('k12-refreeze-after-clear', "E.9 K12 flush requires the member's resolution", 'erasure.resolve_family_erasures().await?;\n        erasure.require_family_resolved()', ('erasure.resolve_family_erasures().await?;\n        Ok(())',)),
-            ('k12-refreeze-after-clear', "E.9 a pending lineage mask does not substitute for the member's closure", 'self.closes(unit) && !self.family.iter().any(|(key, erase)| {\n            !self.resolved.contains(key) && erase.units.contains(unit)\n        })', ('self.closes(unit)',)),
+            ('k12-refreeze-after-clear', "E.9 a pending lineage mask does not substitute for the member's closure", 'self.closed.contains_key(unit) && !self.family.iter().any(|(key, erase)| {\n            !self.resolved.contains(key) && erase.units.contains(unit)\n        })', ('self.closed.contains_key(unit)', 'self.closes(unit)'),),
             ('same-plan-other-coordinator-refused', 'E.9 only the same coordinator may replace its old attempt', 'self.coordinator == old.coordinator && self > old', ('self > old',)),
             ('same-plan-other-coordinator-refused', 'E.9 F1 an identical attempt is idempotent', '|| anchor.frozen_under(plan, *attempt)', ('|| false',)),
             ('attemptless-freeze-never-matches', 'E.9.2 a standing freeze requires a present matching attempt', 'erasing.plan == *plan && erasing.attempt == Some(attempt)', ('erasing.plan == *plan && erasing.attempt.unwrap_or(attempt) == attempt',)),
@@ -7223,15 +7223,18 @@ class ShellTests(unittest.TestCase):
              "inflight_micros, units, anchors, resolves, shards,\n        kept_totals, confirmed_kept_totals,",
              "inflight_micros, units: Vec::new(), anchors, resolves, shards,\n        kept_totals, confirmed_kept_totals,"),
             ("a family member's read of its chain's ledgers closes every unit their entries name (R5b)",
-             "entry.read_into(&mut erased, *db, position, &subjects)?;", "let _ = (&entry, &subjects);"),
+             "entry.read_into(store, domain, &mut erased, *db, position, &subjects, limit).await?;", "let _ = (&entry, &subjects);"),
             ("a remask past a moved ancestor's mark closes the units its new entries name (R5b)",
-             "entry.read_into(&mut delta, db, position, &subjects)?;", "let _ = (&entry, &subjects);"),
+             "entry.read_into(store, domain, &mut delta, db, position, &subjects, limit).await?;", "let _ = (&entry, &subjects);"),
             ("an entry read masks its versions, closes its units, and owes or resolves its family erase (R5c)",
              "erased.close_units(self.units.iter().copied(), deadline);", ""),
             ("a descendant's lineage erasures hold every closure of each ledger it merges (R5b)",
              "            self.close_units([unit], deadline);\n", ""),
+            ("a descendant's lineage erasures hold every closure of each ledger it merges (R5b)",
+             "self.bulk.entry(key).or_insert_with(|| mask.clone());", "let _ = (key, mask);"),
             ("a unit is closed exactly when an erase of the chain named its digest (R5b)",
-             "{ self.closed.contains_key(unit) }", "{ self.closed.is_empty() && unit.is_empty() }"),
+             "self.closed.contains_key(unit) || self.bulk.values().any(|mask| mask.units.binary_search(unit).is_ok())",
+             "self.closed.is_empty() && unit.is_empty()"),
             ("an erase by unit owes the ledger entry naming the units its markers close, even with no version reached (R5b)",
              "    let owed = OwedNotice::with_units(owed, at, t_e, units);\n", ""),
             ("a record putting a unit's marker records an erase, so its entry has a legal deadline (R5b)",
@@ -21715,6 +21718,7 @@ class ShellTests(unittest.TestCase):
         remask_law = "ancestor remasking reads each ancestor's fresh erase mark and loads only entries past its cached position"
         for original, replacement in (
             ("let mark = marks.fresh(db).await?;", "let mark = marks.leased(db).await?;"),
+            ("if retired > *newest {", "if false {"),
             ("if mark.erase > *newest {\n                moved = true;", "if false {\n                moved = true;"),
             ("for position in committed_prefix(positions, db, through, retired)?.into_iter()", "for position in positions.into_iter()"),
             ("if db == self.own { continue; }", "let _ = db;"),
@@ -21806,12 +21810,17 @@ class ShellTests(unittest.TestCase):
         for original, mutants in (
             ("let deadline = self.inflight()?.deadline(self.t_e);", ("let deadline = Timestamp::MAX;",)),
             ("erased.close_units(self.units.iter().copied(), deadline);", ("",)),
-            ("entry.read_into(&mut delta, db, position, &subjects)?;", ("",)),
+            ("erased.close_bulk(*issuer.as_bytes(), position, bulk.set.root, digests.into(), deadline);", ("",)),
+            ("entry.read_into(store, domain, &mut delta, db, position, &subjects, limit).await?;", ("",)),
         ):
             self.check_rejected_replacements(shell, "every ledger admission records its own deadline at the retained time", original, mutants)
         self.check_rejected_replacements(
             shell, "a missed unit closure supplies its deadline even without an IID or a local erase position",
             "return missed_units.min();", ("return None;",),
+        )
+        self.check_rejected_replacements(
+            shell, "a missed unit closure supplies its deadline even without an IID or a local erase position",
+            "let missed_units = missed_units.chain(missed_bulk);", ("let _ = missed_bulk;",),
         )
         self.check_rejected_replacements(
             shell, "joining a closure preserves the earliest recorded deadline of each unit",

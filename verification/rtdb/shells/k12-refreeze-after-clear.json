@@ -21,7 +21,7 @@
         "rust/crates/fold-core/src/erasure/mask.rs"
       ],
       "require": {
-        "E.9 a pending lineage mask does not substitute for the member's closure": "self\\.closes\\(unit\\)\\s+\\&\\&\\s+!self\\.family\\.iter\\(\\)\\.any\\(\\|\\(key,\\s+erase\\)\\|\\s+\\{\\s+!self\\.resolved\\.contains\\(key\\)\\s+\\&\\&\\s+erase\\.units\\.contains\\(unit\\)\\s+\\}\\)"
+        "E.9 a pending lineage mask does not substitute for the member's closure": "pub\\s+fn\\s+closes_on_member\\(\\&self,\\s+unit:\\s+\\&\\[u8;\\s+32\\]\\)\\s+\\->\\s+bool\\s+\\{\\s+self\\.closed\\.contains_key\\(unit\\)\\s+\\&\\&\\s+!self\\.family\\.iter\\(\\)\\.any\\(\\|\\(key,\\s+erase\\)\\|\\s+\\{\\s+!self\\.resolved\\.contains\\(key\\)\\s+\\&\\&\\s+erase\\.units\\.contains\\(unit\\)\\s*\\}\\)\\s*\\}"
       }
     }
   ]
