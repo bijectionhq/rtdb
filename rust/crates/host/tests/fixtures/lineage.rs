@@ -48,7 +48,7 @@ pub async fn adopt_filtered_fork(cell: &PlacedCell, parent: &WriterHandle, child
 }
 
 async fn adopt(cell: &PlacedCell, child: Uuid, birth: &ColdImage) {
-    put_birth_root(cell.storage().store().as_ref(), child, birth).await.unwrap();
+    put_birth_root(cell.storage().store().as_ref(), child, birth, None).await.unwrap();
     cell.logs().database_log(Arc::new(cell.logs().handle(1)), child).adopt_fork(birth.root.clone(), birth.basis.clone()).await.unwrap();
 }
 

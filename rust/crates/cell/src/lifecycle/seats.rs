@@ -1153,7 +1153,7 @@ impl Seats {
                 let cold = RootImage::empty_birth(*window, census.clone())?;
                 // Before the head: a failover finds the birth window only in this object.
                 let buffers = self.databases.opener().buffers();
-                rtdb_fold_persisted::placed_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold).await?;
+                rtdb_fold_persisted::placed_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold, None).await?;
                 (cold.root, RootBasis::Empty, None)
             }
             BirthPlan::Forked { parent, cut_position, filter, window } => {
@@ -1270,7 +1270,7 @@ impl Seats {
         let storage = self.databases.opener();
         let buffers = storage.buffers();
         let store = buffers.object_store();
-        match rtdb_fold_persisted::placed_roots::put_birth_root(store.as_ref(), child.0, &cold).await {
+        match rtdb_fold_persisted::placed_roots::put_birth_root(store.as_ref(), child.0, &cold, None).await {
             Ok(()) => Ok((cold.root, cold.basis)),
             Err(error) => {
                 let Some(published) = rtdb_fold_persisted::placed_roots::birth_object(store.as_ref(), child.0).await? else {

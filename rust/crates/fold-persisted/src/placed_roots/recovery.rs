@@ -178,6 +178,54 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn offset_head_and_loss_births_record_the_checkpoint_version() {
+        use crate::placed_roots::{ColdRoot, ForkCut, ForkRoot, RootRef, publication, put_birth_root};
+        use rtdb_unit_store::{crypt::lineage, reclaim_ledger::CollectionRecords};
+        use rtdb_value::{coord::Version, timestamp::Timestamp};
+
+        let [parent, child, successor] = [1, 2, 3].map(Uuid::from_u128);
+        let world = MemoryLog::world(Duration::from_millis(50));
+        let verifier = world.lock().unwrap().identities();
+        let scope = Scope { cell: CellId::new("test").unwrap(), pool: PoolId::new("pool").unwrap() };
+        let handle = Arc::new(MemoryLog::handle(
+            &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+        ));
+        let log = PoolLog::over(handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(parent);
+        let store = rtdb_unit_store::memory::writer();
+        let window = crate::meta::DEFAULT_HISTORY_WINDOW;
+        let empty = ColdImage::empty(window).unwrap();
+        put_birth_root(store.as_ref(), parent, &empty, None).await.unwrap();
+        let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, empty.root)).await.unwrap();
+        let (_, writer) = wake_as(&log, created.version).await;
+        let physical = Lsn(7);
+        let version = Version(47);
+        writer.send(Lsn(1), (0..physical.0).map(|_| Record::plain(Bytes::from_static(b"record"), [0; 32])).collect())
+            .unwrap().await.unwrap();
+        let published = crate::catalog::publish::RootPublish {
+            frontier: version, through: rtdb_value::coord::Lsn(physical.0), root: [3; 32],
+            codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
+            reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+        };
+        let root = RootRef { root_publish: published, through: physical, last_masking: Lsn(0), depth: 0 };
+        let bytes = ColdRoot::Root(root.clone()).encode().unwrap();
+        let checkpoint = writer.checkpoint(physical, logkeeper_contract::root_digest(&bytes), Lsn(0)).unwrap();
+        publication::put_root(store.as_ref(), parent, 1, &root, checkpoint.clone()).await.unwrap();
+        CollectionRecords::new(store.as_ref()).write_root_register(parent, 1, [(physical.0, [3; 32])], None).await.unwrap();
+        let fork = ForkRoot {
+            parent, at: physical.0, root: [3; 32], cut: ForkCut::Head,
+            depth: 1, window, birth_time: Timestamp(120), filtered: None, shared: None,
+        };
+        let basis = RootBasis::Fork { parent: Box::new(checkpoint), cap: physical };
+        let head = ColdImage::of(&ColdRoot::Fork(fork.clone()), basis.clone()).unwrap();
+        put_birth_root(store.as_ref(), child, &head, None).await.unwrap();
+        assert_eq!(lineage::child_birth(store.as_ref(), parent, child).await.unwrap(),
+            lineage::ChildBirth::Forked { at: version.0, as_of: None });
+        let loss = ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: parent }, ..fork }), basis).unwrap();
+        put_birth_root(store.as_ref(), successor, &loss, None).await.unwrap();
+        assert_eq!(lineage::lineage(store.as_ref(), successor).await.unwrap().born_of.unwrap().source_through, version.0);
+    }
+
+    #[tokio::test]
     async fn fold_recovery_refuses_a_continuation_without_a_quorum_fence() {
         let db = Uuid::from_u128(1);
         let world = MemoryLog::world(Duration::from_millis(50));
@@ -189,7 +237,7 @@ mod tests {
         let log = PoolLog::over(handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(db);
         let store = rtdb_unit_store::memory::writer();
         let birth = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW).unwrap();
-        crate::placed_roots::put_birth_root(store.as_ref(), db, &birth).await.unwrap();
+        crate::placed_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
         let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
         let (previous, writer) = wake_as(&log, created.version).await;
         writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).unwrap().await.unwrap();

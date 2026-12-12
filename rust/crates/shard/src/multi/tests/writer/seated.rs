@@ -115,7 +115,7 @@ impl Mem {
 async fn born(cell: &Cell, log: &Mem) -> (DatabaseLog, Versioned<Head>) {
     let handle = log.log(cell, KEY, DATABASE);
     let empty = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
-    rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), DATABASE, &empty).await.unwrap();
+    rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), DATABASE, &empty, None).await.unwrap();
     let head = handle.heads.birth(&handle.db, logkeeper_contract::Birth::empty(handle.db.db, empty.root)).await.unwrap();
     (handle, head)
 }
@@ -231,7 +231,7 @@ fn parent_ref(db: Uuid) -> DbRef {
 async fn fork_parked(cell: &Cell, handle: &DatabaseLog, parent: Uuid, child: Uuid) -> (ColdImage, Versioned<Head>) {
     let (forked, basis) = cell.storage.reader_state(parent).await.unwrap()
         .forks().fork_cold(child, ForkFrom::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
-    rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), child, &forked).await.unwrap();
+    rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), child, &forked, None).await.unwrap();
     let born = handle.sibling(child).adopt_fork(forked.root.clone(), basis).await.unwrap();
     (forked, born)
 }
@@ -296,7 +296,7 @@ async fn fork_racing_a_pass(cell: &Cell, handle: &DatabaseLog) -> WriterCore {
     cell.at(10 + 60_000_005);
     super::collect_all(cell).await;
 
-    rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();
+    rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &forked, None).await.unwrap();
     handle.sibling(CHILD).adopt_fork(forked.root.clone(), basis).await.unwrap();
     wake_db(cell, handle, CHILD).await
 }

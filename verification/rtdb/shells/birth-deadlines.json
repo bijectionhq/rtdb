@@ -79,7 +79,7 @@
       ],
       "require": {
         "a fork child born on a composed catalog is re-purged before its head is adopted (SHARD-v2 R60 RE5(b), P1 §4)": "if\\s+matches!\\(fork\\.cut,\\s*ForkCut::Exact\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*&&\\s*fork\\.shared\\.as_ref\\(\\)\\.is_some_and\\(\\|shared\\|\\s*shared\\.owner\\s*==\\s*child\\.0\\)\\s*\\{\\s*self\\.repurge_composed_birth\\(child,\\s*fork,\\s*&sources\\)\\.await\\?;\\s*\\}\\s*return\\s+self\\.compose_birth_deadlines",
-        "every listing's database is a predecessor of a composed child's re-purge, over the child's own root (SHARD-v2 R60 RE5(b), P1 §4)": "for\\s+predecessor\\s+in\\s+std::iter::once\\(fork\\.parent\\)\\.chain\\(owners\\)\\s*\\{\\s*let\\s+inherited\\s*=\\s*InheritedRoot\\s*\\{\\s*predecessor,\\s*successor:\\s*child\\.0,\\s*root:\\s*fork\\.catalog_root\\(\\),\\s*keys:\\s*fork\\.parent,\\s*chain:\\s*chain\\.clone\\(\\),\\s*placed:\\s*false,\\s*\\};\\s*storage\\.repurge_inherited\\(&time,\\s*&inherited\\)\\.await\\?;"
+        "every listing's database is a predecessor of a composed child's re-purge, over the child's own root (SHARD-v2 R60 RE5(b), P1 §4)": "for\\s+predecessor\\s+in\\s+std::iter::once\\(fork\\.parent\\)\\.chain\\(owners\\)\\s*\\{\\s*let\\s+inherited\\s*=\\s*InheritedRoot\\s*\\{\\s*predecessor,\\s*successor:\\s*child\\.0,\\s*root:\\s*fork\\.catalog_root\\(\\),\\s*root_lsn:\\s*rtdb_value::coord::Lsn\\(fork\\.at\\),\\s*keys:\\s*fork\\.parent,\\s*chain:\\s*chain\\.clone\\(\\),\\s*placed:\\s*false,\\s*\\};\\s*storage\\.repurge_inherited\\(&time,\\s*&inherited\\)\\.await\\?;"
       }
     }
   ]

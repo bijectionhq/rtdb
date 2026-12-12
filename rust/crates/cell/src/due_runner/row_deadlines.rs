@@ -914,7 +914,7 @@ mod tests {
         let (from_db, to_db) = (from_log.database(db.0), to_log.database(db.0));
 
         let cold = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
-        put_birth_root(objects.as_ref(), db.0, &cold).await.unwrap();
+        put_birth_root(objects.as_ref(), db.0, &cold, None).await.unwrap();
         from_db.create(cold.root).await.unwrap();
         let writer = cell.logs().writer_on(db.0, 1, writer_log).await.unwrap();
         let epoch = writer.adapter_writer().await.unwrap().epoch;
@@ -1171,7 +1171,7 @@ mod tests {
         let log = pool_log.database(db.0);
 
         let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
-        put_birth_root(objects.as_ref(), db.0, &birth).await.unwrap();
+        put_birth_root(objects.as_ref(), db.0, &birth, None).await.unwrap();
         log.create(birth.root).await.unwrap();
         let writer = cell.logs().writer_on(db.0, 1, writer_log).await.unwrap();
         let epoch = writer.adapter_writer().await.unwrap().epoch;
@@ -1398,7 +1398,7 @@ mod tests {
         let writer_logs = cell.logs().with_storage(storage.clone());
 
         let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
-        put_birth_root(objects.as_ref(), db.0, &birth).await.unwrap();
+        put_birth_root(objects.as_ref(), db.0, &birth, None).await.unwrap();
         log.create(birth.root).await.unwrap();
         let writer = writer_logs.writer_on(db.0, 1, writer_log).await.unwrap();
         let epoch = writer.adapter_writer().await.unwrap().epoch;

@@ -384,7 +384,7 @@ impl SeatLifecycle<'_> {
         let unwritten = self.database.state().head == opened;
         if matches!(cold, ColdRoot::Empty { .. }) && unwritten {
             // An empty birth has no inherited catalog to register before it opens.
-            rtdb_fold_persisted::placed_roots::put_birth_root(self.database.store.as_ref(), self.database.options.database, &root).await?;
+            rtdb_fold_persisted::placed_roots::put_birth_root(self.database.store.as_ref(), self.database.options.database, &root, None).await?;
         }
         if matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_)) {
             rtdb_fold_persisted::placed_roots::publication::put_cold_if_missing(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root).await?;

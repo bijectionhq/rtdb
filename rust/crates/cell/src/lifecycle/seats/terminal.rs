@@ -3,7 +3,7 @@
 use logkeeper_contract::{EndCause, Head, Lsn, Refusal};
 use rtdb_log::log_error;
 use rtdb_log::scoped_head::{HeadObservation, RecordedCut};
-use rtdb_value::coord::TerminalCut;
+use rtdb_value::coord::Version;
 use rtdb_store::register::Db;
 use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_value::error::{Anomaly, Result};
@@ -46,15 +46,16 @@ impl Seats {
         let recorded_cut = terminal_cut_at(&observed, requested_lsn)
             .ok_or_else(|| head_moved(db, "the terminal seal's recorded cut changed"))?;
         let log = self.log(db);
-        let recorded = if log.scoped_heads.is_some() {
+        let scoped = log.scoped_heads.is_some();
+        let reader = self.databases.opener().recorded_reader_at_head(log, observed.head).await?;
+        let folded = reader.applied_head().await?;
+        let lsn = rtdb_value::coord::Lsn(requested_lsn.0);
+        let version = folded.meta.inherited_birth_version()
+            .filter(|_| folded.meta.birth_root_lsn() == Some(lsn))
+            .unwrap_or_else(|| folded.cut().basis.version());
+        let recorded = if scoped {
             recorded_cut.time_micros
         } else {
-            let reader = self.databases.opener().recorded_reader_at_head(log, observed.head).await?;
-            let folded = reader.applied_head().await?;
-            let lsn = rtdb_value::coord::Lsn(requested_lsn.0);
-            let version = folded.meta.inherited_birth_version()
-                .filter(|_| folded.meta.birth_root_lsn() == Some(lsn))
-                .unwrap_or_else(|| folded.cut().basis.version());
             reader.restore_cap_time(version).await?.map(|time| time.0)
         };
         if !decide::expected_time_holds(evidence.cut_time_micros, recorded) {
@@ -69,18 +70,17 @@ impl Seats {
                 successor.0,
             )
             .await?;
-            let expected = TerminalCut { position: evidence.cut_position, time_micros: evidence.cut_time_micros };
-            return match decide::successor_fork(birth, &expected) {
+            return match decide::successor_fork(birth, version, evidence.cut_time_micros) {
                 SuccessorFork::At => Ok(()),
-                SuccessorFork::NotAt { .. } => Err(Anomaly::from_code(crate::errors::NOT_FORKED_AT, format!("{successor} is not a direct fork of {db} at cut {}", expected.position))),
+                SuccessorFork::NotAt { .. } => Err(Anomaly::from_code(crate::errors::NOT_FORKED_AT, format!("{successor} is not a direct fork of {db} at version {}", version.0))),
                 SuccessorFork::Unrecorded => Err(decide::successor_unrecorded(successor)),
             };
         }
 
         evidence.validate_split()?;
-        let (source_db, source_cut) = evidence.split_source.map_or(
-            (db, TerminalCut { position: evidence.cut_position, time_micros: evidence.cut_time_micros }),
-            |source| (source.database, source.cut),
+        let (source_db, source_version, source_time) = evidence.split_source.map_or(
+            (db, version, evidence.cut_time_micros),
+            |source| (source.database, Version(source.cut.position), source.cut.time_micros),
         );
         let buffers = self.databases.opener().buffers();
 
@@ -124,8 +124,8 @@ impl Seats {
             if point.cut.basis.database.0 != source_db.0.into_bytes() || birth.child().0 != child.0.into_bytes() {
                 return Err(not_reserved());
             }
-            if point.cut.basis.version.0 != source_cut.position || point.time_micros() != source_cut.time_micros {
-                return Err(Anomaly::from_code(crate::errors::SPLIT_CHILD_WRONG_CUT, format!("Split child {child} was not forked at source cut {}", source_cut.position)));
+            if point.cut.basis.version != source_version || point.time_micros() != source_time {
+                return Err(Anomaly::from_code(crate::errors::SPLIT_CHILD_WRONG_CUT, format!("Split child {child} was not forked at source version {}", source_version.0)));
             }
             if point.filter.map(|digest| digest.0) != Some(*filter_digest) {
                 return Err(Anomaly::from_code(crate::errors::SPLIT_CHILD_WRONG_FILTER, format!("Split child {child}'s signed filter digest does not match the split decision")));

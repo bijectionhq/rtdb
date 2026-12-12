@@ -2,6 +2,24 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-persisted/src/placed_roots.rs"
+      ],
+      "note": "SHARD-v2 \u00a71 and R60 L4/H3 keep the selected version separate from the source checkpoint.",
+      "require": {
+        "a head birth takes the frontier only from the exact named checkpoint": "async fn source_root_version\\([\\s\\S]*?object_at\\(store, fork\\.parent, parent\\.through\\)\\.await\\?[\\s\\S]*?!parent\\.names\\(&source\\.root\\)[\\s\\S]*?\\(root\\.root_publish\\.through\\.0, root\\.root_publish\\.root\\) != \\(fork\\.at, fork\\.root\\)[\\s\\S]*?Ok\\(root\\.root_publish\\.frontier\\)[\\s\\S]*?ForkCut::Head => source_root_version\\(store, cold, fork\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/terminal.rs"
+      ],
+      "note": "SHARD-v2 \u00a71; seal evidence retains its LSN and children are matched at the checked source version.",
+      "require": {
+        "the default split source uses the observed head's logical version": "let \\(source_db, source_version, source_time\\) = evidence\\.split_source\\.map_or\\(\\s*\\(db, version, evidence\\.cut_time_micros\\),[\\s\\S]*?if point\\.cut\\.basis\\.version != source_version \\|\\| point\\.time_micros\\(\\) != source_time"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/unit-store/src/crypt/lineage.rs"
       ],
       "require": {
@@ -14,8 +32,8 @@
         "rust/crates/fold-persisted/src/placed_roots.rs"
       ],
       "require": {
-        "the manifest records the birth cut before publishing the birth root": "\\(None,\\s+ColdRoot::Fork\\(fork\\)\\)\\s+=>\\s+\\{\\s+let\\s+\\(at,\\s+as_of\\)\\s+=\\s+match \\(&fork\\.filtered, fork\\.cut\\) \\{\\s*\\(Some\\(image\\), _\\) => \\(image\\.position, Some\\(image\\.time\\.0\\)\\),\\s*\\(None, ForkCut::Exact \\{ position, time, \\.\\. \\}\\) => \\(position, Some\\(time\\.0\\)\\),\\s*\\(None, _\\) => \\(fork\\.at, fork\\.as_of\\(\\)\\.map\\(\\|time\\| time\\.0\\)\\),\\s*\\};\\s+let\\s+birth\\s+=\\s+rtdb_unit_store::crypt::lineage::Birth::Fork\\s+\\{\\s+at,\\s+as_of\\s+\\};\\s+rtdb_unit_store::crypt::lineage::record_child\\(store,\\s+fork\\.parent,\\s+child,\\s+birth\\)\\.await\\?\\s+\\}\\s+\\(None,\\s+_\\)\\s+=>\\s+\\{\\}\\s+\\}\\s+if\\s+let\\s+ColdRoot::Fork\\(fork\\)\\s+=\\s+\\&root\\s+\\&\\&\\s+fork\\.catalog_owner\\(\\)\\s+!=\\s+child\\s+\\{\\s+rtdb_unit_store::crypt::lineage::reference_birth_root\\(\\s+store,\\s+fork\\.catalog_owner\\(\\),\\s+child,\\s+fork\\.at,\\s+fork\\.catalog_root\\(\\)\\.digest,\\s+\\)\\.await\\?;\\s+\\}\\s*root_object\\(child,\\s+Lsn\\(0\\)\\)\\?\\.write\\(store,\\s+cold\\.object\\(\\)\\.encode\\(\\)\\?\\)\\.await\\?;",
-        "a declared-loss birth records the inherited prefix before publishing its root": "\\(Some\\(lost\\), _\\) => \\{\\s*let through = loss_source_through\\(store, lost, &root\\)\\.await\\?;\\s*rtdb_unit_store::crypt::lineage::record_loss\\(store, lost, child, through\\)\\.await\\?;[\\s\\S]*?root_object\\(child, Lsn\\(0\\)\\)\\?\\.write[\\s\\S]*?ColdRoot::Fork\\(fork\\) if fork\\.parent == lost => Ok\\(fork\\.at\\),\\s*ColdRoot::Fork\\(_\\) => rtdb_unit_store::crypt::lineage::lineage\\(store, lost\\)\\.await\\?\\s*\\.born_of\\.map\\(\\|parent\\| parent\\.source_through\\)"
+        "the manifest records the birth cut before publishing the birth root": "\\(None, ColdRoot::Fork\\(fork\\)\\) => Some\\(fork_selected_version\\(store, cold, fork\\)\\.await\\?\\),[\\s\\S]*?Birth::Fork \\{ at: version\\.0, as_of: as_of\\.map\\(\\|time\\| time\\.0\\) \\};\\s*rtdb_unit_store::crypt::lineage::record_child\\(store, fork\\.parent, child, birth\\)\\.await\\?;[\\s\\S]*?if\\s+let\\s+ColdRoot::Fork\\(fork\\)\\s+=\\s+\\&root\\s+\\&\\&\\s+fork\\.catalog_owner\\(\\)\\s+!=\\s+child\\s+\\{\\s+rtdb_unit_store::crypt::lineage::reference_birth_root\\(\\s+store,\\s+fork\\.catalog_owner\\(\\),\\s+child,\\s+fork\\.at,\\s+fork\\.catalog_root\\(\\)\\.digest,\\s+\\)\\.await\\?;\\s+\\}\\s*root_object\\(child,\\s+Lsn\\(0\\)\\)\\?\\.write\\(store,\\s+cold\\.object\\(\\)\\.encode\\(\\)\\?\\)\\.await\\?;",
+        "a declared-loss birth records the inherited prefix before publishing its root": "\\(Some\\(lost\\), _\\) => Some\\(loss_source_through\\(store, lost, &root, cold, composed_loss\\)\\.await\\?\\),[\\s\\S]*?record_loss\\(store, lost, child, version\\.0\\)\\.await\\?;[\\s\\S]*?root_object\\(child, Lsn\\(0\\)\\)\\?\\.write[\\s\\S]*?fork\\.parent == lost && fork\\.shared\\.is_none\\(\\) =>\\s*source_root_version\\(store, cold, fork\\)\\.await,[\\s\\S]*?\\.born_of\\.map\\(\\|parent\\| Version\\(parent\\.source_through\\)\\)"
       }
     },
     {
@@ -23,7 +41,7 @@
         "rust/crates/cell/src/decide.rs"
       ],
       "require": {
-        "the terminal successor must match the position and optional time floor": "ChildBirth::Forked\\s+\\{\\s+at,\\s+as_of\\s+\\}\\s+if\\s+at\\s+==\\s+expected\\.position\\s+\\&\\&\\s+as_of\\.is_none_or\\(\\|as_of\\|\\s+expected\\.time_micros\\.is_none_or\\(\\|time\\|\\s+as_of\\s+>=\\s+time\\)\\)\\s+=>\\s+\\{\\s+SuccessorFork::At\\s+\\}\\s+ChildBirth::Forked\\s+\\{\\s+at,\\s+as_of\\s+\\}\\s+=>\\s+SuccessorFork::NotAt\\s+\\{\\s+fork:\\s+Some\\(\\(at,\\s+as_of\\)\\)\\s+\\},\\s+ChildBirth::NotForked\\s+=>\\s+SuccessorFork::NotAt\\s+\\{\\s+fork:\\s+None\\s+\\},\\s+ChildBirth::Unrecorded\\s+=>\\s+SuccessorFork::Unrecorded,",
+        "the terminal successor must match the position and optional time floor": "ChildBirth::Forked\\s+\\{\\s+at,\\s+as_of\\s+\\}\\s+if\\s+Version\\(at\\)\\s+==\\s+expected\\s+\\&\\&\\s+as_of\\.is_none_or\\(\\|as_of\\|\\s+time_micros\\.is_none_or\\(\\|time\\|\\s+as_of\\s+>=\\s+time\\)\\)\\s+=>\\s+\\{\\s+SuccessorFork::At\\s+\\}\\s+ChildBirth::Forked\\s+\\{\\s+at,\\s+as_of\\s+\\}\\s+=>\\s+SuccessorFork::NotAt\\s+\\{\\s+fork:\\s+Some\\(\\(at,\\s+as_of\\)\\)\\s+\\},\\s+ChildBirth::NotForked\\s+=>\\s+SuccessorFork::NotAt\\s+\\{\\s+fork:\\s+None\\s+\\},\\s+ChildBirth::Unrecorded\\s+=>\\s+SuccessorFork::Unrecorded,",
         "terminal expected time compares the full options": "pub\\s+fn\\s+expected_time_holds\\(expected:\\s+Option<i64>,\\s+recorded:\\s+Option<i64>\\)\\s+\\->\\s+bool\\s+\\{\\s+expected\\s+==\\s+recorded\\s+\\}"
       }
     },
@@ -40,7 +58,7 @@
         "rust/crates/cell/src/lifecycle/seats/terminal.rs"
       ],
       "require": {
-        "only a confirmed fork admits the successor order": "self\\.observe\\(db\\)\\.await\\?;?[\\s\\S]*?let requested_lsn = Lsn\\(evidence\\.cut_position\\);\\s+let recorded_cut = terminal_cut_at\\(&observed, requested_lsn\\)[\\s\\S]*?let recorded = if log\\.scoped_heads\\.is_some\\(\\) \\{\\s+recorded_cut\\.time_micros[\\s\\S]*?\\};\\s*if\\s+!decide::expected_time_holds\\(evidence\\.cut_time_micros,\\s+recorded\\)\\s+\\{[\\s\\S]*?let\\s+buffers\\s+=\\s+self\\.databases\\.opener\\(\\)\\.buffers\\(\\);\\s*let\\s+birth\\s+=\\s+rtdb_unit_store::crypt::lineage::child_birth\\(\\s*buffers\\.object_store\\(\\)\\.as_ref\\(\\),\\s*db\\.0,\\s*successor\\.0,\\s*\\)\\s*\\.await\\?;\\s*let\\s+expected\\s+=\\s+TerminalCut\\s+\\{\\s+position:\\s+evidence\\.cut_position,\\s+time_micros:\\s+evidence\\.cut_time_micros\\s+\\};\\s*return\\s+match\\s+decide::successor_fork\\(birth,\\s+&expected\\)\\s+\\{\\s*SuccessorFork::At\\s+=>\\s+Ok\\(\\(\\)\\),\\s*SuccessorFork::NotAt\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Err\\([\\s\\S]*?SuccessorFork::Unrecorded\\s+=>\\s+Err\\(decide::successor_unrecorded\\(successor\\)\\),",
+        "only a confirmed fork admits the successor order": "self\\.observe\\(db\\)\\.await\\?;?[\\s\\S]*?let requested_lsn = Lsn\\(evidence\\.cut_position\\);\\s+let recorded_cut = terminal_cut_at\\(&observed, requested_lsn\\)[\\s\\S]*?let recorded = if scoped \\{\\s+recorded_cut\\.time_micros[\\s\\S]*?\\};\\s*if\\s+!decide::expected_time_holds\\(evidence\\.cut_time_micros,\\s+recorded\\)\\s+\\{[\\s\\S]*?let\\s+buffers\\s+=\\s+self\\.databases\\.opener\\(\\)\\.buffers\\(\\);\\s*let\\s+birth\\s+=\\s+rtdb_unit_store::crypt::lineage::child_birth\\(\\s*buffers\\.object_store\\(\\)\\.as_ref\\(\\),\\s*db\\.0,\\s*successor\\.0,\\s*\\)\\s*\\.await\\?;\\s*return\\s+match\\s+decide::successor_fork\\(birth, version, evidence\\.cut_time_micros\\)\\s+\\{\\s*SuccessorFork::At\\s+=>\\s+Ok\\(\\(\\)\\),\\s*SuccessorFork::NotAt\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Err\\([\\s\\S]*?SuccessorFork::Unrecorded\\s+=>\\s+Err\\(decide::successor_unrecorded\\(successor\\)\\),",
         "the successor birth reads the domain store with no placement lookup": "let\\s+buffers\\s+=\\s+self\\.databases\\.opener\\(\\)\\.buffers\\(\\);\\s*let\\s+birth\\s+=\\s+rtdb_unit_store::crypt::lineage::child_birth\\(\\s*buffers\\.object_store\\(\\)\\.as_ref\\(\\),\\s*db\\.0,\\s*successor\\.0,\\s*\\)\\s*\\.await\\?;"
       }
     },
@@ -57,7 +75,7 @@
         "rust/crates/fold-persisted/src/persisted/batch_times.rs"
       ],
       "require": {
-        "a cut with no batch time returns absence": "if\\s+position\\s+==\\s+0\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+resident_recorded_time\\(\\&with_batches\\(head\\)\\.await\\?,\\s+storage,\\s+position\\)\\.await[\\s\\S]*?let\\s+reads\\s+=\\s+prefetch\\(head,\\s+storage,\\s+\\&BTreeSet::from\\(\\[ReadKey::BatchTime\\s+\\{\\s+pos:\\s+position\\s+\\}\\]\\),\\s+head\\.cut\\(\\),\\s+\\&mut\\s+admission\\)\\.await\\?;\\s+reads\\.batch_time\\(position\\)"
+        "a cut with no batch time returns absence": "if\\s+version\\s+==\\s+Version\\(0\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+resident_recorded_time\\(\\&with_batches\\(head\\)\\.await\\?,\\s+storage,\\s+version\\.0\\)\\.await[\\s\\S]*?let\\s+reads\\s+=\\s+prefetch\\(head,\\s+storage,\\s+\\&BTreeSet::from\\(\\[ReadKey::BatchTime\\s+\\{\\s+pos:\\s+position\\s+\\}\\]\\),\\s+head\\.cut\\(\\),\\s+\\&mut\\s+admission\\)\\.await\\?;\\s+reads\\.batch_time\\(position\\)"
       }
     },
     {
@@ -114,7 +132,7 @@
         "rust/crates/writer/src/multi/restore.rs"
       ],
       "require": {
-        "a restore marker resolves its cap before the batch predecessor": "pub\\s+async\\s+fn\\s+restore_cap_time\\(\\&self,\\s+version:\\s+Version\\)\\s+\\->\\s+Result<Option<Timestamp>>\\s+\\{\\s+if\\s+let\\s+Some\\(restore\\)\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.restores\\(\\)\\.iter\\(\\)\\.find\\(\\|restore\\|\\s+restore\\.at\\s+==\\s+version\\.0\\)\\s+\\{\\s+return\\s+Ok\\(rtdb_history::lineage::restore::restore_cap_time_micros\\(restore\\.cap\\.0,\\s+restore\\.scope_change\\.as_ref\\(\\)\\)\\.map\\(Timestamp\\)\\);\\s+\\}\\s+rtdb_fold_persisted::persisted::recorded_time\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\),\\s+\\&self\\.database\\.buffers,\\s+version\\.0\\)\\.await\\s+\\}",
+        "a restore marker resolves its cap before the batch predecessor": "pub\\s+async\\s+fn\\s+restore_cap_time\\(\\&self,\\s+version:\\s+Version\\)\\s+\\->\\s+Result<Option<Timestamp>>\\s+\\{\\s+if\\s+let\\s+Some\\(restore\\)\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.restores\\(\\)\\.iter\\(\\)\\.find\\(\\|restore\\|\\s+restore\\.at\\s+==\\s+version\\.0\\)\\s+\\{\\s+return\\s+Ok\\(rtdb_history::lineage::restore::restore_cap_time_micros\\(restore\\.cap\\.0,\\s+restore\\.scope_change\\.as_ref\\(\\)\\)\\.map\\(Timestamp\\)\\);\\s+\\}\\s+rtdb_fold_persisted::persisted::recorded_time\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\),\\s+\\&self\\.database\\.buffers,\\s+version\\)\\.await\\s+\\}",
         "cold restore stages a head with the resolved marker time": "let\\s+cut\\s*=\\s*parked_restore_cut\\(at,\\s*\\&sealed_restore\\.opening,\\s*recorded\\.marker\\.frame_digest\\)\\?;\\s*let\\s+sealed\\s*=\\s*log\\.seal_parked_with_row_deadlines\\(hot\\.version,\\s*root\\.park\\(keeper_chain\\)\\?,\\s*cut,\\s*restored_deadlines\\)\\s*\\.await\\.map_err\\(write_anomaly\\)\\?;[\\s\\S]*?fn\\s+parked_restore_cut\\([^\\n]*\\{[\\s\\S]*?Ok\\(RecordedCut::parked\\(opening\\.fields\\.cap_time_micros,\\s*frame_digest\\)\\)",
         "exposing the restore checks its scope time against the staged cut": "let\\s+evidence\\s*=\\s*parked_restore_cut\\(head\\.value\\.recorded\\(\\),\\s*\\&last_restore\\.opening,\\s*recorded\\.marker\\.frame_digest\\)\\?;[\\s\\S]*?registers\\.expose_restore\\(\\&log\\.db,\\s*scope\\.retry_digest,\\s*head\\.version,\\s*evidence,\\s*\\&last_restore,\\s*\\&recorded\\.encode\\(\\)\\?\\)"
       }

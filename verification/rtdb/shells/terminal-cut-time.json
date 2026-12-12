@@ -4,7 +4,7 @@
       "paths": ["rust/crates/cell/src/lifecycle/seats/terminal.rs"],
       "require": {
         "a terminal timestamp is available only at the observed physical position": "fn terminal_cut_at\\(observed: &HeadObservation, expected: Lsn\\) -> Option<RecordedCut> \\{\\s*\\(observed\\.head\\.value\\.recorded\\(\\) == expected\\)\\.then_some\\(observed\\.cut\\)",
-        "terminal uses the recorded time carried with the checked position": "let recorded_cut = terminal_cut_at\\(&observed, requested_lsn\\)[\\s\\S]*?let recorded = if log\\.scoped_heads\\.is_some\\(\\) \\{\\s+recorded_cut\\.time_micros\\s+\\} else \\{[\\s\\S]*?reader\\.restore_cap_time\\(version\\)\\.await\\?"
+        "terminal uses the recorded time carried with the checked position": "let recorded_cut = terminal_cut_at\\(&observed, requested_lsn\\)[\\s\\S]*?let scoped = log\\.scoped_heads\\.is_some\\(\\);[\\s\\S]*?recorded_reader_at_head\\(log, observed\\.head\\)\\.await\\?;[\\s\\S]*?folded\\.cut\\(\\)\\.basis\\.version\\(\\)\\);\\s*let recorded = if scoped \\{\\s+recorded_cut\\.time_micros\\s+\\} else \\{[\\s\\S]*?reader\\.restore_cap_time\\(version\\)\\.await\\?"
       }
     },
     {

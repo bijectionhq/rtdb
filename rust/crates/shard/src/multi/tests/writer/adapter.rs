@@ -331,7 +331,7 @@ async fn forked_writer(cell: &Cell, parent: &mut WriterCore, child: Uuid, from: 
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::put_birth_root};
     let origin = parent.forks().fork_root(child, from).await.unwrap();
     let birth = parent.forks().shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
-    put_birth_root(cell.store.as_ref(), child, &birth).await.unwrap();
+    put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
     cell.logs.observer(child).adopt_fork(birth.root, birth.basis).await.unwrap();
     let mut writer = cell.writer(child, 1).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;

@@ -36,7 +36,7 @@ use logkeeper_contract::{
     Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, Head, Lsn, Next, RootBasis, SegmentId, chain_fold_leaves, root_digest,
 };
 use rtdb_log::fork_child;
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_value::hash::Digest, crate::catalog::publish::RootPublish};
+use {rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_value::hash::Digest, crate::catalog::publish::RootPublish};
 use uuid::Uuid;
 
 /// The format of a `Cold` head's root bytes (L8). Format 1 carried no fork depth and no fork cut; format 2 no birth
@@ -788,7 +788,11 @@ pub fn malformed(detail: &str) -> Anomaly {
 /// The child is recorded in both lineage manifests first, so a pass over the parent's lineage finds it from the moment
 /// its birth root can name anything.
 /// A repeat with the same bytes is a completed retry.
-pub async fn put_birth_root(store: &UnitStore, child: Uuid, cold: &ColdImage) -> Result<()> {
+/// For a composed loss, the publisher carries the authenticated selection with the exact catalog it wrote.
+pub async fn put_birth_root(
+    store: &UnitStore, child: Uuid, cold: &ColdImage,
+    composed_loss: Option<(rtdb_value::object::ObjectRef, Version)>,
+) -> Result<()> {
     let root @ (ColdRoot::Fork(_) | ColdRoot::Empty { .. }) = cold.decode()? else {
         return Err(Anomaly::from_code(crate::errors::BIRTH_ROOT, "Only a birth root, a fork child's or an empty database's, is written before its head"));
     };
@@ -797,26 +801,30 @@ pub async fn put_birth_root(store: &UnitStore, child: Uuid, cold: &ColdImage) ->
     {
         require_fork_source(store, fork).await?;
     }
+    let source = match (root.lost(), &root) {
+        (Some(lost), _) => Some(loss_source_through(store, lost, &root, cold, composed_loss).await?),
+        (None, ColdRoot::Fork(fork)) => Some(fork_selected_version(store, cold, fork).await?),
+        (None, _) => None,
+    };
     record_birth(store, child, &root).await?;
     let founder = rtdb_unit_store::crypt::lineage_secrets::lineage_of(store, child).await?;
     if let ColdRoot::Fork(fork) = &root && fork.shared.is_some() && fork.catalog_owner() == child {
         rtdb_unit_store::crypt::lineage::reference_birth_root(store, fork.parent, child, fork.at, fork.root).await?;
     }
-    match (root.lost(), &root) {
-        (Some(lost), _) => {
-            let through = loss_source_through(store, lost, &root).await?;
-            rtdb_unit_store::crypt::lineage::record_loss(store, lost, child, through).await?;
+    match (source, root.lost(), &root) {
+        (Some(version), Some(lost), _) => {
+            rtdb_unit_store::crypt::lineage::record_loss(store, lost, child, version.0).await?;
         }
-        (None, ColdRoot::Fork(fork)) => {
-            let (at, as_of) = match (&fork.filtered, fork.cut) {
-                (Some(image), _) => (image.position, Some(image.time.0)),
-                (None, ForkCut::Exact { position, time, .. }) => (position, Some(time.0)),
-                (None, _) => (fork.at, fork.as_of().map(|time| time.0)),
+        (Some(version), None, ColdRoot::Fork(fork)) => {
+            let as_of = match (&fork.filtered, fork.cut) {
+                (Some(image), _) => Some(image.time),
+                (None, ForkCut::Exact { time, .. }) => Some(time),
+                (None, _) => fork.as_of(),
             };
-            let birth = rtdb_unit_store::crypt::lineage::Birth::Fork { at, as_of };
-            rtdb_unit_store::crypt::lineage::record_child(store, fork.parent, child, birth).await?
+            let birth = rtdb_unit_store::crypt::lineage::Birth::Fork { at: version.0, as_of: as_of.map(|time| time.0) };
+            rtdb_unit_store::crypt::lineage::record_child(store, fork.parent, child, birth).await?;
         }
-        (None, _) => {}
+        _ => {}
     }
     if let ColdRoot::Fork(fork) = &root && fork.catalog_owner() != child {
         rtdb_unit_store::crypt::lineage::reference_birth_root(
@@ -850,17 +858,51 @@ async fn require_fork_source(store: &UnitStore, fork: &ForkRoot) -> Result<()> {
     Ok(())
 }
 
+async fn source_root_version(store: &UnitStore, cold: &ColdImage, fork: &ForkRoot) -> Result<Version> {
+    let RootBasis::Fork { parent, .. } = &cold.basis else { return Err(retained::unregistered()); };
+    let source = object_at(store, fork.parent, parent.through).await?;
+    let ColdRoot::Root(root) = source.decode()? else { return Err(retained::unregistered()); };
+    if Uuid::from_u128(parent.db.db.0) != fork.parent
+        || !parent.names(&source.root)
+        || (root.root_publish.through.0, root.root_publish.root) != (fork.at, fork.root)
+    {
+        return Err(retained::unregistered());
+    }
+    Ok(root.root_publish.frontier)
+}
+
+async fn fork_selected_version(store: &UnitStore, cold: &ColdImage, fork: &ForkRoot) -> Result<Version> {
+    if let Some(image) = &fork.filtered {
+        return Ok(Version(image.position));
+    }
+    match fork.cut {
+        ForkCut::Head => source_root_version(store, cold, fork).await,
+        ForkCut::Exact { position, .. } => Ok(Version(position)),
+        ForkCut::AsOf(_) | ForkCut::DeclaredLoss { .. } => Err(malformed("a fork birth needs an authenticated selected version")),
+    }
+}
+
 /// The prefix a loss successor shares with the lost version line.
 /// A never-flushed fork inherits the lost child's original cut, which can be below the referenced checkpoint.
-async fn loss_source_through(store: &UnitStore, lost: Uuid, root: &ColdRoot) -> Result<u64> {
-    match root {
-        ColdRoot::Empty { .. } => Ok(0),
-        ColdRoot::Fork(fork) if fork.parent == lost => Ok(fork.at),
-        ColdRoot::Fork(_) => rtdb_unit_store::crypt::lineage::lineage(store, lost).await?
-            .born_of.map(|parent| parent.source_through)
-            .ok_or_else(|| malformed("an unflushed loss inherits a fork whose birth cut is missing")),
-        ColdRoot::Root(_) => Err(malformed("a loss birth must name an empty or fork root")),
+async fn loss_source_through(
+    store: &UnitStore, lost: Uuid, root: &ColdRoot, cold: &ColdImage,
+    composed: Option<(rtdb_value::object::ObjectRef, Version)>,
+) -> Result<Version> {
+    match (root, composed) {
+        (ColdRoot::Empty { .. }, None) => Ok(Version(0)),
+        (ColdRoot::Fork(fork), Some((root, version)))
+            if fork.parent == lost && fork.shared.is_some() && fork.catalog_root() == root => Ok(version),
+        (ColdRoot::Fork(fork), None) if fork.parent == lost && fork.shared.is_none() =>
+            source_root_version(store, cold, fork).await,
+        (ColdRoot::Fork(fork), None) if fork.parent != lost => inherited_loss_version(store, lost).await,
+        _ => Err(malformed("a loss birth needs the selected version of its exact source root")),
     }
+}
+
+async fn inherited_loss_version(store: &UnitStore, lost: Uuid) -> Result<Version> {
+    rtdb_unit_store::crypt::lineage::lineage(store, lost).await?
+        .born_of.map(|parent| Version(parent.source_through))
+        .ok_or_else(|| malformed("an unflushed loss inherits a fork whose birth cut is missing"))
 }
 
 /// Writes the root a declared-loss successor of `lost`, which no checkpoint covers, is born on, before the cell adopts
@@ -887,7 +929,7 @@ pub async fn put_unflushed_loss_successor(
         }
         _ => return Err(malformed("a birth root object is not on its birth basis")),
     };
-    put_birth_root(store, successor, &cold).await?;
+    put_birth_root(store, successor, &cold, None).await?;
     let basis = cold.basis.clone();
     Ok((cold, basis))
 }
@@ -910,8 +952,6 @@ async fn record_birth(store: &UnitStore, database: Uuid, root: &ColdRoot) -> Res
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_value::coord::Version;
-
     use super::*;
 
     #[tokio::test]
@@ -921,11 +961,7 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let [parent, lost] = [1, 2].map(Uuid::from_u128);
         lineage::record_child(&store, parent, lost, Birth::Fork { at: 5, as_of: Some(11) }).await.unwrap();
-        let root = ColdRoot::Fork(ForkRoot {
-            parent, at: 7, root: [1; 32], cut: ForkCut::DeclaredLoss { lost },
-            depth: 1, window: DAY, birth_time: Timestamp(11), filtered: None, shared: None,
-        });
-        assert_eq!(loss_source_through(&store, lost, &root).await.unwrap(), 5);
+        assert_eq!(inherited_loss_version(&store, lost).await.unwrap(), Version(5));
     }
 
     fn root_publish(through: u64) -> RootPublish {

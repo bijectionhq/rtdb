@@ -16,6 +16,7 @@
 -- A cold fork chooses from published inventory entries; a checked cold head may name a catalog still registered as pending.
 -- Fork birth installs only the exact registered birth image until a published root of the child replaces it.
 -- An inherited birth catalog has an exact reverse reference under its owner.
+-- An uncapped fork or flushed loss records the selected Version alongside the physical checkpoint used to authenticate its source.
 -- A declared-loss successor of an unflushed fork inherits the registered birth of the lost child.
 -- Embedded fork and restore use entries of the admitted in-memory history at or above the restorable floor.
 -- Exact evidence for a surviving restore cut opens a frame at its signed batch position.

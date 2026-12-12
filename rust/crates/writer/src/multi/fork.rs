@@ -840,7 +840,7 @@ impl Forks<'_> {
             let basis = ChildBasis { point, parent: durable.clone(), exact: None, birth_time };
             // The successor continues the lost database's history, so it keeps its window.
             let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database }, point.window)?;
-            rtdb_fold_persisted::placed_roots::put_birth_root(self.database.store.as_ref(), child, &cold).await?;
+            rtdb_fold_persisted::placed_roots::put_birth_root(self.database.store.as_ref(), child, &cold, None).await?;
             Ok((cold, basis.basis(), None))
         }).await
     }
@@ -896,7 +896,7 @@ impl Forks<'_> {
         };
         let basis = RootBasis::Fork { parent: Box::new(durable.clone()), cap: durable.through };
         let cold = ColdImage::of(&ColdRoot::Fork(fork), basis.clone())?;
-        rtdb_fold_persisted::placed_roots::put_birth_root(store.as_ref(), child, &cold).await?;
+        rtdb_fold_persisted::placed_roots::put_birth_root(store.as_ref(), child, &cold, Some((written.clone(), cut.basis.version()))).await?;
         // RE5(b): before `D′` serves anything, every listing's inherited files are re-purged at the lowest purge frontier any listing
         // records, against each predecessor's K11 completions. `D′` is born at N = 1, where RE5(a) is not adopted.
         let time = rtdb_log::KeeperTime::new(lost);

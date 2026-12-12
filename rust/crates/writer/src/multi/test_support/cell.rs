@@ -353,7 +353,7 @@ impl Cell {
         let origin = ChildBasis { point: PinnedRoot { at, root, cap: Some(cap), window, depth }, parent: *checkpoint, exact: None, birth_time: Timestamp(self.time.load(Ordering::SeqCst)) };
         let mut database = self.storage.reader_state(parent).await.unwrap();
         let cold = database.forks().shared_birth(child, &origin, window, None).await.unwrap();
-        put_birth_root(self.store.as_ref(), child, &cold).await.unwrap();
+        put_birth_root(self.store.as_ref(), child, &cold, None).await.unwrap();
         self.logs.observer(child).adopt_fork(cold.root, cold.basis).await.unwrap();
     }
 

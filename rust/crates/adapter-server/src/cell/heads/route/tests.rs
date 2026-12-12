@@ -342,7 +342,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     pool.limits = rtdb_log::CellLimits::from_quiet_ms(Q.as_millis() as u64, 64 << 20, 1 << 20);
     let log = pool.database(parent);
     let root = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
-    put_birth_root(storage.buffers().object_store().as_ref(), parent, &root).await.unwrap();
+    put_birth_root(storage.buffers().object_store().as_ref(), parent, &root, None).await.unwrap();
     let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, root.root.clone())).await.unwrap();
     let (head, writer) = log.heads.seal(&log.db, created.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
     let database = storage.writer_database(parent).await.unwrap();
@@ -387,7 +387,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
         ).unwrap(),
     ]).unwrap();
     let root = parent_reader.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None).await.unwrap();
-    put_birth_root(storage.buffers().object_store().as_ref(), child, &root).await.unwrap();
+    put_birth_root(storage.buffers().object_store().as_ref(), child, &root, None).await.unwrap();
     let log = pool.database(child);
     let created = log.adopt_fork(root.root.clone(), root.basis.clone()).await.unwrap();
     let (head, writer) = log.heads.seal(&log.db, created.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
@@ -2007,7 +2007,7 @@ async fn footprint_counts_the_birth_root_and_preserves_a_quarantined_entry() {
     fixture.heads.attach_footprint_inventory(FootprintInventory::new(cell.storage().clone()));
     let blank = fixture.bind("blank", 1).await;
     let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
-    put_birth_root(cell.storage().store().as_ref(), blank.0, &birth).await.unwrap();
+    put_birth_root(cell.storage().store().as_ref(), blank.0, &birth, None).await.unwrap();
     fixture.log.birth(&address(blank), logkeeper_contract::Birth::empty(address(blank).db, birth.root.clone())).await.unwrap();
     let quarantined = fixture.create("incident", 2).await;
     let incident = QuarantineRecord { genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending };

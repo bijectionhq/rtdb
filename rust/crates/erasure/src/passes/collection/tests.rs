@@ -134,7 +134,7 @@ impl Fixture {
 
     async fn create(&self, db: Uuid) {
         let cold = rtdb_fold_persisted::placed_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
-        rtdb_fold_persisted::placed_roots::put_birth_root(self.store.as_ref(), db, &cold).await.unwrap();
+        rtdb_fold_persisted::placed_roots::put_birth_root(self.store.as_ref(), db, &cold, None).await.unwrap();
         self.observer(db).create(cold.root).await.unwrap();
     }
 }

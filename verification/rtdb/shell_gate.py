@@ -7455,7 +7455,7 @@ class ShellTests(unittest.TestCase):
              "BoundedCatalog::install(listed.root.clone(), store.clone(), self.storage.object_names(home.database).await?",
              "BoundedCatalog::install(home.root.clone(), store.clone(), self.storage.object_names(home.database).await?"),
             ("a shard member's coverage is the log position its listed root reaches (SHARD-v2 R5c)",
-             "root: listed.root.clone(), catalog: Arc::new(catalog), through: listed.through.0", "root: listed.root.clone(), catalog: Arc::new(catalog), through: home.through"),
+             "root: listed.root.clone(), catalog: Arc::new(catalog), through: listed.through", "root: listed.root.clone(), catalog: Arc::new(catalog), through: home.through"),
             ("a shard stream's database is a member once, whatever databases of the family seat it (SHARD-v2 R5c)",
              "if seen.contains(&database) || members.iter().any(|member| member.database == database) { continue; }", ""),
             ("a shard no longer placed, and every retired owner database of the family, needs disposal settlement as well as an audited object rewrite (SHARD-v2 R53)",
@@ -12559,14 +12559,14 @@ class ShellTests(unittest.TestCase):
             ("fold-subfolds", "fork carries shared state and Home anchors and starts database local subfolds fresh (HP-2)",
              "with_ancestors(parent_id, census_cutoff, parent)", "with_ancestors(parent_id, at, parent)"),
             ("terminal-successor", "the manifest records the birth cut before publishing the birth root",
-             "(None, ForkCut::Exact { position, time, .. }) => (position, Some(time.0)),",
-             "(None, ForkCut::Exact { time, .. }) => (fork.at, Some(time.0)),"),
+             "Birth::Fork { at: version.0, as_of: as_of.map(|time| time.0) }",
+             "Birth::Fork { at: fork.at, as_of: as_of.map(|time| time.0) }"),
             ("terminal-successor", "the child’s manifest precedes its entry in the parent’s child index",
              "change_child(store, born.database, child, ChildChange::Link(born)).await", "Ok(())"),
             ("terminal-successor", "the successor lookup distinguishes a fork a different birth and a missing manifest",
              "None => ChildBirth::Unrecorded,", "None => ChildBirth::NotForked,"),
             ("terminal-successor", "a declared-loss birth records the inherited prefix before publishing its root",
-             ".born_of.map(|parent| parent.source_through)", ".born_of.map(|_| u64::MAX)"),
+             ".born_of.map(|parent| Version(parent.source_through))", ".born_of.map(|_| Version(u64::MAX))"),
         ):
             self.check_rejected_replacements(name, law, original, (mutant,))
         for law, original, mutant in (
@@ -14657,7 +14657,7 @@ class ShellTests(unittest.TestCase):
             ("every listing's database is a predecessor of a composed child's re-purge, over the child's own root (SHARD-v2 R60 RE5(b), P1 §4)",
              'std::iter::once(fork.parent).chain(owners)', 'std::iter::once(fork.parent).chain(owners.into_iter().take(0))'),
             ("every listing's database is a predecessor of a composed child's re-purge, over the child's own root (SHARD-v2 R60 RE5(b), P1 §4)",
-             'root: fork.catalog_root(), keys', 'root: rtdb_value::object::ObjectRef { name: fork.catalog_root().name, digest: fork.root }, keys'),
+             'root: fork.catalog_root(), root_lsn:', 'root: rtdb_value::object::ObjectRef { name: fork.catalog_root().name, digest: fork.root }, root_lsn:'),
             ("at a birth's u only a root of the owner at or below u proves its adoption (SHARD-v2 R60 P1 §4 D-a)",
              'roots.iter().filter(|root| root.frontier <= u).cloned().collect();', 'roots.iter().cloned().collect();'),
             ("a birth's reaction custodians are the member place's owners at u (SHARD-v2 R60 P1 §4 D-a)",
@@ -19249,14 +19249,14 @@ class ShellTests(unittest.TestCase):
              "if *end == through && to.0 == db.pool && to.1 == db.db)",
              ("if *end == through && to.1 == db.db)",)),
             ("the terminal successor must match the position and optional time floor",
-             "at == expected.position && as_of.is_none_or(|as_of| expected.time_micros.is_none_or(|time| as_of >= time))",
-             ("at == expected.position",)),
+             "Version(at) == expected && as_of.is_none_or(|as_of| time_micros.is_none_or(|time| as_of >= time))",
+             ("Version(at) == expected",)),
             ("the terminal successor must match the position and optional time floor",
              "ChildBirth::Unrecorded => SuccessorFork::Unrecorded", ("ChildBirth::Unrecorded => SuccessorFork::At",)),
             ("terminal expected time compares the full options", "-> bool { expected == recorded }",
              ("-> bool { recorded.is_none() || expected == recorded }",)),
             ("only a confirmed fork admits the successor order",
-             "decide::successor_fork(birth, &expected)",
+             "decide::successor_fork(birth, version, evidence.cut_time_micros)",
              ("SuccessorFork::At",)),
             ("a local writer is parked before routing and an ended local head uses recovery",
              "Ok(self.seats.park(db).await?.version.0)",
@@ -19270,8 +19270,8 @@ class ShellTests(unittest.TestCase):
             ("the terminal ending passes the requested position to the versioned seal",
              "expected_end: through,\n            memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }",
              ("expected_end: Lsn(0),\n            memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }",)),
-            ("a cut with no batch time returns absence", "if position == 0 { return Ok(None); }",
-             ("if position == 0 { return Err(unretained()); }",)),
+            ("a cut with no batch time returns absence", "if version == Version(0) { return Ok(None); }",
+             ("if version == Version(0) { return Err(unretained()); }",)),
             ("the batch predecessor returns absence when no event was found",
              "let Some(event) = found else { return Ok(None); };",
              ("let Some(event) = found else { return Err(unretained()); };",)),
@@ -19394,6 +19394,20 @@ class ShellTests(unittest.TestCase):
              "source_through: cut.source_through.0,", "source_through: cut.mark.at.0,"),
         ):
             self.check_rejected_replacements("restore-receipt-coordinates", law, original, (mutant,))
+
+    def test_terminal_and_lineage_use_the_selected_version_of_the_checked_root(self):
+        for law, original, mutants in (
+            ("a head birth takes the frontier only from the exact named checkpoint",
+             "Ok(root.root_publish.frontier)",
+             ("Ok(Version(fork.at))",)),
+            ("only a confirmed fork admits the successor order",
+             "decide::successor_fork(birth, version, evidence.cut_time_micros)",
+             ("decide::successor_fork(birth, Version(requested_lsn.0), evidence.cut_time_micros)",)),
+            ("the default split source uses the observed head's logical version",
+             "(db, version, evidence.cut_time_micros)",
+             ("(db, Version(requested_lsn.0), evidence.cut_time_micros)",)),
+        ):
+            self.check_rejected_replacements("terminal-successor", law, original, mutants)
 
     def test_terminal_time_uses_the_checked_recorded_position(self):
         for law, original, mutant in (
@@ -20470,8 +20484,8 @@ class ShellTests(unittest.TestCase):
              "point.cut.basis.database.0 != source_db.0.into_bytes() || birth.child().0 != child.0.into_bytes()",
              "birth.child().0 != child.0.into_bytes()"),
             ("each split binds every child's fork lineage and signed birth to the selected source and filter",
-             "point.cut.basis.version.0 != source_cut.position || point.time_micros() != source_cut.time_micros",
-             "point.cut.basis.version.0 != source_cut.position"),
+             "point.cut.basis.version != source_version || point.time_micros() != source_time",
+             "point.cut.basis.version != source_version"),
             ("each split binds every child's fork lineage and signed birth to the selected source and filter",
              "if point.filter.map(|digest| digest.0) != Some(*filter_digest) {", "if false {"),
             ("the filtered birth names both the parent and the child",
@@ -26153,7 +26167,7 @@ class ShellTests(unittest.TestCase):
              "if let Some(time) = self.port.cut_time(self.before).await? {",
              ("if let Some(time) = self.port.cut_time(Version(self.before.0 + 1)).await? {",)),
             ("time-window", "a peer read below an owner's head takes the version line's time at its predecessor by version, never the grant's time less one microsecond (SHARD-v2 V11, R70)",
-             "Ok(rtdb_fold_persisted::persisted::recorded_time(state.head(), buffers, self.before.0).await?.unwrap_or(Timestamp::MIN))",
+             "Ok(rtdb_fold_persisted::persisted::recorded_time(state.head(), buffers, self.before).await?.unwrap_or(Timestamp::MIN))",
              ("Ok(Timestamp(state.cut().system_time.0.saturating_sub(1)))",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)

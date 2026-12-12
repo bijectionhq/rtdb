@@ -603,7 +603,7 @@ impl Seats {
             Some(staging) => Arc::new(storage.units().with_fork_staging(staging)),
             None => Arc::clone(buffers.object_store()),
         };
-        match rtdb_fold_persisted::placed_roots::put_birth_root(objects.as_ref(), child.0, &cold).await {
+        match rtdb_fold_persisted::placed_roots::put_birth_root(objects.as_ref(), child.0, &cold, None).await {
             Ok(()) => Ok((cold.root, cold.basis)),
             Err(error) => {
                 if let Some((filter, position, time_micros)) = selection

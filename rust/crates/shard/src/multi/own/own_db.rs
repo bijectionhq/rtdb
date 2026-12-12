@@ -465,7 +465,7 @@ impl ShardDatabases for LogShardDatabases {
     async fn create(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
         let cold = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW)?;
         // Before the head: a takeover finds the birth root only in this object.
-        put_birth_root(self.store.as_ref(), database, &cold).await?;
+        put_birth_root(self.store.as_ref(), database, &cold, None).await?;
         let log = self.owners.bind_owner_birth(Db(self.home.database()), database).await?.database(database);
         let born = log.create(cold.root.clone()).await.map_err(write_anomaly)?;
         let won = self.seal_hot(log, born.version).await?;
@@ -571,7 +571,7 @@ impl ShardDatabases for LogShardDatabases {
         // since its shard opens from the root home lists, which is the durable state the loss continues (R60 L4).
         let successor_log = self.owners.bind_owner_birth(Db(self.home.database()), successor).await?.database(successor);
         let cold = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW)?;
-        put_birth_root(self.store.as_ref(), successor, &cold).await?;
+        put_birth_root(self.store.as_ref(), successor, &cold, None).await?;
         match successor_log.create(cold.root.clone()).await {
             Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}
             Err(error) => return Err(write_anomaly(error)),

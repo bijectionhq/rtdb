@@ -11,7 +11,7 @@ use bytes::Bytes;
 use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_store::register::{Db, Pool};
 use crate::records::HistoryPolicy;
-use rtdb_value::coord::TerminalCut;
+use rtdb_value::coord::Version;
 use logkeeper_contract::{
     Checkpoint, DbId, EndCause, Ending, Head, HeadVersion, KeyDigest, Lsn, Member, Next, PoolId, Predecessor, Refusal,
     RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
@@ -328,10 +328,10 @@ pub enum SuccessorFork {
 
 /// The successor check over what the lineage manifests record of the successor's birth, read wherever it is placed.
 /// A fork at the expected position passes unless it read the parent as of a time before the expected head's.
-pub fn successor_fork(birth: ChildBirth, expected: &TerminalCut) -> SuccessorFork {
+pub fn successor_fork(birth: ChildBirth, expected: Version, time_micros: Option<i64>) -> SuccessorFork {
     match birth {
         ChildBirth::Forked { at, as_of }
-            if at == expected.position && as_of.is_none_or(|as_of| expected.time_micros.is_none_or(|time| as_of >= time)) =>
+            if Version(at) == expected && as_of.is_none_or(|as_of| time_micros.is_none_or(|time| as_of >= time)) =>
         {
             SuccessorFork::At
         }

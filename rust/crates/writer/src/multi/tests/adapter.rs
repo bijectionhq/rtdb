@@ -629,7 +629,7 @@ async fn row_expiry_sweep_seeds_a_fork_at_its_capped_prefix() {
     submit(&mut parent, epoch, later).await;
     let origin = parent.forks().fork_root(CHILD, ForkFrom::Position(cap)).await.unwrap();
     let birth = parent.forks().shared_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
-    put_birth_root(cell.store.as_ref(), CHILD, &birth).await.unwrap();
+    put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
     cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
 
     let mut child = cell.writer(CHILD, 1).await;
@@ -1139,7 +1139,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     assert_eq!(birth.depth().unwrap(), 0);
     let parent_files = table_files(parked.head().catalog(), &adapter_table().table_ref()).await;
     assert!(!parent_files.is_empty());
-    put_birth_root(cell.store.as_ref(), CHILD, &birth).await.unwrap();
+    put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
     cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
 
@@ -1248,7 +1248,7 @@ async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
     ]).unwrap();
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None).await.unwrap();
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
-    put_birth_root(cell.store.as_ref(), CHILD, &birth).await.unwrap();
+    put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
     cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
 
@@ -3142,7 +3142,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     let head_origin = parent.forks().fork_root(head_child, ForkFrom::Head).await.unwrap();
     assert_eq!(head_origin.birth_time, Timestamp(500_000));
     let head_birth = parent.forks().shared_birth(head_child, &head_origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
-    put_birth_root(cell.store.as_ref(), head_child, &head_birth).await.unwrap();
+    put_birth_root(cell.store.as_ref(), head_child, &head_birth, None).await.unwrap();
     cell.logs.observer(head_child).adopt_fork(head_birth.root, head_birth.basis).await.unwrap();
     let head_reader = cell.reader(head_child).await;
     assert_eq!(head_reader.head().meta.census_fold().moment_time(), Timestamp(500_000));
@@ -3157,7 +3157,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     let shared_origin = parked.forks().cold_fork_point(shared_child, ForkFrom::Position(cut1.basis.position())).await.unwrap()
         .with_birth_time(Timestamp(600_000));
     let shared_birth = parked.forks().shared_birth(shared_child, &shared_origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
-    put_birth_root(cell.store.as_ref(), shared_child, &shared_birth).await.unwrap();
+    put_birth_root(cell.store.as_ref(), shared_child, &shared_birth, None).await.unwrap();
     cell.logs.observer(shared_child).adopt_fork(shared_birth.root, shared_birth.basis).await.unwrap();
     let shared_reader = cell.reader(shared_child).await;
     assert_eq!(shared_reader.head().meta.census_fold().time(), cut1.system_time);
@@ -3174,7 +3174,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
         adapter_entry(places(&[ADAPTER_PLACE]), Some((b"left/", Some(b"right/")))),
     ]).unwrap();
     let filtered_birth = parked.forks().filtered_birth(filtered_child, &filtered_origin, DEFAULT_HISTORY_WINDOW, &filter, cut1, None).await.unwrap();
-    put_birth_root(cell.store.as_ref(), filtered_child, &filtered_birth).await.unwrap();
+    put_birth_root(cell.store.as_ref(), filtered_child, &filtered_birth, None).await.unwrap();
     cell.logs.observer(filtered_child).adopt_fork(filtered_birth.root, filtered_birth.basis).await.unwrap();
     let filtered_reader = cell.reader(filtered_child).await;
     let birth_agg = filtered_reader.head().meta.census_aggregate().clone();
@@ -3490,7 +3490,7 @@ async fn forked_writer(cell: &Cell, parent: &mut WriterCore, child: Uuid, from: 
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::put_birth_root};
     let origin = parent.forks().fork_root(child, from).await.unwrap();
     let birth = parent.forks().shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
-    put_birth_root(cell.store.as_ref(), child, &birth).await.unwrap();
+    put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
     cell.logs.observer(child).adopt_fork(birth.root, birth.basis).await.unwrap();
     let mut writer = cell.writer(child, 1).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
@@ -3958,7 +3958,7 @@ async fn an_open_legal_hold_fence_checks_descendant_writes_and_enrolls_a_fork_bi
     let put = submission(&cell, &child, 1, vec![], vec![put_unit(b"racing", b"row", UNIT)]);
     let write = child.writes().adapter_submit(child_epoch, PRINCIPAL, put.clone(), rtdb_value::labels::DecisionVisibility::unrestricted()).await;
     assert_eq!(write.unwrap_err().kind, Kind::Busy(BusyKind::ErasureFenced));
-    put_birth_root(cell.store.as_ref(), OTHER, &birth).await.unwrap();
+    put_birth_root(cell.store.as_ref(), OTHER, &birth, None).await.unwrap();
     let incomplete = fence.seal_capture(cell.store.as_ref(), DATABASE, &[DATABASE, CHILD].into_iter().collect()).await;
     assert_eq!(incomplete.unwrap_err().kind, Kind::Busy(BusyKind::ErasureFenced));
     fence.seal_capture(cell.store.as_ref(), DATABASE, &[DATABASE, CHILD, OTHER].into_iter().collect()).await.unwrap();

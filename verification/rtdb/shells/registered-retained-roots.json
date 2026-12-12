@@ -68,7 +68,7 @@
         "rust/crates/fold-persisted/src/placed_roots.rs"
       ],
       "require": {
-        "registering a new fork birth checks its source before writing references": "if let ColdRoot::Fork\\(fork\\) = &root\\s*&& !birth_object\\(store, child\\)\\.await\\?\\.is_some_and\\(\\|birth\\| birth\\.object\\(\\) == cold\\.object\\(\\)\\)\\s*\\{\\s*require_fork_source\\(store, fork\\)\\.await\\?;\\s*\\}\\s*record_birth\\(store, child, &root\\)\\.await\\?;",
+        "registering a new fork birth checks its source before writing references": "if let ColdRoot::Fork\\(fork\\) = &root\\s*&& !birth_object\\(store, child\\)\\.await\\?\\.is_some_and\\(\\|birth\\| birth\\.object\\(\\) == cold\\.object\\(\\)\\)\\s*\\{\\s*require_fork_source\\(store, fork\\)\\.await\\?;\\s*\\}\\s*let source = match \\(root\\.lost\\(\\), &root\\) \\{[\\s\\S]*?\\};\\s*record_birth\\(store, child, &root\\)\\.await\\?;",
         "unflushed loss checks the registered prior birth before pinning another edge": "\\(ColdRoot::Fork\\(mut fork\\), RootBasis::Fork \\{ \\.\\. \\}\\) => \\{\\s*retained::RegisteredForkBirth::require\\(store, lost, &fork\\)\\.await\\?;\\s*if fork\\.filtered\\.is_none\\(\\) \\{\\s*rtdb_unit_store::crypt::lineage::open_edge"
       }
     },

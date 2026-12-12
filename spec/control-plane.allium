@@ -664,6 +664,7 @@ rule RefuseLedgerRebuild {
 rule TerminalSealWritesEvidenceBeforeEnd {
     -- Cell.SealTerminal decodes the target head, cause, capture digest, retry key, and retention before lifecycle dispatch.
     -- Split decoding preserves child order and the explicit source cut used by the recorded decision.
+    -- Terminal evidence preserves the requested physical position, and default-source children match the version read from that checked head.
     -- LifecycleDesk refuses a hold above HistoryPolicy.max_window before it reserves a retry receipt or dispatches SealTerminal.
     -- LifecycleActs refuses a terminal seal while quarantined or suspended, verifies the successor fork or ordered filtered split children and cut time, measures retain_until from keeper upper time when retain_for is positive, writes create-only TerminalSealEvidenceRecord before sealing End, and brackets the seal with cover and exact due reports.
     -- The terminal order's expected time is checked against the observation that reports its recorded physical end.

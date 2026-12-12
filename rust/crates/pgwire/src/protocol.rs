@@ -1876,7 +1876,7 @@ mod tests {
         ));
         let log = rtdb_log::DatabaseLog::over(handle, world.lock().unwrap().segment_keys(), verifier, limits, &scope, database);
         let cold = rtdb_fold_persisted::placed_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
-        rtdb_fold_persisted::placed_roots::put_birth_root(store.as_ref(), database, &cold).await.unwrap();
+        rtdb_fold_persisted::placed_roots::put_birth_root(store.as_ref(), database, &cold, None).await.unwrap();
         let created = log.create(cold.root.clone()).await.unwrap();
         let logkeeper_contract::Sealed::Hot { head, writer } = log.heads
             .seal(&log.db, created.version, logkeeper_contract::Next::Hot { checkpoint: None }).await.unwrap()

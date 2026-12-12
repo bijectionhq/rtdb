@@ -156,7 +156,7 @@ impl CellLogs {
 
     /// Creates `child` parked on its empty birth root `cold`, as its creator does: its root object first, then its head.
     pub async fn bear(&self, child: Uuid, cold: &ColdImage) -> Result<Versioned<Head>> {
-        rtdb_fold_persisted::placed_roots::put_birth_root(self.store.as_ref(), child, cold).await?;
+        rtdb_fold_persisted::placed_roots::put_birth_root(self.store.as_ref(), child, cold, None).await?;
         let log = self.observer(child);
         log.create(cold.root.clone()).await.map_err(write_anomaly)
     }
@@ -173,7 +173,7 @@ impl CellLogs {
         let basis = RootBasis::Fork { cap: checkpoint.through, parent: checkpoint };
         let fork = ForkRoot { parent, at, root, cut, depth, window: rtdb_fold_persisted::placed_roots::birth_window(window)?, birth_time: rtdb_value::timestamp::Timestamp(0), filtered: None, shared: None };
         let cold = ColdImage::of(&ColdRoot::Fork(fork), basis.clone())?;
-        rtdb_fold_persisted::placed_roots::put_birth_root(self.store.as_ref(), child, &cold).await?;
+        rtdb_fold_persisted::placed_roots::put_birth_root(self.store.as_ref(), child, &cold, None).await?;
         self.observer(child).adopt_fork(cold.root.clone(), basis).await.map_err(write_anomaly)?;
         Ok(cold)
     }
