@@ -2381,6 +2381,7 @@ mod waiting_tests {
     use rtdb_typed::{filter::{Predicate, ValidSelect}, submit::{self as adapter, BoundedAdd}};
 
     use super::*;
+    use super::publication::StagingRootInstall;
     use super::transact_kind_tests::{add, erase, table};
 
     #[test]

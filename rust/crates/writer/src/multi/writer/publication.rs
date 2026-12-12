@@ -212,7 +212,7 @@ impl WriterCore {
     }
 }
 
-enum StagingRootInstall<'a> {
+pub(super) enum StagingRootInstall<'a> {
     Stage { units: &'a rtdb_tx::publication::StageUnits, staging_limit: u64, lease_cutoff: Option<Timestamp> },
     Abandon,
 }
@@ -363,7 +363,7 @@ impl WriterCore {
         Ok(released)
     }
 
-    async fn require_staging_units_open(&mut self, units: &rtdb_tx::publication::StageUnits) -> Result<()> {
+    pub(super) async fn require_staging_units_open(&mut self, units: &rtdb_tx::publication::StageUnits) -> Result<()> {
         if units.is_empty() { return Ok(()); }
         self.erasure_work().refresh_ledgers_now().await?;
         let reads = self.durable_transactions().staging_unit_reads(units);
@@ -446,7 +446,7 @@ impl WriterCore {
         Ok(resolved.receipt)
     }
 
-    async fn begin_publication(
+    pub(super) async fn begin_publication(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
     ) -> Result<TransactionOrder<'static>> {
         self.refresh_for_write().await?;
@@ -478,7 +478,7 @@ impl WriterCore {
 
     /// Commits the directory built by one Stage or Abandon over the current staging stock.
     /// The caller stores the immutable directory before requesting this installation.
-    async fn commit_staging_root(
+    pub(super) async fn commit_staging_root(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         edit: rtdb_fold_persisted::history::StagingRootEdit, install: StagingRootInstall<'_>,
     ) -> Result<()> {
