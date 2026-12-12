@@ -3,6 +3,20 @@
 
 use rtdb_ffi::{RtdbAbi, RtdbSlice, rtdb_abi_v2};
 
+fn checked(abi: &RtdbAbi, status: i32, error: u64) {
+    if status != 0 {
+        let mut bytes = RtdbSlice { data: std::ptr::null(), length: 0 };
+        let mut diagnostic = 0;
+        assert_eq!(unsafe { (abi.error_bytes)(error, &mut bytes, &mut diagnostic) }, 0);
+        let decoded = rtdb_wire::error_codec::decode_error_bytes(unsafe {
+            std::slice::from_raw_parts(bytes.data, bytes.length)
+        }).unwrap();
+        assert_eq!(unsafe { (abi.release)(error, &mut diagnostic) }, 0);
+        panic!("{decoded}");
+    }
+    assert_eq!(error, 0);
+}
+
 #[test]
 fn ephemeral_database_opens_runs_sql_and_closes_over_c_abi() {
     let abi: &RtdbAbi = unsafe { &*rtdb_abi_v2() };
@@ -44,18 +58,21 @@ fn ephemeral_database_opens_runs_sql_and_closes_over_c_abi() {
     };
     assert_eq!(status, 0);
 
+    let mut operation: u64 = 0;
+    assert_eq!(unsafe { (abi.operation_new)(session, &mut operation, &mut error) }, 0);
     let mut cursor: u64 = 0;
-    let status = unsafe { (abi.statement_query)(statement, 0, &mut cursor, &mut error) };
+    let status = unsafe { (abi.statement_query)(statement, operation, &mut cursor, &mut error) };
     assert_eq!(status, 0);
     assert_ne!(cursor, 0);
 
     assert_eq!(unsafe { (abi.close)(cursor, &mut error) }, 0);
     assert_eq!(unsafe { (abi.release)(cursor, &mut error) }, 0);
+    assert_eq!(unsafe { (abi.release)(operation, &mut error) }, 0);
     assert_eq!(unsafe { (abi.close)(statement, &mut error) }, 0);
     assert_eq!(unsafe { (abi.release)(statement, &mut error) }, 0);
     assert_eq!(unsafe { (abi.close)(session, &mut error) }, 0);
     assert_eq!(unsafe { (abi.release)(session, &mut error) }, 0);
-    assert_eq!(unsafe { (abi.close)(database, &mut error) }, 0);
+    checked(abi, unsafe { (abi.close)(database, &mut error) }, error);
     assert_eq!(unsafe { (abi.release)(database, &mut error) }, 0);
 }
 

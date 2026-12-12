@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Duration};
 use rtdb_cell::control::{ACT_TIMEOUT, ControlHandler, ControlPlane};
 use rtdb_cell::membership::{
     MembershipClient,
-    agent::{MembershipAgent, MembershipConfig, StatelessDrain},
+    agent::{MembershipAgent, MembershipConfig, PresenceState, StatelessDrain},
 };
 use rtdb_cell::peer::{self, Dialer};
 use rtdb_cell::records::{ControlRecords, MemberRole};
@@ -85,6 +85,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     }
     {
         let cancellation = cancellation.clone();
+        let member_agent = Arc::clone(&member_agent);
         driver.spawn(async move {
             let _ = member_agent.run(|| true, cancellation).await;
             Ok(())
@@ -105,8 +106,16 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         plane: Arc::clone(&plane), operator_http2,
     }), cancellation));
     driver.hold(certification);
+    let monotonic = Arc::clone(effects.monotonic());
     driver.ready_with(Box::pin(async move {
         plane.genesis_databases(&genesis_databases).await?;
+        loop {
+            match member_agent.state() {
+                PresenceState::Active { .. } => break,
+                PresenceState::Displaced => return Err(Anomaly::from_code(crate::errors::NOT_SERVING, "The Control member identity is already in use")),
+                PresenceState::Starting | PresenceState::Lapsed { .. } => monotonic.sleep(Duration::from_millis(100)).await,
+            }
+        }
         Ok(Addresses { peer: Some(bound), node: Some(node_id), ..Addresses::default() })
     }));
     Ok((HostHandle::new(commands, lifecycle, None), driver))

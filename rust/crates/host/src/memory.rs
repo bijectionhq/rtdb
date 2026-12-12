@@ -29,7 +29,7 @@ use crate::providers::{
     Providers, StorageMedia, WorkerProviders,
 };
 use crate::resources::KeyHomeMedia;
-use crate::spec::{NodeSections, ProcessSpec, Role, ShardHome};
+use crate::spec::{ControlSections, NodeSections, ProcessSpec, Role, ShardHome};
 
 /// The cell every process over memory media belongs to.
 pub const MEMORY_CELL: &str = "memory";
@@ -97,6 +97,20 @@ impl MemoryMedia {
     /// The log limits the keepers run under, which every process over these media takes as its `CellLimits`.
     pub fn limits(&self) -> CellLimits {
         LIMITS
+    }
+
+    /// Settings for the Control process that commissions databases in an ephemeral cell.
+    pub fn embedded_control_spec(&self) -> ProcessSpec {
+        ProcessSpec {
+            role: Role::Control(ControlSections {
+                listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+                advertise_host: None,
+                home_account: None,
+                assignment_root: None,
+                genesis_databases: Vec::new(),
+                legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
+            }),
+        }
     }
 
     /// Settings for the single node of an ephemeral embedded cell.

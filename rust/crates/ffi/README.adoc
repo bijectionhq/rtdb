@@ -22,10 +22,10 @@ Errors cross `error_bytes` as `rtdb.error.v1.Error` protobuf bytes with typed `K
 
 `database_attach` takes a configuration document (`rtdb_deploy::config::Config`, YAML or JSON) whose process is a node and which leaves `memoryLimitBytes` to the call's `memory_bytes`.
 It opens the document's deployment through `rtdb_deploy::providers::providers`, assembles the node with `rtdb_host::assemble::assemble`, runs its `HostDriver` and attaches one named database in the node's pool through `HostHandle::attach`.
-`database_open_ephemeral` takes no configuration document and assembles a cell of one over a fresh, undecorated `rtdb_host::memory::MemoryMedia::new(rtdb_effects::system::effects())`, attaching the named database in-process.
+`database_open_ephemeral` takes no configuration document and assembles one node and its Control process over a fresh, undecorated `rtdb_host::memory::MemoryMedia::new(rtdb_effects::system::effects())`, attaching the named database in-process.
 The host supplies the ephemeral node settings, including the memory cell's keeper limits and loopback addresses.
 `cloudwatch` enables CloudWatch logging through the RTDB host.
 Handles are monotonically allocated 64-bit identities; `retain` creates an alias, `release` invalidates one alias, and `close` tears down the underlying resource and reports teardown failures.
-`EmbeddedRegion` owns the Tokio runtime, the node's `HostHandle`, its `Attachment` and running driver, and an admission `RwLock` that drains admitted calls before shutting down the node.
+`EmbeddedRegion` owns the Tokio runtime, the node's `HostHandle`, its `Attachment` and running driver, and an admission `RwLock` that drains admitted calls before shutting down the node. An ephemeral region also owns and shuts down its Control process.
 Memory budget refusals surface directly as errors through `error_bytes`.
 Error handles use a separate 16 MiB diagnostic budget; emergency handle `1` returns static `rtdb.error.v1.Error` bytes if that budget is exhausted.

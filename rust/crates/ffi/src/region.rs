@@ -33,8 +33,17 @@ impl Drop for EphemeralDir {
 }
 
 struct EphemeralResources {
+    control: HostHandle,
+    control_driver: tokio::task::JoinHandle<Result<()>>,
     _media: MemoryMedia,
     _cache_dir: EphemeralDir,
+}
+
+impl EphemeralResources {
+    async fn close(self) -> Result<()> {
+        self.control.shutdown();
+        self.control_driver.await.map_err(|error| Anomaly::from_code(crate::errors::TASK, error.to_string()))?
+    }
 }
 
 struct RunningNode {
@@ -102,16 +111,30 @@ impl EmbeddedRegion {
             let effects = rtdb_effects::system::effects();
             let now = effects.wall().now().to_system_time().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
             let media = MemoryMedia::new(effects)?;
-            let providers = media.providers("local").await?;
             let cache_dir = EphemeralDir::create()?;
             let spec = media.embedded_node_spec(cache_dir.path(), memory_bytes, now)?;
-            let (handle, driver) = rtdb_host::assemble::assemble(spec, providers).await?;
-            let driver = tokio::spawn(driver.run());
-            match handle.attach(&name).await {
-                Ok(attachment) => Ok((handle, attachment, driver, EphemeralResources { _media: media, _cache_dir: cache_dir })),
+            let providers = media.providers("local").await?;
+            let control_providers = media.control_providers().await?;
+            let (control, control_driver) = rtdb_host::assemble::assemble(media.embedded_control_spec(), control_providers).await?;
+            let control_driver = tokio::spawn(control_driver.run());
+            let started = async {
+                control.lifecycle().serving().await?;
+                let (handle, driver) = rtdb_host::assemble::assemble(spec, providers).await?;
+                let driver = tokio::spawn(driver.run());
+                match handle.attach(&name).await {
+                    Ok(attachment) => Ok((handle, attachment, driver)),
+                    Err(error) => {
+                        handle.kill();
+                        let _ = driver.await;
+                        Err(error)
+                    }
+                }
+            }.await;
+            let ephemeral = EphemeralResources { control, control_driver, _media: media, _cache_dir: cache_dir };
+            match started {
+                Ok((handle, attachment, driver)) => Ok((handle, attachment, driver, ephemeral)),
                 Err(error) => {
-                    handle.kill();
-                    let _ = driver.await;
+                    let _ = ephemeral.close().await;
                     Err(error)
                 }
             }
@@ -133,7 +156,9 @@ impl EmbeddedRegion {
                 drop(attachment);
                 handle.shutdown();
                 let _ = runtime.block_on(driver);
-                drop(ephemeral);
+                if let Some(ephemeral) = ephemeral {
+                    let _ = runtime.block_on(ephemeral.close());
+                }
                 return Err(error);
             }
         };
@@ -189,14 +214,19 @@ impl EmbeddedRegion {
     pub(crate) fn close(&self) -> Result<()> {
         blocking_caller()?;
         self.admission.closing.store(true, Ordering::Release);
-        self.server.node().shutdown();
+        self.server.shutdown();
         let _drained = self.admission.calls.write();
         if let Some(RunningNode { attachment, driver, ephemeral }) = self.node.lock().take() {
             drop(attachment);
             self.handle.shutdown();
-            let result = self.run(move || async move { driver.await.map_err(|error| Anomaly::from_code(crate::errors::TASK, error.to_string()))? });
-            drop(ephemeral);
-            result?;
+            self.run(move || async move {
+                let node_result = driver.await.map_err(|error| Anomaly::from_code(crate::errors::TASK, error.to_string())).and_then(|result| result);
+                let control_result = match ephemeral {
+                    Some(ephemeral) => ephemeral.close().await,
+                    None => Ok(()),
+                };
+                node_result.and(control_result)
+            })?;
         }
         Ok(())
     }
