@@ -1,0 +1,31 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/floor_cut.rs"
+      ],
+      "note": "R87 X.30 Z3 clamps are successful selection outcomes",
+      "require": {
+        "An open Xact cap succeeds and names its coordinator": "if cap < target \\{\\s*target = cap;\\s*clamp = Some\\(FloorClamp \\{\\s*holder: FloorHolder::OpenXact,\\s*at: cap\\.0,\\s*shard: \\(coordinator != ShardId::HOME\\)\\.then_some\\(coordinator\\.0\\),",
+        "A lower fixed point becomes the binding clamp and the selection succeeds": "let raised_to = floor\\.position\\(\\);\\s*if raised_to < target \\{\\s*clamp = Some\\(FloorClamp \\{ holder: FloorHolder::TieGroup, at: raised_to\\.0, shard: None \\}\\);\\s*\\}\\s*Ok\\(\\(floor, clamp\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/rtdb.data.v1.proto"
+      ],
+      "require": {
+        "The two floor reasons are additive enum assignments": "FLOOR_HOLDER_OPEN_XACT = 6;[\\s\\S]*?FLOOR_HOLDER_TIE_GROUP = 7;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "require": {
+        "The signed reply preserves the original ask and effective target": "requested: raise\\.requested,\\s*raised_to: raise\\.raised_to,",
+        "Both binding reasons map to their distinct wire values": "FloorHolder::OpenXact => proto::FloorHolder::OpenXact,\\s*FloorHolder::TieGroup => proto::FloorHolder::TieGroup,"
+      }
+    }
+  ]
+}

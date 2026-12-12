@@ -5144,3 +5144,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z1 and Z7, HC2, `park-settles-home-holds`.
 - mutation-controls: MarkBeforeRest, omit the running settlement round or leave its wait unbounded.
 - shell classifications: MOVED — pool-due-move binds the same merge and one-stream check across the preceding settlement round. LOST — none.
+
+### R87 X.30 Z3 report the binding floor clamp
+
+- status: todo
+- files: `rust/crates/shard/src/multi/sharded/floor_cut.rs`, `rust/crates/tx/src/floor.rs`, `rust/crates/adapter-server/src/data/adapter.rs`, `verification/tla/XactFloorFixedPoint.tla`.
+- obligation: Preserve the original ask. The ordinary holders, the earliest unsettled Xact and the fixed-point normaliser apply in that order. The selected clamp names the effective cut. A cap at or below the current floor succeeds without an advance. Link selection to the live floor record and the receipt seal during runtime wiring.
+- maps-to: R87 X.28 Z3 RC5-B, X.30(1), `floor-receipt-names-xact-and-tie-clamps`.
+- mutation-controls: ReportRequested, RefuseClamp, ignore the open cap, report the coordinator for a tie group or discard the final fixed point.
+- shell classifications: MOVED — `floor-raise-normalised-over-batch-times` binds the same cap to receipt selection. LOST — none.

@@ -394,4 +394,22 @@ mod tests {
         assert!(verify_raise(&sealed, &[8; 16], &signer.slot()).is_err(), "another database");
         assert_ne!(RaiseSeal::DOMAIN, FloorsSeal::DOMAIN);
     }
+
+    #[test]
+    fn a_raise_seal_authenticates_the_open_xact_and_tie_group_clamps() {
+        let database = [7u8; 16];
+        let signer = PoolSigner::new(1, &[7; 32]);
+        let mut receipt = raised();
+        receipt.clamp = Some(proto::FloorClamp {
+            holder: proto::FloorHolder::OpenXact as i32, at: receipt.raised_to, shard: Some(2),
+        });
+        seal_raise(&mut receipt, &database, "cell", "pool", &signer).unwrap();
+        assert!(verify_raise(&receipt, &database, &signer.slot()).is_ok());
+        receipt.clamp = Some(proto::FloorClamp {
+            holder: proto::FloorHolder::TieGroup as i32, at: receipt.raised_to, shard: None,
+        });
+        assert!(verify_raise(&receipt, &database, &signer.slot()).is_err());
+        seal_raise(&mut receipt, &database, "cell", "pool", &signer).unwrap();
+        assert!(verify_raise(&receipt, &database, &signer.slot()).is_ok());
+    }
 }

@@ -16,6 +16,10 @@ pub enum FloorHolder {
     /// An owner's durable root at N > 1 (SHARD-v2 R60 RC5): a declared loss of that owner may cut the database back to it, so
     /// the history above it stays restorable until the owner's next root covers the raise.
     OwnerRoot,
+    /// An Xact with a holder whose terminal remains unsettled.
+    OpenXact,
+    /// The end of a complete time group or the cut below an undone interval.
+    TieGroup,
 }
 
 /// The lowest cut a holder keeps readable, which a raise clamps to.
@@ -23,8 +27,8 @@ pub enum FloorHolder {
 pub struct FloorClamp {
     pub holder: FloorHolder,
     pub at: u64,
-    /// The shard whose hold clamped the raise, `None` for a database of one shard and for a hold of home's own
-    /// (SHARD-v2 A21).
+    /// The owner whose hold clamped the raise, or the coordinator of an open Xact.
+    /// Absent for Home and for a tie group.
     pub shard: Option<u32>,
 }
 

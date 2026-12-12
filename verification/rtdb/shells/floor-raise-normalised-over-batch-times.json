@@ -6,8 +6,8 @@
       ],
       "note": "R87 X.28 Z3 RC5-B",
       "require": {
-        "Cap the raise below the first unsettled Xact": "let mut cut = requested\\.min\\(first_unsettled\\.map_or\\(requested, \\|v\\| Version\\(v\\.0\\.saturating_sub\\(1\\)\\)\\)\\);",
-        "Snap ties and project undone cuts until the position is fixed": "let snapped = snap_ties\\(heads, buffers, cut, time\\)\\.await\\?;\\s*let surviving = surviving\\(home, snapped\\);\\s*if surviving == cut \\{\\s*return Ok\\(Some\\(RaisedFloor \\{ position: cut\\.0, time \\}\\)\\);\\s*\\}\\s*cut = surviving;",
+        "Cap the raise below the first unsettled Xact": "let cap = Version\\(v\\.0\\.saturating_sub\\(1\\)\\);\\s*if cap < target \\{\\s*target = cap;",
+        "Snap ties and project undone cuts until the position is fixed": "let snapped = snap_ties\\(heads, buffers, cut, time\\)\\.await\\?;\\s*let surviving = surviving\\(home, snapped\\);\\s*if surviving == cut \\{\\s*return Ok\\(FloorAdvance::Raised\\(RaisedFloor \\{ position: cut\\.0, time \\}\\)\\);\\s*\\}\\s*cut = surviving;",
         "Only an actual batch beyond the cut makes its time group incomplete": "if let Some\\(version\\) = last_batch_at_time\\(head, buffers, time\\)\\.await\\? \\{\\s*ends_after_cut \\|= version > cut;[\\s\\S]*?let upper = batch_at\\(head, buffers, time\\)\\.await\\?;\\s*let row = recorded_batch\\(head, buffers, upper\\)\\.await\\?;\\s*Ok\\(row\\.and_then\\(\\|\\(version, recorded\\)\\| \\(recorded == time\\)\\.then_some\\(version\\)\\)\\)",
         "Snap below the first actual batch of an incomplete time group": "first = first\\.min\\(batch_written_at\\(head, buffers, time\\)\\.await\\?\\);\\s*\\}\\s*Ok\\(Version\\(first\\.0\\.saturating_sub\\(1\\)\\)\\)"
       }

@@ -32,6 +32,16 @@
       "name": "tlc-xact-floor-fixed-point-disposebeforefloor",
       "config": "verification/tla/XactFloorFixedPointDisposeBeforeFloor.cfg",
       "violation": "KeepMergedUntilFloor"
+    },
+    {
+      "name": "tlc-xact-floor-fixed-point-reportrequested",
+      "config": "verification/tla/XactFloorFixedPointReportRequested.cfg",
+      "violation": "ReceiptNamesBindingClamp"
+    },
+    {
+      "name": "tlc-xact-floor-fixed-point-refuseclamp",
+      "config": "verification/tla/XactFloorFixedPointRefuseClamp.cfg",
+      "violation": "ReceiptNamesBindingClamp"
     }
   ]
 }

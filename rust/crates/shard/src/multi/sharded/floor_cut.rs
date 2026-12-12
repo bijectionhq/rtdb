@@ -6,35 +6,72 @@ use rtdb_fold_persisted::{
     head::HeadState, history::{DbHead, RaisedFloor},
     persisted::{batch_at, batch_written_at, recorded_batch},
 };
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_tx::floor::{FloorClamp, FloorHolder};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 
 use super::restore::surviving;
 
-/// The caller supplies the persisted views of every installed owner and retained merged giver.
-/// Only raises use this downward normalisation. The cutover has its own minimum target.
-pub(super) async fn normalise_raise(
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum FloorAdvance {
+    Unchanged(Version),
+    Raised(RaisedFloor),
+}
+
+impl FloorAdvance {
+    fn position(&self) -> Version {
+        match self {
+            Self::Unchanged(at) => *at,
+            Self::Raised(floor) => Version(floor.position),
+        }
+    }
+}
+
+/// The caller supplies the batch views of every installed owner and retained merged giver.
+/// Apply the ordinary clamp, the open-Xact cap, then the cut normaliser.
+pub(super) async fn select_raise(
     home: &DbHead, heads: &[HeadState], buffers: &Arc<BufferPool>, requested: Version,
-    first_unsettled: Option<Version>,
-) -> Result<Option<RaisedFloor>> {
+    mut clamp: Option<FloorClamp>, first_unsettled: Option<(Version, ShardId)>,
+) -> Result<(FloorAdvance, Option<FloorClamp>)> {
+    clamp = clamp.filter(|held| held.at < requested.0);
+    let mut target = clamp.map_or(requested, |held| Version(held.at));
+    if let Some((v, coordinator)) = first_unsettled {
+        let cap = Version(v.0.saturating_sub(1));
+        if cap < target {
+            target = cap;
+            clamp = Some(FloorClamp {
+                holder: FloorHolder::OpenXact,
+                at: cap.0,
+                shard: (coordinator != ShardId::HOME).then_some(coordinator.0),
+            });
+        }
+    }
+    let floor = normalise_raise(home, heads, buffers, target).await?;
+    let raised_to = floor.position();
+    if raised_to < target {
+        clamp = Some(FloorClamp { holder: FloorHolder::TieGroup, at: raised_to.0, shard: None });
+    }
+    Ok((floor, clamp))
+}
+
+/// Only raises use this downward normalisation. The cutover has its own minimum target.
+async fn normalise_raise(
+    home: &DbHead, heads: &[HeadState], buffers: &Arc<BufferPool>, mut cut: Version,
+) -> Result<FloorAdvance> {
     let old = home.raised_floor().map_or(Version(0), |floor| Version(floor.position));
-    let mut cut = requested.min(first_unsettled.map_or(requested, |v| Version(v.0.saturating_sub(1))));
     while cut > old {
-        let Some(time) = recorded_line_time(heads, buffers, cut).await? else { return Ok(None) };
+        let time = recorded_line_time(heads, buffers, cut).await?.ok_or_else(|| Anomaly::from_code(
+            rtdb_fold_persisted::errors::BASIS_UNRETAINED, "The placed floor cut has no retained batch time",
+        ))?;
         let snapped = snap_ties(heads, buffers, cut, time).await?;
         let surviving = surviving(home, snapped);
         if surviving == cut {
-            return Ok(Some(RaisedFloor { position: cut.0, time }));
+            return Ok(FloorAdvance::Raised(RaisedFloor { position: cut.0, time }));
         }
         cut = surviving;
     }
-    if cut < old && requested >= old {
-        return Err(Anomaly::from_code(crate::errors::LOSS_CUT_BELOW_FLOOR,
-            "The placed floor's predecessor is below the retained history floor")
-            .with_context("cut", cut.0.to_string().into())
-            .with_context("floor", old.0.to_string().into()));
-    }
-    Ok(None)
+    Ok(FloorAdvance::Unchanged(cut))
 }
 
 /// The first fixed point at or above a new cutover marker.
@@ -126,11 +163,26 @@ mod tests {
     async fn a_floor_skips_a_cross_owner_tie_but_does_not_treat_a_sparse_owner_as_tied() {
         let buffers = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
         let heads = [owner(&[(2, 10), (4, 20), (12, 40)]), owner(&[(7, 20), (15, 50)])];
-        let at = |version, first_unsettled| normalise_raise(&heads[0].meta, &heads, &buffers, Version(version), first_unsettled);
-        let floor = at(5, None).await.unwrap().unwrap();
-        assert_eq!((floor.position, floor.time), (3, Timestamp(10)));
-        assert_eq!(at(12, None).await.unwrap().unwrap().position, 12);
-        assert_eq!(at(12, Some(Version(6))).await.unwrap().unwrap().position, 3);
+        let at = |version| normalise_raise(&heads[0].meta, &heads, &buffers, Version(version));
+        assert_eq!(at(5).await.unwrap(), FloorAdvance::Raised(RaisedFloor { position: 3, time: Timestamp(10) }));
+        assert_eq!(at(12).await.unwrap().position(), Version(12));
+    }
+
+    #[tokio::test]
+    async fn floor_receipt_names_the_binding_xact_or_tie_group_clamp() {
+        let buffers = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+        let heads = [owner(&[(2, 10), (4, 20), (12, 40)]), owner(&[(7, 20), (15, 50)])];
+        let select = |v, coordinator| select_raise(&heads[0].meta, &heads, &buffers, Version(12),
+            Some(FloorClamp { holder: FloorHolder::PinnedCut, at: 10, shard: Some(3) }), Some((Version(v), coordinator)));
+        let (floor, clamp) = select(9, ShardId(1)).await.unwrap();
+        assert_eq!(floor.position(), Version(8));
+        assert_eq!(clamp, Some(FloorClamp { holder: FloorHolder::OpenXact, at: 8, shard: Some(1) }));
+        let (floor, clamp) = select(6, ShardId(1)).await.unwrap();
+        assert_eq!(floor.position(), Version(3));
+        assert_eq!(clamp, Some(FloorClamp { holder: FloorHolder::TieGroup, at: 3, shard: None }));
+        let (floor, clamp) = select(1, ShardId::HOME).await.unwrap();
+        assert_eq!(floor, FloorAdvance::Unchanged(Version(0)));
+        assert_eq!(clamp, Some(FloorClamp { holder: FloorHolder::OpenXact, at: 0, shard: None }));
     }
 
     #[tokio::test]

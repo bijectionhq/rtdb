@@ -3793,16 +3793,19 @@ enum FloorHolder {
   // SHARD-v2 R60 RC5, additive: an owner's durable root at more than one shard, which a declared loss of that owner may cut
   // back to; the clamp names the shard, or none for home.
   FLOOR_HOLDER_OWNER_ROOT = 5;
+  // An Xact still owes a holder terminal. The shard names its coordinator, or is absent for Home.
+  FLOOR_HOLDER_OPEN_XACT = 6;
+  // The cut snapped to the end of a complete time group or below an undone interval.
+  FLOOR_HOLDER_TIE_GROUP = 7;
 }
 
 // What held a raise below the cut it asked for.
 message FloorClamp {
   FloorHolder holder = 1;
-  // The lowest position the holder keeps readable, which the raise went to.
+  // The binding cut to which the raise went.
   uint64 at = 2;
-  // The shard whose hold clamped the raise, of a database of more than one shard; absent for a database of one shard
-  // and for a hold of home's own (SHARD-v2 A21: each shard clamps by its own pins, and the minimum across shards
-  // is where the raise went).
+  // The owner whose hold clamped the raise, or the coordinator of an open Xact.
+  // Absent for Home and for a tie group.
   optional uint32 shard = 3;
 }
 

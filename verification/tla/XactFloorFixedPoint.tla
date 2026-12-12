@@ -54,4 +54,19 @@ Spec == Init /\ [][Normalise \/ Publish \/ CollectGiver]_vars
 FloorFixedPoint == published => Normal(candidate) = candidate
 FloorBelowOpenXact == (published /\ owed # 0) => candidate < owed
 KeepMergedUntilFloor == ~retained => (published /\ candidate >= 5)
+ClampAt(asked, capped, effective) ==
+    IF effective < capped THEN "TieGroup"
+    ELSE IF capped < asked THEN "OpenXact"
+    ELSE "None"
+Receipt ==
+    [requested |-> requested,
+     raisedTo |-> IF Mutation = "ReportRequested" THEN requested ELSE candidate,
+     clamp |-> ClampAt(requested, Cap(requested, owed), candidate),
+     accepted |-> ~(Mutation = "RefuseClamp" /\ candidate < requested)]
+ReceiptNamesBindingClamp ==
+    published =>
+        /\ Receipt.accepted
+        /\ Receipt.requested = requested
+        /\ Receipt.raisedTo = candidate
+        /\ (candidate < requested => Receipt.clamp # "None")
 ==========================================================================

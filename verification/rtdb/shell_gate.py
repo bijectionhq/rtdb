@@ -27576,8 +27576,7 @@ class ShellTests(unittest.TestCase):
         shell = "floor-raise-normalised-over-batch-times"
         for law, original, mutants in (
             ("Cap the raise below the first unsettled Xact",
-             "let mut cut = requested.min(first_unsettled.map_or(requested, |v| Version(v.0.saturating_sub(1))));",
-             ("let mut cut = requested;",)),
+             "target = cap;", ("target = requested;",)),
             ("Snap ties and project undone cuts until the position is fixed",
              "let surviving = surviving(home, snapped);", ("let surviving = snapped;",)),
             ("Snap ties and project undone cuts until the position is fixed",
@@ -27588,6 +27587,25 @@ class ShellTests(unittest.TestCase):
              "(recorded == time).then_some(version)", ("(recorded <= time).then_some(upper)",)),
             ("Snap below the first actual batch of an incomplete time group",
              "Ok(Version(first.0.saturating_sub(1)))", ("Ok(first)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_floor_receipt_names_the_binding_clamp(self):
+        shell = "floor-receipt-names-xact-and-tie-clamps"
+        for law, original, mutants in (
+            ("An open Xact cap succeeds and names its coordinator",
+             "target = cap;", ("return Err(owner_unreachable(coordinator));",)),
+            ("An open Xact cap succeeds and names its coordinator",
+             "(coordinator != ShardId::HOME).then_some(coordinator.0)", ("Some(coordinator.0)", "None")),
+            ("A lower fixed point becomes the binding clamp and the selection succeeds",
+             "if raised_to < target {", ("if false {",)),
+            ("A lower fixed point becomes the binding clamp and the selection succeeds",
+             "at: raised_to.0, shard: None", ("at: requested.0, shard: None",)),
+            ("The signed reply preserves the original ask and effective target",
+             "raised_to: raise.raised_to,", ("raised_to: raise.requested,",)),
+            ("Both binding reasons map to their distinct wire values",
+             "FloorHolder::OpenXact => proto::FloorHolder::OpenXact,",
+             ("FloorHolder::OpenXact => proto::FloorHolder::OwnerRoot,",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

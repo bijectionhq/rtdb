@@ -2059,6 +2059,10 @@ entity HolderTerminalAfterReopen {
 -- Cap the target below the first Xact with unsettled holders.
 -- Apply the time tie snap and then the restore cut projection until the version is unchanged.
 -- A gap in one owner's version line is not a recorded batch.
+-- R87 X.30: a clamp is a successful selection at the effective fixed point.
+-- The signed reply retains the original request and names the binding cause at the effective position.
+-- When the open-Xact cap binds, the reply names the coordinator except for Home.
+-- When normalisation lowers the capped target again, the reply names the tie group without an owner.
 -- After the cutover, a merged giver can be disposed only once the floor reaches its merge, in addition to the earlier retention requirements.
 entity PlacedHistoryFloorCandidate {
     position: Integer

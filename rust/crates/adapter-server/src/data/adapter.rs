@@ -1222,6 +1222,8 @@ impl WriteCall {
             FloorHolder::PinnedCut => proto::FloorHolder::PinnedCut,
             FloorHolder::ForkBirth => proto::FloorHolder::ForkBirth,
             FloorHolder::OwnerRoot => proto::FloorHolder::OwnerRoot,
+            FloorHolder::OpenXact => proto::FloorHolder::OpenXact,
+            FloorHolder::TieGroup => proto::FloorHolder::TieGroup,
         };
         let database = to_wire(self.database_id());
         let mut raised = proto::RaisedFloor {
