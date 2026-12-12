@@ -784,7 +784,7 @@ fn closing_a_protection_generation_preserves_its_resealed_successor_at_the_unit_
 
 #[test]
 fn exact_generation_purge_reaches_held_images_in_a_fork_without_removing_a_successor() {
-    use rtdb_typed::submit::{Hold, HoldAt};
+    use rtdb_typed::{filter::{Column, Filter}, submit::{Hold, HoldAt}};
     use rtdb_value::unit_digest::GenerationUnit;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -806,9 +806,27 @@ fn exact_generation_purge_reaches_held_images_in_a_fork_without_removing_a_succe
     let inherited = child.head;
     apply(&mut child, 4, vec![put(3, "unrelated", b"unrelated")]);
     assert_eq!(held_count(&child), Answer::Count(2));
+    let observe = |unit: GenerationUnit| {
+        let mut query = Query { shape: Shape::Count, ..text() };
+        query.predicate.table = legal_hold_definition().table;
+        query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(unit.to_unit()) });
+        let mut read = complete(child.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, child.cut().system_time, None)).unwrap();
+        assert_eq!(read.result.answers[0].answer, Answer::Count(1));
+        read.recorded_answers.pop().unwrap().unwrap()
+    };
+    let before = observe(old);
+    let successor = observe(next);
+    let open = |observation: &AnswerObservation| {
+        let closed = child.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(child.id));
+        child.open_recorded_answer(&observation.sealed, &observation.recipe, &closed)
+    };
+    assert!(open(&before).is_ok());
+    assert!(open(&successor).is_ok());
     apply(&mut db, 4, vec![erase(old.to_unit(), None)]);
     assert_eq!(held_count(&db), Answer::Count(1));
     assert_eq!(held_count(&child), Answer::Count(1));
+    assert!(open(&before).is_err());
+    assert!(open(&successor).is_ok());
     child.restore(inherited, Timestamp(5)).unwrap();
     assert_eq!(held_count(&child), Answer::Count(1));
     child.purge(Timestamp(6)).unwrap();

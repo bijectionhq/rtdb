@@ -1811,6 +1811,70 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn fused_observations_open_at_the_reply_cut_with_their_own_table_selections() {
+            use proto::query::{Fuse, Shape, Text, fuse::Component, fuse::component::Rank};
+            use rtdb_typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName}, submit as typed};
+
+            let registers = Registers::in_memory();
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
+            let (writer, epoch, _seat) = writer(&cell, &registers).await;
+            let definition = |name| typed::Mutation::Define(TableDef {
+                table: TableName::new("app", name).unwrap(),
+                columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
+                indexes: vec![IndexDef { name: "words".into(), kind: IndexKind::Text {
+                    column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new(),
+                } }],
+                valid_time: false, expires: false, place_by: None,
+            });
+            let submit = typed::Submit {
+                database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: vec![1; 16],
+                guards: Vec::new(), alternative: None, within: None, ops: vec![definition("docs"), definition("notes")],
+            };
+            writer.adapter_submit(
+                epoch, [7; 32], submit, typed::SubmitSeal::ReceiptOnly, None,
+                ReaderScope::Unrestricted.for_decision(), &CancellationToken::new(),
+            ).await.unwrap();
+
+            let component = |name: &str| Component {
+                table: Some(proto::Table { schema: "app".into(), name: name.into() }),
+                places: vec![bytes::Bytes::from_static(b"public")],
+                weight: 1.0,
+                rank: Some(Rank::Text(Text { index: "words".into(), query: "fox".into(), limit: 1, ..Default::default() })),
+                ..Default::default()
+            };
+            let fusion = |second: &str| proto::Query {
+                shape: Some(Shape::Fuse(Fuse { components: vec![component("docs"), component(second)], limit: 1, ..Default::default() })),
+                ..Default::default()
+            };
+            let request = ReadRequest { queries: vec![fusion("docs"), fusion("notes")], ..read() };
+            let bound = reading(&writer, epoch).await;
+            let scope = bound.principal.reader_scope(bound.database.name());
+            let mut chunks = bound.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
+            let page = chunks.next().await.unwrap().unwrap();
+            let position = page.cut.as_ref().unwrap().position;
+            let shared = &page.answers[0];
+            let independent = &page.answers[1];
+            assert!(independent.recorded_answer.is_empty());
+            let Some(proto::answer::Answer::Fused(separate)) = &independent.answer else { unreachable!() };
+            assert_eq!(separate.components.len(), 2);
+
+            let tokens = writer.read_tokens();
+            let head = writer.adapter_witness_head().await.unwrap();
+            let mut charge = cell.memory.try_reserve(0).unwrap();
+            for (sealed, recipe, table) in [
+                (&shared.recorded_answer, &shared.answer_recipe, "docs"),
+                (&separate.components[0].recorded_answer, &separate.components[0].answer_recipe, "docs"),
+                (&separate.components[1].recorded_answer, &separate.components[1].answer_recipe, "notes"),
+            ] {
+                let (witness, _) = tokens.open_held_answer_witness(
+                    sealed, Some(recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap(),
+                ).await.unwrap();
+                assert_eq!(witness.cut().basis.position(), position);
+                assert_eq!(witness.selection().table, TableName::new("app", table).unwrap());
+            }
+        }
+
+        #[tokio::test]
         async fn a_count_answer_from_two_owners_guards_a_submit_until_an_owner_part_lapses() {
             use rtdb_database::DatabaseHandle;
             use rtdb_format::log_record::shard::{PlaceRange, ShardId};
