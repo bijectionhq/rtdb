@@ -16,10 +16,10 @@ impl MemoryDatabase {
             if held.is_some() { AnswerReadToken::invalid() } else { error }
         })?;
         let cut = self.timed_cut(at, state);
-        let (erased, carries) = {
+        let (erased, carries, edep_max) = {
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
-            (family.closed_units(id), family.reflect(id, state)?)
+            (family.closed_units(id), family.reflect(id, state)?, state.edep_max.max(family.mask_edep(id)))
         };
         let definitions: BTreeMap<_, _> = state.tables.iter().map(|(name, table)| (name.clone(), table.def.clone())).collect();
         let mut source = source::MemorySections::new(self, cut, scope, state, &carries, &erased);
@@ -48,7 +48,7 @@ impl MemoryDatabase {
             let family = self.erasures.lock().expect("memory erase ledger");
             let current = family.closed_units(DatabaseId(self.id));
             observation.erasure().check(|unit| current.contains(unit), |_, _| false)?;
-            return Ok(MemoryRead { cut, result, witnesses: vec![None], recorded_answers: vec![None], evidence: CutEvidence::Embedded });
+            return Ok(MemoryRead { cut, result, witnesses: vec![None], recorded_answers: vec![None], edep_max, evidence: CutEvidence::Embedded });
         }
         let witnesses = result.answers.iter().zip(queries).map(|(answer, query)| {
             let Some(footprint) = answer.read_footprint().and_then(|footprint| footprint.derived.clone()) else { return Ok(None) };
@@ -77,7 +77,7 @@ impl MemoryDatabase {
         {
             return Err(DerivedReadToken::invalid());
         }
-        Ok(MemoryRead { cut, result, witnesses, recorded_answers, evidence: CutEvidence::Embedded })
+        Ok(MemoryRead { cut, result, witnesses, recorded_answers, edep_max, evidence: CutEvidence::Embedded })
     }
 
     pub async fn read(

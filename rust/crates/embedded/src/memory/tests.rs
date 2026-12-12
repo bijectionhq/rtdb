@@ -35,6 +35,52 @@ fn apply(db: &mut MemoryDatabase, time: u8, ops: Vec<Mutation>) -> Evidence {
 }
 
 #[test]
+fn stamped_submits_bind_receipts_and_reads_to_the_erasure_dependency() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let before = db.cut().basis.position();
+    let visibility = DecisionVisibility::unrestricted();
+    let order = reservation::Order { attempt: None, standing: Standing::default() };
+    let mut request = Submit {
+        database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![2; 16],
+        guards: Vec::new(), alternative: None, within: None, ops: vec![put(1, "body", b"unit/subject")],
+    };
+    let read = |db: &MemoryDatabase, at| complete(db.read(
+        &[Query { shape: Shape::Count, ..text() }], Some(at), &ReaderScope::Unrestricted,
+        1 << 20, db.cut().system_time, None,
+    )).unwrap();
+    let survivor = ErasureStamp { inherited: 0, primary_survivor: true };
+    let SubmitOrder::Settled(recorded @ Evidence::Applied { .. }) = db.submit_ordered_with_erasure(
+        &request, [4; 32], &visibility, Timestamp(2), &order, survivor,
+    ) else { panic!("the stamped submission must apply") };
+    let committed = db.cut().basis.position();
+    assert_eq!(read(&db, before).edep_max, 0);
+    assert_eq!(read(&db, committed).edep_max, committed);
+    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, survivor),
+        SubmitOrder::Settled(replay) if replay == recorded));
+    let inherited = ErasureStamp { inherited: 41, primary_survivor: false };
+    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, inherited),
+        SubmitOrder::Refused(Refusal::KeyConflict)));
+    assert_eq!(db.cut().basis.position(), committed);
+
+    request.retry_key = vec![3; 16];
+    request.ops = vec![put(2, "other", b"unit/other")];
+    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, inherited),
+        SubmitOrder::Settled(Evidence::Applied { .. })));
+    assert_eq!(read(&db, db.cut().basis.position()).edep_max, 41);
+    assert_eq!(read(&db, committed).edep_max, committed);
+
+    request.retry_key = vec![4; 16];
+    request.ops = vec![Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None })];
+    let erase = ErasureStamp { inherited: 90, primary_survivor: false };
+    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(4), &order, erase),
+        SubmitOrder::Settled(Evidence::Applied { .. })));
+    let masked = read(&db, committed);
+    assert_eq!(masked.edep_max, 90);
+    assert_eq!(masked.result.answers[0].answer, Answer::Count(0));
+}
+
+#[test]
 fn r97_a_short_unit_leaves_the_embedded_retry_key_available() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);

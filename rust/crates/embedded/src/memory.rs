@@ -76,9 +76,18 @@ pub struct MemoryRead {
     pub result: ReadResult,
     pub witnesses: Vec<Option<Vec<u8>>>,
     pub recorded_answers: Vec<Option<AnswerObservation>>,
+    /// Erasure-family dependency of this retained cut and its applied masks.
+    pub edep_max: u64,
     /// The read's cut evidence, which a client judges with the one verifier (`rtdb_history::certificate::judge`, R79 §3.3):
     /// always [`CutEvidence::Embedded`], one stream and no log, so no frame by construction (N = 1).
     pub evidence: CutEvidence,
+}
+
+/// The client supplies the inherited erasure-family version at submission.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ErasureStamp {
+    pub inherited: u64,
+    pub primary_survivor: bool,
 }
 
 pub struct RegisteredWitness(WitnessInterest);
@@ -135,6 +144,7 @@ struct HeldAnswer {
 
 #[derive(Clone, Default)]
 struct State {
+    edep_max: u64,
     generation_floors: rtdb_typed::generation_floor::GenerationFloors,
     named_globals: BTreeMap<Vec<u8>, Version>,
     time: Option<Timestamp>,
@@ -934,9 +944,12 @@ impl MemoryDatabase {
     }
 }
 
-fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
+fn fingerprint(submit: &Submit, stamp: ErasureStamp) -> Result<Digest, Refusal> {
     let encoded = bincode::serialize(submit).map_err(|_| Refusal::EvidenceUnavailable)?;
-    Ok(Sha256::new_with_prefix(b"rtdb.memory/typed-submit/v1\0").chain_update(encoded).finalize().into())
+    Ok(Sha256::new_with_prefix(b"rtdb.memory/typed-submit/v2\0")
+        .chain_update(stamp.inherited.to_be_bytes())
+        .chain_update([u8::from(stamp.primary_survivor)])
+        .chain_update(encoded).finalize().into())
 }
 
 fn span(valid: ValidTime) -> (i64, i64) { (valid.from, valid.to.unwrap_or(i64::MAX)) }

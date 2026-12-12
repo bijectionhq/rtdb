@@ -35,6 +35,7 @@ struct Member {
     lease: Weak<MemberHistory>,
     terminal: bool,
     closed_units: BTreeSet<UnitDigest>,
+    mask_edep: u64,
     purged_generations: rtdb_value::unit_digest::PurgedGenerations,
 }
 
@@ -103,7 +104,7 @@ impl Family {
         let member = Arc::new(MemberHistory::default());
         self.members.insert(id, Member {
             parent, lease: Arc::downgrade(&member), terminal: false,
-            closed_units: BTreeSet::new(), purged_generations: Default::default(),
+            closed_units: BTreeSet::new(), mask_edep: 0, purged_generations: Default::default(),
         });
         Ok(member)
     }
@@ -114,6 +115,11 @@ impl Family {
 
     pub(super) fn closed_units(&self, id: DatabaseId) -> BTreeSet<UnitDigest> {
         self.lineage(id).flat_map(|(_, member)| member.closed_units.iter().copied()).collect()
+    }
+
+    /// Conservatively cover every admitted mask on this database's lineage.
+    pub(super) fn mask_edep(&self, id: DatabaseId) -> u64 {
+        self.lineage(id).map(|(_, member)| member.mask_edep).max().unwrap_or_default()
     }
 
     pub(super) fn erase_epoch(&self) -> usize { self.erases.len() }
@@ -195,11 +201,12 @@ impl Family {
 
     pub(super) fn record(
         &mut self, erased: TimedCut, ids: &[[u8; 16]], units: BTreeSet<UnitDigest>, held: u64,
-        kept_totals: BTreeSet<KeptTotalIdentity>, purged: rtdb_value::unit_digest::PurgedGenerations,
+        kept_totals: BTreeSet<KeptTotalIdentity>, purged: rtdb_value::unit_digest::PurgedGenerations, edep: u64,
     ) {
         let issuer = DatabaseId(erased.basis.database_id());
         let issuer_member = self.members.get_mut(&issuer).expect("an erase issuer is registered");
         issuer_member.closed_units.extend(units.iter().copied());
+        issuer_member.mask_edep = issuer_member.mask_edep.max(edep);
         issuer_member.purged_generations.join(&purged);
         let members = self.members.iter().filter(|(id, member)| member.lease.strong_count() > 0
             && self.lineage(**id).any(|(ancestor, _)| ancestor == issuer))
