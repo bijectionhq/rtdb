@@ -19632,8 +19632,8 @@ class ShellTests(unittest.TestCase):
              '  reserved 2 to 4;\n  reserved "mark_w", "mark_grants", "seals";',
              ('  reserved 2 to 4;', '  reserved "mark_w", "mark_grants", "seals";')),
             ("wire verification passes the decoded R79 message to the shared verifier (R79 §3.3)",
-             "verify(&decode(wire)?, database, v, selection, kind, state)",
-             ("verify(&decode(wire)?, database, wire.version, selection, kind, state)",)),
+             "core::verify_and_remember_page(certificate, page_digest(wire), database, v, selection, kind, state)",
+             ("core::verify_and_remember_page(certificate, page_digest(wire), database, wire.version, selection, kind, state)",)),
         ):
             self.check_rejected_replacements("cut-verifier", law, original, mutants)
 
