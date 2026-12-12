@@ -20,7 +20,7 @@
       ],
       "require": {
         "UB8 the role miss replans the selected arm only": "(?s)Err\\(Refusal::BindingUnread \\{ binding, carrier, branch \\}\\) =>\\s*predecessor\\.read_unit_binding\\(.*?submit\\.selected_ops\\(branch\\)\\.ok_or_else\\(invalid_record\\)\\?, visibility\\)\\?",
-        "UB2 the candidate receives the selected binding verdicts before executing": "(?s)BatchOutcome::Writes \\{ branch, writes, bindings, \\.\\. \\} => \\{\\s*let mut then = Candidate::new\\(view, cut, None\\)\\?;\\s*then\\.use_binding_verdicts\\(bindings\\);.*?then\\.execute_adapter\\("
+        "UB2 the candidate receives the selected binding verdicts before executing": "(?s)BatchOutcome::Writes \\{ branch, writes, bindings, \\.\\. \\} => \\{\\s*if request\\.reads_tenancy\\(view\\.head\\) \\{.*?map_err\\(crate::typed::tenancy::claim_refusal\\)\\?;\\s*\\}\\s*let mut then = Candidate::new\\(view, cut, None\\)\\?;\\s*then\\.use_binding_verdicts\\(bindings\\);.*?then\\.execute_adapter\\("
       }
     },
     {

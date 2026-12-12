@@ -10728,8 +10728,8 @@ class ShellTests(unittest.TestCase):
             ("hosted submit decodes the caller ticket and opaque standing once",
              "Ticket::new(database, ticket.sequence, lapse)", ("Ticket::new(database, ticket.sequence + 1, lapse)",)),
             ("the database adapter passes the turn to the writer",
-             "self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, edep_stamp).await?",
-             ("self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, Default::default(), work, speculation, fences, edep_stamp).await?",
+             "self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, tenancy_claims, edep_stamp).await?",
+             ("self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, Default::default(), work, speculation, fences, tenancy_claims, edep_stamp).await?",
               "self.writes.adapter_submit(epoch, principal, submit, seal, grant, visibility).await?")),
             ("every owner's decision that carries a turn is ordered by home's one reservation sequence (SHARD-v2 R40)",
              "Ok(TurnOrder { turn: check.turn, defer: check.defer(changes, delta) })",
@@ -14186,7 +14186,8 @@ class ShellTests(unittest.TestCase):
             ("an update names the places it reads and the place of the locality value it assigns",
              "places.insert(rows.place(&constant(expr, parameters)?));", "let _ = constant(expr, parameters)?;"),
             ("a cross-shard transaction's participants are this writer and every row cell's owner, once one lies elsewhere",
-             "if shards.iter().all(|shard| *shard == self.shard) {", "if shards.iter().any(|shard| *shard == self.shard) {"),
+             "if !tenancy && !claims_read_home && shards.iter().all(|shard| *shard == self.shard) {",
+             "if !tenancy && !claims_read_home && shards.iter().any(|shard| *shard == self.shard) {"),
             ("each shard's share is the decision retained to its cells, and no share is written while a writing shard is no participant",
              "missed.insert(shard);", "let _ = shard;"),
             ("a write deciding alone is refused for a row at a cell another shard owns",
@@ -26072,7 +26073,7 @@ class ShellTests(unittest.TestCase):
         append = "an accepted selected generation floor raise or reaction appends even without row writes or results"
         self.check_rejected_replacements(
             shell, append,
-            "Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } => false,",
+            "Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) | Mutation::Fence(_) | Mutation::SetTenancy(_) | Mutation::SetGlobal { .. } => false,",
             ("Mutation::RaiseGenerationFloor { .. } => true, Mutation::Reaction(_) => false,",
              "Mutation::RaiseGenerationFloor { .. } => false, Mutation::Reaction(_) => true,"),
         )

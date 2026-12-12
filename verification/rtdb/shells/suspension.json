@@ -272,7 +272,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "a capability erases under the write right": "let epoch = self\\.writer_epoch\\.unwrap_or\\(writer\\.epoch\\.0\\);\\s*let grant = submit_grant\\(&self\\.principal\\);[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch,\\s+principal,\\s+submit,\\s+seal,\\s+grant,\\s*self\\.principal\\.decision_visibility\\(self\\.database\\.name\\(\\), order\\.reader_scope_token\\),\\s*turn,\\s*work,\\s*speculation,\\s*fences,\\s*order\\.edep_stamp,\\s*&self\\.cancellation,\\s*\\)[\\s\\S]*?fn\\s+submit_grant\\(principal:\\s+&Principal\\)\\s+->\\s+Option<rtdb_typed::submit::SubmitGrant>\\s+\\{\\s+principal\\.capability\\(\\)\\.map\\(\\|cap\\|\\s+rtdb_typed::submit::SubmitGrant\\s+\\{\\s+expiry:\\s+rtdb_value::timestamp::Timestamp\\(cap\\.expires_at\\(\\)\\.as_micros\\(\\)\\),\\s+erases:\\s+cap\\.rights\\(\\)\\.contains\\(Right::Write\\),\\s+\\}\\)\\s+\\}"
+        "a capability erases under the write right": "let epoch = self\\.writer_epoch\\.unwrap_or\\(writer\\.epoch\\.0\\);\\s*let grant = submit_grant\\(&self\\.principal\\);[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch,\\s+principal,\\s+submit,\\s+seal,\\s+grant,\\s*self\\.principal\\.decision_visibility\\(self\\.database\\.name\\(\\), order\\.reader_scope_token\\),\\s*turn,\\s*work,\\s*speculation,\\s*fences,\\s*tenancy_claims,\\s*order\\.edep_stamp,\\s*&self\\.cancellation,\\s*\\)[\\s\\S]*?fn\\s+submit_grant\\(principal:\\s+&Principal\\)\\s+->\\s+Option<rtdb_typed::submit::SubmitGrant>\\s+\\{\\s+principal\\.capability\\(\\)\\.map\\(\\|cap\\|\\s+rtdb_typed::submit::SubmitGrant\\s+\\{\\s+expiry:\\s+rtdb_value::timestamp::Timestamp\\(cap\\.expires_at\\(\\)\\.as_micros\\(\\)\\),\\s+erases:\\s+cap\\.rights\\(\\)\\.contains\\(Right::Write\\),\\s+\\}\\)\\s+\\}"
       }
     },
     {
@@ -297,7 +297,7 @@
         "rust/crates/adapter-server/src/protocol/native.rs"
       ],
       "require": {
-        "the writer lowers a submit's branches as the wake lowers them": "(?s)transaction: decode_transaction\\(request, frame\\.within, append_bytes\\),.*?pub\\(crate\\) fn erases_only\\(&self\\) -> bool \\{\\s*self\\.order\\.as_ref\\(\\)\\s*\\.and_then\\(\\|order\\| order\\.transaction\\.as_ref\\(\\)\\.ok\\(\\)\\)\\s*\\.is_some_and\\(\\|transaction\\| tx::erases_only\\(&transaction\\.ops, transaction\\.alternative\\.as_ref\\(\\)\\)\\).*?fn decode_transaction\\(.*?\\{\\s*if !request\\.tenancy_claims\\.is_empty\\(\\) \\{ return Err\\(DataSubmitError::TenancyUnavailable\\); \\}\\s*let rows = bounded_rows\\(request, append_bytes\\)\\?;\\s*let \\(ops, alternative\\) = lower_branches\\(request, &rows\\)\\?;\\s*Ok\\(SubmitTransaction \\{[^}]*?\\s+ops,\\s+alternative,"
+        "the writer lowers a submit's branches as the wake lowers them": "(?s)transaction: decode_transaction\\(request, frame\\.within, append_bytes\\),.*?pub\\(crate\\) fn erases_only\\(&self\\) -> bool \\{\\s*self\\.order\\.as_ref\\(\\)\\s*\\.and_then\\(\\|order\\| order\\.transaction\\.as_ref\\(\\)\\.ok\\(\\)\\)\\s*\\.is_some_and\\(\\|transaction\\| tx::erases_only\\(&transaction\\.ops, transaction\\.alternative\\.as_ref\\(\\)\\)\\).*?fn decode_transaction\\(.*?\\{\\s*let rows = bounded_rows\\(request, append_bytes\\)\\?;\\s*let \\(ops, alternative\\) = lower_branches\\(request, &rows\\)\\?;\\s*Ok\\(SubmitTransaction \\{[^}]*?\\s+ops,\\s+alternative,"
       }
     },
     {
@@ -348,7 +348,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "the hosted writer orders the same transaction that the suspended wake can classify": "(?s)let mut transaction = order\\.transaction\\.map_err\\(\\|error\\| match error \\{.*?\\}\\)\\?;\\s*let fences = std::mem::take\\(&mut transaction\\.fences\\);\\s*let submit = transaction\\.bind\\(writer\\.db_log\\);.*?let epoch = self\\.writer_epoch\\.unwrap_or\\(writer\\.epoch\\.0\\);\\s*let grant = submit_grant\\(&self\\.principal\\);[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, seal,"
+        "the hosted writer orders the same transaction that the suspended wake can classify": "(?s)let mut transaction = order\\.transaction\\.map_err\\(\\|error\\| match error \\{.*?\\}\\)\\?;\\s*let fences = std::mem::take\\(&mut transaction\\.fences\\);\\s*let tenancy_claims = std::mem::take\\(&mut transaction\\.tenancy_claims\\);\\s*let submit = transaction\\.bind\\(writer\\.db_log\\);.*?let epoch = self\\.writer_epoch\\.unwrap_or\\(writer\\.epoch\\.0\\);\\s*let grant = submit_grant\\(&self\\.principal\\);[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, seal,"
       }
     }
   ]
