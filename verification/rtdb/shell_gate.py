@@ -29264,10 +29264,28 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("reseat-lease-wait", law, original, (mutant,))
 
+    def test_r120_owner_lease_client_preserves_only_a_live_cut(self):
+        for law, original, mutant in (
+            ("The cut requires every selected owner lease",
+             "self.leases.iter().try_for_each(|lease| lease.require_held())",
+             "self.leases.iter().take(1).try_for_each(|lease| lease.require_held())"),
+            ("Initial validity and the maximum are measured from send",
+             "(sent + first.ttl).min(maximum)", "(Instant::now() + first.ttl).min(maximum)"),
+            ("A continuation sends the same cut and an earlier key only while still held",
+             "port.retake_owner_lease(owner, cut, key).await", "port.take_owner_lease(owner, cut).await"),
+            ("A continuation sends the same cut and an earlier key only while still held",
+             "if sent >= until {", "if false {"),
+            ("Renewal or continuation cannot revive a lapsed cut or extend the original maximum",
+             "if state.live(now).is_none() {", "if false {"),
+            ("Renewal or continuation cannot revive a lapsed cut or extend the original maximum",
+             "until.max(sent + grant.ttl).min(maximum)", "until.max(Instant::now() + grant.ttl)"),
+        ):
+            self.check_rejected_replacements("owner-lease-client", law, original, (mutant,))
+
     def test_r120_owner_lease_tenure_comes_from_the_installed_log(self):
         for law, original, mutant in (
             ("The lease epoch records both placement and the installed writer epoch",
-             "pub(crate) installed: WriterEpoch,", ""),
+             "pub installed: WriterEpoch,", ""),
             ("A new install replaces lease identity while preserving physical retention",
              "if epoch > self.epoch {", "if epoch.placement > self.epoch.placement {"),
             ("The seated writer seeds retention from the installed log",

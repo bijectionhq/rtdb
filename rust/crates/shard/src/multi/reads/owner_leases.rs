@@ -26,15 +26,15 @@ pub const READ_LEASE_MAX: Duration = Duration::from_secs(600);
 
 /// Placement may stay fixed when the owner's Logkeeper seat is fenced and installed again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct OwnerLeaseEpoch {
-    pub(crate) placement: u64,
-    pub(crate) installed: WriterEpoch,
+pub struct OwnerLeaseEpoch {
+    pub placement: u64,
+    pub installed: WriterEpoch,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct OwnerLeaseKey {
-    pub(crate) epoch: OwnerLeaseEpoch,
-    pub(crate) id: u64,
+pub struct OwnerLeaseKey {
+    pub epoch: OwnerLeaseEpoch,
+    pub id: u64,
 }
 
 #[derive(Debug)]

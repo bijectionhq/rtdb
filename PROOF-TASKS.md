@@ -5970,3 +5970,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Bind the slot observation to the retirement swap at cutover.
 - maps-to: audit 15 §16.3 RN-H1 and H.19.0.
 - mutation-controls: Ignore either phase, admit equal positions, or discard foreign lines.
+
+### R120 client continuity over all selected owners
+
+- status: todo
+- files: `rust/crates/shard/src/multi/reads/owner_lease_client.rs`, `verification/tla/OwnerReadLeaseReseat.tla`
+- obligation: Preserve all selected owner leases at the fixed version and time through renewal or a valid continuation, with validity and the acquisition maximum measured from request send.
+- maps-to: audit 15 R120 §3.3 and §R120.1, R87 §2.5 and X.35.3, `owner-lease-client`.
+- mutation-controls: check only one owner, re-take as new, continue after lapse, start a deadline at reply, reset the original maximum at a reseat.

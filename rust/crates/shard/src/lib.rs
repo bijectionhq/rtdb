@@ -123,8 +123,9 @@ pub use owner::reads::change_scan::{Access, AddressEvents, Marker, address_event
 pub use owner::reads::peers::PeerReads;
 pub use owner::reads::pinned::{PinnedCut, PinnedShard, RegistryAdmission};
 pub use owner::reads::ranked::{OwnerStatistics, RankedCut, observed_epochs};
-pub use owner::reads::owner_leases::{READ_LEASE_MAX, READ_LEASE_TTL};
-pub(crate) use owner::reads::owner_leases::{OwnerLeaseEpoch, OwnerReadLeases};
+pub use owner::reads::owner_leases::{OwnerLeaseEpoch, OwnerLeaseKey, READ_LEASE_MAX, READ_LEASE_TTL};
+pub(crate) use owner::reads::owner_leases::OwnerReadLeases;
+pub use multi::reads::owner_lease_client::{OwnerLeaseCut, OwnerLeaseGrant, OwnerLeasePort, OwnerLeases};
 pub use multi::reads::read_lease::ReadLease;
 pub use owner::reads::index_read::{IndexSections, SectionSource};
 pub use owner::reads::key_frontier::{MergedKeys, OwnerKeys, merge_key_frontiers};

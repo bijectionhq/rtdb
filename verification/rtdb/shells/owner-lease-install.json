@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/reads/owner_leases.rs"
       ],
       "require": {
-        "The lease epoch records both placement and the installed writer epoch": "struct OwnerLeaseEpoch \\{\\s*pub\\(crate\\) placement: u64,\\s*pub\\(crate\\) installed: WriterEpoch,",
+        "The lease epoch records both placement and the installed writer epoch": "struct OwnerLeaseEpoch \\{\\s*pub placement: u64,\\s*pub installed: WriterEpoch,",
         "A new install replaces lease identity while preserving physical retention": "fn install[^{}]*\\{\\s*self\\.advance_retained\\(retained\\);\\s*if epoch > self\\.epoch \\{\\s*\\*self = Self::reseated\\(epoch, Arc::clone\\(&self\\.pins\\), self\\.retained, installed\\);"
       }
     },

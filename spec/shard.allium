@@ -2422,6 +2422,9 @@ entity PendingOwnerHistoryHold {
 -- R120.1 admits a continuation carrying the same owner's earlier lease key only during the successor grace and at or above the physical retained floor.
 -- A new lease is also refused below the folded raised floor, including during grace.
 -- A reader counts the granted duration from when it sent the acquisition or renewal request.
+-- A multi-owner cut remains readable while every selected owner's lease remains live.
+-- On a renewal refused as CutRetired the reader can continue during grace using the same cut and its most recent key for that owner.
+-- The reader counts a continuation from its request send and retains the original acquisition's maximum lifetime.
 
 -- R87 R90 X.35.2 carries a history hold's exact name, cut and selection on the owner's Held and on its Xact share.
 -- An owner can recover the specification from its retained Held while the coordinator has no decision.

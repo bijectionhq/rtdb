@@ -1,0 +1,16 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/owner_lease_client.rs"
+      ],
+      "note": "Audit 15 R120 \u00a73.3 and \u00a7R120.1, R87 X.35.3.",
+      "require": {
+        "The cut requires every selected owner lease": "fn require_held\\(&self\\) -> Result<\\(\\)> \\{\\s*self\\.leases\\.iter\\(\\)\\.try_for_each\\(\\|lease\\| lease\\.require_held\\(\\)\\)",
+        "Initial validity and the maximum are measured from send": "let sent = Instant::now\\(\\);\\s*let first = port\\.take_owner_lease\\(owner, cut\\)\\.await\\?;\\s*let maximum = sent \\+ READ_LEASE_MAX;\\s*let until = \\(sent \\+ first\\.ttl\\)\\.min\\(maximum\\);",
+        "A continuation sends the same cut and an earlier key only while still held": "match port\\.renew_owner_lease\\(owner, key\\)\\.await \\{[\\s\\S]*?Err\\(error\\) if is_retired\\(&error\\) => \\{\\s*let sent = Instant::now\\(\\);\\s*if sent >= until \\{\\s*return \\(sent, Err\\(error\\)\\);\\s*\\}\\s*\\(sent, port\\.retake_owner_lease\\(owner, cut, key\\)\\.await\\)",
+        "Renewal or continuation cannot revive a lapsed cut or extend the original maximum": "if state\\.live\\(now\\)\\.is_none\\(\\) \\{\\s*\\*state = LeaseStatus::Lapsed\\(grant\\.key\\);\\s*return;\\s*\\}\\s*let until = until\\.max\\(sent \\+ grant\\.ttl\\)\\.min\\(maximum\\);"
+      }
+    }
+  ]
+}
