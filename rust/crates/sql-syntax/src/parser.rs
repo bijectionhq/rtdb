@@ -2596,7 +2596,7 @@ impl<'b> Parser<'b> {
 
     fn try_parse_niladic(&mut self) -> Option<NiladicFunction> {
         // Only treat as niladic when NOT followed by `(` (or for CURRENT_TIMESTAMP/TIME allow bare).
-        if self.peek(1).kind == TokenKind::Punct(Punct::LParen) {
+        if matches!(self.peek(1).kind, TokenKind::Punct(Punct::LParen | Punct::Dot)) {
             return None;
         }
         let kind = match &self.current().kind {

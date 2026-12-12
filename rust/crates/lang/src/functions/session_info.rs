@@ -31,6 +31,9 @@ fn eval_current_schema(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> 
 }
 
 fn eval_current_schemas(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    if args.first().is_none_or(is_null) {
+        return Ok(Value::Null);
+    }
     let include_implicit = matches!(args.first(), Some(Value::Bool(true)));
     let mut schemas = Vec::new();
     if include_implicit {
@@ -53,7 +56,9 @@ fn eval_current_setting(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> 
         return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "current_setting name must be text"));
     };
     let missing_ok = matches!(args.get(1), Some(Value::Bool(true)));
-    let found = match name.to_ascii_lowercase().as_str() {
+    let found = match name.as_str() {
+        "server_version_num" => Some(crate::ServerIdentity::current().version_num),
+        "xtdb.version" => Some(crate::env::version::runtime_version().to_owned()),
         "timezone" | "time zone" => Some(ctx.timezone.to_string()),
         "search_path" => Some(ctx.search_path.join(", ")),
         "server_version" => Some(ctx.server_version.to_owned()),
@@ -64,7 +69,8 @@ fn eval_current_setting(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> 
     match found {
         Some(val) => Ok(Value::Utf8(val)),
         None if missing_ok => Ok(Value::Null),
-        None => Err(Anomaly::from_code(crate::errors::UNRECOGNIZED_CONFIGURATION_PARAMETER, format!("Unrecognized configuration parameter \"{name}\""))),
+        None => Err(Anomaly::from_code(crate::errors::UNSUPPORTED_SETTING, format!("Unsupported setting: {name}"))
+            .with_context("setting-name", name.as_str().into())),
     }
 }
 
@@ -72,8 +78,8 @@ fn eval_version(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::Utf8(ctx.server_version.to_owned()))
 }
 
-fn eval_xt_version(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(Value::Utf8(ctx.server_version.to_owned()))
+fn eval_xt_version(_args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    Ok(Value::Utf8(crate::ServerIdentity::current().engine_version))
 }
 
 fn eval_snapshot_token(_args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -175,7 +181,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("current_schemas"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Bool]),
-                result: ResultRule::Fixed(LogicalType::list(LogicalType::Scalar(ScalarType::Utf8))),
+                result: ResultRule::FixedNullable(LogicalType::list(LogicalType::Scalar(ScalarType::Utf8))),
                 kernel: Kernel::Elementwise(eval_current_schemas),
                 volatility: Volatility::Stable,
             }]),

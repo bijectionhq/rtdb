@@ -148,8 +148,8 @@ pub const UNKNOWN_SCALAR: Code = Code::new(
     "rtdb.lang/unknown-scalar",
     Kind::Fault(FaultKind::Internal),
 );
-pub const UNRECOGNIZED_CONFIGURATION_PARAMETER: Code = Code::new(
-    "rtdb.lang/unrecognized-configuration-parameter",
+pub const UNSUPPORTED_SETTING: Code = Code::new(
+    "rtdb.lang/unsupported-setting",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const UNSUPPORTED_CAST: Code = Code::new(
