@@ -51,6 +51,9 @@ impl DeadlineHolder {
 /// Narrow passive port for pool-level storage, disposal, reclaim and segment-fencing work invoked
 /// by [`NodeDueExecutor`].
 #[async_trait]
+/// ρ, the `HoldFenceClose` due's period (§2.10-H.2.5): Home's erase-turn renewal interval, in keeper microseconds.
+const HOLD_FENCE_CLOSE_EVERY_MICROS: i64 = 500_000;
+
 pub trait PoolDueWork: Send + Sync {
     /// Pool-level erase job (`Collector::run_erasures`), waking no database.
     async fn erase(&self, db: Db) -> Result<()>;
@@ -911,6 +914,9 @@ impl NodeDueExecutor {
             HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => return Ok(FireOutcome::Superseded),
             HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended => {}
         }
+        if due.job == OwedScope::HoldFenceClose {
+            return self.fire_hold_fence_close(issuer, due).await;
+        }
         use rtdb_shard::{CompactionDebt, FreezeDebt};
         let compaction = due.job == OwedScope::Compaction;
         let already_clean = if compaction {
@@ -983,6 +989,38 @@ impl NodeDueExecutor {
             ScopeJobLeft::Nothing => FireOutcome::Done,
             ScopeJobLeft::Until(micros) => FireOutcome::Later { at: crate::due_queue::pacing_millis(micros) },
             ScopeJobLeft::Waiting | ScopeJobLeft::Elsewhere => FireOutcome::NotYet,
+        })
+    }
+
+    /// §2.10-H.2.5: the issuer's Home runs its `HoldFenceClose` firing, woken for it under a transient erase-only seat where it is
+    /// parked; while an instance of the issuer still stands, the due fires again after ρ. An ended issuer holds none (H.19 U7),
+    /// so its due is superseded above.
+    async fn fire_hold_fence_close(&self, issuer: Db, due: &ScopeJobDue) -> Result<FireOutcome> {
+        // No purge receipt gates this job: the Home is woken for it at once (the instance it judges is the debt).
+        let acts = &self.acts;
+        if acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_none()
+            && matches!(acts.wake(issuer, false, SeatKind::Erasure).await?, Outcome::Redirect { .. })
+        {
+            return self.later_owner_scope_job(issuer).await;
+        }
+        let ran = self.work.scope_job(issuer, due).await;
+        let transient = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some_and(|seated| seated.transient_erase());
+        let left = if transient {
+            let parking = self.acts.park(issuer).await;
+            let left = ran?;
+            parking?;
+            left
+        } else {
+            ran?
+        };
+        Ok(match left {
+            ScopeJobLeft::Nothing => FireOutcome::Done,
+            ScopeJobLeft::Elsewhere => return self.later_owner_scope_job(issuer).await,
+            ScopeJobLeft::Until(micros) => FireOutcome::Later { at: crate::due_queue::pacing_millis(micros) },
+            ScopeJobLeft::Waiting => {
+                let now = self.work.scope_now(issuer).await?;
+                FireOutcome::Later { at: crate::due_queue::pacing_millis(now.0.saturating_add(HOLD_FENCE_CLOSE_EVERY_MICROS)) }
+            }
         })
     }
 

@@ -97,7 +97,11 @@ impl ShardWriter {
         let (fence, instance) = loop {
             let fence = HoldFence::hold(slot.family, slot.issuer, hold.id, attempt, hold.captures.clone());
             match fence.open_hold(&slot.store, Vec::new(), Some((self.shard, self.epoch)), ticket).await? {
-                HoldOpen::Opened(instance) => break (fence, instance),
+                HoldOpen::Opened(instance) => {
+                    // H.2.2: the instance's owed close is its issuer's due, armed with the create, so a parked Home is woken for it.
+                    self.wake_hold_issuer(slot.issuer).await;
+                    break (fence, instance);
+                }
                 HoldOpen::Wait { v } => {
                     // H.2.8 (c): the request's earlier attempt is granted `v`; once `v` is decided and its instance gone, its
                     // receipt answers, or, refused, the hold is opened again.
@@ -238,10 +242,14 @@ impl ShardWriter {
         Ok(())
     }
 
-    /// H.19 U6, U7: a hold of another issuer stands in the way. Its own `HoldFenceClose` due is what removes a stale instance of
-    /// it; the wake of its pool due is armed in the commit that lands the due's pool firing.
+    /// Arms `issuer`'s `HoldFenceClose` due (§2.10-H.2.2, H.19 U6): with this coordinator's own create, and for another issuer whose
+    /// hold stands in the way, whose own due is the only remover of a stale instance of it (H.19 G3). A due that cannot be armed
+    /// leaves the instance to Home's next seat open.
     async fn wake_hold_issuer(&self, issuer: uuid::Uuid) {
-        tracing::debug!(%issuer, shard = self.shard.0, "A legal hold waits behind another issuer's hold instance");
+        let Some(dues) = &self.scope_dues else { return };
+        if let Err(error) = dues.arm_hold_fence_close(issuer).await {
+            tracing::warn!(code = %error.code, %issuer, shard = self.shard.0, "A legal hold's issuer due was not armed");
+        }
     }
 
     /// H.2.6: a capture that could not complete ends the turn retryably; the third consecutive one raises `hold-capture-blocked`,

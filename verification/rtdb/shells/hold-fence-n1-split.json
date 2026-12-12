@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "require": {
+        "H.15.8 the first split waits while an instance this database issued stands (\u00a72.10-H.15.8, H.19.0)": "if\\s*!self\\.sharded_or_refuse\\(\\)\\?\\.placement\\(\\)\\.scopes_erasure\\(\\)\\s*\\{\\s*let\\s*issuer\\s*=\\s*self\\.options\\(\\)\\.database;\\s*let\\s*slot\\s*=\\s*rtdb_unit_store::crypt::lineage::hold_fence::SlotRecord::current\\(self\\.unit_store\\(\\),\\s*self\\.family_lineage\\(\\)\\)\\.await\\?;\\s*if\\s*slot\\.instances\\.iter\\(\\)\\.any\\(\\|instance\\|\\s*instance\\.identity\\.issuer\\s*==\\s*issuer\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::PLACE_DRAINING,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/erasure/hold.rs"
+      ],
+      "require": {
+        "H.15.8 an N = 1 instance names no coordinator and no ticket (\u00a72.10-H.15.8)": "let\\s*instance\\s*=\\s*match\\s*fence\\.open_hold\\(self\\.store\\.as_ref\\(\\),\\s*Vec::new\\(\\),\\s*None,\\s*None\\)\\.await\\?\\s*\\{"
+      }
+    }
+  ]
+}

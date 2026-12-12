@@ -1639,6 +1639,40 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
+    def test_hold_due_pool_firing_mutants(self):
+        """\u00a72.10-H-f (H.2.5 pool firing, H.15.8 first split, H.19 U6 wake): each law rejects its mutant."""
+        for shell, law, original, mutants in (
+            ('hold-close-due', "H.2.2 an instance's create arms its issuer's HoldFenceClose due, so a parked Home is woken for it (§2.10-H.2.2, H.2.5)",
+             '                    self.wake_hold_issuer(slot.issuer).await;\n',
+             ('',)),
+            ('hold-close-due', "H.2.5 the due is a scope job of the issuer's Home, armed now (§2.10-H.2.5)",
+             'self.reporter.arm_scope_job(issuer, ScopeJobDue::hold_fence_close(issuer), 0).await',
+             ('Ok(())',)),
+            ('hold-close-due', "H.2.5 the pool fires the due at the issuer's Home, woken where parked, again after rho while an instance stands (§2.10-H.2.5)",
+             '            return self.fire_hold_fence_close(issuer, due).await;\n',
+             ('            return Ok(FireOutcome::Done);\n',)),
+            ('hold-close-due', 'H.2.5 a firing that leaves an instance standing fires again after rho (§2.10-H.2.5)',
+             'FireOutcome::Later { at: crate::due_queue::pacing_millis(now.0.saturating_add(HOLD_FENCE_CLOSE_EVERY_MICROS)) }',
+             ('FireOutcome::Done',)),
+            ('hold-close-due', "H.2.5 the due runs Home's own firing on the front (§2.10-H.2.5)",
+             'let standing = custody::close_hold_fences(self).await?;',
+             ('let standing = false;',)),
+            ('hold-sibling-issuers', "U6 a hold waiting behind another issuer wakes that issuer's due (§2.10-H.19 U6, U7)",
+             '                    if foreign {\n                        self.wake_hold_issuer(issuer).await;\n                    }',
+             ('',)),
+            ('hold-fence-n1-split', 'H.15.8 the first split waits while an instance this database issued stands (§2.10-H.15.8, H.19.0)',
+             '            if slot.instances.iter().any(|instance| instance.identity.issuer == issuer) {',
+             ('            if false {',)),
+            ('hold-fence-n1-split', 'H.15.8 an N = 1 instance names no coordinator and no ticket (§2.10-H.15.8)',
+             'let instance = match fence.open_hold(self.store.as_ref(), Vec::new(), None, None).await? {',
+             ('let instance = match fence.open_hold(self.store.as_ref(), Vec::new(), Some((ShardId::HOME, 0)), Some((0, 0))).await? {',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        for shell, law, original, mutants in (
+
+        ):
+            self.check_forbidden_replacements(shell, law, original, mutants)
+
     def test_hold_certified_reader_mutants(self):
         """\u00a72.10-H-e (H.3, H.13.2, H.14, H.19 U11, G10, G11 step 3): each law rejects its mutant."""
         for shell, law, original, mutants in (

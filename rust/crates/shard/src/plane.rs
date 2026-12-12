@@ -493,9 +493,7 @@ impl Plane for ShardPlane {
             Request::Placement(request) => Answer::Placement(Sharded::placement_control(core, request).await?),
             Request::DeclareOwnersLost(losses) => Answer::OwnersLost(core.declare_owners_lost(losses).await?),
             Request::RestoreToVersion(version) => Answer::RestoredToVersion(core.restore_shards_to(version).await?),
-            Request::ScopeJob { due, jobs } => {
-                Answer::ScopeJob(core.sharded_or_refuse()?.run_scope_job(&due, &jobs).await?)
-            }
+            Request::ScopeJob { due, jobs } => Answer::ScopeJob(core.run_fired_scope_job(&due, &jobs).await?),
         };
         Ok(Box::new(answer))
     }

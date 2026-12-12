@@ -1556,6 +1556,9 @@ pub trait ShardedCore: Send + Sync {
     /// One firing of this issuer's `HoldFenceClose` due (§2.10-H.2.5, H.19 G3, G4): answers whether an instance it issued still
     /// stands.
     async fn close_hold_fences(&mut self) -> Result<bool>;
+    /// Runs a scope job the pool fired at this database's writer: the issuer's `HoldFenceClose` firing on the front, which publishes
+    /// the masks it drives (§2.10-H.2.5), every other job at the shard that owes it ([`Sharded::run_scope_job`]).
+    async fn run_fired_scope_job(&mut self, due: &rtdb_writer::due::ScopeJobDue, jobs: &crate::ScopeJobs) -> Result<crate::JobsReport>;
     /// Flushes every shard and publishes the root of roots ([`Sharded::flush_all`]); answers where the `RootPublish`
     /// landed in home's log.
     async fn shard_flush(&mut self) -> Result<Option<logkeeper_contract::Lsn>>;
@@ -2024,6 +2027,14 @@ impl ShardedCore for WriterCore {
         custody::close_hold_fences(self).await
     }
 
+    async fn run_fired_scope_job(&mut self, due: &rtdb_writer::due::ScopeJobDue, jobs: &crate::ScopeJobs) -> Result<crate::JobsReport> {
+        if due.job == rtdb_writer::due::OwedScope::HoldFenceClose {
+            let standing = custody::close_hold_fences(self).await?;
+            return Ok(crate::JobsReport { waiting: standing, ..Default::default() });
+        }
+        self.sharded_or_refuse()?.run_scope_job(due, jobs).await
+    }
+
     async fn publish_scoped_masks(&mut self, through: Version) -> Result<()> {
         custody::publish_scoped_masks(self, through).await
     }
@@ -2077,6 +2088,16 @@ impl ShardedCore for WriterCore {
     async fn split_shard(
         &mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String>,
     ) -> Result<Handoff> {
+        // §2.10-H.15.8, H.19.0: the first split waits, retryably, while the family slot holds an instance this database issued, so
+        // a database never becomes placed with an N = 1 hold or publication standing.
+        if !self.sharded_or_refuse()?.placement().scopes_erasure() {
+            let issuer = self.options().database;
+            let slot = rtdb_unit_store::crypt::lineage::hold_fence::SlotRecord::current(self.unit_store(), self.family_lineage()).await?;
+            if slot.instances.iter().any(|instance| instance.identity.issuer == issuer) {
+                return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING,
+                    "The first split waits for this database's legal-hold fence instance to close"));
+            }
+        }
         let arm = self.sharded_or_refuse()?.request_split_arm(receiver, places).admit().await?;
         while let Some(scan) = self.split_scan_wait(giver, receiver, arm.places()).await? {
             scan.await?;

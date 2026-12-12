@@ -25,6 +25,39 @@
       "require": {
         "H.2.5 a ticket is live only in Turn or Granted at its own coordinator epoch (\u00a72.10-H.2.5)": "plan\\.coordinator\\s*==\\s*coordinator\\.0\\s*\\&\\&\\s*held\\.epoch\\s*==\\s*coordinator\\.1\\s*\\&\\&\\s*held\\.id\\.home_epoch\\.0\\s*==\\s*ticket\\.0\\s*\\&\\&\\s*held\\.id\\.seq\\s*==\\s*ticket\\.1\\s*\\&\\&\\s*matches!\\(held\\.state,\\s*TicketState::Turn\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*TicketState::Granted\\(_\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/hold.rs"
+      ],
+      "require": {
+        "H.2.2 an instance's create arms its issuer's HoldFenceClose due, so a parked Home is woken for it (\u00a72.10-H.2.2, H.2.5)": "HoldOpen::Opened\\(instance\\)\\s*=>\\s*\\{\\s*//\\s*H\\.2\\.2:\\s*the\\s*instance's\\s*owed\\s*close\\s*is\\s*its\\s*issuer's\\s*due,\\s*armed\\s*with\\s*the\\s*create,\\s*so\\s*a\\s*parked\\s*Home\\s*is\\s*woken\\s*for\\s*it\\.\\s*self\\.wake_hold_issuer\\(slot\\.issuer\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "H.2.5 the due is a scope job of the issuer's Home, armed now (\u00a72.10-H.2.5)": "self\\.reporter\\.arm_scope_job\\(issuer,\\s*ScopeJobDue::hold_fence_close\\(issuer\\),\\s*0\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/node_executor.rs"
+      ],
+      "require": {
+        "H.2.5 the pool fires the due at the issuer's Home, woken where parked, again after rho while an instance stands (\u00a72.10-H.2.5)": "if\\s*due\\.job\\s*==\\s*OwedScope::HoldFenceClose\\s*\\{\\s*return\\s*self\\.fire_hold_fence_close\\(issuer,\\s*due\\)\\.await;\\s*\\}",
+        "H.2.5 a firing that leaves an instance standing fires again after rho (\u00a72.10-H.2.5)": "ScopeJobLeft::Waiting\\s*=>\\s*\\{\\s*let\\s*now\\s*=\\s*self\\.work\\.scope_now\\(issuer\\)\\.await\\?;\\s*FireOutcome::Later\\s*\\{\\s*at:\\s*crate::due_queue::pacing_millis\\(now\\.0\\.saturating_add\\(HOLD_FENCE_CLOSE_EVERY_MICROS\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "require": {
+        "H.2.5 the due runs Home's own firing on the front (\u00a72.10-H.2.5)": "if due\\.job == rtdb_writer::due::OwedScope::HoldFenceClose \\{\\s*let standing = custody::close_hold_fences\\(self\\)\\.await\\?;\\s*return Ok\\(crate::JobsReport \\{ waiting: standing, \\.\\.Default::default\\(\\) \\}\\);"
+      }
     }
   ]
 }

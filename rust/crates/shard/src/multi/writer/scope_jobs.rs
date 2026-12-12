@@ -45,6 +45,12 @@ pub struct ScopeDues {
 
 impl ScopeDues {
     pub fn new(reporter: Arc<dyn DueReporter>, issuer: Uuid) -> Self { Self { reporter, issuer } }
+
+    /// Arms `issuer`'s `HoldFenceClose` due, now (§2.10-H.2.2, H.19 U6): its Home judges every instance it added, woken where it
+    /// is parked. Arming it again arms the same due.
+    pub(crate) async fn arm_hold_fence_close(&self, issuer: Uuid) -> Result<()> {
+        self.reporter.arm_scope_job(issuer, ScopeJobDue::hold_fence_close(issuer), 0).await
+    }
 }
 
 /// Where a closed unit's purge receipt is read (§2).
@@ -351,6 +357,8 @@ impl ShardWriter {
                     self.catch_up().await?;
                 }
             }
+            // §2.10-H.2.5: Home's front runs it (`ShardedCore::close_hold_fences`); no shard writer owes it.
+            OwedScope::HoldFenceClose => {}
         }
         Ok(report)
     }

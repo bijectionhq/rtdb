@@ -10292,6 +10292,7 @@
    "OwedAfterErase::RouterRetirement",
    "OwedScope::Compaction",
    "OwedScope::FreezeClear",
+   "OwedScope::HoldFenceClose",
    "OwnerEvidence::Fenced",
    "OwnerEvidence::Sealed",
    "OwnerView::Patched",

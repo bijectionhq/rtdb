@@ -23,7 +23,8 @@
         "rust/crates/shard/src/multi/writer/hold.rs"
       ],
       "require": {
-        "U6 a queue head that did not create within TURN_CAP + X8 of its first sight is removed (\u00a72.10-H.19 U6)": "if\\s*since\\.elapsed\\(\\)\\s*>=\\s*TURN_CAP\\s*\\+\\s*SLOT_WINDOW_MAX\\s*\\{\\s*HoldFence::drop_stale_head\\(\\&slot\\.store,\\s*slot\\.family,\\s*\\&head\\)\\.await\\?;"
+        "U6 a queue head that did not create within TURN_CAP + X8 of its first sight is removed (\u00a72.10-H.19 U6)": "if\\s*since\\.elapsed\\(\\)\\s*>=\\s*TURN_CAP\\s*\\+\\s*SLOT_WINDOW_MAX\\s*\\{\\s*HoldFence::drop_stale_head\\(\\&slot\\.store,\\s*slot\\.family,\\s*\\&head\\)\\.await\\?;",
+        "U6 a hold waiting behind another issuer wakes that issuer's due (\u00a72.10-H.19 U6, U7)": "HoldOpen::Busy\\s*\\{\\s*issuer,\\s*foreign\\s*\\}\\s*=>\\s*\\{\\s*if\\s*foreign\\s*\\{\\s*self\\.wake_hold_issuer\\(issuer\\)\\.await;\\s*\\}"
       }
     }
   ]

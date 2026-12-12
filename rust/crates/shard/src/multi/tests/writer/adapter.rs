@@ -505,6 +505,28 @@ async fn home_due_closes_only_its_own_dead_hold_instances() {
     assert!(slot.instance(&foreign.identity).is_some(), "another issuer's instance is never judged here (H.19 G3, HC7)");
 }
 
+/// §2.10-H.15.8, H.19.0 (unrun; GUESSED fixtures: the split `0x40..0x80`, and that `split_shard` answers the refusal before it
+/// arms any drain): the first split waits, retryably, while an instance this database issued stands, and proceeds once it is gone.
+#[tokio::test]
+async fn the_first_split_waits_for_this_databases_hold_instance() {
+    use rtdb_format::log_record::shard::{FreezeAttempt, PlaceRange, ShardId};
+    use rtdb_unit_store::crypt::lineage::hold_fence::{HoldFence, HoldOpen};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut root = cell.writer(DATABASE, 1).await;
+    let plane = ShardPlane::default();
+    plane.start(&mut root, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    let store = std::sync::Arc::clone(root.unit_store());
+    let n1 = HoldFence::hold(DATABASE, DATABASE, [3; 32], FreezeAttempt { coordinator: ShardId::HOME, epoch: 1, h: 0 }, BTreeSet::new());
+    let HoldOpen::Opened(_) = n1.open_hold(&store, Vec::new(), None, None).await.unwrap() else { panic!("the slot is empty") };
+    let places = || vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
+    let refused = root.split_shard(ShardId::HOME, ShardId(1), places(), None).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::PLACE_DRAINING, "never placed with an N = 1 hold open (H.15.8)");
+    n1.close(&store).await.unwrap();
+    root.split_shard(ShardId::HOME, ShardId(1), places(), None).await.unwrap();
+}
+
 /// SHARD-v2 wave 46 I1 (unrun; GUESSED fixtures: the placed table's ordered index, the split `0x40..0x80`, that
 /// `merge_shard` leaves the typed frames in home's `Adopted` tail unflushed): a replay of home's log folds an `Adopted`
 /// tail that holds a typed write to a placed table with an ordered index (`fold_adopted` prefetches each frame's index

@@ -224,7 +224,7 @@ impl DueMarker {
     /// One item per issuer, job, erase and owner stream (R87 C.3).
     pub(crate) fn scope_job(pool: Pool, at: Millis, issuer: Db, scope: &crate::due::ScopeJobDue) -> Self {
         use crate::due::OwedScope;
-        let job = match scope.job { OwedScope::FreezeClear => 'z', OwedScope::Compaction => 'c' };
+        let job = match scope.job { OwedScope::FreezeClear => 'z', OwedScope::Compaction => 'c', OwedScope::HoldFenceClose => 'h' };
         let owner = scope.owner.0;
         Self { pool, at, kind: DueKind::ScopeJob, id: format!("{issuer}.{job}{:016x}-s{owner:08x}-{}", scope.erase, scope.database.simple()) }
     }
@@ -475,7 +475,7 @@ fn hex_token(part: &str, len: usize) -> bool {
 }
 
 fn scope_erase_token(part: &str) -> bool {
-    part.strip_prefix('z').or_else(|| part.strip_prefix('c')).is_some_and(|erase| hex_token(erase, 16))
+    part.strip_prefix('z').or_else(|| part.strip_prefix('c')).or_else(|| part.strip_prefix('h')).is_some_and(|erase| hex_token(erase, 16))
 }
 
 /// Recognises only the retired token, exclusively for the pool upgrade.

@@ -181,6 +181,10 @@ pub enum OwedScope {
     FreezeClear,
     /// Compact the anchors the erase at [`ScopeJobDue::erase`] closed, once its purge receipt landed (§2).
     Compaction,
+    /// Run the issuer's `HoldFenceClose` firing at its Home (§2.10-H.2.5, H.19 G3): judge every legal-hold fence instance the
+    /// issuer added, every ρ while one stands. Armed at an instance's create and by a hold of another issuer waiting behind it
+    /// (H.19 U6), so a parked or dead issuer's Home is woken to run it.
+    HoldFenceClose,
 }
 
 /// One scoped-erase job, owed by one owner (SHARD-v2 §5.1 R56): armed as a due of the issuer targeted at the owner, as
@@ -208,6 +212,11 @@ impl ScopeJobDue {
     /// The compaction of the anchors the erase at `erase` closed at `owner` (§2).
     pub fn compaction(owner: ShardId, database: Uuid, erase: u64) -> Self {
         Self { job: OwedScope::Compaction, owner, database, erase }
+    }
+
+    /// The `HoldFenceClose` firing of `issuer`'s Home (§2.10-H.2.5): one due per issuer.
+    pub fn hold_fence_close(issuer: Uuid) -> Self {
+        Self { job: OwedScope::HoldFenceClose, owner: ShardId::HOME, database: issuer, erase: 0 }
     }
 }
 
