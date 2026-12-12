@@ -821,11 +821,23 @@ fn exact_generation_purge_reaches_held_images_in_a_fork_without_removing_a_succe
 #[test]
 fn an_embedded_read_proves_no_frame_and_judges_through_the_one_verifier() {
     use rtdb_history::certificate::{ClientState, ReadKind, Selection, Verdict, judge};
+    use rtdb_typed::{model::F64, query::{FuseComponent, FuseRank}};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
-    let query = Query { shape: Shape::Count, ..text() };
-    let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
+    apply(&mut db, 2, vec![put(1, "fox", b"subject")]);
+    let mut query = text();
+    let component = FuseComponent {
+        predicate: query.predicate.clone(),
+        rank: FuseRank::Text { index: "body".into(), query: "fox".into() },
+        weight: F64(1.0),
+        window: 4,
+        staged: Default::default(),
+    };
+    query.shape = Shape::Fuse { components: vec![component.clone(), component], project: Projection::All, limit: 4, after: None };
+    let count = Query { shape: Shape::Count, ..text() };
+    let read = complete(db.read(&[count, query], None, &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
+    assert!(matches!(&read.result.answers[1].answer, Answer::Fused { page, .. } if page.rows.len() == 1));
     assert_eq!(read.evidence, CutEvidence::Embedded);
     let mut state = ClientState::default();
     let verdict = judge(&read.evidence, [1; 16], read.cut.basis.position(), &Selection::default(), &ReadKind::Head, &mut state);

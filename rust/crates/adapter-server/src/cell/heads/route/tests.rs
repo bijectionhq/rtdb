@@ -2198,6 +2198,36 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
 }
 
 #[tokio::test]
+async fn sealed_fusion_requires_unrestricted_read_for_a_later_every_place_component() {
+    use proto::query::{Fuse, Shape, Text, fuse::Component, fuse::component::Rank};
+
+    let fixture = Fixture::new();
+    let db = fixture.create("sealed", 9).await;
+    let bound = fixture.heads.clone().bind(reader(&["sealed"]).await, None);
+    let component = |table: &str| Component {
+        table: Some(proto::Table { schema: "app".into(), name: table.into() }),
+        places: vec![Bytes::from_static(b"home")],
+        weight: 1.0,
+        rank: Some(Rank::Text(Text { index: "words".into(), query: "fox".into(), limit: 1, ..Default::default() })),
+        ..Default::default()
+    };
+    let request = |components| proto::SealedReadRequest {
+        database_id: Bytes::copy_from_slice(db.0.as_bytes()),
+        queries: vec![proto::Query {
+            shape: Some(Shape::Fuse(Fuse { components, limit: 1, ..Default::default() })),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let explicit = request(vec![component("docs"), component("notes")]);
+    assert_eq!(bound.sealed_read(explicit.try_into().unwrap()).await.err(), Some(Reason::Unavailable(Empty {})));
+
+    let every_place = Component { places: Vec::new(), ..component("notes") };
+    let wide = request(vec![component("docs"), every_place]);
+    assert_eq!(bound.sealed_read(wide.try_into().unwrap()).await.err(), Some(Reason::Unauthorized(Default::default())));
+}
+
+#[tokio::test]
 async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_intervals() {
     use logkeeper_contract::chain_base;
     use rtdb_cell::seal_history::SealHistory;

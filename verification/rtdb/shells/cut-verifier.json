@@ -40,7 +40,7 @@
         "rust/crates/embedded/src/memory/reads.rs"
       ],
       "require": {
-        "the embedded database's read names its absent frame, judged by the one verifier (R79 \u00a73.3, N = 1)": "Ok\\(MemoryRead\\s+\\{\\s+cut,\\s+result,\\s+witnesses,\\s+recorded_answers,\\s+edep_max: report\\.edep_max\\(\\),\\s+evidence:\\s+CutEvidence::Embedded\\s+\\}\\)"
+        "the embedded database's read names its absent frame, judged by the one verifier (R79 \u00a73.3, N = 1)": "(?s)return Ok\\(MemoryRead\\s+\\{\\s+cut,\\s+result,\\s+witnesses: vec!\\[None\\],\\s+recorded_answers: vec!\\[None\\],\\s+fuse_records: BTreeMap::new\\(\\),\\s+edep_max: report\\.edep_max\\(\\),\\s+evidence: CutEvidence::Embedded,?\\s+\\}\\);.*?Ok\\(MemoryRead\\s+\\{\\s+cut,\\s+result,\\s+witnesses,\\s+recorded_answers,\\s+fuse_records,\\s+edep_max: report\\.edep_max\\(\\),\\s+evidence: CutEvidence::Embedded\\s+\\}\\)"
       }
     },
     {

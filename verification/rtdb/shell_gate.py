@@ -20793,8 +20793,10 @@ class ShellTests(unittest.TestCase):
              ("writer_epoch.is_some()", "writer_epoch.is_some() || rights.contains(Right::Read)",
               "writer_epoch.is_some() || principal.reader_scope(name) == ReaderScope::Unrestricted")),
             ("a terminal snapshot checks unrestricted scope for every place after admitting Read (R79 §3.6)",
-             "if scope != ReaderScope::Unrestricted && queries.iter().any(|query| query.query.predicate.every_place()) {",
-             ("if queries.iter().any(|query| query.query.predicate.every_place()) {", "if false {")),
+             "if scope != ReaderScope::Unrestricted && queries.iter().flat_map(|query| query.query.predicates()).any(|predicate| predicate.every_place()) {",
+             ("if queries.iter().flat_map(|query| query.query.predicates()).any(|predicate| predicate.every_place()) {",
+              "if false {",
+              "if scope != ReaderScope::Unrestricted && queries.iter().any(|query| query.query.predicate.every_place()) {")),
             ("a terminal feed checks unrestricted scope for every place after admitting Read (R79 §3.6)",
              "if scope != ReaderScope::Unrestricted && interests.any_every_place() {",
              ("if interests.any_every_place() {", "if false {")),
@@ -21008,8 +21010,12 @@ class ShellTests(unittest.TestCase):
             ("Err(Invalid::Judge.anomaly())",))
         self.check_rejected_replacements(
             "cut-verifier", "the embedded database's read names its absent frame, judged by the one verifier (R79 §3.3, N = 1)",
-            "Ok(MemoryRead { cut, result, witnesses, recorded_answers, edep_max: report.edep_max(), evidence: CutEvidence::Embedded })",
-            ("Ok(MemoryRead { cut, result, witnesses, recorded_answers, evidence: CutEvidence::SingleLog(Box::new(todo!())) })",))
+            "Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, edep_max: report.edep_max(), evidence: CutEvidence::Embedded })",
+            ("Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, edep_max: report.edep_max(), evidence: CutEvidence::SingleLog(Box::new(todo!())) })",))
+        self.check_rejected_replacements(
+            "cut-verifier", "the embedded database's read names its absent frame, judged by the one verifier (R79 §3.3, N = 1)",
+            "edep_max: report.edep_max(), evidence: CutEvidence::Embedded,",
+            ("edep_max: report.edep_max(), evidence: CutEvidence::SingleLog(Box::new(todo!())),",))
 
     def test_placed_and_control_headers_follow_home_s_log_and_the_record(self):
         """R79 §3.1 and §R6.2: PLACED starts at first Place on Home and covers every other stream."""

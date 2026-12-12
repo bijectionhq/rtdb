@@ -13,7 +13,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/sealed_read.rs"
       ],
       "require": {
-        "a terminal snapshot checks unrestricted scope for every place after admitting Read (R79 \u00a73.6)": "let \\(pool, scope\\) = self\\.sealed_read_scope\\(id\\)\\.await\\?;\\s*if scope != ReaderScope::Unrestricted && queries\\.iter\\(\\)\\.any\\(\\|query\\| query\\.query\\.predicate\\.every_place\\(\\)\\)"
+        "a terminal snapshot checks unrestricted scope for every place after admitting Read (R79 \u00a73.6)": "let \\(pool, scope\\) = self\\.sealed_read_scope\\(id\\)\\.await\\?;\\s*if scope != ReaderScope::Unrestricted && queries\\.iter\\(\\)\\.flat_map\\(\\|query\\| query\\.query\\.predicates\\(\\)\\)\\.any\\(\\|predicate\\| predicate\\.every_place\\(\\)\\) \\{\\s*return Err\\(Reason::Unauthorized\\(Default::default\\(\\)\\)\\);"
       }
     },
     {
