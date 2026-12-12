@@ -34,7 +34,7 @@
         "home hands a batch ask's window to its sequencer": "time:\\s+ask\\.time,\\s+window:\\s+ask\\.window,\\s+slots:\\s+Slots::One,",
         "home hands a transaction ask's window to its sequencer": "time:\\s+ask\\.ask\\.time,\\s+window:\\s+ask\\.ask\\.window,\\s+slots:\\s+Slots::Framed\\s+\\}",
         "home returns the sequencer's verdict on every batch grant": "time:\\s+grant\\.time,\\s+fit:\\s+grant\\.fit,\\s+commit_ts,\\s+witnessed_lo,\\s+shard:\\s+grant\\.shard,\\s+epoch:\\s+grant\\.epoch,\\s+home_epoch:\\s+grant\\.home_epoch,\\s+fence_enrollment:\\s+state\\.fences\\.grant\\(\\),\\s+\\}\\)\\.collect\\(\\);",
-        "home returns the sequencer's verdict on a transaction's grant": "terminal:\\s+grant\\.terminal,\\s+time:\\s+grant\\.time,\\s+fit:\\s+grant\\.fit,\\s+commit_ts,\\s+witnessed_lo,\\s+shard:\\s+grant\\.shard,\\s+epoch:\\s+grant\\.epoch,\\s+home_epoch,"
+        "home returns the sequencer's verdict on a transaction's grant": "let granted = Granted \\{\\s*grants: taken\\.iter\\(\\)\\.map\\(\\|grant\\| ShardGrant \\{\\s*version: grant\\.version,\\s*terminal:\\s+grant\\.terminal,\\s+time:\\s+grant\\.time,\\s+fit:\\s+grant\\.fit,\\s+commit_ts,\\s+witnessed_lo: allocation_lo,\\s+shard:\\s+grant\\.shard,\\s+epoch:\\s+grant\\.epoch,\\s+home_epoch,"
       }
     },
     {
@@ -47,10 +47,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/writer/cross.rs"
+        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
       ],
       "require": {
-        "a plain write whose window the line has passed is refused by kind without reading a peer, and its Xact is a Refuse": "let\\s+decided\\s+=\\s+if\\s+grant\\.fit\\s+==\\s+WindowFit::Late\\s+\\&\\&\\s+work\\.late_by_kind\\(\\)\\s+\\{\\s+Ok\\(Decided::Answered\\(Err\\(Anomaly::from_code\\(rtdb_tx::errors::WINDOW_EXPIRED,"
+        "a plain write whose window the line has passed is refused by kind without reading a peer, and its Xact is a Refuse": "let\\s+decide\\s+=\\s+async\\s*\\{\\s*if\\s+grant\\.fit\\s+==\\s+WindowFit::Late\\s+\\&\\&\\s+work\\.late_by_kind\\(\\)\\s+\\{\\s+Ok\\(Decided::Answered\\(Err\\(Anomaly::from_code\\(rtdb_tx::errors::WINDOW_EXPIRED,[\\s\\S]*?Ok\\(Decided::Answered\\(reply\\)\\) => \\(XactOutcome::Refuse, Vec::new\\(\\), Ok\\(Attempted::Answered\\(reply\\)\\)\\),"
       }
     },
     {

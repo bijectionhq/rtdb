@@ -110,7 +110,7 @@
         "rust/crates/shard/src/multi/sharded/publication.rs"
       ],
       "require": {
-        "a Publish whose parts or terminal carry reaction edits involves every custody owner and settles in the one reaction Xact (SHARD-v2 R73, R37, R57 §7)": "if crate::owner::writer::reacts\\(&request\\) \\{\\s*involved\\.extend\\(crate::owner::writer::custody_owners\\(placement\\)\\);\\s*\\}\\s*let request = if !scoped && involved\\.iter\\(\\)\\.all\\(\\|shard\\| \\*shard == ShardId::HOME\\)"
+        "a Publish whose parts or terminal carry reaction edits involves every custody owner and settles in the one reaction Xact (SHARD-v2 R73, R37, R57 §7)": "if crate::owner::writer::reacts\\(&request\\) \\{\\s*involved\\.extend\\(crate::owner::writer::custody_owners\\(placement\\)\\);\\s*\\}(?:\\s*//[^\\n]*)*\\s*let binds = request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_, submit\\)\\| submit\\.binding_points\\(\\)\\.next\\(\\)\\.is_some\\(\\)\\);\\s*let request = if !scoped && !binds && involved\\.iter\\(\\)\\.all\\(\\|shard\\| \\*shard == ShardId::HOME\\)"
       }
     },
     {

@@ -133,7 +133,7 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "a cross-shard coordinator's decision, which reads every other shard at v - 1, reads under the caller's visibility (SHARD-v2 §4)": "rtdb_tx::decide::WriteContext::new\\(FEATURES,\\s*claims,\\s*None\\)\\s*\\.with_visibility\\(ready\\.visibility\\)\\.with_typed_places\\(typed_places\\);"
+        "a cross-shard coordinator's decision, which reads every other shard at v - 1, reads under the caller's visibility (SHARD-v2 §4)": "rtdb_tx::decide::WriteContext::new\\(FEATURES,\\s*claims,\\s*None\\)\\s*\\.with_visibility\\(ready\\.visibility\\)\\.with_typed_places\\(typed_places\\)\\.with_binding_xact\\(self\\.shard, participants\\);"
       }
     },
     {

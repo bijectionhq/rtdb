@@ -5,7 +5,7 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "each round reads its own keys at its head and every other shard's at that shard's state below the decision": "let\\s+own\\s*=\\s*split\\.remove\\(\\&peers\\.own\\)\\.unwrap_or_default\\(\\);\\s*let\\s+mut\\s+round\\s*=\\s*prefetch\\(\\&head,\\s*buffers,\\s*\\&own,\\s*cut,\\s*admission\\)\\.await\\?;\\s*round\\.read_across\\(peers\\.before\\.0\\);\\s*for\\s*\\(shard,\\s*keys\\)\\s*in\\s+split\\s*\\{\\s*if\\s*!foreign\\.contains_key\\(\\&shard\\)\\s*\\{\\s*let\\s+state\\s*=\\s*peers\\.state_at\\(shard,\\s*buffers\\)\\.await\\?;\\s*foreign\\.insert\\(shard,\\s*state\\);\\s*\\}\\s*if\\s+let\\s+Some\\(\\(state,\\s*at\\)\\)\\s*=\\s*foreign\\.get\\(\\&shard\\)\\s*\\{\\s*round\\.adopt\\(prefetch\\(state\\.head\\(\\),\\s*buffers,\\s*\\&keys,\\s*\\*at,\\s*admission\\)\\.await\\?\\)\\?;\\s*\\}\\s*\\}",
+        "each round reads its own keys at its head and every other shard's at that shard's state below the decision": "let\\s+own\\s*=\\s*split\\.remove\\(\\&peers\\.own\\)\\.unwrap_or_default\\(\\);\\s*let\\s+mut\\s+round\\s*=\\s*prefetch\\(\\&head,\\s*buffers,\\s*\\&own,\\s*cut,\\s*admission\\)\\.await\\?;\\s*round\\.read_across\\(peers\\.before\\.0\\);\\s*for\\s*\\(shard,\\s*keys\\)\\s*in\\s+split\\s*\\{\\s*if\\s*!foreign\\.contains_key\\(\\&shard\\)\\s*\\{\\s*let prefix = if binding \\{[\\s\\S]*?let\\s+\\(state,\\s+at\\)\\s+=\\s+peers\\.state_at_from\\(\\&reader,\\s+buffers\\)\\.await\\.map_err\\(\\|_\\|\\s+binding_incomplete\\(\\)\\)\\?;[\\s\\S]*?\\}\\s+else\\s+\\{\\s+let\\s+\\(state,\\s+at\\)\\s+=\\s+peers\\.state_at\\(shard,\\s+buffers\\)\\.await\\?;\\s+\\(state,\\s+at,\\s+None\\)\\s+\\};\\s+foreign\\.insert\\(shard,\\s+prefix\\);\\s*\\}\\s*if\\s+let\\s+Some\\(\\(state,\\s*at,\\s*epoch\\)\\)\\s*=\\s*foreign\\.get\\(\\&shard\\)\\s*\\{[\\s\\S]*?round\\.adopt\\(prefetch\\(state\\.head\\(\\),\\s*buffers,\\s*\\&keys,\\s*\\*at,\\s*admission\\)\\.await\\?\\)\\?;\\s*\\}\\s*\\}",
         "a cross-shard transaction is admitted only at its anchor's owner": "let\\s+owner\\s*=\\s*placement\\.owner\\(request\\.anchor\\.anchor_cell\\(\\)\\);\\s*if\\s+owner\\.shard\\s*!=\\s*self\\.shard\\s*\\{\\s*return\\s+Err\\(moved\\(placement\\.version\\(\\),\\s*owner\\.shard\\)\\);\\s*\\}",
         "the shares partition the decision's effects by owner, the coordinator always keeps one, and a share outside the participants is a miss": "for\\s+shard\\s+in\\s+every\\s*\\{\\s*let\\s+share\\s*=\\s*tx\\.retaining_places_and_routers\\(head,\\s*\\&rtdb_tx::transact::OwnedBy\\s*\\{\\s*placement:\\s*\\&placement,\\s*shard\\s*\\},\\s*self\\.typed_places\\)\\?;\\s*let\\s+writes\\s*=\\s*stage\\s*\\|\\|\\s*settling\\.contains\\(\\&shard\\)\\s*\\|\\|\\s*(?:\\(reacts\\s*&&\\s*participants\\.contains\\(&shard\\)\\)\\s*\\|\\|\\s*)?share\\.effects\\(\\)\\.iter\\(\\)\\.any\\(\\|effect\\|\\s*!matches!\\(effect,\\s*Effect::Place\\s*\\{\\s*\\.\\.\\s*\\}\\)\\);\\s*if\\s*!writes\\s*\\&\\&\\s*shard\\s*!=\\s*self\\.shard\\s*\\{\\s*continue;\\s*\\}\\s*if\\s*!participants\\.contains\\(\\&shard\\)\\s*\\{\\s*missed\\.insert\\(shard\\);\\s*continue;\\s*\\}\\s*shares\\.push\\(\\(shard,\\s*share\\)\\);\\s*\\}\\s*if\\s*!missed\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Ok\\(Err\\(Decided::Missed\\(missed\\)\\)\\);\\s*\\}\\s*Ok\\(Ok\\(shares\\)\\)"
       }
@@ -69,7 +69,7 @@
         "rust/crates/shard/src/owner/lane.rs"
       ],
       "require": {
-        "a coordinator reads each peer through that shard's running writer's read side": "impl\\s+PeerReads\\s+for\\s+Routes\\s*\\{\\s*fn\\s+peer\\(\\&self,\\s*shard:\\s*ShardId\\)\\s*\\->\\s*Option<ShardReader>\\s*\\{\\s*self\\.readers\\.lock\\(\\)\\.unwrap_or_else\\(\\|error\\|\\s*error\\.into_inner\\(\\)\\)\\.get\\(\\&shard\\)\\.cloned\\(\\)\\s*\\}\\s*\\}"
+        "a coordinator reads each peer through that shard's running writer's read side": "impl\\s+PeerReads\\s+for\\s+Routes\\s+\\{\\s+fn\\s+peer\\(\\&self,\\s+shard:\\s+ShardId\\)\\s+\\->\\s+Option<ShardReader>\\s+\\{\\s+self\\.local_peer\\(shard\\)\\.or_else\\(\\|\\|\\s+self\\.remote\\.get\\(\\)\\?\\.peer\\(shard\\)\\)\\s+\\}[\\s\\S]*?fn\\s+local_peer\\(\\&self,\\s+shard:\\s+ShardId\\)\\s+\\->\\s+Option<ShardReader>\\s+\\{\\s+self\\.readers\\.lock\\(\\)\\.unwrap_or_else\\(\\|error\\|\\s+error\\.into_inner\\(\\)\\)\\.get\\(\\&shard\\)\\.cloned\\(\\)\\s+\\}"
       }
     },
     {
@@ -88,7 +88,7 @@
         "rust/crates/shard/src/multi/writer/cross_attempt.rs"
       ],
       "require": {
-        "a coordinator waits for its participants at most slot_window_max, then refuses": "match\\s*tokio::time::timeout\\(SLOT_WINDOW_MAX,\\s*self\\.port\\.xact_ready\\(v\\)\\)\\.await\\s*\\{\\s*Ok\\(answered\\)\\s*=>\\s*answered,\\s*Err\\(_\\)\\s*=>\\s*Err\\(stale\\("
+        "a coordinator waits for its participants at most slot_window_max, then refuses": "let binding_until = tokio::time::Instant::now\\(\\) \\+ SLOT_WINDOW_MAX;[\\s\\S]*?let answered = if binding \\{\\s*tokio::time::timeout_at\\(binding_until, self\\.port\\.xact_ready\\(v\\)\\)\\.await[\\s\\S]*?\\} else \\{\\s*match\\s*tokio::time::timeout\\(SLOT_WINDOW_MAX,\\s*self\\.port\\.xact_ready\\(v\\)\\)\\.await\\s*\\{\\s*Ok\\(answered\\)\\s*=>\\s*answered,\\s*Err\\(_\\)\\s*=>\\s*Err\\(stale\\("
       }
     }
   ]
