@@ -564,7 +564,7 @@ async fn client_refreezes_after_clear_and_commits_on_the_second_attempt() {
     let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
     let put = anchored(&two, typed(&two, 12, Vec::new(), vec![put_with(&far, b"refreeze", &[&unit], None)]));
     assert!(applied(&judged(&mut two, put).await));
-    let erase = rtdb_tx::adapter::Mutation::Erase(rtdb_tx::adapter::EraseUnits {
+    let erase = rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
         units: BTreeSet::from([unit.clone()]), permit: [1; 32], hold: None,
     });
     let request = typed(&home, 13, Vec::new(), vec![erase]);
@@ -584,7 +584,7 @@ async fn client_reuses_the_standing_freeze_after_a_stale_allocation() {
     let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
     let put = anchored(&two, typed(&two, 12, Vec::new(), vec![put_with(&far, b"refreeze", &[&unit], None)]));
     assert!(applied(&judged(&mut two, put).await));
-    let erase = rtdb_tx::adapter::Mutation::Erase(rtdb_tx::adapter::EraseUnits {
+    let erase = rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
         units: BTreeSet::from([unit.clone()]), permit: [1; 32], hold: None,
     });
     let request = typed(&home, 13, Vec::new(), vec![erase]);
@@ -633,7 +633,7 @@ async fn r56_scoped_erase_batches_local_writes_and_consumes_joined_only_reply_on
         let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
         let put = anchored(&two, typed(&two, 12, Vec::new(), vec![put_with(&far, b"r56", &[&unit], None)]));
         assert!(applied(&judged(&mut two, put).await));
-        let erase = rtdb_tx::adapter::Mutation::Erase(rtdb_tx::adapter::EraseUnits {
+        let erase = rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
             units: BTreeSet::from([unit.clone()]), permit: [1; 32], hold: None,
         });
         let port = Arc::new(BeforeScopedGrant {
@@ -706,7 +706,7 @@ async fn seated_writer_answers_an_unrelated_batch_and_withdraws_when_the_parked_
     register_units(&mut home, &mut two).await;
     let port = Arc::new(ParkedAtHome { inner: database.port(home.shard()).await, parked: Default::default(), withdrew: Default::default() });
     home.submit_through(port.clone());
-    let erase = rtdb_tx::adapter::Mutation::Erase(rtdb_tx::adapter::EraseUnits {
+    let erase = rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
         units: BTreeSet::from([unit_anchored_at(&two, ShardId(2))]), permit: [1; 32], hold: None,
     });
     let erase = typed(&home, 13, vec![], vec![erase]).transact().clone();
