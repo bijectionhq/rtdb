@@ -420,6 +420,8 @@ rule RecordInPlaceRestore {
     -- The predecessor root's physical successor locates the child's birth opening when it has to be read from the log.
     -- A fork genesis signs the inherited version from the opened image and immediately follows its pinned LSN in the child log.
     -- The shared fork's first version lies above its inherited cut and every applicable birth cap.
+    -- An exact or filtered birth root encodes its selected version independently of the checkpoint LSN.
+    -- Opening the committed projection checks its selected version against the folded ancestry.
     -- A declared-loss restore floor equals the signed start version recorded in folded ancestry, or zero for an empty start.
     -- The fork's folded ancestry ends at its selected cut even when it references a later checkpoint.
     -- An unflushed loss successor of a fork inherits the original fork cut even when its checkpoint extends past that cut.

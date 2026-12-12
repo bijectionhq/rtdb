@@ -2,6 +2,30 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-persisted/src/placed_roots.rs"
+      ],
+      "forbid": {
+        "a fork root decoder cannot compare the selected version with a root LSN": "\\bif position > at \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/roots.rs"
+      ],
+      "require": {
+        "the opened fork projection binds the exact cut and filter to folded ancestry": "let inherited = meta\\.inherited_birth_version\\(\\);\\s+if let crate::placed_roots::ForkCut::Exact \\{ position, \\.\\. \\} = fork\\.cut\\s+&& inherited != Some\\(Version\\(position\\)\\)\\s+\\{[\\s\\S]*?if let Some\\(image\\) = &fork\\.filtered\\s+&& \\(inherited != Some\\(Version\\(image\\.position\\)\\) \\|\\| meta\\.filtered_birth_census\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/fork.rs"
+      ],
+      "require": {
+        "a filtered fork materializes the version selected by its parent fold": "let head = open_fork\\(child, fork\\.parent, pin, fork\\.birth_time, &self\\.database\\.catalogs\\)\\.await\\?;\\s+check_filtered_cut\\(fork\\.parent, head\\.meta\\.inherited_birth_version\\(\\), cut\\)\\?;[\\s\\S]*?fn check_filtered_cut\\(parent: Uuid, selected: Option<Version>, cut: Cut\\) -> Result<\\(\\)> \\{\\s+if cut\\.basis\\.database_id\\(\\) != \\*parent\\.as_bytes\\(\\) \\|\\| selected != Some\\(cut\\.basis\\.version\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {

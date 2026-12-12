@@ -6088,6 +6088,25 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_projected_fork_birth_checks_the_cut_instead_of_the_checkpoint_lsn(self):
+        shell = "restore-scales"
+        for law, original, mutant in (
+            ("the opened fork projection binds the exact cut and filter to folded ancestry",
+             "&& inherited != Some(Version(position))", "&& position > fork.at"),
+            ("the opened fork projection binds the exact cut and filter to folded ancestry",
+             "inherited != Some(Version(image.position)) ||", ""),
+            ("a filtered fork materializes the version selected by its parent fold",
+             "check_filtered_cut(fork.parent, head.meta.inherited_birth_version(), cut)?;",
+             "check_filtered_cut(fork.parent, Some(Version(fork.at)), cut)?;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+        for original in ("                        ForkCut::Exact { position, time, cap }\n",
+                         "                        let mut filter_digest = [0; 32];\n"):
+            self.check_forbidden_replacements(
+                shell, "a fork root decoder cannot compare the selected version with a root LSN", original,
+                ('                        if position > at { return Err(malformed("outside the root")); }\n' + original,),
+            )
+
     def test_a_sharded_restore_names_its_authenticated_predecessor_by_version(self):
         """SHARD-v2 R60 §4, L6, engine audit A9: a restore of shards names the newest restore home folded, by its version, only once it
         resolves through the restore index to its signed opening or is the successor's birth mark."""

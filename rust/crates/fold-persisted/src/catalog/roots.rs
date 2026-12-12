@@ -243,11 +243,17 @@ pub async fn open_fork_birth(database: Uuid, fork: &crate::placed_roots::ForkRoo
     {
         return Err(refused("the catalog does not match the fork it belongs to"));
     }
+    let inherited = meta.inherited_birth_version();
+    if let crate::placed_roots::ForkCut::Exact { position, .. } = fork.cut
+        && inherited != Some(Version(position))
+    {
+        return Err(refused("the catalog does not record the fork's exact inherited version"));
+    }
     if let Some(image) = &fork.filtered
-        && meta.filtered_birth_census().is_none_or(|birth| {
+        && (inherited != Some(Version(image.position)) || meta.filtered_birth_census().is_none_or(|birth| {
             birth.position != image.position || birth.time != image.time
                 || birth.aggregate.register() != meta.census_register()
-        })
+        }))
     {
         return Err(refused("the filtered root has no census for its birth cut and register"));
     }
@@ -457,6 +463,33 @@ mod tests {
         assert_eq!(child.meta.head().basis.version(), Version(1));
         assert_eq!(child.meta.inherited_birth_version(), Some(Version(2)));
         assert_eq!(child.meta.table(&table()).map(|definition| definition.generation), Some(2));
+    }
+
+    #[tokio::test]
+    async fn a_projected_birth_root_opens_only_its_folded_version_above_the_lsn() {
+        use crate::placed_roots::{CappedFork, ColdRoot, ForkCut, ForkRoot};
+
+        let catalogs = catalogs();
+        let parent = parent_meta();
+        let time = parent.head().system_time;
+        let pin = ForkPin { exact: Some((Version(2), time)), ..pinned_at(&catalogs, &parent, Lsn(1)).await };
+        let birth_time = Timestamp(900);
+        let head = open_fork(CHILD, PARENT, pin, birth_time, &catalogs).await.unwrap();
+        let image = head.catalog().with_head_image(&head.meta).unwrap();
+        let (root, _) = write_root(&image, head.catalog(), pin.root_lsn, &catalogs.store).await.unwrap();
+        let projected = |position| ColdRoot::Fork(ForkRoot {
+            parent: PARENT, at: pin.root_lsn.0, root: pin.root, cut: ForkCut::Exact { position, time, cap: Some(time) },
+            depth: 1, window: parent.readable_window(), birth_time, filtered: None,
+            shared: Some(CappedFork { owner: CHILD, digest: root.digest, time }),
+        });
+        let decode = |root: ColdRoot| match ColdRoot::decode(&root.encode().unwrap()).unwrap() {
+            ColdRoot::Fork(fork) => fork,
+            _ => panic!("the projected root must decode as a fork"),
+        };
+
+        let reopened = open_fork_birth(CHILD, &decode(projected(2)), &catalogs).await.unwrap();
+        assert_eq!(reopened.meta.inherited_birth_version(), Some(Version(2)));
+        assert!(open_fork_birth(CHILD, &decode(projected(1)), &catalogs).await.is_err());
     }
 
     #[tokio::test]

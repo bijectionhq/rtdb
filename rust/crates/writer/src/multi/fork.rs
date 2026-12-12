@@ -170,11 +170,11 @@ impl Forks<'_> {
         }
         let window = rtdb_fold_persisted::placed_roots::birth_window(window)?;
         let fork = origin.fork(origin.cut(), window);
-        check_filtered_cut(&fork, cut)?;
         let parent_root = rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), fork.parent, origin.parent.through).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
         let pin = ForkPin { root_lsn: rtdb_value::coord::Lsn(fork.at), root: fork.root, cap: fork.as_of(), exact: origin.exact };
         let head = open_fork(child, fork.parent, pin, fork.birth_time, &self.database.catalogs).await?;
+        check_filtered_cut(fork.parent, head.meta.inherited_birth_version(), cut)?;
         self.filtered_root(child, fork, &origin.parent, parent_root, head, filter, cut, staging).await
     }
 
@@ -205,7 +205,7 @@ impl Forks<'_> {
             parent: database, at, root, cut: ForkCut::Exact { position, time, cap: Some(time) }, depth: head.meta.fork_depth(), window,
             birth_time, filtered: None, shared: None,
         };
-        check_filtered_cut(&fork, cut)?;
+        check_filtered_cut(fork.parent, Some(composed_cut.basis.version()), cut)?;
         let parent_root = rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), database, parent.through).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
         self.filtered_root(child, fork, &parent, parent_root, head, filter, cut, staging).await
@@ -223,9 +223,10 @@ impl Forks<'_> {
 
         let store = Arc::clone(&self.database.store);
         let head = self.database.erasure().masked(&head);
-        let through = Version(fork.at);
+        // The freshly materialized files belong to the child's aligned birth line.
+        let birth_version = Version(fork.at);
         let empty = head.catalog().empty_fork_image();
-        let mut catalog = empty.with_fold(head.catalog().fold().clone()).step(through, &CatalogEvent::Advance)
+        let mut catalog = empty.with_fold(head.catalog().fold().clone()).step(birth_version, &CatalogEvent::Advance)
             .map_err(|error| Anomaly::from_code(crate::errors::FORK_CATALOG, format!("The fork catalog could not start at its cut: {error:?}")))?;
         // Epoch zero keeps uploads covered until this reserved child first registers a writer's root or is disposed.
         let units = match staging {
@@ -238,7 +239,8 @@ impl Forks<'_> {
         };
         let tag = rtdb_unit_store::publication::UploadTag::writer(tag_store, child, rtdb_unit_store::publication::WriterEpoch::GENESIS);
         let memory = &self.database.catalogs.memory;
-        let meta = head.meta.materialized_through(fork.at).truncate_census_registers(cut.basis.position());
+        let last_cap = head.meta.fork_caps().iter().map(|cap| cap.at).max().unwrap_or(0);
+        let meta = head.meta.materialized_through(last_cap.max(birth_version.0)).truncate_census_registers(cut.basis.position());
         let mut birth_census = census::MaterializedCensus::new(&meta, cut);
         // The typed definitions the child is born with, whose indexes' sections each birth file carries (wave 46 I1).
         let registry = rtdb_tx::typed::cells::definitions();
@@ -261,7 +263,7 @@ impl Forks<'_> {
             birth_census.add(&head.meta, head.snapshot().lineage_keys(), &rows, memory)?;
             let (keys, output) = units.publication(tag.clone());
             let mut names = crate::flush_cut::FreshNames::new();
-            let mut file = crate::flush_cut::write_l0(&rows, Vec::new(), through, &output, memory, head.snapshot().stats_seed(), &mut names).await?;
+            let mut file = crate::flush_cut::write_l0(&rows, Vec::new(), birth_version, &output, memory, head.snapshot().stats_seed(), &mut names).await?;
             if let Some(defined) = rtdb_typed::model::TableName::new(&table.schema, &table.table).and_then(|name| definitions.get(&name)) {
                 let generation = head.meta.table(table).map_or(0, |definition| definition.generation);
                 let sections = rtdb_tx::typed::derive::derive_fork_rows(defined, generation, cut.system_time, rtdb_tx::typed::derive::live_events(&rows)?)?;
@@ -979,12 +981,25 @@ fn checkpoint(image: ColdImage) -> Result<Checkpoint> {
     }
 }
 
-/// Refuses a filtered cut `fork`'s parent root does not cover: another database's, or above the root.
-fn check_filtered_cut(fork: &ForkRoot, cut: Cut) -> Result<()> {
-    if cut.basis.database_id() != *fork.parent.as_bytes() || cut.basis.position() > fork.at {
-        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION, "The filtered cut must be covered by the parent root"));
+/// A filtered image materializes the version selected when the parent catalog opened.
+fn check_filtered_cut(parent: Uuid, selected: Option<Version>, cut: Cut) -> Result<()> {
+    if cut.basis.database_id() != *parent.as_bytes() || selected != Some(cut.basis.version()) {
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION, "The filter must materialize the parent root's selected version"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn a_filtered_fork_uses_its_selected_version_above_the_catalog_lsn() {
+    use rtdb_value::coord::Cut as Basis;
+
+    let parent = Uuid::from_u128(42);
+    let cut = |version| Cut { basis: Basis::new(parent.into_bytes(), version), system_time: Timestamp(100) };
+    assert!(check_filtered_cut(parent, Some(Version(47)), cut(47)).is_ok());
+    assert!(check_filtered_cut(parent, Some(Version(47)), cut(7)).is_err());
+    assert!(check_filtered_cut(parent, Some(Version(47)), cut(48)).is_err());
+    assert!(check_filtered_cut(Uuid::from_u128(43), Some(Version(47)), cut(47)).is_err());
 }
 
 /// How many forks deep a child of a database whose fold is `meta` is.

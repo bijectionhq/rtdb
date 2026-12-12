@@ -509,7 +509,6 @@ impl ColdRoot {
                             1 if bytes.remaining() >= 9 => Some(Timestamp(bytes.get_i64())),
                             _ => return Err(malformed("a fork root's exact cut cap is malformed")),
                         };
-                        if position > at { return Err(malformed("a fork's exact cut is above its parent root")); }
                         ForkCut::Exact { position, time, cap }
                     }
                     _ => return Err(malformed("a fork root's cut is malformed")),
@@ -528,9 +527,6 @@ impl ColdRoot {
                         bytes.copy_to_slice(&mut digest);
                         let position = bytes.get_u64();
                         let time = Timestamp(bytes.get_i64());
-                        if position > at {
-                            return Err(malformed("a filtered fork's cut is above its parent root"));
-                        }
                         let mut filter_digest = [0; 32];
                         bytes.copy_to_slice(&mut filter_digest);
                         let size = bytes.get_u32() as usize;
