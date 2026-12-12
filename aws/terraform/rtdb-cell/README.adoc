@@ -24,7 +24,8 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `cell` | The cell's name; it scopes every role name (`rtdb.<cell>.…`) and certificate.
 | `node_pools` | Pool-to-storage-domain bindings from the cell's create-only PoolDomain records.
 | `image` | The `rtdb` image the ingress runs, by digest.
-| `vpc_id`, `private_subnet_ids` | Where the cell's tasks, every pool's included, run.
+| `vpc_id`, `private_subnet_ids` | The home VPC and private dual-stack subnets for control.
+| `serving_network` | The private dual-stack VPC and subnets for Store ingress and Cell-owned data pools. Use the home VPC for bootstrap and a shared member VPC with its accepted attachment once member transit is configured.
 | `recovery_region` | The storage domain's recovery region (`aws.replica`).
 | `cell_accounts` | Optional cell-specific Organizations OU path and the Organizations management account that owns it.
 | `trusted_prefix_lists` | The Cell-managed IPv4 and IPv6 prefix list IDs for trusted home and member ranges.
@@ -40,7 +41,7 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `control_tasks` | The control service's replica `count`, task size, and `operator_security_group_ids` that may reach the control listener besides the nodes.
 | `control_principals` | IAM principals, besides the control service's tasks, that may assume `rtdb.<cell>.control` to administer roots other than the genesis root; a deployer such as Bijection lists none.
 | `storage` | The storage domain, an optional object prefix and the `domainStorage` timings. `legal_erasure_bound` is required and is a legal-regime choice (how long after an erase every version of its units may remain in the database's files; the engine's own default of `P30D` is never inherited here). `erase_rewrite_bound` (`P28D`), `erase_window` (`P1D`), `erase_inflight` (`PT1H`) and `erase_rewrite_throughput` (64 MiB/s) are companion legal-regime choices; the engine refuses a set that does not fit inside the legal bound.
-| `ingress`, `ingress_tasks` | The edge's load balancer subnets, the `store_client` security group it admits, the Flight toggle, the DNS name and zone, and its task sizing.
+| `ingress`, `ingress_tasks` | The Flight toggle, the Store DNS suffix and private zone, and the edge's task sizing.
 | `node_configuration_secret`, `secrets_kms_key_arns` | Optional node engine settings for every pool, read by the node execution role.
 | `allow_domain_rebind` | Break-glass: let the control role delete any pool's storage-domain binding.
 |===
@@ -55,14 +56,14 @@ Remove any old `!CloudWatch` entry from the engine settings when upgrading the i
 |===
 | Output | Meaning
 
-| `pool_contract` | Pass unchanged as `cell` to every pool and member network root. It includes the home cluster, subnets and role groups, the member transit contract, and the shared storage, deployment, grants and identity settings.
+| `pool_contract` | Pass unchanged as `cell` to every pool and member network root. It includes the Cell cluster, serving subnets and role groups, the member transit contract, and the shared storage, deployment, grants and identity settings.
 | `genesis_databases` | Map keyed by `<role>/<pool_class>` whose values contain `database_id`, `pool`, and `name` strings. The UUID is available after the first apply, and `pool` is the initial route.
-| `ingress_endpoint` | The client hostname, under which clients name pool `p` as `p.<host>`, the pgwire and Flight ports, and `security_group_id` of the internal load balancer.
+| `ingress_endpoint` | The client hostname, under which clients name pool `p` as `p.<host>`, the pgwire and Flight ports, and the VPC and security group of the internal load balancer.
 | `identity` | The issuance function's URL and ARN, the CA's ARN, its PEM certificate and chain, and `signing_algorithm`.
 | `registers` | The registers bucket and the control role.
-| `keepers` | The keepers' zones, security group, role and timings.
+| `keepers` | The keepers' serving VPC, zones, security group, role and timings.
 | `storage` | The data bucket, both key buckets and both domain keys.
-| `security_groups` | The home VPC's node, worker, follower, ingress and control security groups.
+| `security_groups` | The Cell-owned node, worker, follower and ingress groups in the serving VPC, and the control group in the home VPC.
 | `ingress_task_role_arn` | The edge's task role.
 |===
 
@@ -182,7 +183,9 @@ Keepers mint their identity from the cell CA at first boot and advertise it unde
 Logkeeper owns the keepers' role and grants the owner-feed directory prefixes of the data pools registered in `node_pools`.
 Supply the deployment's keeper clock drift bound through `keepers.advance_directory_drift_ms` when defining those pools.
 Keepers hold no keys and store ciphertext only.
-The home keeper listener admits the Cell's trusted ranges, and Logkeeper authenticates the connecting pool certificate.
+The keeper groups use subnets in `serving_network.vpc_id`.
+The keepers' security group admits both trusted address families, and Logkeeper authenticates the connecting pool certificate.
+The pinned Logkeeper launcher still advertises IPv4, so keeper RPCs use the dual-stack VPC's IPv4 path until Logkeeper serves IPv6.
 `keepers.image_digest` must be the keeper image digest the release manifest names.
 
 == Registers
@@ -215,8 +218,12 @@ It renders the read follower's statements too: a node's reads, `kms:Decrypt` onl
 The internal dual-stack NLB admits the Cell's trusted prefix list once per port and address family.
 The Store wildcard CNAME allows Route 53 to resolve both address families from the NLB.
 Every workload that runs customer code lives in the member's separate sandbox VPC, whose ranges are absent from both lists and which has no transit attachment.
-The load balancer is internal, so only clients in the cell's VPC (or a peered one that references the group) reach it.
-Nodes accept the edge's spliced client connections on port 6432, from the ingress security group only.
+Home ingress serves bootstrap only.
+When the Cell enables member transit, its Store NLB and ingress tasks move to the trusted member VPC that supplies `serving_network`, alongside its Cell-owned pools and keepers.
+The member owner shares those serving and keeper subnets to the Cell account, provisions their attachment and routes, and associates the Cell's Store private zone using Route 53 Profiles.
+The Cell account retains the attested ingress and keeper roles.
+Clients in the trusted transit domain follow the same wildcard to the member NLB; the edge connects to the selected pool in its serving VPC.
+Cell-owned nodes accept the same-VPC edge's spliced client connections from the ingress security group on port 6432; other member nodes use the Cell's trusted prefix lists.
 Nodes accept peer requests on port 3001 from nodes, workers, followers, the control process and the edge, over mutual TLS.
 A read follower accepts its pool's nodes' relayed reads on port 3001 from nodes only, and reaches the keepers as a node does.
 Workers accept jobs from nodes on port 3002.

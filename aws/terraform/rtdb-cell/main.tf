@@ -139,7 +139,7 @@ resource "aws_security_group" "role" {
   for_each    = local.role_kinds
   name        = "${var.name}-${each.key}"
   description = "RTDB ${each.key} tasks"
-  vpc_id      = var.vpc_id
+  vpc_id      = each.key == "control" ? var.vpc_id : var.serving_network.vpc_id
   tags        = var.tags
 }
 

@@ -12,7 +12,7 @@ module "keepers" {
 
   name                      = var.name
   cell                      = var.cell
-  vpc_id                    = var.vpc_id
+  vpc_id                    = var.serving_network.vpc_id
   private_subnet_ids        = var.keepers.subnet_ids
   keepers_per_zone          = var.keepers.per_zone
   instance_type             = var.keepers.instance_type

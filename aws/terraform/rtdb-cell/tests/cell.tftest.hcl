@@ -28,6 +28,16 @@ mock_provider "aws" {
   mock_data "aws_availability_zones" {
     defaults = { names = ["eu-north-1a", "eu-north-1b"], zone_ids = ["eun1-az1", "eun1-az2"] }
   }
+  mock_data "aws_subnet" {
+    defaults = {
+      vpc_id                          = "vpc-11111111"
+      owner_id                        = "123456789012"
+      cidr_block                      = "10.64.1.0/24"
+      ipv6_cidr_block                 = "fd00:1:1::/64"
+      map_public_ip_on_launch         = false
+      assign_ipv6_address_on_creation = true
+    }
+  }
   mock_data "aws_ec2_managed_prefix_list" {
     defaults = { owner_id = "123456789012" }
   }
@@ -110,6 +120,11 @@ override_data {
 run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
   command = apply
   variables {
+    serving_network = {
+      vpc_id               = "vpc-22222222"
+      subnet_ids           = ["subnet-33333333", "subnet-44444444"]
+      member_attachment_id = "tgw-attach-22222222"
+    }
     cell_accounts = {
       organization_path                  = "o-abcdefghij/r-abcd/ou-abcd-efghijkl/"
       organization_management_account_id = "456789012345"
@@ -125,6 +140,23 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
         }
       }
       peerings = {}
+    }
+  }
+  override_data {
+    target = data.aws_ec2_transit_gateway_vpc_attachment.serving[0]
+    values = {
+      vpc_id             = "vpc-22222222"
+      vpc_owner_id       = "234567890123"
+      transit_gateway_id = "tgw-11111111"
+    }
+  }
+  override_data {
+    target = data.aws_subnet.serving
+    values = {
+      vpc_id          = "vpc-22222222"
+      owner_id        = "234567890123"
+      cidr_block      = "10.64.1.0/24"
+      ipv6_cidr_block = "fd00:1:1::/64"
     }
   }
   assert {
@@ -167,6 +199,11 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
 run "a_peered_cell_routes_both_families_to_the_gateway_that_owns_them" {
   command = apply
   variables {
+    serving_network = {
+      vpc_id               = "vpc-22222222"
+      subnet_ids           = ["subnet-33333333", "subnet-44444444"]
+      member_attachment_id = "tgw-attach-22222222"
+    }
     cell_accounts = {
       organization_path                  = "o-abcdefghij/r-abcd/ou-abcd-efghijkl/"
       organization_management_account_id = "456789012345"
@@ -195,6 +232,23 @@ run "a_peered_cell_routes_both_families_to_the_gateway_that_owns_them" {
     target = data.aws_ec2_transit_gateway.members["next"]
     values = { arn = "arn:aws:ec2:eu-north-1:123456789012:transit-gateway/tgw-22222222" }
   }
+  override_data {
+    target = data.aws_ec2_transit_gateway_vpc_attachment.serving[0]
+    values = {
+      vpc_id             = "vpc-22222222"
+      vpc_owner_id       = "234567890123"
+      transit_gateway_id = "tgw-22222222"
+    }
+  }
+  override_data {
+    target = data.aws_subnet.serving
+    values = {
+      vpc_id          = "vpc-22222222"
+      owner_id        = "234567890123"
+      cidr_block      = "10.80.1.0/24"
+      ipv6_cidr_block = "fd00:2:1::/64"
+    }
+  }
   assert {
     condition = (
       toset(keys(aws_ram_resource_association.member_transit)) == toset(["home", "next"]) &&
@@ -207,7 +261,23 @@ run "a_peered_cell_routes_both_families_to_the_gateway_that_owns_them" {
     )
     error_message = "Each gateway sends the other gateway's IPv4 and IPv6 ranges to its regional peering."
   }
+  assert {
+    condition = (
+      output.ingress_endpoint.vpc_id == var.serving_network.vpc_id &&
+      aws_security_group.nlb.vpc_id == var.serving_network.vpc_id &&
+      toset(aws_lb.ingress.subnets) == toset(var.serving_network.subnet_ids) &&
+      one(aws_ecs_service.ingress.network_configuration).subnets == toset(var.serving_network.subnet_ids) &&
+      toset(aws_route53_record.ingress.records) == toset([aws_lb.ingress.dns_name]) &&
+      aws_route53_record.ingress.name == "*.cell-a.example.com" &&
+      output.pool_contract.subnet_ids == var.serving_network.subnet_ids &&
+      output.keepers.vpc_id == var.serving_network.vpc_id &&
+      aws_security_group.role["follower"].vpc_id == var.serving_network.vpc_id &&
+      aws_security_group.role["control"].vpc_id == var.vpc_id
+    )
+    error_message = "Store's wildcard leads to the member VPC with the Cell-owned followers and keepers, while control stays home."
+  }
 }
+
 
 run "a_member_ou_requires_private_cell_transit" {
   command = plan
@@ -223,6 +293,11 @@ run "a_member_ou_requires_private_cell_transit" {
 run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
   command = apply
   variables {
+    serving_network = {
+      vpc_id               = "vpc-22222222"
+      subnet_ids           = ["subnet-33333333", "subnet-44444444"]
+      member_attachment_id = "tgw-attach-22222222"
+    }
     cell_accounts = {
       organization_path                  = "o-abcdefghij/r-abcd/ou-abcd-efghijkl/"
       organization_management_account_id = "456789012345"
@@ -241,6 +316,23 @@ run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
     }
     node_pools = {
       app = "main", m-234567890123-app = "main", m-234567890124-app = "elsewhere"
+    }
+  }
+  override_data {
+    target = data.aws_ec2_transit_gateway_vpc_attachment.serving[0]
+    values = {
+      vpc_id             = "vpc-22222222"
+      vpc_owner_id       = "234567890123"
+      transit_gateway_id = "tgw-11111111"
+    }
+  }
+  override_data {
+    target = data.aws_subnet.serving
+    values = {
+      vpc_id          = "vpc-22222222"
+      owner_id        = "234567890123"
+      cidr_block      = "10.64.1.0/24"
+      ipv6_cidr_block = "fd00:1:1::/64"
     }
   }
   assert {
@@ -281,6 +373,10 @@ variables {
   cell               = "cell-a"
   image              = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/rtdb@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   vpc_id             = "vpc-11111111"
+  serving_network = {
+    vpc_id     = "vpc-11111111"
+    subnet_ids = ["subnet-11111111", "subnet-22222222"]
+  }
   private_subnet_ids = ["subnet-11111111", "subnet-22222222"]
   recovery_region    = "eu-west-1"
   issuer             = { filename = "tests/issuer.zip" }
@@ -294,10 +390,7 @@ variables {
     advance_directory_drift_ms = 25
   }
   storage = { domain = "main", legal_erasure_bound = "P30D" }
-  ingress = {
-    subnet_ids                     = ["subnet-11111111", "subnet-22222222"]
-    dns                            = { zone_id = "Z1111111111111", hostname = "cell-a.example.com" }
-  }
+  ingress = { dns = { zone_id = "Z1111111111111", hostname = "cell-a.example.com" } }
 }
 
 run "an_empty_cell_needs_no_named_pool_grants" {
@@ -517,6 +610,7 @@ run "the_edge_serves_every_pool_under_one_wildcard_name" {
       aws_route53_record.ingress.records == toset([aws_lb.ingress.dns_name]) &&
       aws_lb.ingress.ip_address_type == "dualstack" &&
       output.ingress_endpoint.host == "cell-a.example.com" &&
+      output.ingress_endpoint.vpc_id == var.vpc_id &&
       output.pool_contract.client_hostname == "cell-a.example.com"
     )
     error_message = "Every pool's client name, <pool>.<hostname>, resolves to the edge."

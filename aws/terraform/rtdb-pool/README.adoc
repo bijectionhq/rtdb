@@ -25,7 +25,8 @@ Adding a pool applies a new root and retiring one destroys its root; neither tou
 
 For a member pool, use the admitted account's AWS provider in the cell's region and a pool named `m-<account>-<name>`.
 Use an image the member's execution roles can pull from its serving region.
-Member task definitions use account-local execution roles and the cell's shared storage domain and issuer.
+Member task definitions, including followers, use account-local execution roles and the cell's shared storage domain and issuer.
+Cell-owned pools use the serving subnets from `pool_contract`, which belong to a trusted member VPC once member transit is configured.
 The deployment translates node, worker and follower zone names to the home cell's names by Availability Zone ID.
 
 [[member-network]]

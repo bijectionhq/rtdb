@@ -24,7 +24,7 @@ Connection and admission limits carry their actual overload dimension.
 The cell ingress route contract carries one `rtdb.gateway.v1.PoolTarget` in `x-rtdb-pool-target-bin` metadata per RPC, including streaming RPCs.
 Its separately configured client CA certifies one `urn:rtdb:client-cell:<cell>` URI and one `urn:rtdb:client-pool:<pool>` URI for each allowed data pool.
 Routing admits only a certified pool and preserves the proved key for the target pool's capability admission.
-The home account's attested ingress process uses the reserved `ingress` identity and the cell's client DNS wildcard.
+The Cell-owned ingress process uses the reserved `ingress` identity and the cell's client DNS wildcard.
 Under `rtdb-pool-http2/1` a data node accepts a relay from that cell's ingress identity and checks the pool and client key carried by each routed RPC.
 The ingress identity carries no storage domain or operator authority.
 Clients multiplex calls to multiple pools on the same HTTPS connection and keep one target for each RPC stream.
@@ -572,6 +572,11 @@ Every member pool binds that network and its account-local ECS cluster in the ce
 RTDB's AWS listeners use dual-stack wildcard sockets for nodes, workers, followers, control and ingress.
 Advertised RTDB task addresses use the private subnet's IPv6 assignment.
 The ingress NLB is dual-stack and the wildcard CNAME lets Route 53 resolve either address family from the NLB.
+The home VPC serves bootstrap ingress before the Cell enables member transit.
+A member-enabled Cell places the NLB, its ingress tasks, its Cell-owned data pools and its Logkeeper groups in the trusted member serving VPC.
+The member shares these subnets to the Cell account, which owns the existing ingress and keeper identities.
+The shared private Store zone uses one wildcard CNAME for the serving ingress, and each Store connection reaches the selected pool over the member network.
+The control tasks stay in the home VPC.
 The gateways route the other gateways' trusted aggregates over regional peering.
 Home and member ingress rules reference the trusted list once per transit-reachable role, TCP port and address family.
 Jobs, follower reads and peer cache use same-VPC role groups.

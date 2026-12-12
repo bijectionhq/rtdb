@@ -7,7 +7,7 @@
 #   node ─► worker jobs listener (3002)                          the worker admits `node` certificates only
 #   node, worker ◄─► node, worker peer-cache listener (3003)      disk-cache reads within the zone; mTLS admits the
 #                                                                 cell's `node` and `worker` certificates only
-# Home tasks use these role groups. Member listeners and their transit paths are wired by the member network module.
+# The Cell-owned edge and data role groups follow the serving VPC. Other member role groups live with their pools.
 # Tasks keep open TCP egress for AWS APIs, keepers and peers.
 
 locals {
@@ -101,10 +101,40 @@ resource "aws_vpc_security_group_ingress_rule" "peer_cache" {
   to_port                      = local.cache_port
 }
 
+data "aws_ec2_transit_gateway_vpc_attachment" "serving" {
+  count = var.member_transit == null ? 0 : 1
+  id    = var.serving_network.member_attachment_id
+  filter {
+    name   = "state"
+    values = ["available"]
+  }
+}
+
+data "aws_subnet" "serving" {
+  for_each = merge(
+    { for index, subnet in var.serving_network.subnet_ids : "pool/${index}" => subnet },
+    { for index, subnet in var.keepers.subnet_ids : "keeper/${index}" => subnet },
+  )
+  id = each.value
+}
+
+locals {
+  serving_attachment = one(data.aws_ec2_transit_gateway_vpc_attachment.serving)
+  serving_ranges = [
+    for range in local.gateway_ranges : range
+    if local.member_gateways[range.gateway].gateway_id == local.serving_attachment.transit_gateway_id
+  ]
+  serving_subnet_ranges = flatten([
+    for subnet in data.aws_subnet.serving : [
+      { cidr = subnet.cidr_block, ipv4 = true }, { cidr = subnet.ipv6_cidr_block, ipv4 = false }
+    ]
+  ])
+}
+
 resource "aws_security_group" "nlb" {
   name        = "${var.name}-nlb"
   description = "RTDB cell ingress load balancer"
-  vpc_id      = var.vpc_id
+  vpc_id      = var.serving_network.vpc_id
   tags        = var.tags
 }
 
@@ -147,9 +177,34 @@ resource "aws_lb" "ingress" {
   load_balancer_type               = "network"
   ip_address_type                  = "dualstack"
   security_groups                  = [aws_security_group.nlb.id]
-  subnets                          = var.ingress.subnet_ids
+  subnets                          = var.serving_network.subnet_ids
   enable_cross_zone_load_balancing = true
   tags                             = var.tags
+  lifecycle {
+    precondition {
+      condition = (
+        alltrue([for subnet in data.aws_subnet.serving : (
+          subnet.vpc_id == var.serving_network.vpc_id && !subnet.map_public_ip_on_launch &&
+          subnet.assign_ipv6_address_on_creation &&
+          can(cidrnetmask(subnet.cidr_block)) && can(cidrhost(subnet.ipv6_cidr_block, 0))
+        )]) &&
+        (var.member_transit == null ? true : (
+          local.serving_attachment.vpc_id == var.serving_network.vpc_id &&
+          local.serving_attachment.vpc_owner_id != local.account &&
+          local.serving_attachment.ipv6_support == "enable" &&
+          alltrue([for subnet in data.aws_subnet.serving : subnet.owner_id == local.serving_attachment.vpc_owner_id]) &&
+          alltrue([for subnet in local.serving_subnet_ranges : anytrue([
+            for range in local.serving_ranges : try(
+              subnet.ipv4 == range.ipv4 &&
+              tonumber(split("/", subnet.cidr)[1]) >= tonumber(split("/", range.cidr)[1]) &&
+              cidrhost("${split("/", subnet.cidr)[0]}/${split("/", range.cidr)[1]}", 0) == cidrhost(range.cidr, 0), false
+            )
+          ])])
+        ))
+      )
+      error_message = "Use private dual-stack serving and keeper subnets in the bootstrap VPC or in the attached member VPC's trusted gateway ranges."
+    }
+  }
 }
 
 resource "aws_lb_target_group" "ingress" {
@@ -158,7 +213,7 @@ resource "aws_lb_target_group" "ingress" {
   port                 = each.value.container_port
   protocol             = "TCP"
   target_type          = "ip"
-  vpc_id               = var.vpc_id
+  vpc_id               = var.serving_network.vpc_id
   deregistration_delay = 30
   health_check {
     protocol = "TCP"
@@ -263,7 +318,7 @@ resource "aws_ecs_service" "ingress" {
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
   network_configuration {
-    subnets          = var.private_subnet_ids
+    subnets          = var.serving_network.subnet_ids
     security_groups  = [aws_security_group.role["ingress"].id]
     assign_public_ip = false
   }

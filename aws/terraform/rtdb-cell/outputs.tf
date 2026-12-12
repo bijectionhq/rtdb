@@ -2,8 +2,8 @@ output "pool_contract" {
   description = <<-EOT
     Everything a pool root of this cell takes (rtdb-pool `cell`): Control passes it
     unchanged to every `rtdb-pool` root it applies over this cell. `name`, `cell`, `region` and `vpc_id` place the
-    home resources; `cluster_arn`, `cluster_name`, `subnet_ids`, `security_groups` and `execution_roles` are for
-    home pools; `member_transit` identifies the gateway set and the routes a member network joins; `registers_arn` the
+    home control resources; `cluster_arn`, `cluster_name`, serving `subnet_ids`, `security_groups` and
+    `execution_roles` are for Cell-owned pools; `member_transit` identifies the gateway set and the routes a member network joins; `registers_arn` the
     registers bucket its roles' statements name; `node_roles` the pattern every pool's node role matches; `domain` the
     storage domain; `node_pools` the PoolDomain bindings used for head swaps; `key_homes` the key home in each key bucket (a pool's due signing keys live under
     `due-signing/v1/<cell>/<pool>/`); `deployment`, `trust` and `launcher` the configuration every process runs on;
@@ -21,7 +21,7 @@ output "pool_contract" {
     vpc_id                    = var.vpc_id
     cluster_arn               = aws_ecs_cluster.cell.arn
     cluster_name              = aws_ecs_cluster.cell.name
-    subnet_ids                = var.private_subnet_ids
+    subnet_ids                = var.serving_network.subnet_ids
     security_groups           = { for role in ["node", "worker", "follower"] : role => aws_security_group.role[role].id }
     execution_roles           = { for role in ["node", "worker", "follower"] : role => aws_iam_role.execution[role].arn }
     trusted_prefix_lists = var.trusted_prefix_lists
@@ -78,6 +78,7 @@ output "ingress_endpoint" {
     pgwire            = local.pgwire_port
     flight            = local.flight ? 443 : null
     security_group_id = aws_security_group.nlb.id
+    vpc_id            = var.serving_network.vpc_id
   }
 }
 
@@ -107,8 +108,9 @@ output "registers" {
 }
 
 output "keepers" {
-  description = "The composed Logkeeper module's keepers: their zones, where nodes read keeper hints, their security group, role and timings."
+  description = "The composed Logkeeper module's serving VPC, zones, security group, role and timings."
   value = {
+    vpc_id              = var.serving_network.vpc_id
     zones               = local.keeper_zones
     security_group_id   = module.keepers.keeper_security_group_id
     role_arn            = module.keepers.keeper_role_arn
@@ -133,7 +135,7 @@ output "storage" {
 }
 
 output "security_groups" {
-  description = "The home VPC's security group for each process role."
+  description = "The Cell-owned security group for each process role in its serving or control VPC."
   value       = { for role, group in aws_security_group.role : role => group.id }
 }
 

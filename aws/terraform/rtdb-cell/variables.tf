@@ -48,7 +48,7 @@ variable "vpc_id" {
 }
 
 variable "private_subnet_ids" {
-  description = "Routed private subnets for the home-account tasks, in at least two availability zones."
+  description = "Routed private subnets for the home control tasks, in at least two availability zones."
   type        = list(string)
   validation {
     condition     = length(distinct(var.private_subnet_ids)) >= 2
@@ -323,15 +323,39 @@ variable "storage" {
   }
 }
 
+variable "serving_network" {
+  description = <<-EOT
+    The VPC and dual-stack subnets for the Store edge, Cell-owned data pool tasks and keeper groups.
+    For bootstrap, use private subnets in the home VPC. A member-enabled Cell uses subnets shared
+    to the Cell account by a trusted member VPC and supplies its accepted Transit Gateway attachment.
+  EOT
+  type = object({
+    vpc_id               = string
+    subnet_ids           = list(string)
+    member_attachment_id = optional(string)
+  })
+  nullable = false
+  validation {
+    condition = (
+      can(regex("^vpc-[0-9a-f]+$", var.serving_network.vpc_id)) &&
+      length(distinct(var.serving_network.subnet_ids)) >= 2 &&
+      (var.member_transit == null ? (
+        var.serving_network.vpc_id == var.vpc_id && var.serving_network.member_attachment_id == null
+      ) : (
+        var.serving_network.vpc_id != var.vpc_id && can(regex("^tgw-attach-[0-9a-f]+$", var.serving_network.member_attachment_id))
+      ))
+    )
+    error_message = "Use home subnets for bootstrap, or a member serving VPC with its accepted attachment when member transit is configured."
+  }
+}
+
 variable "ingress" {
   description = <<-EOT
-    The cell's ingress: the internal network load balancer's private dual-stack subnet_ids,
-    optional HTTP/2 on 443 (flight), the PEM anchors for workload pool certificates
+    Cell ingress settings: optional HTTP/2 on 443 (flight), the PEM anchors for workload pool certificates
     (client_ca_pem defaults to the cell CA), and the private DNS zone and Store suffix.
     Clients name pool p as p.<hostname> through a single wildcard record.
   EOT
   type = object({
-    subnet_ids                     = list(string)
     flight                         = optional(bool, true)
     client_ca_pem                  = optional(string)
     dns = object({
@@ -341,11 +365,10 @@ variable "ingress" {
   })
   validation {
     condition = (
-      length(distinct(var.ingress.subnet_ids)) >= 2 &&
       length(var.ingress.dns.hostname) <= 189 &&
       can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.ingress.dns.hostname))
     )
-    error_message = "Supply ingress subnets in at least two availability zones, and the cell's client hostname as two or more lowercase DNS labels with room for a pool label."
+    error_message = "Supply the cell's client hostname as two or more lowercase DNS labels with room for a pool label."
   }
 }
 
