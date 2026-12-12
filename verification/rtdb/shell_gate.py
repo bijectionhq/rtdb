@@ -25288,6 +25288,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r94_atomic_publication_globals(self):
+        shell = "global-expectation"
+        self.check_rejected_replacements(
+            shell, "a staged global mutation is restricted to the Home part (R94)",
+            "Mutation::Erase(_) | Mutation::SetGlobal { .. })))",
+            ("Mutation::Erase(_)))",),
+        )
+        self.check_rejected_replacements(
+            shell, "the selected global shares the publication's transaction metadata and row effects (R94)",
+            "decided.metadata.set_globals(writes);", ("let _ = writes;",),
+        )
+
     def test_r87_merge_completion_comes_from_durable_retirement(self):
         shell = "escrow-merge-completion"
         for law, original, mutants in (

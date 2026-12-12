@@ -983,3 +983,5 @@ rule RefuseIncompatibleDefinition {
 -- The PostgreSQL wire protocol reports GlobalChanged as SQLSTATE 55000, object_not_in_prerequisite_state.
 -- A selected SetGlobal on Home installs the decision version as the key's generation.
 -- A refused or unselected SetGlobal installs no generation.
+-- A staged SetGlobal must belong to a Home part and Stage does not install it.
+-- Publish installs selected Home globals, selected rows, and its receipt at the same version under the ordinary SetGlobal authority.

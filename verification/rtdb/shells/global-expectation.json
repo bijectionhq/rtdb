@@ -16,7 +16,14 @@
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
-        "the predecessor uses the line position immediately below the decision (R87 R94)": "predecessor\\.global_through = Version\\(position\\.saturating_sub\\(1\\)\\);"
+        "the predecessor uses the line position immediately below the decision (R87 R94)": "predecessor\\.global_through = Version\\(position\\.saturating_sub\\(1\\)\\);",
+        "the selected global shares the publication's transaction metadata and row effects (R94)": "(?s)let mut decided = then\\.into_decided\\(\\);.*?decided\\.metadata\\.set_globals\\(writes\\);.*?decided\\.metadata\\.settle_staging\\(settlement\\.clone\\(\\)\\);.*?\\(Outcome::Then, decided\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/publication.rs"],
+      "require": {
+        "a staged global mutation is restricted to the Home part (R94)": "(?s)if scope != PartCell::HOME && ops\\.iter\\(\\)\\.any\\(\\|op\\| matches!\\(op,.*?Mutation::Erase\\(_\\) \\| Mutation::SetGlobal \\{ \\.\\. \\}\\)\\) \\{\\s*return Err\\(PartError::CellMismatch\\);"
       }
     }
   ]

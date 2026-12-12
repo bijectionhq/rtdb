@@ -376,6 +376,11 @@ Each request names the database and publication key under the authenticated prin
 Stage accepts the same bounded typed mutation and guard envelope as Submit, with a named Home cell or a half-open numeric cell span.
 A part can carry both its local condition adds and false-arm mutations.
 A part whose condition lives elsewhere in the manifest can supply its false-arm mutations in an Alternative with no condition.
+A staged SetGlobal belongs to a Home part and remains inert until Publish.
+The single-owner writer folds selected global edits with the selected row effects and the receipt in one transaction at the publication version.
+The ordinary SetGlobal authority check applies to the publisher.
+For a publication spanning owners, the SHARD port is Plane::publication and the assembled GuardedWrite from Directory::prepare_publish_across.
+SHARD must order the placed shares and Home global in one Xact, with visible-class grant gating through each owner's fold of the global.
 Publish rejects a manifest whose false arm has no condition and judges one branch across all its parts.
 It returns the part digest and the exact manifest for subsequent replacement, publication or abandonment.
 PublicationMoved means the supplied digest or manifest differs from the held one, and StagingExhausted means Stage would exceed the available staging stock.

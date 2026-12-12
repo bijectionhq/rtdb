@@ -3827,6 +3827,66 @@ mod waiting_tests {
     }
 
     #[tokio::test]
+    async fn a_publication_installs_a_home_global_and_placed_rows_at_one_version() {
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+        use rtdb_typed::{
+            model::{ColumnDef, ColumnType, PlaceBy, TableDef},
+            submit::{Evidence, Mutation, Submit},
+        };
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let binding = writer.writes().adapter_writer().await.unwrap();
+        let admission = PublicationAdmission { writer: binding, grant: None };
+        let id = PublicationId { database: binding.db_log, principal: [3; 32], key: vec![4; 16] };
+        let register = b"selector";
+        writer.apply_transaction(&GuardedWrite::adapter(id.principal, Submit {
+            database_id: binding.db_log.bytes(), retry_key: vec![2; 16], guards: vec![],
+            ops: vec![Mutation::Define(TableDef {
+                table: table(), columns: vec![ColumnDef {
+                    name: "n".into(), ty: ColumnType::Int64, nullable: true, backfill: None,
+                }], indexes: vec![], valid_time: false, expires: false, place_by: Some(PlaceBy::place()),
+            })], alternative: None, within: None,
+        })).await.unwrap();
+        let before = writer.head().cut().basis.version();
+
+        let global = Part::new(vec![], vec![Mutation::SetGlobal {
+            key: register.to_vec(), value_digest: [8; 32],
+        }], None).unwrap();
+        let add = add();
+        let row_cell = {
+            let head = writer.head();
+            let snapshot = head.snapshot();
+            let table = add.table.table_ref();
+            let keys = snapshot.lineage_keys();
+            let place = rtdb_tx::typed::placer::place_in(keys, snapshot.placement(&table), &add.place);
+            rtdb_tx::typed::placer::cell_in(keys, &table, place, &rtdb_value::place::row_key(&add.place, &add.id))
+        };
+        let placed = PartKey { cell: PartCell::at(row_cell), name: b"placed".to_vec() };
+        assert_ne!(placed.cell, PartCell::HOME);
+        assert!(writer.stage_publication_part(admission, &id, placed.clone(), None, global.clone(), 8192).await.is_err());
+        writer.stage_publication_part(admission, &id, PartKey {
+            cell: PartCell::HOME, name: b"global".to_vec(),
+        }, None, global, 8192).await.unwrap();
+        let staged = writer.stage_publication_part(admission, &id, placed, None,
+            Part::new(vec![], vec![Mutation::Add(add)], None).unwrap(), 8192).await.unwrap();
+        assert_eq!(writer.head().cut().basis.version(), before);
+        assert_eq!(writer.head().meta.named_generation(register, before), None);
+
+        let receipt = writer.publish_publication(admission, &id, staged.manifest, None,
+            None, DecisionVisibility::unrestricted()).await.unwrap();
+        let Some(Evidence::Applied { adds, .. }) = receipt.adapter else { panic!("applied receipt") };
+        assert_eq!(adds.len(), 1);
+        let version = receipt.basis.version();
+        assert!(version > before);
+        assert_eq!(writer.head().meta.named_generation(register, version), Some(version));
+        assert_eq!(writer.head().meta.named_generation(register, before), None);
+        assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+    }
+
+    #[tokio::test]
     async fn publish_commits_its_receipt_and_releases_stock_at_one_order_point() {
         use crate::test_support::{Cell, DATABASE};
         use rtdb_tx::publication::{self, Part, PartCell, PartKey, PublicationId};

@@ -149,7 +149,7 @@ impl Part {
         mut guards: Vec<Guard>, mut primary: Vec<Mutation>, mut condition: Option<Condition>, mut on_false: Vec<Mutation>,
     ) -> Result<Self, PartError> {
         let mutations = primary.iter().chain(&on_false);
-        if mutations.into_iter().any(|op| matches!(op, Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. })) {
+        if mutations.into_iter().any(|op| matches!(op, Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_))) {
             return Err(PartError::WriterControl);
         }
         for guard in &mut guards { guard.resolve_literal_union(); }
@@ -313,7 +313,7 @@ impl Part {
         let ops: Vec<_> = ops.into_iter().collect();
         if scope != PartCell::HOME && ops.iter().any(|op| matches!(op,
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
-            | Mutation::DropTable { .. } | Mutation::Erase(_))) {
+            | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::SetGlobal { .. })) {
             return Err(PartError::CellMismatch);
         }
         let keys = snapshot.lineage_keys();
