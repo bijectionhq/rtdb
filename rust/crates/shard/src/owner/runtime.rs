@@ -98,12 +98,12 @@ pub trait RuntimeCore: Send + Sync {
     ///
     /// A log replayed with home's versions already (the wake of a database that ran shards) resumes the sequencer above
     /// the greatest version replay found on Home and Control. The Home stream resumes from its own head.
-    fn shard_runtime(&mut self) -> Result<ShardRuntime>;
+    async fn shard_runtime(&mut self) -> Result<ShardRuntime>;
 }
 
 #[async_trait::async_trait]
 impl RuntimeCore for WriterCore {
-    fn shard_runtime(&mut self) -> Result<ShardRuntime> {
+    async fn shard_runtime(&mut self) -> Result<ShardRuntime> {
         let shards = self.options().shards;
         if shards.get() == 1 {
             return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "A database of one shard runs today's writer and no shard runtime"));

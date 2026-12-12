@@ -30,6 +30,7 @@ use rtdb_value::{ coord::Version, error::{Anomaly, Result}, id::Place, unit_dige
 
 use crate::{AskEraseTurn, AwaitEraseTurn, EraseDeferred, ErasePlan, EraseTicket, EraseTurn, EraseTurnAnswer, FrozenErase, ScopedAsk, ShardPort};
 use crate::multi::erase_turn::{EraseCross, EraseWork};
+use crate::share_roles::ShareRoles;
 use super::{ShardWriter, cross, entry::Ready, row_cells};
 use super::hold::{HoldOpened, HoldRequest, HoldSnapshot};
 
@@ -613,7 +614,7 @@ impl ShardWriter {
     /// takes a share of the closure alone, derived from the coordinator's own share, so every holder of the family folds the
     /// closure at `v`. The guards are outside the participant set.
     pub(super) fn close_shares(
-        &self, shares: Vec<Share>, participants: &BTreeSet<ShardId>, units: &[[u8; 32]], roles: &cross::ShareRoles<'_>,
+        &self, shares: Vec<Share>, participants: &BTreeSet<ShardId>, units: &[[u8; 32]], roles: &ShareRoles<'_>,
     ) -> Result<Vec<Share>> {
         let decode = |share: &Share| -> Result<rtdb_tx::transact::ResolvedTransact> {
             let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share.as_ref())?;

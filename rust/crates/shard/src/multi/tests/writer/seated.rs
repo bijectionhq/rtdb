@@ -510,12 +510,12 @@ async fn a_database_of_one_shard_builds_no_shard_runtime_and_one_of_two_hands_ho
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    assert_eq!(writer.shard_runtime().err().map(|error| error.code), Some(SHARD_UNSUPPORTED));
+    assert_eq!(writer.shard_runtime().await.err().map(|error| error.code), Some(SHARD_UNSUPPORTED));
     assert!(matches!(writer.role(), rtdb_writer::Role::Writer(_)), "N = 1 keeps today's writer");
 
     writer.set_shards(std::num::NonZeroU32::new(2).unwrap());
     let head = writer.state().head;
-    let runtime = writer.shard_runtime().unwrap();
+    let runtime = writer.shard_runtime().await.unwrap();
     assert_eq!(writer.role(), rtdb_writer::Role::Follower, "home is the one appender now");
     assert_eq!(runtime.shards().get(), 2);
     let placed = runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1)
@@ -570,7 +570,7 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
     let mut writer = wake(&cell, &handle, cold).await;
     writer.set_shards(std::num::NonZeroU32::new(2).unwrap());
     let databases: Arc<dyn crate::ShardDatabases> = writer.shard_databases().unwrap();
-    let mut runtime = writer.shard_runtime().unwrap();
+    let mut runtime = writer.shard_runtime().await.unwrap();
     runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
     let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options().database, writer.catalogs());
     let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options().memory));
@@ -650,7 +650,7 @@ async fn a_shard_flush_root_records_the_restorable_floor_in_force_on_its_databas
     let mut writer = wake(&cell, &handle, cold).await;
     writer.set_shards(std::num::NonZeroU32::new(2).unwrap());
     let databases: Arc<dyn crate::ShardDatabases> = writer.shard_databases().unwrap();
-    let mut runtime = writer.shard_runtime().unwrap();
+    let mut runtime = writer.shard_runtime().await.unwrap();
     runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
     let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options().database, writer.catalogs());
     let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options().memory));
@@ -705,7 +705,7 @@ async fn a_shard_s_flush_refuses_to_publish_a_root_whose_image_is_incomplete() {
     let mut writer = wake(&cell, &handle, cold).await;
     writer.set_shards(std::num::NonZeroU32::new(2).unwrap());
     let databases: Arc<dyn crate::ShardDatabases> = writer.shard_databases().unwrap();
-    let mut runtime = writer.shard_runtime().unwrap();
+    let mut runtime = writer.shard_runtime().await.unwrap();
     runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
     let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options().database, writer.catalogs());
     let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options().memory));
@@ -741,7 +741,7 @@ async fn home_s_flush_refuses_to_publish_a_root_whose_image_is_incomplete() {
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.set_shards(std::num::NonZeroU32::new(2).unwrap());
-    let mut runtime = writer.shard_runtime().unwrap();
+    let mut runtime = writer.shard_runtime().await.unwrap();
     let written = runtime.home_writer.transact(&[shard_delete(b"b", Place::Home)]).await.remove(0).unwrap().basis.position();
     let flush = CatalogFlush::new(writer.options().database, Arc::clone(&runtime.home), writer.flush_read().publications().unwrap(),
         Arc::clone(&writer.options().memory), writer.flush_read().chain_from());
@@ -772,7 +772,7 @@ async fn a_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.set_shards(std::num::NonZeroU32::new(2).unwrap());
-    let mut runtime = writer.shard_runtime().unwrap();
+    let mut runtime = writer.shard_runtime().await.unwrap();
     for key in [b"erased".as_slice(), b"kept"] {
         runtime.home_writer.transact(&[shard_delete(key, Place::Home)]).await.remove(0).unwrap();
     }
@@ -839,7 +839,7 @@ async fn a_shard_s_flush_binds_the_family_mask_to_its_history_before_freezing_so
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.set_shards(std::num::NonZeroU32::new(2).unwrap());
-    let mut runtime = writer.shard_runtime().unwrap();
+    let mut runtime = writer.shard_runtime().await.unwrap();
     runtime.home_writer.transact(&[shard_delete(b"own", Place::Home)]).await.remove(0).unwrap();
     let docs = TableRef::new("public", "docs");
     let own = EntityId::Binary(b"own".to_vec());
@@ -1749,7 +1749,7 @@ async fn a_non_home_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_ro
     let mut writer = wake(&cell, &handle, cold).await;
     writer.set_shards(std::num::NonZeroU32::new(2).unwrap());
     let databases: Arc<dyn crate::ShardDatabases> = writer.shard_databases().unwrap();
-    let mut runtime = writer.shard_runtime().unwrap();
+    let mut runtime = writer.shard_runtime().await.unwrap();
     runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
     let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options().database, writer.catalogs());
     let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options().memory));
@@ -1931,7 +1931,7 @@ async fn prepare_waits_for_the_durable_placed_ever_flag() {
     let cell = Cell::new();
     let (_, mut writer) = faulted(&cell).await;
     writer.set_shards(std::num::NonZeroU32::new(2).unwrap());
-    let home = writer.shard_runtime().unwrap().home;
+    let home = writer.shard_runtime().await.unwrap().home;
     let end = writer.segment_log().head().await.unwrap();
     let empty_units = Arc::new(rtdb_unit_store::memory::units());
     let unavailable = SegmentHomeLog::new(writer.segment_log().clone(), empty_units, home.home_epoch(), end).unwrap();
@@ -1958,7 +1958,7 @@ async fn lost_append_reseals_in_place_with_the_logkeeper_contract_writer() {
     let cell = Cell::new();
     let (faults, mut writer) = faulted(&cell).await;
     writer.set_shards(std::num::NonZeroU32::new(2).unwrap());
-    let home = writer.shard_runtime().unwrap().home;
+    let home = writer.shard_runtime().await.unwrap().home;
     let log = writer.segment_log();
     let old = log.seat().unwrap().segment();
     let epoch = home.home_epoch();
@@ -1994,7 +1994,7 @@ async fn an_unlanded_lease_renews_again_on_the_resealed_home() {
     let cell = Cell::new();
     let (faults, mut writer) = faulted(&cell).await;
     writer.set_shards(std::num::NonZeroU32::new(2).unwrap());
-    let home = writer.shard_runtime().unwrap().home;
+    let home = writer.shard_runtime().await.unwrap().home;
     let log = writer.segment_log();
     let old = log.seat().unwrap().segment();
     let (prepare, _) = home.begin_prepare(ShardId(1), DATABASE).unwrap();
@@ -2048,7 +2048,7 @@ async fn a_participant_on_another_machine_is_read_over_a_flushed_root_and_the_fr
     let mut writer = wake(&cell, &handle, cold).await;
     writer.set_shards(std::num::NonZeroU32::new(2).unwrap());
     let databases: Arc<dyn crate::ShardDatabases> = writer.shard_databases().unwrap();
-    let mut runtime = writer.shard_runtime().unwrap();
+    let mut runtime = writer.shard_runtime().await.unwrap();
     runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
     let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options().database, writer.catalogs());
     let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options().memory));
@@ -2866,7 +2866,7 @@ async fn an_owner_writer_archives_its_full_packs_in_its_own_database_before_it_a
     let mut writer = wake(&cell, &handle, cold).await;
     writer.set_shards(std::num::NonZeroU32::new(2).unwrap());
     let databases = writer.shard_databases().unwrap();
-    let mut runtime = writer.shard_runtime().unwrap();
+    let mut runtime = writer.shard_runtime().await.unwrap();
     runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
     let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options().database, writer.catalogs());
     let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options().memory));
