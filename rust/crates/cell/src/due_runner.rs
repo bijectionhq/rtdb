@@ -28,7 +28,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_effects::{Monotonic, WallClock};
-use rtdb_store::register::{Db, Millis, NodeId, Pool};
+use rtdb_store::register::{Db, Millis, NodeId, Pool, RegisterRead};
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::{Notify, Semaphore, broadcast, watch};
 use tokio::task::JoinSet;
@@ -40,7 +40,7 @@ use crate::due::{
     DuePurpose, DueReporter, DueSet, ReportPosition,
     RowDeadlineDue,
 };
-use crate::due_queue::{Attempt, DueKind, DueMarker, DueRepairPage, DueShard, DueWork};
+use crate::due_queue::{Attempt, DueKind, DueMarker, DueRepairPage, DueShard, DueWork, RangeRevisions};
 use crate::membership::Membership;
 use crate::records::{ApplyReportOutcome, ControlRecords, DueItemState};
 use crate::registers::Registers;
@@ -554,7 +554,8 @@ impl DueRunner {
         }
         let mut review = tokio::time::interval(SHARD_REVIEW_EVERY);
         review.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let (review_ranges, _) = watch::channel(());
+        let (review_ranges, _) = watch::channel(RangeRevisions::new());
+        let mut range_tag = None;
         let mut held: BTreeMap<DueShard, HeldShard> = BTreeMap::new();
         let mut tenures: JoinSet<(DueShard, u64)> = JoinSet::new();
         let mut next_tenure = 0_u64;
@@ -576,7 +577,17 @@ impl DueRunner {
                     self.review_shards(&mut held, &mut tenures, &mut next_tenure, &review_ranges, &cancellation).await;
                 }
                 _ = review.tick() => {
-                    review_ranges.send_replace(());
+                    match self.registers.timers().range_revisions(&self.pool, range_tag.as_ref()).await {
+                        Ok(RegisterRead::Changed(observed)) => {
+                            range_tag = Some(observed.tag);
+                            review_ranges.send_replace(observed.value);
+                        }
+                        Ok(RegisterRead::Missing) if range_tag.take().is_some() => {
+                            review_ranges.send_replace(RangeRevisions::new());
+                        }
+                        Ok(RegisterRead::Missing | RegisterRead::Unchanged) => {}
+                        Err(error) => tracing::warn!(pool = %self.pool, code = %error.code, "Could not read the due range directory"),
+                    }
                     self.review_shards(&mut held, &mut tenures, &mut next_tenure, &review_ranges, &cancellation).await;
                 }
                 Some(ended) = tenures.join_next(), if !tenures.is_empty() => {

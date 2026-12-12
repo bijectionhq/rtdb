@@ -10,7 +10,7 @@ impl DueRunner {
         held: &mut BTreeMap<DueShard, HeldShard>,
         tenures: &mut JoinSet<(DueShard, u64)>,
         next_tenure: &mut u64,
-        review_ranges: &watch::Sender<()>,
+        review_ranges: &watch::Sender<RangeRevisions>,
         cancellation: &CancellationToken,
     ) {
         let shards = match self.registers.timers().shards(&self.pool).await {
@@ -56,28 +56,38 @@ impl DueRunner {
     ///
     /// [`DueRegisters::rebuild`]: crate::due_queue::DueRegisters::rebuild
     pub(super) async fn run_shard(
-        self: Arc<Self>, shard: DueShard, mut split: bool, stop: CancellationToken, mut review_range: watch::Receiver<()>,
+        self: Arc<Self>, shard: DueShard, mut split: bool, stop: CancellationToken, mut review_range: watch::Receiver<RangeRevisions>,
     ) {
         let timers = self.registers.timers();
         let notices = self.registers.timer_notices();
         let mut invitations = notices.subscribe(&self.pool, &shard);
         let rank_key = shard.rank_key(&self.pool);
         let mut deadlines: BTreeMap<String, DueWork> = BTreeMap::new();
-        let mut seen = None;
-        let mut repair = true;
-        match timers.summary_tag(&self.pool, &shard, None).await {
-            Ok(tag) => match timers.rebuild(&self.pool, &shard).await {
-                Ok(work) => {
-                    seen = tag;
-                    deadlines.extend(work.into_iter().map(|work| (work.key(), work)));
-                    repair = false;
-                }
-                Err(error) => tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not reconcile an acquired due shard"),
-            },
-            Err(error) => tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not read the acquired due shard's summary"),
-        }
+        let children = shard.children();
+        let revisions = |ranges: &RangeRevisions| {
+            (ranges.get(&shard).copied(), children.as_ref().map(|children| children.each_ref().map(|child| ranges.get(child).copied())))
+        };
+        let mut seen = revisions(&review_range.borrow_and_update());
+        let mut repair_at = match timers.rebuild(&self.pool, &shard).await {
+            Ok(work) => {
+                deadlines.extend(work.into_iter().map(|work| (work.key(), work)));
+                None
+            }
+            Err(error) => {
+                tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not reconcile an acquired due shard");
+                Some(self.monotonic.now().into_tokio() + SHARD_REVIEW_EVERY)
+            }
+        };
         let mut cursor = None;
+        let mut merge = split;
         loop {
+            if merge && split && deadlines.is_empty() {
+                if let Err(error) = timers.merge_if_empty(&self.pool, &shard).await {
+                    tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not merge an empty due shard");
+                    repair_at = Some(self.monotonic.now().into_tokio() + SHARD_REVIEW_EVERY);
+                }
+            }
+            merge = false;
             let next = deadlines.first_key_value().map(|(_, work)| work.marker.at);
             tokio::select! {
                 _ = stop.cancelled() => break,
@@ -109,11 +119,16 @@ impl DueRunner {
                         }
                         if let Err(error) = self.fire_work(&work, split).await {
                             tracing::warn!(code = %error.code, key = %work.marker.key(), "Could not fire a due invitation");
+                            cursor = None;
+                            repair_at = Some(self.monotonic.now().into_tokio() + SHARD_REVIEW_EVERY);
                         }
                     }
                     if let Err(error) = timers.refresh_summary(&self.pool, &shard, None).await {
                         tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not refresh a due shard's summary");
+                        cursor = None;
+                        repair_at = Some(self.monotonic.now().into_tokio() + SHARD_REVIEW_EVERY);
                     }
+                    merge = true;
                     if !ranks_first {
                         break;
                     }
@@ -125,40 +140,42 @@ impl DueRunner {
                             deadlines.insert(key, work);
                         } else {
                             deadlines.remove(&key);
+                            merge = true;
                         }
                     }
                     Err(broadcast::error::RecvError::Lagged(_)) => {
                         cursor = None;
-                        repair = true;
+                        repair_at = Some(self.monotonic.now().into_tokio());
                     }
                     Err(broadcast::error::RecvError::Closed) => break,
                 },
-                changed = review_range.changed() => {
-                    if changed.is_err() { break; }
-                    if !repair {
-                        match timers.summary_tag(&self.pool, &shard, seen.as_ref()).await {
-                            Ok(observed) if observed != seen => {
-                                seen = observed;
-                                repair = true;
-                            }
-                            Ok(_) => {}
-                            Err(error) => tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not read the due shard's revision"),
-                        }
+                changed = review_range.wait_for(|ranges| revisions(ranges) != seen) => {
+                    let Ok(ranges) = changed else { break; };
+                    let latest = revisions(&ranges);
+                    if latest.0 != seen.0 {
+                        cursor = None;
+                        repair_at = Some(self.monotonic.now().into_tokio());
                     }
-                    if repair {
-                        match timers.repair_page(&self.pool, &shard, cursor.clone(), next).await {
-                            Ok(page) => {
-                                cursor = page.through.clone();
-                                repair = cursor.is_some();
-                                apply_repair_page(&mut deadlines, page);
-                            }
-                            Err(error) => tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not reconcile a due shard range"),
-                        }
+                    merge |= latest.1 != seen.1;
+                    seen = latest;
+                },
+                () = async {
+                    match repair_at {
+                        Some(at) => tokio::time::sleep_until(at).await,
+                        None => std::future::pending().await,
                     }
-                    if split && deadlines.is_empty()
-                        && let Err(error) = timers.merge_if_empty(&self.pool, &shard).await
-                    {
-                        tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not merge an empty due shard");
+                } => {
+                    match timers.repair_page(&self.pool, &shard, cursor.clone(), next).await {
+                        Ok(page) => {
+                            cursor = page.through.clone();
+                            repair_at = cursor.as_ref().map(|_| self.monotonic.now().into_tokio());
+                            apply_repair_page(&mut deadlines, page);
+                            merge = cursor.is_none();
+                        }
+                        Err(error) => {
+                            tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not reconcile a due shard range");
+                            repair_at = Some(self.monotonic.now().into_tokio() + SHARD_REVIEW_EVERY);
+                        }
                     }
                 },
             }

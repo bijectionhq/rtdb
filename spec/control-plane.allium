@@ -1186,7 +1186,8 @@ entity DueShardTenure {
     -- One node's hold on one due-queue shard (audit 7 S8).
     -- A node holds a shard only while it ranks first for the shard's rank key in its view of the pool's membership; views may briefly disagree, so two nodes may both hold one shard.
     -- Acquiring a shard reconciles that shard alone: the node publishes what the shard summary announced and pages the shard's own queue.
-    -- A pool ownership review observes durable shard summary revisions.
+    -- One conditional directory read per pool ownership review observes the durable shard summary revisions.
+    -- An announcement and its range revision are committed by the same compare-and-set.
     -- A tenure pages again when the summary revision advances or when its local invitations report a lost interval.
     -- No node lists every due report of its pool at start or on a topology change.
     shard: String

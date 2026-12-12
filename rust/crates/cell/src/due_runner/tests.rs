@@ -643,7 +643,7 @@ async fn a_tenure_that_loses_its_shard_mid_batch_fires_nothing_more_from_it() {
     registers.timers().arm(&second, "n").await.unwrap();
 
     let gate = exec.gate.acquire().await.unwrap();
-    let (_review_ranges, review_range) = watch::channel(());
+    let (_review_ranges, review_range) = watch::channel(RangeRevisions::new());
     let tenure = tokio::spawn(Arc::clone(&runner).run_shard(first.prefix(), false, CancellationToken::new(), review_range));
     tokio::time::timeout(Duration::from_secs(5), async {
         while exec.purposes.lock().is_empty() { tokio::time::sleep(Duration::from_millis(5)).await; }
