@@ -99,11 +99,12 @@ mod tests {
         }, 1).unwrap();
         assert!(prepared.check_retained_version(Version(2)).is_ok());
 
-        let mut checked = prepared.fold_shard_record(&ShardRecord::CutoverChecked { time: Timestamp(30) }, 3).unwrap();
+        let checked = prepared.fold_shard_record(&ShardRecord::CutoverChecked { time: Timestamp(30) }, 3).unwrap();
         assert_eq!(checked.check_retained_version(Version(2)).unwrap_err().code, crate::errors::CUT_RETIRED);
         assert!(checked.check_retained_version(Version(3)).is_ok());
 
-        checked.retention.raise_floor(RaisedFloor { position: 4, time: Timestamp(30) }).unwrap();
+        let raise = crate::history::control_section(&crate::sections::HistoryFloorRaised { position: Version(4), time: 30 });
+        let checked = checked.fold_control(&raise, 5).unwrap();
         assert_eq!(checked.check_retained_version(Version(3)).unwrap_err().code, crate::errors::CUT_RETIRED);
         assert!(checked.check_retained_version(Version(4)).is_ok());
     }
