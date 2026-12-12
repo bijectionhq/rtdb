@@ -2317,3 +2317,51 @@ verification/tla/XactLossQuiesce.tla	-	tla	keep	r-shard-xact	The declared prefix
 verification/tla/XactLossQuiesce.cfg	-	tla	keep	r-shard-xact	The declared prefix settles before the cut releases later batches and Home rests	design	active
 verification/tla/XactLossQuiesceWaitAbove.cfg	-	tla	keep	r-shard-xact	The declared prefix settles before the cut releases later batches and Home rests — WaitAbove (CutWaitDoesNotBlockQuiescence)	design	active
 verification/tla/XactLossQuiesceRestBeforeFix.cfg	-	tla	keep	r-shard-xact	The declared prefix settles before the cut releases later batches and Home rests — RestBeforeFix (RestHasNoCutWait)	design	active
+verification/tla/OwnerHistoryHold.cfg	-	tla	keep	r-shard-placement	The retained history hold pins a selected cut and survives the owner handoff	design	active
+verification/tla/OwnerHistoryHold.tla	-	tla	keep	r-shard-placement	The retained history hold pins a selected cut and survives the owner handoff	design	active
+verification/tla/OwnerHistoryHoldDropOnCommit.cfg	-	tla	keep	r-shard-placement	The retained history hold pins a selected cut and survives the owner handoff — DropOnCommit (NoGapAtLiveSeat)	design	active
+verification/tla/OwnerHistoryHoldMoveAtPlace.cfg	-	tla	keep	r-shard-placement	The retained history hold pins a selected cut and survives the owner handoff — MoveAtPlace (HandoffKeepsGiver)	design	active
+verification/tla/OwnerHistoryHoldPinOutsideSelection.cfg	-	tla	keep	r-shard-placement	The retained history hold pins a selected cut and survives the owner handoff — PinOutsideSelection (HScope)	design	active
+verification/tla/OwnerHistoryHoldRaiseWhileRecovering.cfg	-	tla	keep	r-shard-placement	The retained history hold pins a selected cut and survives the owner handoff — RaiseWhileRecovering (PinBeforeTrim)	design	active
+verification/tla/OwnerLossBatch.cfg	-	tla	keep	r-shard-xact	A checked owner-loss batch declares only sealed owners and resumes every pending seal	design	active
+verification/tla/OwnerLossBatch.tla	-	tla	keep	r-shard-xact	A checked owner-loss batch declares only sealed owners and resumes every pending seal	design	active
+verification/tla/OwnerLossBatchAbortAfterRefusal.cfg	-	tla	keep	r-shard-xact	A checked owner-loss batch declares only sealed owners and resumes every pending seal — AbortAfterRefusal (SealsAreDeclared)	design	active
+verification/tla/OwnerLossBatchSkipResume.cfg	-	tla	keep	r-shard-xact	A checked owner-loss batch declares only sealed owners and resumes every pending seal — SkipResume (ResumeFinishesSeals)	design	active
+verification/tla/OwnerReadLease.cfg	-	tla	keep	r-shard-placement	The selected owner holds the retained cut under its own tenure through the read	design	active
+verification/tla/OwnerReadLease.tla	-	tla	keep	r-shard-placement	The selected owner holds the retained cut under its own tenure through the read	design	active
+verification/tla/OwnerReadLeasePinOutsideSelection.cfg	-	tla	keep	r-shard-placement	The selected owner holds the retained cut under its own tenure through the read — PinOutsideSelection (OnlyCoveredOwnerPins)	design	active
+verification/tla/OwnerReadLeaseRenewOnSuccessor.cfg	-	tla	keep	r-shard-placement	The selected owner holds the retained cut under its own tenure through the read — RenewOnSuccessor (LeaseBelongsToSeat)	design	active
+verification/tla/OwnerReadLeaseTrimPastPin.cfg	-	tla	keep	r-shard-placement	The selected owner holds the retained cut under its own tenure through the read — TrimPastPin (TrimRespectsPin)	design	active
+verification/tla/XactAtomic.cfg	-	tla	keep	r-shard-xact	Guard-only participants contribute current owner evidence without reserving a write slot	design	active
+verification/tla/XactAtomic.tla	-	tla	keep	r-shard-xact	Guard-only participants contribute current owner evidence without reserving a write slot	design	active
+verification/tla/XactAtomicIgnoreEarlierGrant.cfg	-	tla	keep	r-shard-xact	Guard-only participants contribute current owner evidence without reserving a write slot — IgnoreEarlierGrant (GuardReadsDurableOwner)	design	active
+verification/tla/XactAtomicIgnoreMoved.cfg	-	tla	keep	r-shard-xact	Guard-only participants contribute current owner evidence without reserving a write slot — IgnoreMoved (GuardReadsDurableOwner)	design	active
+verification/tla/XactAtomicIgnoreOldAsk.cfg	-	tla	keep	r-shard-xact	Guard-only participants contribute current owner evidence without reserving a write slot — IgnoreOldAsk (GuardReadsDurableOwner)	design	active
+verification/tla/XactAtomicReserveGuard.cfg	-	tla	keep	r-shard-xact	Guard-only participants contribute current owner evidence without reserving a write slot — ReserveGuard (GuardHasNoReservation)	design	active
+verification/tla/XactCutoverFloorIgnoreAnnex.cfg	-	tla	keep	r-shard-xact	Cutover roots authorize the raised history floor subject to pins — IgnoreAnnex (WriteRequiresAdmissionFloor)	design	active
+verification/tla/XactCutoverFloorReadAtMarker.cfg	-	tla	keep	r-shard-xact	Cutover roots authorize the raised history floor subject to pins — ReadAtMarker (ReadsRespectCutover)	design	active
+verification/tla/XactCutoverFloorRejectMarker.cfg	-	tla	keep	r-shard-xact	Cutover roots authorize the raised history floor subject to pins — RejectMarker (FoldedCutKeepsMarkerEquality)	design	active
+verification/tla/XactCutoverFloorSkipIdleOwner.cfg	-	tla	keep	r-shard-xact	Cutover roots authorize the raised history floor subject to pins — SkipIdleOwner (RootPublication)	design	active
+verification/tla/XactCutoverProjectionOpenCheckpointRoster.cfg	-	tla	keep	r-shard-xact	The scan reconstructs only the installed owner roster before strict replay — OpenCheckpointRoster (OpensProjectedRoster)	design	active
+verification/tla/XactFloorFixedPointBypassLiveSelection.cfg	-	tla	keep	r-shard-xact	The loss floor accounts for every unresolved Xact, undo and tied read — BypassLiveSelection (LiveRaiseUsesSelection)	design	active
+verification/tla/XactForkOrder.cfg	-	tla	keep	r-shard-xact	A fork settles the relevant held transaction against its exact cut before publishing	design	active
+verification/tla/XactForkOrder.tla	-	tla	keep	r-shard-xact	A fork settles the relevant held transaction against its exact cut before publishing	design	active
+verification/tla/XactForkOrderDecisionAsBoundary.cfg	-	tla	keep	r-shard-xact	A fork settles the relevant held transaction against its exact cut before publishing — DecisionAsBoundary (ForkRestNeverAwaitsSettlement)	design	active
+verification/tla/XactForkOrderRestWithoutSettlement.cfg	-	tla	keep	r-shard-xact	A fork settles the relevant held transaction against its exact cut before publishing — RestWithoutSettlement (ForkRestNeverAwaitsSettlement)	design	active
+verification/tla/XactLossFloorBeforeSealFrontierPastOpenFold.cfg	-	tla	keep	r-shard-xact	Loss sealing follows survivor preflight and respects the fixed-point floor — FrontierPastOpenFold (RootBelowOpenFold)	design	active
+verification/tla/XactLossFloorBeforeSealPresumeBarredLost.cfg	-	tla	keep	r-shard-xact	Loss sealing follows survivor preflight and respects the fixed-point floor — PresumeBarredLost (DeclaredBoundCoversSurvivorHelds)	design	active
+verification/tla/XactLossFloorBeforeSealRequireAboveFloor.cfg	-	tla	keep	r-shard-xact	Loss sealing follows survivor preflight and respects the fixed-point floor — RequireAboveFloor (PreflightAcceptsTheExactFloor)	design	active
+verification/tla/XactLossQuiesceRestBeforeDeclaration.cfg	-	tla	keep	r-shard-xact	The declared prefix settles before the cut releases later batches and Home rests — RestBeforeDeclaration (RestRequiresDeclaration)	design	active
+verification/tla/XactLossQuiesceSealBeforePreflight.cfg	-	tla	keep	r-shard-xact	The declared prefix settles before the cut releases later batches and Home rests — SealBeforePreflight (SealRequiresPreflight)	design	active
+verification/tla/XactLossQuiesceSkipHalt.cfg	-	tla	keep	r-shard-xact	The declared prefix settles before the cut releases later batches and Home rests — SkipHalt (QuiesceRequiresHalt)	design	active
+verification/tla/XactOwnerLossSealProjectOtherSuccessor.cfg	-	tla	keep	r-shard-xact	Owner loss reconciles the exact checked head and intended successor — ProjectOtherSuccessor (AnswerOnlyNamedLoss)	design	active
+verification/tla/XactRest.cfg	-	tla	keep	r-shard-xact	Rest closes intake, settles acknowledged obligations and excludes probes	design	active
+verification/tla/XactRest.tla	-	tla	keep	r-shard-xact	Rest closes intake, settles acknowledged obligations and excludes probes	design	active
+verification/tla/XactRestCountRestAsSilence.cfg	-	tla	keep	r-shard-xact	Rest closes intake, settles acknowledged obligations and excludes probes — CountRestAsSilence (ProbeDoesNotCrossRest)	design	active
+verification/tla/XactRestRefuseAtHalt.cfg	-	tla	keep	r-shard-xact	Rest closes intake, settles acknowledged obligations and excludes probes — RefuseAtHalt (NoRefusalWithLiveParties)	design	active
+verification/tla/XactRestStopObligations.cfg	-	tla	keep	r-shard-xact	Rest closes intake, settles acknowledged obligations and excludes probes — StopObligations (RestTerminates)	design	active
+verification/tla/XactTakeParking.cfg	-	tla	keep	r-shard-xact	A Take waits for running intake, an available holding slot and an open placement gate	design	active
+verification/tla/XactTakeParking.tla	-	tla	keep	r-shard-xact	A Take waits for running intake, an available holding slot and an open placement gate	design	active
+verification/tla/XactTakeParkingIgnoreGate.cfg	-	tla	keep	r-shard-xact	A Take waits for running intake, an available holding slot and an open placement gate — IgnoreGate (GrantRequiresReadiness)	design	active
+verification/tla/XactTakeParkingIgnoreHold.cfg	-	tla	keep	r-shard-xact	A Take waits for running intake, an available holding slot and an open placement gate — IgnoreHold (GrantRequiresReadiness)	design	active
+verification/tla/XactTakeParkingIgnoreIntake.cfg	-	tla	keep	r-shard-xact	A Take waits for running intake, an available holding slot and an open placement gate — IgnoreIntake (GrantRequiresReadiness)	design	active
