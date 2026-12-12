@@ -1,0 +1,32 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactCutoverRoster.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-cutover-roster",
+      "config": "verification/tla/XactCutoverRoster.cfg"
+    },
+    {
+      "name": "tlc-xact-cutover-roster-allowwrongdatabase",
+      "config": "verification/tla/XactCutoverRosterAllowWrongDatabase.cfg",
+      "violation": "CurrentPrefixRequired"
+    },
+    {
+      "name": "tlc-xact-cutover-roster-skipplacedbeforestream",
+      "config": "verification/tla/XactCutoverRosterSkipPlacedBeforeStream.cfg",
+      "violation": "CurrentPrefixRequired"
+    },
+    {
+      "name": "tlc-xact-cutover-roster-skipretired",
+      "config": "verification/tla/XactCutoverRosterSkipRetired.cfg",
+      "violation": "RetiredPrefixOrDisposal"
+    },
+    {
+      "name": "tlc-xact-cutover-roster-skipdisposedcurrent",
+      "config": "verification/tla/XactCutoverRosterSkipDisposedCurrent.cfg",
+      "violation": "CurrentPrefixRequired"
+    }
+  ]
+}

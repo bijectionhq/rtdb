@@ -1,6 +1,6 @@
 //! First-open Xact cutover decision over authenticated retained sections and Home debt.
 
-use std::{collections::BTreeSet, future::Future};
+use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::history::ShardPlacement;
@@ -8,6 +8,7 @@ use rtdb_format::log_record::{XactCutoverScan, shard::{LastGrant, ShardId, Shard
 use rtdb_history::frame_header::FrameStream;
 use rtdb_log::segment_log::SegmentLog;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::Framed};
+use uuid::Uuid;
 
 /// A sealed open uses the same read-only path as a live reader.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -61,6 +62,38 @@ pub(crate) fn check_retained<'a>(
     finish(debt)
 }
 
+pub(crate) enum OwnerPrefix<'a> {
+    Retained { log: &'a SegmentLog, end: Lsn },
+    /// The owner's storage port certified that disposal settled and no copy remains.
+    Disposed,
+}
+
+/// The placement is Home's roster as of the selected prefix.
+/// A Prepare that never installed a Place cannot hold any participant or coordinator frames.
+fn scan_roster<'a>(
+    home: Uuid, placement: &ShardPlacement, owners: BTreeMap<Uuid, OwnerPrefix<'a>>,
+) -> Result<Vec<(&'a SegmentLog, Lsn)>> {
+    let current: BTreeSet<_> = placement.independent_streams().map(|(_, owner)| owner.database()).collect();
+    let retired: BTreeSet<_> = placement.retired().map(|(_, database)| database)
+        .chain(placement.merged_streams().map(|(database, _)| database))
+        .collect();
+    let mut installed = Vec::new();
+    for &database in current.union(&retired) {
+        if database == home {
+            return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+                "The Xact cutover owner roster aliases Home's physical database"));
+        }
+        match owners.get(&database) {
+            Some(OwnerPrefix::Retained { log, end }) if log.database == database =>
+                installed.push((*log, *end)),
+            Some(OwnerPrefix::Disposed) if !current.contains(&database) => {}
+            _ => return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
+                "An owner in the Xact cutover roster lacks its retained prefix or settled disposal")),
+        }
+    }
+    Ok(installed)
+}
+
 /// Check the still-retained prefix of each selected physical database, through its installed end.
 /// Read-only callers select committed prefixes.
 /// The writable opener must also fence the old writers before it can persist CutoverChecked.
@@ -68,11 +101,13 @@ pub(crate) fn check_retained<'a>(
 pub(crate) async fn check_installed_logs<'a>(
     home: (&SegmentLog, Lsn),
     (checkpoint, checkpoint_through): (&ShardPlacement, Lsn),
-    installed: impl IntoIterator<Item = (&'a SegmentLog, Lsn)>,
+    placement: &ShardPlacement,
+    owners: BTreeMap<Uuid, OwnerPrefix<'a>>,
     masking_mark: Option<Version>,
     mut debt: BTreeSet<Debt>,
 ) -> Result<()> {
     let (log, installed_end) = home;
+    let installed = scan_roster(log.database, placement, owners)?;
     let (retained_from, retained_home) = log.read_retained(installed_end, |at, bytes| {
         rtdb_tx::log_entry::scan_retained_xact_cutover(log.database, at, bytes)
     }).await?;
@@ -232,6 +267,44 @@ mod tests {
         ShardPlacement::default().fold_record(&ShardRecord::Prepare {
             shard: ShardId(1), database: uuid::Uuid::from_bytes([7; 16]),
         }, 3).unwrap()
+    }
+
+    #[test]
+    fn cutover_roster_requires_active_and_merged_owner_databases() {
+        use rtdb_format::log_record::shard::PlaceRange;
+
+        let (home, active, merged, unused) = [1, 2, 3, 4].map(uuid::Uuid::from_u128);
+        let place = |start, end| vec![PlaceRange::Prefixes { start: u32::to_be_bytes(start), end: Some(u32::to_be_bytes(end)) }];
+        let placement = ShardPlacement::default()
+            .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: active }, 2).unwrap()
+            .fold_record(&ShardRecord::Place { places: place(1, 2), shard: ShardId(1), epoch: 1, seat: None }, 3).unwrap()
+            .fold_record(&ShardRecord::Prepare { shard: ShardId(2), database: merged }, 4).unwrap()
+            .fold_record(&ShardRecord::Stream { shard: ShardId(2), database: merged }, 5).unwrap()
+            .fold_record(&ShardRecord::Place { places: place(2, 3), shard: ShardId(2), epoch: 1, seat: None }, 6).unwrap()
+            .fold_record(&ShardRecord::Place { places: place(2, 3), shard: ShardId::HOME, epoch: 0, seat: None }, 7).unwrap()
+            .fold_record(&ShardRecord::Stream { shard: ShardId(2), database: Uuid::nil() }, 8).unwrap()
+            .fold_record(&ShardRecord::Prepare { shard: ShardId(3), database: unused }, 9).unwrap();
+
+        let active_log = SegmentLog::new(active);
+        let merged_log = SegmentLog::new(merged);
+        let prefix = |log| OwnerPrefix::Retained { log, end: Lsn(4) };
+        let approved = scan_roster(home, &placement, BTreeMap::from([
+            (active, prefix(&active_log)), (merged, prefix(&merged_log)),
+        ])).unwrap();
+        assert_eq!(approved.into_iter().map(|(log, end)| (log.database, end)).collect::<Vec<_>>(),
+            [(active, Lsn(4)), (merged, Lsn(4))]);
+        let collected = scan_roster(home, &placement, BTreeMap::from([
+            (active, prefix(&active_log)), (merged, OwnerPrefix::Disposed),
+        ])).unwrap();
+        assert_eq!(collected.len(), 1);
+        for owners in [
+            BTreeMap::from([(active, prefix(&active_log))]),
+            BTreeMap::from([(active, prefix(&merged_log)), (merged, OwnerPrefix::Disposed)]),
+            BTreeMap::from([(active, OwnerPrefix::Disposed), (merged, OwnerPrefix::Disposed)]),
+        ] {
+            let refused = scan_roster(home, &placement, owners).err().unwrap();
+            assert_eq!(refused.code, rtdb_log::errors::LOG_UNAVAILABLE);
+        }
     }
 
     #[tokio::test]

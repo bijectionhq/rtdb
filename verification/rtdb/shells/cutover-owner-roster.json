@@ -1,0 +1,15 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts/cutover.rs"
+      ],
+      "require": {
+        "The cutover scans both current and retired physical databases": "placement\\.retired\\(\\)[\\s\\S]*?placement\\.merged_streams\\(\\)[\\s\\S]*?for &database in current\\.union\\(&retired\\) \\{",
+        "The current roster includes a placed owner before its Stream lands": "placement\\.independent_streams\\(\\)\\.map\\(\\|\\(_, owner\\)\\| owner\\.database\\(\\)\\)",
+        "The scan uses the named physical log and only settled retirement permits absence": "if log\\.database == database =>\\s*installed\\.push\\(\\(\\*log, \\*end\\)\\),\\s*Some\\(OwnerPrefix::Disposed\\) if !current\\.contains\\(&database\\) => \\{\\}",
+        "The roster is verified before reading the prefix": "let installed = scan_roster\\(log\\.database, placement, owners\\)\\?;[\\s\\S]*?for \\(log, installed_end\\) in installed"
+      }
+    }
+  ]
+}

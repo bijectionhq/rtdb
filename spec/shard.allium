@@ -1396,6 +1396,27 @@ entity XactCutoverSnapshot {
     }
 }
 
+-- R87 X.11: a scan covers the physical owner databases in the placement at the selected Home prefix.
+-- A database that accepted a Place is included even before its Stream lands.
+-- A merged or retired database remains in the scan until disposal has settled.
+-- The Home frame's retained Adopted tails are checked separately.
+entity XactCutoverRoster {
+    admitted: Boolean
+    current_owner: Boolean
+    retired_or_merged: Boolean
+    retained_prefix_read: Boolean
+    disposal_settled: Boolean
+    database_matches: Boolean
+
+    invariant CurrentOwnerPrefixIsRequired {
+        admitted and current_owner implies retained_prefix_read and database_matches
+    }
+
+    invariant RetiredOwnerNeedsAPrefixOrDisposal {
+        admitted and retired_or_merged implies (retained_prefix_read and database_matches) or disposal_settled
+    }
+}
+
 -- R87 X.20: the first-open scan joins owed Marks with independent scoped ledger debt.
 -- It starts the scoped debt at the Home checkpoint and replays grants in the retained physical suffix.
 -- A grant covered by the checkpoint cannot restore a retired obligation.

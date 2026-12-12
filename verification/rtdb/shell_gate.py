@@ -26890,6 +26890,25 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_cutover_scans_the_placed_owner_roster(self):
+        shell = "cutover-owner-roster"
+        for law, original, mutants in (
+            ("The cutover scans both current and retired physical databases",
+             "for &database in current.union(&retired) {", ("for &database in &current {",)),
+            ("The current roster includes a placed owner before its Stream lands",
+             "placement.independent_streams().map(|(_, owner)| owner.database())",
+             ("placement.own_streams().map(|(_, owner)| owner.database())",)),
+            ("The scan uses the named physical log and only settled retirement permits absence",
+             "if log.database == database =>", ("if true =>",)),
+            ("The scan uses the named physical log and only settled retirement permits absence",
+             "Some(OwnerPrefix::Disposed) if !current.contains(&database) => {}",
+             ("Some(OwnerPrefix::Disposed) => {}",)),
+            ("The roster is verified before reading the prefix",
+             "let installed = scan_roster(log.database, placement, owners)?;",
+             ("let installed = Vec::new();",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_cutover_reconstructs_scoped_ledger_debt(self):
         shell = "cutover-scoped-ledger-debt"
         for law, original, mutants in (

@@ -4658,3 +4658,28 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.20, X.23, `LegacyScopedXactDebt`, `cutover-refuses-orphan-mark-debt`, `cutover-scoped-ledger-debt`
 - mutation-controls: IgnoreCheckpoint, IgnoreSuffix, ReplayCovered, SkipMissingSuffix, ignore the durable masking boundary.
 - shell classifications: MOVED — cutover-refuses-orphan-mark-debt extends its physical preflight to reconstruct the scoped ledger source. LOST — none.
+
+### R87 X.11 physical owner roster at cutover
+
+- status: todo
+- files: `rust/crates/shard/src/multi/xacts/cutover.rs`, `verification/tla/XactCutoverRoster.tla`
+- obligation: Open the Home placement at the selected authenticated prefix and read the matching physical database for every installed owner, including a Place without its Stream. Retired and merged logs are read until their disposal has settled. The caller must certify disposal after all copies settle, and only the writable path fences the roster before publishing its checked marker.
+- maps-to: R87 X.11, X.24, `XactCutoverRoster`, `cutover-owner-roster`
+- mutation-controls: AllowWrongDatabase, SkipPlacedBeforeStream, SkipRetired, SkipDisposedCurrent, bypass the roster check.
+- shell classifications: MOVED — none. LOST — none.
+
+### R87 X.19 Home as a holder during coordinator failover
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{home.rs,home/appender.rs,remote/topology.rs,remote/seated.rs,xacts/evidence.rs}`
+- obligation: Resolve the dependency cycle before activating Held. A remote coordinator dies after Home has appended Held. The existing logical epoch fence is a Home data Place. It waits behind Home's reserved terminal under V1-H, but the coordinator successor needs the logical fence to register and write its initial Void run. The physical takeover alone leaves an unended run, which X.21 requires the holder to keep waiting on. Prove progress without allowing the Place to overtake the held terminal or classifying the physical fence or an empty run as Void.
+- maps-to: R87 X.2 steps 6 and 9, X.3, X.17, X.19, X.21, V1-H, V9, CR9 and `EveryHeldResolves`
+- mutation-controls: publish the data Place over Home's terminal, accept an unregistered epoch, or decide from an unended Void run.
+
+### R87 XT-TIME on a Keeper takeover under the same placement epoch
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{xacts/held.rs,own/own_db.rs,remote/seated.rs,sharded.rs}`
+- obligation: Bind grant identity across the distinction between Keeper append authority and placed-owner epoch. The production reopen paths can take a new Keeper seat under the same placement epoch. A process restart there loses its old offer, and the recovered Held supplies a terminal version but no terminal timestamp. The original slot may be used only with its original granted time and valid authority. A successor slot requires proof the old slot cannot still be written. The same check must preserve an in-place SL′ reseal's original slot.
+- maps-to: R87 X.2 steps 3 and 7, X.4, X.5, X.17, X.19 and XT-TIME
+- mutation-controls: use a new timestamp at the original version, allocate a new version while the old slot is owned, or treat an in-place reseal as a lost slot.
