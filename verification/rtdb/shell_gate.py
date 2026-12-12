@@ -19072,6 +19072,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-successor", law, original, changes)
 
+    def test_archive_creation_and_recovery_use_the_physical_floor(self):
+        for law, original, mutant in (
+            ("the committed floor is the only floor that can skip a pack",
+             "let floor = RestorableFloor::recorded_lsn(head).map_err(log_error)?;",
+             "let floor = Some(Lsn(RestorableFloor::from_head(head).map_err(log_error)?.position));"),
+            ("the committed floor is the only floor that can skip a pack",
+             "Ok(floor.is_some_and(|floor| end < floor))", "Ok(floor.is_some_and(|floor| end <= floor))"),
+            ("archive recovery skips a pack only below the observed annex or if already present",
+             "|| below_archive_floor(&head, end)? { continue; }",
+             "|| end.0 < RestorableFloor::from_head(&head).map_err(log_error)?.position { continue; }"),
+        ):
+            self.check_rejected_replacements("restorable-floor", law, original, (mutant,))
+
     def test_archive_retirement_carries_the_raised_lsn(self):
         for law, original, mutant in (
             ("a floor raise carries its physical bound into the same annex write",

@@ -239,6 +239,12 @@ mod tests {
         let encoded = annex.encode();
         assert!(encoded.starts_with(TAG_V7));
         assert_eq!(HeadAnnex::decode(&encoded), Some(annex));
+        let head = logkeeper_contract::Versioned {
+            version: logkeeper_contract::HeadVersion(10),
+            annex: encoded,
+            value: logkeeper_contract::Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
+        };
+        assert_eq!(RestorableFloor::recorded_lsn(&head), Ok(Some(Lsn(5))));
     }
 
     #[test]

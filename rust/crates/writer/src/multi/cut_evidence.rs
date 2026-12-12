@@ -16,6 +16,11 @@ use std::sync::Arc;
 const ARCHIVE_PAGE: usize = 128;
 pub(super) const PACK_RECORDS: u64 = 256;
 
+fn below_archive_floor(head: &Versioned<Head>, end: Lsn) -> Result<bool> {
+    let floor = RestorableFloor::recorded_lsn(head).map_err(log_error)?;
+    Ok(floor.is_some_and(|floor| end < floor))
+}
+
 /// Reads an Exact cut's frame and original seal from its segment pack.
 pub async fn read_kept_cut(
     store: &UnitStore, domain: &str, database: Uuid, at: Lsn,
@@ -422,8 +427,7 @@ impl ArchiveFeed {
         &self, log: &DatabaseLog, head: &Versioned<Head>, segment: &SegmentRef, through: Lsn, closed: bool, birth: bool,
     ) -> Result<()> {
         if through < segment.genesis.base { return Ok(()); }
-        let floor = RestorableFloor::from_head(head).map_err(log_error)?;
-        if through.0 < floor.position { return Ok(()); }
+        if below_archive_floor(head, through)? { return Ok(()); }
         let archive = self.archive();
         let Some(first) = archive.first_unarchived(archive_range(segment, through)).await? else { return Ok(()); };
         let mut first = Lsn(first);
@@ -511,11 +515,10 @@ impl super::WriterCore {
         let seat = self.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
         let stand = seat.stand();
         let head = seat.log.head().await.map_err(log_error)?;
-        let floor = RestorableFloor::from_head(&head).map_err(log_error)?;
         for (segment, next_segment) in stand.tail.iter().zip(stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))) {
             let end = next_segment.genesis.predecessor_end();
             let through = opened.min(end);
-            if segment.genesis.base > through || end.0 < floor.position { continue; }
+            if segment.genesis.base > through || below_archive_floor(&head, end)? { continue; }
             let archive = Archive::new(self.store.as_ref(), &self.options.domain, self.options.database);
             let Some(first) = archive.first_unarchived(archive_range(segment, through)).await? else { continue; };
             let mut next = Lsn(first);

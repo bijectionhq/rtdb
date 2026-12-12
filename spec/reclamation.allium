@@ -135,6 +135,7 @@ rule CollectBelowARaisedFloor {
     -- Root ranking compares each catalog's version frontier with the restorable version and uses the physical root coordinate to order and address root objects.
     -- Seal archive collection compares pack endpoints with the physical position committed by the floor raise, keeping the pack at that position.
     -- A legacy annex without that position must obtain a signed opening for its floor before retiring archive packs.
+    -- Before closing a segment or recovering its covered prefix the writer skips new packs only below the committed physical floor or where the archive manifest already covers the range.
     -- Live root registrations, claims, fork edges and incoming birth references still protect the roots they name.
     -- A collection due stays armed while its pass reports retained retirement records, so a held object is retried even if the database stays parked.
     -- An acknowledged explicit raise has a durable collection due.
