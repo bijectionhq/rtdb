@@ -18896,8 +18896,8 @@ class ShellTests(unittest.TestCase):
             ("R87 X.19 terminals: decide keeps no read-only shortcut for a reserved holder",
              "*shard != coordinator && !open.timed.contains_key(shard)", ("*shard != coordinator",)),
             ("R87 X.19 trim protection: the coordinator keeps its decision until every holder's terminal is durable",
-             "!global || matches!(outcome, XactOutcome::Refuse | XactOutcome::Void) || !share.payload.is_empty()",
-             ("matches!(outcome, XactOutcome::Refuse | XactOutcome::Void) || !share.payload.is_empty()",)),
+             "writes.iter().filter(|share| share.shard != coordinator).map",
+             ("writes.iter().filter(|share| share.shard != coordinator && !share.payload.is_empty()).map",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -30842,12 +30842,14 @@ class ShellTests(unittest.TestCase):
              "heads.get(shard).is_none_or(|head| head < *version)", ("heads.get(shard).is_some_and(|head| head < *version)",)),
             ("participant stream registration is no durable copy evidence (R87 X9)",
              ".map_or(Version(0), |root| root.frontier);", (".map_or(Version(stream.since), |root| root.frontier);",)),
-            ("X9-E retains every holder's terminal, empty committed shares included (R87 X.19); only a global's read-only owner is skipped",
-             "Record::Shard(record @ ShardRecord::Xact { v, coordinator: owner, outcome, writes, .. }) if *owner == coordinator => {",
-             ("Record::Shard(record @ ShardRecord::Xact { v, coordinator: owner, writes, outcome: XactOutcome::Commit, .. }) if *owner == coordinator => {",)),
-            ("X9-E retains every holder's terminal, empty committed shares included (R87 X.19); only a global's read-only owner is skipped",
-             "!global || matches!(outcome, XactOutcome::Refuse | XactOutcome::Void) || !share.payload.is_empty()",
-             ("true", "!share.payload.is_empty()", "matches!(outcome, XactOutcome::Refuse | XactOutcome::Void) || !share.payload.is_empty()")),
+            ("X9-E retains every holder's terminal, empty committed shares and a mixed global's owners included (R87 X.19, X.28 Z11)",
+             "Record::Shard(ShardRecord::Xact { v, coordinator: owner, writes, .. }) if *owner == coordinator => Some((",
+             ("Record::Shard(ShardRecord::Xact { v, coordinator: owner, writes, outcome: XactOutcome::Commit, .. }) if *owner == coordinator => Some((",)),
+            ("X9-E retains every holder's terminal, empty committed shares and a mixed global's owners included (R87 X.19, X.28 Z11)",
+             "writes.iter().filter(|share| share.shard != coordinator).map",
+             ("writes.iter().filter(|share| share.shard != coordinator && !share.payload.is_empty()).map",
+              "writes.iter().filter(|share| share.shard != coordinator && false).map",
+              "writes.iter().filter(|share| share.shard == coordinator).map")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(shell, "the old XactFloor wire declaration has no live dispatcher (R87 hard cutover)",

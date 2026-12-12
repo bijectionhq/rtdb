@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use crate::{CommittedFrame, ShardDatabases, StreamTail, own_tail};
@@ -57,21 +57,15 @@ pub(crate) async fn local_xact_floor(
 }
 
 /// X9-E (R87 X.19): a coordinator keeps each decision until every holder's terminal is durable, whatever the outcome and
-/// even for an empty share, since every reserved holder writes one at its slot. A global's read-only owner writes nothing
-/// (it holds no reserved slot), so only a global keeps the read-only exception.
+/// even for an empty share, since every holder writes one at its reserved slot. A mixed global is no exception: its every
+/// owner is a reserved holder of Home's take and writes its terminal (X.28 Z11, matrix column G), so every share but the
+/// coordinator's own is retained for.
 fn coordinator_decisions(coordinator: ShardId, frames: &[CommittedFrame]) -> BTreeMap<Version, BTreeSet<ShardId>> {
     frames.iter().filter_map(|frame| match &frame.record {
-        Record::Shard(record @ ShardRecord::Xact { v, coordinator: owner, outcome, writes, .. }) if *owner == coordinator => {
-            let global = super::home::global::global_share(record).is_ok_and(|at| at.is_some());
-            Some((
-                Version(*v),
-                writes.iter()
-                    .filter(|share| share.shard != coordinator
-                        && (!global || matches!(outcome, XactOutcome::Refuse | XactOutcome::Void) || !share.payload.is_empty()))
-                    .map(|share| share.shard)
-                    .collect(),
-            ))
-        }
+        Record::Shard(ShardRecord::Xact { v, coordinator: owner, writes, .. }) if *owner == coordinator => Some((
+            Version(*v),
+            writes.iter().filter(|share| share.shard != coordinator).map(|share| share.shard).collect(),
+        )),
         _ => None,
     }).collect()
 }
@@ -87,7 +81,7 @@ fn oldest_uncovered(
 #[cfg(test)]
 mod tests {
     use logkeeper_contract::Lsn;
-    use rtdb_format::log_record::shard::Share;
+    use rtdb_format::log_record::shard::{Share, XactOutcome};
 
     use super::*;
 

@@ -29,7 +29,7 @@
         "rust/crates/shard/src/multi/trim.rs"
       ],
       "require": {
-        "R87 X.19 trim protection: the coordinator keeps its decision until every holder's terminal is durable": "&& \\(!global \\|\\| matches!\\(outcome, XactOutcome::Refuse \\| XactOutcome::Void\\) \\|\\| !share\\.payload\\.is_empty\\(\\)\\)"
+        "R87 X.19 trim protection: the coordinator keeps its decision until every holder's terminal is durable": "writes\\.iter\\(\\)\\.filter\\(\\|share\\| share\\.shard != coordinator\\)\\.map\\(\\|share\\| share\\.shard\\)\\.collect\\(\\),"
       }
     }
   ]
