@@ -362,6 +362,12 @@ pub enum DescendantBindingProbe {
     NotLive,
 }
 
+/// One submitted request's authenticated member-read scope.
+#[async_trait::async_trait]
+pub trait DescendantBindingReader: Send + Sync {
+    async fn probe(&self, descendant: DatabaseId, bindings: &[BindingRef]) -> rtdb_value::error::Result<Vec<DescendantBindingProbe>>;
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProbeBatchError {
     Incomplete,

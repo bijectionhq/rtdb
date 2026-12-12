@@ -283,7 +283,7 @@ fn replica_closed() -> Anomaly {
 }
 
 fn replica_unloaded() -> Anomaly {
-    Anomaly::from_code(rtdb_writer::errors::FOLLOWER_UNAVAILABLE, "The follower has not loaded its database yet")
+    Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "The follower has not loaded its database yet")
 }
 
 fn behind(min_cut: u64, applied: u64) -> Anomaly {

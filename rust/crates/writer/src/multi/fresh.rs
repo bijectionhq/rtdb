@@ -1,6 +1,7 @@
 use logkeeper_contract::Lsn;
 use rtdb_log::{FreshCut, FreshProbe};
-use rtdb_value::coord::{Cut, WriterEpoch};
+use rtdb_typed::read::ReadIndexScope;
+use rtdb_value::coord::Cut;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::seat::{SeatLifecycle, SeatStatus};
@@ -8,12 +9,6 @@ use super::seat::{SeatLifecycle, SeatStatus};
 /// A database cut certified by the writer from a fresh Logkeeper round.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReadIndex(Cut);
-
-/// The caller's managed writer scope, when the request names an epoch.
-pub struct ReadIndexScope {
-    pub epoch: WriterEpoch,
-    pub pool: Option<String>,
-}
 
 impl ReadIndex {
     pub fn basis(self) -> Cut { self.0 }

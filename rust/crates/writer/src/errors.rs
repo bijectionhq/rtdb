@@ -42,8 +42,6 @@ pub const FLUSH: Code = Code::new("rtdb/flush", Kind::Fault(FaultKind::Internal)
 pub const FLUSH_CHAIN: Code = Code::new("rtdb/flush-chain", Kind::Fault(FaultKind::Internal));
 pub const FLUSH_IO: Code = Code::new("rtdb.replication/flush-io", Kind::Fault(FaultKind::Internal));
 pub const FLUSH_UNSETTLED: Code = Code::new("rtdb/flush-unsettled", Kind::Busy(BusyKind::Busy));
-pub const FOLLOWER_UNAVAILABLE: Code =
-    Code::new("rtdb/follower-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FORK_BASIS: Code = Code::new("rtdb/fork-basis", Kind::Fault(FaultKind::Internal));
 /// A system `Xact` folding the escrow blocks a fork's child inherited (SHARD-v2 R59) answered neither applied nor validated.
 pub const INHERITED_FOLD_ANSWER: Code = Code::new("rtdb.writer/inherited-fold-answer", Kind::Fault(FaultKind::Internal));

@@ -9,7 +9,6 @@ use super::{HeadState, WriterCore};
 
 pub mod scoped;
 mod adoption;
-pub use adoption::DescendantBindingReader;
 pub(super) use adoption::{ProbeProgress, ProbeRound};
 mod hold;
 pub use hold::{FamilyCapture, RestoreHoldParty, SettledStream, StreamTakeover, capture_blocked, descendant_hold_gate, hold_arm_wait, hold_takeover_wait, settle_stream};

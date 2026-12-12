@@ -1,6 +1,6 @@
 //! Refusal and anomaly codes raised by a placed database and its catalog.
 
-use rtdb_value::error::{Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, RouteRefusal, UnavailableKind, UnsupportedKind};
+use rtdb_value::error::{Anomaly, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, RouteRefusal, UnavailableKind, UnsupportedKind};
 
 pub const ANCHOR_UNPLACED: Code = Code::new("rtdb.place/anchor-unplaced", Kind::Fault(FaultKind::Internal));
 pub const ANSWER_EGRESS: Code = Code::new("rtdb.cell/answer-egress", Kind::Unavailable(UnavailableKind::Unavailable));
@@ -71,3 +71,8 @@ pub const UNAVAILABLE: Code = Code::new(
     "rtdb/unavailable",
     Kind::Unavailable(UnavailableKind::Unavailable),
 );
+
+/// A family read could not obtain the current cut of a member.
+pub fn incomplete_family_member(message: &'static str) -> Anomaly {
+    Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, message)
+}

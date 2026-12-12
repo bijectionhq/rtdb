@@ -86,7 +86,7 @@ pub trait AdapterIngress: Debug + Send + Sync {
     async fn recheck_certified_read(
         &self, _name: &str, _database: DatabaseId, _principal: &Principal,
     ) -> rtdb_value::error::Result<()> {
-        Err(Anomaly::from_code(rtdb_writer::errors::FOLLOWER_UNAVAILABLE, "This process serves no certified read"))
+        Err(Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "This process serves no certified read"))
     }
 }
 
@@ -216,7 +216,7 @@ pub(crate) struct Call<D> {
     pub(crate) cancellation: CancellationToken,
     /// The writer epoch the call is bound to; `None` for a call under the database's own authority.
     pub(crate) writer_epoch: Option<u64>,
-    pub(super) descendant_reader: Option<Arc<dyn rtdb_writer::erasure::DescendantBindingReader>>,
+    pub(super) descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     /// Test only: where a race test holds a change poll between its captured page and its final scope check. Only
     /// [`Call::paused_after_capture`], itself test only, sets it.
     #[cfg(test)]
@@ -369,7 +369,7 @@ pub(crate) struct AdapterRead {
 impl ReadCall {
     pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {
         self.check_reader_authority().await?;
-        let scope = self.writer_epoch.map(|epoch| rtdb_writer::ReadIndexScope {
+        let scope = self.writer_epoch.map(|epoch| rtdb_typed::read::ReadIndexScope {
             epoch: WriterEpoch(epoch),
             pool: self.principal.capability().map(|capability| capability.pool().as_str().to_owned()),
         });
@@ -994,7 +994,7 @@ impl WriteCall {
     /// carries erases by unit, so only a catalog write call submits.
     async fn submit_bound(
         &self, writer: WriterBinding, order: SubmitOrder,
-        decided: tokio::sync::oneshot::Sender<rtdb_writer::adapter_submit::Decided>,
+        decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
         work: Option<SubmitWork>,
     ) -> Outcome<SubmitResult> {
         let basis_generation = order.basis;
@@ -1037,7 +1037,7 @@ impl WriteCall {
         let reserve_on_conflict = order.reserve_on_conflict;
         let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());
         let span = self.span_for_guard(every)?;
-        let speculation = rtdb_writer::adapter_submit::SpeculativeSubmit { basis_generation, decided: Some(decided), span };
+        let progress = rtdb_database::SubmitProgress { basis_generation, decided, span };
         let principal = tenure.map_or_else(|| self.receipt_principal(), |(principal, _)| principal);
         let retry_key = submit.retry_key.clone();
         let kind = order.seal;
@@ -1048,7 +1048,7 @@ impl WriteCall {
         let (receipt, exact) = self.attachment()
             .adapter_submit_ordered(
                 epoch, principal, submit, seal, grant,
-                self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, speculation, fences, tenancy_claims, order.edep_cover.clone(), self.descendant_reader.clone(), &self.cancellation,
+                self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, Some(progress), fences, tenancy_claims, order.edep_cover.clone(), self.descendant_reader.clone(), &self.cancellation,
             ).await
             .map_err(|error| refusal_of(&error))?;
         let mut reply = self.submit_receipt(writer.database, &receipt, exact, kind).await?;
@@ -1395,7 +1395,7 @@ impl WriteCall {
 
     /// One submission of the call's submit session, bound to `writer`.
     pub(crate) async fn submit(
-        &self, writer: WriterBinding, order: SubmitOrder, decided: tokio::sync::oneshot::Sender<rtdb_writer::adapter_submit::Decided>,
+        &self, writer: WriterBinding, order: SubmitOrder, decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
     ) -> SubmitAnswer {
         let admitted = if order.basis.is_some() { self.check_reader_authority().await } else { self.bound_scope().await };
         if let Err(reason) = admitted { return SubmitAnswer { outcome: Err(reason), work: None }; }
@@ -2893,7 +2893,7 @@ mod tests {
             let (writer, epoch, seat) = writer(&cell, &registers).await;
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
             define(&writer).await;
-            let scope = rtdb_writer::ReadIndexScope { epoch: WriterEpoch(epoch), pool: None };
+            let scope = rtdb_typed::read::ReadIndexScope { epoch: WriterEpoch(epoch), pool: None };
             let basis = writer.handle().certify_read_index(Some(scope)).await.unwrap().basis();
             seat.maintenance().set_history_window(Duration::from_secs(120)).await.unwrap();
             let followed = rtdb_database::DatabaseHandle::follow(Arc::new(cell.reader(DATABASE).await)).await.unwrap();

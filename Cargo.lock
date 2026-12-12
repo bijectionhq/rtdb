@@ -5673,6 +5673,7 @@ dependencies = [
 name = "rtdb-typed"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "bincode",
  "bytes",
  "rtdb-budget",

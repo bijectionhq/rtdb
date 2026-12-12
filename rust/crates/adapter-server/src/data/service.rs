@@ -1226,7 +1226,7 @@ impl DataService {
                 let submitted = session.submit(request, |writer, order| call.submit(writer, order, decided));
                 let submitted = run(&admitted, submitted, RefusalEffect::MayHaveApplied);
                 tokio::pin!(submitted);
-                let progress_reply = |decided: rtdb_writer::adapter_submit::Decided| proto::SubmitReply {
+                let progress_reply = |decided: rtdb_typed::submit::Decided| proto::SubmitReply {
                     database_id: database_id.clone(), refusal_site: None,
                     outcome: Some(proto::submit_reply::Outcome::Decided(proto::Decided {
                         position: decided.position,

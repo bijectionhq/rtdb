@@ -55,7 +55,8 @@ use rtdb_index::generation::{RouterGenerationState, RouterRetirement};
 use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, decode_generation, router_generations_table, router_models_table, router_row_id};
 use crate::speculation::{DecisionSnapshot, SnapshotMark, SpeculationDecision, SpeculativeHead};
 use crate::publication::PublicationAdmission;
-use super::adapter_submit::{Decided, SpeculativeSubmit, not_seat};
+use rtdb_typed::submit::Decided;
+use super::adapter_submit::{SpeculativeSubmit, not_seat};
 
 use super::flush::UploadedCut;
 use super::{
@@ -484,7 +485,7 @@ impl WriterHandle {
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, speculation: SpeculativeSubmit,
         fences: rtdb_tx::transact::FencePremises, tenancy_claims: Vec<rtdb_typed::tenancy::TenancyClaim>, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
-        descendant_reader: Option<Arc<dyn super::erasure::DescendantBindingReader>>,
+        descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         use super::erasure::{ProbeProgress, ProbeRound};
 
@@ -783,7 +784,7 @@ impl WriterHandle {
     }
 
     /// Certifies the exact cut of the shared fresh round under the current writer.
-    pub async fn certify_read_index(&self, scope: Option<super::ReadIndexScope>) -> Result<super::ReadIndex> {
+    pub async fn certify_read_index(&self, scope: Option<rtdb_typed::read::ReadIndexScope>) -> Result<super::ReadIndex> {
         let cut = self.fresh_cut().await?;
         self.request(|reply| Submission::Control(Box::new(ports::WriterControl::CertifyReadIndex { cut, scope, reply }))).await
     }

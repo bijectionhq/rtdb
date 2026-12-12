@@ -29,7 +29,6 @@ rtdb-effects.workspace = true
 rtdb-format.workspace = true
 rtdb-history.workspace = true
 rtdb-shard.workspace = true
-rtdb-writer.workspace = true
 rtdb-log.workspace = true
 rtdb-grpc.workspace = true
 rtdb-trust.workspace = true
@@ -63,6 +62,7 @@ rtdb-log = { workspace = true, features = ["test-fixtures"] }
 rtdb-maintenance.workspace = true
 rtdb-store.workspace = true
 rtdb-unit-store.workspace = true
+rtdb-writer.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 

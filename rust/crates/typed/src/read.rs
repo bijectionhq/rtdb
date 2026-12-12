@@ -21,7 +21,7 @@
 //! a point read of a key written many times costs its visible valid-time timeline, one version for a table without
 //! valid time, not its retained history.
 
-use rtdb_value::timestamp::Timestamp;
+use rtdb_value::{coord::WriterEpoch, timestamp::Timestamp};
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet, BinaryHeap}, future::Future};
 
 use rtdb_value::{
@@ -46,6 +46,12 @@ mod primary;
 mod work;
 
 use minimum::{minimum_answer, ordered_minimum};
+
+/// The caller's managed writer scope, when the request names an epoch.
+pub struct ReadIndexScope {
+    pub epoch: WriterEpoch,
+    pub pool: Option<String>,
+}
 
 pub use primary::{RowRange, RowWindow, require_primary_ranges};
 pub(crate) use primary::{check_cursor as check_primary_cursor, primary_order};

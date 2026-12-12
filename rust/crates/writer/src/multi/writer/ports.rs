@@ -54,7 +54,7 @@ pub(super) enum WriterControl {
     Turns(Reply<Arc<dyn super::super::turns::TurnAuthority>>),
     StartShards { shards: std::num::NonZeroU32, reply: Reply<()> },
     ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<()> },
-    CertifyReadIndex { cut: rtdb_log::FreshCut, scope: Option<super::super::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
+    CertifyReadIndex { cut: rtdb_log::FreshCut, scope: Option<rtdb_typed::read::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
     PlannedHead { cut: rtdb_log::FreshCut, reply: Reply<(HeadState, rtdb_fold_core::erasure::LedgerMark)> },
     TxStatus { key: Vec<u8>, reply: Reply<Receipt> },
     TxStatusAt { key: Vec<u8>, anchor: rtdb_value::id::Place, reply: Reply<Receipt> },
@@ -756,7 +756,7 @@ impl WriterHandle {
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionVisibility, seal: SubmitSeal, turn: rtdb_typed::reservation::Turn,
         edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
-        descendant_reader: Option<Arc<dyn crate::erasure::DescendantBindingReader>>,
+        descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         use crate::erasure::{ProbeProgress, ProbeRound};
 

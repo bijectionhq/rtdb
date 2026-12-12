@@ -17,19 +17,12 @@ use rtdb_value::{
     error::{ADAPTER_FENCED, Anomaly, ConflictKind, Kind, Result, RouteRefusal},
 };
 
-/// The published speculative generation and position of a new typed decision.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Decided {
-    pub generation: SpeculativeGeneration,
-    pub position: u64,
-}
-
 /// Admission and progress of one typed submit.
 #[derive(Default)]
 pub struct SpeculativeSubmit {
     pub span: bool,
     pub basis_generation: Option<SpeculativeGeneration>,
-    pub decided: Option<tokio::sync::oneshot::Sender<Decided>>,
+    pub decided: Option<tokio::sync::oneshot::Sender<adapter::Decided>>,
 }
 
 pub fn not_seat() -> Anomaly {

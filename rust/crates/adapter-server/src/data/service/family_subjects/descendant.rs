@@ -5,9 +5,8 @@ use std::collections::BTreeMap;
 use rtdb_adapter_api::typed::append::{binding_ref_from_wire, binding_ref_to_wire};
 use rtdb_database::serving::FamilyPointGrant;
 use rtdb_trust::capability::LabelCoverage;
-use rtdb_typed::erase::binding::{BindingRef, BoundUnit, DescendantBindingProbe};
+use rtdb_typed::erase::binding::{BindingRef, BoundUnit, DescendantBindingProbe, DescendantBindingReader};
 use rtdb_value::{coord::Version, error::UnsupportedKind, labels::{DecisionVisibility, WriteLabels}};
-use rtdb_writer::erasure::DescendantBindingReader;
 
 use super::*;
 use proto::binding_probe_result::{Live, State};
@@ -250,7 +249,7 @@ fn anomaly(status: Status) -> Anomaly {
             Anomaly::from_code(kind.code(), status.message())
                 .with_context("feature", "typed.unit-binding-adoption".into())
         }
-        _ => Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The descendant binding probe could not hold a current member cut"),
+        _ => rtdb_database::errors::incomplete_family_member("The descendant binding probe could not hold a current member cut"),
     }
 }
 

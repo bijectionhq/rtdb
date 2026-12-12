@@ -372,7 +372,7 @@ fn member_error(error: Anomaly) -> Status {
         Kind::Forbidden(_) => Reason::ProtectedRowUnreadable(proto::Empty {}),
         Kind::NotFound(_) | Kind::Route(_) | Kind::Unavailable(_) => {
             Reason::Busy(proto::refusal::Busy {
-                code: rtdb_writer::errors::INCOMPLETE.name.to_owned(),
+                code: rtdb_database::errors::incomplete_family_member("A family member is incomplete").code.name.to_owned(),
             })
         }
         _ => reason_for_anomaly(&error),
@@ -388,10 +388,7 @@ fn protected() -> Status {
 }
 
 fn incomplete() -> Status {
-    member_error(Anomaly::from_code(
-        rtdb_writer::errors::INCOMPLETE,
-        "A family member is incomplete",
-    ))
+    member_error(rtdb_database::errors::incomplete_family_member("A family member is incomplete"))
 }
 
 fn timeout(metadata: &MetadataMap) -> Duration {

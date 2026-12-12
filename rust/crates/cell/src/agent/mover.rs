@@ -110,7 +110,7 @@ impl Mover {
         width: std::num::NonZeroU32, ticket: u64,
     ) -> Result<rtdb_net::NetStream> {
         self.dial_read_follower(db_id, proof, remote, width.get() as usize, ticket).await
-            .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::FOLLOWER_UNAVAILABLE, "No placed follower accepted the certified read"))
+            .ok_or_else(|| Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "No placed follower accepted the certified read"))
     }
 
     async fn dial_read_follower(

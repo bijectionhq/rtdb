@@ -347,7 +347,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
         read: rtdb_database::ReplicaRead,
     ) -> Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         if matches!(read.cut(), rtdb_database::ReplicaCut::Certified(_)) {
-            return Err(Anomaly::from_code(rtdb_writer::errors::FOLLOWER_UNAVAILABLE, "Only a read follower serves a certified read"));
+            return Err(Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "Only a read follower serves a certified read"));
         }
         let agent = self.agent()?;
         let reads = agent.residency().reads();

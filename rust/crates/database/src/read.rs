@@ -126,7 +126,7 @@ impl ReplicaRead {
 
 impl DatabaseHandle {
     /// Certifies a pool read's cut under this database's current writer.
-    pub async fn certify_read_index(&self, scope: Option<rtdb_writer::ReadIndexScope>) -> Result<rtdb_writer::ReadIndex> {
+    pub async fn certify_read_index(&self, scope: Option<rtdb_typed::read::ReadIndexScope>) -> Result<rtdb_writer::ReadIndex> {
         self.writes.certify_read_index(scope).await
     }
 
@@ -299,7 +299,7 @@ fn basis_ahead(min_cut: u64) -> Anomaly {
 }
 
 fn follower_unavailable() -> Anomaly {
-    Anomaly::from_code(rtdb_writer::errors::FOLLOWER_UNAVAILABLE, "This database is not followed here")
+    Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "This database is not followed here")
 }
 
 #[cfg(test)]

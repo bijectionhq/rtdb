@@ -69,7 +69,7 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
-        "the hosted node has a read-index route and refuses certified replica execution": "(?s)impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter \\{.*?fn read_indexes\\(&self\\) -> Option<&dyn rtdb_adapter_server::data::adapter::ReadIndexRouting> \\{ Some\\(self\\) \\}.*?async fn reader\\(.*?if matches!\\(read\\.cut\\(\\), rtdb_database::ReplicaCut::Certified\\(_\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::FOLLOWER_UNAVAILABLE,"
+        "the hosted node has a read-index route and refuses certified replica execution": "(?s)impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter \\{.*?fn read_indexes\\(&self\\) -> Option<&dyn rtdb_adapter_server::data::adapter::ReadIndexRouting> \\{ Some\\(self\\) \\}.*?async fn reader\\(.*?if matches!\\(read\\.cut\\(\\), rtdb_database::ReplicaCut::Certified\\(_\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_value::errors::FOLLOWER_UNAVAILABLE,"
       }
     },
     {
@@ -77,7 +77,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "the certifying call checks the caller and passes managed scope into its one round": "(?ms)^impl ReadCall \\{(?:(?!^\\}).)*?^[ \\t]+pub\\(crate\\) async fn certify_read_index\\(&self\\) -> Outcome<rtdb_value::coord::Cut> \\{\\s*self\\.check_reader_authority\\(\\)\\.await\\?;\\s*let scope = self\\.writer_epoch\\.map\\(\\|epoch\\| rtdb_writer::ReadIndexScope \\{\\s*epoch: WriterEpoch\\(epoch\\),\\s*pool: self\\.principal\\.capability\\(\\)\\.map\\(\\|capability\\| capability\\.pool\\(\\)\\.as_str\\(\\)\\.to_owned\\(\\)\\),\\s*\\}\\);\\s*self\\.attachment\\(\\)\\.adapter_read_index\\(scope, self\\.mark_principal\\(\\)\\)\\.await"
+        "the certifying call checks the caller and passes managed scope into its one round": "(?ms)^impl ReadCall \\{(?:(?!^\\}).)*?^[ \\t]+pub\\(crate\\) async fn certify_read_index\\(&self\\) -> Outcome<rtdb_value::coord::Cut> \\{\\s*self\\.check_reader_authority\\(\\)\\.await\\?;\\s*let scope = self\\.writer_epoch\\.map\\(\\|epoch\\| rtdb_typed::read::ReadIndexScope \\{\\s*epoch: WriterEpoch\\(epoch\\),\\s*pool: self\\.principal\\.capability\\(\\)\\.map\\(\\|capability\\| capability\\.pool\\(\\)\\.as_str\\(\\)\\.to_owned\\(\\)\\),\\s*\\}\\);\\s*self\\.attachment\\(\\)\\.adapter_read_index\\(scope, self\\.mark_principal\\(\\)\\)\\.await"
       }
     }
   ]

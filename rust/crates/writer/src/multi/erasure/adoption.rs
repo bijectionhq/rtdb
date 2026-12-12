@@ -3,17 +3,11 @@ use std::sync::Arc;
 
 use rtdb_fold_persisted::ledger::retirement::{self, RetirementWindows};
 use rtdb_tx::transact::{GuardedWrite, Receipt};
-use rtdb_typed::{erase::binding::{AdoptionBirth, AdoptionEvidence, BindingRef, DescendantBindingProbe, ProbeBatchError, check_probe_batch}, submit::{Evidence, Mutation, Refusal}};
+use rtdb_typed::{erase::binding::{AdoptionBirth, AdoptionEvidence, BindingRef, DescendantBindingProbe, DescendantBindingReader, ProbeBatchError, check_probe_batch}, submit::{Evidence, Mutation, Refusal}};
 use rtdb_unit_store::{crypt::lineage, reclaim_ledger::CollectionRecords, unit_store::UnitStore};
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, OutcomeEffect, Result}};
 
 use super::ErasureView;
-
-/// One submitted request's authenticated member-read scope.
-#[async_trait::async_trait]
-pub trait DescendantBindingReader: Send + Sync {
-    async fn probe(&self, descendant: DatabaseId, bindings: &[BindingRef]) -> Result<Vec<DescendantBindingProbe>>;
-}
 
 pub(in crate::multi) enum ProbeProgress { Return, Retry }
 

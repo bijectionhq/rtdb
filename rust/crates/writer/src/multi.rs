@@ -46,7 +46,7 @@ pub use seat::Roll;
 mod park;
 pub use park::ColdParked;
 mod fresh;
-pub use fresh::{ReadIndex, ReadIndexScope};
+pub use fresh::ReadIndex;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub mod writer;
@@ -884,7 +884,7 @@ impl WriterCore {
 }
 
 fn follower_unavailable() -> Anomaly {
-    Anomaly::from_code(crate::errors::FOLLOWER_UNAVAILABLE, "An exclusive local Multi follower is required")
+    Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "An exclusive local Multi follower is required")
 }
 
 /// Passive follower fold and erasure-mask reader handed from a read-only seat to `rtdb_database::replica::Replica`.

@@ -1,6 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use crate::error::{Code, FaultKind, IncorrectKind, Kind, LimitKind, UnsupportedKind};
+use crate::error::{Code, FaultKind, IncorrectKind, Kind, LimitKind, UnavailableKind, UnsupportedKind};
 
 pub const ACCOUNT_ID: Code = Code::new(
     "rtdb.identity/account-id",
@@ -12,6 +12,8 @@ pub const DATE_OUT_OF_RANGE: Code = Code::new("rtdb.value/date-out-of-range", Ki
 pub const DATE_TIME_PARSE: Code = Code::new("rtdb/date-time-parse", Kind::Incorrect(IncorrectKind::Invalid));
 pub const DECIMAL_METADATA: Code = Code::new("rtdb/decimal-metadata", Kind::Incorrect(IncorrectKind::Invalid));
 pub const EXPRESSION_OVERFLOW: Code = Code::new("rtdb.expression/overflow-error", Kind::Incorrect(IncorrectKind::Invalid));
+pub const FOLLOWER_UNAVAILABLE: Code =
+    Code::new("rtdb/follower-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FUNCTION_TYPE_MISMATCH: Code = Code::new("rtdb.lang/function-type-mismatch", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INTERVAL_MONTHS_UNCOMPARABLE: Code = Code::new("rtdb.lang/cannot-compare-mdn-interval-with-months", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INTERVAL_UNITS_DIFFER: Code = Code::new("rtdb.lang/cannot-compare-different-unit-intervals", Kind::Incorrect(IncorrectKind::Invalid));

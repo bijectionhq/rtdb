@@ -12,10 +12,17 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use rtdb_index::{total::Overflow, witness::{DerivedFootprint, MembershipRange, WitnessEvidence}};
-use rtdb_value::{id::TableRef, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId, TimedCut}, error::Result as AnomalyResult, hash::Digest, labels::ReaderScope};
+use rtdb_value::{id::TableRef, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId, SpeculativeGeneration, TimedCut}, error::Result as AnomalyResult, hash::Digest, labels::ReaderScope};
 
 use crate::{filter::{MembershipOperand, Predicate, WitnessSelection}, model::{Defined, Row, SectionCoverage, StageLease, TableDef, TableName, Value as TypedValue}, summary_witness::SummaryWitness};
 use rtdb_value::place::row_key;
+
+/// The published speculative generation and position of a new typed decision.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Decided {
+    pub generation: SpeculativeGeneration,
+    pub position: u64,
+}
 
 /// Work performed for this attempt, excluded from receipts and the ordered request encoding.
 #[derive(Clone, Debug, Default)]
