@@ -1,5 +1,6 @@
 //! One physical IID page under the same retained cut and read admission as Data Read.
 
+use rtdb_index::read_token::TokenPayload;
 use rtdb_typed::{
     query::{Answer, Query, ScanPredecessor, SectionCursor, SectionPosition, Shape, effective_limit},
     read::{AccessPath, QueryWork},
@@ -19,15 +20,18 @@ pub struct ScanPage {
 pub(crate) async fn read_strict_scan_at(
     head: &CapturedHead, storage: &DatabaseFiles, query: &Query, mut cut: Cut,
     register: rtdb_format::census::CensusRegister, scope: &ReaderScope,
-    shard_read: Option<(&ShardReads, &ReadAdmission)>, work: &read::ReadWork,
+    shard_read: Option<(&ShardReads, &ReadAdmission)>, report: &read::ReadReport,
 ) -> Result<AdapterRows> {
     let Shape::StrictScan { cells, project, limit } = &query.shape else {
         return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "The physical scan needs a strict scan query"));
     };
-    let started = work.enabled().then(|| storage.engine_files().monotonic().now());
+    let started = report.enabled().then(|| storage.engine_files().monotonic().now());
     let mut budget = storage.read_budget()?;
     let table = query.predicate.table.table_ref();
     let version = cut.basis.version();
+    let evidence = head.owner_read_evidence();
+    let edep = if shard_read.is_none() { evidence.edep_at(version) } else { evidence.mask_edep() };
+    report.observe_edep(edep.unwrap_or_default());
     let context = SectionCursor::scan_context(query, scope.read_fingerprint(), head.erasure_fingerprint(),
         head.incarnation_at(head.cut().basis.position()));
     let (start, predecessor) = match &query.section_after {
@@ -47,6 +51,7 @@ pub(crate) async fn read_strict_scan_at(
         let owners = runs.iter().map(|(_, owner)| *owner).collect();
         let pin = reads.pin_cut(&owners, version).await?;
         pin.require_held()?;
+        crate::read_capture::observe_pinned_edep(report, &pin)?;
         cut.system_time = pin.time(&shard_sections(storage, &budget)).await?;
         Some(pin)
     } else {
@@ -66,7 +71,6 @@ pub(crate) async fn read_strict_scan_at(
     let mut examined = 0;
     let mut delivered = Vec::new();
     let mut owner_edep_max = None;
-    let mut edep_max = None;
     for (run, owner) in runs {
         let Some(target) = NonZeroUsize::new(limit.saturating_sub(examined)) else { break; };
         let held = match (&pin, shard_read) {
@@ -76,13 +80,13 @@ pub(crate) async fn read_strict_scan_at(
             }
             _ => head.clone(),
         };
+        let register = held.fold().meta.index().edep_at(version);
+        owner_edep_max = owner_edep_max.max(register);
+        report.observe_edep(register.max(held.owner_read_evidence().mask_edep()).unwrap_or_default());
         let captured = OrderedRanges::open(&held, storage, at_owner(&held, cut), &tables).await?;
         let rows = captured.seek_iid_window(&table, run, target, &mut budget).await?;
         end = rows.next.or(run.end);
         examined += rows.histories.len();
-        let register = held.fold().meta.index().edep_at(version);
-        owner_edep_max = owner_edep_max.max(register);
-        edep_max = edep_max.max(register).max(held.owner_read_evidence().mask_edep());
         for (_, events) in rows.histories {
             let fields = events.iter().find_map(|event| match &event.operation {
                 StoredOperation::Put(cells) => Some(cells),
@@ -125,7 +129,7 @@ pub(crate) async fn read_strict_scan_at(
         uncovered_fields: BTreeSet::new(), answer, section_footprint: None, row_erasure: None, count_contributors: None,
     }];
     Ok(AdapterRows {
-        cut, incarnation: head.incarnation_at(version.0), local_sections: shard_read.is_none(), edep_max,
+        cut, incarnation: head.incarnation_at(version.0), local_sections: shard_read.is_none(), edep_max: report.edep_max(),
         register, answers, recorded_answers: Vec::new(), frame_digest: None, exact_seal: None, certificate: None,
         read_bindings: certificate_bindings(head, std::slice::from_ref(query), cut)?,
         scan: Some(ScanPage { window, predecessor }), coverage_publications: Vec::new(), frame: None,
