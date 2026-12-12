@@ -101,10 +101,21 @@ pub fn binding_replan() -> Anomaly {
     Anomaly::from_code(BINDING_REPLAN, "The write needs a fresh ordered predecessor")
 }
 
-/// Internal Stage refusal projected as the existing typed BindingClosed refusal by the adapter.
-pub(crate) fn staged_binding_closed(ordinal: u32) -> Anomaly {
+/// A settled Stage closure identifies the request reference without disclosing binding state.
+pub fn staged_binding_closed(location: crate::anchors::StageBindingLocation) -> Anomaly {
     Anomaly::from_code(BINDING_CLOSURE, "A sealed binding proposal has closed")
-        .with_context("mutation-ordinal", u64::from(ordinal).into())
+        .with_context("mutation-ordinal", u64::from(location.mutation_ordinal).into())
+        .with_context("binding-ref-index", u64::from(location.binding_ref_index).into())
+}
+
+/// Read Stage refusal coordinates. A candidate closure replan has no Stage coordinates.
+pub fn staged_binding_location(error: &Anomaly) -> Option<crate::anchors::StageBindingLocation> {
+    if error.code != BINDING_CLOSURE { return None; }
+    let coordinate = |key| u32::try_from(error.context.get(key)?.as_u64()?).ok();
+    Some(crate::anchors::StageBindingLocation {
+        mutation_ordinal: coordinate("mutation-ordinal")?,
+        binding_ref_index: coordinate("binding-ref-index")?,
+    })
 }
 /// A submission that yields to an earlier live reservation whose footprint its decision would change (SHARD-v2 R40, K1): it holds
 /// no effect and is ordered after that turn ends or lapses, at the instant its context names. Retryable.

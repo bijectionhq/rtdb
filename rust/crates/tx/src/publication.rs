@@ -305,15 +305,25 @@ impl Part {
         self.primary.iter().chain(&self.on_false)
     }
 
+    /// Binding references in part mutation order, with their index in each carrier.
+    pub fn stage_binding_refs(&self) -> impl Iterator<Item = (crate::anchors::StageBindingLocation, &BindingRef)> {
+        use crate::anchors::StageBindingLocation;
+        self.ops().enumerate().flat_map(|(ordinal, op)| {
+            let bindings = match op {
+                Mutation::PutBound { bindings, .. } => bindings.as_slice(),
+                _ => &[],
+            };
+            bindings.iter().enumerate().map(move |(index, binding)| {
+                (StageBindingLocation { mutation_ordinal: ordinal as u32, binding_ref_index: index as u32 }, binding)
+            })
+        })
+    }
+
     /// The exact sealed proposals a placed Stage must check in both of its arms.
     pub fn stage_bindings(&self) -> crate::anchors::StageBindings {
         let mut proposals = crate::anchors::StageBindings::new();
-        for (ordinal, op) in self.ops().enumerate() {
-            if let Mutation::PutBound { bindings, .. } = op {
-                for proposal in sealed_proposals(bindings) {
-                    proposals.entry(proposal.anchor()).or_insert(ordinal as u32);
-                }
-            }
+        for (location, binding) in self.stage_binding_refs() {
+            proposals.entry(binding.intent.unit().anchor()).or_insert(location);
         }
         proposals
     }

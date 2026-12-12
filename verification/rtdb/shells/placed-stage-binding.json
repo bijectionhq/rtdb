@@ -15,7 +15,7 @@
       ],
       "require": {
         "An ordered Stage checks proposal anchors even when it can answer an earlier attach receipt": "(?s)fn decide_anchors.*?if let Some\\(bindings\\) = commit\\.stage_bindings\\(\\) \\{\\s*require_stage_bindings_open\\(view, bindings\\)\\?;\\s*\\}.*?retry_receipt",
-        "Only a settled proposal closure reaches BindingClosed and a freeze parks": "(?s)fn require_stage_bindings_open.*?match path_refusal\\(path\\.iter\\(\\)\\.map\\(Option::as_ref\\)\\) \\{\\s*Some\\(AnchorRefusal::Erasing\\) => return Err\\(crate::errors::binding_replan\\(\\)\\),\\s*Some\\(AnchorRefusal::Closed\\) => closed = .*?closed\\.map_or\\(Ok\\(\\(\\)\\), \\|ordinal\\| Err\\(crate::errors::staged_binding_closed\\(ordinal\\)\\)\\)"
+        "Only a settled proposal closure reaches BindingClosed and a freeze parks": "(?s)fn require_stage_bindings_open.*?let masked = view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\) \\|\\| view\\.meta\\(\\)\\.shard_placement\\(\\)\\.is_unit_erased\\(&digest\\);\\s*if !masked \\{.*?match path_refusal\\(path\\.iter\\(\\)\\.map\\(Option::as_ref\\)\\) \\{\\s*Some\\(AnchorRefusal::Erasing\\) => return Err\\(crate::errors::binding_replan\\(\\)\\),\\s*Some\\(AnchorRefusal::Closed\\) => \\{\\}\\s*None => continue,\\s*\\}\\s*\\}\\s*closed = Some\\(closed\\.map_or\\(\\*location, \\|old\\| old\\.min\\(\\*location\\)\\)\\);.*?closed\\.map_or\\(Ok\\(\\(\\)\\), \\|location\\| Err\\(crate::errors::staged_binding_closed\\(location\\)\\)\\)"
       }
     },
     {
@@ -47,7 +47,7 @@
         "rust/crates/adapter-server/src/data/adapter/publication.rs"
       ],
       "require": {
-        "Stage uses BindingClosed only for the settled ordinal carried by the ordered decision": "(?s)fn stage_refusal.*?error\\.code == rtdb_tx::errors::BINDING_CLOSURE.*?error\\.context\\.get\\(\\\"mutation-ordinal\\\"\\).*?Reason::BindingClosed.*?await\\.map_err\\(stage_refusal\\)\\?"
+        "Stage uses BindingClosed only for the settled ordinal carried by the ordered decision": "(?s)fn stage_refusal.*?if let Some\\(location\\) = rtdb_tx::errors::staged_binding_location\\(&error\\)\\s*&& let Some\\(binding\\) = bindings\\.get\\(&location\\).*?Reason::BindingClosed.*?mutation_ordinal: Some\\(location\\.mutation_ordinal\\),\\s*binding_ref_index: Some\\(location\\.binding_ref_index\\),\\s*binding_ref: Some\\(rtdb_adapter_api::typed::append::binding_ref_to_wire\\(binding\\)\\).*?let bindings = part\\.stage_binding_refs\\(\\).*?await\\.map_err\\(\\|error\\| stage_refusal\\(error, &bindings\\)\\)\\?"
       }
     }
   ]

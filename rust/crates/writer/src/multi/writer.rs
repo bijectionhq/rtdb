@@ -3771,11 +3771,20 @@ mod waiting_tests {
             rtdb_tx::typed::placer::place_row(&writer.head(), &binding::table(), &binding_key).unwrap()
             else { panic!("binding point has a numeric cell"); };
         let unit = BoundUnit::new(binding_cell, [5; 16]);
+        let closed = BindingRef { place: place.clone(), subject, intent: BindingIntent::Existing(unit) };
+        let first_subject = [8; 32];
+        let first_key = rtdb_value::place::row_key(&place, &first_subject);
+        let (rtdb_value::cell::Cell::At(first_cell), _) =
+            rtdb_tx::typed::placer::place_row(&writer.head(), &binding::table(), &first_key).unwrap()
+            else { panic!("binding point has a numeric cell"); };
+        let first = BindingRef {
+            place: place.clone(), subject: first_subject, intent: BindingIntent::Propose(BoundUnit::new(first_cell, [6; 16])),
+        };
         let part = Part::new(vec![], vec![adapter::Mutation::PutBound {
             table: table(), row: PutRow {
                 id: b"carrier".to_vec(), place: place.clone(), units: BTreeSet::new(),
                 valid_from: None, valid_to: None, expires: None, columns: Default::default(),
-            }, bindings: vec![BindingRef { place: place.clone(), subject, intent: BindingIntent::Existing(unit) }],
+            }, bindings: vec![first, closed.clone()],
         }], None).unwrap();
         let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
         let staged = writer.stage_publication_part(admission, &id, key.clone(), None, part.clone(), 8192).await.unwrap();
@@ -3807,7 +3816,9 @@ mod waiting_tests {
             head.fold_anchor(&unit.anchor(), &AnchorChange::Close { plan, at: cut.basis.position(), attempt })
         }).unwrap();
         let refused = writer.publish_publication(admission, &id, staged.manifest, None, None, blind).await.unwrap();
-        assert_eq!(refused.adapter, Some(adapter::Evidence::Unrecorded(adapter::Refusal::BindingClosed { mutation: 0 })));
+        assert_eq!(refused.adapter, Some(adapter::Evidence::Unrecorded(adapter::Refusal::BindingClosed {
+            mutation: 0, binding_ref_index: 1, binding_ref: closed,
+        })));
         assert_eq!(writer.head().meta.staging_root(), &held);
     }
 

@@ -742,7 +742,7 @@ entity BoundRowsAtCut {
 -- The install holds the custodian and the proposal owners and writes the directory edit only in the custodian's share.
 -- An undecided freeze withdraws the ordered attempt and parks Stage under X8 plus one failover interval.
 -- If this bound expires, Stage returns ordinary incomplete Busy without erase evidence.
--- Only an ordered, settled closure returns BindingClosed for the proposal's mutation.
+-- Only an ordered, settled closure returns BindingClosed with the part mutation ordinal and the exact submitted reference at its zero-based carrier index.
 -- A single shard's attach at another shard's anchor stages nothing and runs again as an Xact with that anchor's owner.
 -- A Place carries the anchors whose R97 cells it moves, every marker of a place it meets and every closure the giver folded, before the Adopted (K13).
 -- The anchor-table page persists the bound cell for each digest, including tombstones and parent and child links.

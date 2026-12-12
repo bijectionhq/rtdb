@@ -907,8 +907,13 @@ fn bind_carrier(
         }
         let evidence = overlay.view.view.unit_binding(binding, &carrier_key)?;
         let key = binding.key();
+        let closed = || Refusal::BindingClosed {
+            mutation,
+            binding_ref_index,
+            binding_ref: binding.clone(),
+        };
         let decision = evidence.decide(binding.intent, issued.get(&key).copied()).map_err(|refusal| match refusal {
-            BindingRefusal::Closed => Refusal::BindingClosed { mutation },
+            BindingRefusal::Closed => closed(),
             BindingRefusal::Conflict { current } => Refusal::BindingConflict {
                 mutation,
                 current,
@@ -928,7 +933,7 @@ fn bind_carrier(
             }
         };
         let bytes = unit.bytes();
-        if closing.contains(&bytes) { return Err(Refusal::BindingClosed { mutation }); }
+        if closing.contains(&bytes) { return Err(closed()); }
         carrier.units.insert(bytes);
         let point = evidence.point().ok_or(Refusal::EvidenceUnavailable)?;
         verdicts.push(binding::CarrierBinding { carrier: carrier_key.clone(), point, decision });

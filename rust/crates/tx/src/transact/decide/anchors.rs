@@ -6,7 +6,7 @@ use prost::Message as _;
 use rtdb_fold_persisted::history::{AnchorAttempt, AnchorChange, AnchorRefusal, UnitAnchor, path_refusal};
 use rtdb_value::unit_digest::UnitAnchorKey;
 
-use crate::{anchors::{AnchorCommit, StageBindings, anchor_namespace}, family::proto};
+use crate::{anchors::{AnchorCommit, StageBindingLocation, StageBindings, anchor_namespace}, family::proto};
 
 use super::*;
 
@@ -131,21 +131,21 @@ fn anchor_path(view: &View<'_>, key: &UnitAnchorKey) -> Result<Vec<Option<UnitAn
 }
 
 fn require_stage_bindings_open(view: &View<'_>, bindings: &StageBindings) -> Result<()> {
-    let mut closed = None;
-    for (unit, ordinal) in bindings {
+    let mut closed: Option<StageBindingLocation> = None;
+    for (unit, location) in bindings {
         let digest = unit.digest().0;
-        if view.head.snapshot().lineage_erasures().closes(&digest) || view.meta().shard_placement().is_unit_erased(&digest) {
-            closed = Some(closed.map_or(*ordinal, |old: u32| old.min(*ordinal)));
-            continue;
+        let masked = view.head.snapshot().lineage_erasures().closes(&digest) || view.meta().shard_placement().is_unit_erased(&digest);
+        if !masked {
+            let path = anchor_path(view, unit)?;
+            match path_refusal(path.iter().map(Option::as_ref)) {
+                Some(AnchorRefusal::Erasing) => return Err(crate::errors::binding_replan()),
+                Some(AnchorRefusal::Closed) => {}
+                None => continue,
+            }
         }
-        let path = anchor_path(view, unit)?;
-        match path_refusal(path.iter().map(Option::as_ref)) {
-            Some(AnchorRefusal::Erasing) => return Err(crate::errors::binding_replan()),
-            Some(AnchorRefusal::Closed) => closed = Some(closed.map_or(*ordinal, |old: u32| old.min(*ordinal))),
-            None => {}
-        }
+        closed = Some(closed.map_or(*location, |old| old.min(*location)));
     }
-    closed.map_or(Ok(()), |ordinal| Err(crate::errors::staged_binding_closed(ordinal)))
+    closed.map_or(Ok(()), |location| Err(crate::errors::staged_binding_closed(location)))
 }
 
 /// The effects registering `attaches` (SHARD-v2 §5.1 K3, X12): for each (unit, cell) not yet marked at this owner, a marker

@@ -69,9 +69,11 @@ async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
     })));
     let erase = submission(&cell, &writer, 93, vec![], vec![erase_unit(&old.bytes())]);
     assert!(matches!(submit(&mut writer, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    let stale = submission(&cell, &writer, 94, vec![], vec![carrier(b"stale", binding)]);
+    let stale = submission(&cell, &writer, 94, vec![], vec![carrier(b"stale", binding.clone())]);
     let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, stale, blind.clone()).await.unwrap();
-    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::BindingClosed { mutation: 0 })));
+    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::BindingClosed {
+        mutation: 0, binding_ref_index: 0, binding_ref: binding,
+    })));
     let next = submission(&cell, &writer, 95, vec![], vec![carrier(b"next", different)]);
     assert!(matches!(writer.writes().adapter_submit(epoch, PRINCIPAL, next, blind).await.unwrap().adapter, Some(Evidence::Applied { .. })));
     assert_eq!(read_unit(stored_rows(&writer).await), fresh);

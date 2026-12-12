@@ -1172,14 +1172,16 @@ fn ordered_binding_blindly_attaches_one_incarnation_and_preserves_generation_uni
     assert!(matches!(reserved.outcome(), BatchOutcome::Writes { writes, .. }
         if matches!(&writes[0], Write::Put { row, .. } if row.columns[binding::ISSUED] == Value::Int64(10))));
     let exact = BindingRef { intent: BindingIntent::Existing(unit), ..binding.clone() };
-    let retry = submit(vec![bound_put(b"c", exact)]);
+    let retry = submit(vec![bound_put(b"c", exact.clone())]);
     view.bindings.insert(binding.key(), BindingEvidence::Live { point, unit });
     let Resolution::Append(batch) = judge(&view, &retry).unwrap() else { panic!("expected attached incumbent") };
     let BatchOutcome::Writes { writes, .. } = batch.outcome() else { panic!("expected writes") };
     assert!(matches!(writes.as_slice(), [Write::Put { table: carrier, row }] if *carrier == table() && row.units.contains(bytes)));
 
     view.bindings.insert(binding.key(), BindingEvidence::Vacant { point });
-    assert_eq!(judge(&view, &retry).unwrap_err(), Refusal::BindingClosed { mutation: 0 });
+    assert_eq!(judge(&view, &retry).unwrap_err(), Refusal::BindingClosed {
+        mutation: 0, binding_ref_index: 0, binding_ref: exact,
+    });
 }
 
 #[test]
@@ -1222,7 +1224,7 @@ fn ordered_binding_parks_both_blind_intents_until_the_incumbent_settles() {
         SubmitJudge::judge_at(view, &scope, PRINCIPAL, submit, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)))
     };
     let resolve = request(binding.clone());
-    let existing = request(exact);
+    let existing = request(exact.clone());
 
     view.bindings.insert(binding.key(), BindingEvidence::Freezing);
     assert_eq!(judge(&view, &resolve).unwrap_err(), Refusal::BindingParked);
@@ -1243,7 +1245,9 @@ fn ordered_binding_parks_both_blind_intents_until_the_incumbent_settles() {
     assert!(matches!(judge(&view, &existing), Ok(Resolution::Append(_))));
 
     view.bindings.insert(binding.key(), BindingEvidence::Vacant { point });
-    assert_eq!(judge(&view, &existing).unwrap_err(), Refusal::BindingClosed { mutation: 0 });
+    assert_eq!(judge(&view, &existing).unwrap_err(), Refusal::BindingClosed {
+        mutation: 0, binding_ref_index: 0, binding_ref: exact,
+    });
     let Resolution::Append(batch) = judge(&view, &resolve).unwrap() else { panic!("settled vacancy creates"); };
     assert!(matches!(batch.outcome(), BatchOutcome::Writes { writes, .. }
         if matches!(writes.as_slice(), [Write::Put { row: created, .. }, Write::Put { row: carrier, .. }]
@@ -1278,6 +1282,34 @@ fn ordered_binding_conflict_names_the_reference_in_carrier_order() {
     assert_eq!(decide_with(&view, &request).unwrap_err(), Refusal::BindingConflict {
         mutation: 1, current, binding_ref_index: 1, binding_ref: conflicting,
     });
+}
+
+#[test]
+fn ordered_binding_closed_names_the_reference_in_carrier_order() {
+    use rtdb_typed::erase::binding::{self, BindingEvidence, BindingIntent, BindingRef, BoundUnit};
+
+    let first = BindingRef {
+        place: b"singleton".to_vec(),
+        subject: [9; 32],
+        intent: BindingIntent::Propose(BoundUnit::new(54, [1; 16])),
+    };
+    let unit = BoundUnit::new(55, [2; 16]);
+    let closed = BindingRef { subject: [7; 32], intent: BindingIntent::Propose(unit), ..first.clone() };
+    let mut view = defined();
+    view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
+    view.label_columns.insert(binding::table(), "_place".into());
+    view.bindings.insert(first.key(), BindingEvidence::Vacant { point: first.point(54) });
+    view.bindings.insert(closed.key(), BindingEvidence::Closed);
+
+    let Mutation::Put { table, row } = put(b"carrier", "writer") else { unreachable!() };
+    let carrier = Mutation::PutBound { table, row, bindings: vec![first, closed.clone()] };
+    let request = submit(vec![put(b"first", "writer"), carrier.clone()]);
+    let refusal = Refusal::BindingClosed { mutation: 1, binding_ref_index: 1, binding_ref: closed.clone() };
+    assert_eq!(decide_with(&view, &request).unwrap_err(), refusal);
+
+    view.bindings.insert(closed.key(), BindingEvidence::Live { point: closed.point(55), unit });
+    let request = submit(vec![erase_of(&unit.bytes()), carrier]);
+    assert_eq!(decide_with(&view, &request).unwrap_err(), refusal);
 }
 
 fn arm(id: &[u8], at_micros: i64) -> Mutation {

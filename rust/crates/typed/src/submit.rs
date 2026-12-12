@@ -1157,9 +1157,13 @@ pub enum Refusal {
     /// The selected arm's operation `mutation` puts a row whose units include `unit`, which an erase at or before the
     /// batch's position closed, its own erases included ([`crate::erased_units`]).
     Erased { mutation: usize, unit: Vec<u8> },
-    /// The proposed unit is closed or a required live binding is absent.
+    /// The proposed unit at this index in the selected carrier is closed or the required live binding is absent.
     #[serde(skip)]
-    BindingClosed { mutation: usize },
+    BindingClosed {
+        mutation: usize,
+        binding_ref_index: usize,
+        binding_ref: crate::erase::binding::BindingRef,
+    },
     /// The live binding differs from the proposal at this index in the selected carrier.
     #[serde(skip)]
     BindingConflict {

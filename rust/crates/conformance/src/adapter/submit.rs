@@ -234,7 +234,13 @@ fn cause(reason: Reason) -> Result<Refusal> {
             mutation: ordinal(reason.mutation_index)?,
             unit: reason.unit.to_vec(),
         },
-        Reason::BindingClosed(reason) => Refusal::BindingClosed { mutation: ordinal(reason.mutation_ordinal)? },
+        Reason::BindingClosed(reason) => Refusal::BindingClosed {
+            mutation: ordinal(reason.mutation_ordinal)?,
+            binding_ref_index: ordinal(reason.binding_ref_index)?,
+            binding_ref: typed::append::binding_ref_from_wire(
+                reason.binding_ref.as_ref().ok_or("missing closed binding reference")?,
+            )?,
+        },
         Reason::BindingConflict(reason) => Refusal::BindingConflict {
             mutation: ordinal(reason.mutation_ordinal)?,
             current: rtdb_typed::erase::binding::BoundUnit::from_bytes(&reason.current_unit)
@@ -315,6 +321,32 @@ mod tests {
     use crate::{RefusalKind, refusal_catalogue};
 
     use super::*;
+
+    #[test]
+    fn binding_closed_requires_an_explicit_index_and_exact_reference() {
+        use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
+
+        let binding_ref = BindingRef {
+            place: b"singleton".to_vec(),
+            subject: [42; 32],
+            intent: BindingIntent::Existing(BoundUnit::new(54, [1; 16])),
+        };
+        let closed = wire::refusal::BindingClosed {
+            mutation_ordinal: Some(2),
+            binding_ref_index: Some(0),
+            binding_ref: Some(typed::append::binding_ref_to_wire(&binding_ref)),
+        };
+        assert_eq!(
+            cause(Reason::BindingClosed(closed.clone())).unwrap(),
+            Refusal::BindingClosed { mutation: 2, binding_ref_index: 0, binding_ref },
+        );
+        assert!(cause(Reason::BindingClosed(wire::refusal::BindingClosed {
+            binding_ref_index: None, ..closed.clone()
+        })).is_err());
+        assert!(cause(Reason::BindingClosed(wire::refusal::BindingClosed {
+            binding_ref: None, ..closed
+        })).is_err());
+    }
 
     #[test]
     fn binding_conflict_requires_an_explicit_reference_index_even_at_zero() {

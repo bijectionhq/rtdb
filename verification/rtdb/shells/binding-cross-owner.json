@@ -55,7 +55,8 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "UB8 a conflict names the exact reference at its carrier-local index": "(?s)for \\(binding_ref_index, binding\\) in bindings\\.iter\\(\\)\\.enumerate\\(\\) \\{.*?BindingRefusal::Conflict \\{ current \\} => Refusal::BindingConflict \\{\\s*mutation,\\s*current,\\s*binding_ref_index,\\s*binding_ref: binding\\.clone\\(\\),"
+        "UB8 a conflict names the exact reference at its carrier-local index": "(?s)for \\(binding_ref_index, binding\\) in bindings\\.iter\\(\\)\\.enumerate\\(\\) \\{.*?BindingRefusal::Conflict \\{ current \\} => Refusal::BindingConflict \\{\\s*mutation,\\s*current,\\s*binding_ref_index,\\s*binding_ref: binding\\.clone\\(\\),",
+        "UB8 a closure names the exact reference at its carrier-local index": "(?s)for \\(binding_ref_index, binding\\) in bindings\\.iter\\(\\)\\.enumerate\\(\\) \\{.*?let closed = \\|\\| Refusal::BindingClosed \\{\\s*mutation,\\s*binding_ref_index,\\s*binding_ref: binding\\.clone\\(\\),\\s*\\};.*?BindingRefusal::Closed => closed\\(\\),"
       }
     },
     {

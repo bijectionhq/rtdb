@@ -1,12 +1,13 @@
 //! Decode and dispatch the three principal-scoped publication operations.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use prost::Message as _;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId, StageLease};
+use rtdb_tx::{anchors::StageBindingLocation, publication::{Part, PartCell, PartKey, PublicationId, StageLease}};
+use rtdb_typed::erase::binding::BindingRef;
 use rtdb_typed::fence::FenceIncarnation;
 use rtdb_typed::submit::{AdapterWriter, HistoryWindow, SubmitSeal};
 use rtdb_value::{cell::CellRange, coord::DatabaseId, error::Anomaly, hash::Digest, timestamp::Timestamp};
@@ -71,13 +72,16 @@ fn writer_refusal(verb: Verb, error: Anomaly) -> Status {
     status_from_anomaly(error, effect)
 }
 
-fn stage_refusal(error: Anomaly) -> Status {
+fn stage_refusal(error: Anomaly, bindings: &BTreeMap<StageBindingLocation, BindingRef>) -> Status {
     let verb = Verb::AdmitPublicationPart;
-    if error.code == rtdb_tx::errors::BINDING_CLOSURE
-        && let Some(mutation_ordinal) = error.context.get("mutation-ordinal")
-            .and_then(|ordinal| ordinal.as_u64()).and_then(|ordinal| u32::try_from(ordinal).ok())
+    if let Some(location) = rtdb_tx::errors::staged_binding_location(&error)
+        && let Some(binding) = bindings.get(&location)
     {
-        return refusal(verb, Reason::BindingClosed(proto::refusal::BindingClosed { mutation_ordinal: Some(mutation_ordinal) }), false);
+        return refusal(verb, Reason::BindingClosed(proto::refusal::BindingClosed {
+            mutation_ordinal: Some(location.mutation_ordinal),
+            binding_ref_index: Some(location.binding_ref_index),
+            binding_ref: Some(rtdb_adapter_api::typed::append::binding_ref_to_wire(binding)),
+        }), false);
     }
     writer_refusal(verb, error)
 }
@@ -157,11 +161,12 @@ impl WriteCall {
             .with_standing(standing).with_stage_lease(lease);
         self.admit_writer_guard(part.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))
             .map_err(|reason| refusal(Verb::AdmitPublicationPart, reason, false))?;
+        let bindings = part.stage_binding_refs().map(|(location, binding)| (location, binding.clone())).collect();
         let staged = self.attachment().adapter_stage_publication(
             AdapterWriter { db_log: writer.db_log, epoch: writer.epoch.0 }, submit_grant(&self.principal),
             id, key, expected, part, &self.cancellation,
         )
-            .await.map_err(stage_refusal)?;
+            .await.map_err(|error| stage_refusal(error, &bindings))?;
         Ok(proto::AdmitPublicationPartReply {
             part_digest: Bytes::copy_from_slice(&staged.part), manifest: Bytes::copy_from_slice(&staged.manifest),
             lease_until_micros: request.lease_until_micros,
@@ -336,6 +341,45 @@ mod tests {
         wire.database_id = to_wire(database);
         wire.publication_key = Bytes::new();
         assert!(target(&Some(wire)).is_err());
+    }
+
+    #[test]
+    fn stage_echoes_the_closed_reference_from_the_original_part() {
+        use rtdb_typed::{
+            erase::binding::{BindingIntent, BoundUnit},
+            model::TableName,
+            submit::{Mutation, PutRow},
+        };
+        let table = TableName::new("app", "orders").unwrap();
+        let row = PutRow {
+            id: b"row".to_vec(), place: b"tenant".to_vec(), units: Default::default(),
+            valid_from: None, valid_to: None, expires: None, columns: Default::default(),
+        };
+        let unit = BoundUnit::new(54, [1; 16]);
+        let closed = BindingRef { place: row.place.clone(), subject: [7; 32], intent: BindingIntent::Existing(unit) };
+        let first = BindingRef {
+            subject: [8; 32], intent: BindingIntent::Propose(BoundUnit::new(55, [2; 16])), ..closed.clone()
+        };
+        let primary = vec![Mutation::Put { table: table.clone(), row: row.clone() }];
+        let fallback = vec![Mutation::PutBound { table, row, bindings: vec![first, closed.clone(), closed.clone()] }];
+        let part = Part::fragment(vec![], primary, None, fallback).unwrap();
+        let bindings = part.stage_binding_refs().map(|(location, binding)| (location, binding.clone())).collect();
+        let location = StageBindingLocation { mutation_ordinal: 1, binding_ref_index: 1 };
+        assert_eq!(part.stage_bindings().get(&unit.anchor()), Some(&location));
+
+        let error = rtdb_tx::errors::staged_binding_closed(location);
+        let status = stage_refusal(error, &bindings);
+        assert_eq!(crate::protocol::decode_status_refusal(&status).unwrap().reason,
+            Some(Reason::BindingClosed(proto::refusal::BindingClosed {
+                mutation_ordinal: Some(1), binding_ref_index: Some(1),
+                binding_ref: Some(rtdb_adapter_api::typed::append::binding_ref_to_wire(&closed)),
+            })));
+
+        for error in [rtdb_tx::errors::binding_replan(), rtdb_tx::errors::binding_closure(&unit.anchor().digest().0)] {
+            let status = stage_refusal(error, &bindings);
+            assert!(!matches!(crate::protocol::decode_status_refusal(&status).and_then(|refusal| refusal.reason),
+                Some(Reason::BindingClosed(_))));
+        }
     }
 
     #[test]

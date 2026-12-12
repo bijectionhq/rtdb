@@ -43,8 +43,15 @@ pub enum AnchorCommit {
     InstallStage(StageInstall),
 }
 
-/// Exact sealed proposals and their first mutation ordinal in the part.
-pub type StageBindings = BTreeMap<UnitAnchorKey, u32>;
+/// Exact sealed proposals and their first reference in the part.
+pub type StageBindings = BTreeMap<UnitAnchorKey, StageBindingLocation>;
+
+/// The zero-based location of a binding reference in a staged part, primary arm followed by fallback.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct StageBindingLocation {
+    pub mutation_ordinal: u32,
+    pub binding_ref_index: u32,
+}
 
 /// A prepared root edit and the proposal checks that must precede its installation.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,10 +82,11 @@ impl StageInstall {
         if let Some(cutoff) = lease_cutoff {
             digest.update(cutoff.0.to_be_bytes());
         }
-        for (unit, ordinal) in &bindings {
+        for (unit, location) in &bindings {
             digest.update(unit.cell_number().to_be_bytes());
             digest.update(unit.digest().0);
-            digest.update(ordinal.to_be_bytes());
+            // The reference index only locates a refusal. Retain the receipt key for the same install.
+            digest.update(location.mutation_ordinal.to_be_bytes());
         }
         Ok(Self { cell, owner, edit, lease_cutoff, bindings, tenancy, retry: digest.finalize().into() })
     }

@@ -65,7 +65,7 @@ Only the selected arm can read or create this point internally, under the write 
 The carrier receives the proposed bytes in its ordinary unit set alongside its exact wrapping generations.
 The live binding row carries its own unit, so the existing R97 anchor registration and erase paths include it.
 Stage checks and indexes the sealed proposal with the carrier's explicit attachments so a closure can refuse or retire those staged bytes.
-The closed refusal reports the mutation ordinal.
+The closed refusal reports the mutation ordinal and echoes the exact submitted reference at its zero-based index in the carrier.
 An in-flight R97 freeze at the binding owner parks both intents in the writer, releasing the current ordering attempt.
 A parked binding stays an internal replan even when materialization follows a conditional arm selection.
 Local Stage checks the supplied proposals' anchor freezes before writing their bodies and again before installing the staging root.
@@ -73,7 +73,7 @@ It preserves the existing closed-unit refusal for supplied bytes after closure a
 Placed Stage checks the exact proposals at attachment and rechecks them at the directory install grant.
 Home coordinates the install with the relevant anchor owners and the custodian.
 Only the custodian's share carries the directory edit, and Stage answers once the custodian has installed it.
-A settled placed proposal closure returns BindingClosed with the mutation ordinal in the part.
+A settled placed proposal closure returns BindingClosed with the first closed reference in part order, primary arm followed by fallback.
 Unary and paged Publish enter the same ordered writer path and rejudge only the selected binding before settling the parts.
 A bound carrier that sees an anchor close or freeze during admission also returns to the binding judge.
 Commit or clear wakes the rejudgement at a current cut via applied-head progress or the poll interval.

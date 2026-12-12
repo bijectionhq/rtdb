@@ -3883,6 +3883,8 @@ message Refusal {
   }
   message BindingClosed {
     optional uint32 mutation_ordinal = 1;
+    optional uint32 binding_ref_index = 2;  // Zero-based index in the carrier's PutBound.bindings.
+    UnitBindingRef binding_ref = 3;  // The exact reference supplied at that index.
   }
   message BindingConflict {
     optional uint32 mutation_ordinal = 1;

@@ -935,7 +935,10 @@ async fn binding_partb_remote_freeze_parks_then_conflict_and_closure_keep_typed_
     assert!(applied(&judged(&mut home, erase).await));
     two.catch_up().await.unwrap();
     let closed = anchored(&home, typed(&home, 214, vec![], vec![put_bound(&carrier, b"closed", vec![incumbent])]));
-    assert!(matches!(judged(&mut home, closed).await, Evidence::Unrecorded(Refusal::BindingClosed { mutation: 0 })));
+    assert!(matches!(judged(&mut home, closed).await,
+        Evidence::Unrecorded(Refusal::BindingClosed {
+            mutation: 0, binding_ref_index: _, binding_ref: _,
+        })));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
