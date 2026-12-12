@@ -1456,8 +1456,8 @@ class ShellTests(unittest.TestCase):
             (edit, "let removals = crate::staging::discard_closed_edits(ground, &heads, closed).await?;",
              ("let removals: Vec<(ShardId, StagingRootEdit)> = Vec::new();",)),
             (edit, "self.commit_edits(removals, None, buffers).await?;\n        // A repeat after a crash", ("let _ = removals;\n        // A repeat after a crash",)),
-            (edit, "Self::retire_unheld(ground, &self.heads(buffers).await?).await\n    }\n\n    #[allow(clippy::too_many_arguments)]\n    async fn stage_part(",
-             ("Ok(())\n    }\n\n    #[allow(clippy::too_many_arguments)]\n    async fn stage_part(",)),
+            (edit, "Self::retire_unheld(ground, &self.heads(buffers).await?).await\n    }\n\n    #[allow(clippy::too_many_arguments)]\n    pub(crate) async fn stage_part(",
+             ("Ok(())\n    }\n\n    #[allow(clippy::too_many_arguments)]\n    pub(crate) async fn stage_part(",)),
             (removal, "directory.discard_closed_units(head.meta.staging_root(), closed).await?",
              ("directory.discard_closed_units(head.meta.staging_root(), &BTreeSet::new()).await?",)),
             (removal, "edits.push((*shard, removal.edit));", ("edits.push((ShardId::HOME, removal.edit));", "let _ = removal;")),
@@ -10483,7 +10483,7 @@ class ShellTests(unittest.TestCase):
         retire = ("        self.commit_edits(removals, None, buffers).await?;\n"
                   "        // The keys of a lapse a crash left half done retire here too: every key no owner's root names retires.\n"
                   "        Self::retire_unheld(ground, &self.heads(buffers).await?).await?;\n        Ok(lapsed)")
-        sweep = "if part.stage_lease().is_some() {\n                    self.discard_lapsed_staged(&ground, &buffers).await?;\n                }"
+        sweep = "if part.stage_lease().is_some() {\n                    sharded.discard_lapsed_staged(&ground, &buffers).await?;\n                }"
         for needle, original, mutants in (
             ("admitted at the writer on the keepers", admit, (
                 admit.replace("witnessed.upper()", "witnessed.lower()", 1),
@@ -16952,8 +16952,10 @@ class ShellTests(unittest.TestCase):
             (f"a table's placement is part of its definition and never changes: a define that adds, changes or drops it is refused ({v})",
              'if self.place_by != current.place_by { return Err(format!("Table {table} cannot change how it is placed")); }',
              ("", 'if false { return Err(format!("Table {table} cannot change how it is placed")); }')),
-            (f"a typed table's placement names no column: it is placed by its key's own place and the marker carries nothing else (SHARD-v2 typed place_by, data.v1 PlaceBy presence-only)",
-             "pub struct PlaceBy {}", ("pub struct PlaceBy { pub column: String }",)),
+            ("a typed placement fixes the key place and carries a namespace only for member coordinates (custody tenancy §R4.1)",
+             ('pub struct PlaceBy {\n    #[serde(default, skip_serializing_if = "Option::is_none")]\n'
+              "    tenancy_namespace: Option<crate::fence::FenceNamespace>,\n}"),
+             ("pub struct PlaceBy {}", "pub struct PlaceBy { pub column: String }")),
             (f"a placed table declares the one catalog placement SQL PLACE BY declares, for itself and each index table ahead of their storage ({v})",
              "if def.place_by.is_some() || placed(&table) {", ("if placed(&table) {", "if def.place_by.is_some() && false {")),
             (f"a delete of a row of a placed table names its key's place as its locality value ({v})",
@@ -22904,8 +22906,8 @@ class ShellTests(unittest.TestCase):
              "self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))",
              "self.visibility.get(table).map(String::as_str)"),
             ("a typed submit places the admitted principal scope on the writer decision",
-             "self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, speculation, fences, order.edep_stamp, &self.cancellation",
-             "ReaderScope::Unrestricted.for_decision(), turn, work, speculation, fences, order.edep_stamp, &self.cancellation"),
+             "self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, speculation, fences, tenancy_claims, order.edep_stamp, &self.cancellation",
+             "ReaderScope::Unrestricted.for_decision(), turn, work, speculation, fences, tenancy_claims, order.edep_stamp, &self.cancellation"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 
@@ -25665,7 +25667,7 @@ class ShellTests(unittest.TestCase):
             ("uncovered fields are fixed at the birth of their table generation",
              "(_, Some(current)) => current.uncovered_fields.clone(),", "(_, Some(_)) => BTreeSet::new(),"),
             ("the replayed definition row carries the coverage named by the ordered write",
-             "&cells::decode_definition(ground)?.uncovered_fields != uncovered_fields", "false"),
+             "&stored.uncovered_fields != uncovered_fields", "false"),
             ("an expiry transfer authenticates its group as well as its source version and deadline",
              "event.group = expiry_group(&defined, projection, at, ended, &event)?;", "event.group = claim.group.clone();"),
             ("an expiry prefix merges admitted grouped residue before narrowing its sums",
