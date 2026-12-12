@@ -114,7 +114,7 @@ impl Parser<'_> {
         loop {
             if self.eat_kw("WHERE") {
                 tails.push(FromPipelineTail::Where(self.parse_expr_bp(0)?));
-            } else if self.is_kw("SELECT") {
+            } else if self.is_kw("SELECT") || self.is_kw("GROUP") || self.is_kw("HAVING") {
                 tails.push(FromPipelineTail::Select(Box::new(self.parse_select_tail()?)));
             } else {
                 break;
@@ -128,27 +128,15 @@ impl Parser<'_> {
     }
 
     fn parse_select_tail(&mut self) -> Result<Select, ParseError> {
-        let start = self.expect_kw("SELECT")?;
+        let start = self.current().span;
+        let group_by = self.parse_optional_group_by()?;
+        let having = self.parse_optional_having()?;
+        self.expect_kw("SELECT")?;
         let distinct = self.eat_kw("DISTINCT");
         if !distinct {
             let _ = self.eat_kw("ALL");
         }
         let projection = self.parse_select_projection()?;
-        let mut group_by = Vec::new();
-        if self.eat_kw("GROUP") {
-            self.expect_kw("BY")?;
-            loop {
-                group_by.push(self.parse_group_by_item()?);
-                if !self.eat_punct(Punct::Comma) {
-                    break;
-                }
-            }
-        }
-        let having = if self.eat_kw("HAVING") {
-            Some(self.parse_expr_bp(0)?)
-        } else {
-            None
-        };
         let mut named_windows = Vec::new();
         if self.eat_kw("WINDOW") {
             loop {
@@ -218,6 +206,30 @@ impl Parser<'_> {
         })
     }
 
+    fn parse_optional_group_by(&mut self) -> Result<Vec<Expr>, ParseError> {
+        if !self.eat_kw("GROUP") {
+            return Ok(Vec::new());
+        }
+        self.expect_kw("BY")?;
+        if !self.eat_kw("ALL") {
+            self.eat_kw("DISTINCT");
+        }
+        let mut items = Vec::new();
+        loop {
+            items.push(self.parse_group_by_item()?);
+            if !self.eat_punct(Punct::Comma) {
+                return Ok(items);
+            }
+        }
+    }
+
+    fn parse_optional_having(&mut self) -> Result<Option<Expr>, ParseError> {
+        if self.eat_kw("HAVING") {
+            return self.parse_expr_bp(0).map(Some);
+        }
+        Ok(None)
+    }
+
     fn parse_group_by_item(&mut self) -> Result<Expr, ParseError> {
         if self.is_punct(Punct::LParen) && self.peek(1).kind == TokenKind::Punct(Punct::RParen) {
             let start = self.advance().span;
@@ -246,22 +258,8 @@ impl Parser<'_> {
             None
         };
 
-        let mut group_by = Vec::new();
-        if self.eat_kw("GROUP") {
-            self.expect_kw("BY")?;
-            loop {
-                group_by.push(self.parse_group_by_item()?);
-                if !self.eat_punct(Punct::Comma) {
-                    break;
-                }
-            }
-        }
-
-        let having = if self.eat_kw("HAVING") {
-            Some(self.parse_expr_bp(0)?)
-        } else {
-            None
-        };
+        let group_by = self.parse_optional_group_by()?;
+        let having = self.parse_optional_having()?;
 
         let mut named_windows = Vec::new();
         if self.eat_kw("WINDOW") {
