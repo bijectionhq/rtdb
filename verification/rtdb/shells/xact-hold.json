@@ -13,7 +13,7 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "a cross-shard write's participants are the owners of every row cell it writes and the decider": "let\\s+mut\\s+shards:\\s*BTreeSet<ShardId>\\s*=\\s*row_cells\\(&ready\\.transact,\\s*self\\.head\\(\\)\\)\\.into_iter\\(\\)\\s*\\.map\\(\\|cell\\|\\s*placement\\.owner\\(cell\\)\\.shard\\)\\.collect\\(\\);\\s*(?://[^\\n]*\\n\\s*)*shards\\.extend\\(claimed\\.iter\\(\\)\\.copied\\(\\)\\);\\s*(?://[^\\n]*\\n\\s*)*if\\s+let\\s+Some\\(settlements\\)\\s*=\\s*ready\\.transact\\.owner_settlements\\(\\)\\s*\\{\\s*shards\\.extend\\(settlements\\.keys\\(\\)\\.copied\\(\\)\\);\\s*\\}\\s*(?:(?://[^\\n]*\\n\\s*)*if\\s+super::reacts\\(&ready\\.transact\\)\\s*\\|\\|\\s*ready\\.transact\\.span_grant\\(\\)\\.is_some\\(\\)\\s*\\{[^}]*\\}\\s*)?if\\s+shards\\.iter\\(\\)\\.all\\(\\|shard\\|\\s*\\*shard\\s*==\\s*self\\.shard\\)\\s*\\{\\s*return\\s+None;\\s*\\}\\s*shards\\.insert\\(self\\.shard\\);"
+        "a cross-shard write's participants are the owners of every row cell it writes and the decider": "let\\s+mut\\s+shards:\\s*BTreeSet<ShardId>\\s*=\\s*row_cells\\(&ready\\.transact,\\s*self\\.head\\(\\)\\)\\.into_iter\\(\\)\\s*\\.map\\(\\|cell\\|\\s*placement\\.owner\\(cell\\)\\.shard\\)\\.collect\\(\\);\\s*(?://[^\\n]*\\n\\s*)*shards\\.extend\\(claimed\\.iter\\(\\)\\.copied\\(\\)\\);\\s*(?://[^\\n]*\\n\\s*)*if\\s+let\\s+Some\\(settlements\\)\\s*=\\s*ready\\.transact\\.owner_settlements\\(\\)\\s*\\{\\s*shards\\.extend\\(settlements\\.keys\\(\\)\\.copied\\(\\)\\);\\s*\\}\\s*(?:(?://[^\\n]*\\n\\s*)*if\\s+super::reacts\\(&ready\\.transact\\)\\s*\\|\\|\\s*ready\\.transact\\.span_grant\\(\\)\\.is_some\\(\\)\\s*\\{[^}]*\\}\\s*)?if\\s+shards\\.iter\\(\\)\\.all\\(\\|shard\\|\\s*\\*shard\\s*==\\s*self\\.shard\\)\\s*\\{\\s*return\\s+None;\\s*\\}\\s*if global_xact\\(&ready\\.transact\\) \\{\\s*shards\\.extend\\(super::custody_owners\\(placement\\)\\);\\s*\\}\\s*shards\\.insert\\(self\\.shard\\);"
       }
     },
     {
@@ -21,7 +21,6 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "a held shard is granted nothing": "let\\s+held\\s*=\\s*state\\.xacts\\.holds\\(ask\\.shard\\);\\s*if\\s*!held\\s*\\&\\&\\s*(?:!windowed\\s*\\&\\&\\s*)?!state\\.armed\\.gates\\(ask\\.shard\\)\\s*\\{",
         "a grant carries the copies home appended on the shard's behalf above its applied version": "fn\\s*pushed_frames\\(state:\\s*\\&HomeState,\\s*shard:\\s*ShardId,\\s*after:\\s*Version\\)\\s*\\->\\s*Vec<CommittedFrame>\\s*\\{\\s*state\\.forwarded\\.get\\(\\&shard\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\s*\\.filter\\(\\|frame\\|\\s*frame\\.version\\s*>\\s*after\\s*\\&\\&\\s*matches!\\(frame\\.record,\\s*Record::Shard\\(ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\)\\s*\\.cloned\\(\\)\\.collect\\(\\)\\s*\\}",
         "a restore record never lands inside a transaction that holds home: a Restored section is refused while home is held": "if\\s+after_slot\\s+&&\\s+restored_cap\\(&sections\\)\\?\\.is_some\\(\\)\\s+&&\\s+state\\.xacts\\.holds\\(ShardId::HOME\\)\\s+\\{\\s*return\\s+Err\\(home_slot_held\\(\\)\\);\\s*\\}",
         "a public placement change waits behind a slot, and only a fence, which voids the slot, does not": "pub\\s+async\\s+fn\\s+place\\([^)]*\\)\\s*->\\s*Result<Bound>\\s*\\{\\s*self\\.place_record\\(places,\\s*shard,\\s*epoch,\\s*None,\\s*true\\)\\.await\\s*\\}",
@@ -37,6 +36,14 @@
       ],
       "require": {
         "a restore of shards begins its Restored behind an open slot that holds home": "let\\s+pending\\s*=\\s*home\\.begin_global_after_slot\\(sections\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/grants.rs"
+      ],
+      "require": {
+        "a held shard is granted nothing": "let\\s+held\\s*=\\s*state\\.xacts\\.holds\\(ask\\.shard\\);\\s*if\\s*!held\\s*\\&\\&\\s*(?:!windowed\\s*\\&\\&\\s*)?!state\\.armed\\.gates\\(ask\\.shard\\)\\s*\\{"
       }
     }
   ]

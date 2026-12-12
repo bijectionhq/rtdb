@@ -10,15 +10,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
-      ],
-      "require": {
-        "home grants the writes ahead of a transaction first and its framed grant after, in one grant": "let\\s+request:\\s+Vec<GrantRequest>\\s+=\\s+ask\\.joined\\.iter\\(\\)\\.map\\(\\|joined\\|\\s+GrantRequest\\s+\\{\\s+floor:\\s+floored\\(joined\\.floor\\),\\s+time:\\s+joined\\.time,\\s+window:\\s+joined\\.window,\\s+slots:\\s+Slots::One,\\s+\\}\\)\\.chain\\(\\[GrantRequest\\s+\\{\\s+floor:\\s+floored\\(ask\\.ask\\.floor\\),\\s+time:\\s+ask\\.ask\\.time,\\s+window:\\s+ask\\.ask\\.window,\\s+slots:\\s+Slots::Framed\\s+\\}\\]\\)\\.collect\\(\\);",
-        "the transaction opens at the last grant, and every grant is returned in order": "let\\s+grant\\s+=\\s+\\*taken\\.last\\(\\)\\.expect\\(\"a\\s+grant\\s+answers\\s+every\\s+ask\"\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
@@ -61,6 +52,15 @@
       ],
       "require": {
         "an abandoned transaction releases the versions of the writes that were to share its append": "let\\s+released\\s+=\\s+granted\\.grants\\[\\.\\.granted\\.grants\\.len\\(\\)\\s+\\-\\s+1\\]\\.iter\\(\\)\\s+\\.flat_map\\(\\|ahead\\|\\s+std::iter::once\\(ahead\\.version\\)\\.chain\\(ahead\\.terminal\\)\\)\\.collect\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/grants.rs"
+      ],
+      "require": {
+        "home grants the writes ahead of a transaction first and its framed grant after, in one grant": "let\\s+request:\\s+Vec<GrantRequest>\\s+=\\s+ask\\.joined\\.iter\\(\\)\\.map\\(\\|joined\\|\\s+GrantRequest\\s+\\{\\s+floor:\\s+floored\\(joined\\.floor\\),\\s+time:\\s+joined\\.time,\\s+window:\\s+joined\\.window,\\s+slots:\\s+Slots::One,\\s+\\}\\)\\.chain\\(\\[GrantRequest\\s+\\{\\s+floor:\\s+floored\\(ask\\.ask\\.floor\\),\\s+time:\\s+ask\\.ask\\.time,\\s+window:\\s+ask\\.ask\\.window,\\s+slots:\\s+Slots::Framed\\s+\\}\\]\\)\\.collect\\(\\);",
+        "the transaction opens at the last grant, and every grant is returned in order": "let\\s+grant\\s+=\\s+\\*taken\\.last\\(\\)\\.expect\\(\"a\\s+grant\\s+answers\\s+every\\s+ask\"\\);"
       }
     }
   ]

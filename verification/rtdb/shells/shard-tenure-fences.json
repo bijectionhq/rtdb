@@ -57,14 +57,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
-      ],
-      "require": {
-        "home carries enrollment on both kinds of grant (R84 Appendix F G1)": "let grants = grants\\.into_iter\\(\\)\\.map\\(\\|grant\\| ShardGrant \\{[^}]*fence_enrollment: state\\.fences\\.grant\\(\\),[\\s\\S]*?let joined = Granted \\{\\s*grants: grants\\.into_iter\\(\\)\\.map\\(\\|grant\\| ShardGrant \\{[^}]*fence_enrollment: state\\.fences\\.grant\\(\\),[\\s\\S]*?grants: taken\\.iter\\(\\)\\.map\\(\\|grant\\| ShardGrant \\{[^}]*fence_enrollment: state\\.fences\\.grant\\(\\),"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/shard/src/multi/home/appender.rs"
       ],
       "require": {
@@ -108,6 +100,14 @@
       ],
       "require": {
         "the owner peer wire round-trips the enrollment version (R84 Appendix F G1)": "FenceGrant::FoldedAt\\(vf\\) => Some\\(FenceEnrollment::Vf\\(vf\\.get\\(\\)\\)\\),[\\s\\S]*?Some\\(FenceEnrollment::Vf\\(vf\\)\\) => FenceGrant::FoldedAt"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/grants.rs"
+      ],
+      "require": {
+        "home carries enrollment on both kinds of grant (R84 Appendix F G1)": "let grants = grants\\.into_iter\\(\\)\\.map\\(\\|grant\\| ShardGrant \\{[^}]*fence_enrollment: state\\.fences\\.grant\\(\\),[\\s\\S]*?let joined = Granted \\{\\s*grants: grants\\.into_iter\\(\\)\\.map\\(\\|grant\\| ShardGrant \\{[^}]*fence_enrollment: state\\.fences\\.grant\\(\\),[\\s\\S]*?grants: taken\\.iter\\(\\)\\.map\\(\\|grant\\| ShardGrant \\{[^}]*fence_enrollment: state\\.fences\\.grant\\(\\),"
       }
     }
   ]

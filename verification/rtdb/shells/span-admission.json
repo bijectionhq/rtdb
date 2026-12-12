@@ -50,18 +50,18 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
-      ],
-      "require": {
-        "home checks the reserved turn and all active owners before assigning a span version (R79 S4)": "!span::owners\\(state\\.meta\\.shard_placement\\(\\)\\)\\.all\\(\\|owner\\| ask\\.participants\\.contains\\(&owner\\)\\)[\\s\\S]*?Some\\(self.spans.get\\(grant\\)\\?\\)[\\s\\S]*?state.xacts.hold_span\\(grant.version, turn\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/shard/src/multi/xacts.rs"
       ],
       "require": {
         "the durable decision releases its turn (R79 S4)": "open.end = Some\\(end\\);\\s*if let Some\\(turn\\) = open.span.take\\(\\) \\{\\s*turn.release\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/grants.rs"
+      ],
+      "require": {
+        "home checks the reserved turn and all active owners before assigning a span version (R79 S4)": "!span::owners\\(state\\.meta\\.shard_placement\\(\\)\\)\\.all\\(\\|owner\\| ask\\.participants\\.contains\\(&owner\\)\\)[\\s\\S]*?Some\\(self.spans.get\\(grant\\)\\?\\)[\\s\\S]*?state.xacts.hold_span\\(grant.version, turn\\);"
       }
     }
   ]
