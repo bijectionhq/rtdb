@@ -5996,3 +5996,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Bind repeated durable publication and fresh enumeration to the final swap at cutover.
 - maps-to: audit 15 §1.3 and §1.5 COVER-P, PageCover.tla.
 - mutation-controls: Start at the retiring holder, skip a child's subtree when only the child's window is clear, or enumerate the fixed census and miss a later birth.
+
+### R120 lease admission at the installed writer
+
+- status: todo
+- files: `rust/crates/shard/src/owner/writer.rs`, `rust/crates/shard/src/owner/reads/owner_lease_port.rs`, `verification/tla/OwnerReadLeaseReseat.tla`
+- obligation: Confirm the installed physical writer before admitting a lease and order admission with the owner's local trim and folded floor.
+- maps-to: audit 15 R120 §3.3, RL1, RL2, R87 X.35.1, `owner-lease-port`.
+- mutation-controls: skip physical confirmation, use an unfenced cache, ignore the raised floor, bypass the trim lock.

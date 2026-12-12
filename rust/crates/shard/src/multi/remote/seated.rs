@@ -150,6 +150,11 @@ impl ShardHandle {
         futures::future::try_join_all(answers).await.map_err(|_| gone())
     }
 
+    /// Dispatches a lease operation on the current seated writer's task.
+    pub async fn owner_lease(&self, epoch: u64, action: crate::OwnerLeaseAction) -> Result<crate::OwnerLeaseAnswer> {
+        self.with_writer(move |writer| Box::pin(async move { writer.owner_lease(epoch, action).await })).await?
+    }
+
     pub async fn retire_index_stage(
         &self, epoch: u64, through: Version, table: rtdb_value::id::TableRef,
         jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,

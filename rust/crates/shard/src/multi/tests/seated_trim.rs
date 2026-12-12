@@ -46,6 +46,28 @@ async fn seated() -> Seated {
     Seated { loopback, writer, trim, database, since, home, port }
 }
 
+#[tokio::test]
+async fn r120_owner_lease_is_admitted_by_the_installed_writer_and_pins_its_cut() {
+    use crate::{OwnerLeaseAction, OwnerLeaseAnswer, OwnerLeaseCut};
+
+    let mut seated = seated().await;
+    seated.write(0, 2).await;
+    let root = seated.root();
+    let cut = OwnerLeaseCut { version: root.frontier, time: seated.writer.head().cut().system_time };
+    let placement = seated.writer.epoch();
+    let answer = seated.writer.owner_lease(placement, OwnerLeaseAction::Take(cut)).await.unwrap();
+    let OwnerLeaseAnswer::Granted(grant) = answer else { panic!("The owner did not grant the lease") };
+    assert_eq!(seated.writer.reader().pinned_floor(), Some(cut.version));
+    assert_eq!(seated.writer.reader().pinned_floor_time(), Some(cut.time));
+    assert!(matches!(seated.writer.owner_lease(placement, OwnerLeaseAction::Renew(grant.key)).await,
+        Ok(OwnerLeaseAnswer::Renewed(_))));
+
+    let databases = seated.loopback.shards();
+    let _successor = databases.take_over(seated.database).await.unwrap();
+    let error = seated.writer.owner_lease(placement, OwnerLeaseAction::Renew(grant.key)).await.unwrap_err();
+    assert_eq!(error.code, rtdb_log::errors::WRITER_FENCED);
+}
+
 impl Seated {
     /// `frames` more writes, each its own frame of the shard's own log.
     async fn write(&mut self, first: u8, frames: u8) {

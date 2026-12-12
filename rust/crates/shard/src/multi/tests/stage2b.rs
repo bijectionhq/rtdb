@@ -217,6 +217,8 @@ impl ShardDatabases for Losing {
 
 #[async_trait::async_trait]
 impl HomeLog for LosingSeat {
+    async fn confirm_lease_epoch(&self) -> Result<WriterEpoch> { self.seat.confirm_lease_epoch().await }
+
     fn installed_epoch(&self) -> Option<WriterEpoch> { self.seat.installed_epoch() }
 
     fn next(&self) -> logkeeper_contract::Lsn { self.seat.next() }

@@ -29286,6 +29286,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("reseat-lease-wait", law, original, (mutant,))
 
+    def test_r120_owner_lease_port_rejects_an_unconfirmed_owner(self):
+        for law, original, mutant in (
+            ("The writer confirms the physical seat and uses its folded raised floor",
+             "let installed = self.port.confirm_lease_epoch().await?;", "let installed = WriterEpoch(0);"),
+            ("The writer confirms the physical seat and uses its folded raised floor",
+             "let raised = self.head().meta.raised_floor()", "let raised = None::<RaisedFloor>"),
+            ("Owner lease admission uses the local trim lock",
+             "let mut leases = self.lock_trim().await;", "let mut leases = new_for_this_call();"),
+            ("A physical lease epoch requires an unfenced fresh round",
+             "self.db_log.head().await.map_err(segment_log_error)?;", ""),
+        ):
+            self.check_rejected_replacements("owner-lease-port", law, original, (mutant,))
+
     def test_r120_owner_lease_client_preserves_only_a_live_cut(self):
         for law, original, mutant in (
             ("The cut requires every selected owner lease",

@@ -77,6 +77,14 @@ impl OwnerReadLeases {
         }
     }
 
+    pub(crate) fn confirm_install(&mut self, epoch: OwnerLeaseEpoch, now: Instant) -> Result<()> {
+        self.install(epoch, self.retained, now);
+        if self.epoch != epoch {
+            return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED, "The confirmed lease epoch has been superseded"));
+        }
+        Ok(())
+    }
+
     pub(crate) fn retained(&self) -> Version { self.retained }
 
     pub(crate) fn advance_retained(&mut self, frontier: Version) {

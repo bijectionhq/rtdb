@@ -1881,6 +1881,8 @@ impl crate::OwnerPort for Home {
         Ok(StreamRound { head: state.streams.get(&shard).copied() })
     }
 
+    async fn confirm_lease_epoch(&self) -> Result<WriterEpoch> { self.log.confirm_lease_epoch().await }
+
     async fn confirm_home_read(&self) -> Result<()> { self.log.confirm_home_read().await }
 
     fn witnessed_lower(&self) -> Timestamp { self.log.witnessed_lower() }

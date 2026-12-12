@@ -500,6 +500,11 @@ pub trait OwnerPort: Send + Sync {
     /// `home_epoch` is no longer current.
     async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound>;
 
+    /// Confirms this writer's own installed log seat.
+    async fn confirm_lease_epoch(&self) -> Result<WriterEpoch> {
+        Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "This port holds no installed owner log"))
+    }
+
     /// Confirms the physical Home log before its local named-global projection answers.
     async fn confirm_home_read(&self) -> Result<()> {
         Err(Anomaly::from_code(SHARD_UNSUPPORTED, "This port holds no serving Home log"))

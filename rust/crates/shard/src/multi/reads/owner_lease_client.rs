@@ -7,23 +7,9 @@ use std::{
 };
 
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_value::{coord::Version, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
+use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
 
-use crate::{OwnerLeaseKey, READ_LEASE_MAX};
-
-/// The version and one conservative system-time bound the owner pins.
-#[derive(Clone, Copy, Debug)]
-pub struct OwnerLeaseCut {
-    pub version: Version,
-    pub time: Timestamp,
-}
-
-/// The installed seat's key and its granted duration.
-#[derive(Clone, Copy, Debug)]
-pub struct OwnerLeaseGrant {
-    pub key: OwnerLeaseKey,
-    pub ttl: Duration,
-}
+use crate::{OwnerLeaseCut, OwnerLeaseGrant, OwnerLeaseKey, READ_LEASE_MAX};
 
 /// Routes each call to the current writer seat of the named owner of one database.
 #[async_trait::async_trait]
@@ -200,7 +186,7 @@ fn is_retired(error: &Anomaly) -> bool {
 mod tests {
     use super::*;
     use crate::{OwnerLeaseEpoch, READ_LEASE_TTL};
-    use rtdb_value::coord::WriterEpoch;
+    use rtdb_value::{coord::{Version, WriterEpoch}, timestamp::Timestamp};
 
     const OWNER: ShardId = ShardId(1);
     const CUT: OwnerLeaseCut = OwnerLeaseCut { version: Version(7), time: Timestamp(42) };

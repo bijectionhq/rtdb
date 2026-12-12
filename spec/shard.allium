@@ -2418,6 +2418,8 @@ entity PendingOwnerHistoryHold {
 -- Retention work on the successor waits for the read lease TTL multiplied by one plus the maximum monotonic clock-rate drift, plus the scheduling margin.
 -- The duration starts at install.
 -- Lease tenure changes on a new Logkeeper installation even when the owner remains in the same placement epoch.
+-- An admitted operation confirms the installed Logkeeper seat through a fresh round before returning.
+-- The writer serves the lease between floor folds under the same lock used for its trim frontier.
 -- A predecessor lease cannot renew in the successor epoch.
 -- R120.1 admits a continuation carrying the same owner's earlier lease key only during the successor grace and at or above the physical retained floor.
 -- A new lease is also refused below the folded raised floor, including during grace.
