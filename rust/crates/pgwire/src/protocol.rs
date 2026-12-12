@@ -1532,7 +1532,7 @@ mod tests {
             (128, 12345, 4, "1.2345", &[2, 0, 0, 4, 1, 2345], 0),
             (128, 0, 3, "0.000", &[1, -1, 0x4000, 3, 0], 0),
             (256, 3, -4101, "3E+4101", &[1026, 1025, 0, 0, 30], 1025),
-            (256, -123, 129, "-1.23E-127", &[1, -33, 0x4000, 129, 1230], 0),
+            (256, -123, 129, "-1.23E-127", &[2, -32, 0x4000, 129, 12, 3000], 0),
         ];
         let environment = SessionEnvironment::default();
         let memory = MemoryBudget::new(1 << 20);
@@ -2072,6 +2072,9 @@ mod tests {
         replacement.message(&Frame { tag: b'D', body, charge }, &mut writer).await.unwrap();
         let description = writer.into_inner();
         let mut reader = crate::wire::Reader::new(description.as_slice(), Arc::clone(&memory));
+        let parameters = reader.read(1 << 20).await.unwrap().unwrap();
+        assert_eq!(parameters.tag, b't');
+        assert_eq!(parameters.body, b"\0\0");
         let columns = reader.read(1 << 20).await.unwrap().unwrap();
         assert_eq!(columns.tag, b'T');
         assert_eq!(&columns.body[..4], b"\0\x01n\0");
