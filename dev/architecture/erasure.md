@@ -6,6 +6,8 @@ See [the erasure specification](../../spec/erasure.allium).
 The typed table, source-cell registration and first-split scan share the exact `sys.held` identity.
 Built-in read visibility uses that same identity and scopes reads of the stored copies by their `hold` label.
 Owner routing also uses that identity for the base table of held index entries, whose writes follow the copy's source cell.
+Native transaction arms reject row and catalog effects targeting the hold table or its backing indexes.
+The typed hold judge validates the outer hold unit and exact generation attachments before emitting the row and its derived entries.
 
 ## Retirement evidence
 

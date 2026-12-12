@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/transact/candidate.rs"],
+      "require": {
+        "native row and catalog effects cannot bypass the typed hold judge": "pub\\(super\\) fn execute\\(&mut self, effects: &Effects, visibility: &DecisionVisibility\\) -> Result<\\(\\)> \\{\\s*if effects\\.tables\\(\\)\\.any\\(crate::typed::hold_places::is_legal_hold_storage\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SYSTEM_TABLE,"
+      }
+    },
+    {
       "paths": [
         "rust/crates/typed/src/erase.rs"
       ],

@@ -331,6 +331,9 @@ impl<'a> Candidate<'a> {
     /// Applies a branch's catalog effects, then its row effects (Pass E §3.2): a definition takes effect at the
     /// transaction's start.
     pub(super) fn execute(&mut self, effects: &Effects, visibility: &DecisionVisibility) -> Result<()> {
+        if effects.tables().any(crate::typed::hold_places::is_legal_hold_storage) {
+            return Err(Anomaly::from_code(crate::errors::SYSTEM_TABLE, "Legal hold storage requires the typed hold judge"));
+        }
         let binding_table = rtdb_typed::erase::binding::table().table_ref();
         if effects.catalog.iter().any(|effect| *effect.table() == binding_table)
             || effects.rows.iter().any(|effect| *effect.table() == binding_table)
@@ -1159,6 +1162,28 @@ mod registration_tests {
             rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
             rtdb_keys::memory::lineage_keys(),
         )
+    }
+
+    #[test]
+    fn a_native_arm_cannot_write_or_redeclare_legal_hold_storage() {
+        let head = head(false, &[], false);
+        let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
+        let reads = Reads::new(&set, &head);
+        let view = View { head: &head, cut: head.cut(), reads: &reads };
+        let held = rtdb_typed::model::legal_hold_definition().table;
+        for table in [held.table_ref(), rtdb_typed::seek::Index::Units.of(&held)] {
+            let write = Effects::rows(vec![RowEffect::Put { table: table.clone(), rows: vec![Row {
+                id: EntityId::Binary(vec![1]), valid: None, cells: StructFields::default(),
+            }], if_absent: false }]);
+            let drop = Effects::catalog(vec![CatalogEffect::Declare { table, change: Declaration::Drop }]);
+            for effects in [write, drop] {
+                let mut candidate = Candidate::new(&view, head.cut(), None).unwrap();
+                let error = candidate.execute(&effects, &DecisionVisibility::unrestricted()).unwrap_err();
+                assert_eq!(error.code, crate::errors::SYSTEM_TABLE);
+                assert!(candidate.effects.is_empty());
+                assert!(reads.misses().is_empty());
+            }
+        }
     }
 
     /// The effects `head`'s registration of the unit at [`CELL`] decides, its reads fetched at the head first.

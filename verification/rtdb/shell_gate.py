@@ -21703,6 +21703,15 @@ class ShellTests(unittest.TestCase):
             shell, law + ": an exact generation erase keeps its own capture under the hold unit",
             "assert_eq!(copies[0].1, vec![held]);", ("",))
 
+    def test_native_row_and_catalog_effects_cannot_bypass_the_hold_judge(self):
+        self.check_rejected_replacements(
+            "held-image-erasure", "native row and catalog effects cannot bypass the typed hold judge",
+            "effects.tables().any(crate::typed::hold_places::is_legal_hold_storage)",
+            ("effects.rows.iter().map(RowEffect::table).any(crate::typed::hold_places::is_legal_hold_storage)",
+             "effects.catalog.iter().map(CatalogEffect::table).any(crate::typed::hold_places::is_legal_hold_storage)",
+             "false"),
+        )
+
     def test_a_held_copy_registers_by_its_hold_at_its_source_cell_and_legacy_held_state_is_refused(self):
         # Legal-hold final rule (Bijection er-held contract) over SHARD-v2 §5.1 K3, K13, R57 §6, R75: a held copy registers its
         # hold's unit and its image's exact generation units at the place of its source row, in a live write and in the first split's
