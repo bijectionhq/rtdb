@@ -4292,6 +4292,7 @@ message Refusal {
     Empty iid_collision = 126;
     // The requested owner scope no longer belongs to one matching owner. Reopen using the placement at the cursor.
     Empty shard_moved = 127;
+    Empty tenancy_cut = 128;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

@@ -10,6 +10,8 @@ use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, 
 pub const SPAN_BUSY: Code = Code::new("rtdb.shard/span-busy", Kind::Busy(BusyKind::SpanBusy));
 /// A versionless or armed placement change intersects the transaction's copy participants (R87 A20-P).
 pub const PLACE_DRAINING: Code = Code::new("rtdb.shard/place-draining", Kind::Busy(BusyKind::Busy));
+/// A placement move would leave an owner boundary inside a seated tenancy span.
+pub const TENANCY_CUT: Code = Code::new("rtdb.shard/tenancy-cut", Kind::Conflict(ConflictKind::TenancyCut));
 /// Requested evidence for a placed cut cannot yet be served (R79 §3.5).
 pub const CERTIFICATE_REQUIRED: Code = Code::new("rtdb.shard/certificate-required", Kind::Busy(BusyKind::Busy));
 /// The shard that owns a row's place has not adopted the `Place` that gave it the place (SHARD-v2 R63): the interval between a

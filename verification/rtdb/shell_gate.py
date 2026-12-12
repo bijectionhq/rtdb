@@ -16841,6 +16841,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("tenancy-trail", law, original, (mutant,))
 
+    def test_placement_boundaries_respect_seated_tenancy(self):
+        for law, original, mutants in (
+            ("SP4′ Home judges the prospective boundary after draining before allocating a Place",
+             "require_tenancy_boundaries(&state.meta, state.sequencer.last(), &record)?;", ("",)),
+            ("SP4′ only the interior of a seated span restricts a changed owner boundary",
+             "span.range.start() < coordinate && span.is_seated(incarnation)",
+             ("true", "span.range.start() < coordinate", "span.is_seated(incarnation)")),
+            ("SP4′ only the interior of a seated span restricts a changed owner boundary",
+             "after(left) != after(right) && (before(left) != after(left) || before(right) != after(right))",
+             ("false", "before(left) != after(left) || before(right) != after(right)")),
+            ("SP4′ placement cuts keep their public typed refusal",
+             "Kind::Conflict(ConflictKind::TenancyCut) => Reason::TenancyCut(Empty {}),", ("",)),
+        ):
+            self.check_rejected_replacements("tenancy", law, original, mutants)
+
     def test_a_cut_across_owners_carries_a_certificate_that_checks_the_mark_and_every_owner_s_seal(self):
         shell = "cut-certificate"
         for law, original, mutants in (

@@ -6,9 +6,10 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_fold_persisted::history::{PlacedRange, ShardPlacement};
+use rtdb_fold_persisted::history::{DbHead, PlacedRange, ShardPlacement};
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}};
+use rtdb_typed::fence::FenceIncarnation;
+use rtdb_value::{cell::{Cell, CellMask}, coord::Version, error::{Anomaly, Result}};
 
 use tokio::time::Instant;
 
@@ -94,6 +95,34 @@ pub(super) fn is_topology_record(record: &Record) -> bool {
     matches!(record, Record::Shard(ShardRecord::Place { .. } | ShardRecord::Stream { .. }))
 }
 
+fn require_tenancy_boundaries(meta: &DbHead, cut: Version, record: &Record) -> Result<()> {
+    let Record::Shard(ShardRecord::Place { places, shard, .. }) = record else { return Ok(()) };
+    let placement = meta.shard_placement();
+    let incarnation = FenceIncarnation {
+        marker: Version(placement.mark_fold_state().incarnation().marker_version),
+        ..meta.fence_incarnation()
+    };
+    let moved = CellMask::of(places.iter().filter_map(|range| PlacedRange::from(range).cells()));
+    for boundary in moved.runs().iter().flat_map(|run| std::iter::once(run.start).chain(run.end)) {
+        let coordinate = boundary as u32;
+        if coordinate == 0 { continue; }
+        let prefix = ((boundary >> 32) as u32).to_be_bytes();
+        let span = meta.tenancy_at(prefix, cut).and_then(|state| state.covering(coordinate));
+        if !span.is_some_and(|span| span.range.start() < coordinate && span.is_seated(incarnation)) {
+            continue;
+        }
+        let left = Cell::At(boundary - 1);
+        let right = Cell::At(boundary);
+        let before = |cell| placement.owner(cell).shard;
+        let after = |cell| if moved.holds(cell) { *shard } else { before(cell) };
+        if after(left) != after(right) && (before(left) != after(left) || before(right) != after(right)) {
+            return Err(Anomaly::from_code(crate::errors::TENANCY_CUT,
+                "The placement move would cut a seated tenancy span").with_context("cell", boundary.into()));
+        }
+    }
+    Ok(())
+}
+
 impl Home {
     /// Commits a stream attachment or detachment through the same drain as a Place.
     pub(crate) async fn change_stream(self: &Arc<Self>, shard: ShardId, database: uuid::Uuid) -> Result<crate::Bound> {
@@ -143,6 +172,7 @@ impl Home {
                 if state.xacts.holds_drain(&parties) {
                     break 'arm None;
                 }
+                require_tenancy_boundaries(&state.meta, state.sequencer.last(), &record)?;
                 // V6′ gates the moving owners after allocation. Home stays a drain party
                 // through settlement while its plain stream may continue taking grants.
                 let reach = Reach::Shards(parties.into_iter().filter(|party| *party != ShardId::HOME).collect());
@@ -225,5 +255,47 @@ impl Home {
         state.drains.withdraw_erase(ask);
         state.refresh_erase_turns();
         self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_fold_persisted::{catalog::roots::host_inventory, history::TenancyEdits};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_typed::tenancy::{SeatEdit, TenancySeat};
+    use rtdb_value::{cell::KeyHashRange, coord::{Cut, TimedCut}, timestamp::Timestamp};
+
+    #[test]
+    fn a_placement_boundary_cannot_cut_a_seated_span() -> Result<()> {
+        let database = [1; 16];
+        let inventory = host_inventory();
+        let genesis = DbHead::genesis(database);
+        let base = genesis.admit_schemas(genesis.admitted_schemas().lazy_admissions(&inventory)?.unwrap(), &inventory)?
+            .advance(TimedCut { basis: Cut::new(database, 1), system_time: Timestamp(10) })?;
+        let edit = SeatEdit {
+            replaced: vec![], vacate: vec![], decision: [3; 32],
+            seats: vec![TenancySeat {
+                range: KeyHashRange::new(10, 20).unwrap(), participant: [2; 32], claims_required: true,
+            }],
+        };
+        let edits = TenancyEdits::new(base.fence_incarnation(), [([0; 4], edit)].into()).unwrap();
+        let held = base.with_home_tenancy_edits(&edits)?;
+        let placement = |start: u64, end: u64, shard| Record::Shard(ShardRecord::Place {
+            places: vec![PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) }],
+            shard: ShardId(shard), epoch: 1, seat: None,
+        });
+        let cut = |head, start, end, shard| require_tenancy_boundaries(head, Version(2), &placement(start, end, shard));
+        assert_eq!(cut(&held, 7, 15, 1).unwrap_err().code, crate::errors::TENANCY_CUT);
+        assert!(cut(&held, 7, 10, 1).is_ok());
+        assert!(cut(&held, 7, 20, 1).is_ok());
+        assert!(cut(&base, 7, 15, 1).is_ok());
+
+        let Record::Shard(forced) = placement(15, 20, 1) else { unreachable!() };
+        let straddling = held.fold_shard_record(&forced, 2)?;
+        assert!(cut(&straddling, 10, 15, 1).is_ok());
+        assert!(cut(&straddling, 15, 20, 1).is_ok());
+        assert_eq!(cut(&straddling, 15, 20, 2).unwrap_err().code, crate::errors::TENANCY_CUT);
+        Ok(())
     }
 }

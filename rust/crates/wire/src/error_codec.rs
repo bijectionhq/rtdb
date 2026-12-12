@@ -73,6 +73,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
             ErrorKind::ConflictPreparedQueryOutOfDate
         }
         Kind::Conflict(ConflictKind::IidCollision) => ErrorKind::ConflictIidCollision,
+        Kind::Conflict(ConflictKind::TenancyCut) => ErrorKind::ConflictTenancyCut,
         Kind::Conflict(ConflictKind::RankedContinuationStale) => ErrorKind::ConflictRankedContinuationStale,
         Kind::Conflict(ConflictKind::ReadExpired) => ErrorKind::ConflictReadExpired,
         Kind::Conflict(ConflictKind::KeyConflict) => ErrorKind::ConflictKeyConflict,
@@ -417,6 +418,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
             Kind::Conflict(ConflictKind::PreparedQueryOutOfDate)
         }
         ErrorKind::ConflictIidCollision => Kind::Conflict(ConflictKind::IidCollision),
+        ErrorKind::ConflictTenancyCut => Kind::Conflict(ConflictKind::TenancyCut),
         ErrorKind::ConflictRankedContinuationStale => Kind::Conflict(ConflictKind::RankedContinuationStale),
         ErrorKind::ConflictReadExpired => Kind::Conflict(ConflictKind::ReadExpired),
         ErrorKind::ConflictKeyConflict => Kind::Conflict(ConflictKind::KeyConflict),
@@ -772,6 +774,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::Expired), ErrorKind::ConflictExpired),
             (Kind::Conflict(ConflictKind::RowAbsent), ErrorKind::ConflictRowAbsent),
             (Kind::Conflict(ConflictKind::IidCollision), ErrorKind::ConflictIidCollision),
+            (Kind::Conflict(ConflictKind::TenancyCut), ErrorKind::ConflictTenancyCut),
             (Kind::Conflict(ConflictKind::RankedContinuationStale), ErrorKind::ConflictRankedContinuationStale),
             (Kind::Conflict(ConflictKind::Duplicate), ErrorKind::ConflictDuplicate),
             (Kind::Conflict(ConflictKind::CapacityExceeded), ErrorKind::ConflictCapacityExceeded),

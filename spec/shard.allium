@@ -1411,6 +1411,10 @@ entity CertifiedOwnerPage {
 -- A tenancy edit that misses the selected cells leaves an owner page open.
 -- The archive ends the page before an edit that reaches the selection and identifies that boundary independently of a placement boundary.
 
+-- Custody tenancy §A.3 (SP4′): after the Home drain, an ordinary Place refuses a move that would leave a changed owner boundary inside a seated span.
+-- A boundary in a vacant range or at a span edge may move, and a move may eliminate an existing boundary.
+-- TenancyCut is a definite conflict with its own public refusal and error kind.
+
 -- The additive SetTenancy mutation carries the existing R84 lineage issuance and derives the retained participant and decision digests from the received bytes.
 -- At the ordered home predecessor, the tenancy edit reads its immutable declared namespace, incarnation and folded stamp floor before checking the exact affected spans.
 -- The seat edit does not consult the cell register store.

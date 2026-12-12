@@ -4330,6 +4330,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE-rev3 §A.4, SHARD-v2 X4 and R79 CR6.
 - mutation-controls: stamp the terminal position, omit the edit in resume, or treat a possibly-landed tenancy frame as settled.
 
+## Custody tenancy placement boundaries
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/drains.rs`, `spec/shard.allium`.
+- obligation: A placement change passes the drain and leaves no changed owner boundary inside the current incarnation's seated spans.
+  Vacant ranges can move and co-location can close a pre-existing boundary.
+- maps-to: NOTE-rev3 §A.3 SP4′, R87 A20-P.
+- mutation-controls: Check before draining, accept a new interior cut, judge inherited spans as seated, or reject a co-location.
+
 ### R87 X.21 fenced Xact digest recovery
 
 - status: todo

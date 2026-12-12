@@ -298,6 +298,7 @@ pub enum ConflictKind {
     IncarnationChanged,
     FenceLineageSuperseded,
     GlobalChanged,
+    TenancyCut,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -503,6 +504,7 @@ impl Kind {
                 | ConflictKind::PreparedQueryOutOfDate
                 | ConflictKind::RankedContinuationStale
                 | ConflictKind::IidCollision
+                | ConflictKind::TenancyCut
                 | ConflictKind::KeyConflict
                 | ConflictKind::PublicationMoved
                 | ConflictKind::Suspended
@@ -673,6 +675,7 @@ impl Kind {
             Self::Conflict(ConflictKind::AssertFailed) => "rtdb.error/conflict-assert-failed",
             Self::Conflict(ConflictKind::PreparedQueryOutOfDate) => "rtdb.error/conflict-prepared-query-out-of-date",
             Self::Conflict(ConflictKind::IidCollision) => "rtdb.place/iid-collision",
+            Self::Conflict(ConflictKind::TenancyCut) => "rtdb.shard/tenancy-cut",
             Self::Conflict(ConflictKind::RankedContinuationStale) => "rtdb.error/conflict-ranked-continuation-stale",
             Self::Conflict(ConflictKind::ReadExpired) => "rtdb.error/conflict-read-expired",
             Self::Conflict(ConflictKind::KeyConflict) => "rtdb.error/conflict-key-conflict",
