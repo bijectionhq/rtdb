@@ -1010,7 +1010,7 @@ fn single_place_rows_resume_with_a_primary_key_and_refuse_the_retired_id_cursor(
 
 #[test]
 fn primary_row_continuation_does_not_require_a_second_match_in_the_window() {
-    use rtdb_typed::filter::{Column, Compare, OrderKey};
+    use rtdb_typed::filter::{Column, Compare, Filter, OrderKey};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
