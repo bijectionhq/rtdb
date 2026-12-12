@@ -106,9 +106,11 @@ mod tests {
             original_at: None, cursor_started: Some(started.0),
         };
         let empty = DbHead::genesis([1; 16]);
-        let owner = empty.fold_control(&rtdb_fold_persisted::history::control_section(&pin), 4)?;
+        let enrolled = rtdb_value::schema::Framed::encode(&pin)?.into_untyped();
+        let owner = empty.fold_control(&enrolled, 4)?;
         let advanced = HistoryPin { time: 30, after: Some(Version(6)), original_at: Some(Version(4)), ..pin };
-        let moved = owner.fold_control(&rtdb_fold_persisted::history::control_section(&advanced), 7)?;
+        let moved = rtdb_value::schema::Framed::encode(&advanced)?.into_untyped();
+        let moved = owner.fold_control(&moved, 7)?;
 
         assert_eq!(named_floor_of(&empty, started), None);
         assert_eq!(named_floor_of(&owner, started), Some(Version(2)));
