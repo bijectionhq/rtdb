@@ -12,6 +12,7 @@
 mod publication;
 mod fences;
 mod globals;
+mod index_coverage;
 
 use rtdb_adapter_api::status::invalid_request_status;
 use crate::protocol::database::to_wire;
@@ -135,7 +136,7 @@ impl AdmittedRoutes for DataService {
             | data_paths::ERASE_STATUS | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
             | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE => Some(Route::Writer),
             data_paths::READ | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
-            | data_paths::READ_GLOBAL_GENERATIONS => Some(Route::Read),
+            | data_paths::READ_GLOBAL_GENERATIONS | data_paths::WATCH_INDEX_COVERAGE => Some(Route::Read),
             data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
             | data_paths::CAPABILITIES | data_paths::LIST_FENCE_ENROLLMENTS => Some(Route::Ordinary),
@@ -1444,6 +1445,7 @@ impl Service<http::Request<Body>> for DataService {
             data_paths::READ_INDEX => unary!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
             data_paths::PLACE => unary!(service, request, place, proto::PlaceRequest, proto::PlaceReply),
             data_paths::READ_FENCES => unary!(service, request, read_fences, proto::ReadFencesRequest, proto::FencePage),
+            data_paths::WATCH_INDEX_COVERAGE => unary!(service, request, watch_index_coverage, proto::WatchIndexCoverageRequest, proto::WatchIndexCoverageReply),
             data_paths::READ_GLOBAL_GENERATIONS => unary!(service, request, read_global_generations, proto::ReadGlobalGenerationsRequest, proto::ReadGlobalGenerationsReply),
             data_paths::LIST_FENCE_ENROLLMENTS => unary!(service, request, list_fence_enrollments, proto::ListFenceEnrollmentsRequest, proto::ListFenceEnrollmentsReply),
             data_paths::SWAP_FENCE_LINEAGE => unary!(service, request, swap_fence_lineage, proto::SwapFenceLineageRequest, proto::SwapFenceLineageReply),

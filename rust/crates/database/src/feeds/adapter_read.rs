@@ -61,6 +61,8 @@ pub struct AdapterRows {
     pub exact_seal: Option<rtdb_log::writer_seal::WriterSeal>,
     pub certificate: Option<rtdb_history::certificate::Certificate>,
     pub read_bindings: Vec<rtdb_typed::read::ReadBinding>,
+    /// Catalog publications captured for Describe, including all held placed owners.
+    pub coverage_publications: Vec<(ShardId, rtdb_value::coord::Version)>,
     pub frame: Option<rtdb_log::sealed_frame::FrameProof>,
     pub placed_from: Option<u64>,
     pub ack_roster: Option<rtdb_history::certificate::AckRoster>,
@@ -217,10 +219,17 @@ pub(crate) async fn read_typed_at(
     let answer_owners = source.placed.as_ref().map(|placed| {
         crate::read_tokens::AnswerOwners::at(placed.heads.iter().map(|(shard, _)| *shard))
     });
+    let mut coverage_publications = Vec::new();
+    if queries.iter().any(Query::is_describe) {
+        coverage_publications.push((ShardId::HOME, head.state().catalog().at()));
+        if let Some(placed) = &source.placed {
+            coverage_publications.extend(placed.heads.iter().map(|(shard, head)| (*shard, head.state().catalog().at())));
+        }
+    }
     Ok(AdapterRows {
         cut, incarnation, local_sections, edep_max,
         register, answers: result.answers, recorded_answers, frame_digest: None, exact_seal: None, certificate: None, frame: None, placed_from: None, ack_roster: None, work: result.work,
-        global_generations: None, read_bindings: Vec::new(),
+        global_generations: None, read_bindings: Vec::new(), coverage_publications,
         owner_edep_max,
         memory: Arc::new(admission), _ranked_pins: source.ranked_pins,
         _placed_pin: source.placed.map(|placed| placed.pin),

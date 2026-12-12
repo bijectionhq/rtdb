@@ -348,6 +348,66 @@ impl ReadCall {
         Ok(state)
     }
 
+    fn admit_describe(&self) -> Outcome<()> {
+        let name = self.database.name();
+        let rights = self.principal.capability().map_or_else(|| self.principal.rights_on(name), |capability| capability.rights());
+        if !self.principal.may_handoff_writer(name) && !(self.writer_epoch.is_some() && rights.contains(Right::Write)) {
+            return Err(Reason::Unauthorized(Default::default()));
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn watch_index_coverage(
+        &self, table: rtdb_typed::model::TableName, selected: &proto::IndexCoverageScope,
+        after: Option<&proto::IndexCoverageCursor>, wait: Duration,
+    ) -> Outcome<proto::WatchIndexCoverageReply> {
+        use proto::watch_index_coverage_reply::State;
+        use rtdb_database::feeds::AdapterReadEvidence;
+        use rtdb_typed::{query::Answer, read::Read};
+
+        self.admit_describe()?;
+        self.bound_scope().await?;
+        let until = self.monotonic.now().saturating_add(wait);
+        let scope = self.principal.reader_scope(self.database.name());
+        let database = self.attachment();
+        let mut applied = database.watch_applied().await;
+        loop {
+            // Subscribe before capture so a publication during the Describe is observed on the next turn.
+            applied.mark_seen();
+            let at = database.linearizable_head().await.map_err(|error| refusal_of(&error))?.cut().basis.position();
+            let authority = rtdb_database::serving::AdapterReadAuthority { scope: &scope, mark_principal: self.mark_principal() };
+            let (read, delivery) = database.adapter_read(
+                vec![Read::Describe { table: table.clone() }.into()], Some(at), AdapterReadEvidence::None,
+                authority, &self.cancellation, false,
+            ).await.map_err(|error| read_cut_refusal(self.database_id(), Some(at), &error))?;
+            let [answer] = read.answers.as_slice() else { return Err(Reason::Unavailable(proto::Empty {})); };
+            let Answer::Described(description) = &answer.answer else { return Err(Reason::Unavailable(proto::Empty {})); };
+            let staged = description.staged.iter().find(|stage| {
+                stage.name == selected.index && stage.identity.as_slice() == selected.identity.as_ref()
+                    && stage.owner.as_slice() == selected.lease_owner.as_ref()
+            }).map(typed_wire::described_stage_to_wire);
+            let revision = coverage_revision(at, read.incarnation, &read.coverage_publications, staged.as_ref());
+            let cursor = proto::IndexCoverageCursor { scope: Some(selected.clone()), revision: revision.to_vec().into() };
+            let state = match staged {
+                None => Some(State::StageGone(proto::Empty {})),
+                Some(stage) if after != Some(&cursor) => Some(State::Staged(stage)),
+                Some(_) if self.monotonic.now() >= until => Some(State::Unchanged(proto::Empty {})),
+                Some(_) => None,
+            };
+            if let Some(state) = state {
+                let _grant = delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
+                self.bound_scope_after_snapshot(self.monotonic.now()).await?;
+                return Ok(proto::WatchIndexCoverageReply { cursor: Some(cursor), state: Some(state) });
+            }
+            drop((read, delivery));
+            tokio::select! {
+                changed = applied.local_changed() => changed.map_err(|error| refusal_of(&error))?,
+                _ = self.monotonic.sleep_until(until) => {},
+                _ = self.cancellation.cancelled() => return Err(Reason::Unavailable(proto::Empty {})),
+            }
+        }
+    }
+
     pub(crate) async fn global_generations(
         &self, records: &[rtdb_typed::submit::GlobalRef], at: Option<u64>,
     ) -> Outcome<proto::ReadGlobalGenerationsReply> {
@@ -417,11 +477,7 @@ impl ReadCall {
         let at = request.at;
         let queries = request.queries?;
         if queries.iter().any(|query| query.query.is_describe()) {
-            let name = self.database.name();
-            let rights = self.principal.capability().map_or_else(|| self.principal.rights_on(name), |capability| capability.rights());
-            if !self.principal.may_handoff_writer(name) && !(self.writer_epoch.is_some() && rights.contains(Right::Write)) {
-                return Err(Reason::Unauthorized(Default::default()));
-            }
+            self.admit_describe()?;
         }
         self.admit_every_place(queries.iter().any(|query| !query.query.is_describe() && query.query.predicate.every_place()))?;
         let tokens = self.attachment().read_tokens();
@@ -1324,6 +1380,41 @@ fn unsealable_cut(cut: proto::Cut) -> Reason {
     Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut) })
 }
 
+fn coverage_revision(
+    position: u64, incarnation: u64,
+    publications: &[(rtdb_format::log_record::shard::ShardId, rtdb_value::coord::Version)],
+    staged: Option<&proto::described::PreparedIndex>,
+) -> [u8; 32] {
+    use prost::Message as _;
+    use sha2::{Digest as _, Sha256};
+
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb.data.v1/index-coverage/v1\0");
+    digest.update(position.to_be_bytes());
+    digest.update(incarnation.to_be_bytes());
+    digest.update((publications.len() as u64).to_be_bytes());
+    for (shard, version) in publications {
+        digest.update(shard.0.to_be_bytes());
+        digest.update(version.0.to_be_bytes());
+    }
+    if let Some(staged) = staged {
+        digest.update(staged.encode_length_delimited_to_vec());
+    }
+    digest.finalize().into()
+}
+
+#[cfg(test)]
+#[test]
+fn index_coverage_cursor_advances_with_a_catalog_publication_at_the_same_commit() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::coord::Version;
+
+    let stage = proto::described::PreparedIndex::default();
+    let revision = |published| coverage_revision(5, 1, &[(ShardId::HOME, Version(published))], Some(&stage));
+    assert_ne!(revision(7), revision(8));
+    assert_eq!(revision(8), revision(8));
+}
+
 fn read_cut_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> Reason {
     let cut = |position| proto::Cut { database_id: to_wire(database), position, time_micros: None };
     if error.code == rtdb_shard::CERTIFICATE_REQUIRED {
@@ -1806,7 +1897,7 @@ mod tests {
             let (certified, _) = writer.adapter_read(
                 queries, None, rtdb_database::feeds::AdapterReadEvidence::Digest,
                 rtdb_database::serving::AdapterReadAuthority { scope: &ReaderScope::Unrestricted, mark_principal: None },
-                &CancellationToken::new(), Default::default(),
+                &CancellationToken::new(), false,
             ).await.unwrap();
             let certificate = certified.certificate.unwrap();
             let bindings = &certified.read_bindings;

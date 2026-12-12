@@ -545,6 +545,11 @@ rule DescribeStages {
             state.staged.contains(item.stage) and time < item.stage.expires_at_micros
 }
 
+-- An operator may await Describe coverage for one database, table, staged projection and lease owner.
+-- The cursor advances with the contributing catalog publications even at the same commit position.
+-- A watch resumes only within that scope, rechecks serving authority after capture, and completes at its wait bound or on cancellation.
+-- Without a waiting call there is no coverage observer armed on a cadence.
+
 -- An incomplete live section is re-derived from the segment's events and their retained row histories before a section read nets entries.
 -- Read-time reconstruction leaves activation coverage incomplete until complete sections are published.
 -- A paged section aggregate combines each fragment once at the same pinned cut.

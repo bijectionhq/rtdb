@@ -177,14 +177,18 @@ pub fn described_to_wire(answer: &Described) -> proto::Described {
     proto::Described {
         def: Some(definition_with_coverage_to_wire(&answer.def, None, &answer.uncovered_fields)),
         added: answer.added.iter().map(|(name, position)| (name.clone(), *position)).collect(),
-        staged: answer.staged.iter().map(|stage| proto::described::PreparedIndex {
-            name: stage.name.clone(),
-            identity: Bytes::copy_from_slice(&stage.identity),
-            owner: Bytes::copy_from_slice(&stage.owner),
-            expires_at_micros: stage.expires_at_micros,
-            coverage: Some(coverage_to_wire(stage.coverage)),
-            stall_code: stage.stall_code.clone(),
-        }).collect(),
+        staged: answer.staged.iter().map(described_stage_to_wire).collect(),
+    }
+}
+
+pub fn described_stage_to_wire(stage: &DescribedStage) -> proto::described::PreparedIndex {
+    proto::described::PreparedIndex {
+        name: stage.name.clone(),
+        identity: Bytes::copy_from_slice(&stage.identity),
+        owner: Bytes::copy_from_slice(&stage.owner),
+        expires_at_micros: stage.expires_at_micros,
+        coverage: Some(coverage_to_wire(stage.coverage)),
+        stall_code: stage.stall_code.clone(),
     }
 }
 

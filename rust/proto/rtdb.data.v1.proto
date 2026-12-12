@@ -2348,6 +2348,39 @@ message SectionCoverage {
   uint32 owners = 3;
 }
 
+// The single staged index whose coverage a writer is asked to observe.
+message IndexCoverageScope {
+  bytes database_id = 1;
+  Table table = 2;
+  string index = 3;
+  bytes identity = 4;
+  bytes lease_owner = 5;
+}
+
+// A resume point for the same database, table, staged projection and owner.
+// Its revision identifies the contributing catalog publications.
+message IndexCoverageCursor {
+  IndexCoverageScope scope = 1;
+  bytes revision = 2;
+}
+
+message WatchIndexCoverageRequest {
+  string database = 1;
+  optional uint64 writer_epoch = 2;
+  IndexCoverageScope scope = 3;
+  IndexCoverageCursor after = 4;
+  uint32 wait_millis = 5;
+}
+
+message WatchIndexCoverageReply {
+  IndexCoverageCursor cursor = 1;
+  oneof state {
+    Described.PreparedIndex staged = 2;
+    Empty stage_gone = 3;
+    Empty unchanged = 4;
+  }
+}
+
 message Described {
   message PreparedIndex {
     string name = 1;
@@ -4390,6 +4423,7 @@ service Data {
   rpc SwapFenceLineage(SwapFenceLineageRequest) returns (SwapFenceLineageReply);
   rpc Read(ReadRequest) returns (stream ReadReply);
   rpc ReadIndex(ReadIndexRequest) returns (ReadIndexReply);
+  rpc WatchIndexCoverage(WatchIndexCoverageRequest) returns (WatchIndexCoverageReply);
   rpc Place(PlaceRequest) returns (PlaceReply);
   rpc PlaceCensus(PlaceCensusRequest) returns (PlaceCensusReply);
   rpc Submit(stream SubmitRequest) returns (stream SubmitReply);
