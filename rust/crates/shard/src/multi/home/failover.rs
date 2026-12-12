@@ -41,6 +41,13 @@ use crate::{FrameBatch, ShardFrame};
 use super::super::xacts::XactEnd;
 use super::{Home, HomeResume, HomeState, ShardPlacement};
 
+#[derive(Clone, Copy)]
+pub(super) enum OwnerIntake {
+    Quiescing(u64),
+    Resting,
+    Running(u64),
+}
+
 /// The shards that write their own logs and have neither registered a resumed home's epoch nor been failed over.
 #[derive(Default)]
 pub(super) struct Registry {
@@ -219,12 +226,44 @@ impl Home {
         }
     }
 
+    /// Phase Q ends client intake but leaves the writer available for protocol work.
+    pub(in crate::multi) fn quiesce_owner_intake(&self, owners: impl Iterator<Item = ShardId>) {
+        let mut state = self.lock();
+        for owner in owners {
+            let intake = state.owner_intake.entry(owner).or_insert(OwnerIntake::Running(0));
+            if let OwnerIntake::Running(round) = *intake {
+                *intake = OwnerIntake::Quiescing(round);
+            }
+        }
+    }
+
+    /// Phase T transfers the lane's writer back to its caller.
+    pub(in crate::multi) fn rest_owner_intake(&self, owner: ShardId) {
+        self.lock().owner_intake.insert(owner, OwnerIntake::Resting);
+    }
+
+    /// A returned writer starts a new liveness window. Wake blocked takes once its lane is available.
+    pub(in crate::multi) fn resume_owner_intake(&self, owner: ShardId) {
+        let mut state = self.lock();
+        if matches!(state.owner_intake.get(&owner), Some(OwnerIntake::Quiescing(_) | OwnerIntake::Resting)) {
+            state.owner_intake_round = state.owner_intake_round.wrapping_add(1);
+            let round = state.owner_intake_round;
+            state.owner_intake.insert(owner, OwnerIntake::Running(round));
+            self.pushed.send_modify(|count| *count = count.wrapping_add(1));
+        }
+    }
+
     /// The shards, other than home, that write their own log and that an open cross-shard transaction waits on (X9 liveness,
     /// `XactLedger::waiting_on`) as `(shard, v)`.
-    fn waited_on(&self) -> BTreeSet<(ShardId, Version)> {
+    fn waited_on(&self) -> BTreeSet<(ShardId, Version, u64)> {
         let state = self.lock();
         state.xacts.waiting_on().into_iter()
-            .filter(|(shard, _)| *shard != ShardId::HOME && state.meta.shard_placement().stream_of(*shard).is_some()).collect()
+            .filter(|(shard, _)| *shard != ShardId::HOME && state.meta.shard_placement().stream_of(*shard).is_some())
+            .filter_map(|(shard, v)| match state.owner_intake.get(&shard) {
+                Some(OwnerIntake::Resting) => None,
+                Some(OwnerIntake::Running(round) | OwnerIntake::Quiescing(round)) => Some((shard, v, *round)),
+                None => Some((shard, v, 0)),
+            }).collect()
     }
 
     /// The bound on the X9 floor (SHARD-v2 §4 X9, §7): waits `detection` and answers the shards some open cross-shard
@@ -240,7 +279,7 @@ impl Home {
         }
         tokio::time::sleep(detection).await;
         let after = self.waited_on();
-        let stalled: BTreeSet<ShardId> = before.intersection(&after).map(|(shard, _)| *shard).collect();
+        let stalled: BTreeSet<ShardId> = before.intersection(&after).map(|(shard, _, _)| *shard).collect();
         stalled.into_iter().collect()
     }
 
@@ -346,6 +385,34 @@ mod tests {
     use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
     use rtdb_history::frame_header::FrameCoordinates;
     use rtdb_value::coord::WriterEpoch;
+
+    #[tokio::test(start_paused = true)]
+    async fn r87_resting_owner_restarts_the_xact_detection_interval() -> Result<()> {
+        let owner = ShardId(1);
+        let database = uuid::Uuid::from_u128(2);
+        let meta = DbHead::genesis([1; 16])
+            .fold_shard_record(&ShardRecord::Prepare { shard: owner, database }, 1)?
+            .fold_shard_record(&ShardRecord::Stream { shard: owner, database }, 2)?
+            .fold_shard_record(&ShardRecord::Place {
+                shard: owner, epoch: 1, seat: None, places: vec![PlaceRange::of_cells(1, 2)],
+            }, 3)?;
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(4)));
+        let home = Home::new(log, FrameCoordinates::default(), WriterEpoch(7), Version(3), meta);
+        let participants = BTreeSet::from([ShardId::HOME, owner]);
+        home.lock().xacts.open(Version(10), [7; 32], ShardId::HOME, 7, participants, BTreeSet::from([ShardId::HOME]))?;
+
+        home.quiesce_owner_intake(std::iter::once(owner));
+        let interval = Duration::from_secs(1);
+        let mut detecting = std::pin::pin!(home.await_stalled(interval));
+        assert!(futures::poll!(&mut detecting).is_pending());
+        home.rest_owner_intake(owner);
+        assert!(home.await_stalled(interval).await.is_empty());
+        home.resume_owner_intake(owner);
+        home.quiesce_owner_intake(std::iter::once(owner));
+        assert!(detecting.await.is_empty());
+        assert_eq!(home.await_stalled(interval).await, [owner]);
+        Ok(())
+    }
 
     #[tokio::test(start_paused = true)]
     async fn r87_loss_registration_requires_each_survivor_but_not_the_barred_lost_owner() -> Result<()> {

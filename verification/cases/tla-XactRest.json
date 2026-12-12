@@ -17,6 +17,11 @@
       "name": "tlc-xact-rest-refuse-at-halt",
       "config": "verification/tla/XactRestRefuseAtHalt.cfg",
       "violation": "NoRefusalWithLiveParties"
+    },
+    {
+      "name": "tlc-xact-rest-count-rest-as-silence",
+      "config": "verification/tla/XactRestCountRestAsSilence.cfg",
+      "violation": "ProbeDoesNotCrossRest"
     }
   ]
 }

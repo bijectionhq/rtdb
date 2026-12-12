@@ -161,6 +161,9 @@ struct HomeState {
     streams: BTreeMap<ShardId, Version>,
     /// Versions granted and neither appended nor released, by shard.
     outstanding: BTreeMap<ShardId, BTreeSet<Version>>,
+    /// Local lane custody and the detection round from which each resumed lane can be judged.
+    owner_intake: BTreeMap<ShardId, failover::OwnerIntake>,
+    owner_intake_round: u64,
     /// Home's versions that hold a global record that gates, or may, and have not committed: the V6′ gate, which holds
     /// each shard's grants back by what the record concerns (SHARD-v2 §5).
     armed: Armed,
@@ -691,6 +694,8 @@ impl Home {
                 appended: last,
                 streams: home_stream.map(|version| (ShardId::HOME, version)).into_iter().collect(),
                 outstanding: BTreeMap::new(),
+                owner_intake: BTreeMap::new(),
+                owner_intake_round: 0,
                 armed,
                 drains: drains::Drains::default(),
                 begun: BTreeSet::new(),

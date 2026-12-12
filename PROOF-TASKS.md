@@ -5428,3 +5428,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   The initial prefix determines the wait set, and a retained checkpoint can name every owner over the retained window.
 - maps-to: §2.10-H HG1, HX, HT and H.10, `HoldGateXact`, `hold-gate-exempt-frames`, `hold-capture-awaits-descendant-terminals`, `hold-trail-floor`.
 - mutation-controls: Gate Control, idle Beacon, Held or Copy, append a held-unit Commit, wait above the initial cut, restore an empty trail, or trim the placement trail above the raised floor.
+
+### R87 Z2 exclude locally resting writers from Xact stall detection
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{home.rs,home/failover.rs,sharded.rs}`, `verification/tla/XactRest.tla`.
+- obligation: An owner at rest never becomes a stalled Xact party by resting, and a detection interval crossing any rest of that owner must begin again.
+- maps-to: R87 X.28 Z2, `rest-quiesce-completes-acked-xact`, `ProbeDoesNotCrossRest`.
+- mutation-controls: CountRestAsSilence, suppress the rest transition, retain the earlier detection round after resume.
+- shell classifications: MOVED — none. LOST — none.

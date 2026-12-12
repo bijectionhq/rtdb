@@ -15,7 +15,17 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "All lanes acknowledge closed intake before any writer is taken back": "self\\.halt_client_intake\\(\\);\\s*for lane in self\\.lanes\\.values_mut\\(\\) \\{\\s*lane\\.quiesce\\(\\)\\.await;\\s*\\}[\\s\\S]*?match lane\\.rest\\(\\)\\.await"
+        "All lanes acknowledge closed intake before any writer is taken back": "self\\.halt_client_intake\\(\\);\\s*for lane in self\\.lanes\\.values_mut\\(\\) \\{\\s*lane\\.quiesce\\(\\)\\.await;\\s*\\}[\\s\\S]*?match lane\\.rest\\(\\)\\.await",
+        "Home tracks phase Q before shutting local client intake": "self\\.home\\.quiesce_owner_intake\\(self\\.lanes\\.keys\\(\\)\\.copied\\(\\)\\);\\s*for lane in self\\.lanes\\.values\\(\\) \\{\\s*lane\\.halt\\(\\);",
+        "The returned writer is marked resting and its new lane resets detection": "self\\.lanes\\.insert\\(shard, lane\\);\\s*self\\.home\\.resume_owner_intake\\(shard\\);[\\s\\S]*?Ok\\(\\(writer, queue\\)\\) => \\{\\s*self\\.home\\.rest_owner_intake\\(shard\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/failover.rs"
+      ],
+      "require": {
+        "A stalled Xact names an owner that was available for an entire detection interval": "Some\\(OwnerIntake::Resting\\) => None,\\s*Some\\(OwnerIntake::Running\\(round\\) \\| OwnerIntake::Quiescing\\(round\\)\\) => Some\\(\\(shard, v, \\*round\\)\\),[\\s\\S]*?before\\.intersection\\(&after\\)"
       }
     },
     {

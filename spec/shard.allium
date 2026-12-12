@@ -2196,6 +2196,10 @@ entity CheckedCutoverFloor {
 -- An erasure fence witness does not change placement epochs and records no FenceIntent.
 -- MOVED (copied-tail, lost-own, lost-resolution, shard-seat, shard-remote-run, home-failover, reader-epoch, x6-coordinator-read): the same takeover, lost-append and seating laws bind the exact barred epoch.
 
+-- R87 Z2 keeps a quiescing writer available for protocol work until its caller takes it back.
+-- Home excludes a resting writer from Xact stall detection.
+-- Resuming the writer starts a new detection interval even if it entered and left rest between the driver's samples.
+
 -- R87 X.29 uses the checked physical owner head to recover a sealed but undeclared loss.
 -- The read yields the sealed successor identity.
 -- A readable non-loss head yields no loss.

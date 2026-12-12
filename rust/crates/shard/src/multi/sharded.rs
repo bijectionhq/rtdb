@@ -843,10 +843,15 @@ impl Sharded {
             .ok_or_else(|| unrun(*owners.first().expect("several owners")))?;
         self.resume();
         let lane = self.lanes.remove(&coordinator).ok_or_else(|| unrun(coordinator))?;
+        self.home.quiesce_owner_intake(std::iter::once(coordinator));
         let (mut writer, queue) = match lane.rest().await {
-            Ok(rested) => rested,
+            Ok(rested) => {
+                self.home.rest_owner_intake(coordinator);
+                rested
+            }
             Err(error) => {
                 self.routes.close(coordinator);
+                self.home.resume_owner_intake(coordinator);
                 return Err(error);
             }
         };
@@ -1060,9 +1065,11 @@ impl Sharded {
             let queue = self.queues.remove(&shard).unwrap_or_else(|| self.routes.open(shard));
             let lane = Lane::spawn(writer.with_arming_clock(Arc::clone(&self.arming)), queue, Arc::clone(&self.routes), self.gate_of(shard), Arc::clone(&self.due));
             self.lanes.insert(shard, lane);
+            self.home.resume_owner_intake(shard);
         }
         for (shard, mut queue) in std::mem::take(&mut self.queues) {
             self.routes.close(shard);
+            self.home.resume_owner_intake(shard);
             while let Ok(job) = queue.try_recv() {
                 self.routes.dispatch(job);
             }
@@ -1081,11 +1088,13 @@ impl Sharded {
         for (shard, lane) in std::mem::take(&mut self.lanes) {
             match lane.rest().await {
                 Ok((writer, queue)) => {
+                    self.home.rest_owner_intake(shard);
                     self.writers.insert(shard, writer);
                     self.queues.insert(shard, queue);
                 }
                 Err(error) => {
                     self.routes.close(shard);
+                    self.home.resume_owner_intake(shard);
                     failed = Some(error);
                 }
             }
@@ -1096,6 +1105,7 @@ impl Sharded {
 
     /// Begin phase Q for every local lane without waiting for any writer to return.
     fn halt_client_intake(&self) {
+        self.home.quiesce_owner_intake(self.lanes.keys().copied());
         for lane in self.lanes.values() {
             lane.halt();
         }

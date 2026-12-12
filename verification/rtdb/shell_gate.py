@@ -27956,6 +27956,16 @@ class ShellTests(unittest.TestCase):
             ("An idle seated owner retries an interrupted obligation without waiting for a client",
              "let mut obligation_due = true;",
              "let mut obligation_due = false;"),
+            ("Home tracks phase Q before shutting local client intake",
+             "self.home.quiesce_owner_intake(self.lanes.keys().copied());", ""),
+            ("The returned writer is marked resting and its new lane resets detection",
+             "self.home.rest_owner_intake(shard);", ""),
+            ("The returned writer is marked resting and its new lane resets detection",
+             "self.lanes.insert(shard, lane);\n            self.home.resume_owner_intake(shard);", "self.lanes.insert(shard, lane);"),
+            ("A stalled Xact names an owner that was available for an entire detection interval",
+             "Some(OwnerIntake::Resting) => None,", "Some(OwnerIntake::Resting) => Some((shard, v, 0)),"),
+            ("A stalled Xact names an owner that was available for an entire detection interval",
+             "Some((shard, v, *round)),", "Some((shard, v, 0)),"),
         ):
             self.check_rejected_replacements("rest-quiesce-completes-acked-xact", law, original, (mutant,))
         self.check_rejected_replacements("rest-quiesce-bounded",
