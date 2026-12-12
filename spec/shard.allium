@@ -2232,6 +2232,7 @@ entity CheckedCutoverFloor {
 -- Only a sealed owner's bound participates in the restoration cut.
 -- Home records every sealed owner even when another Keeper refutes its loss.
 -- The receipt preserves every owner outcome while an interrupted restoration remains retryable.
+-- A single-owner loss retry succeeds only for its requested owner and the successor named by that owner's checked loss.
 -- MOVED (shard-owner-loss, loss-settles-before-rest): the preflight binds each seal and its own bound before the minimum over durable declarations.
 -- Home keeps every source declaration in its retained stream until the Restored that completes it.
 -- On wake and batch retry, Home reads the checked heads of the barred current owner databases before attempting another seal.

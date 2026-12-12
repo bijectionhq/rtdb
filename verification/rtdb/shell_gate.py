@@ -6043,8 +6043,8 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "shard-lifecycle-guard",
             "an owner's declared loss is lifted from the guard: it takes the shard runtime's in-place procedure, never the one-log loss successor (SHARD-v2 R60 S4)",
-            "        let mut batch = serving.writer().declare_owners_lost(vec![loss]).await?;",
-            ("        let mut batch = serving.writer().fork_lost(vec![loss]).await?;",),
+            "        let batch = serving.writer().declare_owners_lost(vec![loss]).await?;",
+            ("        let batch = serving.writer().fork_lost(vec![loss]).await?;",),
         )
 
     def test_home_s_own_loss_is_routed_to_the_database_s_declaration(self):
@@ -28038,8 +28038,20 @@ class ShellTests(unittest.TestCase):
              "if lost.contains(&database) {", "if false {"),
             ("Home cannot trim the source declarations of the pending restore",
              "|sharded| !sharded.home.declared_losses().is_empty()", "|_| false"),
+            ("Single-owner success requires the named owner's sealed successor",
+             "if successor == requested_successor => self.into_restore()", "if successor != requested_successor => self.into_restore()"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
+        self.check_rejected_replacements(
+            shell, "Single-owner success requires the named owner's sealed successor",
+            "match self.owners.remove(&shard)", ("match self.owners.pop_first().map(|(_, outcome)| outcome)",),
+        )
+        self.check_rejected_replacements(
+            "shard-lifecycle-guard",
+            "an owner's declared loss is lifted from the guard: it takes the shard runtime's in-place procedure, never the one-log loss successor (SHARD-v2 R60 S4)",
+            "let restored = batch.into_owner_restore(owner, successor.0)?;",
+            ("let restored = batch.into_restore()?;",),
+        )
 
     def test_r87_owner_loss_resume_reads_the_checked_successor(self):
         self.check_rejected_replacements(

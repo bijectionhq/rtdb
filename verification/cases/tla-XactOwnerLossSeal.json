@@ -14,6 +14,11 @@
       "violation": "AnswerOnlyNamedLoss"
     },
     {
+      "name": "tlc-xact-owner-loss-seal-project-other-successor",
+      "config": "verification/tla/XactOwnerLossSealProjectOtherSuccessor.cfg",
+      "violation": "AnswerOnlyNamedLoss"
+    },
+    {
       "name": "tlc-xact-owner-loss-seal-infer-from-fence",
       "config": "verification/tla/XactOwnerLossSealInferFromFence.cfg",
       "violation": "AnswerOnlyNamedLoss"

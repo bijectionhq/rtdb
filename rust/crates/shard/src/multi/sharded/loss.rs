@@ -106,6 +106,18 @@ pub struct OwnerLossBatch {
 }
 
 impl OwnerLossBatch {
+    /// Projects an exact single-owner request, including the successor the caller named.
+    pub fn into_owner_restore(mut self, shard: ShardId, requested_successor: uuid::Uuid) -> Result<RestoredShards> {
+        match self.owners.remove(&shard) {
+            Some(OwnerLossOutcome::Declared { successor }) if successor == requested_successor => self.into_restore(),
+            Some(OwnerLossOutcome::Declared { .. }) => Err(Anomaly::from_code(rtdb_log::errors::DATABASE_ENDED,
+                "The owner's database has ended with a different loss successor").with_context("shard", shard.0.into())),
+            Some(OwnerLossOutcome::Refuted(error) | OwnerLossOutcome::Unreachable(error)) => Err(error),
+            None => Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
+                "The loss receipt has no outcome for the requested owner").with_context("shard", shard.0.into())),
+        }
+    }
+
     pub fn into_restore(self) -> Result<RestoredShards> {
         if let Some(restored) = self.restoration? {
             return Ok(restored);
@@ -677,6 +689,20 @@ mod tenure_fences {
         assert!(matches!(&batch.owners[&refuted], OwnerLossOutcome::Refuted(error) if error.code == loss_refuted));
         assert!(matches!(&batch.owners[&unreachable], OwnerLossOutcome::Unreachable(error) if error.code == crate::errors::OWNER_UNREACHABLE));
         assert_eq!(batch.restoration.unwrap_err().code, crate::errors::OWNER_UNREACHABLE);
+    }
+
+    #[test]
+    fn a_single_owner_loss_receipt_requires_the_requested_successor() {
+        let shard = ShardId(1);
+        let successor = uuid::Uuid::from_u128(11);
+        let receipt = || OwnerLossBatch {
+            owners: BTreeMap::from([(shard, OwnerLossOutcome::Declared { successor })]),
+            restoration: Err(Anomaly::from_code(crate::errors::OWNER_UNREACHABLE, "Restoration needs retry")),
+        };
+        assert_eq!(receipt().into_owner_restore(shard, successor).unwrap_err().code, crate::errors::OWNER_UNREACHABLE);
+        assert_eq!(receipt().into_owner_restore(shard, uuid::Uuid::from_u128(12)).unwrap_err().code,
+            rtdb_log::errors::DATABASE_ENDED);
+        assert_eq!(receipt().into_owner_restore(ShardId(2), successor).unwrap_err().code, crate::errors::TOPOLOGY_INVALID);
     }
 
     #[tokio::test]

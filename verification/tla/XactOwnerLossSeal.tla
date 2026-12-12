@@ -34,7 +34,13 @@ ReadSealedLoss ==
           [] OTHER -> "NoLoss"
     /\ UNCHANGED <<head, answered>>
 
-Spec == Init /\ [][InstallFence \/ LostSeal \/ Reconcile \/ ReadSealedLoss]_vars
+ProjectOwnerReceipt ==
+    /\ ~answered
+    /\ (readBack = "NamedLoss" \/ (Mutation = "ProjectOtherSuccessor" /\ readBack = "OtherLoss"))
+    /\ answered' = TRUE
+    /\ UNCHANGED <<head, readBack>>
+
+Spec == Init /\ [][InstallFence \/ LostSeal \/ Reconcile \/ ReadSealedLoss \/ ProjectOwnerReceipt]_vars
 AnswerOnlyNamedLoss == answered => head = "NamedLoss"
 ReadOnlySealedSuccessor == readBack \in {"NamedLoss", "OtherLoss"} => readBack = head
 ====

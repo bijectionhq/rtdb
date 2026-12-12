@@ -8,7 +8,8 @@
       "require": {
         "An owner refusal is collected and the remaining seals are attempted": "Err\\(error\\) => OwnerLossOutcome::refused\\(loss\\.shard, error\\),\\s*\\};\\s*owners\\.insert\\(loss\\.shard, outcome\\);\\s*\\}",
         "A sealed owner is reported even if Home has to retry the declaration": "if let Err\\(error\\) = self\\.home\\.declare_owner_lost\\(loss\\.shard, lost, loss\\.successor, c0\\)\\.await \\{\\s*unfinished\\.get_or_insert\\(error\\);\\s*\\}\\s*OwnerLossOutcome::Declared \\{ successor: loss\\.successor \\}",
-        "The receipt carries the sealed owners even while restore is incomplete": "Ok\\(OwnerLossBatch \\{ owners, restoration \\}\\)"
+        "The receipt carries the sealed owners even while restore is incomplete": "Ok\\(OwnerLossBatch \\{ owners, restoration \\}\\)",
+        "Single-owner success requires the named owner's sealed successor": "match self\\.owners\\.remove\\(&shard\\) \\{\\s*Some\\(OwnerLossOutcome::Declared \\{ successor \\}\\) if successor == requested_successor => self\\.into_restore\\(\\),\\s*Some\\(OwnerLossOutcome::Declared \\{ \\.\\. \\}\\) => Err\\(Anomaly::from_code\\(rtdb_log::errors::DATABASE_ENDED,"
       }
     },
     {

@@ -45,7 +45,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "an owner's declared loss is lifted from the guard: it takes the shard runtime's in-place procedure, never the one-log loss successor (SHARD-v2 R60 S4)": "pub\\s+async\\s+fn\\s+declare_owner_lost\\([\\s\\S]*?let\\s+mut batch\\s+=\\s+serving\\.writer\\(\\)\\.declare_owners_lost\\(vec!\\[loss\\]\\)\\.await\\?;[\\s\\S]*?let restored = batch\\.into_restore\\(\\)\\?;"
+        "an owner's declared loss is lifted from the guard: it takes the shard runtime's in-place procedure, never the one-log loss successor (SHARD-v2 R60 S4)": "pub\\s+async\\s+fn\\s+declare_owner_lost\\([\\s\\S]*?let\\s+batch\\s+=\\s+serving\\.writer\\(\\)\\.declare_owners_lost\\(vec!\\[loss\\]\\)\\.await\\?;[\\s\\S]*?let restored = batch\\.into_owner_restore\\(owner, successor\\.0\\)\\?;"
       }
     },
     {

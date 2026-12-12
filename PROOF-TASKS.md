@@ -5376,3 +5376,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.31 and Z2, `QuiesceRequiresHalt`, `CutWaitDoesNotBlockQuiescence`.
 - mutation-controls: SkipHalt, WaitAbove, RestBeforeFix.
 - shell classifications: MOVED — `rest-quiesce-completes-acked-xact`, `shard-owner-loss`, and `loss-quiesce-excludes-condemned` bind the shared intake halt and the loss-only bound. LOST — none.
+
+### R87 X.29 preserve the requested successor on a single-owner loss retry
+
+- status: todo
+- files: `rust/crates/{cell/src/lifecycle/seats.rs,shard/src/multi/sharded/loss.rs}`, `verification/tla/XactOwnerLossSeal.tla`.
+- obligation: A single-owner retry can return a successful restoration only when the checked outcome for that owner names the requested successor.
+- maps-to: R87 X.29, R60 L1, `loss-batch-per-owner`, `AnswerOnlyNamedLoss`.
+- mutation-controls: ProjectOtherSuccessor, project the first outcome instead of the selected owner, discard the requested successor during projection.
+- shell classifications: MOVED — `shard-lifecycle-guard` takes the same sharded procedure and projects only the selected owner and successor. LOST — none.
