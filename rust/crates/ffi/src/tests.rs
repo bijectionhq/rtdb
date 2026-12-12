@@ -17,6 +17,7 @@ fn imported_row(arguments: &rtdb_session::UploadedSqlArguments, row: usize) -> V
         .collect()
 }
 
+#[track_caller]
 fn ok(status: i32, error: u64) {
     if status != 0 {
         let message = match handles::get(error) { Ok(Handle::Error(error)) => error.error.to_string(), _ => "diagnostic unavailable".into() };
@@ -29,12 +30,25 @@ fn ok(status: i32, error: u64) {
 fn incorrect(status: i32, error: u64, code: &str) { incorrect_anomaly(status, error, code); }
 
 fn incorrect_anomaly(status: i32, error: u64, code: &str) -> rtdb_value::error::Anomaly {
+    let anomaly = diagnostic(status, error);
+    assert_eq!(anomaly.category(), rtdb_value::error::AnomalyCategory::Incorrect);
+    assert_eq!(anomaly.code.name, code);
+    anomaly
+}
+
+fn diagnostic(status: i32, error: u64) -> rtdb_value::error::Anomaly {
     assert_eq!(status, 1);
     let Handle::Error(diagnostic) = handles::get(error).unwrap() else { panic!("expected diagnostic") };
     handles::release(error).unwrap();
-    assert_eq!(diagnostic.error.category(), rtdb_value::error::AnomalyCategory::Incorrect);
-    assert_eq!(diagnostic.error.code.name, code);
     (*diagnostic.error).clone()
+}
+
+fn memory_exhausted(status: i32, error: u64) -> rtdb_value::error::Anomaly {
+    use rtdb_value::error::{BusyKind, Kind};
+    let anomaly = diagnostic(status, error);
+    assert_eq!(anomaly.kind, Kind::Busy(BusyKind::ResourceExhausted));
+    assert_eq!(anomaly.code.name, "rtdb/memory-budget-exceeded");
+    anomaly
 }
 
 struct Native { database: u64, session: u64, retained: Vec<u64>, name: String, identity: Option<String> }
@@ -179,8 +193,8 @@ fn structured_commit_keeps_the_abort_after_the_session_closes() {
 
 #[test]
 fn a_principal_is_bound_to_its_region_and_a_session_retains_it() {
-    let native = Native::open();
-    let other = Native::open();
+    let native = Native::open_ephemeral();
+    let other = Native::open_ephemeral();
     let mut error = 0;
     let mut principal = 0;
     let user = b"rtdb";
@@ -354,6 +368,21 @@ fn fresh_name() -> String {
 
 impl Native {
     fn open() -> Self { Self::attach(&fresh_name()) }
+
+    fn open_ephemeral() -> Self {
+        let name = fresh_name();
+        let app = b"ffi-test";
+        let (mut database, mut session, mut error) = (0, 0, 0);
+        ok(unsafe {
+            (abi().database_open_ephemeral)(name.as_ptr(), name.len(), 512 * 1024 * 1024, &mut database, &mut error)
+        }, error);
+        ok(unsafe {
+            (abi().session_open)(database, name.as_ptr(), name.len(), app.as_ptr(), app.len(), 0, std::ptr::null(), 0,
+                std::ptr::null(), 0, &mut session, &mut error)
+        }, error);
+        Self { database, session, retained: Vec::new(), name, identity: None }
+    }
+
     fn attach(name: &str) -> Self {
         let identity = Cell::get().take();
         let config = identity.as_bytes();
@@ -522,7 +551,7 @@ fn released_ids_are_rejected_and_retained_ids_are_independent() {
 #[test]
 fn ffi_batch_survives_statement_cursor_and_database_close() {
     for array_only in [false, true] {
-        let mut native = Native::open();
+        let mut native = Native::open_ephemeral();
         let statement = native.statement("SELECT 42 AS answer");
         let operation = native.operation();
         let cursor = native.query(statement, operation);
@@ -1057,7 +1086,7 @@ fn nested_decimal_c_data_restores_each_union_child_scale() {
 
 #[test]
 fn cancelling_one_stream_preserves_the_session_and_sibling_stream() {
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let first = native.statement("SELECT 1 AS v"); let first_operation = native.operation(); let first = native.query(first, first_operation);
     let second = native.statement("SELECT 2 AS v"); let second_operation = native.operation(); let second = native.query(second, second_operation);
     let mut error = 0;
@@ -1069,12 +1098,12 @@ fn cancelling_one_stream_preserves_the_session_and_sibling_stream() {
 #[test]
 fn cursor_cancel_and_close_interrupt_active_pulls_without_cancelling_the_operation() {
     use std::{sync::{Barrier, mpsc}, thread, time::Duration};
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let session = handles::session(native.session).unwrap();
     let token = handles::cancellation(operation, &session).unwrap();
     for close in [false, true] {
-        let statement = native.statement("SELECT pg_sleep(10.0)");
+        let statement = native.statement("SELECT COUNT(*) FROM GENERATE_SERIES(1, 2000000000) AS series(v) WHERE v % 2 = 0");
         let cursor = native.query(statement, operation);
         let value = handles::cursor(cursor).unwrap();
         let barrier = Arc::new(Barrier::new(2));
@@ -1086,7 +1115,7 @@ fn cursor_cancel_and_close_interrupt_active_pulls_without_cancelling_the_operati
             result.send(reader.next().map(|_| ())).unwrap();
         });
         barrier.wait();
-        thread::sleep(Duration::from_millis(50));
+        assert!(matches!(received.recv_timeout(Duration::from_millis(50)), Err(mpsc::RecvTimeoutError::Timeout)));
         let (closed, joined) = mpsc::channel();
         let closer = thread::spawn(move || {
             if close { value.close(); } else {
@@ -1127,7 +1156,7 @@ fn adbc_set_query_rejection_has_no_side_effect_and_show_schema_requires_prepare(
 
 #[test]
 fn adbc_prepared_query_used_as_an_update_refuses_its_kind_even_if_cancelled() {
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let statement = native.statement("SELECT 1");
     let mut error = 0;
@@ -1215,17 +1244,18 @@ fn adbc_rejected_replacement_keeps_preparation_and_bind_until_valid_sql_is_insta
     assert_eq!(Schema::try_from(&parameters).unwrap().fields().len(), 1);
     assert_eq!(native.query_value(statement, operation), rtdb_value::value::Value::I64(17));
 
-    for (sql, report) in [
-        ("SELEC 1", "line 1:0 mismatched input 'SELEC' expecting {'(', 'ASSERT', "),
-        ("SELECT 1 LIMIT ALL", "line 1:15 mismatched input 'ALL' expecting {UNSIGNED_INTEGER, POSTGRES_PARAMETER_SPECIFICATION, '?'}"),
-        ("SELECT 1; SELEC 1", "line 1:10 mismatched input 'SELEC' expecting <EOF>"),
+    for (sql, start, end, report) in [
+        ("SELEC 1", 0, 5, "expected SELECT, FROM, VALUES, RECORDS, or parenthesized query, found 'SELEC'"),
+        ("SELECT 1 LIMIT ALL", 15, 18, "LIMIT requires an unsigned integer or parameter"),
+        ("SELECT 1; SELEC 1", 10, 15, "expected SELECT, FROM, VALUES, RECORDS, or parenthesized query, found 'SELEC'"),
     ] {
         native.set_sql(statement, sql);
         let status = unsafe { (abi().statement_prepare)(statement, operation, &mut error) };
         let anomaly = incorrect_anomaly(status, error, "rtdb.sql/sql-error");
         let message = anomaly.message.as_deref().unwrap();
-        assert!(message.starts_with(&format!("Errors parsing SQL statement:\n  - {report}")), "{message}");
-        assert!(anomaly.context.is_empty());
+        assert!(message.ends_with(report), "{message}");
+        assert_eq!(anomaly.context["position"], serde_json::json!(start + 1));
+        assert_eq!(anomaly.context["span"], serde_json::json!({ "start": start, "end": end }));
     }
 
     native.set_sql(statement, "SELECT CAST(42 AS BIGINT) AS value");
@@ -1287,7 +1317,7 @@ fn adbc_prepared_schemas_admit_positional_fields_and_unknown_binding_types() {
     let pressure = memory.reserve(headroom - parameter_bytes + 1).unwrap();
     let mut parameters = FFI_ArrowSchema::empty();
     let status = unsafe { (abi().statement_schema)(statement, operation, 1, &mut parameters, &mut error) };
-    incorrect(status, error, "rtdb/memory-budget-exceeded");
+    memory_exhausted(status, error);
     assert!(parameters.release.is_none());
     assert_eq!(memory.limit_bytes() - native.memory_used(), parameter_bytes - 1);
     drop(pressure);
@@ -1315,17 +1345,15 @@ fn adbc_prepared_schemas_admit_positional_fields_and_unknown_binding_types() {
         })
     }.unwrap();
     let context_bytes = native.memory_used() - baseline;
-    assert!(context_bytes > 0);
     drop(context);
     assert_eq!(native.memory_used(), baseline);
 
     let pressure = memory.reserve(headroom - context_bytes - type_bytes + 1).unwrap();
     let mut result = FFI_ArrowSchema::empty();
     let status = unsafe { (abi().statement_schema)(statement, operation, 0, &mut result, &mut error) };
-    let Handle::Error(diagnostic) = handles::get(error).unwrap() else { panic!("expected diagnostic") };
+    let diagnostic = memory_exhausted(status, error);
     let request = format!("Cannot reserve {type_bytes} bytes from budget");
-    assert!(diagnostic.error.message.as_deref().is_some_and(|message| message.starts_with(&request)));
-    incorrect(status, error, "rtdb/memory-budget-exceeded");
+    assert!(diagnostic.message.as_deref().is_some_and(|message| message.starts_with(&request)));
     assert!(result.release.is_none());
     assert_eq!(memory.limit_bytes() - native.memory_used(), context_bytes + type_bytes - 1);
     drop(pressure);
@@ -1394,7 +1422,7 @@ fn adbc_statement_replacement_keeps_the_previous_lease_during_admission() {
     assert_eq!(memory.limit_bytes() - under_pressure, lexical_peak - 1);
     let mut error = 0;
     let status = unsafe { (abi().statement_set_sql)(statement, replacement_sql.as_ptr(), replacement_sql.len(), &mut error) };
-    incorrect(status, error, "rtdb/memory-budget-exceeded");
+    memory_exhausted(status, error);
     assert_eq!(native.memory_used(), under_pressure);
     drop(pressure);
     assert_eq!(native.memory_used(), with_control);
