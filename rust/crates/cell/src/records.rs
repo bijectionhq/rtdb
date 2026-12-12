@@ -1264,7 +1264,7 @@ impl ControlRecords {
         let mut claimed = BTreeSet::new();
         let mut observed_prefixes = BTreeSet::new();
         let mut outstanding = BTreeSet::new();
-        let mut waiting = VecDeque::new();
+        let mut waiting = VecDeque::<std::vec::IntoIter<NodeId>>::new();
         let mut known_keys = Vec::new().into_iter();
         let mut reads = FuturesUnordered::new();
         let mut known_reads = FuturesUnordered::new();

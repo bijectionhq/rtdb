@@ -15,12 +15,21 @@ struct ControlMembers(
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ControlLease {
+    #[serde(serialize_with = "encode_registration", deserialize_with = "decode_registration")]
     registration: Tag,
     instance: Uuid,
     #[serde(deserialize_with = "decode_endpoint")]
     addr: String,
     zone: String,
     expires_at_millis: Millis,
+}
+
+fn encode_registration<S: serde::Serializer>(tag: &Tag, output: S) -> std::result::Result<S::Ok, S::Error> {
+    output.serialize_str(&tag.0)
+}
+
+fn decode_registration<'de, D: serde::Deserializer<'de>>(input: D) -> std::result::Result<Tag, D::Error> {
+    String::deserialize(input).map(Tag)
 }
 
 fn decode_control_members<'de, D: serde::Deserializer<'de>>(
