@@ -674,8 +674,9 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
     }
 }
 
-/// The `sys.held` copy of one erased version under `hold`, keyed by the hold, the source row and the version.
-fn held_copy(
+/// The `sys.held` copy of one erased version under `hold`, keyed by the hold, the source row and the version: the decision's own,
+/// and a pre-copy's (§2.10-H.15.7), which write one copy of one version under one key.
+pub fn held_copy(
     hold: &crate::submit::Hold, source: &crate::submit::UnitVersion, closing: &BTreeSet<Vec<u8>>,
     source_database: Option<rtdb_value::coord::DatabaseId>,
 ) -> Row {
@@ -1232,14 +1233,20 @@ fn materialize<'v, V: Predecessor>(
                     return Err(Refusal::InvalidMutation { mutation });
                 }
                 let family = erase.hold.as_ref().map(|_| view.family_hold_versions(&erase.units)).transpose()?;
+                // §2.10-H.15.7: an issuer version a pre-copy already copied below this decision is not copied again here.
+                let precopied: BTreeSet<(TableName, Vec<u8>, VersionAt)> = family.iter().flatten()
+                    .filter(|version| version.presence == crate::submit::CopyPresence::PresentLocal)
+                    .map(|version| (version.source.table.clone(), version.source.row.key(), version.source.version)).collect();
                 // Exactly the versions that carry an erased unit are erased, each as a tombstone over its own valid-time
                 // slice; every other version of their rows stays as it was, history included.
                 let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
                 for source in view.unit_versions()?.iter().filter(|version| !version.row.units.is_disjoint(&erase.units)) {
                     if let Some(hold) = &erase.hold && !source.table.is_legal_hold() && !crate::erase::binding::is_system_table(&source.table) {
                         judged.require_visible(&source.table, &source.row)?;
-                        let copy = held_copy(hold, source, &closing, None);
-                        emitted.push(Write::Put { table: legal_hold_definition().table, row: copy });
+                        if !precopied.contains(&(source.table.clone(), source.row.key(), source.version)) {
+                            let copy = held_copy(hold, source, &closing, None);
+                            emitted.push(Write::Put { table: legal_hold_definition().table, row: copy });
+                        }
                     }
                     let (versions, units) = rows.entry((source.table.clone(), source.row.key())).or_default();
                     versions.insert(source.version);
@@ -1250,6 +1257,7 @@ fn materialize<'v, V: Predecessor>(
                         let source = &version.source;
                         if crate::erase::binding::is_system_table(&source.table) { continue; }
                         judged.require_label(version.label_column.as_deref(), &source.row)?;
+                        if version.presence != crate::submit::CopyPresence::Absent { continue; }
                         let copy = held_copy(hold, source, &closing, Some(version.database));
                         emitted.push(Write::Put { table: legal_hold_definition().table, row: copy });
                     }

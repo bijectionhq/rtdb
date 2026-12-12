@@ -5636,3 +5636,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
   The copies at v include every retained version of a held unit at every live owner of Fam over the issuer's retained window at v-1 and at every owner that left it (HC5′, H.2.4, H.14), excluding exactly the versions closed by an erase ordered before v (G9).
 - maps-to: §2.10-H.19.3 HC5′; H.2.4; H.14; H.15.0; H.15.7; H.19 G9; `HoldGateXact`; `hold-p-exact`, `hold-copy-owner-in-p`, `hold-capture-givers`, `hold-capture-large`, `hold-after-older-erase`.
 - mutation-controls: custody owners in P, drop the copy share, write the copy at C, refuse the client on Missed, live owners only, skip merged-away givers, inline everything, non-deterministic copy key, filter by published masks only.
+
+### §2.10-H H-g2 pre-copies, the inline delta, U10 and G9 on pre-copies
+
+- status: todo
+- files: `rust/crates/tx/src/hold_copies.rs`, `rust/crates/tx/src/transact/decide/hold_copies.rs`, `rust/crates/tx/src/transact/candidate.rs`, `rust/crates/tx/src/transact/adapter_resolve/predecessor.rs`, `rust/crates/typed/src/judge.rs`, `rust/crates/shard/src/multi/writer/hold.rs`, `rust/crates/shard/src/multi/writer/scoped.rs`, `rust/crates/shard/src/owner/writer/cross.rs`
+- obligation: Every held version a hold erase knows before its allocation is copied exactly once, by a pre-copy Xact committed in the erase's turn below its allocation or by the erase's own Xact, never by both; the erase's Xact carries only versions whose copy is not present at v-1 (HC5′, H.15.7).
+  A pre-copy at p excludes exactly the versions closed by an erase ordered before p (G9), and a copy committed at p survives every erase ordered after p (FINAL RULE).
+  The run's own freeze admits its pre-copy and no other write; no other freeze admits it (U10, K2).
+  No record carries more than HOLD_INLINE_BYTES of copies, and an oversized capture terminates within three rounds or raises CaptureTooLarge (CaptureTerminates).
+- maps-to: §2.10-H.19.3 HC5′; H.15.7; H.19 U10, G9; `HoldGateXact`; `hold-capture-large`, `hold-after-older-erase`, `scoped-erase`.
+- mutation-controls: inline everything, non-deterministic copy key, pre-copy a live issuer version, no filter on pre-copies, own freeze refuses its pre-copy, any freeze admits a pre-copy, copy a pre-copied version again inline.

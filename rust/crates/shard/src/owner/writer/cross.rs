@@ -1329,7 +1329,7 @@ impl ShardWriter {
                     }
                 }
                 self.exclude_closed_before(&heads, &mut versions);
-                self.require_inline_copies(&versions)?;
+                self.inline_delta(held, &mut versions)?;
                 captured = request.clone().with_hold_family(versions);
                 &captured
             }
@@ -1466,9 +1466,28 @@ impl ShardWriter {
         // The router tables are this shard's own copies, read on its own head as a single owner's change reads them, never
         // another shard's at `v − 1`. An anchor change reads each anchor at its owner at `v − 1` (SHARD-v2 §5.1 K4).
         let memory = Arc::clone(self.pipeline.durable().memory());
-        let anchors = matches!(kernel, Request::Anchors(_) | Request::Resolve(_))
+        let anchors = matches!(kernel, Request::Anchors(_) | Request::Resolve(_) | Request::HoldCopies(_))
             .then(|| peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, memory, participants.clone()))
             .flatten();
+        // §2.10-H.19 G9: a pre-copy at its own version `p` excludes every version closed by an issuer erase decided below `p`, read
+        // from every participant's decided erase state at `p − 1`, and by an ancestor closure in the fresh family closure.
+        let filtered;
+        let kernel = match kernel {
+            Request::HoldCopies(commit) => {
+                let mut heads = vec![self.pipeline.read_keys_for(kernel, None)?.0];
+                if let Some(peers) = anchors.as_ref() {
+                    for owner in participants.iter().filter(|owner| **owner != self.shard) {
+                        let (state, _) = peers.state_at(*owner, &buffers).await?;
+                        heads.push(state.head().clone());
+                    }
+                }
+                let mut copies = commit.copies().to_vec();
+                self.exclude_closed_before(&heads, &mut copies);
+                filtered = Request::HoldCopies(commit.with_copies(copies));
+                &filtered
+            }
+            kernel => kernel,
+        };
         let install = match kernel {
             Request::Anchors(rtdb_tx::anchors::AnchorCommit::InstallStage(install)) => Some(install),
             _ => None,

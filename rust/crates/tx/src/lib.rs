@@ -28,6 +28,7 @@ pub fn overflow() -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::fr
 pub(crate) mod index_derive;
 
 pub mod anchors;
+pub mod hold_copies;
 pub mod erased_units;
 pub mod errors;
 pub mod typed;

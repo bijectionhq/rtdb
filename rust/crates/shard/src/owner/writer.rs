@@ -219,6 +219,9 @@ pub struct ShardWriter {
     /// The consecutive rounds a hold's inline copies exceeded `HOLD_INLINE_BYTES` (§2.10-H.15.7): the third raises
     /// `hold-capture-blocked` with cause `CaptureTooLarge`.
     hold_inline_rounds: std::sync::atomic::AtomicU32,
+    /// The inline delta a hold's last round refused as too large, by its request (§2.10-H.15.7): its next turn pre-copies it before
+    /// the allocation, so each round only shrinks the delta.
+    hold_overflow: Option<([u8; 32], Vec<rtdb_typed::submit::FamilyHoldVersion>)>,
 }
 
 /// The answers of a batch: each request's planned reply, or the receipt its landed frame produced. A request committed
@@ -281,6 +284,7 @@ impl ShardWriter {
             hold_blocked: 0,
             hold_head_seen: None,
             hold_inline_rounds: std::sync::atomic::AtomicU32::new(0),
+            hold_overflow: None,
         })
     }
 

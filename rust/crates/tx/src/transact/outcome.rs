@@ -84,6 +84,11 @@ impl ResolvedTransact {
                     matches!(generation.state(), RouterGenerationState::Retired { .. })))
     }
 
+    /// Whether it is a legal hold's pre-copy (§2.10-H.15.7): erasure-derived copies, never more than erasure.
+    pub(crate) fn is_hold_precopy(&self) -> bool {
+        self.receipt_namespace == Some(crate::hold_copies::hold_copy_namespace()) && self.validate_admission().is_ok()
+    }
+
     pub(super) fn validate_admission(&self) -> Result<()> {
         if self.receipt_namespace == Some(crate::request::resolution_namespace()) {
             return super::decide::resolve::validate_admission(self);
@@ -93,6 +98,9 @@ impl ResolvedTransact {
         }
         if self.receipt_namespace == Some(crate::anchors::anchor_namespace()) {
             return super::decide::anchors::validate_admission(self);
+        }
+        if self.receipt_namespace == Some(crate::hold_copies::hold_copy_namespace()) {
+            return super::decide::hold_copies::validate_admission(self);
         }
         if let Some(request) = &self.request {
             // The request's key alone: `RequestKey` names `GuardedWrite.key`'s field and skips every other.

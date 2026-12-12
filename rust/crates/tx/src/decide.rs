@@ -213,6 +213,11 @@ pub fn read_keys(
             Ok(std::iter::once(crate::transact::TransactState::receipt_read_key(&key.key, key.namespace))
                 .chain(commit.units().iter().map(|unit| ReadKey::Anchor { unit: *unit })).collect())
         }
+        // The receipt of a retry; the copies' histories, anchors and markers are asked for by the decision's own rounds.
+        Request::HoldCopies(commit) => {
+            let key = commit.retry();
+            Ok(BTreeSet::from([crate::transact::TransactState::receipt_read_key(&key.key, key.namespace)]))
+        }
     }
 }
 
@@ -300,6 +305,10 @@ pub(crate) fn dispatch(
         }
         Request::Anchors(commit) => {
             crate::transact::decide::anchors::decide_anchors(view, commit, context.frame, context.now)
+                .map(DispatchOutcome::Transaction)
+        }
+        Request::HoldCopies(commit) => {
+            crate::transact::decide::hold_copies::decide_hold_copies(view, commit, context.frame, context.now)
                 .map(DispatchOutcome::Transaction)
         }
         Request::Publication(publication) => {

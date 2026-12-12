@@ -13,7 +13,16 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "G9 the decided erase state is read at every participant at v-1 and filters the inline copies (\u00a72.10-H.19 G9)": "for\\s*owner\\s*in\\s*participants\\.iter\\(\\)\\.filter\\(\\|owner\\|\\s*\\*\\*owner\\s*!=\\s*self\\.shard\\)\\s*\\{\\s*heads\\.push\\(peers\\.state_at\\(\\*owner,\\s*\\&buffers\\)\\.await\\?\\.0\\.head\\(\\)\\.clone\\(\\)\\);\\s*\\}\\s*\\}\\s*self\\.exclude_closed_before\\(\\&heads,\\s*\\&mut\\s*versions\\);"
+        "G9 the decided erase state is read at every participant at v-1 and filters the inline copies (\u00a72.10-H.19 G9)": "for\\s*owner\\s*in\\s*participants\\.iter\\(\\)\\.filter\\(\\|owner\\|\\s*\\*\\*owner\\s*!=\\s*self\\.shard\\)\\s*\\{\\s*heads\\.push\\(peers\\.state_at\\(\\*owner,\\s*\\&buffers\\)\\.await\\?\\.0\\.head\\(\\)\\.clone\\(\\)\\);\\s*\\}\\s*\\}\\s*self\\.exclude_closed_before\\(\\&heads,\\s*\\&mut\\s*versions\\);",
+        "G9 every pre-copy at its own version p excludes the versions closed by an erase ordered before p, read at every participant at p-1 (\u00a72.10-H.19 G9)": "Request::HoldCopies\\(commit\\)\\s*=>\\s*\\{\\s*let\\s+mut\\s+heads\\s*=\\s*vec!\\[self\\.pipeline\\.read_keys_for\\(kernel,\\s*None\\)\\?\\.0\\];\\s*if\\s+let\\s+Some\\(peers\\)\\s*=\\s*anchors\\.as_ref\\(\\)\\s*\\{\\s*for\\s+owner\\s+in\\s+participants\\.iter\\(\\)\\.filter\\(\\|owner\\|\\s*\\*\\*owner\\s*!=\\s*self\\.shard\\)\\s*\\{\\s*let\\s*\\(state,\\s*_\\)\\s*=\\s*peers\\.state_at\\(\\*owner,\\s*&buffers\\)\\.await\\?;\\s*heads\\.push\\(state\\.head\\(\\)\\.clone\\(\\)\\);\\s*\\}\\s*\\}\\s*let\\s+mut\\s+copies\\s*=\\s*commit\\.copies\\(\\)\\.to_vec\\(\\);\\s*self\\.exclude_closed_before\\(&heads,\\s*&mut\\s*copies\\);\\s*filtered\\s*=\\s*Request::HoldCopies\\(commit\\.with_copies\\(copies\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "G9 a pre-copy at p survives an erase older by version than v decided after p: a copy carries the hold unit and only the generation units the erase leaves open (\u00a72.10-H.19 G9, FINAL RULE)": "let\\s+mut\\s+units:\\s*BTreeSet<_>\\s*=\\s*source\\.row\\.units\\.difference\\(closing\\)\\s*\\.filter\\(\\|unit\\|\\s*GenerationUnit::from_unit\\(unit\\)\\.is_some\\(\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*units\\.insert\\(hold_unit\\(&hold\\.id\\)\\);"
       }
     }
   ]

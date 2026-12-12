@@ -757,6 +757,10 @@ impl Predecessor for ViewPredecessor<'_, '_> {
                 if (*local, self.label_column(&version.source.table)) != image {
                     return Err(Refusal::EvidenceUnavailable);
                 }
+                // §2.10-H.15.7: a pre-copied version that is also the issuer's own is judged here once, and copied by neither path.
+                if version.presence != adapter::CopyPresence::Absent && seen.insert((version.database.0, key), image).is_none() {
+                    selected.push(adapter::FamilyHoldVersion { presence: adapter::CopyPresence::PresentLocal, ..version.clone() });
+                }
                 continue;
             }
             if let Some(prior) = seen.insert((version.database.0, key), image) {

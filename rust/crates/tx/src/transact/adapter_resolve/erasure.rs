@@ -69,6 +69,7 @@ pub async fn retained_hold_versions(
                     database: DatabaseId(basis.database_id()),
                     source,
                     label_column: label_column.clone(),
+                    presence: Default::default(),
                 });
             }
         }
@@ -123,6 +124,17 @@ fn carrying_versions(
 /// the versions of its own history that carry one of them, row by row, each as a tombstone over its own valid-time
 /// slice, and the end of each such row's `units` entries of those units. It closes no unit by marker: the issuer's
 /// ledger entry closed them for the whole family, and the member's own entry names them again.
+/// A legal hold's pre-copy as the operations of a typed batch (§2.10-H.15.7): each of its `sys.held` copies put with its index
+/// entries, at its source row's cell, exactly as the erase's own decision lowers its copies. It closes no unit.
+pub(in crate::transact) fn hold_copy_ops(
+    view: &View<'_>, commit: &crate::hold_copies::HoldCopyCommit, position: u64, at: Timestamp,
+) -> Result<Vec<LoweredOp>> {
+    let held = typed::legal_hold_definition().table;
+    let writes: Vec<adapter::Write> = commit.copy_rows().into_iter().map(|row| adapter::Write::Put { table: held.clone(), row }).collect();
+    let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
+    super::lower(&writes, &BTreeSet::new(), position, at, &placed)
+}
+
 pub(in crate::transact) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>, at: Timestamp) -> Result<Vec<LoweredOp>> {
     let definitions = definitions(view)?;
     let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();

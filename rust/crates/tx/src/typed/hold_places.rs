@@ -245,6 +245,7 @@ mod tests {
             },
             database: rtdb_value::coord::DatabaseId([1; 16]),
             label_column: None,
+            presence: Default::default(),
         };
         let copies = [copy(b"near"), copy(b"far")];
         assert_eq!(copy_owners(&copies, &placement, Version(9), &at(far_for_far)).unwrap(), BTreeSet::from([ShardId::HOME, ShardId(2)]));

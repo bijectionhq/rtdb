@@ -31,6 +31,10 @@ pub trait HoldCapturePort: Send + Sync {
         issuer: &rtdb_fold_persisted::head::HeadState,
         units: &std::collections::BTreeSet<Vec<u8>>,
     ) -> Result<Vec<rtdb_typed::submit::FamilyHoldVersion>>;
+
+    /// The issuer log's record limit, read at a hold run's start: `HOLD_INLINE_BYTES` is half of it (§2.10-H.15.7, H.15.11).
+    /// `None` while the log names none.
+    fn record_limit(&self) -> Option<usize>;
 }
 
 /// The fence slot of an issuer's family (§2.10-H.17, H.19.0): the unit store it lives in, the family lineage that keys it, and
@@ -56,6 +60,10 @@ impl HoldCapturePort for rtdb_writer::erasure::FamilyCapture {
         units: &std::collections::BTreeSet<Vec<u8>>,
     ) -> Result<Vec<rtdb_typed::submit::FamilyHoldVersion>> {
         self.capture_descendants(fence, instance, issuer, units).await
+    }
+
+    fn record_limit(&self) -> Option<usize> {
+        rtdb_writer::erasure::FamilyCapture::record_limit(self)
     }
 }
 

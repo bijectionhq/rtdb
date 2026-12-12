@@ -279,6 +279,10 @@ impl TransactState {
                 let key = commit.retry();
                 Some(Self::receipt_read_key(&key.key, key.namespace))
             }
+            Request::HoldCopies(commit) => {
+                let key = commit.retry();
+                Some(Self::receipt_read_key(&key.key, key.namespace))
+            }
         })
     }
 
@@ -303,6 +307,10 @@ impl TransactState {
                 lookup_view(set, self.head(), |view| super::decide::router::retry_receipt(view, &key))
             }
             Request::Anchors(commit) => {
+                let key = commit.retry();
+                lookup_view(set, self.head(), |view| super::decide::router::retry_receipt(view, &key))
+            }
+            Request::HoldCopies(commit) => {
                 let key = commit.retry();
                 lookup_view(set, self.head(), |view| super::decide::router::retry_receipt(view, &key))
             }

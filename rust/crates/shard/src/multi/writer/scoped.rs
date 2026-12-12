@@ -430,6 +430,11 @@ impl ShardWriter {
                         HoldOpened::Answered(receipt) => return Ok(EraseCross::Done(receipt)),
                     }
                 }
+                // §2.10-H.15.7: the copies known before the allocation, and a refused round's overflow, are pre-copied first.
+                let readers = self.scoped_participants(&current.decision.ask);
+                if let Some(held) = current.decision.hold.as_mut() {
+                    self.precopy_hold(hold, held, run.plan, &readers).await?;
+                }
             }
             let held = current.decision.hold.as_ref().map(|held| &held.fence);
             return self.allocate_scoped(work, EraseWork { run, turn, units, frozen: Some(current.freeze), hold: held }, &current.decision, extra, joined).await;
@@ -471,6 +476,12 @@ impl ShardWriter {
         };
         let freeze = FrozenErase { attempt, since: frozen.system_time };
         let snapshot = snapshot.insert(Snapshot { decision: scoped, freeze });
+        // §2.10-H.15.7, H.19 U10: the instance's descendant, undone and giver copies are pre-copied inside the turn, before the
+        // allocation, as the run's own writes; `Xact(v)` then carries only the inline delta.
+        let readers = self.scoped_participants(&snapshot.decision.ask);
+        if let (Some(hold), Some(held)) = (hold, snapshot.decision.hold.as_mut()) {
+            self.precopy_hold(hold, held, run.plan, &readers).await?;
+        }
         let held = snapshot.decision.hold.as_ref().map(|held| &held.fence);
         self.allocate_scoped(work, EraseWork { frozen: Some(freeze), hold: held, ..auth }, &snapshot.decision, extra, joined).await
     }

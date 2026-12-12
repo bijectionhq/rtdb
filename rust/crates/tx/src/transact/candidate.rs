@@ -49,6 +49,9 @@ pub(super) struct Candidate<'a> {
     closing: BTreeSet<[u8; 32]>,
     /// Binding units whose selected verdict established vacancy or liveness at this predecessor.
     judged_bindings: BTreeSet<[u8; 32]>,
+    /// The erase run whose own writes this arm is (§2.10-H.19 U10): its plan and freeze attempt, whose freeze admits this arm's
+    /// attaches as the run's own. `None` for every other arm, which any freeze refuses.
+    own_freeze: Option<([u8; 32], FreezeAttempt)>,
 }
 
 /// The longest anchor path an attach reads (SHARD-v2 §5.1 K2): a deeper one is refused as no decision of this engine made it.
@@ -152,8 +155,14 @@ impl<'a> Candidate<'a> {
             touched: BTreeSet::new(), declared: BTreeSet::new(), scope,
             affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), counts: BTreeMap::new(),
             census_indexes: BTreeMap::new(), placements: BTreeMap::new(), registered: BTreeSet::new(), marked: BTreeSet::new(),
-            closing: BTreeSet::new(), judged_bindings: BTreeSet::new(), checked: BTreeMap::new(),
+            closing: BTreeSet::new(), judged_bindings: BTreeSet::new(), checked: BTreeMap::new(), own_freeze: None,
         })
+    }
+
+    /// §2.10-H.19 U10: this arm is a write of the erase run frozen under `plan` by `attempt` (a pre-copy of its legal hold), so an
+    /// anchor that run froze admits its attaches; a freeze of any other plan or attempt still refuses them.
+    pub(super) fn admit_own_freeze(&mut self, plan: [u8; 32], attempt: FreezeAttempt) {
+        self.own_freeze = Some((plan, attempt));
     }
 
     pub(super) fn use_binding_verdicts(&mut self, verdicts: &[rtdb_typed::erase::binding::CarrierBinding]) {
@@ -227,7 +236,11 @@ impl<'a> Candidate<'a> {
             next = anchor.as_ref().and_then(|anchor| anchor.parent);
             path.push(anchor);
         }
-        match path_refusal(path.iter().map(Option::as_ref)) {
+        // §2.10-H.19 U10: the run's own freeze admits the run's own write; a closed anchor, or another freeze, still refuses it.
+        let own = |anchor: &&rtdb_fold_persisted::history::UnitAnchor| {
+            self.own_freeze.is_some_and(|(plan, attempt)| anchor.frozen_under(&plan, attempt))
+        };
+        match path_refusal(path.iter().map(Option::as_ref).filter(|anchor| anchor.is_none_or(|anchor| !own(&anchor)))) {
             Some(AnchorRefusal::Erasing) if self.judged_bindings.contains(&key.digest().0) =>
                 Err(crate::errors::binding_replan()),
             Some(AnchorRefusal::Closed) => Err(Anomaly::erased(unit.to_vec())),

@@ -21,8 +21,8 @@ use rtdb_value::id::Place;
 
 use rtdb_fold_persisted::{catalog::Admission, head::HeadState};
 use rtdb_format::log_record::shard::FreezeAttempt;
-use rtdb_tx::transact::{Receipt, Resolved, TransactState, read_until};
-use rtdb_typed::submit::{FamilyHoldVersion, Mutation};
+use rtdb_tx::{hold_copies::{HeldBy, HoldCopyCommit}, request::Request, transact::{Receipt, Resolved, TransactState, read_until}};
+use rtdb_typed::{model::TableName, submit::{CopyPresence, FamilyHoldVersion, Mutation, VersionAt}};
 use rtdb_unit_store::crypt::lineage::hold_fence::{self, FencePhase, HoldFence, HoldOpen, SlotRecord, hold_poll};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, unit_digest::UnitDigest};
 use rtdb_writer::erasure::capture_blocked;
@@ -30,7 +30,7 @@ use tokio::time::Instant;
 
 use crate::{EraseTurn, HoldCapturePort, HoldSlot};
 use crate::owner::reads::peers::PeerContext;
-use super::{SLOT_WINDOW_MAX, ShardWriter, entry::Ready};
+use super::{SLOT_WINDOW_MAX, ShardWriter, cross, entry::Ready};
 
 /// `TURN_CAP` (§2.10-E): the longest a turn holds, which bounds every wait a hold create makes inside one.
 const TURN_CAP: Duration = SLOT_WINDOW_MAX.saturating_mul(2);
@@ -39,13 +39,51 @@ const TURN_CAP: Duration = SLOT_WINDOW_MAX.saturating_mul(2);
 /// rounds an oversized inline delta is refused before it is raised with cause `CaptureTooLarge` (§2.10-H.15.7, H.15.11).
 const BLOCKED_ALERT_AFTER: u32 = 3;
 
-/// `HOLD_INLINE_BYTES` (§2.10-H.15.7, H.15.11): the most held copies one `Xact` carries inline, half of the segment log's
-/// 4 MiB append bound, so the `Xact`'s record never meets `SegmentLogError::TooLarge`.
-pub(crate) const HOLD_INLINE_BYTES: usize = 2 * 1024 * 1024;
+/// The segment log's append bound (`SegmentLog`'s 4 MiB group limit): no record is larger, whatever its seat names.
+const SEGMENT_APPEND_BYTES: usize = 4 * 1024 * 1024;
+
+/// `HOLD_INLINE_BYTES` (§2.10-H.15.7, H.15.11): half of the segment log's record limit, read at the run's start: the seat's
+/// `max_record_bytes` within the append bound, or the append bound while the log names none. The inline copies of one `Xact`
+/// and each pre-copy batch stay within it, so no record meets `SegmentLogError::TooLarge`.
+pub(crate) fn hold_inline_bytes(record_limit: Option<usize>) -> usize {
+    record_limit.filter(|limit| *limit > 0).map_or(SEGMENT_APPEND_BYTES, |limit| limit.min(SEGMENT_APPEND_BYTES)) / 2
+}
 
 /// The bytes a held copy of `version` adds to its `Xact`: its source row as charged, and its `sys.held` columns.
 fn inline_bytes(version: &FamilyHoldVersion) -> usize {
     version.source.row.charged_bytes().saturating_add(256)
+}
+
+/// A held version's identity, whichever hold copies it (§2.10-H.15.7): its writer database, table, row key and version. A copy's
+/// key is the digest of the hold and this, so one version pre-copied is one copy present below the decision.
+pub(super) type CopySource = ([u8; 16], TableName, Vec<u8>, VersionAt);
+
+fn copy_source(version: &FamilyHoldVersion) -> CopySource {
+    (version.database.0, version.source.table.clone(), version.source.row.key(), version.source.version)
+}
+
+/// §2.10-H.15.7: `pending` in pre-copy batches, each within `bound`, in order. A single copy above `bound` can ride in no record:
+/// H.2.6 with cause `CaptureTooLarge`.
+fn precopy_batches(pending: Vec<FamilyHoldVersion>, bound: usize) -> Result<Vec<Vec<FamilyHoldVersion>>> {
+    let mut batches: Vec<Vec<FamilyHoldVersion>> = Vec::new();
+    let mut bytes = 0usize;
+    for version in pending {
+        let size = inline_bytes(&version);
+        if size > bound {
+            return Err(capture_blocked("CaptureTooLarge").with_context("bytes", (size as u64).into()));
+        }
+        match batches.last_mut() {
+            Some(batch) if bytes.saturating_add(size) <= bound => {
+                bytes = bytes.saturating_add(size);
+                batch.push(version);
+            }
+            _ => {
+                bytes = size;
+                batches.push(vec![version]);
+            }
+        }
+    }
+    Ok(batches)
 }
 
 /// The legal hold a client run carries, read once at the run's entry, before any capture (§2.10-H.2.2): its request id, the
@@ -54,6 +92,10 @@ pub(crate) struct HoldRequest {
     id: [u8; 32],
     units: BTreeSet<Vec<u8>>,
     captures: BTreeSet<(Vec<u8>, BTreeSet<[u8; 32]>)>,
+    /// What its pre-copies write copies under (§2.10-H.15.7): the holds of its primary arm with the units each holds, and the units
+    /// that arm closes, as its decision's copies have them. `None` when a hold rides in its otherwise arm, whose selection only the
+    /// decision at `v` makes: every copy then rides inline, and one too large for that is H.2.6 (`CaptureTooLarge`).
+    precopy: Option<(Vec<HeldBy>, BTreeSet<Vec<u8>>)>,
 }
 
 impl HoldRequest {
@@ -66,7 +108,20 @@ impl HoldRequest {
                 .map(|hold| (hold.id.clone(), erase.units.iter().map(|unit| UnitDigest::of(unit).0).collect())),
             _ => None,
         }).collect();
-        Ok(Some(Self { id: ready.transact.logical_sha256()?, units, captures }))
+        let otherwise_holds = submit.alternative.iter().flat_map(|alternative| &alternative.on_false)
+            .any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some()));
+        let precopy = (!otherwise_holds).then(|| {
+            let holds = submit.ops.iter().filter_map(|op| match op {
+                Mutation::Erase(erase) => erase.hold.as_ref().map(|hold| HeldBy { hold: hold.clone(), units: erase.units.clone() }),
+                _ => None,
+            }).collect();
+            let closing = submit.ops.iter().filter_map(|op| match op {
+                Mutation::Erase(erase) => Some(erase.units.iter().cloned()),
+                _ => None,
+            }).flatten().collect();
+            (holds, closing)
+        });
+        Ok(Some(Self { id: ready.transact.logical_sha256()?, units, captures, precopy }))
     }
 }
 
@@ -81,6 +136,11 @@ pub(crate) struct HoldSnapshot {
     pub(super) copy_owners: BTreeSet<ShardId>,
     /// The issuer version its givers were captured at: an owner whose tenure ended at or above it was not (H.2.4, H.14).
     pub(super) givers_through: Version,
+    /// `HOLD_INLINE_BYTES`, read at the run's start from the segment log's record limit (§2.10-H.15.7, H.15.11).
+    pub(super) inline_bound: usize,
+    /// The versions this instance's pre-copies committed below the allocation (§2.10-H.15.7): the inline delta judges them and
+    /// copies them no more.
+    pub(super) precopied: BTreeSet<CopySource>,
 }
 
 /// What a hold create inside a turn came to.
@@ -147,6 +207,7 @@ impl ShardWriter {
             tokio::time::sleep(next).await;
         };
         let issuer = self.head().clone();
+        let inline_bound = hold_inline_bytes(port.record_limit());
         let captured = match port.settle_and_capture_descendants(&fence, &instance, &issuer, &hold.units).await {
             Ok(copies) => self.hold_copy_owners(&copies, &issuer).map(|copy_owners| (copies, copy_owners)),
             Err(error) => Err(error),
@@ -154,7 +215,9 @@ impl ShardWriter {
         match captured {
             Ok((copies, copy_owners)) => {
                 self.hold_blocked = 0;
-                Ok(HoldOpened::Captured(HoldSnapshot { fence, copies, copy_owners, givers_through: issuer.cut().basis.version() }))
+                Ok(HoldOpened::Captured(HoldSnapshot {
+                    fence, copies, copy_owners, givers_through: issuer.cut().basis.version(), inline_bound, precopied: BTreeSet::new(),
+                }))
             }
             Err(error) => {
                 self.close_hold(&fence).await;
@@ -302,14 +365,32 @@ impl ShardWriter {
         versions.retain(|version| !version.source.row.units.iter().any(closed));
     }
 
+    /// §2.10-H.15.7: `Xact(v)` carries only the inline delta. A version this instance's pre-copies committed below the allocation
+    /// is present at `v − 1` at its copy owner, a participant (H.15.0), so it is marked present: its label is judged and its copy
+    /// is written no more. The delta then stays within `HOLD_INLINE_BYTES`; an oversized one refuses `v` retryably and is
+    /// pre-copied in the next turn before its allocation, so each round only shrinks it.
+    pub(super) fn inline_delta(&mut self, held: &HoldSnapshot, versions: &mut [FamilyHoldVersion]) -> Result<()> {
+        for version in versions.iter_mut() {
+            if held.precopied.contains(&copy_source(version)) {
+                version.presence = CopyPresence::Present;
+            }
+        }
+        let delta: Vec<FamilyHoldVersion> = versions.iter().filter(|version| version.presence == CopyPresence::Absent).cloned().collect();
+        if let Err(error) = self.require_inline_copies(&delta, held.inline_bound) {
+            self.hold_overflow = Some((held.fence.identity().request_id, delta));
+            return Err(error);
+        }
+        Ok(())
+    }
+
     /// §2.10-H.15.7, H.2.6: the copies an `Xact` carries inline stay within `HOLD_INLINE_BYTES`. An oversized delta refuses `v`
     /// retryably, and after three such rounds `hold-capture-blocked` is raised with cause `CaptureTooLarge`; the client is never
     /// refused, and `erasure-behind` covers the wait.
-    pub(super) fn require_inline_copies(&self, versions: &[FamilyHoldVersion]) -> Result<()> {
+    pub(super) fn require_inline_copies(&self, versions: &[FamilyHoldVersion], bound: usize) -> Result<()> {
         use std::sync::atomic::Ordering;
 
         let bytes = versions.iter().map(inline_bytes).fold(0usize, usize::saturating_add);
-        if bytes <= HOLD_INLINE_BYTES {
+        if bytes <= bound {
             self.hold_inline_rounds.store(0, Ordering::Relaxed);
             return Ok(());
         }
@@ -320,6 +401,59 @@ impl ShardWriter {
                 bytes, "A legal hold's inline copies exceed HOLD_INLINE_BYTES in consecutive rounds");
         }
         Err(error)
+    }
+
+    /// §2.10-H.15.7, H.19 U10, G9: inside the erase's turn, before its allocation, the copies immutable when captured (the
+    /// instance's descendant, undone and giver captures) and the overflow an earlier round's inline delta refused are committed in
+    /// pre-copy batches, each within `HOLD_INLINE_BYTES`: an ordinary `Xact` this coordinator coordinates, never an erase, needing no
+    /// grant scope. Its P is X11's exact P of what it writes and reads: the owners of its copies' cells, itself, and `readers`, the
+    /// run's `Fam` and anchor owners, whose decided erase state at `p − 1` its G9 filter reads (`decide_router_cross`), as the
+    /// erase's own `Xact` reads it at `v − 1`. Each carries the run's plan and freeze attempt, so the run's own freeze admits it
+    /// (U10). A live issuer version is never pre-copied unless an earlier round read it at a grant: it is read at the grant, under
+    /// X1 holds.
+    pub(super) async fn precopy_hold(
+        &mut self, hold: &HoldRequest, held: &mut HoldSnapshot, plan: [u8; 32], readers: &BTreeSet<ShardId>,
+    ) -> Result<()> {
+        let Some((holds, closing)) = hold.precopy.as_ref() else { return Ok(()) };
+        let identity = held.fence.identity();
+        let overflow = self.hold_overflow.take().filter(|(request, _)| *request == identity.request_id)
+            .map(|(_, versions)| versions).unwrap_or_default();
+        let pending: Vec<FamilyHoldVersion> = held.copies.iter().chain(&overflow)
+            .filter(|version| !held.precopied.contains(&copy_source(version)))
+            .filter(|version| holds.iter().any(|by| !version.source.row.units.is_disjoint(&by.units)))
+            .cloned().collect();
+        let head = self.head().clone();
+        for (index, batch) in precopy_batches(pending, held.inline_bound)?.into_iter().enumerate() {
+            let mut participants = self.hold_copy_owners(&batch, &head)?;
+            participants.insert(self.shard);
+            participants.extend(readers.iter().copied());
+            let sources: Vec<CopySource> = batch.iter().map(copy_source).collect();
+            let index = u32::try_from(index).map_err(|_| capture_blocked("CaptureTooLarge"))?;
+            let commit = HoldCopyCommit::new(holds.clone(), closing.clone(), plan, identity.attempt, identity.instance, index, batch);
+            self.commit_precopy(Request::HoldCopies(commit), participants).await?;
+            held.precopied.extend(sources);
+        }
+        Ok(())
+    }
+
+    /// One pre-copy batch as an ordinary `Xact` (§2.10-H.15.7). It runs at the issuer, which its own instances never gate (H.19 G2);
+    /// an ancestor's Publishing instance refuses it (`hold-gated`), and it is retried within the turn with `HOLD_POLL` backoff,
+    /// each retry a decision of the run charged to its E.13 budget (U10). Past the turn it ends the turn retryably.
+    async fn commit_precopy(&mut self, kernel: Request, participants: BTreeSet<ShardId>) -> Result<()> {
+        let until = Instant::now() + TURN_CAP;
+        let mut pause = None;
+        loop {
+            let planned = self.family.mark();
+            match self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: None }, participants.clone(), 0).await {
+                Ok(receipt) if matches!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then) => return Ok(()),
+                Ok(_) => return Err(capture_blocked("PreCopyRefused")),
+                Err(error) if error.code == rtdb_unit_store::errors::HOLD_GATED && Instant::now() < until => {}
+                Err(error) => return Err(error),
+            }
+            let next = hold_poll(pause);
+            pause = Some(next);
+            tokio::time::sleep(next).await;
+        }
     }
 
     /// H.2.6: a capture that could not complete ends the turn retryably; the third consecutive one raises `hold-capture-blocked`,
@@ -383,9 +517,15 @@ mod tests {
     use super::*;
 
     /// §2.10-H.15.7, H.15.11: an inline delta of three times `HOLD_INLINE_BYTES` of copies is over the bound, and one copy is
-    /// within it. GUESSED fixture: the `FamilyHoldVersion`, `UnitVersion` and `Row` literals.
+    /// within it; the bound is half the segment log's record limit, within its append bound; a capture of three bounds pre-copies
+    /// in batches each within the bound, and a single copy above it is `CaptureTooLarge`. GUESSED fixture: the
+    /// `FamilyHoldVersion`, `UnitVersion` and `Row` literals.
     #[test]
     fn a_capture_of_three_inline_bounds_is_over_the_inline_bound() {
+        const HOLD_INLINE_BYTES: usize = 2 * 1024 * 1024;
+        assert_eq!(hold_inline_bytes(Some(1 << 20)), 1 << 19, "half the seat's record limit");
+        assert_eq!(hold_inline_bytes(None), HOLD_INLINE_BYTES, "half the append bound while the log names none");
+        assert_eq!(hold_inline_bytes(Some(64 << 20)), HOLD_INLINE_BYTES, "never above half the append bound");
         let copy = |bytes: usize| FamilyHoldVersion {
             source: rtdb_typed::submit::UnitVersion {
                 table: rtdb_typed::model::TableName::try_from("app.items".to_owned()).unwrap(),
@@ -398,9 +538,16 @@ mod tests {
             },
             database: rtdb_value::coord::DatabaseId([1; 16]),
             label_column: None,
+            presence: Default::default(),
         };
         assert!(inline_bytes(&copy(16)) < HOLD_INLINE_BYTES);
         let large: usize = (0..3).map(|_| inline_bytes(&copy(HOLD_INLINE_BYTES))).sum();
         assert!(large > 3 * HOLD_INLINE_BYTES - 1, "a capture of 3 x HOLD_INLINE_BYTES never rides inline");
+        let pending: Vec<_> = (0..12).map(|_| copy(HOLD_INLINE_BYTES / 4)).collect();
+        let batches = precopy_batches(pending, HOLD_INLINE_BYTES).unwrap();
+        assert!(batches.len() >= 3, "three bounds of copies pre-copy in at least three batches");
+        assert!(batches.iter().all(|batch| batch.iter().map(inline_bytes).sum::<usize>() <= HOLD_INLINE_BYTES));
+        assert_eq!(batches.iter().map(Vec::len).sum::<usize>(), 12, "every pending copy is pre-copied once");
+        assert!(precopy_batches(vec![copy(HOLD_INLINE_BYTES)], HOLD_INLINE_BYTES).is_err(), "a copy above the bound is CaptureTooLarge");
     }
 }

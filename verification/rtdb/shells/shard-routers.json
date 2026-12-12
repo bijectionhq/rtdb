@@ -129,7 +129,7 @@
       ],
       "require": {
         "a router Xact is admitted by the router port and decided as a router change, split into every owner's copy (SHARD-v2 R57 §3)": "CrossWork::Router \\{ kernel, planned, \\.\\. \\} => self\\.admit_router\\(planned, kernel\\)\\.await,",
-        "a router Xact's decision reads this shard's own copy of the router tables": "let anchors = matches!\\(kernel, Request::Anchors\\(_\\) \\| Request::Resolve\\(_\\)\\)[\\s\\S]*?resolve_kernel_across\\(&mut self\\.pipeline, &buffers, anchors\\.as_ref\\(\\), self\\.shard, kernel, admission,"
+        "a router Xact's decision reads this shard's own copy of the router tables": "let anchors = matches!\\(kernel, Request::Anchors\\(_\\) \\| Request::Resolve\\(_\\) \\| Request::HoldCopies\\(_\\)\\)[\\s\\S]*?resolve_kernel_across\\(&mut self\\.pipeline, &buffers, anchors\\.as_ref\\(\\), self\\.shard, kernel, admission,"
       }
     },
     {

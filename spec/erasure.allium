@@ -383,7 +383,17 @@ rule EraseByUnit {
     -- At the grant the coordinator reads every live owner of the family's places over the issuer's retained window at the grant's predecessor, the trail floor checked first; owners that left the placement are captured before the allocation, certified at the end of their tenure or through their receivers.
     -- The copies an Xact commits exclude every source version closed by an erase ordered before it: an issuer erase decided Commit below it, read from its participants' decided state, or an ancestor closure in the decision's fresh family closure.
     -- A held copy's key is the digest of the hold, the source table, row and version, and the writer database, so a re-put is idempotent.
-    -- The copies one Xact carries inline stay within HOLD_INLINE_BYTES; an oversized delta refuses its version retryably, and the third round raises hold-capture-blocked with cause CaptureTooLarge.
+    -- HOLD_INLINE_BYTES is half the segment log's record limit, read at the run's start.
+    -- Copies immutable when captured (descendant, undone and giver captures) are pre-copied inside the erase's turn, before its allocation, in batches each within HOLD_INLINE_BYTES.
+    -- A pre-copy is an ordinary Xact of the coordinator over the owners of its copies' cells, itself, and the run's family and anchor owners whose decided erase state it reads: it closes nothing, needs no grant scope, and writes the decision's own copy under the same key.
+    -- A pre-copy carries the run's plan and freeze attempt, so the run's own freeze admits its attaches as the run's own writes; a freeze of any other plan or attempt still refuses them.
+    -- A pre-copy runs at the issuer, which its own instances never gate; an ancestor's Publishing instance refuses it hold-gated, and it is retried within the turn.
+    -- A pre-copy at version p excludes every source version closed by an issuer erase decided below p, read at its participants at p-1, or by an ancestor closure in the fresh family closure.
+    -- A copy committed at p carries the hold unit, so it survives every erase ordered after p.
+    -- An erase that never commits leaves its pre-copies as a valid hold, released only by a lift.
+    -- The erase's Xact carries only the inline delta: a pre-copied version is still judged, and neither the family path nor the issuer's local path copies it again.
+    -- An oversized delta refuses its version retryably and is pre-copied in the next turn, so each round only shrinks it; the third round raises hold-capture-blocked with cause CaptureTooLarge.
+    -- A hold in an otherwise arm takes no pre-copy, since only the decision selects its arm: its copies ride inline.
     -- The scoped Xact carries the held copies and unit closures together.
     -- A committed hold's Granted{v} instance becomes a fresh Publishing{v} instance by one CAS before its mask publishes; a refused one is removed by its full identity.
     -- The issuer's Home due judges only that issuer's instances: below Granted by its own ticket table, Granted{v} by its owed map, Publishing by driving it to its mark.

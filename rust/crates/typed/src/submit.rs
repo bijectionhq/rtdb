@@ -1409,6 +1409,22 @@ pub struct FamilyHoldVersion {
     /// The writer of this version, which stays the same when its image is inherited.
     pub database: DatabaseId,
     pub label_column: Option<String>,
+    /// Whether its held copy already lies at its owner below the decision (§2.10-H.15.7): a pre-copy committed it.
+    pub presence: CopyPresence,
+}
+
+/// Where a held version's copy stands at the decision that holds it (§2.10-H.15.7). A pre-copied version is still judged (its
+/// label), and its copy is written once: by the pre-copy, never again inline.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum CopyPresence {
+    /// Its copy rides in the decision.
+    #[default]
+    Absent,
+    /// A pre-copy committed its copy below the decision.
+    Present,
+    /// A pre-copy committed its copy below the decision, and the version is also one of the issuer's own current versions,
+    /// whose local copy the decision therefore does not write either.
+    PresentLocal,
 }
 
 /// What changed at a guard's places after its basis: the before- and after-images of every version written, deleted

@@ -920,7 +920,7 @@ fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
     if !tx.effects().iter().any(effect_commits_beyond_erasure) {
         return false;
     }
-    if tx.is_router_retirement() { return false; }
+    if tx.is_router_retirement() || tx.is_hold_precopy() { return false; }
     let request = tx.canonical_request().and_then(|request| request.decode().ok());
     effects_commit_beyond_erasure(request.as_ref(), tx.effects())
 }

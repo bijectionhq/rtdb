@@ -310,6 +310,10 @@ impl RestoreHoldParty {
 impl FamilyCapture {
     pub fn store(&self) -> &Arc<UnitStore> { &self.store }
 
+    /// The largest record the issuer's log names (`SegmentLog::max_record_bytes`), which bounds a legal hold's inline copies and
+    /// each pre-copy batch at half of it (§2.10-H.15.7, H.15.11); `None` while the log is unseated.
+    pub fn record_limit(&self) -> Option<usize> { self.home_log.max_record_bytes() }
+
     /// The issuing database.
     pub fn database(&self) -> Uuid { self.database }
 

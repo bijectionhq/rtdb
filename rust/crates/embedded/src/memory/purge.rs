@@ -251,6 +251,7 @@ impl Family {
                             source: UnitVersion { table: name.clone(), version: version_at(event.version), row, origin: event.at },
                             database: DatabaseId(event.owner),
                             label_column: table.visibility.as_ref().map(|visibility| visibility.column.clone()),
+                            presence: Default::default(),
                         });
                     }
                 }

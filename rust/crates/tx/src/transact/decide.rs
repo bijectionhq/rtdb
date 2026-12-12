@@ -8,6 +8,7 @@ use super::state::{Input, Rows, View};
 use super::*;
 
 pub(crate) mod anchors;
+pub(crate) mod hold_copies;
 pub(crate) mod resolve;
 pub(crate) mod router;
 pub(super) mod sql_indexes;

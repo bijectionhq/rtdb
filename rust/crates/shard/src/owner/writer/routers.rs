@@ -79,6 +79,8 @@ pub(super) fn kernel_key(kernel: &Request) -> Result<rtdb_tx::transact::TxKey> {
         Request::RouterCalibration(request) => request.retry(),
         // An anchor change (SHARD-v2 §5.1 K4) is ordered through the same port, by the anchors' owners.
         Request::Anchors(commit) => Ok(commit.retry()),
+        // A legal hold's pre-copy (§2.10-H.15.7) is ordered through the same port, by the erase's coordinator.
+        Request::HoldCopies(commit) => Ok(commit.retry()),
         _ => Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The router port orders router requests only")),
     }
 }
@@ -102,7 +104,8 @@ impl ShardWriter {
     fn require_router_authority(&self, kernel: &Request) -> Result<()> {
         // An anchor change is decided over each anchor as its owner holds it at the predecessor (SHARD-v2 §5.1 K4), and lands
         // only at the owners its `Xact` holds: no place authority applies.
-        if matches!(kernel, Request::Anchors(_)) {
+        // A legal hold's pre-copy writes each copy at its source row's owner, every one a participant of its `Xact` (§2.10-H.15.7).
+        if matches!(kernel, Request::Anchors(_) | Request::HoldCopies(_)) {
             return Ok(());
         }
         let (table, place, owners_only) = kernel_place(kernel)?;

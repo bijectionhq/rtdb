@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
-        "E3 the grant carries the attempt of the freeze used to read the family": "let\\s+freeze\\s+=\\s+FrozenErase\\s+\\{\\s+attempt,\\s+since:\\s+frozen\\.system_time\\s+\\};\\s+let\\s+snapshot\\s+=\\s+snapshot\\.insert\\(Snapshot\\s+\\{\\s+decision:\\s+scoped,\\s+freeze\\s+\\}\\);\\s+let\\s+held\\s+=\\s+snapshot\\.decision\\.hold\\.as_ref\\(\\)\\.map\\(\\|held\\|\\s+&held\\.fence\\);\\s+self\\.allocate_scoped\\(work,\\s+EraseWork\\s+\\{\\s+frozen:\\s+Some\\(freeze\\),\\s+hold:\\s+held,\\s+\\.\\.auth\\s+\\},\\s+\\&snapshot\\.decision,\\s+extra,\\s+joined\\)\\.await"
+        "E3 the grant carries the attempt of the freeze used to read the family": "let\\s+freeze\\s+=\\s+FrozenErase\\s+\\{\\s+attempt,\\s+since:\\s+frozen\\.system_time\\s+\\};\\s+let\\s+snapshot\\s+=\\s+snapshot\\.insert\\(Snapshot\\s+\\{\\s+decision:\\s+scoped,\\s+freeze\\s+\\}\\);(?:\\s*//[^\\n]*)*\\s+let\\s+readers\\s+=\\s+self\\.scoped_participants\\(&snapshot\\.decision\\.ask\\);\\s+if\\s+let\\s+\\(Some\\(hold\\),\\s+Some\\(held\\)\\)\\s+=\\s+\\(hold,\\s+snapshot\\.decision\\.hold\\.as_mut\\(\\)\\)\\s+\\{\\s+self\\.precopy_hold\\(hold,\\s+held,\\s+run\\.plan,\\s+&readers\\)\\.await\\?;\\s+\\}\\s+let\\s+held\\s+=\\s+snapshot\\.decision\\.hold\\.as_ref\\(\\)\\.map\\(\\|held\\|\\s+&held\\.fence\\);\\s+self\\.allocate_scoped\\(work,\\s+EraseWork\\s+\\{\\s+frozen:\\s+Some\\(freeze\\),\\s+hold:\\s+held,\\s+\\.\\.auth\\s+\\},\\s+\\&snapshot\\.decision,\\s+extra,\\s+joined\\)\\.await"
       }
     },
     {

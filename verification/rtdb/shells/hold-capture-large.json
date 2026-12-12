@@ -5,7 +5,13 @@
         "rust/crates/shard/src/multi/writer/hold.rs"
       ],
       "require": {
-        "H.15.7 an inline delta over HOLD_INLINE_BYTES refuses v retryably, and the third round raises CaptureTooLarge (\u00a72.10-H.15.7, H.2.6)": "if\\s*bytes\\s*<=\\s*HOLD_INLINE_BYTES\\s*\\{\\s*self\\.hold_inline_rounds\\.store\\(0,\\s*Ordering::Relaxed\\);\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*let\\s*rounds\\s*=\\s*self\\.hold_inline_rounds\\.fetch_add\\(1,\\s*Ordering::Relaxed\\)\\.saturating_add\\(1\\);\\s*let\\s*error\\s*=\\s*capture_blocked\\(\"CaptureTooLarge\"\\)"
+        "H.15.7 an inline delta over HOLD_INLINE_BYTES refuses v retryably, and the third round raises CaptureTooLarge (\u00a72.10-H.15.7, H.2.6)": "if\\s*bytes\\s*<=\\s*bound\\s*\\{\\s*self\\.hold_inline_rounds\\.store\\(0,\\s*Ordering::Relaxed\\);\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*let\\s*rounds\\s*=\\s*self\\.hold_inline_rounds\\.fetch_add\\(1,\\s*Ordering::Relaxed\\)\\.saturating_add\\(1\\);\\s*let\\s*error\\s*=\\s*capture_blocked\\(\"CaptureTooLarge\"\\)",
+        "H.15.7 HOLD_INLINE_BYTES is half the segment log's record limit, within its append bound, read at the run's start (\u00a72.10-H.15.7, H.15.11)": "record_limit\\.filter\\(\\|limit\\|\\s*\\*limit\\s*>\\s*0\\)\\.map_or\\(SEGMENT_APPEND_BYTES,\\s*\\|limit\\|\\s*limit\\.min\\(SEGMENT_APPEND_BYTES\\)\\)\\s*/\\s*2[\\s\\S]*?let\\s+inline_bound\\s*=\\s*hold_inline_bytes\\(port\\.record_limit\\(\\)\\);",
+        "H.15.7 inline everything is TooLarge: the copies known before the allocation are pre-copied in batches within HOLD_INLINE_BYTES, and Xact(v) carries only the delta not present at v-1 (\u00a72.10-H.15.7)": "fn\\s+precopy_batches[\\s\\S]*?if\\s*size\\s*>\\s*bound\\s*\\{\\s*return\\s*Err\\(capture_blocked\\(\"CaptureTooLarge\"\\)[\\s\\S]*?if\\s*held\\.precopied\\.contains\\(&copy_source\\(version\\)\\)\\s*\\{\\s*version\\.presence\\s*=\\s*CopyPresence::Present;[\\s\\S]*?for\\s*\\(index,\\s*batch\\)\\s*in\\s*precopy_batches\\(pending,\\s*held\\.inline_bound\\)\\?\\.into_iter\\(\\)\\.enumerate\\(\\)\\s*\\{[\\s\\S]*?held\\.precopied\\.extend\\(sources\\);",
+        "H.15.7 an oversized delta is pre-copied in the next turn, so each round only shrinks it (\u00a72.10-H.15.7)": "self\\.hold_overflow\\s*=\\s*Some\\(\\(held\\.fence\\.identity\\(\\)\\.request_id,\\s*delta\\)\\);[\\s\\S]*?let\\s+pending:\\s*Vec<FamilyHoldVersion>\\s*=\\s*held\\.copies\\.iter\\(\\)\\.chain\\(&overflow\\)",
+        "U10 a pre-copy an ancestor's Publishing instance gates (hold-gated) is retried within the turn (\u00a72.10-H.19 U10, G2)": "Err\\(error\\)\\s*if\\s*error\\.code\\s*==\\s*rtdb_unit_store::errors::HOLD_GATED\\s*&&\\s*Instant::now\\(\\)\\s*<\\s*until\\s*=>\\s*\\{\\}",
+        "U10 a pre-copy carries the run's plan and freeze attempt, under its instance and batch (\u00a72.10-H.19 U10, H.15.7)": "HoldCopyCommit::new\\(holds\\.clone\\(\\),\\s*closing\\.clone\\(\\),\\s*plan,\\s*identity\\.attempt,\\s*identity\\.instance,\\s*index,\\s*batch\\)",
+        "G9 a pre-copy holds the owners whose decided erase state its filter reads: the run's Fam and anchor owners (\u00a72.10-H.19 G9, X11)": "let\\s+mut\\s+participants\\s*=\\s*self\\.hold_copy_owners\\(&batch,\\s*&head\\)\\?;\\s*participants\\.insert\\(self\\.shard\\);\\s*participants\\.extend\\(readers\\.iter\\(\\)\\.copied\\(\\)\\);"
       }
     },
     {
@@ -13,7 +19,7 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "H.15.7 every hold decision bounds its inline copies after the G9 filter (\u00a72.10-H.15.7)": "self\\.exclude_closed_before\\(\\&heads,\\s*\\&mut\\s*versions\\);\\s*self\\.require_inline_copies\\(\\&versions\\)\\?;"
+        "H.15.7 every hold decision bounds its inline copies after the G9 filter (\u00a72.10-H.15.7)": "self\\.exclude_closed_before\\(\\&heads,\\s*\\&mut\\s*versions\\);\\s*self\\.inline_delta\\(held,\\s*\\&mut\\s*versions\\)\\?;"
       }
     },
     {
@@ -21,7 +27,8 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "H.15.7 a held copy's key is deterministic: hold, source table, source key, source version and writer database (\u00a72.10-H.15.7)": "digest\\.update\\(b\"rtdb\\.typed\\.v1/held\\\\0\"\\);\\s*for\\s*part\\s*in\\s*\\[hold\\.id\\.as_slice\\(\\),\\s*source\\.table\\.to_string\\(\\)\\.as_bytes\\(\\),\\s*\\&source\\.row\\.place,\\s*\\&source\\.row\\.id\\]\\s*\\{\\s*digest\\.update\\(\\(part\\.len\\(\\)\\s*as\\s*u64\\)\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(part\\);\\s*\\}\\s*digest\\.update\\(source\\.version\\.system_from\\.0\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(source\\.version\\.version\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(source\\.version\\.ordinal\\.to_be_bytes\\(\\)\\);\\s*if\\s*let\\s*Some\\(database\\)\\s*=\\s*source_database\\s*\\{\\s*digest\\.update\\(database\\.0\\);\\s*\\}\\s*let\\s*id:\\s*Digest\\s*=\\s*digest\\.finalize\\(\\)\\.into\\(\\);"
+        "H.15.7 a held copy's key is deterministic: hold, source table, source key, source version and writer database (\u00a72.10-H.15.7)": "digest\\.update\\(b\"rtdb\\.typed\\.v1/held\\\\0\"\\);\\s*for\\s*part\\s*in\\s*\\[hold\\.id\\.as_slice\\(\\),\\s*source\\.table\\.to_string\\(\\)\\.as_bytes\\(\\),\\s*\\&source\\.row\\.place,\\s*\\&source\\.row\\.id\\]\\s*\\{\\s*digest\\.update\\(\\(part\\.len\\(\\)\\s*as\\s*u64\\)\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(part\\);\\s*\\}\\s*digest\\.update\\(source\\.version\\.system_from\\.0\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(source\\.version\\.version\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(source\\.version\\.ordinal\\.to_be_bytes\\(\\)\\);\\s*if\\s*let\\s*Some\\(database\\)\\s*=\\s*source_database\\s*\\{\\s*digest\\.update\\(database\\.0\\);\\s*\\}\\s*let\\s*id:\\s*Digest\\s*=\\s*digest\\.finalize\\(\\)\\.into\\(\\);",
+        "H.15.7 a pre-copied version is judged and copied no more, as a family version or as an issuer version (\u00a72.10-H.15.7)": "if\\s*!precopied\\.contains\\(&\\(source\\.table\\.clone\\(\\),\\s*source\\.row\\.key\\(\\),\\s*source\\.version\\)\\)\\s*\\{\\s*let\\s+copy\\s*=\\s*held_copy\\(hold,\\s*source,\\s*&closing,\\s*None\\);[\\s\\S]*?judged\\.require_label\\(version\\.label_column\\.as_deref\\(\\),\\s*&source\\.row\\)\\?;\\s*if\\s*version\\.presence\\s*!=\\s*crate::submit::CopyPresence::Absent\\s*\\{\\s*continue;\\s*\\}"
       }
     },
     {
@@ -30,6 +37,46 @@
       ],
       "require": {
         "H.15.7 a live issuer version is never captured before the allocation: it is read at the grant (\u00a72.10-H.15.7, H.2.4)": "if\\s*capture_issuer\\s*\\{\\s*self\\.capture_hold_head\\(\\&head,\\s*units,\\s*admission,\\s*\\&mut\\s*captured\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide/hold_copies.rs"
+      ],
+      "require": {
+        "U10 the run's own freeze admits its pre-copy as the run's own write (\u00a72.10-H.19 U10)": "candidate\\.admit_own_freeze\\(commit\\.plan\\(\\),\\s*commit\\.attempt\\(\\)\\);\\s*let\\s+ops\\s*="
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/candidate.rs"
+      ],
+      "require": {
+        "U10 only the run's own plan and freeze attempt admit an attach under a freeze (\u00a72.10-H.19 U10, SHARD-v2 \u00a75.1 K2)": "self\\.own_freeze\\.is_some_and\\(\\|\\(plan,\\s*attempt\\)\\|\\s*anchor\\.frozen_under\\(&plan,\\s*attempt\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/hold_copies.rs"
+      ],
+      "require": {
+        "H.15.7 a pre-copy writes the decision's own copy under its deterministic key, one copy per version (\u00a72.10-H.15.7)": "if\\s*!seen\\.insert\\(\\(copy\\.database\\.0,\\s*table\\.clone\\(\\),\\s*key,\\s*version\\)\\)\\s*\\{\\s*continue;\\s*\\}\\s*for\\s*held\\s*in\\s*self\\.holds\\.iter\\(\\)\\.filter\\(\\|held\\|\\s*!copy\\.source\\.row\\.units\\.is_disjoint\\(&held\\.units\\)\\)\\s*\\{\\s*rows\\.push\\(rtdb_typed::judge::held_copy\\(&held\\.hold,\\s*&copy\\.source,\\s*&self\\.closing,\\s*Some\\(copy\\.database\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
+      ],
+      "require": {
+        "H.15.7 a pre-copied version that is also an issuer version is marked PresentLocal, so neither path copies it again (\u00a72.10-H.15.7)": "if\\s*version\\.presence\\s*!=\\s*adapter::CopyPresence::Absent\\s*&&\\s*seen\\.insert\\(\\(version\\.database\\.0,\\s*key\\),\\s*image\\)\\.is_none\\(\\)\\s*\\{\\s*selected\\.push\\(adapter::FamilyHoldVersion\\s*\\{\\s*presence:\\s*adapter::CopyPresence::PresentLocal,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "H.15.7 the pre-copies run inside the turn, before the allocation, under a new instance and under a followed one (\u00a72.10-H.15.7, H.19 U10)": "let\\s+readers\\s*=\\s*self\\.scoped_participants\\(&current\\.decision\\.ask\\);\\s*if\\s*let\\s*Some\\(held\\)\\s*=\\s*current\\.decision\\.hold\\.as_mut\\(\\)\\s*\\{\\s*self\\.precopy_hold\\(hold,\\s*held,\\s*run\\.plan,\\s*&readers\\)\\.await\\?;\\s*\\}\\s*\\}\\s*let\\s+held\\s*=\\s*current\\.decision\\.hold\\.as_ref\\(\\)\\.map\\(\\|held\\|\\s*&held\\.fence\\);\\s*return\\s+self\\.allocate_scoped\\([\\s\\S]*?let\\s+readers\\s*=\\s*self\\.scoped_participants\\(&snapshot\\.decision\\.ask\\);\\s*if\\s*let\\s*\\(Some\\(hold\\),\\s*Some\\(held\\)\\)\\s*=\\s*\\(hold,\\s*snapshot\\.decision\\.hold\\.as_mut\\(\\)\\)\\s*\\{\\s*self\\.precopy_hold\\(hold,\\s*held,\\s*run\\.plan,\\s*&readers\\)\\.await\\?;\\s*\\}\\s*let\\s+held\\s*=\\s*snapshot\\.decision\\.hold\\.as_ref\\(\\)"
       }
     }
   ]
