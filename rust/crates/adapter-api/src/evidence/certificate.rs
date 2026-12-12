@@ -212,15 +212,15 @@ pub fn verify_restore(
     let cap_version = Version(cut.position);
     let marker_version = Version(undone.through);
     if cut.database_id.as_ref() != database || cap_version != Version(undone.after)
-        || marker_version <= cap_version || Lsn(incarnation.marker_lsn) != marker_lsn
+        || marker_version <= cap_version || incarnation.marker_position() != marker_lsn
         || Version(incarnation.cap_version) != cap_version || Version(incarnation.marker_version) != marker_version
-        || marker_version > Version(certificate.judge.fold.w) || marker_lsn < Lsn(state.incarnation_lsn)
+        || marker_version > Version(certificate.judge.fold.w) || marker_lsn < state.incarnation_lsn
         || !certificate.undone.contains(&UndoneLeaf { cap_version: cap_version.0, marker_version: marker_version.0 })
     {
         return Err(Invalid::Incarnation.anomaly());
     }
     let mut next = state.clone();
-    next.incarnation_lsn = marker_lsn.0;
+    next.incarnation_lsn = marker_lsn;
     let verified = verify(&certificate, database, cap_version.0, &coverage(), &ReadKind::Coverage, &mut next)?;
     *state = next;
     Ok(Some(verified))

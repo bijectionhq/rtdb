@@ -377,7 +377,7 @@ fn owner_page_time_refuses_an_undone_frame_and_a_frame_at_the_incarnation_marker
     for (version, expected) in [(54, Invalid::Incarnation), (53, Invalid::Undone)] {
         let witness = owner_time_witness(&world, version, ContinuingTime::Committed(Timestamp(72)));
         let kind = ReadKind::OwnerPage { after: 55, owner: 2, witness: Some(witness), tenancy: None };
-        let mut state = ClientState { incarnation_lsn: 12, ..Default::default() };
+        let mut state = ClientState { incarnation_lsn: HomeLsn(12), ..Default::default() };
         assert_eq!(verify(&proof, database(HOME), 59, &owner_selection(), &kind, &mut state), Err(expected));
     }
 }
@@ -581,7 +581,7 @@ fn a_zombie_home_mark_and_a_grant_above_its_tenure_s_lease_are_refused() {
 #[test]
 fn a_cut_in_another_incarnation_an_undone_interval_or_above_a_known_loss_is_refused() {
     let world = World::new();
-    assert_eq!(refused(&world, 58, &mut ClientState { incarnation_lsn: 9, ..ClientState::default() }), Invalid::Incarnation);
+    assert_eq!(refused(&world, 58, &mut ClientState { incarnation_lsn: HomeLsn(9), ..ClientState::default() }), Invalid::Incarnation);
     let mut undone = World::new();
     undone.undone = vec![UndoneLeaf { cap_version: 57, marker_version: 59 }];
     assert_eq!(refused(&undone, 58, &mut ClientState::default()), Invalid::Undone);

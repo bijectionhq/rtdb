@@ -271,7 +271,7 @@ pub fn verify_fork_birth_with_genesis(
     if let Some(certificate) = &evidence.parent_certificate {
         let certificate = rtdb_adapter_api::evidence::certificate::decode(certificate).map_err(|_| SealRefused::Discontinuous)?;
         let mut state = rtdb_history::certificate::ClientState {
-            incarnation_lsn: certificate.judge.fold.incarnation.marker_lsn, ..Default::default()
+            incarnation_lsn: certificate.judge.fold.incarnation.marker_position(), ..Default::default()
         };
         rtdb_adapter_api::evidence::certificate::verify_fork_birth(evidence, birth.child().0, &mut state)
             .map_err(|_| SealRefused::Discontinuous)?;

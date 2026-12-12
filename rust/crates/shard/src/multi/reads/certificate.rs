@@ -314,7 +314,7 @@ impl crate::LogShardDatabases {
             }
         };
         let kind = ReadKind::OwnerPage { after: after.0, owner: owner.0, witness: witness.clone(), tenancy };
-        let mut client = ClientState { incarnation_lsn: incarnation.0, ..ClientState::default() };
+        let mut client = ClientState { incarnation_lsn: incarnation, ..ClientState::default() };
         let verified = certificate::verify(&proof, database.into_bytes(), cut.0, selection, &kind, &mut client)
             .map_err(certificate::Invalid::anomaly)?;
         let owner = verified.owner_page.ok_or_else(missing)?;
@@ -507,7 +507,7 @@ pub(crate) async fn build(
         version: version.0, judge: HomeProof { frame: judge_frame, fold: judge.fold.clone() },
         at_version, tables, placement: placement_proof, owners, undone: judge.undone.to_vec(), tenancy,
     };
-    let mut client = ClientState { incarnation_lsn: incarnation_lsn.0, ..ClientState::default() };
+    let mut client = ClientState { incarnation_lsn, ..ClientState::default() };
     certificate::verify(&certificate, database.into_bytes(), version.0, selection, kind, &mut client)
         .map_err(|error| missing().with_context("verification", format!("{error:?}").into()))?;
     Ok(certificate)

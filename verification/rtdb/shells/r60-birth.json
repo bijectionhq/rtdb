@@ -28,7 +28,7 @@
         "rust/crates/writer/src/multi/fork.rs"
       ],
       "require": {
-        "a composed child references every owner database before its catalog is durable (SHARD-v2 R60 P1 §6)": "rtdb_unit_store::crypt::lineage::reference_owners\\(store\\.as_ref\\(\\),\\s*child,\\s*owners\\)\\.await\\?;[\\s\\S]*?let\\s*\\(written,\\s*_\\)\\s*=\\s*write_root\\(\\&head\\.image\\(\\)\\?,\\s*head\\.catalog\\(\\),\\s*rtdb_value::coord::Lsn\\(at\\),\\s*\\&output\\)\\.await\\?;",
+        "a composed child references every owner database before its catalog is durable (SHARD-v2 R60 P1 §6)": "rtdb_unit_store::crypt::lineage::reference_owners\\(store\\.as_ref\\(\\),\\s*child,\\s*owners\\)\\.await\\?;[\\s\\S]*?let\\s*\\(written,\\s*_\\)\\s*=\\s*write_root\\(\\&head\\.image\\(\\)\\?,\\s*head\\.catalog\\(\\),\\s*at,\\s*\\&output\\)\\.await\\?;",
         "a composed child is born on its own root at the cut, never on home's root of roots (SHARD-v2 R60 P1 §4)": "cut:\\s*ForkCut::Exact\\s*\\{\\s*position,\\s*time,\\s*cap:\\s*Some\\(time\\)\\s*\\}[\\s\\S]*?shared:\\s*Some\\(CappedFork\\s*\\{\\s*owner:\\s*child,\\s*digest:\\s*written\\.digest,\\s*time\\s*\\}\\),",
         "a fork of a parked database references every owner database its trail names before its child's catalog is durable (SHARD-v2 R60 P1 §6, §8)": "let\\s*owners\\s*=\\s*self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.owner_databases\\(\\);\\s*rtdb_unit_store::crypt::lineage::reference_owners\\(\\s*self\\.database\\.store\\.as_ref\\(\\),\\s*child,\\s*owners\\.current\\.into_iter\\(\\)\\.chain\\(owners\\.retired\\),\\s*\\)\\.await\\?;\\s*if\\s*matches!\\(fork\\.cut,\\s*ForkCut::Head\\)\\s*\\{"
       }

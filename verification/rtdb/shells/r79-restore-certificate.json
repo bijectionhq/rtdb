@@ -21,7 +21,7 @@
         "rust/crates/adapter-api/src/evidence/certificate.rs"
       ],
       "require": {
-        "the restore's Mark binds the cap version and the marker's home log position before changing incarnation (R79 \u00a76)": "Lsn\\(incarnation\\.marker_lsn\\) != marker_lsn[\\s\\S]*?Version\\(incarnation\\.cap_version\\) != cap_version[\\s\\S]*?Version\\(incarnation\\.marker_version\\) != marker_version[\\s\\S]*?next\\.incarnation_lsn = marker_lsn\\.0;\\s*let verified = verify\\(&certificate, database, cap_version\\.0, &coverage\\(\\), &ReadKind::Coverage, &mut next\\)\\?;\\s*\\*state = next;",
+        "the restore's Mark binds the cap version and the marker's home log position before changing incarnation (R79 \u00a76)": "incarnation\\.marker_position\\(\\) != marker_lsn[\\s\\S]*?Version\\(incarnation\\.cap_version\\) != cap_version[\\s\\S]*?Version\\(incarnation\\.marker_version\\) != marker_version[\\s\\S]*?next\\.incarnation_lsn = marker_lsn;\\s*let verified = verify\\(&certificate, database, cap_version\\.0, &coverage\\(\\), &ReadKind::Coverage, &mut next\\)\\?;\\s*\\*state = next;",
         "the Cap and Mark delimit the version interval authenticated by the fold (R79 \u00a76)": "let cap_version = Version\\(cut\\.position\\);\\s*let marker_version = Version\\(undone\\.through\\);[\\s\\S]*?marker_version <= cap_version[\\s\\S]*?marker_version > Version\\(certificate\\.judge\\.fold\\.w\\)[\\s\\S]*?!certificate\\.undone\\.contains\\(&UndoneLeaf \\{ cap_version: cap_version\\.0, marker_version: marker_version\\.0 \\}\\)"
       }
     },

@@ -5766,7 +5766,7 @@ class ShellTests(unittest.TestCase):
             ("a fork point of a database of shards below home's history floor is refused before any flush (SHARD-v2 R60 S1)",
              "                if time < floor {", ("                if false {",)),
             ("a fork root of a database of shards opens the child's edge on home's root of roots and names an exact cut on the line (SHARD-v2 R60 S1)",
-             "exact: Some((position, time)), birth_time })", ("exact: None, birth_time })",)),
+             "exact: Some((version, time)), birth_time })", ("exact: None, birth_time })",)),
             ("a pinned point is capped only below the line's time at home's root of roots (SHARD-v2 R60 S1)",
              "cap: (time < self.through).then_some(time)", ("cap: Some(time)", "cap: (time <= self.through).then_some(time)")),
             ("a root places owners when it places a cell outside home or lists another owner's root (SHARD-v2 R60 P1 §8)",
@@ -5804,7 +5804,8 @@ class ShellTests(unittest.TestCase):
             ("a cold composition references every owner database the root's trail names (SHARD-v2 R60 P1 §6)",
              "owners: birth_owner_databases(&placement) })", ("owners: Default::default() })",)),
             ("a fork pin of a database of shards is appended by home's writer through the shard runtime, after the checks a pin at N = 1 makes (SHARD-v2 R60 S1)",
-             "                return Ok((through, root));\n            }\n            self.database.writes().append_sections", ("            }\n            self.database.writes().append_sections",)),
+             "                plane.pin_fork(self.database, rtdb_history::lineage::ForkPinned { child, at: rtdb_value::coord::Lsn(through), root }).await?;\n                return Ok((through, root));",
+             ("                return Ok((through, root));",)),
             ("a pin of a database of shards is protected before any record naming it: the child's edge on the root of roots and home's reference to every owner database (SHARD-v2 R60 S1, P1 §6)",
              "            self.own.reference(None, owner).await?;\n", ("",)),
             ("a pin of a database of shards is protected before any record naming it: the child's edge on the root of roots and home's reference to every owner database (SHARD-v2 R60 S1, P1 §6)",
@@ -6131,7 +6132,7 @@ class ShellTests(unittest.TestCase):
     def test_a_single_stream_fork_uses_its_signed_root_image_version(self):
         for shell, law, original, mutant in (
             ("restore-scales", "a single-stream fork bounds the inherited cut by the authenticated image's version",
-             "version: parent_head.basis.version().0,", "version: pin.root_lsn.0,"),
+             "version: parent_head.basis.version(),", "version: Version(pin.root_lsn.0),"),
             ("restore-scales", "an as-of fork stages the exact version the opened birth inherited",
              "head.meta.inherited_birth_version().zip(fork.as_of())", "Some(Version(fork.at)).zip(fork.as_of())"),
             ("fold-subfolds", "fork carries shared state and Home anchors and starts database local subfolds fresh (HP-2)",
@@ -19392,7 +19393,10 @@ class ShellTests(unittest.TestCase):
             ("a retained cut takes its incarnation from the folded marker position (R79 §6)",
              "state.incarnation().marker_position()", "Lsn(version.0)"),
             ("the incarnation reaches the verifier unchanged (R79 §6)",
-             "incarnation_lsn: incarnation_lsn.0,", "incarnation_lsn: version.0,"),
+             "let mut client = ClientState { incarnation_lsn,", "let mut client = ClientState { incarnation_lsn: Lsn(version.0),"),
+            ("a reused judge checks the same physical marker as a fresh judge (R79 §6)",
+             "cache.fold.incarnation.marker_position() == state.incarnation_lsn",
+             "HomeLsn(cache.fold.incarnation.marker_version) == state.incarnation_lsn"),
         ):
             self.check_rejected_replacements("cut-certificate", law, original, (mutant,))
 
@@ -19480,7 +19484,7 @@ class ShellTests(unittest.TestCase):
             ("the durable restore receipt carries the runtime's certificate (R79 §3.5)",
              "certificate: restored.certificate,", ("certificate: None,",)),
             ("the restore's Mark binds the cap version and the marker's home log position before changing incarnation (R79 §6)",
-             "Lsn(incarnation.marker_lsn) != marker_lsn", ("Lsn(incarnation.marker_version) != marker_lsn",)),
+             "incarnation.marker_position() != marker_lsn", ("Lsn(incarnation.marker_version) != marker_lsn",)),
             ("the restore's Mark binds the cap version and the marker's home log position before changing incarnation (R79 §6)",
              "Version(incarnation.cap_version) != cap_version", ("Version(incarnation.cap_version) != marker_version",)),
             ("the Cap and Mark delimit the version interval authenticated by the fold (R79 §6)",

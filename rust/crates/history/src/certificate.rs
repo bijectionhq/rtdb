@@ -31,7 +31,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentId};
-use rtdb_value::{cell::CellRange, coord::Version, error::Anomaly, timestamp::Timestamp};
+use rtdb_value::{cell::CellRange, coord::{Lsn as HomeLsn, Version}, error::Anomaly, timestamp::Timestamp};
 
 use crate::frame_header::{ControlKind, FrameHeader, FrameOpening, FrameStream, xact_control_digest};
 use crate::mark_fold::{
@@ -458,7 +458,7 @@ pub fn verify_placed_ack(
 ) -> Result<AckVerdict, Invalid> {
     let Some(cache) = cache.filter(|cache| cache.database == database && cache.fold.w >= frame.version
         && cache.fold.w >= state.w_cache && cache.fold.home_epoch >= state.home_epoch_floor
-        && cache.fold.incarnation.marker_lsn == state.incarnation_lsn)
+        && cache.fold.incarnation.marker_position() == state.incarnation_lsn)
     else { return Ok(AckVerdict::Provisional) };
     if !frame.header.placed() || v < cache.fold.placed_from {
         return Err(Invalid::Downgrade);
@@ -562,7 +562,7 @@ pub struct KnownLoss {
 pub struct ClientState {
     pub home_epoch_floor: u64,
     /// The incarnation: the home log position of the newest `Restored` marker, 0 at birth.
-    pub incarnation_lsn: u64,
+    pub incarnation_lsn: HomeLsn,
     pub head_watermark: u64,
     pub known_loss: Option<KnownLoss>,
     /// The `w` of the newest verified judge (R79 §3.5): acknowledgements above it are provisional.
@@ -723,7 +723,7 @@ impl CertifiedVersionCut {
     /// the parent's log and check the cut in the parent's current incarnation before acting on it.
     pub fn admit(basis: rtdb_value::coord::Cut, certificate: Certificate) -> Result<Self, Invalid> {
         let selection = Selection { tables: Vec::new(), windows: vec![CellRange::ALL] };
-        let mut state = ClientState { incarnation_lsn: certificate.judge.fold.incarnation.marker_lsn, ..Default::default() };
+        let mut state = ClientState { incarnation_lsn: certificate.judge.fold.incarnation.marker_position(), ..Default::default() };
         verify(&certificate, basis.database_id(), basis.version().0, &selection, &ReadKind::Coverage, &mut state)?;
         Ok(Self { basis, certificate: Box::new(certificate) })
     }
@@ -732,8 +732,8 @@ impl CertifiedVersionCut {
 
     pub fn certificate(&self) -> &Certificate { &self.certificate }
 
-    pub fn incarnation_lsn(&self) -> rtdb_value::coord::Lsn {
-        rtdb_value::coord::Lsn(self.certificate.judge.fold.incarnation.marker_lsn)
+    pub fn incarnation_lsn(&self) -> HomeLsn {
+        self.certificate.judge.fold.incarnation.marker_position()
     }
 }
 
@@ -800,7 +800,7 @@ pub fn verify(
     if fold.home_epoch < state.home_epoch_floor {
         return Err(Invalid::Tenure);
     }
-    if fold.incarnation.marker_lsn != state.incarnation_lsn {
+    if fold.incarnation.marker_position() != state.incarnation_lsn {
         return Err(Invalid::Incarnation);
     }
     if tree_of(&certificate.undone) != fold.undone || certificate.undone.iter().any(|interval| interval.holds(v)) {

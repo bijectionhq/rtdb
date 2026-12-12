@@ -44,7 +44,7 @@ fn require_incarnation(
     match (certificate, incarnation) {
         (None, None) => Ok(()),
         (Some(certificate), Some(expected)) if Version(certificate.version) == cut
-            && rtdb_value::coord::Lsn(certificate.judge.fold.incarnation.marker_lsn) == expected => Ok(()),
+            && certificate.judge.fold.incarnation.marker_position() == expected => Ok(()),
         _ => Err(evidence_mismatch()),
     }
 }
