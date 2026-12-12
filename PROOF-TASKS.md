@@ -5071,3 +5071,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z7, A20-P, R60 M2, E.13, `merge-drain-yields-to-fence`.
 - mutation-controls: WaitWithoutBound, KeepTicket, AllocateBeforeDrain, skip the co-location deadline or let an earlier unrelated erase ticket block.
 - shell classifications: MOVED — E.13's preceding-ticket predicate now identifies the first intersecting coordinator for the refusal. LOST — none.
+
+### R87 X.28 Z8 D′ replay roots
+
+- status: todo
+- files: `rust/crates/shard/src/multi/loss/home_loss/successor.rs`, `rust/crates/shard/src/multi/xacts/cutover/floor.rs`, `verification/tla/XactCutoverFloor.tla`.
+- obligation: A checked placement at the lost head cannot reuse a root from a different owner database with the same shard number or a root below the marker. Check the lost Home frontier and checkpoint's exact roster before taking the survivors over, and check each selected replay base before reading its records, including givers merged after the cut.
+- maps-to: R87 X.28 Z8, SHARD-v2 R60 H2, `dprime-after-cutover-reads-kinded-only`.
+- mutation-controls: DPrimeBeforeRoots, DPrimeForeignRoot, skip the selected base or move either check after replay.
+- shell classifications: MOVED — the existing D′ root prerequisite also checks the production call sites. LOST — none.

@@ -74,6 +74,14 @@ impl CutoverFloor {
         }
         Ok(())
     }
+
+    /// Also used for the selected base of a historical giver that merged after the cut.
+    pub(crate) fn require_birth_base(marker: Version, root: Option<Version>) -> Result<()> {
+        if root.is_none_or(|frontier| frontier < marker) {
+            return Err(in_flight("The surviving database's replay base precedes its checked Xact cutover"));
+        }
+        Ok(())
+    }
 }
 
 impl FloorOpen {

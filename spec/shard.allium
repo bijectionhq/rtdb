@@ -2052,6 +2052,8 @@ entity PlacedHistoryFloorCandidate {
 -- The first writable open resumes unfinished root publication and the floor raise before admitting a client write.
 -- An interrupted read-only or sealed open serves at or above the cutover floor.
 -- A D′ birth refuses if a required owner root predates the marker.
+-- A required listing matches the physical owner database in the lost Home checkpoint.
+-- The selected replay base of a historical giver must also cover the marker.
 entity CheckedCutoverFloor {
     marker: Integer
     floor: Integer

@@ -37,6 +37,7 @@ use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState, history::{DbHead, ShardPlacement}, meta::HeadLimits};
 use rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot;
 use crate::multi::registered_roots::{RegisteredHomeRoot, RegisteredOwnerRoot};
+use crate::multi::xacts::cutover::floor::CutoverFloor;
 use rtdb_format::log_record::{Record, shard::{CopyKind, Share, ShardId, ShardRecord, XactOutcome}};
 use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
 use rtdb_tx::transact::TransactState;
@@ -80,6 +81,21 @@ impl PlacementPast {
 
     /// Whether the lost database is the home of a database of shards: its checkpoint held a placement, or its log placed past it.
     pub(crate) fn placed(&self) -> bool { !self.placement.is_absent() }
+
+    fn require_cutover_roots(
+        &self, home: Uuid, home_frontier: Version, checkpoint: &ShardPlacement, listed: &[ShardRoot],
+    ) -> Result<()> {
+        let Some((marker, _)) = self.placement.xact_cutover() else { return Ok(()) };
+        CutoverFloor::new(marker, marker)?.require_birth_roots(home, &self.placement, |shard, database| {
+            if shard == ShardId::HOME {
+                return Some(home_frontier);
+            }
+            if !checkpoint.independent_streams().any(|(owner, stream)| (owner, stream.database()) == (shard, database)) {
+                return None;
+            }
+            listed.iter().filter(|root| root.shard == shard).map(|root| root.frontier).max()
+        })
+    }
 }
 
 /// Reads home's original evidence from the archive or its recorded prefix, without a fresh quorum round.
@@ -137,6 +153,7 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     };
     let checkpoint_map = home.meta.shard_placement().clone();
     let listed: Vec<ShardRoot> = checkpoint.catalog().shard_roots().to_vec();
+    past.require_cutover_roots(lost_database, lost.frontier, &checkpoint_map, &listed)?;
     // 2, 3. The survivors at the bound, each fenced before anything of it is read (H2). An owner whose database ended was lost
     //    with home: its listed root's frontier bounds the cut.
     let mut lost_owners: BTreeMap<ShardId, Version> = BTreeMap::new();
@@ -160,6 +177,9 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     for seat in &mut seats {
         let retained_floor = databases.retained_floor(seat.survivor.database).await?;
         seat.base = base_root(&checkpoint, newest.as_ref(), &seat.survivor, retained_floor)?;
+        if let Some((marker, _)) = past.placement.xact_cutover() {
+            CutoverFloor::require_birth_base(marker, seat.base.as_ref().map(|base| base.root().frontier))?;
+        }
         seat.coordinated = own_tail(seat.log.as_ref(), seat.survivor.shard, Version(0), Version(u64::MAX)).await?;
     }
     // X6: each coordinator's retained stream whole, home's included, below its checkpoint as above it.
@@ -507,6 +527,45 @@ mod tests {
     use rtdb_format::log_record::shard::PlaceRange;
 
     const A: Uuid = Uuid::from_u128(0xa);
+
+    #[test]
+    fn dprime_cutover_requires_each_checkpoint_root_at_the_marker() {
+        let home = Uuid::from_u128(0xd);
+        let shard = ShardId(1);
+        let opening = |database| ShardPlacement::default()
+            .fold_record(&ShardRecord::Prepare { shard, database }, 1).unwrap()
+            .fold_record(&ShardRecord::Place { places: vec![PlaceRange::of_cells(1, 5)], shard, epoch: 1, seat: None }, 2).unwrap()
+            .fold_record(&ShardRecord::Stream { shard, database }, 3).unwrap();
+        let checkpoint = opening(A);
+        let marker = Version(20);
+        let placement = checkpoint.fold_record(&ShardRecord::CutoverChecked { time: Timestamp(200) }, marker.0).unwrap();
+        let past = PlacementPast { placement, prepared: Vec::new() };
+        let through = RootLsn(9);
+        let covered = ShardRoot {
+            shard, places: Vec::new(), through, frontier: marker,
+            root: rtdb_value::object::ObjectRef {
+                name: rtdb_fold_persisted::catalog::root_name(rtdb_fold_persisted::catalog::database_id(A), through), digest: [2; 32],
+            },
+        };
+        let short = ShardRoot { frontier: Version(19), ..covered.clone() };
+        let wrong_database = opening(Uuid::from_u128(0xb));
+        for (frontier, map, root) in [
+            (Version(19), &checkpoint, &covered),
+            (marker, &checkpoint, &short),
+            (marker, &wrong_database, &covered),
+        ] {
+            let refusal = past.require_cutover_roots(home, frontier, map, std::slice::from_ref(root)).unwrap_err();
+            assert_eq!(refusal.code, rtdb_fold_persisted::errors::FORMAT_UNSUPPORTED);
+            assert_eq!(refusal.context.get("reason"), Some(&"xact-in-flight-at-cutover".into()));
+        }
+        assert!(past.require_cutover_roots(home, marker, &checkpoint, &[covered]).is_ok());
+        let unmarked = PlacementPast { placement: checkpoint.clone(), prepared: Vec::new() };
+        assert!(unmarked.require_cutover_roots(home, Version(19), &checkpoint, &[short]).is_ok());
+        for stale_base in [None, Some(Version(19))] {
+            assert_eq!(CutoverFloor::require_birth_base(marker, stale_base).unwrap_err().code, rtdb_fold_persisted::errors::FORMAT_UNSUPPORTED);
+        }
+        assert!(CutoverFloor::require_birth_base(marker, Some(marker)).is_ok());
+    }
 
     #[test]
     fn an_unrooted_loss_checks_the_physical_tail_across_streams() {

@@ -1,17 +1,19 @@
 ------------------- MODULE XactCutoverFloor -------------------
 EXTENDS Integers
 CONSTANT Mutation
-VARIABLES homeRoot, ownerRoot, floor, pin, cut, admitted
-vars == <<homeRoot, ownerRoot, floor, pin, cut, admitted>>
+VARIABLES homeRoot, ownerRoot, ownerDatabaseMatches, floor, pin, cut, admitted
+vars == <<homeRoot, ownerRoot, ownerDatabaseMatches, floor, pin, cut, admitted>>
 
 Marker == 4
 Minimum == 5
-HasRoots == homeRoot >= Marker /\ ownerRoot >= Marker
+RootVersionsCover == homeRoot >= Marker /\ ownerRoot >= Marker
+HasRoots == RootVersionsCover /\ ownerDatabaseMatches
 SafeToRaise == pin = 0 \/ pin >= Minimum
 
 Init ==
     /\ homeRoot \in {3, Marker}
     /\ ownerRoot \in {3, Marker}
+    /\ ownerDatabaseMatches \in BOOLEAN
     /\ floor \in {3, Minimum}
     /\ pin \in {0, 3, Minimum}
     /\ cut \in 3..Minimum
@@ -23,6 +25,7 @@ PublishRoots ==
     /\ (SafeToRaise \/ floor >= Minimum)
     /\ homeRoot' = Marker
     /\ ownerRoot' = Marker
+    /\ ownerDatabaseMatches' = TRUE
     /\ UNCHANGED <<floor, pin, cut, admitted>>
 
 Raise ==
@@ -31,7 +34,7 @@ Raise ==
     /\ (HasRoots \/ Mutation = "RaiseBeforeRoots")
     /\ (SafeToRaise \/ Mutation = "IgnorePin")
     /\ floor' = Minimum
-    /\ UNCHANGED <<homeRoot, ownerRoot, pin, cut, admitted>>
+    /\ UNCHANGED <<homeRoot, ownerRoot, ownerDatabaseMatches, pin, cut, admitted>>
 
 Admit ==
     /\ admitted = "None"
@@ -40,9 +43,10 @@ Admit ==
           /\ admitted' = "Write"
        \/ /\ (cut >= Minimum \/ Mutation = "ReadBelowMinimum")
           /\ admitted' = "Read"
-       \/ /\ (HasRoots \/ Mutation = "DPrimeBeforeRoots")
+       \/ /\ (HasRoots \/ Mutation = "DPrimeBeforeRoots"
+                  \/ (RootVersionsCover /\ Mutation = "DPrimeForeignRoot"))
           /\ admitted' = "Birth"
-    /\ UNCHANGED <<homeRoot, ownerRoot, floor, pin, cut>>
+    /\ UNCHANGED <<homeRoot, ownerRoot, ownerDatabaseMatches, floor, pin, cut>>
 
 Spec == Init /\ [][PublishRoots \/ Raise \/ Admit]_vars
 WriteRequiresCompletedCutover == admitted = "Write" => HasRoots /\ floor >= Minimum

@@ -6,7 +6,18 @@
       ],
       "note": "R87 X.28 Z8",
       "require": {
-        "A birth requires all the lost database listed roots to cover the marker": "fn require_birth_roots\\([\\s\\S]*?if !self\\.roots_below_marker\\(home, placement, listed\\)\\.is_empty\\(\\) \\{\\s*return Err\\(in_flight\\("
+        "A birth requires all the lost database listed roots to cover the marker": "fn require_birth_roots\\([\\s\\S]*?if !self\\.roots_below_marker\\(home, placement, listed\\)\\.is_empty\\(\\) \\{\\s*return Err\\(in_flight\\(",
+        "A historical survivor's selected base also covers the marker": "fn require_birth_base\\([\\s\\S]*?if root\\.is_none_or\\(\\|frontier\\| frontier < marker\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/loss/home_loss/successor.rs"
+      ],
+      "note": "R87 X.28 Z8. Use the exact lost Home checkpoint's databases and listed frontiers.",
+      "require": {
+        "A listing from another owner database cannot cover the marker": "if !checkpoint\\.independent_streams\\(\\)\\.any\\(\\|\\(owner, stream\\)\\| \\(owner, stream\\.database\\(\\)\\) == \\(shard, database\\)\\) \\{\\s*return None;",
+        "Root coverage gates survivor takeover and replay": "past\\.require_cutover_roots\\(lost_database, lost\\.frontier, &checkpoint_map, &listed\\)\\?;[\\s\\S]*?databases\\.take_over\\(survivor\\.database\\)\\.await[\\s\\S]*?CutoverFloor::require_birth_base\\(marker, seat\\.base\\.as_ref\\(\\)\\.map\\(\\|base\\| base\\.root\\(\\)\\.frontier\\)\\)\\?;\\s*\\}\\s*seat\\.coordinated = own_tail\\("
       }
     }
   ]

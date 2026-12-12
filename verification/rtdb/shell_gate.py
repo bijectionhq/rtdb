@@ -27556,6 +27556,14 @@ class ShellTests(unittest.TestCase):
             ("dprime-after-cutover-reads-kinded-only", "A birth requires all the lost database listed roots to cover the marker",
              "if !self.roots_below_marker(home, placement, listed).is_empty()",
              "if false"),
+            ("dprime-after-cutover-reads-kinded-only", "A historical survivor's selected base also covers the marker",
+             "if root.is_none_or(|frontier| frontier < marker)", "if root.is_none()"),
+            ("dprime-after-cutover-reads-kinded-only", "A listing from another owner database cannot cover the marker",
+             "(owner, stream.database()) == (shard, database)", "owner == shard"),
+            ("dprime-after-cutover-reads-kinded-only", "Root coverage gates survivor takeover and replay",
+             "past.require_cutover_roots(lost_database, lost.frontier, &checkpoint_map, &listed)?;", ""),
+            ("dprime-after-cutover-reads-kinded-only", "Root coverage gates survivor takeover and replay",
+             "CutoverFloor::require_birth_base(marker, seat.base.as_ref().map(|base| base.root().frontier))?;", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
