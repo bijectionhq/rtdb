@@ -454,7 +454,7 @@ impl<'a> ProgramRun<'a> {
             LoweredNode::Selection(sel) => self.eval_selection(sel, batch, mask, ctx),
 
             LoweredNode::Field { input, name, .. } => {
-                if matches!(input.data_type(), LogicalType::Scalar(_)) {
+                if matches!(input.data_type(), LogicalType::Scalar(_)) && !selects_payload(input) {
                     return Ok(vec![Value::Null; mask.len()]);
                 }
                 let vals = self.eval_node_masked(input, batch, mask, ctx)?;
@@ -473,6 +473,11 @@ impl<'a> ProgramRun<'a> {
 
             LoweredNode::Subscript { input, index, base, .. } => {
                 let offset = match base { SubscriptBase::Zero => 0, SubscriptBase::One => 1 };
+                let out_of_bounds = matches!(index.as_ref(), ProgramNode::Lowered(LoweredNode::Literal { value, .. })
+                    if integer(value).is_some_and(|index| usize::try_from(index - offset).is_err()));
+                if (out_of_bounds || matches!(input.data_type(), LogicalType::Scalar(_))) && !selects_payload(input) {
+                    return Ok(vec![Value::Null; mask.len()]);
+                }
                 let containers = self.eval_node_masked(input, batch, mask, ctx)?;
                 let indices = self.eval_node_masked(index, batch, mask, ctx)?;
                 let mut out = Vec::with_capacity(containers.len());
@@ -972,6 +977,17 @@ impl<'a> ProgramRun<'a> {
                     .collect())
             }
         }
+    }
+}
+
+/// A selection decides which payload to demand even when the enclosing
+/// access could determine a null result from static types or bounds.
+fn selects_payload(node: &ProgramNode) -> bool {
+    match node {
+        ProgramNode::Lowered(LoweredNode::Selection(_)) => true,
+        ProgramNode::Lowered(LoweredNode::RunConst { inner, .. })
+        | ProgramNode::RowOnly(RowOnlyNode::RunConst { inner, .. }) => selects_payload(inner),
+        _ => false,
     }
 }
 
