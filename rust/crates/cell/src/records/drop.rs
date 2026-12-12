@@ -1,0 +1,79 @@
+//! Drop evidence and its create-only storage.
+
+use super::*;
+
+/// Maximum byte length of the opaque caller label on a database drop.
+pub const MAX_DROP_CALLER_LABEL_BYTES: usize = 256;
+
+/// Create-only drop record (`ControlFamily::DropEvidence`): written before a drop seal; its
+/// existence replaces `Sealed -> Dropped` and holds the first drop's deadline and caller origin.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DropRecord {
+    /// By when the dropped database's data is unreadable, in microseconds: the lower bound of the
+    /// keepers' witnessed time when the drop was admitted, plus the legal erasure bound.
+    pub unreadable_by_micros: i64,
+    pub origin: DropOrigin,
+}
+
+impl DropRecord {
+    /// The record of a drop admitted when the keepers' witnessed time was at least `fork_time_lo_micros`, promising
+    /// unreadability within `legal_erasure_bound` of it. The bound is the one configured where the drop is admitted
+    /// (`domainStorage.legalErasureBound`); it is stamped here, once, and the record is create-only, so a later change
+    /// of the setting never moves this drop's deadline (K11).
+    pub fn stamp(fork_time_lo_micros: i64, legal_erasure_bound: Duration, origin: DropOrigin) -> Self {
+        let bound = i64::try_from(legal_erasure_bound.as_micros()).unwrap_or(i64::MAX);
+        Self { unreadable_by_micros: fork_time_lo_micros.saturating_add(bound), origin }
+    }
+}
+
+/// The admitted caller metadata of a drop, empty for an operator or timer drop.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DropOrigin {
+    #[serde(deserialize_with = "drop_caller_label")]
+    pub caller_label: Vec<u8>,
+    pub retry: Option<RetryId>,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    pub scope_epoch: Option<u64>,
+}
+
+fn drop_caller_label<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Vec<u8>, D::Error> {
+    let label = Vec::<u8>::deserialize(deserializer)?;
+    if label.len() > MAX_DROP_CALLER_LABEL_BYTES {
+        return Err(serde::de::Error::custom("A drop caller label may contain at most 256 bytes"));
+    }
+    Ok(label)
+}
+
+impl ControlRecords {
+    pub fn drops(&self) -> Register<DropRecord> { self.store.family(ControlFamily::DropEvidence.declaration()) }
+
+    pub fn drop_key(&self, pool: &Pool, db: Db) -> Result<RegisterKey> {
+        ControlFamily::DropEvidence.key(pool.as_str(), &[&db.to_string()])
+    }
+
+    /// `db`'s recorded drop in `pool`, read now.
+    pub async fn dropped(&self, pool: &Pool, db: Db) -> Result<Option<DropRecord>> {
+        Ok(self.drops().read(&self.drop_key(pool, db)?).await?.map(|record| record.value))
+    }
+
+    /// Records `record` create-only and answers the drop that stands: `record`, or an earlier drop's.
+    pub async fn record_drop(&self, pool: &Pool, db: Db, record: &DropRecord) -> Result<DropRecord> {
+        let key = self.drop_key(pool, db)?;
+        match self.drops().create(&key, record).await? {
+            CasOutcome::Applied(_) => Ok(record.clone()),
+            CasOutcome::Conflict => self
+                .drops()
+                .read(&key)
+                .await?
+                .map(|recorded| recorded.value)
+                .ok_or_else(|| Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "A recorded drop vanished; retry")),
+        }
+    }
+
+    /// Forgets `db`'s drop record once disposal and the retention window are complete.
+    pub async fn forget_drop(&self, pool: &Pool, db: Db) -> Result<()> {
+        self.store.delete(self.drop_key(pool, db)?.as_str()).await
+    }
+}

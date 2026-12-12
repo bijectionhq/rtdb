@@ -1,0 +1,38 @@
+//! Evidence retained by a completed restore.
+
+use super::*;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreReceipt {
+    pub predecessor: ServingScope,
+    pub successor: ServingScope,
+    pub restored: Option<RestoredCut>,
+    /// The cut `C` of a restore in place of a database of more than one shard, and its time (SHARD-v2 R60 S7). Absent for a
+    /// database of one shard, whose receipt keeps its bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<LossCut>,
+    /// The interval of the version line the restore undid, and the owners with a write in it (R60 S7). Absent at one shard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undone: Option<UndoneInterval>,
+    /// Every cause of the one procedure that fixed the cut (R60 L7, S7): a restore to a time, or a named lost owner with its
+    /// durable frontier and successor. Empty, and absent, at one shard.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cause: Vec<rtdb_history::lineage::Cause>,
+    /// Physical LSN of the committed home marker of a restore of shards.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marker_home_lsn: Option<rtdb_value::coord::Lsn>,
+    /// The durable home Mark's certificate of the full retained cut.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<Box<rtdb_history::certificate::Certificate>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoredCut {
+    pub mark: crate::lifecycle::restore_points::RestoreMark,
+    pub source_through: u64,
+    pub source_root: [u8; 32],
+    pub proof: rtdb_history::lineage::restore::RestoreCutProof,
+    pub marker: rtdb_history::lineage::restore::RestoredCutSeal,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sealed_restore: Vec<u8>,
+}

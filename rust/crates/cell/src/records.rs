@@ -28,7 +28,17 @@ use uuid::Uuid;
 use crate::standing::{SuspensionCut, SuspensionId};
 use crate::pool_envelope::PoolClass;
 
+mod drop;
+mod fork;
+mod loss;
 mod names;
+mod quarantine;
+mod restore;
+pub use drop::{DropOrigin, DropRecord, MAX_DROP_CALLER_LABEL_BYTES};
+pub use fork::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition};
+pub use loss::{LostHome, LossCut, LossRecord, LossStage, SurvivingCut, UndoneInterval};
+pub use quarantine::{QuarantineBound, QuarantineEvidenceRecord, QuarantineRecord, QuarantineStatus, quarantined};
+pub use restore::{RestoreReceipt, RestoredCut};
 mod reservation_limits;
 mod routes;
 pub mod suspension;
@@ -520,152 +530,6 @@ pub struct ServingScope {
     pub cell: Cell,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RestoreReceipt {
-    pub predecessor: ServingScope,
-    pub successor: ServingScope,
-    pub restored: Option<RestoredCut>,
-    /// The cut `C` of a restore in place of a database of more than one shard, and its time (SHARD-v2 R60 S7). Absent for a
-    /// database of one shard, whose receipt keeps its bytes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cut: Option<LossCut>,
-    /// The interval of the version line the restore undid, and the owners with a write in it (R60 S7). Absent at one shard.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub undone: Option<UndoneInterval>,
-    /// Every cause of the one procedure that fixed the cut (R60 L7, S7): a restore to a time, or a named lost owner with its
-    /// durable frontier and successor. Empty, and absent, at one shard.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub cause: Vec<rtdb_history::lineage::Cause>,
-    /// Physical LSN of the committed home marker of a restore of shards.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub marker_home_lsn: Option<rtdb_value::coord::Lsn>,
-    /// The durable home Mark's certificate of the full retained cut.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub certificate: Option<Box<rtdb_history::certificate::Certificate>>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RestoredCut {
-    pub mark: crate::lifecycle::restore_points::RestoreMark,
-    pub source_through: u64,
-    pub source_root: [u8; 32],
-    pub proof: rtdb_history::lineage::restore::RestoreCutProof,
-    pub marker: rtdb_history::lineage::restore::RestoredCutSeal,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub sealed_restore: Vec<u8>,
-}
-
-/// The reserved fork's parent, cut, optional filter and birth feed key checked by `DiscardFork`
-/// against the reservation before retiring or dropping the child.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ForkDiscardTarget {
-    pub parent: Db,
-    pub cut: rtdb_value::coord::TerminalCut,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub filter: Option<rtdb_history::fork_filter::ForkFilter>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub feed_key: Vec<u8>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ForkDiscard {
-    pub reservation: [u8; 32],
-    pub decision: [u8; 32],
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum DiscardedBirth {
-    Sealed(Vec<u8>),
-    EndedBeforeSeal,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ForkDiscardFence {
-    Unborn(Vec<u8>),
-    Born { head_version: u64, position: u64, unreadable_by_micros: i64, birth: DiscardedBirth },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
-pub enum ForkDisposition {
-    Attaching { binding: ForkPublication },
-    Attached { binding: ForkPublication, pool: Pool, writer_epoch: u64 },
-    Discarding { order: ForkDiscard, fence: Option<ForkDiscardFence> },
-    Discarded { order: ForkDiscard, fence: ForkDiscardFence },
-}
-
-/// A declared loss: the successor that continues the history, and the prefix shared with it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LossRecord {
-    pub successor: Db,
-    pub surviving: SurvivingCut,
-    pub stage: LossStage,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub certificate: Option<Box<rtdb_history::certificate::Certificate>>,
-}
-
-/// Whether the `End{successor, lost}` that decides a [`LossRecord`] is known to be sealed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LossStage {
-    Pending,
-    Decided,
-}
-
-/// The highest commit position a lost database and its successor share, and the system time of its last batch at or below it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SurvivingCut {
-    pub position: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub time_micros: Option<i64>,
-}
-
-/// Maximum byte length of the opaque caller label on a database drop.
-pub const MAX_DROP_CALLER_LABEL_BYTES: usize = 256;
-
-/// Create-only drop record (`ControlFamily::DropEvidence`): written before a drop seal; its
-/// existence replaces `Sealed -> Dropped` and holds the first drop's deadline and caller origin.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DropRecord {
-    /// By when the dropped database's data is unreadable, in microseconds: the lower bound of the
-    /// keepers' witnessed time when the drop was admitted, plus the legal erasure bound.
-    pub unreadable_by_micros: i64,
-    pub origin: DropOrigin,
-}
-
-impl DropRecord {
-    /// The record of a drop admitted when the keepers' witnessed time was at least `fork_time_lo_micros`, promising
-    /// unreadability within `legal_erasure_bound` of it. The bound is the one configured where the drop is admitted
-    /// (`domainStorage.legalErasureBound`); it is stamped here, once, and the record is create-only, so a later change
-    /// of the setting never moves this drop's deadline (K11).
-    pub fn stamp(fork_time_lo_micros: i64, legal_erasure_bound: Duration, origin: DropOrigin) -> Self {
-        let bound = i64::try_from(legal_erasure_bound.as_micros()).unwrap_or(i64::MAX);
-        Self { unreadable_by_micros: fork_time_lo_micros.saturating_add(bound), origin }
-    }
-}
-
-/// The admitted caller metadata of a drop, empty for an operator or timer drop.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DropOrigin {
-    #[serde(deserialize_with = "drop_caller_label")]
-    pub caller_label: Vec<u8>,
-    pub retry: Option<RetryId>,
-    #[serde(deserialize_with = "Deserialize::deserialize")]
-    pub scope_epoch: Option<u64>,
-}
-
-fn drop_caller_label<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Vec<u8>, D::Error> {
-    let label = Vec::<u8>::deserialize(deserializer)?;
-    if label.len() > MAX_DROP_CALLER_LABEL_BYTES {
-        return Err(serde::de::Error::custom("A drop caller label may contain at most 256 bytes"));
-    }
-    Ok(label)
-}
-
 /// Evidence retained at a database's newest parked head epoch (`ControlFamily::ParkedSeal`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ParkedSeal {
@@ -787,72 +651,6 @@ impl TerminalSealEvidenceRecord {
     }
 }
 
-/// Create-only quarantine evidence referenced by `Standing::Live { quarantine }` (`ControlFamily::QuarantineEvidence`).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct QuarantineEvidenceRecord {
-    pub database: Db,
-    pub genesis: Vec<u8>,
-    pub held: Option<Vec<u8>>,
-    pub sent: Vec<u8>,
-}
-
-impl QuarantineEvidenceRecord {
-    /// Content digest linking `Standing`'s compact `Quarantine` mark to this evidence record.
-    pub fn digest(&self) -> [u8; 32] {
-        let mut hasher = Sha256::new();
-        hasher.update(b"rtdb/quarantine-evidence/v1\0");
-        hasher.update(self.database.0.as_bytes());
-        hasher.update((self.genesis.len() as u32).to_be_bytes());
-        hasher.update(&self.genesis);
-        if let Some(held) = &self.held {
-            hasher.update([1]);
-            hasher.update((held.len() as u32).to_be_bytes());
-            hasher.update(held);
-        } else {
-            hasher.update([0]);
-        }
-        hasher.update((self.sent.len() as u32).to_be_bytes());
-        hasher.update(&self.sent);
-        hasher.finalize().into()
-    }
-}
-
-/// Evidence for the first reported equivocation of a database (`ControlFamily::Quarantine`).
-/// The byte strings use Logkeeper's canonical codecs.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct QuarantineRecord {
-    pub genesis: Vec<u8>,
-    pub held: Option<Vec<u8>>,
-    pub sent: Vec<u8>,
-    pub status: QuarantineStatus,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum QuarantineStatus {
-    Pending,
-    Verified(QuarantineBound),
-    Accepted { bound: QuarantineBound, successor: [u8; 16] },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct QuarantineBound {
-    pub through: u64,
-    pub seal: Vec<u8>,
-}
-
-impl QuarantineRecord {
-    pub fn active(&self) -> bool {
-        !matches!(self.status, QuarantineStatus::Accepted { .. })
-    }
-}
-
-pub fn quarantined(db: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("Database {db} is quarantined after a writer equivocation"))
-}
-
 mod due_reports;
 mod members;
 pub use due_reports::{ApplyReportOutcome, DueItemState, DueReportRecord};
@@ -861,37 +659,6 @@ pub use members::{
     MembershipDelta, MembershipSummaryRecord, MembershipViewShard, ReadPlacementLoad, WriterAppendCapacity,
     WriterSubmitGrouping, MEMBERSHIP_VIEW_SHARDS, membership_view_shard,
 };
-
-/// The cut `C` a home-loss successor continues (SHARD-v2 R60 §1, S7): a version of the lost database's one version line, and its time
-/// where a surviving root records one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LossCut {
-    pub version: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub time_micros: Option<i64>,
-}
-
-/// The interval `(after, through]` of the version line a home loss undid (SHARD-v2 R60 H2, S7), with the owners, by shard number,
-/// that had a write in it: a survivor's acknowledgement in it made before its transient seat fenced it is undone.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct UndoneInterval {
-    pub after: u64,
-    pub through: u64,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub owners: Vec<u32>,
-}
-
-/// The cause a home-loss receipt names (SHARD-v2 R60 S7): the lost home, the successor `D′` born at N = 1, and `D′`'s first version
-/// `F′` (RV2), above every version the lost database ever issued.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LostHome {
-    pub lost: Db,
-    pub successor: Db,
-    pub first_version: u64,
-}
 
 mod receipts;
 pub use receipts::{RetryId, LifecycleOutcome, ForkRetryKey, ReceiptKey, ReceiptRecord};
@@ -954,10 +721,7 @@ impl ControlRecords {
     }
     pub fn names(&self) -> Register<NameRecord> { self.store.family(ControlFamily::Name.declaration()) }
     pub fn name_bindings(&self) -> Register<NamedRecord> { self.store.family(ControlFamily::NameBinding.declaration()) }
-    pub fn fork_dispositions(&self) -> Register<ForkDisposition> { self.store.family(ControlFamily::ForkDisposition.declaration()) }
-    pub fn drops(&self) -> Register<DropRecord> { self.store.family(ControlFamily::DropEvidence.declaration()) }
     pub fn terminal_evidence(&self) -> Register<TerminalSealEvidenceRecord> { self.store.family(ControlFamily::TerminalSealEvidence.declaration()) }
-    pub fn quarantine_evidence(&self) -> Register<QuarantineEvidenceRecord> { self.store.family(ControlFamily::QuarantineEvidence.declaration()) }
     pub fn members(&self) -> Register<MemberRecord> { self.store.family(ControlFamily::Member.declaration()) }
     pub fn membership_log(&self) -> Register<MembershipDelta> { self.store.family(ControlFamily::MembershipLog.declaration()) }
     pub fn membership_views(&self) -> Register<MembershipViewShard> { self.store.family(ControlFamily::MembershipView.declaration()) }
@@ -968,94 +732,6 @@ impl ControlRecords {
     pub fn census_fences(&self) -> Register<CensusFenceRecord> { self.store.family(ControlFamily::CensusFence.declaration()) }
     pub fn parked_seals(&self) -> Register<ParkedSeal> { self.store.family(ControlFamily::ParkedSeal.declaration()) }
     pub fn name_indexes(&self) -> Register<()> { self.store.family(ControlFamily::NameIndex.declaration()) }
-    pub fn quarantines(&self) -> Register<QuarantineRecord> { self.store.family(ControlFamily::Quarantine.declaration()) }
-
-    pub fn quarantine_key(&self, cell: &Cell, db: Db) -> Result<RegisterKey> {
-        ControlFamily::Quarantine.key(cell.as_str(), &[&db.to_string()])
-    }
-
-    pub async fn quarantine(&self, cell: &Cell, db: Db) -> Result<Option<QuarantineRecord>> {
-        Ok(self.observe_quarantine(cell, db).await?.map(|record| record.value))
-    }
-
-    pub async fn observe_quarantine(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<QuarantineRecord>>> {
-        self.quarantines().read(&self.quarantine_key(cell, db)?).await
-    }
-
-    pub async fn require_clear_quarantine(&self, cell: &Cell, db: Db) -> Result<()> {
-        if self.quarantine(cell, db).await?.is_some_and(|record| record.active()) {
-            return Err(quarantined(db));
-        }
-        Ok(())
-    }
-
-    pub async fn record_quarantine(&self, cell: &Cell, db: Db, incident: &QuarantineRecord) -> Result<()> {
-        let key = self.quarantine_key(cell, db)?;
-        let reg = self.quarantines();
-        for _ in 0..DEFAULT_CAS_BUDGET {
-            let current = reg.read(&key).await?;
-            if current.as_ref().is_some_and(|current| current.value.active() || current.value.genesis == incident.genesis) {
-                return Ok(());
-            }
-            let outcome = match current.as_ref() {
-                None => reg.create(&key, incident).await?,
-                Some(current) => reg.cas(&key, Some(&current.tag), incident).await?,
-            };
-            if let CasOutcome::Applied(_) = outcome {
-                return Ok(());
-            }
-        }
-        Err(quarantined(db))
-    }
-
-    pub async fn advance_quarantine(
-        &self,
-        cell: &Cell,
-        db: Db,
-        current: &Tagged<QuarantineRecord>,
-        status: QuarantineStatus,
-    ) -> Result<CasOutcome> {
-        self.quarantines()
-            .cas(
-                &self.quarantine_key(cell, db)?,
-                Some(&current.tag),
-                &QuarantineRecord { status, ..current.value.clone() },
-            )
-            .await
-    }
-
-    pub async fn forget_quarantine(&self, cell: &Cell, db: Db) -> Result<()> {
-        self.store.delete(self.quarantine_key(cell, db)?.as_str()).await
-    }
-
-    pub fn drop_key(&self, pool: &Pool, db: Db) -> Result<RegisterKey> {
-        ControlFamily::DropEvidence.key(pool.as_str(), &[&db.to_string()])
-    }
-
-    /// `db`'s recorded drop in `pool`, read now.
-    pub async fn dropped(&self, pool: &Pool, db: Db) -> Result<Option<DropRecord>> {
-        Ok(self.drops().read(&self.drop_key(pool, db)?).await?.map(|record| record.value))
-    }
-
-    /// Records `record` create-only and answers the drop that stands: `record`, or an earlier drop's.
-    pub async fn record_drop(&self, pool: &Pool, db: Db, record: &DropRecord) -> Result<DropRecord> {
-        let key = self.drop_key(pool, db)?;
-        match self.drops().create(&key, record).await? {
-            CasOutcome::Applied(_) => Ok(record.clone()),
-            CasOutcome::Conflict => self
-                .drops()
-                .read(&key)
-                .await?
-                .map(|recorded| recorded.value)
-                .ok_or_else(|| Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "A recorded drop vanished; retry")),
-        }
-    }
-
-    /// Forgets `db`'s drop record once disposal and the retention window are complete.
-    pub async fn forget_drop(&self, pool: &Pool, db: Db) -> Result<()> {
-        self.store.delete(self.drop_key(pool, db)?.as_str()).await
-    }
-
     pub fn parked_seal_key(&self, cell: &Cell, db: Db) -> Result<RegisterKey> {
         ControlFamily::ParkedSeal.key(cell.as_str(), &[&db.to_string()])
     }
@@ -1121,24 +797,6 @@ impl ControlRecords {
         Ok(Some(DatabaseBinding { birth: named, access }))
     }
 
-    pub fn fork_disposition_key(&self, pool: &Pool, db: Db) -> Result<RegisterKey> {
-        ControlFamily::ForkDisposition.key(pool.as_str(), &[&db.to_string()])
-    }
-
-    pub async fn fork_disposition(&self, pool: &Pool, db: Db) -> Result<Option<Tagged<ForkDisposition>>> {
-        self.fork_dispositions().read(&self.fork_disposition_key(pool, db)?).await
-    }
-
-    pub async fn put_fork_disposition(
-        &self,
-        pool: &Pool,
-        db: Db,
-        prior: Option<&Tag>,
-        disposition: &ForkDisposition,
-    ) -> Result<CasOutcome> {
-        self.fork_dispositions().cas(&self.fork_disposition_key(pool, db)?, prior, disposition).await
-    }
-
     pub async fn admits(&self, cell: &Cell, db: Db, principal: Option<&str>) -> Result<bool> {
         Ok(self
             .binding(cell, db)
@@ -1180,18 +838,6 @@ impl ControlRecords {
         self.name_bindings().cas(&key, observed, &record).await
     }
 
-    pub async fn forget_attached_fork(&self, pool: &Pool, db: Db) -> Result<()> {
-        if let Some(record) = self.fork_disposition(pool, db).await?
-            && matches!(record.value, ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. })
-        {
-            self.fork_dispositions()
-                .delete_tagged(&self.fork_disposition_key(pool, db)?, &record.tag)
-                .await?;
-        }
-        Ok(())
-    }
-
-    /// Deletes the birth record once the database has been disposed of.
     pub async fn forget_named(&self, cell: &Cell, db: Db) -> Result<()> {
         self.store.delete(self.named_key(cell, db)?.as_str()).await
     }
