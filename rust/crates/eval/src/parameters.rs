@@ -24,6 +24,10 @@ use rtdb_value::{
 pub trait ParameterValues {
     fn parameter_value(&self, index: ParameterIndex) -> Result<Value>;
 
+    fn parameter_arrow_cell(&self, _index: ParameterIndex) -> Option<(ArrowCell<'_>, &Arc<MemoryReservation>)> {
+        None
+    }
+
     fn correlated_value(&self, _depth: usize, _id: ColumnId) -> Result<Option<Value>> {
         Ok(None)
     }
@@ -87,6 +91,13 @@ impl ParameterValues for Parameters<'_> {
             Self::Bound(bound) => bound.parameter_value(index),
         }
     }
+
+    fn parameter_arrow_cell(&self, index: ParameterIndex) -> Option<(ArrowCell<'_>, &Arc<MemoryReservation>)> {
+        match self {
+            Self::Values(_) => None,
+            Self::Bound(bound) => bound.parameter_arrow_cell(index),
+        }
+    }
 }
 
 impl ParameterValues for PlanBoundParameters {
@@ -96,6 +107,11 @@ impl ParameterValues for PlanBoundParameters {
 }
 
 impl ParameterValues for BoundParameters {
+    fn parameter_arrow_cell(&self, index: ParameterIndex) -> Option<(ArrowCell<'_>, &Arc<MemoryReservation>)> {
+        let index = index.as_usize();
+        Some((self.arrow_cell(index)?, self.arrow_backing(index)?))
+    }
+
     fn parameter_value(&self, index: ParameterIndex) -> Result<Value> {
         self.get(index.as_usize())?
             .cloned()

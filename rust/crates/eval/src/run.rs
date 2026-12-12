@@ -560,6 +560,21 @@ impl<'a> ProgramRun<'a> {
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Vec<Value>> {
+        if dispatch.scalar_id() == rtdb_lang::ScalarId::EntitySortKey
+            && let [ProgramNode::Lowered(LoweredNode::Parameter { index, .. })] = args
+            && let Some((cell, _)) = self.parameters.parameter_arrow_cell(*index)
+            && let Ok(id) = rtdb_columnar::read_execution_entity_id_as(None, cell.field, cell.array, cell.row)
+        {
+            let Some(id) = id else { return Ok(vec![Value::Null; mask.len()]); };
+            let mut integer = [0; 8];
+            let (tag, payload) = id.handle_parts(&mut integer);
+            let bytes = rtdb_budget::allocation::checked_add(payload.len(), 1)?;
+            ctx.allocation.reserve(rtdb_budget::allocation::checked_mul(bytes, mask.len())?)?;
+            let mut handle = Vec::with_capacity(bytes);
+            handle.push(tag);
+            handle.extend_from_slice(payload);
+            return Ok(vec![Value::Binary(handle); mask.len()]);
+        }
         let mut eval_args = Vec::with_capacity(args.len());
         for arg in args {
             eval_args.push(self.eval_node_masked(arg, batch, mask, ctx)?);

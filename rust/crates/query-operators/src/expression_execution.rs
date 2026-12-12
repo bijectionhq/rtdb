@@ -347,6 +347,10 @@ impl ParameterValues for ExpressionInputs<'_> {
         self.parameters.parameter_value(index)
     }
 
+    fn parameter_arrow_cell(&self, index: ParameterIndex) -> Option<(rtdb_columnar::ArrowCell<'_>, &Arc<MemoryReservation>)> {
+        self.parameters.parameter_arrow_cell(index)
+    }
+
     fn correlated_value(&self, depth: usize, id: ColumnId) -> Result<Option<Value>> {
         let Some(frame) = self.outer.frames().nth(depth) else {
             return Ok(None);
