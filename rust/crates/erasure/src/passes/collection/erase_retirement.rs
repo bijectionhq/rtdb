@@ -167,10 +167,10 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let [root, issuer, sibling, grandchild, successor] = [1, 2, 3, 4, 5].map(Uuid::from_u128);
         let fork = lineage::Birth::Fork { at: 10, as_of: None };
-        lineage::record_child(&store, root, issuer, fork).await.unwrap();
-        lineage::record_child(&store, root, sibling, fork).await.unwrap();
-        lineage::record_child(&store, sibling, grandchild, fork).await.unwrap();
-        lineage::record_loss(&store, grandchild, successor, 9).await.unwrap();
+        lineage::record_child(&store, root, issuer, fork, None).await.unwrap();
+        lineage::record_child(&store, root, sibling, fork, None).await.unwrap();
+        lineage::record_child(&store, sibling, grandchild, fork, None).await.unwrap();
+        lineage::record_loss(&store, grandchild, successor, 9, None).await.unwrap();
         assert_eq!(family_members(&store, issuer).await.unwrap(), BTreeSet::from([root, issuer, sibling, grandchild, successor]));
     }
 
@@ -178,7 +178,7 @@ mod tests {
     async fn unlink_keeps_a_disposing_fork_in_the_retirement_family() {
         let store = rtdb_unit_store::memory::units();
         let [root, child] = [1, 2].map(Uuid::from_u128);
-        lineage::record_child(&store, root, child, lineage::Birth::Fork { at: 10, as_of: None }).await.unwrap();
+        lineage::record_child(&store, root, child, lineage::Birth::Fork { at: 10, as_of: None }, None).await.unwrap();
         lineage::hold_disposing_child(&store, root, child).await.unwrap();
         lineage::forget_child(&store, root, child).await.unwrap();
         lineage::remove(&store, child).await.unwrap();

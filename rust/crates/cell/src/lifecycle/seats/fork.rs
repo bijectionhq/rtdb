@@ -597,13 +597,17 @@ impl Seats {
         selection: Option<&(ForkFilter, u64, i64)>,
         staging: Option<WritingForkStaging>,
     ) -> Result<(Bytes, RootBasis)> {
+        use rtdb_fold_persisted::placed_roots::BirthEvidence;
+
         let storage = self.databases.opener();
         let buffers = storage.buffers();
         let objects: Arc<UnitStore> = match staging {
             Some(staging) => Arc::new(storage.units().with_fork_staging(staging)),
             None => Arc::clone(buffers.object_store()),
         };
-        match rtdb_fold_persisted::placed_roots::put_birth_root(objects.as_ref(), child.0, &cold, None).await {
+        let witnessed = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
+            .witness(rtdb_log::time::fresh_nonce()).await?;
+        match rtdb_fold_persisted::placed_roots::put_birth_root(objects.as_ref(), child.0, &cold, Some(BirthEvidence::Witnessed(witnessed))).await {
             Ok(()) => Ok((cold.root, cold.basis)),
             Err(error) => {
                 if let Some((filter, position, time_micros)) = selection

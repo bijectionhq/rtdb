@@ -571,8 +571,8 @@ mod tests {
 
         let store = rtdb_unit_store::memory::units();
         let [ancestor, lost, successor] = [11, 12, 13].map(Uuid::from_u128);
-        lineage::record_child(&store, ancestor, lost, lineage::Birth::Fork { at: 5, as_of: Some(100) }).await.unwrap();
-        lineage::record_loss(&store, lost, successor, 7).await.unwrap();
+        lineage::record_child(&store, ancestor, lost, lineage::Birth::Fork { at: 5, as_of: Some(100) }, None).await.unwrap();
+        lineage::record_loss(&store, lost, successor, 7, None).await.unwrap();
         let sources = SourceCuts::read(&store, successor, &[]).await.unwrap();
         let source = sources.bind(database_id(ancestor)).unwrap();
         let own = sources.bind(database_id(successor)).unwrap();

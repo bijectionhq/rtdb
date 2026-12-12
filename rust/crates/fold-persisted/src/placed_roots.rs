@@ -35,7 +35,7 @@ use rtdb_blob::key::ObjectKey;
 use logkeeper_contract::{
     Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, Head, Lsn, Next, RootBasis, SegmentId, chain_fold_leaves, root_digest,
 };
-use rtdb_log::fork_child;
+use rtdb_log::{Witnessed, fork_child};
 use {rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_value::hash::Digest, crate::catalog::publish::RootPublish};
 use uuid::Uuid;
 
@@ -776,6 +776,17 @@ pub fn malformed(detail: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::ROOT_MALFORMED, format!("Malformed root: {detail}"))
 }
 
+/// Keeper evidence from the birth publisher.
+/// A composed loss also carries its authenticated selection with the exact catalog the publisher wrote.
+pub enum BirthEvidence {
+    Witnessed(Witnessed),
+    ComposedLoss {
+        witnessed: Witnessed,
+        root: rtdb_value::object::ObjectRef,
+        version: Version,
+    },
+}
+
 /// Writes a database's birth root, a fork child's `ForkRoot` on its `Fork` basis or an empty database's root on
 /// `Empty`, as its root object at key position zero, before its `Cold` head is created: the head will name the root by
 /// digest alone once the database wakes, and a failover that walks back to it finds the bytes, and the window they
@@ -788,10 +799,9 @@ pub fn malformed(detail: &str) -> Anomaly {
 /// The child is recorded in both lineage manifests first, so a pass over the parent's lineage finds it from the moment
 /// its birth root can name anything.
 /// A repeat with the same bytes is a completed retry.
-/// For a composed loss, the publisher carries the authenticated selection with the exact catalog it wrote.
 pub async fn put_birth_root(
     store: &UnitStore, child: Uuid, cold: &ColdImage,
-    composed_loss: Option<(rtdb_value::object::ObjectRef, Version)>,
+    evidence: Option<BirthEvidence>,
 ) -> Result<()> {
     let root @ (ColdRoot::Fork(_) | ColdRoot::Empty { .. }) = cold.decode()? else {
         return Err(Anomaly::from_code(crate::errors::BIRTH_ROOT, "Only a birth root, a fork child's or an empty database's, is written before its head"));
@@ -801,6 +811,11 @@ pub async fn put_birth_root(
     {
         require_fork_source(store, fork).await?;
     }
+    let (t_birth_hi, composed_loss) = match evidence {
+        Some(BirthEvidence::Witnessed(witnessed)) => (Some(witnessed.upper()), None),
+        Some(BirthEvidence::ComposedLoss { witnessed, root, version }) => (Some(witnessed.upper()), Some((root, version))),
+        None => (None, None),
+    };
     let source = match (root.lost(), &root) {
         (Some(lost), _) => Some(loss_source_through(store, lost, &root, cold, composed_loss).await?),
         (None, ColdRoot::Fork(fork)) => Some(fork_selected_version(store, cold, fork).await?),
@@ -813,7 +828,7 @@ pub async fn put_birth_root(
     }
     match (source, root.lost(), &root) {
         (Some(version), Some(lost), _) => {
-            rtdb_unit_store::crypt::lineage::record_loss(store, lost, child, version.0).await?;
+            rtdb_unit_store::crypt::lineage::record_loss(store, lost, child, version.0, t_birth_hi).await?;
         }
         (Some(version), None, ColdRoot::Fork(fork)) => {
             let as_of = match (&fork.filtered, fork.cut) {
@@ -822,7 +837,7 @@ pub async fn put_birth_root(
                 (None, _) => fork.as_of(),
             };
             let birth = rtdb_unit_store::crypt::lineage::Birth::Fork { at: version.0, as_of: as_of.map(|time| time.0) };
-            rtdb_unit_store::crypt::lineage::record_child(store, fork.parent, child, birth).await?;
+            rtdb_unit_store::crypt::lineage::record_child(store, fork.parent, child, birth, t_birth_hi).await?;
         }
         _ => {}
     }
@@ -912,7 +927,7 @@ async fn inherited_loss_version(store: &UnitStore, lost: Uuid) -> Result<Version
 /// naming `lost` too.
 /// Either is recorded in `lost`'s manifest as born of its declared loss, and joins `lost`'s fork family.
 pub async fn put_unflushed_loss_successor(
-    store: &UnitStore, lost: Uuid, successor: Uuid, birth_time: Timestamp,
+    store: &UnitStore, lost: Uuid, successor: Uuid, witnessed: Witnessed,
 ) -> Result<(ColdImage, RootBasis)> {
     let birth = object_at(store, lost, Lsn(0)).await?;
     let cold = match (birth.decode()?, &birth.basis) {
@@ -924,12 +939,12 @@ pub async fn put_unflushed_loss_successor(
                 rtdb_unit_store::crypt::lineage::open_edge(store, fork.parent, successor, 0, Some((fork.at, fork.root))).await?;
                 rtdb_unit_store::crypt::lineage::root_edge(store, fork.parent, successor, fork.at, fork.root).await?;
             }
-            fork.birth_time = birth_time;
+            fork.birth_time = witnessed.upper();
             ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost }, ..fork }), birth.basis.clone())?
         }
         _ => return Err(malformed("a birth root object is not on its birth basis")),
     };
-    put_birth_root(store, successor, &cold, None).await?;
+    put_birth_root(store, successor, &cold, Some(BirthEvidence::Witnessed(witnessed))).await?;
     let basis = cold.basis.clone();
     Ok((cold, basis))
 }
@@ -960,7 +975,7 @@ mod tests {
 
         let store = rtdb_unit_store::memory::units();
         let [parent, lost] = [1, 2].map(Uuid::from_u128);
-        lineage::record_child(&store, parent, lost, Birth::Fork { at: 5, as_of: Some(11) }).await.unwrap();
+        lineage::record_child(&store, parent, lost, Birth::Fork { at: 5, as_of: Some(11) }, None).await.unwrap();
         assert_eq!(inherited_loss_version(&store, lost).await.unwrap(), Version(5));
     }
 

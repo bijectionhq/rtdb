@@ -75,7 +75,7 @@ async fn physical_erasure_prunes_a_sibling_without_a_sharing_edge() {
     parent.fork_at(DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
 
-    lineage::record_child(cell.store.as_ref(), DATABASE, SIBLING, lineage::Birth::Fork { at, as_of: None }).await.unwrap();
+    lineage::record_child(cell.store.as_ref(), DATABASE, SIBLING, lineage::Birth::Fork { at, as_of: None }, None).await.unwrap();
     let key = rtdb_fold_persisted::placed_roots::root_key(SIBLING, logkeeper_contract::Lsn(at)).unwrap();
     cell.plant(&key, bytes::Bytes::from_static(b"bad independent root")).await;
 

@@ -988,7 +988,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     assert_eq!(archive.birth().await.unwrap(), None);
     assert!(archive.cut(Lsn(later)).await.unwrap().is_some());
 
-    lineage::record_child(store, CHILD, Uuid::from_u128(71), lineage::Birth::Fork { at: later, as_of: None }).await.unwrap();
+    lineage::record_child(store, CHILD, Uuid::from_u128(71), lineage::Birth::Fork { at: later, as_of: None }, None).await.unwrap();
     let current = child.head().await.unwrap();
     let end = Next::End(logkeeper_contract::Ending::Terminal { expected_end: Lsn(later), memo: bytes::Bytes::new() });
     let ended = child.heads.seal(&child.db, current.version, end).await.unwrap().into_head();
@@ -1531,7 +1531,8 @@ async fn fork_birth_open_and_unflushed_loss_require_the_registered_birth() {
     let reader = cell.storage.recorded_reader_state_at_head(child, head).await.unwrap();
     assert_eq!(super::visible_docs(&reader).await, 1);
     rtdb_unit_store::crypt::lineage::release_birth_root(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
-    let refused = put_unflushed_loss_successor(cell.store.as_ref(), CHILD, COPY, Timestamp(1_000)).await;
+    let witnessed = rtdb_log::KeeperTime::new(&parent.sibling(CHILD)).witness(rtdb_log::time::fresh_nonce()).await.unwrap();
+    let refused = put_unflushed_loss_successor(cell.store.as_ref(), CHILD, COPY, witnessed).await;
     assert!(matches!(refused, Err(error) if error.code.name == retired));
     assert!(rtdb_fold_persisted::placed_roots::birth_object(cell.store.as_ref(), COPY).await.unwrap().is_none());
 }
@@ -2240,13 +2241,16 @@ async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_a
     assert_eq!(RootBasis::Fork { parent, cap }, child_root_basis);
 
     let successor = Uuid::from_u128(0x3002);
-    let (cold, basis) = rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(cell.store.as_ref(), CHILD, successor, Timestamp(2_000)).await.unwrap();
+    let witnessed = rtdb_log::KeeperTime::new(&handle.sibling(CHILD)).witness(rtdb_log::time::fresh_nonce()).await.unwrap();
+    let (cold, basis) = rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(cell.store.as_ref(), CHILD, successor, witnessed).await.unwrap();
     assert_eq!(basis, child_root_basis, "the successor adopts the lost child's own `RootBasis::Fork`");
     let ColdRoot::Fork(fork) = cold.decode().unwrap() else { panic!("a fork child's successor is born on a fork root") };
     assert_eq!((fork.parent, fork.cut), (DATABASE, rtdb_fold_persisted::placed_roots::ForkCut::DeclaredLoss { lost: CHILD }),
         "it reads the fork parent's root, and serves once the lost child's End names it");
     handle.sibling(successor).adopt_fork(cold.root.clone(), basis).await.unwrap();
     assert_eq!(cell.storage.loss_links([CHILD]).await.unwrap(), [(CHILD, successor)].into(), "the successor is born of the loss");
+    let parent = rtdb_unit_store::crypt::lineage::lineage(cell.store.as_ref(), successor).await.unwrap().born_of.unwrap();
+    assert_eq!(parent.t_birth_hi, Some(witnessed.upper()));
     assert!(rtdb_unit_store::crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&rtdb_unit_store::crypt::lineage::edge_key(successor)),
         "the edge to the parent the basis names is in its manifest");
 }
@@ -2284,13 +2288,16 @@ async fn a_never_flushed_empty_databases_loss_successor_is_created_empty_and_bor
     assert_eq!(ColdRoot::decode(&root).unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, lost: None, census: rtdb_format::census::CensusRegister::ungrouped() });
 
     let successor = Uuid::from_u128(0x3003);
-    let (cold, basis) = rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(cell.store.as_ref(), DATABASE, successor, Timestamp(3_000)).await.unwrap();
+    let witnessed = rtdb_log::KeeperTime::new(&handle).witness(rtdb_log::time::fresh_nonce()).await.unwrap();
+    let (cold, basis) = rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(cell.store.as_ref(), DATABASE, successor, witnessed).await.unwrap();
     assert_eq!(basis, RootBasis::Empty);
     assert_eq!(cold.decode().unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, lost: Some(DATABASE), census: rtdb_format::census::CensusRegister::ungrouped() },
         "the successor's root names the loss it succeeds, so it serves only once the lost End names it");
     let successor_log = handle.sibling(successor);
     successor_log.heads.birth(&successor_log.db, logkeeper_contract::Birth::empty(successor_log.db.db, cold.root.clone())).await.unwrap();
     assert_eq!(cell.storage.loss_links([DATABASE]).await.unwrap(), [(DATABASE, successor)].into(), "the successor is born of the loss");
+    let parent = rtdb_unit_store::crypt::lineage::lineage(cell.store.as_ref(), successor).await.unwrap().born_of.unwrap();
+    assert_eq!(parent.t_birth_hi, Some(witnessed.upper()));
     assert_eq!(rtdb_unit_store::crypt::lineage_secrets::lineage_of(cell.store.as_ref(), successor).await.unwrap(), DATABASE, "it joins the lost database's family");
 }
 

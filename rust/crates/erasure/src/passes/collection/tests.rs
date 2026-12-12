@@ -327,7 +327,7 @@ async fn collection_checks_for_children_without_listing_the_index() {
 
     assert!(lineage::children(store, DATABASE).await.is_err());
     assert!(!reclamation.has_lineage_holds(DATABASE).await.unwrap());
-    lineage::record_child(store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }).await.unwrap();
+    lineage::record_child(store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }, None).await.unwrap();
     assert!(reclamation.has_lineage_holds(DATABASE).await.unwrap());
     lineage::forget_child(store, DATABASE, CHILD).await.unwrap();
     assert!(!reclamation.has_lineage_holds(DATABASE).await.unwrap());
@@ -408,7 +408,7 @@ async fn a_child_disposal_can_resume_after_removing_its_lineage_and_birth() {
     let (cell, store) = fixture();
     let store = store.as_ref();
     let collection = CollectionRecords::new(store);
-    lineage::record_child(store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }).await.unwrap();
+    lineage::record_child(store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }, None).await.unwrap();
     lineage_secrets::write_birth(store, CHILD, DATABASE).await.unwrap();
     collection.write_tombstone(CHILD, Some(DATABASE), DisposalEnd::Unborn).await.unwrap();
 
@@ -442,8 +442,8 @@ async fn collection_does_not_open_an_unshared_siblings_catalog() {
     cell.create(CHILD).await;
     let sibling = Uuid::from_u128(8);
     let birth = lineage::Birth::Fork { at: 1, as_of: None };
-    lineage::record_child(store.as_ref(), DATABASE, CHILD, birth).await.unwrap();
-    lineage::record_child(store.as_ref(), DATABASE, sibling, birth).await.unwrap();
+    lineage::record_child(store.as_ref(), DATABASE, CHILD, birth, None).await.unwrap();
+    lineage::record_child(store.as_ref(), DATABASE, sibling, birth, None).await.unwrap();
     let corrupt = rtdb_fold_persisted::placed_roots::root_key(sibling, logkeeper_contract::Lsn(1)).unwrap();
     store.put(&corrupt, Bytes::from_static(b"bad root")).await.unwrap();
 
@@ -494,7 +494,7 @@ async fn certified_leaf_birth_release_withholds_until_disposed_and_leaf_is_clear
         "a database without an incoming birth reference never enters leaf birth release"
     );
 
-    lineage::record_child(store_ref, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }).await.unwrap();
+    lineage::record_child(store_ref, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }, None).await.unwrap();
     lineage::reference_birth_root(store_ref, DATABASE, CHILD, 1, [4; 32]).await.unwrap();
 
     assert!(
@@ -504,7 +504,7 @@ async fn certified_leaf_birth_release_withholds_until_disposed_and_leaf_is_clear
 
     collection.write_tombstone(CHILD, Some(DATABASE), DisposalEnd::Unborn).await.unwrap();
 
-    lineage::record_child(store_ref, CHILD, grandchild, lineage::Birth::Fork { at: 2, as_of: None }).await.unwrap();
+    lineage::record_child(store_ref, CHILD, grandchild, lineage::Birth::Fork { at: 2, as_of: None }, None).await.unwrap();
     assert!(
         !reclamation.certified_leaf_birth_release(&mut family, CHILD, &mut collected).await.unwrap(),
         "a member with a live child never enters leaf birth release"
@@ -727,7 +727,7 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
     let store_ref = store.as_ref();
     let collection = CollectionRecords::new(store_ref);
     collection.write_root_register(DATABASE, 1, [(1, [9; 32])], None).await.unwrap();
-    lineage::record_child(store_ref, DROPPED, CHILD, lineage::Birth::Fork { at: 0, as_of: None }).await.unwrap();
+    lineage::record_child(store_ref, DROPPED, CHILD, lineage::Birth::Fork { at: 0, as_of: None }, None).await.unwrap();
     assert_eq!(disposal(store_ref, CHILD).await.unwrap(), Disposal::Absent);
     let tail = ObjectKey::new(format!("~objects/{}/lost-tail", CHILD.simple())).unwrap();
     cell.raw.plant(&tail, Bytes::from_static(b"lost tail")).await;

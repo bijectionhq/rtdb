@@ -1267,10 +1267,14 @@ impl Seats {
 
     /// Writes `child`'s birth root object. A retry that finds the object a fork of `parent` published answers it.
     async fn publish_birth_root(&self, parent: Db, child: Db, cold: RootImage) -> Result<(Bytes, RootBasis)> {
+        use rtdb_fold_persisted::placed_roots::BirthEvidence;
+
         let storage = self.databases.opener();
         let buffers = storage.buffers();
         let store = buffers.object_store();
-        match rtdb_fold_persisted::placed_roots::put_birth_root(store.as_ref(), child.0, &cold, None).await {
+        let witnessed = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
+            .witness(rtdb_log::time::fresh_nonce()).await?;
+        match rtdb_fold_persisted::placed_roots::put_birth_root(store.as_ref(), child.0, &cold, Some(BirthEvidence::Witnessed(witnessed))).await {
             Ok(()) => Ok((cold.root, cold.basis)),
             Err(error) => {
                 let Some(published) = rtdb_fold_persisted::placed_roots::birth_object(store.as_ref(), child.0).await? else {
@@ -1335,10 +1339,10 @@ impl Seats {
         let (durable, _) = self.durable(lost).await?
             .ok_or_else(|| Anomaly::from_code(crate::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
         let lost_log = self.own.database(lost.0);
-        let birth_time = rtdb_log::KeeperTime::new(&lost_log).witness(rtdb_log::time::fresh_nonce()).await?.upper();
+        let witnessed = rtdb_log::KeeperTime::new(&lost_log).witness(rtdb_log::time::fresh_nonce()).await?;
         let (cold, basis, sources) = match &durable {
             DurablePoint::Checkpoint(checkpoint) => {
-                self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(&lost_log, checkpoint, successor.0, birth_time).await?
+                self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(&lost_log, checkpoint, successor.0, witnessed.upper()).await?
             }
             DurablePoint::Fork { .. } | DurablePoint::Empty => {
                 // Never flushed: its durable state is its birth root, at one shard. A split after the birth is in the log past it,
@@ -1348,7 +1352,7 @@ impl Seats {
                 let born_at = match &durable { DurablePoint::Fork { cap, .. } => logkeeper_contract::Lsn(cap.0), _ => logkeeper_contract::Lsn(0) };
                 self.databases.reader_database(DatabaseId::from(lost.0)).await?.require_unplaced_since(&lost_log, born_at).await?;
                 let buffers = self.databases.opener().buffers();
-                rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(buffers.object_store().as_ref(), lost.0, successor.0, birth_time).await
+                rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(buffers.object_store().as_ref(), lost.0, successor.0, witnessed).await
                     .map(|(cold, basis)| (cold, basis, None))?
             }
         };
