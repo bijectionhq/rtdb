@@ -4367,6 +4367,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE-rev2 §8, SHARD-v2 §3, R79 §3.1 CR6 and §3.3, mark-compose-incremental-same-root.
 - mutation-controls: skip replacing the leaf hash, return a constant owner root, or reuse the superseded path on an edit.
 
+## Custody tenancy Xact copies
+
+- status: todo
+- files: `rust/crates/shard/src/owner/writer/cross.rs`, `rust/crates/fold-persisted/src/history/tenancy.rs`, `spec/shard.allium`.
+- obligation: The scoped decision closes with Home and every owner of its affected cells at the deciding predecessor.
+  Each non-home copy yields exactly the seats meeting its cells, including removing the entirety of a replaced straddling seat.
+- maps-to: NOTE-rev3 §A.3 SP1′ and SP2′, SHARD-v2 X2 and X3.
+- mutation-controls: Copy solely to row owners, use the planning head, or omit a straddling replacement.
 
 ### R87 X.21 fenced Xact digest recovery
 

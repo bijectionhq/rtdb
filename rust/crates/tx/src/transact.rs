@@ -1564,6 +1564,12 @@ impl ResolvedTransact {
         self
     }
 
+    /// Installs the decided tenancy projection of this owner's share.
+    pub fn with_owner_tenancy(mut self, edits: Option<rtdb_fold_persisted::history::TenancyEdits>) -> Self {
+        self.metadata.set_tenancy_edits(edits);
+        self
+    }
+
     /// Marks whether this transaction's receipt row lies outside the applying shard:
     /// used when folding a cross-shard share whose effects its coordinator already split
     /// for the participant, so only the shard owning the anchor writes the receipt row.

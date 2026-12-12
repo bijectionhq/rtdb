@@ -3,20 +3,22 @@
 use std::{collections::BTreeMap, num::NonZeroU64, sync::Arc};
 
 use prost::Message;
+use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{mark_fold::{TenancyLeaf, TrailKind, tree_of}, merkle::TreeRoot};
 use rtdb_typed::{
     fence::FenceIncarnation,
     tenancy::{SeatEdit, Tenancy, TenancyMatch, TenancySeat, TenancySpan},
 };
 use rtdb_value::{
-    cell::{CellRange, KeyHashRange},
+    cell::{CellMask, CellRange, KeyHashRange},
     coord::Version,
     error::Result,
+    id::Place,
     schema::{Schema, SchemaId},
 };
 
 use super::{
-    DbHead, IndexHead, require_admitted_family,
+    DbHead, IndexHead, ShardPlacement, require_admitted_family,
     snapshots::{invalid, malformed, required},
 };
 use crate::{
@@ -51,6 +53,52 @@ impl TenancyEdits {
         }
         CellRange::new(start.ok_or_else(|| invalid("A tenancy edit changes no cells"))?, u64::try_from(end).ok())
     }
+
+    /// Projects a judged edit over the placement at its deciding predecessor. Home keeps the full edit.
+    /// Other owners keep a whole span whenever any of its cells are theirs.
+    pub fn owner_copies(&self, placement: &ShardPlacement, before: Version) -> Result<BTreeMap<ShardId, Self>> {
+        let mut copies = BTreeMap::<ShardId, BTreeMap<PlacePrefix, SeatEdit>>::new();
+        for (&prefix, change) in &self.changes {
+            let place = Place::At(prefix);
+            let affected = || change.seats.iter().map(|seat| seat.range).chain(change.vacate.iter().copied());
+            let mut cells = BTreeMap::<ShardId, Vec<CellRange>>::new();
+            for (range, owner) in placement.owners_at(place, before.0)? {
+                if owner.shard != ShardId::HOME {
+                    cells.entry(owner.shard).or_default().push(range);
+                }
+            }
+            let changed = CellMask::of(affected().map(coordinate_cells));
+            for (shard, cells) in cells {
+                let owned = CellMask::of(cells);
+                let meets = |range| owned.meets(&tenancy_cells(prefix, range));
+                if !affected().any(meets) { continue; }
+                let seats: Vec<_> = change.seats.iter().copied().filter(|seat| meets(seat.range)).collect();
+                let replaced = change.replaced.iter().copied().filter(|old| meets(old.range)).collect();
+                // A former straddling seat is removed whole on each owner. Cover all its affected coordinates,
+                // recording as vacant the parts where that owner receives no replacement seat.
+                let kept = CellMask::of(seats.iter().map(|seat| coordinate_cells(seat.range)));
+                let vacancy = changed.minus(&kept);
+                let vacate = vacancy.runs().iter().map(|run| {
+                    run.end.and_then(|end| KeyHashRange::new(run.start as u32, end))
+                        .ok_or_else(|| invalid("A projected vacancy must lie within its place"))
+                }).collect::<Result<_>>()?;
+                copies.entry(shard).or_default().insert(prefix, SeatEdit { replaced, seats, vacate, decision: change.decision });
+            }
+        }
+        let mut copies = copies.into_iter().map(|(shard, changes)| (shard, Self { incarnation: self.incarnation, changes }))
+            .collect::<BTreeMap<_, _>>();
+        copies.insert(ShardId::HOME, self.clone());
+        Ok(copies)
+    }
+}
+
+fn coordinate_cells(range: KeyHashRange) -> CellRange {
+    CellRange { start: u64::from(range.start()), end: Some(range.end()) }
+}
+
+fn tenancy_cells(prefix: PlacePrefix, range: KeyHashRange) -> CellRange {
+    let place = u64::from(u32::from_be_bytes(prefix)) << 32;
+    CellRange { start: place + u64::from(range.start()), end: u64::try_from(u128::from(place) + u128::from(range.end())).ok() }
 }
 
 /// A checkpoint keeps the editions needed to read a retained cut and rewind to it.
@@ -260,12 +308,9 @@ impl DbHead {
         let mut leaves = Vec::new();
         for &prefix in self.index.tenancy.0.keys() {
             let Some(state) = self.tenancy_at(prefix, at) else { continue };
-            let place = u32::from_be_bytes(prefix);
             for span in state.spans() {
-                let start = (u64::from(place) << 32) | u64::from(span.range.start());
-                let cells = CellRange::new(start, CellRange::end_bound(place, span.range.end())?)?;
                 leaves.push(TenancyLeaf {
-                    cells, participant: span.participant, tenure: span.tenure.get(), decision: span.decision,
+                    cells: tenancy_cells(prefix, span.range), participant: span.participant, tenure: span.tenure.get(), decision: span.decision,
                     seated_database: span.seated_in.database.0, seated_marker: span.seated_in.marker.0,
                     claims_required: span.claims_required,
                 });
@@ -366,6 +411,42 @@ mod tests {
 
     use super::*;
     use crate::{catalog::{publish::ForkEdge, roots::host_inventory}, history::Restore, meta::HeadLimits, sections::TxBatch};
+
+    #[test]
+    fn a_straddling_tenancy_edit_removes_the_whole_old_seat_from_both_owners() -> Result<()> {
+        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+
+        let home = DbHead::genesis([1; 16]);
+        let place = |start: u64, end: u64, shard| ShardRecord::Place {
+            places: vec![PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) }],
+            shard: ShardId(shard), epoch: 1, seat: None,
+        };
+        let placed = home.fold_shard_record(&place(0, 20, 1), 2)?.fold_shard_record(&place(20, 40, 2), 3)?;
+        let incarnation = home.fence_incarnation();
+        let range = |start, end| KeyHashRange::new(start, end).unwrap();
+        let original = TenancySpan {
+            range: range(10, 30), participant: [1; 32], tenure: tenure(1)?, decision: [2; 32],
+            seated_in: incarnation, claims_required: true,
+        };
+        let seat = |start, end, participant| TenancySeat { range: range(start, end), participant, claims_required: true };
+        let split = SeatEdit {
+            replaced: vec![TenancyMatch { range: original.range, participant: original.participant, tenure: original.tenure }],
+            seats: vec![seat(10, 20, [3; 32]), seat(20, 30, [4; 32])], vacate: vec![], decision: [5; 32],
+        };
+        let edits = TenancyEdits::new(incarnation, [([0; 4], split.clone())].into()).unwrap();
+        let copies = edits.owner_copies(placed.shard_placement(), Version(3))?;
+        assert_eq!(copies.keys().copied().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1), ShardId(2)]);
+        assert_eq!(copies[&ShardId::HOME], edits);
+        let prior = Tenancy::from_ordered_spans([original]).unwrap();
+        for (shard, held, vacant) in [(ShardId(1), 19, 20), (ShardId(2), 20, 19)] {
+            let edit = &copies[&shard].changes[&[0; 4]];
+            assert_eq!(edit.replaced, split.replaced);
+            let next = prior.replace(edit, tenure(4)?, incarnation, 2).unwrap();
+            assert_eq!(next.covering(held).unwrap().tenure.get(), 4);
+            assert!(next.covering(vacant).is_none());
+        }
+        Ok(())
+    }
 
     #[test]
     fn the_tenancy_trail_uses_the_home_edition_at_split_copy_and_restore() -> Result<()> {

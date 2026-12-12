@@ -85,6 +85,10 @@ impl Metadata {
         self
     }
 
+    pub fn tenancy_edits(&self) -> Option<&TenancyEdits> { self.tenancy.as_ref() }
+
+    pub(super) fn set_tenancy_edits(&mut self, edits: Option<TenancyEdits>) { self.tenancy = edits; }
+
     pub fn fence_edits(&self) -> Option<&FenceEdits> { self.fence_edits.as_ref() }
 
     pub fn with_fence_edits(mut self, edits: FenceEdits) -> Self {

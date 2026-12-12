@@ -2,6 +2,23 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-persisted/src/history/tenancy.rs"
+      ],
+      "require": {
+        "SP1′ the scoped edit reaches its predecessor owners and Home receives the whole decision": "placement\\.owners_at\\(place, before\\.0\\)\\?[\\s\\S]*?copies\\.insert\\(ShardId::HOME, self\\.clone\\(\\)\\);",
+        "SP1′ an owner edits every old or new span meeting its cells": "let meets = \\|range\\| owned\\.meets\\(&tenancy_cells\\(prefix, range\\)\\);\\s*if !affected\\(\\)\\.any\\(meets\\) \\{ continue; \\}\\s*let seats: Vec<_> = change\\.seats\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|seat\\| meets\\(seat\\.range\\)\\)\\.collect\\(\\);\\s*let replaced = change\\.replaced\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|old\\| meets\\(old\\.range\\)\\)\\.collect\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer/cross.rs"
+      ],
+      "require": {
+        "SP1′ the scoped writer requires even metadata-only tenancy participants": "let before = Version\\(tx\\.receipt\\(\\)\\.basis\\.position\\(\\)\\.saturating_sub\\(1\\)\\);\\s*let mut tenancy = tx\\.metadata\\(\\)\\.tenancy_edits\\(\\)\\.map\\(\\|edits\\| edits\\.owner_copies\\(&placement, before\\)\\)[\\s\\S]*?\\|\\| edits\\.is_some\\(\\) \\|\\| share\\.effects\\(\\)[\\s\\S]*?if !participants\\.contains\\(&shard\\) \\{\\s*missed\\.insert\\(shard\\);[\\s\\S]*?shares\\.push\\(\\(shard, share\\.with_owner_tenancy\\(edits\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/multi/home/control.rs",
         "rust/crates/shard/src/multi/home.rs",
         "rust/crates/shard/src/multi/home/resume.rs"

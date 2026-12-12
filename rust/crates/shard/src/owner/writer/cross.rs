@@ -1455,7 +1455,11 @@ impl ShardWriter {
         settling: &BTreeSet<ShardId>,
     ) -> Result<std::result::Result<Vec<(ShardId, rtdb_tx::transact::ResolvedTransact)>, Decided>> {
         let placement = head.meta.shard_placement().clone();
-        let every: BTreeSet<ShardId> = placement.shards().chain([ShardId::HOME, self.shard]).chain(participants.iter().copied()).collect();
+        let before = Version(tx.receipt().basis.position().saturating_sub(1));
+        let mut tenancy = tx.metadata().tenancy_edits().map(|edits| edits.owner_copies(&placement, before))
+            .transpose()?.unwrap_or_default();
+        let every: BTreeSet<ShardId> = placement.shards().chain([ShardId::HOME, self.shard]).chain(participants.iter().copied())
+            .chain(tenancy.keys().copied()).collect();
         // A reaction edit is every participant's to apply to its own custody root, whatever rows it writes (SHARD-v2 R73).
         let reacts = tx.canonical_request().map(|request| request.decode()).transpose()?
             .is_some_and(|request| request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits()));
@@ -1463,8 +1467,9 @@ impl ShardWriter {
         let mut missed = BTreeSet::new();
         for shard in every {
             let share = tx.retaining_places_and_routers(head, &rtdb_tx::transact::OwnedBy { placement: &placement, shard }, self.typed_places)?;
+            let edits = tenancy.remove(&shard);
             let writes = stage || settling.contains(&shard) || (reacts && participants.contains(&shard))
-                || share.effects().iter().any(|effect| !matches!(effect, Effect::Place { .. }));
+                || edits.is_some() || share.effects().iter().any(|effect| !matches!(effect, Effect::Place { .. }));
             if !writes && shard != self.shard {
                 continue;
             }
@@ -1472,7 +1477,7 @@ impl ShardWriter {
                 missed.insert(shard);
                 continue;
             }
-            shares.push((shard, share));
+            shares.push((shard, share.with_owner_tenancy(edits)));
         }
         if !missed.is_empty() {
             return Ok(Err(Decided::Missed(missed)));

@@ -17005,6 +17005,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("tenancy", law, original, (mutant,))
 
+    def test_scoped_tenancy_copies_follow_the_deciding_placement(self):
+        for law, original, mutants in (
+            ("SP1′ the scoped edit reaches its predecessor owners and Home receives the whole decision",
+             "copies.insert(ShardId::HOME, self.clone());", ("",)),
+            ("SP1′ the scoped edit reaches its predecessor owners and Home receives the whole decision",
+             "placement.owners_at(place, before.0)?", ("placement.owners(place)",)),
+            ("SP1′ an owner edits every old or new span meeting its cells",
+             ".filter(|old| meets(old.range))", (".filter(|_| false)",)),
+            ("SP1′ the scoped writer requires even metadata-only tenancy participants",
+             "|| edits.is_some() || share.effects()", ("|| share.effects()",)),
+            ("SP1′ the scoped writer requires even metadata-only tenancy participants",
+             "share.with_owner_tenancy(edits)", ("share",)),
+        ):
+            self.check_rejected_replacements("tenancy", law, original, mutants)
+
     def test_a_cut_across_owners_carries_a_certificate_that_checks_the_mark_and_every_owner_s_seal(self):
         shell = "cut-certificate"
         for law, original, mutants in (
