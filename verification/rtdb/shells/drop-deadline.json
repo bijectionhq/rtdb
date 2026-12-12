@@ -140,7 +140,7 @@
         "rust/crates/cell/src/due_runner/register_disposal.rs"
       ],
       "require": {
-        "a control replica's not-owner refusal is a re-route to the shard's next owner, and every other refusal stays a failure": "Answer::Done => Ok\\(Disposal::Disposed\\),\\s*Answer::Refused\\(refusal\\) if refusal\\.is\\(&Kind::Forbidden\\(ForbiddenKind::NotOwner\\)\\) => Ok\\(Disposal::NotOwner\\),\\s*Answer::Refused\\(refusal\\) => Err\\(refusal\\),"
+        "a control replica's not-owner refusal is a re-route to the shard's next owner, and every other refusal stays a failure": "match self\\.dialer\\.request_control_member\\(member, &request\\)\\.await \\{\\s*Ok\\(Answer::Done\\) => return Ok\\(Disposal::Disposed\\),\\s*Ok\\(Answer::Refused\\(refusal\\)\\) if refusal\\.is\\(&Kind::Forbidden\\(ForbiddenKind::NotOwner\\)\\) => return Ok\\(Disposal::NotOwner\\),\\s*Ok\\(Answer::Refused\\(refusal\\)\\) => return Err\\(refusal\\),"
       }
     },
     {

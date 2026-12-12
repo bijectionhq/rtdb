@@ -6053,8 +6053,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "a control replica's not-owner refusal is a re-route to the shard's next owner, and every other refusal stays a failure",
-            "Answer::Refused(refusal) if refusal.is(&Kind::Forbidden(ForbiddenKind::NotOwner)) => Ok(Disposal::NotOwner),",
-            ("Answer::Refused(refusal) if true => Ok(Disposal::NotOwner),",),
+            "Ok(Answer::Refused(refusal)) if refusal.is(&Kind::Forbidden(ForbiddenKind::NotOwner)) => return Ok(Disposal::NotOwner),",
+            ("Ok(Answer::Refused(refusal)) if true => return Ok(Disposal::NotOwner),",),
         )
         for original, replacement in (
             ("Some(at) => Ok(FireOutcome::Later { at }),", "Some(_) => Ok(FireOutcome::NotYet),"),
