@@ -7,7 +7,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::PutText;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_plan::Field;
-use rtdb_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector, gather_cells, times};
+use rtdb_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector, gather_cells, nested_layout, times};
 use rtdb_fold_core::temporal::ResolvedRow;
 use rtdb_format::SystemColumn;
 use rtdb_value::{time::EventPosition, error::{Anomaly, Result}, logical::LogicalType, timestamp::Timestamp};
@@ -69,20 +69,19 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
         let (column, charge) = if let Some(derived) = derived(position)? {
             derived
         } else {
-            let column = match field.name.as_str() {
-                "_valid_from" => times("_valid_from", rows.iter().map(|row| row.valid_time.lower()), false),
-                "_valid_to" => times("_valid_to", rows.iter().map(|row| row.valid_time.upper()), true),
-                "_system_from" => times("_system_from", rows.iter().map(|row| row.system_time.lower()), false),
-                "_system_to" => times("_system_to", rows.iter().map(|row| row.system_time.upper()), true),
+            match field.name.as_str() {
+                "_valid_from" => (times("_valid_from", rows.iter().map(|row| row.valid_time.lower()), false), None),
+                "_valid_to" => (times("_valid_to", rows.iter().map(|row| row.valid_time.upper()), true), None),
+                "_system_from" => (times("_system_from", rows.iter().map(|row| row.system_time.lower()), false), None),
+                "_system_to" => (times("_system_to", rows.iter().map(|row| row.system_time.upper()), true), None),
                 "_iid" => {
                     let iids = rows.iter().map(|row| sources_in[row.source.0 as usize].header(row.source.1 as usize).map(|header| header.iid.0)).collect::<Result<Vec<_>>>()?;
                     let array = arrow_array::FixedSizeBinaryArray::try_from_iter(iids.iter()).map_err(|error| invalid(rtdb_columnar::errors::COLUMN_GATHER, error))?;
-                    Column::Arrow { array: Arc::new(array), field: Arc::new(ArrowField::new("_iid", DataType::FixedSizeBinary(16), false)),
-                        logical: Some(LogicalType::Scalar(rtdb_value::logical::ScalarType::FixedSizeBinary(16))) }
+                    (Column::Arrow { array: Arc::new(array), field: Arc::new(ArrowField::new("_iid", DataType::FixedSizeBinary(16), false)),
+                        logical: Some(LogicalType::Scalar(rtdb_value::logical::ScalarType::FixedSizeBinary(16))) }, None)
                 }
-                name => stored(&sources, &cells, name)?,
-            };
-            (column, None)
+                name => stored(&sources, &cells, name, memory)?,
+            }
         };
         let lease = Arc::get_mut(&mut reservation).ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_SIZE, "A column page's charge is shared"))?;
         match charge {
@@ -106,7 +105,8 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
     Ok(ColumnBatch::from_funded_parts(output, rows.len(), reservation, appended))
 }
 
-fn stored(sources: &[Source], cells: &Arc<Vec<(usize, usize)>>, name: &str) -> Result<Column> {
+fn stored(sources: &[Source], cells: &Arc<Vec<(usize, usize)>>, name: &str, memory: &Arc<MemoryBudget>)
+    -> Result<(Column, Option<Arc<MemoryReservation>>)> {
     let children: Vec<Option<StoredVector>> = sources.iter().map(|source| {
         let DataType::Struct(fields) = source.put.data_type() else { return None };
         let index = fields.iter().position(|field| field.name() == name)?;
@@ -115,13 +115,24 @@ fn stored(sources: &[Source], cells: &Arc<Vec<(usize, usize)>>, name: &str) -> R
     }).collect();
     // A contiguous slice retains the source allocation. Keep its original
     // reservation attached even when the query runs under a smaller budget.
-    if let [Some((_, _, _, Some(_)))] = children.as_slice()
+    if let [Some((array, field, logical, Some(owner)))] = children.as_slice()
         && let Some(&(0, start)) = cells.first()
-        && cells.iter().copied().eq((start..).take(cells.len()).map(|row| (0, row)))
+        && start.checked_add(cells.len()).is_some_and(|end| end <= array.len())
+        && cells.iter().enumerate().all(|(offset, &(source, row))| source == 0 && row == start + offset)
     {
-        return Ok(Column::Selected(SelectedColumn::new(children, Arc::clone(cells))));
+        // Keep the source row range for nested arrays so fragment encoding can
+        // skip children that the selected rows do not reference.
+        if nested_layout(field.data_type()) {
+            return Ok((Column::Selected(SelectedColumn::new(children, Arc::clone(cells))), None));
+        }
+        let headers = array.get_array_memory_size().saturating_sub(array.get_buffer_memory_size());
+        let logical_bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
+        let bytes = headers.checked_add(logical_bytes).ok_or_else(size_error)?;
+        let charge = memory.reserve_with_backing(bytes, std::iter::once(Arc::clone(owner)))?;
+        let column = Column::Arrow { array: array.slice(start, cells.len()), field: Arc::clone(field), logical: logical.clone() };
+        return Ok((column, Some(charge)));
     }
-    gather_cells(children, cells, name)
+    Ok((gather_cells(children, cells, name)?, None))
 }
 
 pub fn history_column(name: &str, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],

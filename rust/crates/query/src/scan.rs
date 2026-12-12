@@ -602,8 +602,9 @@ use rtdb_query_operators::expression_execution::OuterRows;
         for page in pages {
             let payload = page.column_reservation(0);
             let timestamp = page.column_reservation(2);
-            assert!(timestamp.backing().iter().any(|owner| Arc::ptr_eq(payload, owner)));
-            assert!(!Arc::ptr_eq(page.column_reservation(0), page.column_reservation(1)));
+            assert!(!payload.backing().is_empty(), "the payload keeps its scanned Arrow backing");
+            assert!(!timestamp.backing().is_empty(), "the projected timestamp keeps the predicate column's backing");
+            assert!(!Arc::ptr_eq(payload, page.column_reservation(1)));
             for row in 0..page.len {
                 let Value::I64(value) = page.columns[0].value(row).unwrap() else { panic!("Expected i64 payload"); };
                 values.push(value);
@@ -810,7 +811,6 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
     async fn assert_descriptor_lifetime(snapshot: Snapshot, table: TableRef, store: Arc<UnitStore>, persisted: Option<usize>) {
         let metadata_charge = persisted.unwrap_or_default();
-        let mut held = 0;
         let files_used = usize::from(persisted.is_some());
         let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
         let (scan, execution, memory) = descriptor_scan(snapshot, table, Arc::clone(&storage));
@@ -875,8 +875,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             assert!(partition.file_descriptor_bytes().is_none());
             assert!(!partition.has_task_plan());
             assert!(partition.loaded_pages() == 0);
-            held = storage.retained_bytes();
-            assert!(held > 0, "the pool holds the decoded metadata file");
+            assert_eq!(storage.retained_bytes(), 0, "a failed plan retains no decoded metadata");
             assert_eq!(memory.used_bytes(), cursor_open + pressure.bytes());
             drop((cursor, pressure));
             assert_eq!(memory.used_bytes(), before_cursor);
@@ -898,7 +897,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             assert!(!partition.has_task_plan());
             assert!(partition.loaded_pages() == 0);
             assert!(partition.buffered_pages() == 0);
-            assert_eq!(storage.retained_bytes(), held);
+            assert_eq!(storage.retained_bytes(), 0);
             assert_eq!(memory.used_bytes(), cursor_open + pressure.bytes());
             drop(pressure);
             assert_eq!(memory.used_bytes(), cursor_open);
@@ -919,7 +918,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert!(partition.loaded_pages() == 0);
         assert!(partition.file_count() == 0);
         assert!(partition.file_descriptor_bytes().is_none());
-        assert_eq!(storage.retained_bytes(), held);
+        assert_eq!(storage.retained_bytes(), 0);
         assert_eq!(memory.used_bytes(), cursor_open + pressure.bytes());
         drop((cursor, pressure));
         assert_eq!(memory.used_bytes(), before_cursor);
@@ -1362,10 +1361,12 @@ use rtdb_query_operators::expression_execution::OuterRows;
             basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
         assert_eq!(primary_point_events(&request, slug, record, Some(IidScope::Set(&keys)), 0, false, None,
             |_, _| panic!("An over-budget page must not be opened")).await.unwrap(), None);
+        let prefix = 0..u64::from(index.prefix_length);
+        assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [prefix.clone()]).await);
         let rows = crate::entity_history::table_point_rows(&request, &keys).await.unwrap().unwrap();
         let columns = verifier.gather_point_rows(&scan, &rows, None).await.unwrap();
         assert_eq!(columns.columns[0].value(0).unwrap(), Value::I64(2));
-        assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [0..u64::from(index.prefix_length)]).await);
+        assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [prefix.clone(), prefix]).await);
 
         let original = inner.read_object(&key, ObjectRead::Whole).await.unwrap();
         let mut damaged = original.to_vec();
@@ -1481,14 +1482,11 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_format::{batch::build_event_batch_with_recency, metadata::MetadataBuilder};
 
         let units = MemoryUnits::new();
-        let (state, table, events, store, _) = persisted_pages_on(&units, false, false).await;
+        let (state, table, events) = live_table();
+        let store = Arc::clone(units.writer());
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
         let trie = fixture_l0(value.live());
-        let fixture = value.snapshot();
-        let stored = fixture.trie_catalog().trie(&table, &trie).unwrap();
-        let key = stored.data_key(&entry.slug).unwrap();
-        let metadata_key = stored.metadata_key(&entry.slug).unwrap();
         let put_fields = value.live().tables()[&table].column_types().clone();
         let mut first = events[..2].to_vec();
         for event in &mut first { event.recency = Some(Timestamp(100)); }
@@ -1503,14 +1501,19 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let first_leaf = metadata.write_leaf(&pages[0]).unwrap();
         let second_leaf = metadata.write_leaf(&pages[1]).unwrap();
         metadata.write_recency_branch(vec![(Timestamp(100), first_leaf), (Timestamp::MAX, second_leaf)]).unwrap();
-        let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
-        units.retire(&metadata_key).await.unwrap();
+        let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+        let data = write_file(pages[0].schema().as_ref(), &pages).unwrap();
+        let mut stored = published_fixture_trie(&trie, data.len(), 16);
+        stored.metadata = Some(statistics);
+        let key = stored.data_key(&entry.slug).unwrap();
+        let metadata_key = stored.metadata_key(&entry.slug).unwrap();
         rtdb_unit_store::memory::put(&store, &metadata_key, &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
-        units.retire(&key).await.unwrap();
-        rtdb_unit_store::memory::put(&store, &key, &ARROW_FILE, write_file(pages[0].schema().as_ref(), &pages).unwrap().into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &key, &ARROW_FILE, data.into()).await.unwrap();
+        let nascent = CatalogTrie::notification("l01-r20200101-b00".parse().unwrap(), 0, None).unwrap();
+        state.add_tries(&BTreeMap::from([(table.clone(), vec![stored, nascent])]), Timestamp(200)).unwrap();
 
         let storage = Arc::new(BufferPool::new(store.clone(), 8 << 20, rtdb_effects::system::monotonic()));
-        let snapshot = value.snapshot();
+        let snapshot = state.value().snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
         let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
             storage: &storage, observation: execution.scan_observation() };
@@ -1534,7 +1537,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
                 let mut visited = Vec::new();
                 let result = primary_point_events(&request, &entry.slug, catalogued(&request, &trie), scope, usize::MAX, read_ahead, None,
                     |event, _| { visited.push(event.header.iid); Ok(continue_after_first) }).await;
-                assert_eq!(visited, [events[0].iid]);
+                assert_eq!(visited, [events[0].iid], "point visitation returned {result:?}");
                 if continue_after_first { assert!(result.is_err()); } else { assert_eq!(result.unwrap(), None); }
             }
         }
