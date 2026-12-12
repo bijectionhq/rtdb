@@ -374,9 +374,17 @@ fn map_status(key: &ObjectKey, status: u16, body: &str) -> Error {
     }
 }
 
+fn require_write_etag(tag: &Tag) -> Result<&str> {
+    let value = tag.0.trim();
+    if value == "*" || value.is_empty() || value.starts_with("W/") || value.starts_with("w/") {
+        return Err(Error::Task("Azure conditional writes require a strong ETag".into()));
+    }
+    Ok(value)
+}
+
 fn require_etag(key: &ObjectKey, headers: &HeaderMap) -> Result<Tag> {
     strong_entity_tag(headers.get("etag").and_then(|v| v.to_str().ok()))
-        .map(Tag::new)
+        .map(Tag)
         .ok_or_else(|| Error::Remote {
             key: key.to_string(),
             message: "Azure response lacked a strong ETag".into(),
@@ -449,9 +457,7 @@ impl BlobStore for AzureBlobStore {
     }
 
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
-        let etag = tag
-            .entity_tag()
-            .ok_or_else(|| Error::Task("Azure conditional replace requires an ETag".into()))?;
+        let etag = require_write_etag(tag)?;
         let physical = self.physical_key(key)?;
         let url = self.blob_url(&physical)?;
         let response = self
@@ -475,9 +481,7 @@ impl BlobStore for AzureBlobStore {
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
-        let etag = tag
-            .entity_tag()
-            .ok_or_else(|| Error::Task("Azure conditional delete requires an ETag".into()))?;
+        let etag = require_write_etag(tag)?;
         let physical = self.physical_key(key)?;
         let url = self.blob_url(&physical)?;
         let response = self
@@ -648,7 +652,7 @@ impl BlobStore for AzureBlobStore {
                     key: item.name.clone(),
                     version: v,
                 });
-                entries.push(BlobMeta { key: logical, size, tag: Tag::new(etag), sha256: None, version });
+                entries.push(BlobMeta { key: logical, size, tag: Tag(etag), sha256: None, version });
             }
         }
         let next = parsed.next_marker.filter(|m| !m.is_empty()).map(ListContinuation::new);

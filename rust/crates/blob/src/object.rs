@@ -11,34 +11,7 @@ use crate::{
     namespace::NamespaceId,
 };
 
-/// A provider's conditional-write token (ETag or generation).
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Tag {
-    entity_tag: Option<String>,
-    generation: Option<String>,
-}
-
-impl Tag {
-    pub fn new(entity_tag: impl Into<String>) -> Self {
-        Self { entity_tag: Some(entity_tag.into()), generation: None }
-    }
-
-    pub fn provider(entity_tag: Option<String>, generation: Option<String>) -> Option<Self> {
-        (entity_tag.is_some() || generation.is_some()).then_some(Self { entity_tag, generation })
-    }
-
-    pub fn content(bytes: &[u8]) -> Self {
-        Self::new(rtdb_value::ordered_hex::hex_bytes(&sha256(bytes)))
-    }
-
-    pub fn entity_tag(&self) -> Option<&str> {
-        self.entity_tag.as_deref()
-    }
-
-    pub fn generation(&self) -> Option<&str> {
-        self.generation.as_deref()
-    }
-}
+use logkeeper_proto::Tag;
 
 /// Metadata observed for a stored blob.
 #[derive(Clone, Debug, PartialEq, Eq)]

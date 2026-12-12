@@ -19,7 +19,7 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use rtdb_blob::{
-    CreateOutcome, ListContinuation, ReadContext, RegisterSpace, ReplaceOutcome, StorageRoot, Tag, error::Error, key::ObjectKey,
+    CreateOutcome, ListContinuation, ReadContext, RegisterSpace, ReplaceOutcome, StorageRoot, Tag, TaggedObject, error::Error, key::ObjectKey,
     memory::MemoryBlobStore,
 };
 
@@ -352,14 +352,6 @@ impl From<ReplaceOutcome> for CasOutcome {
     }
 }
 
-/// A raw register read against a tag the reader already holds.
-#[derive(Clone, Debug, PartialEq)]
-pub enum TaggedRead {
-    Missing,
-    Unchanged,
-    Changed(Bytes, Tag),
-}
-
 /// Result of a conditional tag-checked read.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RegisterRead<T> {
@@ -513,13 +505,8 @@ impl RegisterStore {
         self.space.get_tagged(&register_object_key(key)?, &ReadContext::foreground()).await.map_err(read_error)
     }
 
-    /// A provider listing names no body-skip: the value is read and compared with the tag the reader holds.
-    pub async fn read_tagged(&self, key: &str, known: &Tag) -> Result<TaggedRead> {
-        Ok(match self.get_tagged(key).await? {
-            None => TaggedRead::Missing,
-            Some((_, tag)) if &tag == known => TaggedRead::Unchanged,
-            Some((bytes, tag)) => TaggedRead::Changed(bytes, tag),
-        })
+    pub async fn read_tagged(&self, key: &str, known: &Tag) -> Result<TaggedObject> {
+        self.space.get_if_changed(&register_object_key(key)?, known, &ReadContext::foreground()).await.map_err(read_error)
     }
 
     /// Creates the register only where the key holds none: a second writer loses even with the same bytes.
@@ -567,22 +554,30 @@ impl RegisterStore {
             register_object_key(after)?;
         }
         let directory = prefix.rsplit_once('/').map(|(directory, _)| register_object_key(directory)).transpose()?;
-        let mut keys: Vec<String> = self
-            .space
-            .list_all(directory.as_ref(), &ReadContext::foreground())
-            .await
-            .map_err(read_error)?
-            .into_iter()
-            .map(|meta| meta.key.to_string())
-            .filter(|key| {
-                key.starts_with(prefix)
-                    && key.split('/').all(|part| !part.starts_with('.'))
-                    && after.is_none_or(|after| key.as_str() > after)
-            })
-            .collect();
-        keys.sort();
-        keys.truncate(limit);
-        Ok(keys)
+        let mut keys = std::collections::BTreeSet::new();
+        let mut continuation = None;
+        loop {
+            let page = self.space.list_page(
+                directory.as_ref(), continuation.as_ref(), rtdb_blob::DEFAULT_LIST_PAGE_LIMIT, &ReadContext::foreground(),
+            ).await.map_err(read_error)?;
+            for meta in page.entries {
+                let key = meta.key.as_str();
+                if key.starts_with(prefix) && key.split('/').all(|part| !part.starts_with('.'))
+                    && after.is_none_or(|after| key > after)
+                {
+                    keys.insert(key.to_owned());
+                    if keys.len() > limit {
+                        keys.pop_last();
+                    }
+                }
+            }
+            let Some(next) = page.next else { break };
+            if continuation.as_ref() == Some(&next) {
+                return Err(Anomaly::from_code(crate::errors::STORE, "The register listing did not advance"));
+            }
+            continuation = Some(next);
+        }
+        Ok(keys.into_iter().collect())
     }
 
     /// Pages through every key under `prefix`.
@@ -666,9 +661,9 @@ impl<T: DeserializeOwned> Register<T> {
 
     pub async fn read_if_changed(&self, key: &RegisterKey, known: &Tag) -> Result<RegisterRead<T>> {
         match self.store.read_tagged(key.as_str(), known).await? {
-            TaggedRead::Missing => Ok(RegisterRead::Missing),
-            TaggedRead::Unchanged => Ok(RegisterRead::Unchanged),
-            TaggedRead::Changed(bytes, tag) => Ok(RegisterRead::Changed(Tagged {
+            TaggedObject::Missing => Ok(RegisterRead::Missing),
+            TaggedObject::Unchanged => Ok(RegisterRead::Unchanged),
+            TaggedObject::Changed(bytes, tag) => Ok(RegisterRead::Changed(Tagged {
                 value: decode_envelope(self.family.format, &bytes)?,
                 tag,
             })),
@@ -805,12 +800,12 @@ mod tests {
             panic!("a swap under the observed tag lands");
         };
         assert_eq!(store.cas(key, Some(&first), &b"c"[..]).await.unwrap(), CasOutcome::Conflict);
-        assert_eq!(store.read_tagged(key, &second).await.unwrap(), TaggedRead::Unchanged);
-        assert!(matches!(store.read_tagged(key, &first).await.unwrap(), TaggedRead::Changed(bytes, tag) if bytes == b"b"[..] && tag == second));
+        assert_eq!(store.read_tagged(key, &second).await.unwrap(), TaggedObject::Unchanged);
+        assert!(matches!(store.read_tagged(key, &first).await.unwrap(), TaggedObject::Changed(bytes, tag) if bytes == b"b"[..] && tag == second));
         assert!(!store.delete_tagged(key, &first).await.unwrap(), "a stale tag removes nothing");
         assert!(store.delete_tagged(key, &second).await.unwrap());
         assert_eq!(store.get_tagged(key).await.unwrap(), None);
-        assert_eq!(store.read_tagged(key, &second).await.unwrap(), TaggedRead::Missing);
+        assert_eq!(store.read_tagged(key, &second).await.unwrap(), TaggedObject::Missing);
     }
 
     #[tokio::test]

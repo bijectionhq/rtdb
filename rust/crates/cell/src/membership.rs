@@ -741,7 +741,7 @@ impl PoolView {
         let summary = MembershipSummaryRecord {
             version, through: 0, checkpoint: 0, log_floor: 0, updated_at_millis: updated_at, refresh_by_millis: refresh_by, leases,
         };
-        Self::new(Tag::new(format!("summary-{version}")), summary, adverts, RetainedLog { floor: 0, entries: Vec::new() })
+        Self::new(Tag(format!("summary-{version}")), summary, adverts, RetainedLog { floor: 0, entries: Vec::new() })
             .expect("a published view at log version 0")
     }
 }

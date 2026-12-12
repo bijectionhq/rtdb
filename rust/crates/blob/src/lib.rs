@@ -25,9 +25,10 @@ pub use io_region::{
 };
 pub use key::{KEY_HOME_PREFIX, ObjectKey, StorageRoot};
 pub use namespace::NamespaceId;
+pub use logkeeper_proto::{Tag, TaggedObject};
 pub use object::{
     BlobMeta, CreateOutcome, EraseOutcome, ExpectedObject, FrameRange, ListContinuation, ListPage,
-    ReplaceOutcome, StagePayload, Tag, UploadToken, digest_mismatch, file_sha256, reader_sha256,
+    ReplaceOutcome, StagePayload, UploadToken, digest_mismatch, file_sha256, reader_sha256,
     sha256, strong_entity_tag, wrong_size,
 };
 pub use profile::{

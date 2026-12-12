@@ -22,29 +22,11 @@ use crate::{
     records::{ControlRecords, MembershipSummaryRecord},
 };
 
-pub(crate) const ALPN: &[u8] = b"rtdb-membership/2";
-const GOSSIP_PROTOCOL_ID: &str = "rtdb.peer.gossip.v2";
+pub(crate) const ALPN: &[u8] = b"rtdb-membership/3";
+const GOSSIP_PROTOCOL_ID: &str = "rtdb.peer.gossip.v3";
 const EXCHANGE_WITHIN: Duration = Duration::from_secs(2);
 /// Most bytes one body of an exchange (the summary, or the log entries) may carry.
 const MAXIMUM_EXCHANGE_BYTES: usize = 16 << 20;
-
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct Version {
-    entity_tag: Option<String>,
-    generation: Option<String>,
-}
-
-impl From<&Tag> for Version {
-    fn from(tag: &Tag) -> Self {
-        Self { entity_tag: tag.entity_tag().map(str::to_owned), generation: tag.generation().map(str::to_owned) }
-    }
-}
-
-impl Version {
-    fn tag(self) -> Result<Tag> {
-        Tag::provider(self.entity_tag, self.generation).ok_or_else(|| unavailable("Membership tag is missing"))
-    }
-}
 
 /// What a follower holds: its summary's publish version and the log version its membership stands at.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,9 +40,9 @@ enum MembershipReply {
     Unavailable,
     Unchanged,
     /// The peer's summary (`summary` bytes) follows, then the log entries after the follower's version (`log` bytes).
-    Advanced { version: Version, summary: u32, log: u32 },
+    Advanced { version: String, summary: u32, log: u32 },
     /// The peer's summary (`summary` bytes) follows; the peer no longer retains the log after the follower's version.
-    Behind { version: Version, summary: u32 },
+    Behind { version: String, summary: u32 },
 }
 
 /// What one exchange taught a follower.
@@ -116,7 +98,10 @@ impl MembershipClient {
             MembershipReply::Behind { version, summary } => (version, summary, None),
             _ => return Err(unavailable("Peer has no current membership version")),
         };
-        let tag = version.tag()?;
+        if version.is_empty() {
+            return Err(unavailable("Membership tag is missing"));
+        }
+        let tag = Tag(version);
         let summary = ControlRecords::decode_summary(&read_body(&mut stream, summary).await?)?;
         if summary.refresh_by_millis <= now || current.is_some_and(|view| summary.version <= view.version) {
             return Err(unavailable("Peer membership is stale"));
@@ -150,7 +135,7 @@ pub(crate) async fn serve(membership: &Membership, pool: &Pool, mut stream: NetS
         if held.as_ref().is_some_and(|held| held.summary == view.version) {
             return write_frame(&mut stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Unchanged).await;
         }
-        let version = Version::from(&view.tag);
+        let version = view.tag.0.clone();
         let summary = ControlRecords::encode_summary(&view.summary)?;
         let log = match held.and_then(|held| view.log.since(held.through)) {
             Some(deltas) => Some(ControlRecords::encode_deltas(&deltas)?),

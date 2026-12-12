@@ -1,4 +1,8 @@
 -- allium: 3
+
+-- S3 conditional reads, create-only puts, tag replacement and tagged deletion use Logkeeper's S3 object adapter.
+-- An unchanged conditional read carries no body and a lost precondition grants no write authority.
+-- A provider's opaque tag is the exact native precondition token, including the live generation on GCS.
 -- Storage subsystem: sealed unit publication, image publication, conditional directory registers,
 -- storage fencing, and read-tier access over the ObjectStore and KeyService premises.
 -- Peer-cache affinity uses nonzero UUID cache lifetimes and skips invalid roster entries.

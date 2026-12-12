@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use rtdb_store::register::{CasOutcome, RegisterStore, TaggedRead};
+use rtdb_store::register::{CasOutcome, RegisterStore};
 
 #[tokio::test]
 async fn create_and_compare_and_swap_follow_the_observed_tag() {
@@ -17,7 +17,7 @@ async fn create_and_compare_and_swap_follow_the_observed_tag() {
     let current = store.cas(key, Some(&initial), second.clone()).await.unwrap().applied().unwrap();
     assert_eq!(store.cas(key, Some(&initial), third.clone()).await.unwrap(), CasOutcome::Conflict);
     assert!(matches!(store.read_tagged(key, &initial).await.unwrap(),
-        TaggedRead::Changed(value, tag) if value == second && tag == current));
+        rtdb_blob::TaggedObject::Changed(value, tag) if value == second && tag == current));
 
     let latest = store.cas(key, Some(&current), third.clone()).await.unwrap().applied().unwrap();
     assert!(!store.delete_tagged(key, &current).await.unwrap());

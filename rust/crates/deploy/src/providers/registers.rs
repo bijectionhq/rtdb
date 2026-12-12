@@ -1,4 +1,4 @@
-//! The cell's registers in an S3 bucket: compare-and-set over the provider's register space.
+//! Opens the cell's register namespace and the bucket-root Logkeeper objects over the shared S3 adapter.
 
 use std::{collections::BTreeMap, sync::Arc};
 

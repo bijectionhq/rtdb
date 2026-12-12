@@ -162,7 +162,7 @@ fn reject_hidden(key: &ObjectKey) -> Result<()> {
 }
 
 fn tag_for_digest(digest: &[u8; 32]) -> Tag {
-    Tag::new(rtdb_value::ordered_hex::hex_bytes(digest))
+    Tag(rtdb_value::ordered_hex::hex_bytes(digest))
 }
 
 fn write_stage_file(root: &Path, stage_id: Uuid, bytes: &[u8], apple_sync: AppleSync) -> Result<PathBuf> {
@@ -289,7 +289,7 @@ impl BlobStore for FsBlobStore {
                 let stage_path = write_stage_file(&root, Uuid::new_v4(), &bytes, apple_sync)?;
                 let dest = root.join(key.as_str());
                 if link_create_only(&root, &stage_path, &dest, apple_sync)? {
-                    Ok(CreateOutcome::Created(Tag::content(&bytes)))
+                    Ok(CreateOutcome::Created(tag_for_digest(&rtdb_blob::sha256(&bytes))))
                 } else {
                     Ok(CreateOutcome::Occupied)
                 }
@@ -323,7 +323,7 @@ impl BlobStore for FsBlobStore {
                 }
                 fs::rename(&stage_path, &dest).map_err(|error| Error::io(&dest, error))?;
                 sync_parents(&dest, &root, apple_sync)?;
-                Ok(ReplaceOutcome::Replaced(Tag::content(&bytes)))
+                Ok(ReplaceOutcome::Replaced(tag_for_digest(&rtdb_blob::sha256(&bytes))))
             })
             .await
     }
@@ -428,7 +428,7 @@ impl BlobStore for FsBlobStore {
                 let path = root.join(key.as_str());
                 match fs::read(&path) {
                     Ok(bytes) => {
-                        let tag = Tag::content(&bytes);
+                        let tag = tag_for_digest(&rtdb_blob::sha256(&bytes));
                         Ok(Some((Bytes::from(bytes), tag)))
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),

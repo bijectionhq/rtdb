@@ -1,6 +1,7 @@
 //! Passive deterministic fault decorator over any [`BlobStore`], constructible only from
 //! [`Consultation`] (Pass O §3.2, N10(b)).
 
+use crate::{Tag, TaggedObject};
 use std::ops::Range;
 
 use async_trait::async_trait;
@@ -13,7 +14,7 @@ use crate::{
     key::ObjectKey,
     namespace::NamespaceId,
     object::{
-        BlobMeta, CreateOutcome, ListContinuation, ListPage, ReplaceOutcome, StagePayload, Tag,
+        BlobMeta, CreateOutcome, ListContinuation, ListPage, ReplaceOutcome, StagePayload,
         UploadToken,
     },
     store::BlobStore,
@@ -108,6 +109,15 @@ impl<B: BlobStore + Send + Sync> BlobStore for Faulty<B> {
     async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
         let lose_ack = self.before("get_tagged", key.to_string()).await?;
         let out = self.inner.get_tagged(key, ctx).await?;
+        if lose_ack {
+            return Err(Self::lost_ack("get_tagged", key.to_string()));
+        }
+        Ok(out)
+    }
+
+    async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> Result<TaggedObject> {
+        let lose_ack = self.before("get_tagged", key.to_string()).await?;
+        let out = self.inner.get_if_changed(key, known, ctx).await?;
         if lose_ack {
             return Err(Self::lost_ack("get_tagged", key.to_string()));
         }

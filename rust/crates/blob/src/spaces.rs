@@ -1,3 +1,4 @@
+use crate::{Tag, TaggedObject};
 use std::{ops::Range, path::Path, sync::Arc};
 
 use bytes::Bytes;
@@ -9,7 +10,7 @@ use crate::{
     namespace::NamespaceId,
     object::{
         BlobMeta, CreateOutcome, EraseOutcome, ListContinuation, ListPage, ReplaceOutcome,
-        StagePayload, Tag, UploadToken,
+        StagePayload, UploadToken,
     },
     profile::ProviderProfile,
     publish::{Published, publish, publish_file, publish_staged},
@@ -330,6 +331,10 @@ impl RegisterSpace {
     ) -> Result<Option<(Bytes, Tag)>> {
         let full = self.qualify(key)?;
         self.store.get_tagged(&full, ctx).await
+    }
+
+    pub async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> Result<TaggedObject> {
+        self.store.get_if_changed(&self.qualify(key)?, known, ctx).await
     }
 
     pub async fn list_page(

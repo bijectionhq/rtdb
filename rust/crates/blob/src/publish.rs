@@ -1,3 +1,4 @@
+use crate::Tag;
 use std::path::Path;
 
 use bytes::Bytes;
@@ -7,7 +8,7 @@ use crate::{
     error::{Error, Result},
     io_region::ReadContext,
     key::ObjectKey,
-    object::{CreateOutcome, Tag, UploadToken, file_sha256, sha256},
+    object::{CreateOutcome, UploadToken, file_sha256, sha256},
     store::BlobStore,
 };
 

@@ -1,3 +1,4 @@
+use crate::Tag;
 use std::{
     collections::{BTreeMap, HashMap},
     ops::Range,
@@ -21,7 +22,7 @@ use crate::{
     namespace::NamespaceId,
     object::{
         BlobMeta, CreateOutcome, EraseOutcome, ListContinuation, ListPage, ReplaceOutcome,
-        StagePayload, Tag, UploadToken, sha256,
+        StagePayload, UploadToken, sha256,
     },
     profile::{
         Durability, Holds, Locality, ProviderProfile, RetentionHolds, StageExpiry, VersionEntry,
@@ -122,7 +123,7 @@ impl MemoryBlobStore {
 
     fn mint_tag(&self) -> (Tag, String) {
         let seq = self.next_tag.fetch_add(1, Ordering::Relaxed);
-        (Tag::new(format!("etag-{seq}")), format!("v-{seq}"))
+        (Tag(format!("etag-{seq}")), format!("v-{seq}"))
     }
 
     fn meta_of(&self, key: &ObjectKey, entry: &StoredEntry) -> BlobMeta {

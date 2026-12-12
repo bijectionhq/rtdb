@@ -81,7 +81,9 @@ async fn probe_and_exercise_registers(has_lifecycle: bool) {
             replies.extend([
                 ("PUT /test-bucket/registers/one", "200 OK", "etag: \"fixture\"\r\n", "", Some("if-none-match: *")),
                 ("GET /test-bucket/registers/one", "200 OK", "etag: \"fixture\"\r\n", "rtdb", None),
+                ("GET /test-bucket/registers/one", "304 Not Modified", "", "", Some("if-none-match: \"fixture\"")),
                 ("PUT /test-bucket/registers/one", "412 Precondition Failed", "", "<Error><Code>PreconditionFailed</Code></Error>", Some("if-match: \"fixture\"")),
+                ("DELETE /test-bucket/registers/one", "412 Precondition Failed", "", "<Error><Code>PreconditionFailed</Code></Error>", Some("if-match: \"fixture\"")),
             ]);
         }
         for (request, status, headers, body, condition) in replies {
@@ -95,6 +97,8 @@ async fn probe_and_exercise_registers(has_lifecycle: bool) {
             assert!(head.contains("\r\nauthorization: aws4-hmac-sha256 credential=fixture/"));
             if let Some(condition) = condition {
                 assert!(head.contains(&format!("\r\n{condition}\r\n")), "{head}");
+            }
+            if method == "put" {
                 assert!(head.contains("\r\ncontent-length: 4\r\n"));
                 let mut payload = [0; 4];
                 connection.read_exact(&mut payload).await.unwrap();
@@ -130,7 +134,10 @@ async fn probe_and_exercise_registers(has_lifecycle: bool) {
         let (bytes, read_tag) = provider.registers.get_tagged(&key, &ReadContext::foreground()).await.unwrap().unwrap();
         assert_eq!(tag, read_tag);
         assert_eq!(bytes, "rtdb");
+        assert_eq!(provider.registers.get_if_changed(&key, &tag, &ReadContext::foreground()).await.unwrap(),
+            rtdb_blob::TaggedObject::Unchanged);
         assert_eq!(provider.registers.replace(&key, &tag, Bytes::from_static(b"rtdb")).await.unwrap(), ReplaceOutcome::Conflict);
+        assert!(!provider.registers.delete_tagged(&key, &tag).await.unwrap());
     };
     tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
 }

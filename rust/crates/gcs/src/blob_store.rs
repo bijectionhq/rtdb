@@ -23,7 +23,7 @@ use rtdb_blob::{
     ReadContext, ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload,
     StorageRoot, Tag, UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
     error::{Error, Result},
-    sha256, strong_entity_tag,
+    sha256,
 };
 use rtdb_outbound::{HttpClient, HttpStream, Infrastructure, NonZeroTimeout};
 use rtdb_value::{
@@ -323,8 +323,6 @@ struct GcsObjectMeta {
     #[serde(default)]
     size: Option<String>,
     #[serde(default)]
-    etag: Option<String>,
-    #[serde(default)]
     generation: Option<String>,
     #[serde(default)]
     temporary_hold: Option<bool>,
@@ -348,12 +346,25 @@ fn gcs_size(meta: &GcsObjectMeta, key: &ObjectKey) -> Result<u64> {
 }
 
 fn gcs_tag(meta: &GcsObjectMeta, key: &ObjectKey) -> Result<Tag> {
-    let etag = strong_entity_tag(meta.etag.as_deref());
-    let generation = meta.generation.clone().filter(|g| !g.is_empty());
-    Tag::provider(etag, generation).ok_or_else(|| Error::Remote {
+    tag_for_generation(meta.generation.clone(), key)
+}
+
+fn tag_for_generation(generation: Option<String>, key: &ObjectKey) -> Result<Tag> {
+    generation.filter(|value| live_generation(value)).map(Tag).ok_or_else(|| Error::Remote {
         key: key.to_string(),
-        message: "GCS response lacked both ETag and generation".into(),
+        message: "GCS response lacked a live generation".into(),
     })
+}
+
+fn live_generation(value: &str) -> bool {
+    value.parse::<u64>().is_ok_and(|generation| generation > 0) && value.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn conditional_generation(tag: &Tag) -> Result<&str> {
+    if !live_generation(&tag.0) {
+        return Err(Error::Task("GCS conditional writes require a live generation".into()));
+    }
+    Ok(&tag.0)
 }
 
 fn map_status(key: &ObjectKey, status: u16, body: &str) -> Error {
@@ -398,9 +409,7 @@ impl BlobStore for GcsBlobStore {
     }
 
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
-        let generation = tag
-            .generation()
-            .ok_or_else(|| Error::Task("GCS conditional replace requires a generation tag".into()))?;
+        let generation = conditional_generation(tag)?;
         let physical = self.physical_key(key)?;
         let mut url = self.upload_url()?;
         url.query_pairs_mut()
@@ -426,9 +435,7 @@ impl BlobStore for GcsBlobStore {
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
-        let generation = tag
-            .generation()
-            .ok_or_else(|| Error::Task("GCS conditional delete requires a generation tag".into()))?;
+        let generation = conditional_generation(tag)?;
         let physical = self.physical_key(key)?;
         let mut url = self.object_url(&physical)?;
         url.query_pairs_mut().append_pair("ifGenerationMatch", generation);
@@ -533,16 +540,9 @@ impl BlobStore for GcsBlobStore {
             let text = response.text().await.unwrap_or_default();
             return Err(map_status(key, status, &text));
         }
-        let etag = strong_entity_tag(response.headers().get("etag").and_then(|v| v.to_str().ok()));
-        let generation = response
-            .headers()
-            .get("x-goog-generation")
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned);
-        let tag = Tag::provider(etag, generation).ok_or_else(|| Error::Remote {
-            key: key.to_string(),
-            message: "GCS media response lacked ETag and x-goog-generation".into(),
-        })?;
+        let generation = response.headers().get("x-goog-generation")
+            .and_then(|value| value.to_str().ok()).map(str::to_owned);
+        let tag = tag_for_generation(generation, key)?;
         let bytes = response.bytes().await.map_err(|error| Error::Remote {
             key: key.to_string(),
             message: error.to_string(),

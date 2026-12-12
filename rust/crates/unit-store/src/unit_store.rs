@@ -1308,7 +1308,7 @@ impl rtdb_blob::BlobStore for UnitInnerBlob {
         Ok(rtdb_blob::BlobMeta {
             key: obj.key,
             size: obj.size,
-            tag: rtdb_blob::Tag::new(""),
+            tag: rtdb_blob::Tag(String::new()),
             sha256: None,
             version: None,
         })

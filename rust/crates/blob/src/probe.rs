@@ -2,6 +2,7 @@
 //! reached the store. A test opens its provider through [`crate::memory::MemoryBlobStore::open_decorated`] with
 //! [`Probe::decorate`], so every space reaches the store through the probe.
 
+use crate::{Tag, TaggedObject};
 use std::{
     collections::BTreeMap,
     ops::Range,
@@ -17,7 +18,7 @@ use crate::{
     io_region::ReadContext,
     key::ObjectKey,
     namespace::NamespaceId,
-    object::{BlobMeta, CreateOutcome, ListContinuation, ListPage, ReplaceOutcome, StagePayload, Tag, UploadToken},
+    object::{BlobMeta, CreateOutcome, ListContinuation, ListPage, ReplaceOutcome, StagePayload, UploadToken},
     store::BlobStore,
 };
 
@@ -114,6 +115,11 @@ impl BlobStore for Probed {
     async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
         self.probe.read(key);
         self.inner.get_tagged(key, ctx).await
+    }
+
+    async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> Result<TaggedObject> {
+        self.probe.read(key);
+        self.inner.get_if_changed(key, known, ctx).await
     }
 
     async fn list_page(

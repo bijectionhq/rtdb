@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 
 use rtdb_blob::Tag;
-use rtdb_store::register::{CasOutcome, Db, Millis, NodeId, Pool, RegisterRead, RegisterStore, Tagged, TaggedRead};
+use rtdb_blob::TaggedObject;
+use rtdb_store::register::{CasOutcome, Db, Millis, NodeId, Pool, RegisterRead, RegisterStore, Tagged};
 use rtdb_store::register::{check_component, decode_envelope, encode_envelope};
 
 async fn read_env<T: DeserializeOwned>(store: &RegisterStore, key: &str, format: u32) -> Result<Option<Tagged<T>>> {
@@ -918,12 +919,12 @@ impl DueRegisters<'_> {
         let cached = self.maps.lock().get(pool).cloned();
         let read = match &cached {
             Some(map) => self.store.read_tagged(&key, &map.tag).await?,
-            None => self.store.get_tagged(&key).await?.map_or(TaggedRead::Missing, |(bytes, tag)| TaggedRead::Changed(bytes, tag)),
+            None => self.store.get_tagged(&key).await?.map_or(TaggedObject::Missing, |(bytes, tag)| TaggedObject::Changed(bytes, tag)),
         };
         match read {
-            TaggedRead::Missing => Ok(None),
-            TaggedRead::Unchanged => Ok(cached),
-            TaggedRead::Changed(bytes, tag) => {
+            TaggedObject::Missing => Ok(None),
+            TaggedObject::Unchanged => Ok(cached),
+            TaggedObject::Changed(bytes, tag) => {
                 let value = decode_envelope(SHARD_MAP_FORMAT, &bytes)?;
                 let updated = Arc::new(Tagged { value, tag });
                 self.maps.lock().insert(pool.clone(), Arc::clone(&updated));
@@ -942,12 +943,12 @@ impl DueRegisters<'_> {
         let key = summary_key(pool)?;
         let read = match known {
             Some(tag) => self.store.read_tagged(&key, tag).await?,
-            None => self.store.get_tagged(&key).await?.map_or(TaggedRead::Missing, |(bytes, tag)| TaggedRead::Changed(bytes, tag)),
+            None => self.store.get_tagged(&key).await?.map_or(TaggedObject::Missing, |(bytes, tag)| TaggedObject::Changed(bytes, tag)),
         };
         match read {
-            TaggedRead::Missing => Ok(RegisterRead::Missing),
-            TaggedRead::Unchanged => Ok(RegisterRead::Unchanged),
-            TaggedRead::Changed(bytes, tag) => {
+            TaggedObject::Missing => Ok(RegisterRead::Missing),
+            TaggedObject::Unchanged => Ok(RegisterRead::Unchanged),
+            TaggedObject::Changed(bytes, tag) => {
                 let summaries: Summaries = decode_envelope(SUMMARY_FORMAT, &bytes)?;
                 let value = summaries.into_iter().map(|(shard, value)| (shard, value.revision)).collect();
                 Ok(RegisterRead::Changed(Tagged { value, tag }))

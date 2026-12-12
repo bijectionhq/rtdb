@@ -32,6 +32,8 @@ use aws_sdk_s3::{
 use base64::Engine as _;
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
+use logkeeper_net::S3Objects;
+use logkeeper_proto::{Condition, Objects as _, RegisterError, TaggedObject};
 use rtdb_blob::{
     BlobMeta, BlobRetirement, BlobStore, CreateOutcome, Durability, EraseOutcome, Holds, IoRegion,
     ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
@@ -100,6 +102,7 @@ struct S3UploadTokenPayload {
 /// [`VersionInventory`], and [`RetentionHolds`].
 pub struct S3BlobStore {
     client: Client,
+    objects: S3Objects,
     bucket: String,
     prefix: Option<ObjectKey>,
     namespace: NamespaceId,
@@ -113,6 +116,21 @@ impl S3BlobStore {
             Some(prefix) => prefix.join(key),
             None => Ok(key.clone()),
         }
+    }
+
+    async fn read_conditional(
+        &self, key: &ObjectKey, known: Option<&Tag>, ctx: &ReadContext,
+    ) -> Result<TaggedObject> {
+        let physical = self.physical_key(key)?;
+        let key = key.clone();
+        let objects = self.objects.clone();
+        let known = known.map(|tag| require_strong_etag(&key, Some(&tag.0))).transpose()?;
+        self.io.run_async(ctx, async move {
+            match objects.get_if_changed(physical.as_str(), known.as_ref()).await {
+                Ok(TaggedObject::Changed(bytes, tag)) => Ok(TaggedObject::Changed(bytes, require_strong_etag(&key, Some(&tag.0))?)),
+                result => result.map_err(|error| conditional_error(&key, error)),
+            }
+        }).await
     }
 
     fn decode_token(&self, token: &UploadToken) -> Result<S3UploadTokenPayload> {
@@ -316,6 +334,7 @@ async fn open_probed(
     };
 
     let store = Arc::new(S3BlobStore {
+        objects: S3Objects::new(client.clone(), &config.bucket),
         client,
         bucket: config.bucket.clone(),
         prefix,
@@ -392,11 +411,21 @@ fn s3_size(size: Option<i64>, key: &ObjectKey) -> Result<u64> {
 
 fn require_strong_etag(key: &ObjectKey, raw: Option<&str>) -> Result<Tag> {
     strong_entity_tag(raw)
-        .map(Tag::new)
+        .filter(|tag| tag != "*")
+        .map(Tag)
         .ok_or_else(|| Error::Remote {
             key: key.to_string(),
             message: "S3 response did not carry a strong ETag".into(),
         })
+}
+
+fn conditional_error(key: &ObjectKey, error: RegisterError) -> Error {
+    match error {
+        RegisterError::Busy => Error::IoLaneFull,
+        RegisterError::Ambiguous => Error::Remote { key: key.to_string(), message: "The S3 conditional write has an unknown outcome".into() },
+        RegisterError::Lost => Error::Remote { key: key.to_string(), message: "The S3 precondition failed".into() },
+        RegisterError::Failed(message) => Error::Remote { key: key.to_string(), message },
+    }
 }
 
 fn sha256_b64(bytes: &[u8]) -> String {
@@ -411,96 +440,43 @@ impl BlobStore for S3BlobStore {
 
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
         let physical = self.physical_key(key)?;
-        let client = self.client.clone();
-        let bucket = self.bucket.clone();
-        let key_owned = key.clone();
-        let checksum = sha256_b64(&bytes);
-        let ctx = ReadContext::foreground();
-        self.io
-            .run_async(&ctx, async move {
-                match client
-                    .put_object()
-                    .bucket(&bucket)
-                    .key(physical.as_str())
-                    .if_none_match("*")
-                    .checksum_algorithm(ChecksumAlgorithm::Sha256)
-                    .checksum_sha256(checksum)
-                    .body(ByteStream::from(bytes))
-                    .send()
-                    .await
-                {
-                    Ok(out) => Ok(CreateOutcome::Created(require_strong_etag(&key_owned, out.e_tag())?)),
-                    Err(error) if is_precondition_failed(&error) => Ok(CreateOutcome::Occupied),
-                    Err(error) => Err(map_sdk_error(&key_owned, error)),
-                }
-            })
-            .await
+        let key = key.clone();
+        let objects = self.objects.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            match objects.put_if(physical.as_str(), bytes, Condition::Absent).await {
+                Ok(tag) => Ok(CreateOutcome::Created(require_strong_etag(&key, Some(&tag.0))?)),
+                Err(RegisterError::Lost) => Ok(CreateOutcome::Occupied),
+                Err(error) => Err(conditional_error(&key, error)),
+            }
+        }).await
     }
 
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
-        let etag = tag
-            .entity_tag()
-            .ok_or_else(|| Error::Task("S3 conditional replace requires an ETag".into()))?
-            .to_owned();
         let physical = self.physical_key(key)?;
-        let client = self.client.clone();
-        let bucket = self.bucket.clone();
-        let key_owned = key.clone();
-        let checksum = sha256_b64(&bytes);
-        let ctx = ReadContext::foreground();
-        self.io
-            .run_async(&ctx, async move {
-                match client
-                    .put_object()
-                    .bucket(&bucket)
-                    .key(physical.as_str())
-                    .if_match(etag)
-                    .checksum_algorithm(ChecksumAlgorithm::Sha256)
-                    .checksum_sha256(checksum)
-                    .body(ByteStream::from(bytes))
-                    .send()
-                    .await
-                {
-                    Ok(out) => Ok(ReplaceOutcome::Replaced(require_strong_etag(&key_owned, out.e_tag())?)),
-                    Err(error) if is_precondition_failed(&error) => Ok(ReplaceOutcome::Conflict),
-                    Err(error) => Err(map_sdk_error(&key_owned, error)),
-                }
-            })
-            .await
+        let tag = require_strong_etag(key, Some(&tag.0))?;
+        let key = key.clone();
+        let objects = self.objects.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            match objects.put_if(physical.as_str(), bytes, Condition::Matches(tag)).await {
+                Ok(tag) => Ok(ReplaceOutcome::Replaced(require_strong_etag(&key, Some(&tag.0))?)),
+                Err(RegisterError::Lost) => Ok(ReplaceOutcome::Conflict),
+                Err(error) => Err(conditional_error(&key, error)),
+            }
+        }).await
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
-        let etag = tag
-            .entity_tag()
-            .ok_or_else(|| Error::Task("S3 conditional delete requires an ETag".into()))?
-            .to_owned();
         let physical = self.physical_key(key)?;
-        let client = self.client.clone();
-        let bucket = self.bucket.clone();
-        let key_owned = key.clone();
-        let ctx = ReadContext::foreground();
-        self.io
-            .run_async(&ctx, async move {
-                match client
-                    .delete_object()
-                    .bucket(&bucket)
-                    .key(physical.as_str())
-                    .if_match(etag)
-                    .send()
-                    .await
-                {
-                    Ok(_) => Ok(true),
-                    Err(error) => {
-                        let status = error.raw_response().map(|r| r.status().as_u16());
-                        match status {
-                            Some(404) => Ok(true),
-                            Some(409 | 412) => Ok(false),
-                            _ => Err(map_sdk_error(&key_owned, error)),
-                        }
-                    }
-                }
-            })
-            .await
+        let tag = require_strong_etag(key, Some(&tag.0))?;
+        let key = key.clone();
+        let objects = self.objects.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            match objects.delete_if_match(physical.as_str(), &tag).await {
+                Ok(()) => Ok(true),
+                Err(RegisterError::Lost) => Ok(false),
+                Err(error) => Err(conditional_error(&key, error)),
+            }
+        }).await
     }
 
     async fn read(
@@ -595,39 +571,16 @@ impl BlobStore for S3BlobStore {
             .await
     }
 
-    async fn get_tagged(
-        &self,
-        key: &ObjectKey,
-        ctx: &ReadContext,
-    ) -> Result<Option<(Bytes, Tag)>> {
-        let physical = self.physical_key(key)?;
-        let client = self.client.clone();
-        let bucket = self.bucket.clone();
-        let key_owned = key.clone();
-        self.io
-            .run_async(ctx, async move {
-                let out = match client.get_object().bucket(&bucket).key(physical.as_str()).send().await {
-                    Ok(out) => out,
-                    Err(error) => {
-                        return match map_sdk_error(&key_owned, error) {
-                            Error::MissingObject(_) => Ok(None),
-                            other => Err(other),
-                        };
-                    }
-                };
-                let tag = require_strong_etag(&key_owned, out.e_tag())?;
-                let bytes = out
-                    .body
-                    .collect()
-                    .await
-                    .map_err(|error| Error::Remote {
-                        key: key_owned.to_string(),
-                        message: error.to_string(),
-                    })?
-                    .into_bytes();
-                Ok(Some((bytes, tag)))
-            })
-            .await
+    async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
+        match self.read_conditional(key, None, ctx).await? {
+            TaggedObject::Changed(bytes, tag) => Ok(Some((bytes, tag))),
+            TaggedObject::Missing => Ok(None),
+            TaggedObject::Unchanged => Err(Error::Remote { key: key.to_string(), message: "Unconditional S3 read returned no body".into() }),
+        }
+    }
+
+    async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> Result<TaggedObject> {
+        self.read_conditional(key, Some(known), ctx).await
     }
 
     /// Single paged-listing helper for S3 (Pass L §3.1, I01-23, I01-29).
