@@ -5,7 +5,7 @@
         "rust/crates/adapter-api/src/evidence/certificate.rs"
       ],
       "require": {
-        "SP8′ an owner page echoes the requested tenure and is judged from its nested certificate": "let complete = required\\(&page\\.owner_complete_through\\)\\?;[\\s\\S]*?complete\\.tenancy\\.as_ref\\(\\) != tenancy[\\s\\S]*?let kind = ReadKind::OwnerPage \\{ after, owner, witness, tenancy \\};[\\s\\S]*?let verified = verify_wire\\(required\\(&complete\\.certificate\\)\\?, database, complete\\.version, selection, &kind, &mut next\\)\\?;[\\s\\S]*?\\*state = next;"
+        "SP8′ an owner page echoes the requested tenure and is judged from its nested certificate": "let complete = required\\(&page\\.owner_complete_through\\)\\?;[\\s\\S]*?complete\\.tenancy\\.as_ref\\(\\) != tenancy[\\s\\S]*?let certificate = required\\(&complete\\.certificate\\)\\?;\\s*let kind = match required\\(&certificate\\.opening\\)\\? \\{[\\s\\S]*?Opening::SingleLog\\(_\\) => \\{[\\s\\S]*?ReadKind::OwnerPage \\{ after, owner, witness, tenancy \\}[\\s\\S]*?Opening::CriticalPlaced\\(_\\) => \\{[\\s\\S]*?ReadKind::PlacedOwnerPage \\{ after, owner, witness, tenancy \\}[\\s\\S]*?let verified = verify_wire\\(certificate, database, complete\\.version, selection, &kind, &mut next\\)\\?;[\\s\\S]*?\\*state = next;"
       }
     },
     {

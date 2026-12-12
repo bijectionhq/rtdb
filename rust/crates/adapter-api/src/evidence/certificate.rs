@@ -563,7 +563,7 @@ pub fn verify_read_page(
     if matches!(kind, ReadKind::ScanPage { .. }) {
         return Err(Invalid::ScanWindow.anomaly());
     }
-    if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::Tenancy { .. }) {
+    if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::PlacedOwnerPage { .. } | ReadKind::Tenancy { .. }) {
         return Err(Invalid::Downgrade.anomaly());
     }
     state.history.require_single_log(cut.position).map_err(Invalid::anomaly)?;
@@ -751,6 +751,16 @@ pub fn encode_time_witness(witness: &core::TimeWitness) -> Result<proto::TimeWit
     Ok(proto::TimeWitness { source: Some(source) })
 }
 
+/// Encodes an aligned time witness in the existing owner-page wire envelope.
+pub fn encode_single_log_time_witness(witness: &core::SingleLogTimeWitness) -> Result<proto::TimeWitness> {
+    use proto::time_witness::Source;
+    let source = match witness {
+        core::SingleLogTimeWitness::Judge => Source::Judge(proto::Empty {}),
+        core::SingleLogTimeWitness::OwnerFrame(frame) => Source::OwnerFrame(encode_single_log_frame(frame)?),
+    };
+    Ok(proto::TimeWitness { source: Some(source) })
+}
+
 /// Verifies an owner page against the caller's single table and cell window and the expected owner.
 /// A placement boundary uses `verify_change_page` at the handoff version.
 pub fn verify_owner_change_page(
@@ -799,11 +809,21 @@ fn verify_owner_progress(
     {
         return Err(invalid());
     }
-    let witness = complete.time_witness.as_ref().map(decode_time_witness).transpose()?;
-    let tenancy = tenancy.map(decode_owner_tenancy).transpose()?;
-    let kind = ReadKind::OwnerPage { after, owner, witness, tenancy };
+    let certificate = required(&complete.certificate)?;
+    let kind = match required(&certificate.opening)? {
+        Opening::SingleLog(_) => {
+            let witness = complete.time_witness.as_ref().map(|wire| decode_single_log_time_witness(wire, state.frames)).transpose()?;
+            let tenancy = tenancy.map(decode_owner_tenancy).transpose()?;
+            ReadKind::OwnerPage { after, owner, witness, tenancy }
+        }
+        Opening::CriticalPlaced(_) => {
+            let witness = complete.time_witness.as_ref().map(decode_time_witness).transpose()?;
+            let tenancy = tenancy.map(decode_owner_tenancy).transpose()?;
+            ReadKind::PlacedOwnerPage { after, owner, witness, tenancy }
+        }
+    };
     let mut next = state.clone();
-    let verified = verify_wire(required(&complete.certificate)?, database, complete.version, selection, &kind, &mut next)?;
+    let verified = verify_wire(certificate, database, complete.version, selection, &kind, &mut next)?;
     let progress = verified.owner_page.as_ref().ok_or_else(invalid)?;
     if progress.epoch != complete.epoch || progress.time.map(|time| time.0) != complete.time_micros {
         return Err(invalid());
@@ -817,6 +837,14 @@ fn decode_time_witness(wire: &proto::TimeWitness) -> Result<core::TimeWitness> {
     match required(&wire.source)? {
         Source::Judge(_) => Ok(core::TimeWitness::Judge),
         Source::OwnerFrame(opened) => decode_sealed_owner(opened).map(Box::new).map(core::TimeWitness::OwnerFrame),
+    }
+}
+
+fn decode_single_log_time_witness(wire: &proto::TimeWitness, frames: &dyn FrameExtension) -> Result<core::SingleLogTimeWitness> {
+    use proto::time_witness::Source;
+    match required(&wire.source)? {
+        Source::Judge(_) => Ok(core::SingleLogTimeWitness::Judge),
+        Source::OwnerFrame(opened) => decode_single_log_frame(opened, frames).map(Box::new).map(core::SingleLogTimeWitness::OwnerFrame),
     }
 }
 
@@ -886,12 +914,16 @@ fn decode_single_log_frame(frame: &proto::owner_frame::Sealed, frames: &dyn Fram
     })
 }
 
+fn encode_single_log_frame(frame: &SealedFrame) -> Result<proto::owner_frame::Sealed> {
+    let (sealed, frame) = encode_frame(frame)?;
+    Ok(proto::owner_frame::Sealed { sealed: Some(sealed), frame: Some(frame), ..Default::default() })
+}
+
 /// Encodes an owner cut using Home's existing single-log evidence.
 pub fn encode_single_log(version: u64, frame: &SealedFrame, tenancy: Option<&TenancyProof>) -> Result<proto::CutCertificate> {
-    let (sealed, frame) = encode_frame(frame)?;
     Ok(proto::CutCertificate {
         version,
-        opening: Some(Opening::SingleLog(proto::owner_frame::Sealed { sealed: Some(sealed), frame: Some(frame), ..Default::default() })),
+        opening: Some(Opening::SingleLog(encode_single_log_frame(frame)?)),
         tenancy: tenancy.map(|run| encode_range(&run.leaves, &run.proof)),
         ..Default::default()
     })
@@ -1071,6 +1103,14 @@ mod tests {
         for sealed in [evidence(proto::SealKind::Covering, &[1]), evidence(proto::SealKind::Exact, &[]), evidence(proto::SealKind::Exact, &[1])] {
             assert_eq!(sealed_frame(&sealed, &frame).unwrap_err().code.name, CERTIFICATE_INVALID.name);
         }
+    }
+
+    #[test]
+    fn aligned_and_placed_judges_keep_the_same_time_witness_wire_arm() {
+        let aligned = encode_single_log_time_witness(&core::SingleLogTimeWitness::Judge).unwrap();
+        let placed = encode_time_witness(&core::TimeWitness::Judge).unwrap();
+        assert_eq!(aligned.encode_to_vec(), placed.encode_to_vec());
+        assert_eq!(decode_single_log_time_witness(&aligned, &AlignedFrames).unwrap(), core::SingleLogTimeWitness::Judge);
     }
 
     #[test]

@@ -13,7 +13,7 @@
         "rust/crates/history/src/certificate.rs"
       ],
       "require": {
-        "The owner time verifier opens the single-log Beacon seal": "\\(None, Some\\(TimeWitness::Judge\\)\\) => judge\\.header\\.idle_witness\\(\\)\\.map\\(Some\\)\\.ok_or\\(Invalid::Judge\\)"
+        "The owner time verifier opens the single-log Beacon seal": "\\(None, Some\\(SingleLogTimeWitness::Judge\\)\\) => judge\\.header\\.idle_witness\\(\\)\\.map\\(Some\\)\\.ok_or\\(Invalid::Judge\\)"
       }
     },
     {

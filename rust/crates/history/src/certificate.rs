@@ -529,6 +529,13 @@ pub enum TimeWitness {
     OwnerFrame(Box<SealedOwner>),
 }
 
+/// The signed time of an aligned owner page or an earlier frame of its log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SingleLogTimeWitness {
+    Judge,
+    OwnerFrame(Box<SealedFrame>),
+}
+
 /// The kind of reply the evidence answers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReadKind {
@@ -548,8 +555,10 @@ pub enum ReadKind {
     TenancyBoundary { after: u64 },
     /// A feed page `(after, v]`.
     Feed { after: u64 },
+    /// A page on the aligned version line.
+    OwnerPage { after: u64, owner: u32, witness: Option<SingleLogTimeWitness>, tenancy: Option<OwnerTenancy> },
     /// A page of a single owner, across no boundary that changes its selected cells.
-    OwnerPage { after: u64, owner: u32, witness: Option<TimeWitness>, tenancy: Option<OwnerTenancy> },
+    PlacedOwnerPage { after: u64, owner: u32, witness: Option<TimeWitness>, tenancy: Option<OwnerTenancy> },
     Ack(AckCommit),
 }
 
@@ -557,7 +566,7 @@ impl ReadKind {
     pub fn tenancy_family(&self) -> Option<FamilyId> {
         match self {
             Self::Tenancy { family } => Some(*family),
-            Self::OwnerPage { tenancy, .. } => tenancy.map(|seat| seat.family),
+            Self::OwnerPage { tenancy, .. } | Self::PlacedOwnerPage { tenancy, .. } => tenancy.map(|seat| seat.family),
             _ => None,
         }
     }
@@ -628,7 +637,7 @@ impl ClientState {
             (PageSequence::Scan(window), ReadKind::ScanPage { covered_from }) =>
                 version == prior.version && window.end == Some(*covered_from),
             (PageSequence::Feed, ReadKind::Feed { after }) => *after == prior.version && *after <= version,
-            (PageSequence::OwnerFeed(ship), ReadKind::OwnerPage { after, owner, .. }) =>
+            (PageSequence::OwnerFeed(ship), ReadKind::PlacedOwnerPage { after, owner, .. }) =>
                 ship == owner && *after == prior.version && *after < version,
             _ => false,
         };
@@ -674,7 +683,7 @@ pub fn verify_and_remember_page(
     let sequence = match kind {
         ReadKind::ScanPage { .. } => Some(PageSequence::Scan(selection.windows[0])),
         ReadKind::Feed { .. } => Some(PageSequence::Feed),
-        ReadKind::OwnerPage { owner, .. } => Some(PageSequence::OwnerFeed(*owner)),
+        ReadKind::PlacedOwnerPage { owner, .. } => Some(PageSequence::OwnerFeed(*owner)),
         _ => None,
     };
     state.page_certificate = sequence.map(|sequence| Arc::new(CachedPageCertificate { digest, database, sequence, certificate }));
@@ -803,7 +812,7 @@ pub fn judge(
         CutEvidence::Certified(certificate) => verify(certificate, database, v, selection, kind, state).map(Verdict::Certified),
         CutEvidence::SingleLog { frame, tenancy } => {
             state.require_single_log(v)?;
-            if matches!(kind, ReadKind::Tenancy { .. } | ReadKind::OwnerPage { .. }) {
+            if matches!(kind, ReadKind::Tenancy { .. } | ReadKind::OwnerPage { .. } | ReadKind::PlacedOwnerPage { .. }) {
                 return verify_single_log_owner_cut(frame, tenancy.as_ref(), database, v, selection, kind, state)
                     .map(Verdict::Certified);
             }
@@ -818,7 +827,7 @@ pub fn judge(
             state.page_certificate = None;
             Ok(Verdict::SingleLog { at })
         }
-        CutEvidence::Embedded if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::FeedBoundary { .. }
+        CutEvidence::Embedded if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::PlacedOwnerPage { .. } | ReadKind::FeedBoundary { .. }
             | ReadKind::TenancyBoundary { .. } | ReadKind::ScanPage { .. } | ReadKind::Tenancy { .. }) =>
             Err(Invalid::Downgrade),
         CutEvidence::Embedded => Ok(Verdict::Embedded),
@@ -953,12 +962,12 @@ pub fn verify(
         return Err(Invalid::Membership);
     }
     let e_v = match kind {
-        ReadKind::Feed { after } | ReadKind::OwnerPage { after, .. } =>
+        ReadKind::Feed { after } | ReadKind::PlacedOwnerPage { after, .. } =>
             feed_entry(&certificate.at_version, &trail, v, *after, &selection.windows)?,
         _ => in_force(&certificate.at_version, &trail, v).ok_or(Invalid::Membership)?,
     };
     match kind {
-        ReadKind::Feed { after } | ReadKind::OwnerPage { after, .. } | ReadKind::TenancyBoundary { after }
+        ReadKind::Feed { after } | ReadKind::PlacedOwnerPage { after, .. } | ReadKind::TenancyBoundary { after }
             if *after < fold.placed_from => return Err(Invalid::Feed),
         ReadKind::FeedBoundary { after } if *after < fold.placed_from
             && (v != fold.placed_from || e_v.kind != TrailKind::Place) => return Err(Invalid::Feed),
@@ -991,7 +1000,7 @@ pub fn verify(
             owner_windows.push(PlacementLeaf { start: window.start, end: window.end, shard: SINGLE_LOG_TILE.shard });
         }
     }
-    if let ReadKind::OwnerPage { owner, .. } = kind
+    if let ReadKind::PlacedOwnerPage { owner, .. } = kind
         && (selected.len() != 1 || selection.windows.len() != 1 || owners.len() != 1 || !owners.contains(owner))
     {
         return Err(Invalid::Owners);
@@ -1058,6 +1067,7 @@ pub fn verify(
     // 5. By kind.
     let mut owner_page = None;
     match kind {
+        ReadKind::OwnerPage { .. } => return Err(Invalid::Downgrade),
         ReadKind::Head if v < state.head_watermark => return Err(Invalid::Head),
         ReadKind::FeedBoundary { after } if after.checked_add(1) != Some(v) || e_v.version != v => return Err(Invalid::Feed),
         ReadKind::FeedBoundary { after } if v == fold.placed_from && certificate.undone.iter().any(|interval| interval.holds(*after)) =>
@@ -1065,7 +1075,7 @@ pub fn verify(
         ReadKind::FeedBoundary { .. } if !affects_selection(&e_v, &selection.windows) => return Err(Invalid::Feed),
         ReadKind::TenancyBoundary { after } if after.checked_add(1) != Some(v) || e_v.version != v
             || !matches!(e_v.kind, TrailKind::Tenancy { .. }) || !affects_selection(&e_v, &selection.windows) => return Err(Invalid::Tenancy),
-        ReadKind::OwnerPage { after, owner, witness, tenancy: expected } => {
+        ReadKind::PlacedOwnerPage { after, owner, witness, tenancy: expected } => {
             if *after > v {
                 return Err(Invalid::Feed);
             }
@@ -1110,7 +1120,7 @@ pub fn verify(
                 kind: e_v.kind,
                 first_placement: e_v.version == fold.placed_from && e_v.kind == TrailKind::Place,
             })),
-        ReadKind::Feed { after } | ReadKind::OwnerPage { after, .. } => (Some(*after), None),
+        ReadKind::Feed { after } | ReadKind::PlacedOwnerPage { after, .. } => (Some(*after), None),
         _ => (None, None),
     };
     let rows = certificate.owners.iter().map(|proof| {
@@ -1144,21 +1154,18 @@ fn tenancy_covers_owner(
 }
 
 fn verify_single_log_time_witness(
-    judge: &OpenedFrame, incarnation: HomeLsn, database: [u8; 16], through: u64, witness: Option<&TimeWitness>,
+    judge: &OpenedFrame, incarnation: HomeLsn, database: [u8; 16], through: u64, witness: Option<&SingleLogTimeWitness>,
 ) -> Result<Option<Timestamp>, Invalid> {
     match (judge.header.system_time(), witness) {
-        (Some(time), Some(TimeWitness::Judge)) => Ok(Some(time)),
-        (None, Some(TimeWitness::Judge)) => judge.header.idle_witness().map(Some).ok_or(Invalid::Judge),
+        (Some(time), Some(SingleLogTimeWitness::Judge)) => Ok(Some(time)),
+        (None, Some(SingleLogTimeWitness::Judge)) => judge.header.idle_witness().map(Some).ok_or(Invalid::Judge),
         (None, None) => Ok(None),
-        (None, Some(TimeWitness::OwnerFrame(owner))) => {
-            if owner.row_at_u.is_some() || owner.segment.is_some() || owner.tenure.is_some() {
-                return Err(Invalid::Identity);
-            }
-            let opened = owner.frame.open()?;
+        (None, Some(SingleLogTimeWitness::OwnerFrame(owner))) => {
+            let opened = owner.open()?;
             if opened.version >= through || (judge.at >= incarnation.0 && opened.at < incarnation.0) {
                 return Err(Invalid::Feed);
             }
-            let timed = open_single_log(&owner.frame, database, opened.version)?;
+            let timed = open_single_log(owner, database, opened.version)?;
             timed.header.system_time().or_else(|| timed.header.idle_witness()).map(Some).ok_or(Invalid::Judge)
         }
         _ => Err(Invalid::Judge),

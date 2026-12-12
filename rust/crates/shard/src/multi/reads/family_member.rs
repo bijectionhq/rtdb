@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::{head::HeadState, history::Registration};
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_history::certificate::{self, ClientState, ReadKind, Selection, TimeWitness};
+use rtdb_history::certificate::{self, ClientState, ReadKind, Selection, SingleLogTimeWitness};
 use rtdb_typed::query::Query;
 use rtdb_value::{cell::{Cell, CellRange}, coord::Cut, error::{Anomaly, Result}};
 use uuid::Uuid;
@@ -125,12 +125,12 @@ async fn certify_coverage(
     if state.placed_from() == 0 || at.0 < state.placed_from() {
         let frame = logs.certificate_frame(database, ShardId::HOME, at, at, None).await?
             .ok_or_else(|| missing(ceiling))?;
-        let witness = frame.opening.header.system_time().map(|_| TimeWitness::Judge);
-        let kind = ReadKind::OwnerPage { after: at.0, owner: ShardId::HOME.0, witness, tenancy: None };
+        let witness = frame.opening.header.system_time().map(|_| SingleLogTimeWitness::Judge);
+        let kind = ReadKind::OwnerPage { after: at.0, owner: ShardId::HOME.0, witness: witness.clone(), tenancy: None };
         let whole = Selection { tables: vec![*table], windows: vec![CellRange::ALL] };
         certificate::verify_single_log_owner_cut(&frame, None, ceiling.database_id(), at.0, &whole, &kind, &mut client)
             .map_err(certificate::Invalid::anomaly)?;
-        return Ok(MemberCoverage::Single(ArchiveOwnerCertificate::SingleLog { version: at.0, frame: Box::new(frame) }));
+        return Ok(MemberCoverage::Single(ArchiveOwnerCertificate::SingleLog { version: at.0, frame: Box::new(frame), witness }));
     }
     let proof = build(logs, database, placement, Some(home), at, selection, &ReadKind::Pinned, incarnation).await?;
     let coverage = certificate::verify(&proof, ceiling.database_id(), at.0, selection, &ReadKind::Pinned, &mut client)
@@ -154,10 +154,11 @@ async fn certify_window(
     let placement = home.meta.shard_placement();
     let incarnation = placement.mark_fold_state().incarnation().marker_position();
     let scope = Selection { tables: vec![table], windows: vec![window] };
-    let kind = ReadKind::OwnerPage { after: at.0, owner: owner.0, witness: None, tenancy: None };
-    Ok(ArchiveOwnerCertificate::Placed(Box::new(
-        build(logs, database, placement, Some(home), at, &scope, &kind, incarnation).await?,
-    )))
+    let kind = ReadKind::PlacedOwnerPage { after: at.0, owner: owner.0, witness: None, tenancy: None };
+    Ok(ArchiveOwnerCertificate::Placed {
+        certificate: Box::new(build(logs, database, placement, Some(home), at, &scope, &kind, incarnation).await?),
+        witness: None,
+    })
 }
 
 /// Reads one window of the member's settled placement in certificate order.

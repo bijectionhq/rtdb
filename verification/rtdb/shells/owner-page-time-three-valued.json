@@ -23,7 +23,7 @@
         "rust/crates/adapter-api/src/evidence/certificate.rs"
       ],
       "require": {
-        "OP4 wire progress matches the verified epoch and time before raising client state": "verify_wire\\(required\\(&complete\\.certificate\\)\\?, database, complete\\.version, selection, &kind, &mut next\\)\\?;[\\s\\S]*?if progress\\.epoch != complete\\.epoch \\|\\| progress\\.time\\.map\\(\\|time\\| time\\.0\\) != complete\\.time_micros[\\s\\S]*?\\*state = next;"
+        "OP4 wire progress matches the verified epoch and time before raising client state": "verify_wire\\(certificate, database, complete\\.version, selection, &kind, &mut next\\)\\?;[\\s\\S]*?if progress\\.epoch != complete\\.epoch \\|\\| progress\\.time\\.map\\(\\|time\\| time\\.0\\) != complete\\.time_micros[\\s\\S]*?\\*state = next;"
       }
     },
     {

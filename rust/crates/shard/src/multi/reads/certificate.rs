@@ -291,21 +291,21 @@ pub async fn authenticate_retained_cut(
 
 /// A certified archive cut before a handoff, or the dedicated page at the boundary.
 pub enum ArchiveOwnerCut {
-    Page { certificate: ArchiveOwnerCertificate, owner: certificate::VerifiedOwnerPage, witness: Option<certificate::TimeWitness> },
+    Page { certificate: ArchiveOwnerCertificate, owner: certificate::VerifiedOwnerPage },
     Boundary(Certificate),
     TenancyBoundary(Certificate),
 }
 
 pub enum ArchiveOwnerCertificate {
-    SingleLog { version: u64, frame: Box<certificate::SealedFrame> },
-    Placed(Box<Certificate>),
+    SingleLog { version: u64, frame: Box<certificate::SealedFrame>, witness: Option<certificate::SingleLogTimeWitness> },
+    Placed { certificate: Box<Certificate>, witness: Option<certificate::TimeWitness> },
 }
 
 impl ArchiveOwnerCertificate {
     pub fn version(&self) -> u64 {
         match self {
             Self::SingleLog { version, .. } => *version,
-            Self::Placed(certificate) => certificate.version,
+            Self::Placed { certificate, .. } => certificate.version,
         }
     }
 
@@ -313,10 +313,10 @@ impl ArchiveOwnerCertificate {
         match self {
             Self::SingleLog { frame, .. } if owner == ShardId::HOME => Some(Uuid::from_u128(frame.genesis.db.db.0)),
             Self::SingleLog { .. } => None,
-            Self::Placed(certificate) if owner == ShardId::HOME => {
+            Self::Placed { certificate, .. } if owner == ShardId::HOME => {
                 Some(Uuid::from_u128(certificate.judge.frame.genesis.db.db.0))
             }
-            Self::Placed(certificate) => certificate.owners.iter().find(|row| row.at_v.row.shard == owner.0)
+            Self::Placed { certificate, .. } => certificate.owners.iter().find(|row| row.at_v.row.shard == owner.0)
                 .map(|row| Uuid::from_bytes(row.at_v.row.database)),
         }
     }
@@ -357,7 +357,7 @@ impl crate::LogShardDatabases {
             };
             home.check_not_undone(cut.0)?;
             let witness = if frame.opening.header.system_time().is_some() {
-                Some(certificate::TimeWitness::Judge)
+                Some(certificate::SingleLogTimeWitness::Judge)
             } else {
                 let checkpoint = self.idle_time_checkpoint(database).await?;
                 let header = &frame.opening.header;
@@ -365,12 +365,10 @@ impl crate::LogShardDatabases {
                 let covered = checkpoint.zip(header.coordinates().lsn(cut)).is_some_and(|(checkpoint, at)| at <= checkpoint);
                 let folded = header.idle_witness().zip(home.meta.witnessed_lo()).is_some_and(|(sealed, folded)| sealed <= folded);
                 if folded && cut.0 > marker && covered {
-                    Some(certificate::TimeWitness::Judge)
+                    Some(certificate::SingleLogTimeWitness::Judge)
                 } else {
                     self.latest_owner_certificate_frame(database, owner, cut, Some(Version(marker)), state.undone(), checkpoint).await?
-                        .map(|frame| certificate::TimeWitness::OwnerFrame(Box::new(SealedOwner {
-                            frame, row_at_u: None, segment: None, tenure: None,
-                        })))
+                        .map(|frame| certificate::SingleLogTimeWitness::OwnerFrame(Box::new(frame)))
                 }
             };
             let kind = ReadKind::OwnerPage { after: after.0, owner: owner.0, witness: witness.clone(), tenancy };
@@ -378,8 +376,8 @@ impl crate::LogShardDatabases {
             let verified = certificate::verify_single_log_owner_cut(&frame, None, database.into_bytes(), cut.0, selection, &kind, &mut client)
                 .map_err(certificate::Invalid::anomaly)?;
             let owner = verified.owner_page.ok_or_else(missing)?;
-            let certificate = ArchiveOwnerCertificate::SingleLog { version: cut.0, frame: Box::new(frame) };
-            return Ok(ArchiveOwnerCut::Page { certificate, owner, witness });
+            let certificate = ArchiveOwnerCertificate::SingleLog { version: cut.0, frame: Box::new(frame), witness };
+            return Ok(ArchiveOwnerCut::Page { certificate, owner });
         }
         let judge = state.judge().ok_or_else(missing)?;
         let top = Version(judge.fold.w);
@@ -438,7 +436,7 @@ impl crate::LogShardDatabases {
         let idle = at_j.row.last_grant <= sealed.0;
         let cut = if idle { limit } else { limit.min(sealed) };
         if cut < after { return Err(missing()); }
-        let no_time = ReadKind::OwnerPage { after: after.0, owner: owner.0, witness: None, tenancy };
+        let no_time = ReadKind::PlacedOwnerPage { after: after.0, owner: owner.0, witness: None, tenancy };
         let proof = build(self, database, placement, Some(home), cut, selection, &no_time, incarnation).await?;
         let witness = if cut == top && idle && proof.judge.frame.opening.header.system_time().is_some() {
             Some(certificate::TimeWitness::Judge)
@@ -450,13 +448,13 @@ impl crate::LogShardDatabases {
                 None => None,
             }
         };
-        let kind = ReadKind::OwnerPage { after: after.0, owner: owner.0, witness: witness.clone(), tenancy };
+        let kind = ReadKind::PlacedOwnerPage { after: after.0, owner: owner.0, witness: witness.clone(), tenancy };
         let mut client = ClientState { incarnation_lsn: incarnation, ..ClientState::default() };
         let verified = certificate::verify(&proof, database.into_bytes(), cut.0, selection, &kind, &mut client)
             .map_err(certificate::Invalid::anomaly)?;
         let owner = verified.owner_page.ok_or_else(missing)?;
-        let certificate = ArchiveOwnerCertificate::Placed(Box::new(proof));
-        Ok(ArchiveOwnerCut::Page { certificate, owner, witness })
+        let certificate = ArchiveOwnerCertificate::Placed { certificate: Box::new(proof), witness };
+        Ok(ArchiveOwnerCut::Page { certificate, owner })
     }
 
     /// Authenticates a merged sealed feed page from the retained Home Mark and owner seals.
@@ -684,7 +682,7 @@ pub(crate) async fn build(
     let judge_frame = databases.certificate_frame(database, ShardId::HOME, w, Version(u64::MAX), Some(judge.fold.digest())).await?
         .ok_or_else(missing)?;
     let feed_after = match kind {
-        ReadKind::Feed { after } | ReadKind::OwnerPage { after, .. } => Some(Version(*after)),
+        ReadKind::Feed { after } | ReadKind::PlacedOwnerPage { after, .. } => Some(Version(*after)),
         _ => None,
     };
     let (opening, at_version) = trail_at(state, judge, version, feed_after).ok_or_else(missing)?;
@@ -966,9 +964,9 @@ mod tests {
                     panic!("The logical keyset must reach every owner")
                 };
                 assert_eq!(after.0[0], Value::Int64(8));
-                let ArchiveOwnerCertificate::Placed(proof) = page.certificate else { panic!("Expected a placed proof") };
+                let ArchiveOwnerCertificate::Placed { certificate: proof, .. } = page.certificate else { panic!("Expected a placed proof") };
                 let selection = Selection { tables: vec![page.table], windows: vec![page.window] };
-                let kind = ReadKind::OwnerPage { after: CUT.0, owner: page.owner.0, witness: None, tenancy: None };
+                let kind = ReadKind::PlacedOwnerPage { after: CUT.0, owner: page.owner.0, witness: None, tenancy: None };
                 let mut client = ClientState::default();
                 let verified = certificate::verify(proof, HOME.into_bytes(), CUT.0, &selection, &kind, &mut client).unwrap();
                 assert_eq!(verified.owner_page.unwrap().owner, page.owner.0);
@@ -1062,9 +1060,9 @@ mod tests {
                 assert_eq!(admitted, point.owner);
                 assert_eq!(point.ceiling, Cut::new(HOME.into_bytes(), CUT.0));
                 assert_eq!(point.certificate.owner_database(admitted), Some(point.owner_database));
-                let ArchiveOwnerCertificate::Placed(proof) = point.certificate else { panic!("Expected placed proof") };
+                let ArchiveOwnerCertificate::Placed { certificate: proof, .. } = point.certificate else { panic!("Expected placed proof") };
                 let selected = Selection { tables: vec![point.table], windows: vec![point.point.window()] };
-                let kind = ReadKind::OwnerPage { after: CUT.0, owner: admitted.0, witness: None, tenancy: None };
+                let kind = ReadKind::PlacedOwnerPage { after: CUT.0, owner: admitted.0, witness: None, tenancy: None };
                 let verified = certificate::verify(proof, HOME.into_bytes(), CUT.0, &selected, &kind, &mut ClientState::default()).unwrap();
                 assert_eq!(verified.owner_windows, [PlacementLeaf {
                     start: point.point.cell, end: point.point.cell.checked_add(1), shard: admitted.0,

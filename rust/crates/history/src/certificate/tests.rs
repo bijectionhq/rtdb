@@ -364,7 +364,7 @@ fn owner_page_time_uses_only_a_complete_mark_or_a_timed_frame_of_that_owner() {
     let check = |version, witness| {
         let mut proof = world.certificate(version);
         proof.judge = world.timed_control_judge();
-        let kind = ReadKind::OwnerPage { after: 50, owner: 2, witness, tenancy: None };
+        let kind = ReadKind::PlacedOwnerPage { after: 50, owner: 2, witness, tenancy: None };
         let mut state = ClientState::default();
         let result = verify(&proof, database(HOME), version, &owner_selection(), &kind, &mut state);
         if result.is_err() { assert_eq!(state, ClientState::default()); }
@@ -394,7 +394,7 @@ fn owner_page_time_refuses_an_undone_frame_and_a_frame_at_the_incarnation_marker
     proof.judge = HomeProof { frame: sealed(&world.home, HOME, world.w, header(world.w, world.w, FrameStream::Control, true, Some(control))), fold };
     for (version, expected) in [(54, Invalid::Incarnation), (53, Invalid::Undone)] {
         let witness = owner_time_witness(&world, version, ContinuingTime::Committed(Timestamp(72)));
-        let kind = ReadKind::OwnerPage { after: 55, owner: 2, witness: Some(witness), tenancy: None };
+        let kind = ReadKind::PlacedOwnerPage { after: 55, owner: 2, witness: Some(witness), tenancy: None };
         let mut state = ClientState { incarnation_lsn: HomeLsn(12), ..Default::default() };
         assert_eq!(verify(&proof, database(HOME), 59, &owner_selection(), &kind, &mut state), Err(expected));
     }
@@ -419,11 +419,11 @@ fn owner_page_certifies_the_giver_before_the_handoff_and_the_boundary_certifies_
     let mut state = ClientState::default();
     let selection = owner_selection();
     let verified = verify(&giver, database(HOME), 59, &selection,
-        &ReadKind::OwnerPage { after: 55, owner: 2, witness: Some(timed), tenancy: None }, &mut state).unwrap();
+        &ReadKind::PlacedOwnerPage { after: 55, owner: 2, witness: Some(timed), tenancy: None }, &mut state).unwrap();
     assert_eq!(verified.owner_page, Some(VerifiedOwnerPage { owner: 2, epoch: 3, time: Some(Timestamp(72)) }));
     let OwnerEvidence::Sealed(receiver_time) = world.home_evidence() else { unreachable!() };
     assert_eq!(verify(&giver, database(HOME), 59, &selection,
-        &ReadKind::OwnerPage { after: 55, owner: 2, witness: Some(TimeWitness::OwnerFrame(receiver_time)), tenancy: None }, &mut state), Err(Invalid::Identity));
+        &ReadKind::PlacedOwnerPage { after: 55, owner: 2, witness: Some(TimeWitness::OwnerFrame(receiver_time)), tenancy: None }, &mut state), Err(Invalid::Identity));
 
     let mut boundary = world.certificate(60);
     boundary.judge = judge;
@@ -431,9 +431,9 @@ fn owner_page_certifies_the_giver_before_the_handoff_and_the_boundary_certifies_
     boundary.placement = Some(PlacementProof { leaves: receiver.to_vec(), proof: prove(&receiver, 0, 1) });
     boundary.owners.truncate(1);
     assert_eq!(verify(&boundary, database(HOME), 60, &selection,
-        &ReadKind::OwnerPage { after: 59, owner: 2, witness: None, tenancy: None }, &mut state), Err(Invalid::Feed));
+        &ReadKind::PlacedOwnerPage { after: 59, owner: 2, witness: None, tenancy: None }, &mut state), Err(Invalid::Feed));
     assert_eq!(verify(&boundary, database(HOME), 60, &selection,
-        &ReadKind::OwnerPage { after: 59, owner: 0, witness: None, tenancy: None }, &mut state), Err(Invalid::Feed));
+        &ReadKind::PlacedOwnerPage { after: 59, owner: 0, witness: None, tenancy: None }, &mut state), Err(Invalid::Feed));
     let verified = verify(&boundary, database(HOME), 60, &selection, &ReadKind::FeedBoundary { after: 59 }, &mut state).unwrap();
     assert_eq!(verified.owners, [0]);
 }
@@ -461,7 +461,7 @@ fn a_merged_givers_time_is_checked_under_its_historical_row_and_terminal_fence()
     let at = |version| {
         let TimeWitness::OwnerFrame(mut frame) = owner_time_witness(&world, version, ContinuingTime::Committed(Timestamp(72))) else { unreachable!() };
         frame.row_at_u = Some(RowAtU { trail: proof.at_version.clone(), row: proof.owners[1].at_v.clone() });
-        ReadKind::OwnerPage { after: 54, owner: 2, witness: Some(TimeWitness::OwnerFrame(frame)), tenancy: None }
+        ReadKind::PlacedOwnerPage { after: 54, owner: 2, witness: Some(TimeWitness::OwnerFrame(frame)), tenancy: None }
     };
     let selection = owner_selection();
     let accepted = verify(&proof, database(HOME), 58, &selection, &at(55), &mut ClientState::default()).unwrap();
@@ -495,7 +495,7 @@ fn an_old_owner_page_keeps_its_generation_under_a_successors_judge() {
         owner.at_j = ProvenRow { row: current[index], proof: prove(&current, index, 1) };
     }
     proof.owners[1].evidence = OwnerEvidence::Fenced;
-    let kind = ReadKind::OwnerPage { after: 57, owner: giver.shard, witness: None, tenancy: None };
+    let kind = ReadKind::PlacedOwnerPage { after: 57, owner: giver.shard, witness: None, tenancy: None };
     let verified = verify(&proof, database(HOME), 58, &owner_selection(), &kind, &mut ClientState::default()).unwrap();
     assert_eq!(verified.version, 58);
     assert_eq!(verified.rows[1], OwnerIdentity {
@@ -955,7 +955,7 @@ fn owner_tenancy_pages_prove_a_clipped_seat_across_only_unrelated_edits() {
     let select = |end| Selection { tables: vec![7], windows: vec![CellRange { start: TOP, end: Some(end) }] };
     let expected = OwnerTenancy { family: seated.family, participant: seated.participant, tenure: seated.tenure };
     let check = |proof: &Certificate, after, end, tenancy| verify(
-        proof, database(HOME), 55, &select(end), &ReadKind::OwnerPage { after, owner: 2, witness: None, tenancy: Some(tenancy) },
+        proof, database(HOME), 55, &select(end), &ReadKind::PlacedOwnerPage { after, owner: 2, witness: None, tenancy: Some(tenancy) },
         &mut ClientState::default(),
     );
     let mut proof = world.certificate(55);

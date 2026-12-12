@@ -2754,7 +2754,7 @@ impl FrontLog {
 }
 
 async fn n1_idle_floor_read(writer: &crate::WriterHandle, handle: &DatabaseLog, after: u64) -> (Version, Timestamp) {
-    use rtdb_history::certificate::{ClientState, ReadKind, SealedFrame, Selection, TimeWitness, verify_single_log_owner_cut};
+    use rtdb_history::certificate::{ClientState, ReadKind, SealedFrame, Selection, SingleLogTimeWitness, verify_single_log_owner_cut};
 
     let at = writer.advance_idle_owner_time(Version(after), Version(u64::MAX)).await.unwrap().unwrap();
     let position = Lsn(at.0);
@@ -2764,7 +2764,7 @@ async fn n1_idle_floor_read(writer: &crate::WriterHandle, handle: &DatabaseLog, 
         opening: sealed.frame.opening, path: sealed.frame.path,
     };
     let selection = Selection { tables: vec![1], windows: vec![rtdb_value::cell::CellRange::ALL] };
-    let kind = ReadKind::OwnerPage { after, owner: 0, witness: Some(TimeWitness::Judge), tenancy: None };
+    let kind = ReadKind::OwnerPage { after, owner: 0, witness: Some(SingleLogTimeWitness::Judge), tenancy: None };
     let verified = verify_single_log_owner_cut(&frame, None, handle.database().into_bytes(), at.0, &selection, &kind,
         &mut ClientState::default()).unwrap();
     let time = verified.owner_page.unwrap().time.unwrap();

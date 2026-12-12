@@ -416,7 +416,7 @@ async fn owner_page_rows_equal_home_feed_rows_clipped_to_the_cells() {
 async fn an_idle_owner_advances_the_archives_witness_at_the_same_version() {
     use rtdb_adapter_api::evidence::certificate::verify_owner_change_page;
     use rtdb_history::certificate::{Selection, TimeWitness};
-    use rtdb_cell::head_access::ArchiveOwnerCut;
+    use rtdb_cell::head_access::{ArchiveOwnerCut, ArchiveOwnerProof};
     use rtdb_shard::WriterShards;
     use rtdb_value::coord::Version;
 
@@ -425,9 +425,8 @@ async fn an_idle_owner_advances_the_archives_witness_at_the_same_version() {
     let oid = archive.home().state().snapshot().table_entry(&table().table_ref()).unwrap().oid;
     let selection = Selection { tables: vec![oid], windows: vec![fixture.cells] };
     let before = archive.certify(Version(fixture.after), Version(u64::MAX), &selection, Some(seat.shard), None, false).await.unwrap();
-    let ArchiveOwnerCut::Page { certificate, owner, witness: Some(TimeWitness::Judge) } = before else {
-        panic!("the first page carries a timed Mark")
-    };
+    let ArchiveOwnerCut::Page { certificate, owner } = before else { panic!("the first page carries a timed Mark") };
+    assert!(matches!(certificate.proof(), ArchiveOwnerProof::Placed { witness: Some(TimeWitness::Judge), .. }));
     let version = certificate.version();
     let old_time = owner.time.unwrap();
     fixture.cell.logs().set_time(4_000);

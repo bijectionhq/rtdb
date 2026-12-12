@@ -277,7 +277,7 @@ pub(super) async fn render_owner_page<A: Sync>(
     Ok(match certificate {
         ArchiveOwnerCut::Boundary(certificate) => boundary_page(certificate, false)?,
         ArchiveOwnerCut::TenancyBoundary(certificate) => boundary_page(certificate, true)?,
-        ArchiveOwnerCut::Page { certificate, owner: verified, witness } => {
+        ArchiveOwnerCut::Page { certificate, owner: verified } => {
             let owner_id = ShardId(verified.owner);
             let version = certificate.version();
             let head = if let Some((seat, head)) = live {
@@ -292,8 +292,8 @@ pub(super) async fn render_owner_page<A: Sync>(
                 .map_err(archive_refusal)?.as_ref().map(rtdb_adapter_api::evidence::edep::encode);
             let catalog = if live.is_some() { &head } else { archive.home() };
             let cells = match certificate.proof() {
-                ArchiveOwnerProof::SingleLog(_) => (owner.cells != CellRange::ALL).then_some(owner.cells),
-                ArchiveOwnerProof::Placed(_) => Some(owner.cells),
+                ArchiveOwnerProof::SingleLog { .. } => (owner.cells != CellRange::ALL).then_some(owner.cells),
+                ArchiveOwnerProof::Placed { .. } => Some(owner.cells),
             };
             let source = OwnerChanges { archive, head: &head, catalog, owner: owner_id, cells, certificate: &certificate };
             let response = project_typed_changes(&source, database, TypedChangesRead {
@@ -306,17 +306,22 @@ pub(super) async fn render_owner_page<A: Sync>(
                         .await.map_err(archive_refusal)?.map(|time| time.0);
                     // Cell completeness is carried by the owner proof, not by an interest's lexical row ranges.
                     page.range_completeness.clear();
+                    use rtdb_adapter_api::evidence::certificate as wire;
+                    let (proof, time_witness) = match certificate.proof() {
+                        ArchiveOwnerProof::SingleLog { frame, witness } => (
+                            wire::encode_single_log(version, frame, None),
+                            witness.map(wire::encode_single_log_time_witness).transpose(),
+                        ),
+                        ArchiveOwnerProof::Placed { certificate, witness } => (
+                            wire::encode(certificate),
+                            witness.map(wire::encode_time_witness).transpose(),
+                        ),
+                    };
                     page.owner_complete_through = Some(proto::OwnerCompleteThrough {
                         owner: verified.owner, epoch: verified.epoch, version,
                         time_micros: verified.time.map(|time| time.0),
-                        certificate: Some(match certificate.proof() {
-                            ArchiveOwnerProof::SingleLog(frame) =>
-                                rtdb_adapter_api::evidence::certificate::encode_single_log(version, frame, None),
-                            ArchiveOwnerProof::Placed(certificate) =>
-                                rtdb_adapter_api::evidence::certificate::encode(certificate),
-                        }.map_err(archive_refusal)?),
-                        time_witness: witness.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_time_witness)
-                            .transpose().map_err(archive_refusal)?,
+                        certificate: Some(proof.map_err(archive_refusal)?),
+                        time_witness: time_witness.map_err(archive_refusal)?,
                         tenancy: owner.tenancy.map(rtdb_adapter_api::evidence::certificate::encode_owner_tenancy),
                         edep_cover,
                     });
