@@ -648,7 +648,8 @@ mod tests {
         let control = certified(CONTROL_POOL);
         let foreign = Certified { scope: PoolAddress::new("cell-b", INGRESS_POOL).unwrap(), ..ingress.clone() };
         assert!(admits_ingress_http2(&pool.scope, &ingress));
-        for impostor in [&pool, &control, &foreign] {
+        let other_data_pool = certified("pool-b");
+        for impostor in [&pool, &other_data_pool, &control, &foreign] {
             assert!(!admits_ingress_http2(&pool.scope, impostor));
         }
         assert!(!admits_ingress_http2(&control.scope, &ingress));

@@ -165,6 +165,15 @@ pub struct OwnerArchive {
     terminal: bool,
 }
 
+/// A scope's owner stream and the observed version of its installed head.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LiveOwner {
+    pub shard: rtdb_format::log_record::shard::ShardId,
+    pub database: Uuid,
+    pub pool: logkeeper_contract::PoolId,
+    pub installed_head: Option<u64>,
+}
+
 impl OwnerArchive {
     pub fn home(&self) -> &CapturedHead { &self.home }
 
@@ -177,15 +186,29 @@ impl OwnerArchive {
     pub async fn certify(
         &self, after: rtdb_value::coord::Version, through: rtdb_value::coord::Version,
         selection: &rtdb_history::certificate::Selection, hint: Option<rtdb_format::log_record::shard::ShardId>,
-        tenancy: Option<rtdb_history::certificate::OwnerTenancy>,
+        tenancy: Option<rtdb_history::certificate::OwnerTenancy>, partial: bool,
     ) -> Result<rtdb_shard::ArchiveOwnerCut> {
-        self.databases.certify_archive_owner_page(self.home.state(), after, through, selection, hint, tenancy).await
+        self.databases.certify_archive_owner_page(self.home.state(), after, through, selection, hint, tenancy, partial).await
     }
 
     pub async fn owner_head(
         &self, cut: &rtdb_history::certificate::Certificate, owner: rtdb_format::log_record::shard::ShardId,
     ) -> Result<CapturedHead> {
         let head = self.databases.archive_owner_head(&self.opener, self.home.state(), cut, owner).await?;
+        Ok(self.admission.admit_owner(&CapturedHead::from(head)))
+    }
+
+    /// The owner stream for this logical database and its installed physical location.
+    pub async fn live_owner(
+        &self, after: rtdb_value::coord::Version, cells: &rtdb_value::cell::CellRange,
+    ) -> Result<LiveOwner> {
+        let (shard, database) = self.databases.live_owner_stream(self.home.state(), after, cells)?;
+        let (pool, installed_head) = self.databases.owner_feed_location(database).await?;
+        Ok(LiveOwner { shard, database, pool, installed_head })
+    }
+
+    pub async fn live_owner_head(&self, owner: &LiveOwner) -> Result<CapturedHead> {
+        let head = self.databases.fold_feed_owner(&self.opener, self.home.state(), owner.shard, owner.database).await?;
         Ok(self.admission.admit_owner(&CapturedHead::from(head)))
     }
 
@@ -210,6 +233,7 @@ fn verified_exact(log: &DatabaseLog, witness: WriterSeal, position: u64) -> Opti
         && seal.verifies_batch(&witness.genesis.header()))
         .then_some(witness)
 }
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Binding {
     pub database: Uuid,
     pub name: Option<String>,
@@ -298,6 +322,18 @@ impl HeadAccess {
         &self, database: Uuid, user: Option<&str>, may_read: impl FnOnce(Option<&str>) -> bool,
     ) -> Result<std::result::Result<Binding, BindingRefusal>> {
         Ok(head_evidence::binding(&self.registers, &self.cell, Db(database), user, may_read).await?.map(Binding::from))
+    }
+
+    /// The published logical database of an owner feed, with its route generation from the same directory read.
+    pub async fn owner_feed_binding(
+        &self, database: Uuid, user: Option<&str>, name: Option<&str>,
+    ) -> Result<std::result::Result<(Binding, crate::records::RouteGeneration), BindingRefusal>> {
+        Ok(head_evidence::binding(&self.registers, &self.cell, Db(database), user, |bound| {
+            bound.is_some_and(|bound| name.is_none_or(|name| bound == name))
+        }).await?.map(|binding| {
+            let generation = binding.route_generation;
+            (Binding::from(binding), generation)
+        }))
     }
 
     /// Where a database lives (round 51 S2): its pool and generation, read from `route/<cell>/<db>` and confirmed
@@ -467,14 +503,22 @@ impl HeadAccess {
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid,
     ) -> std::result::Result<OwnerArchive, SealedChangesError> {
         if reader.pool.as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable).into()); }
+        self.open_owner_feed_archive(reader, pool, database).await
+    }
+
+    /// Opens the logical database's placement and proof history across its authorized pool.
+    /// The caller checks the route and only serves rows from an owner whose installed head is in this pool.
+    pub async fn open_owner_feed_archive(
+        &self, reader: &SealedChangesReader, home_pool: &str, database: Uuid,
+    ) -> std::result::Result<OwnerArchive, SealedChangesError> {
         self.registers.control_records().require_clear_quarantine(&self.cell, Db(database)).await?;
         if reader.opener.disposed(database).await? { return Err(SealedChangesError::Disposed); }
-        let log = self.logs.of(&reader.pool)?.database(database);
+        let log = self.logs.of(&Pool::new(home_pool))?.database(database);
         let observed = log.head().await.map_err(keeper_refusal)?;
         log.check_head(&observed.value).map_err(keeper_refusal)?;
         let terminal = matches!(observed.value, Head::End { .. });
         let (opened, mut floor) = if terminal {
-            let hold = self.confirm_sealed_hold(reader, pool, database).await?;
+            let hold = self.confirm_sealed_hold(reader, home_pool, database).await?;
             (reader.opener.sealed_reader_at_head(log.clone(), hold.head).await?, hold.pinned_floor)
         } else {
             let floor = RestorableFloor::from_head(&observed).map_err(keeper_refusal)?;

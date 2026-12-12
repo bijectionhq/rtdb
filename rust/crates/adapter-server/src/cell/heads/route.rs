@@ -30,6 +30,8 @@ mod route_feed;
 mod row_deadlines;
 mod seal_history;
 mod sealed_changes;
+mod owner_feed;
+pub(crate) use owner_feed::{OwnerFeedOpen, OwnerFeedPort};
 mod sealed_read;
 
 /// How many databases of one read are answered at once.
@@ -42,6 +44,7 @@ pub struct NodeHeads {
     seal_history: OnceLock<rtdb_cell::seal_history::SealHistory>,
     fork_filter_reader: OnceLock<ForkFilterReader>,
     sealed_changes_reader: OnceLock<SealedChangesReader>,
+    owner_feed_home: OnceLock<Arc<dyn rtdb_cell::pool_reads::FollowerHome>>,
     footprint_inventory: OnceLock<rtdb_cell::head_access::FootprintInventory>,
     pool_envelope: OnceLock<rtdb_cell::pool_envelope::PoolEnvelopeSource>,
 }
@@ -60,6 +63,7 @@ impl NodeHeads {
             seal_history: OnceLock::new(),
             fork_filter_reader: OnceLock::new(),
             sealed_changes_reader: OnceLock::new(),
+            owner_feed_home: OnceLock::new(),
             footprint_inventory: OnceLock::new(),
             pool_envelope: OnceLock::new(),
         })

@@ -218,6 +218,7 @@ impl Runner for Adapter {
                 database: self.target.name.clone(),
                 event_pages: None,
                 cursor_pin_id: None,
+                owner_scope: None,
                 through: None,
                 pin_id: None,
                 reuse_certificates: false,

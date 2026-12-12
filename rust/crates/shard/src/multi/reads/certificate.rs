@@ -258,7 +258,7 @@ impl crate::LogShardDatabases {
     /// Plans and proves a page using a durable Home head and retained owner seals. This call never takes a writer seat.
     pub async fn certify_archive_owner_page(
         &self, home: &rtdb_fold_persisted::HeadState, after: Version, through: Version, selection: &Selection, owner_hint: Option<ShardId>,
-        tenancy: Option<OwnerTenancy>,
+        tenancy: Option<OwnerTenancy>, partial: bool,
     ) -> Result<ArchiveOwnerCut> {
         let missing = || required(through);
         let [window] = selection.windows.as_slice() else { return Err(missing()) };
@@ -269,7 +269,13 @@ impl crate::LogShardDatabases {
         let judge = state.judge().ok_or_else(missing)?;
         let top = Version(judge.fold.w);
         let next = next_owner_boundary(state.trail().range(..judge.fold.trail.size()).map(|(_, leaf)| leaf), after, window);
-        let (limit, boundary) = owner_page_end(after, through.min(top), next.map(|leaf| Version(leaf.version))).ok_or_else(missing)?;
+        let limit = through.min(top);
+        // An event cursor still owes the rest of its commit before reporting any later handoff.
+        let (limit, boundary) = if partial && after <= limit {
+            (after, false)
+        } else {
+            owner_page_end(after, limit, next.map(|leaf| Version(leaf.version))).ok_or_else(missing)?
+        };
         let (opening, _) = trail_at(state, judge, after, None).ok_or_else(missing)?;
         if !opening.tables.iter().any(|table| table.oid == *oid) { return Err(missing()); }
         let owner = archive_scope_owner(&opening.placement, window, owner_hint)?;
@@ -306,7 +312,7 @@ impl crate::LogShardDatabases {
         let sealed = Version(newest.open().map_err(certificate::Invalid::anomaly)?.version);
         let idle = at_j.row.last_grant <= sealed.0;
         let cut = if idle { limit } else { limit.min(sealed) };
-        if cut <= after { return Err(missing()); }
+        if cut < after || (cut == after && !partial) { return Err(missing()); }
         let no_time = ReadKind::OwnerPage { after: after.0, owner: owner.0, witness: None, tenancy };
         let proof = build(self, database, placement, Some(home), cut, selection, &no_time, incarnation).await?;
         let witness = if cut == top && idle && proof.judge.frame.opening.header.system_time().is_some() {
@@ -325,13 +331,31 @@ impl crate::LogShardDatabases {
         Ok(ArchiveOwnerCut::Page { certificate: proof, owner, witness })
     }
 
+    /// Resolves the stream selected at the cursor from Home's durable placement opening.
+    /// The stream must still belong to the same logical database.
+    pub fn live_owner_stream(
+        &self, home: &HeadState, after: Version, window: &CellRange,
+    ) -> Result<(ShardId, Uuid)> {
+        let missing = || required(after);
+        let placement = home.meta.shard_placement();
+        let state = placement.mark_fold_state();
+        let judge = state.judge().ok_or_else(missing)?;
+        let (opening, _) = trail_at(state, judge, after, None).ok_or_else(missing)?;
+        let owner = archive_scope_owner(&opening.placement, window, None)?;
+        let database = Uuid::from_bytes(row(opening, owner.0).ok_or_else(missing)?.row.database);
+        if owner == ShardId::HOME {
+            if database != Uuid::from_bytes(home.cut().basis.database_id()) { return Err(missing()); }
+        } else if !placement.stream_of(owner).is_some_and(|stream| stream.database() == database) {
+            return Err(missing());
+        }
+        Ok((owner, database))
+    }
+
     /// Opens the rows of the certified stream from its durable root and retained tail.
     /// After a merge, Home's listed root may carry that stream's retained history.
     pub async fn archive_owner_head(
         &self, opener: &rtdb_writer::DatabaseOpener, home: &HeadState, cut: &Certificate, owner: ShardId,
     ) -> Result<HeadState> {
-        use crate::multi::{own::own_log::ShardDatabases, remote::{peers::fold_participant, topology::ReadTail}};
-
         let needed = || required(Version(cut.version));
         let owner_row = cut.owners.iter().find(|row| row.at_v.row.shard == owner.0).ok_or_else(needed)?;
         if owner == ShardId::HOME {
@@ -344,7 +368,21 @@ impl crate::LogShardDatabases {
         }) {
             return Ok(home.clone());
         }
-        let stream = placement.stream_of(owner).filter(|stream| stream.database() == database).ok_or_else(needed)?;
+        self.fold_feed_owner(opener, home, owner, database).await
+    }
+
+    /// Folds the authorized owner's independent stream through its durable tip.
+    pub async fn fold_feed_owner(
+        &self, opener: &rtdb_writer::DatabaseOpener, home: &HeadState, owner: ShardId, database: Uuid,
+    ) -> Result<HeadState> {
+        use crate::multi::remote::{peers::fold_participant, topology::ReadTail};
+
+        if owner == ShardId::HOME && database == Uuid::from_bytes(home.cut().basis.database_id()) {
+            return Ok(home.clone());
+        }
+        let needed = || required(home.cut().basis.version());
+        let stream = home.meta.shard_placement().stream_of(owner)
+            .filter(|stream| stream.database() == database).ok_or_else(needed)?;
         let listed = home.catalog().shard_roots().iter().find(|root| root.shard == owner).ok_or_else(needed)?;
         let home_tail = ReadTail(self.home_reader().await?);
         let owner_log = self.reader(stream.database()).await?;

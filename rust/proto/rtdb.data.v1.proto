@@ -2666,6 +2666,8 @@ message ChangesOpen {
   ChangePageOptions event_pages = 8;
   // Enroll this cursor under a caller-chosen id scoped to the opener's principal. Requires Write as Hold does.
   optional uint64 cursor_pin_id = 9;
+  // Reads one installed owner of this logical database over one table and cell window.
+  OwnerScope owner_scope = 10;
   // Inclusive final version, strictly greater than after. Presence requests evidence.
   optional uint64 through = 11;
   // A named PinFeed hold of the opener, already admitted through the selected history.

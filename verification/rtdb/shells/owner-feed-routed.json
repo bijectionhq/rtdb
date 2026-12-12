@@ -1,0 +1,68 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+      ],
+      "require": {
+        "RX1 the authorized pool must equal the logical route": "if self\\.binding\\.pool\\ !=\\ authorized_pool[\\s\\S]*?return Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+      ],
+      "require": {
+        "RX1 the keeper witness and the pin come from the installed owner head": "feed_pin_witness\\(self\\.seat\\.pool\\.as_str\\(\\),\\ self\\.seat\\.database\\)[\\s\\S]*?self\\.head\\.named_feed_hold\\(name,\\ after,\\ witnessed\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+      ],
+      "require": {
+        "RX1 a named owner pin binds regardless of the owner stream id": "if\\ let\\ Some\\(id\\)\\ =\\ open\\.pin_id\\ \\{[\\s\\S]*?snapshot\\.named_pin\\(\\&heads,\\ open\\.database,\\ \\&name,\\ after\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+      ],
+      "require": {
+        "RX1 coverage names the logical database and its birth key": "id:\\ self\\.database\\(\\)\\.0,\\ birth_key:\\ \\&birth_key,\\ labels:\\ capability\\.label_coverage\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+      ],
+      "require": {
+        "RX1 each interest chain is readmitted against the routed proof": "chains\\.subscription\\(chain,\\ origin\\.proof,\\ opener,\\ now\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+      ],
+      "require": {
+        "RX1 serving requires a local installed owner and rechecks the route": "seat\\.pool\\.as_str\\(\\) != local_pool[\\s\\S]*?seat\\.installed_head\\.is_none\\(\\)[\\s\\S]*?current\\.seat != \\*read_seat[\\s\\S]*?self\\.require_current_route\\(\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "RX1 the cross-pool Changes and SealedChanges handlers both require owner scope": "data_paths::CHANGES => Some\\(Route::OwnerChanges\\),\\s*data_paths::SEALED_CHANGES => Some\\(Route::OwnerSealedChanges\\),[\\s\\S]*?require_owner_scope\\(origin\\.authorized_pool\\.is_some\\(\\),\\s*matches!\\(first\\.command\\.as_ref\\(\\), Some\\(Command::Open\\(open\\)\\) if open\\.owner_scope\\.is_some\\(\\)\\)\\)\\?;[\\s\\S]*?require_owner_scope\\(true, body\\.owner_scope\\.is_some\\(\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+      ],
+      "require": {
+        "RX1 live owner projection reads its definition from the owner catalog": "let catalog = if live\\.is_some\\(\\) \\{ &head \\} else \\{ archive\\.home\\(\\) \\};[\\s\\S]*?read_definition\\(self\\.catalog, &self\\.archive\\.files\\(\\), table\\)"
+      }
+    }
+  ]
+}

@@ -265,6 +265,28 @@ impl LogShardDatabases {
         Ok(log)
     }
 
+    /// The physical pool and the version of its installed Hot head, following durable live moves.
+    /// An interrupted move names the receiver but has no installed head yet.
+    pub async fn owner_feed_location(&self, database: Uuid) -> Result<(logkeeper_contract::PoolId, Option<u64>)> {
+        let (log, head) = if database == self.home.database() {
+            let log = self.home.clone();
+            let head = log.head().await.map_err(log_anomaly)?;
+            (log, Some(head))
+        } else {
+            self.owner_head(database).await?
+        };
+        let Some(head) = head else { return Ok((log.db.pool, None)) };
+        rtdb_log::checked_head(&log, &head.value)?;
+        if let Some((pool, moved_db)) = live_move(&head) {
+            if *moved_db != log.db.db || *pool == log.db.pool {
+                return Err(log_anomaly(Refusal::InvalidBasis));
+            }
+            return Ok((pool.clone(), None));
+        }
+        let installed = matches!(head.value, Head::Hot { .. }).then_some(head.version.0);
+        Ok((log.db.pool, installed))
+    }
+
     async fn certificate_extent(&self, database: Uuid) -> Result<(DatabaseLog, CertificateFloor, Lsn)> {
         let log = if database == self.home.database() { self.home.clone() } else { self.log_of(database).await? };
         let observed = log.head().await.map_err(log_anomaly)?;

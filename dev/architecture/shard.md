@@ -204,3 +204,11 @@ Local split, split-to-pool and merge request their Place arm from Home before bo
 The control request returns the FIFO wait to its caller, so the writer continues dispatching writes and earlier parked erases can complete.
 Home grants a versionless position for the handoff.
 Stream preparation, the Place, and any merge detachment drain and settle their own records under that position.
+
+## Routed owner changes
+
+An owner-scoped Changes open binds one table and cell window to the logical database's published route and the installed owner stream.
+For cross-pool Changes and SealedChanges, the target compares the ingress-authorized pool with that logical route and returns Moved when the installed owner is elsewhere.
+The opener and each live interest derive their rights and label scope from capability chains admitted against the same client key under the cell roots.
+An owner page uses the owner's folded catalog and checks a requested named hold against its own keeper witness before and after projection.
+Home's retained Mark judges completeness, and a placement or tenancy boundary is emitted on its own page.

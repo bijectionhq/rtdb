@@ -306,6 +306,8 @@ impl<A> Copy for FeedRead<'_, A> {}
 /// the read is delivered.
 pub enum FeedPage {
     Read(RowChangeResponse, WitnessAdvances),
+    /// No new owner cut is yet certified. Keep the cursor and poll again on an advance.
+    Waiting,
     Lapsed(Vec<(InterestId, proto::refusal::Reason)>),
 }
 
@@ -559,7 +561,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                             .ok_or_else(|| invalid_request_status("A registration names its interest"))?;
                         let id = interest.id;
                         let after = proto::ChangeCursor { position, event: after_event.clone() };
-                        match register(port.as_ref(), &mut interests, &memory, &registration, interest, &after, open.event_limits.is_some()).await {
+                        match register(port.as_ref(), &mut interests, &memory, &registration, interest, &after, &open).await {
                             Ok((lapses_at, lane_cursor)) => {
                                 owed = true;
                                 yield reply(Reply::Registered(proto::InterestRegistered {
@@ -684,6 +686,10 @@ pub fn change_feed<P: ChangeFeedPort>(
                             Err(internal_status("the change feed's port lapsed no live interest", RefusalEffect::NotApplied))?;
                         }
                     }
+                    Ok(FeedPage::Waiting) => {
+                        owed = false;
+                        awaiting_certificate = false;
+                    }
                     Ok(FeedPage::Read(RowChangeResponse::Page(mut page), advances)) => {
                         data::change_page(&page, &open, position, after_event.as_ref(), &interests)?;
                         awaiting_certificate = false;
@@ -784,6 +790,13 @@ fn interest_authority(authority: Option<&proto::InterestAuthority>) -> Outcome<p
     Ok(authority)
 }
 
+pub(crate) fn owner_row_interest(target: Option<&proto::interest::Target>) -> Outcome<()> {
+    match target {
+        Some(proto::interest::Target::Selection(_) | proto::interest::Target::LatestRows(_)) => Ok(()),
+        _ => Err(proto::refusal::Reason::InvalidRequest(proto::Empty {})),
+    }
+}
+
 /// Registers `interest` in `interests` under the authority `registration` names, admitted by `port`, charged to
 /// `memory`; when that authority lapses. A malformed selection is refused `InvalidRequest`, a live id `InvalidRequest`,
 /// a registration past the feed's memory `Overloaded{CHANGE_FEED_BYTES}`, and one the port does not admit with its
@@ -795,10 +808,14 @@ async fn register<P: ChangeFeedPort>(
     registration: &proto::RegisterInterest,
     interest: &proto::Interest,
     after: &proto::ChangeCursor,
-    positioned: bool,
+    open: &DecodedChangesOpen,
 ) -> Outcome<(Option<WallTime>, Option<proto::ReactionLaneCursor>)> {
     use prost::Message as _;
     let invalid = || proto::refusal::Reason::InvalidRequest(proto::Empty {});
+    if open.owner_scope.is_some() {
+        owner_row_interest(interest.target.as_ref())?;
+    }
+    let positioned = open.event_limits.is_some();
     if interests.target(interest.id).is_some() {
         return Err(invalid());
     }
@@ -1203,6 +1220,11 @@ fn reduce_feed_certificate(
         pages.at_boundary();
         return Ok(());
     }
+    // A continuation inside this commit needs a full owner proof.
+    if page.owner_complete_through.as_ref().is_some_and(|owner| owner.version == page.after) {
+        pages.at_boundary();
+        return Ok(());
+    }
     let evidence = match &mut page.certificate {
         Some(certificate) => Some(certificate),
         None => page.owner_complete_through.as_mut().and_then(|owner| owner.certificate.as_mut()),
@@ -1328,7 +1350,7 @@ pub async fn sealed_changes(
 
 /// A sealed-changes answer as its reply, checked against the request: a page under an Exact seal of its cut, the marker
 /// of the restore the cursor sits in, or a refusal.
-fn sealed_changes_reply(
+pub(crate) fn sealed_changes_reply(
     request: SealedChangeRange, answer: Outcome<(super::SealedChangeResponse, InterestIndex)>,
 ) -> Result<proto::SealedChangesReply, Status> {
     use super::SealedChangeResponse;

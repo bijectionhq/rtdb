@@ -52,22 +52,7 @@ pub(crate) fn sealed_change_page(
         return Err(invalid());
     }
     if request.owner_scoped {
-        let certified = if page.placement_boundary || page.tenancy_boundary {
-            page.placement_boundary != page.tenancy_boundary
-                && page.owner_complete_through.is_none()
-                && (!page.tenancy_boundary || page.groups.is_empty())
-                && page.after.checked_add(1) == Some(through)
-                && page.certificate.as_ref().is_some_and(|certificate| certificate.version == through)
-        } else {
-            page.certificate.is_none() && page.owner_complete_through.as_ref().is_some_and(|progress| {
-                progress.version >= through && request.through.is_none_or(|target| progress.version <= target)
-                    && progress.certificate.as_ref().is_some_and(|proof| proof.version == progress.version)
-                    && progress.time_micros.is_some() == progress.time_witness.is_some()
-                    && progress.tenancy == request.owner_tenancy.map(rtdb_adapter_api::evidence::certificate::encode_owner_tenancy)
-                    && (progress.tenancy.is_none() || progress.certificate.as_ref().is_some_and(|proof| proof.tenancy.is_some()))
-            })
-        };
-        if !certified || page.sealed.is_some() || page.frame.is_some() || page.frame_sealed.is_some() || through <= page.after {
+        if !owner_change_evidence(page, through, request.through, request.owner_tenancy) || through <= page.after {
             return Err(invalid());
         }
         return change_groups(page, interests, through, false);
@@ -80,6 +65,30 @@ pub(crate) fn sealed_change_page(
         return Err(invalid());
     }
     change_groups(page, interests, through, false)
+}
+
+/// Owner pages carry their own proof of completeness or a dedicated boundary proof.
+pub(super) fn owner_change_evidence(
+    page: &proto::RowChangePage, through: u64, limit: Option<u64>,
+    tenancy: Option<rtdb_history::certificate::OwnerTenancy>,
+) -> bool {
+    let certified = if page.placement_boundary || page.tenancy_boundary {
+        page.placement_boundary != page.tenancy_boundary
+            && page.owner_complete_through.is_none()
+            && (!page.tenancy_boundary || page.groups.is_empty())
+            && page.after.checked_add(1) == Some(through)
+            && page.certificate.as_ref().is_some_and(|certificate| certificate.version == through)
+    } else {
+        page.certificate.is_none() && page.owner_complete_through.as_ref().is_some_and(|progress| {
+            progress.version >= through && limit.is_none_or(|target| progress.version <= target)
+                && progress.certificate.as_ref().is_some_and(|proof| proof.version == progress.version)
+                && progress.time_micros.is_some() == progress.time_witness.is_some()
+                && progress.tenancy == tenancy.map(rtdb_adapter_api::evidence::certificate::encode_owner_tenancy)
+                && (progress.tenancy.is_none() || progress.certificate.as_ref().is_some_and(|proof| proof.tenancy.is_some()))
+        })
+    };
+    certified && page.sealed.is_none() && page.frame.is_none() && page.frame_sealed.is_none()
+        && page.range_completeness.is_empty()
 }
 
 pub(crate) fn indexed_sealed_change_page<'a>(

@@ -162,12 +162,12 @@ pub(crate) fn change_page<A>(
     let cut = page.through.as_ref().ok_or_else(invalid)?;
     let through = cut.position;
     if page.after != after
-        || page.owner_complete_through.is_some()
         || page.after_event.as_ref() != after_event
         || cut.database_id.as_ref() != open.database.0
         || through < page.after
         || open.through.is_some_and(|target| through > target)
         || (open.through == Some(through) && !page.certificate.as_ref().is_some_and(|proof| proof.version == through)
+            && !page.owner_complete_through.as_ref().is_some_and(|owner| owner.version == through)
             && !(page.certificate.is_none() && page.frame.is_some()
                 && page.frame_sealed.as_ref().or(page.sealed.as_ref()).is_some_and(|seal| seal.kind() == proto::SealKind::Exact)))
         || (open.limit_groups != 0 && page.groups.len() > open.limit_groups as usize)
@@ -186,6 +186,16 @@ pub(crate) fn change_page<A>(
     } else if page.after_event.is_some() || page.through_event.is_some() {
         return Err(invalid());
     }
+    if let Some(owner) = &open.owner_scope {
+        if !super::directory::owner_change_evidence(page, through, open.through, owner.tenancy)
+            || (page.placement_boundary || page.tenancy_boundary) && page.after_event.is_some()
+            || through == page.after && (page.after_event.is_none() || page.through_event == page.after_event)
+        {
+            return Err(invalid());
+        }
+        return change_groups(page, interests, through, open.event_limits.is_some());
+    }
+    if page.owner_complete_through.is_some() || page.tenancy_boundary { return Err(invalid()); }
     sealed(page.sealed.as_ref(), through)?;
     if let Some(kind) = open.seal.filter(|_| page.certificate.is_none() && through > 0) {
         seal_kind(page.sealed.as_ref(), kind)?;

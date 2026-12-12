@@ -240,6 +240,171 @@ fn assert_exact_seal(page: &proto::RowChangePage, expected_cut: u64) {
     assert!(seal.holds(Lsn(expected_cut)), "Exact seal holds the page cut");
 }
 
+struct LiveOwnerFixture {
+    cell: PlacedCell,
+    access: HeadAccess,
+    reader: SealedChangesReader,
+    writer: Arc<rtdb_writer::WriterHandle>,
+    database: Db,
+    after: u64,
+    through: u64,
+    owner_at: u64,
+    cells: rtdb_value::cell::CellRange,
+}
+
+impl LiveOwnerFixture {
+    async fn new() -> Self {
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+        use rtdb_shard::WriterShards as _;
+        use rtdb_tx::transact::{CatalogEffect, Effects, GuardedWrite};
+        use rtdb_typed::model::PlaceBy;
+
+        let clock = Arc::new(AtomicI64::new(100));
+        let cell = PlacedCell::new({
+            let clock = Arc::clone(&clock);
+            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+        });
+        let registers = Registers::in_memory();
+        let database = Db(Uuid::from_u128(0x4f574e4552));
+        register_database(&registers, "orders", database).await;
+        cell.create(database.0).await;
+        let writer = Arc::new(cell.writer(database.0, 1).await);
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
+        let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+        let submit = |retry, ops| writer.adapter_submit(
+            epoch, [4; 32],
+            adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None },
+            adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+        );
+        let adapter::Mutation::Define(mut definition) = define() else { unreachable!() };
+        definition.place_by = Some(PlaceBy::place());
+        clock.store(105, Ordering::SeqCst);
+        submit(1, vec![adapter::Mutation::Define(definition)]).await.unwrap();
+        clock.store(106, Ordering::SeqCst);
+        let declaration = GuardedWrite {
+            key: vec![31; 16], require: vec![], window: Default::default(), guards: vec![], requires: vec![],
+            then: CatalogEffect::Declare {
+                table: table().table_ref(),
+                change: fixtures::fold::label_visibility("value"),
+            }.into(),
+            otherwise: Effects::default(), adapter: None, request_digest: None, request_memory: None, anchor: Default::default(),
+        };
+        assert_eq!(writer.transact(declaration).await.unwrap().outcome, rtdb_tx::transaction_api::settlement::Outcome::Then);
+
+        let head = writer.confirmed_head().await.unwrap();
+        let row_cell = |id| rtdb_tx::typed::placer::declared_cell(
+            &head, &table().table_ref(), &rtdb_value::place::row_key(PLACE, id),
+        ).number().unwrap();
+        let low = row_cell(b"owned");
+        let high = low.checked_add(1).unwrap();
+        assert_ne!(low, row_cell(b"home-row"));
+        clock.store(110, Ordering::SeqCst);
+        writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+        let split = writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::of_cells(low, u128::from(high))]).await.unwrap();
+        clock.store(120, Ordering::SeqCst);
+        let owner_at = submit(2, vec![put(b"owned", b"allowed", b"unit-owned")]).await.unwrap().0.basis.position();
+        clock.store(130, Ordering::SeqCst);
+        let through = submit(3, vec![put(b"home-row", b"allowed", b"unit-home")]).await.unwrap().0.basis.position();
+        let reads = writer.shard_reads().await.unwrap().unwrap();
+        reads.mark(rtdb_value::coord::Version(through), None).await.unwrap();
+        cell.logs().set_time(135);
+        let cells = rtdb_value::cell::CellRange::new(low, Some(high)).unwrap();
+        let access = HeadAccess::new(registers, Arc::new(CellLogs(cell.logs().clone())), None, Cell::new("cell"));
+        let reader = SealedChangesReader::new(Pool::new("pool"), cell.storage().clone());
+        Self { cell, access, reader, writer, database, after: split.place.0, through, owner_at, cells }
+    }
+
+    async fn owner(&self) -> (
+        rtdb_cell::head_access::OwnerArchive, rtdb_cell::head_access::LiveOwner, rtdb_database::read_capture::CapturedHead,
+    ) {
+        let archive = self.access.open_owner_feed_archive(&self.reader, "pool", self.database.0).await.unwrap();
+        let seat = archive.live_owner(rtdb_value::coord::Version(self.after), &self.cells).await.unwrap();
+        assert_ne!(seat.database, self.database.0);
+        assert!(seat.installed_head.is_some());
+        let head = archive.live_owner_head(&seat).await.unwrap();
+        (archive, seat, head)
+    }
+
+    async fn named_pin(&self, name: &str) -> Result<rtdb_index::witness::PlaceCensusHold> {
+        let (_, seat, owner) = self.owner().await;
+        let now = self.access.feed_pin_witness(seat.pool.as_str(), seat.database).await?;
+        owner.named_feed_hold(name, self.after, now)
+    }
+
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_owner_seat_binds_the_pin_from_its_own_named_floor() {
+    let fixture = LiveOwnerFixture::new().await;
+    let name = rtdb_history::history_pin::feed_pin_name(b"reader", 17);
+    fixture.writer.pin_feed(&name, fixture.after, Timestamp(1_000)).await.unwrap();
+    let pinned = fixture.named_pin(&name).await.unwrap();
+    let other = rtdb_history::history_pin::feed_pin_name(b"another-reader", 17);
+    assert_eq!(fixture.named_pin(&other).await.unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
+    fixture.writer.pin_feed(&name, fixture.after, Timestamp(2_000)).await.unwrap();
+    assert_eq!(fixture.named_pin(&name).await.unwrap(), pinned);
+    fixture.writer.release_pin(&name).await.unwrap();
+    assert_eq!(fixture.named_pin(&name).await.unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
+}
+
+struct OwnerFixtureClock<'a> {
+    archive: &'a rtdb_cell::head_access::OwnerArchive,
+    certificate: &'a rtdb_history::certificate::Certificate,
+    seat: &'a rtdb_cell::head_access::LiveOwner,
+    head: &'a rtdb_database::read_capture::CapturedHead,
+}
+
+#[async_trait::async_trait]
+impl rtdb_database::feeds::LineClock for OwnerFixtureClock<'_> {
+    async fn time_at(&self, version: u64) -> Result<Option<Timestamp>> {
+        let files = self.archive.files();
+        if let Some(time) = rtdb_fold_persisted::persisted::recorded_time(self.head.state(), files.engine_files(), version).await? {
+            return Ok(Some(time));
+        }
+        self.archive.cursor_time(self.certificate, self.seat.shard, rtdb_value::coord::Version(version)).await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn owner_page_rows_equal_home_feed_rows_clipped_to_the_cells() {
+    use rtdb_database::{DatabaseHandle, feeds::{AdapterChanges, AdapterChangesRequest, OwnerFeed, read_adapter_owner_changes}, serving::PlacedDatabase};
+    use rtdb_value::{coord::Version, labels::{LabelScope, ReaderScope}};
+
+    let fixture = LiveOwnerFixture::new().await;
+    let (archive, seat, owner) = fixture.owner().await;
+    let table = table().table_ref();
+    let oid = archive.home().state().snapshot().table_entry(&table).unwrap().oid;
+    let selection = rtdb_history::certificate::Selection { tables: vec![oid], windows: vec![fixture.cells] };
+    let rtdb_shard::ArchiveOwnerCut::Page { certificate, .. } = archive.certify(
+        Version(fixture.after), Version(fixture.through), &selection, Some(seat.shard), None, false,
+    ).await.unwrap() else { panic!("expected an owner page") };
+    assert_eq!(certificate.version, fixture.through);
+    let rtdb_shard::ArchiveOwnerCut::Page { certificate: partial, .. } = archive.certify(
+        Version(fixture.owner_at), Version(fixture.through), &selection, Some(seat.shard), None, true,
+    ).await.unwrap() else { panic!("expected partial owner commit") };
+    assert_eq!(partial.version, fixture.owner_at);
+    let home = PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&fixture.writer))), Arc::clone(&fixture.cell.memory));
+    let clock = OwnerFixtureClock { archive: &archive, certificate: &certificate, seat: &seat, head: &owner };
+    let selected_key = rtdb_value::place::row_key(PLACE, b"owned");
+    for (label, allowed) in [(b"allowed".to_vec(), true), (b"other".to_vec(), false)] {
+        let scope = ReaderScope::Scoped { labels: LabelScope { read: [label].into(), write: Default::default() } };
+        let request = AdapterChangesRequest {
+            table: table.clone(), ranges: vec![], after: fixture.after, after_event: None, scan_events: None,
+            through: Some(fixture.through), scope,
+        };
+        let cancellation = tokio_util::sync::CancellationToken::new();
+        let AdapterChanges::Touches { touches: home_rows, .. } = home.adapter_changes(request.clone(), &cancellation).await.unwrap()
+            else { panic!("expected Home changes") };
+        let AdapterChanges::Touches { touches: owner_rows, .. } = read_adapter_owner_changes(
+            archive.home(), OwnerFeed { shard: seat.shard, head: &owner }, fixture.cells, &archive.files(),
+            &request, certificate.version, archive.floor().position, &clock,
+        ).await.unwrap() else { panic!("expected owner changes") };
+        let expected = home_rows.into_iter().filter(|row| row.key == selected_key).collect::<Vec<_>>();
+        assert_eq!(owner_rows, expected);
+        assert_eq!(owner_rows.iter().filter(|row| row.visible).count(), usize::from(allowed));
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn parked_owner_archive_certifies_the_giver_before_returning_its_merge_boundary() {
     use rtdb_format::log_record::shard::{PlaceRange, ShardId};

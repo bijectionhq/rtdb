@@ -17205,7 +17205,7 @@ class ShellTests(unittest.TestCase):
              "!matches!(e_v.kind, TrailKind::Tenancy { .. }) || !affects_selection(&e_v, &selection.windows)",
              ("!affects_selection(&e_v, &selection.windows)", "!matches!(e_v.kind, TrailKind::Tenancy { .. })")),
             ("SP8′ the normal archive route opens the requested tenancy",
-             "archive.certify(after, target, &selection, owner.hint, owner.tenancy)", ("archive.certify(after, target, &selection, owner.hint, None)",)),
+             "archive.certify(after, target, &selection, owner.hint, owner.tenancy, false)", ("archive.certify(after, target, &selection, owner.hint, None, false)",)),
             ("SP8′ a wire page only echoes tenancy beside its proof",
              "progress.tenancy.is_none() || progress.certificate.as_ref().is_some_and(|proof| proof.tenancy.is_some())",
              ("true",)),
@@ -27153,6 +27153,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("sub-reader-common-to", law, original, mutants)
 
+    def test_rx1_routed_owner_feed_mutants(self):
+        for law, original, mutant in (
+            ("RX1 the authorized pool must equal the logical route",
+             "self.binding.pool != authorized_pool", "false"),
+            ("RX1 the keeper witness and the pin come from the installed owner head",
+             "self.head.named_feed_hold(name, after, witnessed)", "forwarded_pin"),
+            ("RX1 a named owner pin binds regardless of the owner stream id",
+             "if let Some(id) = open.pin_id {", "if let Some(id) = open.pin_id.filter(|_| snapshot.seat.database == open.database.uuid()) {"),
+            ("RX1 coverage names the logical database and its birth key",
+             "id: self.database().0, birth_key: &birth_key, labels: capability.label_coverage()",
+             "id: stream.database, birth_key: &birth_key, labels: capability.label_coverage()"),
+            ("RX1 each interest chain is readmitted against the routed proof",
+             "chains.subscription(chain, origin.proof, opener, now)",
+             "chains.subscription(chain, ConnectionProof::Keyed(chain_subject), opener, now)"),
+        ):
+            self.check_rejected_replacements("owner-feed-routed", law, original, (mutant,))
+
     def test_r112_sub_readers_require_the_same_live_pin(self):
         for law, original, mutants in (
             ("R112 resolve the named enrollment against keeper expiry and the pinned cursor",
@@ -27229,7 +27246,8 @@ class ShellTests(unittest.TestCase):
             ("owner-page-handoff", "OP6 archive planning stops the giver before the boundary",
              "Some(at) => Some((Version(at.0 - 1), false)),", ("Some(at) => Some((at, false)),",)),
             ("owner-page-handoff", "OP6 an unavailable archive cut never regresses a cursor",
-             "if cut <= after { return Err(missing()); }", ("if false { return Err(missing()); }",)),
+             "if cut < after || (cut == after && !partial) { return Err(missing()); }",
+             ("if false { return Err(missing()); }", "if cut < after { return Err(missing()); }")),
             ("owner-page-time-three-valued", "OP4 passive archive time comes from the idle sealed Mark or a retained timed frame at the cut",
              "if cut == top && idle && proof.judge.frame.opening.header.system_time().is_some() {",
              ("if cut == top && proof.judge.frame.opening.header.system_time().is_some() {",)),
@@ -27257,8 +27275,8 @@ class ShellTests(unittest.TestCase):
             ("owner-page-ct", "OP3 an outstanding grant caps the archive at the sealed owner frame",
              "let cut = if idle { limit } else { limit.min(sealed) };", ("let cut = limit;",)),
             ("owner-page-ct", "OP3 row delivery is bounded by the planned owner certificate",
-             "interests, after: after.0, through: Some(certificate.version), limit_groups: request.limit_groups,",
-             ("interests, after: after.0, through: Some(target.0), limit_groups: request.limit_groups,",)),
+             "through: Some(certificate.version), ..read",
+             ("through: read.through, ..read",)),
             ("owner-page-ct", "OP4 owner progress time and witness come from verification",
              "time_micros: verified.time.map(|time| time.0),", ("time_micros: Some(0),",)),
         ):

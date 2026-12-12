@@ -4659,6 +4659,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - mutation-controls: IgnoreCheckpoint, IgnoreSuffix, ReplayCovered, SkipMissingSuffix, ignore the durable masking boundary.
 - shell classifications: MOVED — cutover-refuses-orphan-mark-debt extends its physical preflight to reconstruct the scoped ledger source. LOST — none.
 
+### R112 RX1 routed owner feeds
+
+- status: todo
+- files: `rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs`, `rust/crates/adapter-server/src/data/service.rs`, `rust/crates/cell/src/head_access.rs`, `rust/crates/shard/src/multi/reads/certificate.rs`, `rust/crates/history/src/certificate.rs`.
+- obligation: Every released owner page is scoped by the caller's proved key, the logical database's route and birth grant, the local installed owner head, and the same locally witnessed named hold when requested.
+  A same-version continuation can finish only the remainder of an admitted positioned commit and cannot skip a placement or tenancy boundary.
+- maps-to: R112 RX1 and SR1, R87 C.1 OP1–OP6 and R76.
+- mutation-controls: `owner-feed-routed` rejects omitted route checks, forwarded pin state, skipped pins on owner stream ids, owner-id coverage and unkeyed interest admission.
+
 ### R87 X.11 physical owner roster at cutover
 
 - status: todo

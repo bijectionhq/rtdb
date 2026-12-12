@@ -543,7 +543,12 @@ fn verify_owner_progress(
     let invalid = || Invalid::Malformed.anomaly();
     let cut = required(&page.through)?;
     let complete = required(&page.owner_complete_through)?;
-    if cut.database_id.as_ref() != database || page.after != after || cut.position <= after || cut.position > complete.version
+    if cut.database_id.as_ref() != database || page.after != after || cut.position < after || cut.position > complete.version
+        || (cut.position == after && page.after_event.as_ref().is_none_or(|start| {
+            start.event_key.len() != 32 || page.through_event.as_ref().is_some_and(|end| {
+                end.event_key.len() != 32 || (&end.event_key, end.interest) <= (&start.event_key, start.interest)
+            })
+        }))
         || complete.owner != owner || complete.tenancy.as_ref() != tenancy || page.certificate.is_some()
         || page.placement_boundary || page.tenancy_boundary
         || page.sealed.is_some() || page.frame.is_some() || page.frame_sealed.is_some()

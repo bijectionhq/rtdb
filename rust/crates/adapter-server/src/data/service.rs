@@ -30,7 +30,7 @@ use rtdb_auth::Right;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_database::ReadConsistency;
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{ConnectionEgress, routed_answer_cutoff}};
-use crate::cell::heads::route::{BoundHeads, NodeHeads};
+use crate::cell::heads::route::{BoundHeads, NodeHeads, OwnerFeedOpen, OwnerFeedPort};
 use crate::protocol::{
     DecodedSubmit, ReadStream, RefusalEffect,
     proto::{self, SubmitRequest, refusal::Reason},
@@ -61,7 +61,7 @@ use tonic_prost::ProstCodec;
 use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget, publication_target};
-use super::decode::{DecodedChangesOpen, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, WriteCodec, require_read_request_budget};
+use super::decode::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, WriteCodec, require_read_request_budget};
 use rtdb_adapter_api::typed::ReadAt;
 
 /// The largest request or reply message the service decodes or encodes.
@@ -132,13 +132,15 @@ impl AdmittedRoutes for DataService {
     fn route(path: &str) -> Option<Route> {
         match path {
             data_paths::SUBMIT | data_paths::ADMIT_PUBLICATION_PART | data_paths::PUBLISH | data_paths::PUBLISH_PAGES | data_paths::ABANDON
-            | data_paths::CHANGES | data_paths::ERASE_STATUS | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
+            | data_paths::ERASE_STATUS | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
             | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE => Some(Route::Writer),
             data_paths::READ | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
             | data_paths::READ_GLOBAL_GENERATIONS => Some(Route::Read),
-            data_paths::SEALED_CHANGES | data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
+            data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
             | data_paths::CAPABILITIES | data_paths::LIST_FENCE_ENROLLMENTS => Some(Route::Ordinary),
+            data_paths::CHANGES => Some(Route::OwnerChanges),
+            data_paths::SEALED_CHANGES => Some(Route::OwnerSealedChanges),
             _ => None,
         }
     }
@@ -309,6 +311,17 @@ fn peer_read_index(relayed: bool, metadata: &MetadataMap, request: &DecodedRead)
         proto::SealEvidence::decode(bytes).map_err(|_| invalid_request_status("Invalid read index covering seal"))
     }).transpose()?;
     Ok(Some(CertifiedCut { basis, covering_seal }))
+}
+
+fn require_owner_scope(cross_pool: bool, scoped: bool) -> Result<(), Status> {
+    if cross_pool && !scoped {
+        return Err(forbidden_status("A cross-pool request requires an owner scope"));
+    }
+    Ok(())
+}
+
+fn owner_feed_refusal(reason: Reason, explanation: &str) -> Status {
+    status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied), explanation)
 }
 
 /// The capability right a capability principal needs for a data directory read.
@@ -798,20 +811,47 @@ impl DataService {
         require_features(request.metadata())?;
         use proto::changes_command::Command;
         let admitted = Admitted::of(&request)?;
+        let origin = admitted.origin();
         let (metadata, _, mut commands) = request.into_parts();
         let Some(first) = run(&admitted, commands.message(), RefusalEffect::NotApplied).await?
             .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?
         else {
+            require_owner_scope(origin.authorized_pool.is_some(), false)?;
             return Ok(Response::new(futures::stream::empty().boxed()));
         };
+        require_owner_scope(origin.authorized_pool.is_some(),
+            matches!(first.command.as_ref(), Some(Command::Open(open)) if open.owner_scope.is_some()))?;
         let Some(Command::Open(open)) = first.command.as_ref() else {
             return Err(invalid_request_status("A change feed is opened by its first command"));
         };
-        if open.cursor_pin_id.is_some() {
+        if open.owner_scope.is_none() && open.cursor_pin_id.is_some() {
             self.admit(&admitted, &open.database, Right::Write)?;
         }
         let _charged = charge(admitted.memory(), first.encoded_len(), 32)?;
         let open = DecodedChangesOpen::try_from(open)?;
+        if let Some(scope) = &open.owner_scope {
+            let DataRoutes::Pool(routes) = &self.0.routes else {
+                return Err(forbidden_status("An owner-scoped feed requires a data pool"));
+            };
+            let authorized_pool = origin.authorized_pool.as_ref().map_or_else(|| routes.ingress.pool(), |pool| pool.as_str());
+            let owner = OwnerFeedOpen {
+                database: open.database, name: Some(&open.name), after: open.starting.position,
+                scope: scope.clone(), pin_id: open.pin_id,
+            };
+            let port = run(&admitted, OwnerFeedPort::open(Arc::clone(&routes.heads), owner, authorized_pool,
+                Arc::clone(admitted.principal()), origin.clone(), self.0.chains.clone()), RefusalEffect::NotApplied).await?
+                .map_err(|reason| owner_feed_refusal(reason, "Changes owner scope refused"))?;
+            let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));
+            let memory = verbs::change_feed_memory(admitted.memory());
+            let mut replies = verbs::change_feed(open.database, open, Arc::new(port), commands, memory);
+            let replies: Replies<proto::ChangesReply> = Box::pin(async_stream::try_stream! {
+                while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
+                    let _charged = charge(admitted.memory(), reply.encoded_len(), 1)?;
+                    yield reply;
+                }
+            });
+            return Ok(Response::new(replies));
+        }
         let (call, held) = match self.at_writer(&admitted, &open.name, None).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => return self.relay_changes(admitted, peer, metadata, first, commands).await,
@@ -823,9 +863,11 @@ impl DataService {
         };
         let mut port = FeedPort::new(call, self.0.chains.clone(), admitted.origin(), pool, floors);
         let bound = port.database_id();
-        if let Some(id) = open.pin_id.filter(|_| bound == open.database) {
+        if let Some(id) = open.pin_id {
+            crate::protocol::database::admit(bound, &open.database.0)
+                .map_err(|reason| owner_feed_refusal(reason, "Changes pin refused"))?;
             run(&admitted, port.bind_history_pin(id, open.starting.position), RefusalEffect::NotApplied).await?
-                .map_err(|reason| status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied), "Changes pin refused"))?;
+                .map_err(|reason| owner_feed_refusal(reason, "Changes pin refused"))?;
         }
         let reading = port.database().clone();
         let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));
@@ -1172,7 +1214,20 @@ impl DataService {
         require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         read_right(&admitted)?;
+        let origin = admitted.origin();
         let body = request.into_inner();
+        if let Some(authorized_pool) = origin.authorized_pool.as_ref() {
+            require_owner_scope(true, body.owner_scope.is_some())?;
+            let DataRoutes::Pool(routes) = &self.0.routes else {
+                return Err(forbidden_status("An owner-scoped archive requires a data pool"));
+            };
+            let mut decoded = DecodedSealedChanges::try_from(body)?;
+            let scope = decoded.owner_scope.take().expect("the routed request names an owner scope");
+            let range = decoded.range;
+            let response = run(&admitted, OwnerFeedPort::sealed(Arc::clone(&routes.heads), decoded, scope,
+                authorized_pool.as_str(), Arc::clone(admitted.principal()), origin.clone()), RefusalEffect::NotApplied).await?;
+            return Ok(Response::new(verbs::sealed_changes_reply(range, response)?));
+        }
         let backend = self.heads(&admitted, body.writer_epoch)?;
         Ok(Response::new(run(&admitted, verbs::sealed_changes(&backend, body), RefusalEffect::NotApplied).await??))
     }
@@ -1447,6 +1502,7 @@ mod tests {
     fn required_feature_headers_are_forwarded_and_refuse_with_the_missing_name() {
         let mut metadata = MetadataMap::new();
         metadata.append(REQUIRE_FEATURES, "typed.describe, typed.stage-lease, typed.speculative-read".parse().unwrap());
+        metadata.append(REQUIRE_FEATURES, rtdb_wire::grpc::pool::OWNER_RELAY_FEATURE.parse().unwrap());
         require_features(&metadata).unwrap();
         metadata.append(REQUIRE_FEATURES, "typed.total-frame, typed.future".parse().unwrap());
 
@@ -1499,22 +1555,37 @@ mod tests {
     fn read_and_writer_calls_can_be_relayed_and_directory_calls_are_ordinary() {
         for path in [
             data_paths::SUBMIT, data_paths::ADMIT_PUBLICATION_PART, data_paths::PUBLISH, data_paths::PUBLISH_PAGES, data_paths::ABANDON,
-            data_paths::CHANGES, data_paths::ERASE_STATUS, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN,
+            data_paths::ERASE_STATUS, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN,
             data_paths::HANDOFF, data_paths::RAISE_FLOOR, data_paths::READ_INDEX,
         ] {
             assert_eq!(DataService::route(path), Some(Route::Writer), "{path}");
         }
         for path in [
-            data_paths::SEALED_CHANGES, data_paths::SEALED_READ, data_paths::PENDING_ROW_DUES,
+            data_paths::SEALED_READ, data_paths::PENDING_ROW_DUES,
             data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR, data_paths::LOGICAL_CENSUS,
             data_paths::CAPABILITIES,
         ] {
             assert_eq!(DataService::route(path), Some(Route::Ordinary), "{path}");
         }
+        assert_eq!(DataService::route(data_paths::CHANGES), Some(Route::OwnerChanges));
+        assert_eq!(DataService::route(data_paths::SEALED_CHANGES), Some(Route::OwnerSealedChanges));
         assert_eq!(DataService::route(data_paths::READ), Some(Route::Read));
         assert_eq!(DataService::route(data_paths::PLACE), Some(Route::Read));
         assert_eq!(DataService::route("/rtdb.data.v1.Data/NoSuchMethod"), None);
         assert_eq!(DataService::route("/rtdb.cell.v1.Cell/Heads"), None);
+    }
+
+    #[test]
+    fn an_origin_via_another_pool_admits_only_owner_scoped_changes() {
+        for path in [data_paths::READ, data_paths::SUBMIT, "/rtdb.cell.v1.Cell/Watch"] {
+            assert!(!matches!(DataService::route(path), Some(Route::OwnerChanges | Route::OwnerSealedChanges)));
+        }
+        for path in [data_paths::CHANGES, data_paths::SEALED_CHANGES] {
+            assert!(matches!(DataService::route(path), Some(Route::OwnerChanges | Route::OwnerSealedChanges)));
+            assert_eq!(require_owner_scope(true, false).unwrap_err().code(), tonic::Code::PermissionDenied);
+            require_owner_scope(true, true).unwrap();
+        }
+        require_owner_scope(false, false).unwrap();
     }
 
     #[test]

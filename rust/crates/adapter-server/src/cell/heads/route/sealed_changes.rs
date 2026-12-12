@@ -200,52 +200,11 @@ impl BoundHeads {
         let selection = Selection { tables: vec![oid], windows: vec![owner.cells] };
         let after = Version(request.after);
         let target = Version(request.through.unwrap_or(u64::MAX));
-        let certificate = archive.certify(after, target, &selection, owner.hint, owner.tenancy).await.map_err(archive_refusal)?;
-        let boundary_page = |certificate: rtdb_history::certificate::Certificate, tenancy_boundary| -> Reply<RowChangeResponse> {
-            Ok(RowChangeResponse::Page(proto::RowChangePage {
-                after: after.0,
-                through: Some(proto::Cut { database_id: Bytes::copy_from_slice(&request.database.0), position: certificate.version, time_micros: None }),
-                placement_boundary: !tenancy_boundary,
-                tenancy_boundary,
-                certificate: Some(rtdb_adapter_api::evidence::certificate::encode(&certificate).map_err(archive_refusal)?),
-                ..Default::default()
-            }))
-        };
-        let response = match certificate {
-            ArchiveOwnerCut::Boundary(certificate) => boundary_page(certificate, false)?,
-            ArchiveOwnerCut::TenancyBoundary(certificate) => boundary_page(certificate, true)?,
-            ArchiveOwnerCut::Page { certificate, owner: verified, witness } => {
-                let owner_id = ShardId(verified.owner);
-                let head = archive.owner_head(&certificate, owner_id).await.map_err(archive_refusal)?;
-                let edep = head.state().meta.index().edep_at(Version(certificate.version))
-                    .max(head.state().snapshot().lineage_erasures().admitted_edep());
-                let source = OwnerChanges { archive: &archive, head, owner: owner_id, cells: owner.cells, certificate: &certificate };
-                let response = project_typed_changes(&source, request.database, TypedChangesRead {
-                    interests, after: after.0, through: Some(certificate.version), limit_groups: request.limit_groups,
-                    after_event: None, event_pages: None,
-                }).await?;
-                match response {
-                    RowChangeResponse::Page(mut page) => {
-                        let through = page.through.as_mut().ok_or(Reason::IncompleteHistory(Empty {}))?;
-                        through.time_micros = archive.cursor_time(&certificate, owner_id, Version(through.position))
-                            .await.map_err(archive_refusal)?.map(|time| time.0);
-                        // Cell completeness is carried by the owner proof, not by an interest's lexical row ranges.
-                        page.range_completeness.clear();
-                        page.owner_complete_through = Some(proto::OwnerCompleteThrough {
-                            owner: verified.owner, epoch: verified.epoch, version: certificate.version,
-                            time_micros: verified.time.map(|time| time.0),
-                            certificate: Some(rtdb_adapter_api::evidence::certificate::encode(&certificate).map_err(archive_refusal)?),
-                            time_witness: witness.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_time_witness)
-                                .transpose().map_err(archive_refusal)?,
-                            tenancy: owner.tenancy.map(rtdb_adapter_api::evidence::certificate::encode_owner_tenancy),
-                            edep,
-                        });
-                        RowChangeResponse::Page(page)
-                    }
-                    restored => restored,
-                }
-            }
-        };
+        let certificate = archive.certify(after, target, &selection, owner.hint, owner.tenancy, false).await.map_err(archive_refusal)?;
+        let response = render_owner_page(&archive, certificate, request.database, &owner, TypedChangesRead {
+            interests, after: after.0, through: request.through, limit_groups: request.limit_groups,
+            after_event: None, event_pages: None,
+        }, None).await?;
         archive.check_family_closure().await.map_err(|error| refusal(&error))?;
         if archive.terminal() {
             self.heads.access.confirm_sealed_hold(reader, pool, id).await.map_err(sealed_error)?;
@@ -262,6 +221,67 @@ impl BoundHeads {
         Ok(response)
     }
 
+}
+
+pub(super) async fn render_owner_page<A: Sync>(
+    archive: &OwnerArchive, certificate: ArchiveOwnerCut, database: DatabaseId,
+    owner: &crate::data::decode::DecodedOwnerScope, read: TypedChangesRead<'_, A>,
+    live: Option<(&rtdb_cell::head_access::LiveOwner, &CapturedHead)>,
+) -> Reply<RowChangeResponse> {
+    let boundary_page = |certificate: rtdb_history::certificate::Certificate, tenancy_boundary| -> Reply<RowChangeResponse> {
+        Ok(RowChangeResponse::Page(proto::RowChangePage {
+            after: read.after,
+            through: Some(proto::Cut { database_id: Bytes::copy_from_slice(&database.0), position: certificate.version, time_micros: None }),
+            placement_boundary: !tenancy_boundary,
+            tenancy_boundary,
+            certificate: Some(rtdb_adapter_api::evidence::certificate::encode(&certificate).map_err(archive_refusal)?),
+            ..Default::default()
+        }))
+    };
+    Ok(match certificate {
+        ArchiveOwnerCut::Boundary(certificate) => boundary_page(certificate, false)?,
+        ArchiveOwnerCut::TenancyBoundary(certificate) => boundary_page(certificate, true)?,
+        ArchiveOwnerCut::Page { certificate, owner: verified, witness } => {
+            let owner_id = ShardId(verified.owner);
+            let head = if let Some((seat, head)) = live {
+                let stream = certificate.owners.iter().find(|row| row.at_v.row.shard == verified.owner)
+                    .ok_or(Reason::IncompleteHistory(Empty {}))?;
+                if seat.shard != owner_id || seat.database.as_bytes() != &stream.at_v.row.database {
+                    return Err(Reason::IncompleteHistory(Empty {}));
+                }
+                head.clone()
+            } else {
+                archive.owner_head(&certificate, owner_id).await.map_err(archive_refusal)?
+            };
+            let edep = head.state().meta.index().edep_at(Version(certificate.version))
+                .max(head.state().snapshot().lineage_erasures().admitted_edep());
+            let catalog = if live.is_some() { &head } else { archive.home() };
+            let source = OwnerChanges { archive, head: &head, catalog, owner: owner_id, cells: owner.cells, certificate: &certificate };
+            let response = project_typed_changes(&source, database, TypedChangesRead {
+                through: Some(certificate.version), ..read
+            }).await?;
+            match response {
+                RowChangeResponse::Page(mut page) => {
+                    let through = page.through.as_mut().ok_or(Reason::IncompleteHistory(Empty {}))?;
+                    through.time_micros = archive.cursor_time(&certificate, owner_id, Version(through.position))
+                        .await.map_err(archive_refusal)?.map(|time| time.0);
+                    // Cell completeness is carried by the owner proof, not by an interest's lexical row ranges.
+                    page.range_completeness.clear();
+                    page.owner_complete_through = Some(proto::OwnerCompleteThrough {
+                        owner: verified.owner, epoch: verified.epoch, version: certificate.version,
+                        time_micros: verified.time.map(|time| time.0),
+                        certificate: Some(rtdb_adapter_api::evidence::certificate::encode(&certificate).map_err(archive_refusal)?),
+                        time_witness: witness.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_time_witness)
+                            .transpose().map_err(archive_refusal)?,
+                        tenancy: owner.tenancy.map(rtdb_adapter_api::evidence::certificate::encode_owner_tenancy),
+                        edep,
+                    });
+                    RowChangeResponse::Page(page)
+                }
+                restored => restored,
+            }
+        }
+    })
 }
 
 fn wire_cut(cut: TimedCut) -> proto::Cut {
@@ -303,7 +323,8 @@ impl TypedChangeSource for SealedChanges<'_> {
 
 struct OwnerChanges<'a> {
     archive: &'a OwnerArchive,
-    head: CapturedHead,
+    head: &'a CapturedHead,
+    catalog: &'a CapturedHead,
     owner: ShardId,
     cells: CellRange,
     certificate: &'a rtdb_history::certificate::Certificate,
@@ -323,17 +344,17 @@ impl LineClock for OwnerChanges<'_> {
 #[async_trait::async_trait]
 impl TypedChangeSource for OwnerChanges<'_> {
     async fn definition(&self, table: &TableName) -> crate::protocol::Outcome<Defined> {
-        read_definition(self.archive.home(), &self.archive.files(), table).await.map_err(|error| refusal(&error))
+        read_definition(self.catalog, &self.archive.files(), table).await.map_err(|error| refusal(&error))
     }
 
     async fn touches(&self, request: AdapterChangesRequest) -> crate::protocol::Outcome<AdapterChanges> {
-        read_adapter_owner_changes(self.archive.home(), OwnerFeed { shard: self.owner, head: &self.head },
+        read_adapter_owner_changes(self.archive.home(), OwnerFeed { shard: self.owner, head: self.head },
             self.cells, &self.archive.files(), &request, self.certificate.version, self.archive.floor().position, self)
             .await.map_err(archive_refusal)
     }
 }
 
-fn archive_refusal(error: rtdb_value::error::Anomaly) -> Reason {
+pub(super) fn archive_refusal(error: rtdb_value::error::Anomaly) -> Reason {
     if error.code == rtdb_shard::CERTIFICATE_REQUIRED {
         Reason::Unavailable(Empty {})
     } else {

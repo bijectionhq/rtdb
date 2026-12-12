@@ -501,11 +501,12 @@ async fn read_adapter_change_window(
     let scan = request.scan_events.map(|requested| {
         scan_routed_addresses(
             owners.iter().map(|owner| (owner.shard, owner.head.fold().meta.index().as_ref())),
-            placement, request, Version(through), requested,
+            placement, request, Version(through), requested, cells,
         )
     }).transpose()?;
     let index = home.fold().meta.index().as_ref();
-    let local = request.scan_events.and_then(|limit| local_slot_frontier(index, request, through, limit));
+    let local = request.scan_events.filter(|_| cells.is_none())
+        .and_then(|limit| local_slot_frontier(index, request, through, limit));
     let routed = scan.as_ref().filter(|scan| !scan.exhausted).and_then(|scan| scan.through);
     let frontier = local.into_iter().chain(routed).min();
     let through = frontier.map_or(through, |position| position.at.0);
@@ -585,6 +586,7 @@ fn local_slot_frontier(
 fn scan_routed_addresses<'a>(
     heads: impl IntoIterator<Item = (ShardId, &'a IndexHead)>, placement: &ShardPlacement,
     request: &AdapterChangesRequest, through: Version, requested: usize,
+    cells: Option<rtdb_value::cell::CellRange>,
 ) -> Result<MergedPage> {
     let first = Version(request.after.saturating_add(u64::from(request.after_event.is_none())));
     if first > through {
@@ -597,7 +599,9 @@ fn scan_routed_addresses<'a>(
         let events = head.row_addresses(first..=through).flat_map(|commit| {
             let at = commit.version();
             let after = request.after_event.filter(|_| at.0 == request.after);
-            commit.positioned_writer_rows_from(after).into_iter().flatten().map(move |(row, key)| {
+            commit.positioned_writer_rows_from(after).into_iter().flatten()
+                .filter(move |(row, _)| cells.is_none_or(|cells| cells.contains(row.cell)))
+                .map(move |(row, key)| {
                 ScanEvent {
                     address: EventAddress { position: EventPosition { at, key }, cell: row.cell },
                     table: row.table.clone(),
@@ -773,7 +777,8 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             if point || !visible { continue; }
             for (key, events) in held {
                 let Some(event) = events.iter().find(|event| event_at_or_before(event, t_e, position)) else { continue };
-                if erasures.hides(event) { continue; }
+                if cells.is_some_and(|cells| !cells.contains(rtdb_value::cell::Cell::At(event.iid.cell())))
+                    || erasures.hides(event) { continue; }
                 let receipt = change_event_key(table, ChangeEventOrder::RangeImage, &[lo, range_end, &event.iid.0]);
                 if !request.retains_event(at, receipt) || !within_frontier(at, receipt) { continue; }
                 let StoredOperation::Put(cells) = &event.operation else { continue };
@@ -1619,7 +1624,7 @@ mod tests {
         let scan = |request: &AdapterChangesRequest| {
             scan_routed_addresses(
                 [(ShardId(1), giver.index().as_ref()), (ShardId(2), receiver.index().as_ref())],
-                &placement, request, Version(20), 1,
+                &placement, request, Version(20), 1, None,
             ).unwrap()
         };
         let page = scan(&request);

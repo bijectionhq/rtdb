@@ -1718,6 +1718,15 @@ entity CertifiedOwnerPage {
 -- OP1 admits a single owner at the archive cursor before opening either kind of page.
 -- A straddling scope or a stale owner hint answers Moved even when the next page is at a trail boundary.
 
+-- R112 RX1. Only Changes and SealedChanges with an owner scope can use a certificate-authorized pool different from the destination.
+-- The target confirms that the authorized pool is the logical database's current route and that the scope's owner head is installed in the destination pool.
+-- A different installed pool is reported as Moved with that pool and the logical route generation.
+-- The stream and each live interest are separately admitted under the cell's grant roots using the connection key.
+-- Coverage and labels are judged against the logical database and its birth feed key.
+-- The owner reads one table and cell window using its own folded catalog and accepts only Selection and LatestRows on a live feed.
+-- An owner scope cannot carry a writer epoch, and a requested named pin binds on the owner's head and is checked again around page delivery.
+-- A positioned page finishes the events of its current commit before emitting a later placement or tenancy boundary.
+
 -- R87 X.21 XV-chain. Within the database that owns the decision slot, the coordinator's successor run spans any number of seat epochs.
 -- The first non-Void data frame ends the run, and an unended run keeps a missing decision pending.
 -- A merged giver's run is read from the giver's retained database and can supply only an explicit Void.

@@ -928,7 +928,7 @@ pub fn verify(
         ReadKind::TenancyBoundary { after } if after.checked_add(1) != Some(v) || e_v.version != v
             || !matches!(e_v.kind, TrailKind::Tenancy { .. }) || !affects_selection(&e_v, &selection.windows) => return Err(Invalid::Tenancy),
         ReadKind::OwnerPage { after, owner, witness, tenancy: expected } => {
-            if *after >= v {
+            if *after > v {
                 return Err(Invalid::Feed);
             }
             let proof = certificate.owners.iter().find(|proof| proof.at_v.row.shard == *owner).ok_or(Invalid::Owners)?;

@@ -635,6 +635,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
             }
             None => None,
         };
+        if let Some(home) = &follower_home {
+            settings.heads.attach_owner_feed_home(Arc::clone(home));
+        }
         let seated = shard_front.as_ref().map(|_| rtdb_cell::shard_node::SeatedFollowers::new(
             pool.clone(), home_route, databases.opener().clone(), settings.registers.control_records(), settings.heads.access().seat_view(),
             follower_home.clone(),

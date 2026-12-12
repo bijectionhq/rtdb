@@ -13,7 +13,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "OP3 row delivery is bounded by the planned owner certificate": "interests,\\ after:\\ after\\.0,\\ through:\\ Some\\(certificate\\.version\\),\\ limit_groups:\\ request\\.limit_groups,"
+        "OP3 row delivery is bounded by the planned owner certificate": "through:\\ Some\\(certificate\\.version\\),\\ \\.\\.read"
       }
     },
     {

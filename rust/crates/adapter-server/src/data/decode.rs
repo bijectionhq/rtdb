@@ -409,6 +409,7 @@ pub struct DecodedChangesOpen {
     pub(crate) event_limits: Option<ChangeLimits>,
     pub(crate) seal: Option<proto::SealKind>,
     pub(crate) cursor_pin_id: Option<u64>,
+    pub(crate) owner_scope: Option<DecodedOwnerScope>,
     pub(crate) through: Option<u64>,
     pub(crate) pin_id: Option<u64>,
     pub(crate) reuse_certificates: bool,
@@ -425,7 +426,9 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
         }
         require(open.through.is_none_or(|through| open.after < through), "a bounded change feed ends after its opening cursor")?;
         require(open.pin_id.is_none() || open.cursor_pin_id.is_none(), "a change feed binds at most one pin")?;
-        let evidence = open.require_seal_evidence || open.through.is_some();
+        let owner_scope = open.owner_scope.as_ref().map(DecodedOwnerScope::try_from).transpose()?;
+        require(owner_scope.is_none() || open.cursor_pin_id.is_none(), "an owner feed uses an already admitted named pin")?;
+        let evidence = open.require_seal_evidence || open.through.is_some() || owner_scope.is_some();
         require(!open.reuse_certificates || evidence, "certificate reuse requires seal evidence")?;
         let seal = open.seal_evidence();
         require(seal == proto::SealKind::Covering || evidence,
@@ -440,6 +443,7 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
             }),
             seal: evidence.then_some(seal),
             cursor_pin_id: open.cursor_pin_id,
+            owner_scope,
             through: open.through,
             pin_id: open.pin_id,
             reuse_certificates: open.reuse_certificates,
@@ -573,6 +577,7 @@ pub(crate) struct SealedChangeRange {
     pub(crate) pin_id: Option<u64>,
 }
 
+#[derive(Clone, Debug)]
 pub(crate) struct DecodedOwnerScope {
     pub(crate) table: rtdb_typed::model::TableName,
     pub(crate) cells: rtdb_value::cell::CellRange,
@@ -894,6 +899,7 @@ mod tests {
                 after: Some(event.clone()), limit_events: 9, limit_bytes: 4096,
             }),
             cursor_pin_id: Some(0),
+            owner_scope: None,
             through: None,
             pin_id: None,
             reuse_certificates: true,
@@ -928,6 +934,28 @@ mod tests {
         };
         let admitted = DecodedChangesOpen::try_from(&open).unwrap();
         assert_eq!(admitted.pin_id, Some(27));
+        open.cursor_pin_id = Some(27);
+        assert!(DecodedChangesOpen::try_from(&open).is_err());
+    }
+
+    #[test]
+    fn changes_open_decodes_a_certified_owner_scope_with_an_existing_pin() {
+        let mut open = proto::ChangesOpen {
+            database: "orders".into(), database_id: Bytes::from_static(&[6; 16]), after: 12, pin_id: Some(27),
+            owner_scope: Some(proto::OwnerScope {
+                table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
+                cells: Some(proto::CellWindow { start: 5, end: Some(9) }), owner_hint: Some(2), tenancy: None,
+            }),
+            ..Default::default()
+        };
+        let decoded = DecodedChangesOpen::try_from(&open).unwrap();
+        assert_eq!(decoded.pin_id, Some(27));
+        assert!(decoded.seal.is_some());
+        let scope = decoded.owner_scope.unwrap();
+        assert_eq!(scope.cells, rtdb_value::cell::CellRange::new(5, Some(9)).unwrap());
+        assert_eq!(scope.hint, Some(rtdb_format::log_record::shard::ShardId(2)));
+
+        open.pin_id = None;
         open.cursor_pin_id = Some(27);
         assert!(DecodedChangesOpen::try_from(&open).is_err());
     }

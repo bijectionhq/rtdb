@@ -5,6 +5,7 @@
     "cell.pool-agnostic-policy",
     "cell.pool-envelope",
     "cell.pool-roots",
+    "changes.owner-relay",
     "changes.pin-bound",
     "changes.through",
     "identity.cell-grant-roots",
