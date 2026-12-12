@@ -24657,8 +24657,8 @@ class ShellTests(unittest.TestCase):
              "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let log = self.logs.of(&reader.pool)?",
              "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();\n        let log = self.logs.of(&reader.pool)?"),
             ("opening a sealed reader refreshes erase and custody ledgers afresh",
-             "database.seat.opening_root = Some(root.clone());\n        let state = Committed::from_cold(\n            log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root,\n        ).await?;\n        database.install_committed(state);\n        database.erasure_work().refresh_ledgers_now().await?;",
-             "database.seat.opening_root = Some(root.clone());\n        let state = Committed::from_cold(\n            log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root,\n        ).await?;\n        database.install_committed(state);"),
+             "scan_first_open(database, &log, None, &state, head.value.recorded()).await?;\n        database.seat.opening_root = Some(root);\n        database.install_committed(state);\n        database.erasure_work().refresh_ledgers_now().await?;",
+             "scan_first_open(database, &log, None, &state, head.value.recorded()).await?;\n        database.seat.opening_root = Some(root);\n        database.install_committed(state);"),
             ("cursors strictly below the pinned floor expire before reading history",
              "if after < min_floor {\n        return expired_floor(&history, floor().await?, &time)",
              "if after > 0 && after < min_floor {\n        return expired_floor(&history, floor().await?, &time)"),
@@ -29990,6 +29990,19 @@ class ShellTests(unittest.TestCase):
              "if !holder_is_settled(holder, slots).await? {", ("if false {",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_first_opens_bind_replay_to_their_checked_prefix(self):
+        for law, original, mutant in (
+            ("Latest and recorded reads replay the scanned prefix",
+             "scan_first_open(database, &log, seated, &state, through).await?;", ""),
+            ("A sealed root passes the same check before publishing the root",
+             "scan_first_open(database, &log, None, &state, head.value.recorded()).await?;", ""),
+            ("An ended suffix passes the scan before replay",
+             "scan_first_open(database, &log, Some(&reader), &state, through).await?;", ""),
+            ("The writable seat checks the same Home prefix before installing or replaying it",
+             "self.database.catch_up(through).await?;", "self.database.refresh().await?;"),
+        ):
+            self.check_rejected_replacements("cutover-before-open-replay", law, original, (mutant,))
 
     def test_r87_cutover_reader_scans_only_the_selected_physical_prefix(self):
         for law, original, mutants in (

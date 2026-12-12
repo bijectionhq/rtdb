@@ -1467,6 +1467,10 @@ fn scoped_evidence(
 pub trait ShardedCore: Send + Sync {
     /// The runtime, while the database runs more than one shard.
     fn sharded(&self) -> Option<&Sharded>;
+    async fn scan_xact_open(
+        &self, log: &rtdb_log::DatabaseLog, home: Option<&rtdb_log::segment_log::SegmentLog>,
+        checkpoint: &rtdb_tx::replay::Committed, end: logkeeper_contract::Lsn,
+    ) -> Result<()>;
     async fn checked_read_floor(&self, log: &rtdb_log::DatabaseLog) -> Result<Option<Version>>;
     async fn edit_sharded_census(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()>;
     /// Resolves the family erase `resolution` names on home's writer (SHARD-v2 R5c): a global record of home's stream at
@@ -1691,6 +1695,13 @@ async fn restore_context(core: &mut WriterCore) -> Result<restore::RestoreContex
 
 #[async_trait::async_trait]
 impl ShardedCore for WriterCore {
+    async fn scan_xact_open(
+        &self, log: &rtdb_log::DatabaseLog, home: Option<&rtdb_log::segment_log::SegmentLog>,
+        checkpoint: &rtdb_tx::replay::Committed, end: logkeeper_contract::Lsn,
+    ) -> Result<()> {
+        crate::multi::xacts::cutover::scan_first_open(self, log, home, checkpoint, end).await
+    }
+
     async fn checked_read_floor(&self, log: &rtdb_log::DatabaseLog) -> Result<Option<Version>> {
         floor_cut::read_only_floor(self, log).await
     }

@@ -5841,3 +5841,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: A Held or terminal home appended on a holder's behalf whose append's outcome is unknown keeps its slot outstanding and its holder held, and is owed nothing again, until the appending seat's own `recover_append` answers the installed end E (or a successor home relearns it, X.37.2). The appender appends nothing until then, so E is that append's own: each such frame landed iff its log position <= E; one that landed is folded once, one above E is owed again as a refused one (at its reserved slot under the reserving epoch, else released and owed fresh, X.4). No holder's stream is read back on its behalf. Re-proves `RTDB.Multi.LostEnding`'s one-ending and lost-holds laws over this settlement in place of the `not_landed` read-back.
 - maps-to: R87 X.37.3 (third bullet), SL′, X.4, X1-D, `lost-copy`, `global-gate`, `shard-tenure-fences`.
 - mutation-controls: the unknown frame owed again at once, not recorded unknown, appender appends before settling, settlement from the highest unknown position, an unanswered recovery treated as an end, `lsn >= end`, unlanded frames dropped, landed frame not folded.
+
+### X.19 first-open replay integration
+
+- status: todo
+- files: `rust/crates/writer/src/multi/{plane,seat}.rs`, `rust/crates/shard/src/multi/xacts/cutover.rs`, `verification/tla/XactCutoverReadOpen.tla`
+- obligation: Every first-open seat scans its selected retained Home prefix before normal replay. The scan chooses the installed roster and propagates a typed refusal before any replay. The first writable open still needs the old owner seals and marker, and their ordering with the strict decoder.
+- maps-to: R87 X.11, X.19, X.20 and X.24, `cutover-before-open-replay`
+- mutation-controls: Sealed root or ended suffix skips the scan, replay extends beyond the scanned prefix, or a clean unmarked reader is made to wait for the marker.

@@ -2453,3 +2453,7 @@ entity PendingOwnerHistoryHold {
 -- R87 X.37.1: every share of every Xact (Commit, Refuse, Void) carries exactly one kind: Coordinator (its coordinator, once), Holder{held_at, terminal_at} (0 < held_at < v, terminal_at > v + 1, the take's slots) or Guard (no content).
 -- The encoder writes it and checks the role table; every decoder requires it: absent or unknown is format-unsupported (xact-share-kind-absent, xact-share-kind-unknown), a broken role or a missing coordinator share is LOG_CORRUPTED.
 -- Only the cutover scan reads an absent kind, as KindAbsent. Home admits a holder share only at the slots its take reserved (ADM m2). NEW (share-kind-strict).
+
+-- A first open on the new format scans before normal replay can decode an unmarked placed prefix.
+-- A reader's replay cannot exceed the selected prefix, including a sealed prefix or an ended member's fenced suffix.
+-- MOVED (sealed-changes): the sealed reader refreshes the current ledgers after the cutover scan and prefix installation.

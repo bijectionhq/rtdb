@@ -131,8 +131,7 @@ impl crate::multi::own::own_db::LogShardDatabases {
 }
 
 /// Checks the selected physical prefix before first-open replay.
-#[allow(dead_code)] // Installed together with the strict decoder at X.19.
-pub(crate) async fn scan_read_open(
+pub(crate) async fn scan_first_open(
     core: &rtdb_writer::WriterCore, log: &DatabaseLog, home: Option<&SegmentLog>,
     checkpoint: &rtdb_tx::replay::Committed, end: Lsn,
 ) -> Result<()> {
@@ -383,6 +382,12 @@ mod tests {
             shard: ShardId(1), database: Uuid::from_u128(17),
         }))]).await?;
         let selected = log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
+        let clean = cell.logs.reader(DATABASE).await?;
+        assert_eq!(clean.state().head, selected);
+        assert!(clean.state().transactions.head().meta.shard_placement().xact_cutover().is_none());
+        assert_eq!(cell.committed(DATABASE).await, selected);
+        drop(clean);
+
         let at = home.next();
         let coordinates = FrameCoordinates::aligned_at(at, Version(V.0 + 1))?;
         let body = rtdb_history::Entry::new(vec![home_commit(&[])])?.encode()?;
@@ -392,10 +397,13 @@ mod tests {
         log.append(vec![(at, frame.record)]).await.map_err(rtdb_log::segment_log::segment_log_error)?;
 
         let physical = cell.logs.observer(DATABASE);
-        scan_read_open(&writer, &physical, Some(log), writer.state(), selected).await?;
-        let refusal = scan_read_open(&writer, &physical, Some(log), writer.state(), at).await.unwrap_err();
+        scan_first_open(&writer, &physical, Some(log), writer.state(), selected).await?;
+        let refusal = scan_first_open(&writer, &physical, Some(log), writer.state(), at).await.unwrap_err();
         assert_eq!(refusal.code, rtdb_fold_persisted::errors::FORMAT_UNSUPPORTED);
         assert_eq!(refusal.context.get("reason"), Some(&"xact-in-flight-at-cutover".into()));
+        let read = cell.logs.reader(DATABASE).await.err().expect("a placed read open scans before replay");
+        assert_eq!(read.code, refusal.code);
+        assert_eq!(read.context.get("reason"), refusal.context.get("reason"));
         assert_eq!(cell.committed(DATABASE).await, at);
         Ok(())
     }

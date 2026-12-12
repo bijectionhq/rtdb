@@ -178,6 +178,14 @@ pub trait Plane: Send + Sync + 'static {
     /// log and installs the state ([`WriterCore::install_plane`]). Asked again for as many shards as it runs, it is done.
     async fn start(&self, core: &mut WriterCore, shards: NonZeroU32) -> Result<()>;
 
+    /// Checks the selected authenticated prefix before first-open replay decodes its contents.
+    async fn scan_first_open(
+        &self, _: &WriterCore, _: &rtdb_log::DatabaseLog, _: Option<&rtdb_log::segment_log::SegmentLog>,
+        _: &rtdb_tx::replay::Committed, _: logkeeper_contract::Lsn,
+    ) -> Result<()> {
+        Ok(())
+    }
+
     /// Effective admission floor of a read-only placed open with a checked cutover marker.
     async fn checked_read_floor(&self, _: &WriterCore, _: &rtdb_log::DatabaseLog) -> Result<Option<Version>> {
         Err(unsupported())

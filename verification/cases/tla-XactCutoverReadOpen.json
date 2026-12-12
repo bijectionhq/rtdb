@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactCutoverReadOpen.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-cutover-read-open",
+      "config": "verification/tla/XactCutoverReadOpen.cfg"
+    },
+    {
+      "name": "tlc-xact-cutover-read-open-skip-sealed",
+      "config": "verification/tla/XactCutoverReadOpenSkipSealed.cfg",
+      "violation": "LegacyRefusesAdmission"
+    },
+    {
+      "name": "tlc-xact-cutover-read-open-replay-beyond-scan",
+      "config": "verification/tla/XactCutoverReadOpenReplayBeyondScan.cfg",
+      "violation": "ReplayUsesAdmittedEnd"
+    },
+    {
+      "name": "tlc-xact-cutover-read-open-require-marker-for-read",
+      "config": "verification/tla/XactCutoverReadOpenRequireMarkerForRead.cfg",
+      "violation": "CleanReadCanOpen"
+    }
+  ]
+}

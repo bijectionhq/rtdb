@@ -125,6 +125,13 @@ pub(crate) fn no_runtime() -> Anomaly {
 
 #[async_trait]
 impl Plane for ShardPlane {
+    async fn scan_first_open(
+        &self, core: &WriterCore, log: &rtdb_log::DatabaseLog, home: Option<&rtdb_log::segment_log::SegmentLog>,
+        checkpoint: &rtdb_tx::replay::Committed, end: logkeeper_contract::Lsn,
+    ) -> Result<()> {
+        core.scan_xact_open(log, home, checkpoint, end).await
+    }
+
     async fn checked_read_floor(&self, core: &WriterCore, log: &rtdb_log::DatabaseLog) -> Result<Option<Version>> {
         core.checked_read_floor(log).await
     }
