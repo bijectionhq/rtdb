@@ -156,7 +156,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
         "the ordered decision routes authenticated witness evidence to its complete-commit judge": "Some\\(Ok\\(witness\\)\\) => witnessed_changes\\(view, &self\\.definitions, witness, request\\.visibility\\.read_scope\\(\\), false\\)\\?,"

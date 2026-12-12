@@ -7355,7 +7355,7 @@ class ShellTests(unittest.TestCase):
             ("a closed proposal cannot create a new live binding",
              "BindingUnitStatus::Closed => BindingEvidence::Closed,\n                }\n            } else",
              "BindingUnitStatus::Closed => BindingEvidence::Live { point, unit: proposed },\n                }\n            } else"),
-            ("a closed proposal cannot create a new live binding",
+            ("an ordered anchor closure records a closed binding",
              "if anchor.closed.is_some() { return Ok(BindingUnitStatus::Closed); }", ""),
             ("a selected binding park does not produce an ordered refusal",
              "Err(Refusal::BindingParked) => return Err(crate::errors::binding_replan()),",
@@ -14146,10 +14146,10 @@ class ShellTests(unittest.TestCase):
              "        self.publish().await"),
             (looked, "            .filter(|(shard, writer)| **shard == ShardId::HOME || !writer.places().is_empty())\n            .any(", "            .any("),
             ("a flush reads the ledgers before it flushes and cuts its roots again once overtaken",
-             "        self.resolve_family_before_flush().await?;\n        let staging = if colocating",
-             "        let staging = if colocating"),
-            (again, "            self.erasure_work().refresh_ledgers_now().await?;\n            if !self.sharded_or_refuse()?.roots_overtaken() {",
-             "            if !self.sharded_or_refuse()?.roots_overtaken() {"),
+             "    core.resolve_family_before_flush().await?;\n    let staging = if colocating",
+             "    let staging = if colocating"),
+            (again, "        core.erasure_work().refresh_ledgers_now().await?;\n        if !core.sharded_or_refuse()?.roots_overtaken() {",
+             "        if !core.sharded_or_refuse()?.roots_overtaken() {"),
             ("today's drop attempts", "pub const DROP_ATTEMPTS: usize = 4;", "pub const DROP_ATTEMPTS: usize = 1;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -20520,7 +20520,7 @@ class ShellTests(unittest.TestCase):
              "let (rolled, full) = packs_due(before.0, through.0, segment_base);",
              ("let (rolled, full) = (false, false);",)),
             ("home's writer decides due packs by the shared rule (R79 §3.2)",
-             "let (rolled, full) = super::cut_evidence::packs_due(before, through.0, segment_base);",
+             "let (rolled, full) = super::super::cut_evidence::packs_due(before, through.0, segment_base);",
              ("let (rolled, full) = (before <= segment_base, false);",)),
         ):
             self.check_rejected_replacements("owner-seal-archive", law, original, mutants)
@@ -20958,7 +20958,7 @@ class ShellTests(unittest.TestCase):
             ("the writer decides a typed submit under its bound epoch, or under its grant's epoch, expiry and erase rights",
              "Self::Typed { epoch, grant: None, .. } => TransactionOrder::Bound { epoch: *epoch },",
              "Self::Typed { grant: None, .. } => TransactionOrder::Local,"),
-            ("the writer decides a typed submit under its bound epoch, or under its grant's epoch, expiry and erase rights",
+            ("the serial decision checks the bound typed writer epoch",
              "self.write_view().require_adapter_epoch(epoch)?;",
              "let _ = epoch;"),
             ("the writer decides a typed submit under its bound epoch, or under its grant's epoch, expiry and erase rights",
@@ -22839,18 +22839,20 @@ class ShellTests(unittest.TestCase):
              # every granted transaction, writes included, would pass it.
              "RequestKind::Erasure if erases => RequestKind::Erasure,\n        _ => RequestKind::Erasure,"),
         )
-        for original, replacement in (
+        for source_law, original, replacement in (
             # The grant's rights are ignored: a grant without erase rights erases.
-            ("self.require_scope_admitting(epoch, None, granted_kind(request, erases)).await",
+            ("a serial grant checks the scope using its erase rights",
+             "self.require_scope_admitting(epoch, None, granted_kind(request, erases)).await",
              "self.require_scope_admitting(epoch, None, granted_kind(request, true)).await"),
             # The granted order checks the write kind's scope: a suspension blocks the granted erasure.
-            ("self.require_granted_scope(request, epoch, erases).await?;", "self.require_scope(epoch).await?;"),
+            ("a serial grant checks the scope using its erase rights", "self.require_granted_scope(request, epoch, erases).await?;", "self.require_scope(epoch).await?;"),
             # The adapter's grant is dropped on the way to the decision, or a serving grant erases.
-            ("erases: grant.erases }", "erases: true }"),
-            ("TransactionOrder::Granted { epoch: *epoch, expiry: *expiry, erases: false },",
+            ("a granted submission gets its erase rights from the typed grant", "erases: grant.erases }", "erases: true }"),
+            ("a granted submission gets its erase rights from the typed grant",
+             "TransactionOrder::Granted { epoch: *epoch, expiry: *expiry, erases: false },",
              "TransactionOrder::Granted { epoch: *epoch, expiry: *expiry, erases: true },"),
         ):
-            self.check_rejected_replacements("suspension", law, original, (replacement,))
+            self.check_rejected_replacements("suspension", source_law, original, (replacement,))
         self.check_rejected_replacements(
             "suspension", "a granted shard erasure passes a suspended scope only under erase rights",
             "granted_kind(&transact, grant.erases);", ("granted_kind(&transact, true);",),

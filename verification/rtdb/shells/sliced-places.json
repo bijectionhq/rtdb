@@ -223,7 +223,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/lowering.rs"
       ],
       "require": {
         "SL1 the derived backing definitions keep the declared namespace": "columns: system_schema\\(\\), namespace \\}\\);[\\s\\S]*?columns: index_schema\\(places_entries\\), namespace \\}\\);"

@@ -68,7 +68,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
         "an index's activation carries the owners' section coverage into the decision (SHARD-v2 ix-guard)": "let coverage = view\\.reads\\.coverage\\(&table\\.table_ref\\(\\), identity, generation\\)\\?;\\s*Ok\\(\\(\\(table\\.clone\\(\\), identity\\), SectionCoverage \\{\\s*held: coverage\\.held, missing: coverage\\.missing, owners: coverage\\.owners,\\s*\\}\\)\\)",

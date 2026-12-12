@@ -19,7 +19,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
         "the decision takes the owners' judgment of an answer guard's witness in place of its own head's": "request\\.owner_judgments\\.get\\(sealed\\)\\.copied\\(\\), request\\.owner_kept\\.as_ref\\(\\)\\.map\\(\\|kept\\| kept\\.0\\.as_ref\\(\\)\\),"

@@ -14,7 +14,7 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs", "rust/crates/tx/src/transact/adapter_resolve/judgment.rs", "rust/crates/tx/src/transact/adapter_resolve/replay.rs"],
       "require": {
         "replay binds the successful debit to the exact reservation in the shared frame": "(?s)if actual_table != table \\|\\| actual != &expected \\|\\| !actual\\.live_at\\(cut\\.system_time\\.0\\).*?parent\\.external\\.reservation",
         "each escrow share checks the payload of every local put against the full frame": "(?s)let escrow_share = receipt\\.xact_opening\\.is_some\\(\\) && escrow_order\\.is_some\\(\\);.*?if escrow \\{\\s*for write in writes .*?let required = !\\(escrow_share && tx\\.kept_owner\\.is_none\\(\\)\\) && owns\\(.*?check_escrow_put\\(table, row, cells, &tx\\.effects, cut, required\\)\\?;.*?fn check_escrow_put\\(.*?\\(None, None\\) if !required => Ok\\(\\(\\)\\),.*?&& \\*cells == expected",

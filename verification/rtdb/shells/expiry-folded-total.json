@@ -10,7 +10,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
         "the replayed definition row carries the coverage named by the ordered write": "(?s)Write::Define \\{ def, uncovered_fields, \\.\\. \\} = write.*?definition_id\\(&def\\.table\\).*?let stored = cells::decode_definition\\(ground\\)\\?;[\\s\\S]*?if &stored\\.uncovered_fields != uncovered_fields"
@@ -72,7 +73,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
         "a logged folded count exactly matches its submit frame": "(?s)let folds_match = if escrow_share && tx\\.kept_owner\\.is_none\\(\\) \\{.*?events\\.is_subset\\(allowed\\).*?\\} else \\{\\s*folded == applied_folds\\s*\\};.*?\\|\\| !effects_match \\|\\| !folds_match",

@@ -13,7 +13,7 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs", "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"],
       "require": {
         "a borrow reaching a bound still listing a merging giver is refused Busy from durable state (R87 §2.7.3–§2.7.4)": "if !folding && table == bound::bounds_table\\(\\)\\.table\\s*&& rows\\.iter\\(\\)\\.filter_map\\(bound::read_parent\\)\\.any\\(\\|parent\\| \\{\\s*parent\\.owners\\(\\)[\\s\\S]*?bound_places::folding_owner\\(view\\.meta\\(\\)\\.shard_placement\\(\\), ShardId\\(owner\\)\\)[\\s\\S]*?Anomaly::from_code\\(crate::errors::MERGE_FOLDING,"
       }

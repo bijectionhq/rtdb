@@ -2,7 +2,8 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
         "a typed submission is judged at the time its grant assigned, so an expired row is absent at the granted time and never at a caller's clock (SHARD-v2 \u00a76)": "(?s)let assign = \\|previous\\| match time \\{\\s*Some\\(Ok\\(granted\\)\\) => Ok\\(granted\\),.*?let resolved = loop \\{\\s*match SubmitJudge::judge_at_with_fences\\(&predecessor, visibility, \\*principal, submit, now, fingerprint, assign,\\s*Some\\(Version\\(position\\)\\),\\s*adapter\\.work\\.as_ref\\(\\),\\s*\\|\\| fence_gate\\.judge\\(view\\.meta\\(\\), &adapter\\.fences\\.claims\\)\\) \\{",

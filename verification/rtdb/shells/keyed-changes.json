@@ -2,7 +2,8 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
         "the hosted predecessor binds declared keys from the captured deadline register (R74)": "(?s)predecessor\\.definitions = definitions\\(view\\)\\?;.*?if let Some\\(keys\\) = view\\.reads\\.reaction_keys\\(\\) \\{\\s*predecessor\\.reaction_keys = keys\\.bind\\(\\|table\\| predecessor\\.definitions\\.get\\(table\\)\\.map\\(\\|defined\\| &defined\\.def\\)\\)\\?;.*?fn declared_reaction_keys\\(&self, table: &TableName\\).*?self\\.reaction_keys\\.get\\(table\\)\\.map_or\\(&\\[\\], Vec::as_slice\\)"

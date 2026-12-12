@@ -91,7 +91,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
         "only a share of a publication across owners may settle no staging root (SHARD-v2 R37)": "let share_settles_none = manifest\\.is_some\\(\\) && tx\\.kept_owner\\.is_some\\(\\);"
@@ -109,7 +110,8 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/multi/writer.rs",
+        "rust/crates/writer/src/multi/writer/publication.rs"
       ],
       "require": {
         "a database of shards stages through its running runtime; one whose runtime has not started refuses (SHARD-v2 R37)": "if !self\\.is_sharded\\(\\) && self\\.options\\.shards\\.get\\(\\) != 1 \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED",

@@ -2,7 +2,8 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs",
+        "rust/crates/shard/src/multi/sharded/custody.rs"
       ],
       "require": {
         "a scoped erase's participant report carries the exact generations its authenticated copy purged (R80)": "fn scoped_evidence\\([\\s\\S]*?ScopedEraseEvidence \\{\\s*purged_generations: share\\.purged_generations\\(\\)\\?,\\s*edep_stamp: share\\.edep_stamp\\(\\),\\s*\\.\\.Default::default\\(\\)\\s*\\};",

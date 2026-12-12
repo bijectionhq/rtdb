@@ -53,7 +53,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
         "a hold is ordered by the decision of the owner of its source place, which for an erase, a global record, is home (SHARD-v2 R33)": "let mut decided = then\\.into_decided\\(\\);\\s*//[^\\n]*\\n\\s*//[^\\n]*\\n\\s*crate::typed::hold_places::require_owned_holds\\(\\s*\\&decided\\.effects,\\s*view\\.meta\\(\\)\\.shard_placement\\(\\),\\s*Version\\(position\\),\\s*\\&crate::typed::placer::Locator::new\\(view\\.head,\\s*typed_places\\),\\s*rtdb_format::log_record::shard::ShardId::HOME,\\s*\\)\\?;"

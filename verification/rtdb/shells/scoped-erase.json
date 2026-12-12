@@ -112,7 +112,8 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs",
+        "rust/crates/shard/src/multi/sharded/custody.rs"
       ],
       "require": {
         "the acknowledgement waits until every scoped grant through the erase is decided and the mark passed every committed one (SHARD-v2 §5.1 K8, X18)": "let\\s*owed\\s*=\\s*home\\.await_scoped_owed\\(through\\)\\.await\\?;",
@@ -337,10 +338,11 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs",
+        "rust/crates/shard/src/multi/sharded/custody.rs"
       ],
       "require": {
-        "a scoped erase's acknowledgement waits for K6: the units of each committed erase are discarded from every owner's staged parts (SHARD-v2 §5.1 K6, R56)": "owed\\.iter\\(\\)\\.filter\\(\\|erase\\|\\s*erase\\.end\\s*==\\s*crate::XactEnd::Commit\\)\\s*\\.flat_map\\(\\|erase\\|\\s*erase\\.scope\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| unit\\.digest\\(\\)\\)\\)\\.collect\\(\\);\\s*if\\s*!closed\\.is_empty\\(\\)\\s*\\{\\s*let\\s*ground\\s*=\\s*self\\.staging_ground\\(\\)\\?;\\s*let\\s*buffers\\s*=\\s*self\\.buffers\\(\\);\\s*self\\.sharded_or_refuse\\(\\)\\?\\.discard_closed_staged\\(&ground,\\s*&buffers,\\s*&closed\\)\\.await\\?;\\s*\\}"
+        "a scoped erase's acknowledgement waits for K6: the units of each committed erase are discarded from every owner's staged parts (SHARD-v2 §5.1 K6, R56)": "owed\\.iter\\(\\)\\.filter\\(\\|erase\\|\\s*erase\\.end\\s*==\\s*crate::XactEnd::Commit\\)\\s*\\.flat_map\\(\\|erase\\|\\s*erase\\.scope\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| unit\\.digest\\(\\)\\)\\)\\.collect\\(\\);\\s*if\\s*!closed\\.is_empty\\(\\)\\s*\\{\\s*let\\s*ground\\s*=\\s*core\\.staging_ground\\(\\)\\?;\\s*let\\s*buffers\\s*=\\s*core\\.buffers\\(\\);\\s*core\\.sharded_or_refuse\\(\\)\\?\\.discard_closed_staged\\(&ground,\\s*&buffers,\\s*&closed\\)\\.await\\?;\\s*\\}"
       }
     },
     {

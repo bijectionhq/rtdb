@@ -14,7 +14,7 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs", "rust/crates/tx/src/transact/adapter_resolve/replay.rs"],
       "require": {
         "replay binds the fit bit to a parent with its external leases sealed": "issuer && units != 0 && fits == \\(units <= parent\\.free\\) && !parent\\.external\\.has_leases\\(\\)\\s*&& \\(fits \\|\\| !parent\\.external\\.has_due_reservations\\(cut\\.system_time\\.0\\)\\)"
       }

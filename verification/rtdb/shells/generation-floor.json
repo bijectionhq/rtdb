@@ -37,7 +37,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
         "commit admission joins the local floor with the captured family purge": "self\\.generation_floors\\.get\\(protection\\)\\.including_purge\\(self\\.family_erasures\\.purged_generation\\(protection\\)\\)"

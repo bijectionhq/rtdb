@@ -12,7 +12,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
         "replay compares a bounded delete with the selected arm at its assigned time": "adapter::Mutation::Retract \\{ table: target, place, id, from, to \\} => target == table\\s*&& rtdb_value::place::row_key\\(place, id\\) == \\*key\\s*&& adapter::Instant::retract_interval\\(\\*from, \\*to, receipt\\.system_time\\)\\s*\\.is_some_and\\(\\|requested\\| requested\\.intersection\\(\\*valid\\) == Some\\(\\*valid\\)\\)"

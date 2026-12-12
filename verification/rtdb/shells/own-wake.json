@@ -2,7 +2,8 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs",
+        "rust/crates/shard/src/multi/sharded/roots.rs"
       ],
       "require": {
         "the wake takes each shard database over, then reads its stream by version above the listed root's frontier, with home's global records over the same versions": "let\\s+frontier\\s*=\\s*listed\\.as_ref\\(\\)\\.map_or\\(Version\\(0\\),\\s*\\|root\\|\\s*root\\.frontier\\);\\s*let\\s+log\\s*=\\s*databases\\.take_over\\(database\\)\\.await\\?;\\s*let trim_floor = databases\\.retained_floor\\(database\\)\\.await\\?;\\s*let\\s+frames\\s*=\\s*own_tail\\(log\\.as_ref\\(\\),\\s*shard,\\s*frontier,\\s*Version\\(u64::MAX\\)\\)\\.await\\?;\\s*let\\s+globals\\s*=\\s*super::topology::global_records\\(sharded\\.log\\.as_ref\\(\\),\\s*frontier,\\s*globals_through\\)\\.await\\?;",
@@ -11,7 +12,7 @@
         "the wake ends with home's beacon": "home\\.beacon\\(\\)\\.await\\s*\\}",
         "the one trim floor (a pin, the Stream, once per root) is shared by home's trim and a seated node's (SHARD-v2 R1)": "pub\\(crate\\)\\s+fn\\s+trim_due\\(root:\\s*&ShardRoot,\\s*since:\\s*Version,\\s*trimmed:\\s*Option<Lsn>,\\s*pinned:\\s*bool,\\s*open:\\s*Option<Version>\\)\\s*->\\s*bool\\s*\\{\\s*!pinned\\s*&&\\s*root\\.frontier\\s*>\\s*since\\s*&&\\s*root\\.through\\.0\\s*>\\s*0\\s*&&\\s*trimmed\\.is_none_or\\(\\|through\\|\\s*through\\s*<\\s*root\\.through\\)",
         "every shard trim, home's and a seated node's, keeps a segment holding an Xact its shard coordinates until every participant's copy is durable (SHARD-v2 §4 X9)": "&&\\s*open\\.is_none_or\\(\\|v\\|\\s*root\\.frontier\\s*<=\\s*v\\)\\s*\\}",
-        "home's own log is not trimmed while home coordinates a transaction a participant has not copied (SHARD-v2 §4 X9)": "if let Some\\(sharded\\) = self\\.sharded\\(\\)\\s*&& let Err\\(error\\) = sharded\\.check_home_xact_trim\\(\\)\\.await\\s*\\{[^}]*return;"
+        "home's own log is not trimmed while home coordinates a transaction a participant has not copied (SHARD-v2 §4 X9)": "if let Some\\(sharded\\) = core\\.sharded\\(\\)\\s*&& let Err\\(error\\) = sharded\\.check_home_xact_trim\\(\\)\\.await\\s*\\{[^}]*return;"
       }
     },
     {

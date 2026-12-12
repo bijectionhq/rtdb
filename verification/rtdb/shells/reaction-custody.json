@@ -123,7 +123,8 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/multi/writer.rs",
+        "rust/crates/writer/src/multi/writer/publication.rs"
       ],
       "require": {
         "a database of shards stages a part carrying reaction edits only over a durable deadline index (SHARD-v2 R73, R37)": "if self\\.is_sharded\\(\\) && part\\.has_reaction_edits\\(\\) \\{\\s*self\\.require_reaction_index\\(\\)\\?;\\s*\\}",

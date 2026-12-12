@@ -75,7 +75,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
         "the deciding frame supplies only the exact failed guard of its submission": "(?s)let reservation_guard = match &refusal \\{\\s*Refusal::AssertFailed \\{ guard \\} => submit\\.all_guards\\(\\)\\.nth\\(\\*guard\\)\\.cloned\\(\\),\\s*_ => None,\\s*\\};\\s*let receipt = answer\\(&request\\.key, view\\.cut, Evidence::Unrecorded\\(refusal\\)\\);\\s*return Ok\\(Decision::Answer\\(Receipt \\{ reservation_guard, \\.\\.receipt \\}\\)\\);"
@@ -92,7 +93,8 @@
     {
       "paths": [
         "rust/crates/writer/src/multi/writer.rs",
-        "rust/crates/writer/src/multi/writer/decisions.rs"
+        "rust/crates/writer/src/multi/writer/decisions.rs",
+        "rust/crates/writer/src/multi/writer/publication.rs"
       ],
       "require": {
         "a hosted Publish fences the ticket before receipt lookup": "(?s)let order = self\\.begin_publication\\(admission, id\\)\\.await\\?;\\s*self\\.require_current_turn\\(&turn\\)\\?;.*?state\\.retry_publication",
@@ -154,7 +156,8 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/multi/writer.rs",
+        "rust/crates/writer/src/multi/writer/publication.rs"
       ],
       "require": {
         "a single-log Publish is decided under its turn, as a submission is (SHARD-v2 R40)": "\\.open_adapter_witnesses\\(self\\.options\\.database, self\\.tokens\\.as_ref\\(\\), &holds\\)\\.await\\s*\\.with_turn\\(turn\\);",

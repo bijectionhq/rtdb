@@ -203,7 +203,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
         "SP5′ Publish rejudges the claims over the actual arm writes": "BatchOutcome::Writes \\{ branch, writes, bindings, \\.\\. \\} => \\{\\s*if request\\.reads_tenancy\\(view\\.head\\) \\{[\\s\\S]*?tenancy_head\\.judge_tenancy_claims_at\\(tenancy_at, &adapter\\.tenancy_claims,\\s*rows\\.iter\\(\\)\\.map"
@@ -211,7 +212,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
         "SP9″ the selected seat observes the ordered lineage and exact predecessor before recording": "for edit in selected\\.iter\\(\\)\\.filter_map\\([\\s\\S]*?adapter::Mutation::SetTenancy\\(edit\\) => Some\\(edit\\),[\\s\\S]*?adapter\\.fence_admission\\.as_ref\\(\\)[\\s\\S]*?view\\.head\\.judge_set_tenancy\\(namespace, Some\\(expected\\), version, edit\\.clone\\(\\), &current\\.current_lineage\\)[\\s\\S]*?decided\\.metadata\\.set_tenancy_edits\\(seating\\);"

@@ -2,7 +2,8 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/multi/writer.rs",
+        "rust/crates/writer/src/multi/writer/publication.rs"
       ],
       "require": {
         "R103 the writer sends the checked stamp with its placed publication": "id:\\s+id\\.clone\\(\\),\\s+manifest,\\s+tail:\\s+tail\\.cloned\\(\\),\\s+within,\\s+visibility,\\s+expiry,\\s+turn,\\s+edep_stamp,"

@@ -31,7 +31,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
         "a granted write supplies the grant's time to the same Submit judge": "let assign = \\|previous\\| match time \\{\\s*Some\\(Ok\\(granted\\)\\) => Ok\\(granted\\),[\\s\\S]*?SubmitJudge::judge_at_with_fences\\(&predecessor, visibility, \\*principal, submit, now, fingerprint, assign,\\s*Some\\(Version\\(position\\)\\),\\s*adapter\\.work\\.as_ref\\(\\),\\s*\\|\\| fence_gate\\.judge\\(view\\.meta\\(\\), &adapter\\.fences\\.claims\\)\\)",

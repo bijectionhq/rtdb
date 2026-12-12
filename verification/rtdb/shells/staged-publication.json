@@ -42,7 +42,9 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
         "publication replay checks the receipt fingerprint against the manifest in its request": "\\|\\|\\ \\(\\(manifest\\.is_some\\(\\)\\ \\|\\|\\ adapter\\.visibility\\.reader_scope_token\\(\\)\\.is_some\\(\\)\\ \\|\\|\\ !adapter\\.fences\\.is_empty\\(\\)\\s*\\|\\|\\ submit\\.names_external_escrow\\(\\)\\.is_some\\(\\)\\ \\|\\|\\ submit\\.binding_points\\(\\)\\.next\\(\\)\\.is_some\\(\\)\\ \\|\\|\\ adapter\\.edep_stamp\\.is_some\\(\\)\\s*\\|\\| submit\\.declares_sliced_placement\\(\\) \\|\\| submit\\.tenancy_edits\\(\\)\\.next\\(\\)\\.is_some\\(\\)\\)\\s*\\&\\&\\ crate::adapter::ordered_fingerprint\\(adapter,\\ submit\\)\\s*\\.map\\(\\|digest\\|\\ adapter\\.visibility\\.bind_submit_fingerprint\\(digest\\)\\)\\.ok\\(\\)\\.as_ref\\(\\)\\ !=\\ Some\\(\\&tx\\.fingerprint\\)\\)",
@@ -85,7 +87,8 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/multi/writer.rs",
+        "rust/crates/writer/src/multi/writer/publication.rs"
       ],
       "require": {
         "a staging directory install compares the predecessor and spends only the balance increase": "(?s)if current != &edit\\.predecessor \\{.*?if edit\\.next\\.charged_bytes\\(\\).saturating_sub\\(charged\\) > staging_limit\\.saturating_sub\\(charged\\) \\{.*?self\\.writes\\(\\).append_sections\\(epoch, sections\\).await",
@@ -284,7 +287,9 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/multi/writer.rs",
+        "rust/crates/writer/src/multi/writer/decisions.rs",
+        "rust/crates/writer/src/multi/writer/publication.rs"
       ],
       "require": {
         "an acknowledged abandonment retires keys from the installed root even on retry": "(?s)commit_staging_root\\(admission, id, edit, StagingRootInstall::Abandon\\)\\.await\\?;\\s*\\}\\s*self\\.retire_staged_payload_keys\\(\\)\\.await\\?;\\s*Ok\\(released\\)",
@@ -294,7 +299,8 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/multi/writer.rs",
+        "rust/crates/writer/src/multi/writer/publication.rs"
       ],
       "require": {
         "protected Stage captures the decision fold set from the admitted owner and ledger": "(?s)let lineage = self\\.erasure_reader\\.read_mark\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*let mark = lineage\\.newest\\(\\*self\\.options\\.database\\.as_bytes\\(\\)\\);\\s*crate::publication::PreparedStagePart::at_attach_grant\\(part, meta\\.shard_placement\\(\\), mark, lineage\\)\\?.*?directory\\.stage\\(meta\\.staging_root\\(\\), id, key, expected, prepared"
@@ -352,7 +358,8 @@
       "paths": [
         "rust/crates/tx/src/transact/adapter_resolve.rs",
         "rust/crates/tx/src/transact/adapter_resolve/staged.rs",
-        "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
+        "rust/crates/tx/src/transact/adapter_resolve/rows.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
         "Stage certifies only a proven absence on its local public non-expiring definition": "(?s)if let adapter::Guard::Absent \\{ predicate \\} = guard \\{\\s*let Some\\(def\\) = definitions\\.get\\(&predicate\\.table\\)\\.filter\\(\\|def\\| prefix_eligible\\(view, def\\)\\).*?if !predicate\\.has_membership\\(\\) && predicate\\.pinned_keys\\(\\)\\.is_none\\(\\)\\s*&& definition_at_or_before\\(view, &predicate\\.table\\.table_ref\\(\\), through\\)\\s*&& predicate\\.check\\(&def\\.def\\)\\.is_ok\\(\\)\\s*&& !sought_rows\\(view, def, predicate\\)\\?\\.iter\\(\\)\\.any\\(\\|row\\| predicate\\.matches\\(row\\)\\).*?absent_guards\\.insert",
@@ -379,7 +386,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
         "local Publish rejudges a selected binding after a candidate closure before settling the staged parts": "(?s)then\\.execute_adapter\\(.*?let resolved = error\\.erased_unit\\(\\)\\.is_some_and\\(\\|unit\\| \\{\\s*bindings\\.iter\\(\\)\\.any\\(\\|verdict\\| verdict\\.decision\\.unit\\(\\)\\.bytes\\(\\) == unit\\)\\s*\\}\\);.*?\\(true, false\\) => crate::errors::binding_replan\\(\\),\\s*\\(false, _\\) => error,.*?\\}\\)\\?;.*?decided\\.metadata\\.settle_staging\\(settlement\\.clone\\(\\)\\);"

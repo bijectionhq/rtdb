@@ -109,11 +109,12 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/multi/writer.rs",
+        "rust/crates/writer/src/multi/writer/append.rs"
       ],
       "require": {
         "transaction admission is the write kind": "pub\\(super\\)\\s+fn\\s+transact_kind\\(request:\\s+&GuardedWrite\\)\\s+->\\s+RequestKind\\s+\\{\\s+let\\s+Some\\(\\(_,\\s+submit\\)\\)\\s+=\\s+request\\.adapter_submit\\(\\)\\s+else\\s+\\{\\s+return\\s+RequestKind::Write\\s+\\};[^}]*?\\s+if\\s+erase_only\\s+\\{\\s+RequestKind::Erasure\\s+\\}\\s+else\\s+\\{\\s+RequestKind::Write\\s+\\}",
-        "both commit paths enforce the append backstop": "pub\\(super\\)\\s+async\\s+fn\\s+commit_one_reserving\\([\\s\\S]*?self\\.database\\.write_view\\(\\)\\.require_append_admitted\\(\\&write\\.entry\\)\\?;\\s+let\\s+mut\\s+authority[\\s\\S]*?pub\\(super\\)\\s+async\\s+fn\\s+commit_group\\([\\s\\S]*?for\\s+write\\s+in\\s+\\&writes\\s+\\{\\s+self\\.database\\.write_view\\(\\)\\.require_append_admitted\\(\\&write\\.entry\\)\\?;\\s+\\}\\s+let\\s+mut\\s+authority",
+        "both commit paths enforce the append backstop": "pub\\(in crate::multi\\)\\s+async\\s+fn\\s+commit_one_reserving\\([\\s\\S]*?self\\.database\\.write_view\\(\\)\\.require_append_admitted\\(\\&write\\.entry\\)\\?;\\s+let\\s+mut\\s+authority[\\s\\S]*?pub\\(in crate::multi\\)\\s+async\\s+fn\\s+commit_group\\([\\s\\S]*?for\\s+write\\s+in\\s+\\&writes\\s+\\{\\s+self\\.database\\.write_view\\(\\)\\.require_append_admitted\\(\\&write\\.entry\\)\\?;\\s+\\}\\s+let\\s+mut\\s+authority",
         "the erasure transaction kind requires erase-only operations": "pub\\(super\\)\\s+fn\\s+transact_kind\\(request:\\s+&GuardedWrite\\)\\s+->\\s+RequestKind\\s+\\{\\s+let\\s+Some\\(\\(_,\\s+submit\\)\\)\\s+=\\s+request\\.adapter_submit\\(\\)\\s+else\\s+\\{\\s+return\\s+RequestKind::Write\\s+\\};\\s+let\\s+erase_only\\s+=\\s+request\\.otherwise\\.is_empty\\(\\)\\s+&&\\s+rtdb_typed::submit::erases_only\\(&submit\\.ops,\\s+submit\\.alternative\\.as_ref\\(\\)\\);\\s+if\\s+erase_only\\s+\\{\\s+RequestKind::Erasure\\s+\\}\\s+else\\s+\\{\\s+RequestKind::Write\\s+\\}"
       }
     },
@@ -237,18 +238,22 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/multi/writer.rs",
+        "rust/crates/writer/src/multi/writer/decisions.rs"
       ],
       "require": {
-        "a granted erasure passes a suspended scope only under erase rights": "Self::Serving\\s*\\{\\s*epoch,\\s*expiry,\\s*\\.\\.\\s*\\}\\s*=>\\s*TransactionOrder::Granted\\s*\\{\\s*epoch:\\s*\\*epoch,\\s*expiry:\\s*\\*expiry,\\s*erases:\\s*false\\s*\\},\\s*Self::Typed\\s*\\{\\s*epoch,\\s*grant:\\s*Some\\(grant\\),\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{\\s*TransactionOrder::Granted\\s*\\{\\s*epoch:\\s*\\*epoch,\\s*expiry:\\s*grant\\.expiry,\\s*erases:\\s*grant\\.erases\\s*\\}\\s*\\}[\\s\\S]*?pub\\(super\\)\\s+async\\s+fn\\s+require_granted_scope\\(&self,\\s+request:\\s+&GuardedWrite,\\s+epoch:\\s+u64,\\s+erases:\\s+bool\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.require_scope_admitting\\(epoch,\\s+None,\\s+granted_kind\\(request,\\s+erases\\)\\)\\.await\\s+\\}\\s+async\\s+fn\\s+require_transaction_order\\(&self,\\s+request:\\s+&GuardedWrite,\\s+order:\\s+TransactionOrder<'_>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+let\\s+TransactionOrder::Granted\\s+\\{\\s+epoch,\\s+expiry,\\s+erases\\s+\\}\\s+=\\s+order\\s+\\{\\s+self\\.require_granted_scope\\(request,\\s+epoch,\\s+erases\\)\\.await\\?;[\\s\\S]*?pub\\s+fn\\s+granted_kind\\(request:\\s+&GuardedWrite,\\s+erases:\\s+bool\\)\\s+->\\s+RequestKind\\s+\\{\\s+match\\s+transact_kind\\(request\\)\\s+\\{\\s+RequestKind::Erasure\\s+if\\s+erases\\s+=>\\s+RequestKind::Erasure,\\s+_\\s+=>\\s+RequestKind::Write,\\s+\\}\\s+\\}"
+        "a granted erasure passes a suspended scope only under erase rights": "pub\\s+fn\\s+granted_kind\\(request:\\s+&GuardedWrite,\\s+erases:\\s+bool\\)\\s+->\\s+RequestKind\\s+\\{\\s+match\\s+transact_kind\\(request\\)\\s+\\{\\s+RequestKind::Erasure\\s+if\\s+erases\\s+=>\\s+RequestKind::Erasure,\\s+_\\s+=>\\s+RequestKind::Write,\\s+\\}\\s+\\}",
+        "a serial grant checks the scope using its erase rights": "pub\\(in crate::multi\\)\\s+async\\s+fn\\s+require_granted_scope\\(&self,\\s+request:\\s+&GuardedWrite,\\s+epoch:\\s+u64,\\s+erases:\\s+bool\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.require_scope_admitting\\(epoch,\\s+None,\\s+granted_kind\\(request,\\s+erases\\)\\)\\.await\\s+\\}\\s+pub\\(super\\)\\s+async\\s+fn\\s+require_transaction_order\\(&self,\\s+request:\\s+&GuardedWrite,\\s+order:\\s+TransactionOrder<'_>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+let\\s+TransactionOrder::Granted\\s+\\{\\s+epoch,\\s+expiry,\\s+erases\\s+\\}\\s+=\\s+order\\s+\\{\\s+self\\.require_granted_scope\\(request,\\s+epoch,\\s+erases\\)\\.await\\?;",
+        "a granted submission gets its erase rights from the typed grant": "Self::Serving\\s*\\{\\s*epoch,\\s*expiry,\\s*\\.\\.\\s*\\}\\s*=>\\s*TransactionOrder::Granted\\s*\\{\\s*epoch:\\s*\\*epoch,\\s*expiry:\\s*\\*expiry,\\s*erases:\\s*false\\s*\\},\\s*Self::Typed\\s*\\{\\s*epoch,\\s*grant:\\s*Some\\(grant\\),\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{\\s*TransactionOrder::Granted\\s*\\{\\s*epoch:\\s*\\*epoch,\\s*expiry:\\s*grant\\.expiry,\\s*erases:\\s*grant\\.erases\\s*\\}\\s*\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs",
+        "rust/crates/shard/src/multi/sharded/submission.rs"
       ],
       "require": {
-        "a granted shard erasure passes a suspended scope only under erase rights": "Some\\(grant\\)\\s+=>\\s+\\{\\s+let\\s+kind\\s+=\\s+rtdb_writer::writer::granted_kind\\(&transact,\\s+grant\\.erases\\);\\s+self\\.shard_granted\\(epoch,\\s+grant\\.expiry,\\s+kind\\)\\.await\\?;"
+        "a granted shard erasure passes a suspended scope only under erase rights": "Some\\(grant\\)\\s+=>\\s+\\{\\s+let\\s+kind\\s+=\\s+rtdb_writer::writer::granted_kind\\(&transact,\\s+grant\\.erases\\);\\s+shard_granted\\(core,\\s*epoch,\\s+grant\\.expiry,\\s+kind\\)\\.await\\?;"
       }
     },
     {

@@ -2,7 +2,8 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
         "steady binding reads the carrier's fold before the binding-owner path": "(?s)let premise = if placement\\.owner_at\\(carrier, before\\)\\?\\.shard == coordinator \\{\\s*placement\\.unit_scopes\\(\\)\\.binding_at\\(&point, carrier\\.place\\(\\)\\)\\s*\\} else \\{\\s*self\\.view\\.reads\\.binding_premise\\(point, carrier\\)\\?\\s*\\};\\s*Ok\\(premise == Some\\(proposed\\)\\).*?self\\.steady_binding\\(point, carrier_cell, proposed, before, coordinator\\)\\?.*?return Ok\\(\\(\\)\\);.*?let owner = placement\\.owner_at\\(Cell::At\\(cell\\), before\\)"
@@ -34,13 +35,17 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/binding.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
         "anchor closure gives vacancy and an undecided freeze parks": "(?s)BindingUnitStatus::Closed => Ok\\(BindingState::Vacant\\),\\s*BindingUnitStatus::Freezing => Ok\\(BindingState::Freezing\\),.*?if anchor\\.closed\\.is_some\\(\\) \\{ return Ok\\(BindingUnitStatus::Closed\\); \\}\\s*if anchor\\.erasing\\.is_some\\(\\) \\{ return Ok\\(BindingUnitStatus::Freezing\\); \\}",
         "a selected binding park does not produce an ordered refusal": "Err\\(Refusal::BindingParked\\) => return Err\\(crate::errors::binding_replan\\(\\)\\),",
         "a frozen incumbent parks before a different proposal can disclose it": "(?s)BindingState::Live\\(unit\\) => BindingEvidence::Live \\{ point, unit \\},\\s*BindingState::Freezing => BindingEvidence::Freezing,.*?let evidence = if matches!\\(state, BindingState::Vacant \\| BindingState::Live\\(_\\)\\) && state != BindingState::Live\\(proposed\\).*?BindingUnitStatus::Freezing => BindingEvidence::Freezing,",
-        "a closed proposal cannot create a new live binding": "(?s)let evidence = if placement\\.unit_anchor_owner_at\\(proposed\\.anchor\\(\\), before\\)\\?\\.shard == coordinator \\{\\s*match binding_unit_state\\(self\\.view, proposed\\)\\? \\{[^}]*\\}[^}]*BindingUnitStatus::Freezing => BindingEvidence::Freezing,\\s*BindingUnitStatus::Closed => BindingEvidence::Closed,.*?let evidence = if matches!\\(state, BindingState::Vacant \\| BindingState::Live\\(_\\)\\) && state != BindingState::Live\\(proposed\\) \\{\\s*match binding_unit_state\\(self\\.view, proposed\\)\\? \\{\\s*BindingUnitStatus::Open => current,\\s*BindingUnitStatus::Freezing => BindingEvidence::Freezing,\\s*BindingUnitStatus::Closed => BindingEvidence::Closed,.*?if anchor\\.closed\\.is_some\\(\\) \\{ return Ok\\(BindingUnitStatus::Closed\\); \\}.*?else if erased_unit\\(view, &unit\\.bytes\\(\\)\\)\\? \\{\\s*return Ok\\(BindingUnitStatus::Closed\\);"
+        "a closed proposal cannot create a new live binding": "(?s)let evidence = if placement\\.unit_anchor_owner_at\\(proposed\\.anchor\\(\\), before\\)\\?\\.shard == coordinator \\{\\s*match binding_unit_state\\(self\\.view, proposed\\)\\? \\{[^}]*\\}[^}]*BindingUnitStatus::Freezing => BindingEvidence::Freezing,\\s*BindingUnitStatus::Closed => BindingEvidence::Closed,.*?let evidence = if matches!\\(state, BindingState::Vacant \\| BindingState::Live\\(_\\)\\) && state != BindingState::Live\\(proposed\\) \\{\\s*match binding_unit_state\\(self\\.view, proposed\\)\\? \\{\\s*BindingUnitStatus::Open => current,\\s*BindingUnitStatus::Freezing => BindingEvidence::Freezing,\\s*BindingUnitStatus::Closed => BindingEvidence::Closed,",
+        "an ordered anchor closure records a closed binding": "(?s)if anchor\\.closed\\.is_some\\(\\) \\{ return Ok\\(BindingUnitStatus::Closed\\); \\}.*?else if erased_unit\\(view, &unit\\.bytes\\(\\)\\)\\? \\{\\s*return Ok\\(BindingUnitStatus::Closed\\);"
       }
     },
     {
@@ -84,7 +89,8 @@
     {
       "paths": [
         "rust/crates/typed/src/judge.rs",
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
         "binding write authority is checked before observing the point": "(?s)if !overlay\\.view\\.visibility\\.admits_write_label\\(&binding\\.place\\) \\{\\s*return Err\\(Refusal::ProtectedRowUnreadable\\);\\s*\\}(?:(?!\\n\\}).)*?let evidence = overlay\\.view\\.view\\.unit_binding\\(binding, &carrier_key\\)\\?;",
@@ -105,7 +111,8 @@
     {
       "paths": [
         "rust/crates/tx/src/family/typed.rs",
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
         "canonical requests carry the sealed proposal bytes": "proposed_unit:\\ Some\\(binding\\.intent\\.unit\\(\\)\\.bytes\\(\\)\\),",
@@ -186,7 +193,9 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/lowering.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
         "a submit's erases close their units before any of its rows are lowered": "let\\s+mut\\s+ops\\s*=\\s*Vec::with_capacity\\(writes\\.len\\(\\)\\s*\\+\\s*1\\);\\s*if\\s*!closed\\.is_empty\\(\\)\\s*\\{\\s*ops\\.push\\(LoweredOp::CloseUnits\\(closed\\.clone\\(\\)\\)\\);\\s*\\}",
@@ -213,11 +222,12 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
-        "a typed submit's judge reads a unit closed by the shard's ledger as closed (SHARD-v2 A13)": "pub\\(super\\)\\s+fn\\s+erased_unit\\(view:\\s*&View<'_>,\\s*unit:\\s*&\\[u8\\]\\)\\s*->\\s*Result<bool>\\s*\\{\\s*let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;\\s*if\\s+view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\|\\|\\s*view\\.meta\\(\\)\\.shard_placement\\(\\)\\.is_unit_erased\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}",
-        "a typed submit's judge reads a unit its fork family's erase ledgers name as closed (R5b)": "pub\\(super\\)\\s+fn\\s+erased_unit\\(view:\\s*&View<'_>,\\s*unit:\\s*&\\[u8\\]\\)\\s*->\\s*Result<bool>\\s*\\{\\s*let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;\\s*if\\s+view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\|\\|"
+        "a typed submit's judge reads a unit closed by the shard's ledger as closed (SHARD-v2 A13)": "pub\\(in crate::transact\\)\\s+fn\\s+erased_unit\\(view:\\s*&View<'_>,\\s*unit:\\s*&\\[u8\\]\\)\\s*->\\s*Result<bool>\\s*\\{\\s*let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;\\s*if\\s+view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\|\\|\\s*view\\.meta\\(\\)\\.shard_placement\\(\\)\\.is_unit_erased\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}",
+        "a typed submit's judge reads a unit its fork family's erase ledgers name as closed (R5b)": "pub\\(in crate::transact\\)\\s+fn\\s+erased_unit\\(view:\\s*&View<'_>,\\s*unit:\\s*&\\[u8\\]\\)\\s*->\\s*Result<bool>\\s*\\{\\s*let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;\\s*if\\s+view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\|\\|"
       }
     },
     {
@@ -414,7 +424,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
         "a carrier-local binding consults an anchor only when its decoded owner is local": "let evidence = if placement\\.unit_anchor_owner_at\\(proposed\\.anchor\\(\\), before\\)\\?\\.shard == coordinator \\{",

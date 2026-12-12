@@ -55,7 +55,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
         "recorded condition deltas agree with every member of the authenticated condition": "let condition = submit\\.selected_adds\\(\\*branch\\);\\s*if !condition_adds\\.is_empty\\(\\) && \\(condition_adds\\.len\\(\\) != condition\\.len\\(\\)\\s*\\|\\| condition_adds\\.iter\\(\\)\\.zip\\(condition\\)\\.any\\(\\|\\(result, spec\\)\\| result\\.effective_delta != spec\\.delta\\)\\)"

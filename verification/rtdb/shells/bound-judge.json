@@ -11,7 +11,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
         "unique prefix counts require signed coverage from every owner at their decision basis": "(?s)Err\\(Refusal::UniqueUnread\\(reads\\)\\).*?let coverage = view\\.reads\\.coverage\\(&table, read\\.projection, generation\\);.*?let count = view\\.reads\\.count\\(ReadKey::Count \\{ table: table\\.clone\\(\\), range \\}\\);.*?if !coverage\\?\\.complete\\(\\) \\{\\s*return Err\\(rtdb_fold_persisted::index::section_missing\\(&table\\)\\);.*?Ok\\(\\(read, count\\?\\)\\)"
@@ -77,7 +78,10 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/lowering.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
         "a bound row the judge has not read re-plans the batch at the same view and refuses nothing (SHARD-v2 R59)": "Err\\(Refusal::BoundUnread\\s+\\{\\s+keys\\s+\\}\\)\\s+=>\\s+\\{\\s+if\\s+!predecessor\\.read_bound_rows\\(view,\\s+keys,\\s+folding\\)\\?\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::BOUND_ELSEWHERE",
@@ -173,7 +177,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
         "only complete committed live group rows may clear the admitted token (R64)": "let coverage = self\\.view\\.reads\\.coverage\\(&table, identity, generation\\);[\\s\\S]*?CountRange::TotalClearance \\{\\s*identity, generation, scope: key\\.scope\\.clone\\(\\), token: token\\.0, at,[\\s\\S]*?if !coverage\\.map_err\\(unavailable\\)\\?\\.complete\\(\\) \\{ return Err\\(Refusal::EvidenceUnavailable\\); \\}\\s*Ok\\(support\\.map_err\\(unavailable\\)\\?\\.clears\\(\\)\\)"

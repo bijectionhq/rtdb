@@ -103,7 +103,8 @@
     {
       "paths": [
         "rust/crates/writer/src/multi/writer.rs",
-        "rust/crates/writer/src/multi/writer/decisions.rs"
+        "rust/crates/writer/src/multi/writer/decisions.rs",
+        "rust/crates/writer/src/multi/writer/recovery.rs"
       ],
       "require": {
         "a decision is decided at its grant's frame and then takes the grant": "\\|pipeline,\\s+reads\\|\\s+decide\\(pipeline,\\s+grant\\.frame\\(\\),\\s+reads\\)\\)\\.await\\?;\\s+writer\\.took\\(stream,\\s+grant,\\s+&decision\\)\\?;",

@@ -11,7 +11,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
         "a recorded system Xact touches only the sys escrow tables (SHARD-v2 R59)": "adapter::Write::Put\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+\\|\\s+adapter::Write::Delete\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+=>\\s+rtdb_typed::bound::is_bound_table\\(table\\),\\s+_\\s+=>\\s+false,"

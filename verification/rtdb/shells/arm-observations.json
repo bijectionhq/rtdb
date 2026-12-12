@@ -11,10 +11,12 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
-        "hosted first-round guard reads contain only common and selection premises": "(?s)pub\\(super\\) fn read_keys\\(.*?for guard in submit\\.selection_guards\\(\\) \\{.*?predecessor\\.read_guards\\(request, submit\\.selection_guards\\(\\), assigned, answer_replays, submit\\.rows\\(\\)\\)\\?;",
+        "hosted first-round guard reads contain only common and selection premises": "(?s)pub\\(in crate::transact\\) fn read_keys\\(.*?for guard in submit\\.selection_guards\\(\\) \\{.*?predecessor\\.read_guards\\(request, submit\\.selection_guards\\(\\), assigned, answer_replays, submit\\.rows\\(\\)\\)\\?;",
         "hosted resolution loads only the arm whose observations the judge requests": "Err\\(Refusal::ArmObservationsUnread\\(branch\\)\\) => \\{\\s*if let Some\\(replays\\) = answer_replays \\{ replays\\.require_arm\\(branch\\)\\?; \\}\\s*predecessor\\.read_guards\\(adapter, submit\\.arm_observations\\(branch\\), assigned, answer_replays, BTreeSet::new\\(\\)\\)\\?;\\s*predecessor\\.observed_arm = Some\\(branch\\);"
       }
     },

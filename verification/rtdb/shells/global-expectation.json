@@ -14,7 +14,7 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs", "rust/crates/tx/src/transact/adapter_resolve/judgment.rs", "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"],
       "require": {
         "the placed judge preserves the complete request guard ordinal (R94)": "fn global_guard_ordinal\\(&self, index: usize\\) -> Option<usize> \\{(?:\\s*//[^\\n]*\\n)?\\s*Some\\(index\\)\\s*\\}",
         "the predecessor uses the line position immediately below the decision (R87 R94)": "predecessor\\.global_through = Version\\(position\\.saturating_sub\\(1\\)\\);",

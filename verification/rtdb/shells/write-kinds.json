@@ -78,11 +78,12 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs",
+        "rust/crates/shard/src/multi/sharded/submission.rs"
       ],
       "require": {
-        "a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry": "async\\s+fn\\s+shard_granted\\([^)]*\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.home_writer_epoch\\(\\)\\?;\\s*self\\.require_scope_admitting\\(epoch,\\s*None,\\s*kind\\)\\.await\\?;\\s*if\\s+self\\.keeper_time\\(\\)\\.await\\?\\.upper\\(\\)\\s*>=\\s*expiry\\s*\\{",
-        "an ungranted adapter submission must name home's writer epoch": "let\\s+home_epoch\\s*=\\s*self\\.home_writer_epoch\\(\\)\\?;\\s*if\\s+epoch\\s*!=\\s*home_epoch\\s*\\{\\s*return\\s+Err\\(rtdb_writer::adapter_submit::fenced\\(Some\\(home_epoch\\)\\)\\);"
+        "a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry": "async\\s+fn\\s+shard_granted\\([^)]*\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*core\\.home_writer_epoch\\(\\)\\?;\\s*core\\.require_scope_admitting\\(epoch,\\s*None,\\s*kind\\)\\.await\\?;\\s*if\\s+core\\.keeper_time\\(\\)\\.await\\?\\.upper\\(\\)\\s*>=\\s*expiry\\s*\\{",
+        "an ungranted adapter submission must name home's writer epoch": "let\\s+home_epoch\\s*=\\s*core\\.home_writer_epoch\\(\\)\\?;\\s*if\\s+epoch\\s*!=\\s*home_epoch\\s*\\{\\s*return\\s+Err\\(rtdb_writer::adapter_submit::fenced\\(Some\\(home_epoch\\)\\)\\);"
       }
     },
     {

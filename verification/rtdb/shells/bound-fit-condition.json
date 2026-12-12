@@ -20,7 +20,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
         "an uncleared fit condition performs no guard or balance reads from the prepared view (R59)": "predecessor\\.definitions = definitions\\(view\\)\\?;[\\s\\S]*?if rtdb_typed::bound::require_fit_clearance\\(submit, &request\\.visibility, &predecessor, assigned\\.0\\)\\.is_err\\(\\) \\{\\s*return Ok\\(predecessor\\);"

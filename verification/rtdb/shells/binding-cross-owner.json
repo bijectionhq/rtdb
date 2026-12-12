@@ -16,7 +16,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
         "UB8 the role miss replans the selected arm only": "(?s)Err\\(Refusal::BindingUnread \\{ binding, carrier, branch \\}\\) =>\\s*predecessor\\.read_unit_binding\\(.*?submit\\.selected_ops\\(branch\\)\\.ok_or_else\\(invalid_record\\)\\?, visibility\\)\\?",
