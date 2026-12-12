@@ -1932,3 +1932,10 @@ entity HolderTerminalAfterReopen {
         opened_held and same_placement_epoch implies terminal_at_reserved_slot and terminal_at_granted_time
     }
 }
+
+-- R87 X.25 and X.26. The Keeper seal is evidence for Home's own terminal before the placement fence.
+-- The barrier for the coordinator's current placement epoch is durable before Keeper seals the segment.
+-- Home opens the coordinator's decision from the matching database and epoch at that exact sealed end.
+-- A retained decision supplies its outcome, a truncated prefix refuses, and only a proven empty slot supplies Void.
+-- The placement fence waits for Home's terminal under V1-H.
+-- MOVED (fence-intent-before-keeper-seal): the durable old-epoch barrier has its own entry point so a declared loss can bar an epoch before probing a lost quorum.

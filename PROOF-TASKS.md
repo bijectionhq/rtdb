@@ -4863,3 +4863,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Durable lowering binds each qualified backing definition to the selected declaration's namespace, with the same ordinal upon replay.
 - maps-to: custody tenancy §R4.1 PO-1 and PO-2, §A.1 SL1
 - mutation-controls: drop the namespace, bind every section qualifier to ordinal zero, or apply ordinary placement to an index of a sliced table.
+
+### R87 X.25 exact Keeper end for Home as holder
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/control.rs`, `rust/crates/shard/src/multi/xacts/evidence.rs`, `verification/tla/XactHomeTerminalBeforeFence.tla`.
+- obligation: Preserve Commit, Refuse and durable undo from the matched prefix. An absent decision supplies Void for Home only after the epoch barrier and Keeper seal. Truncation fails closed. Bind the placement fence to the terminal landing when activation calls this path.
+- maps-to: R87 X.25, X.26, X7′, V1-H, `home-terminal-from-keeper-end`.
+- mutation-controls: VoidBeforeSeal, VoidFromTrim, IgnoreDecision, FenceBeforeHomeTerminal, or read a mismatched physical database, epoch or end.
+- shell classifications: MOVED — fence-intent-before-keeper-seal binds the extracted durable barrier and its call before takeover. LOST — none.

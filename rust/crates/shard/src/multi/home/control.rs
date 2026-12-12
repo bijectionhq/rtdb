@@ -3,8 +3,13 @@
 use std::{collections::VecDeque, sync::Arc};
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::shard::{ScopedErase, ShardRecord};
-use rtdb_history::mark_fold::SegmentEntry;
+use rtdb_format::log_record::shard::{CopyKind, ScopedErase, ShardRecord};
+use rtdb_history::mark_fold::{SegmentEntry, UndoneLeaf};
+
+use crate::multi::xacts::{
+    evidence::{CoordinatorEnd, CoordinatorEvidence, CoordinatorRead, DecisionSlot, coordinator_evidence},
+    held::UnsettledHold,
+};
 
 use super::{Bound, DbHead, FrameStream, Home, HomeState, LoggedFrame, Record, ShardId, SealedOwnerEnd, Version, own::Lease, oneshot};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
@@ -189,10 +194,33 @@ impl HomeState {
     }
 }
 
+impl SealedOwnerEnd {
+    /// X.25 allows Home to settle its own terminal against the exact Keeper-sealed prefix.
+    /// The caller opens the decision slot in that prefix, including its trim boundary.
+    #[allow(dead_code)]
+    pub(in crate::multi) fn home_holder_evidence(
+        &self, hold: UnsettledHold, undone: &[UndoneLeaf], database: uuid::Uuid, read_through: Lsn, slot: DecisionSlot<'_>,
+    ) -> Result<CoordinatorEvidence> {
+        if (hold.coordinator, hold.coordinator_epoch, database, read_through)
+            != (self.shard, self.epoch, self.database, self.installed_end)
+        {
+            return Err(Anomaly::from_code(crate::errors::XACT_EVIDENCE_LINEAGE,
+                "The Keeper-sealed prefix must belong to this Held's coordinator and epoch"));
+        }
+        let evidence = coordinator_evidence(ShardId::HOME, hold, undone, Ok(CoordinatorRead::OwnLog {
+            slot, end: CoordinatorEnd::Open,
+        }))?;
+        // Given this exact sealed end, an untruncated empty slot cannot be filled.
+        Ok(match evidence {
+            CoordinatorEvidence::Pending => CoordinatorEvidence::Terminal(CopyKind::Void),
+            CoordinatorEvidence::Undone | CoordinatorEvidence::Terminal(_) => evidence,
+        })
+    }
+}
+
 impl Home {
-    pub(in crate::multi) async fn arm_owner_fence(
-        self: &Arc<Self>, shard: ShardId, epoch: u64, databases: &dyn crate::multi::own::own_log::ShardDatabases,
-    ) -> Result<SealedOwnerEnd> {
+    /// The same durable barrier precedes a quorum takeover and a read-only loss preflight.
+    pub(in crate::multi) async fn bar_owner_epoch(self: &Arc<Self>, shard: ShardId, epoch: u64) -> Result<uuid::Uuid> {
         let database = self.placement().stream_of(shard).map(|stream| stream.database())
             .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::WRITER_FENCED, "The fenced owner has no independent database"))?;
         self.append_control(Control::FenceIntent { shard, epoch, database }).await?;
@@ -204,6 +232,13 @@ impl Home {
             return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED,
                 "The pending owner fence no longer names the current independent stream"));
         }
+        Ok(database)
+    }
+
+    pub(in crate::multi) async fn arm_owner_fence(
+        self: &Arc<Self>, shard: ShardId, epoch: u64, databases: &dyn crate::multi::own::own_log::ShardDatabases,
+    ) -> Result<SealedOwnerEnd> {
+        let database = self.bar_owner_epoch(shard, epoch).await?;
         let reader = databases.take_over(database).await?;
         let installed_end = reader.settled_end().await?;
         Ok(SealedOwnerEnd { shard, epoch, database, reader, installed_end })
@@ -355,6 +390,10 @@ mod tests {
         let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(4)));
         let home = Home::new(log.clone(), FrameCoordinates::default(), WriterEpoch(7), Version(3), meta);
 
+        assert_eq!(home.bar_owner_epoch(old_owner, 1).await?, owner_db);
+        assert!(home.placement().has_fence_intent(old_owner, 1));
+        assert_eq!(original.settled_end().await?, Lsn(0));
+
         let sealed = home.arm_owner_fence(old_owner, 1, &databases).await?;
         assert_eq!((sealed.shard, sealed.epoch, sealed.database, sealed.installed_end), (old_owner, 1, owner_db, Lsn(0)));
         assert_eq!(sealed.reader.settled_end().await?, Lsn(0));
@@ -372,6 +411,45 @@ mod tests {
         let mut state = home.lock();
         assert_eq!(home.take(&mut state, seat, GlobalGate::Owner, &[ask], true, &[]).unwrap_err().code, WRITER_FENCED);
         assert_eq!(state.sequencer.last(), Version(3));
+        Ok(())
+    }
+
+    #[test]
+    fn staged_fence_resolves_home_only_from_the_exact_keeper_end() -> Result<()> {
+        use crate::multi::xacts::{evidence::EvidenceFrame, take::HolderSlots};
+        use rtdb_format::log_record::shard::XactOutcome;
+
+        let read_through = Lsn(5);
+        let owner_db = uuid::Uuid::from_u128(2);
+        let coordinator = ShardId(1);
+        let sealed = SealedOwnerEnd {
+            shard: coordinator, epoch: 2, database: owner_db,
+            reader: Arc::new(crate::MemoryHomeLog::starting_at(Lsn(6))), installed_end: read_through,
+        };
+        let held = UnsettledHold {
+            v: Version(10), coordinator, coordinator_epoch: 2, transaction: [4; 32],
+            slots: HolderSlots { held_at: Version(8), terminal_at: Version(12) }, terminal_time: Timestamp(120),
+        };
+        let decision = Record::Shard(ShardRecord::Xact {
+            v: 10, coordinator, transaction: [4; 32], outcome: XactOutcome::Refuse, writes: vec![], scoped: None,
+        });
+        let stream = FrameStream::Shard { shard: coordinator.0.try_into().unwrap(), epoch: 2, home_epoch: 1 };
+        let present = DecisionSlot::Present(EvidenceFrame { stream, epoch: 2, version: Version(11), record: &decision });
+        let read = |slot| sealed.home_holder_evidence(held, &[], owner_db, read_through, slot);
+        assert_eq!(read(present)?, CoordinatorEvidence::Terminal(CopyKind::Refuse));
+        assert_eq!(read(DecisionSlot::Absent)?, CoordinatorEvidence::Terminal(CopyKind::Void));
+        assert_eq!(read(DecisionSlot::Trimmed).unwrap_err().code, crate::errors::XACT_EVIDENCE_TRIMMED);
+        assert_eq!(sealed.home_holder_evidence(held, &[UndoneLeaf { cap_version: 9, marker_version: 20 }],
+            owner_db, read_through, DecisionSlot::Absent)?, CoordinatorEvidence::Undone);
+
+        for (database, at, original) in [
+            (uuid::Uuid::from_u128(3), read_through, held),
+            (owner_db, Lsn(4), held),
+            (owner_db, read_through, UnsettledHold { coordinator_epoch: 1, ..held }),
+        ] {
+            assert_eq!(sealed.home_holder_evidence(original, &[], database, at, DecisionSlot::Absent).unwrap_err().code,
+                crate::errors::XACT_EVIDENCE_LINEAGE);
+        }
         Ok(())
     }
 

@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/control.rs"
+      ],
+      "require": {
+        "The sealed read names the original coordinator, epoch, database and installed end": "if \\(hold\\.coordinator, hold\\.coordinator_epoch, database, read_through\\)\\s*!= \\(self\\.shard, self\\.epoch, self\\.database, self\\.installed_end\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::XACT_EVIDENCE_LINEAGE,",
+        "Home uses the ordinary decision reader before settling absence at its Keeper seal": "let evidence = coordinator_evidence\\(ShardId::HOME, hold, undone, Ok\\(CoordinatorRead::OwnLog \\{\\s*slot, end: CoordinatorEnd::Open,\\s*\\}\\)\\)\\?;[\\s\\S]*?CoordinatorEvidence::Pending => CoordinatorEvidence::Terminal\\(CopyKind::Void\\),\\s*CoordinatorEvidence::Undone \\| CoordinatorEvidence::Terminal\\(_\\) => evidence,"
+      }
+    }
+  ]
+}

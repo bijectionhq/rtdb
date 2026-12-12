@@ -27149,6 +27149,9 @@ class ShellTests(unittest.TestCase):
              "|| placement.stream_of(shard).map(|stream| stream.database()) != Some(database)",
              ("|| false",)),
             ("Keeper takeover follows successful durable intent and the same placed database",
+             "let database = self.bar_owner_epoch(shard, epoch).await?;",
+             ("let database = self.placement().stream_of(shard).unwrap().database();",)),
+            ("Keeper takeover follows successful durable intent and the same placed database",
              "let installed_end = reader.settled_end().await?;", ("let installed_end = Lsn(0);",)),
             ("A barred old epoch's segment request returns Fenced",
              "if placement.has_fence_intent(shard, entry.epoch) {", ("if false {",)),
@@ -27157,6 +27160,23 @@ class ShellTests(unittest.TestCase):
             ("An Xact cannot take versions for a barred participant",
              "if placement.epoch(participant).is_some_and(|epoch| placement.has_fence_intent(participant, epoch)) {",
              ("if false {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_home_terminal_uses_only_the_keeper_sealed_prefix(self):
+        shell = "home-terminal-from-keeper-end"
+        for law, original, mutants in (
+            ("The sealed read names the original coordinator, epoch, database and installed end",
+             "!= (self.shard, self.epoch, self.database, self.installed_end)",
+             ("!= (self.shard, self.epoch, self.database, read_through)",
+              "!= (self.shard, self.epoch, database, self.installed_end)",
+              "!= (self.shard, hold.coordinator_epoch, self.database, self.installed_end)")),
+            ("Home uses the ordinary decision reader before settling absence at its Keeper seal",
+             "slot, end: CoordinatorEnd::Open,",
+             ("slot: DecisionSlot::Absent, end: CoordinatorEnd::Open,",)),
+            ("Home uses the ordinary decision reader before settling absence at its Keeper seal",
+             "CoordinatorEvidence::Undone | CoordinatorEvidence::Terminal(_) => evidence,",
+             ("CoordinatorEvidence::Undone | CoordinatorEvidence::Terminal(_) => CoordinatorEvidence::Terminal(CopyKind::Void),",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

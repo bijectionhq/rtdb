@@ -1,0 +1,32 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactHomeTerminalBeforeFence.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-home-terminal-before-fence",
+      "config": "verification/tla/XactHomeTerminalBeforeFence.cfg"
+    },
+    {
+      "name": "tlc-xact-home-terminal-before-fence-voidbeforeseal",
+      "config": "verification/tla/XactHomeTerminalBeforeFenceVoidBeforeSeal.cfg",
+      "violation": "TerminalRequiresSeal"
+    },
+    {
+      "name": "tlc-xact-home-terminal-before-fence-voidfromtrim",
+      "config": "verification/tla/XactHomeTerminalBeforeFenceVoidFromTrim.cfg",
+      "violation": "NoVoidFromTrim"
+    },
+    {
+      "name": "tlc-xact-home-terminal-before-fence-ignoredecision",
+      "config": "verification/tla/XactHomeTerminalBeforeFenceIgnoreDecision.cfg",
+      "violation": "NoVoidOverDecision"
+    },
+    {
+      "name": "tlc-xact-home-terminal-before-fence-fencebeforehometerminal",
+      "config": "verification/tla/XactHomeTerminalBeforeFenceFenceBeforeHomeTerminal.cfg",
+      "violation": "TerminalBeforePlace"
+    }
+  ]
+}
