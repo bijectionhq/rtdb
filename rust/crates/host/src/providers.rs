@@ -47,8 +47,10 @@ pub struct NodeProviders {
     pub identity: NodeIdentity,
     /// How the identity's certificate stays current.
     pub certification: Certification,
-    /// The cell's register space; the control records, keeper hints and Logkeeper heads live in it.
+    /// The cell's control records.
     pub registers: RegisterSpace,
+    /// Logkeeper's conditional head objects.
+    pub heads: Arc<dyn logkeeper::Objects>,
     /// The process's keeper port and its placement source.
     pub log: KeeperBoundary,
     /// Verifies the keepers' fence certificates.
@@ -84,8 +86,10 @@ pub struct FollowerProviders {
     pub identity: NodeIdentity,
     /// How the identity's certificate stays current.
     pub certification: Certification,
-    /// The cell's register space; the control records, keeper hints and Logkeeper heads live in it.
+    /// The cell's control records.
     pub registers: RegisterSpace,
+    /// Logkeeper's conditional head objects.
+    pub heads: Arc<dyn logkeeper::Objects>,
     /// The process's keeper port and its placement source.
     pub log: KeeperBoundary,
     /// Verifies the keepers' fence certificates.
@@ -128,6 +132,8 @@ pub struct ControlProviders {
     pub certification: Certification,
     /// The cell's register space (`route/`, `name/`, `member/`, `due/`, grant roots).
     pub registers: RegisterSpace,
+    /// Durable Logkeeper heads, for the fence recovery census.
+    pub heads: rtdb_log::scoped_head::HeadCensus,
     /// The network transport port.
     pub network: Arc<dyn Network>,
 }

@@ -450,7 +450,7 @@ async fn rewind_fork_floor(move_pools: bool) {
         let destination = cell.start_node_in(OTHER_POOL).await.unwrap();
         let source = node.log().database(child.0);
         node.move_to(child, "child", &destination).await.unwrap();
-        cell.register_store().delete(&logkeeper::head_key(&source.db)).await.unwrap();
+        logkeeper_proto::Bucket::delete(cell.head_objects(), &logkeeper::head_key(&source.db)).await.unwrap();
         Some(destination)
     } else { None };
     let serving = destination.as_ref().unwrap_or(&node);
@@ -615,7 +615,7 @@ async fn rewind_loss_floor(move_pools: bool) {
         let destination = cell.start_node_in(OTHER_POOL).await.unwrap();
         let predecessor = node.log().database(lost.0);
         node.move_to(successor, "orders", &destination).await.unwrap();
-        cell.register_store().delete(&logkeeper::head_key(&predecessor.db)).await.unwrap();
+        logkeeper_proto::Bucket::delete(cell.head_objects(), &logkeeper::head_key(&predecessor.db)).await.unwrap();
         Some(destination)
     } else { None };
     let serving = destination.as_ref().unwrap_or(&node);
@@ -848,14 +848,15 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     let ColdRoot::Fork(ForkRoot { parent: from, cut, .. }) = &born else { panic!("D′'s root forks the parent: {born:?}") };
     assert_eq!((*from, cut), (parent.0, &ForkCut::DeclaredLoss { lost: parent.0 }), "the root names the parent by id");
     let register_store = cell.register_store();
-    let head_keys: Vec<String> = register_store.list("head/", None, usize::MAX).await.unwrap().into_iter().filter(|key| names(key)).collect();
+    let head_keys: Vec<String> = logkeeper_proto::Bucket::list(cell.head_objects(), "head/").await.unwrap().into_iter().filter(|key| names(key)).collect();
     assert_eq!(head_keys.len(), 1, "{head_keys:?}");
-    let (head_bytes, _) = register_store.get_tagged(&head_keys[0]).await.unwrap().expect("the End head stays");
+    let (head_bytes, _) = logkeeper::Objects::get(cell.head_objects(), &head_keys[0]).await.unwrap().expect("the End head stays");
     assert!(!payload(&head_bytes), "D′'s End head holds a name or a label");
     // What a finished disposal leaves by design, written out here: its `End` head names D′ and holds none of its data
     // or keys. Its `disposed/` tombstone went last, since no registry of the parent pins D′.
     let simple = successor.0.simple();
     let tombstones = [format!("register head/{POOL}/")];
+    left.extend(head_keys.into_iter().map(|key| format!("register {key}")));
     let keys_destroyed = |path: &str| path.ends_with(&format!("/keys/e2e/lineage/{simple}/destroyed.obj"));
     for key in register_store.list("", None, usize::MAX).await.unwrap() {
         if names(&key) { left.push(format!("register {key}")); }
@@ -2291,8 +2292,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
             assert!(!public.windows(clear.len()).any(|part| part == clear));
         }
     }
-    let register = cell.register_store();
-    let (head_bytes, _) = register.get_tagged(&logkeeper::head_key(&log.db)).await.unwrap().unwrap();
+    let (head_bytes, _) = logkeeper::Objects::get(cell.head_objects(), &logkeeper::head_key(&log.db)).await.unwrap().unwrap();
     for clear in [start.as_slice(), end.as_slice(), canonical.as_slice()] {
         assert!(!head_bytes.windows(clear.len()).any(|part| part == clear));
     }

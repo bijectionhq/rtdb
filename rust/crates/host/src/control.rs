@@ -34,7 +34,7 @@ impl GrantRootAdmin for RootAdmin {
 /// Pass O §3.1: wiring only).
 pub(crate) async fn start_control(sections: ControlSections, providers: ControlProviders) -> Result<(HostHandle, HostDriver)> {
     let ControlSections { listen, advertise_host, home_account, assignment_root, genesis_databases, legal_erasure_bound } = sections;
-    let ControlProviders { effects, identity, certification, registers: store, network } = providers;
+    let ControlProviders { effects, identity, certification, registers: store, heads, network } = providers;
     if !identity.scope().is_control() {
         return Err(Anomaly::from_code(rtdb_cell::errors::CONTROL_POOL, "The control process needs a certificate of the cell's control pool"));
     }
@@ -57,7 +57,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         ControlRecords::new(store.clone()),
         Arc::new(StatelessDrain),
     ));
-    let (plane, appender) = ControlPlane::new(store, cell, dialer, member_agent.instance(), Arc::clone(&peer_wall), legal_erasure_bound);
+    let (plane, appender) = ControlPlane::new(store, heads, cell, dialer, member_agent.instance(), Arc::clone(&peer_wall), legal_erasure_bound);
     // Round 28 items 6 and 8: the cell's first root is the deployment's assignment key, registered under this
     // process's own control-pool tenure before it serves; after genesis the set changes in-band or by operator edits.
     if let Some(root) = &assignment_root {

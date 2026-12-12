@@ -500,7 +500,7 @@ impl AdapterIngress for PoolFlight {
 /// [`HostDriver`]. The node serves once its listeners are bound and its member record names its peer address.
 pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders) -> Result<(HostHandle, HostDriver)> {
     let NodeProviders {
-        effects, identity, certification, registers: store, log, keeper_verifier, segment_keys, domain,
+        effects, identity, certification, registers: store, heads, log, keeper_verifier, segment_keys, domain,
         network,
     } = providers;
     // The node presents its own identity to clients; the certification held below keeps it renewed.
@@ -511,7 +511,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         local_compaction, agent, history_policy, pool_class, max_nodes, follower_read_target, shard_home,
     } = sections;
     let registers = Registers::new(store.clone());
-    let logs = LogkeeperLogs::over(&identity, &domain.storage.domain, log, store, limits, scale, keeper_verifier, segment_keys, &effects)?;
+    let logs = LogkeeperLogs::over(&identity, &domain.storage.domain, log, heads, registers.control_records(), limits, scale, keeper_verifier, segment_keys, &effects)?;
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the node retries before placing a segment");
     }

@@ -51,11 +51,11 @@ async fn node_providers(deployment: &Deployment, node: &NodeProcess, effects: Ef
     let scale = node.scale()?;
     let own_ip = keepers::own_ip(node.peer, node.advertise_host.as_deref());
     let (identity, certification) = identity(deployment, &effects).await?;
-    let registers = register_store(deployment, &effects).await?;
+    let (registers, heads, hints) = registers::with_log_objects(deployment, &effects).await?;
     let key_home = key_home(deployment, &effects).await?;
     let segment_keys = key_home.segment_keys().await?;
     let zones = keeper_zones(deployment.keepers().zones.iter().cloned())?;
-    let (log, transport) = keepers::open(&identity, key_home.domain(), registers.clone(), scale, zones, own_ip, &effects)?;
+    let (log, transport) = keepers::open(&identity, key_home.domain(), hints, scale, zones, own_ip)?;
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
     // across it.
     if let Certification::Renewed(renewal) = &certification {
@@ -69,6 +69,7 @@ async fn node_providers(deployment: &Deployment, node: &NodeProcess, effects: Ef
         identity,
         certification,
         registers,
+        heads,
         log,
         keeper_verifier,
         segment_keys,
@@ -102,11 +103,11 @@ pub async fn follower_providers(deployment: &Deployment, follower: &FollowerProc
     let scale = follower.scale()?;
     let own_ip = keepers::own_ip(follower.peer, follower.advertise_host.as_deref());
     let (identity, certification) = identity(deployment, &effects).await?;
-    let registers = register_store(deployment, &effects).await?;
+    let (registers, heads, hints) = registers::with_log_objects(deployment, &effects).await?;
     let key_home = key_home(deployment, &effects).await?;
     let segment_keys = key_home.segment_keys().await?;
     let zones = keeper_zones(deployment.keepers().zones.iter().cloned())?;
-    let (log, transport) = keepers::open(&identity, key_home.domain(), registers.clone(), scale, zones, own_ip, &effects)?;
+    let (log, transport) = keepers::open(&identity, key_home.domain(), hints, scale, zones, own_ip)?;
     if let Certification::Renewed(renewal) = &certification {
         renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| transport.renew(renewed)));
     }
@@ -121,6 +122,7 @@ pub async fn follower_providers(deployment: &Deployment, follower: &FollowerProc
         identity,
         certification,
         registers,
+        heads,
         log,
         keeper_verifier,
         segment_keys,
@@ -158,13 +160,14 @@ pub async fn ingress_providers(deployment: &Deployment, ingress: &crate::config:
 /// The control process's providers over `deployment`: its control-pool identity and the cell's registers.
 pub async fn control_providers(deployment: &Deployment, effects: Effects) -> Result<Providers> {
     let (identity, certification) = identity(deployment, &effects).await?;
-    let registers = register_store(deployment, &effects).await?;
+    let (registers, heads, _) = registers::with_log_objects(deployment, &effects).await?;
     let network: Arc<dyn Network> = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));
     Ok(Providers::Control(ControlProviders {
         effects,
         identity,
         certification,
         registers,
+        heads: rtdb_log::scoped_head::HeadCensus::new(heads),
         network,
     }))
 }

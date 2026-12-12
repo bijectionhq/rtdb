@@ -154,10 +154,10 @@ impl<R: Objects + Send + Sync> Objects for FaultyRegisters<R> {
     }
 }
 
-/// Wrapper enabling `FaultyRegisters<ArcRegisterStore>` over trait objects.
-pub struct ArcRegisterStore(pub Arc<dyn Objects>);
+/// Wrapper enabling `FaultyRegisters<ArcObjects>` over trait objects.
+pub struct ArcObjects(pub Arc<dyn Objects>);
 
-impl Objects for ArcRegisterStore {
+impl Objects for ArcObjects {
     fn get<'a>(
         &'a self,
         key: &'a str,

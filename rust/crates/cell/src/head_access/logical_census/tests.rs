@@ -403,7 +403,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
             pool_heads::PoolHeads,
             seats::{SeatKind, Seats, SeatsParts, ServingEnds},
         },
-        log_registers::LogRegisters,
+        feed_keys::BirthFeedKeys,
         name::DatabaseName,
         records::LifecycleOutcome,
         residency::Residency,
@@ -452,7 +452,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let (from, to) = (Pool::new("pool"), Pool::new("destination"));
     let cell_id = CellId::new("cell").unwrap();
     let scope_of = |pool: &Pool| Scope { cell: cell_id.clone(), pool: PoolId::new(pool.as_str()).unwrap() };
-    let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), rtdb_effects::system::monotonic()));
+    let raw = Arc::new(logkeeper::MemoryRegisters::new());
     let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
     let open = |pool: &Pool| {
         let scope = scope_of(pool);
@@ -460,7 +460,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
             keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), raw.clone(),
             Placement::Static(keepers.members()), cell_id.clone(), logkeeper_testkit::test_domain(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
-        ).unwrap().with_feed_key_lookup(raw.clone());
+        ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
         let handle = tier.log().unwrap();
         let log = PoolLog::new(handle.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope).with_scoped_heads(tier.scoped_heads());
         (handle, log)

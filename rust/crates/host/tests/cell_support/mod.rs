@@ -51,7 +51,6 @@ use rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_erasure::ByReachability;
 use rtdb_store::register::{Db, Pool};
 use rtdb_cell::registers::Registers;
-use rtdb_store::register::CasOutcome;
 use rtdb_cell::due::{Disposition, DuePurpose, DueSet, ReportPosition};
 use rtdb_cell::due_runner::FireOutcome;
 use rtdb_identity::local::LocalAuthority;
@@ -94,7 +93,7 @@ use rtdb_format::derived::KindId;
 use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, Receipt, Row, RowEffect, GuardedWrite, Window};
 use rtdb_database::feeds::AdapterReadEvidence;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value},
     rtdb_database::read_selector::ReadSelector,
     rtdb_tx::transaction_api::RANKED_INDEX_DECLARATIONS,
 };
@@ -187,6 +186,7 @@ pub struct Cell {
     keepers: MemoryKeepers,
     registers: Registers,
     register_store: rtdb_store::register::RegisterStore,
+    heads: Arc<keyhome::MemoryKeyBucket>,
     control: tokio::sync::OnceCell<TestControl>,
     authority: Arc<LocalAuthority>,
     /// The storage domain's provider leaf: the S3 bucket every node of the pool opens.
@@ -241,6 +241,7 @@ impl Cell {
             keepers,
             registers: Registers::new(register_store.space().clone()),
             register_store,
+            heads: Arc::new(keyhome::MemoryKeyBucket::new("logkeeper")),
             control: tokio::sync::OnceCell::new(),
             authority: LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec).expect("a fake cell CA"),
             objects: rtdb_blob::memory::MemoryBlobStore::new("objects"),
@@ -257,6 +258,8 @@ impl Cell {
     pub fn key_files(&self) -> &std::path::Path { &self.key_files.0 }
 
     pub fn register_store(&self) -> &rtdb_store::register::RegisterStore { &self.register_store }
+
+    pub fn head_objects(&self) -> &keyhome::MemoryKeyBucket { &self.heads }
 
     /// The storage domain's objects as S3 holds them, by the keys the domain names them with: listed, and read where
     /// they are plaintext, under keyrings of their own that open no unit of the domain.
@@ -316,6 +319,7 @@ impl Cell {
             identity,
             certification: Certification::Fixed(certification),
             registers: self.register_store.space().clone(),
+            heads: rtdb_log::scoped_head::HeadCensus::new(self.heads.clone()),
             network,
         });
         let (process, driver) = Box::pin(assemble(spec, providers)).await?;
@@ -473,7 +477,7 @@ impl Cell {
     pub fn created_keys(&self) -> Vec<(SegmentId, [u8; 32])> { self.created_keys.lock().unwrap().clone() }
 
     fn head_registers(&self) -> Arc<HeadRegisters> {
-        Arc::new(HeadRegisters { store: self.register_store.clone(), cases: Arc::clone(&self.head_cases) })
+        Arc::new(HeadRegisters { store: self.heads.clone(), cases: Arc::clone(&self.head_cases) })
     }
 
     /// Every database and segment with an object under `keys/e2e/db/<db>/seg/` in the key home's primary bucket,
@@ -674,10 +678,9 @@ impl PoolLogs for TierLogs {
     }
 }
 
-/// Logkeeper's head registers, `head/<pool>/<hh>/<db>`, beside the directory's own registers on the cell's registers
-/// store, as the host keeps them.
+/// Records the Logkeeper head comparisons made by the fixture's writers.
 struct HeadRegisters {
-    store: rtdb_store::register::RegisterStore,
+    store: Arc<keyhome::MemoryKeyBucket>,
     cases: Arc<std::sync::Mutex<HeadCases>>,
 }
 
@@ -724,40 +727,24 @@ pub struct HeadCases {
     pub lost: Vec<HeadRecord>,
 }
 
-fn register_error(error: Anomaly) -> RegisterError {
-    if error.is(&rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::OutcomeUnknown)) {
-        RegisterError::Ambiguous
-    } else if error.category() == AnomalyCategory::Busy {
-        RegisterError::Busy
-    } else {
-        RegisterError::Failed(format!("{}: {}", error.code, error.message.unwrap_or_default()))
-    }
-}
-
 impl Objects for HeadRegisters {
     fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, Tag)>, RegisterError>> {
-        Box::pin(async move {
-            let held = self.store.get_tagged(key).await.map_err(register_error)?;
-            Ok(held.map(|(bytes, tag)| (bytes, Tag(tag.entity_tag().unwrap().to_owned()))))
-        })
+        self.store.get(key)
     }
 
     fn put_if<'a>(&'a self, key: &'a str, bytes: bytes::Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
         Box::pin(async move {
             let record = rtdb_log::scoped_head::decode_head_record(&bytes).expect("a head register holds a head record");
-            let outcome = match condition {
-                Condition::Absent => self.store.create(key, bytes).await,
-                Condition::Matches(tag) => self.store.replace(key, &rtdb_blob::Tag::new(tag.0), bytes).await,
-            };
-            match outcome.map_err(register_error)? {
-                CasOutcome::Applied(tag) => {
+            match self.store.put_if(key, bytes, condition).await {
+                Ok(tag) => {
                     self.cases.lock().unwrap().applied.push(record);
-                    Ok(Tag(tag.entity_tag().unwrap().to_owned()))
+                    Ok(tag)
                 }
-                CasOutcome::Conflict => {
+                Err(RegisterError::Lost) => {
                     self.cases.lock().unwrap().lost.push(record);
                     Err(RegisterError::Lost)
                 }
+                Err(error) => Err(error),
             }
         })
     }

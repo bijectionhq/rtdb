@@ -3,14 +3,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::{CellId, DbId, DbRef, EndCause, Head, Lsn, Refusal};
-use rtdb_log::{head_annex::HeadAnnex, scoped_head::{HeadObservation, ScopedHeadRegisters}};
+use rtdb_log::{head_annex::HeadAnnex, scoped_head::HeadObservation};
 use rtdb_typed::fence::{FenceAuthority, FenceNamespace, FenceRegister, LineageStamp};
 use rtdb_value::coord::DatabaseId;
 
 use crate::fences::{FenceEnrollment, FenceEnrollments, FenceLineages, invalid_record, registers_unavailable};
 use crate::fences::rebuild::{FenceHome, FenceHomePresence, FenceLedgerListing, FenceRebuildPools, FenceRebuilder};
 use crate::fences::rebuild::peer::{FenceRecoveryAnswer, FenceRecoveryRequest};
-use crate::log_registers::LogRegisters;
 use crate::membership::{MemberStatus, Membership};
 
 use super::*;
@@ -21,8 +20,7 @@ impl ControlPlane {
         let cell = self.desk.cell();
         let lineages = FenceLineages::new(store.clone(), cell.clone());
         let directory = FenceEnrollments::new(store.clone(), cell.clone());
-        let heads = ScopedHeadRegisters::new(Arc::new(LogRegisters::new(store.clone(), Arc::clone(self.dialer.monotonic()))));
-        let pools = PoolRecovery { plane: self, heads };
+        let pools = PoolRecovery { plane: self };
         FenceRebuilder { lineages: &lineages, directory: &directory, pools: &pools }
             .rebuild_declared_loss(namespace, rebuild).await
     }
@@ -30,7 +28,6 @@ impl ControlPlane {
 
 struct PoolRecovery<'a> {
     plane: &'a ControlPlane,
-    heads: ScopedHeadRegisters,
 }
 
 struct ObservedHome {
@@ -46,13 +43,12 @@ impl PoolRecovery<'_> {
     }
 
     async fn observed_homes(&self) -> Result<Vec<ObservedHome>> {
-        let store = self.plane.registers().shared().objects();
         let mut homes = Vec::new();
-        for key in store.list("head/", None, usize::MAX).await? {
+        for key in self.plane.heads.keys().await.map_err(rtdb_log::log_error)? {
             let (pool, database) = head_identity(&key).ok_or_else(invalid_record)?;
             let address = self.address(&pool, database)?;
             if logkeeper::head_key(&address) != key { return Err(invalid_record()); }
-            match self.heads.read(&address, None).await {
+            match self.plane.heads.read(&address).await {
                 Ok(observed) => homes.push(ObservedHome { pool, database, observed }),
                 Err(Refusal::RetiredUnborn { .. } | Refusal::NotFound) => {},
                 Err(error) => return Err(rtdb_log::log_error(error)),
@@ -99,7 +95,7 @@ impl PoolRecovery<'_> {
 
     async fn ask_writer(&self, home: &FenceHome, request: FenceRecoveryRequest) -> Result<Option<FenceRecoveryAnswer>> {
         let address = self.address(&home.pool, home.database)?;
-        let head = match self.heads.read(&address, None).await {
+        let head = match self.plane.heads.read(&address).await {
             Ok(head) => head,
             Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => return Ok(None),
             Err(error) => return Err(rtdb_log::log_error(error)),

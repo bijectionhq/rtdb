@@ -320,12 +320,12 @@ pub fn role_statements(principal: Principal) -> Vec<Statement> {
         ));
         statements.push(Statement::allow(
             "ControlFenceRecoveryHeads".into(), vec!["s3:GetObject"],
-            vec![Resource::Root("registers/head/*")], None,
+            vec![Resource::Root("head/*")], None,
         ));
         statements.push(Statement::allow(
             "ControlFenceRecoveryList".into(), vec!["s3:ListBucket"], vec![Resource::Bucket],
             Some(Condition::Prefixes(vec![
-                Resource::Root("registers/head"), Resource::Root("registers/head/*"),
+                Resource::Root("head/*"),
                 Resource::Scoped {
                     kind: ScopeKind::Cell, reach: Reach::Scope,
                     tail: "cell-create/rtdb-cell/fence-enrollment".into(),

@@ -268,6 +268,7 @@ fn unexpected_control_answer(answer: &Answer) -> Anomaly {
 /// Control process hosting [`LifecycleDesk`] and routing admin acts to pool nodes.
 pub struct ControlPlane {
     control: RouteControl,
+    heads: rtdb_log::scoped_head::HeadCensus,
     grant_roots: crate::grant_roots::GrantRoots,
     wall: Arc<dyn WallClock>,
     edge: Arc<CellRouter>,
@@ -392,6 +393,7 @@ impl ControlPlane {
     /// from any other pool.
     pub fn new(
         registers: rtdb_blob::RegisterSpace,
+        heads: rtdb_log::scoped_head::HeadCensus,
         cell: Cell,
         dialer: Dialer,
         instance: Uuid,
@@ -420,6 +422,7 @@ impl ControlPlane {
             edge,
             wall,
             control: RouteControl { registers, cell },
+            heads,
             dialer,
             desk,
             route_appender,

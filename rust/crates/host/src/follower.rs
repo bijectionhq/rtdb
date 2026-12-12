@@ -122,7 +122,7 @@ impl PoolNodes for MemberNodes {
 /// member record names its peer address.
 pub(crate) async fn start_follower(sections: FollowerSections, providers: FollowerProviders) -> Result<(HostHandle, HostDriver)> {
     let FollowerProviders {
-        effects, identity, certification, registers: store, log, keeper_verifier, segment_keys, storage, due_keys,
+        effects, identity, certification, registers: store, heads, log, keeper_verifier, segment_keys, storage, due_keys,
         session_state, network,
     } = providers;
     let FollowerSections {
@@ -133,7 +133,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let cell = Cell::new(identity.scope().cell.to_string());
     let node = NodeId::new(identity.node().to_string());
     let registers = Registers::new(store.clone());
-    let logs = LogkeeperLogs::over(&identity, &storage.domain, log, store.clone(), limits, scale, keeper_verifier, segment_keys, &effects)?;
+    let logs = LogkeeperLogs::over(&identity, &storage.domain, log, heads, registers.control_records(), limits, scale, keeper_verifier, segment_keys, &effects)?;
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the follower retries");
     }

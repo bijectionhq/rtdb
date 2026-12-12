@@ -58,7 +58,7 @@ pub mod shard_node;
 pub mod seat;
 pub mod standing;
 pub mod lifecycle;
-pub mod log_registers;
+pub mod feed_keys;
 pub mod owner_pools;
 pub mod followers;
 pub mod pool_reads;

@@ -105,7 +105,7 @@ impl OwnerFeed {
 
     async fn with_reply(target: OwnerFeedCall, reply: OwnerFeedReply) -> Self {
         let keepers = logkeeper_testkit::MemoryKeepers::new(6, 3, LIMITS.quiet_ms());
-        let store = RegisterStore::in_memory();
+        let store = Arc::new(logkeeper::MemoryRegisters::new());
         let cursor = OwnerCursor {
             stream: AdvanceStream {
                 scope: Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() },

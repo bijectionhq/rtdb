@@ -14,7 +14,7 @@ use rtdb_host::providers::{
 };
 use rtdb_log::CellLimits;
 use rtdb_log::keeper::KeeperBoundary;
-use rtdb_log::keeper::faulty::{ArcKeeperPort, Faulty as FaultyKeepers};
+use rtdb_log::keeper::faulty::{ArcKeeperPort, ArcObjects, Faulty as FaultyKeepers, FaultyRegisters};
 use rtdb_log::memory::KeeperSet;
 use rtdb_net::{Network, faulty::Faulty as FaultyNetwork};
 use rtdb_value::error::Result;
@@ -47,7 +47,7 @@ fn decorate_storage(storage: StorageMedia, consultation: &Consultation, process:
 pub fn decorate(providers: Providers, consultation: &Consultation, process: ProcessIdentity) -> Providers {
     match providers {
         Providers::Node(NodeProviders {
-            effects, identity, certification, registers, log, keeper_verifier, segment_keys, domain,
+            effects, identity, certification, registers, heads, log, keeper_verifier, segment_keys, domain,
             network,
         }) => {
             let KeeperBoundary { port, placement } = log;
@@ -58,6 +58,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                 identity,
                 certification,
                 registers: registers.faulty(consultation.clone(), process.clone()),
+                heads: Arc::new(FaultyRegisters::new(ArcObjects(heads), consultation.clone(), process.clone())),
                 log: KeeperBoundary::new(Arc::new(FaultyKeepers::new(ArcKeeperPort(port), consultation.clone(), process.clone())), placement),
                 keeper_verifier,
                 segment_keys,
@@ -79,7 +80,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
             })
         }
         Providers::Follower(FollowerProviders {
-            effects, identity, certification, registers, log, keeper_verifier, segment_keys, storage, due_keys,
+            effects, identity, certification, registers, heads, log, keeper_verifier, segment_keys, storage, due_keys,
             session_state, network,
         }) => {
             let KeeperBoundary { port, placement } = log;
@@ -89,6 +90,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                 identity,
                 certification,
                 registers: registers.faulty(consultation.clone(), process.clone()),
+                heads: Arc::new(FaultyRegisters::new(ArcObjects(heads), consultation.clone(), process.clone())),
                 log: KeeperBoundary::new(Arc::new(FaultyKeepers::new(ArcKeeperPort(port), consultation.clone(), process.clone())), placement),
                 keeper_verifier,
                 segment_keys,
@@ -108,11 +110,12 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
             network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
         }),
         Providers::Control(ControlProviders {
-            effects, identity, certification, registers, network,
+            effects, identity, certification, registers, heads, network,
         }) => Providers::Control(ControlProviders {
             effects,
             identity,
             certification,
+            heads,
             registers: registers.faulty(consultation.clone(), process.clone()),
             network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
         }),

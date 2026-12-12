@@ -8,15 +8,10 @@ use std::sync::Arc;
 use logkeeper::{Objects, KeeperDirectory, KeeperPort, TransportPort};
 use logkeeper_contract::{CellId, IdentityVerifier};
 use logkeeper_net::{CaIdentityVerifier, Family, Transport};
-use rtdb_cell::log_registers::LogRegisters;
-use rtdb_effects::Effects;
 use rtdb_identity::{NodeIdentity, Trust};
 use rtdb_log::keeper::{KeeperBoundary, Placement, Scale, Zones};
-use rtdb_blob::RegisterSpace;
-use rtdb_store::register::RegisterStore;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_keys::StorageDomain;
-
 
 /// The cell's zones a node reads keeper hints in: at least one, each named.
 pub fn keeper_zones(zones: impl IntoIterator<Item = String>) -> Result<Zones> {
@@ -40,18 +35,17 @@ pub(super) fn own_ip(peer: SocketAddr, advertise_host: Option<&str>) -> Option<I
         .or_else(|| (!peer.ip().is_unspecified()).then_some(peer.ip()))
 }
 
-/// Opens the production keeper boundary: keepers are chosen from the hints they advertise in the register `space`
+/// Opens the production keeper boundary: keepers are chosen from the hints they advertise in the Logkeeper object store
 /// under the cell's `zones`, and reached over mTLS presenting `identity`'s certificate. The keepers derive the caller's
 /// key and `{cell, domain, pool}` from it.
 pub(super) fn open(
-    identity: &NodeIdentity, domain: &StorageDomain, space: RegisterSpace, scale: Scale, zones: Zones,
-    own_ip: Option<IpAddr>, effects: &Effects,
+    identity: &NodeIdentity, domain: &StorageDomain, hints: Arc<dyn Objects>, scale: Scale, zones: Zones,
+    own_ip: Option<IpAddr>,
 ) -> Result<(KeeperBoundary, KeeperTransport)> {
     let transport_identity = transport_identity(identity).map_err(tier_error)?;
     if transport_identity.caller().domain.as_ref().map(|name| name.as_str()) != Some(domain.as_str()) {
         return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The certificate's storage domain differs from the pool's key home"));
     }
-    let hints: Arc<dyn Objects> = Arc::new(LogRegisters::new(RegisterStore::new(space), Arc::clone(effects.monotonic())));
     let cell = CellId::new(identity.scope().cell)
         .ok_or_else(|| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
     let directory = Arc::new(KeeperDirectory::new(
@@ -124,11 +118,10 @@ mod tests {
             role: rtdb_identity::PoolRole::Follower,
         };
         let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap();
-        let space = RegisterStore::in_memory().space().clone();
+        let hints: Arc<dyn Objects> = Arc::new(logkeeper::MemoryRegisters::new());
         let zones = keeper_zones(["a", "b", "c"].map(str::to_owned)).unwrap();
-        let effects = rtdb_effects::system::effects();
         let wrong_domain = StorageDomain::new("other").unwrap();
-        let refusal = open(&identity, &wrong_domain, space.clone(), Scale::default(), zones.clone(), None, &effects).err().unwrap();
+        let refusal = open(&identity, &wrong_domain, Arc::clone(&hints), Scale::default(), zones.clone(), None).err().unwrap();
         assert_eq!(refusal.code, rtdb_log::errors::LOG_SCOPE);
         let domain = StorageDomain::new("bound").unwrap();
         for (peer, advertise_host, family) in [
@@ -140,7 +133,7 @@ mod tests {
         ] {
             let ip = own_ip(peer.parse().unwrap(), advertise_host);
             let (boundary, transport) = open(
-                &identity, &domain, space.clone(), Scale::default(), zones.clone(), ip, &effects,
+                &identity, &domain, Arc::clone(&hints), Scale::default(), zones.clone(), ip,
             ).unwrap();
             let Placement::Hints(directory) = boundary.placement else { panic!("expected keeper discovery") };
             assert_eq!(directory.discovery().prefer(), family);

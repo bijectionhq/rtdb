@@ -7,7 +7,7 @@ use std::{
 use rtdb_cell::{
     PoolLogs,
     lifecycle::LifecycleLogs,
-    log_registers::LogRegisters,
+    feed_keys::BirthFeedKeys,
     pool_feed::{
         AdvanceWait, KeeperAdvance, KeeperAdvanceSource, PoolFeed as CellPoolFeed, RangeCursor,
         RangeId, RangePage, RangePageEnd, RangeRef, ReadRangeError, ReplayGap, ReplayOutcome,
@@ -22,7 +22,7 @@ use logkeeper_contract::{
     IdentityVerifier, KeeperId, OwnerCursor, PoolFeed, PoolId, Refusal, RootFetch, Scope,
     SegmentKeys,
 };
-use rtdb_store::register::{Pool, RegisterStore};
+use rtdb_store::register::Pool;
 use rtdb_identity::NodeIdentity;
 use rtdb_effects::Effects;
 use rtdb_log::{CellLimits, PoolLog};
@@ -53,7 +53,7 @@ pub(crate) struct LogkeeperLogs {
     /// (`rtdb_writer::OpenerParts::parent_roots`), and a database's current head for a root not yet written as an object.
     parent_roots: Arc<ParentRoots>,
     #[cfg(test)]
-    hint_registers: RegisterStore,
+    head_objects: Arc<dyn logkeeper::Objects>,
     /// The pool this node writes, whose log places segments.
     own: PoolId,
     append_capacity: Arc<AppendCapacity>,
@@ -100,7 +100,8 @@ impl LogkeeperLogs {
         identity: &NodeIdentity,
         storage_domain: &rtdb_keys::StorageDomain,
         keepers: KeeperBoundary,
-        registers: rtdb_blob::RegisterSpace,
+        heads: Arc<dyn logkeeper::Objects>,
+        feed_keys: rtdb_cell::records::ControlRecords,
         limits: CellLimits,
         scale: Scale,
         verifier: Arc<dyn IdentityVerifier>,
@@ -166,8 +167,6 @@ impl LogkeeperLogs {
                 (found == *digest).then_some(root)
             }));
         }
-        let hint_registers = RegisterStore::new(registers);
-        let heads = Arc::new(LogRegisters::new(hint_registers.clone(), Arc::clone(effects.monotonic())));
         let wall = Arc::clone(effects.wall());
         let config = scale.log_config(LogConfig::new(limits.quiet()));
         let pipeline_depth = config.pipeline_depth;
@@ -185,7 +184,7 @@ impl LogkeeperLogs {
             Arc::clone(&parent_roots) as Arc<dyn RootFetch>,
         )
         .map_err(|refusal| Anomaly::from_code(crate::errors::LOG_TIER_INPUT, refusal.to_string()))?
-        .with_feed_key_lookup(heads)
+        .with_feed_key_lookup(Arc::new(BirthFeedKeys::new(feed_keys)))
         .with_root_time(cold_root_time);
         let tier = Arc::new(tier);
         let _ = built.set(Arc::downgrade(&tier));
@@ -196,7 +195,7 @@ impl LogkeeperLogs {
             verifier,
             parent_roots,
             #[cfg(test)]
-            hint_registers,
+            head_objects: heads,
             own,
             append_capacity: Arc::new(AppendCapacity::new(
                 NonZeroUsize::new(pipeline_depth).expect("the log tier validated the pipeline depth"),

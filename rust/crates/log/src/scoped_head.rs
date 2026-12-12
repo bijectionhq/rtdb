@@ -346,6 +346,27 @@ pub struct ScopedHeadRegisters {
     scopes: Arc<Mutex<ActiveScopes>>,
 }
 
+/// Passive enumeration and observation of durable home heads for fence recovery.
+pub struct HeadCensus {
+    bucket: Arc<dyn logkeeper_proto::Bucket>,
+    heads: ScopedHeadRegisters,
+}
+
+impl HeadCensus {
+    pub fn new(bucket: Arc<dyn logkeeper_proto::Bucket>) -> Self {
+        let heads = ScopedHeadRegisters::new(bucket.clone());
+        Self { bucket, heads }
+    }
+
+    pub async fn keys(&self) -> Result<Vec<String>, Refusal> {
+        self.bucket.list("head/").await.map_err(read_error)
+    }
+
+    pub async fn read(&self, db: &DbRef) -> Result<HeadObservation, Refusal> {
+        self.heads.read(db, None).await
+    }
+}
+
 struct BoundLog {
     client: Weak<Log>,
     scope: Scope,

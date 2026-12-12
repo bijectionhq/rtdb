@@ -493,6 +493,7 @@ async fn a_worker_refuses_retiring_key_providers() {
         identity: node.identity,
         certification: node.certification,
         registers: node.registers,
+        heads: rtdb_log::scoped_head::HeadCensus::new(media.heads.clone()),
         storage: node.domain.storage,
         network: node.network,
     });
@@ -669,6 +670,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
         identity: node.identity,
         certification: node.certification,
         registers: node.registers,
+        heads: rtdb_log::scoped_head::HeadCensus::new(media.heads.clone()),
         network: node.network,
     });
     let spec = ProcessSpec {

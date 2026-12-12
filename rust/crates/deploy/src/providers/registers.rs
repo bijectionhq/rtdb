@@ -47,14 +47,76 @@ async fn bound_domains(records: &ControlRecords, pools: Vec<Pool>) -> Result<BTr
     Ok(bindings)
 }
 
-/// The registers under `location`, with conditional puts.
+/// Opens the RTDB control records and the Logkeeper objects used by the process.
+pub(super) async fn with_log_objects(
+    deployment: &Deployment, effects: &Effects,
+) -> Result<(rtdb_blob::RegisterSpace, Arc<dyn logkeeper_proto::Bucket>, Arc<dyn logkeeper::Objects>)> {
+    match deployment {
+        Deployment::Cloud(cloud) => {
+            let http = super::aws_http(effects)?;
+            let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).http_client(http.clone()).load().await;
+            let controls = open_s3(&cloud.registers, effects, http, &aws).await?;
+            // Logkeeper's keepers and IAM use the bucket's head/ and hint/ namespaces.
+            let media = Arc::new(logkeeper_net::S3Objects::new(aws_sdk_s3::Client::new(&aws), &cloud.registers.bucket));
+            Ok((controls, media.clone(), media))
+        }
+        Deployment::Local(local) => {
+            let controls = super::register_store(deployment, effects).await?;
+            let root = local.directory.join("logkeeper");
+            let heads = Arc::new(keyhome::FileKeyBucket::new("logkeeper-heads", &root));
+            let hints = Arc::new(LocalHints(root));
+            Ok((controls, heads, hints))
+        }
+    }
+}
+
+/// Read the raw files published by local Logkeeper servers in their configured hint directory.
+struct LocalHints(std::path::PathBuf);
+
+impl logkeeper::Objects for LocalHints {
+    fn get<'a>(
+        &'a self, key: &'a str,
+    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
+        Box::pin(async move {
+            let key = rtdb_blob::ObjectKey::new(key)
+                .map_err(|error| logkeeper::RegisterError::Failed(error.to_string()))?;
+            match tokio::fs::read(self.0.join(key.as_str())).await {
+                Ok(data) => {
+                    let digest = logkeeper_contract::root_digest(&data);
+                    let tag = digest.iter().fold(String::with_capacity(64), |mut tag, byte| {
+                        use std::fmt::Write as _;
+                        write!(&mut tag, "{byte:02x}").expect("writing to a string");
+                        tag
+                    });
+                    Ok(Some((data.into(), logkeeper::Tag(tag))))
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(error) => Err(logkeeper::RegisterError::Failed(error.to_string())),
+            }
+        })
+    }
+
+    fn put_if<'a>(
+        &'a self, _: &'a str, _: bytes::Bytes, _: logkeeper::Condition,
+    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper::Tag, logkeeper::RegisterError>> {
+        Box::pin(async { Err(logkeeper::RegisterError::Failed("Local keeper hints are published by Logkeeper".into())) })
+    }
+}
+
+/// The RTDB control registers under the deployment's storage root.
 pub(super) async fn s3(location: &S3Location, effects: &Effects) -> Result<rtdb_blob::RegisterSpace> {
     let http = super::aws_http(effects)?;
     let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).http_client(http.clone()).load().await;
+    open_s3(location, effects, http, &aws).await
+}
+
+async fn open_s3(
+    location: &S3Location, effects: &Effects, http: rtdb_outbound::AwsHttpClient, aws: &aws_config::SdkConfig,
+) -> Result<rtdb_blob::RegisterSpace> {
     let mut cfg = rtdb_s3::S3Config::new(location.bucket.clone());
     cfg.region = aws.region().map(|r| r.as_ref().to_owned());
     cfg.endpoint = aws.endpoint_url().map(str::to_owned);
-    let creds = Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_sdk_config(&aws, Arc::clone(effects.wall()))?);
+    let creds = Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_sdk_config(aws, Arc::clone(effects.wall()))?);
     let storage_root = match location.prefix.as_deref() {
         None | Some("") => StorageRoot::root(),
         Some(prefix) => StorageRoot::parse(prefix)?,

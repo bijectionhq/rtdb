@@ -53,6 +53,7 @@ const CERTIFICATE_LIFETIME: Duration = Duration::from_secs(60 * 60);
 pub struct MemoryMedia {
     effects: Effects,
     registers: RegisterSpace,
+    heads: Arc<keyhome::MemoryKeyBucket>,
     objects: Arc<MemoryBlobStore>,
     keepers: KeeperSet,
     ports: KeeperPorts,
@@ -84,6 +85,7 @@ impl MemoryMedia {
         Ok(Self {
             effects,
             registers: registers.registers,
+            heads: Arc::new(keyhome::MemoryKeyBucket::new("logkeeper")),
             objects: MemoryBlobStore::new(MEMORY_CELL),
             keepers,
             ports,
@@ -208,6 +210,7 @@ impl MemoryMedia {
             identity,
             certification,
             registers: self.registers.clone(),
+            heads: self.heads.clone(),
             log,
             keeper_verifier: self.ports.verifier(),
             segment_keys: self.key_home.segment_keys().await?,
@@ -263,6 +266,7 @@ impl MemoryMedia {
             identity,
             certification,
             registers: self.registers.clone(),
+            heads: self.heads.clone(),
             log,
             keeper_verifier: self.ports.verifier(),
             segment_keys: self.key_home.segment_keys().await?,
@@ -302,6 +306,7 @@ impl MemoryMedia {
             identity,
             certification,
             registers: self.registers.clone(),
+            heads: rtdb_log::scoped_head::HeadCensus::new(self.heads.clone()),
             network: Arc::clone(&self.network) as Arc<dyn Network>,
         }))
     }
