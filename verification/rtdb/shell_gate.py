@@ -13221,11 +13221,11 @@ class ShellTests(unittest.TestCase):
             ("home hands a transaction ask's window to its sequencer",
              "window: ask.ask.window, slots: Slots::Framed", "window: TimeWindow::OPEN, slots: Slots::Framed"),
             ("home returns the sequencer's verdict on every batch grant",
-             "time: grant.time, fit: grant.fit,\n                        commit_ts",
-             "time: grant.time, fit: WindowFit::Inside,\n                        commit_ts"),
+             "time: grant.time, fit: grant.fit,\n                        commit_ts, witnessed_lo,",
+             "time: grant.time, fit: WindowFit::Inside,\n                        commit_ts, witnessed_lo,"),
             ("home returns the sequencer's verdict on a transaction's grant",
-             "grants: taken.iter().map(|grant| ShardGrant {\n                            version: grant.version, terminal: grant.terminal, time: grant.time, fit: grant.fit,",
-             "grants: taken.iter().map(|grant| ShardGrant {\n                            version: grant.version, terminal: grant.terminal, time: grant.time, fit: WindowFit::Inside,"),
+             "grants: taken.iter().map(|grant| ShardGrant {\n                        version: grant.version, terminal: grant.terminal, time: grant.time, fit: grant.fit,",
+             "grants: taken.iter().map(|grant| ShardGrant {\n                        version: grant.version, terminal: grant.terminal, time: grant.time, fit: WindowFit::Inside,"),
             ("a window and its verdict cross the wire as optional bounds and a fit, absent when open",
              "not_before: ask.window.not_before.map(|time| time.0),", "not_before: None,"),
             ("a plain write whose window the line has passed is refused by kind without reading a peer, and its Xact is a Refuse",
@@ -14276,8 +14276,8 @@ class ShellTests(unittest.TestCase):
              "commit_ts, witnessed_lo: commit_ts, shard: grant.shard, epoch: grant.epoch, home_epoch: grant.home_epoch,"),
             (grant, "unwrap_or(Timestamp::MIN);\n        let (witnessed_lo, witnessed) = self.log.commit_window(fallback).await?;",
              "unwrap_or(Timestamp::MIN);\n        let (witnessed, witnessed_lo) = self.log.commit_window(fallback).await?;"),
-            (slot, 'grants: taken.iter().map(|grant| ShardGrant {\n                            version: grant.version, terminal: grant.terminal, time: grant.time, fit: grant.fit,\n                            commit_ts, witnessed_lo: allocation_lo, shard: grant.shard, epoch: grant.epoch, home_epoch,',
-             'grants: taken.iter().map(|grant| ShardGrant {\n                            version: grant.version, terminal: grant.terminal, time: grant.time, fit: grant.fit,\n                            commit_ts, witnessed_lo: commit_ts, shard: grant.shard, epoch: grant.epoch, home_epoch,'),
+            (slot, 'grants: taken.iter().map(|grant| ShardGrant {\n                        version: grant.version, terminal: grant.terminal, time: grant.time, fit: grant.fit,\n                        commit_ts, witnessed_lo: allocation_lo, shard: grant.shard, epoch: grant.epoch, home_epoch,',
+             'grants: taken.iter().map(|grant| ShardGrant {\n                        version: grant.version, terminal: grant.terminal, time: grant.time, fit: grant.fit,\n                        commit_ts, witnessed_lo: commit_ts, shard: grant.shard, epoch: grant.epoch, home_epoch,'),
             (slot, "unwrap_or(ask.ask.floor);\n        let (witnessed_lo, witnessed) = self.log.commit_window(fallback).await?;",
              "unwrap_or(ask.ask.floor);\n        let (witnessed, witnessed_lo) = self.log.commit_window(fallback).await?;"),
             (fallback, "Ok((self.witnessed_lower().min(upper), upper))", "Ok((upper, upper))"),
@@ -14513,9 +14513,12 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             ("an update names the places it reads and the place of the locality value it assigns",
              "places.insert(rows.place(&constant(expr, parameters)?));", "let _ = constant(expr, parameters)?;"),
-            ("a cross-shard transaction's participants are this writer and every row cell's owner, once one lies elsewhere",
-             "if !tenancy && !claims_read_home && shards.iter().all(|shard| *shard == self.shard) {",
-             "if !tenancy && !claims_read_home && shards.iter().any(|shard| *shard == self.shard) {"),
+            ("R87 X22 a cross-shard plan names the coordinator and every possible writer, with read-only owners classified as guards",
+             "if !tenancy && !claims_read_home && shards.iter().chain(&guards).all(|shard| *shard == self.shard) {",
+             "if !tenancy && !claims_read_home && shards.iter().chain(&guards).any(|shard| *shard == self.shard) {"),
+            ("R87 X22 a cross-shard plan names the coordinator and every possible writer, with read-only owners classified as guards",
+             "shards.iter().chain(&guards).all(|shard| *shard == self.shard)",
+             "shards.iter().all(|shard| *shard == self.shard)"),
             ("each shard's share is the decision retained to its cells, and no share is written while a writing shard is no participant",
              "missed.insert(shard);", "let _ = shard;"),
             ("a write deciding alone is refused for a row at a cell another shard owns",
@@ -22524,7 +22527,7 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("shard-tenure-fences", law, original, (mutant,))
         enrollment = "fence_enrollment: state.fences.grant(),"
-        for end in ("\n                    }).collect();", "\n                            }).collect(),", "\n                        }).collect(),"):
+        for end in ("\n                    }).collect();", "\n                    }).collect(),", "\n                        }).collect(),"):
             self.check_rejected_replacements(
                 "shard-tenure-fences", "home carries enrollment on both kinds of grant (R84 Appendix F G1)",
                 enrollment + end, ("fence_enrollment: Default::default()," + end,),
