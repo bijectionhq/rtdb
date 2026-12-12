@@ -275,9 +275,10 @@ impl<'a> ErasureAudit<'a> {
         let (positions, _) = self.storage.purge_positions(issuer).await?;
         for position in positions {
             let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), domain, issuer, position).await?;
+            let Some(closed_units) = entry.ordinary_purge_units() else { continue };
             let clean = EraseProgressRecords::new(self.storage.store().as_ref(), domain).audited(issuer, position).await?;
-            let mut content = self.content_audit(&subjects, &entry.units, clean, None);
-            let erased = Erased { issuer, position, subjects: &subjects, closed_units: &entry.units };
+            let mut content = self.content_audit(&subjects, closed_units, clean, None);
+            let erased = Erased { issuer, position, subjects: &subjects, closed_units };
             audits.insert(position, self.audit_erased_content(&erased, &family, &mut content).await?);
         }
         Ok(audits)

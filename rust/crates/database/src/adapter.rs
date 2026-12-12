@@ -40,10 +40,11 @@ enum Settlement {
 async fn settled(
     site: &rtdb_writer::EraseSite, position: u64, entry: &rtdb_fold_persisted::ledger::erase_ledger::Entry,
 ) -> Result<Settlement> {
+    let Some(units) = entry.ordinary_purge_units() else { return Ok(Settlement::Pending) };
     let evidence = rtdb_erasure::progress::EraseProgressRecords::new(site.store.as_ref(), &site.domain)
         .evidence(site.database, position).await?;
     // The family window includes each member and owner database, current and retired.
-    let receipt = if !entry.units.is_empty() && entry.resolves.is_empty() {
+    let receipt = if !units.is_empty() && entry.resolves.is_empty() {
         match family_receipt(site, position, entry, &evidence).await? {
             Ok(receipt) => Some(receipt),
             Err(Owed::StagingHeld { .. }) => return Ok(Settlement::StagingHeld),
@@ -61,7 +62,7 @@ async fn settled(
     let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(
         site.store.as_ref(), &site.domain, site.database, position,
     ).await?;
-    let family_mask_digest = rtdb_fold_persisted::ledger::erase_ledger::family_mask_digest(site.database, &entry.units, &subjects);
+    let family_mask_digest = rtdb_fold_persisted::ledger::erase_ledger::family_mask_digest(site.database, units, &subjects);
     if !evidence.audited_masks.contains(&family_mask_digest) {
         return Ok(Settlement::Pending);
     }

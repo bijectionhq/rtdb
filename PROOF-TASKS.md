@@ -4735,3 +4735,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: An owner acknowledges a Restored global only after its installed head uses the mask at a fresh checked ledger boundary. A log rewind does not change the durable ledger entry.
 - maps-to: R106 BK1, SHARD-v2 §5.1 K3 and R60 §4, `bulk-mask-before-unfence`.
 - mutation-controls: skip the refresh when applying Restored.
+
+### R106 bulk purge selector separation
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/ledger/erase_ledger.rs`, `rust/crates/erasure/src/passes/erasure{.rs,/audit.rs}`, `rust/crates/database/src/adapter.rs`
+- obligation: Ordinary purge progress, archival and retirement cannot derive empty-selector evidence from a bulk entry, and the pass still handles later per-unit erases.
+- maps-to: R106 BK2, SHARD-v2 §5.1 K11, `bulk-retire-after-resolution`.
+- mutation-controls: treat the bulk entry as an ordinary empty unit selector or issue a receipt without page evidence.

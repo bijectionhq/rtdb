@@ -164,6 +164,11 @@ impl Entry {
         Ok(())
     }
 
+    /// The exact unit selectors for an ordinary purge. Bulk entries are resolved through their pages.
+    pub fn ordinary_purge_units(&self) -> Option<&[[u8; 32]]> {
+        self.bulk_closure.is_none().then_some(self.units.as_slice())
+    }
+
     pub fn scope(&self) -> Vec<Uuid> {
         self.scope.iter().copied().map(Uuid::from_bytes).collect()
     }
@@ -1324,6 +1329,7 @@ mod tests {
         let standing = entry(units.as_ref(), "test", issuer, position).await.unwrap();
         assert_eq!(standing.bulk_closure, Some(closure));
         assert!(standing.units.is_empty());
+        assert!(standing.ordinary_purge_units().is_none());
     }
 
     #[tokio::test]
@@ -1420,6 +1426,7 @@ mod tests {
         let standing = entry(units.as_ref(), "test", issuer, 9).await.unwrap();
         assert!(standing.kept_totals.is_empty());
         assert_eq!(standing.edep_stamp, Some(12));
+        assert_eq!(standing.ordinary_purge_units(), Some([[9; 32]].as_slice()));
         assert_eq!(standing.receipt_kept_totals().cloned().collect::<Vec<_>>(), vec![confirmation]);
     }
 

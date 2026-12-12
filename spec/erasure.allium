@@ -251,7 +251,8 @@ entity EraseStatusAnswer {
     -- An owner refreshes the committed ledger mask before acknowledging a placed restore marker.
     -- The bulk mask itself gives no evidence that a local anchor has been resolved.
     -- A resolution batch skips held digests, which remain masked.
-    -- Ordinary entry retirement cannot retire a bulk closure using evidence for an empty per-unit list.
+    -- The ordinary purge and audit skip bulk entries and continue with the per-unit erases that resolve them.
+    -- A bulk entry by itself yields no ordinary purge receipt or retirement evidence.
     -- A pending answer to an erase by unit states whether the erase is masked across the family (family_masked).
     -- The receipt carries the key posture, the audit digest and the count of held copies the erase made in sys.held.
     -- Hosted durable settlement includes the erase position covered by each member and the completed issuer rewrite or clear claim, the member's settled disposal end, or its audited coverage watermark.

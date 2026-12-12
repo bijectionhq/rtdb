@@ -7,6 +7,38 @@
       "require": {
         "BK2 ordinary retirement requires an entry without a bulk closure": "if\\s+entry\\.bulk_closure\\.is_some\\(\\)\\s+\\|\\|\\s+now\\.lower\\(\\)\\s+<=\\s+entry\\.inflight\\(\\)\\.ok\\(\\)\\?\\.deadline\\(entry\\.t_e\\)\\s+\\{\\s+return\\s+None;\\s+\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+      ],
+      "require": {
+        "BK2 an ordinary purge can never select a bulk entry": "self\\.bulk_closure\\.is_none\\(\\)\\.then_some\\(self\\.units\\.as_slice\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure.rs"
+      ],
+      "require": {
+        "BK2 ordinary rewrite leaves bulk evidence to page resolution": "let Some\\(closed_units\\) = entry\\.ordinary_purge_units\\(\\) else \\{ continue \\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/audit.rs"
+      ],
+      "require": {
+        "BK2 ordinary audit leaves bulk evidence to page resolution": "let Some\\(closed_units\\) = entry\\.ordinary_purge_units\\(\\) else \\{ continue \\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/adapter.rs"
+      ],
+      "require": {
+        "BK2 ordinary settlement refuses a receipt from a bulk entry": "let Some\\(units\\) = entry\\.ordinary_purge_units\\(\\) else \\{ return Ok\\(Settlement::Pending\\) \\};"
+      }
     }
   ]
 }

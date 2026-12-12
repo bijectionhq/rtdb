@@ -677,16 +677,17 @@ impl Collector {
             *owed = Some(still_owed(&settled, &positions[index..]));
             let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
             *owed = Some(still_owed(&[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]));
+            let Some(closed_units) = entry.ordinary_purge_units() else { continue };
             let progress = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), &domain);
             let placed_settlement = !entry.anchors.is_empty() || !entry.shards.is_empty();
             let prior = progress.evidence(issuer, position).await?;
-            let family_mask_digest = erase_ledger::family_mask_digest(issuer, &entry.units, &subjects);
+            let family_mask_digest = erase_ledger::family_mask_digest(issuer, closed_units, &subjects);
             let audited_mask = prior.audited_masks.contains(&family_mask_digest);
             let covered = if audited_mask { prior.covered.clone() } else { BTreeMap::new() };
             let clean = prior.audited.clone();
             let record = AuditRecord { store: Arc::clone(&marking), domain: &domain, issuer, position };
-            let mut content = auditor.content_audit(&subjects, &entry.units, clean, Some(record));
-            let erased = Erased { issuer, position, subjects: &subjects, closed_units: &entry.units };
+            let mut content = auditor.content_audit(&subjects, closed_units, clean, Some(record));
+            let erased = Erased { issuer, position, subjects: &subjects, closed_units };
             let intent = swap::PunctureIntent { marking: marking.as_ref(), marks: marks.as_ref(), domain: &domain, issuer, position };
             let mut window_retired: BTreeSet<Uuid> = BTreeSet::new();
             // SHARD-v2 R53: the pass claims the rewrite of every database of the family window whose live files may hold one of
@@ -699,7 +700,7 @@ impl Collector {
                 let claimed = &prior;
                 let earlier: BTreeSet<[u8; 16]> = claimed.claimed_owners().into_iter()
                     .chain(claimed.rewrite_clear.values().flatten().copied()).collect();
-                let window = self.claim_window(&members, &owners, &earlier, &entry.units).await?;
+                let window = self.claim_window(&members, &owners, &earlier, closed_units).await?;
                 window_retired.extend(window.retired.iter().map(|database| Uuid::from_bytes(*database)));
                 if !window.staged.is_empty() {
                     staged_pending.push((position, entry.erase_by));
@@ -707,11 +708,11 @@ impl Collector {
                 // R60 RE5(a): each placed owner this pass rewrites logs the completion into its own head, and the purge
                 // receipt counts the rewrite only once a durable root of the owner records it, which this job witnesses from
                 // the newest root it reads of each. An erase that closes no unit has no K11 rewrite to log.
-                let checkpointed: BTreeSet<[u8; 16]> = if entry.units.is_empty() { BTreeSet::new() } else {
+                let checkpointed: BTreeSet<[u8; 16]> = if closed_units.is_empty() { BTreeSet::new() } else {
                     window.holding.intersection(&placed_owners).copied().collect()
                 };
                 let records = crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain);
-                for mark in rooted_purges(&members, claimed, &entry.units)? {
+                for mark in rooted_purges(&members, claimed, closed_units)? {
                     records.write(issuer, position, &crate::progress::EraseProgress::PurgeCheckpointed(mark)).await?;
                 }
                 let claim = crate::progress::EraseProgress::RewriteClaimed {
@@ -783,7 +784,7 @@ impl Collector {
                                 let source = source_cuts.bind(rtdb_value::coord::SpaceId::catalog(cut.basis.database))?;
                                 let subjects = source.subjects(&subjects);
                                 Ok(erasure.intersects(
-                                    |unit| entry.units.contains(&unit.0),
+                                    |unit| closed_units.contains(&unit.0),
                                     |table, version| subjects.slot(
                                         table, rtdb_value::id::Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal,
                                     ).is_some(),
@@ -804,7 +805,7 @@ impl Collector {
             }
             // R60 RE5(a): a placed owner whose rewrite no durable root of it records yet holds the receipt; the timer that ran
             // this pass stays armed, so a later pass witnesses the owner's root once it records the logged completion.
-            if has_claim && !entry.units.is_empty() && !placed_owners.is_empty()
+            if has_claim && !closed_units.is_empty() && !placed_owners.is_empty()
                 && !crate::receipt::awaiting_checkpoints(position, &progress.evidence(issuer, position).await?).is_empty()
             {
                 checkpoint_pending.push((position, entry.erase_by));
