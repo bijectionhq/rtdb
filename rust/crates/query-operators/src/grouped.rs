@@ -1,9 +1,12 @@
 use std::{collections::HashMap, mem::size_of, sync::Arc};
 
-use arrow_schema::DataType;
+use arrow_array::{cast::AsArray, types::{
+    Decimal128Type, TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType,
+}};
+use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::CellReadCheck;
+use rtdb_columnar::{ArrowCell, CellReadCheck, plain_scalar};
 use rtdb_plan::{AggregateExpr, AggregateFunction};
 use rtdb_columnar::{BatchWork, Column, ColumnBatch};
 use rtdb_value::{
@@ -12,7 +15,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::{AggregateTypes, ScalarAccumulator, SumFactory, vector_double, without_nullability};
+use crate::{AggregateTypes, ScalarAccumulator, ScalarKey, SumFactory, vector_double, without_nullability};
 
 fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(code, message.to_string())
@@ -127,6 +130,41 @@ impl<'a> Rows<'a> {
         Ok(AggregateCell::Read { value, _reservation: reservation })
     }
 
+    fn inline_extremum(
+        &self, row: usize, position: Option<usize>, output: &LogicalType, state: &mut ScalarAccumulator,
+        minimum: bool, memory: &Arc<MemoryBudget>,
+    ) -> Option<Result<()>> {
+        let Some((array, field, logical, row)) = self.batch.columns[position?].arrow_cell(row)? else {
+            return Some(Ok(()));
+        };
+        let logical = logical?;
+        let input = plain_scalar(logical)?;
+        if Some(input) != plain_scalar(output) { return None; }
+        if array.is_null(row) { return Some(Ok(())); }
+        match (input, array.data_type()) {
+            (ScalarType::Timestamp { .. }, DataType::Timestamp(unit, _)) => {
+                let ticks = match unit {
+                    ArrowTimeUnit::Second => array.as_primitive::<TimestampSecondType>().value(row),
+                    ArrowTimeUnit::Millisecond => array.as_primitive::<TimestampMillisecondType>().value(row),
+                    ArrowTimeUnit::Microsecond => array.as_primitive::<TimestampMicrosecondType>().value(row),
+                    ArrowTimeUnit::Nanosecond => array.as_primitive::<TimestampNanosecondType>().value(row),
+                };
+                Some(state.temporal_extremum(ticks, minimum))
+            }
+            (ScalarType::Decimal { bit_width: 128, .. }, DataType::Decimal128(..)) => {
+                Some(state.decimal_extremum(array.as_primitive::<Decimal128Type>().value(row), minimum))
+            }
+            _ => match ScalarKey::read_resolved(ArrowCell { array, field, row }, logical)? {
+                ScalarKey::Text(text) => Some(state.byte_extremum(text.as_bytes(), minimum, memory, || Value::Utf8(text.to_owned()))),
+                ScalarKey::Keyword(text) => Some(state.byte_extremum(text.as_bytes(), minimum, memory,
+                    || Value::Keyword(rtdb_value::id::Keyword::from_name(text)))),
+                ScalarKey::Uri(text) => Some(state.byte_extremum(text.as_bytes(), minimum, memory, || Value::Uri(text.to_owned()))),
+                ScalarKey::Bytes(bytes) => Some(state.byte_extremum(bytes, minimum, memory, || Value::Binary(bytes.to_vec()))),
+                _ => None,
+            },
+        }
+    }
+
     fn is_null(&self, row: usize, position: Option<usize>) -> Result<bool> {
         if let Some(position) = position
             && let Some(is_null) = self.batch.columns[position].null_at(row)
@@ -230,8 +268,12 @@ impl ScalarGroups {
                     work.check_cancelled_at(row)?;
                     if selected(row) {
                         let state = &mut self.values[group];
-                        let value = page.value(row, argument)?;
-                        state.scalar_extremum(value.as_ref(), output, minimum, timezone, work.memory(), &self.state)?;
+                        if let Some(result) = page.inline_extremum(row, argument, output, state, minimum, &self.state) {
+                            result?;
+                        } else {
+                            let value = page.value(row, argument)?;
+                            state.scalar_extremum(value.as_ref(), output, minimum, timezone, work.memory(), &self.state)?;
+                        }
                     }
                 }
             }

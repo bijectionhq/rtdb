@@ -299,7 +299,7 @@ impl ScalarAccumulator {
 
     pub fn scalar_extremum(&mut self, value: &Value, output: &LogicalType, minimum: bool, timezone: &str, memory: &Arc<rtdb_budget::memory::MemoryBudget>, state: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
         if matches!(value, Value::Null | Value::Undefined) { return Ok(()); }
-        let _value = memory.reserve(value.retained_bytes()?)?;
+        let _value = memory.reserve(value.retained_bytes()? - size_of::<Value>())?;
         if let Value::DateMilli(ticks) = value
             && rtdb_columnar::plain_scalar(output) == Some(&ScalarType::DateMilli)
         {
