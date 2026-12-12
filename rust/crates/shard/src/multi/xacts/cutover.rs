@@ -22,16 +22,12 @@ pub(crate) fn check_retained<'a>(
 ) -> Result<()> {
     for entry in sections {
         let (stream, section) = entry?;
-        match ShardRecord::scan_xact_cutover(section)? {
-            XactCutoverScan::KindAbsent => return Err(in_flight("A retained Xact predates the required participant kind")),
-            XactCutoverScan::Decision { coordinator, v } => {
-                if stream == FrameStream::Control || stream.ordinal() != coordinator.0 {
-                    return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
-                        "A retained Xact is outside its coordinator data stream"));
-                }
-                debt.remove(&(coordinator, Version(v)));
-            }
-            XactCutoverScan::Ready => {}
+        let owner = (stream != FrameStream::Control).then(|| ShardId(stream.ordinal()));
+        let mut copied = Vec::new();
+        check_operation(owner, ShardRecord::scan_xact_cutover(section)?, &mut debt, &mut copied)?;
+        while let Some((giver, body)) = copied.pop() {
+            let operation = rtdb_tx::log_entry::scan_copied_xact_cutover(&body)?;
+            check_operation(Some(giver), operation, &mut debt, &mut copied)?;
         }
     }
     if !debt.is_empty() {
@@ -40,9 +36,35 @@ pub(crate) fn check_retained<'a>(
     Ok(())
 }
 
+fn check_operation(
+    owner: Option<ShardId>, operation: XactCutoverScan, debt: &mut BTreeSet<Debt>,
+    copied: &mut Vec<(ShardId, Vec<u8>)>,
+) -> Result<()> {
+    match operation {
+        XactCutoverScan::KindAbsent => return Err(in_flight("A retained Xact predates the required participant kind")),
+        XactCutoverScan::Decision { coordinator, v } => {
+            if owner != Some(coordinator) {
+                return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+                    "A retained Xact is outside its coordinator data stream"));
+            }
+            debt.remove(&(coordinator, Version(v)));
+        }
+        XactCutoverScan::Adopted { from, copied: frames } => {
+            if owner.is_none() {
+                return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+                    "A retained adopted tail is outside a data stream"));
+            }
+            copied.extend(frames.into_iter().rev().map(|body| (from, body)));
+        }
+        XactCutoverScan::Ready => {}
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_format::log_record::shard::AdoptedTail;
     use rtdb_value::schema::{Schema, SchemaId};
 
     const V: Version = Version(10);
@@ -54,6 +76,15 @@ mod tests {
         bytes.extend([0x18, 1, 0x22, share.len() as u8]);
         bytes.extend_from_slice(share);
         Framed::from_parts(ShardRecord::NAME.into(), ShardRecord::ID, bytes)
+    }
+
+    fn adopted(from: ShardId, source: Framed) -> Framed {
+        let entry = rtdb_history::Entry::new(vec![source]).unwrap();
+        let mut body = 11u64.to_be_bytes().to_vec();
+        body.extend(entry.encode().unwrap());
+        Framed::encode(&ShardRecord::Adopted {
+            place: 12, from, root: None, tail: AdoptedTail::Copied(vec![body]),
+        }).unwrap().into_untyped()
     }
 
     #[test]
@@ -96,5 +127,24 @@ mod tests {
         let read = Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, "The retained read failed"));
         let refused = check_retained([read], debt).unwrap_err();
         assert_eq!(refused.code, rtdb_log::errors::LOG_UNAVAILABLE);
+    }
+
+    #[test]
+    fn cutover_refuses_a_kindless_decision_in_a_nested_adopted_tail() {
+        let tail = adopted(ShardId(1), adopted(ShardId::HOME, home_commit(&[])));
+        let refused = check_retained([Ok((FrameStream::Home, &tail))], BTreeSet::new()).unwrap_err();
+        assert_eq!(refused.context.get("reason"), Some(&"xact-in-flight-at-cutover".into()));
+    }
+
+    #[test]
+    fn cutover_matches_an_adopted_decision_to_the_giver() {
+        let commit = home_commit(&[0x22, 2, 0x0a, 0]);
+        let debt = BTreeSet::from([(ShardId::HOME, V)]);
+        let matching = adopted(ShardId::HOME, commit.clone());
+        assert!(check_retained([Ok((FrameStream::Home, &matching))], debt.clone()).is_ok());
+
+        let wrong_giver = adopted(ShardId(1), commit);
+        let refused = check_retained([Ok((FrameStream::Home, &wrong_giver))], debt).unwrap_err();
+        assert_eq!(refused.code, rtdb_log::errors::LOG_CORRUPTED);
     }
 }

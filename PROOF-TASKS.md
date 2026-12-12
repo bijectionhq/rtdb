@@ -4390,3 +4390,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE-final §2.10-E E4 M3, SHARD-v2 §4 and §5.1 K9/K10, R56, `erase-joined-writes`.
 - mutation-controls: preflush eligible writes, drop the plain reply, re-admit settled neighbours, or append the prefix and Xact separately.
 - shell classifications: MOVED — E2, E3, E.9 and R97 K12 now bind the neighbour argument; K1 and K4 bind the scoped batch dispatcher and the separate freeze; K9/K10 bind the shared plain settlement; GroupCommitQueuedWrites binds the current dispatcher. LOST — none.
+
+### R87 X.11/X.20 adopted cutover traversal
+
+- status: todo
+- files: rust/crates/format/src/log_record.rs, rust/crates/tx/src/log_entry.rs, rust/crates/shard/src/multi/xacts/cutover.rs, verification/tla/XactCutoverDebt.tla
+- obligation: An authenticated adopted tail carries its original giver into each copied operation, including nested adoptions. A retained kindless decision still refuses first open, and debt is discharged only against the named coordinator.
+- maps-to: X.11, X.20, XactCutoverAdoptedTail, NoAdoptedLegacyCutover, cutover-refuses-orphan-mark-debt, copied-tail
+- mutation-controls: SkipAdopted, UseAnotherOwner, skip the scan-only decoder, use the adopter as the copied decision's owner

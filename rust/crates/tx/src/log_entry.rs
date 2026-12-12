@@ -1,7 +1,7 @@
 //! The transaction's records as its log carries them: each [`Record`] encoded into a log entry, and classified masking or not.
 //! The log band frames the bytes (`SegmentLog::frame`); what a record means is the writer's.
 
-use rtdb_format::log_record::{Record, shard::{Share, ShareRef, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::{Record, XactCutoverScan, shard::{Share, ShareRef, ShardRecord, XactOutcome}};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge, unframe}};
 use logkeeper_contract::Lsn;
 use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput};
@@ -447,15 +447,20 @@ pub fn encode_continuing(record: &Record, sections: &HistoryEntry) -> Result<Vec
 }
 
 fn decode_continuing(bytes: &[u8]) -> Result<(Record, HistoryEntry)> {
-    let entry = HistoryEntry::try_decode(bytes)?;
-    if entry.encode()? != bytes {
-        return Err(Anomaly::from_code(rtdb_unit_store::errors::PLAIN_COMMITMENT, "Noncanonical continuing log entry"));
-    }
+    let entry = continuing_entry(bytes)?;
     let Some(operation) = entry.decode_section::<ShardRecord>()? else {
         return Ok((Record::Beacon, entry));
     };
     if entry.sections().len() != 1 { return Err(mixed_entry()); }
     Ok((Record::Shard(operation), HistoryEntry::default()))
+}
+
+fn continuing_entry(bytes: &[u8]) -> Result<HistoryEntry> {
+    let entry = HistoryEntry::try_decode(bytes)?;
+    if entry.encode()? != bytes {
+        return Err(Anomaly::from_code(rtdb_unit_store::errors::PLAIN_COMMITMENT, "Noncanonical continuing log entry"));
+    }
+    Ok(entry)
 }
 
 fn mixed_entry() -> Anomaly {
@@ -478,11 +483,29 @@ pub fn copied_frame(version: rtdb_value::coord::Version, record: &Record, sectio
 
 /// Reads the version and canonical entry of a copied adopted frame.
 pub fn decode_copied(bytes: &[u8]) -> Result<(rtdb_value::coord::Version, Record, HistoryEntry)> {
-    let (version, body) = bytes.split_first_chunk::<8>()
-        .ok_or_else(|| Anomaly::from_code(crate::errors::SHARE_INVALID, "A copied adopted frame is shorter than its version"))?;
-    let version = rtdb_value::coord::Version(u64::from_be_bytes(*version));
+    let (version, body) = copied_parts(bytes)?;
     let (record, sections) = decode_continuing(body)?;
     Ok((version, record, sections))
+}
+
+/// Classifies an already authenticated copied tail frame for the first-open Xact cutover.
+pub fn scan_copied_xact_cutover(bytes: &[u8]) -> Result<XactCutoverScan> {
+    let (_, body) = copied_parts(bytes)?;
+    let entry = continuing_entry(body)?;
+    let Some(section) = entry.section(ShardRecord::NAME) else {
+        return Ok(XactCutoverScan::Ready);
+    };
+    let classified = ShardRecord::scan_xact_cutover(section)?;
+    if entry.sections().len() != 1 {
+        return Err(mixed_entry());
+    }
+    Ok(classified)
+}
+
+fn copied_parts(bytes: &[u8]) -> Result<(rtdb_value::coord::Version, &[u8])> {
+    let (version, body) = bytes.split_first_chunk::<8>()
+        .ok_or_else(|| Anomaly::from_code(crate::errors::SHARE_INVALID, "A copied adopted frame is shorter than its version"))?;
+    Ok((rtdb_value::coord::Version(u64::from_be_bytes(*version)), body))
 }
 
 /// The transaction a participant's share folds, with its placed-only sections paired.

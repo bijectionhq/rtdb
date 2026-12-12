@@ -1257,6 +1257,7 @@ entity XactVoidOpening {
 
 -- R87 §2.4-X X.11 and X.16: the first-open scan classifies the placed operation without returning a legacy decision to replay.
 -- An absent kind is distinguished only after checking section identity, the canonical envelope and all other record fields.
+-- MOVED (cutover-refuses-orphan-mark-debt, copied-tail): scan-only traversal checks copied Adopted frames under the authenticated giver, including nested tails.
 -- The kind writer, mandatory kind decoder and activation of the first-open refusal land together.
 entity XactCutoverClassification {
     classified: Boolean
@@ -1266,6 +1267,21 @@ entity XactCutoverClassification {
 
     invariant OnlyWellFormedKindAbsenceClassifies {
         classified implies valid_section and reports_kind_absent = kind_absent
+    }
+}
+
+-- A retained kindless decision in an adopted tail refuses the cutover.
+-- A retained decision answers Home's debt only when the immediate giver is the coordinator.
+entity XactCutoverAdoptedTail {
+    legacy_decision_retained: Boolean
+    checked: Boolean
+    answers_debt: Boolean
+    decision_giver: ShardId
+    coordinator: ShardId
+
+    invariant CopiedDecisionKeepsItsGiver {
+        (legacy_decision_retained implies not checked)
+            and (answers_debt implies decision_giver = coordinator)
     }
 }
 

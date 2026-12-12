@@ -64,11 +64,12 @@ impl Schema for ShardRecord {
 }
 
 /// Classification used only by the placed Xact cutover scan.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum XactCutoverScan {
     Ready,
     Decision { coordinator: shard::ShardId, v: u64 },
     KindAbsent,
+    Adopted { from: shard::ShardId, copied: Vec<Vec<u8>> },
 }
 
 impl ShardRecord {
@@ -94,6 +95,8 @@ impl ShardRecord {
         }
         Ok(match record {
             ShardRecord::Xact { coordinator, v, .. } => XactCutoverScan::Decision { coordinator, v },
+            ShardRecord::Adopted { from, tail: shard::AdoptedTail::Copied(copied), .. } =>
+                XactCutoverScan::Adopted { from, copied },
             _ => XactCutoverScan::Ready,
         })
     }
