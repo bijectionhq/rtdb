@@ -4303,6 +4303,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE-rev3 §A.4, SP7′, and R79 CR6.
 - mutation-controls: Omit the home copy leaf, let an owner copy publish, discard an empty root, forget the pre-split edition, or use the restore marker's version instead of the cap.
 
+## Custody tenancy owner-page certificates
+
+- status: todo
+- files: `rust/crates/{history,adapter-api}/src`, `rust/crates/shard/src/multi/reads/certificate.rs`, `spec/shard.allium`.
+- obligation: Each certified page covers exactly the clipped owner window of the requested seated tenancy.
+  The page opens a consecutive trail run and stops before any intersecting edit or ownership change.
+- maps-to: NOTE-rev3 §A.7 step 5′, §A.8 SP8′, R87 §2.13.1 OP5 and OP6.
+- mutation-controls: Omit the tenancy proof, accept a different tenure or epoch, waive a relevant trail boundary, or accept a clipped owner proof leaving part of the window uncovered.
+
 ### R87 X.21 fenced Xact digest recovery
 
 - status: todo

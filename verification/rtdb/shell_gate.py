@@ -16699,13 +16699,18 @@ class ShellTests(unittest.TestCase):
         for law, original, mutants in (
             ("SP8′ an owner page echoes the requested tenure and is judged from its nested certificate",
              "complete.tenancy.as_ref() != tenancy", ("false",)),
-            ("SP8′ an owner page echoes the requested tenure and is judged from its nested certificate",
-             "!tenancy_covers_owner(&verified.tenancy, expected, window, progress)", ("false",)),
+            ("SP8′ the shared verifier checks the seat before returning owner progress",
+             "!tenancy_covers_owner(&tenancy, *expected, window, *owner, proof.at_v.row.epoch)", ("false",)),
             ("SP8′ step 3′ must prove one seated span across the whole clipped window at the certified owner and epoch",
-             "owned.shard == progress.owner && owned.epoch == progress.epoch\n        && owned.cells == [*window]",
-             ("owned.cells == [*window]", "owned.shard == progress.owner && owned.epoch == progress.epoch",)),
+             "owned.shard == owner && owned.epoch == epoch && owned.cells == [*window]",
+             ("owned.cells == [*window]", "owned.shard == owner && owned.epoch == epoch",)),
             ("SP8′ step 3′ must prove one seated span across the whole clipped window at the certified owner and epoch",
              "seat.seated && seat.span.tenure == expected.tenure", ("seat.span.tenure == expected.tenure",)),
+            ("SP8′ archive certificates open tenancy for a requested owner seat",
+             "if matches!(kind, ReadKind::Tenancy | ReadKind::OwnerPage { tenancy: Some(_), .. })",
+             ("if matches!(kind, ReadKind::Tenancy)",)),
+            ("SP8′ the archive clips the page before a relevant tenure boundary",
+             "next.map(|leaf| Version(leaf.version))", ("None",)),
         ):
             self.check_rejected_replacements("tenancy-completeness", law, original, mutants)
 
@@ -26065,7 +26070,7 @@ class ShellTests(unittest.TestCase):
             ("owner-page-handoff", "OP6 proves the scope owner under the placement at the page end",
              "owners.len() != 1 || !owners.contains(owner)", ("owners.len() != 1",)),
             ("owner-page-handoff", "OP5 an owner page cannot cross the handoff",
-             "if *after >= v || e_v.version > *after {", ("if *after >= v {",)),
+             "entry.version > after && affects_selection(entry, windows)", ("false",)),
             ("owner-page-handoff", "OP6 the owner time frame is proven for the page owner",
              "verify_time_witness(certificate, database, v, proof,",
              ("verify_time_witness(certificate, database, v, &certificate.owners[0],",)),

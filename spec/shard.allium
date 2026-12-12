@@ -1403,6 +1403,9 @@ entity CertifiedOwnerPage {
 -- Custody tenancy §A.8 (SP8′): each certified owner page for a tenancy proves the requested seated participant and tenure over its whole clipped cell window.
 -- The tenancy and its owner epoch come from the nested cut certificate and step 3′ before the page advances the verified state.
 -- The complete-through of a straddling span is the minimum over its certified owner windows.
+-- The archive opens the retained tenancy proof when an owner page requests a seat.
+-- A tenancy edit that misses the selected cells leaves an owner page open.
+-- The archive ends the page before an edit that reaches the selection and identifies that boundary independently of a placement boundary.
 
 -- The additive SetTenancy mutation carries the existing R84 lineage issuance and derives the retained participant and decision digests from the received bytes.
 -- At the ordered home predecessor, the tenancy edit reads its immutable declared namespace, incarnation and folded stamp floor before checking the exact affected spans.

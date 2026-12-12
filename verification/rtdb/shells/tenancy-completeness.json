@@ -5,8 +5,25 @@
         "rust/crates/adapter-api/src/evidence/certificate.rs"
       ],
       "require": {
-        "SP8′ an owner page echoes the requested tenure and is judged from its nested certificate": "let complete = required\\(&page\\.owner_complete_through\\)\\?;[\\s\\S]*?complete\\.tenancy\\.as_ref\\(\\) != tenancy[\\s\\S]*?let verified = verify_wire\\(required\\(&complete\\.certificate\\)\\?, database, complete\\.version, selection, &kind, &mut next\\)\\?;[\\s\\S]*?!tenancy_covers_owner\\(&verified\\.tenancy, expected, window, progress\\)[\\s\\S]*?\\*state = next;",
-        "SP8′ step 3′ must prove one seated span across the whole clipped window at the certified owner and epoch": "let \\[seat\\] = spans else \\{ return false; \\};\\s*matches!\\(seat\\.owners\\.as_slice\\(\\), \\[owned\\] if owned\\.shard == progress\\.owner && owned\\.epoch == progress\\.epoch\\s*&& owned\\.cells == \\[\\*window\\]\\)\\s*&& seat\\.seated && seat\\.span\\.tenure == expected\\.tenure\\s*&& seat\\.span\\.participant\\.as_slice\\(\\) == expected\\.participant\\.as_ref\\(\\)"
+        "SP8′ an owner page echoes the requested tenure and is judged from its nested certificate": "let complete = required\\(&page\\.owner_complete_through\\)\\?;[\\s\\S]*?complete\\.tenancy\\.as_ref\\(\\) != tenancy[\\s\\S]*?let kind = ReadKind::OwnerPage \\{ after, owner, witness, tenancy \\};[\\s\\S]*?let verified = verify_wire\\(required\\(&complete\\.certificate\\)\\?, database, complete\\.version, selection, &kind, &mut next\\)\\?;[\\s\\S]*?\\*state = next;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "SP8′ the shared verifier checks the seat before returning owner progress": "!tenancy_covers_owner\\(&tenancy, \\*expected, window, \\*owner, proof\\.at_v\\.row\\.epoch\\) \\{\\s*return Err\\(Invalid::Tenancy\\);",
+        "SP8′ step 3′ must prove one seated span across the whole clipped window at the certified owner and epoch": "let \\[seat\\] = spans else \\{ return false; \\};\\s*matches!\\(seat\\.owners\\.as_slice\\(\\), \\[owned\\] if owned\\.shard == owner && owned\\.epoch == epoch && owned\\.cells == \\[\\*window\\]\\)\\s*&& seat\\.seated && seat\\.span\\.tenure == expected\\.tenure && seat\\.span\\.participant == expected\\.participant"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/certificate.rs"
+      ],
+      "require": {
+        "SP8′ archive certificates open tenancy for a requested owner seat": "let tenancy = if matches!\\(kind, ReadKind::Tenancy \\| ReadKind::OwnerPage \\{ tenancy: Some\\(_\\), \\.\\. \\}\\) \\{[\\s\\S]*?tenancy_proof\\(&leaves, root, &selection\\.windows\\)",
+        "SP8′ the archive clips the page before a relevant tenure boundary": "let next = next_owner_boundary[\\s\\S]*?owner_page_end\\(after, through\\.min\\(top\\), next\\.map\\(\\|leaf\\| Version\\(leaf\\.version\\)\\)\\)[\\s\\S]*?return Ok\\(ArchiveOwnerCut::TenancyBoundary\\(proof\\)\\);"
       }
     }
   ]

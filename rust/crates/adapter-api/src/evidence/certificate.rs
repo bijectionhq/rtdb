@@ -436,32 +436,20 @@ fn verify_owner_progress(
         return Err(invalid());
     }
     let witness = complete.time_witness.as_ref().map(decode_time_witness).transpose()?;
-    let kind = ReadKind::OwnerPage { after, owner, witness };
+    let tenancy = tenancy.map(|value| {
+        let participant = value.participant.as_ref().try_into().map_err(|_| invalid())?;
+        if value.tenure == 0 { return Err(invalid()); }
+        Ok(core::OwnerTenancy { participant, tenure: value.tenure })
+    }).transpose()?;
+    let kind = ReadKind::OwnerPage { after, owner, witness, tenancy };
     let mut next = state.clone();
     let verified = verify_wire(required(&complete.certificate)?, database, complete.version, selection, &kind, &mut next)?;
     let progress = verified.owner_page.as_ref().ok_or_else(invalid)?;
     if progress.epoch != complete.epoch || progress.time.map(|time| time.0) != complete.time_micros {
         return Err(invalid());
     }
-    if let Some(expected) = tenancy {
-        let [window] = selection.windows.as_slice() else { return Err(invalid()); };
-        if !tenancy_covers_owner(&verified.tenancy, expected, window, progress) {
-            return Err(Invalid::Tenancy.anomaly());
-        }
-    }
     *state = next;
     Ok(verified)
-}
-
-fn tenancy_covers_owner(
-    spans: &[core::VerifiedTenancy], expected: &proto::TenancyRef, window: &rtdb_value::cell::CellRange,
-    progress: &core::VerifiedOwnerPage,
-) -> bool {
-    let [seat] = spans else { return false; };
-    matches!(seat.owners.as_slice(), [owned] if owned.shard == progress.owner && owned.epoch == progress.epoch
-        && owned.cells == [*window])
-        && seat.seated && seat.span.tenure == expected.tenure
-        && seat.span.participant.as_slice() == expected.participant.as_ref()
 }
 
 fn decode_time_witness(wire: &proto::TimeWitness) -> Result<core::TimeWitness> {
@@ -646,33 +634,6 @@ mod tests {
         assert_eq!(state, ClientState::default());
     }
 
-    #[test]
-    fn owner_tenancy_proof_must_cover_the_whole_clipped_window_with_the_expected_seat() {
-        use rtdb_history::mark_fold::TenancyLeaf;
-        use rtdb_value::cell::CellRange;
-
-        let window = CellRange { start: 5, end: Some(12) };
-        let expected = proto::TenancyRef { participant: Bytes::from_static(&[2; 32]), tenure: 3 };
-        let span = core::VerifiedTenancy {
-            span: TenancyLeaf {
-                cells: CellRange { start: 0, end: Some(20) }, participant: [2; 32], tenure: 3, decision: [3; 32],
-                seated_database: [1; 16], seated_marker: 0, claims_required: true,
-            },
-            seated: true,
-            owners: vec![core::TenancyOwner { shard: 2, epoch: 5, cells: vec![window] }],
-        };
-        let progress = core::VerifiedOwnerPage { owner: 2, epoch: 5, time: None };
-        assert!(tenancy_covers_owner(std::slice::from_ref(&span), &expected, &window, &progress));
-        assert!(!tenancy_covers_owner(&[], &expected, &window, &progress));
-        let changed = proto::TenancyRef { tenure: 4, ..expected.clone() };
-        assert!(!tenancy_covers_owner(std::slice::from_ref(&span), &changed, &window, &progress));
-        let mut clipped = span.clone();
-        clipped.owners[0].cells[0].end = Some(11);
-        assert!(!tenancy_covers_owner(&[clipped], &expected, &window, &progress));
-        let mut inherited = span;
-        inherited.seated = false;
-        assert!(!tenancy_covers_owner(&[inherited], &expected, &window, &progress));
-    }
 
     #[test]
     fn a_placed_restore_cannot_drop_its_certificate() {

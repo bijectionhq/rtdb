@@ -530,9 +530,16 @@ pub enum ReadKind {
     FeedBoundary { after: u64 },
     /// A feed page `(after, v]`.
     Feed { after: u64 },
-    /// A page of a single owner, wholly within the trail leaf in force at its end.
-    OwnerPage { after: u64, owner: u32, witness: Option<TimeWitness> },
+    /// A page of a single owner, across no boundary that changes its selected cells.
+    OwnerPage { after: u64, owner: u32, witness: Option<TimeWitness>, tenancy: Option<OwnerTenancy> },
     Ack(AckCommit),
+}
+
+/// The seat an owner page's clipped cell window must prove.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OwnerTenancy {
+    pub participant: [u8; 32],
+    pub tenure: u64,
 }
 
 /// A declared owner loss the client knows: its bound `c0` and the version of its declaration.
@@ -697,7 +704,8 @@ pub fn verify(
         return Err(Invalid::Membership);
     }
     let e_v = match kind {
-        ReadKind::Feed { after } => feed_entry(&certificate.at_version, &trail, v, *after, &selection.windows)?,
+        ReadKind::Feed { after } | ReadKind::OwnerPage { after, .. } =>
+            feed_entry(&certificate.at_version, &trail, v, *after, &selection.windows)?,
         _ => in_force(&certificate.at_version, &trail, v).ok_or(Invalid::Membership)?,
     };
     let selected = selection.tables.iter().copied().collect::<BTreeSet<_>>();
@@ -738,7 +746,9 @@ pub fn verify(
     }
 
     // 3′. Tenancy, using the placement and epochs just authenticated under E_v.
-    let tenancy = if certificate.tenancy.is_some() || matches!(kind, ReadKind::Tenancy) {
+    let tenancy = if certificate.tenancy.is_some()
+        || matches!(kind, ReadKind::Tenancy | ReadKind::OwnerPage { tenancy: Some(_), .. })
+    {
         let placement = certificate.placement.as_ref().ok_or(Invalid::Tenancy)?;
         let rows = certificate.owners.iter().map(|owner| (owner.at_v.row.shard, owner.at_v.row.epoch)).collect();
         tenancy_at(
@@ -784,11 +794,17 @@ pub fn verify(
         ReadKind::Head if v < state.head_watermark => return Err(Invalid::Head),
         ReadKind::FeedBoundary { after } if after.checked_add(1) != Some(v) || e_v.version != v => return Err(Invalid::Feed),
         ReadKind::FeedBoundary { .. } if !affects_selection(&e_v, &selection.windows) => return Err(Invalid::Feed),
-        ReadKind::OwnerPage { after, owner, witness } => {
-            if *after >= v || e_v.version > *after {
+        ReadKind::OwnerPage { after, owner, witness, tenancy: expected } => {
+            if *after >= v {
                 return Err(Invalid::Feed);
             }
             let proof = certificate.owners.iter().find(|proof| proof.at_v.row.shard == *owner).ok_or(Invalid::Owners)?;
+            if let Some(expected) = expected {
+                let [window] = selection.windows.as_slice() else { return Err(Invalid::Placement) };
+                if !tenancy_covers_owner(&tenancy, *expected, window, *owner, proof.at_v.row.epoch) {
+                    return Err(Invalid::Tenancy);
+                }
+            }
             let time = verify_time_witness(certificate, database, v, proof, frames.get(owner), judge_time, witness.as_ref())?;
             owner_page = Some(VerifiedOwnerPage { owner: *owner, epoch: proof.at_v.row.epoch, time });
         }
@@ -817,6 +833,14 @@ pub fn verify(
     state.w_cache = state.w_cache.max(fold.w);
     state.placed_from = Some(fold.placed_from);
     Ok(Verified { w: fold.w, home_epoch: fold.home_epoch, judge_time, owners: owners.into_iter().collect(), owner_page, tenancy })
+}
+
+fn tenancy_covers_owner(
+    spans: &[VerifiedTenancy], expected: OwnerTenancy, window: &CellRange, owner: u32, epoch: u64,
+) -> bool {
+    let [seat] = spans else { return false; };
+    matches!(seat.owners.as_slice(), [owned] if owned.shard == owner && owned.epoch == epoch && owned.cells == [*window])
+        && seat.seated && seat.span.tenure == expected.tenure && seat.span.participant == expected.participant
 }
 
 fn verify_time_witness(
@@ -880,7 +904,7 @@ fn feed_entry(proof: &TrailProof, trail: &TreeRoot, v: u64, after: u64, windows:
     Ok(proof.leaves[at])
 }
 
-fn affects_selection(entry: &TrailLeaf, windows: &[CellRange]) -> bool {
+pub fn affects_selection(entry: &TrailLeaf, windows: &[CellRange]) -> bool {
     match entry.kind {
         TrailKind::Tenancy { changed } => windows.iter().any(|window| changed.overlaps(window)),
         _ => true,
