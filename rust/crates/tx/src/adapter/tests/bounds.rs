@@ -1094,7 +1094,7 @@ fn a_fit_condition_without_clearance_for_its_group_refuses_before_reading_capaci
             &view, &visibility, super::PRINCIPAL, &request, at, super::super::fingerprint, |_| Ok(at),
         ).unwrap_err();
         assert_eq!(refusal, if token == Some(other) {
-            Refusal::BoundUnread { keys: vec![(bound::bound_blocks_table().table, key.block_key(0))] }
+            Refusal::BoundUnread { keys: vec![(bound::bounds_table().table, key.parent_key())] }
         } else {
             Refusal::ConstraintAboveWriter.at(SubmitSite::Condition)
         });

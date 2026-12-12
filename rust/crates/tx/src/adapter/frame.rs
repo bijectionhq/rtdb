@@ -402,9 +402,10 @@ mod tests {
             proto::SubmitFrame { outcome: None, ..valid() },
             proto::SubmitFrame { outcome: Some(proto::submit_frame::Outcome::Refused(proto::TimeRefusal::Unspecified as i32)), ..valid() },
             applied(Vec::new(), Vec::new()),
-            proto::SubmitFrame { predecessor_time: None, time: Some(100), ..valid() },
         ];
         assert!(SubmitFrame::decode(&valid().encode_to_vec()).is_ok());
+        assert!(SubmitFrame::decode(&proto::SubmitFrame { predecessor_time: None, time: Some(100), ..valid() }.encode_to_vec()).is_ok(),
+            "the first committed timestamp can follow an untimed predecessor");
         assert!(SubmitFrame::decode(&proto::SubmitFrame { time: Some(100), ..valid() }.encode_to_vec()).is_ok(), "V11: a tie with the predecessor's time is accepted");
         assert!(SubmitFrame::decode(&proto::SubmitFrame { time: Some(100), ..applied(Vec::new(), vec![AddResult { mutation_ordinal: 0, effective_delta: 0 }]) }.encode_to_vec()).is_ok(), "V11: an applied frame may tie too");
         assert_eq!(SubmitFrame::decode(&[0xff, 7]).unwrap_err().code.name, "rtdb.adapter/invalid-submit-frame", "bytes that are no frame");

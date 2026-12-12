@@ -695,7 +695,11 @@ fn a_typed_visibility_declaration_requires_a_binary_column_or_the_intrinsic_plac
 
 #[test]
 fn a_put_carrying_more_than_sixty_four_units_refuses_and_sixty_four_write() {
-    let units = |count: usize| (0..count).map(|unit| format!("unit-{unit}").into_bytes()).collect();
+    let units = |count: usize| (0..count).map(|unit| {
+        let mut id = vec![0; 16];
+        id[15] = u8::try_from(unit).unwrap();
+        id
+    }).collect();
     let carrying = |count| {
         let Mutation::Put { table, mut row } = put(b"a", "ada") else { unreachable!("a put") };
         row.units = units(count);
@@ -1124,7 +1128,7 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         }
         fn bound_owner(&self, table: &TableName, key: &[u8]) -> u64 { self.0.bound_owner(table, key) }
     }
-    assert_eq!(decide_with(&Unread(defined()), &submit(vec![put_in(b"a", &[b"u"])])).unwrap_err(), Refusal::EvidenceUnavailable);
+    assert_eq!(decide_with(&Unread(defined()), &submit(vec![put_in(b"a", &[b"missing-unit-id"])])).unwrap_err(), Refusal::EvidenceUnavailable);
     assert!(matches!(decide_with(&Unread(defined()), &submit(vec![put(b"a", "ada")])), Ok(Resolution::Append(_))), "a row without units reads no unit");
 }
 

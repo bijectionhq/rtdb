@@ -482,7 +482,8 @@ async fn k3_an_attach_s_registration_and_marker_are_each_kept_and_folded_at_thei
     use rtdb_fold_persisted::history::{AnchorChange};
     use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
 
-    let receipt = receipt(b"key");
+    let idempotency_key = b"attach-replay-key";
+    let receipt = Receipt { erasure: None, ..receipt(idempotency_key) };
     let before = Cut { basis: Basis::new(receipt.basis.database_id(), 2), system_time: Timestamp(20) };
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
@@ -507,7 +508,7 @@ async fn k3_an_attach_s_registration_and_marker_are_each_kept_and_folded_at_thei
             Effect::Anchor { unit, change: AnchorChange::Register { place } },
             Effect::Marker { unit: digest, cell },
         ],
-        admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")),
+        admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(idempotency_key)),
         adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     assert_eq!(head.meta.shard_placement().owner(unit.cell()).shard, ShardId(1));
@@ -1060,7 +1061,8 @@ async fn placed_owner_authors_and_replays_its_own_text_erase() -> Result<()> {
     use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{CorpusDelta, PartitionDelta, PlaceEpochs}};
     use rtdb_value::{id::PlacementClass, schema::Schema};
 
-    let receipt = receipt(b"key");
+    let idempotency_key = b"placed-erase-replay";
+    let receipt = receipt(idempotency_key);
     let before = Cut { basis: Basis::new(receipt.basis.database_id(), 2), system_time: Timestamp(20) };
     let erase = Cut { basis: receipt.basis, system_time: receipt.system_time };
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
@@ -1104,7 +1106,7 @@ async fn placed_owner_authors_and_replays_its_own_text_erase() -> Result<()> {
         effects: vec![Effect::EraseVersions {
             table: table.clone(), id, iid, versions: vec![mark], ends_visible: false, kept_counts: Default::default(),
         }],
-        admitted_at: erase.system_time, commit_ts: erase.system_time, request: Some(request(b"key")),
+        admitted_at: erase.system_time, commit_ts: erase.system_time, request: Some(request(idempotency_key)),
         adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     let placement = head.meta.shard_placement();
@@ -1163,7 +1165,8 @@ fn ordered_erase_replay(
     use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{CorpusDelta, PartitionDelta, PlaceEpochs}};
     use rtdb_value::{coord::Version, schema::Schema};
 
-    let receipt = receipt(b"key");
+    let idempotency_key = b"ordered-erase-replay";
+    let receipt = receipt(idempotency_key);
     let erase = Cut { basis: receipt.basis, system_time: receipt.system_time };
     let before = Cut { basis: Basis::new(receipt.basis.database_id(), 2), system_time: Timestamp(20) };
     let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
@@ -1183,14 +1186,14 @@ fn ordered_erase_replay(
     }
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-    let mut head = HeadState::empty(
+    let class = locality.as_ref().map(|(class, _)| class.clone()).unwrap_or_default();
+    let head = HeadState::empty(
         rtdb_value::coord::SpaceId([3; 32]), meta, &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
-    );
-    if let Some((class, _)) = &locality {
-        head = head.with_declared_placements(&BTreeMap::from([(table.clone(), class.clone())]))?;
-    }
+    ).with_declared_placements(&BTreeMap::from([(table.clone(), class)]))?;
+    let catalog = head.catalog().with_table_catalog(Arc::new(head.snapshot().table_catalog().clone()));
+    let head = head.with_catalog(Arc::new(catalog));
     let key = SectionKey { table: table.clone(), identity: [2; 32], generation: 1 };
     let iid = head.snapshot().row_iid(&table, &id, locality.as_ref().map(|(_, cells)| cells))?;
     let mark = EraseMark { time: Timestamp(19), version: 0, ordinal: 1 };
@@ -1208,7 +1211,7 @@ fn ordered_erase_replay(
         effects: vec![Effect::EraseVersions {
             table: table.clone(), id, iid, versions: vec![mark], ends_visible: false, kept_counts: Default::default(),
         }],
-        admitted_at: erase.system_time, commit_ts: erase.system_time, request: Some(request(b"key")), adapter_frame: None,
+        admitted_at: erase.system_time, commit_ts: erase.system_time, request: Some(request(idempotency_key)), adapter_frame: None,
         receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     let resolved = super::state::prepare(&head, &memory, &ReadSet::empty(before), None, |_| {
