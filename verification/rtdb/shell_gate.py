@@ -25936,6 +25936,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_xact_loss_cut_keeps_unsettled_holds_above_it(self):
+        shell = "holder-lost-mid-hold"
+        for law, original, mutants in (
+            ("A lost holder or coordinator bounds the cut at its unsettled Hold",
+             "lost.contains(&holder) || lost.contains(&hold.coordinator)",
+             ("lost.contains(&hold.coordinator)", "lost.contains(&holder)")),
+            ("A lost coordinator's unsettled decisions bound the cut even before a Hold lands",
+             "held.chain(unfinished).min()", ("held.min()",)),
+            ("The cut after ties refuses below the committed floor",
+             "cut < history_floor", ("bound < history_floor",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_xact_holder_settlement(self):
         shell = "xact-holder-settlement"
         for law, original, mutants in (

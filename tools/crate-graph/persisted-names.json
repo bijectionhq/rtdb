@@ -1585,6 +1585,7 @@
    "rtdb.shard/kept-total-unconfirmed",
    "rtdb.shard/late",
    "rtdb.shard/lease-due",
+   "rtdb.shard/loss-cut-below-floor",
    "rtdb.shard/merge-compose",
    "rtdb.shard/merge-folding",
    "rtdb.shard/merge-giver-unrooted",

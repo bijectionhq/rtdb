@@ -2116,3 +2116,8 @@ verification/tla/XactHolderSettlement.cfg	-	tla	keep	r87-xact	X9-E and P-TRIM ev
 verification/tla/XactHolderSettlementHeadAtV.cfg	-	tla	keep	r87-xact	X9-E and P-TRIM evidence	design	active
 verification/tla/XactHolderSettlementVacancyBeforeCompleteness.cfg	-	tla	keep	r87-xact	X9-E and P-TRIM evidence	design	active
 verification/tla/XactHolderSettlementTrimHeldFrontier.cfg	-	tla	keep	r87-xact	X9-E and P-TRIM evidence	design	active
+verification/tla/XactLossCut.tla	-	tla	keep	r87-xact	CUT-C and CUT-L loss bounds	design	active
+verification/tla/XactLossCut.cfg	-	tla	keep	r87-xact	CUT-C and CUT-L loss bounds	design	active
+verification/tla/XactLossCutIgnoreLostHolder.cfg	-	tla	keep	r87-xact	CUT-C and CUT-L loss bounds	design	active
+verification/tla/XactLossCutIgnoreLostCoordinator.cfg	-	tla	keep	r87-xact	CUT-C and CUT-L loss bounds	design	active
+verification/tla/XactLossCutIgnoreFloor.cfg	-	tla	keep	r87-xact	CUT-C and CUT-L loss bounds	design	active

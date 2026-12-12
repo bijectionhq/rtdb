@@ -4,7 +4,7 @@
 //! kind of each is the category the code was raised under. `SHARD_STALE`, `SHARD_UNSUPPORTED` and `INCOMPLETE` are in
 //! [`crate::errors`]; the rest of what the runtime raises is declared by the crate that owns it.
 
-use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind};
+use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind, UnsupportedKind};
 
 /// The background turn could not enter the all-owner queue within its patience (R79 S4).
 pub const SPAN_BUSY: Code = Code::new("rtdb.shard/span-busy", Kind::Busy(BusyKind::SpanBusy));
@@ -127,6 +127,8 @@ pub const TOPOLOGY_INVALID: Code = Code::new(super::TOPOLOGY_INVALID, Kind::Inco
 /// Home's log answered a raise of the version ceiling (R60 RV2) with a ceiling below the one asked: home writes no lease above
 /// it, so a successor of a lost home never reuses a version the lease let a shard take.
 pub const VERSION_CEILING_SHORT: Code = Code::new("rtdb.shard/version-ceiling-short", Kind::Fault(FaultKind::Internal));
+/// The history floor no longer retains the cut required by an unsettled Xact.
+pub const LOSS_CUT_BELOW_FLOOR: Code = Code::new("rtdb.shard/loss-cut-below-floor", Kind::NotFound(NotFoundKind::CutRetired));
 /// An unresolved holder's coordinator decision slot is below the retained prefix.
 pub const XACT_EVIDENCE_TRIMMED: Code = Code::new("rtdb.shard/xact-evidence-trimmed", Kind::Fault(FaultKind::Internal));
 /// A lost coordinator's cut kept an Xact with an unresolved holder.

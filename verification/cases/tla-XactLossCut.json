@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactLossCut.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-loss-cut",
+      "config": "verification/tla/XactLossCut.cfg"
+    },
+    {
+      "name": "tlc-xact-loss-cut-ignorelostholder",
+      "config": "verification/tla/XactLossCutIgnoreLostHolder.cfg",
+      "violation": "CutAtomic"
+    },
+    {
+      "name": "tlc-xact-loss-cut-ignorelostcoordinator",
+      "config": "verification/tla/XactLossCutIgnoreLostCoordinator.cfg",
+      "violation": "CutAtomic"
+    },
+    {
+      "name": "tlc-xact-loss-cut-ignorefloor",
+      "config": "verification/tla/XactLossCutIgnoreFloor.cfg",
+      "violation": "RespectsFloor"
+    }
+  ]
+}

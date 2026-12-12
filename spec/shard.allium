@@ -1471,3 +1471,7 @@ entity CertifiedOwnerPage {
 -- R87 X9-E. A holder settles by a durable frontier at its terminal slot, a confirmed trim rooted at or above its Held slot, a durable undo, or a merge after its terminal slot.
 -- Otherwise absence at the Held slot settles the holder only from a retained stream read at or after proof that it is complete through its terminal slot.
 -- P-TRIM keeps an unresolved Held even at a root whose frontier equals the Held's version.
+
+-- R87 CUT-C and CUT-L. Lower the loss bound to strictly below each unsettled transaction of a lost coordinator and each unresolved Held on a lost holder's stream.
+-- Include the open ledger and owed Marks so an in-flight Hold cannot move the cut up.
+-- Snap tied versions before comparing the cut with the retained floor, and refuse with loss-cut-below-floor if the required cut has retired.

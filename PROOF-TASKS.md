@@ -4345,3 +4345,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Prove each allowed settlement witness rules out an unsettled Held and that participant trim cannot discard an unresolved Held. Bind the same judgement to coordinator trim, disposal and CUT-C at activation.
 - maps-to: R87 §2.4-X X.2 steps 10–11, X9-E and P-TRIM, xact-holder-settlement.
 - mutation-controls: HeadAtV, VacancyBeforeCompleteness, TrimHeldFrontier, accept unavailable Held-slot evidence, and merge at the terminal slot.
+
+### R87 CUT-C and CUT-L below unsettled Xacts
+
+- status: todo
+- files: rust/crates/shard/src/multi/loss/xacts.rs, spec/shard.allium, verification/tla/XactLossCut.tla
+- obligation: Prove each qualifying evidence source bounds the placed loss strictly below the transaction, including an in-flight Hold known to the ledger. Verify that snapping never raises the bound and that refusal precedes the declaration if the required history retired.
+- maps-to: R87 §2.4-X X.6 and X.9, CUT-C, CUT-L, and holder-lost-mid-hold.
+- mutation-controls: IgnoreLostHolder, IgnoreLostCoordinator and IgnoreFloor. Activation still owes the evidence joins and the hold-send fence.
