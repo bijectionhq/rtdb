@@ -12,6 +12,31 @@ use uuid::Uuid;
 
 use super::{ChangeCursor, WriterChangeCursor};
 
+/// The start of this database's receipt line and its last reaction reset.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct LaneOrigin {
+    birth: Version,
+    reopened_at: Version,
+}
+
+impl LaneOrigin {
+    pub fn at_birth(birth: Version) -> Self {
+        Self { birth, reopened_at: birth }
+    }
+
+    pub fn restored(self, marker: Version) -> Self {
+        Self { reopened_at: marker, ..self }
+    }
+
+    pub fn initial_after(self, predecessor: Version) -> Version {
+        self.birth.max(predecessor)
+    }
+
+    pub fn initial_revision(self, enrollment: Version) -> Version {
+        self.reopened_at.max(enrollment)
+    }
+}
+
 /// One version of a live lane. Replacing the lane invalidates this guard even if it keeps the same start.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct LaneGuard {
@@ -187,6 +212,13 @@ impl<C: Copy + Ord> LanePartition<C> {
     /// Preserve the active hash ranges when a fork begins its own receipt line.
     pub fn at_birth(&self, cut: C, at: Version) -> Self {
         Self(self.0.iter().map(|(&start, lane)| (start, Lane::new(lane.range(), cut, at))).collect())
+    }
+
+    /// Reopen the exact checkpoint under the restore marker and invalidate its pre-restore guards.
+    pub fn reopen(&mut self, marker: Version) {
+        for lane in self.0.values_mut() {
+            lane.revised_at = marker;
+        }
     }
 
     /// Builds the whole successor. The owner installs it with the handler effects and the associated R73 slot changes.

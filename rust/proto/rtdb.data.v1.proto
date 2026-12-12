@@ -921,7 +921,9 @@ message ChangeKeySelector {
 
 message ReactionLaneGuard {
   optional uint32 start = 1;
-  // The committed version that last changed this lane's cursor or range.
+  // The committed version that last changed or reopened this lane.
+  // On restore this is the R60 marker's version, even when the start hash is unchanged.
+  // On a fork the inherited lane opens under the child's birth version.
   optional uint64 revised_at = 2;
 }
 
@@ -933,6 +935,8 @@ message ReactionLaneCursor {
   ReactionLaneGuard guard = 1;
   CoordinateRange lane_range = 2;
   // Ordered, disjoint ranges tiling lane_range. Each has its own exclusive cursor.
+  // Restore reopens the checkpoint's frontiers under its new guard.
+  // A fork inherits the selected ranges and starts their receipt line at its birth cut.
   repeated Window windows = 3;
 }
 

@@ -145,6 +145,7 @@ struct State {
     clearance_erase_epoch: usize,
     deadlines: BTreeMap<RowAddress, Slots>,
     reactions: Arc<ReactionRegistry>,
+    reaction_lane_origin: rtdb_typed::changes::lanes::LaneOrigin,
     reaction_lanes: BTreeMap<rtdb_typed::submit::reaction::ReactionAddress, rtdb_typed::changes::lanes::LanePartition<ChangeCursor>>,
     expiries: BTreeSet<(i64, TableName, Vec<u8>)>,
     carries: Arc<CarryBook>,

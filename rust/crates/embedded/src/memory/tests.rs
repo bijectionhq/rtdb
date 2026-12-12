@@ -2741,6 +2741,22 @@ fn embedded_keyed_submit_settles_receipts_and_wakes_across_lane_edits() {
     let Changes::Page { groups, .. } = feed(&db, range, guard(0, 5)) else { panic!("expected merged lane progress"); };
     let ids = groups.iter().flat_map(|group| &group.events).map(|event| event.change.id.as_slice()).collect::<Vec<_>>();
     assert_eq!(ids, [b"\x02".as_slice()]);
+
+    let child = db.fork([2; 16], 4, [8; 32], None).unwrap();
+    let left = KeyHashRange::new(0, 1 << 31).unwrap();
+    let right = KeyHashRange::new(1 << 31, 1 << 32).unwrap();
+    for child_range in [left, right] {
+        assert_eq!(
+            open(&child, child_range, guard(child_range.start(), 4)).retained_after(),
+            ChangeCursor::Commit(Version(4)),
+        );
+    }
+
+    let cap_frontier = db.history[&4].state.reaction_lanes.values().next().unwrap().lane(0).unwrap().retained_after();
+    assert_eq!(db.restore(4, Timestamp(6)).unwrap().basis.version(), Version(6));
+    assert!(db.open_reaction_lane([4; 32], reaction, &selection(left), guard(0, 4)).is_err());
+    assert_eq!(open(&db, left, guard(0, 6)).retained_after(), cap_frontier);
+    assert_eq!(open(&db, right, guard(1 << 31, 6)).range(), right);
 }
 
 #[test]

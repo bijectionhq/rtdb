@@ -491,6 +491,9 @@ The Data capability `typed.keyed-reactions` advertises live enrollment, delivery
 The `typed.reaction-lane-lookup` capability exposes `LookupReactionLane` to an enroller with unrestricted database read authority.
 The passive lookup uses the delivered slot address for a point read, verifies that its exact UUID is pending, and opens the partition from that same deadline root.
 Its answer carries the lane's current start hash and revision, which the subsequent edit must still guard.
+An R60 restore reopens the partition and its constituent cursors from the checkpoint at the cap in the same reservation as the rewound slots.
+The marker gives the reopened guards fresh revisions.
+A fork preserves the selected lane topology, sets each cursor to the child's birth cut, and scopes inherited wake generations to the child.
 Placed histories require certified historical custody before admitting keyed interests and lane edits.
 Both forms of reaction due use the `reaction` purpose.
 The keyed due's row address contains the `0xfffe` prefix, the reaction id, the four-byte big-endian lane start and the member place.

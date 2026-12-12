@@ -29,7 +29,7 @@
         "rust/crates/fold-persisted/src/row_deadlines/lanes.rs"
       ],
       "require": {
-        "a lane edit derives its selector range and initial frontier from the authenticated enrollment (R74)": "(?s)pub async fn reaction_lanes\\(.*?self\\.reaction_enrollment\\(roots, id\\)\\.await\\?.*?enrollment\\.require_principal\\(principal\\)\\?;.*?let keyed = enrollment\\.interest\\.keyed\\(\\).*?enrollment\\.enrolled_at\\.0\\.checked_sub\\(1\\).*?let range = keyed\\.range\\(\\);.*?LanePartition::new\\(range, WriterChangeCursor::commit\\(Version\\(first\\)\\), enrollment\\.enrolled_at\\).*?Ok\\(\\(keyed\\.key\\(\\)\\.clone\\(\\), partition\\)\\).*?pub async fn stage_reaction_lane\\(.*?let \\(key, prior\\) = self\\.reaction_lanes\\(roots, address, principal, Version\\(predecessor\\)\\)\\.await\\?;.*?\\|lane\\| newest\\(&key, lane\\)"
+        "a lane edit derives its selector range and initial frontier from the authenticated enrollment (R74)": "(?s)pub async fn reaction_lanes\\(.*?self\\.reaction_enrollment\\(roots, id\\)\\.await\\?.*?enrollment\\.require_principal\\(principal\\)\\?;.*?let keyed = enrollment\\.interest\\.keyed\\(\\).*?enrollment\\.enrolled_at\\.0\\.checked_sub\\(1\\).*?let range = keyed\\.range\\(\\);.*?LanePartition::new\\(range, WriterChangeCursor::commit\\(origin\\.initial_after\\(Version\\(first\\)\\)\\),\\s*origin\\.initial_revision\\(enrollment\\.enrolled_at\\)\\).*?Ok\\(\\(keyed\\.key\\(\\)\\.clone\\(\\), partition\\)\\).*?pub async fn stage_reaction_lane\\(.*?let \\(key, prior\\) = self\\.reaction_lanes\\(roots, address, principal, Version\\(predecessor\\)\\)\\.await\\?;.*?\\|lane\\| newest\\(&key, lane\\)"
       }
     },
     {

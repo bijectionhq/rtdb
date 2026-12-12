@@ -4,7 +4,7 @@ use rtdb_history::row_deadline::{REACTION_PURPOSE, Slots};
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::register::{decode_envelope, encode_envelope};
 use rtdb_typed::{
-    changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LanePartition, LanePublication}},
+    changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneOrigin, LanePartition, LanePublication}},
     submit::reaction::{ReactionAddress, ReactionFiring},
 };
 use rtdb_value::{cell::KeyHashRange, coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, hash::Digest};
@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::{DueTarget, RowDeadlineIndex, RowDeadlineTimer, cow_tree, invalid, prefix_keys, strictly_after};
 
 const REACTION_LANES: u8 = 11;
+const REACTION_LANE_ORIGIN: u8 = 13;
 const FORMAT: u32 = 1;
 
 /// One settlement value for the append that publishes a guarded lane edit.
@@ -53,9 +54,14 @@ impl RowDeadlineIndex<'_> {
         let keyed = enrollment.interest.keyed().ok_or_else(|| invalid("The reaction is not enrolled for keyed Changes"))?;
         let first = enrollment.enrolled_at.0.checked_sub(1).ok_or_else(|| invalid("Invalid reaction enrollment version"))?;
         let range = keyed.range();
-        let partition = self.stored_reaction_lanes(roots, address, range, at).await?.unwrap_or_else(|| {
-            LanePartition::new(range, WriterChangeCursor::commit(Version(first)), enrollment.enrolled_at)
-        });
+        let partition = match self.stored_reaction_lanes(roots, address, range, at).await? {
+            Some(partition) => partition,
+            None => {
+                let origin = self.lane_origin(roots).await?;
+                LanePartition::new(range, WriterChangeCursor::commit(origin.initial_after(Version(first))),
+                    origin.initial_revision(enrollment.enrolled_at))
+            }
+        };
         Ok((keyed.key().clone(), partition))
     }
 
@@ -134,8 +140,42 @@ impl RowDeadlineIndex<'_> {
         Ok(RowDeadlineRoots { slots, ..roots })
     }
 
+    async fn lane_origin(&self, roots: RowDeadlineRoots) -> Result<LaneOrigin> {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(LaneOrigin::default()); };
+        let rows = cow_tree::scan(&self.pages, &root, prefix_keys(vec![REACTION_LANE_ORIGIN]), self.memory).await?;
+        rows.first().map(|row| decode_envelope(FORMAT, &row.value)).transpose()
+            .map(Option::unwrap_or_default)
+    }
+
+    pub(super) async fn fork_reaction_lanes(
+        &self, child: RowDeadlineRoots, parent: &Self, historical: RowDeadlineRoots, at: Version,
+        filter: Option<&rtdb_history::fork_filter::ForkFilter>,
+    ) -> Result<RowDeadlineRoots> {
+        let Some(source) = parent.pages.root(historical.slots).await? else { return Ok(child); };
+        let enrollments = self.reaction_enrollments(child).await?.into_iter()
+            .filter(|entry| entry.interest.keyed().is_some()).collect::<Vec<_>>();
+        if enrollments.is_empty() { return Ok(child); }
+
+        let mut edits = BTreeMap::from([(vec![REACTION_LANE_ORIGIN], Some(encode_envelope(FORMAT, &LaneOrigin::at_birth(at))?))]);
+        for entry in enrollments {
+            let table = entry.interest.table.table_ref();
+            let prefix = partition_prefix(entry.interest.id);
+            let ranges = cow_tree::scan(&parent.pages, &source, prefix_keys(prefix.clone()), self.memory).await?;
+            for row in ranges {
+                let place = row.key.strip_prefix(prefix.as_slice()).ok_or_else(|| invalid("Invalid reaction partition key"))?;
+                if !filter.is_none_or(|filter| ReactionAddress::place_selected(filter, &table, place)) { continue; }
+                let partition: LanePartition<WriterChangeCursor> = decode_envelope(FORMAT, &row.value)?;
+                let born = partition.at_birth(WriterChangeCursor::commit(at), at);
+                edits.insert(row.key, Some(encode_envelope(FORMAT, &born)?));
+            }
+        }
+        let base = self.pages.root(child.slots).await?;
+        let slots = self.apply(child.slots, base.as_ref(), edits).await?;
+        Ok(RowDeadlineRoots { slots, ..child })
+    }
+
     pub(super) async fn restore_reaction_lanes(
-        &self, roots: RowDeadlineRoots, historical: RowDeadlineRoots,
+        &self, roots: RowDeadlineRoots, historical: RowDeadlineRoots, marker: Version,
     ) -> Result<RowDeadlineRoots> {
         let range = prefix_keys(vec![REACTION_LANES]);
         let current = self.pages.root(roots.slots).await?;
@@ -147,8 +187,14 @@ impl RowDeadlineIndex<'_> {
         }
         if let Some(root) = self.pages.root(historical.slots).await? {
             for row in cow_tree::scan(&self.pages, &root, range, self.memory).await? {
-                edits.insert(row.key, Some(row.value));
+                let mut partition: LanePartition<WriterChangeCursor> = decode_envelope(FORMAT, &row.value)?;
+                partition.reopen(marker);
+                edits.insert(row.key, Some(encode_envelope(FORMAT, &partition)?));
             }
+        }
+        if self.reaction_enrollments(historical).await?.iter().any(|entry| entry.interest.keyed().is_some()) {
+            let origin = self.lane_origin(roots).await?.restored(marker);
+            edits.insert(vec![REACTION_LANE_ORIGIN], Some(encode_envelope(FORMAT, &origin)?));
         }
         let slots = self.apply(roots.slots, current.as_ref(), edits).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
@@ -275,5 +321,21 @@ mod tests {
         assert!(partition.lane(40).is_none());
         assert!(index.slots(checkpoint, &left_row).await.unwrap().is_empty());
         assert!(index.slots(merged.roots, address.lane(40).row()).await.unwrap().is_empty());
+
+        let (restored, _) = index.stage_reaction_rewind(merged.roots, Version(3), Timestamp(50), Version(6)).await.unwrap();
+        assert!(index.open_reaction_lane(restored, &address, owner, Version(6), right).await.is_err());
+        let revived = LaneGuard { start: 40, revised_at: Version(6) };
+        let (_, lane) = index.open_reaction_lane(restored, &address, owner, Version(6), revived).await.unwrap();
+        assert_eq!(lane.retained_after(), WriterChangeCursor::commit(Version(0)));
+
+        let child = RowDeadlineIndex::new(&store, &memory, &pool, Db(Uuid::from_u128(3)));
+        let born = child.stage_fork_reactions(&index, merged.roots, Version(3), [5; 32], None).await.unwrap();
+        for guard in [left, right] {
+            let (_, lane) = child.open_reaction_lane(born, &address, owner, Version(3), guard).await.unwrap();
+            assert_eq!(lane.retained_after(), WriterChangeCursor::commit(Version(3)));
+        }
+        let unseen = ReactionAddress::new(address.row().table.clone(), b"other", id).unwrap();
+        let (_, lane) = child.open_reaction_lane(born, &unseen, owner, Version(3), left).await.unwrap();
+        assert_eq!(lane.retained_after(), WriterChangeCursor::commit(Version(3)));
     }
 }

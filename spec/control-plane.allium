@@ -1389,7 +1389,9 @@ value ReactionSlotTransition {
     -- A replacement invalidates the old cursor guards even when a successor retains a predecessor's start hash.
     -- The ordered owner decision stages the successor partition and every replaced due together with the handler's effects.
     -- One reserved deadline root authenticates the successor partition, slot projection and fired index at the deciding version.
-    -- Rewind selects the partition and its slots from the same checkpoint.
+    -- Rewind selects the partition, constituent cursors and slots from the same checkpoint at or below the R60 cap.
+    -- The restore receipt's marker becomes the revision of every reopened guard, even if the cursor or hash bounds equal those before the restore.
+    -- Guards of an unwritten partition use the latest restore marker or birth until a later enrollment or edit supplies their revision.
     -- A public lane mutation addresses a reaction and exact place with every replaced lane's revision.
     -- The signed request records these guards and the exact firing and consumed writer receipt of an advance.
     -- A never-placed writer stages the selected arm's lane commands with its decided receipt index in the handler append reservation.

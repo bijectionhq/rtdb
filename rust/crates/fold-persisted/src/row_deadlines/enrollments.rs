@@ -170,7 +170,7 @@ impl RowDeadlineIndex<'_> {
             }).await?;
         }
         let slots = self.apply(roots.slots, base.as_ref(), edits).await?;
-        self.restore_reaction_lanes(RowDeadlineRoots { slots, ..roots }, historical).await
+        Ok(RowDeadlineRoots { slots, ..roots })
     }
 
     async fn enrollment_at(&self, root: Option<&RootRef>, id: Uuid) -> Result<Option<ReactionEnrollment>> {

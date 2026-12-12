@@ -80,6 +80,8 @@ impl RowDeadlineIndex<'_> {
         let child = self.stage_fork_reactions_into(
             RowDeadlineRoots::default(), parent, roots, position, birth, filter, &super::RowSelector::All,
         ).await?;
+        let historical = parent.reaction_cut(roots, position).await?.map(|(_, roots)| roots).unwrap_or_default();
+        let child = self.fork_reaction_lanes(child, parent, historical, position, filter).await?;
         self.finish_fork_reactions(child, position).await
     }
 
@@ -171,6 +173,7 @@ impl RowDeadlineIndex<'_> {
             }
         }
         let restored = self.stage_reaction_registry(roots, historical).await?;
+        let restored = self.restore_reaction_lanes(restored, historical, marker).await?;
         let restored = self.stage_rows(restored, changes).await?;
         Ok((self.record_reaction_cut(restored, marker).await?, rearmed))
     }

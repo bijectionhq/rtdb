@@ -15,7 +15,7 @@ use rtdb_value::{
 use uuid::Uuid;
 
 use rtdb_typed::{
-    changes::{ChangeAction, ChangeCursor, KeySelector, KeyedSelection, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LanePartition, LanePublication}},
+    changes::{ChangeAction, ChangeCursor, KeySelector, KeyedSelection, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneOrigin, LanePartition, LanePublication}},
     model::TableName,
     submit::{Mutation, Write, reaction::{AdmittedInterest, EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionFiring, ReactionRegistry}},
 };
@@ -38,7 +38,7 @@ impl MemoryDatabase {
             return Err(stale_lane());
         }
         let address = ReactionAddress::new(selection.rows().table.table_ref(), selection.place(), reaction).ok_or_else(stale_lane)?;
-        let lane = self.state.reaction_partition(&address, enrollment, self.birth)?.lane(guard.start)
+        let lane = self.state.reaction_partition(&address, enrollment)?.lane(guard.start)
             .filter(|lane| lane.guard() == guard && lane.range() == selection.range()).cloned().ok_or_else(stale_lane)?;
         self.retained(lane.retained_after().version().0)?;
         Ok(lane)
@@ -57,7 +57,7 @@ impl MemoryDatabase {
         let enrollment = self.state.reactions.enrollments().find(|entry| entry.interest.id == reaction)
             .ok_or_else(stale_lane)?;
         enrollment.require_principal(principal)?;
-        firing.guard(&self.state.reaction_partition(address, enrollment, self.birth)?)
+        firing.guard(&self.state.reaction_partition(address, enrollment)?)
     }
 
     /// The ordered Submit encoding of a cursor delivered by embedded Changes.
@@ -169,6 +169,11 @@ impl MemoryDatabase {
     pub(super) fn restore_deadlines(&mut self, state: &mut State, cap: u64, marker: u64, erased: &BTreeSet<UnitDigest>) {
         self.masked_armings.extend(self.state.erased_armings(erased));
         let cap_time = self.timed_cut(cap, state).system_time;
+        let revision = Version(marker);
+        state.reaction_lane_origin = self.state.reaction_lane_origin.restored(revision);
+        for partition in state.reaction_lanes.values_mut() {
+            partition.reopen(revision);
+        }
         let reactions: BTreeMap<_, _> = state.deadlines.iter().filter(|(row, _)| ReactionAddress::parts(&row.row_key).is_some())
             .map(|(row, slots)| (row.clone(), slots.rewind_reaction(self.state.deadlines.get(row), cap_time, marker, cap)))
             .collect();
@@ -187,12 +192,13 @@ impl MemoryDatabase {
 
 impl State {
     fn reaction_partition(
-        &self, address: &ReactionAddress, enrollment: &AdmittedInterest, birth: u64,
+        &self, address: &ReactionAddress, enrollment: &AdmittedInterest,
     ) -> Result<LanePartition<ChangeCursor>> {
         let keyed = enrollment.interest.keyed().ok_or_else(stale_lane)?;
         Ok(self.reaction_lanes.get(address).cloned().unwrap_or_else(|| {
-            let first = Version(enrollment.enrolled_at.0.saturating_sub(1).max(birth));
-            LanePartition::new(keyed.range(), ChangeCursor::Commit(first), enrollment.enrolled_at.max(Version(birth)))
+            let first = self.reaction_lane_origin.initial_after(Version(enrollment.enrolled_at.0.saturating_sub(1)));
+            let revision = self.reaction_lane_origin.initial_revision(enrollment.enrolled_at);
+            LanePartition::new(keyed.range(), ChangeCursor::Commit(first), revision)
         }))
     }
 
@@ -231,7 +237,7 @@ impl State {
         for (address, _, edit) in decision.lane_edits() {
             let enrollment = registry.enrollments().find(|entry| entry.interest.id == edit.reaction).ok_or_else(stale_lane)?;
             let key = enrollment.interest.keyed().ok_or_else(stale_lane)?.key();
-            let partition = self.reaction_partition(address, enrollment, db.birth)?;
+            let partition = self.reaction_partition(address, enrollment)?;
             let commit = match edit.commit {
                 LaneCommit::Advance { lane, firing, through } => LaneCommit::Advance { lane, firing, through: db.embedded_cursor(through)? },
                 LaneCommit::Split { lane, at_hash } => LaneCommit::Split { lane, at_hash },
@@ -271,7 +277,7 @@ impl State {
                 let address = ReactionAddress::new(entry.interest.table.table_ref(), place, entry.interest.id).ok_or_else(stale_lane)?;
                 let partition = match partitions.entry(address.clone()) {
                     std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-                    std::collections::btree_map::Entry::Vacant(slot) => slot.insert(self.reaction_partition(&address, entry, db.birth)?),
+                    std::collections::btree_map::Entry::Vacant(slot) => slot.insert(self.reaction_partition(&address, entry)?),
                 };
                 if let Some(lane) = partition.covering(hash) {
                     decision.observe(address.lane(lane.guard().start));
@@ -286,6 +292,7 @@ impl State {
             let selected = self.reactions.enrollments().filter(|entry| entry.interest.intersects(filter)).cloned();
             self.reactions = Arc::new(ReactionRegistry::from_enrollments(selected)?);
         }
+        self.reaction_lane_origin = LaneOrigin::at_birth(at);
         self.reaction_lanes.retain(|address, partition| {
             let row = address.row();
             let Some((place, _)) = ReactionAddress::parts(&row.row_key) else { return false; };
