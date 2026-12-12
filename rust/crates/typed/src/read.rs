@@ -667,7 +667,7 @@ async fn answer_at<S: SectionSource>(
                 match &query.shape {
                     Shape::Rows { .. } | Shape::UnitRows { .. } | Shape::PrimaryRows { .. } => {
                         section_answers.insert(number, (Answer::Rows { rows: Vec::new(), resume: None }, None));
-                        if matches!(query.shape, Shape::Rows { .. }) {
+                        if is_row_page(query) {
                             row_erasures.insert(number, AnswerErasure::default());
                         }
                     }
@@ -729,7 +729,6 @@ async fn answer_at<S: SectionSource>(
             if is_row_page(query) && !ordered_queries.contains_key(&number) {
                 let mut telemetry = work.get_mut(number);
                 let started = clock.map(|now| now());
-                let mut erasure = AnswerErasure::default();
                 let mut family_destinations = None;
                 if indexed[number].is_none() && !query.predicate.families.is_empty()
                     && let Shape::Rows { limit, order, .. } = &query.shape
@@ -745,15 +744,15 @@ async fn answer_at<S: SectionSource>(
                 }
                 let destinations = indexed[number].as_ref().map(|(places, _)| places).or(family_destinations.as_ref());
                 let result = primary::answer(
-                    captured, defined, query, destinations, &staged_additions[number], &mut erasure, admission, telemetry.as_deref_mut(),
+                    captured, defined, query, destinations, &staged_additions[number], admission, telemetry.as_deref_mut(),
                 ).await;
                 if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
                     telemetry.elapsed(clock, started);
                 }
-                let (answer, expiry) = result?;
+                let (answer, expiry, erasure) = result?;
                 section_answers.insert(number, (answer, None));
                 if indexed[number].is_some() { unit_expiries.insert(number, expiry); }
-                if matches!(query.shape, Shape::Rows { .. }) { row_erasures.insert(number, erasure); }
+                if let Some(erasure) = erasure { row_erasures.insert(number, erasure); }
                 continue;
             }
             if let Some(unit) = units.get(&number) {

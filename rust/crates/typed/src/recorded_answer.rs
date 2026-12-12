@@ -232,7 +232,8 @@ impl RecordedAnswer {
         let spans_places = query.predicate.spans_places();
         let query = Query { predicate, ..query.clone() };
         let erasure = if matches!(query.shape, Shape::Rows { .. }) {
-            answer.row_erasure.clone().ok_or_else(AnswerReadToken::invalid)?
+            let Some(erasure) = answer.row_erasure.clone() else { return Ok(None); };
+            erasure
         } else {
             AnswerErasure::default()
         };

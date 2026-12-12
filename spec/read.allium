@@ -153,8 +153,9 @@ entity TypedRead {
     -- A Rows request in single-place id order uses the physical primary path and the same storage-key and valid-start cursor, in its requested direction.
     -- A single-place id-ordered Rows read refuses the retired logical id cursor as InvalidPredicate.
     -- Other Rows orders use an admitted ordered section or require the complete selection to fit in the primary window for a cross-place id sort.
-    -- A Rows page that cannot seal its next matching row within the window refuses.
-    -- A Rows answer witness records erasure subjects from the admitted page inputs without a second data seek.
+    -- Either row spelling using the primary path can continue from its last admitted row when the bounded window could not establish the next match.
+    -- The primary path records erasure subjects from admitted page inputs without a second data seek.
+    -- A Rows page with an unresolved continuation has no answer witness.
     -- Live row histories check the header allowance before collecting candidates for a key.
     -- A placed primary range is read at every owner of its cells under the read's one pinned cut, each owner seeking its own bounded window with a page allowance of its own.
     -- The page takes the owners' merged keys only up to the least frontier of an owner whose window stopped early, at most the window, so no trailing owner's key sorts before a returned one.

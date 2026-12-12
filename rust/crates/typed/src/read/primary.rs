@@ -171,8 +171,8 @@ pub(crate) fn check_cursor(predicate: &Predicate, after: Option<&Keyset>, tempor
 
 pub(super) async fn answer<S: SectionSource>(
     source: &S, defined: &Defined, query: &Query, destinations: Option<&BTreeSet<Vec<u8>>>, additions: &[&Row],
-    erasure: &mut AnswerErasure, budget: &mut S::Budget, mut work: Option<&mut QueryWork>,
-) -> Result<(Answer<AdapterRow>, Option<Timestamp>)> {
+    budget: &mut S::Budget, mut work: Option<&mut QueryWork>,
+) -> Result<(Answer<AdapterRow>, Option<Timestamp>, Option<AnswerErasure>)> {
     let temporal = defined.def.valid_time;
     let spans_places = query.predicate.spans_places();
     let (project, limit, after, order) = match &query.shape {
@@ -229,6 +229,7 @@ pub(super) async fn answer<S: SectionSource>(
     }
     let mut page = Vec::new();
     let mut last = None;
+    let mut erasure = AnswerErasure::default();
     let expiry = destinations.and_then(|_| candidates.iter()
         .filter(|(_, _, (row, _))| query.predicate.valid.admits(&row.valid))
         .filter_map(|(_, _, (row, _))| row.expires.map(Timestamp)).min());
@@ -243,24 +244,22 @@ pub(super) async fn answer<S: SectionSource>(
             continue;
         }
         if let Some(work) = &mut work { work.examined(1, false); }
-        if order.is_some() {
-            match version {
-                Some(version) => erasure.add_version(&table, version, &row, budget)?,
-                None => erasure.add_units(&row, budget)?,
-            }
+        match version {
+            Some(version) => erasure.add_version(&table, version, &row, budget)?,
+            None => erasure.add_units(&row, budget)?,
         }
         if !query.predicate.matches(&row) { continue; }
-        if page.len() == limit { return Ok((Answer::Rows { rows: page, resume: last }, expiry)); }
+        if page.len() == limit {
+            return Ok((Answer::Rows { rows: page, resume: last }, expiry, Some(erasure)));
+        }
         last = Some(keyset(&row));
         page.push((project.apply(row.into_owned()), origin));
     }
-    let resume = if more_keys {
-        if order.is_some() { return Err(unbounded("Rows cannot certify its next matching row within the primary window")); }
-        Some(last.ok_or_else(|| unbounded("A primary row page cannot certify an empty matching prefix within its work allowance"))?)
-    } else {
-        None
-    };
-    Ok((Answer::Rows { rows: page, resume }, expiry))
+    if more_keys {
+        let resume = last.ok_or_else(|| unbounded("A primary row page cannot certify an empty matching prefix within its work allowance"))?;
+        return Ok((Answer::Rows { rows: page, resume: Some(resume) }, expiry, None));
+    }
+    Ok((Answer::Rows { rows: page, resume: None }, expiry, Some(erasure)))
 }
 
 struct ReorderedRow<'a> {

@@ -1006,6 +1006,42 @@ fn single_place_rows_resume_with_a_primary_key_and_refuse_the_retired_id_cursor(
 }
 
 #[test]
+fn primary_row_continuation_does_not_require_a_second_match_in_the_window() {
+    use rtdb_typed::filter::{Column, Compare, OrderKey};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![
+        put(1, "match", b"fixture/primary"),
+        put(2, "skip", b"fixture/primary"),
+        put(3, "match", b"fixture/primary"),
+    ]);
+    let read = |shape| {
+        let mut query = Query { shape, ..text() };
+        query.predicate.filter = Some(Filter::Compare {
+            column: Column::Field("body".into()),
+            op: Compare::Eq,
+            value: Value::Utf8("match".into()),
+        });
+        complete(db.read(&[query], Some(2), &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap()
+    };
+    let ordered = |after| Shape::Rows {
+        project: Projection::All,
+        order: vec![OrderKey { column: Column::Id, descending: false }],
+        limit: 1,
+        after,
+    };
+    let primary = read(Shape::PrimaryRows { project: Projection::All, limit: 1, after: None });
+    let first = read(ordered(None));
+    assert_eq!(first.result.answers[0].answer, primary.result.answers[0].answer);
+    assert!(first.recorded_answers[0].is_none());
+    let Answer::Rows { resume: Some(resume), .. } = &first.result.answers[0].answer else { panic!("continuation") };
+    let second = read(ordered(Some(resume.clone())));
+    let Answer::Rows { rows, resume: None } = &second.result.answers[0].answer else { panic!("last page") };
+    assert_eq!(rows[0].0.id, [3]);
+}
+
+#[test]
 fn unindexed_rows_refuse_an_order_that_needs_a_full_sort() {
     use rtdb_typed::filter::{Column, OrderKey};
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
