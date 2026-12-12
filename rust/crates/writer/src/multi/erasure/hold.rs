@@ -6,7 +6,7 @@ use logkeeper_contract::{EndCause, Head, Lsn};
 use rtdb_fold_persisted::{
     catalog::Admission,
     ledger::erase_ledger::{AncestorMarks, ErasureReader},
-    placed_roots::{ColdImage, recovery::walk},
+    placed_roots::{ColdImage, ColdRoot, object_at, recovery::walk},
 };
 use rtdb_log::{
     DatabaseLog, FreshCut, FreshProbe,
@@ -25,7 +25,11 @@ use rtdb_unit_store::crypt::{
     },
     lineage_secrets::lineage_of,
 };
-use rtdb_value::{coord::WriterEpoch, error::Result, unit_digest::UnitDigest};
+use rtdb_value::{
+    coord::WriterEpoch,
+    error::{Kind, NotFoundKind, Result},
+    unit_digest::UnitDigest,
+};
 use uuid::Uuid;
 
 use crate::multi::{AppendAuthority, WriterCore};
@@ -184,6 +188,8 @@ impl WriterCore {
                     self.durable_transactions().head(),
                     &self.erasure_reader.current(),
                 );
+                self.capture_undone_cuts(member, &head, units, admission, &mut captured)
+                    .await?;
                 self.capture_hold_head(&head, units, admission, &mut captured)
                     .await?;
                 continue;
@@ -220,6 +226,8 @@ impl WriterCore {
                 )
                 .await?;
             let head = with_capture_masks(head, &masks);
+            self.capture_undone_cuts(member, &head, units, admission, &mut captured)
+                .await?;
             if !head.meta.shard_placement().held_by_home() {
                 let reader_log = reader_log.as_ref().ok_or_else(hold_fence::fenced)?;
                 let owners = self
@@ -241,6 +249,95 @@ impl WriterCore {
         }
         fence.seal_capture(store, database, &visited).await?;
         Ok(captured)
+    }
+
+    async fn capture_undone_cuts(
+        &self,
+        member: Uuid,
+        head: &rtdb_tx::transact::HeadState,
+        units: &BTreeSet<Vec<u8>>,
+        admission: &mut Admission,
+        captured: &mut Vec<rtdb_typed::submit::FamilyHoldVersion>,
+    ) -> Result<()> {
+        let masks = head.snapshot().lineage_erasures();
+        let mut previous = None;
+        for restore in head.meta.restores() {
+            if restore.previous_marker != previous {
+                return Err(hold_fence::fenced());
+            }
+            previous = Some(restore.at);
+            let image = object_at(self.store.as_ref(), member, Lsn(restore.through))
+                .await
+                .map_err(|error| {
+                    if error.is(&Kind::NotFound(NotFoundKind::MissingObject)) {
+                        hold_fence::fenced()
+                    } else {
+                        error
+                    }
+                })?;
+            let ColdRoot::Root(root) = image.decode()? else {
+                return Err(hold_fence::fenced());
+            };
+            if root.through.0 != restore.through
+                || root.root_publish.root != restore.root
+                || root.root_publish.frontier.0 >= restore.at
+            {
+                return Err(hold_fence::fenced());
+            }
+            let object = rtdb_fold_persisted::catalog::roots::root(member, &root.root_publish);
+            let before = rtdb_fold_persisted::catalog::roots::open(
+                object,
+                &root.root_publish,
+                &self.catalogs,
+            )
+            .await?;
+            if before.meta.last_restore_marker().map(|marker| marker.0) != restore.previous_marker {
+                return Err(hold_fence::fenced());
+            }
+            let mut undone = Vec::new();
+            self.capture_hold_head(
+                &with_capture_masks(&before, masks),
+                units,
+                admission,
+                &mut undone,
+            )
+            .await?;
+            let placement = before.meta.shard_placement();
+            for shard in placement.independent_streams().map(|(shard, _)| shard) {
+                let listed = before
+                    .catalog()
+                    .shard_roots()
+                    .iter()
+                    .find(|listed| listed.shard == shard)
+                    .ok_or_else(hold_fence::fenced)?;
+                if listed.frontier.0 >= restore.at
+                    || listed.frontier.0 < placement.trail_floor()
+                    || placement
+                        .changes(listed.frontier.0, placement.version())
+                        .iter()
+                        .any(|change| change.to.shard == shard || change.from.contains(&shard))
+                    || placement.last_grant(shard).is_some_and(|grant| {
+                        grant > listed.frontier.0.max(placement.fenced_through(shard))
+                    })
+                {
+                    return Err(hold_fence::fenced());
+                }
+                let owner = before.shard_root_head(listed).await?;
+                self.capture_hold_head(
+                    &with_capture_masks(&owner, masks),
+                    units,
+                    admission,
+                    &mut undone,
+                )
+                .await?;
+            }
+            // Copies below the rewind cut belong to the surviving incarnation.
+            captured.extend(undone.into_iter().filter(|version| {
+                restore.position < version.source.version.version
+                    && version.source.version.version < restore.at
+            }));
+        }
+        Ok(())
     }
 
     async fn capture_hold_head(

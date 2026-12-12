@@ -21,9 +21,6 @@ pub async fn retained_hold_versions(
     use rtdb_unit_store::crypt::lineage::hold_fence::fenced;
     use rtdb_value::coord::DatabaseId;
 
-    if !head.meta.restores().is_empty() {
-        return Err(fenced());
-    }
     let registry = cells::definitions();
     let mut definitions = BTreeMap::<_, BTreeMap<_, _>>::new();
     for (_, events) in retained_table_history(head, buffers, &registry, admission, |_| Ok(true)).await? {

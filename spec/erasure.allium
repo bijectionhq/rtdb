@@ -323,6 +323,9 @@ rule EraseByUnit {
     -- The durable writer traverses the family registry and derives each member's owners from its settled placement records.
     -- Each independent owner contributes its authenticated listed root and settled log suffix after its placement transfers and cross-shard obligations are accounted for.
     -- Capture scans retained primary history and opens matching versions under their retained table generation and source visibility rule.
+    -- For each undone restore interval, capture opens the predecessor catalog bound to the restore record's root digest and includes the covered owner catalogs.
+    -- It decodes the undone versions under the definitions of that incarnation and applies the current lineage masks.
+    -- Missing predecessor roots, owner coverage or restore-chain evidence refuse before masking.
     -- It refuses before masking if any member's cut, owner coverage, registry membership or retained definition cannot be established.
     -- The writer closes the fence after publishing the committed mask, or after a definite refusal.
     -- The same request can resume at the same writer epoch, and a successor settles any owed mask from the committed prefix before releasing the predecessor's fence.

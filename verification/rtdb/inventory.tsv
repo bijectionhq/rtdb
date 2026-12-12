@@ -754,7 +754,7 @@ verification/tla/FencedHandoff_unfolded_owner.cfg	-	tla	keep	r-w6-tenure	R84 Fen
 verification/tla/FencedHandoff_wrong_principal.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_zero_fence.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FirstSplitCellCoverage.cfg	-	tla	keep	r-w7-erase	R87 first-split registration coverage	design	active
-verification/tla/FirstSplitCellCoverage.tla	-	tla	keep	r-w7-erase	R87 first-split registration coverage including held copies; DS-083 family fencing, settled descendant appends and retained owner capture are outside this model	design	active
+verification/tla/FirstSplitCellCoverage.tla	-	tla	keep	r-w7-erase	R87 first-split registration coverage including held copies; DS-083 family fence, settled descendant append and superseded restore cut capture are outside this model	design	active
 verification/tla/FirstSplitCellCoverageErase.cfg	-	tla	keep	r-w7-erase	R87 first-split registration coverage	design	active
 verification/tla/FirstSplitCellCoverageHeld.cfg	-	tla	keep	r-w7-erase	R87 first-split registration coverage	design	active
 verification/tla/FirstSplitCellCoverageMove.cfg	-	tla	keep	r-w7-erase	R87 first-split registration coverage	design	active

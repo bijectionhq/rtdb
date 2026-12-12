@@ -3897,6 +3897,25 @@ async fn a_legal_hold_captures_a_retained_version_after_its_table_is_dropped() {
     assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"old-generation".to_vec())]);
 }
 
+#[tokio::test]
+async fn a_legal_hold_captures_an_undone_descendant_version() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    let kept = submission(&cell, &child, 1, vec![], vec![put_value(b"kept", b"value")]);
+    let kept = submit(&mut child, child_epoch, kept).await;
+    assert!(!put_refused(&cell, &mut child, child_epoch, 2, b"undone", UNIT).await);
+    child.forks().restore_to(kept.system_time, None).await.unwrap();
+    assert!(!adapter_rows(&child).await.iter().any(|(id, _)| id == b"undone"));
+
+    let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
+    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"undone".to_vec())]);
+}
+
 async fn legal_hold_sources(root: &WriterCore) -> Vec<Value> {
     use rtdb_fold_persisted::persisted::{ReadKey, read_with_limit};
     use rtdb_format::event::StoredOperation;
