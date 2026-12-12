@@ -135,6 +135,7 @@ pub struct Sharded {
     /// Every writer running as its own task.
     lanes: BTreeMap<ShardId, Lane>,
     /// The router into the lanes' queues.
+    erase_runs: Arc<crate::multi::erase_runs::EraseRuns>,
     routes: Arc<Routes>,
     /// Signalled by a lane after a batch that left its shard over `U`.
     due: Arc<Notify>,
@@ -764,7 +765,20 @@ impl Sharded {
     /// [`REROUTES`](crate::REROUTES) the `Moved` is the answer. Waits on nothing: the pipeline goes on at once.
     pub(crate) fn dispatch(&mut self, request: ShardRequest, reply: Reply) {
         self.resume();
-        self.routes.enqueue(Job { request: Work::Request(request), hops: 0, reply });
+        use crate::multi::erase_runs::{self, Admission};
+        let mut job = Job { request: Work::Request(request), hops: 0, reply };
+        if self.home.placement().scopes_erasure()
+            && let Work::Request(request) = &job.request
+            && let Some(key) = erase_runs::scoped_run(self.routes.owner(&job.request), request.transact())
+            && let Reply::Receipt(reply) = job.reply
+        {
+            job.reply = match self.erase_runs.admit(key, request.transact(), request.into(), reply) {
+                Admission::Join => return,
+                Admission::Start(run) => Reply::Callback(Box::new(move |answer| run.finish(answer))),
+                Admission::Separate(reply) => Reply::Receipt(reply),
+            };
+        }
+        self.routes.enqueue(job);
     }
 
     /// Orders `commit`, a change of the anchor table, at the writer of the shard owning the cell `at` with every lane running,
@@ -1769,7 +1783,7 @@ impl ShardedCore for WriterCore {
             database: self.options().database, home: Arc::clone(&home), log, factory, gates: Mutex::new(BTreeMap::from([(ShardId::HOME, home_gate)])), flush,
             writers: BTreeMap::from([(ShardId::HOME, home_writer)]), staging: None, first_split_scan: None, first_split_catalog: None,
             queues: BTreeMap::new(), lanes: BTreeMap::new(),
-            routes, due: home.roots_due(),
+            erase_runs: Arc::default(), routes, due: home.roots_due(),
             roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
             memory: Arc::clone(&self.options().memory), arming: self.arming_clock(), limits: self.options().limits,
             reclaim: Arc::clone(&self.options().reclaim),

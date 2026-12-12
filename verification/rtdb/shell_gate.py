@@ -772,6 +772,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_scoped_erase_run_join_mutants(self):
+        for law, original, mutants in (
+            ('E1 a matching retry joins the live coordinator run with the same authority and body',
+             'Entry::Occupied(mut entry) if entry.get().authority == authority && entry.get().request_identity == request_identity => {\n                entry.get_mut().waiters.push((request.clone(), reply));',
+             ('Entry::Occupied(mut entry) if entry.get().request_identity == request_identity => {\n                entry.get_mut().waiters.push((request.clone(), reply));', 'Entry::Occupied(mut entry) if entry.get().authority == authority => {\n                entry.get_mut().waiters.push((request.clone(), reply));', 'Entry::Occupied(mut entry) if entry.get().authority == authority && entry.get().request_identity == request_identity => {')),
+            ('E1 an in-process retry that joined does not send a second writer job',
+             'Admission::Join => return,\n                Admission::Start(run) => Reply::Callback(Box::new(move |answer| run.finish(answer))),',
+             ('Admission::Join => (),\n                Admission::Start(run) => Reply::Callback(Box::new(move |answer| run.finish(answer))),',)),
+            ('E1 a seated retry that joined does not send a second writer job',
+             'Admission::Join => continue,\n                    Admission::Start(run) => WriteReply::Callback(Box::new(move |answer| run.finish(answer))),',
+             ('Admission::Join => (),\n                    Admission::Start(run) => WriteReply::Callback(Box::new(move |answer| run.finish(answer))),',)),
+        ):
+            self.check_rejected_replacements("erase-run-joins", law, original, mutants)
+
     def test_scoped_erase_grant_mutants(self):
         for shell, law, original, mutants in (
             ('freeze-durable-before-v', 'E2 the coordinator obtains a turn before it freezes',
@@ -22258,9 +22272,9 @@ class ShellTests(unittest.TestCase):
              ("placement.shards().filter(|shard| placement.ranges_of(*shard).is_empty()).chain([ShardId::HOME])",)),
             (published, "            involved.extend(crate::owner::writer::custody_owners(placement));\n", ("",)),
             (published, "if crate::owner::writer::reacts(&request) {\n            involved", ("if false {\n            involved",)),
-            (scoped, "            participants.extend(super::custody_owners(&placement));\n", ("",)),
-            (scoped, "if super::reacts(&ready.transact) {\n            participants.extend(super::custody_owners(&placement));",
-             ("if false {\n            participants.extend(super::custody_owners(&placement));",)),
+            (scoped, "                participants.extend(super::custody_owners(placement));\n", ("",)),
+            (scoped, "if super::reacts(&ready.transact) {\n                participants.extend(super::custody_owners(placement));",
+             ("if false {\n                participants.extend(super::custody_owners(placement));",)),
             (staged, "if self.is_sharded() && part.has_reaction_edits() {\n            self.require_reaction_index()?;",
              ("if self.is_sharded() && part.has_reaction_edits() {\n            let _ = self.require_reaction_index();",)),
             (terminal, "if tail.is_some_and(rtdb_tx::publication::Part::has_reaction_edits) {\n                self.require_reaction_index()?;",

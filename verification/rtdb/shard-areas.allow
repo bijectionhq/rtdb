@@ -73,13 +73,8 @@ owner/writer.rs	floor_sections	1
 owner/writer.rs	multi	3
 owner/writer.rs	named_floor_of	1
 owner/writer.rs	owner_control_sections	1
-owner/writer/cross.rs	CrossWork	16
+owner/writer/cross.rs	CrossWork	12
 owner/writer/cross.rs	OwnerPartials	3
 owner/writer/cross.rs	ScopedAsk	3
-owner/writer/cross.rs	ShardPort	1
-owner/writer/cross.rs	Void	2
-owner/writer/cross.rs	XactAsk	2
-owner/writer/cross.rs	XactEnd	7
-owner/writer/cross.rs	multi	1
 owner/writer/routers.rs	CrossWork	1
 owner/writer/system.rs	HeldBlock	3

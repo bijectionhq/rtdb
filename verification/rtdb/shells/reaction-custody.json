@@ -118,7 +118,7 @@
         "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
-        "a scoped erase carrying reaction edits reaches every custody owner (SHARD-v2 R73, §5.1 K5)": "if super::reacts\\(&ready\\.transact\\) \\{\\s*participants\\.extend\\(super::custody_owners\\(&placement\\)\\);\\s*\\}\\s*self\\.transact_cross_from\\("
+        "a scoped erase carrying reaction edits reaches every custody owner (SHARD-v2 R73, §5.1 K5)": "if super::reacts\\(&ready\\.transact\\) \\{\\s*participants\\.extend\\(super::custody_owners\\(placement\\)\\);\\s*\\}"
       }
     },
     {
@@ -193,7 +193,6 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "the coordinator places each advance's guard at the custody slot holding its firing, read once every participant answered its hold, and appends it beside its Xact (SHARD-v2 R73)": "self\\.port\\.xact_ready\\(v\\)[\\s\\S]*?Ok\\(Decided::Writes \\{ shares, receipt \\}\\) if answered\\.is_ok\\(\\) => match self\\.guarded_elsewhere\\(work, participants\\)\\.await \\{\\s*Ok\\(guarded\\) => \\(Ok\\(Decided::Writes \\{ shares, receipt \\}\\), guarded\\),\\s*Err\\(error\\) => \\(Ok\\(Decided::Answered\\(Err\\(error\\)\\)\\), GuardedElsewhere::default\\(\\)\\),[\\s\\S]*?frames\\.push\\(ShardFrame::record\\(xact_at, record\\)\\.with_guarded\\(if committing \\{ guarded \\} else \\{ GuardedElsewhere::default\\(\\) \\}\\)\\);",
         "a coordinator keeps the guard where its own slot holds the firing or it reads no custody, and names a participant only whose held slot holds that exact firing (SHARD-v2 R73)": "Ok\\(Some\\(event\\)\\) if event == advance\\.event => continue,\\s*Ok\\(_\\) => \\{\\}\\s*Err\\(_\\) => return Ok\\(GuardedElsewhere::default\\(\\)\\),\\s*\\}\\s*for held in &others \\{\\s*if self\\.port\\.custody_firing\\(\\*held, advance\\.interest, &advance\\.place\\)\\.await\\? == Some\\(advance\\.event\\) \\{\\s*guarded\\.insert\\(advance\\.clone\\(\\)\\);"
       }
     },
@@ -283,6 +282,14 @@
       ],
       "require": {
         "home's shard service answers a custody firing read (SHARD-v2 R73)": "paths::CUSTODY_FIRING => call!\\(custody_firing\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
+      ],
+      "require": {
+        "the coordinator places each advance's guard at the custody slot holding its firing, read once every participant answered its hold, and appends it beside its Xact (SHARD-v2 R73)": "self\\.port\\.xact_ready\\(v\\)[\\s\\S]*?Ok\\(Decided::Writes \\{ shares, receipt \\}\\) if answered\\.is_ok\\(\\) => match self\\.guarded_elsewhere\\(work, participants\\)\\.await \\{\\s*Ok\\(guarded\\) => \\(Ok\\(Decided::Writes \\{ shares, receipt \\}\\), guarded\\),\\s*Err\\(error\\) => \\(Ok\\(Decided::Answered\\(Err\\(error\\)\\)\\), GuardedElsewhere::default\\(\\)\\),[\\s\\S]*?frames\\.push\\(ShardFrame::record\\(xact_at, record\\)\\.with_guarded\\(if committing \\{ guarded \\} else \\{ GuardedElsewhere::default\\(\\) \\}\\)\\);"
       }
     }
   ]

@@ -36,14 +36,14 @@ pub enum ReaderScope {
 }
 
 /// Effective visibility as used by a transaction decision.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecisionVisibility {
     rows: ReaderScope,
     writes: WriteLabels,
     reader_scope_token: Option<ReaderScopeToken>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WriteLabels {
     All,
     Only(BTreeSet<Vec<u8>>),

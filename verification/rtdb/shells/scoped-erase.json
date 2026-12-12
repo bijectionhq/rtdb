@@ -33,8 +33,7 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "an anchor read goes to the owner of the anchor cell and a marker read to the owner of the writing cell (SHARD-v2 §5.1 K2, K3)": "ReadKey::Anchor\\s*\\{\\s*unit\\s*\\}\\s*=>\\s*vec!\\[placement\\.owner\\(unit\\.cell\\(\\)\\)\\.shard\\],\\s*ReadKey::Marker\\s*\\{\\s*cell,\\s*\\.\\.\\s*\\}\\s*=>\\s*vec!\\[placement\\.owner\\(\\*cell\\)\\.shard\\],",
-        "every participant's share of a scoped erase carries the units' closure (SHARD-v2 §5.1 K6, X11)": "self\\.close_shares\\(shares,\\s*participants,\\s*\\&scoped\\.scope\\.digests\\(\\)\\.collect::<Vec<_>>\\(\\)\\)\\.map\\(\\|shares\\|\\s*Decided::Writes\\s*\\{\\s*shares,\\s*receipt\\s*\\}\\)"
+        "an anchor read goes to the owner of the anchor cell and a marker read to the owner of the writing cell (SHARD-v2 §5.1 K2, K3)": "ReadKey::Anchor\\s*\\{\\s*unit\\s*\\}\\s*=>\\s*vec!\\[placement\\.owner\\(unit\\.cell\\(\\)\\)\\.shard\\],\\s*ReadKey::Marker\\s*\\{\\s*cell,\\s*\\.\\.\\s*\\}\\s*=>\\s*vec!\\[placement\\.owner\\(\\*cell\\)\\.shard\\],"
       }
     },
     {
@@ -182,22 +181,6 @@
       ],
       "require": {
         "a request decided over a refused one is withdrawn and decided again (SHARD-v2 §5.1 K10)": "self\\.cascaded\\.insert\\(index\\);\\s*decided_over_refused\\(\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer/cross.rs"
-      ],
-      "require": {
-        "a cross-shard transaction's writes and staged parts are checked at its append, and one decided over a withdrawn write refuses and runs again (SHARD-v2 §5.1 K9, K10)": "_\\s*if\\s*withdrawn\\s*=>\\s*Ok\\(Decided::Withdrawn\\),\\s*Ok\\(Decided::Writes\\s*\\{\\s*shares,\\s*receipt\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s*request\\s*=\\s*work\\.write\\(\\)\\.map\\(\\|ready\\|\\s*\\&\\*ready\\.transact\\);\\s*match\\s*folds\\.closed_in_xact\\(\\&shares,\\s*request\\)\\s*\\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer/cross.rs"
-      ],
-      "require": {
-        "the cross-shard fold set is read after every participant answered, right before the Xact (SHARD-v2 §5.1 K9)": "let\\s*\\(frames,\\s*released,\\s*decided\\)\\s*=\\s*match\\s*self\\.folds_at_append\\(\\&decided_under,\\s*granted\\.erased_through\\)\\.await\\s*\\{"
       }
     },
     {
@@ -455,6 +438,30 @@
       "require": {
         "a K9 withdrawal of an observed Decided frame advances or ends the SpeculativeGeneration: withdrawing from the refused version moves the generation (SHARD-v2 §5.1 K10, §7(d))": "pub\\s+fn\\s+withdraw_from\\(\\&mut\\s+self,\\s*position:\\s*u64\\)\\s*->\\s*Vec<TxKey>\\s*\\{\\s*self\\.next_generation\\(\\);\\s*self\\.discard_unpublished_from\\(position\\)",
         "a new speculative generation is a greater one of the same incarnation and ends every snapshot taken before it (SHARD-v2 §5.1 K10, §7(d))": "self\\.generation\\.generation\\s*=\\s*self\\.generation\\.generation\\.checked_add\\(1\\)\\.expect\\(\\\"speculative generation exhausted\\\"\\);\\s*self\\.live\\s*=\\s*Arc::new\\(\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
+      ],
+      "require": {
+        "every participant's share of a scoped erase carries the units' closure (SHARD-v2 §5.1 K6, X11)": "self\\.close_shares\\(shares,\\s*participants,\\s*\\&scoped\\.scope\\.digests\\(\\)\\.collect::<Vec<_>>\\(\\)\\)\\.map\\(\\|shares\\|\\s*Decided::Writes\\s*\\{\\s*shares,\\s*receipt\\s*\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
+      ],
+      "require": {
+        "a cross-shard transaction's writes and staged parts are checked at its append, and one decided over a withdrawn write refuses and runs again (SHARD-v2 §5.1 K9, K10)": "_\\s*if\\s*withdrawn\\s*=>\\s*Ok\\(Decided::Withdrawn\\),\\s*Ok\\(Decided::Writes\\s*\\{\\s*shares,\\s*receipt\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s*request\\s*=\\s*work\\.write\\(\\)\\.map\\(\\|ready\\|\\s*\\&\\*ready\\.transact\\);\\s*match\\s*folds\\.closed_in_xact\\(\\&shares,\\s*request\\)\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
+      ],
+      "require": {
+        "the cross-shard fold set is read after every participant answered, right before the Xact (SHARD-v2 §5.1 K9)": "let\\s*\\(frames,\\s*released,\\s*decided\\)\\s*=\\s*match\\s*self\\.folds_at_append\\(\\&decided_under,\\s*granted\\.erased_through\\)\\.await\\s*\\{"
       }
     }
   ]

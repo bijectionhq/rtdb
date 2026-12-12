@@ -150,7 +150,6 @@
       ],
       "require": {
         "a recorded refusal of a total bound installs no owner's staging settlement, so a denied Publish leaves its parts staged (SHARD-v2 R65)": "let\\s+settlements\\s+=\\s+if\\s+recorded\\s+\\{\\s+Default::default\\(\\)\\s+\\}\\s+else\\s+\\{\\s+request\\.owner_settlements\\(\\)\\.cloned\\(\\)\\.unwrap_or_default\\(\\)\\s+\\};",
-        "a recorded refusal of a total bound closes no share: a refused scoped erase closes nothing (SHARD-v2 R65)": "if\\s+!rtdb_tx::transact::recorded_total_bound_refusal\\(\\&receipt\\)\\s+=>\\s+\\{",
         "each owner's settlement is judged against the clearance the request was admitted under, absent meaning the least (SHARD-v2 R64)": "let\\s+clearance\\s+=\\s+request\\.reader_scope_token\\(\\);\\s+for\\s+\\(shard,\\s+settlement\\)\\s+in\\s+settlements\\s+\\{",
         "an owner's grant judges its settlement under the request's admitted clearance (SHARD-v2 R64)": "crate::staging::judge_owner_settlement\\(state\\.head\\(\\),\\s+settlement,\\s+clearance\\)\\?;"
       }
@@ -273,6 +272,14 @@
         "the owner image is masked before judgement (R85)": "for unit in erasures\\.closed_units\\(\\) \\{ next\\.close_unit\\(&unit\\)\\?; \\}[\\s\\S]*?masks\\.erases\\(iid, Timestamp\\(version\\.system_from\\), version\\.version, version\\.ordinal\\)[\\s\\S]*?\\(held\\.system_from, held\\.version, held\\.ordinal\\) == \\(version\\.time\\.0, version\\.version, version\\.ordinal\\)",
         "a prior placement cannot supply clearance for a new owner cut (R85)": "if held\\.placement == self\\.shard_placement\\(\\)\\.version\\(\\) \\{ &held\\.index \\}",
         "an admitted clearance view can be reused only for its own mask capture (R85)": "if held\\.placement == self\\.shard_placement\\(\\)\\.version\\(\\)(?: && held\\.receiving\\.is_empty\\(\\))?\\s*&& let Some\\(admitted\\) = &held\\.admitted\\s*&& Arc::ptr_eq\\(&admitted\\.mask, erasures\\)\\s*\\{\\s*return Ok\\(admitted\\.index\\.clone\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
+      ],
+      "require": {
+        "a recorded refusal of a total bound closes no share: a refused scoped erase closes nothing (SHARD-v2 R65)": "if\\s+!rtdb_tx::transact::recorded_total_bound_refusal\\(\\&receipt\\)\\s+=>\\s+\\{"
       }
     }
   ]

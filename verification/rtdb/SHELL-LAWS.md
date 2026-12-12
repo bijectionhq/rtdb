@@ -294,3 +294,8 @@ Rebound in place (same law, new code): `first-split.json` (the node's and each s
 | Owner keeper window | MOVED | `window-pending` follows the bounds read by the common Xact allocation. |
 | V9′, T1, T2 and T4 | Partial | Unknown tickets re-enter as asks and deferred grant outcomes keep the keyed reply. Registration release for ranges whose replies were lost still needs its own binding. |
 | Never-placed N = 1 | Kept | Erase turns are entered only where the placement state scopes erasure. No durable descriptor changes. |
+
+| Existing law | Disposition | Binding |
+| --- | --- | --- |
+| E1 coordinator joins | MOVED | `erase-run-joins` adds the in-process and seated ingress bindings to the existing one-ticket control. Equivalent authority and body are required for fanout of the leader's receipt. |
+| Framed cross-owner attempt and definitive refusal | MOVED | The attempt body and refusal submission live in `multi/writer/cross_attempt.rs`. The bound verdict, hold timeout, scoped closure, predecessor and X7 recovery checks follow that body. No new owner-area allowance is added. |

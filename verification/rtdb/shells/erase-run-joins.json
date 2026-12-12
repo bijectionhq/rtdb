@@ -7,6 +7,30 @@
       "require": {
         "E1 Home inserts at most one ticket for a coordinator and plan": "self\\.tickets\\.entry\\(ask\\.run\\)\\.or_insert_with\\(\\|\\|\\s+Ticket\\s+\\{"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/erase_runs.rs"
+      ],
+      "require": {
+        "E1 a matching retry joins the live coordinator run with the same authority and body": "Entry::Occupied\\(mut\\s+entry\\)\\s+if\\s+entry\\.get\\(\\)\\.authority\\s+==\\s+authority\\s+\\&\\&\\s+entry\\.get\\(\\)\\.request_identity\\s+==\\s+request_identity\\s+=>\\s+\\{\\s+entry\\.get_mut\\(\\)\\.waiters\\.push\\(\\(request\\.clone\\(\\),\\s+reply\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "require": {
+        "E1 an in-process retry that joined does not send a second writer job": "Admission::Join\\s+=>\\s+return,\\s+Admission::Start\\(run\\)\\s+=>\\s+Reply::Callback\\(Box::new\\(move\\s+\\|answer\\|\\s+run\\.finish\\(answer\\)\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/remote/seated.rs"
+      ],
+      "require": {
+        "E1 a seated retry that joined does not send a second writer job": "Admission::Join\\s+=>\\s+continue,\\s+Admission::Start\\(run\\)\\s+=>\\s+WriteReply::Callback\\(Box::new\\(move\\s+\\|answer\\|\\s+run\\.finish\\(answer\\)\\)\\),"
+      }
     }
   ]
 }

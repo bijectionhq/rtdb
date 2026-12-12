@@ -308,8 +308,7 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "a coordinator orders a turn before any participant's share exists (SHARD-v2 R40)": "&& let Err\\(error\\) = self\\.order_turn\\(request, candidate, floor\\)\\.await\\s*\\{\\s*return Ok\\(Decided::Answered\\(Err\\(error\\)\\)\\);",
-        "an uncleared constraint domain is refused before the Xact's grant holds any participant (SHARD-v2 R45)": "ready\\.transact\\.require_constraint_domains\\(&self\\.head\\(\\)\\.meta, ready\\.visibility\\)\\?;[\\s\\S]*?self\\.port\\.grant_xact\\("
+        "a coordinator orders a turn before any participant's share exists (SHARD-v2 R40)": "&& let Err\\(error\\) = self\\.order_turn\\(request, candidate, floor\\)\\.await\\s*\\{\\s*return Ok\\(Decided::Answered\\(Err\\(error\\)\\)\\);"
       }
     },
     {
@@ -606,6 +605,14 @@
         "a home that takes over holds the restore fence its placement map folded (SHARD-v2 R60 §3)": "if\\s*let\\s*Some\\(fence\\)\\s*=\\s*placement\\.reservation_fence\\(\\)\\s*\\{\\s*reservations\\.book\\.fence\\(fence\\);",
         "a conflict of an incarnation a restore ended is refused reservation-restored at home, judged on the book's fence (SHARD-v2 R60 §3)": "(?s)state\\.reservations\\.book\\.restore_fence\\(\\)\\.map_or\\(at,\\s*\\|fence\\|\\s*at\\.max\\(fence\\.marker\\)\\).*?let\\s*ended\\s*=\\s*conflict\\s*<\\s*current\\s*\\|\\|\\s*fence\\.is_some_and\\(\\|fence\\|\\s*predecessor\\s*<\\s*fence\\.marker\\).*?return\\s*Some\\(fence\\.map_or\\(Refusal::InvalidTicket,\\s*\\|fence\\|\\s*Refusal::Restored\\s*\\{\\s*database,\\s*fence\\s*\\}\\)\\);",
         "home's settlement seam refuses a pre-restore or predecessor ticket without admitting it (SHARD-v2 R60 §3)": "(?s)pub\\s*fn\\s*require_current_turn\\(\\&self,\\s*turn:\\s*\\&Turn\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{.*?state\\.reservations\\.book\\.require_current\\(state\\.meta\\.head\\(\\)\\.basis\\.database_id\\(\\),\\s*ticket\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
+      ],
+      "require": {
+        "an uncleared constraint domain is refused before the Xact's grant holds any participant (SHARD-v2 R45)": "ready\\.transact\\.require_constraint_domains\\(&self\\.head\\(\\)\\.meta, ready\\.visibility\\)\\?;[\\s\\S]*?self\\.port\\.grant_xact\\("
       }
     }
   ]

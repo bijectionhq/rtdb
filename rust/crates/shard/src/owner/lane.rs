@@ -54,18 +54,21 @@ impl From<ShardRequest> for Work {
 /// Where a request's answer goes: a transaction's receipt.
 pub(crate) enum Reply {
     Receipt(oneshot::Sender<Result<Receipt>>),
+    Callback(Box<dyn FnOnce(Result<Receipt>) + Send>),
 }
 
 impl Reply {
     fn is_closed(&self) -> bool {
         match self {
             Self::Receipt(sender) => sender.is_closed(),
+            Self::Callback(_) => false,
         }
     }
 
     pub(crate) fn send(self, answer: Result<Receipt>) {
         match self {
             Self::Receipt(sender) => drop(sender.send(answer)),
+            Self::Callback(send) => send(answer),
         }
     }
 }

@@ -84,10 +84,12 @@ pub fn plan(assigned: &BTreeMap<ShardId, Assigned>, running: &BTreeMap<ShardId, 
     Plan { start, stop }
 }
 
+use crate::{multi::erase_runs::{self, Admission, Authority, EraseRuns}, owner::lane::Reply as WriteReply};
+
 type WriterJob = Box<dyn for<'a> FnOnce(&'a mut ShardWriter) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> + Send>;
 
 enum Command {
-    Transact { requests: Vec<GuardedWrite>, reply: oneshot::Sender<Vec<Result<Receipt>>> },
+    Transact { work: Vec<(GuardedWrite, WriteReply)>, answered: oneshot::Sender<()> },
     With(WriterJob),
 }
 
@@ -107,14 +109,35 @@ fn gone() -> Anomaly {
 #[derive(Clone)]
 pub struct ShardHandle {
     commands: mpsc::UnboundedSender<Command>,
+    coordinator: ShardId,
+    erase_runs: Arc<EraseRuns>,
 }
 
 impl ShardHandle {
     /// Runs `requests` on the shard writer and answers each, in order.
     pub async fn transact(&self, requests: Vec<GuardedWrite>) -> Result<Vec<Result<Receipt>>> {
-        let (reply, answer) = oneshot::channel();
-        self.commands.send(Command::Transact { requests, reply }).map_err(|_| gone())?;
-        answer.await.map_err(|_| gone())
+        let empty = requests.is_empty();
+        let mut work = Vec::with_capacity(requests.len());
+        let mut answers = Vec::with_capacity(requests.len());
+        for request in requests {
+            let (reply, answer) = oneshot::channel();
+            answers.push(answer);
+            let reply = match erase_runs::scoped_run(self.coordinator, &request) {
+                Some(key) => match self.erase_runs.admit(key, &request, Authority::Plain, reply) {
+                    Admission::Join => continue,
+                    Admission::Start(run) => WriteReply::Callback(Box::new(move |answer| run.finish(answer))),
+                    Admission::Separate(reply) => WriteReply::Receipt(reply),
+                },
+                None => WriteReply::Receipt(reply),
+            };
+            work.push((request, reply));
+        }
+        if empty || !work.is_empty() {
+            let (answered, completion) = oneshot::channel();
+            self.commands.send(Command::Transact { work, answered }).map_err(|_| gone())?;
+            completion.await.map_err(|_| gone())?;
+        }
+        futures::future::try_join_all(answers).await.map_err(|_| gone())
     }
 
     /// Runs `job` over the shard writer between two of its batches and answers what it returns: the one way the node's
@@ -159,8 +182,9 @@ impl RunningShard {
         let (commands, queue) = mpsc::unbounded_channel();
         let stop = CancellationToken::new();
         let epoch = writer.epoch();
+        let coordinator = writer.shard();
         let task = AbortOnDropHandle::new(tokio::spawn(drive(writer, home, queue, stop.clone(), flushing, scope)));
-        Self { epoch, database, handle: ShardHandle { commands }, stop, _task: task }
+        Self { epoch, database, handle: ShardHandle { commands, coordinator, erase_runs: Arc::new(EraseRuns::default()) }, stop, _task: task }
     }
 
     /// The epoch this writer holds its shard under.
@@ -231,8 +255,12 @@ async fn drive(
             () = tokio::time::sleep(HOME_RETRY), if staging_due || scope_due || flush_due => {}
             () = tokio::time::sleep(HOME_RETRY), if floors_due => {}
             command = queue.recv() => match command {
-                Some(Command::Transact { requests, reply }) => {
-                    let _ = reply.send(writer.transact(&requests).await);
+                Some(Command::Transact { work, answered }) => {
+                    let (requests, replies): (Vec<_>, Vec<_>) = work.into_iter().unzip();
+                    for (reply, answer) in replies.into_iter().zip(writer.transact(&requests).await) {
+                        reply.send(answer);
+                    }
+                    let _ = answered.send(());
                     // SHARD-v2 R60 §3: the grant of this batch may have shipped a `Restored`.
                     if let Err(error) = writer.fold_after_restore().await {
                         tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard writer did not fold its headroom after a restore");

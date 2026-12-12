@@ -4233,3 +4233,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: A lease for a nonempty selection covers a cut at or above the committed history floor shared by its owners when Home admits it. A cut below that floor receives CutRetired and installs no lease. Committed raises govern live and resumed admission alike.
 - maps-to: `RTDB.Shard` ReadLeaseHoldsRetainedHistory and `read-lease`.
 - mutation-controls: Grant below the floor, omit the floor at admission, or leave committed raises out of the live or resumed fold.
+
+### R87 E1 live coordinator retry join and attempt binding
+
+- status: todo
+- files: `rust/crates/shard/src/multi/erase_runs.rs`, `rust/crates/shard/src/multi/writer/cross_attempt.rs`, `rust/crates/shard/src/owner/lane.rs`, `rust/crates/shard/src/multi/remote/seated.rs`, `verification/tla/ShardEraseRunJoin.tla`
+- obligation: Equivalent authenticated retries at either ingress share one active run and receive its receipt after the durable result. A different authority or body continues through ordered admission.
+- maps-to: NOTE-final §2.10-E E1 and E.9, `erase-run-joins`.
+- mutation-controls: launch a second request, ignore body equality, ignore write or read authority, or bypass the join at either ingress.

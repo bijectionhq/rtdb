@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/ShardEraseRunJoin.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-shard-erase-run-join",
+      "config": "verification/tla/ShardEraseRunJoin.cfg"
+    },
+    {
+      "name": "tlc-shard-erase-run-join-secondrun",
+      "config": "verification/tla/ShardEraseRunJoinSecondRun.cfg",
+      "violation": "OneLiveRun"
+    },
+    {
+      "name": "tlc-shard-erase-run-join-ignoreauthority",
+      "config": "verification/tla/ShardEraseRunJoinIgnoreAuthority.cfg",
+      "violation": "AuthorizedReplay"
+    }
+  ]
+}

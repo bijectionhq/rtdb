@@ -129,7 +129,6 @@
       ],
       "require": {
         "a router Xact is admitted by the router port and decided as a router change, split into every owner's copy (SHARD-v2 R57 §3)": "CrossWork::Router \\{ kernel, planned, \\.\\. \\} => self\\.admit_router\\(planned, kernel\\)\\.await,",
-        "a router Xact's decision is split into a share per owner of the place": "CrossWork::Router \\{ kernel, \\.\\. \\} => self\\.decide_router_cross\\(kernel, grant, &mut admission, participants, work\\.scoped_attempt\\(\\)\\)\\.await,",
         "a router Xact's decision reads this shard's own copy of the router tables": "let anchors = matches!\\(kernel, Request::Anchors\\(_\\) \\| Request::Resolve\\(_\\)\\)[\\s\\S]*?resolve_kernel_across\\(&mut self\\.pipeline, &buffers, anchors, self\\.shard, kernel, admission,"
       }
     },
@@ -147,6 +146,14 @@
       ],
       "require": {
         "an owner that folds a router change as an Xact's copy makes its calibration pass due (SHARD-v2 R57 §3)": "self\\.calibration_due \\|= tx\\.is_router_change\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
+      ],
+      "require": {
+        "a router Xact's decision is split into a share per owner of the place": "CrossWork::Router \\{ kernel, \\.\\. \\} => self\\.decide_router_cross\\(kernel, grant, &mut admission, participants, work\\.scoped_attempt\\(\\)\\)\\.await,"
       }
     }
   ]
