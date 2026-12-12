@@ -1953,3 +1953,8 @@ entity HolderTerminalAfterReopen {
 -- Under V11 the candidate's tie group starts strictly above a raised floor exactly when the candidate's time is later than the floor's time.
 -- A proved violation refuses loss-cut-below-floor, and a missing time observation cannot authorize a seal.
 -- MOVED (holder-lost-mid-hold): the existing cut and post-snap refusal use the same unsettled bound extraction.
+
+-- R87 X.27 condemnation applies only above a coordinator's durable declaration cut.
+-- Each holder releases both reservations when the Held was never started and waits for Keeper settlement when its append is in flight.
+-- A durable condemned Held releases its terminal reservation and retains the read gate until the durable Restored undo.
+-- Condemnation writes no terminal or Void.

@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts/held.rs"
+      ],
+      "require": {
+        "Only versions above the lost coordinator's declared cut are condemned": "if self\\.hold\\.coordinator != coordinator \\|\\| self\\.hold\\.v <= c0 \\{\\s*return Ok\\(None\\);",
+        "An unstarted hold releases both slots and an in-flight hold awaits settlement": "HoldProgress::Appending\\(held\\) if held == self\\.hold => CondemnedSlots::AwaitKeeperSettlement,[\\s\\S]*?HoldProgress::Unstarted \\| HoldProgress::Appending\\(_\\) \\| HoldProgress::Durable\\(_\\) =>\\s*CondemnedSlots::ReleaseUnstarted\\(slots\\),",
+        "A durable condemned Held keeps the read gate until undo and only releases the terminal grant": "HoldProgress::Durable\\(held\\) if held == self\\.hold => CondemnedSlots::ReleaseTerminalAwaitUndo \\{\\s*terminal_at: slots\\.terminal_at,\\s*\\},"
+      }
+    }
+  ]
+}

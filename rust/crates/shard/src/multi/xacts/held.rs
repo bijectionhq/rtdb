@@ -111,6 +111,14 @@ pub(crate) enum HoldAdmission {
     Release(HolderSlots),
 }
 
+/// Slot settlement after a durable declaration condemns one of this owner's holds.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum CondemnedSlots {
+    ReleaseUnstarted(HolderSlots),
+    AwaitKeeperSettlement,
+    ReleaseTerminalAwaitUndo { terminal_at: Version },
+}
+
 pub(crate) struct HoldOffer {
     pub(crate) hold: UnsettledHold,
     pub(crate) grant: TimedHolderSlots,
@@ -119,6 +127,31 @@ pub(crate) struct HoldOffer {
 }
 
 impl HoldOffer {
+    /// The caller supplies the coordinator and bound from a durable ShardLossDeclared.
+    /// A matching append in flight must settle before the owner reports any release.
+    pub(crate) fn condemn(
+        &self, coordinator: ShardId, c0: Version, progress: HoldProgress,
+    ) -> Result<Option<CondemnedSlots>> {
+        if self.hold.coordinator != coordinator || self.hold.v <= c0 {
+            return Ok(None);
+        }
+        let slots = self.hold.slots;
+        Ok(Some(match progress {
+            HoldProgress::Appending(held) if held == self.hold => CondemnedSlots::AwaitKeeperSettlement,
+            HoldProgress::Durable(held) if held == self.hold => CondemnedSlots::ReleaseTerminalAwaitUndo {
+                terminal_at: slots.terminal_at,
+            },
+            HoldProgress::Appending(held) | HoldProgress::Durable(held)
+                if held.v == self.hold.v || held.slots.held_at == slots.held_at =>
+            {
+                return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+                    "The loss declaration's offer conflicts with the holder's own append"));
+            }
+            HoldProgress::Unstarted | HoldProgress::Appending(_) | HoldProgress::Durable(_) =>
+                CondemnedSlots::ReleaseUnstarted(slots),
+        }))
+    }
+
     /// Decide how to handle a delivery using the append owner's settled local state.
     /// The append owner calls this again with Durable after landing a Held.
     pub(crate) fn admit(
@@ -211,6 +244,30 @@ mod tests {
             home_epoch: WriterEpoch(5),
             disposition,
         }
+    }
+
+    #[test]
+    fn condemned_hold_releases_only_the_slots_proven_unlanded() {
+        let offer = offer(HoldDisposition::Open);
+        let coordinator = offer.hold.coordinator;
+        let c0 = Version(offer.hold.v.0 - 1);
+        assert_eq!(offer.condemn(coordinator, c0, HoldProgress::Unstarted).unwrap(),
+            Some(CondemnedSlots::ReleaseUnstarted(offer.hold.slots)));
+        assert_eq!(offer.condemn(coordinator, c0, HoldProgress::Appending(offer.hold)).unwrap(),
+            Some(CondemnedSlots::AwaitKeeperSettlement));
+        assert_eq!(offer.condemn(coordinator, c0, HoldProgress::Durable(offer.hold)).unwrap(),
+            Some(CondemnedSlots::ReleaseTerminalAwaitUndo { terminal_at: offer.hold.slots.terminal_at }));
+        let other = UnsettledHold { transaction: [9; 32], ..offer.hold };
+        assert_eq!(offer.condemn(coordinator, c0, HoldProgress::Durable(other)).unwrap_err().code,
+            rtdb_log::errors::LOG_CORRUPTED);
+    }
+
+    #[test]
+    fn condemned_hold_excludes_the_kept_cut_and_other_coordinators() {
+        let offer = offer(HoldDisposition::Open);
+        let durable = HoldProgress::Durable(offer.hold);
+        assert!(offer.condemn(offer.hold.coordinator, offer.hold.v, durable).unwrap().is_none());
+        assert!(offer.condemn(ShardId(7), Version(0), durable).unwrap().is_none());
     }
 
     #[test]

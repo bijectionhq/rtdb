@@ -1,0 +1,32 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactCondemnedSlots.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-condemned-slots",
+      "config": "verification/tla/XactCondemnedSlots.cfg"
+    },
+    {
+      "name": "tlc-xact-condemned-slots-releasekept",
+      "config": "verification/tla/XactCondemnedSlotsReleaseKept.cfg",
+      "violation": "KeepThroughCut"
+    },
+    {
+      "name": "tlc-xact-condemned-slots-releaseinflight",
+      "config": "verification/tla/XactCondemnedSlotsReleaseInFlight.cfg",
+      "violation": "NoReleaseWhileAppending"
+    },
+    {
+      "name": "tlc-xact-condemned-slots-voidcondemned",
+      "config": "verification/tla/XactCondemnedSlotsVoidCondemned.cfg",
+      "violation": "NoVoidForCondemned"
+    },
+    {
+      "name": "tlc-xact-condemned-slots-readbeforeundo",
+      "config": "verification/tla/XactCondemnedSlotsReadBeforeUndo.cfg",
+      "violation": "KeepHeldReadGate"
+    }
+  ]
+}

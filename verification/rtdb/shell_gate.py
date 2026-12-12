@@ -27200,6 +27200,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_condemned_holder_passes_only_proven_unlanded_slots(self):
+        shell = "condemned-holder-slots"
+        for law, original, mutants in (
+            ("Only versions above the lost coordinator's declared cut are condemned",
+             "self.hold.coordinator != coordinator || self.hold.v <= c0",
+             ("self.hold.coordinator != coordinator || self.hold.v < c0", "self.hold.v <= c0")),
+            ("An unstarted hold releases both slots and an in-flight hold awaits settlement",
+             "HoldProgress::Appending(held) if held == self.hold => CondemnedSlots::AwaitKeeperSettlement,",
+             ("HoldProgress::Appending(held) if held == self.hold => CondemnedSlots::ReleaseUnstarted(slots),",)),
+            ("A durable condemned Held keeps the read gate until undo and only releases the terminal grant",
+             "terminal_at: slots.terminal_at,",
+             ("terminal_at: slots.held_at,",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_loss_floor_preflight_checks_the_worst_case_tie(self):
         shell = "loss-floor-tie-preflight"
         for law, original, mutants in (

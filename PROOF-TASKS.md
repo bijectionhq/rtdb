@@ -4897,3 +4897,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.27, V11, CUT-C, CUT-L, RC5 and RC6.
 - mutation-controls: ReadBeforeBarrier, TrustMissingTime, SkipTie, SealBeforePreflight, ignore a joined cut, ignore an unsettled Xact of a lost coordinator.
 - shell classifications: MOVED — holder-lost-mid-hold binds the same lower cut and post-snap floor check through the extracted unsettled bound. LOST — none.
+
+### R87 X.27 condemned holder slot settlement
+
+- status: todo
+- files: `rust/crates/shard/src/multi/xacts/held.rs`, `verification/tla/XactCondemnedSlots.tla`.
+- obligation: Give the holder only its own slot release after a durable declaration condemns its Xact. A possibly landed Held settles before release. A durable Held remains read-blocking until undo even though its terminal grant no longer blocks later frames. No participant terminal or coordinator Void is emitted.
+- maps-to: R87 X.27, V1-H, X4″, X6″, T1, CUT-C, L3.
+- mutation-controls: ReleaseKept, ReleaseInFlight, VoidCondemned, ReadBeforeUndo or release the durable Held slot instead of the terminal.
+- shell classifications: MOVED — none. LOST — none.
