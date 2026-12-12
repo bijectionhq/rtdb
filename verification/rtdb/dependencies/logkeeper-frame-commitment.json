@@ -33,22 +33,6 @@
       "require": {
         "dropping replaces the live segment with its tombstone": "Event::Dropped\\s+\\{\\s+segment\\s+\\}\\s+=>\\s+\\{\\s+let\\s+tombstone\\s+=\\s+match\\s+self\\.slots\\.get\\(\\&segment\\)\\s+\\{\\s+Some\\(Slot::Live\\(live\\)\\)\\s+=>\\s+Slot::Tombstone\\s+\\{[\\s\\S]*?self\\.restore_slot\\(segment,\\s+tombstone\\);"
       }
-    },
-    {
-      "paths": [
-        "keyhome/src/keyring.rs"
-      ],
-      "require": {
-        "object puncture removes the subtree used to derive its page key": "pub\\s+fn\\s+page_key\\(\\&self,\\s+leaf:\\s+Leaf\\)\\s+\\->\\s+Result<PageKey>\\s+\\{\\s+Ok\\(PageKey::derive\\(\\&self\\.cover\\.leaf\\(leaf\\)\\?,\\s+leaf\\)\\)\\s+\\}[\\s\\S]*?pub\\s+fn\\s+puncture_object\\(\\&mut\\s+self,\\s+object:\\s+u32\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+rotation::puncture\\(self,\\s+Subtree::object\\(object\\)\\?\\)\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "keyhome/src/keyring/rotation.rs"
-      ],
-      "require": {
-        "keyhome punctures the derivation cover": "keyring\\.cover\\.puncture\\(gone\\);\\s+keyring\\.punctures\\.insert\\(gone\\);\\s+Ok\\(\\(\\)\\)"
-      }
     }
   ]
 }

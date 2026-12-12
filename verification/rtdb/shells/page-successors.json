@@ -162,6 +162,14 @@
         "UNIT_UNREADABLE is declared rtdb/unit-unreadable with kind Kind::Fault(FaultKind::KeyLost)": "pub\\s+const\\s+UNIT_UNREADABLE:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/unit\\-unreadable\",\\s*Kind::Fault\\(FaultKind::KeyLost\\),?\\s*\\);",
         "UNIT_KEY_MISSING is declared rtdb/unit-key-missing with kind Kind::Unavailable(UnavailableKind::KeyMissing)": "pub\\s+const\\s+UNIT_KEY_MISSING:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/unit\\-key\\-missing\",\\s*Kind::Unavailable\\(UnavailableKind::KeyMissing\\),?\\s*\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/keyrings/keyring/rotation.rs"
+      ],
+      "require": {
+        "the keyring takes the first matching scope from the reader's lineage": "lineage\\.iter\\(\\)\\.find_map\\(\\|database\\|\\s*\\{\\s*successors\\(keyring,\\s*leaf\\)\\.find\\(\\|successor\\|\\s*successor\\.scope\\s*==\\s*\\*database\\)\\s*\\}\\)"
+      }
     }
   ]
 }

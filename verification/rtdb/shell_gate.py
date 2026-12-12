@@ -9,8 +9,10 @@ A required expression must match at least one file in the check.
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 import tomllib
@@ -24,13 +26,15 @@ import cg
 from persisted import PROTO_TOKEN
 import shard_areas
 
+sys.path.insert(0, str(ROOT / "rust/release"))
+from build import locked_logkeeper_revision
+
 RULES = HERE / "shells"
 HELD_TOGETHER = ("a held copy and every index entry of it, its unit postings included, are kept together where the shard owns "
                  "the cell of the copy's source row, never at their own keys' cells (SHARD-v2 R33, R57 §1, §6, R75)")
 HELD_NAMES = ("only a held copy or one of its index entries names a hold place: a copy and a posting by their own columns, "
               "any other entry through the copy its record writes beside it (SHARD-v2 R33, R57 §1, R75)")
 LOGKEEPER_ROLL = HERE / "dependencies" / "logkeeper-seat-roll.json"
-LOGKEEPER_PAGE_SUCCESSORS = HERE / "dependencies" / "logkeeper-page-successors.json"
 LOGKEEPER_FRAME_COMMITMENT = HERE / "dependencies" / "logkeeper-frame-commitment.json"
 LOGKEEPER_RESTORABLE_FLOOR = HERE / "dependencies" / "logkeeper-restorable-floor.json"
 LOGKEEPER_SPLIT_DIGESTS = HERE / "dependencies" / "logkeeper-split-digests.json"
@@ -8075,8 +8079,8 @@ class ShellTests(unittest.TestCase):
             ("birth publishes the initial head by a create-only write",
              "if self.put_head(&record, Condition::Absent).await? {", "if self.put_head(&record, condition).await? {"),
             ("unborn retirement occupies the same head key by a create-only write",
-             "match self.registers.put(&head_key(db), receipt.bytes().into(), Condition::Absent).await {",
-             "match self.registers.put(&format!(\"{}/retired\", head_key(db)), receipt.bytes().into(), Condition::Absent).await {"),
+             ".put_if(&head_key(db), receipt.bytes().into(), Condition::Absent)",
+             ".put_if(&format!(\"{}/retired\", head_key(db)), receipt.bytes().into(), Condition::Absent)"),
             ("unborn retirement occupies the same head key by a create-only write",
              "Ok(Some((HeadSlot::RetiredUnborn(prior), _))) if prior == receipt => {",
              "Ok(Some((HeadSlot::RetiredUnborn(prior), _))) => {"),
@@ -20359,14 +20363,11 @@ class ShellTests(unittest.TestCase):
             record, ("", record.replace(".await?;", ";")),
         )
 
-    def test_logkeeper_cannot_ignore_nearest_scope_order_on_a_page(self):
-        if self.logkeeper_root is None:
-            self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
-        order = "lineage.iter().find_map(|database| successors(keyring, leaf).find(|successor| successor.scope == *database))"
+    def test_the_keyring_cannot_ignore_nearest_scope_order_on_a_page(self):
+        order = "lineage.iter().find_map(|database| {"
         self.check_rejected_replacements(
-            "logkeeper-page-successors", "the keyring takes the first matching scope from the reader's lineage",
+            "page-successors", "the keyring takes the first matching scope from the reader's lineage",
             order, (order.replace(".iter().find_map", ".iter().rev().find_map"),),
-            source_root=self.logkeeper_root, manifest=LOGKEEPER_PAGE_SUCCESSORS,
         )
 
     def test_a_suspended_submit_decides_on_the_suspended_kind(self):
@@ -22085,12 +22086,17 @@ class ShellTests(unittest.TestCase):
              "at.0.checked_sub(self.genesis.base.0)?", "at.0.checked_sub(self.base.0)?"),
             ("the signed leaf hashes the position and commitment",
              "hash.update(at.0.to_be_bytes());", ""),
-            ("keyhome punctures the derivation cover", "keyring.cover.puncture(gone);", ""),
         ):
             self.check_rejected_replacements(
                 "logkeeper-frame-commitment", law, original, (replacement,),
                 source_root=self.logkeeper_root, manifest=LOGKEEPER_FRAME_COMMITMENT,
             )
+
+    def test_record_puncture_removes_the_derivation_cover(self):
+        self.check_rejected_replacements(
+            "frame-commitment", "the keyring punctures the derivation cover",
+            "keyring.cover.puncture(gone);", ("",),
+        )
 
     def test_split_children_require_their_reserved_fork_at_the_exact_cut(self):
         for law, original, replacement in (
@@ -23475,7 +23481,7 @@ class ShellTests(unittest.TestCase):
         prepare = ("let (segment, signer, data_key) = self\n"
                    "                    .prepare(db, &current.feed_key, current.version, base, *predecessor, masking)\n"
                    "                    .await?;")
-        cas = "self.heads.put_head(current, Condition::Matches(tag.clone())).await?;"
+        cas = "self.heads.put_head(&record, Condition::Matches(tag)).await?;"
         self.check_rejected_replacements(
             "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
             prepare, (f"{cas}\n                {prepare}",), source_root=self.logkeeper_root, manifest=LOGKEEPER_ROLL,
@@ -31505,6 +31511,26 @@ def main():
     parser.add_argument("--selftest", action="store_true")
     parser.add_argument("--logkeeper-root", type=Path, help="check dependency rules against the pinned Logkeeper source")
     args = parser.parse_args()
+    if args.logkeeper_root is not None:
+        try:
+            revision = locked_logkeeper_revision(ROOT / "Cargo.lock")
+            git_environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+            root, checkout = subprocess.check_output(
+                ["git", "rev-parse", "--show-toplevel", "HEAD"],
+                cwd=args.logkeeper_root, env=git_environment, text=True,
+            ).splitlines()
+            dirty = subprocess.check_output(
+                ["git", "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"],
+                cwd=args.logkeeper_root, env=git_environment, text=True,
+            )
+            index = subprocess.check_output(
+                ["git", "ls-files", "-v", "-z"], cwd=args.logkeeper_root, env=git_environment,
+            )
+            hidden = any(entry[:1].islower() or entry[:1] == b"S" for entry in index.split(b"\0"))
+            if Path(root).resolve() != args.logkeeper_root.resolve() or checkout != revision or dirty or hidden:
+                raise ValueError(f"--logkeeper-root must be a clean checkout of Cargo.lock's Logkeeper revision {revision}")
+        except (*ERRORS, KeyError) as error:
+            parser.error(str(error))
     if args.selftest:
         ShellTests.logkeeper_root = args.logkeeper_root
         return not unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(ShellTests)).wasSuccessful()
@@ -31517,8 +31543,6 @@ def main():
         if args.logkeeper_root is not None:
             if "seat-roll" in names:
                 failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_ROLL))
-            if "page-successors" in names:
-                failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_PAGE_SUCCESSORS))
             if "frame-commitment" in names:
                 failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_FRAME_COMMITMENT))
             if "restorable-floor" in names:

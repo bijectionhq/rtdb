@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "contract/src/seal_plan.rs"
+        "src/seal_plan.rs"
       ],
       "require": {
         "the terminal split end keeps the ordered digest pairs from its decision": "(?s)fn cold_successor\\b.*?Next::End\\(Ending::Split \\{ successors, \\.\\. \\}\\),\\s*\\) => EndCause::Split \\{ successors \\},.*?fn fenced_successor\\b.*?Next::End\\(Ending::Split \\{ successors, \\.\\. \\}\\),\\s*\\) => \\(EndCause::Split \\{ successors \\}, None, NO_ROOT, r\\.cut\\.last_masking\\),"

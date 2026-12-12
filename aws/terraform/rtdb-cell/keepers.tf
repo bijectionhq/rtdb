@@ -6,10 +6,10 @@
 #
 # The module's revision is the Logkeeper revision RTDB's Cargo.lock pins; the release manifest names both, with the
 # keeper image digest (`keepers.image_digest`) that this revision of RTDB was released with
-# (rust/release/release-manifest.schema.json). Re-pin this `ref` in the same commit as Cargo.lock.
+# (rust/release/release-manifest.schema.json). The manifest producer refuses a `ref` that differs from Cargo.lock.
 
 module "keepers" {
-  source = "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster?ref=4fc2bd12ca492e5dc7f8d29db495dddc570d7c8e"
+  source = "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster?ref=61b593153823d24fb01f727e976872dc873c6611"
 
   name                      = var.name
   cell                      = var.cell

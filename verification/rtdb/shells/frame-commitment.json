@@ -172,6 +172,22 @@
       "require": {
         "PLAIN_COMMITMENT is declared rtdb.log/plain-commitment with kind Kind::Fault(FaultKind::PlainCommitment)": "pub\\s+const\\s+PLAIN_COMMITMENT:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.log/plain\\-commitment\",\\s*Kind::Fault\\(FaultKind::PlainCommitment\\),?\\s*\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/keyrings/keyring.rs"
+      ],
+      "require": {
+        "object puncture removes the subtree used to derive its page key": "pub\\s+fn\\s+page_key\\(\\&self,\\s+leaf:\\s+Leaf\\)\\s+\\->\\s+Result<PageKey>\\s+\\{\\s+Ok\\(PageKey::derive\\(\\&self\\.cover\\.leaf\\(leaf\\)\\?,\\s+leaf\\)\\)\\s+\\}[\\s\\S]*?pub\\s+fn\\s+puncture_object\\(\\&mut\\s+self,\\s+object:\\s+u32\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+rotation::puncture\\(self,\\s+Subtree::object\\(object\\)\\?\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/keyrings/keyring/rotation.rs"
+      ],
+      "require": {
+        "the keyring punctures the derivation cover": "keyring\\.cover\\.puncture\\(gone\\);\\s+keyring\\.punctures\\.insert\\(gone\\);\\s+Ok\\(\\(\\)\\)"
+      }
     }
   ]
 }
