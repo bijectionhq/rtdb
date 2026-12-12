@@ -1,0 +1,16 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/owner_leases.rs"
+      ],
+      "require": {
+        "The owner retains the version and the time before answering the lease": "require_retained\\(at, self\\.retained\\)\\?;[\\s\\S]*?self\\.held\\.insert\\(self\\.next, Lease \\{ _pin: self\\.pins\\.pin\\(at, time\\), until, maximum \\}\\);",
+        "Renewal checks the owner seat and cannot outlive the original maximum": "\\(key\\.epoch == self\\.epoch\\)\\.then\\(\\|\\| self\\.held\\.get_mut\\(&key\\.id\\)\\)\\.flatten\\(\\)[\\s\\S]*?lease\\.until = \\(now \\+ READ_LEASE_TTL\\)\\.min\\(lease\\.maximum\\);",
+        "An earlier seat cannot release an identically numbered lease": "if key\\.epoch == self\\.epoch \\{\\s*self\\.held\\.remove\\(&key\\.id\\);",
+        "Trim advances after checking every live pin and refuses later leases below it": "fn begin_trim[\\s\\S]*?self\\.expire\\(now\\);\\s*if self\\.pins\\.floor\\(\\)\\.is_some_and\\(\\|pin\\| pin < frontier\\) \\{\\s*return Err\\([\\s\\S]*?self\\.retained = self\\.retained\\.max\\(frontier\\);",
+        "Expiry drops the pin at the answered deadline": "self\\.held\\.retain\\(\\|_, lease\\| lease\\.until > now\\);"
+      }
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "defaults": { "tool": "tlc", "source": "verification/tla/OwnerReadLease.tla" },
+  "cases": [
+    { "name": "tlc-owner-read-lease", "config": "verification/tla/OwnerReadLease.cfg" },
+    { "name": "tlc-owner-read-lease-pin-outside-selection", "config": "verification/tla/OwnerReadLeasePinOutsideSelection.cfg", "violation": "OnlyCoveredOwnerPins" },
+    { "name": "tlc-owner-read-lease-trim-past-pin", "config": "verification/tla/OwnerReadLeaseTrimPastPin.cfg", "violation": "TrimRespectsPin" },
+    { "name": "tlc-owner-read-lease-renew-on-successor", "config": "verification/tla/OwnerReadLeaseRenewOnSuccessor.cfg", "violation": "LeaseBelongsToSeat" }
+  ]
+}

@@ -2217,6 +2217,11 @@ entity CheckedCutoverFloor {
 -- Insufficient distinct Keeper identities refuse UnprovenLoss.
 -- The operator statement may hold at most 4096 bytes.
 
+-- R87 §2.5 admits an owner lease only at or above the owner's retained boundary.
+-- An admitted owner lease pins the version and time in the same ReadPins as its local readers.
+-- A lease and its renewal name the owner seat epoch, and cannot extend beyond the maximum from admission.
+-- A trim cannot advance beyond a retained read pin, and its registered intent bounds later lease admission.
+
 -- R87 X.29 uses the checked physical owner head to recover a sealed but undeclared loss.
 -- The read yields the sealed successor identity.
 -- A readable non-loss head yields no loss.

@@ -1,0 +1,121 @@
+//! Passive lease state for a writer seat. The seat serializes admission and trim intent.
+
+use std::{collections::BTreeMap, sync::Arc, time::{Duration, Instant}};
+
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_writer::read_pins::{ReadPin, ReadPins};
+
+use crate::multi::home::{READ_LEASE_MAX, READ_LEASE_TTL};
+use crate::owner::reads::fresh::require_retained;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct OwnerLeaseKey {
+    pub(crate) epoch: u64,
+    pub(crate) id: u64,
+}
+
+struct Lease {
+    _pin: ReadPin,
+    until: Instant,
+    maximum: Instant,
+}
+
+/// One seat's renewable leases pin the same version and time floors its local readers use.
+#[allow(dead_code)] // Installed on the owner seat when the owner lease port is connected.
+pub(crate) struct OwnerReadLeases {
+    epoch: u64,
+    next: u64,
+    pins: Arc<ReadPins>,
+    retained: Version,
+    held: BTreeMap<u64, Lease>,
+}
+
+#[allow(dead_code)]
+impl OwnerReadLeases {
+    pub(crate) fn new(epoch: u64, pins: Arc<ReadPins>, retained: Version) -> Self {
+        Self { epoch, next: 0, pins, retained, held: BTreeMap::new() }
+    }
+
+    pub(crate) fn take(&mut self, at: Version, time: Timestamp, now: Instant) -> Result<(OwnerLeaseKey, Duration)> {
+        require_retained(at, self.retained)?;
+        self.expire(now);
+        self.next = self.next.checked_add(1).ok_or_else(|| Anomaly::from_code(
+            rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The owner seat exhausted its read lease identities",
+        ))?;
+        let maximum = now + READ_LEASE_MAX;
+        let until = (now + READ_LEASE_TTL).min(maximum);
+        self.held.insert(self.next, Lease { _pin: self.pins.pin(at, time), until, maximum });
+        Ok((OwnerLeaseKey { epoch: self.epoch, id: self.next }, until - now))
+    }
+
+    pub(crate) fn renew(&mut self, key: OwnerLeaseKey, now: Instant) -> Result<Duration> {
+        self.expire(now);
+        let lease = (key.epoch == self.epoch).then(|| self.held.get_mut(&key.id)).flatten()
+            .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The owner seat does not hold this read lease"))?;
+        lease.until = (now + READ_LEASE_TTL).min(lease.maximum);
+        Ok(lease.until - now)
+    }
+
+    pub(crate) fn release(&mut self, key: OwnerLeaseKey) {
+        if key.epoch == self.epoch {
+            self.held.remove(&key.id);
+        }
+    }
+
+    pub(crate) fn begin_trim(&mut self, frontier: Version, now: Instant) -> Result<()> {
+        self.expire(now);
+        if self.pins.floor().is_some_and(|pin| pin < frontier) {
+            return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "A read pin holds this owner below the trim"));
+        }
+        self.retained = self.retained.max(frontier);
+        Ok(())
+    }
+
+    pub(crate) fn expire(&mut self, now: Instant) {
+        self.held.retain(|_, lease| lease.until > now);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn r87_owner_lease_pins_both_floors_and_orders_trim() {
+        let pins = Arc::new(ReadPins::default());
+        let now = Instant::now();
+        let mut leases = OwnerReadLeases::new(1, Arc::clone(&pins), Version(4));
+        let (key, ttl) = leases.take(Version(5), Timestamp(50), now).unwrap();
+        assert_eq!(ttl, READ_LEASE_TTL);
+        assert_eq!(pins.floor(), Some(Version(5)));
+        assert_eq!(pins.floor_time(), Some(Timestamp(50)));
+        assert_eq!(leases.begin_trim(Version(6), now).unwrap_err().code, rtdb_writer::errors::INCOMPLETE);
+        let expired = now + ttl;
+        leases.begin_trim(Version(6), expired).unwrap();
+        assert_eq!(pins.floor(), None);
+        assert_eq!(leases.renew(key, expired).unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
+        assert_eq!(leases.take(Version(5), Timestamp(50), expired).unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
+        assert!(leases.take(Version(6), Timestamp(60), expired).is_ok());
+    }
+
+    #[test]
+    fn r87_owner_lease_from_old_seat_cannot_renew_or_release_the_new_seats_pin() {
+        let pins = Arc::new(ReadPins::default());
+        let now = Instant::now();
+        let old_key = OwnerReadLeases::new(1, Arc::clone(&pins), Version(0)).take(Version(4), Timestamp(40), now).unwrap().0;
+        let mut active = OwnerReadLeases::new(2, Arc::clone(&pins), Version(0));
+        let (key, _) = active.take(Version(7), Timestamp(70), now).unwrap();
+        assert_eq!(old_key.id, key.id);
+        active.release(old_key);
+        assert_eq!(active.renew(old_key, now).unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
+        assert_eq!(pins.floor(), Some(Version(7)));
+        let hop = READ_LEASE_TTL / 2;
+        let mut at = now;
+        while at + hop < now + READ_LEASE_MAX {
+            at += hop;
+            assert_eq!(active.renew(key, at).unwrap(), READ_LEASE_TTL.min(now + READ_LEASE_MAX - at));
+        }
+        active.expire(now + READ_LEASE_MAX);
+        assert_eq!(pins.floor(), None);
+    }
+}

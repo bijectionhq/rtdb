@@ -27650,6 +27650,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_r87_owner_read_leases_bind_pins_and_epoch(self):
+        shell = "owner-read-lease-pins"
+        for law, original, mutant in (
+            ("The owner retains the version and the time before answering the lease",
+             "_pin: self.pins.pin(at, time)", "_pin: self.pins.pin(at, Timestamp::MAX)"),
+            ("Renewal checks the owner seat and cannot outlive the original maximum",
+             "(key.epoch == self.epoch).then(|| self.held.get_mut(&key.id)).flatten()", "self.held.get_mut(&key.id)"),
+            ("Renewal checks the owner seat and cannot outlive the original maximum",
+             "(now + READ_LEASE_TTL).min(lease.maximum)", "now + READ_LEASE_TTL"),
+            ("An earlier seat cannot release an identically numbered lease",
+             "if key.epoch == self.epoch {", "if true {"),
+            ("Trim advances after checking every live pin and refuses later leases below it",
+             "if self.pins.floor().is_some_and(|pin| pin < frontier) {", "if false {"),
+            ("Expiry drops the pin at the answered deadline",
+             "self.held.retain(|_, lease| lease.until > now);", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_r87_xact_take_layout_uses_ordered_holder_slots(self):
         shell = "xact-take-layout"
         for law, original, mutants in (

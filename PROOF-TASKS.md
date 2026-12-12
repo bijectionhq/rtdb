@@ -5518,3 +5518,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: If any proposed owner lacks a distinct Keeper quorum-loss claim or exceeds 4096 statement bytes, no member of that proposed batch is barred.
 - maps-to: R87 X.34.1 and `owner-loss-evidence-admission`.
 - mutation-controls: count duplicate keeper identities, admit a statement beyond 4096 bytes, or discard the validation refusal before barring.
+
+### R87 §2.5 seat read-lease state
+
+- status: todo
+- files: `rust/crates/shard/src/multi/reads/owner_leases.rs`, `verification/tla/OwnerReadLease.tla`.
+- obligation: A seat cannot trim or compact below an admitted read lease, an established trim bounds later admission, and a lease id from one seat cannot renew or release a pin in another seat. Connecting this state to the seat port must preserve the read's selected owners and serialize trim intent and lease admission at the seat.
+- maps-to: R87 §2.5 and §4 H-scope, R107, `owner-read-lease-pins`, `OnlyCoveredOwnerPins`, `TrimRespectsPin`, `LeaseBelongsToSeat`.
+- mutation-controls: PinOutsideSelection, TrimPastPin, RenewOnSuccessor, renew without capping, release by a bare id.
+- shell classifications: MOVED — none. LOST — none.
