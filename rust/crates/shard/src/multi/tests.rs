@@ -1126,8 +1126,8 @@ async fn the_first_split_admits_the_placement_schema_once_before_the_first_mark(
     database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
     assert_eq!(placement_admissions(&database), admitted, "a later Place admits nothing again");
 
-    let mut one = database.writer(ShardId(1), 1).await;
-    let written = Version(version(&one.transact(&[delete(b"b", ONE)]).await[0]));
+    let written = database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap().grants[0].version;
+    submit_one(&database.home, ShardId::HOME, HOME_EPOCH.0, written).await.unwrap();
     database.home.mark_through(written).await.unwrap();
     let first_mark = database.log.frames().iter()
         .position(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Mark { .. }))).unwrap();
