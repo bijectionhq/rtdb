@@ -907,8 +907,11 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         }
         columns
             .into_iter()
-            .map(|(field, expr)| {
-                let name = rename_map.remove(&field.id).unwrap_or_else(|| field.name.clone());
+            .enumerate()
+            .map(|(index, (field, expr))| {
+                let name = rename_map.remove(&field.id).unwrap_or_else(|| {
+                    if field.unnamed { format!("_column_{}", index + 1) } else { field.name.clone() }
+                });
                 let out_field = self.expressions.ids.field(name, None, field.data_type.clone())?;
                 Ok(NamedExpr { field: out_field, expr })
             })

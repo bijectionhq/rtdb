@@ -140,7 +140,7 @@ impl Parser<'_> {
         if !distinct {
             let _ = self.eat_kw("ALL");
         }
-        let projection = self.parse_select_items()?;
+        let projection = self.parse_select_projection()?;
         let mut group_by = Vec::new();
         if self.eat_kw("GROUP") {
             self.expect_kw("BY")?;
@@ -204,20 +204,16 @@ impl Parser<'_> {
                 }
                 let end = self.expect_punct(Punct::RParen)?;
                 rows.push(ValuesRow::Tuple { exprs, span: row_start.merge(end) });
-            } else if self.eat_punct(Punct::LParen) {
-                let mut exprs = Vec::new();
-                if !self.is_punct(Punct::RParen) {
-                    loop {
-                        exprs.push(self.parse_expr_bp(0)?);
-                        if !self.eat_punct(Punct::Comma) {
-                            break;
-                        }
-                    }
-                }
-                let end = self.expect_punct(Punct::RParen)?;
-                rows.push(ValuesRow::Tuple { exprs, span: row_start.merge(end) });
+            } else if self.is_punct(Punct::LParen) && self.peek(1).kind == TokenKind::Punct(Punct::RParen) {
+                self.advance();
+                let end = self.advance().span;
+                rows.push(ValuesRow::Tuple { exprs: Vec::new(), span: row_start.merge(end) });
             } else {
-                rows.push(ValuesRow::Scalar(self.parse_expr_bp(0)?));
+                let expr = self.parse_expr_bp(0)?;
+                match expr.kind {
+                    ExprKind::Tuple(exprs) => rows.push(ValuesRow::Tuple { exprs, span: expr.span }),
+                    _ => rows.push(ValuesRow::Scalar(expr)),
+                }
             }
             if !self.eat_punct(Punct::Comma) {
                 break;
@@ -244,7 +240,7 @@ impl Parser<'_> {
         if !distinct {
             let _ = self.eat_kw("ALL");
         }
-        let projection = self.parse_select_items()?;
+        let projection = self.parse_select_projection()?;
 
         let mut from = Vec::new();
         if self.eat_kw("FROM") {
@@ -302,6 +298,33 @@ impl Parser<'_> {
             named_windows,
             span: start.merge(self.prev_span()),
         })
+    }
+
+    fn parse_select_projection(&mut self) -> Result<Vec<SelectItem>, ParseError> {
+        let mut projection = Vec::new();
+        let mut first = true;
+        loop {
+            if self.is_eof() || self.is_punct(Punct::RParen)
+                || ["FROM", "WHERE", "GROUP", "HAVING", "WINDOW", "ORDER", "OFFSET", "LIMIT", "FETCH",
+                    "UNION", "EXCEPT", "INTERSECT", "SELECT"].iter().any(|keyword| self.is_kw(keyword))
+            {
+                break;
+            }
+            if !self.is_punct(Punct::Comma) {
+                let item = self.parse_select_item()?;
+                if !first && matches!(&item, SelectItem::Wildcard { qualifier: None, .. })
+                    && self.is_punct(Punct::Comma)
+                {
+                    return Err(self.unexpected(Expected::Token("end of projection")));
+                }
+                projection.push(item);
+            }
+            if !self.eat_punct(Punct::Comma) {
+                break;
+            }
+            first = false;
+        }
+        Ok(projection)
     }
 
     pub(super) fn parse_select_items(&mut self) -> Result<Vec<SelectItem>, ParseError> {
@@ -518,6 +541,7 @@ impl Parser<'_> {
                 span: start.merge(self.prev_span()),
             });
         }
+        let expression_start = self.pos;
         if self.eat_punct(Punct::LParen) {
             if self.starts_query_body() {
                 let subquery = self.parse_query()?;
@@ -534,15 +558,19 @@ impl Parser<'_> {
             // Per XTDB SQL (`an_aliased_parenthesized_name_resolves_as_an_expression`):
             // `(docs) AS d` is an ExpressionDerived (scalar table), while `(docs AS d)` or
             // `(docs JOIN d2 ON ...)` is a NestedJoin!
-            let save = self.pos;
             if let Ok(inner) = self.parse_table_with_joins()
                 && self.eat_punct(Punct::RParen)
             {
                 let has_alias_after = self.is_kw("AS") || self.can_start_table_alias()
                     || (self.is_kw("WITH") && self.is_kw_at(1, "ORDINALITY"));
-                let is_simple_unaliased_table = inner.joins.is_empty()
-                    && matches!(&inner.relation, TableFactor::Table { alias: None, temporal, .. } if temporal.is_empty());
-                if !(has_alias_after && is_simple_unaliased_table) {
+                let is_bare_name = matches!(&inner.relation,
+                    TableFactor::Table { alias: None, temporal, .. } if temporal.is_empty());
+                let is_bare_scalar = matches!(&inner.relation,
+                    TableFactor::TableFunction { alias: None, with_ordinality: false, .. }
+                    | TableFactor::ExpressionDerived { alias: None, with_ordinality: false, .. });
+                let expression = inner.joins.is_empty() && (is_bare_name || is_bare_scalar)
+                    && (has_alias_after || self.continues_scalar_expression());
+                if !expression {
                     let alias = self.parse_optional_table_alias()?;
                     return Ok(TableFactor::NestedJoin {
                         inner: Box::new(inner),
@@ -551,19 +579,18 @@ impl Parser<'_> {
                     });
                 }
             }
-            self.pos = save;
+            self.pos = expression_start;
             let expr = self.parse_expr_bp(0)?;
-            self.expect_punct(Punct::RParen)?;
-            let with_ordinality = self.eat_with_ordinality()?;
-            let alias = self.parse_optional_table_alias()?;
-            return Ok(TableFactor::ExpressionDerived {
-                expr: Box::new(expr),
-                with_ordinality,
-                alias,
-                span: start.merge(self.prev_span()),
-            });
+            return self.expression_table(expr, start);
         }
 
+        // Ordinary names and unwrapped calls retain their own table syntax.
+        if !lateral && let Ok(expr) = self.parse_expr_bp(0)
+            && !matches!(expr.kind, ExprKind::Ident(_) | ExprKind::CompoundIdent(_) | ExprKind::Call { .. })
+        {
+            return self.expression_table(expr, start);
+        }
+        self.pos = expression_start;
         let name = self.parse_object_name()?;
         if self.eat_punct(Punct::LParen) {
             let mut args = Vec::new();
@@ -592,6 +619,22 @@ impl Parser<'_> {
         Ok(TableFactor::Table {
             name,
             temporal,
+            alias,
+            span: start.merge(self.prev_span()),
+        })
+    }
+
+    fn continues_scalar_expression(&self) -> bool {
+        self.peek_infix_op().is_some()
+            || matches!(self.current().kind, TokenKind::Punct(Punct::PgCast | Punct::LBracket | Punct::Dot))
+    }
+
+    fn expression_table(&mut self, expr: Expr, start: Span) -> Result<TableFactor, ParseError> {
+        let with_ordinality = self.eat_with_ordinality()?;
+        let alias = self.parse_optional_table_alias()?;
+        Ok(TableFactor::ExpressionDerived {
+            expr: Box::new(expr),
+            with_ordinality,
             alias,
             span: start.merge(self.prev_span()),
         })
