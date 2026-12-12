@@ -51,6 +51,8 @@ pub struct HeadAccess {
     /// Resolves a row's deadline slot to the database of the shard that owns its place now; unset, every slot is home's.
     owners: std::sync::OnceLock<Arc<dyn DeadlineOwners>>,
     route_view: Arc<RouteView>,
+    owner_time_seats: std::sync::OnceLock<std::sync::Weak<crate::lifecycle::seats::Seats>>,
+    owner_time_home: std::sync::OnceLock<Arc<dyn crate::pool_reads::FollowerHome>>,
 }
 
 pub struct ForkFilterReader {
@@ -162,6 +164,7 @@ impl SealedDatabase {
 /// A passively opened Home and the retained sealed streams used for an owner archive.
 pub struct OwnerArchive {
     home: CapturedHead,
+    applied: rtdb_value::coord::Version,
     handle: DatabaseHandle,
     opener: DatabaseOpener,
     databases: Arc<rtdb_shard::LogShardDatabases>,
@@ -193,7 +196,7 @@ impl OwnerArchive {
         selection: &rtdb_history::certificate::Selection, hint: Option<rtdb_format::log_record::shard::ShardId>,
         tenancy: Option<rtdb_history::certificate::OwnerTenancy>, partial: bool,
     ) -> Result<rtdb_shard::ArchiveOwnerCut> {
-        self.databases.certify_archive_owner_page(self.home.state(), after, through, selection, hint, tenancy, partial).await
+        self.databases.certify_archive_owner_page(self.home.state(), self.applied, after, through, selection, hint, tenancy, partial).await
     }
 
     pub async fn certify_feed(
@@ -287,7 +290,8 @@ impl HeadAccess {
         pool_feed: Option<(Pool, Arc<PoolFeed>)>,
         cell: Cell,
     ) -> Self {
-        Self { registers, logs, pool_feed, cell, owners: std::sync::OnceLock::new(), route_view: Arc::default() }
+        Self { registers, logs, pool_feed, cell, owners: std::sync::OnceLock::new(), route_view: Arc::default(),
+            owner_time_seats: std::sync::OnceLock::new(), owner_time_home: std::sync::OnceLock::new() }
     }
 
     /// Installs the resolver the fired-index check reads a row's slot through (once; a second install is ignored).
@@ -515,6 +519,38 @@ impl HeadAccess {
         Ok(KeeperTime::new(&log).witness(rtdb_log::time::fresh_nonce()).await?.lower())
     }
 
+    pub fn install_owner_time_seats(&self, seats: &Arc<crate::lifecycle::seats::Seats>) {
+        let _ = self.owner_time_seats.set(Arc::downgrade(seats));
+    }
+
+    pub fn install_owner_time_home(&self, home: Arc<dyn crate::pool_reads::FollowerHome>) {
+        let _ = self.owner_time_home.set(home);
+    }
+
+    /// Requests a time witness from the seated Home of an admitted owner read.
+    pub async fn advance_idle_owner_time(
+        &self, pool: &str, archive: &OwnerArchive, after: rtdb_value::coord::Version, through: rtdb_value::coord::Version,
+    ) -> Result<bool> {
+        if archive.terminal || after < archive.home.cut().basis.version() || after > archive.applied || through <= archive.applied
+            || archive.home.shard_placement().mark_fold_state().placed_from() != 0
+        {
+            return Ok(false);
+        }
+        let database = Uuid::from_bytes(archive.home.cut().basis.database_id());
+        if let Some(seat) = self.owner_time_seats.get().and_then(std::sync::Weak::upgrade)
+            .filter(|seats| seats.pool().as_str() == pool)
+            .and_then(|seats| seats.held(Db(database)))
+        {
+            return Ok(seat.advance_idle_owner_time(after, through).await?.is_some());
+        }
+        let Some(home) = self.owner_time_home.get() else { return Ok(false); };
+        let observed = self.logs.of(&Pool::new(pool))?.database(database).head().await.map_err(keeper_refusal)?;
+        if !matches!(observed.value, Head::Hot { .. }) {
+            return Ok(false);
+        }
+        Ok(home.port_of(rtdb_value::coord::DatabaseId::from(database)).mark(through, None).await? > archive.applied)
+    }
+
     /// Opens an owner archive without waking Home or taking either writer seat.
     pub async fn open_owner_archive(
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid,
@@ -542,14 +578,16 @@ impl HeadAccess {
             let buffers = reader.opener.buffers();
             (reader.opener.reader_at_head(log.clone(), observed, buffers.object_store().as_ref(), None).await?, floor)
         };
-        let handle = DatabaseHandle::open(Arc::new(opened));
+        let opened = Arc::new(opened);
+        let handle = DatabaseHandle::open(Arc::clone(&opened));
         let admission = handle.admit_replica_read(None).await?;
         if let Some(position) = admission.floor_in_force().filter(|position| *position > floor.position) {
             floor = RestorableFloor { position, time_micros: None };
         }
-        let home = admission.mask(&handle.current_head().await?);
+        let (applied, home) = opened.replayed_head().await?;
+        let home = admission.mask(&CapturedHead::from(home));
         let databases = rtdb_shard::shard_databases(&reader.opener, database, log).await?;
-        Ok(OwnerArchive { home, handle, opener: reader.opener.clone(), databases, admission, floor, terminal })
+        Ok(OwnerArchive { home, applied, handle, opener: reader.opener.clone(), databases, admission, floor, terminal })
     }
 
     pub async fn bound_database(&self, name: &str) -> Result<Option<Uuid>> {

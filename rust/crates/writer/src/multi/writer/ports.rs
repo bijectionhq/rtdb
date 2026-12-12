@@ -65,7 +65,7 @@ pub(super) enum WriterControl {
         capture: Box<dyn FnOnce(&super::super::WriterCore) -> Result<Box<dyn std::any::Any + Send>> + Send>,
         reply: Reply<Box<dyn std::any::Any + Send>>,
     },
-    ReplayedHead(Reply<HeadState>),
+    ReplayedHead(Reply<(Version, HeadState)>),
     AssignFollower { owner: Arc<()>, reply: Reply<super::super::FollowerSeed> },
     EraseInflight {
         positions: Vec<u64>,
@@ -298,7 +298,8 @@ impl WriterControl {
                 let result = async {
                     let applied = db.head().cut();
                     db.head_at(applied).await?;
-                    Ok(db.head())
+                    let state = db.state();
+                    Ok((state.stream.version(state.head)?, db.head()))
                 }
                 .await;
                 finish(db, status, reply, result);
@@ -864,7 +865,7 @@ impl WriterHandle {
         self.call_control(WriterControl::AppliedHead).await
     }
 
-    pub async fn replayed_head(&self) -> Result<HeadState> {
+    pub async fn replayed_head(&self) -> Result<(Version, HeadState)> {
         self.call_control(WriterControl::ReplayedHead).await
     }
 

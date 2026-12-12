@@ -52,6 +52,12 @@
 -- The writer samples the tenancy tree after the frame's effect and omits the field if the tree is empty.
 -- A Restored frame includes the rewound tree and uses its own version as the marker.
 -- Home frames at and after first Place carry PLACED and omit the tenancy field.
+-- In format 8 the idle Beacon uses variant bit 0x40 on a continuing single-log Home frame and opens the lower bound carried by its folded witnesses.
+-- Its time is evidence for an owner page and contributes no recorded transaction time.
+-- An idle Beacon's folded HeadWitness survives reopening, failover and a restore to an earlier data cut.
+-- A fork or checkpointed loss successor copies the witnessed floor from its registered predecessor root, including when its data selection is capped below that root.
+-- The projected catalog for a composed loss successor retains the Home witness from the adopted root.
+-- A declared-loss successor that starts from an unflushed inherited birth retains the already registered birth floor.
 
 -- The database identity is encoded as exactly 16 bytes on the adapter wire.
 value DatabaseId {

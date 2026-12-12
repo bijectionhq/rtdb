@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use logkeeper_contract::{Clock, IdentityVerifier, Scope};
+use logkeeper_contract::{Clock, IdentityVerifier, Scope, TimeWitness};
 use rtdb_effects::Entropy;
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -135,11 +135,14 @@ impl KeeperTime {
     /// Asks the keepers for a verified witness over `challenge`.
     /// Updates and enforces the monotone retained lower bound.
     pub async fn witness(&self, challenge: [u8; 32]) -> Result<Witnessed> {
-        let witnessed = self.clock.witness(&self.scope, challenge).await.map_err(unwitnessed)?;
-        let time = witnessed
-            .check(&self.scope.cell, &challenge, self.verifier.as_ref())
-            .map_err(unwitnessed)?;
+        let time = self.checked_round(challenge).await?;
         self.advance(time.lo, time.hi)
+    }
+
+    pub(crate) async fn checked_round(&self, challenge: [u8; 32]) -> Result<TimeWitness> {
+        self.clock.witness(&self.scope, challenge).await.map_err(unwitnessed)?
+            .check(&self.scope.cell, &challenge, self.verifier.as_ref())
+            .map_err(unwitnessed)
     }
 
     /// Draws a fresh 32-byte challenge from `entropy` and asks the keepers for a verified witness over it.

@@ -7,7 +7,7 @@
       "require": {
         "OP6 proves the scope owner under the placement at the page end": "\\(Some\\(placement\\), true\\) => tile\\(placement, &e_v\\.placement, &selection\\.windows\\)\\.ok_or\\(Invalid::Placement\\)\\?,[\\s\\S]*?owners\\.len\\(\\) != 1 \\|\\| !owners\\.contains\\(owner\\)",
         "OP5 an owner page cannot cross the handoff": "ReadKind::Feed \\{ after \\} \\| ReadKind::OwnerPage \\{ after, \\.\\. \\} =>\\s*feed_entry\\(&certificate\\.at_version, &trail, v, \\*after, &selection\\.windows\\)\\?,[\\s\\S]*?entry\\.version > after && affects_selection\\(entry, windows\\)",
-        "OP6 the owner time frame is proven for the page owner": "let proof = certificate\\.owners\\.iter\\(\\)\\.find\\(\\|proof\\| proof\\.at_v\\.row\\.shard == \\*owner\\)[\\s\\S]*?let time = verify_time_witness\\(certificate, database, v, proof,[\\s\\S]*?owner_frame\\(&frame, sealed, row, fold, &fold\\.trail\\.tree_root\\(\\)\\)\\?;",
+        "OP6 the owner time frame is proven for the page owner": "let proof = certificate\\.owners\\.iter\\(\\)\\.find\\(\\|proof\\| proof\\.at_v\\.row\\.shard == \\*owner\\)[\\s\\S]*?let time = verify_time_witness\\(\\s*TimeEvidence::Placed \\{ certificate, proof, complete: frames\\.get\\(owner\\), judge_time \\}, database, v,[\\s\\S]*?owner_frame\\(&frame, sealed, row, fold, &fold\\.trail\\.tree_root\\(\\)\\)\\?;",
         "OP6 the boundary page proves the new leaf at its own version": "ReadKind::FeedBoundary \\{ after \\} if after\\.checked_add\\(1\\) != Some\\(v\\) \\|\\| e_v\\.version != v => return Err\\(Invalid::Feed\\),"
       }
     },

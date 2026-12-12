@@ -602,8 +602,8 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         storage_configuration.domain_storage.legal_erasure_bound,
     ));
     // SHARD-v2 R4: the shard peer front is built only where the node serves home to remote shards; a node of databases of
-    // one shard, and a node whose shards all run in process, builds none and listens on nothing for it. The databases'
-    // writers open and close it as they wake and park; the wake path is attached once the agent exists.
+    // one shard, and a node whose shards all run in process, builds only the Mark-only peer surface. The placed
+    // writers open and close their endpoints as they wake and park.
     let shard_front = match settings.shard_home {
         ShardHome::Local => None,
         ShardHome::Remote => Some(Arc::new(crate::shard_front::ShardFront::new())),
@@ -680,17 +680,15 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         settings.heads.attach_fork_filter_reader(rtdb_cell::head_access::ForkFilterReader::new(pool.clone(), opener.clone()));
         let databases = rtdb_cell::databases::writer_databases(opener, collection, jobs, Arc::clone(&membership));
         // SHARD-v2 ix-interface 2: this node's followed handles of a database with placed shards hold a port to its home, dialed as a
-        // pool member naming no shard, which home serves the follower calls alone. Only a node that serves remote shards has one.
+        // pool member naming no shard. The same port can ask a never-placed Home for a committed idle Beacon.
         let home_route = Arc::new(rtdb_cell::pool_reads::HomeRoute::new(
             pool.clone(), own_log, settings.registers.control_records(), Arc::clone(effects.wall()),
         ));
-        let follower_home: Option<Arc<dyn rtdb_cell::pool_reads::FollowerHome>> = match &shard_front {
-            Some(_) => {
-                let dialer = rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), SHARD_DIAL_WITHIN, Arc::clone(effects.wall()))?;
-                Some(Arc::new(crate::shard_front::FollowerPorts::new(Arc::clone(&home_route), dialer)))
-            }
-            None => None,
-        };
+        let dialer = rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), SHARD_DIAL_WITHIN, Arc::clone(effects.wall()))?;
+        let home: Arc<dyn rtdb_cell::pool_reads::FollowerHome> =
+            Arc::new(crate::shard_front::FollowerPorts::new(Arc::clone(&home_route), dialer));
+        settings.heads.access().install_owner_time_home(Arc::clone(&home));
+        let follower_home = shard_front.as_ref().map(|_| home);
         if let Some(home) = &follower_home {
             settings.heads.attach_owner_feed_home(Arc::clone(home));
         }
@@ -791,6 +789,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     }
     agent.bind_pool_acts(&lifecycle_acts);
     settings.heads.access().install_deadline_owners(agent.deadline_owners());
+    settings.heads.access().install_owner_time_seats(agent.seats());
     {
         let (registers, pool, node) = (registers.clone(), agent.pool().clone(), rtdb_store::register::NodeId::new(agent.node_id()));
         let addresses = Addresses {
@@ -834,7 +833,10 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         }
         None => None,
     };
-    let shard_ports = shard_front.clone().map(|front| front as Arc<dyn ShardPorts>);
+    let shard_ports: Option<Arc<dyn ShardPorts>> = Some(match &shard_front {
+        Some(front) => Arc::clone(front) as Arc<dyn ShardPorts>,
+        None => Arc::new(crate::shard_front::IdleOwnerFront(crate::shard_front::AgentWake(Arc::downgrade(&agent)))),
+    });
     let seated_requests = shard_node.as_ref().map(|node| rtdb_cell::shard_node::forwarded::SeatedRequests::new(
         Arc::clone(node), shard_buffers, Arc::clone(&settings.memory), Arc::clone(effects.monotonic()),
     ));

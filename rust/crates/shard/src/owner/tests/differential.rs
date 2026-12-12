@@ -166,6 +166,7 @@ pub fn kind_name(header: &FrameHeader) -> String {
         FrameHeader::Genesis { .. } => "Control".into(),
         FrameHeader::Continuing(next) => match next.time {
             ContinuingTime::Untimed => "Control".into(),
+            ContinuingTime::Idle(_) => "Idle".into(),
             ContinuingTime::Committed(_) => "Batch".into(),
             ContinuingTime::Pending(_) => "Pending".into(),
             ContinuingTime::Terminal(original) => format!("Terminal:{}", original.0),
@@ -179,7 +180,7 @@ pub fn recorded_micros(header: &FrameHeader) -> i64 {
         FrameHeader::Genesis { .. } => 0,
         FrameHeader::Continuing(next) => match next.time {
             ContinuingTime::Committed(time) | ContinuingTime::Pending(time) => time.0,
-            ContinuingTime::Untimed | ContinuingTime::Terminal(_) => 0,
+            ContinuingTime::Untimed | ContinuingTime::Idle(_) | ContinuingTime::Terminal(_) => 0,
         },
     }
 }

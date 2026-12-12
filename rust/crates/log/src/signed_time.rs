@@ -7,8 +7,9 @@ pub struct WitnessedTime {
     state: std::sync::Mutex<State>,
 }
 
-/// One append's witness, named by the last position the append committed: a write's own witness is the first folded
-/// one whose `through` reaches it.
+/// A keeper witness named by a log position.
+/// Append witnesses name the last position the append committed.
+/// A Beacon's fresh keeper round names the Beacon that sealed and folded it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FoldedWitness {
     pub through: Lsn,

@@ -229,6 +229,8 @@ struct Speculation {
     writer_epoch: AppendAuthority,
     pipeline: SpeculativeHead,
     keeper_time: rtdb_log::KeeperTime,
+    /// Paces owner-read Beacons after seating, committing a batch or appending a Beacon.
+    idle_since: rtdb_effects::Tick,
     /// Every record the writer appends reserves its `Lsn` here.
     next: Lsn,
     /// Grants every transaction its versions and time (SHARD-v1 §3 step 2).

@@ -6,8 +6,8 @@
 //! The service is [`ShardService`] over [`rtdb_shard::HomeEndpoint`], which answers a repeated call as the first
 //! was answered. The client is [`GrpcHome`], a [`rtdb_shard::HomeSide`] over a [`Dial`]ed channel; behind
 //! [`rtdb_shard::Resending`] it is the home of an [`rtdb_shard::OwnLogPort`] on a shard's node
-//! ([`remote_home`]), and behind [`rtdb_shard::RemoteShardPort`] the port of a follower. A database of one
-//! shard runs none of it: nothing here is constructed, and nothing listens.
+//! ([`remote_home`]), and behind [`rtdb_shard::RemoteShardPort`] the port of a follower. A single-log Home serves Mark
+//! on demand through `serve_idle_owner_time`.
 //!
 //! A node serves a connection only to a peer of its own database's pool: the host maps the peer's certificate to a
 //! [`CallerRole`] and hands the connection to [`serve_connection`] with it. A follower may read and ask for a Mark; only

@@ -208,7 +208,7 @@ impl DatabaseHandle {
         }
         match self.writes.confirmed_head().await {
             Err(error) if error.is(&Kind::Route(RouteRefusal::NoWriter)) => {
-                self.writes.replayed_head().await.map(CapturedHead::from)
+                self.writes.replayed_head().await.map(|(_, head)| CapturedHead::from(head))
             }
             reply => reply.map(CapturedHead::from),
         }

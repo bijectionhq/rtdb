@@ -2707,3 +2707,118 @@ struct FrontLog {
 impl FrontLog {
     fn events(&self) -> Vec<(&'static str, Uuid)> { self.events.lock().unwrap().clone() }
 }
+
+async fn n1_idle_floor_read(writer: &crate::WriterHandle, handle: &DatabaseLog, after: u64) -> (Version, Timestamp) {
+    use rtdb_history::certificate::{ClientState, ReadKind, SealedFrame, Selection, TimeWitness, verify_single_log_owner_cut};
+
+    let at = writer.advance_idle_owner_time(Version(after), Version(u64::MAX)).await.unwrap().unwrap();
+    let position = Lsn(at.0);
+    let sealed = handle.frame_batch(&segment(handle).await, position).await.unwrap().take(position).unwrap();
+    let frame = SealedFrame {
+        genesis: sealed.witness.genesis, seal: sealed.witness.seal.unwrap(),
+        opening: sealed.frame.opening, path: sealed.frame.path,
+    };
+    let selection = Selection { tables: vec![1], windows: vec![rtdb_value::cell::CellRange::ALL] };
+    let kind = ReadKind::OwnerPage { after, owner: 0, witness: Some(TimeWitness::Judge), tenancy: None };
+    let verified = verify_single_log_owner_cut(&frame, None, handle.database().into_bytes(), at.0, &selection, &kind,
+        &mut ClientState::default()).unwrap();
+    let time = verified.owner_page.unwrap().time.unwrap();
+    assert_eq!(frame.opening.header.idle_witness(), Some(time));
+    assert!(writer.applied_head().await.unwrap().meta.witnessed_lo().unwrap() >= time);
+    (at, time)
+}
+
+async fn n1_idle_floor_failover(cell: &Cell, log: &DatabaseLog) -> WriterCore {
+    let (hot, capability) = seal_hot(log, log.head().await.unwrap().version).await;
+    let won = Won::failover(log.clone(), capability, cell.store.as_ref(), hot).await.unwrap();
+    let mut writer = writer_database(cell).await;
+    writer.seat_lifecycle().open_writer(won).await.unwrap();
+    writer
+}
+
+#[tokio::test(start_paused = true)]
+async fn n1_idle_floor_advances_across_two_reads_and_only_on_demand() {
+    let cell = Cell::new();
+    let world = Mem::new();
+    let (handle, cold) = born(&cell, &world).await;
+    let writer = crate::WriterHandle::new(wake(&cell, &handle, cold).await);
+    let first = writer.transact(put(1, 1, "initial")).await.unwrap();
+    let (before, _) = writer.replayed_head().await.unwrap();
+    world.set_time(2_000_000);
+    tokio::time::advance(Duration::from_secs(1)).await;
+    assert_eq!(writer.replayed_head().await.unwrap().0, before);
+
+    let (at, first_witness) = n1_idle_floor_read(&writer, &handle, first.basis.position()).await;
+    let requests = || writer.advance_idle_owner_time(at, Version(u64::MAX));
+    let (one, two) = tokio::join!(requests(), requests());
+    assert_eq!((one.unwrap(), two.unwrap()), (None, None));
+
+    world.set_time(4_000_000);
+    tokio::time::advance(Duration::from_secs(1)).await;
+    let (next, witness) = n1_idle_floor_read(&writer, &handle, at.0).await;
+    assert!(next > at && witness > first_witness);
+}
+
+#[tokio::test(start_paused = true)]
+async fn n1_idle_floor_bounds_a_commit_after_home_failover() {
+    let cell = Cell::new();
+    let world = Mem::new();
+    let (handle, cold) = born(&cell, &world).await;
+    let writer = crate::WriterHandle::new(wake(&cell, &handle, cold).await);
+    let first = writer.transact(put(1, 1, "initial")).await.unwrap();
+    world.set_time(3_000_000);
+    tokio::time::advance(Duration::from_secs(1)).await;
+    let (_, witness) = n1_idle_floor_read(&writer, &handle, first.basis.position()).await;
+    drop(writer);
+
+    world.set_time(2_000_000);
+    world.silence(KEY);
+    let successor_log = world.log(&cell, [2; 32], DATABASE);
+    let mut successor = n1_idle_floor_failover(&cell, &successor_log).await;
+    assert!(successor.keeper_time().await.unwrap().upper() < witness);
+    let receipt = successor.apply_transaction(&put(2, 2, "successor")).await.unwrap();
+    assert!(receipt.system_time > witness);
+}
+
+#[tokio::test(start_paused = true)]
+async fn n1_idle_floor_bounds_a_commit_after_restore_inside_the_window() {
+    let cell = Cell::new();
+    let world = Mem::new();
+    let (handle, cold) = born(&cell, &world).await;
+    let writer = crate::WriterHandle::new(wake(&cell, &handle, cold).await);
+    let kept = writer.transact(put(1, 1, "kept")).await.unwrap();
+    let undone = writer.transact(put(2, 2, "undone")).await.unwrap();
+    world.set_time(3_000_000);
+    tokio::time::advance(Duration::from_secs(1)).await;
+    let (_, witness) = n1_idle_floor_read(&writer, &handle, undone.basis.position()).await;
+
+    world.set_time(2_000_000);
+    let restored = writer.restore_to(kept.system_time, None).await.unwrap();
+    assert_eq!(restored.cap, kept.system_time);
+    let receipt = writer.transact(put(3, 3, "after restore")).await.unwrap();
+    assert!(receipt.system_time > witness);
+}
+
+#[tokio::test(start_paused = true)]
+async fn n1_idle_floor_bounds_the_first_commit_of_a_fork_at_an_older_cut() {
+    let cell = Cell::new();
+    let world = Mem::new();
+    let (handle, cold) = born(&cell, &world).await;
+    let writer = crate::WriterHandle::new(wake(&cell, &handle, cold).await);
+    let kept = writer.transact(put(1, 1, "kept")).await.unwrap();
+    let later = writer.transact(put(2, 2, "after the fork cut")).await.unwrap();
+    world.set_time(3_000_000);
+    tokio::time::advance(Duration::from_secs(1)).await;
+    let (_, witness) = n1_idle_floor_read(&writer, &handle, later.basis.position()).await;
+
+    world.set_time(2_000_000);
+    let window = rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
+    let birth = writer.fork_image(CHILD, ForkFrom::Position(kept.basis.position()), Some(window), window, None, None).await.unwrap();
+    rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
+    handle.sibling(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
+    let mut child = wake_db(&cell, &handle, CHILD).await;
+    assert!(child.keeper_time().await.unwrap().upper() < witness);
+    assert!(child.head().meta.witnessed_lo().unwrap() >= witness);
+    let receipt = child.apply_transaction(&put(3, 3, "child")).await.unwrap();
+    assert!(receipt.system_time > witness);
+}

@@ -28,7 +28,7 @@
       ],
       "require": {
         "ShardFront::open has a caller: the writer's ShardServing hook": "fn\\s+open\\(&self,\\s*database:\\s*uuid::Uuid,\\s*endpoint:\\s*Arc<HomeEndpoint>\\)\\s*\\{\\s*ShardFront::open\\(self,",
-        "a parked home is woken through the node's wake path on the first dial": "impl ShardWake for AgentWake \\{[^}]*?let residency = agent\\.residency\\(\\);\\s*let hold = if let Some\\(hold\\) = residency\\.use_holding\\(db_id\\)\\? \\{\\s*hold\\s*\\} else \\{\\s*let \\(_, hold\\) = residency\\.wake\\(db_id,\\s*rtdb_cell::agent::residency::WakeKind::Demand\\)\\.await\\?;\\s*hold\\.ok_or_else\\(no_home\\)\\?\\s*\\};\\s*Ok\\(Box::new\\(hold\\)\\)"
+        "a parked home is woken through the node's wake path on the first dial": "impl ShardWake for AgentWake \\{[\\s\\S]*?async fn hold\\([^\\n]*\\{[\\s\\S]*?let residency = agent\\.residency\\(\\);\\s*let hold = if let Some\\(hold\\) = residency\\.use_holding\\(db_id\\)\\? \\{\\s*hold\\s*\\} else \\{\\s*let \\(_, hold\\) = residency\\.wake\\(db_id,\\s*rtdb_cell::agent::residency::WakeKind::Demand\\)\\.await\\?;\\s*hold\\.ok_or_else\\(no_home\\)\\?\\s*\\};\\s*Ok\\(Box::new\\(hold\\)\\)"
       }
     },
     {

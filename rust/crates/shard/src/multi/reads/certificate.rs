@@ -302,7 +302,7 @@ impl ArchiveOwnerCertificate {
 impl crate::LogShardDatabases {
     /// Plans and proves a page using a durable Home head and retained owner seals. This call never takes a writer seat.
     pub async fn certify_archive_owner_page(
-        &self, home: &rtdb_fold_persisted::HeadState, after: Version, through: Version, selection: &Selection, owner_hint: Option<ShardId>,
+        &self, home: &rtdb_fold_persisted::HeadState, applied: Version, after: Version, through: Version, selection: &Selection, owner_hint: Option<ShardId>,
         tenancy: Option<OwnerTenancy>, partial: bool,
     ) -> Result<ArchiveOwnerCut> {
         let missing = || required(through);
@@ -314,17 +314,41 @@ impl crate::LogShardDatabases {
         let placed_from = state.placed_from();
         if let Some(limit) = single_log_page_limit(after, through, home.cut().basis.version(), placed_from, partial) {
             let owner = single_log_scope_owner(window, owner_hint)?;
-            let (cut, _) = plan_owner_page(after, limit, None, partial).ok_or_else(missing)?;
+            let top = through.min(applied);
+            let marker = Version(home.meta.index().last_restore_marker().unwrap_or(0));
+            let idle = if placed_from == 0 && !partial && after >= limit && top > after {
+                let checkpoint = self.idle_time_checkpoint(database).await?;
+                self.latest_owner_certificate_frame(database, owner, top, Some(limit.max(after).max(marker)), state.undone(), checkpoint)
+                    .await?.filter(|frame| frame.opening.header.idle_witness().zip(home.meta.witnessed_lo())
+                        .is_some_and(|(sealed, folded)| sealed <= folded))
+            } else {
+                None
+            };
+            let (cut, frame) = match idle {
+                Some(frame) => (Version(frame.open().map_err(certificate::Invalid::anomaly)?.version), frame),
+                None => {
+                    let (cut, _) = plan_owner_page(after, limit, None, partial).ok_or_else(missing)?;
+                    let frame = CertificateFrames::certificate_frame(self, database, owner, cut, cut, None).await?.ok_or_else(missing)?;
+                    (cut, frame)
+                }
+            };
             home.check_not_undone(cut.0)?;
-            let frame = CertificateFrames::certificate_frame(self, database, owner, cut, cut, None).await?.ok_or_else(missing)?;
             let witness = if frame.opening.header.system_time().is_some() {
                 Some(certificate::TimeWitness::Judge)
             } else {
+                let checkpoint = self.idle_time_checkpoint(database).await?;
+                let header = &frame.opening.header;
                 let marker = home.meta.index().last_restore_marker().filter(|marker| *marker <= cut.0).unwrap_or(0);
-                self.latest_owner_certificate_frame(database, owner, cut, Some(Version(marker)), state.undone()).await?
-                    .map(|frame| certificate::TimeWitness::OwnerFrame(Box::new(SealedOwner {
-                        frame, row_at_u: None, segment: None, tenure: None,
-                    })))
+                let covered = checkpoint.zip(header.coordinates().lsn(cut)).is_some_and(|(checkpoint, at)| at <= checkpoint);
+                let folded = header.idle_witness().zip(home.meta.witnessed_lo()).is_some_and(|(sealed, folded)| sealed <= folded);
+                if folded && cut.0 > marker && covered {
+                    Some(certificate::TimeWitness::Judge)
+                } else {
+                    self.latest_owner_certificate_frame(database, owner, cut, Some(Version(marker)), state.undone(), checkpoint).await?
+                        .map(|frame| certificate::TimeWitness::OwnerFrame(Box::new(SealedOwner {
+                            frame, row_at_u: None, segment: None, tenure: None,
+                        })))
+                }
             };
             let kind = ReadKind::OwnerPage { after: after.0, owner: owner.0, witness: witness.clone(), tenancy };
             let mut client = ClientState::default();
@@ -386,7 +410,7 @@ impl crate::LogShardDatabases {
         let at_v = row(opening, owner.0).ok_or_else(missing)?;
         let at_j = judge_row(judge, owner.0).ok_or_else(missing)?;
         let owner_database = if owner == ShardId::HOME { database } else { Uuid::from_bytes(at_v.row.database) };
-        let newest = self.latest_owner_certificate_frame(owner_database, owner, top, None, &[]).await?.ok_or_else(missing)?;
+        let newest = self.latest_owner_certificate_frame(owner_database, owner, top, None, &[], None).await?.ok_or_else(missing)?;
         let sealed = Version(newest.open().map_err(certificate::Invalid::anomaly)?.version);
         let idle = at_j.row.last_grant <= sealed.0;
         let cut = if idle { limit } else { limit.min(sealed) };
@@ -398,7 +422,7 @@ impl crate::LogShardDatabases {
         } else if cut == after && !partial {
             return Err(missing());
         } else {
-            match self.latest_owner_certificate_frame(owner_database, owner, cut, Some(Version(judge.fold.incarnation.marker_version)), &judge.undone).await? {
+            match self.latest_owner_certificate_frame(owner_database, owner, cut, Some(Version(judge.fold.incarnation.marker_version)), &judge.undone, None).await? {
                 Some(frame) => Some(certificate::TimeWitness::OwnerFrame(Box::new(owner_opening(state, judge, at_j.row, frame).ok_or_else(missing)?))),
                 None => None,
             }
@@ -497,7 +521,7 @@ impl crate::LogShardDatabases {
             Uuid::from_bytes(row.at_v.row.database)
         };
         let marker = Version(cut.judge.fold.incarnation.marker_version);
-        Ok(self.latest_owner_certificate_frame(database, owner, through, Some(marker), &cut.undone).await?
+        Ok(self.latest_owner_certificate_frame(database, owner, through, Some(marker), &cut.undone, None).await?
             .and_then(|frame| frame.opening.header.system_time()))
     }
 

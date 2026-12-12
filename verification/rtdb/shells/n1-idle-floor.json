@@ -1,0 +1,48 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/certificate.rs"
+      ],
+      "require": {
+        "An idle time witness comes from a committed checkpointed Beacon": "let checkpoint = self\\.idle_time_checkpoint\\(database\\)\\.await\\?;\\s*self\\.latest_owner_certificate_frame\\(database, owner, top, Some\\(limit\\.max\\(after\\)\\.max\\(marker\\)\\), state\\.undone\\(\\), checkpoint\\)\\s*\\.await\\?\\.filter\\(\\|frame\\| frame\\.opening\\.header\\.idle_witness\\(\\)\\.zip\\(home\\.meta\\.witnessed_lo\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "The owner time verifier opens the single-log Beacon seal": "\\(None, Some\\(TimeWitness::Judge\\)\\) => judge\\.header\\.idle_witness\\(\\)\\.map\\(Some\\)\\.ok_or\\(Invalid::Judge\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/speculation.rs"
+      ],
+      "require": {
+        "A later grant includes the durable folded HeadWitness": "previous = \\(predecessor\\.basis\\.position\\(\\) > 0\\)\\.then_some\\(predecessor\\.system_time\\)\\.max\\(mark_floor\\)\\.max\\(meta\\.witnessed_lo\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
+      ],
+      "require": {
+        "A fork child carries the source HeadWitness": "let index = IndexHead \\{\\s*witness: \\*witness,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "Owner read demand drives the ordered one-second Beacon": "Submission::IdleOwnerTime \\{ after, through, reply \\} => \\{\\s*if !reply\\.is_closed\\(\\) \\{\\s*let result = Box::pin\\(database\\.writes\\(\\)\\.advance_idle_owner_time\\(after, through\\)\\)\\.await;",
+        "The ordered reader append checkpoints the Beacon before replying": "const IDLE_INTERVAL: std::time::Duration = std::time::Duration::from_secs\\(1\\);[\\s\\S]*?now\\(\\) - writer\\.idle_since < IDLE_INTERVAL[\\s\\S]*?let mut write = self\\.reserve_control\\(epoch, Record::Beacon\\)\\?;[\\s\\S]*?self\\.commit_one\\(epoch, write\\)\\.await\\?;[\\s\\S]*?flush\\.publish_current_root\\(epoch\\)\\.await\\?;\\s*Ok\\(Some\\(at\\)\\)"
+      },
+      "forbid": {
+        "A timer cannot append an idle Beacon while nobody reads": "tokio::select!\\s*\\{(?:(?!match &submission)[\\s\\S])*?database\\.writes\\(\\)\\.advance_idle_owner_time\\("
+      }
+    }
+  ]
+}

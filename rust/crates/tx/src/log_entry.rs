@@ -160,8 +160,42 @@ impl RecordLog for SegmentLog {
                 admission.as_ref().map(HistoryEntry::single).transpose()?.unwrap_or_default(),
             ),
         };
+        check_idle_witness(&header, at, &framed.witnessed, &record, &sections)?;
         Ok(Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork, sections, coordinates: header.coordinates() })
     }
+}
+
+/// Encodes the singleton idle Beacon on the aligned Home stream.
+pub async fn encode_idle_beacon(
+    log: &SegmentLog, at: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, tenancy: TenancyCommitment,
+    sample: rtdb_log::segment_log::IdleTimeSample,
+) -> Result<PreparedFrame> {
+    let coordinates = stream.require_aligned()?;
+    if !matches!(entry.record, Record::Beacon) || !entry.sections.is_empty() {
+        return Err(invalid_idle_witness());
+    }
+    let payload = encode_continuing(&entry.record, &entry.sections)?;
+    let frame = log.frame_idle_beacon(at, coordinates, entry.epoch, &payload, header_tenancy(false, Some(tenancy)), sample).await?;
+    entry.witnessed = frame.witnessed.clone();
+    entry.coordinates = coordinates;
+    Ok(frame)
+}
+
+fn check_idle_witness(
+    header: &FrameHeader, at: Lsn, witnesses: &[rtdb_log::FoldedWitness], record: &Record, sections: &HistoryEntry,
+) -> Result<()> {
+    if let Some(lo) = header.idle_witness()
+        && (!matches!(record, Record::Beacon) || !sections.is_empty()
+            || !witnesses.last().is_some_and(|sample| sample.through == at)
+            || witnesses.iter().map(|folded| folded.witness.lo).max() != Some(lo.0))
+    {
+        return Err(invalid_idle_witness());
+    }
+    Ok(())
+}
+
+fn invalid_idle_witness() -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "An idle Beacon must open its folded keeper lower bound")
 }
 
 async fn encode_placed_entry(
@@ -288,7 +322,12 @@ fn agrees_with_shard_header(operation: &ShardRecord, next: &ContinuingHeader, at
 
 pub fn payload_body(plain: &[u8], header: &FrameHeader, at: Lsn) -> Result<(WriterEpoch, OpenedBody)> {
     let framed = rtdb_log::segment_log::unframe_payload(plain)?;
-    Ok((framed.epoch, decode_body(&framed.record, header, at)?))
+    let body = decode_body(&framed.record, header, at)?;
+    if header.idle_witness().is_some() {
+        let OpenedBody::Sections(sections) = &body else { return Err(invalid_idle_witness()); };
+        check_idle_witness(header, at, &framed.witnessed, &Record::Beacon, sections)?;
+    }
+    Ok((framed.epoch, body))
 }
 
 fn decode_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<OpenedBody> {
@@ -446,6 +485,9 @@ pub fn agrees_with_header(
                 && opening.as_ref().is_none_or(|opening| opening.salt == fork_salt()),
         ),
         (OpenedBody::Sections(sections), FrameHeader::Continuing(next)) => {
+            if matches!(next.time, ContinuingTime::Idle(_)) {
+                return Ok(sections.is_empty() && !next.placed && next.commitment.is_none());
+            }
             if next.time != sections_time(sections)? { return Ok(false); }
             if let Some(fields) = restored_control_fields(Lsn(at), next.coordinates, sections)? {
                 return Ok(next.restore_digest() == Some(restore_digest(&fields)?));

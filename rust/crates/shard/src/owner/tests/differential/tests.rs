@@ -20,6 +20,7 @@ async fn n1_frames_keyring_names_and_units_equal_the_pre_shard_build() {
             panic!("{}: {error}; capture the golden fixtures on {} first (VERIFY-DEBT, SHARD-v1 F11)", workload.name, differential::BASELINE)
         });
         let current = differential::capture_stable(workload).await.unwrap();
+        assert!(current["frames"].as_array().unwrap().iter().all(|frame| frame["kind"] != "Idle"));
         differences.extend(differential::compare(&golden, &current).into_iter().map(|difference| format!("{}: {difference}", workload.name)));
     }
     assert!(differences.is_empty(), "N = 1 differs from {}:\n{}", differential::BASELINE, differences.join("\n"));

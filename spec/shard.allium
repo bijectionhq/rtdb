@@ -1665,7 +1665,10 @@ entity ScopeCompactionFire {
 -- The single-log durable head bounds owner completeness and an Exact Home frame authenticates the selected cut.
 -- Its signed time, or a retained timed Home frame on the same line, supplies the time witness.
 -- A pass opening or upper cut uses its existing single-log read evidence to authenticate the same Home tile.
--- Single-log owner reads write no Mark, Place or other durable state.
+-- An owner read caught up to a never-placed Home can request an idle Beacon through the writer's queue.
+-- A single-log owner's time evidence can be a sealed idle Beacon within the applied prefix and covered by a checkpoint.
+-- The single-log and placed paths verify owner time evidence before advancing client state.
+-- No idle Beacon is appended while there is no owner read demand.
 entity CertifiedOwnerPage {
     after: Integer
     through: Integer

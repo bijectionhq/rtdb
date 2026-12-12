@@ -14,7 +14,7 @@
       ],
       "require": {
         "the predecessor is the newest staged decision while any is staged": "pub\\(crate\\)\\s*fn\\s*predecessor\\(\\&self\\)\\s*\\->\\s*Cut\\s*\\{\\s*if\\s*self\\.staged\\.is_empty\\(\\)\\s*\\{\\s*self\\.durable\\.head\\(\\)\\.cut\\(\\)\\s*\\}\\s*else\\s*\\{\\s*self\\.meta\\.head\\(\\)\\s*\\}\\s*\\}",
-        "a witnessed time steps past the pipeline's predecessor": "pub\\(crate\\)\\s*fn\\s*assign_witnessed_time\\(\\&self,\\s*witnessed:\\s*\\&rtdb_log::Witnessed\\)\\s*\\->\\s*GrantedTime\\s*\\{[\\s\\S]*?let\\s*predecessor\\s*=\\s*self\\.predecessor\\(\\);[\\s\\S]*?let\\s*previous\\s*=\\s*\\(predecessor\\.basis\\.position\\(\\)\\s*>\\s*0\\)\\.then_some\\(predecessor\\.system_time\\)\\.max\\(mark_floor\\)\\s*\\.map\\(SystemTime::from_persisted\\)[\\s\\S]*?assign\\(previous,\\s*witnessed\\)\\.map\\(SystemTime::into_persisted\\)"
+        "a witnessed time steps past the pipeline's predecessor": "pub\\(crate\\)\\s*fn\\s*assign_witnessed_time\\(\\&self,\\s*witnessed:\\s*\\&rtdb_log::Witnessed\\)\\s*\\->\\s*GrantedTime\\s*\\{[\\s\\S]*?let\\s*predecessor\\s*=\\s*self\\.predecessor\\(\\);[\\s\\S]*?let\\s*previous\\s*=\\s*\\(predecessor\\.basis\\.position\\(\\)\\s*>\\s*0\\)\\.then_some\\(predecessor\\.system_time\\)\\.max\\(mark_floor\\)\\.max\\(meta\\.witnessed_lo\\(\\)\\)\\s*\\.map\\(SystemTime::from_persisted\\)[\\s\\S]*?assign\\(previous,\\s*witnessed\\)\\.map\\(SystemTime::into_persisted\\)"
       }
     },
     {

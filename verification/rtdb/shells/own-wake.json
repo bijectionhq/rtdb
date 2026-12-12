@@ -59,7 +59,7 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "a home over a lease resumes above its version and time": "let\\s+lease\\s*=\\s*meta\\.shard_placement\\(\\)\\.lease\\(\\);\\s*let\\s+last\\s*=\\s*lease\\.map_or\\(last,\\s*\\|lease\\|\\s*last\\.max\\(Version\\(lease\\.through_version\\)\\)\\);\\s*(?://[^\\n]*\\n\\s*)*let\\s+last_time\\s*=\\s*last_time\\.into_iter\\(\\)\\s*\\.chain\\(lease\\.map\\(\\|lease\\| Timestamp\\(lease\\.through_micros\\)\\)\\)\\s*\\.chain\\(meta\\.shard_placement\\(\\)\\.mark_time_floor\\(\\)\\.map\\(Timestamp\\)\\)\\s*\\.max\\(\\);",
+        "a home over a lease resumes above its version and time": "let\\s+lease\\s*=\\s*meta\\.shard_placement\\(\\)\\.lease\\(\\);\\s*let\\s+last\\s*=\\s*lease\\.map_or\\(last,\\s*\\|lease\\|\\s*last\\.max\\(Version\\(lease\\.through_version\\)\\)\\);\\s*(?://[^\\n]*\\n\\s*)*let\\s+last_time\\s*=\\s*last_time\\.into_iter\\(\\)\\s*\\.chain\\(lease\\.map\\(\\|lease\\| Timestamp\\(lease\\.through_micros\\)\\)\\)\\s*\\.chain\\(meta\\.shard_placement\\(\\)\\.mark_time_floor\\(\\)\\.map\\(Timestamp\\)\\)\\s*\\.chain\\(meta\\.witnessed_lo\\(\\)\\)\\s*\\.max\\(\\);",
         "a version of the old lease above the stream's head is not complete": "let needed = v\\.min\\(\\*floor\\);\\s*needed > state\\.streams\\.get\\(&shard\\)\\.copied\\(\\)\\.unwrap_or\\(Version\\(0\\)\\)"
       }
     },

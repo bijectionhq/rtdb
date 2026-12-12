@@ -363,9 +363,14 @@ impl LogShardDatabases {
         Ok((log, floor, end))
     }
 
+    pub(crate) async fn idle_time_checkpoint(&self, database: Uuid) -> Result<Option<Lsn>> {
+        Ok(rtdb_fold_persisted::placed_roots::newest_checkpoint(self.store.as_ref(), database).await?
+            .map(|checkpoint| checkpoint.through))
+    }
+
     pub(crate) async fn latest_owner_certificate_frame(
         &self, database: Uuid, shard: rtdb_format::log_record::shard::ShardId, through: rtdb_value::coord::Version,
-        timed_after: Option<Version>, undone: &[rtdb_history::mark_fold::UndoneLeaf],
+        timed_after: Option<Version>, undone: &[rtdb_history::mark_fold::UndoneLeaf], idle_through: Option<Lsn>,
     ) -> Result<Option<rtdb_history::certificate::SealedFrame>> {
         use rtdb_history::frame_header::{ControlKind, FrameHeader};
         let (log, floor, end) = self.certificate_extent(database).await?;
@@ -383,7 +388,8 @@ impl LogShardDatabases {
             if version > through { continue; }
             if let Some(after) = timed_after {
                 if version <= after { break; }
-                if header.system_time().is_none() || undone.iter().any(|interval| interval.holds(version.0)) { continue; }
+                let idle = idle_through.is_some_and(|checkpoint| Lsn(at) <= checkpoint) && header.idle_witness().is_some();
+                if (header.system_time().is_none() && !idle) || undone.iter().any(|interval| interval.holds(version.0)) { continue; }
             }
             return as_certificate_frame(frame).map(Some);
         }

@@ -20621,7 +20621,7 @@ class ShellTests(unittest.TestCase):
             ("a Mark's digest is the domain-separated hash of its fold's canonical bytes (R79 §3.1)",
              "pub fn digest(&self) -> [u8; 32] {\n        mark_fold_digest(&self.encode())", ("pub fn digest(&self) -> [u8; 32] {\n        mark_fold_digest(&[])",)),
             ("PLACED rides only on a continuing frame's variant byte (R79 §3.1)",
-             "[variant] if variant == CONTINUING | PLACED => (true, true),",
+             "[variant] if variant == CONTINUING | PLACED => (true, true, false),",
              ("[variant] if variant & PLACED != 0 => (variant & !PLACED == CONTINUING, true),",)),
             ("a header carries at most one commitment, and a restore commitment only untimed (R79 §3.1)",
              "Some((&HEADER_RESTORE, digest)) if time == ContinuingTime::Untimed =>",
@@ -28716,7 +28716,7 @@ class ShellTests(unittest.TestCase):
             ("SHARD-v2 §9 the verified Home tiling derives from an authenticated single-log frame",
              "owner_windows, owner_leaves: vec![SINGLE_LOG_TILE], owner_page", "owner_windows: Vec::new(), owner_leaves: Vec::new(), owner_page"),
             ("SHARD-v2 §9 the single-log frame witnesses its own signed time",
-             "(Some(time), Some(TimeWitness::Judge)) => Some(time),", "(Some(_), Some(TimeWitness::Judge)) => Some(Timestamp(0)),"),
+             "(Some(time), Some(TimeWitness::Judge)) => Ok(Some(time)),", "(Some(_), Some(TimeWitness::Judge)) => Ok(Some(Timestamp(0))),"),
             ("SHARD-v2 §9 a pass with a single-log opening verifies the existing read frame",
              "core::verify_single_log_owner_cut(&frame, None, database, cut.position, selection, &kind, state)",
              "trust_owner_tiling(&frame, database, cut.position, selection, &kind, state)"),
@@ -28755,8 +28755,8 @@ class ShellTests(unittest.TestCase):
             ("owner-page-handoff", "OP5 an owner page cannot cross the handoff",
              "entry.version > after && affects_selection(entry, windows)", ("false",)),
             ("owner-page-handoff", "OP6 the owner time frame is proven for the page owner",
-             "verify_time_witness(certificate, database, v, proof,",
-             ("verify_time_witness(certificate, database, v, &certificate.owners[0],",)),
+             "TimeEvidence::Placed { certificate, proof, complete: frames.get(owner), judge_time }, database, v,",
+             ("TimeEvidence::Placed { certificate, proof: &certificate.owners[0], complete: frames.get(owner), judge_time }, database, v,",)),
             ("owner-page-handoff", "OP6 the boundary page proves the new leaf at its own version",
              "ReadKind::FeedBoundary { after } if after.checked_add(1) != Some(v) || e_v.version != v",
              ("ReadKind::FeedBoundary { after } if after.checked_add(1) != Some(v)",)),
@@ -28913,6 +28913,23 @@ class ShellTests(unittest.TestCase):
              "self.outstanding.values().all(BTreeSet::is_empty)", ("true",)),
         ):
             self.check_rejected_replacements("owner-page-mark", law, original, mutants)
+
+    def test_n1_idle_floor_mutants(self):
+        shell = "n1-idle-floor"
+        for law, original, mutant in (
+            ("An idle time witness comes from a committed checkpointed Beacon",
+             "frame.opening.header.idle_witness().zip(home.meta.witnessed_lo())",
+             "sample.lower().zip(home.meta.witnessed_lo())"),
+            ("A later grant includes the durable folded HeadWitness",
+             ".max(mark_floor).max(meta.witnessed_lo())", ".max(mark_floor)"),
+            ("A fork child carries the source HeadWitness",
+             "witness: *witness,", "witness: fresh.witness,"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+        self.check_forbidden_replacements(shell, "A timer cannot append an idle Beacon while nobody reads",
+            "match Box::pin(database.sweep_row_expiry_page()).await {",
+            ("let _ = database.writes().advance_idle_owner_time(Version(0), Version(u64::MAX)).await;\n"
+             "                        match Box::pin(database.sweep_row_expiry_page()).await {",))
 
     def test_idle_owner_time_floor_mutants(self):
         for law, original, replacement in (

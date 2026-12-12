@@ -82,6 +82,7 @@ enum Submission {
     DrainFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<Lsn> },
     ResumeFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<()> },
     Flush(Reply<Option<LogPosition>>),
+    IdleOwnerTime { after: Version, through: Version, reply: Reply<Option<Version>> },
     Park(Reply<Parked>),
     Publication(Box<PublicationRequest>, Reply<CatalogDecision>),
     Router { writer_epoch: u64, planned: rtdb_fold_core::erasure::LedgerMark, request: Box<Request>, reply: Reply<Receipt> },
@@ -443,6 +444,11 @@ impl WriterHandle {
     /// Runs a flush cut between ordered writes if policy calls for one, and reports the position of its `RootPublish`.
     pub async fn flush(&self) -> Result<Option<LogPosition>> {
         self.request(Submission::Flush).await
+    }
+
+    /// Asks the current single-log writer for time progress at the open end of an owner page.
+    pub async fn advance_idle_owner_time(&self, after: Version, through: Version) -> Result<Option<Version>> {
+        self.request(|reply| Submission::IdleOwnerTime { after, through, reply }).await
     }
 
     /// Parks the database between ordered writes.
@@ -1121,7 +1127,7 @@ impl Writer {
                         let _ = reply.send(Err(no_writer()));
                     }
                 }
-                Submission::Flush(_) | Submission::Park(_) | Submission::AfterCut(_) => {
+                Submission::Flush(_) | Submission::Park(_) | Submission::AfterCut(_) | Submission::IdleOwnerTime { .. } => {
                     if let Some(handle) = upload.take() {
                         Box::pin(finish_cut(&mut database, &status, handle.await, &mut waiting)).await;
                     }
@@ -1206,6 +1212,13 @@ impl Writer {
                     let result = Box::pin(async { database.flush_writer().flush().await }).await;
                     status.publish(&database);
                     let _ = reply.send(result);
+                }
+                Submission::IdleOwnerTime { after, through, reply } => {
+                    if !reply.is_closed() {
+                        let result = Box::pin(database.writes().advance_idle_owner_time(after, through)).await;
+                        status.publish(&database);
+                        let _ = reply.send(result);
+                    }
                 }
                 Submission::Park(reply) => {
                     let result = Box::pin(async { database.flush_writer().park().await }).await;
@@ -1812,6 +1825,7 @@ impl Writes<'_> {
             writer_epoch,
             pipeline: self.database.write_view().new_pipeline()?,
             keeper_time: rtdb_log::KeeperTime::new(&seat.log),
+            idle_since: self.database.options.monotonic.now(),
             next,
             sequencer,
             acknowledged: self.database.state().head,
@@ -1892,6 +1906,42 @@ impl Writes<'_> {
     pub(super) async fn settle_on_exit(&mut self) -> Result<()> {
         if self.database.authority().is_err() { return Ok(()); }
         self.database.erasure_work().finish_owed_erasure().await
+    }
+
+    async fn advance_idle_owner_time(&mut self, after: Version, through: Version) -> Result<Option<Version>> {
+        if self.database.is_sharded() {
+            return Ok(None);
+        }
+        self.database.refresh_for_write().await?;
+        let epoch = self.database.authority()?;
+        let state = self.database.state();
+        let top = state.stream.version(state.head)?;
+        let head = state.transactions.head();
+        if head.meta.shard_placement().mark_fold_state().placed_from() != 0 || after > top || through <= top {
+            return Ok(None);
+        }
+        let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
+        const IDLE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+        if self.database.options.monotonic.now() - writer.idle_since < IDLE_INTERVAL {
+            return Ok(None);
+        }
+        let sample = self.database.db_log.sample_idle_time().await?;
+        if sample.lower() <= head.meta.witnessed_lo().unwrap_or(Timestamp::MIN).max(head.cut().system_time)
+            || sample.lower() >= Timestamp(i64::MAX - 1)
+        {
+            return Ok(None);
+        }
+        let mut write = self.reserve_control(epoch, Record::Beacon)?;
+        let at = write.version;
+        write.idle_time = Some(sample);
+        self.commit_one(epoch, write).await?;
+        self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.idle_since = self.database.options.monotonic.now();
+
+        // Declared loss starts at a checkpoint even if no keeper can supply the committed log tail.
+        let mut flush = self.database.flush_writer();
+        while flush.flush_as(epoch, super::flush::Trigger::Park).await?.is_some() {}
+        flush.publish_current_root(epoch).await?;
+        Ok(Some(at))
     }
 
     pub(super) async fn append_genesis(
@@ -2001,6 +2051,7 @@ impl Writes<'_> {
         let tenancy = head_tenancy(writer.pipeline.meta());
         Ok(Append {
             genesis: None,
+            idle_time: None,
             tenancy,
             version: self.database.state().stream.version(at)?,
             at,
@@ -2142,6 +2193,7 @@ fn plan(
         Decision::Append { position, entry } => Planned::Append(Append {
             genesis: None,
             tenancy: head_tenancy(meta),
+            idle_time: None,
             version: Version(position),
             at: stream.own_lsn(Version(position))?,
             admit_before: None,

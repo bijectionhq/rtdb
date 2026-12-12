@@ -874,22 +874,9 @@ pub fn verify_single_log_owner_cut(
                     return Err(Invalid::Tenancy);
                 }
             }
-            let time = match (line_time, witness) {
-                (Some(time), Some(TimeWitness::Judge)) => Some(time),
-                (None, None) => None,
-                (None, Some(TimeWitness::OwnerFrame(owner))) => {
-                    if owner.row_at_u.is_some() || owner.segment.is_some() || owner.tenure.is_some() {
-                        return Err(Invalid::Identity);
-                    }
-                    let at = owner.frame.open()?.version;
-                    if at >= v || (v >= state.incarnation_lsn.0 && at < state.incarnation_lsn.0) {
-                        return Err(Invalid::Feed);
-                    }
-                    let timed = open_single_log(&owner.frame, database, at)?;
-                    Some(timed.header.system_time().ok_or(Invalid::Judge)?)
-                }
-                _ => return Err(Invalid::Judge),
-            };
+            let time = verify_time_witness(
+                TimeEvidence::SingleLog { judge: &opened, incarnation: state.incarnation_lsn }, database, v, witness.as_ref(),
+            )?;
             (Some(*after), Some(VerifiedOwnerPage { owner: *owner, epoch: 0, time }))
         }
         ReadKind::ScanPage { covered_from } => {
@@ -1079,7 +1066,9 @@ pub fn verify(
                     return Err(Invalid::Tenancy);
                 }
             }
-            let time = verify_time_witness(certificate, database, v, proof, frames.get(owner), judge_time, witness.as_ref())?;
+            let time = verify_time_witness(
+                TimeEvidence::Placed { certificate, proof, complete: frames.get(owner), judge_time }, database, v, witness.as_ref(),
+            )?;
             owner_page = Some(VerifiedOwnerPage { owner: *owner, epoch: proof.at_v.row.epoch, time });
         }
         ReadKind::Exact if !frames.values().any(|frame| frame.version == v) => return Err(Invalid::Incomplete),
@@ -1146,10 +1135,38 @@ fn tenancy_covers_owner(
         && seat.span.tenure == expected.tenure && seat.span.participant == expected.participant
 }
 
+enum TimeEvidence<'a> {
+    SingleLog { judge: &'a OpenedFrame, incarnation: HomeLsn },
+    Placed {
+        certificate: &'a Certificate, proof: &'a OwnerProof, complete: Option<&'a OpenedFrame>, judge_time: Option<Timestamp>,
+    },
+}
+
 fn verify_time_witness(
-    certificate: &Certificate, database: [u8; 16], through: u64, proof: &OwnerProof,
-    complete: Option<&OpenedFrame>, judge_time: Option<Timestamp>, witness: Option<&TimeWitness>,
+    evidence: TimeEvidence<'_>, database: [u8; 16], through: u64, witness: Option<&TimeWitness>,
 ) -> Result<Option<Timestamp>, Invalid> {
+    let (certificate, proof, complete, judge_time) = match evidence {
+        TimeEvidence::Placed { certificate, proof, complete, judge_time } => (certificate, proof, complete, judge_time),
+        TimeEvidence::SingleLog { judge, incarnation } => {
+            return match (judge.header.system_time(), witness) {
+                (Some(time), Some(TimeWitness::Judge)) => Ok(Some(time)),
+                (None, Some(TimeWitness::Judge)) => judge.header.idle_witness().map(Some).ok_or(Invalid::Judge),
+                (None, None) => Ok(None),
+                (None, Some(TimeWitness::OwnerFrame(owner))) => {
+                    if owner.row_at_u.is_some() || owner.segment.is_some() || owner.tenure.is_some() {
+                        return Err(Invalid::Identity);
+                    }
+                    let opened = owner.frame.open()?;
+                    if opened.version >= through || (judge.at >= incarnation.0 && opened.at < incarnation.0) {
+                        return Err(Invalid::Feed);
+                    }
+                    let timed = open_single_log(&owner.frame, database, opened.version)?;
+                    timed.header.system_time().or_else(|| timed.header.idle_witness()).map(Some).ok_or(Invalid::Judge)
+                }
+                _ => Err(Invalid::Judge),
+            };
+        }
+    };
     let fold = &certificate.judge.fold;
     let row = &proof.at_j.row;
     match witness {

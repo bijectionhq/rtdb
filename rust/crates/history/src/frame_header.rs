@@ -186,6 +186,8 @@ impl RestoredRecordOpening {
 pub enum ContinuingTime {
     Untimed,
     Committed(Timestamp),
+    /// A keeper lower bound folded by an idle single-log Beacon.
+    Idle(Timestamp),
     Pending(Timestamp),
     /// A timed transaction's `Settle` or `Refuse`, naming the transaction by its version (SHARD-v1 A32).
     Terminal(Version),
@@ -337,6 +339,7 @@ pub const CONTINUING_FRAME_OVERHEAD_MAX: usize = FRAME_ENVELOPE_MAX_BYTES + CONT
 pub const FRAME_OVERHEAD_MAX: usize = FRAME_ENVELOPE_MAX_BYTES + FRAME_HEADER_MAX_BYTES;
 const GENESIS: u8 = 0;
 const CONTINUING: u8 = 1;
+const IDLE_BEACON: u8 = 0x40;
 const HEADER_RESTORE: u8 = 2;
 /// R79 §3.1: `HEADER_CONTROL`, variant 3 of the commitment that follows the coordinates. Its low nibble is 3, and its high
 /// nibble names the control kind, so a control commitment is as long as a restore commitment.
@@ -473,7 +476,7 @@ impl ContinuingHeader {
     pub fn system_time(&self) -> Option<Timestamp> {
         match self.time {
             ContinuingTime::Committed(time) => Some(time),
-            ContinuingTime::Untimed | ContinuingTime::Pending(_) | ContinuingTime::Terminal(_) => None,
+            ContinuingTime::Untimed | ContinuingTime::Idle(_) | ContinuingTime::Pending(_) | ContinuingTime::Terminal(_) => None,
         }
     }
 }
@@ -557,6 +560,14 @@ impl FrameHeader {
         }
     }
 
+    /// The lower bound authenticated by a committed single-log idle Beacon.
+    pub fn idle_witness(&self) -> Option<Timestamp> {
+        match self {
+            Self::Continuing(ContinuingHeader { time: ContinuingTime::Idle(time), .. }) => Some(*time),
+            _ => None,
+        }
+    }
+
     /// The version, header variant and hiding digest precede the time and coordinate flags.
     /// Present times and coordinates follow the flags, then tenancy and any birth or control commitment.
     pub fn encode(&self) -> Result<Vec<u8>> {
@@ -567,7 +578,16 @@ impl FrameHeader {
                 ContinuingTime::Untimed
             }
             Self::Continuing(header) => {
-                bytes.push(if header.placed { CONTINUING | PLACED } else { CONTINUING });
+                let variant = match header.time {
+                    ContinuingTime::Idle(time)
+                        if !header.placed && header.coordinates.require_aligned().is_ok()
+                            && header.commitment.is_none() && time < Timestamp(i64::MAX - 1) =>
+                        CONTINUING | IDLE_BEACON,
+                    ContinuingTime::Idle(_) => return Err(malformed()),
+                    _ if header.placed => CONTINUING | PLACED,
+                    _ => CONTINUING,
+                };
+                bytes.push(variant);
                 header.time
             }
         };
@@ -575,7 +595,7 @@ impl FrameHeader {
         let FrameCoordinates { stream, offset, ordinal } = self.coordinates();
         let mut tag = match time {
             ContinuingTime::Untimed => 0,
-            ContinuingTime::Committed(_) => 1,
+            ContinuingTime::Committed(_) | ContinuingTime::Idle(_) => 1,
             ContinuingTime::Pending(_) => 2,
             ContinuingTime::Terminal(_) => 3,
         };
@@ -605,7 +625,7 @@ impl FrameHeader {
         bytes.push(tag);
         match time {
             ContinuingTime::Untimed => {}
-            ContinuingTime::Committed(time) | ContinuingTime::Pending(time) => bytes.extend(time.0.to_be_bytes()),
+            ContinuingTime::Committed(time) | ContinuingTime::Idle(time) | ContinuingTime::Pending(time) => bytes.extend(time.0.to_be_bytes()),
             ContinuingTime::Terminal(original) => bytes.extend(original.0.to_be_bytes()),
         }
         if offset != 0 { bytes.extend(offset.unsigned_abs().to_be_bytes()); }
@@ -652,10 +672,11 @@ impl FrameHeader {
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut bytes = bytes.strip_prefix(&[HEADER_VERSION]).ok_or_else(malformed)?;
-        let (continuing, placed) = match take::<1>(&mut bytes)? {
-            [GENESIS] => (false, false),
-            [CONTINUING] => (true, false),
-            [variant] if variant == CONTINUING | PLACED => (true, true),
+        let (continuing, placed, idle) = match take::<1>(&mut bytes)? {
+            [GENESIS] => (false, false, false),
+            [CONTINUING] => (true, false, false),
+            [variant] if variant == CONTINUING | PLACED => (true, true, false),
+            [variant] if variant == CONTINUING | IDLE_BEACON => (true, false, true),
             _ => return Err(malformed()),
         };
         let digest = take(&mut bytes)?;
@@ -725,6 +746,15 @@ impl FrameHeader {
             Some((&CONTROL_XACT, digest)) =>
                 Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Xact, digest: digest.try_into().map_err(|_| malformed())? })),
             _ => return Err(malformed()),
+        };
+        let time = if idle {
+            let ContinuingTime::Committed(time) = time else { return Err(malformed()); };
+            if coordinates.require_aligned().is_err() || commitment.is_some() || time >= Timestamp(i64::MAX - 1) {
+                return Err(malformed());
+            }
+            ContinuingTime::Idle(time)
+        } else {
+            time
         };
         let next = ContinuingHeader { time, coordinates, digest, placed, tenancy, commitment };
         if stream == FrameStream::Control && !next.valid_control_stream() { return Err(malformed()); }

@@ -31,7 +31,7 @@
         "rust/crates/shard/src/multi/reads/certificate.rs"
       ],
       "require": {
-        "OP4 passive archive time comes from the idle sealed Mark or a retained timed frame at the cut": "if cut == top && idle && proof\\.judge\\.frame\\.opening\\.header\\.system_time\\(\\)\\.is_some\\(\\) \\{\\s*Some\\(certificate::TimeWitness::Judge\\)\\s*\\} else if cut == after && !partial \\{\\s*return Err\\(missing\\(\\)\\);\\s*\\} else \\{\\s*match self\\.latest_owner_certificate_frame\\(owner_database, owner, cut, Some\\(Version\\(judge\\.fold\\.incarnation\\.marker_version\\)\\), &judge\\.undone\\)"
+        "OP4 passive archive time comes from the idle sealed Mark or a retained timed frame at the cut": "if cut == top && idle && proof\\.judge\\.frame\\.opening\\.header\\.system_time\\(\\)\\.is_some\\(\\) \\{\\s*Some\\(certificate::TimeWitness::Judge\\)\\s*\\} else if cut == after && !partial \\{\\s*return Err\\(missing\\(\\)\\);\\s*\\} else \\{\\s*match self\\.latest_owner_certificate_frame\\(owner_database, owner, cut, Some\\(Version\\(judge\\.fold\\.incarnation\\.marker_version\\)\\), &judge\\.undone, None\\)"
       }
     },
     {

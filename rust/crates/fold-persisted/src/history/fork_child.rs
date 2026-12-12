@@ -103,7 +103,7 @@ impl DbHead {
         } = parent;
         let IndexHead {
             cut: head, // (2), used to select the inherited cut when none is given
-            witness: _, // (2): the child's own log witnesses its own now
+            witness, // (1): the parent's witnessed floor at the adopted root
             lineage: Lineage {
                 id: lineage, // (1)
                 edge: _, // (2)
@@ -200,6 +200,7 @@ impl DbHead {
         // entries through the cut, as before.
         erasure_at_birth.kept_counts = parent.kept_carries_as_of(selected.basis.version(), through, |_, _| true).into_iter().collect();
         let index = IndexHead {
+            witness: *witness,
             lineage: Lineage { id: *lineage, depth: fork_depth, caps: fork_caps, ..fresh.lineage.clone() },
             definitions: Definitions { tables: definitions, changed: None },
             admitted: admitted.clone(),

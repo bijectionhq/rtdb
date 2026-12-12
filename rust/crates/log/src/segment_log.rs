@@ -257,8 +257,18 @@ pub struct Entry<R> {
     pub coordinates: rtdb_history::frame_header::FrameCoordinates,
 }
 
-/// An entry as the log holds it: the writer epoch, the witnesses folded into its signed header, and the writer's record,
-/// which the log carries as bytes the writer band encodes.
+/// A fresh checked keeper round for one database's idle Beacon.
+pub struct IdleTimeSample {
+    database: uuid::Uuid,
+    witness: TimeWitness,
+}
+
+impl IdleTimeSample {
+    pub fn lower(&self) -> rtdb_value::timestamp::Timestamp {
+        rtdb_value::timestamp::Timestamp(self.witness.lo)
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct PreparedFrame {
     pub record: KeeperRecord,
@@ -550,6 +560,31 @@ impl SegmentLog {
         Ok(())
     }
 
+    /// Samples the seated log's keepers for an on-demand Beacon.
+    pub async fn sample_idle_time(&self) -> Result<IdleTimeSample> {
+        let seat = self.seated_on().map_err(segment_log_error)?;
+        let witness = crate::KeeperTime::new(&seat.log).checked_round(crate::time::fresh_nonce()).await?;
+        Ok(IdleTimeSample { database: self.database, witness })
+    }
+
+    /// Seals a Beacon's checked time together with every unabsorbed append witness.
+    pub async fn frame_idle_beacon(
+        &self, at: Lsn, coordinates: rtdb_history::frame_header::FrameCoordinates, epoch: WriterEpoch,
+        record: &[u8], tenancy: Option<rtdb_history::frame_header::TenancyCommitment>, sample: IdleTimeSample,
+    ) -> Result<PreparedFrame> {
+        use rtdb_history::frame_header::{ContinuingTime, HeaderInput};
+        let seat = self.seated_on().map_err(segment_log_error)?;
+        if sample.database != self.database || self.placed() {
+            return Err(crate::no_writer());
+        }
+        let mut witnessed = seat.witnessed.unfolded(at);
+        witnessed.push(crate::FoldedWitness { through: at, witness: sample.witness });
+        let lo = witnessed.iter().map(|folded| folded.witness.lo).max().expect("the Beacon carries its sample");
+        let header = HeaderInput::Continuing { time: ContinuingTime::Idle(rtdb_value::timestamp::Timestamp(lo)), placed: false,
+            control: None, tenancy };
+        self.frame_with_witnesses(at, coordinates, epoch, record, witnessed, false, header).await
+    }
+
     /// The log record carrying `record`, a writer's encoded record, under `epoch` at `lsn`, with the witnesses it folds.
     /// `coordinates` place it on the version line; its header carries them, and its seal binds them.
     /// A seated writer's entry folds its seat's unfolded witness, which the writer applies too, so it applies the same
@@ -559,11 +594,18 @@ impl SegmentLog {
         &self, lsn: Lsn, coordinates: rtdb_history::frame_header::FrameCoordinates, epoch: WriterEpoch, record: &[u8], fold_witness: bool,
         masking: bool, header: rtdb_history::frame_header::HeaderInput<'_>,
     ) -> Result<PreparedFrame> {
-        let record = pack_record(record)?;
         let witnessed = match &self.seat {
             Some(seat) if fold_witness => seat.witnessed.unfolded(lsn),
             _ => Vec::new(),
         };
+        self.frame_with_witnesses(lsn, coordinates, epoch, record, witnessed, masking, header).await
+    }
+
+    async fn frame_with_witnesses(
+        &self, lsn: Lsn, coordinates: rtdb_history::frame_header::FrameCoordinates, epoch: WriterEpoch, record: &[u8],
+        witnessed: Vec<crate::FoldedWitness>, masking: bool, header: rtdb_history::frame_header::HeaderInput<'_>,
+    ) -> Result<PreparedFrame> {
+        let record = pack_record(record)?;
         let plain = encode_entry(epoch.0, &witnessed, &record);
         let protection = self.protection.as_ref().ok_or_else(crate::no_writer)?;
         let staged = header.filter().and(self.fork_birth.as_ref()).and_then(|(_, staged)| staged.as_deref());

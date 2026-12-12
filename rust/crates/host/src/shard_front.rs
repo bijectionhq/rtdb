@@ -48,6 +48,7 @@ pub struct ShardFront {
 pub(crate) trait ShardWake: Send + Sync {
     /// Acquires the use of home's seat for the admitted shard connection.
     async fn hold(&self, db_id: DatabaseId) -> Result<Box<dyn Send>>;
+    fn idle_seat(&self, db_id: DatabaseId, pool: &str) -> Option<Arc<rtdb_cell::seat::Seat>>;
 }
 
 impl ShardFront {
@@ -93,6 +94,12 @@ pub(crate) struct AgentWake(pub(crate) std::sync::Weak<rtdb_cell::agent::Agent>)
 
 #[async_trait::async_trait]
 impl ShardWake for AgentWake {
+    fn idle_seat(&self, db_id: DatabaseId, pool: &str) -> Option<Arc<rtdb_cell::seat::Seat>> {
+        let agent = self.0.upgrade()?;
+        if agent.pool().as_str() != pool { return None; }
+        agent.seats().held(rtdb_store::register::Db(db_id.uuid()))
+    }
+
     async fn hold(&self, db_id: DatabaseId) -> Result<Box<dyn Send>> {
         let agent = self.0.upgrade().ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The pool node is unavailable"))?;
         let residency = agent.residency();
@@ -157,9 +164,42 @@ impl ShardSession for Session {
     }
 }
 
+/// The Mark-only peer surface of a node without the placed shard front.
+pub(crate) struct IdleOwnerFront(pub(crate) AgentWake);
+
+#[async_trait::async_trait]
+impl ShardPorts for IdleOwnerFront {
+    async fn admit(&self, peer: &Certified, db_id: DatabaseId, shard: Option<u32>) -> Result<Box<dyn ShardSession>> {
+        if shard.is_none() && let Some(seat) = self.0.idle_seat(db_id, peer.scope.pool()) {
+            return Ok(Box::new(IdleOwnerSession(seat)));
+        }
+        Err(no_home())
+    }
+}
+
+struct IdleOwnerSession(Arc<rtdb_cell::seat::Seat>);
+
+#[async_trait::async_trait]
+impl ShardSession for IdleOwnerSession {
+    async fn serve(self: Box<Self>, stream: rtdb_net::NetStream) {
+        let seat = self.0;
+        if let Err(error) = rtdb_shard_api::service::serve_idle_owner_time(move |through| {
+            let seat = Arc::clone(&seat);
+            async move { seat.advance_idle_owner_time(rtdb_value::coord::Version(0), through).await }
+        }, stream).await {
+            tracing::debug!(%error, "A single-log owner reader's connection ended");
+        }
+    }
+}
+
 #[async_trait::async_trait]
 impl ShardPorts for ShardFront {
     async fn admit(&self, peer: &Certified, db_id: DatabaseId, shard: Option<u32>) -> Result<Box<dyn ShardSession>> {
+        if shard.is_none() && self.endpoint(db_id).is_none()
+            && let Some(seat) = self.wake.get().and_then(|wake| wake.idle_seat(db_id, peer.scope.pool()))
+        {
+            return Ok(Box::new(IdleOwnerSession(seat)));
+        }
         let (endpoint, hold) = self.endpoint_or_wake(db_id).await?;
         let role = caller_role(peer, shard, &endpoint)?;
         if let CallerRole::Shard(shard) = role
@@ -365,6 +405,8 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ShardWake for WakesIntoFront {
+        fn idle_seat(&self, _: DatabaseId, _: &str) -> Option<Arc<rtdb_cell::seat::Seat>> { None }
+
         async fn hold(&self, db_id: DatabaseId) -> Result<Box<dyn Send>> {
             if let Some(endpoint) = self.parked.lock().unwrap().take() {
                 self.wakes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);

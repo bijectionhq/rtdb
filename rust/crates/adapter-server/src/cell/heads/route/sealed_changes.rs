@@ -215,7 +215,7 @@ impl BoundHeads {
             return Err(Reason::InvalidRequest(Empty {}));
         }
         let id = uuid::Uuid::from_bytes(request.database.0);
-        let archive = self.heads.access.open_owner_archive(reader, pool, id).await.map_err(sealed_error)?;
+        let mut archive = self.heads.access.open_owner_archive(reader, pool, id).await.map_err(sealed_error)?;
         let home = archive.home();
         let pin = self.archive_pin(request, pool, home).await?;
         let floor = archive.floor();
@@ -230,6 +230,11 @@ impl BoundHeads {
         let selection = Selection { tables: vec![oid], windows: vec![owner.cells] };
         let after = Version(request.after);
         let target = Version(request.through.unwrap_or(u64::MAX));
+        if owner.tenancy.is_none() && owner.hint.is_none_or(|hint| hint == ShardId::HOME)
+            && self.heads.access.advance_idle_owner_time(pool, &archive, after, target).await.map_err(archive_refusal)?
+        {
+            archive = self.heads.access.open_owner_archive(reader, pool, id).await.map_err(sealed_error)?;
+        }
         let certificate = archive.certify(after, target, &selection, owner.hint, owner.tenancy, false).await.map_err(archive_refusal)?;
         let response = render_owner_page(&archive, certificate, request.database, &owner, TypedChangesRead {
             interests, after: after.0, through: request.through, limit_groups: request.limit_groups,

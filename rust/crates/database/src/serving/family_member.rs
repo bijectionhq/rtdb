@@ -547,7 +547,7 @@ impl PlacedDatabase {
                             handle.linearizable_head().await?
                         }
                         MemberRead::Dormant => {
-                            CapturedHead::from(handle.writes.replayed_head().await?)
+                            CapturedHead::from(handle.writes.replayed_head().await?.1)
                         }
                     };
                     let first_place = head.shard_placement().mark_fold_state().placed_from();

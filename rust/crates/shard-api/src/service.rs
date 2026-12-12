@@ -95,6 +95,49 @@ where
         .map_err(|error| peer_lost(error.to_string()))
 }
 
+/// Serves only the existing Mark request on an already seated single-log Home.
+pub async fn serve_idle_owner_time<S, Ask, Answer>(ask: Ask, stream: S) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    Ask: Fn(Version) -> Answer + Clone + Send + Sync + 'static,
+    Answer: Future<Output = Result<Option<Version>>> + Send + 'static,
+{
+    #[derive(Clone)]
+    struct IdleOwner<Ask>(Ask);
+
+    impl<Ask> NamedService for IdleOwner<Ask> {
+        const NAME: &'static str = paths::SERVICE;
+    }
+
+    impl<Ask, Answer> Service<http::Request<Body>> for IdleOwner<Ask>
+    where
+        Ask: Fn(Version) -> Answer + Clone + Send + Sync + 'static,
+        Answer: Future<Output = Result<Option<Version>>> + Send + 'static,
+    {
+        type Response = http::Response<Body>;
+        type Error = Infallible;
+        type Future = BoxFuture<std::result::Result<Self::Response, Self::Error>>;
+
+        fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<std::result::Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+            if request.uri().path() != paths::MARK {
+                return Box::pin(async { Ok(Status::permission_denied("This Home serves owner time").into_http()) });
+            }
+            unary(self.0.clone(), request, |ask, q: pb::MarkRequest| async move {
+                let w = ask(Version(q.through)).await?.map_or(0, |version| version.0);
+                Ok(pb::MarkReply { w, error: None })
+            })
+        }
+    }
+
+    let incoming = tokio_stream::once(Ok::<_, std::io::Error>(Link::new(Box::new(stream) as Box<dyn Duplex>)));
+    tonic::transport::Server::builder().add_service(IdleOwner(ask)).serve_with_incoming(incoming).await
+        .map_err(|error| peer_lost(error.to_string()))
+}
+
 fn malformed(what: &str) -> Anomaly { Anomaly::from_code(MALFORMED, format!("A shard peer message names no {what}")) }
 
 fn key(call: Option<&pb::Call>) -> Result<CallKey> {
@@ -426,21 +469,23 @@ async fn register_segment(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::
 }
 
 /// One unary call: `handle` answers the decoded request, and its refusal becomes the reply's error.
-fn unary<Q, R, Fut>(
-    endpoint: Arc<HomeEndpoint>, request: http::Request<Body>, handle: impl FnOnce(Arc<HomeEndpoint>, Q) -> Fut + Send + 'static,
+fn unary<E, Q, R, Fut>(
+    endpoint: E, request: http::Request<Body>, handle: impl FnOnce(E, Q) -> Fut + Send + 'static,
 ) -> BoxFuture<std::result::Result<http::Response<Body>, Infallible>>
 where
+    E: Send + 'static,
     Q: prost::Message + Default + Send + Sync + 'static,
     R: Wire,
     Fut: Future<Output = Result<R>> + Send + 'static,
 {
-    struct Method<Q, R, H>(Option<(Arc<HomeEndpoint>, H)>, PhantomData<fn(Q) -> R>);
+    struct Method<E, Q, R, H>(Option<(E, H)>, PhantomData<fn(Q) -> R>);
 
-    impl<Q, R, H, Fut> UnaryService<Q> for Method<Q, R, H>
+    impl<E, Q, R, H, Fut> UnaryService<Q> for Method<E, Q, R, H>
     where
+        E: Send + 'static,
         Q: prost::Message + Default + Send + Sync + 'static,
         R: Wire,
-        H: FnOnce(Arc<HomeEndpoint>, Q) -> Fut + Send + 'static,
+        H: FnOnce(E, Q) -> Fut + Send + 'static,
         Fut: Future<Output = Result<R>> + Send + 'static,
     {
         type Response = R;

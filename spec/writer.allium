@@ -25,6 +25,11 @@
 -- A cold park archives Exact evidence through the proposed cut while the seated segment is still readable.
 -- The park invalidates the segment lease before asking the keepers to fence and returns a parked root only if the fence recovers the archived end.
 -- A park that flushes pending writes or merges placed owners reports maintenance debt before installing the cold head.
+-- A reader's demand at the end of a never-placed Home's owner page can enter the ordered writer queue and reserve one existing Beacon.
+-- A one-second idle interval must elapse after seating, committing a write or appending the previous idle Beacon.
+-- The writer samples the keeper lower bound when processing the demand and appends only if it advances the folded HeadWitness and the current line time.
+-- A Beacon's time is checkpointed before an owner reader can advertise it.
+-- The next grant takes the maximum of the predecessor time, folded HeadWitness and any placed Mark floor before assigning its strictly greater time.
 
 entity PublicationStage {
     durable: Boolean

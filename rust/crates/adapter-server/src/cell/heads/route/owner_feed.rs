@@ -212,7 +212,7 @@ impl OwnerFeedPort {
         if labels != rtdb_value::labels::ReaderScope::Unrestricted && interests.any_every_place() {
             return Err(Reason::Unauthorized(Default::default()));
         }
-        let snapshot = port.capture(request.after).await?;
+        let snapshot = port.capture_for_time(request.after, request.through, false).await?;
         let certificate = snapshot.archive.certify(
             Version(request.after), Version(request.through.unwrap_or(u64::MAX)), &snapshot.selection(&port.scope)?,
             Some(snapshot.seat.shard), port.scope.tenancy, false,
@@ -225,6 +225,18 @@ impl OwnerFeedPort {
         snapshot.archive.check_family_closure().await.map_err(|error| refusal(&error))?;
         port.check_snapshot(request.after, &snapshot.seat).await?;
         Ok((SealedChangeResponse::Rows(page), interests))
+    }
+
+    async fn capture_for_time(&self, after: u64, through: Option<u64>, partial: bool) -> Reply<OwnerSnapshot> {
+        let snapshot = self.capture(after).await?;
+        if !partial && self.scope.tenancy.is_none() && snapshot.seat.shard == ShardId::HOME
+            && self.heads.access.advance_idle_owner_time(
+                &self.local_pool, &snapshot.archive, Version(after), Version(through.unwrap_or(u64::MAX)),
+            ).await.map_err(archive_refusal)?
+        {
+            return self.capture(after).await;
+        }
+        Ok(snapshot)
     }
 
     async fn capture(&self, after: u64) -> Reply<OwnerSnapshot> {
@@ -387,7 +399,7 @@ impl ChangeFeedPort for OwnerFeedPort {
     async fn page(&self, read: FeedRead<'_, Self::Authority>) -> Reply<FeedPage> {
         let lapsed = self.lapsed(read.interests).await;
         if !lapsed.is_empty() { return Ok(FeedPage::lapsed(lapsed)); }
-        let snapshot = self.capture(read.after).await?;
+        let snapshot = self.capture_for_time(read.after, read.open.through, read.after_event.is_some()).await?;
         if snapshot.archive.home().shard_placement().mark_fold_state().placed_from() > 0
             && let Some(home) = self.heads.owner_feed_home.get()
             && let Err(error) = self.registration.get_or_try_init(|| {

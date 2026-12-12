@@ -5282,3 +5282,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z1 and Z4, X.31, R60 L1, `loss-settles-before-rest`, `SealRequiresPreflight`, `RestHasNoCutWait`.
 - mutation-controls: RestBeforeDeclaration, SealBeforePreflight, skip the surviving registration round, or keep the lost lane.
 - shell classifications: MOVED — `shard-owner-loss` binds the preflight through the extracted planning call and the seal before its owner's declaration. LOST — none.
+
+### N = 1 idle owner time floor
+
+- status: todo
+- files: `rust/crates/writer/src/multi/writer.rs`, `rust/crates/writer/src/speculation.rs`, `rust/crates/tx/src/replay.rs`, `rust/crates/history/src/certificate.rs`, `rust/crates/shard/src/multi/reads/certificate.rs`, `rust/crates/fold-persisted/src/history/fork_child.rs`.
+- obligation: If an owner witness W came from a checkpoint-covered Beacon in the captured committed prefix, each subsequent grant is strictly above W, including when a successor's keeper interval lies below W.
+  The fork child opens the registered predecessor root in `fold-persisted/src/catalog/roots.rs:202` and copies HeadWitness through `fold-persisted/src/history/fork_child.rs:89`, independently of its data cap.
+  D′ composes its birth through the same fold at `shard/src/multi/fork.rs:222` and publishes that image in `writer/src/multi/fork.rs:863`.
+  Declared loss selects the checkpoint or birth basis in `cell/src/lifecycle/seats.rs:1336`; a checkpointed loss forks from that checkpoint in `writer/src/multi/fork.rs:807`, and an unflushed fork successor inherits its registered birth in `fold-persisted/src/placed_roots.rs:929`.
+  The restore marker folds against the existing head through `fold-persisted/src/history.rs:642`, preserving HeadWitness while rewinding the data cap.
+- maps-to: SHARD-v2 §§3, 6, 9 (idle-n1b owner ruling), `spec/writer.allium`, `spec/history.allium`, `spec/shard.allium`, `n1-idle-floor`.
+- mutation-controls: report an uncommitted keeper sample, omit HeadWitness from the grant, drop the source witness at birth, or write a Beacon from a timer with no read.

@@ -113,7 +113,7 @@ pub fn frame_evidence(bytes: &[u8]) -> Result<([u8; 32], FrameTime)> {
         return Ok((header.digest(), FrameTime::Control));
     }
     let time = match next.time {
-        ContinuingTime::Untimed => FrameTime::Control,
+        ContinuingTime::Untimed | ContinuingTime::Idle(_) => FrameTime::Control,
         ContinuingTime::Committed(time) => FrameTime::Batch(time.0),
         ContinuingTime::Pending(time) => FrameTime::Pending(time.0),
         // The terminal and the transaction it names are frames of one aligned stream, so the terminal's own offset

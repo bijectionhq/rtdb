@@ -24,7 +24,7 @@
         "rust/crates/history/src/frame_header.rs"
       ],
       "require": {
-        "PLACED rides only on a continuing frame's variant byte (R79 §3.1)": "\\[GENESIS\\]\\s+=>\\s+\\(false,\\s+false\\),\\s*\\[CONTINUING\\]\\s+=>\\s+\\(true,\\s+false\\),\\s*\\[variant\\]\\s+if\\s+variant\\s+==\\s+CONTINUING\\s+\\|\\s+PLACED\\s+=>\\s+\\(true,\\s+true\\),",
+        "PLACED rides only on a continuing frame's variant byte (R79 §3.1)": "\\[GENESIS\\]\\s+=>\\s+\\(false,\\s+false,\\s+false\\),\\s*\\[CONTINUING\\]\\s+=>\\s+\\(true,\\s+false,\\s+false\\),\\s*\\[variant\\]\\s+if\\s+variant\\s+==\\s+CONTINUING\\s+\\|\\s+PLACED\\s+=>\\s+\\(true,\\s+true,\\s+false\\),",
         "a header carries at most one commitment, and a restore commitment only untimed (R79 §3.1)": "Some\\(\\(\\&HEADER_RESTORE,\\s+digest\\)\\)\\s+if\\s+time\\s+==\\s+ContinuingTime::Untimed\\s+=>[\\s\\S]*?Some\\(\\(\\&CONTROL_MARK,\\s+digest\\)\\)\\s+=>[\\s\\S]*?Some\\(\\(\\&CONTROL_XACT,\\s+digest\\)\\)\\s+=>[\\s\\S]*?_\\s+=>\\s+return\\s+Err\\(malformed\\(\\)\\),"
       }
     }

@@ -5,6 +5,7 @@ use rtdb_unit_store::crypt::lineage::hold_fence::{self, AppendClaim, AppendGate}
 
 pub(in crate::multi) struct Append {
     pub(super) genesis: Option<rtdb_tx::log_entry::GenesisAppend>,
+    pub(super) idle_time: Option<rtdb_log::segment_log::IdleTimeSample>,
     /// The frame's post-effect tenancy edition, sampled before another decision can advance it.
     pub(super) tenancy: TenancyCommitment,
     /// The version the grant gave the frame, which its entry carries to the append (SHARD-v1 A17).
@@ -112,7 +113,12 @@ impl Authority {
                 crate::due::arm_index_stages(reporter.as_ref(), self.db_log.database, &write.entry.record, &write.entry.sections)
                     .await.map_err(AttemptError::Local)?;
             }
-            let frame = if let Some(genesis) = &write.genesis {
+            let frame = if let Some(sample) = write.idle_time.take() {
+                if !singleton || placed || write.genesis.is_some() {
+                    return Err(AttemptError::Local(order_error("An idle Beacon occupies a singleton single-log batch")));
+                }
+                rtdb_tx::log_entry::encode_idle_beacon(&self.db_log, write.at, self.stream, &mut write.entry, write.tenancy, sample).await
+            } else if let Some(genesis) = &write.genesis {
                 if !singleton {
                     return Err(AttemptError::Local(order_error("Genesis occupies a singleton batch")));
                 }
@@ -430,6 +436,9 @@ impl Writes<'_> {
         match writer.pipeline.acknowledge(stream.version(through)?.0) {
             Ok(receipts) => {
                 writer.acknowledged = through;
+                if !receipts.is_empty() {
+                    writer.idle_since = self.database.options.monotonic.now();
+                }
                 // Catalog records fold only through replay; the pipeline adopts the head that absorbed them.
                 if writer.pipeline.durable().cut() == folded.cut() {
                     writer.pipeline.rebase_acknowledged(folded)?;
