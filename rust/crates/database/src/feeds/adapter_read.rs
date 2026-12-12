@@ -31,7 +31,7 @@ use rtdb_typed::{
 };
 use rtdb_value::{
     cell::{Cell, CellRange},
-    coord::{Cut as Basis, TimedCut as Cut},
+    coord::{Cut as Basis, DatabaseId, TimedCut as Cut},
     error::{Anomaly, Result},
     id::{EntityId, Iid, Place, TableRef, TypedRange},
     index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place},
@@ -287,7 +287,7 @@ async fn open_typed_sections<'a>(
 }
 
 pub(crate) struct SubjectRows {
-    pub(crate) rows: Vec<(rtdb_typed::filter::Keyset, Vec<u8>)>,
+    pub(crate) rows: Vec<(rtdb_typed::filter::Keyset, rtdb_typed::erase::binding::SubjectHit)>,
     pub(crate) next: Option<rtdb_typed::filter::Keyset>,
     pub(crate) edep_max: u64,
 }
@@ -298,7 +298,7 @@ pub(crate) async fn family_subject_rows(
     home: &CapturedHead, owner: &CapturedHead, storage: &DatabaseFiles, cut: Cut,
     scope: &ReaderScope, mut query: Query, window: Option<CellRange>,
 ) -> Result<SubjectRows> {
-    use rtdb_typed::{erase::binding, filter::Keyset, query::{Answer, Shape, effective_limit}};
+    use rtdb_typed::{erase::binding::SubjectHit, filter::Keyset, query::{Answer, Shape, effective_limit}};
 
     let mut budget = storage.read_budget()?;
     let names = selection_tables(std::iter::once(&query.predicate));
@@ -338,9 +338,9 @@ pub(crate) async fn family_subject_rows(
         let Shape::Rows { order, limit, .. } = &query.shape else { return Err(malformed()) };
         for (row, _) in rows {
             let key = Keyset::of_page(order, &row, query.predicate.spans_places(), false);
-            let unit = binding::stored_unit(std::slice::from_ref(&row), cut.system_time.0, None)
-                .ok().flatten().ok_or_else(malformed)?;
-            page.rows.push((key.clone(), unit.bytes()));
+            let hit = SubjectHit::from_row(DatabaseId(cut.basis.database_id()), row, cut.system_time)
+                .ok_or_else(malformed)?;
+            page.rows.push((key.clone(), hit));
             if page.rows.len() == effective_limit(*limit) {
                 page.next = Some(key);
                 return Ok(page);

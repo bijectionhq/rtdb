@@ -1,8 +1,98 @@
 //! Captures typed reads and issues observations at the admitted memory cut.
 
 use super::*;
+use rtdb_typed::{
+    erase::binding::{SubjectHit, SubjectPage, SubjectScan, require_subject_routes},
+    filter::Keyset,
+    query::{Answer, effective_limit},
+};
 
 impl MemoryDatabase {
+    /// Reads one member of the caller's fixed family enumeration using the member's admitted scope.
+    /// The caller retains the returned issuance ceiling and exclusive keyset for this member.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn family_subject_member_page(
+        &self,
+        routes: &Predicate,
+        subject: Digest,
+        ceiling: Option<u64>,
+        limit: u32,
+        keyset: Option<Keyset>,
+        scope: &ReaderScope,
+        budget: usize,
+    ) -> Result<SubjectPage, read::ReadRefusal> {
+        let report = read::ReadReport::default();
+        self.read_family_subject_member(routes, subject, ceiling, limit, keyset, scope, budget, &report)
+            .await
+            .map_err(|reason| report.refusal(reason))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn read_family_subject_member(
+        &self,
+        routes: &Predicate,
+        subject: Digest,
+        ceiling: Option<u64>,
+        limit: u32,
+        keyset: Option<Keyset>,
+        scope: &ReaderScope,
+        budget: usize,
+        report: &read::ReadReport,
+    ) -> Result<SubjectPage> {
+        let invalid = || Anomaly::from_code(
+            rtdb_typed::errors::INVALID_PREDICATE, "Invalid family binding selection",
+        );
+        if !SubjectScan::selects_routes(routes) {
+            return Err(invalid());
+        }
+        let ceiling = ceiling.unwrap_or(self.head);
+        self.retained(ceiling)?;
+        let member = DatabaseId(self.id);
+        let mask_edep = self.erasures.lock().expect("memory erase ledger").mask_edep(member);
+        report.observe_edep(self.state.edep_max.max(mask_edep));
+        let table = self.state.tables.get(&routes.table);
+        let label_column = table.and_then(|table| table.visibility.as_ref())
+            .map(|visibility| visibility.column.as_str());
+        require_subject_routes(scope, label_column, &routes.places, &routes.families)?;
+        let mut page = SubjectPage { ceiling, hits: Vec::new(), next: None, edep_max: report.edep_max() };
+        if table.is_none() {
+            return Ok(page);
+        }
+        let scan = SubjectScan::new(routes.places.clone(), routes.families.clone(), subject, Version(ceiling))
+            .ok_or_else(invalid)?;
+        let mut query = scan.page(limit, keyset);
+        let now = self.cut().system_time;
+        let malformed = || Anomaly::from_code(
+            rtdb_typed::errors::INVALID_PREDICATE, "The binding section did not return an ordered page",
+        );
+        loop {
+            let mut read = self.read_at(
+                std::slice::from_ref(&query), self.head, scope, budget, now, None, report,
+            ).await?;
+            page.edep_max = read.edep_max;
+            let (rows, section) = match read.result.answers.pop().ok_or_else(malformed)?.answer {
+                Answer::Rows { rows, resume } => {
+                    page.next = resume;
+                    (rows, None)
+                }
+                Answer::SectionRows { rows, resume } => (rows, Some(resume)),
+                _ => return Err(malformed()),
+            };
+            let Shape::Rows { order, .. } = &query.shape else { unreachable!() };
+            for (row, _) in rows {
+                let key = Keyset::of_page(order, &row, routes.spans_places(), false);
+                let hit = SubjectHit::from_row(member, row, read.cut.system_time).ok_or_else(malformed)?;
+                page.hits.push(hit);
+                if page.hits.len() == effective_limit(limit) {
+                    page.next = Some(key);
+                    return Ok(page);
+                }
+            }
+            let Some(section) = section else { return Ok(page) };
+            query.section_after = Some(section);
+        }
+    }
+
     async fn read_at(
         &self, queries: &[Query], at: u64, scope: &ReaderScope, budget: usize, now: Timestamp, clock: Option<read::WorkClock<'_>>,
         report: &read::ReadReport,

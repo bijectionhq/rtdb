@@ -10,7 +10,12 @@ use rtdb_database::{
 };
 use rtdb_grpc::{admission::PublicCall, origin::RequestOrigin};
 use rtdb_trust::trust_roots::AdmittedCapability;
-use rtdb_typed::filter::{Predicate, ValidSelect};
+use rtdb_typed::{
+    erase::binding::{BoundUnit, SubjectScan},
+    filter::Predicate,
+    model::MAX_KEY_BYTES,
+    query::effective_limit,
+};
 use rtdb_value::{
     error::{Kind, NotFoundKind},
     labels::{ProtectedRowUnreadable, ReaderScope},
@@ -22,7 +27,7 @@ use crate::data::adapter::{FamilyMemberRouting, FamilyMemberTarget};
 
 mod descendant;
 
-pub(super) const FEATURE: &str = "typed.family-subject-scan";
+pub(super) const FEATURE: &str = "typed.family-subject-hits";
 const MAX_TIME: Duration = Duration::from_secs(30);
 const DEFAULT_SKEW_CEIL: Duration = Duration::from_secs(5);
 const COORDINATE_BYTES: usize = 24;
@@ -30,6 +35,17 @@ const MAX_MEMBERS: usize = (1 << 20) / COORDINATE_BYTES - 128;
 
 fn invalid_cursor() -> Status {
     invalid_request_status("Invalid family subject cursor")
+}
+
+fn require_hit_support(metadata: &MetadataMap) -> Result<(), Status> {
+    let supports_hits = metadata.get_all(super::REQUIRE_FEATURES).iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|names| names.split(',').map(str::trim))
+        .any(|feature| feature == FEATURE);
+    if !supports_hits {
+        return Err(unsupported_status(FEATURE, "Family reads require a client that accepts binding hits"));
+    }
+    Ok(())
 }
 
 struct Cursor {
@@ -127,12 +143,7 @@ impl Selection {
             ));
         }
         let routes = typed::predicate(query.predicate.as_ref())?;
-        if routes.table != rtdb_typed::erase::binding::table()
-            || routes.every_place()
-            || routes.filter.is_some()
-            || routes.has_membership()
-            || routes.valid != ValidSelect::All
-        {
+        if !SubjectScan::selects_routes(&routes) {
             return Err(invalid_request_status(
                 "Select exact routes or route families of sys.unit_bindings",
             ));
@@ -150,6 +161,29 @@ impl Selection {
             },
             &scan.after,
         ))
+    }
+
+    fn check_member_reply(
+        &self,
+        reply: &proto::FamilyMemberPageReply,
+        member: DatabaseId,
+        ceiling: Option<u64>,
+    ) -> Result<(), Status> {
+        if reply.member_database_id.as_ref() != member.0.as_slice()
+            || ceiling.is_some_and(|at| reply.ceiling != at)
+            || reply.hits.len() > effective_limit(self.limit)
+            || reply.hits.iter().any(|hit| {
+                hit.member_database_id != reply.member_database_id
+                    || hit.place.is_empty()
+                    || hit.place.len() > MAX_KEY_BYTES
+                    || hit.label != hit.place
+                    || !self.routes.admits_place(&hit.place)
+                    || BoundUnit::from_bytes(&hit.unit).is_none()
+            })
+        {
+            return Err(incomplete());
+        }
+        Ok(())
     }
 }
 
@@ -299,6 +333,7 @@ impl DataService {
         charged: Arc<MemoryReservation>,
         report: &ReadReport,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
+        require_hit_support(&metadata)?;
         let routing = self
             .family_member_routing()
             .ok_or_else(|| unsupported_status(FEATURE, "Family reads require a pool member"))?;
@@ -393,7 +428,7 @@ impl DataService {
                 edep_max = edep_max.max(page.reply.edep_max);
                 cursor.members.push((member, page.reply.ceiling));
                 if selected.is_none() {
-                    let has_page = !page.reply.units.is_empty() || page.reply.keyset.is_some();
+                    let has_page = !page.reply.hits.is_empty() || page.reply.keyset.is_some();
                     cursor.advance(page.reply.keyset.clone());
                     if has_page {
                         selected = Some(page);
@@ -410,7 +445,7 @@ impl DataService {
             while let Some(&(member, ceiling)) = cursor.members.get(cursor.current) {
                 let page = run_member(member, Some(ceiling), cursor.keyset.take()).await?;
                 edep_max = edep_max.max(page.reply.edep_max);
-                let has_page = !page.reply.units.is_empty() || page.reply.keyset.is_some();
+                let has_page = !page.reply.hits.is_empty() || page.reply.keyset.is_some();
                 cursor.advance(page.reply.keyset.clone());
                 if has_page {
                     selected = Some(page);
@@ -430,9 +465,9 @@ impl DataService {
         } else {
             Bytes::new()
         };
-        let (units, delivery) = selected.map_or_else(
+        let (hits, delivery) = selected.map_or_else(
             || (Vec::new(), None),
-            |page| (page.reply.units, Some(page.delivery)),
+            |page| (page.reply.hits, Some(page.delivery)),
         );
         let cutoff = routed_answer_cutoff(
             delivery.as_ref().and_then(Delivery::cutoff),
@@ -447,7 +482,7 @@ impl DataService {
                 edep_max: Some(edep_max),
                 answers: vec![proto::Answer {
                     answer: Some(proto::answer::Answer::FamilySubjects(
-                        proto::answer::FamilySubjectPage { units, next },
+                        proto::answer::FamilySubjectPage { hits, next },
                     )),
                     ..Default::default()
                 }],
@@ -542,6 +577,7 @@ impl DataService {
         match target {
             FamilyMemberTarget::Writer(WriterTarget::Peer(peer)) if !routed => {
                 let mut client = relay(peer).await.map_err(|_| incomplete())?;
+                let ceiling = request.ceiling;
                 let response = client.family_member_page(request).await.map_err(|error| {
                     if error.code() == tonic::Code::Unavailable
                         || error.code() == tonic::Code::Unknown
@@ -563,8 +599,10 @@ impl DataService {
                         )
                     })
                     .ok_or_else(relay_read_deadline)?;
+                let reply = response.into_inner();
+                selection.check_member_reply(&reply, member, ceiling)?;
                 Ok(MemberPage {
-                    reply: response.into_inner(),
+                    reply,
                     delivery: Delivery::Relayed(cutoff),
                 })
             }
@@ -677,9 +715,15 @@ impl DataService {
         Ok(MemberPage {
             reply: proto::FamilyMemberPageReply {
                 ceiling: page.ceiling,
-                units: page.units.into_iter().map(Bytes::from).collect(),
                 keyset: page.next.as_ref().map(typed::keyset_to_wire),
                 edep_max: page.edep_max,
+                hits: page.hits.into_iter().map(|hit| proto::FamilySubjectHit {
+                    member_database_id: to_wire(hit.member_database_id),
+                    unit: Bytes::from(hit.unit.bytes()),
+                    label: Bytes::copy_from_slice(hit.label()),
+                    place: Bytes::from(hit.place),
+                }).collect(),
+                member_database_id: to_wire(DatabaseId(database.database_id())),
             },
             delivery: Delivery::Local(grant),
         })
@@ -740,6 +784,63 @@ fn set_cutoff(metadata: &mut MetadataMap, cutoff: &DeliveryCutoff) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn family_subject_read_refuses_a_unit_only_client() {
+        let mut metadata = MetadataMap::new();
+        assert!(require_hit_support(&metadata).is_err());
+        metadata.append(super::super::REQUIRE_FEATURES, "typed.family-subject-scan".parse().unwrap());
+        assert!(require_hit_support(&metadata).is_err());
+        metadata.append(super::super::REQUIRE_FEATURES, "typed.describe, typed.family-subject-hits".parse().unwrap());
+        assert!(require_hit_support(&metadata).is_ok());
+    }
+
+    #[test]
+    fn family_relay_checks_the_delegated_member_and_exact_family_hit() {
+        let selection = Selection {
+            routes: Predicate {
+                table: rtdb_typed::erase::binding::table(),
+                places: Default::default(),
+                families: [b"family".to_vec()].into(),
+                valid: rtdb_typed::filter::ValidSelect::All,
+                filter: None,
+            },
+            subject: [3; 32],
+            limit: 1,
+        };
+        let member = DatabaseId([4; 16]);
+        let place = Bytes::from_static(b"family\0member");
+        let hit = proto::FamilySubjectHit {
+            member_database_id: to_wire(member),
+            unit: Bytes::from(BoundUnit::new(1, [5; 16]).bytes()),
+            place: place.clone(),
+            label: place,
+        };
+        let reply = proto::FamilyMemberPageReply {
+            ceiling: 9,
+            keyset: None,
+            edep_max: 0,
+            hits: vec![hit],
+            member_database_id: to_wire(member),
+        };
+        let check = |page: &proto::FamilyMemberPageReply| {
+            selection.check_member_reply(page, member, Some(9))
+        };
+        assert!(check(&reply).is_ok());
+        assert!(check(&proto::FamilyMemberPageReply { hits: Vec::new(), ..reply.clone() }).is_ok());
+        assert!(check(&proto::FamilyMemberPageReply { ceiling: 9, ..Default::default() }).is_err());
+        assert!(check(&proto::FamilyMemberPageReply { ceiling: 10, ..reply.clone() }).is_err());
+        let mut wrong_member = reply.clone();
+        wrong_member.hits[0].member_database_id = to_wire(DatabaseId([8; 16]));
+        assert!(check(&wrong_member).is_err());
+        let mut wrong_label = reply.clone();
+        wrong_label.hits[0].label = Bytes::from_static(b"family");
+        assert!(check(&wrong_label).is_err());
+        let mut outside_family = reply;
+        outside_family.hits[0].place = Bytes::from_static(b"private\0member");
+        outside_family.hits[0].label = outside_family.hits[0].place.clone();
+        assert!(check(&outside_family).is_err());
+    }
 
     #[test]
     fn cursor_keeps_every_intake_ceiling_and_exclusive_keyset() {

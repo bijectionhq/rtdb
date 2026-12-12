@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use rtdb_value::{coord::{DatabaseId, Version}, hash::Digest, timestamp::Timestamp, unit_digest::{UnitAnchorKey, UnitDigest}};
+use rtdb_value::{coord::{DatabaseId, Version}, hash::Digest, labels::{ProtectedRowUnreadable, ReaderScope, RowAccess}, timestamp::Timestamp, unit_digest::{UnitAnchorKey, UnitDigest}};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
@@ -90,6 +90,57 @@ pub fn definition() -> TableDef {
     }
 }
 
+/// One live binding from a selected logical member, including inherited rows.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SubjectHit {
+    pub member_database_id: DatabaseId,
+    pub unit: BoundUnit,
+    pub place: Vec<u8>,
+}
+
+impl SubjectHit {
+    /// Project a row of the admitted binding table, whose label column is `_place`.
+    pub fn from_row(member_database_id: DatabaseId, row: Row, time: Timestamp) -> Option<Self> {
+        let unit = stored_unit(std::slice::from_ref(&row), time.0, None).ok().flatten()?;
+        if row.place.is_empty() || row.place.len() > crate::model::MAX_KEY_BYTES {
+            return None;
+        }
+        Some(Self { member_database_id, unit, place: row.place })
+    }
+
+    pub fn label(&self) -> &[u8] {
+        &self.place
+    }
+}
+
+pub struct SubjectPage {
+    pub ceiling: u64,
+    pub hits: Vec<SubjectHit>,
+    pub next: Option<Keyset>,
+    pub edep_max: u64,
+}
+
+/// A label-scoped scan must prove every exact route readable before opening the table.
+pub fn require_subject_routes(
+    scope: &ReaderScope,
+    label_column: Option<&str>,
+    places: &BTreeSet<Vec<u8>>,
+    families: &BTreeSet<Vec<u8>>,
+) -> Result<(), ProtectedRowUnreadable> {
+    if label_column.is_some_and(|column| column != crate::model::PLACE) {
+        return Err(ProtectedRowUnreadable);
+    }
+    match scope.for_table(label_column.is_some()) {
+        RowAccess::All => Ok(()),
+        RowAccess::Labels(labels)
+            if families.is_empty() && places.iter().all(|place| labels.contains(place)) =>
+        {
+            Ok(())
+        }
+        _ => Err(ProtectedRowUnreadable),
+    }
+}
+
 /// One erase-by-name scan over fixed routes and an upper issuance position.
 /// Each page is an ordinary admitted read at a fresh cut. Keep the row keyset
 /// across cuts and use a section continuation only within the cut that issued it.
@@ -99,6 +150,13 @@ pub struct SubjectScan {
 }
 
 impl SubjectScan {
+    pub fn selects_routes(routes: &Predicate) -> bool {
+        routes.table == table()
+            && !routes.every_place()
+            && routes.filter.is_none()
+            && routes.valid == ValidSelect::All
+    }
+
     pub fn new(places: BTreeSet<Vec<u8>>, families: BTreeSet<Vec<u8>>, subject: Digest, through: Version) -> Option<Self> {
         if places.is_empty() && families.is_empty() { return None; }
         let through = i64::try_from(through.0).ok()?;

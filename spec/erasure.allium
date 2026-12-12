@@ -459,6 +459,7 @@ rule ErasedUnitsStayClosed {
     -- The exclusive row keyset remains a valid boundary if its row closes, and an incarnation issued later lies above the bound.
     -- FS1 (CU0) extends subject scans from one database to an entire family.
     -- Data Read accepts Query.family_subjects alone at a database with no open ancestor.
+    -- The public caller requires typed.family-subject-hits so a unit-only client cannot treat unrecognized hits as an empty page.
     -- The predicate selects sys.unit_bindings and explicit places or families.
     -- Intake fixes the root and the recursive children, disposing children until their disposal receipt settles, and declared-loss successors.
     -- Each fixed member has its own issuance ceiling at its settled intake cut.
@@ -478,9 +479,15 @@ rule ErasedUnitsStayClosed {
     -- A cross-pool move refuses Unsupported.
     -- An unreadable selection refuses ProtectedRowUnreadable, an unavailable member refuses incomplete Busy, and a member below its floor refuses BasisRetired.
     -- No unavailable or refusing member is skipped.
-    -- A page returns only units and an opaque continuation.
+    -- Each hit carries the unit, the authenticated logical member ID, and the exact place and visibility label of the admitted binding row.
+    -- The binding table is governed by _place, so the exact label equals the full member place even on a family selector.
+    -- A placed owner window reports the certified logical member ID even when a physical owner's ID differs.
+    -- An inherited binding reports the member being read.
+    -- A relay reply must echo the delegated member even on an empty page, and every hit must belong to that member and to the selected routes.
+    -- The embedded caller fixes its member enumeration and admits each member's scope before using the same binding projection on a masked memory read.
+    -- A page includes an opaque continuation.
     -- FS1 covers live bindings in each member's current history and excludes bindings confined to undone intervals.
-    -- The erase-by-name producer consumes the complete family scan, then submits the units through root erase by digest.
+    -- The erase-by-name producer consumes the complete family scan, uses the hits' exact places and labels to resolve closure routes, and submits the units through root erase by digest.
     -- Bound puts keep supplied wrapping-generation attachments subject to the same generation floor.
     -- The ordered read of a binding is internal to the selected arm and uses the binding write grant.
     -- A closure at append rejudges a bound unit only if the applied arm named its binding.

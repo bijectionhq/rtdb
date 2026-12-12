@@ -28551,6 +28551,19 @@ class ShellTests(unittest.TestCase):
     def test_family_subjects(self):
         shell = "family-subjects"
         for law, original, mutants in (
+            ('FS1 serves hits only to clients that require the hit reply',
+             'require_hit_support(&metadata)?;', ('',)),
+            ('MR checks the returned hits and echoed member before selecting a relayed page',
+             'selection.check_member_reply(&reply, member, ceiling)?;', ('',)),
+            ('MR rejects a label or place outside the delegated selection',
+             'hit.label != hit.place\n                    || !self.routes.admits_place(&hit.place)',
+             ('!self.routes.admits_place(&hit.place)', 'hit.label != hit.place')),
+            ('MR projects the hit from the admitted row and the logical member cut',
+             'SubjectHit::from_row(DatabaseId(cut.basis.database_id()), row, cut.system_time)',
+             ('SubjectHit::from_row(DatabaseId(owner.cut().basis.database_id()), row, cut.system_time)',)),
+            ("FS1 embedded projects the admitted member's masked binding row",
+             'SubjectHit::from_row(member, row, read.cut.system_time)',
+             ('SubjectHit::from_row(DatabaseId([0; 16]), row, read.cut.system_time)',)),
             ('FS1 captures every fixed member and propagates its refusal',
              'for member in members {\n'
              '                let page = run_member(member, None, None).await?;',

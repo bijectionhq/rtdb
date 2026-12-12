@@ -1677,7 +1677,7 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
     use rtdb_format::log_record::shard::{PlaceRange, ShardId};
     use rtdb_shard::WriterShards as _;
     use rtdb_typed::{
-        erase::binding::{self, BindingIntent, BindingRef, BoundUnit, DescendantBindingProbe},
+        erase::binding::{self, BindingIntent, BindingRef, BoundUnit, DescendantBindingProbe, SubjectHit},
         filter::{Predicate, ValidSelect},
     };
     use rtdb_value::{cell::Cell as RowCell, coord::{DatabaseId, LogId}, labels::{ProtectedRowUnreadable, ReaderScope, Visibility}};
@@ -1729,7 +1729,7 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
     let child = Arc::new(cell.writer(child_id, 2).await);
     let child_epoch = child.adapter_writer().await.unwrap().epoch;
     let subject = [42; 32];
-    let place = b"child".to_vec();
+    let place = b"bindings\x00a0000000".to_vec();
     let head = child.confirmed_head().await.unwrap();
     let binding_cell = |place: &[u8], subject: [u8; 32]| {
         let key = rtdb_value::place::row_key(place, &subject);
@@ -1740,7 +1740,7 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
     let cell_number = binding_cell(&place, subject);
     let unit = BoundUnit::new(cell_number, [19; 16]);
     let binding = BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(unit) };
-    let home_place = b"home-binding".to_vec();
+    let home_place = b"bindings\x00b0000000".to_vec();
     let home_cell = binding_cell(&home_place, subject);
     let home_unit = BoundUnit::new(home_cell, [20; 16]);
     let adapter::Mutation::Put { table, mut row } = put(b"child-row", b"value", b"fixture") else { unreachable!() };
@@ -1761,8 +1761,8 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
         assert_eq!(placement.owner(RowCell::At(cell_number)).shard, ShardId(1));
         assert_eq!(placement.owner(RowCell::At(home_cell)).shard, ShardId::HOME);
     }
-    let mut places = std::collections::BTreeSet::from([place.clone()]);
-    let mut expected = vec![unit.bytes()];
+    let member_database_id = DatabaseId::from(child_id);
+    let mut expected = vec![SubjectHit { member_database_id, unit, place: place.clone() }];
     if placed {
         let adapter::Mutation::Put { table, mut row } = put(b"home-row", b"value", b"fixture") else { unreachable!() };
         row.units.clear();
@@ -1771,8 +1771,7 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
         child.adapter_submit(child_epoch, [4; 32], batch(child_id, 2, vec![
             adapter::Mutation::PutBound { table, row, bindings: vec![binding] },
         ]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
-        places.insert(home_place);
-        expected.insert(0, home_unit.bytes());
+        expected.insert(0, SubjectHit { member_database_id, unit: home_unit, place: home_place });
     }
     let pool = Pool::new("pool");
     let logs = CellLogs(cell.logs().clone()).of(&pool).unwrap();
@@ -1783,7 +1782,10 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
     let child_history = reads.family_subject_history(child_id.into());
     let root_history = reads.family_subject_history(parent_id.into());
     let child_attachment = PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory));
-    let routes = Predicate { table: binding::table(), places, families: Default::default(), valid: ValidSelect::All, filter: None };
+    let routes = Predicate {
+        table: binding::table(), places: Default::default(), families: [b"bindings".to_vec()].into(),
+        valid: ValidSelect::All, filter: None,
+    };
     let cancel = CancellationToken::new();
     let grant = Grant(ReaderScope::Unrestricted);
     let placed_points = if placed {
@@ -1835,10 +1837,11 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
     let root_attachment = PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&parent))), Arc::clone(&cell.memory));
     let (root_page, _) = root_attachment.family_subject_page(MemberRead::Writer, &root_history, &grant, &routes,
         subject, None, 10, None, &cancel).await.unwrap();
-    assert!(root_page.units.is_empty());
+    assert!(root_page.hits.is_empty());
     let (hot, _) = child_attachment.family_subject_page(MemberRead::Writer, &child_history, &grant, &routes,
         subject, None, 1, None, &cancel).await.unwrap();
-    assert_eq!(hot.units, expected[..1]);
+    assert_eq!(hot.hits, expected[..1]);
+    assert_eq!(hot.hits[0].label(), expected[0].place.as_slice());
     let parked = child.park_cold().await.unwrap();
     assert!(matches!(child.seal_parked(parked).await.unwrap().value, Head::Cold(_)));
 
@@ -1865,22 +1868,25 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
         attachment.family_subject_page(MemberRead::Dormant, &child_history, &grant, &routes,
             subject, ceiling, 1, keyset, &cancel).await.unwrap().0
     };
-    assert_eq!(read_parked(None, None).await.units, expected[..1]);
+    assert_eq!(read_parked(None, None).await.hits, expected[..1]);
     let mut next = hot.next;
-    let mut units = hot.units;
+    let mut hits = hot.hits;
     for _ in 0..expected.len() {
         let Some(keyset) = next.take() else { break };
         let parked = read_parked(Some(hot.ceiling), Some(keyset)).await;
-        units.extend(parked.units);
+        hits.extend(parked.hits);
         next = parked.next;
     }
     assert!(next.is_none());
-    assert_eq!(units, expected);
+    assert_eq!(hits, expected);
+    assert!(hits.iter().all(|hit| hit.label() == hit.place.as_slice()));
     clock.store(130, Ordering::SeqCst);
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 2, vec![
-        adapter::Mutation::Erase(adapter::EraseUnits { units: units.into_iter().collect(), permit: [8; 32], hold: None }),
+        adapter::Mutation::Erase(adapter::EraseUnits {
+            units: hits.into_iter().map(|hit| hit.unit.bytes()).collect(), permit: [8; 32], hold: None,
+        }),
     ]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
-    assert!(read_parked(Some(hot.ceiling), None).await.units.is_empty());
+    assert!(read_parked(Some(hot.ceiling), None).await.hits.is_empty());
     assert!(matches!(logs.database(child_id).head().await.unwrap().value, Head::Cold(_)));
 }
 

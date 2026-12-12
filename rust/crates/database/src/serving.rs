@@ -2,7 +2,7 @@
 
 mod work_gate;
 mod family_member;
-pub use family_member::{CROSS_POOL, FamilyPointGrant, FamilySubjectGrant, FamilySubjectHistory, MemberRead, SubjectPage};
+pub use family_member::{CROSS_POOL, FamilyPointGrant, FamilySubjectGrant, FamilySubjectHistory, MemberRead};
 pub use work_gate::WriterWorkGate;
 
 use rtdb_typed::{filter::WitnessSelection, summary_witness::SummaryWitness};

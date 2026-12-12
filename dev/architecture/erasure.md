@@ -60,7 +60,7 @@ The create verdict requires a create-only live binding in the same decision as t
 The database declares `sys.unit_bindings` with binary `unit` and `subject` columns, an integer `issued` column, key-place placement and `_place` visibility before its first bound put.
 The create records the deciding position in `issued`.
 The declaration indexes both `by_unit` and `by_subject_issued_unit`.
-Family erase-by-name uses `Query.family_subjects` on the root with its original exact and family routes and opaque subject.
+Family erase-by-name uses `Query.family_subjects` on the root with its original exact and family routes, opaque subject and `x-rtdb-require: typed.family-subject-hits`.
 The serving node captures the recursive membership and a distinct issuance ceiling for every member, then authenticates those bounds and the current keyset in the continuation.
 Each member scans the ordinary `by_subject_issued_unit` index at its current admitted head under that ceiling.
 The exclusive row keyset survives closure of the last row, and any internal section continuation stays at the held cut that issued it.
@@ -68,8 +68,13 @@ Pool members relay hot reads to the serving writer.
 They open cold and ended reads from checked roots and settled suffixes through the read-only opener.
 The pool signature attests the authenticated principal, presented grant chain, canonical Read digest, addressed member and deadline.
 The member verifies its pool's signature with expiry slack, opens the chain under its own pool roots and checks its tenancy, audience and catalog visibility.
-The operation refuses a cross-pool member or a member registered for placement until the corresponding owner-read support is available.
-The producer gathers every page before issuing the existing erase with the returned units.
+The operation refuses a cross-pool member.
+Placed members use CU0-S to certify each owner window at the member cut and merge masked, clipped binding results in keyset order.
+Each returned hit binds its unit to the authenticated logical member ID and the exact place and label from the admitted binding row.
+The binding label is the full `_place` value, including any member suffix.
+The logical member remains the hit's identity for inherited rows and rows read from a physical owner.
+The direct embedded member-page API uses the same projection after the caller selects and admits a member of its fixed enumeration.
+The producer gathers every page, resolves closure routes using the exact hit labels and places, and issues the existing root erase with the returned units.
 The retirement configuration names both producer capabilities in `domainStorage.eraseRetirement.producers`.
 Both retirement setters accept only the authority checked against those declarations and the startup readiness gate.
 Only the selected arm can read or create this point internally, under the write grant for its binding label.

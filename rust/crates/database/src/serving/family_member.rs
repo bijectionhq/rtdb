@@ -10,7 +10,7 @@ use rtdb_shard::{
     FamilyMemberPage, FamilyMemberPoint, FamilyMemberPoints, LogShardDatabases, ReadLease, ShardPort,
 };
 use rtdb_typed::{
-    erase::binding::{self, BindingRef, DescendantBindingProbe, SubjectScan},
+    erase::binding::{self, BindingRef, DescendantBindingProbe, SubjectPage, SubjectScan, require_subject_routes},
     filter::{Keyset, Predicate},
     query::{Shape, effective_limit},
     read::ReadBinding,
@@ -21,7 +21,7 @@ use rtdb_value::{
     coord::{Cut, DatabaseId, TimedCut, Version},
     error::{Anomaly, Code, Kind, Result, UnsupportedKind},
     hash::Digest,
-    labels::{DecisionVisibility, ProtectedRowUnreadable, ReaderScope, RowAccess},
+    labels::{DecisionVisibility, ProtectedRowUnreadable, ReaderScope},
     timestamp::Timestamp,
 };
 use rtdb_writer::DatabaseOpener;
@@ -79,37 +79,11 @@ pub trait FamilyPointGrant: Sync {
     async fn check_write(&self, ordinal: usize, binding: &BindingRef) -> Result<()>;
 }
 
-pub struct SubjectPage {
-    pub ceiling: u64,
-    pub units: Vec<Vec<u8>>,
-    pub next: Option<Keyset>,
-    pub edep_max: u64,
-}
-
 fn incomplete() -> Anomaly {
     Anomaly::from_code(
         rtdb_writer::errors::INCOMPLETE,
         "The family member has no settled coverage at its intake ceiling",
     )
-}
-
-fn require_routes(
-    scope: &ReaderScope,
-    label: Option<&str>,
-    places: &BTreeSet<Vec<u8>>,
-    families: &BTreeSet<Vec<u8>>,
-) -> Result<()> {
-    match scope.for_table(label.is_some()) {
-        RowAccess::All => Ok(()),
-        RowAccess::Labels(labels)
-            if label == Some("_place")
-                && families.is_empty()
-                && places.iter().all(|place| labels.contains(place)) =>
-        {
-            Ok(())
-        }
-        _ => Err(ProtectedRowUnreadable.into()),
-    }
 }
 
 fn require_floor(position: u64, floor: u64) -> Result<()> {
@@ -234,7 +208,7 @@ impl<'a> FamilyMemberOwnerRead for OwnerReader<'a> {
         let visibility =
             visibility_at_cut(&owner, &table, owner_basis).map(|column| column.column.as_str());
         let scope = grant.reader_scope();
-        require_routes(&scope, visibility, &predicate.places, &predicate.families)?;
+        require_subject_routes(&scope, visibility, &predicate.places, &predicate.families)?;
         Ok((
             owner,
             scope,
@@ -683,7 +657,7 @@ impl PlacedDatabase {
                                 for basis in [current.basis, cut.basis] {
                                     let visibility = visibility_at_cut(&head, &table, basis)
                                         .map(|column| column.column.as_str());
-                                    require_routes(
+                                    require_subject_routes(
                                         &scope,
                                         visibility,
                                         &routes.places,
@@ -698,7 +672,7 @@ impl PlacedDatabase {
                                 {
                                     return Ok(SubjectPage {
                                         ceiling,
-                                        units: Vec::new(),
+                                        hits: Vec::new(),
                                         next: None,
                                         edep_max: 0,
                                     });
@@ -768,7 +742,7 @@ impl PlacedDatabase {
                                 };
                                 Ok(SubjectPage {
                                     ceiling,
-                                    units: rows.rows.into_iter().map(|(_, unit)| unit).collect(),
+                                    hits: rows.rows.into_iter().map(|(_, hit)| hit).collect(),
                                     next: rows.next,
                                     edep_max: rows.edep_max,
                                 })
@@ -804,7 +778,7 @@ mod tests {
             })
         };
         assert!(
-            require_routes(
+            require_subject_routes(
                 &scope(b"descendant"),
                 Some("_place"),
                 &routes,
@@ -813,10 +787,10 @@ mod tests {
             .is_ok()
         );
         assert!(
-            require_routes(&scope(b"root"), Some("_place"), &routes, &BTreeSet::new()).is_err()
+            require_subject_routes(&scope(b"root"), Some("_place"), &routes, &BTreeSet::new()).is_err()
         );
         assert!(
-            require_routes(
+            require_subject_routes(
                 &scope(b"descendant"),
                 Some("_place"),
                 &BTreeSet::new(),
@@ -825,7 +799,7 @@ mod tests {
             .is_err()
         );
         assert!(
-            require_routes(
+            require_subject_routes(
                 &scope(b"descendant"),
                 Some("other"),
                 &routes,

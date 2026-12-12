@@ -154,6 +154,67 @@ fn embedded_ordered_binding_uses_the_caller_unit_and_refuses_a_closed_proposal()
 }
 
 #[test]
+fn embedded_family_subject_hits_keep_the_members_exact_labels_and_ceiling() {
+    use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit, SubjectHit};
+    use rtdb_value::labels::{LabelScope, ProtectedRowUnreadable};
+
+    let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut parent, 1, vec![definition(), Mutation::DefineGoverned {
+        def: binding::definition(), visibility: Visibility { column: rtdb_typed::model::PLACE.into() },
+    }]);
+    let subject = [7; 32];
+    let issue = |db: &mut MemoryDatabase, time, place: &[u8]| {
+        let unit = BoundUnit::new(db.binding_cell(place, &subject), [time; 16]);
+        let binding = BindingRef { place: place.to_vec(), subject, intent: BindingIntent::Propose(unit) };
+        let Mutation::Put { table, mut row } = put(time, "body", b"fixture") else { unreachable!() };
+        row.units.clear();
+        assert!(matches!(apply(db, time, vec![
+            Mutation::PutBound { table, row, bindings: vec![binding] },
+        ]), Evidence::Applied { .. }));
+        unit
+    };
+    let inherited_place = b"family\0inherited";
+    let own_place = b"family\0own";
+    let inherited = issue(&mut parent, 2, inherited_place);
+    let mut child = parent.fork([2; 16], parent.head, [8; 32], None).unwrap();
+    let own = issue(&mut child, 3, own_place);
+    let routes = Predicate {
+        table: binding::table(), places: BTreeSet::new(), families: [b"family".to_vec()].into(),
+        valid: ValidSelect::All, filter: None,
+    };
+    let unrestricted = ReaderScope::Unrestricted;
+    let member_database_id = DatabaseId([2; 16]);
+    let first = complete(child.family_subject_member_page(
+        &routes, subject, None, 1, None, &unrestricted, 1 << 20,
+    )).unwrap();
+    assert_eq!(first.hits, [SubjectHit { member_database_id, unit: own, place: own_place.to_vec() }]);
+    assert_eq!(first.hits[0].label(), own_place);
+
+    issue(&mut child, 4, b"family\0later");
+    let rest = complete(child.family_subject_member_page(
+        &routes, subject, Some(first.ceiling), 2, first.next, &unrestricted, 1 << 20,
+    )).unwrap();
+    assert_eq!(rest.hits, [SubjectHit {
+        member_database_id, unit: inherited, place: inherited_place.to_vec(),
+    }]);
+    assert_eq!(rest.hits[0].label(), inherited_place);
+    assert!(rest.next.is_none());
+
+    let scoped = ReaderScope::scoped(LabelScope {
+        read: [own_place.to_vec()].into(), write: BTreeSet::new(),
+    });
+    let refusal = complete(child.family_subject_member_page(
+        &routes, subject, None, 2, None, &scoped, 1 << 20,
+    )).err().unwrap();
+    assert_eq!(refusal.reason.kind, Anomaly::from(ProtectedRowUnreadable).kind);
+    let exact = Predicate { places: [own_place.to_vec()].into(), families: BTreeSet::new(), ..routes };
+    let exact_page = complete(child.family_subject_member_page(
+        &exact, subject, None, 2, None, &scoped, 1 << 20,
+    )).unwrap();
+    assert_eq!(exact_page.hits, first.hits);
+}
+
+#[test]
 fn named_global_generation_mismatch_refuses_before_advancing_the_head() {
     use rtdb_typed::submit::GlobalRef;
 

@@ -1972,6 +1972,7 @@ message Query {
   }
   // Scan live bindings on the selected routes throughout a family.
   // Use as the only query of a head Read on the family root.
+  // The client must send x-rtdb-require: typed.family-subject-hits.
   message FamilySubjects {
     // Exactly 32 bytes. The predicate names sys.unit_bindings and the routes.
     bytes subject = 1;
@@ -2213,9 +2214,13 @@ message FamilyMemberPageRequest {
 
 message FamilyMemberPageReply {
   uint64 ceiling = 1;
-  repeated bytes units = 2;
+  reserved 2;
+  reserved "units";
   Keyset keyset = 3;
   uint64 edep_max = 4;
+  repeated FamilySubjectHit hits = 5;
+  // Echoes the verified delegation's member even on an empty page.
+  bytes member_database_id = 6;
 }
 
 // Internal point probes use the same member authority as family pages.
@@ -2595,10 +2600,24 @@ message Described {
   repeated PreparedIndex staged = 3;
 }
 
+// A binding read under the selected logical member's delegated authority.
+message FamilySubjectHit {
+  // Exactly 16 bytes. Identifies the scanned member even for an inherited
+  // binding or a row served from one of that member's physical owners.
+  bytes member_database_id = 1;
+  bytes unit = 2;
+  // Exact logical member place, including for a family selector.
+  bytes place = 3;
+  // The binding row's admitted visibility label (sys.unit_bindings uses _place).
+  bytes label = 4;
+}
+
 message Answer {
   message FamilySubjectPage {
-    repeated bytes units = 1;
+    reserved 1;
+    reserved "units";
     bytes next = 2;
+    repeated FamilySubjectHit hits = 3;
   }
   message EmptyRange {
     // Absent if the range stayed empty. Then summary_footprint.derived
