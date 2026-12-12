@@ -190,9 +190,9 @@ async fn correlated_scalar_apply_keeps_computed_dependent_vectors() {
 }
 
 #[tokio::test]
-async fn correlated_mark_checks_every_comparison_in_a_coalesced_dependent_page() {
+async fn correlated_mark_checks_every_comparison_in_the_reached_dependent_page() {
     let execution = execution(100);
-    let dependent = union(table(1, &[0; 100]), union(table(1, &[1]), table(1, &[2])));
+    let dependent = union(table(1, &[0; 100]), table(1, &[1, 2]));
     let dependent = Arc::new(dependent.filter(Expr::Literal(Value::Bool(true))).unwrap());
     let eq = |value| Expr::binary(BinaryOp::Eq, column(1), literal(value));
     let comparison = Expr::Case {
