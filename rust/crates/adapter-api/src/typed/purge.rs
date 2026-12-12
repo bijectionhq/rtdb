@@ -185,13 +185,12 @@ fn surface_from_wire(line: &proto::SurfacePurge) -> Result<SurfaceLine, Status> 
         PurgeSurface::IndexSections => StoreSurface::IndexSections,
         PurgeSurface::IndexHead => StoreSurface::IndexHead,
         PurgeSurface::IndexRouters => StoreSurface::IndexRouters,
-        _ => return Err(invalid()),
+        PurgeSurface::Unspecified => return Err(invalid()),
     };
     let state = match line.status.as_ref().ok_or_else(invalid)? {
         WireState::Pending(_) => SurfaceState::Pending,
         WireState::Deleted(_) => SurfaceState::Deleted,
         WireState::Punctured(_) => SurfaceState::Punctured,
-        WireState::Held(_) | WireState::Forwarded(_) => return Err(invalid()),
     };
     Ok(SurfaceLine {
         surface, state, deleted: line.deleted_count, punctured: line.punctured_count,
@@ -203,6 +202,47 @@ fn surface_from_wire(line: &proto::SurfacePurge) -> Result<SurfaceLine, Status> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_purge_line_refuses_reserved_surfaces() {
+        let mut line = proto::SurfacePurge {
+            surface: proto::PurgeSurface::Pages as i32,
+            status: Some(proto::surface_purge::Status::Deleted(proto::Empty {})),
+            deleted_count: 1,
+            punctured_count: 0,
+            digest: Bytes::from_static(&[0; 32]),
+            settled_micros: Some(1),
+        };
+        assert!(surface_from_wire(&line).is_ok());
+        for surface in 6..=11 {
+            line.surface = surface;
+            assert!(surface_from_wire(&line).is_err(), "surface {surface}");
+        }
+    }
+
+    #[test]
+    fn a_purge_line_refuses_held_and_forwarded_wire_statuses() {
+        use prost::Message;
+
+        let mut line = proto::SurfacePurge {
+            surface: proto::PurgeSurface::Pages as i32,
+            status: Some(proto::surface_purge::Status::Deleted(proto::Empty {})),
+            deleted_count: 1,
+            punctured_count: 0,
+            digest: Bytes::from_static(&[0; 32]),
+            settled_micros: Some(1),
+        };
+        assert!(surface_from_wire(&line).is_ok());
+
+        line.status = None;
+        let base = line.encode_to_vec();
+        for field in [5, 6] {
+            let mut encoded = base.clone();
+            encoded.extend([(field << 3) | 2, 0]);
+            let decoded = proto::SurfacePurge::decode(encoded.as_slice()).unwrap();
+            assert!(surface_from_wire(&decoded).is_err(), "status field {field}");
+        }
+    }
 
     #[test]
     fn embedded_purge_evidence_round_trips_through_the_adapter_codec() {

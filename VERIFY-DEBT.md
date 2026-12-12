@@ -58,6 +58,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- x5-receipt store-only purge wire (unrun from the RTDB root): `cargo test --locked -p rtdb-adapter-api --lib a_purge_line_refuses_`.
+
 - wr-clearance R85 Total group clearance (unrun from the RTDB root): `cargo test --locked -p rtdb-tx --lib adapter::tests::bounds`; `cargo test --locked -p rtdb-typed --lib embedded_bound_clearance_follows_the_committed_total_entry_after_replacement`; `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh`. After the SHARD fixture cutover, run `cargo test --locked -p rtdb-shard --lib tests::bounds` with split/capped/replayed coverage.
 
 - wr-clearance R85 block-funded cleared debit (unrun from the RTDB root): `cargo test --locked -p rtdb-tx --lib adapter::tests::bounds`; `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh`.

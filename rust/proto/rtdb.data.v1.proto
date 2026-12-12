@@ -3524,10 +3524,12 @@ message EraseStatusRequest {
   optional uint64 writer_epoch = 4;
 }
 
-// One place an erased value's bytes can sit. Store surfaces are the copies
-// the store and its operator manage; outside surfaces lie beyond them and are
-// only ever forwarded.
+// One place the store or its operator manages erased bytes.
 enum PurgeSurface {
+  reserved 6 to 11;
+  reserved "PURGE_SURFACE_LAKE", "PURGE_SURFACE_EXPORT", "PURGE_SURFACE_CUSTOMER_CATALOG",
+           "PURGE_SURFACE_TARGET", "PURGE_SURFACE_OUTBOUND_CALL", "PURGE_SURFACE_CLIENT_DEVICE";
+
   PURGE_SURFACE_UNSPECIFIED = 0;
   // Table and index files at every level, historical ones included.
   PURGE_SURFACE_PAGES = 1;
@@ -3541,13 +3543,6 @@ enum PurgeSurface {
   PURGE_SURFACE_BACKUPS = 4;
   // Text and vector files, caches and spill files.
   PURGE_SURFACE_DERIVED = 5;
-  // Lake files and Iceberg manifests holding erased bounds.
-  PURGE_SURFACE_LAKE = 6;
-  PURGE_SURFACE_EXPORT = 7;
-  PURGE_SURFACE_CUSTOMER_CATALOG = 8;
-  PURGE_SURFACE_TARGET = 9;
-  PURGE_SURFACE_OUTBOUND_CALL = 10;
-  PURGE_SURFACE_CLIENT_DEVICE = 11;
   // Index sections beside table files at every level, their summaries
   // included: each holding an entry of an erased version is rewritten without
   // it, and its replaced copy punctured with the data.
@@ -3562,10 +3557,9 @@ enum PurgeSurface {
 
 // One surface's line of a purge receipt.
 message SurfacePurge {
-  message Forwarded {
-    // The receiver answered.
-    bool acknowledged = 1;
-  }
+  reserved 5, 6;
+  reserved "held", "forwarded";
+
   PurgeSurface surface = 1;
   oneof status {
     // Still running; past the deadline this is a breach.
@@ -3575,10 +3569,6 @@ message SurfacePurge {
     // Every remaining copy is unreadable: its key was punctured and no key
     // copy survives.
     Empty punctured = 4;
-    // Copied under a hold that existed before the erase.
-    Empty held = 5;
-    // Outside surfaces only.
-    Forwarded forwarded = 6;
   }
   // Files, pages, segments or objects deleted or rewritten, summed over every
   // pass of the erase job; for backups, the pins reached.

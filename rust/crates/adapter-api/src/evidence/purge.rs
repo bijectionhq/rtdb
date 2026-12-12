@@ -95,8 +95,6 @@ pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
             Some(Status::Pending(_)) => hash.update([1]),
             Some(Status::Deleted(_)) => hash.update([2]),
             Some(Status::Punctured(_)) => hash.update([3]),
-            Some(Status::Held(_)) => hash.update([4]),
-            Some(Status::Forwarded(forwarded)) => hash.update([5, u8::from(forwarded.acknowledged)]),
         }
         hash.update(line.deleted_count.to_be_bytes());
         hash.update(line.punctured_count.to_be_bytes());
