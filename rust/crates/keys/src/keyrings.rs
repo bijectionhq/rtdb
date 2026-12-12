@@ -1084,7 +1084,7 @@ mod tests {
 
         fn put_if<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
             if path.contains("/keyrings/") && self.refusing.load(Ordering::SeqCst) {
-                return Box::pin(async { Err(RegisterError::Failed("the recovery region is out of reach".into())) });
+                return Box::pin(async { Err(RegisterError::Busy) });
             }
             self.inner.put_if(path, bytes, condition)
         }

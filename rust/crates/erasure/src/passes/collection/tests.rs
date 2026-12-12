@@ -202,7 +202,7 @@ impl Objects for RecoveryBucket {
     {
         Box::pin(async move {
             if self.refuse_writes.load(std::sync::atomic::Ordering::SeqCst) {
-                return Err(RegisterError::Failed("recovery writes unavailable".into()));
+                return Err(RegisterError::Busy);
             }
             self.objects.put_if(path, bytes, condition).await
         })
@@ -223,7 +223,7 @@ impl Bucket for RecoveryBucket {
     fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<(), RegisterError>> {
         Box::pin(async move {
             if self.refuse_writes.load(std::sync::atomic::Ordering::SeqCst) {
-                return Err(RegisterError::Failed("recovery writes unavailable".into()));
+                return Err(RegisterError::Busy);
             }
             self.objects.delete(path).await
         })

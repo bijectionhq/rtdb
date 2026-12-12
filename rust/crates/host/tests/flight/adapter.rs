@@ -2430,7 +2430,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
                 Box::pin(async move {
                     if self.hold_updates.load(Ordering::SeqCst) {
                         if self.existing.lock().unwrap().contains(path) {
-                            return Err(RegisterError::Failed("recovery update held".into()));
+                            return Err(RegisterError::Busy);
                         }
                     } else {
                         self.existing.lock().unwrap().insert(path.to_owned());

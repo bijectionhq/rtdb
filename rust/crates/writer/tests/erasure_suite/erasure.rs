@@ -1347,7 +1347,7 @@ impl Objects for RecoveryRefusing {
         &'a self, path: &'a str, bytes: bytes::Bytes, condition: Condition,
     ) -> futures::future::BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
         if self.ring.lock().unwrap().as_deref().is_some_and(|ring| path.contains(ring)) {
-            return Box::pin(async { Err(RegisterError::Failed("the recovery region is out of reach".into())) });
+            return Box::pin(async { Err(RegisterError::Busy) });
         }
         self.inner.put_if(path, bytes, condition)
     }

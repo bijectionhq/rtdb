@@ -2,11 +2,12 @@
 //! mTLS presenting the node's certificate.
 
 use std::io;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
 use logkeeper::{Objects, KeeperDirectory, KeeperPort, TransportPort};
 use logkeeper_contract::{CellId, IdentityVerifier};
-use logkeeper_net::{CaIdentityVerifier, Transport};
+use logkeeper_net::{CaIdentityVerifier, Family, Transport};
 use rtdb_cell::log_registers::LogRegisters;
 use rtdb_effects::Effects;
 use rtdb_identity::{NodeIdentity, Trust};
@@ -34,11 +35,17 @@ impl KeeperTransport {
     }
 }
 
+pub(super) fn own_ip(peer: SocketAddr, advertise_host: Option<&str>) -> Option<IpAddr> {
+    advertise_host.and_then(|host| host.parse::<IpAddr>().ok())
+        .or_else(|| (!peer.ip().is_unspecified()).then_some(peer.ip()))
+}
+
 /// Opens the production keeper boundary: keepers are chosen from the hints they advertise in the register `space`
 /// under the cell's `zones`, and reached over mTLS presenting `identity`'s certificate. The keepers derive the caller's
 /// key and `{cell, domain, pool}` from it.
 pub(super) fn open(
-    identity: &NodeIdentity, domain: &StorageDomain, space: RegisterSpace, scale: Scale, zones: Zones, effects: &Effects,
+    identity: &NodeIdentity, domain: &StorageDomain, space: RegisterSpace, scale: Scale, zones: Zones,
+    own_ip: Option<IpAddr>, effects: &Effects,
 ) -> Result<(KeeperBoundary, KeeperTransport)> {
     let transport_identity = transport_identity(identity).map_err(tier_error)?;
     if transport_identity.caller().domain.as_ref().map(|name| name.as_str()) != Some(domain.as_str()) {
@@ -47,7 +54,9 @@ pub(super) fn open(
     let hints: Arc<dyn Objects> = Arc::new(LogRegisters::new(RegisterStore::new(space), Arc::clone(effects.monotonic())));
     let cell = CellId::new(identity.scope().cell)
         .ok_or_else(|| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
-    let directory = Arc::new(KeeperDirectory::new(hints, cell, zones.names().to_vec(), scale.node_buckets, []).map_err(tier_error)?);
+    let directory = Arc::new(KeeperDirectory::new(
+        hints, cell, zones.names().to_vec(), scale.node_buckets, [], Family::preferred_by(own_ip),
+    ).map_err(tier_error)?);
     let transport = logkeeper_net::connect(transport_identity, directory.discovery().clone());
     let port: Arc<dyn KeeperPort> = Arc::new(TransportPort::new(Arc::clone(&transport)));
     Ok((KeeperBoundary::new(port, Placement::Hints(directory)), KeeperTransport(transport)))
@@ -90,7 +99,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_keepers_transport_presents_the_node_certificate_and_renews_in_place() {
+    async fn the_keeper_transport_prefers_the_nodes_family_and_renews_in_place() {
+        use logkeeper_net::Discovery;
         use rtdb_identity::{NodeSubject, SubjectCodec, subject::logkeeper::LogkeeperSubjectCodec};
 
         struct TestSubjects;
@@ -118,10 +128,23 @@ mod tests {
         let zones = keeper_zones(["a", "b", "c"].map(str::to_owned)).unwrap();
         let effects = rtdb_effects::system::effects();
         let wrong_domain = StorageDomain::new("other").unwrap();
-        let refusal = open(&identity, &wrong_domain, space.clone(), Scale::default(), zones.clone(), &effects).err().unwrap();
+        let refusal = open(&identity, &wrong_domain, space.clone(), Scale::default(), zones.clone(), None, &effects).err().unwrap();
         assert_eq!(refusal.code, rtdb_log::errors::LOG_SCOPE);
         let domain = StorageDomain::new("bound").unwrap();
-        let (_boundary, transport) = open(&identity, &domain, space, Scale::default(), zones, &effects).unwrap();
-        transport.renew(&identity).unwrap();
+        for (peer, advertise_host, family) in [
+            ("[::]:5448", Some("10.0.0.2"), Family::Ipv4),
+            ("[::]:5448", Some("2001:db8::2"), Family::Ipv6),
+            ("[::1]:5448", None, Family::Ipv6),
+            ("127.0.0.1:5448", None, Family::Ipv4),
+            ("[::]:5448", Some("node.example"), Family::Ipv4),
+        ] {
+            let ip = own_ip(peer.parse().unwrap(), advertise_host);
+            let (boundary, transport) = open(
+                &identity, &domain, space.clone(), Scale::default(), zones.clone(), ip, &effects,
+            ).unwrap();
+            let Placement::Hints(directory) = boundary.placement else { panic!("expected keeper discovery") };
+            assert_eq!(directory.discovery().prefer(), family);
+            transport.renew(&identity).unwrap();
+        }
     }
 }

@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use keyhome::{Error, Key32, Kms, Result};
-use logkeeper_proto::{Bucket, Condition};
+use logkeeper_proto::{Bucket, Condition, RegisterError};
 use parking_lot::Mutex;
 use rtdb_crypto::symmetric::HmacSha256;
 use tokio::sync::OnceCell;
@@ -64,8 +64,8 @@ impl PoolLineageKms {
         let path = self.path(pool);
         // Bind KMS to the domain and exact object name, including the pool and purpose.
         let context = [&b"rtdb/keyhome/pool-lineage-kek/v1\0"[..], path.as_bytes()].concat();
-        let held = match self.primary.get(&path).await.map_err(Error::from) {
-            Err(Error::Unavailable(_)) if !create => self.replica.get(&path).await?,
+        let held = match self.primary.get(&path).await {
+            Err(RegisterError::Busy) if !create => self.replica.get(&path).await?,
             reply => reply?,
         };
         let wrapped = match held {
@@ -167,6 +167,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use keyhome::{MemoryKeyBucket, MemoryKms};
+    use logkeeper_proto::{Objects, Tag, Versioning};
     use crate::names::LineageId;
 
     use super::*;
@@ -196,6 +197,52 @@ mod tests {
                 self.inner.unwrap(context, wrapped).await
             })
         }
+    }
+
+    struct RefusedReads(MemoryKeyBucket, RegisterError);
+
+    impl Objects for RefusedReads {
+        fn get<'a>(&'a self, _: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
+            Box::pin(async { Err(self.1.clone()) })
+        }
+
+        fn put_if<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
+            self.0.put_if(path, bytes, condition)
+        }
+    }
+
+    impl Bucket for RefusedReads {
+        fn name(&self) -> &str { self.0.name() }
+
+        fn versioning(&self) -> BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.0.versioning() }
+
+        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+            self.0.list(prefix)
+        }
+
+        fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> {
+            self.0.delete(path)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_lineage_kek_read_uses_the_replica_on_busy_and_propagates_a_definite_refusal() {
+        let primary = Arc::new(MemoryKeyBucket::new("primary"));
+        let replica = Arc::new(MemoryKeyBucket::new("replica"));
+        let home = PublicationKeyHome::open("domain", primary, replica).await.unwrap();
+        let kms = Arc::new(MemoryKms::new(Key32::new([7; 32])));
+        let node = || PoolLineageKms::new(&home, "cell/pool".into(), kms.clone()).unwrap();
+        let key = Key32::new([2; 32]);
+        let wrapped = node().wrap(b"lineage", &key).await.unwrap();
+
+        let mut reader = node();
+        reader.primary = Arc::new(RefusedReads(MemoryKeyBucket::new("primary"), RegisterError::Busy));
+        assert!(matches!(reader.wrap(b"lineage", &key).await, Err(Error::Busy(_))));
+        assert_eq!(reader.unwrap(b"lineage", &wrapped).await.unwrap(), key);
+
+        let mut reader = node();
+        reader.primary = Arc::new(RefusedReads(MemoryKeyBucket::new("primary"), RegisterError::Failed("denied".into())));
+        assert_eq!(reader.unwrap(b"lineage", &wrapped).await.unwrap_err(), Error::Invalid("denied".into()));
     }
 
     #[tokio::test]

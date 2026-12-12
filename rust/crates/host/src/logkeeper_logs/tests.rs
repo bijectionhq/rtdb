@@ -1,7 +1,9 @@
-use std::{sync::Arc, time::Duration};
+use std::{net::Ipv4Addr, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use logkeeper_contract::{CellId, Head, KeyDigest, Lsn, NodeId as LogNode, Next, Record, Refusal, RootBasis, WriteError};
+use logkeeper_net::{Discovery, Family};
+use logkeeper_proto::{HintState, KeeperHint, index_hint};
 use rtdb_store::register::{Pool, RegisterStore};
 use rtdb_log::CellLimits;
 
@@ -84,30 +86,24 @@ async fn certified(authority: &Arc<rtdb_identity::local::LocalAuthority>, pool: 
     rtdb_identity::NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
 }
 
-fn zones(names: &[&str]) -> rtdb_log::keeper::Zones {
-    rtdb_log::keeper::Zones::new(names.iter().map(|name| (*name).to_owned())).unwrap()
-}
-
 /// The cell's keeper directory over `hints`, and the one discovery it teaches.
-fn directory_over(hints: Arc<dyn logkeeper::Objects>) -> Arc<logkeeper::KeeperDirectory> {
-    let zones = zones(&["a", "b", "c"]);
+fn directory_over(hints: Arc<dyn logkeeper::Objects>, names: &[&str]) -> Arc<logkeeper::KeeperDirectory> {
+    let zones = rtdb_log::keeper::Zones::new(names.iter().map(|name| (*name).to_owned())).unwrap();
     Arc::new(logkeeper::KeeperDirectory::new(
-        hints, CellId::new("cell").unwrap(), zones.names().to_vec(), rtdb_log::keeper::Scale::default().node_buckets, [],
+        hints, CellId::new("cell").unwrap(), zones.names().to_vec(),
+        rtdb_log::keeper::Scale::default().node_buckets, [], Family::preferred_by(Some(Ipv4Addr::LOCALHOST.into())),
     ).unwrap())
 }
 
-fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> logkeeper_proto::KeeperHint {
-    logkeeper_proto::KeeperHint {
-        keeper: logkeeper_contract::KeeperId(keeper),
-        zone: logkeeper_contract::Zone::new(zone).unwrap(),
-        address: format!("10.0.0.{keeper}:5448"),
-        formats: vec![logkeeper_contract::LOG_FORMAT],
-        state: logkeeper_proto::HintState::Active,
+fn hint(keeper: u128, zone: &str, expires_at_ms: u64, addresses: &[&str]) -> KeeperHint {
+    KeeperHint::of(
+        logkeeper_contract::KeeperId(keeper),
+        logkeeper_contract::Zone::new(zone).unwrap(),
+        addresses.iter().copied(),
+        HintState::Active,
         expires_at_ms,
-        free: 10,
-        load: 0,
-        capacity: 10,
-    }
+        10,
+    ).with_load(0, 10)
 }
 
 #[tokio::test]
@@ -117,14 +113,20 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
     let objects = LogRegisters::new(store.clone(), rtdb_effects::system::monotonic());
     let now = u64::try_from(rtdb_effects::system::wall().now().as_millis().max(0)).unwrap();
     let far = now + 60_000;
-    let live = [hint(1, "a", far), hint(2, "b", far), hint(3, "c", far)];
-    for hint in live.iter().chain([&hint(4, "c", 1), &hint(5, "d", far)]) {
-        logkeeper_proto::publish_hint(&objects, "cell", hint, now, &mut 0).await.unwrap();
+    let live = [
+        hint(1, "a", far, &["10.0.0.1:5448"]),
+        hint(2, "b", far, &["[2001:db8::2]:5448"]),
+        hint(3, "c", far, &["[2001:db8::3]:5448", "10.0.0.3:5448"]),
+    ];
+    let expired = hint(4, "c", 1, &["10.0.0.4:5448"]);
+    let other_zone = hint(5, "d", far, &["[2001:db8::5]:5448"]);
+    for hint in live.iter().chain([&expired, &other_zone]) {
+        index_hint(&objects, "cell", hint, now, &mut 0).await.unwrap();
     }
-    logkeeper_proto::publish_hint(&objects, "other", &hint(9, "a", far), now, &mut 0).await.unwrap();
+    index_hint(&objects, "other", &hint(9, "a", far, &["10.0.0.9:5448"]), now, &mut 0).await.unwrap();
     store.create("hint/cell/a/b/stray", bytes::Bytes::from_static(b"not a hint")).await.unwrap();
 
-    let directory = directory_over(Arc::new(LogRegisters::new(store.clone(), rtdb_effects::system::monotonic())));
+    let directory = directory_over(Arc::new(objects), &["a", "b", "c"]);
     let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, LIMITS.quiet_ms());
     let (cell, own) = (CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());
     let tier = rtdb_log::keeper::LogTier::new(
@@ -135,7 +137,7 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
     assert_eq!(tier.refresh_keepers().await.unwrap(), live.len(),
         "the live hints of the cell's zones, and no expired hint, stray object, other zone or other cell");
     for hint in &live {
-        assert_eq!(logkeeper_net::Discovery::locate(directory.discovery().as_ref(), hint.keeper).await.unwrap(), hint.address);
+        assert_eq!(directory.discovery().locate(hint.keeper).await.unwrap(), hint.addresses);
     }
 
     store.delete(&hint_members_key("cell", &logkeeper_contract::Zone::new("a").unwrap(), HintBucket::ROOT)).await.unwrap();
@@ -175,15 +177,14 @@ async fn logs_for_pool_with_port(
     let me = identity.key().digest();
     let cell = CellId::new("cell").unwrap();
     let port = port(me, LogNode(identity.node().as_uuid().as_u128()), cell, PoolId::new(pool).unwrap());
-    let zones = zones(&["z0", "z1", "z2"]);
     let hints = Arc::new(logkeeper::MemoryRegisters::new());
     let now = u64::try_from(rtdb_effects::system::wall().now().as_millis().max(0)).unwrap();
     for member in keepers.members() {
-        logkeeper_proto::publish_hint(hints.as_ref(), "cell", &hint(member.keeper.0, member.zone.as_str(), now + 60_000), now, &mut 0).await.unwrap();
+        let address = format!("[2001:db8::{:x}]:5448", member.keeper.0);
+        let hint = hint(member.keeper.0, member.zone.as_str(), now + 60_000, &[&address]);
+        index_hint(hints.as_ref(), "cell", &hint, now, &mut 0).await.unwrap();
     }
-    let directory = Arc::new(logkeeper::KeeperDirectory::new(
-        hints, CellId::new("cell").unwrap(), zones.names().to_vec(), rtdb_log::keeper::Scale::default().node_buckets, [],
-    ).unwrap());
+    let directory = directory_over(hints, &["z0", "z1", "z2"]);
     let keepers_boundary = rtdb_log::keeper::KeeperBoundary::new(port, rtdb_log::keeper::Placement::Hints(directory));
     let logs = super::LogkeeperLogs::over(&identity, &rtdb_keys::StorageDomain::new(logkeeper_testkit::TEST_DOMAIN).unwrap(), keepers_boundary, store, LIMITS,
         rtdb_log::keeper::Scale::default(), keepers.identities(), keys, &rtdb_effects::system::effects()).unwrap();

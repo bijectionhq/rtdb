@@ -16,6 +16,8 @@ A `UnitStore` opened with a disk cache keeps the sealed pages a scan reads of it
 S3 data, register and key-bucket exchanges and KMS calls use the Smithy adapter in `rtdb-outbound`, with streaming bodies, the process's network port and pinned trust anchors for the exact granted HTTPS origins.
 RTDB supplies Logkeeper's register and object ports and constructs the key home's regional AWS clients over that same adapter before handing them to `keyhome::AwsKms` for segment keys.
 Each recovery-region S3 or KMS origin needs its own entry in the grant.
+A read of a lineage pool KEK can use the recovery bucket when the primary reports `Busy`.
+Creating a lineage pool KEK requires the primary, and a definite primary refusal propagates to the caller.
 
 ### Closed units in the erase ledger
 

@@ -14,13 +14,12 @@ use rtdb_host::providers::{
     OpenedObjects, Providers, StorageMedia, WorkerProviders,
 };
 use rtdb_identity::{Certificate, IdentityPort, NodeIdentity, NodeKey, Policy, PoolAddress, Renewal, Standing, Trust};
-use rtdb_log::keeper::Scale;
 use rtdb_net::{Network, TcpNetwork};
 use rtdb_outbound::AwsHttpClient;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::watch;
 
-use crate::config::Process;
+use crate::config::{FollowerProcess, NodeProcess, Process};
 use crate::deployment::{CertificateFiles, CloudObjects, Deployment, IdentitySource};
 
 mod key_home;
@@ -38,24 +37,25 @@ mod tests;
 /// read follower opens keepers and storage with a shared key service and no retirement; the HTTP/2 ingress opens its dedicated identity, client trust and registers; control opens a control-pool identity and registers.
 pub async fn providers(deployment: &Deployment, process: &Process, effects: Effects) -> Result<Providers> {
     match process {
-        Process::Node(node) => node_providers(deployment, node.scale()?, effects).await,
+        Process::Node(node) => node_providers(deployment, node, effects).await,
         Process::Worker(_) => worker_providers(deployment, effects).await,
-        Process::Follower(follower) => follower_providers(deployment, follower.scale()?, effects).await,
+        Process::Follower(follower) => follower_providers(deployment, follower, effects).await,
         Process::Ingress(ingress) => ingress_providers(deployment, ingress, effects).await,
         Process::Control(_) => control_providers(deployment, effects).await,
     }
 }
 
 /// A node's providers over `deployment`: its identity, the cell's registers, a keeper boundary presenting that
-/// identity, the storage domain's media under the domain's key home, and the cell's client certificate. `scale` is the
-/// share of the keepers' hints the node reads.
-async fn node_providers(deployment: &Deployment, scale: Scale, effects: Effects) -> Result<Providers> {
+/// identity, the storage domain's media under the domain's key home, and the cell's client certificate.
+async fn node_providers(deployment: &Deployment, node: &NodeProcess, effects: Effects) -> Result<Providers> {
+    let scale = node.scale()?;
+    let own_ip = keepers::own_ip(node.peer, node.advertise_host.as_deref());
     let (identity, certification) = identity(deployment, &effects).await?;
     let registers = register_store(deployment, &effects).await?;
     let key_home = key_home(deployment, &effects).await?;
     let segment_keys = key_home.segment_keys().await?;
     let zones = keeper_zones(deployment.keepers().zones.iter().cloned())?;
-    let (log, transport) = keepers::open(&identity, key_home.domain(), registers.clone(), scale, zones, &effects)?;
+    let (log, transport) = keepers::open(&identity, key_home.domain(), registers.clone(), scale, zones, own_ip, &effects)?;
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
     // across it.
     if let Certification::Renewed(renewal) = &certification {
@@ -97,15 +97,16 @@ pub async fn worker_providers(deployment: &Deployment, effects: Effects) -> Resu
 
 /// A read follower's providers over `deployment`: its identity, the cell's registers, a keeper boundary presenting that
 /// identity, the storage domain's objects with a shared key service (no key retirement, no provider retirement
-/// handle), and the key home's due-signing and session-state keys. `scale` is the share of the keepers' hints the
-/// follower reads.
-pub async fn follower_providers(deployment: &Deployment, scale: Scale, effects: Effects) -> Result<Providers> {
+/// handle), and the key home's due-signing and session-state keys.
+pub async fn follower_providers(deployment: &Deployment, follower: &FollowerProcess, effects: Effects) -> Result<Providers> {
+    let scale = follower.scale()?;
+    let own_ip = keepers::own_ip(follower.peer, follower.advertise_host.as_deref());
     let (identity, certification) = identity(deployment, &effects).await?;
     let registers = register_store(deployment, &effects).await?;
     let key_home = key_home(deployment, &effects).await?;
     let segment_keys = key_home.segment_keys().await?;
     let zones = keeper_zones(deployment.keepers().zones.iter().cloned())?;
-    let (log, transport) = keepers::open(&identity, key_home.domain(), registers.clone(), scale, zones, &effects)?;
+    let (log, transport) = keepers::open(&identity, key_home.domain(), registers.clone(), scale, zones, own_ip, &effects)?;
     if let Certification::Renewed(renewal) = &certification {
         renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| transport.renew(renewed)));
     }
