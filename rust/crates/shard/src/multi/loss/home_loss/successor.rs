@@ -251,16 +251,22 @@ fn inherit_surviving_fences(
 /// that cannot be read proves nothing, and refuses with the read's own error.
 pub(crate) async fn require_unplaced_since(core: &WriterCore, log: &rtdb_log::DatabaseLog, after: logkeeper_contract::Lsn) -> Result<()> {
     let databases = LogShardDatabases::over_reader(core, log.clone())?;
-    let home_log = databases.home_reader().await?;
-    // A never-flushed birth's frames lie at their log positions: a fork child and a created database are born at offset 0.
-    let tail = home_log.stream_end(ShardId::HOME, Version(after.0)).await?;
-    let placed = tail.iter().find(|frame| matches!(&frame.record, Record::Shard(record) if !matches!(record, ShardRecord::Reservation { .. })));
+    let (_, prefix) = databases.retained_home().await?;
+    check_unplaced_tail(&prefix, after)
+}
+
+fn check_unplaced_tail(prefix: &[(Lsn, LoggedFrame)], birth: Lsn) -> Result<()> {
+    let tail = &prefix[prefix.partition_point(|(at, _)| *at <= birth)..];
+    let placed = tail.iter().find(|(_, frame)| {
+        frame.coordinates.stream != FrameStream::Home
+            || matches!(&frame.record, Record::Shard(record) if !matches!(record, ShardRecord::Reservation { .. }))
+    });
     match placed {
         None => Ok(()),
-        Some(frame) => Err(Anomaly::from_code(crate::errors::SUCCESSOR_UNROOTED, format!(
-            "The lost database's log places a cell at version {} past its birth, which is its durable point; its successor composes from \
+        Some((at, frame)) => Err(Anomaly::from_code(crate::errors::SUCCESSOR_UNROOTED, format!(
+            "The lost database's log has sharding evidence at version {} past its birth, which is its durable point; its successor composes from \
              the checkpointed root of roots its split published, so declare the loss again once that root is its durable point",
-            frame.version.0,
+            frame.version(*at)?,
         ))),
     }
 }
@@ -496,6 +502,27 @@ mod tests {
     use rtdb_format::log_record::shard::PlaceRange;
 
     const A: Uuid = Uuid::from_u128(0xa);
+
+    #[test]
+    fn an_unrooted_loss_checks_the_physical_tail_across_streams() {
+        let birth = Lsn(40);
+        let prepare = |stream, offset| LoggedFrame::record(
+            FrameCoordinates { stream, offset, ordinal: 0 },
+            Record::Shard(ShardRecord::Prepare { shard: ShardId(1), database: A }),
+        );
+        let before = (Lsn(39), prepare(FrameStream::Home, 10));
+        let ordinary = (Lsn(41), LoggedFrame::record(FrameCoordinates::aligned(10), Record::Beacon));
+        assert!(check_unplaced_tail(&[before, ordinary], birth).is_ok());
+
+        let after = (Lsn(41), prepare(FrameStream::Home, -5));
+        assert_eq!(check_unplaced_tail(&[after], birth).unwrap_err().code, crate::errors::SUCCESSOR_UNROOTED);
+
+        let other = FrameStream::Shard { shard: NonZeroU32::new(1).unwrap(), epoch: 1, home_epoch: 1 };
+        for stream in [other, FrameStream::Control] {
+            let frame = LoggedFrame::record(FrameCoordinates { stream, offset: 10, ordinal: 0 }, Record::Beacon);
+            assert_eq!(check_unplaced_tail(&[(Lsn(41), frame)], birth).unwrap_err().code, crate::errors::SUCCESSOR_UNROOTED);
+        }
+    }
 
     #[tokio::test]
     async fn birth_root_dprime_accepts_a_cut_above_the_lost_log_position() {
