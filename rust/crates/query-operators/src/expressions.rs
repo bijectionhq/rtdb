@@ -8,17 +8,21 @@ mod range_tests;
 #[cfg(test)]
 mod periods_tests;
 
-use std::{marker::PhantomData, sync::Arc};
+use std::{marker::PhantomData, mem::size_of, sync::Arc};
+
+use arrow_array::{Array, ArrayRef, StructArray, make_array};
+use arrow_buffer::NullBuffer;
+use arrow_schema::DataType;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::{Monotonic, Tick};
-use rtdb_eval::{Program, RowInput};
+use rtdb_eval::{LoweredNode, Program, ProgramNode, RowInput};
 use rtdb_plan::{Expr, NamedExpr, Schema};
 use rtdb_columnar::{
     BatchCursor, BoxBatchCursor, Column, ColumnBatch, PredicateSelection, UnnestRows,
     expression_value, finish_expression_page, poll_nested_batch, projection_page_bytes, size_error,
 };
-use rtdb_value::{error::Result, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
 
 use crate::expression_execution::ExpressionExecution;
 use crate::trace::{OperatorObservation, discarding_operator_observation};
@@ -274,6 +278,7 @@ pub struct BatchExpressions {
     execution: ExpressionExecution,
     validate_input: bool,
     preserving_remaining: bool,
+    passthrough: usize,
     observation: Arc<dyn OperatorObservation>,
 }
 
@@ -296,6 +301,7 @@ impl BatchExpressions {
             execution,
             validate_input: false,
             preserving_remaining: false,
+            passthrough: 0,
             observation: discarding_operator_observation(),
         })
     }
@@ -313,6 +319,7 @@ impl BatchExpressions {
             execution,
             validate_input: false,
             preserving_remaining: false,
+            passthrough: 0,
             observation: discarding_operator_observation(),
         }
     }
@@ -357,7 +364,14 @@ impl BatchCursor for BatchExpressions {
         let mut owners = vec![None; width];
         let mut columns = Vec::with_capacity(width);
         for (index, program) in self.programs.iter().enumerate() {
-            let (column, owner) = self.execution.eval_program_column(program, &batch)?;
+            let (column, owner) = if index < self.passthrough {
+                batch.columns[index].duplicate_for_projection(batch.column_reservation(index), memory)?
+            } else {
+                match project_bound_column(program.root(), &batch, memory)? {
+                    Some(projected) => projected,
+                    None => self.execution.eval_program_column(program, &batch)?,
+                }
+            };
             columns.push(column);
             owners[index] = Some(owner);
         }
@@ -369,6 +383,95 @@ impl BatchCursor for BatchExpressions {
     fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
         self.preserving_remaining.then(|| self.input.remaining()).flatten()
     }
+}
+
+type ProjectedColumn = (Column, Arc<MemoryReservation>);
+
+fn project_bound_column(node: &ProgramNode, batch: &ColumnBatch, memory: &Arc<MemoryBudget>) -> Result<Option<ProjectedColumn>> {
+    let ProgramNode::Lowered(node) = node else { return Ok(None); };
+    match node {
+        LoweredNode::Column { index, data_type } => {
+            let Column::Arrow { logical: Some(actual), field, .. } = &batch.columns[*index] else { return Ok(None); };
+            let admits = actual == data_type || matches!(data_type, LogicalType::Maybe(inner) if inner.as_ref() == actual);
+            if !admits || *actual == LogicalType::Nothing || !rtdb_columnar::stable_read_layout(actual, field) {
+                return Ok(None);
+            }
+            batch.columns[*index].duplicate_for_projection(batch.column_reservation(*index), memory).map(Some)
+        }
+        LoweredNode::Struct { fields, data_type } => {
+            let Some(indices) = fields.iter().map(|(_, node)| match node {
+                ProgramNode::Lowered(LoweredNode::Column { index, .. }) => Some(*index),
+                _ => None,
+            }).collect::<Option<Vec<_>>>() else { return Ok(None); };
+            project_struct_columns(&indices, data_type, batch, memory)
+        }
+        LoweredNode::RowCopy { columns, data_type } => {
+            let indices = columns.iter().map(|(index, _, _)| *index).collect::<Vec<_>>();
+            project_struct_columns(&indices, data_type, batch, memory)
+        }
+        LoweredNode::Field { input, name, data_type } => {
+            let ProgramNode::Lowered(LoweredNode::Column { index, .. }) = input.as_ref() else { return Ok(None); };
+            project_struct_child(*index, name, data_type, batch, memory)
+        }
+        _ => Ok(None),
+    }
+}
+
+fn project_struct_columns(
+    indices: &[usize], logical: &LogicalType, batch: &ColumnBatch, memory: &Arc<MemoryBudget>,
+) -> Result<Option<ProjectedColumn>> {
+    let field = Arc::new(rtdb_columnar::to_field("value", logical)?);
+    let DataType::Struct(fields) = field.data_type() else { return Ok(None); };
+    if field.is_nullable() || fields.len() != indices.len() { return Ok(None); }
+    let mut arrays = Vec::with_capacity(indices.len());
+    for (&index, child) in indices.iter().zip(fields) {
+        let Column::Arrow { array, field, logical: Some(actual) } = &batch.columns[index] else { return Ok(None); };
+        if actual != &rtdb_columnar::from_field(child)? || !rtdb_columnar::stable_read_layout(actual, field)
+            || array.data_type() != child.data_type() || field.metadata() != child.metadata()
+        {
+            return Ok(None);
+        }
+        arrays.push(Arc::clone(array));
+    }
+    let bytes = field.size().checked_add(logical.retained_bytes()?).and_then(|bytes| {
+        bytes.checked_add(indices.len().checked_mul(2 * size_of::<ArrayRef>())?)?.checked_add(512)
+    }).ok_or_else(size_error)?;
+    let owner = memory.reserve_with_backing(bytes, indices.iter().map(|&index| Arc::clone(batch.column_reservation(index))))?;
+    let array = StructArray::try_new_with_length(fields.clone(), arrays, None, batch.len)
+        .map_err(|error| Anomaly::from_code(rtdb_columnar::errors::ARRAY_LAYOUT, error.to_string()))?;
+    Ok(Some((Column::Arrow { array: Arc::new(array), field, logical: Some(logical.clone()) }, owner)))
+}
+
+fn project_struct_child(
+    index: usize, name: &str, logical: &LogicalType, batch: &ColumnBatch, memory: &Arc<MemoryBudget>,
+) -> Result<Option<ProjectedColumn>> {
+    let Column::Arrow { array, field: parent, logical: Some(parent_type) } = &batch.columns[index] else { return Ok(None); };
+    let Some(record) = array.as_any().downcast_ref::<StructArray>() else { return Ok(None); };
+    if rtdb_columnar::from_field(parent)? != *parent_type { return Ok(None); }
+    let Some((child_index, child_field)) = record.fields().iter().enumerate().find(|(_, field)| field.name() == name) else {
+        return Ok(None);
+    };
+    let field = Arc::new(rtdb_columnar::to_field("value", logical)?);
+    let child = record.column(child_index);
+    if !rtdb_columnar::plain_scalar(logical).is_some_and(rtdb_columnar::copyable)
+        || child.data_type() != field.data_type() || child_field.metadata() != field.metadata()
+        || (!field.is_nullable() && (record.null_count() != 0 || child.null_count() != 0))
+    {
+        return Ok(None);
+    }
+    let bytes = field.size().checked_add(logical.retained_bytes()?).and_then(|bytes| {
+        bytes.checked_add(batch.len.div_ceil(8))?.checked_add(512)
+    }).ok_or_else(size_error)?;
+    let owner = memory.reserve_with_backing(bytes, std::iter::once(Arc::clone(batch.column_reservation(index))))?;
+    let array = if record.null_count() == 0 {
+        Arc::clone(child)
+    } else {
+        let nulls = NullBuffer::union(record.nulls(), child.nulls());
+        let data = child.to_data().into_builder().nulls(nulls).build()
+            .map_err(|error| Anomaly::from_code(rtdb_columnar::errors::ARRAY_LAYOUT, error.to_string()))?;
+        make_array(data)
+    };
+    Ok(Some((Column::Arrow { array, field, logical: Some(logical.clone()) }, owner)))
 }
 
 const FILTERED_UNNEST_CANDIDATE_ROWS: usize = 1024;
@@ -483,7 +586,9 @@ pub fn project_group_keys(
         return Ok((input, schema, groups));
     }
     let output = Schema::new(fields)?;
-    let input = BatchExpressions::new(input, schema, expressions, execution.clone())?;
+    let passthrough = schema.len();
+    let mut input = BatchExpressions::new(input, schema, expressions, execution.clone())?;
+    input.passthrough = passthrough;
     Ok((Box::new(input), output, groups))
 }
 
