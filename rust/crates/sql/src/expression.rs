@@ -67,11 +67,12 @@ impl<'a> ExpressionState<'a> {
 pub(crate) struct ExpressionBinder<'bind, 'input> {
     pub(crate) state: &'bind mut ExpressionState<'input>,
     queries: &'bind mut dyn BindQuery<'input>,
+    setting_metadata: bool,
 }
 
 impl<'bind, 'input> ExpressionBinder<'bind, 'input> {
     pub(crate) fn new(state: &'bind mut ExpressionState<'input>, queries: &'bind mut dyn BindQuery<'input>) -> Self {
-        Self { state, queries }
+        Self { state, queries, setting_metadata: false }
     }
 }
 
@@ -116,6 +117,16 @@ impl ExpressionBinder<'_, '_> {
 
     pub(crate) fn expr(&mut self, expression: &ast::Expr, schema: &Schema, replacements: &Replacements) -> Result<Expr> {
         self.expr_bound(expression, &mut ExpressionInput::Scalar(ExpressionScope::Columns(schema)), replacements)
+    }
+
+    /// A complex query setting keeps its validated syntax, literals and parameter slots.
+    pub(crate) fn setting_expr(&mut self, expression: &ast::Expr) -> Result<Expr> {
+        let mut binder = ExpressionBinder {
+            state: &mut *self.state,
+            queries: &mut *self.queries,
+            setting_metadata: true,
+        };
+        binder.expr(expression, &Schema::default(), &Replacements::new())
     }
 
     pub(crate) fn relational_expr(
@@ -543,6 +554,7 @@ impl ExpressionBinder<'_, '_> {
                             }
                             call(id, lowered)?
                         }
+                        _ if self.setting_metadata => setting_call(id, bound_args)?,
                         _ => call(id, bound_args)?,
                     },
                 }
@@ -1134,6 +1146,15 @@ fn validate_temporal_function(name: B, args: &[ast::CallArg]) -> Result<()> {
         _ => {}
     }
     Ok(())
+}
+
+fn setting_call(id: B, args: Vec<Expr>) -> Result<Expr> {
+    let catalog = rtdb_lang::FunctionCatalog::shared_builtins();
+    let types = vec![LogicalType::Nothing; args.len()];
+    let rtdb_lang::Selected::Compute { dispatch, result_type } = catalog.select_scalar(id, &types)? else {
+        return Err(error("A query setting requires a scalar callable"));
+    };
+    Ok(Expr::Call { dispatch, args, return_type: result_type })
 }
 
 pub(crate) fn call(id: B, args: Vec<Expr>) -> Result<Expr> {

@@ -214,7 +214,7 @@ fn bind_query_settings(
                 "clock_time" => {
                     settings.clock_time = Some(match clock_timestamp_literal(value)? {
                         Some(text) => SettingValue::TimestampLiteral(text),
-                        None => bind_setting_value(expressions, value)?,
+                        None => bind_ignored_setting_value(expressions, value)?,
                     });
                 }
                 "snapshot_token" => {
@@ -223,7 +223,7 @@ fn bind_query_settings(
                 "snapshot_time" => {
                     settings.snapshot_time = Some(match clock_timestamp_literal(value)? {
                         Some(text) => SettingValue::TimestampLiteral(text),
-                        None => bind_setting_value(expressions, value)?,
+                        None => bind_ignored_setting_value(expressions, value)?,
                     });
                 }
                 _ => return Err(error("Unknown query setting")),
@@ -256,7 +256,14 @@ fn validate_setting_temporal(expressions: &mut ExpressionBinder<'_, '_>, spec: &
 }
 
 fn bind_setting_value(expressions: &mut ExpressionBinder<'_, '_>, expr: &ast::Expr) -> Result<SettingValue> {
-    let bound = expressions.expr(expr, &Schema::default(), &BTreeMap::new())?;
+    setting_value(expressions.expr(expr, &Schema::default(), &BTreeMap::new())?)
+}
+
+fn bind_ignored_setting_value(expressions: &mut ExpressionBinder<'_, '_>, expr: &ast::Expr) -> Result<SettingValue> {
+    setting_value(expressions.setting_expr(expr)?)
+}
+
+fn setting_value(bound: Expr) -> Result<SettingValue> {
     match bound {
         Expr::Literal(value) => Ok(SettingValue::Literal(value)),
         Expr::Parameter { index, .. } => Ok(SettingValue::Parameter { index }),
