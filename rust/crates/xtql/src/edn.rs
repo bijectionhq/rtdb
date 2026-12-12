@@ -314,6 +314,8 @@ fn parse_ratio(numerator: &str, denominator: &str) -> std::result::Result<EdnKin
     let numerator = numerator.parse::<BigInt>().map_err(|_| "Invalid ratio numerator")?;
     let denominator = denominator.parse::<BigInt>().map_err(|_| "Invalid ratio denominator")?;
     if denominator.is_zero() { return Err("Ratio denominator is zero"); }
+    // The width of each original operand determines the class of an integral ratio.
+    let wide = numerator.magnitude().bits() > 63 || denominator.magnitude().bits() > 63;
     let (mut num, mut den) = if denominator < BigInt::from(0) { (-numerator, -denominator) } else { (numerator, denominator) };
     let (mut a, mut b) = (if num < BigInt::from(0) { -&num } else { num.clone() }, den.clone());
     while !b.is_zero() {
@@ -327,8 +329,8 @@ fn parse_ratio(numerator: &str, denominator: &str) -> std::result::Result<EdnKin
     }
     if den == BigInt::from(1) {
         return Ok(match num.to_i64() {
-            Some(small) => EdnKind::Integer(small),
-            None => EdnKind::BigInteger(num.to_string()),
+            Some(small) if !wide => EdnKind::Integer(small),
+            _ => EdnKind::BigInteger(num.to_string()),
         });
     }
     Ok(EdnKind::Ratio(format!("{num}/{den}")))
