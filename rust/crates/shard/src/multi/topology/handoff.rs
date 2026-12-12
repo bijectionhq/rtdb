@@ -39,6 +39,7 @@ pub struct MovedPlaces {
     /// reaction custody slot (SHARD-v2 R73): `None` where the handoff carries no reaction custody.
     custody: Option<(ShardPlacement, Version)>,
     slots: HandoffSlots,
+    lane_checkpoint: Option<Version>,
 }
 
 #[derive(Clone, Debug)]
@@ -47,20 +48,29 @@ enum HandoffSlots { All, Reactions }
 impl MovedPlaces {
     /// The places `ranges` name, with typed row names located by `places`, the placer bound to the head they are carried at.
     pub fn new(ranges: &[PlaceRange], places: Locator) -> Self {
-        Self { ranges: ranges.iter().map(PlacedRange::from).collect(), places, custody: None, slots: HandoffSlots::All }
+        Self { ranges: ranges.iter().map(PlacedRange::from).collect(), places, custody: None, slots: HandoffSlots::All, lane_checkpoint: None }
     }
 
     /// The places `ranges` name as a `Place` folded them ([`rtdb_fold_persisted::history::PlacementChange::places`]), with typed row
     /// names located by `places`: a handoff read back from the placement trail, as a restore that rebuilds its custody replays it.
-    pub fn of_placed(ranges: Vec<PlacedRange>, places: Locator) -> Self { Self { ranges, places, custody: None, slots: HandoffSlots::All } }
+    pub fn of_placed(ranges: Vec<PlacedRange>, places: Locator) -> Self { Self { ranges, places, custody: None, slots: HandoffSlots::All, lane_checkpoint: None } }
 
     /// This handoff, run under the `Place` at `place` of `placement`, which decides the reaction custody it hands over.
     pub fn with_custody(self, placement: &ShardPlacement, place: Version) -> Self {
-        Self { custody: Some((placement.clone(), place)), ..self }
+        Self { custody: Some((placement.clone(), place)), lane_checkpoint: Some(place), ..self }
     }
 
     /// Replays the reaction part of a handoff after a restore reconciled each owner's ordinary slots.
-    pub(crate) fn reactions_only(self) -> Self { Self { slots: HandoffSlots::Reactions, ..self } }
+    pub(crate) fn reactions_only(self, marker: Version) -> Self {
+        Self { slots: HandoffSlots::Reactions, lane_checkpoint: Some(marker), ..self }
+    }
+
+    pub(crate) fn lane_checkpoint(&self) -> Option<Version> { self.lane_checkpoint }
+
+    pub(crate) fn touches_reaction(&self, address: &ReactionAddress) -> bool {
+        ReactionAddress::parts(&address.row().row_key)
+            .is_some_and(|(member, _)| self.touches_place(&address.row().table, member))
+    }
 
     /// Whether the handoff hands over the giver's reaction custody slot of the logical cursor at `row` (SHARD-v2 R73, R57
     /// §3.1). Custody is cell-scoped: each owner holds its own slot of a cursor for the cells of the member place it owns,

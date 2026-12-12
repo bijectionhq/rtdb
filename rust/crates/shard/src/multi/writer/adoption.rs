@@ -428,11 +428,13 @@ impl ShardWriter {
         let moved = MovedPlaces::new(places, Locator::new(head, self.typed_places)).with_custody(head.meta.shard_placement(), place);
         self.port.adopt_reaction_enrollments(giver.reaction_enrollments().await?).await?;
         for _ in 0..SNAPSHOT_ATTEMPTS {
+            let lanes = giver.moved_reaction_lanes(&|address| moved.touches_reaction(address)).await?;
             let slots = giver.moved_slots(&moved).await?;
             let expiries = giver.moved_expiries(&moved).await?;
-            self.port.adopt_slots(&moved, slots.clone()).await?;
+            self.port.adopt_slots(&moved, slots.clone(), lanes.clone()).await?;
             self.port.adopt_expiries(&moved, expiries.clone()).await?;
-            if giver.moved_slots(&moved).await? == slots && giver.moved_expiries(&moved).await? == expiries {
+            if giver.moved_slots(&moved).await? == slots && giver.moved_expiries(&moved).await? == expiries
+                && giver.moved_reaction_lanes(&|address| moved.touches_reaction(address)).await? == lanes {
                 giver.stage_automatic_expiries(vec![AutomaticExpiryEdits::retiring(expiries)]).await?;
                 return Ok(());
             }

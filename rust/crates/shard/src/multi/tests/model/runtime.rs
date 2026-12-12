@@ -28,6 +28,7 @@
 //!   holds no adopted rows, since this process has no `ShardFlush`. The recorder merges only such shards; a merge
 //!   that needs a flush is left to a seated database.
 
+use rtdb_fold_persisted::row_deadlines::HandedReactionLanes;
 use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
@@ -378,13 +379,17 @@ impl ShardPort for Link {
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
 
     /// Forwarded, so the slots a handoff carries reach the database the port appends to (SHARD-v2 R12).
-    async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots) -> Result<()> { self.inner.adopt_slots(moved, slots).await }
+    async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots, lanes: HandedReactionLanes) -> Result<()> { self.inner.adopt_slots(moved, slots, lanes).await }
 
     async fn adopt_expiries(&self, moved: &crate::MovedPlaces, expiries: crate::HandedExpiries) -> Result<()> {
         self.inner.adopt_expiries(moved, expiries).await
     }
 
     async fn reaction_enrollments(&self) -> Result<Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>> { self.inner.reaction_enrollments().await }
+
+    async fn moved_reaction_lanes(&self, moved: &crate::MovedPlaces) -> Result<HandedReactionLanes> {
+        self.inner.moved_reaction_lanes(moved).await
+    }
 
     async fn moved_slots(&self, moved: &crate::MovedPlaces) -> Result<crate::DeadlineSlots> { self.inner.moved_slots(moved).await }
 

@@ -36,6 +36,7 @@ fn reads_of(database: &Database, home: &ShardWriter, two: &ShardWriter, family: 
         placement: database.home.placement(),
         born: std::collections::BTreeMap::new(),
         certificate_logs: None,
+        reaction_deadlines: None,
         family,
     }
 }
@@ -182,6 +183,7 @@ async fn an_inherited_family_erase_masks_the_unit_bearing_versions_a_receiver_ad
         placement: database.home.placement(),
         born: std::collections::BTreeMap::from([(ShardId(3), handoff.place)]),
         certificate_logs: None,
+        reaction_deadlines: None,
         family,
     };
     let receiver = BTreeSet::from([ShardId(3)]);

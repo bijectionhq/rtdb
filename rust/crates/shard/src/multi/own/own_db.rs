@@ -542,6 +542,8 @@ impl ShardDatabases for LogShardDatabases {
         }
     }
 
+    fn reaction_deadlines(&self) -> Option<&crate::DeadlineSink> { self.deadlines.as_ref() }
+
     async fn database_log(&self, database: Uuid) -> Result<Option<DatabaseLog>> { self.log_of(database).await.map(Some) }
 
     /// The reference lives in the lineage registers of the domain store collection reads (SHARD-v2 R60 P1 §6): a shard's own

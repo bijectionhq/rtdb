@@ -5218,3 +5218,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.29, `loss-seal-requires-checked-head`, `ReadOnlySealedSuccessor`.
 - mutation-controls: ReadFenceAsLoss, fabricate a successor or return absence instead of checking the head.
 - shell classifications: MOVED — none. LOST — none.
+
+## R74 placed firing lookup at one R79 cut
+
+- status: todo
+- files: `rust/crates/shard/src/multi/reads/reaction_lane.rs`, `rust/crates/shard/src/multi/reads/keyed.rs`, `rust/crates/shard/src/multi/writer/adoption.rs`, `rust/crates/shard/src/owner/home/log.rs`, `rust/crates/fold-persisted/src/row_deadlines/lanes.rs`.
+- obligation: show that unchanged settled deadline heads bracketing the Mark fix the unique pending UUID, the whole returned lane and its neighbors at one certified cut, including an annex-only firing.
+  Show that routing uses every active custodian, the oldest returned constituent is still held over the R74 trail, and carried partitions reach the receiver before adoption or resume after restore.
+- maps-to: `spec/shard.allium` R74 receipt custody and firing lookup, `spec/control-plane.allium` LookupReactionLane, SHARD-v2 §3 V5′, R73 and R79 §3.5.
+- mutation-controls: omit a certified owner, use another owner's deadline root, accept a changed head, accept a duplicated firing, discard a neighbor's work, pin at the ceiling, or leave the partition behind during handoff.

@@ -1023,7 +1023,17 @@ impl PlacedDatabase {
     pub async fn reaction_lane_for_firing(
         &self, firing: rtdb_typed::submit::reaction::ReactionFiring, principal: rtdb_value::hash::Digest,
     ) -> Result<rtdb_typed::submit::reaction::ReactionLaneLookup<rtdb_typed::changes::WriterChangeCursor>> {
-        self.serve(self.handle.writes.reaction_lane_for_firing(firing, principal)).await
+        self.serve(async {
+            let head = self.current_head().await?;
+            if head.shard_placement().mark_fold_state().placed_from() == 0 {
+                return self.handle.writes.reaction_lane_for_firing(firing, principal).await;
+            }
+            let readers = async || self.handle.shard_reads().await?.ok_or_else(|| Anomaly::from_code(
+                rtdb_shard::CERTIFICATE_REQUIRED, "A placed reaction lane requires certified owner readers",
+            ));
+            let reads = readers().await?;
+            reads.reaction_lane_for_firing(&self.handle.mark_rounds, &firing, principal, readers).await
+        }).await
     }
 
     /// Checks the current signed-history enrollment for a standalone declared-column filter.

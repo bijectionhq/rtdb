@@ -944,7 +944,7 @@ fn everywhere() -> crate::MovedPlaces {
 /// Makes the slots `log`'s database holds exactly `rows`, each armed at the time given.
 async fn seeded(log: &dyn HomeLog, rows: &[(&[u8], i64, u128)]) {
     let slots = rows.iter().map(|&(name, at, event)| (slot_row(name), armed_slots(at, event))).collect();
-    log.adopt_slots(&everywhere(), slots).await.unwrap();
+    log.adopt_slots(&everywhere(), slots, Default::default()).await.unwrap();
 }
 
 /// The armed time of each row's slot `log`'s database holds, by row key.
@@ -1106,8 +1106,8 @@ async fn a_receiver_whose_database_holds_no_deadline_store_refuses_the_slots_it_
         async fn append(&self, _: Vec<LoggedFrame>) -> Result<HomeAppended> { unreachable!("no append in this test") }
     }
     let bare = Bare;
-    bare.adopt_slots(&everywhere(), Default::default()).await.unwrap();
-    let refused = bare.adopt_slots(&everywhere(), [(slot_row(b"moved"), armed_slots(1, 1))].into()).await.unwrap_err();
+    bare.adopt_slots(&everywhere(), Default::default(), Default::default()).await.unwrap();
+    let refused = bare.adopt_slots(&everywhere(), [(slot_row(b"moved"), armed_slots(1, 1))].into(), Default::default()).await.unwrap_err();
     assert_eq!(refused.code, rtdb_writer::errors::ROW_DEADLINE_TIMER);
 }
 
@@ -1587,7 +1587,7 @@ async fn a_dynamic_family_witness_pins_every_owner_of_its_window() {
     let mut one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
     let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x80)]).await.unwrap();
     let reads = crate::ShardReads {
-        readers: Default::default(), placement: database.home.placement(), born: Default::default(), certificate_logs: None,
+        readers: Default::default(), placement: database.home.placement(), born: Default::default(), certificate_logs: None, reaction_deadlines: None,
         family: crate::FamilyClosure::alone(),
     };
     assert!(!reads.every_shard().contains(&ShardId(1)), "the giver owns no cell after the Place");

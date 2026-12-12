@@ -1,4 +1,5 @@
 use rtdb_format::log_record::shard::ShardId;
+use rtdb_fold_persisted::row_deadlines::HandedReactionLanes;
 use rtdb_value::{coord::Version, error::Result};
 
 use crate::{Granted, Registration, ShardPort};
@@ -10,7 +11,7 @@ impl<P: ShardPort + ?Sized> ShardPort for UnpublishedGate<P> {
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
 
     /// Forwarded, so the slots a handoff carries reach the database the port appends to (SHARD-v2 R12).
-    async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots) -> Result<()> { self.port.adopt_slots(moved, slots).await }
+    async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots, lanes: HandedReactionLanes) -> Result<()> { self.port.adopt_slots(moved, slots, lanes).await }
 
     async fn adopt_expiries(&self, moved: &crate::MovedPlaces, expiries: crate::HandedExpiries) -> Result<()> {
         self.port.adopt_expiries(moved, expiries).await
@@ -38,6 +39,10 @@ impl<P: ShardPort + ?Sized> ShardPort for UnpublishedGate<P> {
 
     /// Forwarded, so a coordinator behind the gate places a cursor's guard at the custody slot holding its firing (SHARD-v2 R73).
     async fn reaction_enrollments(&self) -> Result<Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>> { self.port.reaction_enrollments().await }
+
+    async fn moved_reaction_lanes(&self, moved: &crate::MovedPlaces) -> Result<HandedReactionLanes> {
+        self.port.moved_reaction_lanes(moved).await
+    }
 
     async fn moved_slots(&self, moved: &crate::MovedPlaces) -> Result<crate::DeadlineSlots> { self.port.moved_slots(moved).await }
 

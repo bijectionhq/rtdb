@@ -13,6 +13,7 @@
 //! append in flight through an earlier seat lands before the new seat's first, or never: what a reopened stream reads
 //! back is final. A database at N = 1 never creates one.
 
+use rtdb_fold_persisted::row_deadlines::HandedReactionLanes;
 use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}}};
 
 use logkeeper_contract::Lsn;
@@ -96,6 +97,9 @@ pub trait ShardDatabases: crate::HeldParts {
         let _ = (database, reclaim);
         Ok(false)
     }
+
+    /// Pool deadline storage used to open the settled roots of a certified custodian.
+    fn reaction_deadlines(&self) -> Option<&crate::DeadlineSink> { None }
 
     /// `database`'s Logkeeper log, in the pool it lies in now, which a collection pass runs over; `None` where the database
     /// has no log of its own to collect.
@@ -653,8 +657,8 @@ impl crate::OwnerPort for OwnLogPort {
 #[async_trait::async_trait]
 impl ShardPort for OwnLogPort {
     /// Carries the moved places' deadline slots into this shard's own database (SHARD-v2 R12).
-    async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots) -> Result<()> {
-        self.log().adopt_slots(moved, slots).await
+    async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots, lanes: HandedReactionLanes) -> Result<()> {
+        self.log().adopt_slots(moved, slots, lanes).await
     }
 
     /// Adds the moved rows' automatic expiries to this shard's own database's index (SHARD-v2 R69).
@@ -668,6 +672,10 @@ impl ShardPort for OwnLogPort {
     }
 
     async fn reaction_enrollments(&self) -> Result<Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>> { self.log().reaction_enrollments().await }
+
+    async fn moved_reaction_lanes(&self, moved: &crate::MovedPlaces) -> Result<HandedReactionLanes> {
+        self.log().moved_reaction_lanes(&|address| moved.touches_reaction(address)).await
+    }
 
     async fn moved_slots(&self, moved: &crate::MovedPlaces) -> Result<crate::DeadlineSlots> { self.log().moved_slots(moved).await }
 
@@ -1421,6 +1429,10 @@ impl HomeLog for MemorySeat {
         StreamTail::tail(&self.database.log, shard, after, Version(u64::MAX)).await
     }
 
+    async fn moved_reaction_lanes(&self, touches: &(dyn Fn(&rtdb_typed::submit::reaction::ReactionAddress) -> bool + Sync)) -> Result<HandedReactionLanes> {
+        self.database.log.moved_reaction_lanes(touches).await
+    }
+
     async fn moved_slots(&self, moved: &crate::MovedPlaces) -> Result<crate::DeadlineSlots> {
         self.database.log.moved_slots(moved).await
     }
@@ -1501,14 +1513,14 @@ impl HomeLog for MemorySeat {
     }
 
     /// Adopts through this seat, or refuses `rtdb/writer-fenced`, as an append does.
-    async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots) -> Result<()> {
+    async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots, lanes: HandedReactionLanes) -> Result<()> {
         if self.database.ended() {
             return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
         }
         if *self.database.seat.lock().await != self.seat {
             return Err(segment_log_error(SegmentLogError::Fenced));
         }
-        self.database.log.adopt_slots(moved, slots).await
+        self.database.log.adopt_slots(moved, slots, lanes).await
     }
 
     async fn chain(&self, chain: [u8; 32], from: Lsn, through: Lsn) -> Result<[u8; 32]> {

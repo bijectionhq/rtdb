@@ -90,7 +90,7 @@
         "rust/crates/shard/src/multi/fork.rs"
       ],
       "require": {
-        "reaction recarry leaves reconciled ordinary ROW slots alone (SHARD-v2 R60 §3, R73)": "let moved = locating\\.moved_places\\(change\\.places\\.clone\\(\\), Version\\(change\\.version\\)\\)\\.reactions_only\\(\\);"
+        "reaction recarry leaves reconciled ordinary ROW slots alone (SHARD-v2 R60 §3, R73)": "let moved = locating\\.moved_places\\(change\\.places\\.clone\\(\\), Version\\(change\\.version\\)\\)\\.reactions_only\\(marker\\);"
       }
     }
   ]

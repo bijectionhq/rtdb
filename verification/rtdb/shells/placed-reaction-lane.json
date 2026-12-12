@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/reads/reaction_lane.rs"],
+      "require": {
+        "sampled deadline roots bracket one verified cut and use its adopted owner databases": "(?s)DeadlineRoot::capture\\(databases, owner\\)\\.await\\?;?.*?rounds\\.certify_for\\(self, Some\\(principal\\)\\)\\.await\\?.*?pin_cut\\(&shards, at\\)\\.await\\?.*?certificate::build\\(.*?&ReadKind::Pinned,.*?if !roots\\.keys\\(\\)\\.copied\\(\\)\\.eq\\(certified\\).*?if !custody\\.adopted \\|\\| custody\\.owner\\.shard != ShardId\\(tile\\.shard\\).*?if Uuid::from_bytes\\(proof\\.at_v\\.row\\.database\\) != root\\.log\\.database\\(\\)",
+        "an unchanged keeper head proves the same root after the certificate and the history pin": "(?s)if log\\.db != self\\.log\\.db\\s*\\|\\| log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?\\.version != self\\.version.*?retained\\.require_held\\(\\)\\?;\\s*pinned\\.require_held\\(\\)\\?;\\s*for root in roots\\.values\\(\\) \\{\\s*root\\.require_unchanged\\(databases\\)\\.await\\?;",
+        "the oldest constituent is retained through the verified placement trail": "(?s)lanes\\(&lookup\\)\\s*\\.map\\(\\|lane\\| lane\\.retained_after\\(\\)\\.version\\(\\)\\)\\s*\\.min\\(\\).*?proven_trail_from\\(placement, certificate, cells, first, at\\).*?self\\.pin_cut\\(&owners, oldest\\)\\.await",
+        "the UUID must occupy exactly one certified custodian's pending slot": "(?s)slots\\.push\\(index\\.reaction_firing_slot\\(root\\.roots, firing\\)\\.await\\?\\);.*?require_one_firing\\(firing, slots\\)\\?;.*?filter\\(\\|slot\\| firing\\.is_pending\\(Some\\(\\*slot\\)\\)\\);\\s*let pending = matching\\.next\\(\\);\\s*if matching\\.next\\(\\)\\.is_some\\(\\).*?firing\\.require_pending\\(pending\\)",
+        "every owner agrees on the lane and its neighbors and supplies its own work observation": "(?s)if owner\\.key != answer\\.key \\|\\| owner\\.lane != answer\\.lane.*?held\\.lane == other\\.lane => \\{\\s*held\\.owes_work \\|= other\\.owes_work"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/owner/home/log.rs"],
+      "require": {
+        "partial handoff carries the logical lane with the deadline roots before publication": "(?s)index\\.handed_reaction_lanes\\(roots, touches\\)\\.await.*?Some\\(at\\) => index\\.adopt_reaction_lanes\\(roots, &lanes, at\\)\\.await\\?,.*?index\\.stage_handed\\(lanes_root, incoming, &ordinary_rows\\)\\.await\\?;.*?next = index\\.record_reaction_cut\\(next, at\\)\\.await\\?;.*?compare_row_deadline_roots\\(observed, next\\)"
+      }
+    }
+  ]
+}

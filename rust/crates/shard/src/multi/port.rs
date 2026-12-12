@@ -1,5 +1,6 @@
 use std::{collections::BTreeSet, time::Duration};
 
+use rtdb_fold_persisted::row_deadlines::HandedReactionLanes;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
 
@@ -85,8 +86,11 @@ pub trait CoordinationPort: OwnerPort {
     /// giver's (SHARD-v2 R12, SHARD-v1 V8): the receiver's `Adopted` follows it, so a place's deadlines arrive with the
     /// place. Idempotent. A port whose frames lie in home's log, a shard of stage 1, holds those slots in the database
     /// the giver's frames lie in already, and takes none.
-    async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots) -> Result<()> {
+    async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots, lanes: HandedReactionLanes) -> Result<()> {
         let _ = (moved, slots);
+        if !lanes.is_empty() {
+            return Err(Anomaly::from_code(rtdb_writer::errors::ROW_DEADLINE_TIMER, "This port cannot carry keyed reaction lanes"));
+        }
         Ok(())
     }
 
@@ -112,6 +116,11 @@ pub trait CoordinationPort: OwnerPort {
     /// [`crate::HomeLog::reaction_enrollments`]): what a restore that rebuilds the custody a handoff moved joins into its receiver.
     /// A port whose frames lie in home's log holds none of its own.
     async fn reaction_enrollments(&self) -> Result<Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>> { Ok(Vec::new()) }
+
+    /// Opens the logical partitions of every member of which the handoff moves cells.
+    async fn moved_reaction_lanes(&self, _moved: &crate::MovedPlaces) -> Result<HandedReactionLanes> {
+        Ok(HandedReactionLanes::default())
+    }
 
     /// The deadline and reaction custody slots of the rows `moved` holds in the database this port appends to, now
     /// ([`crate::HomeLog::moved_slots`]): what a restore that rebuilds a handoff's custody carries from its giver (SHARD-v2 R73,

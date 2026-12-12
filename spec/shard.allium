@@ -1309,6 +1309,13 @@ entity DPrimeCopyAppend {
 -- The same Mark authenticates the placement run through the page frontier and every placement opening used to resolve original receipts.
 -- A route compares the signed cell and owner at the receipt's version and projects it at that owner or the proved carrier after handoff.
 -- A declared key's hash bounds the posting scan independently of physical cell placement.
+-- R74 firing lookup samples the active custodians' settled deadline roots before requesting the R79 cut.
+-- It verifies the owner tiling, physical database identities and completed adoptions at that cut under the current incarnation.
+-- Every sampled head must retain its register version through certification and retained-history admission, including changes to firing slots without a data version.
+-- The lookup holds the oldest constituent frontier of its lane and neighbors over every owner of the authenticated placement trail or its adopted carrier.
+-- Before the first Place, Home alone holds that prefix of the receipt line.
+-- A receiver of any cell of a member carries the complete logical lane partition before Adopted, alongside the slot changes its custody handoff requires.
+-- A restore recarry publishes that partition under the restore's marker with the recovered custody slots.
 -- Deadline owner routing and automatic expiry locate a sliced row by its declared cell.
 -- Pending due windows, including suspended writes' armed deadlines, use the same cell's member coordinate (M13, R78).
 -- A coordinate window is left-inclusive and right-exclusive, with the exclusive end at most 2^32.

@@ -365,7 +365,7 @@ pub(crate) async fn require_exact_reactions(home: &Arc<Home>, writers: &[ShardWr
 /// the receiver reconciles with its own, exactly as the handoff carried them ([`ShardWriter::carry_slots`]). The givers' roots are
 /// their restored ones, so the receiver holds the custody at the cut, laid out under the current placement. Idempotent: run again,
 /// the joins and reconciliations change nothing.
-pub(crate) async fn recarry_reaction_custody(home: &Arc<Home>, writers: &[ShardWriter], changes: Vec<PlacementChange>) -> Result<()> {
+pub(crate) async fn recarry_reaction_custody(home: &Arc<Home>, writers: &[ShardWriter], changes: Vec<PlacementChange>, marker: Version) -> Result<()> {
     let Some(locating) = writers.first() else { return Ok(()) };
     let port = |shard: ShardId| -> Result<Arc<dyn crate::ShardPort>> {
         if shard == ShardId::HOME {
@@ -376,11 +376,11 @@ pub(crate) async fn recarry_reaction_custody(home: &Arc<Home>, writers: &[ShardW
     };
     for change in changes {
         let receiver = port(change.to.shard)?;
-        let moved = locating.moved_places(change.places.clone(), Version(change.version)).reactions_only();
+        let moved = locating.moved_places(change.places.clone(), Version(change.version)).reactions_only(marker);
         for giver in change.from.iter().copied().filter(|giver| *giver != change.to.shard) {
             let giver = port(giver)?;
             receiver.adopt_reaction_enrollments(giver.reaction_enrollments().await?).await?;
-            receiver.adopt_slots(&moved, giver.moved_slots(&moved).await?).await?;
+            receiver.adopt_slots(&moved, giver.moved_slots(&moved).await?, giver.moved_reaction_lanes(&moved).await?).await?;
         }
     }
     Ok(())
@@ -440,7 +440,7 @@ where
         home.raise_commit_ts(census.moment_time());
     }
     // SHARD-v2 R73, R60 §4: the custody the handoffs above the checkpoints moved, carried again over the restored roots.
-    recarry_reaction_custody(home, writers, recarried).await?;
+    recarry_reaction_custody(home, writers, recarried, marker).await?;
     // R87 §2.7.4: these system Xacts take fresh grants above the durable restore, after the pause ends.
     home.leave_restoring();
     for writer in writers.iter_mut() {

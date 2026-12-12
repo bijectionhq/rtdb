@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use rtdb_history::row_deadline::{REACTION_PURPOSE, Slots};
+use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot, Slots};
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::register::{decode_envelope, encode_envelope};
 use rtdb_typed::{
@@ -21,6 +21,17 @@ pub struct StagedReactionLanes {
     pub roots: RowDeadlineRoots,
     pub armed: Vec<RowDeadlineTimer>,
     pub ended: Vec<RowDeadlineTimer>,
+}
+
+/// The explicit partitions and shared lane origin a handoff carries to a new custodian.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HandedReactionLanes {
+    origin: Option<LaneOrigin>,
+    partitions: BTreeMap<ReactionAddress, LanePartition<WriterChangeCursor>>,
+}
+
+impl HandedReactionLanes {
+    pub fn is_empty(&self) -> bool { self.origin.is_none() }
 }
 
 impl RowDeadlineIndex<'_> {
@@ -80,8 +91,20 @@ impl RowDeadlineIndex<'_> {
     pub async fn reaction_lane_for_firing(
         &self, roots: RowDeadlineRoots, firing: &ReactionFiring, principal: Digest, at: Version,
     ) -> Result<ReactionLaneLookup<WriterChangeCursor>> {
+        firing.require_pending(self.reaction_firing_slot(roots, firing).await?)?;
+        self.reaction_lane_neighborhood(roots, firing, principal, at).await
+    }
+
+    /// The addressed owner's slot, which may hold a distinct firing of the same lane.
+    pub async fn reaction_firing_slot(&self, roots: RowDeadlineRoots, firing: &ReactionFiring) -> Result<Option<Slot>> {
+        Ok(self.slots(roots, firing.lane_address().row()).await?.get(REACTION_PURPOSE))
+    }
+
+    /// Opens the authenticated logical lane and the adjacent slots on one custodian.
+    pub async fn reaction_lane_neighborhood(
+        &self, roots: RowDeadlineRoots, firing: &ReactionFiring, principal: Digest, at: Version,
+    ) -> Result<ReactionLaneLookup<WriterChangeCursor>> {
         let address = firing.address();
-        firing.require_pending(self.slots(roots, firing.lane_address().row()).await?.get(REACTION_PURPOSE))?;
         let (key, partition) = self.reaction_lanes(roots, address, principal, at).await?;
         let neighborhood = firing.neighborhood(&partition)?;
         let mut slots = [None; 2];
@@ -136,6 +159,80 @@ impl RowDeadlineIndex<'_> {
         ])).await?;
         let roots = self.record_reaction_cut(RowDeadlineRoots { slots, ..roots }, at).await?;
         Ok(StagedReactionLanes { roots, armed, ended })
+    }
+
+    /// A receiver of any cell of a member needs the complete logical partition, even if the giver keeps its slot.
+    pub async fn handed_reaction_lanes(
+        &self, roots: RowDeadlineRoots, touches: impl Fn(&ReactionAddress) -> bool,
+    ) -> Result<HandedReactionLanes> {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(HandedReactionLanes::default()); };
+        let mut handed = HandedReactionLanes::default();
+        for entry in self.reaction_enrollments(roots).await? {
+            let Some(keyed) = entry.interest.keyed() else { continue };
+            let origin = match handed.origin {
+                Some(origin) => origin,
+                None => self.lane_origin(roots).await?,
+            };
+            handed.origin = Some(origin);
+            let prefix = partition_prefix(entry.interest.id);
+            let rows = cow_tree::scan(&self.pages, &root, prefix_keys(prefix.clone()), self.memory).await?;
+            for row in rows {
+                let place = row.key.strip_prefix(prefix.as_slice()).ok_or_else(|| invalid("Invalid reaction partition key"))?;
+                let address = ReactionAddress::new(entry.interest.table.table_ref(), place, entry.interest.id)
+                    .ok_or_else(|| invalid("The handed reaction partition has an invalid member place"))?;
+                if !touches(&address) { continue; }
+                let partition: LanePartition<WriterChangeCursor> = decode_envelope(FORMAT, &row.value)?;
+                if !partition.validates(keyed.range(), Version(u64::MAX)) {
+                    return Err(invalid("The handed reaction partition does not match its enrollment range"));
+                }
+                handed.partitions.insert(address, partition);
+            }
+        }
+        Ok(handed)
+    }
+
+    /// Carries the logical partition without splitting its guarded ranges or taking a newer constituent cursor.
+    pub async fn adopt_reaction_lanes(
+        &self, roots: RowDeadlineRoots, handed: &HandedReactionLanes, at: Version,
+    ) -> Result<RowDeadlineRoots> {
+        let Some(origin) = handed.origin else { return Ok(roots) };
+        let root = self.pages.root(roots.slots).await?;
+        let mut edits = BTreeMap::new();
+        let held_origin = self.lane_origin(roots).await?;
+        if origin.initial_revision(Version(0)) < held_origin.initial_revision(Version(0)) {
+            return Err(invalid("The handed reaction origin is older than its receiver"));
+        }
+        if held_origin != origin {
+            edits.insert(vec![REACTION_LANE_ORIGIN], Some(encode_envelope(FORMAT, &origin)?));
+        }
+        for (address, given) in &handed.partitions {
+            let (place, id) = ReactionAddress::parts(&address.row().row_key)
+                .ok_or_else(|| invalid("The handed reaction partition has an invalid address"))?;
+            let entry = self.reaction_enrollment(roots, id).await?
+                .ok_or_else(|| invalid("The receiver has no enrollment for the handed reaction partition"))?;
+            let keyed = entry.interest.keyed().ok_or_else(|| invalid("The handed partition requires a keyed enrollment"))?;
+            if entry.interest.table.table_ref() != address.row().table || entry.enrolled_at > at
+                || entry.interest.members.as_ref().is_some_and(|members| !members.admits(place))
+                || !given.validates(keyed.range(), at)
+            {
+                return Err(invalid("The handed reaction partition differs from the receiver's enrollment or handoff version"));
+            }
+            let key = partition_key(address);
+            if let Some(root) = &root {
+                let rows = cow_tree::scan(&self.pages, root, key.clone()..strictly_after(key.clone()), self.memory).await?;
+                if let Some(row) = rows.first() {
+                    let held: LanePartition<WriterChangeCursor> = decode_envelope(FORMAT, &row.value)?;
+                    if held != *given {
+                        return Err(invalid("The receiver and giver hold different reaction lane partitions"));
+                    }
+                    continue;
+                }
+            }
+            edits.insert(key, Some(encode_envelope(FORMAT, given)?));
+        }
+        if edits.is_empty() { return Ok(roots); }
+        let slots = self.apply(roots.slots, root.as_ref(), edits).await?;
+        Ok(RowDeadlineRoots { slots, ..roots })
     }
 
     pub(super) async fn withdraw_reaction_lanes(&self, roots: RowDeadlineRoots, id: Uuid) -> Result<RowDeadlineRoots> {

@@ -5868,7 +5868,7 @@ class ShellTests(unittest.TestCase):
             ("home answers only after all owners applied the ROW restore (SHARD-v2 R60 §3, S2)",
              "            self.home.await_restore_applied(marker, DETECTION_INTERVAL).await?;\n", ""),
             ("reaction recarry leaves reconciled ordinary ROW slots alone (SHARD-v2 R60 §3, R73)",
-             "Version(change.version)).reactions_only();", "Version(change.version));"),
+             "Version(change.version)).reactions_only(marker);", "Version(change.version));"),
         ):
             self.check_rejected_replacements("shard-restore-in-place", law, original, (mutant,))
 
@@ -16246,9 +16246,9 @@ class ShellTests(unittest.TestCase):
             ("ships", "ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) {\n        return true;", "ShardRecord::Mark { .. })) {\n        return true;"),
             ("replay_stage2", "matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. }\n        | ShardRecord::FlushedPlace { .. } | ShardRecord::AdoptedRoots { .. })", "matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })"),
             ("wire_tag", "#[prost(message, tag = \"58\")]\n    Adoption(shard::Adoption),", "#[prost(message, tag = \"57\")]\n    Adoption(shard::Adoption),"),
-            ("snap", "if giver.moved_slots(&moved).await? == slots && giver.moved_expiries(&moved).await? == expiries {", "if true {"),
-            ("snap", "if giver.moved_slots(&moved).await? == slots && giver.moved_expiries(&moved).await? == expiries {", "if giver.moved_slots(&moved).await? == slots {"),
-            ("snap", "self.port.adopt_slots(&moved, slots.clone()).await?;", "self.port.adopt_slots(&moved, Default::default()).await?;"),
+            ("snap", "if giver.moved_slots(&moved).await? == slots && giver.moved_expiries(&moved).await? == expiries\n                && giver.moved_reaction_lanes(&|address| moved.touches_reaction(address)).await? == lanes {", "if true {"),
+            ("snap", "if giver.moved_slots(&moved).await? == slots && giver.moved_expiries(&moved).await? == expiries\n                && giver.moved_reaction_lanes(&|address| moved.touches_reaction(address)).await? == lanes {", "if giver.moved_slots(&moved).await? == slots {"),
+            ("snap", "self.port.adopt_slots(&moved, slots.clone(), lanes.clone()).await?;", "self.port.adopt_slots(&moved, Default::default(), lanes.clone()).await?;"),
             ("note_writer", "        self.adopted.insert(place);\n        self.progress.note_adopted(place);\n", "        self.adopted.insert(place);\n"),
             ("note_writer", "        self.adopted.insert(place);\n        self.progress.note_adopted(place);\n", "        self.progress.note_adopted(place);\n"),
             ("note_replay", "                self.note_adopted(Version(*place));\n                // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).\n                self.reopen_row_expiry();\n                if let AdoptedTail", "                self.adopted.insert(Version(*place));\n                // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).\n                self.reopen_row_expiry();\n                if let AdoptedTail"),
@@ -16686,15 +16686,15 @@ class ShellTests(unittest.TestCase):
             ("a merge into home carries the giver's deadline slots before home's Adopted (SHARD-v2 R12, V8)",
              "home_writer.carry_slots(port.log().as_ref(), handoff.place, &handoff.places).await?;", ""),
             ("a receiver's port holds the moved slots in the database it appends to (SHARD-v2 R12, V8)",
-             "self.log().adopt_slots(moved, slots).await", "Ok(())"),
+             "self.log().adopt_slots(moved, slots, lanes).await", "Ok(())"),
             ("a merge driven from home carries the giver's slots, read from its taken-over database, before home's Adopted (SHARD-v2 R12, V8)",
              "home_writer.carry_slots(log.as_ref(), handoff.place, &handoff.places).await?;", ""),
             ("home's port holds the slots of a merge in home's own database (SHARD-v2 R12, V8)",
-             "self.log.adopt_slots(moved, slots).await", "Ok(())"),
+             "self.log.adopt_slots(moved, slots, lanes).await", "Ok(())"),
             ("a handoff reads the giver's slots of the moved places and gives them to the receiver's port (SHARD-v2 R12, V8)",
              "let slots = giver.moved_slots(&moved).await?;", "let slots = Default::default();"),
             ("a handoff reads the giver's slots of the moved places and gives them to the receiver's port (SHARD-v2 R12, V8)",
-             "self.port.adopt_slots(&moved, slots.clone()).await?;", ""),
+             "self.port.adopt_slots(&moved, slots.clone(), lanes.clone()).await?;", ""),
             ("the receiver's slots of the moved places become exactly the giver's, so none of its stale copy survives (SHARD-v2 R12, V8)",
              ".into_keys().filter(|row| moved(row)).map(|row| (row, Slots::default())).collect();",
              ".into_keys().filter(|row| false).map(|row| (row, Slots::default())).collect();"),
@@ -16703,8 +16703,8 @@ class ShellTests(unittest.TestCase):
             ("a handoff carries only the slots of the rows the moved places hold (SHARD-v2 R12, V8)",
              "slots.retain(|row, _| moved(row));", "slots.retain(|_, _| true);"),
             ("a receiver publishes the carried slots by one head CAS over the roots it holds, once per Place (SHARD-v2 R12, V8)",
-             "index.stage_handed(roots, incoming, &ordinary_rows).await?;",
-             "index.stage_handed(roots, incoming, &|_| false).await?;"),
+             "index.stage_handed(lanes_root, incoming, &ordinary_rows).await?;",
+             "index.stage_handed(lanes_root, incoming, &|_| false).await?;"),
             ("a receiver publishes the carried slots by one head CAS over the roots it holds, once per Place (SHARD-v2 R12, V8)",
              "match seat.log.compare_row_deadline_roots(observed, next).await {",
              "match seat.log.compare_row_deadline_roots(observed, roots).await {"),
@@ -23806,8 +23806,8 @@ class ShellTests(unittest.TestCase):
             (inexact, "let from = basis.checkpoint.unwrap_or(cut);", ("let from = cut;",)),
             (inexact, ".filter(|change| change.version > checkpoints.get(&change.to.shard).copied().unwrap_or(cut).0)",
              (".filter(|change| change.version > cut.0)",)),
-            (recarry, "    recarry_reaction_custody(home, writers, recarried).await?;\n", ("",)),
-            (recarry_fn, "            receiver.adopt_slots(&moved, giver.moved_slots(&moved).await?).await?;\n", ("",)),
+            (recarry, "    recarry_reaction_custody(home, writers, recarried, marker).await?;\n", ("",)),
+            (recarry_fn, "            receiver.adopt_slots(&moved, giver.moved_slots(&moved).await?, giver.moved_reaction_lanes(&moved).await?).await?;\n", ("",)),
             (recarry_fn, "            receiver.adopt_reaction_enrollments(giver.reaction_enrollments().await?).await?;\n", ("",)),
             (remote, "        self.home.custody_firing(custodian, interest, place).await", ("        Err(owns_no_stream())",)),
             (remote_service, "            paths::CUSTODY_FIRING => call!(custody_firing),\n", ("",)),
@@ -25859,6 +25859,30 @@ class ShellTests(unittest.TestCase):
              "grouped_expiry_carries: grouped_expiry_carries.through(selected),", "grouped_expiry_carries: grouped_expiry_carries.clone(),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_placed_reaction_lane_mutants(self):
+        shell = "placed-reaction-lane"
+        for law, original, mutants in (
+            ("sampled deadline roots bracket one verified cut and use its adopted owner databases",
+             "DeadlineRoot::capture(databases, owner).await?", ("DeadlineRoot::capture(databases, database).await?",)),
+            ("sampled deadline roots bracket one verified cut and use its adopted owner databases",
+             "if !roots.keys().copied().eq(certified)", ("if false",)),
+            ("sampled deadline roots bracket one verified cut and use its adopted owner databases",
+             "if !custody.adopted || custody.owner.shard != ShardId(tile.shard)", ("if custody.owner.shard != ShardId(tile.shard)",)),
+            ("an unchanged keeper head proves the same root after the certificate and the history pin",
+             "|| log.head().await.map_err(rtdb_log::log_error)?.version != self.version", ("",)),
+            ("the oldest constituent is retained through the verified placement trail",
+             "self.pin_cut(&owners, oldest).await", ("self.pin_cut(&owners, at).await",)),
+            ("the UUID must occupy exactly one certified custodian's pending slot",
+             "if matching.next().is_some()", ("if false",)),
+            ("every owner agrees on the lane and its neighbors and supplies its own work observation",
+             "held.owes_work |= other.owes_work", ("held.owes_work = other.owes_work",)),
+            ("partial handoff carries the logical lane with the deadline roots before publication",
+             "index.adopt_reaction_lanes(roots, &lanes, at).await?", ("roots",)),
+            ("partial handoff carries the logical lane with the deadline roots before publication",
+             "next = index.record_reaction_cut(next, at).await?;", ("",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_keyed_certified_history_mutants(self):
         shell = "keyed-certified-history"

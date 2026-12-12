@@ -59,7 +59,7 @@
         "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
-        "a handoff carries the moved cells' automatic expiries in its slot snapshot, and the giver releases them once the receiver holds them (SHARD-v2 R69, R57 §1)": "let\\s+expiries\\s*=\\s*giver\\.moved_expiries\\(&moved\\)\\.await\\?;\\s*self\\.port\\.adopt_slots\\(&moved,\\s*slots\\.clone\\(\\)\\)\\.await\\?;\\s*self\\.port\\.adopt_expiries\\(&moved,\\s*expiries\\.clone\\(\\)\\)\\.await\\?;\\s*if\\s+giver\\.moved_slots\\(&moved\\)\\.await\\?\\s*==\\s*slots\\s*&&\\s*giver\\.moved_expiries\\(&moved\\)\\.await\\?\\s*==\\s*expiries\\s*\\{\\s*giver\\.stage_automatic_expiries\\(vec!\\[AutomaticExpiryEdits::retiring\\(expiries\\)\\]\\)\\.await\\?;"
+        "a handoff carries the moved cells' automatic expiries in its slot snapshot, and the giver releases them once the receiver holds them (SHARD-v2 R69, R57 §1)": "let\\s+expiries\\s*=\\s*giver\\.moved_expiries\\(&moved\\)\\.await\\?;\\s*self\\.port\\.adopt_slots\\(&moved,\\s*slots\\.clone\\(\\),\\s*lanes\\.clone\\(\\)\\)\\.await\\?;\\s*self\\.port\\.adopt_expiries\\(&moved,\\s*expiries\\.clone\\(\\)\\)\\.await\\?;\\s*if\\s+giver\\.moved_slots\\(&moved\\)\\.await\\?\\s*==\\s*slots\\s*&&\\s*giver\\.moved_expiries\\(&moved\\)\\.await\\?\\s*==\\s*expiries\\s*&&\\s*giver\\.moved_reaction_lanes\\(&\\|address\\| moved\\.touches_reaction\\(address\\)\\)\\.await\\?\\s*==\\s*lanes\\s*\\{\\s*giver\\.stage_automatic_expiries\\(vec!\\[AutomaticExpiryEdits::retiring\\(expiries\\)\\]\\)\\.await\\?;"
       }
     },
     {

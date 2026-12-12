@@ -317,11 +317,12 @@ impl ReactionFiring {
 
     pub fn lane_address(&self) -> ReactionAddress { self.address.lane(self.start) }
 
+    pub fn is_pending(&self, slot: Option<Slot>) -> bool {
+        matches!(slot, Some(Slot::FiredPending(fired)) if fired.armed.event_id == self.event)
+    }
+
     pub fn require_pending(&self, slot: Option<Slot>) -> Result<()> {
-        match slot {
-            Some(Slot::FiredPending(fired)) if fired.armed.event_id == self.event => Ok(()),
-            _ => Err(firing_not_pending()),
-        }
+        self.is_pending(slot).then_some(()).ok_or_else(firing_not_pending)
     }
 
     pub fn neighborhood<'a, C: Copy + Ord>(

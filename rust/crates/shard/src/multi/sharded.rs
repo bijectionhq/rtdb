@@ -477,6 +477,7 @@ impl Sharded {
             placement: self.home.placement(),
             born: self.born.clone(),
             certificate_logs: Some(Arc::new(crate::multi::reads::certificate::LogCertificateFrames(Arc::clone(&self.own)))),
+            reaction_deadlines: Some(Arc::new(crate::multi::reads::reaction_lane::LogReactionDeadlines(Arc::clone(&self.own)))),
             family: Arc::clone(self.factory.family()),
         }
     }

@@ -2,6 +2,7 @@
 //! order, each frame carrying its stream, its epochs and its version as a signed offset from its own log position
 //! (§11 F2).
 
+use rtdb_fold_persisted::row_deadlines::HandedReactionLanes;
 use std::sync::{Arc, Mutex};
 
 use logkeeper_contract::{Lsn, Refusal, WriteError};
@@ -54,6 +55,10 @@ impl DeadlineSink {
         reporter: Option<Arc<dyn rtdb_writer::due::DueReporter>>, home: rtdb_store::register::Db, keys: LineageKeys,
     ) -> Self {
         Self { objects, memory, reporter, home, keys }
+    }
+
+    pub(crate) fn index<'a>(&'a self, pool: &'a rtdb_store::register::Pool, database: uuid::Uuid) -> RowDeadlineIndex<'a> {
+        RowDeadlineIndex::new(&self.objects, &self.memory, pool, rtdb_store::register::Db(database))
     }
 
     async fn arm_restored_rows(&self, shard: ShardId, slots: &DeadlineSlots) -> Result<()> {
@@ -214,12 +219,16 @@ pub trait HomeLog: Send + Sync {
         Ok(DeadlineSlots::new())
     }
 
-    /// Makes the slots of the rows `moved` holds in this log's database exactly `slots`, the giver's (V8): the receiver's
-    /// state for the moved places equals the giver's, deadline slots included. Idempotent. A log that settles no
-    /// deadlines refuses slots it cannot hold, and takes none quietly.
-    async fn adopt_slots(&self, moved: &MovedPlaces, slots: DeadlineSlots) -> Result<()> {
+    /// Captures the giver's keyed partitions for members that have cells in the moved ranges.
+    async fn moved_reaction_lanes(&self, _touches: &(dyn Fn(&ReactionAddress) -> bool + Sync)) -> Result<HandedReactionLanes> {
+        Ok(HandedReactionLanes::default())
+    }
+
+    /// Makes the moved rows' slots the giver's and carries the logical keyed lane partitions.
+    /// Idempotent. A log that settles no deadlines refuses custody it cannot hold.
+    async fn adopt_slots(&self, moved: &MovedPlaces, slots: DeadlineSlots, lanes: HandedReactionLanes) -> Result<()> {
         let _ = moved;
-        if slots.is_empty() {
+        if slots.is_empty() && lanes.is_empty() {
             return Ok(());
         }
         Err(Anomaly::from_code(rtdb_writer::errors::ROW_DEADLINE_TIMER, "This log's database settles no row deadlines, so it cannot hold the slots a handoff moves to it"))
@@ -622,11 +631,16 @@ impl HomeLog for SegmentHomeLog {
         Err(rtdb_log::log_error(Refusal::Busy))
     }
 
+    async fn moved_reaction_lanes(&self, touches: &(dyn Fn(&ReactionAddress) -> bool + Sync)) -> Result<HandedReactionLanes> {
+        let Some((index, roots)) = self.open_index().await? else { return Ok(HandedReactionLanes::default()) };
+        index.handed_reaction_lanes(roots, touches).await
+    }
+
     /// Publishes the receiver's roots with the moved places' slots made `slots`, in one head CAS over the roots its
     /// frames settled: a handoff the receiver's `Adopted` follows, repeated with the same slots, changes nothing.
-    async fn adopt_slots(&self, moved: &MovedPlaces, slots: DeadlineSlots) -> Result<()> {
+    async fn adopt_slots(&self, moved: &MovedPlaces, slots: DeadlineSlots, lanes: HandedReactionLanes) -> Result<()> {
         let Some(sink) = &self.deadlines else {
-            return if slots.is_empty() { Ok(()) } else {
+            return if slots.is_empty() && lanes.is_empty() { Ok(()) } else {
                 Err(Anomaly::from_code(rtdb_writer::errors::ROW_DEADLINE_TIMER, "This log's database settles no row deadlines, so it cannot hold the slots a handoff moves to it"))
             };
         };
@@ -659,7 +673,22 @@ impl HomeLog for SegmentHomeLog {
                 if let Some(ended) = ended { dropped.push(reaction_due(row, ended.schedule())); }
                 incoming.insert(row.clone(), merged);
             }
-            let next = index.stage_handed(roots, incoming, &ordinary_rows).await?;
+            let lane_at = if lanes.is_empty() {
+                None
+            } else {
+                Some(moved.lane_checkpoint().ok_or_else(|| Anomaly::from_code(crate::CERTIFICATE_REQUIRED,
+                    "Carried keyed lanes require a handoff or restore version"))?)
+            };
+            let lanes_root = match lane_at {
+                Some(at) => index.adopt_reaction_lanes(roots, &lanes, at).await?,
+                None => roots,
+            };
+            let mut next = index.stage_handed(lanes_root, incoming, &ordinary_rows).await?;
+            if let Some(at) = lane_at
+                && (next != roots || index.reaction_cut(roots, at).await?.is_none_or(|(checkpoint, _)| checkpoint < at))
+            {
+                next = index.record_reaction_cut(next, at).await?;
+            }
             if next == roots {
                 return Ok(());
             }
@@ -1358,9 +1387,12 @@ impl HomeLog for MemoryHomeLog {
     }
 
     /// Ordinary slots are made the giver's; a reaction custody slot is reconciled with the receiver's own (SHARD-v2 R73).
-    async fn adopt_slots(&self, moved: &MovedPlaces, slots: DeadlineSlots) -> Result<()> {
+    async fn adopt_slots(&self, moved: &MovedPlaces, slots: DeadlineSlots, lanes: HandedReactionLanes) -> Result<()> {
         let (ordinary, handed): (DeadlineSlots, DeadlineSlots) = slots.into_iter()
             .partition(|(row, _)| ReactionAddress::parts(&row.row_key).is_none());
+        if !lanes.is_empty() {
+            return Err(Anomaly::from_code(rtdb_writer::errors::ROW_DEADLINE_TIMER, "The memory log does not carry durable lane partitions"));
+        }
         self.deadlines.adopt(&|row| ReactionAddress::parts(&row.row_key).is_none() && moved.holds(row), ordinary);
         self.deadlines.adopt_reactions(&|row| moved.holds_reaction(row), &handed);
         Ok(())

@@ -1416,7 +1416,13 @@ value ReactionSlotTransition {
     -- A keyed interest or lane edit requires certified coverage where a place has held multiple owners.
     -- A keyed pending due carries the reaction id, lane start and member place under the keyed custody address prefix.
     -- LookupReactionLane binds the addressed database and finds the current R74 lane using the slot address and exact UUID of a RowDueEvent.
-    -- The same committed deadline root must hold the pending firing, the enrollment and lane partition, and the immediate neighbors' slots.
+    -- For a never-placed database one committed deadline root holds the pending firing, the enrollment and lane partition, and the immediate neighbors' slots.
+    -- For a placed database one R79-certified cut fixes every active custodian of the member's cells, including after a merge.
+    -- Each custodian opens its committed deadline root at the same cut and authenticates the same enrollment selector, returned ranges, guards and receipt frontiers.
+    -- Exactly one active custodian must hold the firing UUID in a pending slot.
+    -- A neighbor owes work if any active custodian holds an armed or fired-pending slot for it.
+    -- The stored lane or any neighbor reopened by a restore uses the restore marker or a later revision.
+    -- A placed lookup returns the same lane and neighbor fields as a never-placed lookup.
     -- The reply carries the enrollment key selector, the lane's exact current range and revision, and all its exclusive receipt-frontier windows.
     -- Each neighbor in the reply carries its own range, revision, windows, and whether it has an armed or fired-pending slot.
     -- Bound registration and lane edits recheck the returned revision when it is used.

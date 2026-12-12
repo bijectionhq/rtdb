@@ -10,3 +10,11 @@ pub trait CertificateFrames: Send + Sync {
         &self, database: uuid::Uuid, shard: ShardId, from: Version, through: Version, judge: Option<[u8; 32]>,
     ) -> Result<Option<rtdb_history::certificate::SealedFrame>>;
 }
+
+/// Opens the keeper register and index storage of an addressed reaction custodian.
+#[async_trait::async_trait]
+pub(crate) trait ReactionDeadlineSource: Send + Sync {
+    fn index_storage(&self) -> Option<&crate::DeadlineSink>;
+
+    async fn deadline_log(&self, database: Uuid) -> Result<Option<rtdb_log::DatabaseLog>>;
+}

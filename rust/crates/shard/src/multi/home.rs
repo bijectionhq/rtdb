@@ -41,6 +41,7 @@
 //! `home/mark.rs`: the Mark (SHARD-v2 §3), home's completeness record, which carries the lease and each shard's last
 //! grant, and replaces the idle markers.
 
+use rtdb_fold_persisted::row_deadlines::HandedReactionLanes;
 use std::{collections::{BTreeMap, BTreeSet, VecDeque}, future::Future, num::NonZeroU32, sync::{Arc, Mutex, Weak, atomic::AtomicU64}};
 
 use logkeeper_contract::Lsn;
@@ -1734,8 +1735,8 @@ impl crate::OwnerPort for Home {
 #[async_trait::async_trait]
 impl ShardPort for Home {
     /// Carries the moved places' deadline slots into home's own database (SHARD-v2 R12): a merge into home.
-    async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots) -> Result<()> {
-        self.log.adopt_slots(moved, slots).await
+    async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots, lanes: HandedReactionLanes) -> Result<()> {
+        self.log.adopt_slots(moved, slots, lanes).await
     }
 
     /// Adds the moved rows' automatic expiries to home's own database's index (SHARD-v2 R69): a merge into home.
@@ -1749,6 +1750,10 @@ impl ShardPort for Home {
     }
 
     async fn reaction_enrollments(&self) -> Result<Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>> { self.log.reaction_enrollments().await }
+
+    async fn moved_reaction_lanes(&self, moved: &crate::MovedPlaces) -> Result<HandedReactionLanes> {
+        self.log.moved_reaction_lanes(&|address| moved.touches_reaction(address)).await
+    }
 
     async fn moved_slots(&self, moved: &crate::MovedPlaces) -> Result<crate::DeadlineSlots> { self.log.moved_slots(moved).await }
 

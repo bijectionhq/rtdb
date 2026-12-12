@@ -43,7 +43,7 @@
         "rust/crates/shard/src/owner/home/log.rs"
       ],
       "require": {
-        "a receiver reconciles a handed reaction custody slot with its own, and keeps its own slots of cursors the giver hands none of (SHARD-v2 R73)": "let ordinary_rows = \\|row: &RowAddress\\| ReactionAddress::parts\\(&row\\.row_key\\)\\.is_none\\(\\) && moved\\.holds\\(row\\);[\\s\\S]*?let \\(merged, ended\\) = given\\.reconcile_reaction\\(&index\\.slots\\(roots, row\\)\\.await\\?\\);[\\s\\S]*?index\\.stage_handed\\(roots,\\s*incoming,\\s*&ordinary_rows\\)\\.await\\?;",
+        "a receiver reconciles a handed reaction custody slot with its own, and keeps its own slots of cursors the giver hands none of (SHARD-v2 R73)": "let ordinary_rows = \\|row: &RowAddress\\| ReactionAddress::parts\\(&row\\.row_key\\)\\.is_none\\(\\) && moved\\.holds\\(row\\);[\\s\\S]*?let \\(merged, ended\\) = given\\.reconcile_reaction\\(&index\\.slots\\(roots, row\\)\\.await\\?\\);[\\s\\S]*?index\\.stage_handed\\(lanes_root,\\s*incoming,\\s*&ordinary_rows\\)\\.await\\?;",
         "a shard append projects reactions where its custody root holds an enrollment or a frame edits one, and reads the enrollments again after an edit (SHARD-v2 R73)": "if !edited\\.iter\\(\\)\\.flatten\\(\\)\\.any\\(DeadlineEdits::has_reaction_edits\\) && !self\\.holds_enrollments\\(\\)\\.await\\? \\{[\\s\\S]*?if edits_registry \\{\\s*self\\.forget_enrollments\\(\\);\\s*\\}",
         "the in-memory owner append settles the frames' reactions before it commits any frame (SHARD-v2 R73)": "let ended = self\\.deadlines\\.settle_all\\(&edits\\)\\?;\\s*self\\.appends\\.lock\\(\\)"
       }
@@ -265,8 +265,8 @@
         "rust/crates/shard/src/multi/fork.rs"
       ],
       "require": {
-        "a restore carries again, over the restored roots, the custody each handoff above a receiver's checkpoint moved, before any later fold (SHARD-v2 R73, R60 §4)": "recarry_reaction_custody\\(home,\\s*writers,\\s*recarried\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*home\\.leave_restoring\\(\\);\\s*for writer in writers\\.iter_mut\\(\\) \\{\\s*writer\\.fold_after_restore\\(\\)\\.await\\?;",
-        "each handoff carried again joins its giver's enrollments into the receiver, then reconciles the giver's restored slots of the moved places (SHARD-v2 R73, R60 §4)": "receiver\\.adopt_reaction_enrollments\\(giver\\.reaction_enrollments\\(\\)\\.await\\?\\)\\.await\\?;\\s*receiver\\.adopt_slots\\(&moved,\\s*giver\\.moved_slots\\(&moved\\)\\.await\\?\\)\\.await\\?;"
+        "a restore carries again, over the restored roots, the custody each handoff above a receiver's checkpoint moved, before any later fold (SHARD-v2 R73, R60 §4)": "recarry_reaction_custody\\(home,\\s*writers,\\s*recarried,\\s*marker\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*home\\.leave_restoring\\(\\);\\s*for writer in writers\\.iter_mut\\(\\) \\{\\s*writer\\.fold_after_restore\\(\\)\\.await\\?;",
+        "each handoff carried again joins its giver's enrollments into the receiver, then reconciles the giver's restored slots of the moved places (SHARD-v2 R73, R60 §4)": "receiver\\.adopt_reaction_enrollments\\(giver\\.reaction_enrollments\\(\\)\\.await\\?\\)\\.await\\?;\\s*receiver\\.adopt_slots\\(&moved,\\s*giver\\.moved_slots\\(&moved\\)\\.await\\?,\\s*giver\\.moved_reaction_lanes\\(&moved\\)\\.await\\?\\)\\.await\\?;"
       }
     },
     {

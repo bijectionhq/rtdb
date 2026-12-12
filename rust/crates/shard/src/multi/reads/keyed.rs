@@ -142,7 +142,7 @@ fn cursor_cut(hold: &PlaceCensusHold, lane: &Lane<WriterChangeCursor>) -> Option
     (hold.from <= lane.retained_after().version()).then_some(hold.from)
 }
 
-fn require_carried_window(
+pub(super) fn require_carried_window(
     placement: &ShardPlacement, home: &HeadState, cells: &[CellRange], after: Version, through: Version,
 ) -> Result<()> {
     for change in placement.changes(after.0, through.0) {
@@ -170,6 +170,15 @@ fn require_carried_window(
     Ok(())
 }
 
+pub(super) fn member_cells(home: &HeadState, table: &TableRef, name: &[u8]) -> Result<Vec<CellRange>> {
+    let storage_key = rtdb_value::place::row_key(name, b"");
+    if let Some(Cell::At(cell)) = rtdb_tx::typed::placer::sliced_cell(home, table, &storage_key)? {
+        let window = CellRange::wide(u128::from(cell), u128::from(cell) + 1).ok_or_else(incomplete)?;
+        return Ok(vec![window]);
+    }
+    Ok(rtdb_tx::typed::placer::declared_place(home, table, name).cells().into_iter().collect())
+}
+
 fn physical_scope(
     home: &HeadState, table: &TableRef, name: &[u8], key: &KeySelector, lane: &Lane<WriterChangeCursor>,
 ) -> Result<(Place, Vec<CellRange>)> {
@@ -195,12 +204,18 @@ fn physical_scope(
 pub(super) fn proven_trail(
     placement: &ShardPlacement, basis: &Certificate, cells: &[CellRange], through: Version,
 ) -> Option<Vec<(Version, Vec<PlacementLeaf>)>> {
+    proven_trail_from(placement, basis, cells, Version(basis.version), through)
+}
+
+pub(super) fn proven_trail_from(
+    placement: &ShardPlacement, basis: &Certificate, cells: &[CellRange], after: Version, through: Version,
+) -> Option<Vec<(Version, Vec<PlacementLeaf>)>> {
     let state = placement.mark_fold_state();
     let judge = state.judge()?;
     let root = basis.judge.fold.trail.tree_root();
-    let (_, trail) = trail_at(state, judge, through, Some(Version(basis.version)))?;
+    let (_, trail) = trail_at(state, judge, through, Some(after))?;
     let hashes: Vec<_> = trail.leaves.iter().map(FoldLeaf::leaf).collect();
-    if trail.leaves.first()?.version > basis.version || !trail.proof.verifies(&hashes, &root) {
+    if trail.leaves.first()?.version > after.0 || !trail.proof.verifies(&hashes, &root) {
         return None;
     }
     trail.leaves.iter().take_while(|leaf| leaf.version <= through.0).enumerate().map(|(index, leaf)| {

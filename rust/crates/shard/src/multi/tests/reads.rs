@@ -224,6 +224,7 @@ pub(super) fn reads_of(database: &Database, readers: impl IntoIterator<Item = Sh
         placement: database.home.placement(),
         born: std::collections::BTreeMap::new(),
         certificate_logs: None,
+        reaction_deadlines: None,
         family: crate::FamilyClosure::alone(),
     }
 }
