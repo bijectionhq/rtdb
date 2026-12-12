@@ -109,6 +109,7 @@ If the signed birth is read from the log, its physical position immediately foll
 Replay checks that genesis also signs the authenticated inherited version, and starts a shared fork's own line above the versions its inherited files use.
 Exact and filtered fork root bytes carry a logical selection and checkpoint LSN independently.
 Opening the projected catalog checks the selection against the version kept in folded ancestry.
+Timed fork and awake restore validate coverage using the publication's version frontier and use its LSN to select the registered root.
 The retained batch-time port resolves an as-of timestamp to a database version.
 Primary scans, signed index sections and rewrites apply that same cut, including when a parent file straddles the cut at one system time.
 Census reconstruction also takes each table's definition from the rebuilt version.

@@ -177,7 +177,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
     {
         return Err(refused(&"the installed catalog does not match its publication"));
     }
-    if head.meta.head().basis.position() > root_publish.frontier.0 {
+    if !root_publish.covers_version(head.meta.head().basis.version()) {
         return Err(refused(&"the installed fold metadata runs past the position its root covers"));
     }
     Ok(catalogs.following(head))

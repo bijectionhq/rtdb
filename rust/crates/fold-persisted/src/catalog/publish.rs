@@ -36,6 +36,12 @@ pub struct RootPublish {
     pub writer_history_floor: u64,
 }
 
+impl RootPublish {
+    pub fn covers_version(&self, version: Version) -> bool {
+        version <= self.frontier
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Publication {
     /// The oid the database's table registry gave the table: a publication is a log record, which names no table.
@@ -633,6 +639,17 @@ mod tests {
     use rtdb_value::coord::SpaceId;
 
     use super::*;
+
+    #[test]
+    fn a_root_covers_its_version_frontier_on_an_offset_log() {
+        let publication = RootPublish {
+            through: Lsn(7), frontier: Version(47), root: [0; 32], codec: 1, chain: [0; 32], fold: [0; 32],
+            t_through: Timestamp(100), reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+        };
+        assert!(publication.covers_version(Version(46)));
+        assert!(publication.covers_version(Version(47)));
+        assert!(!publication.covers_version(Version(48)));
+    }
 
     const PRODUCER: SpaceId = SpaceId([7; 32]);
     fn name(seq: u64) -> ObjectName { ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([7; 32]), seq } }

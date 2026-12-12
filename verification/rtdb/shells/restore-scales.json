@@ -2,6 +2,22 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/writer/src/multi/fork.rs"
+      ],
+      "require": {
+        "timed fork and awake restore check the registered publication frontier": "async fn local_retained_root\\(&mut self, at: Option<rtdb_value::coord::Lsn>\\) -> Result<\\(RegisteredRetainedRoot, RootPublish\\)>[\\s\\S]*?let registered = self\\.registered_root\\(publish\\.through, publish\\.root\\)\\.await\\?;\\s+Ok\\(\\(registered, publish\\)\\)[\\s\\S]*?let \\(root, publish\\) = self\\.local_retained_root\\(None\\)\\.await\\?;\\s+let head = self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\);\\s+if !publish\\.covers_version\\(head\\.cut\\(\\)\\.basis\\.version\\(\\)\\) \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/publish.rs"
+      ],
+      "require": {
+        "a publication covers versions through its logical frontier": "pub fn covers_version\\(&self, version: Version\\) -> bool \\{\\s+version <= self\\.frontier\\s+\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/placed_roots.rs"
       ],
       "forbid": {

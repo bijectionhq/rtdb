@@ -432,6 +432,7 @@ rule RecordInPlaceRestore {
     -- The shared fork's first version lies above its inherited cut and every applicable birth cap.
     -- An exact or filtered birth root encodes its selected version independently of the checkpoint LSN.
     -- Opening the committed projection checks its selected version against the folded ancestry.
+    -- Timed fork and awake restore require the registered root's logical frontier to cover the applied head version.
     -- A declared-loss restore floor equals the signed start version recorded in folded ancestry, or zero for an empty start.
     -- The fork's folded ancestry ends at its selected cut even when it references a later checkpoint.
     -- An unflushed loss successor of a fork inherits the original fork cut even when its checkpoint extends past that cut.

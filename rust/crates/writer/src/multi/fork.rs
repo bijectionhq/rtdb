@@ -440,11 +440,12 @@ impl Forks<'_> {
                 let point = plane.fork_point(self.database, ForkFrom::Head).await?;
                 return Ok((point.at, point.root));
             }
-            Ok(self.local_retained_root(at).await?.identity())
+            let (registered, _) = self.local_retained_root(at.map(rtdb_value::coord::Lsn)).await?;
+            Ok(registered.identity())
         }).await
     }
 
-    async fn local_retained_root(&mut self, at: Option<u64>) -> Result<RegisteredRetainedRoot> {
+    async fn local_retained_root(&mut self, at: Option<rtdb_value::coord::Lsn>) -> Result<(RegisteredRetainedRoot, RootPublish)> {
         self.database.refresh().await?;
         let writer_epoch = self.database.authority()?;
         if at.is_none() {
@@ -455,8 +456,9 @@ impl Forks<'_> {
             // A definition or control record since the newest root is in no root until one is cut through it.
             self.database.flush_writer().publish_catalog(writer_epoch).await?;
         }
-        let (_, publish) = self.database.fork_history().newest_retained(at).ok_or_else(basis_retired)?;
-        self.registered_root(publish.through, publish.root).await
+        let (_, publish) = self.database.fork_history().newest_retained(at.map(|lsn| lsn.0)).ok_or_else(basis_retired)?;
+        let registered = self.registered_root(publish.through, publish.root).await?;
+        Ok((registered, publish))
     }
 
     async fn registered_root(&self, through: rtdb_value::coord::Lsn, root: [u8; 32]) -> Result<RegisteredRetainedRoot> {
@@ -492,9 +494,9 @@ impl Forks<'_> {
         if time < from {
             return Err(before_history(from));
         }
-        let root = self.local_retained_root(None).await?;
+        let (root, publish) = self.local_retained_root(None).await?;
         let head = self.database.state().transactions.head();
-        if head.cut().basis.position() > root.identity().0 {
+        if !publish.covers_version(head.cut().basis.version()) {
             return Err(Anomaly::from_code(crate::errors::FORK_ROOT_BEHIND, "The fork's root does not reach the head it was cut through"));
         }
         let through = head.meta.head().system_time;
@@ -719,7 +721,7 @@ impl Forks<'_> {
                 });
             let registered = match reaching {
                 Some((_, publish)) => self.registered_root(publish.through, publish.root).await?,
-                None => self.local_retained_root(None).await?,
+                None => self.local_retained_root(None).await?.0,
             };
             let (at, root) = registered.identity();
             let (_, root_publish) = self.database.fork_history().newest_retained(Some(at))

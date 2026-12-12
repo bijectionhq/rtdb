@@ -6151,6 +6151,18 @@ class ShellTests(unittest.TestCase):
                 ('                        if position > at { return Err(malformed("outside the root")); }\n' + original,),
             )
 
+    def test_a_timed_fork_and_awake_restore_check_the_registered_root_version(self):
+        for law, original, mutant in (
+            ("timed fork and awake restore check the registered publication frontier",
+             "!publish.covers_version(head.cut().basis.version())", "head.cut().basis.position() > root.identity().0"),
+            ("timed fork and awake restore check the registered publication frontier",
+             "at: Option<rtdb_value::coord::Lsn>) -> Result<(RegisteredRetainedRoot, RootPublish)>",
+             "at: Option<u64>) -> Result<(RegisteredRetainedRoot, RootPublish)>"),
+            ("a publication covers versions through its logical frontier",
+             "version <= self.frontier", "version.0 <= self.through.0"),
+        ):
+            self.check_rejected_replacements("restore-scales", law, original, (mutant,))
+
     def test_a_sharded_restore_names_its_authenticated_predecessor_by_version(self):
         """SHARD-v2 R60 §4, L6, engine audit A9: a restore of shards names the newest restore home folded, by its version, only once it
         resolves through the restore index to its signed opening or is the successor's birth mark."""
