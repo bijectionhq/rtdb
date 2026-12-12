@@ -1,0 +1,473 @@
+//! Orders queued submissions, stages distinct requests and settles exact append groups.
+
+use super::*;
+
+pub(super) struct Staged {
+    pub(super) work: Work,
+    pub(super) write: Append,
+}
+
+/// One batch of a burst in flight (Logkeeper API-v1 §5.4): the writes it carries, in position order, and its outcome.
+struct InFlight {
+    waiters: Vec<Work>,
+    writer_epoch: AppendAuthority,
+    sent: Sent,
+}
+
+/// Decides the batchable writes queued with `first` and every one that arrives while the burst runs, in arrival order on
+/// the speculative head, and keeps several of their batches in flight (Logkeeper API-v1 §5.4): each batch claims its
+/// positions when it is sent, in position order, and is published when it lands, oldest first, each write answered
+/// with its own receipt.
+///
+/// - The seat bounds the batches in flight (`LogConfig::pipeline_depth`): a send it refuses `Busy` claims nothing, and
+///   the burst sends it again once the oldest batch in flight returned, or, with none in flight, once the seat is ready.
+/// - A group carrying row-deadline transitions can reserve a head once older appends have returned, and holds later
+///   sends through settlement. A group the seat sends the rest of only after a roll in place also holds later sends.
+/// - When a batch fails, every later batch in flight fails behind it. If no member holds any of them, they are sent
+///   again, once per burst, as prepared, from the first one's position, where the log rewound its claims; a batch
+///   refused `Gap` meanwhile is sent after them. Otherwise each later batch's writes are withdrawn (definite) or unknown,
+///   and the writer recovers once, reading the end the reseal settled every batch at, and appends again after it.
+pub(super) async fn burst(
+    database: &mut WriterCore,
+    status: &Observations,
+    input: &mut mpsc::Receiver<Submission>,
+    barrier: &mut Option<Submission>,
+    controls: &mut mpsc::Receiver<Control>,
+    pending: &mut Option<Control>,
+    first: Work,
+) {
+    let capacity = database.write_view().burst_capacity();
+    let pipeline_depth = database.db_log.seat().and_then(|seat| seat.log.append_capacity())
+        .map_or(0, |capacity| capacity.pipeline_depth().get());
+    let clock = database.monotonic();
+    let mut queued = vec![first];
+    fill(input, barrier, &mut queued, capacity);
+    let mut staged = VecDeque::new();
+    let mut joined = JoinedRetries::default();
+    stage_batch(database, &mut staged, &mut joined, queued).await;
+    publish_decided(database, status, &mut staged);
+    let mut authority: Option<Authority> = None;
+    // Batches prepared and not claimed yet, in position order: refused `Busy` or `Gap`, or sent again after a failure.
+    let mut unclaimed: VecDeque<(Vec<Work>, Prepared)> = VecDeque::new();
+    let mut flight: VecDeque<InFlight> = VecDeque::new();
+    // A send refused with batches in flight: nothing is sent until they return.
+    let mut stalled = false;
+    // A failure before any claim: nothing more is sent, and once the batches in flight return the writer recovers.
+    let mut stopped: Option<(Vec<Work>, AttemptError)> = None;
+    let mut resent = false;
+    let mut input_open = true;
+    let mut controls_open = true;
+    loop {
+        if flight.is_empty() {
+            stalled = false;
+        }
+        while stopped.is_none() && !stalled && !flight.back().is_some_and(|batch| batch.sent.holds) {
+            if authority.is_none() {
+                let Some(front) = staged.front() else { break };
+                match database.write_view().append_authority(front.write.entry.epoch) {
+                    Ok(fresh) => authority = Some(fresh),
+                    Err(error) => {
+                        stopped = Some((Vec::new(), AttemptError::Local(error)));
+                        break;
+                    }
+                }
+            }
+            let Some(authority) = authority.as_mut() else { break };
+            let (waiters, batch) = match unclaimed.pop_front() {
+                Some(unclaimed) => unclaimed,
+                None => {
+                    let Some(front) = staged.front() else { break };
+                    let mut writes: Vec<Append> = Vec::new();
+                    let mut waiters: Vec<Work> = Vec::new();
+                    let mut position = front.write.at;
+                    while writes.len() < capacity
+                        && staged.front().is_some_and(|next| next.write.at == position)
+                    {
+                        let Staged {
+                            work,
+                            write,
+                        } = staged.pop_front().expect("checked queue");
+                        position = Lsn(write.at.0.saturating_add(1));
+                        writes.push(write);
+                        waiters.push(work);
+                    }
+                    match authority.prepare(writes, 0).await {
+                        Ok(batch) => (waiters, batch),
+                        Err(error) => {
+                            stopped = Some((waiters, error));
+                            break;
+                        }
+                    }
+                }
+            };
+            if batch.row_deadlines.is_some() && !flight.is_empty() {
+                unclaimed.push_front((waiters, batch));
+                break;
+            }
+            match authority.send(batch, AppendKind::Submits).await {
+                Sending::Sent(sent) => {
+                    flight.push_back(InFlight { waiters, writer_epoch: authority.writer_epoch, sent });
+                    tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database, batches_in_flight = flight.len(), pipeline_depth);
+                }
+                Sending::Busy(batch) => {
+                    unclaimed.push_front((waiters, batch));
+                    break;
+                }
+                Sending::Refused(error, batch) => {
+                    if flight.is_empty() {
+                        stopped = Some((waiters, error));
+                    } else {
+                        unclaimed.push_front((waiters, batch));
+                        stalled = true;
+                    }
+                    break;
+                }
+            }
+        }
+        let occupied = staged.len()
+            + joined.len()
+            + flight.iter().map(|batch| batch.waiters.len()).sum::<usize>()
+            + unclaimed.iter().map(|(waiters, _)| waiters.len()).sum::<usize>();
+        let Some(front) = flight.front_mut() else {
+            if let Some((waiters, error)) = stopped.take() {
+                status.snapshot.send_replace(None);
+                withdraw_unclaimed(&mut joined, &mut unclaimed);
+                fail(database, status, &mut staged, &mut joined, waiters, error).await;
+                return;
+            }
+            if unclaimed.is_empty() && staged.is_empty() {
+                return;
+            }
+            if !unclaimed.is_empty() && let Some(authority) = &authority {
+                let waiting = clock.now();
+                authority.ready().await;
+                tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
+                    log_wait_us = clock.now().duration_since(waiting).as_secs_f64() * 1_000_000.0);
+            }
+            continue;
+        };
+        let waiting = clock.now();
+        let landed = tokio::select! {
+            landed = &mut front.sent => landed,
+            control = controls.recv(), if controls_open && pending.is_none() => {
+                controls_open = control.is_some();
+                *pending = control;
+                continue;
+            }
+            submission = input.recv(), if input_open && pending.is_none() && barrier.is_none() && stopped.is_none()
+                && occupied < capacity && !database.row_expiry_delay().is_some_and(|delay| delay.is_zero()) => {
+                match submission {
+                    Some(Submission::Write(work)) if work.batchable() => {
+                        let mut group = vec![work];
+                        fill(input, barrier, &mut group, capacity - occupied);
+                        stage_batch(database, &mut staged, &mut joined, group).await;
+                        publish_decided(database, status, &mut staged);
+                    }
+                    Some(submission) => *barrier = Some(submission),
+                    None => input_open = false,
+                }
+                continue;
+            }
+        };
+        let InFlight { waiters, writer_epoch, .. } = flight.pop_front().expect("the batch that landed");
+        tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database, batches_in_flight = flight.len(), pipeline_depth,
+            log_wait_us = clock.now().duration_since(waiting).as_secs_f64() * 1_000_000.0);
+        let Appended { accepted, frame_digests, .. } = match landed {
+            Ok(appended) => appended,
+            Err(failed) => {
+                // Every later batch in flight fails behind it, in position order (API-v1 §5.4).
+                let mut failures = vec![(waiters, failed)];
+                while let Some(InFlight { waiters, sent, .. }) = flight.pop_front() {
+                    let failed = match sent.await {
+                        Err(failed) => failed,
+                        Ok(_) => AppendFailed::Unknown(AttemptError::Local(order_error("A batch committed behind one that failed"))),
+                    };
+                    failures.push((waiters, failed));
+                }
+                if !resent && stopped.is_none() && failures.iter().all(|(_, failed)| matches!(failed, AppendFailed::Definite { .. })) {
+                    // No member holds any of them: send them again, as prepared, from the first one's position.
+                    resent = true;
+                    let again: Vec<_> = failures.into_iter().filter_map(|(waiters, failed)| match failed {
+                        AppendFailed::Definite { batch, .. } => Some((waiters, *batch)),
+                        AppendFailed::Unknown(_) => None,
+                    }).collect();
+                    for batch in again.into_iter().rev() {
+                        unclaimed.push_front(batch);
+                    }
+                    continue;
+                }
+                let mut failures = failures.into_iter();
+                let (waiters, failed) = failures.next().expect("the batch that failed first");
+                status.snapshot.send_replace(None);
+                for (later, failed) in failures {
+                    let error = failed_behind(failed);
+                    for work in later {
+                        joined.fail(work, error.clone());
+                    }
+                }
+                if let Some((waiters, _)) = stopped.take() {
+                    for work in waiters {
+                        joined.fail(work, withdrawn());
+                    }
+                }
+                withdraw_unclaimed(&mut joined, &mut unclaimed);
+                fail(database, status, &mut staged, &mut joined, waiters, failed.into_error()).await;
+                return;
+            }
+        };
+        let positions: Vec<_> = accepted.writes().iter().map(|write| write.at).collect();
+        let mut receipts = match database.writes().publish_staged(writer_epoch, accepted, frame_digests).await {
+            Ok(receipts) => receipts.into_iter(),
+            Err(error) => {
+                status.snapshot.send_replace(None);
+                abandon(&mut joined, &mut flight, &mut unclaimed, stopped.take()).await;
+                fail(database, status, &mut staged, &mut joined, waiters, AttemptError::Local(error)).await;
+                return;
+            }
+        };
+        status.publish(database);
+        if flight.is_empty() && unclaimed.is_empty() {
+            // Nothing of this authority's is in flight: the next batch is prepared against the published head.
+            authority = None;
+        }
+        for (work, position) in waiters.into_iter().zip(positions) {
+            let result = match receipts.next() {
+                Some(receipt)
+                    if database.state().stream.lsn(Version(receipt.basis.position())) == Some(position)
+                        && receipt.key == work.key().key =>
+                {
+                    Ok(receipt)
+                }
+                _ => Err(missing_receipt()),
+            };
+            joined.answer(database, work, result).await;
+        }
+    }
+}
+
+/// The reply to a write whose batch was in flight behind one that failed (Logkeeper API-v1 §5.4): withdrawn when no
+/// member holds its batch, and unknown, never refused, when one may.
+fn failed_behind(failed: AppendFailed) -> Anomaly {
+    match failed {
+        AppendFailed::Definite { .. } => withdrawn(),
+        AppendFailed::Unknown(AttemptError::SegmentLog(error)) => interrupted(super::super::segment_log_error(error)),
+        AppendFailed::Unknown(AttemptError::Local(error) | AttemptError::BeforeAppend(error)) => interrupted(error),
+    }
+}
+
+/// A discarded speculative decision whose append definitely did not land.
+fn withdrawn() -> Anomaly {
+    Anomaly::from_code(
+        Kind::Interrupted(rtdb_value::error::InterruptedKind::Withdrawn).code(),
+        "The writer discarded the speculative decision before it committed",
+    )
+}
+
+/// Withdraws every batch prepared and not claimed: none of it was sent.
+fn withdraw_unclaimed(joined: &mut JoinedRetries, unclaimed: &mut VecDeque<(Vec<Work>, Prepared)>) {
+    for (waiters, _) in unclaimed.drain(..) {
+        for work in waiters {
+            joined.fail(work, withdrawn());
+        }
+    }
+}
+
+/// Settles every batch still in flight once the writer can no longer publish what lands: a batch no member holds is
+/// withdrawn, and one that landed or may have is unknown, which the writer's recovery settles and `TxStatus` reads.
+async fn abandon(
+    joined: &mut JoinedRetries,
+    flight: &mut VecDeque<InFlight>,
+    unclaimed: &mut VecDeque<(Vec<Work>, Prepared)>,
+    stopped: Option<(Vec<Work>, AttemptError)>,
+) {
+    while let Some(InFlight { waiters, sent, .. }) = flight.pop_front() {
+        let error = match sent.await {
+            Err(failed) => failed_behind(failed),
+            Ok(_) => interrupted(order_error("The batch landed after the writer stopped publishing")),
+        };
+        for work in waiters {
+            joined.fail(work, error.clone());
+        }
+    }
+    for work in stopped.into_iter().flat_map(|(waiters, _)| waiters) {
+        joined.fail(work, withdrawn());
+    }
+    withdraw_unclaimed(joined, unclaimed);
+}
+
+fn fill(
+    input: &mut mpsc::Receiver<Submission>,
+    barrier: &mut Option<Submission>,
+    queued: &mut Vec<Work>,
+    limit: usize,
+) {
+    while barrier.is_none() && queued.len() < limit {
+        match input.try_recv() {
+            Ok(Submission::Write(work)) if work.batchable() => queued.push(work),
+            Ok(submission) => *barrier = Some(submission),
+            Err(_) => break,
+        }
+    }
+}
+
+fn publish_decided(database: &WriterCore, status: &Observations, staged: &mut VecDeque<Staged>) {
+    status.publish_snapshot(database);
+    for Staged { work, write } in staged {
+        status.notify_decided(&mut work.origin, write.version.0);
+    }
+}
+
+pub(super) async fn stage_batch(
+    database: &mut WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, queued: Vec<Work>,
+) {
+    let clock = database.monotonic();
+    let deciding = clock.now();
+    let drained_batch_size = queued.len();
+    let mut distinct = Vec::new();
+    let mut keys = BTreeSet::new();
+    for work in queued {
+        if let Err(error) = database.require_speculative_basis(work.origin.basis_generation()) {
+            work.origin.refuse(error);
+            continue;
+        }
+        let key = work.key();
+        if keys.contains(&key) {
+            stage_distinct_batch(database, staged, joined, std::mem::take(&mut distinct)).await;
+            keys.clear();
+            if let Err(error) = database.require_speculative_basis(work.origin.basis_generation()) {
+                work.origin.refuse(error);
+                continue;
+            }
+        }
+        if database.write_state.writer.as_ref().is_some_and(|writer| writer.pipeline.is_deciding(&key.key, key.namespace)) {
+            joined.0.entry(key).or_default().push(work);
+        } else {
+            keys.insert(key);
+            distinct.push(work);
+        }
+    }
+    if !distinct.is_empty() {
+        stage_distinct_batch(database, staged, joined, distinct).await;
+    }
+    tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database, drained_batch_size,
+        decide_us_per_write = clock.now().duration_since(deciding).as_secs_f64() * 1_000_000.0 / drained_batch_size as f64);
+}
+
+/// Decides `queued`, writes of distinct keys in arrival order, on the speculative head: each is decided at the head every
+/// decision before it staged, so a later write's guards see an earlier one's effects. A write whose order no longer
+/// holds (a typed submit's bound epoch, a grant's scope or expiry) is refused before its decision and takes no position.
+async fn stage_distinct_batch(
+    database: &mut WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, queued: Vec<Work>,
+) {
+    let mut ordered = Vec::with_capacity(queued.len());
+    for work in queued {
+        match database.require_transaction_order(&work.request, work.origin.transaction()).await {
+            Ok(()) => ordered.push(work),
+            Err(error) => joined.fail(work, error),
+        }
+    }
+    if ordered.len() > 1
+        && ordered
+            .iter()
+            .all(|work| work.origin.scope().is_none())
+    {
+        let requests: Vec<_> = ordered.iter_mut()
+            .map(|work| (work.request.clone(), work.prefetched.take(), work.origin.visibility().cloned(), work.origin.basis_generation()))
+            .collect();
+        let claims = VerifiedClaims::union(ordered.iter().map(|work| &work.claims));
+        let decisions = database.writes().decide_group(requests, &claims).await;
+        for (work, decision) in ordered.into_iter().zip(decisions) {
+            stage(database, staged, joined, work, decision).await;
+        }
+    } else {
+        for mut work in ordered {
+            let prefetched = work.prefetched.take();
+            let decision = database.writes().decide_one(
+                &work.request,
+                work.origin.scope().map(Scope::authority),
+                work.origin.visibility(),
+                &work.claims,
+                prefetched,
+                work.origin.basis_generation(),
+            ).await;
+            stage(database, staged, joined, work, decision).await;
+        }
+    }
+}
+
+async fn stage(
+    database: &WriterCore,
+    staged: &mut VecDeque<Staged>,
+    joined: &mut JoinedRetries,
+    work: Work,
+    decision: Result<Planned>,
+) {
+    match decision {
+        Ok(Planned::Append(write)) => staged.push_back(Staged {
+            work,
+            write,
+        }),
+        Ok(Planned::Answer(receipt)) => joined.answer(database, work, Ok(receipt)).await,
+        Err(error) => joined.fail(work, error),
+    }
+}
+
+#[derive(Default)]
+pub(super) struct JoinedRetries(BTreeMap<TxKey, Vec<Work>>);
+
+impl JoinedRetries {
+    fn len(&self) -> usize { self.0.values().map(Vec::len).sum() }
+
+    pub(super) async fn answer(&mut self, database: &WriterCore, work: Work, result: Result<Receipt>) {
+        let receipt = match result {
+            Ok(receipt) => receipt,
+            Err(error) => return self.fail(work, error),
+        };
+        if let Some(retries) = self.0.remove(&work.key()) {
+            for retry in retries {
+                let answer = match receipt.replay_for(&work.request, &retry.request) {
+                    Ok(replayed) => database.write_view().project_receipt(replayed, retry.origin.scope().map(Scope::authority)).await,
+                    Err(error) => Err(error),
+                };
+                retry.origin.reply(database, answer).await;
+            }
+        }
+        let answer = database.write_view().project_receipt(receipt, work.origin.scope().map(Scope::authority)).await;
+        work.origin.reply(database, answer).await;
+    }
+
+    fn fail(&mut self, work: Work, error: Anomaly) {
+        if let Some(retries) = self.0.remove(&work.key()) {
+            for retry in retries {
+                retry.origin.fail(error.clone());
+            }
+        }
+        work.origin.fail(error);
+    }
+}
+
+async fn fail(
+    database: &mut WriterCore,
+    status: &Observations,
+    staged: &mut VecDeque<Staged>,
+    joined: &mut JoinedRetries,
+    waiters: Vec<Work>,
+    error: AttemptError,
+) {
+    let error = database.writes().append_failed(error).await;
+    status.publish(database);
+    for work in waiters {
+        joined.fail(work, error.clone());
+    }
+    for Staged { work, .. } in staged.drain(..) {
+        joined.fail(work, withdrawn());
+    }
+    if database.write_state.writer.is_some() {
+        database.writes().recover_after_failure().await;
+    } else if let Err(error) = database.refresh().await {
+        tracing::warn!(database = %database.options.database, code = %error.code.name, "Refresh after a failed write did not finish; the next read retries it");
+    }
+    status.publish(database);
+}
+
+#[expect(clippy::large_enum_variant, reason = "both variants are large, and a plan moves once from decision to append")]

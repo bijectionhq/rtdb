@@ -296,3 +296,144 @@ impl Writes<'_> {
         decisions
     }
 }
+
+/// Prefetches the first-round keys of `request` within its admission and decides; a decision that names more keys prefetches them at the same cut and decides again (§2.5).
+pub async fn resolve_rounds(
+    pipeline: &mut SpeculativeHead,
+    buffers: &Arc<BufferPool>,
+    request: &GuardedWrite,
+    authority: Option<ScopedTransact<'_>>,
+    admission: &mut Admission,
+    decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
+) -> Result<Decision> {
+    let head = pipeline.read_head(request)?;
+    let keys = pipeline.read_keys(request, authority);
+    resolve_prefetched(pipeline, head, buffers, keys, admission, decide).await
+}
+
+pub async fn resolve_prefetched(
+    pipeline: &mut SpeculativeHead,
+    head: HeadState,
+    buffers: &Arc<BufferPool>,
+    keys: BTreeSet<ReadKey>,
+    admission: &mut Admission,
+    decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
+) -> Result<Decision> {
+    let reads = prefetch(&head, buffers, &keys, head.cut(), admission).await?;
+    resolve_reads(pipeline, head, buffers, reads, admission, None, None, decide).await
+}
+
+/// The first round of a write's reads at `head`, the writer's speculative head: the reads its caller prefetched at a
+/// snapshot, brought forward by reading again only the keys the decisions staged since touched
+/// ([`ReadSet::touched`], [`ReadSet::rebase`]) and any first-round key the snapshot did not read. Without a usable
+/// snapshot read (none was prefetched, or the head is no longer the snapshot plus decisions staged on it) every key is
+/// read at `head`. The prefetched reads move from their read admission to `admission`, the write's.
+async fn first_reads(
+    pipeline: &SpeculativeHead,
+    head: &HeadState,
+    buffers: &Arc<BufferPool>,
+    keys: BTreeSet<ReadKey>,
+    prefetched: Option<Prefetched>,
+    admission: &mut Admission,
+) -> Result<ReadSet> {
+    let cut = head.cut();
+    let Some(Prefetched { mark, mut reads, admission: snapshot_admission }) = prefetched else {
+        return prefetch(head, buffers, &keys, cut, admission).await;
+    };
+    let Some((written, staged)) = pipeline.staged_since(mark) else {
+        return prefetch(head, buffers, &keys, cut, admission).await;
+    };
+    let touched = reads.touched(mark.position, &written);
+    admission.charge(reads.bytes() as u64)?;
+    drop(snapshot_admission);
+    let mut stale = reads.bring_forward(touched, &staged, cut, head.snapshot().lineage_erasures(), admission)?;
+    stale.extend(keys.into_iter().filter(|key| !reads.contains(key)));
+    let fresh = prefetch(head, buffers, &stale, cut, admission).await?;
+    reads.rebase(cut, fresh)
+}
+
+/// Decides with `reads`, read at `head`; a decision that names more keys prefetches them at the same cut and decides
+/// again (§2.5).
+#[allow(clippy::too_many_arguments)]
+async fn resolve_reads(
+    pipeline: &mut SpeculativeHead,
+    head: HeadState,
+    buffers: &Arc<BufferPool>,
+    mut reads: ReadSet,
+    admission: &mut Admission,
+    answer_replays: Option<&rtdb_tx::transact::answer_replay::AnswerReplays>,
+    reservation: Option<&rtdb_typed::reservation::Check>,
+    mut decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
+) -> Result<Decision> {
+    let cut = head.cut();
+    loop {
+        pipeline.settle_deadline_reads(&head, &mut reads, admission).await?;
+        match pipeline.within_room(admission.staging_room(), |pipeline| decide(pipeline, &reads))? {
+            Decision::NeedReads(more) => {
+                if let Some(replays) = answer_replays { replays.read_at(&head, buffers, admission).await?; }
+                reads.merge(prefetch(&head, buffers, &more, cut, admission).await?)?;
+            }
+            decided @ Decision::Append { position, .. } => {
+                if let Some(check) = reservation {
+                    let allowed = order_local_candidate(pipeline, position, check, &reads, &head, buffers).await;
+                    if let Err(error) = allowed {
+                        pipeline.discard_unpublished_from(position);
+                        return Err(error);
+                    }
+                }
+                admission.hold_staged(pipeline.newest_staged_bytes())?;
+                return Ok(decided);
+            }
+            decided => return Ok(decided),
+        }
+    }
+}
+
+/// A held candidate is decided over the same read set as its effects, before taking its position.
+async fn order_local_candidate(
+    pipeline: &SpeculativeHead, position: u64, check: &rtdb_typed::reservation::Check, reads: &ReadSet, base: &HeadState,
+    buffers: &BufferPool,
+) -> Result<()> {
+    if check.lapse.is_some_and(|lapse| pipeline.predecessor().system_time >= lapse) {
+        return Err(rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
+    }
+    if check.rivals.is_empty() { return Ok(()); }
+    let Some((at, write)) = pipeline.newest_staged().filter(|(at, _)| *at == position) else {
+        return Err(order_error("A reservation check requires the staged write at its decision version"));
+    };
+    let changes = rtdb_tx::typed::derive::candidate_changes(write, at, reads, base)?;
+    let mut occupied = BTreeSet::new();
+    for probe in check.occupancy_probes(write.index()) {
+        let mut retained = false;
+        rtdb_fold_persisted::index::visit_occupancy_runs(
+            base.snapshot(), buffers, probe.table, &probe.range(), base.cut().basis.position(), buffers.read_memory(),
+            |entries| {
+                retained |= rtdb_index::occupancy::has_retained(entries, probe.generation)?;
+                Ok(())
+            },
+        ).await?;
+        if retained { occupied.insert(probe); }
+    }
+    if let Some(until) = check.defer_with_occupancy(&changes, write.index(), &occupied) {
+        return Err(rtdb_tx::transact::reservation_deferred(until));
+    }
+    Ok(())
+}
+
+/// Decides at the proposed versions and time, and takes them if the decision appends.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::multi) async fn resolve_at_next(
+    writer: &mut Speculation,
+    stream: FrameCoordinates,
+    grant: super::super::sequencer::Grant,
+    buffers: &Arc<BufferPool>,
+    request: &GuardedWrite,
+    authority: Option<ScopedTransact<'_>>,
+    admission: &mut Admission,
+    mut decide: impl FnMut(&mut SpeculativeHead, Frame, &ReadSet) -> Result<Decision>,
+) -> Result<Decision> {
+    let decision = resolve_rounds(&mut writer.pipeline, buffers, request, authority, admission,
+        |pipeline, reads| decide(pipeline, grant.frame(), reads)).await?;
+    writer.took(stream, grant, &decision)?;
+    Ok(decision)
+}

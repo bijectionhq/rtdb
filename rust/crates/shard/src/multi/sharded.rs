@@ -54,6 +54,8 @@ use crate::{
 #[path = "../owner/owner_jobs.rs"]
 pub(crate) mod owner_jobs;
 mod publication;
+mod submission;
+mod text_sampling;
 pub(crate) use publication::GuardKeys;
 pub(crate) mod restore;
 mod retention;
@@ -759,118 +761,6 @@ impl Sharded {
         self.due.notify_one();
         self.certify_first_placement(handoff.place).await?;
         Ok(handoff)
-    }
-
-    /// Routes `request` by its anchor place (SHARD-v1 §3 step 1) to the queue of the writer that owns it, home's for
-    /// `HOME` and for every operation only home runs, starting every writer at rest first; the writer answers on
-    /// `reply`. A writer that answers `Moved` catches up on the placement map and the request is routed again; past
-    /// [`REROUTES`](crate::REROUTES) the `Moved` is the answer. Waits on nothing: the pipeline goes on at once.
-    pub(crate) fn dispatch(&mut self, request: ShardRequest, reply: Reply) {
-        self.resume();
-        use crate::multi::erase_runs::{self, Admission};
-        let mut job = Job { request: Work::Request(request), hops: 0, reply };
-        if self.home.placement().scopes_erasure()
-            && let Work::Request(request) = &job.request
-            && let Some(key) = erase_runs::scoped_run(self.routes.owner(&job.request), request.transact())
-            && let Reply::Receipt(reply) = job.reply
-        {
-            job.reply = match self.erase_runs.admit(key, request.transact(), request.into(), reply) {
-                Admission::Join => return,
-                Admission::Start(run) => Reply::Tracked(Box::new(run)),
-                Admission::Separate(reply) => Reply::Receipt(reply),
-            };
-        }
-        self.routes.enqueue(job);
-    }
-
-    /// Orders `commit`, a change of the anchor table, at the writer of the shard owning the cell `at` with every lane running,
-    /// so the `Xact` it may be holds its participants (SHARD-v2 §5.1 K3, R37), then brings every writer to rest again and
-    /// answers its receipt.
-    pub(crate) async fn commit_anchors(&mut self, at: rtdb_value::cell::Cell, commit: rtdb_tx::anchors::AnchorCommit) -> Result<Receipt> {
-        let (reply, answer) = oneshot::channel();
-        self.resume();
-        self.routes.dispatch(Job { request: Work::Anchors { at, commit }, hops: 0, reply: Reply::Receipt(reply) });
-        let receipt = answer.await
-            .unwrap_or_else(|_| Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A shard writer answers every anchor change")));
-        self.rest().await?;
-        receipt
-    }
-
-    /// Answers `request` as [`Sharded::dispatch`] routes it, then brings every writer to rest and flushes each shard
-    /// a shard over `U` asks: the serial entry point, after which every writer can be looked at ([`Sharded::writer`]).
-    pub async fn transact(&mut self, request: &GuardedWrite) -> Result<Receipt> {
-        let (reply, answer) = oneshot::channel();
-        self.dispatch(ShardRequest::Plain(request.clone()), Reply::Receipt(reply));
-        let reply = answer.await
-            .unwrap_or_else(|_| Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A shard writer answers every request")));
-        self.rest().await?;
-        // The anchors of the places several shards own sample them on the tick that follows every serial commit, as an unsplit
-        // place advances at its own commit (SHARD-v2 R57 §3.1). A tick that cannot sample yet retries at the next one.
-        self.sample_text().await?;
-        self.enforce_flush().await?;
-        reply
-    }
-
-    /// One tick of the anchors' sampling (SHARD-v2 R57 §3.1), over writers at rest: each shard that owns the anchor cell of a
-    /// place it holds a published history of pins the owners of the place complete at its own applied version, sums their exact
-    /// partials there, and, if the sum drifted from the history's live counts or an owner's signed correction is owed, appends
-    /// the sample as a record of its own stream ([`ShardWriter::publish_text_record`]). A place whose owners are not all complete
-    /// at the cut yet is left to the next tick, never sampled from a partial sum. A database none of whose places is shared
-    /// holds no history and appends nothing: at N = 1 this is inert. Returns the number of samples appended.
-    pub async fn sample_text(&mut self) -> Result<usize> {
-        self.rest().await?;
-        if self.writers.values().all(|writer| {
-            writer.head().meta.text_history_places().is_empty() && writer.head().meta.text_partial_places().is_empty()
-        }) {
-            return Ok(0);
-        }
-        // A place born split holds no set and no history until its anchor's first sample, and its anchor may own none of its rows:
-        // the owners' partials name it, and the shard that owns its anchor cell starts its history (SHARD-v2 R57 §3.1).
-        let mut born: BTreeMap<ShardId, BTreeMap<(rtdb_index::section::SectionKey, Vec<u8>), rtdb_value::id::Place>> = BTreeMap::new();
-        for writer in self.writers.values() {
-            for (key, name, place, anchor) in writer.shared_text_places()? {
-                if self.writers.get(&anchor).is_some_and(|anchored| anchored.head().meta.text_epochs(&key, &name).is_none()) {
-                    born.entry(anchor).or_default().insert((key, name), place);
-                }
-            }
-        }
-        let reads = self.reads();
-        let mut sampled = 0;
-        for (shard, writer) in self.writers.iter_mut() {
-            let mut places = writer.anchored_text_places()?;
-            places.extend(born.remove(shard).into_iter().flatten().map(|((key, name), place)| (key, name, place)));
-            for (key, name, place) in places {
-                let at = writer.applied_through();
-                if writer.head().meta.text_epochs(&key, &name).is_some_and(|history| history.through() >= at) {
-                    continue;
-                }
-                let cut = match reads.pin_cut_for(&BTreeSet::from([place]), at).await {
-                    Ok(cut) => cut,
-                    Err(error) if error.code.name == rtdb_writer::errors::INCOMPLETE.name => continue,
-                    Err(error) => return Err(error),
-                };
-                let Some(time) = self.home.cut_time(at) else { continue };
-                let sample = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(writer.head().cut().basis.database_id(), at.0), system_time: time };
-                let record = match crate::anchor_sample(&reads.placement, *shard, &cut, sample, &writer.head().meta, &key, &name, place) {
-                    Ok(record) => record,
-                    Err(error) if error.code.name == rtdb_writer::errors::INCOMPLETE.name => continue,
-                    Err(error) => return Err(error),
-                };
-                if crate::sample_due(&writer.head().meta, &record) {
-                    writer.publish_text_record(&record).await?;
-                    sampled += 1;
-                }
-            }
-        }
-        Ok(sampled)
-    }
-
-    /// Routes a K12 resolution to the running Home lane so the other lanes remain available during its turn.
-    pub(crate) async fn resolve_family(&mut self, resolution: &rtdb_tx::request::FamilyResolution) -> Result<Receipt> {
-        self.resume();
-        let (reply, answer) = oneshot::channel();
-        self.routes.dispatch(Job { request: Work::Resolve(resolution.clone()), hops: 0, reply: Reply::Receipt(reply) });
-        answer.await.unwrap_or_else(|_| Err(rtdb_writer::writer::pipeline_closed()))
     }
 
     /// One calibration pass of every shard writer that runs here, home's included (SHARD-v2 ix-routers): each owner calibrates the
