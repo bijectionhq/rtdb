@@ -1128,12 +1128,12 @@ impl ApplyArguments {
         let slots = self.arguments.len().checked_mul(std::mem::size_of::<(usize, OverlayValue)>()).ok_or_else(size_error)?;
         let draft = if let Some(width) = width {
             let inline = width.checked_mul(std::mem::size_of::<LogicalType>())
-                .and_then(|bytes| bytes.checked_add(slots)).ok_or_else(size_error)?;
+                .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
             let bound = parent_types.iter().try_fold(inline, |bytes, ty| {
                 bytes.checked_add(ty.retained_bytes()?).ok_or_else(size_error)
             })?;
             let types_scope = scope.scratch();
-            types_scope.reserve(bound - slots)?;
+            types_scope.reserve(bound)?;
             Some((width, types_scope))
         } else {
             None
@@ -1149,7 +1149,11 @@ impl ApplyArguments {
         for (index, expression) in &self.arguments {
             // A later type error must wait until the first reached row has evaluated its earlier arguments.
             if let Some((types, types_scope)) = &mut draft {
-                types[*index] = execution.prepare_expression(expression, schema, types_scope)?.result_type().clone();
+                let typed = execution.prepare_expression(expression, schema, types_scope)?;
+                let result_type = typed.result_type();
+                // The vector slots are already funded. Reserve the cloned type's owned layout before copying it.
+                types_scope.reserve(result_type.retained_bytes()? - std::mem::size_of::<LogicalType>())?;
+                types[*index] = result_type.clone();
             }
             if let rtdb_plan::Expr::Column { id, .. } = expression
                 && let Some(position) = schema.position(*id)
