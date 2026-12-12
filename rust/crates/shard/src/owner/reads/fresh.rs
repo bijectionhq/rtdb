@@ -81,6 +81,8 @@ pub struct ShardProgress {
     /// The versions pinned readers hold, with how many hold each: the retention floor of this shard's database
     /// ([`ReadPin`]).
     pins: Arc<ReadPins>,
+    /// Serialises local pin admission with a trim and remembers the lowest cut still eligible for a pin.
+    trim_floor: tokio::sync::Mutex<Version>,
     /// Whether the shard's writer runs on another node, or the progress is a follower's: its state is read through its database
     /// ([`crate::RemotePeers`]), and no trim or compaction of that database reads [`ShardProgress::pin`]. A cut over it holds its
     /// retention as a read lease at home instead ([`crate::ReadLease`], SHARD-v2 ix-interface 2).
@@ -91,7 +93,7 @@ impl ShardProgress {
     pub fn new(applied: Version, epoch: u64) -> Arc<Self> {
         Arc::new(Self {
             progress: watch::channel(Progress { applied, ..Progress::default() }).0, published: watch::channel(None).0,
-            epoch: AtomicU64::new(epoch), pins: Arc::new(ReadPins::default()), remote: false,
+            epoch: AtomicU64::new(epoch), pins: Arc::new(ReadPins::default()), trim_floor: Default::default(), remote: false,
         })
     }
 
@@ -99,7 +101,7 @@ impl ShardProgress {
     pub fn remote(applied: Version, epoch: u64) -> Arc<Self> {
         Arc::new(Self {
             progress: watch::channel(Progress { applied, ..Progress::default() }).0, published: watch::channel(None).0,
-            epoch: AtomicU64::new(epoch), pins: Arc::new(ReadPins::default()), remote: true,
+            epoch: AtomicU64::new(epoch), pins: Arc::new(ReadPins::default()), trim_floor: Default::default(), remote: true,
         })
     }
 
@@ -109,10 +111,12 @@ impl ShardProgress {
     /// Holds retention at `at` on this shard until the returned pin drops: its log and files are neither trimmed nor
     /// flushed away while any pin is held ([`ShardProgress::pinned_floor`]), and the shard's history floor stays at or
     /// below the pinned version's system time ([`ShardProgress::pinned_floor_time`]).
-    pub fn pin(self: &Arc<Self>, at: Version) -> ReadPin {
+    pub async fn pin(self: &Arc<Self>, at: Version) -> Result<ReadPin> {
+        let floor = self.trim_floor.lock().await;
+        require_retained(at, *floor)?;
         let time = self.published.borrow().as_ref().map(|head| head.meta.head())
             .filter(|cut| cut.basis.position() <= at.0).map_or(Timestamp::MIN, |cut| cut.system_time);
-        self.pins.pin(at, time)
+        Ok(self.pins.pin(at, time))
     }
 
     /// The lowest version a pinned reader holds on this shard, `None` while none does: what the shard's trim and
@@ -275,7 +279,12 @@ impl ShardReader {
     pub fn adopted(&self, place: Version) -> bool { self.progress.adopted(place) }
 
     /// Holds this shard's retention at `at` until the pin drops ([`ShardProgress::pin`]).
-    pub fn pin(&self, at: Version) -> ReadPin { self.progress.pin(at) }
+    pub async fn pin(&self, at: Version) -> Result<ReadPin> { self.progress.pin(at).await }
+
+    /// Holds local pin admission closed across the owner trim.
+    pub(crate) async fn lock_trim(&self) -> tokio::sync::MutexGuard<'_, Version> {
+        self.progress.trim_floor.lock().await
+    }
 
     /// Whether this reader reads a shard that runs on another node, or a follower of it ([`ShardProgress::is_remote`]).
     pub fn is_remote(&self) -> bool { self.progress.is_remote() }
@@ -912,6 +921,15 @@ pub fn retired_below(floor: Option<rtdb_fold_persisted::history::RaisedFloor>, a
     }
 }
 
+/// Refuses a cut below a shard trim's frontier on the shared version line (R107).
+pub(crate) fn require_retained(at: Version, floor: Version) -> Result<()> {
+    if at < floor {
+        return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "A shard's retained floor is above this cut")
+            .with_context("floor", floor.0.into()));
+    }
+    Ok(())
+}
+
 pub(crate) fn not_running(shard: ShardId) -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "No writer of a shard the read touches serves here")
         .with_context("shard", shard.0.into())
@@ -930,11 +948,13 @@ mod tests {
         retired_below(None, Version(0)).unwrap();
     }
 
-    #[test]
-    fn a_pin_holds_the_shard_s_floor_at_its_lowest_version_until_every_pin_there_drops() {
+    #[tokio::test]
+    async fn a_pin_holds_the_shard_s_floor_at_its_lowest_version_until_every_pin_there_drops() {
         let progress = ShardProgress::new(Version(3), 1);
         assert_eq!(progress.pinned_floor(), None);
-        let (high, low, again) = (progress.pin(Version(9)), progress.pin(Version(4)), progress.pin(Version(4)));
+        let high = progress.pin(Version(9)).await.unwrap();
+        let low = progress.pin(Version(4)).await.unwrap();
+        let again = progress.pin(Version(4)).await.unwrap();
         assert_eq!(progress.pinned_floor(), Some(Version(4)));
         assert_eq!(low.at(), Version(4));
         drop(low);

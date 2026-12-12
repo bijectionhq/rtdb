@@ -236,6 +236,11 @@ impl HomeSide for GrpcHome {
         Ok(reply.blocked)
     }
 
+    async fn begin_trim(&self, shard: ShardId, epoch: u64, frontier: Version) -> Result<()> {
+        let _: pb::Done = self.call(paths::BEGIN_TRIM, pb::BeginTrimRequest { shard: shard.0, epoch, frontier: frontier.0 }).await?;
+        Ok(())
+    }
+
     async fn read_floor(&self, shard: ShardId) -> Result<Option<Version>> {
         let reply: pb::ReadFloorReply = self.call(paths::READ_FLOOR, pb::ShardRequest { shard: shard.0, received_through: None }).await?;
         Ok(reply.held.then_some(Version(reply.floor)))

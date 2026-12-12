@@ -8017,16 +8017,6 @@ class ShellTests(unittest.TestCase):
             shell, "a renewal is home's, and refused when lapsed",
             "self.lock().read_leases.renew(id, std::time::Instant::now())", ("Ok(ReadLeaseGrant { id, ttl: READ_LEASE_TTL })",))
         self.check_rejected_replacements(
-            shell, "a seated trim honours a read lease as it honours a local pin",
-            "writer.reader().pinned() || leased", ("writer.reader().pinned()",))
-        self.check_rejected_replacements(
-            shell, "a seated trim asks home's read floor and trims nothing while a lease holds, or while home does not answer",
-            "read leases; its own log is not trimmed and the next flush tries again\");\n                return;",
-            ("read leases; its own log is not trimmed and the next flush tries again\");\n                false",))
-        self.check_rejected_replacements(
-            shell, "home's own trim of a shard honours a read lease",
-            ".is_some_and(|reader| reader.pinned())\n            || self.home.read_floor(shard).is_some()", (".is_some_and(|reader| reader.pinned())",))
-        self.check_rejected_replacements(
             shell, "a history floor raise is clamped to every live read lease, home's shard included (A21)",
             "let mut pins = self.home.read_floors();", ("let mut pins = BTreeMap::new();",))
         self.check_rejected_replacements(
@@ -8039,10 +8029,10 @@ class ShellTests(unittest.TestCase):
             "            Some(reader) => Some(reader.hold_retention(remote.clone(), at).await?),\n"
             "            None => None,\n"
             "        };\n"
-            "        let pins: Vec<ReadPin> = readers.iter().map(|reader| reader.pin(at)).collect();\n"
+            "        let pins = futures::future::try_join_all(readers.iter().map(|reader| reader.pin(at))).await?;\n"
             "        futures::future::try_join_all(readers.iter().map(|reader| reader.await_complete(at))).await?;\n",
             ("        let remote: BTreeSet<ShardId> = readers.iter().filter(|reader| reader.is_remote()).map(ShardReader::shard).collect();\n"
-             "        let pins: Vec<ReadPin> = readers.iter().map(|reader| reader.pin(at)).collect();\n"
+             "        let pins = futures::future::try_join_all(readers.iter().map(|reader| reader.pin(at))).await?;\n"
              "        futures::future::try_join_all(readers.iter().map(|reader| reader.await_complete(at))).await?;\n"
              "        let lease = match readers.iter().find(|reader| reader.is_remote()) {\n"
              "            Some(reader) => Some(reader.hold_retention(remote.clone(), at).await?),\n"
@@ -8546,7 +8536,7 @@ class ShellTests(unittest.TestCase):
              "plan_router_maintenance_for(&head, &buffers, &memory, &owns, cancelled).await?;",
              ("plan_router_maintenance_for(&head, &buffers, &memory, &|_| true, cancelled).await?;",)),
             ("the measurement pins the activation cut it reads",
-             "let _pin = self.progress.pin(target.activation());", ("",)),
+             "let _pin = self.progress.pin(target.activation()).await?;", ("",)),
             ("the measured calibration is published through the owner's own router port",
              "self.commit_router_calibration(planned, calibration).await?;", ("drop(calibration);",)),
             ("an activation the owner ordered makes its calibration pass due",
@@ -11322,10 +11312,10 @@ class ShellTests(unittest.TestCase):
             (".filter(|(_, _)| true)", ".filter(|(held, _)| *held != epoch)"))
         self.check_rejected_replacements(
             shell, "a seated trim takes home's trim floors: a pinned reader, the Stream and the last trim, through the one shared function (SHARD-v2 R1, ix-interface 2)",
-            "if !trim_due(&root, self.since, last, writer.reader().pinned() || leased, open) {",
-            ("if !trim_due(&root, self.since, last, false, open) {", "if !trim_due(&root, Version(0), last, writer.reader().pinned() || leased, open) {",
-             "if !trim_due(&root, self.since, None, writer.reader().pinned() || leased, open) {",
-             "if !trim_due(&root, self.since, last, writer.reader().pinned() || leased, None) {"))
+            "if !trim_due(&root, self.since, last, reader.pinned(), open) {",
+            ("if !trim_due(&root, self.since, last, false, open) {", "if !trim_due(&root, Version(0), last, reader.pinned(), open) {",
+             "if !trim_due(&root, self.since, None, reader.pinned(), open) {",
+             "if !trim_due(&root, self.since, last, reader.pinned(), None) {"))
         self.check_rejected_replacements(
             shell, "a seated trim computes X9 and preserves its log when durable evidence cannot be read (R87 X9)",
             "let open = match self.trim_evidence(home, writer.shard(), root.frontier).await {",
@@ -11969,12 +11959,12 @@ class ShellTests(unittest.TestCase):
             ("an own log is trimmed only after the root of roots listing its root is published", published,
              "        self.trim_own().await;\n        let root = self.flush.publish_roots(home_writer, roots.clone()).await?;\n"
              "        self.home.roots_listed(&roots);\n        self.gate_of(ShardId::HOME).rooted_at(root.through);\n"),
-            (listed, "let since = Version(stream.since);\n            let last = self.trimmed.get(shard).copied();\n            let pinned = self.pinned(*shard);",
-             "let since = Version(stream.since);\n            let last = self.trimmed.get(shard).copied();\n            let pinned = false;"),
-            (listed, "let since = Version(stream.since);\n            let last = self.trimmed.get(shard).copied();\n            let pinned = self.pinned(*shard);",
-             "let since = Version(stream.since);\n            let last = None;\n            let pinned = self.pinned(*shard);"),
-            (listed, "let since = Version(stream.since);\n            let last = self.trimmed.get(shard).copied();\n            let pinned = self.pinned(*shard);",
-             "let since = Version(0);\n            let last = self.trimmed.get(shard).copied();\n            let pinned = self.pinned(*shard);"),
+            (listed, "(trim_due(root, since, last, reader.pinned(), None)",
+             "(trim_due(root, since, last, false, None)"),
+            (listed, "let last = self.trimmed.get(shard).copied();",
+             "let last = None;"),
+            (listed, "let since = Version(stream.since);",
+             "let since = Version(0);"),
             ("every shard trim, home's and a seated node's, keeps a segment holding an Xact its shard coordinates until every participant's copy is durable (SHARD-v2 §4 X9)",
              "        && open.is_none_or(|v| root.frontier <= v)\n}", "}"),
             ("every shard trim, home's and a seated node's, keeps a segment holding an Xact its shard coordinates until every participant's copy is durable (SHARD-v2 §4 X9)",
@@ -26606,11 +26596,11 @@ class ShellTests(unittest.TestCase):
     def test_read_lease_floor_mutants(self):
         for law, original, mutants in (
             ("a selected owner below the retained floor is refused before a lease is installed (SHARD-v2 R1, A13)",
-             "        if !shards.is_empty() {\n            crate::retired_below(retained_floor, at)?;\n        }\n",
+             "            crate::retired_below(raised_floor, at)?;",
              ("",)),
             ("home checks the committed floor and installs the lease under one lock (SHARD-v2 R1, A13)",
-             "state.read_leases.take(shards, at, retained_floor, now)",
-             ("state.read_leases.take(shards, at, None, now)",)),
+             "state.read_leases.take(shards, at, raised_floor, retained_floor, now())",
+             ("state.read_leases.take(shards, at, None, retained_floor, now())",)),
             ("home folds the committed history floor into lease admission metadata (SHARD-v2 R1, A13)",
              "*meta = meta.fold_control(section, version.0)?;",
              ("let _ = (meta, section, version);",)),
@@ -26619,6 +26609,29 @@ class ShellTests(unittest.TestCase):
              ("",)),
         ):
             self.check_rejected_replacements("read-lease", law, original, mutants)
+
+    def test_lease_vs_trim_race_mutants(self):
+        for law, original, mutants in (
+            ("the seated owner registers at Home before trimming (R107)",
+             "home.begin_trim(writer.shard(), writer.epoch(), root.frontier).await",
+             ("Ok::<(), Anomaly>(())",)),
+            ("an in-process owner registers at Home before trimming (R107)",
+             "self.home.begin_trim(shard, reader.epoch(), root.frontier)",
+             ("Ok::<(), Anomaly>(())",)),
+            ("lease admission checks selected owner intents and actual checkpoints (R107)",
+             "crate::owner::reads::fresh::require_retained(at, retained_floor.max(intent.unwrap_or(Version(0))))?;",
+             ("", "crate::owner::reads::fresh::require_retained(at, intent.unwrap_or(Version(0)))?;")),
+            ("a live lease blocks a greater trim before its intent is recorded (R107)",
+             "if self.floor(shard, now).is_some_and(|cut| cut < frontier) {",
+             ("if false {",)),
+            ("Home reads the actual checkpoint for each selected own log before admitting a lease (R107)",
+             "storage.retained_floor(database).await?",
+             ("Version(0)",)),
+            ("a local pin checks the retained frontier under the trim lock (R107)",
+             "require_retained(at, *floor)?;",
+             ("drop(floor);",)),
+        ):
+            self.check_rejected_replacements("lease-vs-trim-race", law, original, mutants)
 
     def test_a_reader_holds_the_lease_it_took_through_home(self):
         self.check_rejected_replacements(

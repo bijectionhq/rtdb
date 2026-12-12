@@ -9,7 +9,7 @@
         "a calibration is ordered through the router port, under the owner's epoch, seat and planned ledgers": "self\\.commit_router_kernel\\(planned, Request::RouterCalibration\\(request\\)\\)\\.await",
         "an owner calibrates only the places it owns at its epoch": "owner\\.shard == shard && owner\\.epoch\\.is_none_or\\(\\|held\\| held == epoch\\)",
         "an owner plans its calibration over its own head, for its own places only": "plan_router_maintenance_for\\(&head, &buffers, &memory, &owns, cancelled\\)\\.await\\?;",
-        "the measurement pins the activation cut it reads": "let _pin = self\\.progress\\.pin\\(target\\.activation\\(\\)\\);",
+        "the measurement pins the activation cut it reads": "let _pin = self\\.progress\\.pin\\(target\\.activation\\(\\)\\)\\.await\\?;",
         "the measured calibration is published through the owner's own router port": "self\\.commit_router_calibration\\(planned, calibration\\)\\.await\\?;",
         "an activation the owner ordered makes its calibration pass due": "self\\.calibration_due \\|= activates;",
         "a pass that finds nothing to calibrate clears the flag, and nothing else does": "let Some\\(RouterMaintenance::Calibrate\\(target\\)\\) = action else \\{\\s*self\\.calibration_due = false;"

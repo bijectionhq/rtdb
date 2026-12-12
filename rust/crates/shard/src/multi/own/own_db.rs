@@ -570,6 +570,18 @@ impl ShardDatabases for LogShardDatabases {
         frame.map(as_certificate_frame).transpose()
     }
 
+    async fn retained_floor(&self, database: Uuid) -> Result<Version> {
+        use rtdb_fold_persisted::placed_roots::newest_object;
+        let root = newest_object(self.store.as_ref(), database).await?
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISSING, "The selected owner's log has no retained root"))?;
+        match root.decode()? {
+            ColdRoot::Root(root) => Ok(root.root_publish.frontier),
+            ColdRoot::Empty { .. } => Ok(Version(0)),
+            ColdRoot::Fork(_) => Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH,
+                "An owner's own log has a fork root")),
+        }
+    }
+
     /// Writes `root` as a root object of `database` on the checkpoint the newest writer's seat takes at its `through`,
     /// and drops every fenced segment of `database` that checkpoint covers (`SegmentLog::drop_covered_with`) through the drop-intent journal, oldest first.
     /// The object's bytes name the shard's catalog root, its frontier and its `through`; nothing opens the shard from

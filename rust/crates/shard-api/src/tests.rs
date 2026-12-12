@@ -134,6 +134,17 @@ async fn a_follower_may_not_grant_and_a_shard_may_not_speak_for_another() {
     assert!(writer.owed(ShardId(1)).await.is_ok());
 }
 
+#[tokio::test]
+async fn only_the_shards_writer_can_register_its_trim_over_the_wire() {
+    let endpoint = endpoint();
+    let shard = ShardId(1);
+    let follower = client(&endpoint, CallerRole::Follower);
+    let other = client(&endpoint, CallerRole::Shard(ShardId(2)));
+    for caller in [follower, other] {
+        assert_eq!(caller.begin_trim(shard, 1, Version(1)).await.unwrap_err().kind, errors::FORBIDDEN.kind);
+    }
+}
+
 /// A pool member that dials with no seat is a `CallerRole::Follower` (host `shard_front`): its read-lease calls and `CutTime` are
 /// served, and nothing that writes, adopts, publishes or grants is (SHARD-v2 ix-interface 2). Unrun; the lease fixture is guessed,
 /// so the lease calls are asserted not to be refused FORBIDDEN rather than to succeed.

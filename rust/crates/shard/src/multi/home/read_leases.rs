@@ -15,8 +15,8 @@
 //! - **Expiry is liveness only.** A lapsed lease releases its pin, and a renewal that names one is refused
 //!   [`CUT_RETIRED`](rtdb_writer::errors::CUT_RETIRED), so the reader that holds the cut learns it may no longer read it
 //!   (`ReadLease::require_held`): the data the cut read may have been trimmed since.
-//! - **One floor.** [`ReadLeases::floor`] is the lowest version a live lease holds on a shard: what the seated trim
-//!   ([`trim_due`](super::super::sharded::trim_due)) and the raise clamp (A21) consult.
+//! - **Trim intent.** Home orders a trim intent and lease admission under the same lock (R87 rev 2 §10, R107).
+//!   A live lease blocks a trim past its cut, and a registered intent refuses a later lease below its frontier.
 //!
 //! Leases are home's memory: a resumed home holds none, and a reader's next renewal is refused, so a reader never
 //! trusts a lease home lost. The clock is an argument everywhere, so a test ticks it without sleeping.
@@ -49,16 +49,20 @@ struct Lease {
 pub(super) struct ReadLeases {
     next: u64,
     held: BTreeMap<u64, Lease>,
+    trim_intents: BTreeMap<ShardId, Version>,
 }
 
 impl ReadLeases {
     /// Holds retention at `at` on `shards` from `now`, for [`READ_LEASE_TTL`] and at most [`READ_LEASE_MAX`].
-    /// The committed raise at Home is the retained floor for every selected owner.
+    /// The committed raise, selected owners' checkpoints and registered trim intents bound admission.
     pub(super) fn take(
-        &mut self, shards: BTreeSet<ShardId>, at: Version, retained_floor: Option<RaisedFloor>, now: Instant,
+        &mut self, shards: BTreeSet<ShardId>, at: Version, raised_floor: Option<RaisedFloor>,
+        retained_floor: Version, now: Instant,
     ) -> Result<ReadLeaseGrant> {
         if !shards.is_empty() {
-            crate::retired_below(retained_floor, at)?;
+            crate::retired_below(raised_floor, at)?;
+            let intent = shards.iter().filter_map(|shard| self.trim_intents.get(shard)).copied().max();
+            crate::owner::reads::fresh::require_retained(at, retained_floor.max(intent.unwrap_or(Version(0))))?;
         }
         self.purge(now);
         self.next += 1;
@@ -66,6 +70,19 @@ impl ReadLeases {
         let until = (now + READ_LEASE_TTL).min(cap);
         self.held.insert(self.next, Lease { shards, at, until, cap });
         Ok(ReadLeaseGrant { id: self.next, ttl: until - now })
+    }
+
+    pub(super) fn begin_trim(&mut self, shard: ShardId, frontier: Version, now: Instant) -> Result<()> {
+        if self.floor(shard, now).is_some_and(|cut| cut < frontier) {
+            return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "A live read lease holds the shard below this trim"));
+        }
+        self.remember_trim(shard, frontier);
+        Ok(())
+    }
+
+    pub(super) fn remember_trim(&mut self, shard: ShardId, frontier: Version) {
+        let held = self.trim_intents.entry(shard).or_insert(frontier);
+        *held = (*held).max(frontier);
     }
 
     /// Extends lease `id` to [`READ_LEASE_TTL`] from `now`, never past its maximum. A lease that lapsed, or that home does
@@ -114,8 +131,8 @@ mod tests {
     #[test]
     fn a_lease_holds_its_version_on_each_of_its_shards_until_it_is_released() {
         let (mut leases, now) = (ReadLeases::default(), Instant::now());
-        let low = leases.take(shards(&[1, 2]), Version(4), None, now).unwrap();
-        let high = leases.take(shards(&[2]), Version(9), None, now).unwrap();
+        let low = leases.take(shards(&[1, 2]), Version(4), None, Version(0), now).unwrap();
+        let high = leases.take(shards(&[2]), Version(9), None, Version(0), now).unwrap();
         assert_eq!(leases.floor(ShardId(1), now), Some(Version(4)));
         assert_eq!(leases.floor(ShardId(2), now), Some(Version(4)), "the lowest lease on a shard is its floor");
         assert_eq!(leases.floor(ShardId(3), now), None);
@@ -127,9 +144,30 @@ mod tests {
     }
 
     #[test]
+    fn lease_and_trim_intent_exclude_each_other_at_the_selected_owner_and_cut() {
+        let (mut leases, now) = (ReadLeases::default(), Instant::now());
+        let owner = ShardId(2);
+        let at = Version(4);
+        let frontier = Version(9);
+        let held = leases.take(shards(&[1, 2]), at, None, Version(0), now).unwrap();
+        assert_eq!(leases.begin_trim(owner, frontier, now).unwrap_err().code, rtdb_writer::errors::INCOMPLETE);
+        leases.begin_trim(owner, at, now).unwrap();
+
+        let expired = now + READ_LEASE_TTL;
+        leases.begin_trim(owner, frontier, expired).unwrap();
+        assert_eq!(leases.renew(held.id, expired).unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
+        leases.begin_trim(owner, at, expired).unwrap();
+
+        assert_eq!(leases.take(shards(&[1, 2]), at, None, Version(0), expired).unwrap_err().code,
+            rtdb_writer::errors::CUT_RETIRED);
+        assert!(leases.take(shards(&[1]), at, None, Version(0), expired).is_ok());
+        assert!(leases.take(shards(&[2]), frontier, None, Version(0), expired).is_ok());
+    }
+
+    #[test]
     fn a_lease_whose_holder_died_lapses_after_its_ttl_and_a_renewal_after_that_is_refused_cut_retired() {
         let (mut leases, now) = (ReadLeases::default(), Instant::now());
-        let lease = leases.take(shards(&[1]), Version(4), None, now).unwrap();
+        let lease = leases.take(shards(&[1]), Version(4), None, Version(0), now).unwrap();
         assert_eq!(lease.ttl, READ_LEASE_TTL);
         let before = now + READ_LEASE_TTL - Duration::from_millis(1);
         assert_eq!(leases.floor(ShardId(1), before), Some(Version(4)));
@@ -143,7 +181,7 @@ mod tests {
     #[test]
     fn a_renewal_extends_the_lease_but_never_past_its_maximum() {
         let (mut leases, start) = (ReadLeases::default(), Instant::now());
-        let lease = leases.take(shards(&[1]), Version(4), None, start).unwrap();
+        let lease = leases.take(shards(&[1]), Version(4), None, Version(0), start).unwrap();
         let (mut now, edge) = (start, start + READ_LEASE_MAX - Duration::from_secs(1));
         while now < edge {
             now = (now + READ_LEASE_TTL / 2).min(edge);

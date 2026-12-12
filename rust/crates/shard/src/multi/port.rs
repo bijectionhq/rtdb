@@ -149,9 +149,9 @@ pub trait CoordinationPort: OwnerPort {
         Ok(Registration { id: 0, ttl: Duration::MAX })
     }
 
-    /// Takes a lease on retention at `at` for `shards` (SHARD-v2 ix-interface 2, A21): while it lives, home answers each shard's seat a
-    /// read floor at or below `at` ([`Home::read_floor`](crate::Home::read_floor)), so the seat's trim and the history floor raise
-    /// keep what a cut at `at` reads. Home refuses [`CUT_RETIRED`](rtdb_writer::errors::CUT_RETIRED) below the retained floor of any selected owner.
+    /// Takes a lease on retention at `at` for `shards` (SHARD-v2 ix-interface 2, A21, R107).
+    /// Home refuses a lease below any selected owner's retained floor with [`CUT_RETIRED`](rtdb_writer::errors::CUT_RETIRED).
+    /// While the lease lives, Home blocks a selected owner's trim past `at` and clamps a history floor raise to `at`.
     /// The reader of a shard it cannot pin in memory takes it before it waits for completeness, renews it
     /// every third of the answered `ttl` and releases it when the cut drops; it expires if the reader dies. A port that holds no
     /// lease refuses [`SHARD_UNSUPPORTED`](crate::SHARD_UNSUPPORTED), and a cut over a remote owner is then refused.

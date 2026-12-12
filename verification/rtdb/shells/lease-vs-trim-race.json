@@ -1,0 +1,64 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/remote/seated.rs"
+      ],
+      "require": {
+        "the seated owner registers at Home before trimming (R107)": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+home\\.begin_trim\\(writer\\.shard\\(\\),\\s+writer\\.epoch\\(\\),\\s+root\\.frontier\\)\\.await\\s+\\{[^}]*return;\\s*\\}\\s*\\*trim_floor\\s+=\\s+\\(\\*trim_floor\\)\\.max\\(root\\.frontier\\);\\s+match\\s+self\\.databases\\.trim\\(self\\.database,\\s+\\&root\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/roots.rs"
+      ],
+      "require": {
+        "an in-process owner registers at Home before trimming (R107)": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.home\\.begin_trim\\(shard,\\s+reader\\.epoch\\(\\),\\s+root\\.frontier\\)\\s+\\{[^}]*continue;\\s*\\}\\s*\\*trim_floor\\s+=\\s+\\(\\*trim_floor\\)\\.max\\(root\\.frontier\\);\\s+match\\s+databases\\.trim\\(database,\\s+\\&root\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "Home orders lease admission and trim registration under its lock (R107)": "pub fn begin_trim\\([^{}]*\\{\\s*let lo = self\\.log\\.witnessed_lower\\(\\);\\s*let mut state = self\\.lock\\(\\);[\\s\\S]*?state\\.read_leases\\.begin_trim\\(shard, frontier, std::time::Instant::now\\(\\)\\)\\s*\\}",
+        "Home reads the actual checkpoint for each selected own log before admitting a lease (R107)": "pub\\(crate\\) async fn take_read_lease_at\\([\\s\\S]*?for\\s+stream\\s+in\\s+shards\\.iter\\(\\)\\.filter_map\\(\\|\\&shard\\|\\s+state\\.meta\\.shard_placement\\(\\)\\.stream_of\\(shard\\)\\)\\s+\\{[\\s\\S]*?Some\\(\\&floor\\)\\s+=>\\s+retained_floor\\s+=\\s+retained_floor\\.max\\(floor\\),\\s+None\\s+=>\\s+missing\\.push\\(database\\),[\\s\\S]*?storage\\.retained_floor\\(database\\)\\.await\\?",
+        "Home accepts an intent only through a durably listed frontier (R107)": "if\\s+state\\.own\\.listed\\.get\\(\\&shard\\)\\.is_none_or\\(\\|\\(listed,\\s+_\\)\\|\\s+\\*listed\\s+<\\s+frontier\\)\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/read_leases.rs"
+      ],
+      "require": {
+        "lease admission checks selected owner intents and actual checkpoints (R107)": "let\\s+intent\\s+=\\s+shards\\.iter\\(\\)\\.filter_map\\(\\|shard\\|\\s+self\\.trim_intents\\.get\\(shard\\)\\)\\.copied\\(\\)\\.max\\(\\);\\s*crate::owner::reads::fresh::require_retained\\(at,\\s+retained_floor\\.max\\(intent\\.unwrap_or\\(Version\\(0\\)\\)\\)\\)\\?;",
+        "a live lease blocks a greater trim before its intent is recorded (R107)": "if\\s+self\\.floor\\(shard,\\s+now\\)\\.is_some_and\\(\\|cut\\|\\s+cut\\s+<\\s+frontier\\)\\s+\\{[^}]*\\}\\s*self\\.remember_trim\\(shard,\\s+frontier\\);",
+        "registered trim frontiers never decrease (R107)": "let\\s+held\\s+=\\s+self\\.trim_intents\\.entry\\(shard\\)\\.or_insert\\(frontier\\);\\s+\\*held\\s+=\\s+\\(\\*held\\)\\.max\\(frontier\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/reads/fresh.rs"
+      ],
+      "require": {
+        "a local pin checks the retained frontier under the trim lock (R107)": "let\\s+floor\\s+=\\s+self\\.trim_floor\\.lock\\(\\)\\.await;\\s+require_retained\\(at,\\s+\\*floor\\)\\?;[^}]*Ok\\(self\\.pins\\.pin\\(at,\\s+time\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/service.rs"
+      ],
+      "require": {
+        "only the owner can register its trim (R107)": "async fn begin_trim\\([^)]*\\) -> Result<pb::Done> \\{\\s*role\\.owns\\(q\\.shard\\)\\?;\\s*endpoint\\.begin_trim\\(ShardId\\(q\\.shard\\),\\s+q\\.epoch,\\s+Version\\(q\\.frontier\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/paths.rs"
+      ],
+      "forbid": {
+        "a follower cannot register an owner trim (R107)": "FOLLOWER_CALLS:\\s*\\[&str;\\s*\\d+\\]\\s*=\\s*\\[[^\\]]*BEGIN_TRIM"
+      }
+    }
+  ]
+}

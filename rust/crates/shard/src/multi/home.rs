@@ -54,7 +54,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::Place, coord::Version, timestamp:
 use tokio::sync::{Notify, oneshot, watch};
 
 use rtdb_writer::sequencer::{GlobalGate, GrantRequest, Predecessor, Seat, Sequencer, Slots};
-use super::gate::{Armed, Reach};
+use super::{gate::{Armed, Reach}, own::own_log::ShardDatabases};
 use crate::OwnerPort as _;
 use crate::owner::home::log::{HomeAppended, HomeLog, LoggedFrame};
 use crate::{
@@ -108,6 +108,7 @@ pub struct Home {
     log: Arc<dyn HomeLog>,
     stream: FrameCoordinates,
     state: Mutex<HomeState>,
+    trim_storage: std::sync::OnceLock<Arc<dyn ShardDatabases>>,
     spans: Arc<span::SpanQueue>,
     principal_marks: super::reads::certified::PrincipalRounds,
     resumed_through: Version,
@@ -185,6 +186,7 @@ struct HomeState {
     issued: issued::IssuedLedger,
     /// The retention leases of pinned cuts over owners their reader cannot pin in memory (SHARD-v2 ix-interface 2, A21).
     read_leases: read_leases::ReadLeases,
+    retained_owner_floors: BTreeMap<uuid::Uuid, Version>,
     /// The retention change-feed cursors hold across every owner ([`Home::hold_cursor`], SHARD-v2 R62).
     cursors: cursor_holds::CursorHolds,
     /// The system time of each timed grant on the one version line: the time of a pinned cut (SHARD-v2 ix-interface 2, R36).
@@ -647,6 +649,7 @@ impl Home {
             spans: span::SpanQueue::new(),
             principal_marks: Default::default(),
             resumed_through: last,
+            trim_storage: std::sync::OnceLock::new(),
             state: Mutex::new(HomeState {
                 sequencer: Sequencer::home(home_epoch, last),
                 grant_bounds,
@@ -675,6 +678,7 @@ impl Home {
                 marks: mark::MarkLedger::resumed(Version(meta_mark_w)),
                 issued: issued::IssuedLedger::default(),
                 read_leases: read_leases::ReadLeases::default(),
+                retained_owner_floors: BTreeMap::new(),
                 cursors,
                 times: times::VersionTimes::default(),
                 registry: failover::Registry::seeded(awaiting),
@@ -1340,7 +1344,7 @@ impl Home {
     pub(crate) fn forget_times(&self) { self.lock().times = times::VersionTimes::default(); }
 
     /// The lowest version a live read lease holds on `shard` (SHARD-v2 ix-interface 2, A21): a pinned cut whose reader cannot pin
-    /// the shard in memory holds its retention here. The shard's seat keeps its own log (`trim_due`) while one is held, and a
+    /// the shard in memory holds its retention here. A trim past the lease's cut waits, and a
     /// history floor raise is clamped to it ([`Home::read_floors`]). A lease that lapsed holds nothing. `None` where none is live.
     ///
     /// A live change-feed cursor hold clamps every shard too ([`Home::hold_cursor`], SHARD-v2 R62): the lower of the two.
@@ -1350,12 +1354,76 @@ impl Home {
         [state.read_leases.floor(shard, std::time::Instant::now()), state.cursors.floor(lo)].into_iter().flatten().min()
     }
 
-    /// [`ShardPort::take_read_lease`] as of `now`: the lease clock is an argument, so a test lets a lease lapse without waiting for
-    /// its whole ttl. Only liveness reads it, never what a cut reads.
-    pub fn take_read_lease_at(&self, shards: BTreeSet<ShardId>, at: Version, now: std::time::Instant) -> Result<ReadLeaseGrant> {
+    /// Binds the physical checkpoint source before Home serves the owner streams.
+    pub(crate) fn attach_trim_storage(&self, databases: Arc<dyn ShardDatabases>) {
+        self.trim_storage.get_or_init(|| databases);
+    }
+
+    /// An owner authorised by a previous tenure could still finish a trim through a durably listed root.
+    /// Seed that upper bound before serving leases; new trims are ordered by explicit intents.
+    pub(super) fn recover_trim_intents(&self, roots: &[crate::ShardRoot]) {
         let mut state = self.lock();
-        let retained_floor = state.meta.raised_floor();
-        state.read_leases.take(shards, at, retained_floor, now)
+        for root in roots {
+            if state.meta.shard_placement().stream_of(root.shard).is_some_and(|stream| root.frontier.0 > stream.since) {
+                state.read_leases.remember_trim(root.shard, root.frontier);
+            }
+        }
+    }
+
+    /// Registers the frontier before an owner can drop any of its stream.
+    pub fn begin_trim(&self, shard: ShardId, epoch: u64, frontier: Version) -> Result<()> {
+        let lo = self.log.witnessed_lower();
+        let mut state = self.lock();
+        let placement = state.meta.shard_placement();
+        if placement.epoch(shard) != Some(epoch) || placement.stream_of(shard).is_none() {
+            return Err(stale("Home no longer recognises the owner of the stream being trimmed"));
+        }
+        if state.own.listed.get(&shard).is_none_or(|(listed, _)| *listed < frontier) {
+            return Err(Anomaly::from_code(crate::errors::SHARD_ROOT_UNLISTED, "The shard's trim frontier is not listed at Home"));
+        }
+        if state.cursors.floor(lo).is_some_and(|cut| cut < frontier) {
+            return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "A live cursor holds the shard below this trim"));
+        }
+        state.read_leases.begin_trim(shard, frontier, std::time::Instant::now())
+    }
+
+    /// The lease clock is injected so a test can let a lease lapse without waiting out its TTL.
+    pub(crate) async fn take_read_lease_at(
+        &self, shards: BTreeSet<ShardId>, at: Version, now: impl FnOnce() -> std::time::Instant + Send,
+    ) -> Result<ReadLeaseGrant> {
+        loop {
+            let databases = {
+                let mut state = self.lock();
+                let raised_floor = state.meta.raised_floor();
+                if !shards.is_empty() {
+                    crate::retired_below(raised_floor, at)?;
+                }
+                let mut retained_floor = Version(0);
+                let mut missing = Vec::new();
+                for stream in shards.iter().filter_map(|&shard| state.meta.shard_placement().stream_of(shard)) {
+                    let database = stream.database();
+                    match state.retained_owner_floors.get(&database) {
+                        Some(&floor) => retained_floor = retained_floor.max(floor),
+                        None => missing.push(database),
+                    }
+                }
+                if missing.is_empty() {
+                    return state.read_leases.take(shards, at, raised_floor, retained_floor, now());
+                }
+                missing
+            };
+            let storage = self.trim_storage.get().ok_or_else(|| Anomaly::from_code(
+                rtdb_writer::errors::INCOMPLETE, "Home has no checkpoint source for a selected owner",
+            ))?;
+            let floors = futures::future::try_join_all(databases.into_iter().map(|database| async move {
+                Ok::<_, Anomaly>((database, storage.retained_floor(database).await?))
+            })).await?;
+            let mut state = self.lock();
+            for (database, floor) in floors {
+                let held = state.retained_owner_floors.entry(database).or_insert(floor);
+                *held = (*held).max(floor);
+            }
+        }
     }
 
     /// The lowest version a live read lease holds on each shard that has one ([`Home::read_floor`]).
@@ -2330,7 +2398,7 @@ impl ShardPort for Home {
     }
 
     async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
-        self.take_read_lease_at(shards, at, std::time::Instant::now())
+        self.take_read_lease_at(shards, at, std::time::Instant::now).await
     }
 
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { self.lock().read_leases.renew(id, std::time::Instant::now()) }

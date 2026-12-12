@@ -1506,6 +1506,7 @@ impl crate::ShardDatabases for JournalDatabases<'_> {
         self.inner.dispose(database).await
     }
     async fn reader(&self, database: uuid::Uuid) -> Result<Arc<dyn HomeLog>> { self.inner.reader(database).await }
+    async fn retained_floor(&self, database: uuid::Uuid) -> Result<Version> { self.inner.retained_floor(database).await }
     async fn reference(&self, referrer: Option<uuid::Uuid>, owner: uuid::Uuid) -> Result<()> { self.inner.reference(referrer, owner).await }
 }
 

@@ -225,7 +225,7 @@ impl ShardWriter {
             return Ok(false);
         };
         // Pinned for the measurement: neither a flush nor a trim drops the sections at the activation cut while it reads them.
-        let _pin = self.progress.pin(target.activation());
+        let _pin = self.progress.pin(target.activation()).await?;
         // The owner measures on its own rows only (SHARD-v2 R57 §3): a row of a cell another shard owns is that owner's to sample.
         let placed = self.typed_place(&target.scope().table, &target.scope().place) != Place::Home;
         let (placement, shard) = (self.head().meta.shard_placement().clone(), self.shard);

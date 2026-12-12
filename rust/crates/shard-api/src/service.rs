@@ -277,6 +277,12 @@ async fn certify_cut(endpoint: Arc<HomeEndpoint>) -> Result<pb::CertifyCutReply>
     Ok(pb::CertifyCutReply { at: endpoint.certify_cut().await?.0, error: None })
 }
 
+async fn begin_trim(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::BeginTrimRequest) -> Result<pb::Done> {
+    role.owns(q.shard)?;
+    endpoint.begin_trim(ShardId(q.shard), q.epoch, Version(q.frontier)).await?;
+    Ok(pb::Done::default())
+}
+
 async fn read_floor(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ShardRequest) -> Result<pb::ReadFloorReply> {
     role.owns(q.shard)?;
     let floor = endpoint.read_floor(ShardId(q.shard)).await?;
@@ -517,6 +523,7 @@ impl Service<http::Request<Body>> for ShardService {
             paths::RENEW_READ_LEASE => call!(renew_read_lease),
             paths::RELEASE_READ_LEASE => call!(release_read_lease),
             paths::READ_FLOOR => call!(read_floor, role),
+            paths::BEGIN_TRIM => call!(begin_trim, role),
             paths::CUT_TIME => call!(cut_time),
             paths::CUSTODY_FIRING => call!(custody_firing),
             paths::CERTIFY_CUT => unary(endpoint, request, move |endpoint, _: pb::Empty| certify_cut(endpoint)),

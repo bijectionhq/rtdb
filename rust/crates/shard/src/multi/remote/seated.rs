@@ -553,17 +553,9 @@ impl SeatedTrim {
                 return;
             }
         };
-        // A cut over this shard held by a reader on another node, or by a follower, pins nothing in this process: its retention is
-        // a read lease at home (SHARD-v2 ix-interface 2), asked as the X9 floor is. A home that does not answer is no answer.
-        let leased = match home.read_floor(writer.shard()).await {
-            Ok(floor) => floor.is_some(),
-            Err(error) => {
-                tracing::warn!(code = %error.code, shard = writer.shard().0,
-                    "Home did not answer the shard's read leases; its own log is not trimmed and the next flush tries again");
-                return;
-            }
-        };
-        if !trim_due(&root, self.since, last, writer.reader().pinned() || leased, open) {
+        let reader = writer.reader();
+        let mut trim_floor = reader.lock_trim().await;
+        if !trim_due(&root, self.since, last, reader.pinned(), open) {
             return;
         }
         // An admitted named history hold is this owner's own durable floor (R76), read from its own head, not from home's leases: no
@@ -571,6 +563,11 @@ impl SeatedTrim {
         if !clears_named_floor(&root, writer.named_floor()) {
             return;
         }
+        if let Err(error) = home.begin_trim(writer.shard(), writer.epoch(), root.frontier).await {
+            tracing::debug!(code = %error.code, shard = writer.shard().0, "Home deferred the shard's trim");
+            return;
+        }
+        *trim_floor = (*trim_floor).max(root.frontier);
         match self.databases.trim(self.database, &root).await {
             Ok(()) => *self.trimmed.lock().unwrap_or_else(|error| error.into_inner()) = Some(root.through),
             Err(error) => tracing::warn!(code = %error.code, shard = writer.shard().0,
@@ -822,6 +819,7 @@ pub async fn start_seated(
     let durable = TransactState::new(head, Arc::clone(&factory.memory));
     let globals_through = home_head.cut().basis.version();
     let log = databases.take_over(seat.database).await?;
+    let trim_floor = databases.retained_floor(seat.database).await?;
     let frames = own_tail(log.as_ref(), shard, listed.as_ref().map_or(Version(0), |root| root.frontier), Version(u64::MAX)).await?;
     let globals = global_records(home_tail.as_ref(), frontier, globals_through).await?;
     let readers = Arc::clone(&databases);
@@ -831,6 +829,7 @@ pub async fn start_seated(
     let home_epoch = home.home_epoch().await?;
     let (parts, gate) = factory.parts(shard, seat.epoch, home_epoch, durable, frontier, port as Arc<dyn ShardPort>)?;
     let mut writer = ShardWriter::new(parts)?.with_scope_dues(factory.scope_dues.clone());
+    *writer.reader().lock_trim().await = trim_floor;
     if base.is_some() {
         writer.adopt_base();
     }

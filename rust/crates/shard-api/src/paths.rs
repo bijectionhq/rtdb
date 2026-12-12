@@ -38,6 +38,7 @@ pub const HANDOFF_TRIM: &str = "/rtdb.shard.v1.ShardPort/HandoffTrim";
 pub const TAKE_READ_LEASE: &str = "/rtdb.shard.v1.ShardPort/TakeReadLease";
 pub const RENEW_READ_LEASE: &str = "/rtdb.shard.v1.ShardPort/RenewReadLease";
 pub const RELEASE_READ_LEASE: &str = "/rtdb.shard.v1.ShardPort/ReleaseReadLease";
+pub const BEGIN_TRIM: &str = "/rtdb.shard.v1.ShardPort/BeginTrim";
 pub const READ_FLOOR: &str = "/rtdb.shard.v1.ShardPort/ReadFloor";
 pub const CUT_TIME: &str = "/rtdb.shard.v1.ShardPort/CutTime";
 pub const CUSTODY_FIRING: &str = "/rtdb.shard.v1.ShardPort/CustodyFiring";

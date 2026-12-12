@@ -224,10 +224,10 @@ pub trait HomeSide: Send + Sync {
     async fn ack_holds(&self, shard: ShardId) -> Result<bool>;
     /// R60 F1 only: whether any receiver's published root still needs the giver's tail.
     async fn handoff_trim_blocked(&self, shard: ShardId) -> Result<bool>;
-    /// The lowest version a live read lease holds on `shard` ([`Home::read_floor`]): a pinned cut whose reader cannot pin the shard
-    /// in memory keeps the shard's own log from being trimmed while its lease lives. `None` where none is held. A home that does
-    /// not answer is no answer: the seat trims nothing.
+    /// The lowest version held by a live read lease or cursor hold ([`Home::read_floor`]).
     async fn read_floor(&self, shard: ShardId) -> Result<Option<Version>>;
+    /// Orders this owner's trim against live and future read leases.
+    async fn begin_trim(&self, shard: ShardId, epoch: u64, frontier: Version) -> Result<()>;
     /// Takes a read lease on `shards` at `at` ([`ShardPort::take_read_lease`]).
     async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant>;
     /// Renews the read lease `id` ([`ShardPort::renew_read_lease`]).
@@ -364,6 +364,9 @@ impl HomeSide for LocalHome {
     async fn ack_holds(&self, shard: ShardId) -> Result<bool> { Ok(self.0.ack_holds(shard)) }
     async fn handoff_trim_blocked(&self, _shard: ShardId) -> Result<bool> { Ok(self.0.handoff_trim_blocked()) }
     async fn read_floor(&self, shard: ShardId) -> Result<Option<Version>> { Ok(self.0.read_floor(shard)) }
+    async fn begin_trim(&self, shard: ShardId, epoch: u64, frontier: Version) -> Result<()> {
+        self.0.begin_trim(shard, epoch, frontier)
+    }
     async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
         ShardPort::take_read_lease(&*self.0, shards, at).await
     }
@@ -483,6 +486,7 @@ pub struct HomeEndpoint {
 impl HomeEndpoint {
     /// `databases` opens the read side of a shard's own database, as the home that serves it would.
     pub fn new(home: Arc<Home>, databases: Arc<dyn ShardDatabases>) -> Self {
+        home.attach_trim_storage(Arc::clone(&databases));
         Self { local: LocalHome(Arc::clone(&home)), home, databases, ledger: Mutex::new(Ledger::default()) }
     }
 
@@ -621,6 +625,9 @@ impl HomeSide for HomeEndpoint {
     async fn ack_holds(&self, shard: ShardId) -> Result<bool> { self.local.ack_holds(shard).await }
     async fn handoff_trim_blocked(&self, shard: ShardId) -> Result<bool> { self.local.handoff_trim_blocked(shard).await }
     async fn read_floor(&self, shard: ShardId) -> Result<Option<Version>> { self.local.read_floor(shard).await }
+    async fn begin_trim(&self, shard: ShardId, epoch: u64, frontier: Version) -> Result<()> {
+        self.local.begin_trim(shard, epoch, frontier).await
+    }
     async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
         self.local.take_read_lease(shards, at).await
     }
@@ -806,6 +813,9 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     async fn ack_holds(&self, shard: ShardId) -> Result<bool> { resending(self.attempts, || self.inner.ack_holds(shard)).await }
     async fn handoff_trim_blocked(&self, shard: ShardId) -> Result<bool> { resending(self.attempts, || self.inner.handoff_trim_blocked(shard)).await }
     async fn read_floor(&self, shard: ShardId) -> Result<Option<Version>> { resending(self.attempts, || self.inner.read_floor(shard)).await }
+    async fn begin_trim(&self, shard: ShardId, epoch: u64, frontier: Version) -> Result<()> {
+        resending(self.attempts, || self.inner.begin_trim(shard, epoch, frontier)).await
+    }
     async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
         resending(self.attempts, || self.inner.take_read_lease(shards.clone(), at)).await
     }
@@ -1034,6 +1044,9 @@ impl HomeSide for LossyHome {
     async fn ack_holds(&self, shard: ShardId) -> Result<bool> { lossy!(self, "ack_holds", self.inner.ack_holds(shard)) }
     async fn handoff_trim_blocked(&self, shard: ShardId) -> Result<bool> { lossy!(self, "handoff_trim_blocked", self.inner.handoff_trim_blocked(shard)) }
     async fn read_floor(&self, shard: ShardId) -> Result<Option<Version>> { lossy!(self, "read_floor", self.inner.read_floor(shard)) }
+    async fn begin_trim(&self, shard: ShardId, epoch: u64, frontier: Version) -> Result<()> {
+        lossy!(self, "begin_trim", self.inner.begin_trim(shard, epoch, frontier))
+    }
     async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
         lossy!(self, "take_read_lease", self.inner.take_read_lease(shards, at))
     }

@@ -4408,3 +4408,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: An authenticated adopted tail carries its original giver into each copied operation, including nested adoptions. A retained kindless decision still refuses first open, and debt is discharged only against the named coordinator.
 - maps-to: X.11, X.20, XactCutoverAdoptedTail, NoAdoptedLegacyCutover, cutover-refuses-orphan-mark-debt, copied-tail
 - mutation-controls: SkipAdopted, UseAnotherOwner, skip the scan-only decoder, use the adopter as the copied decision's owner
+
+### R107 lease and own-log trim ordering
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{home.rs,home/read_leases.rs,remote/seated.rs,sharded/roots.rs,own/own_db.rs}`, `rust/crates/shard/src/owner/reads/fresh.rs`, `spec/shard.allium`.
+- obligation: Prove that lease-first blocks a greater trim frontier for the selected owner until release or lapse, and trim-first refuses every later lease below that frontier before the physical trim.
+  Show that admission also rejects cuts below any selected owner's existing trim checkpoint, and that recovery bounds an old tenure's outstanding trim by the durable root of roots.
+  Show that a local pin and a local trim cannot pass their respective checks concurrently.
+- maps-to: R87 rev 2 §10 R107 and RL1, SHARD-v2 R1 and A13, `lease-vs-trim-race`, RTDB.Shard ReadLeaseHoldsRetainedHistory, OnlyRegisteredTrimsDropHistory and OwnerTrimPreservesLiveReadLease.
+- mutation-controls: trim without registering, admit against Home floor only, ignore the lease-first ordering, omit the durable checkpoint floor, or release the local trim lock before the physical operation.

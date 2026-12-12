@@ -211,6 +211,7 @@ impl ShardDatabases for Losing {
 
     async fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> { MemoryShardDatabases::reader(&self.inner, database) }
 
+    async fn retained_floor(&self, database: uuid::Uuid) -> Result<Version> { self.inner.retained_floor(database).await }
     async fn reference(&self, referrer: Option<Uuid>, owner: Uuid) -> Result<()> { self.inner.reference(referrer, owner).await }
 }
 

@@ -82,7 +82,9 @@ impl Seated {
     fn held(&self) -> usize { self.loopback.databases.frames(self.database).expect("the database exists").len() }
 
     async fn trim_below_newest(&self, listed: &ListedRoot) {
-        listed.record(self.writer.epoch(), &self.root());
+        let root = self.root();
+        self.loopback.database.home.roots_listed(std::slice::from_ref(&root));
+        listed.record(self.writer.epoch(), &root);
         self.trim.after(listed, &self.writer, &*self.home).await;
     }
 }
@@ -95,7 +97,7 @@ async fn a_seated_owner_never_trims_below_a_named_hold_after_the_read_lease_maxi
     seated.write(0, 6).await;
     let home = Arc::clone(&seated.loopback.database.home);
     if let Some(then) = Instant::now().checked_sub(READ_LEASE_MAX + Duration::from_secs(1)) {
-        let _lapsed = home.take_read_lease_at(BTreeSet::from([SHARD]), Version(1), then).unwrap();
+        let _lapsed = home.take_read_lease_at(BTreeSet::from([SHARD]), Version(1), || then).await.unwrap();
     }
     assert_eq!(home.read_floor(SHARD), None, "the lease lapsed at its maximum: home's read floor holds nothing");
 

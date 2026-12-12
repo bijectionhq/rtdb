@@ -412,6 +412,13 @@ message EscrowReply {
   reserved "kind", "granted", "ttl_nanos", "revoke", "folded", "retry_nanos", "fold", "max", "held", "error";
 }
 
+// Registers a seated owner's trim frontier before it drops history (R107).
+message BeginTrimRequest {
+  uint32 shard = 1;
+  uint64 epoch = 2;
+  uint64 frontier = 3;
+}
+
 // held: a live lease holds the shard's retention; floor is the lowest version one holds.
 message ReadFloorReply {
   bool held = 1;
@@ -870,6 +877,7 @@ service ShardPort {
   rpc ReleaseReadLease(ReadLeaseIdRequest) returns (Done);
   // rpc Escrow (SHARD-v2 R59) is retired: reserved, never to be reused.
   rpc ReadFloor(ShardRequest) returns (ReadFloorReply);
+  rpc BeginTrim(BeginTrimRequest) returns (Done);
   rpc CutTime(CutTimeRequest) returns (CutTimeReply);
   rpc CertifyCut(Empty) returns (CertifyCutReply);
   // SHARD-v2 R40: home's durable reservation book. Additive.

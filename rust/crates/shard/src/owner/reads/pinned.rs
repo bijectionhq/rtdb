@@ -203,7 +203,7 @@ impl ShardReads {
             Some(reader) => Some(reader.hold_retention(remote.clone(), at).await?),
             None => None,
         };
-        let pins: Vec<ReadPin> = readers.iter().map(|reader| reader.pin(at)).collect();
+        let pins = futures::future::try_join_all(readers.iter().map(|reader| reader.pin(at))).await?;
         futures::future::try_join_all(readers.iter().map(|reader| reader.await_complete(at))).await?;
         // A receiver that folded a `Place` at or below the cut and has not yet adopted it does not hold the partials the giver
         // moved: the cut waits, bounded, then refuses retryably (SHARD-v2 R57 §3.1).
@@ -248,7 +248,7 @@ impl ShardReads {
             Some(reader) => Some(reader.hold_retention(remote, at).await?),
             None => None,
         };
-        let pins: Vec<ReadPin> = others.iter().map(|reader| reader.pin(at)).collect();
+        let pins = futures::future::try_join_all(others.iter().map(|reader| reader.pin(at))).await?;
         futures::future::try_join_all(others.iter().map(|reader| reader.await_complete(at))).await?;
         lease.as_ref().map_or(Ok(()), |lease| lease.require_held())?;
         let heads = others.iter().map(|reader| reader.head().ok_or_else(|| not_running(reader.shard()))).collect::<Result<Vec<HeadState>>>()?;

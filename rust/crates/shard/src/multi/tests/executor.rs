@@ -1151,6 +1151,7 @@ async fn a_read_lease_refuses_a_cut_below_the_retained_floor_after_a_raise_and_r
     database.home.begin_global_sections(raise).await.unwrap().commit().await.unwrap();
 
     let reseated = reseat_in_memory_home(&database.home, &database.log, DbHead::genesis([1; 16])).unwrap();
+    reseated.attach_trim_storage(Arc::clone(&database.databases) as Arc<dyn ShardDatabases>);
     let owner = ShardId(1);
     for home in [&database.home, &reseated] {
         let both = BTreeSet::from([ShardId::HOME, owner]);

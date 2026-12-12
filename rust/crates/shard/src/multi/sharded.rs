@@ -1767,6 +1767,8 @@ impl ShardedCore for WriterCore {
         // What home's durable root of roots lists of each shard: a flush home owes is covered by it (SHARD-v2 R60 S3), and a seat
         // that publishes a root no newer is told it is listed.
         home.roots_listed(home_head.catalog().shard_roots());
+        home.recover_trim_intents(home_head.catalog().shard_roots());
+        home.attach_trim_storage(Arc::clone(&databases));
         let family = Arc::clone(factory.family());
         let fence_open = self.options().fence_registers.clone().zip(self.segment_log().seat()).map(|(registers, seat)| {
             let cell = rtdb_store::register::Cell::new(seat.log.scope().cell.as_str());
@@ -1862,12 +1864,14 @@ impl ShardedCore for WriterCore {
             let head = rtdb_tx::typed::derive::TypedProjections.restore_owner_total_clearance(&head, &self.buffers(), &self.options().memory, shard).await?;
             let frontier = listed.as_ref().map_or(Version(0), |root| root.frontier);
             let log = databases.take_over(database).await?;
+            let trim_floor = databases.retained_floor(database).await?;
             let frames = own_tail(log.as_ref(), shard, frontier, Version(u64::MAX)).await?;
             let globals = super::topology::global_records(sharded.log.as_ref(), frontier, globals_through).await?;
             let port = Arc::new(OwnLogPort::new(shard, Arc::clone(&home), Arc::clone(&databases), database, log));
             let durable = TransactState::new(head, Arc::clone(&self.options().memory));
             let parts = sharded.own_parts(shard, epoch, durable, frontier, &port)?;
             let mut writer = ShardWriter::new(parts)?.with_scope_dues(sharded.scope_dues.clone());
+            *writer.reader().lock_trim().await = trim_floor;
             let covers_own_log = listed.as_ref().is_some_and(|root| writer.note_listed_root(root, since));
             writer.replay_stream(&frames, globals, globals_through).await?;
             home.raise_time(writer.head().cut().system_time);

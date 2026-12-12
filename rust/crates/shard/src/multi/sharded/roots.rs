@@ -106,11 +106,12 @@ impl Sharded {
             let (root, stream) = (self.roots.get(shard)?, placement.stream_of(*shard)?);
             let since = Version(stream.since);
             let last = self.trimmed.get(shard).copied();
-            let pinned = self.pinned(*shard);
-            (trim_due(root, since, last, pinned, None) && clears_named_floor(root, self.named_floor(*shard)))
-                .then(|| (*shard, Arc::clone(port), root.clone(), since, last, pinned))
+            let reader = self.writers.get(shard).map(|writer| writer.reader())
+                .or_else(|| self.lanes.get(shard).map(|lane| lane.reader()))?;
+            (trim_due(root, since, last, reader.pinned(), None) && clears_named_floor(root, self.named_floor(*shard)))
+                .then(|| (*shard, Arc::clone(port), root.clone(), since, last, reader))
         }).collect();
-        for (shard, port, root, since, last, pinned) in due {
+        for (shard, port, root, since, last, reader) in due {
             let database = port.database();
             let evidence = async {
                 let decisions = own_tail(port.log().as_ref(), shard, since, root.frontier).await?;
@@ -123,9 +124,15 @@ impl Sharded {
                     continue;
                 }
             };
-            if !trim_due(&root, since, last, pinned, open) {
+            let mut trim_floor = reader.lock_trim().await;
+            if !trim_due(&root, since, last, reader.pinned(), open) {
                 continue;
             }
+            if let Err(error) = self.home.begin_trim(shard, reader.epoch(), root.frontier) {
+                tracing::debug!(code = %error.code, shard = shard.0, "Home deferred the shard's trim");
+                continue;
+            }
+            *trim_floor = (*trim_floor).max(root.frontier);
             match databases.trim(database, &root).await {
                 Ok(()) => { self.trimmed.insert(shard, root.through); }
                 Err(error) => tracing::warn!(code = %error.code, database = %database, shard = shard.0,

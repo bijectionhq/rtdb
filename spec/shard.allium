@@ -245,11 +245,13 @@ entity ShardedRead {
     }
 }
 
--- SHARD-v2 R1 and A13 govern read-lease admission on the shared version line.
+-- SHARD-v2 R1 and A13 and R87 rev 2 §10 (R107) govern read-lease admission on the shared version line.
 -- Home's latest committed history floor applies to every owner in the selection, including after Home resumes.
 -- An owner restart takes its local log position from a listed root only when the root's frontier is above the version that registered the current stream.
 -- A placed floor raise records the time of its selected version over the whole line and installs that exact version in Home's head annex, including when batches tie in time.
--- A cut below that floor receives CutRetired and acquires no lease on any owner.
+-- Each selected own-log owner also contributes its newest trim checkpoint frontier and any higher registered trim frontier.
+-- Home serialises lease admission and trim registration under one lock.
+-- A cut below any applicable floor receives CutRetired and acquires no lease.
 -- A cut at the floor remains eligible for a lease.
 entity ReadLeaseAdmission {
     cut: Integer
@@ -259,6 +261,21 @@ entity ReadLeaseAdmission {
 
     invariant ReadLeaseHoldsRetainedHistory {
         (granted and not owners.is_empty and retained_floor != null) implies cut >= retained_floor
+    }
+}
+
+entity OwnerTrimAdmission {
+    frontier: Integer
+    live_lease_floor: Integer?
+    registered_floor: Integer?
+    dropping_history: Boolean
+
+    invariant OnlyRegisteredTrimsDropHistory {
+        dropping_history implies (registered_floor != null and frontier <= registered_floor)
+    }
+
+    invariant OwnerTrimPreservesLiveReadLease {
+        (dropping_history and live_lease_floor != null) implies frontier <= live_lease_floor
     }
 }
 

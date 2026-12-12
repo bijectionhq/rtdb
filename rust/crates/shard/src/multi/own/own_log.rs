@@ -75,6 +75,10 @@ pub trait ShardDatabases: crate::HeldParts {
         Ok(())
     }
 
+    /// The version frontier of the newest published trim checkpoint in this own log.
+    /// A database that has never been trimmed answers its initial floor.
+    async fn retained_floor(&self, database: Uuid) -> Result<Version>;
+
     /// What `database`'s own storage has collected (SHARD-v2 R1 at N > 1, A21): the position of its own log strictly below
     /// which every copy is dropped and settled, as its head certifies it, or that the database is gone. A database that
     /// reports neither refuses, and the history floor receipt of its shard stays pending.
@@ -176,6 +180,7 @@ impl OwnLogPort {
     /// [`ShardDatabases::create`] or [`ShardDatabases::take_over`] gave. Registers the log with home, which reads a
     /// coordinator's installed end from it (§6.6).
     pub fn new(shard: ShardId, home: Arc<Home>, databases: Arc<dyn ShardDatabases>, database: Uuid, log: Arc<dyn HomeLog>) -> Self {
+        home.attach_trim_storage(Arc::clone(&databases));
         home.read_own_log(shard, Arc::clone(&log));
         let seat = home.placement().seat_of(shard).map(str::to_owned);
         Self::seated(shard, Arc::new(LocalHome(home)), databases, database, log).at_seat(seat)
@@ -210,6 +215,7 @@ impl OwnLogPort {
     /// Turns to `home`, the home that took over (V7): it owes this shard a beacon, which the port's next call appends.
     /// The shard registers the new home's epoch with it (SHARD-v2 §7): home grants nothing until every shard did.
     pub async fn follow(&self, home: Arc<Home>) -> Result<()> {
+        home.attach_trim_storage(Arc::clone(&self.databases));
         home.read_own_log(self.shard, self.log());
         let received_through = self.follow_home(Arc::new(LocalHome(Arc::clone(&home))));
         home.register_owner_ranges(self.shard, Some(received_through)).await
@@ -1101,6 +1107,7 @@ struct MemoryShardDatabase {
     disposed: Mutex<bool>,
     /// The position strictly below which the database's own log is collected, and whether its erasure finished.
     collected: Mutex<Lsn>,
+    retained_floor: Mutex<Version>,
     erased: Mutex<bool>,
 }
 
@@ -1201,7 +1208,7 @@ impl ShardDatabases for MemoryShardDatabases {
         };
         let created = Arc::new(MemoryShardDatabase {
             log, seat: tokio::sync::Mutex::new(1), disposed: Mutex::new(false),
-            collected: Mutex::new(Lsn(0)), erased: Mutex::new(false),
+            collected: Mutex::new(Lsn(0)), retained_floor: Mutex::new(Version(0)), erased: Mutex::new(false),
         });
         databases.insert(database, Arc::clone(&created));
         Ok(Arc::new(MemorySeat { database: created, seat: 1, base: Lsn(1), registered: tokio::sync::Mutex::new(None) }))
@@ -1258,8 +1265,15 @@ impl ShardDatabases for MemoryShardDatabases {
 
     /// Drops every frame of `database`'s log at or below the root's `through`.
     async fn trim(&self, database: Uuid, root: &ShardRoot) -> Result<()> {
-        self.database(database)?.log.trim_through(Lsn(root.through.0));
+        let owner = self.database(database)?;
+        let mut floor = locked(&owner.retained_floor);
+        *floor = (*floor).max(root.frontier);
+        owner.log.trim_through(Lsn(root.through.0));
         Ok(())
+    }
+
+    async fn retained_floor(&self, database: Uuid) -> Result<Version> {
+        Ok(*locked(&self.database(database)?.retained_floor))
     }
 }
 

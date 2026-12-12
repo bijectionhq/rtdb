@@ -65,6 +65,11 @@ impl Seated {
         }
     }
 
+    fn list(&self, listed: &ListedRoot, root: &ShardRoot) {
+        self.loopback.database.home.roots_listed(std::slice::from_ref(root));
+        listed.record(self.writer.epoch(), root);
+    }
+
     fn held(&self) -> usize { self.loopback.databases.frames(self.database).expect("the database exists").len() }
 }
 
@@ -99,7 +104,7 @@ async fn a_seated_shard_trims_below_each_listed_root_and_its_log_stays_bounded()
         seated.write(index * round, round).await;
         assert!(seated.held() >= usize::from(round), "the round's frames are in the shard's own log");
         let root = seated.root();
-        listed.record(seated.writer.epoch(), &root);
+        seated.list(&listed, &root);
         seated.trim.after(&listed, &seated.writer, &*seated.home).await;
         assert_eq!(seated.held(), 0, "round {index}: every frame at or below the listed root's through is gone");
     }
@@ -119,7 +124,7 @@ async fn a_seated_trim_never_runs_before_home_lists_the_root() {
     let _unlisted = seated.root();
     seated.trim.after(&listed, &seated.writer, &*seated.home).await;
     assert_eq!(seated.held(), before);
-    listed.record(seated.writer.epoch(), &seated.root());
+    seated.list(&listed, &seated.root());
     seated.trim.after(&listed, &seated.writer, &*seated.home).await;
     assert_eq!(seated.held(), 0, "once home lists it, the root is trimmed below");
 }
@@ -138,13 +143,15 @@ async fn a_seated_trim_waits_for_a_pinned_reader_and_trims_only_for_the_seat_tha
     seated.trim.after(&listed, &seated.writer, &*seated.home).await;
     assert_eq!(seated.held(), before, "a root listed at another seat's epoch is not this seat's to trim below");
 
-    listed.record(seated.writer.epoch(), &root);
-    let pin = seated.writer.reader().pin(root.frontier);
+    seated.list(&listed, &root);
+    let pin = seated.writer.reader().pin(root.frontier).await.unwrap();
     seated.trim.after(&listed, &seated.writer, &*seated.home).await;
     assert_eq!(seated.held(), before, "a reader pinned on the shard holds its log");
     drop(pin);
     seated.trim.after(&listed, &seated.writer, &*seated.home).await;
     assert_eq!(seated.held(), 0, "the next flush trims once the pin is released");
+    let below = Version(root.frontier.0 - 1);
+    assert_eq!(seated.writer.reader().pin(below).await.unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
 
     let mut covering_home = seated.root();
     covering_home.frontier = seated.since;
@@ -165,7 +172,7 @@ async fn the_remote_shard_s_collection_evidence_advances_after_its_trims() {
     seated.write(0, 6).await;
     let listed = ListedRoot::default();
     let root = seated.root();
-    listed.record(seated.writer.epoch(), &root);
+    seated.list(&listed, &root);
     seated.trim.after(&listed, &seated.writer, &*seated.home).await;
 
     let view = |storage: OwnStorage| ShardStorageView {
@@ -279,7 +286,7 @@ async fn a_coordinator_keeps_its_xact_until_every_participant_s_copy_is_durable_
     assert_eq!(seated.loopback.database.home.oldest_pending_copy(SHARD), Some(v), "the granted transaction is open at its coordinator");
     let root = decide(&seated, grant).await;
     let listed = ListedRoot::default();
-    listed.record(seated.writer.epoch(), &root);
+    seated.list(&listed, &root);
 
     // While the participant's copy is not durable, the trim keeps the Xact (guarded: home's copy may land at once).
     if seated.loopback.database.home.oldest_pending_copy(SHARD).is_some() {
@@ -303,7 +310,7 @@ async fn a_participant_crashing_after_the_coordinator_s_trim_attempt_still_finds
     let grant = coordinate(&seated).await;
     let root = decide(&seated, grant).await;
     let listed = ListedRoot::default();
-    listed.record(seated.writer.epoch(), &root);
+    seated.list(&listed, &root);
     let open = seated.loopback.database.home.oldest_pending_copy(SHARD).is_some();
     seated.trim.after(&listed, &seated.writer, &*seated.home).await;
     if open {
@@ -346,11 +353,12 @@ async fn a_cut_over_a_remote_owner_holds_its_seated_trim_until_it_drops() {
     let before = seated.held();
     let listed = ListedRoot::default();
     let root = seated.root();
-    listed.record(seated.writer.epoch(), &root);
+    seated.list(&listed, &root);
     let reads = remote_reads(&seated);
-    let cut = reads.pin_cut(&std::collections::BTreeSet::from([SHARD]), root.frontier).await.unwrap();
+    let at = Version(root.frontier.0 - 1);
+    let cut = reads.pin_cut(&std::collections::BTreeSet::from([SHARD]), at).await.unwrap();
     assert!(!seated.writer.reader().pinned(), "the cut pins nothing in the seat's memory: the owner is remote to it");
-    assert_eq!(seated.loopback.database.home.read_floor(SHARD), Some(root.frontier), "its retention is a lease at home");
+    assert_eq!(seated.loopback.database.home.read_floor(SHARD), Some(at), "its retention is a lease at home");
     cut.require_held().unwrap();
 
     seated.trim.after(&listed, &seated.writer, &*seated.home).await;
@@ -396,10 +404,11 @@ async fn a_lease_whose_holder_died_expires_and_the_seated_trim_proceeds() {
     let before = seated.held();
     let listed = ListedRoot::default();
     let root = seated.root();
-    listed.record(seated.writer.epoch(), &root);
+    seated.list(&listed, &root);
     // Taken as of a past instant, so it lapses 300 ms from now without the test waiting out its whole ttl; nothing renews it.
     let past = std::time::Instant::now().checked_sub(READ_LEASE_TTL - Duration::from_millis(300)).expect("the clock is past the ttl");
-    let grant = seated.loopback.database.home.take_read_lease_at(std::collections::BTreeSet::from([SHARD]), root.frontier, past).unwrap();
+    let at = Version(root.frontier.0 - 1);
+    let grant = seated.loopback.database.home.take_read_lease_at(std::collections::BTreeSet::from([SHARD]), at, || past).await.unwrap();
     seated.trim.after(&listed, &seated.writer, &*seated.home).await;
     assert_eq!(seated.held(), before, "a live lease holds the trim");
     tokio::time::sleep(Duration::from_millis(400)).await;
@@ -408,4 +417,50 @@ async fn a_lease_whose_holder_died_expires_and_the_seated_trim_proceeds() {
     assert_eq!(refused.code.name, rtdb_writer::errors::CUT_RETIRED.name, "a lapsed lease is not renewed: its reader may not read the cut");
     seated.trim.after(&listed, &seated.writer, &*seated.home).await;
     assert_eq!(seated.held(), 0, "an expired lease releases its pin: the seated trim proceeds");
+}
+
+#[tokio::test]
+async fn registered_trim_refuses_a_later_lease_before_the_owner_drops_any_frames() {
+    use std::collections::BTreeSet;
+
+    let mut seated = seated().await;
+    seated.write(0, 6).await;
+    let root = seated.root();
+    let listed = ListedRoot::default();
+    seated.list(&listed, &root);
+    let before = seated.held();
+    let below = Version(root.frontier.0 - 1);
+
+    // BeginTrim has returned to the seat. A lease arrives before the physical trim.
+    seated.home.begin_trim(SHARD, seated.writer.epoch(), root.frontier).await.unwrap();
+    let refused = seated.home.take_read_lease(BTreeSet::from([ShardId::HOME, SHARD]), below).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_writer::errors::CUT_RETIRED);
+    assert_eq!(seated.held(), before);
+    let unrelated = seated.home.take_read_lease(BTreeSet::from([ShardId::HOME]), below).await.unwrap();
+    let edge = seated.home.take_read_lease(BTreeSet::from([SHARD]), root.frontier).await.unwrap();
+
+    seated.trim.after(&listed, &seated.writer, &*seated.home).await;
+    assert_eq!(seated.held(), 0);
+    seated.home.release_read_lease(edge.id).await.unwrap();
+    seated.home.release_read_lease(unrelated.id).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_existing_owner_trim_refuses_a_lease_above_homes_history_floor_after_reseat() {
+    use std::collections::BTreeSet;
+
+    let mut seated = seated().await;
+    seated.write(0, 6).await;
+    let root = seated.root();
+    let below = Version(root.frontier.0 - 1);
+    // Stand in for a checkpoint left by an owner on the pre-R107 trim path.
+    seated.loopback.databases.trim(seated.database, &root).await.unwrap();
+    let database = &seated.loopback.database;
+    let reseated = reseat_in_memory_home(&database.home, &database.log, DbHead::genesis([1; 16])).unwrap();
+    let home = seated.loopback.side(&reseated);
+    assert!(reseated.read_floors().is_empty());
+    let refused = home.take_read_lease(BTreeSet::from([ShardId::HOME, SHARD]), below).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_writer::errors::CUT_RETIRED);
+    let grant = home.take_read_lease(BTreeSet::from([SHARD]), root.frontier).await.unwrap();
+    home.release_read_lease(grant.id).await.unwrap();
 }
