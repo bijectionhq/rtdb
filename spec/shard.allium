@@ -1391,6 +1391,28 @@ entity XactCutoverSnapshot {
     }
 }
 
+-- R87 X.20: the first-open scan joins owed Marks with independent scoped ledger debt.
+-- It starts the scoped debt at the Home checkpoint and replays grants in the retained physical suffix.
+-- A grant covered by the checkpoint cannot restore a retired obligation.
+-- The durable masking mark passes a scoped grant independently of the Home Mark vector.
+-- MOVED (cutover-refuses-orphan-mark-debt): the physical preflight now reconstructs scoped ledger debt before testing retained decisions.
+entity LegacyScopedXactDebt {
+    checkpoint_debt: Boolean
+    suffix_debt: Boolean
+    durably_masked: Boolean
+    retained_decision: Boolean
+    suffix_covered: Boolean
+    admitted: Boolean
+
+    invariant UnmaskedScopedDebtRequiresDecision {
+        admitted and (checkpoint_debt or suffix_debt) and not durably_masked implies retained_decision
+    }
+
+    invariant ScopedDebtRequiresKnownSuffix {
+        admitted implies suffix_covered
+    }
+}
+
 -- R87 X.24: an unmarked placed open scans the selected committed prefixes before admitting replay or reads.
 -- A passing read-only or sealed open needs no persistent marker.
 -- Only a writable open publishes the marker, before its first other frame.

@@ -1,0 +1,32 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/ScopedXactCutoverDebt.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-scoped-xact-cutover-debt",
+      "config": "verification/tla/ScopedXactCutoverDebt.cfg"
+    },
+    {
+      "name": "tlc-scoped-xact-cutover-debt-ignorecheckpoint",
+      "config": "verification/tla/ScopedXactCutoverDebtIgnoreCheckpoint.cfg",
+      "violation": "NoUnresolvedScopedDebt"
+    },
+    {
+      "name": "tlc-scoped-xact-cutover-debt-ignoresuffix",
+      "config": "verification/tla/ScopedXactCutoverDebtIgnoreSuffix.cfg",
+      "violation": "NoUnresolvedScopedDebt"
+    },
+    {
+      "name": "tlc-scoped-xact-cutover-debt-replaycovered",
+      "config": "verification/tla/ScopedXactCutoverDebtReplayCovered.cfg",
+      "violation": "NoResurrectedScopedDebt"
+    },
+    {
+      "name": "tlc-scoped-xact-cutover-debt-skipmissingsuffix",
+      "config": "verification/tla/ScopedXactCutoverDebtSkipMissingSuffix.cfg",
+      "violation": "CutoverRequiresCoveredSuffix"
+    }
+  ]
+}

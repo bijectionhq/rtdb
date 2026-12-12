@@ -4640,3 +4640,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: the common mark reaches a scoped erase after the complete set has been published for each historical anchor owner, independent of later placement changes; a lookup using a held anchor row opens only its publisher's page and uses its captured mark.
 - maps-to: `spec/erasure.allium` R100, K7/K8 and the partition lookup subset of PL1/LF1.
 - mutation-controls: use today's anchor owner, publish one partition, rename the old address, ignore the captured mark, or fold the whole partition during a per-unit lookup.
+
+### R87 X.20 scoped ledger debt at cutover
+
+- status: todo
+- files: `rust/crates/{format/src/log_record.rs,shard/src/multi/xacts/cutover.rs}`, `verification/tla/ScopedXactCutoverDebt.tla`
+- obligation: The first-open scan joins independent scoped ledger debt with Mark debt. It seeds the scoped set at the exact Home checkpoint, folds the retained physical suffix, and discharges only the scoped grants a durable masking boundary passed. Unknown suffix coverage or a missing coordinator decision for surviving debt prevents admission.
+- maps-to: R87 X.20, X.23, `LegacyScopedXactDebt`, `cutover-refuses-orphan-mark-debt`, `cutover-scoped-ledger-debt`
+- mutation-controls: IgnoreCheckpoint, IgnoreSuffix, ReplayCovered, SkipMissingSuffix, ignore the durable masking boundary.
+- shell classifications: MOVED — cutover-refuses-orphan-mark-debt extends its physical preflight to reconstruct the scoped ledger source. LOST — none.

@@ -26815,6 +26815,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_cutover_reconstructs_scoped_ledger_debt(self):
+        shell = "cutover-scoped-ledger-debt"
+        for law, original, mutants in (
+            ("The scan starts scoped debt from the checkpoint and adds its suffix before inspecting decisions",
+             "debt.extend(retained_scoped_debt((checkpoint, checkpoint_through), masking_mark, retained_home.iter().map(|frame| (frame.at, &frame.entry)))?);",
+             ("let _ = retained_scoped_debt((checkpoint, checkpoint_through), masking_mark, retained_home.iter().map(|frame| (frame.at, &frame.entry)))?;",)),
+            ("The checkpoint covers every physical frame omitted from the retained scan",
+             "if retained_from.0 > checkpoint_through.0.saturating_add(1) {",
+             ("if false {",)),
+            ("A retained grant already folded into the checkpoint cannot re-open scoped debt",
+             "if at <= through {\n            continue;",
+             ("if at < through {\n            continue;",)),
+            ("Only a durable masking boundary clears the scoped debt it covers",
+             "masking_mark.is_none_or(|mark| v > mark)",
+             ("masking_mark.is_none_or(|mark| v < mark)", "true")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_cutover_scans_every_unmarked_open(self):
         shell = "cutover-scan-gates-every-unmarked-open"
         for law, original, mutants in (
