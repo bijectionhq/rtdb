@@ -8,6 +8,8 @@
 -- Row identities derived in a read use the captured table name, placement class and recorded lineage.
 -- Names no RTDB.Query item; RTDB.Query imports RTDB.Read.Snapshot, visible and names (X2'(d')).
 -- SQL query settings belong to a statement query and apply throughout its nested queries, subject to explicit table extents.
+-- SQL LIKE parses its ESCAPE expression and reserves its lexical parameter slots without binding or executing it.
+-- Common value operands of SQL predicates need parentheses around boolean predicates.
 -- A query cast to the exact type of a struct or special collection preserves its concrete representation.
 -- SQL array subscripts index from one; integer JSON access indexes from zero.
 -- Both yield null for an index outside the array.

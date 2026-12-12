@@ -1446,7 +1446,7 @@ impl<'b> Parser<'b> {
     }
 
     fn parse_expr_bp_inner(&mut self, min_bp: u8) -> Result<Expr, ParseError> {
-        let mut lhs = self.parse_prefix_expr()?;
+        let mut lhs = self.parse_prefix_expr(min_bp)?;
 
         loop {
             // Postfix operators: ::type, [index], .field, AT TIME ZONE, IS ..., NOT ... / IN / BETWEEN / LIKE
@@ -1581,6 +1581,14 @@ impl<'b> Parser<'b> {
                     continue;
                 }
                 if self.eat_kw("BETWEEN") {
+                    if matches!(lhs.kind, ExprKind::Between { .. } | ExprKind::Like { .. }
+                        | ExprKind::LikeRegex { .. } | ExprKind::InList { .. } | ExprKind::InSubquery { .. }
+                        | ExprKind::PeriodPredicate { .. } | ExprKind::IsTest { .. } | ExprKind::IsDistinctFrom { .. }
+                        | ExprKind::Binary { op: BinaryOp::RegexMatch | BinaryOp::RegexIMatch
+                            | BinaryOp::RegexNotMatch | BinaryOp::RegexNotIMatch, .. })
+                    {
+                        return Err(self.detail_error(lhs.span, "A predicate before BETWEEN requires parentheses"));
+                    }
                     let symmetric = self.eat_kw("SYMMETRIC");
                     if !symmetric {
                         let _ = self.eat_kw("ASYMMETRIC");
@@ -1812,11 +1820,15 @@ impl<'b> Parser<'b> {
         None
     }
 
-    fn parse_prefix_expr(&mut self) -> Result<Expr, ParseError> {
+    fn parse_prefix_expr(&mut self, min_bp: u8) -> Result<Expr, ParseError> {
+        const NOT_BINDING_POWER: u8 = 30;
         let start = self.current().span;
 
         // Unary operators
         if self.eat_kw("NOT") {
+            if min_bp > NOT_BINDING_POWER {
+                return Err(self.detail_error(start, "NOT requires parentheses in a common value expression"));
+            }
             if self.eat_kw("EXISTS") {
                 self.expect_punct(Punct::LParen)?;
                 let subquery = self.parse_query()?;
@@ -1826,7 +1838,7 @@ impl<'b> Parser<'b> {
                     span: start.merge(end),
                 });
             }
-            let expr = self.parse_expr_bp(30)?;
+            let expr = self.parse_expr_bp(NOT_BINDING_POWER)?;
             return Ok(Expr {
                 span: start.merge(expr.span),
                 kind: ExprKind::Unary { op: UnaryOp::Not, expr: Box::new(expr) },

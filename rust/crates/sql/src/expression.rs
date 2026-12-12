@@ -376,16 +376,11 @@ impl ExpressionBinder<'_, '_> {
                 let predicate = self.in_list(needle, list, input)?;
                 if *negated { Expr::unary(UnaryOp::Not, predicate) } else { predicate }
             }
-            ast::ExprKind::Like { expr, pattern, escape, case_insensitive, negated } => {
-                let escape = match escape.as_deref().map(|e| self.expr_bound(e, input, replacements)).transpose()? {
-                    None => None,
-                    Some(Expr::Literal(Value::Utf8(text))) if text.chars().count() == 1 => text.chars().next(),
-                    Some(_) => return Err(error("LIKE ESCAPE requires a single-character string literal")),
-                };
+            ast::ExprKind::Like { expr, pattern, case_insensitive, negated, .. } => {
                 Expr::Like {
                     expr: Box::new(self.expr_bound(expr, input, replacements)?),
                     pattern: Box::new(self.expr_bound(pattern, input, replacements)?),
-                    escape,
+                    escape: None,
                     case_insensitive: *case_insensitive,
                     negated: *negated,
                 }
@@ -1330,9 +1325,7 @@ pub(crate) fn children(expr: &ast::Expr) -> Vec<&ast::Expr> {
         | ast::ExprKind::Period { from: left, to: right } => vec![left, right],
         ast::ExprKind::Between { expr, low, high, .. } => vec![expr, low, high],
         ast::ExprKind::InList { expr, list, .. } => std::iter::once(expr.as_ref()).chain(list).collect(),
-        ast::ExprKind::Like { expr, pattern, escape, .. } => {
-            [expr.as_ref(), pattern.as_ref()].into_iter().chain(escape.as_deref()).collect()
-        }
+        ast::ExprKind::Like { expr, pattern, .. } => vec![expr, pattern],
         ast::ExprKind::LikeRegex { expr, pattern, flag, .. } => {
             [expr.as_ref(), pattern.as_ref()].into_iter().chain(flag.as_deref()).collect()
         }
