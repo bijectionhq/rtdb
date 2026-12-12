@@ -70,84 +70,84 @@ impl RoutedIngress {
         type Replies = BoxStream<'static, Result<proto::ReadReply, Status>>;
         Box::pin(serve_forwarded_read(request, move |request: Request<proto::ReadRequest>| -> BoxFuture<'static, Result<Response<Replies>, Status>> {
             Box::pin(async move {
-            let channel = Arc::clone(&self).channel(home.clone(), Arc::clone(&hint), false).await?;
-            let mut root = data_client(channel);
-            if !request
-                .get_ref()
-                .queries
-                .iter()
-                .any(|query| matches!(query.shape, Some(proto::query::Shape::FamilySubjects(_))))
-            {
-                let mut reply = root
-                    .read(request)
-                    .await?
-                    .map(|stream| Box::pin(stream) as Replies);
-                let deadline = answer_deadline(reply.metadata()).ok_or_else(unavailable)?;
-                self.fence_family_answer(&fence, deadline)?;
-                if !report_deadline {
-                    reply.metadata_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER);
+                let channel = Arc::clone(&self).channel(home.clone(), Arc::clone(&hint), false).await?;
+                let mut root = data_client(channel);
+                if !request
+                    .get_ref()
+                    .queries
+                    .iter()
+                    .any(|query| matches!(query.shape, Some(proto::query::Shape::FamilySubjects(_))))
+                {
+                    let mut reply = root
+                        .read(request)
+                        .await?
+                        .map(|stream| Box::pin(stream) as Replies);
+                    let deadline = answer_deadline(reply.metadata()).ok_or_else(unavailable)?;
+                    self.fence_family_answer(&fence, deadline)?;
+                    if !report_deadline {
+                        reply.metadata_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER);
+                    }
+                    return Ok(reply);
                 }
-                return Ok(reply);
-            }
 
-            let (metadata, _, body) = request.into_parts();
-            let (commands, opening) = mpsc::channel(1);
-            commands
-                .send(proto::FamilyScanCommand {
-                    command: Some(Command::Open(body.clone())),
-                })
-                .await
-                .map_err(|_| unavailable())?;
-            let opening = stream::unfold(opening, |mut opening| async {
-                opening.recv().await.map(|frame| (frame, opening))
-            });
-            let exchange = Request::from_parts(metadata.clone(), Default::default(), opening);
-            let mut steps = root
-                .family_scan(exchange)
-                .await
-                .map_err(negotiated)?
-                .into_inner();
-            loop {
-                match steps
-                    .message()
+                let (metadata, _, body) = request.into_parts();
+                let (commands, opening) = mpsc::channel(1);
+                commands
+                    .send(proto::FamilyScanCommand {
+                        command: Some(Command::Open(body.clone())),
+                    })
+                    .await
+                    .map_err(|_| unavailable())?;
+                let opening = stream::unfold(opening, |mut opening| async {
+                    opening.recv().await.map(|frame| (frame, opening))
+                });
+                let exchange = Request::from_parts(metadata.clone(), Default::default(), opening);
+                let mut steps = root
+                    .family_scan(exchange)
                     .await
                     .map_err(negotiated)?
-                    .and_then(|frame| frame.step)
-                {
-                    Some(Step::Member(member)) => {
-                        let result = self
-                            .clone().forward_family_member(
-                                &client, Arc::clone(&hint), remote, &home, &metadata, &body, member,
-                            )
-                            .await?;
-                        commands
-                            .send(proto::FamilyScanCommand {
-                                command: Some(Command::Member(result)),
-                            })
-                            .await
-                            .map_err(|_| unavailable())?;
-                    }
-                    Some(Step::Finished(finished)) => {
-                        let reply = finished.reply.ok_or_else(unavailable)?;
-                        let mut response =
-                            Response::new(Box::pin(stream::iter([Ok(reply)])) as Replies);
-                        if let Some(deadline) = finished.answer_deadline_nanos {
-                            self.fence_family_answer(&fence, deadline)?;
-                            if report_deadline {
-                                let header =
-                                    deadline.to_string().parse().map_err(|_| unavailable())?;
-                                response
-                                    .metadata_mut()
-                                    .insert(GATEWAY_ANSWER_DEADLINE_HEADER, header);
-                            }
-                        } else {
-                            return Err(unavailable());
+                    .into_inner();
+                loop {
+                    match steps
+                        .message()
+                        .await
+                        .map_err(negotiated)?
+                        .and_then(|frame| frame.step)
+                    {
+                        Some(Step::Member(member)) => {
+                            let result = self
+                                .clone().forward_family_member(
+                                    &client, Arc::clone(&hint), remote, &home, &metadata, &body, member,
+                                )
+                                .await?;
+                            commands
+                                .send(proto::FamilyScanCommand {
+                                    command: Some(Command::Member(result)),
+                                })
+                                .await
+                                .map_err(|_| unavailable())?;
                         }
-                        return Ok(response);
+                        Some(Step::Finished(finished)) => {
+                            let reply = finished.reply.ok_or_else(unavailable)?;
+                            let mut response =
+                                Response::new(Box::pin(stream::iter([Ok(reply)])) as Replies);
+                            if let Some(deadline) = finished.answer_deadline_nanos {
+                                self.fence_family_answer(&fence, deadline)?;
+                                if report_deadline {
+                                    let header =
+                                        deadline.to_string().parse().map_err(|_| unavailable())?;
+                                    response
+                                        .metadata_mut()
+                                        .insert(GATEWAY_ANSWER_DEADLINE_HEADER, header);
+                                }
+                            } else {
+                                return Err(unavailable());
+                            }
+                            return Ok(response);
+                        }
+                        None => return Err(unavailable()),
                     }
-                    None => return Err(unavailable()),
                 }
-            }
             })
         }))
     }
@@ -161,50 +161,50 @@ impl RoutedIngress {
         report_deadline: bool,
     ) -> BoxFuture<'static, http::Response<Body>> {
         Box::pin(async move {
-        match request.uri().path() {
-            data_paths::FAMILY_MEMBER_PAGE => {
-                serve_forwarded_member(
-                    request,
-                    move |call: Request<proto::FamilyMemberPageRequest>| -> BoxFuture<'static, Result<Response<proto::FamilyMemberPageReply>, Status>> {
-                        Box::pin(async move {
-                        require_client_member(
-                            call.get_ref().delegation.as_ref(),
-                            call.get_ref().routed.as_ref(),
-                        )?;
-                        let channel = Arc::clone(&self).channel(target, hint, false).await?;
-                        let mut peer = data_client(channel);
-                        require_family_relay(&mut peer, call.metadata()).await?;
-                        let reply = peer.family_member_page(call).await.map_err(negotiated)?;
-                        self.forward_member_answer(reply, &fence, report_deadline)
-                        })
-                    },
-                )
-                .await
+            match request.uri().path() {
+                data_paths::FAMILY_MEMBER_PAGE => {
+                    serve_forwarded_member(
+                        request,
+                        move |call: Request<proto::FamilyMemberPageRequest>| -> BoxFuture<'static, Result<Response<proto::FamilyMemberPageReply>, Status>> {
+                            Box::pin(async move {
+                                require_client_member(
+                                    call.get_ref().delegation.as_ref(),
+                                    call.get_ref().routed.as_ref(),
+                                )?;
+                                let channel = Arc::clone(&self).channel(target, hint, false).await?;
+                                let mut peer = data_client(channel);
+                                require_family_relay(&mut peer, call.metadata()).await?;
+                                let reply = peer.family_member_page(call).await.map_err(negotiated)?;
+                                self.forward_member_answer(reply, &fence, report_deadline)
+                            })
+                        },
+                    )
+                    .await
+                }
+                data_paths::DESCENDANT_BINDING_PROBE => {
+                    serve_forwarded_member(
+                        request,
+                        move |call: Request<proto::DescendantBindingProbeRequest>| -> BoxFuture<'static, Result<Response<proto::DescendantBindingProbeReply>, Status>> {
+                            Box::pin(async move {
+                                require_client_member(
+                                    call.get_ref().delegation.as_ref(),
+                                    call.get_ref().routed.as_ref(),
+                                )?;
+                                let channel = Arc::clone(&self).channel(target, hint, false).await?;
+                                let mut peer = data_client(channel);
+                                require_family_relay(&mut peer, call.metadata()).await?;
+                                let reply = peer
+                                    .descendant_binding_probe(call)
+                                    .await
+                                    .map_err(negotiated)?;
+                                self.forward_member_answer(reply, &fence, report_deadline)
+                            })
+                        },
+                    )
+                    .await
+                }
+                _ => unreachable!("only a family member exchange reaches this dispatcher"),
             }
-            data_paths::DESCENDANT_BINDING_PROBE => {
-                serve_forwarded_member(
-                    request,
-                    move |call: Request<proto::DescendantBindingProbeRequest>| -> BoxFuture<'static, Result<Response<proto::DescendantBindingProbeReply>, Status>> {
-                        Box::pin(async move {
-                        require_client_member(
-                            call.get_ref().delegation.as_ref(),
-                            call.get_ref().routed.as_ref(),
-                        )?;
-                        let channel = Arc::clone(&self).channel(target, hint, false).await?;
-                        let mut peer = data_client(channel);
-                        require_family_relay(&mut peer, call.metadata()).await?;
-                        let reply = peer
-                            .descendant_binding_probe(call)
-                            .await
-                            .map_err(negotiated)?;
-                        self.forward_member_answer(reply, &fence, report_deadline)
-                        })
-                    },
-                )
-                .await
-            }
-            _ => unreachable!("only a family member exchange reaches this dispatcher"),
-        }
         })
     }
 

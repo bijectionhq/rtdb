@@ -94,29 +94,29 @@ impl RoutedIngress {
         remote: Option<SocketAddr>, fence: Arc<ConnectionEgress>,
     ) -> BoxFuture<'static, std::result::Result<http::Response<Body>, Status>> {
         Box::pin(async move {
-        let now = self.effects.wall().now().to_system_time().ok_or_else(|| Status::unavailable("The cell clock is outside the certificate time range"))?;
-        let pool = admit_route(&mut request, &client, now, remote)?;
-        let watch = request.uri().path() == WATCH_SESSION;
-        let read = request.uri().path() == DATA_READ;
-        let family = read && family::requires_family_hits(request.headers());
-        let report_deadline = request.headers().get(GATEWAY_ANSWER_DEADLINE_HEADER).is_some_and(|value| value == "forward");
-        request.headers_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER);
-        if !watch {
-            request.headers_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, http::HeaderValue::from_static("forward"));
-        }
-        if family {
-            return Ok(self.forward_family(request.map(Body::new), client, hint, remote, pool, fence, report_deadline).await);
-        }
-        if authorized_pool_feature(request.uri().path()) == Some(FAMILY_RELAY_FEATURE) {
-            return Ok(self.forward_member_exchange(request.map(Body::new), pool, hint, fence, report_deadline).await);
-        }
-        let mut channel = Arc::clone(&self).channel(pool, hint, watch).await?;
-        let mut response = Self::send(&mut channel, request.map(Body::new)).await?;
-        self.admit_answer(&response, read, &fence)?;
-        if !report_deadline {
-            response.headers_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER);
-        }
-        Ok(response)
+            let now = self.effects.wall().now().to_system_time().ok_or_else(|| Status::unavailable("The cell clock is outside the certificate time range"))?;
+            let pool = admit_route(&mut request, &client, now, remote)?;
+            let watch = request.uri().path() == WATCH_SESSION;
+            let read = request.uri().path() == DATA_READ;
+            let family = read && family::requires_family_hits(request.headers());
+            let report_deadline = request.headers().get(GATEWAY_ANSWER_DEADLINE_HEADER).is_some_and(|value| value == "forward");
+            request.headers_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER);
+            if !watch {
+                request.headers_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, http::HeaderValue::from_static("forward"));
+            }
+            if family {
+                return Ok(self.forward_family(request.map(Body::new), client, hint, remote, pool, fence, report_deadline).await);
+            }
+            if authorized_pool_feature(request.uri().path()) == Some(FAMILY_RELAY_FEATURE) {
+                return Ok(self.forward_member_exchange(request.map(Body::new), pool, hint, fence, report_deadline).await);
+            }
+            let mut channel = Arc::clone(&self).channel(pool, hint, watch).await?;
+            let mut response = Self::send(&mut channel, request.map(Body::new)).await?;
+            self.admit_answer(&response, read, &fence)?;
+            if !report_deadline {
+                response.headers_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER);
+            }
+            Ok(response)
         })
     }
 
@@ -143,24 +143,24 @@ impl RoutedIngress {
 
     fn channel(self: Arc<Self>, pool: PoolName, hint: Arc<str>, watch: bool) -> BoxFuture<'static, std::result::Result<Channel, Status>> {
         Box::pin(async move {
-        let candidates = self.router.ranked_members(pool.as_str(), &hint).take(self.candidates).collect::<Vec<_>>();
-        for member in candidates {
-            let Some(key) = member.record.writer_key() else { continue };
-            let upstream = Upstream {
-                pool: pool.clone(), address: member.record.addr().to_owned(),
-                node: member.record.node.as_str().to_owned(), key, watch,
-            };
-            let cached = self.slot(&upstream);
-            let expected = pool.clone();
-            let dialer = self.dialer.clone();
-            let result = cached.get_or_try_init(move || -> BoxFuture<'static, _> {
-                Box::pin(Self::connect(dialer, expected, member))
-            }).await;
-            if let Ok(channel) = result {
-                return Ok(channel.clone());
+            let candidates = self.router.ranked_members(pool.as_str(), &hint).take(self.candidates).collect::<Vec<_>>();
+            for member in candidates {
+                let Some(key) = member.record.writer_key() else { continue };
+                let upstream = Upstream {
+                    pool: pool.clone(), address: member.record.addr().to_owned(),
+                    node: member.record.node.as_str().to_owned(), key, watch,
+                };
+                let cached = self.slot(&upstream);
+                let expected = pool.clone();
+                let dialer = self.dialer.clone();
+                let result = cached.get_or_try_init(move || -> BoxFuture<'static, _> {
+                    Box::pin(Self::connect(dialer, expected, member))
+                }).await;
+                if let Ok(channel) = result {
+                    return Ok(channel.clone());
+                }
             }
-        }
-        Err(anomaly(Anomaly::from_code(rtdb_edge::errors::NO_NODE, "The target pool has no reachable serving node")))
+            Err(anomaly(Anomaly::from_code(rtdb_edge::errors::NO_NODE, "The target pool has no reachable serving node")))
         })
     }
 
