@@ -371,7 +371,10 @@ entity TypedRead {
     -- When that observation can change, ordering runs the same bounded prefix walk over the signed predecessor with the assigned expiry clock.
     -- The flat read refuses an approximate request above its small filtered population bound until committed calibration is available.
     -- Fuse takes 2 to 32 text or vector windows at one cut, with each table's read authority, predicate and staged overlay.
+    -- Overlapping windows must admit the same full row image and origin for each table, place, row ID and valid-time start.
+    -- Different images refuse FusionImageConflict before projecting columns, including an overlap with a zero-weight window.
     -- Each row receives the sum of its component weights divided by 60 plus its one-based ranks.
+    -- The sum uses a fixed order of contributions independent of the order of the windows.
     -- Weights are finite and nonnegative, with at least one positive weight, and a zero-weight window contributes no rows.
     -- Each hit carries its table and a nullable one-based rank for every component.
     -- The page sorts by descending score, then by table, place, row ID and valid-time start.

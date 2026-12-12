@@ -44,6 +44,16 @@ pub enum Projection {
 }
 
 impl Projection {
+    pub(crate) fn check(&self, def: &TableDef) -> Result<(), String> {
+        match self {
+            Self::All => Ok(()),
+            Self::Columns(columns) => match columns.iter().find(|column| def.column(column).is_none()) {
+                Some(column) => Err(format!("Table {} has no column {column}", def.table)),
+                None => Ok(()),
+            },
+        }
+    }
+
     pub fn keeps(&self, column: &str) -> bool {
         match self {
             Self::All => true,
@@ -189,13 +199,7 @@ impl Query {
             return Err("An indexed place set requires a committed read".into());
         }
         self.staged.check(&self.predicate, def)?;
-        let project = |project: &Projection| match project {
-            Projection::All => Ok(()),
-            Projection::Columns(columns) => match columns.iter().find(|column| def.column(column).is_none()) {
-                Some(column) => Err(format!("Table {} has no column {column}", def.table)),
-                None => Ok(()),
-            },
-        };
+        let project = |project: &Projection| project.check(def);
         let index = |name: &str, fits: &dyn Fn(&IndexKind) -> bool| match def.index(name) {
             Some(index) if fits(&index.kind) => Ok(()),
             Some(_) => Err(format!("Index {name} of {} is of another kind", def.table)),

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_value::{coord::TimedCut, error::Result};
+use rtdb_value::{coord::TimedCut, error::{Anomaly, ConflictKind, Kind, Result}};
 use serde::{Deserialize, Serialize};
 
 use super::{Answer, Nearness, Projection, Query, RankOrder, RankedCursor, RankedPage, RankedWindow, Shape, Staged, VectorServed};
@@ -36,8 +36,8 @@ pub struct FuseComponent {
 }
 
 impl FuseComponent {
-    pub fn query(&self, project: &Projection) -> Query {
-        let project = project.clone();
+    fn query(&self) -> Query {
+        let project = Projection::All;
         let limit = self.window;
         let shape = match &self.rank {
             FuseRank::Text { index, query } => Shape::Text {
@@ -72,8 +72,8 @@ impl Query {
     }
 
     pub fn fuse_queries(&self) -> Option<impl ExactSizeIterator<Item = Query> + '_> {
-        let Shape::Fuse { components, project, .. } = &self.shape else { return None };
-        Some(components.iter().map(|component| component.query(project)))
+        let Shape::Fuse { components, .. } = &self.shape else { return None };
+        Some(components.iter().map(FuseComponent::query))
     }
 
     pub fn check_fuse(&self) -> std::result::Result<(), String> {
@@ -107,7 +107,7 @@ impl Query {
         components.iter().all(|component| component.predicate == self.predicate && component.staged == components[0].staged)
     }
 
-    pub(crate) fn fuse_rank<R: Clone>(
+    pub(crate) fn fuse_rank<R: Clone + Eq>(
         &self, cut: TimedCut, generation: Option<[u8; 32]>, answers: impl IntoIterator<Item = Answer<(Row, R)>>,
     ) -> Result<Answer<(Row, R)>> {
         let Shape::Fuse { components, project, limit, after } = &self.shape else { unreachable!() };
@@ -122,27 +122,46 @@ impl Query {
             };
             served.push(vector);
             footprints.push(page.footprint);
-            if component.weight.0 == 0.0 { continue; }
             let table = &component.predicate.table;
             for (position, ((row, extra), _)) in page.rows.into_iter().enumerate() {
                 let key = (table.clone(), row.place.clone(), row.id.clone(), row.valid.from);
-                let (_, _, score, ranks) = candidates.entry(key)
-                    .or_insert_with(|| (row, extra, 0.0, vec![None; components.len()]));
-                let rank = u32::try_from(position + 1).expect("a component window is bounded by 128");
-                ranks[index] = Some(rank);
-                *score += component.weight.0 / (RANK_OFFSET + f64::from(rank));
+                let (_, ranks) = match candidates.entry(key) {
+                    std::collections::btree_map::Entry::Vacant(entry) =>
+                        entry.insert(((row, extra), vec![None; components.len()])),
+                    std::collections::btree_map::Entry::Occupied(entry) => {
+                        if entry.get().0 != (row, extra) {
+                            return Err(Anomaly::from_code(
+                                Kind::Conflict(ConflictKind::FusionImageConflict).code(),
+                                "Fusion components disagree on the image of one row",
+                            ));
+                        }
+                        entry.into_mut()
+                    }
+                };
+                if component.weight.0 > 0.0 {
+                    let rank = u32::try_from(position + 1).expect("a component window is bounded by 128");
+                    ranks[index] = Some(rank);
+                }
             }
         }
+        let candidates: Vec<_> = candidates.into_iter().filter_map(|(key, (image, ranks))| {
+            let mut terms: Vec<_> = components.iter().zip(&ranks).filter_map(|(component, rank)| {
+                rank.map(|rank| component.weight.0 / (RANK_OFFSET + f64::from(rank)))
+            }).collect();
+            if terms.is_empty() { return None; }
+            terms.sort_unstable_by(f64::total_cmp);
+            Some((key, image, F64(terms.into_iter().sum()), ranks))
+        }).collect();
         let mut window = match generation {
             Some(generation) => {
-                let ranks: Vec<_> = candidates.iter().map(|(key, (_, _, score, ranks))| (key, F64(*score), ranks)).collect();
+                let ranks: Vec<_> = candidates.iter().map(|(key, _, score, ranks)| (key, score, ranks)).collect();
                 let ranking = self.ranked_digest(cut, project, *limit, (3u8, components, ranks));
                 RankedWindow::new(RankOrder::Fused, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())?
             }
             None => RankedWindow::replay(RankOrder::Fused, cut.basis, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid),
         };
-        for ((table, ..), (row, extra, score, ranks)) in candidates {
-            window.add_fused(&table, &row, &(table.clone(), extra, ranks), F64(score));
+        for ((table, ..), (row, extra), score, ranks) in candidates {
+            window.add_fused(&table, &row, &(table.clone(), extra, ranks), score);
         }
         let mut page = window.finish();
         if self.shares_fuse_selection() {
@@ -163,6 +182,53 @@ mod tests {
     use super::*;
     use rtdb_index::{section::SectionKey, witness::DerivedFootprint};
     use rtdb_value::{coord::Cut, timestamp::Timestamp};
+
+    #[test]
+    fn overlapping_fusion_images_must_agree_before_projection() {
+        let table = TableName::new("app", "docs").unwrap();
+        let predicate = Predicate {
+            table, places: [b"one".to_vec()].into(), families: Default::default(),
+            valid: crate::filter::ValidSelect::All, filter: None,
+        };
+        let components = [1.0, 0.0].into_iter().map(|weight| FuseComponent {
+            predicate: predicate.clone(),
+            rank: FuseRank::Text { index: "search".into(), query: "fox".into() },
+            weight: F64(weight),
+            window: 4,
+            staged: Staged::default(),
+        }).collect();
+        let mut query = Query {
+            predicate: predicate.clone(),
+            shape: Shape::Fuse {
+                components, project: Projection::Columns(Default::default()), limit: 4, after: None,
+            },
+            staged: Staged::default(),
+            section_after: None,
+        };
+        let image = |value| Row {
+            id: b"id".to_vec(), place: b"one".to_vec(), units: Default::default(),
+            valid: crate::model::ValidTime { from: 0, to: None }, expires: None,
+            columns: [("value".into(), crate::model::Value::Int64(value))].into(),
+        };
+        let answer = |row, origin| Answer::Ranked(RankedPage {
+            rows: vec![((row, origin), F64(1.0))], resume: None, footprint: (&predicate).into(),
+        });
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
+        let error = Kind::Conflict(ConflictKind::FusionImageConflict);
+        assert!(query.fuse_rank(cut, None, [answer(image(1), 0), answer(image(2), 0)])
+            .unwrap_err().is(&error));
+        let Shape::Fuse { components, .. } = &mut query.shape else { unreachable!() };
+        components.reverse();
+        assert!(query.fuse_rank(cut, None, [answer(image(2), 0), answer(image(1), 0)])
+            .unwrap_err().is(&error));
+        assert!(query.fuse_rank(cut, None, [answer(image(1), 0), answer(image(1), 1)])
+            .unwrap_err().is(&error));
+        let Answer::Fused { page, .. } = query.fuse_rank(cut, None, [
+            answer(image(1), 0), answer(image(1), 0),
+        ]).unwrap() else { unreachable!() };
+        assert!(page.rows[0].0.row.0.columns.is_empty());
+        assert_eq!(page.rows[0].0.ranks, [None, Some(1)]);
+    }
 
     #[test]
     fn fusion_keeps_every_component_footprint_and_only_combines_shared_selections() {

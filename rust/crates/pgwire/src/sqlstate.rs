@@ -91,6 +91,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             ConflictKind::CapacityExceeded | ConflictKind::GenerationBelowFloor => SqlState("23514"),
             ConflictKind::ReservationStockExhausted(_) => SqlState("53400"),
             ConflictKind::PreparedQueryOutOfDate => SqlState("0A000"),
+            ConflictKind::FusionImageConflict => SqlState("22023"),
             ConflictKind::FenceValueChanged | ConflictKind::FencesUnconfirmed
             | ConflictKind::IncarnationChanged | ConflictKind::FenceLineageSuperseded
             | ConflictKind::GlobalChanged | ConflictKind::TenancyCut

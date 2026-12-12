@@ -226,6 +226,7 @@ pub enum ConflictKind {
     AssertFailed,
     PreparedQueryOutOfDate,
     RankedContinuationStale,
+    FusionImageConflict,
     IidCollision,
     ReadExpired,
     KeyConflict,
@@ -512,6 +513,7 @@ impl Kind {
                 | ConflictKind::AssertFailed
                 | ConflictKind::PreparedQueryOutOfDate
                 | ConflictKind::RankedContinuationStale
+                | ConflictKind::FusionImageConflict
                 | ConflictKind::IidCollision
                 | ConflictKind::TenancyCut
                 | ConflictKind::TenancyTenure | ConflictKind::TenancyUnseated | ConflictKind::TenancyClaimMissing
@@ -694,6 +696,7 @@ impl Kind {
             Self::Incorrect(IncorrectKind::TenancyClaimOutside) => "rtdb/tenancy-claim-outside",
             Self::Incorrect(IncorrectKind::MemberIpv4) => "rtdb.net/member-ipv4",
             Self::Conflict(ConflictKind::RankedContinuationStale) => "rtdb.error/conflict-ranked-continuation-stale",
+            Self::Conflict(ConflictKind::FusionImageConflict) => "rtdb.error/conflict-fusion-image",
             Self::Conflict(ConflictKind::ReadExpired) => "rtdb.error/conflict-read-expired",
             Self::Conflict(ConflictKind::KeyConflict) => "rtdb.error/conflict-key-conflict",
             Self::Conflict(ConflictKind::Suspended) => "rtdb.error/conflict-suspended",
