@@ -2121,3 +2121,18 @@ verification/tla/XactLossCut.cfg	-	tla	keep	r87-xact	CUT-C and CUT-L loss bounds
 verification/tla/XactLossCutIgnoreLostHolder.cfg	-	tla	keep	r87-xact	CUT-C and CUT-L loss bounds	design	active
 verification/tla/XactLossCutIgnoreLostCoordinator.cfg	-	tla	keep	r87-xact	CUT-C and CUT-L loss bounds	design	active
 verification/tla/XactLossCutIgnoreFloor.cfg	-	tla	keep	r87-xact	CUT-C and CUT-L loss bounds	design	active
+verification/tla/ShardEraseTurnFIFO.tla	-	tla	keep	r87-step1a	Surviving erase turn budget, drain exclusion and granted-turn ordering	design	active
+verification/tla/ShardEraseTurnFIFO.cfg	-	tla	keep	r87-step1a	Surviving erase turn budget, drain exclusion and granted-turn ordering	design	active
+verification/tla/ShardEraseTurnFIFOForgetPark.cfg	-	tla	keep	r87-step1a	Erase turn budget survives parking	design	active
+verification/tla/ShardEraseTurnFIFOIgnoreDraining.cfg	-	tla	keep	r87-step1a	Erase turns cannot pass a drain	design	active
+verification/tla/ShardEraseTurnFIFOIgnoreGranted.cfg	-	tla	keep	r87-step1a	A granted erase turn blocks arming	design	active
+verification/tla/ShardPlacementDrain.tla	-	tla	keep	r87-step1a	Placement drains before grants and allocation and leaves unrelated A20 state intact	design	active
+verification/tla/ShardPlacementDrain.cfg	-	tla	keep	r87-step1a	Placement drains before grants and allocation and leaves unrelated A20 state intact	design	active
+verification/tla/ShardPlacementDrainAllowThroughDrain.cfg	-	tla	keep	r87-step1a	No grant through a placement drain	design	active
+verification/tla/ShardPlacementDrainOmitHome.cfg	-	tla	keep	r87-step1a	Placement drain includes the Home party	design	active
+verification/tla/ShardPlacementDrainSkipDrain.cfg	-	tla	keep	r87-step1a	Placement allocation follows drain	design	active
+verification/tla/ShardPlacementDrainWholeA20.cfg	-	tla	keep	r87-step1a	Placement leaves unrelated A20 state intact	design	active
+verification/tla/XactTakeLayout.tla	-	tla	keep	r87-xact	Only participants holding the transaction have ordered slots and Take is contiguous	design	active
+verification/tla/XactTakeLayout.cfg	-	tla	keep	r87-xact	Only participants holding the transaction have ordered slots and Take is contiguous	design	active
+verification/tla/XactTakeLayoutCoordinatorHasSlots.cfg	-	tla	keep	r87-xact	A coordinator without a Hold owns no ordered slots	design	active
+verification/tla/XactTakeLayoutGapBeforeTerminal.cfg	-	tla	keep	r87-xact	Take through the terminal entry is contiguous	design	active
