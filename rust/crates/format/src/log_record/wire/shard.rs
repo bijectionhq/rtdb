@@ -1418,7 +1418,7 @@ mod tests {
     /// as every writer before R79 encoded one, is refused (no placed database predates R79, so none is ever read).
     #[test]
     fn a_mark_carries_its_home_epoch_and_fold_and_one_without_a_fold_is_refused() {
-        let Kind::Mark(mark) = encode(&record(Vec::new())) else { panic!("a Mark encodes as a Mark") };
+        let Ok(Kind::Mark(mark)) = encode(&record(Vec::new())) else { panic!("a Mark encodes as a Mark") };
         assert_eq!(super::mark(Mark::decode(mark.encode_to_vec().as_slice()).unwrap()).unwrap(), record(Vec::new()));
         let before = MarkBeforeFold {
             w: 41, lease_v: 100, lease_t: 150, full: true, lease_r: 12,
@@ -1433,7 +1433,7 @@ mod tests {
     #[test]
     fn mark_time_floor_is_additive_and_keeps_a_zero_timestamp() {
         let old = record(Vec::new());
-        let Kind::Mark(mut wire) = encode(&old) else { panic!("a Mark encodes as a Mark") };
+        let Ok(Kind::Mark(mut wire)) = encode(&old) else { panic!("a Mark encodes as a Mark") };
         let old_bytes = wire.encode_to_vec();
         assert_eq!(super::mark(Mark::decode(old_bytes.as_slice()).unwrap()).unwrap(), old);
 
@@ -1442,7 +1442,7 @@ mod tests {
         assert_eq!(new_bytes.strip_prefix(old_bytes.as_slice()), Some([0x50, 0].as_slice()));
         let new = super::mark(Mark::decode(new_bytes.as_slice()).unwrap()).unwrap();
         assert!(matches!(new, ShardRecord::Mark { time_floor: Some(0), .. }));
-        let Kind::Mark(encoded) = encode(&new) else { panic!("a Mark encodes as a Mark") };
+        let Ok(Kind::Mark(encoded)) = encode(&new) else { panic!("a Mark encodes as a Mark") };
         assert_eq!(encoded.encode_to_vec(), new_bytes);
     }
 
@@ -1450,13 +1450,13 @@ mod tests {
     #[test]
     fn issued_bounds_round_trip_and_a_shard_named_twice_or_home_is_refused() {
         let raised = record(vec![MarkIssued { shard: ShardId(1), version: 400 }, MarkIssued { shard: ShardId(3), version: 900 }]);
-        let Kind::Mark(mark) = encode(&raised) else { panic!("a Mark encodes as a Mark") };
+        let Ok(Kind::Mark(mark)) = encode(&raised) else { panic!("a Mark encodes as a Mark") };
         assert_eq!(super::mark(Mark::decode(mark.encode_to_vec().as_slice()).unwrap()).unwrap(), raised);
         for refused in [
             vec![MarkIssued { shard: ShardId(1), version: 400 }, MarkIssued { shard: ShardId(1), version: 500 }],
             vec![MarkIssued { shard: ShardId::HOME, version: 400 }],
         ] {
-            let Kind::Mark(mark) = encode(&record(refused)) else { panic!("a Mark encodes as a Mark") };
+            let Ok(Kind::Mark(mark)) = encode(&record(refused)) else { panic!("a Mark encodes as a Mark") };
             assert!(super::mark(Mark::decode(mark.encode_to_vec().as_slice()).unwrap()).is_err());
         }
     }
@@ -1481,7 +1481,7 @@ mod tests {
     #[test]
     fn an_owner_segment_round_trips_and_a_malformed_one_is_refused() {
         let registered = ShardRecord::OwnerSegment { shard: ShardId(2), epoch: 3, segment: [5; 16], genesis_digest: [6; 32], base_lsn: 40 };
-        let Kind::OwnerSegment(wire) = encode(&registered) else { panic!("an owner segment encodes as one") };
+        let Ok(Kind::OwnerSegment(wire)) = encode(&registered) else { panic!("an owner segment encodes as one") };
         assert_eq!(super::owner_segment(OwnerSegment::decode(wire.encode_to_vec().as_slice()).unwrap()).unwrap(), registered);
         let refused = |shard, epoch, segment: Vec<u8>, digest: Vec<u8>, base_lsn| {
             super::owner_segment(OwnerSegment { shard, epoch, segment, genesis_digest: digest, base_lsn }).is_err()
