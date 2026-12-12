@@ -1985,6 +1985,7 @@ message Query {
     uint32 limit = 2;
     // Echo Answer.FamilySubjectPage.next to continue the same member set and ceilings.
     bytes after = 3;
+    WorkBudget work_budget = 4;
   }
   message Aggregate {
     repeated string group_by = 1;
@@ -2228,24 +2229,47 @@ message RoutedFamilyMember {
   string authorized_pool = 3;
 }
 
+// Independent positive bounds on one family subject exchange.
+message WorkBudget {
+  uint32 member_visits = 1;
+  uint32 rows_scanned = 2;
+}
+
+message FamilyMemberPosition {
+  // The table and physical owner segment at the fixed member ceiling.
+  uint32 part = 1;
+  // The exclusive ordered candidate, including candidates filtered out of the hit page.
+  bytes suffix = 2;
+  bytes place = 3;
+  // Zero selects the bindings table and one selects the attachments table.
+  uint32 table = 4;
+}
+
 message FamilyMemberPageRequest {
   MemberReadDelegation delegation = 1;
   ReadRequest query = 2;
   // Absent at intake, which captures this member's ceiling.
   optional uint64 ceiling = 3;
-  Keyset keyset = 4;
+  reserved 4;
+  reserved "keyset";
   RoutedFamilyMember routed = 5;
+  // Zero captures the intake ceiling without scanning rows.
+  uint32 rows_scanned = 6;
+  FamilyMemberPosition position = 7;
 }
 
 message FamilyMemberPageReply {
   uint64 ceiling = 1;
   reserved 2;
   reserved "units";
-  Keyset keyset = 3;
+  reserved 3;
+  reserved "keyset";
   uint64 edep_max = 4;
   repeated FamilySubjectHit hits = 5;
   // Echoes the admitted logical member even on an empty page.
   bytes member_database_id = 6;
+  uint32 rows_scanned = 7;
+  FamilyMemberPosition next = 8;
 }
 
 // Point probes use the same member authority as family pages.

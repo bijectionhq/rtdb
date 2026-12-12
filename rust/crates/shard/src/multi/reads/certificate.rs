@@ -971,22 +971,22 @@ mod tests {
         let query = SubjectScan::new(BTreeSet::from([vec![5]]), BTreeSet::new(), [4; 32], CUT).unwrap()
             .page(10, Some(Keyset(vec![Value::Int64(8), Value::Binary(vec![1]), Value::Id(vec![4])])));
         let ceiling = Cut::new(HOME.into_bytes(), CUT.0);
-        let request = || FamilyMemberPage { ceiling, selection: &selection, query: &query, delegation: &ceiling };
+        let request = |part| FamilyMemberPage { ceiling, selection: &selection, query: &query, delegation: &ceiling, part };
         let allowed = MemberRead { denied: None, admitted: Mutex::default() };
-        assert_eq!(read_placed_family_member(&frames, &home, request(), &allowed).await.unwrap(), [
-            (ShardId::HOME, HOME, window(boundary - 4, boundary)),
-            (GIVER_SHARD, GIVER, window(boundary, boundary + 20)),
-        ]);
+        assert_eq!(read_placed_family_member(&frames, &home, request(0), &allowed).await.unwrap(),
+            ((ShardId::HOME, HOME, window(boundary - 4, boundary)), true));
+        assert_eq!(read_placed_family_member(&frames, &home, request(1), &allowed).await.unwrap(),
+            ((GIVER_SHARD, GIVER, window(boundary, boundary + 20)), false));
         assert_eq!(*allowed.admitted.lock().unwrap(), [ShardId::HOME, GIVER_SHARD]);
 
         let denied = MemberRead { denied: Some(GIVER_SHARD), admitted: Mutex::default() };
-        let error = read_placed_family_member(&frames, &home, request(), &denied).await.unwrap_err();
+        let error = read_placed_family_member(&frames, &home, request(1), &denied).await.unwrap_err();
         assert!(error.is(&Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable)));
-        assert_eq!(*denied.admitted.lock().unwrap(), [ShardId::HOME, GIVER_SHARD]);
+        assert_eq!(*denied.admitted.lock().unwrap(), [GIVER_SHARD]);
 
         frames.giver = None;
         let missing = MemberRead { denied: None, admitted: Mutex::default() };
-        let error = read_placed_family_member(&frames, &home, request(), &missing).await.unwrap_err();
+        let error = read_placed_family_member(&frames, &home, request(1), &missing).await.unwrap_err();
         assert_eq!(error.code, INCOMPLETE);
         assert!(missing.admitted.lock().unwrap().is_empty());
     }

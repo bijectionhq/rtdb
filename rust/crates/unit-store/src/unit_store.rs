@@ -848,6 +848,13 @@ impl UnitStore {
         self.inner.list_page(directory, after, limit, &ctx).await
     }
 
+    pub(crate) async fn list_register_page(
+        &self, directory: &ObjectKey, after: Option<&rtdb_blob::ListContinuation>, limit: usize,
+    ) -> Result<rtdb_blob::ListPage> {
+        raw_family(directory)?;
+        self.inner.registers.list_page(Some(directory), after, limit, &self.read_ctx.current()).await
+    }
+
     pub async fn delete(&self, key: &ObjectKey) -> Result<()> {
         KeyFamily::of(key)?;
         if PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())) }

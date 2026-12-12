@@ -1672,8 +1672,8 @@ async fn erase_by_name_closes_bindings_issued_by_a_placed_descendant() {
 }
 
 async fn erase_descendant_bindings_by_name(placed: bool) {
-    use rtdb_cell::pool_reads::{FamilyMember, PoolReads, PoolReadsParts};
-    use rtdb_database::{DatabaseHandle, serving::{FamilyPointGrant, FamilySubjectGrant, MemberRead, PlacedDatabase}};
+    use rtdb_cell::pool_reads::{FamilyMember, FamilyRoster, PoolReads, PoolReadsParts};
+    use rtdb_database::{DatabaseHandle, serving::{FamilyPointGrant, FamilySubjectGrant, MemberRead, MemberSubjectWork, PlacedDatabase}};
     use rtdb_format::log_record::shard::{PlaceRange, ShardId};
     use rtdb_shard::WriterShards as _;
     use rtdb_typed::{
@@ -1835,19 +1835,30 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
         None
     };
     let root_attachment = PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&parent))), Arc::clone(&cell.memory));
+    let (root_intake, _) = root_attachment.family_subject_page(MemberRead::Writer, &root_history, &grant, &routes,
+        subject, MemberSubjectWork::Intake, 10, &cancel).await.unwrap();
     let (root_page, _) = root_attachment.family_subject_page(MemberRead::Writer, &root_history, &grant, &routes,
-        subject, None, 10, None, &cancel).await.unwrap();
+        subject, MemberSubjectWork::Scan {
+            ceiling: root_intake.ceiling, position: Default::default(), rows: std::num::NonZeroU32::MIN,
+        }, 10, &cancel).await.unwrap();
     assert!(root_page.hits.is_empty());
     let (hot, _) = child_attachment.family_subject_page(MemberRead::Writer, &child_history, &grant, &routes,
-        subject, None, 1, None, &cancel).await.unwrap();
-    assert_eq!(hot.hits, expected[..1]);
-    assert_eq!(hot.hits[0].label(), expected[0].place.as_slice());
+        subject, MemberSubjectWork::Intake, 1, &cancel).await.unwrap();
     let parked = child.park_cold().await.unwrap();
     assert!(matches!(child.seal_parked(parked).await.unwrap().value, Head::Cold(_)));
 
     let child = DatabaseId::from(child_id);
-    assert_eq!(reads.family_members(DatabaseId::from(parent_id)).await.unwrap(),
-        [DatabaseId::from(parent_id), child].into());
+    let family_root = DatabaseId::from(parent_id);
+    let mut roster = FamilyRoster::new(family_root);
+    let mut members = None;
+    for _ in 0..32 {
+        let mut visits = 1;
+        members = reads.family_members(&mut roster, &mut visits, 8).await.unwrap();
+        if members.is_some() { break; }
+        assert_eq!(visits, 0);
+        roster = FamilyRoster::decode(&roster.encode().unwrap(), family_root).unwrap();
+    }
+    assert_eq!(members.unwrap(), [family_root, child].into());
     if let Some((points, hot_verdicts)) = placed_points {
         let FamilyMember::Dormant(handle) = reads.family_member(child).await.unwrap() else { panic!("child must stay parked") };
         let attachment = PlacedDatabase::new(handle, Arc::clone(&cell.memory));
@@ -1862,23 +1873,25 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
     };
     assert!(reads.admit_family_member(DatabaseId::from(parent_id), None, &root_only).await.is_ok());
     assert!(reads.admit_family_member(child, None, &root_only).await.is_err());
-    let read_parked = async |ceiling, keyset| {
+    let read_parked = async || {
         let FamilyMember::Dormant(handle) = reads.family_member(child).await.unwrap() else { panic!("child must stay parked") };
         let attachment = PlacedDatabase::new(handle, Arc::clone(&cell.memory));
-        attachment.family_subject_page(MemberRead::Dormant, &child_history, &grant, &routes,
-            subject, ceiling, 1, keyset, &cancel).await.unwrap().0
+        let mut position = Default::default();
+        let mut hits = Vec::new();
+        for _ in 0..64 {
+            let (page, _) = attachment.family_subject_page(MemberRead::Dormant, &child_history, &grant, &routes,
+                subject, MemberSubjectWork::Scan { ceiling: hot.ceiling, position, rows: std::num::NonZeroU32::MIN },
+                1, &cancel).await.unwrap();
+            assert!(page.rows_scanned <= 1);
+            hits.extend(page.hits);
+            let Some(next) = page.next else { return hits; };
+            position = next;
+        }
+        panic!("the parked scan did not exhaust its fixed member");
     };
-    assert_eq!(read_parked(None, None).await.hits, expected[..1]);
-    let mut next = hot.next;
-    let mut hits = hot.hits;
-    for _ in 0..expected.len() {
-        let Some(keyset) = next.take() else { break };
-        let parked = read_parked(Some(hot.ceiling), Some(keyset)).await;
-        hits.extend(parked.hits);
-        next = parked.next;
-    }
-    assert!(next.is_none());
-    assert_eq!(hits, expected);
+    let hits = read_parked().await;
+    assert_eq!(hits.len(), expected.len());
+    assert!(expected.iter().all(|hit| hits.contains(hit)));
     assert!(hits.iter().all(|hit| hit.label() == hit.place.as_slice()));
     clock.store(130, Ordering::SeqCst);
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 2, vec![
@@ -1886,7 +1899,7 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
             units: hits.into_iter().map(|hit| hit.unit.bytes()).collect(), permit: [8; 32], hold: None,
         }),
     ]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
-    assert!(read_parked(Some(hot.ceiling), None).await.hits.is_empty());
+    assert!(read_parked().await.is_empty());
     assert!(matches!(logs.database(child_id).head().await.unwrap().value, Head::Cold(_)));
 }
 

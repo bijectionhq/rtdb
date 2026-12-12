@@ -5,7 +5,7 @@ pub use strict_scan::ScanPage;
 pub(crate) use strict_scan::read_strict_scan_at;
 
 use rtdb_value::timestamp::Timestamp;
-use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, num::{NonZeroU32, NonZeroUsize}, sync::Arc};
 
 use async_trait::async_trait;
 use crate::{
@@ -34,7 +34,7 @@ use rtdb_value::{
     coord::{Cut as Basis, DatabaseId, TimedCut as Cut},
     error::{Anomaly, Result},
     id::{EntityId, Iid, Place, TableRef, TypedRange},
-    index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place},
+    index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place, successor},
     place::{row_key, split_key},
     labels::{ReaderScope, RowAccess},
     ordered::StructFields,
@@ -298,13 +298,21 @@ async fn open_typed_sections<'a>(
     Ok((source, definitions, membership_clock))
 }
 
-/// Opens the logical catalog and evaluates one binding query against one owner.
+pub(crate) struct SubjectPart {
+    pub hits: Vec<rtdb_typed::erase::binding::SubjectHit>,
+    pub next: Option<read::SubjectCandidatePosition>,
+    pub edep_max: u64,
+    pub rows_scanned: u32,
+}
+
 /// The physical window clips section entries and row hydration before pagination.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn family_subject_rows(
     home: &CapturedHead, owner: &CapturedHead, storage: &DatabaseFiles, cut: Cut,
     scope: &ReaderScope, mut query: Query, window: Option<CellRange>,
-) -> Result<rtdb_typed::erase::binding::SubjectRows> {
-    use rtdb_typed::{erase::binding::{SubjectHit, SubjectRows}, filter::Keyset, query::{Answer, Shape, effective_limit}};
+    after: Option<read::SubjectCandidatePosition>, rows: NonZeroU32,
+) -> Result<SubjectPart> {
+    use rtdb_typed::erase::binding::SubjectHit;
 
     let mut budget = storage.read_budget()?;
     let names = selection_tables(std::iter::once(&query.predicate));
@@ -319,42 +327,67 @@ pub(crate) async fn family_subject_rows(
         source.owner_window = Some(window);
     }
 
-    let malformed = || Anomaly::from_code(
-        rtdb_typed::errors::INVALID_PREDICATE, "The binding section did not return an ordered page");
-    let mut page = SubjectRows {
-        rows: Vec::new(),
-        next: None,
-        edep_max: owner.owner_read_evidence().edep_at(cut.basis.version()).unwrap_or_default(),
+    let edep_max = owner.owner_read_evidence().edep_at(cut.basis.version()).unwrap_or_default();
+    let (place, after) = match after {
+        Some(after) if !after.suffix.is_empty() => (Some(after.place.clone()), Some(after)),
+        after => (next_binding_place(&source, &query.predicate, after.as_ref().map(|after| after.place.as_slice()),
+            &mut budget).await?, None),
     };
-    let work = read::ReadReport::default();
-    loop {
-        let mut result = read::answer(
-            &mut source, &mut budget, &definitions, std::slice::from_ref(&query), cut,
-            scope, owner.erasure_fingerprint(), owner.incarnation_at(cut.basis.position()),
-            None, &work,
-        ).await?;
-        let (rows, resume) = match result.answers.pop().ok_or_else(malformed)?.answer {
-            Answer::Rows { rows, resume } => {
-                page.next = resume;
-                (rows, None)
-            }
-            Answer::SectionRows { rows, resume } => (rows, Some(resume)),
-            _ => return Err(malformed()),
-        };
-        let Shape::Rows { order, limit, .. } = &query.shape else { return Err(malformed()) };
-        for (row, _) in rows {
-            let key = Keyset::of_page(order, &row, query.predicate.spans_places(), false);
-            let hit = SubjectHit::from_row(DatabaseId(cut.basis.database_id()), row, cut.system_time)
-                .ok_or_else(malformed)?;
-            page.rows.push((key.clone(), hit));
-            if page.rows.len() == effective_limit(*limit) {
-                page.next = Some(key);
-                return Ok(page);
-            }
-        }
-        let Some(resume) = resume else { return Ok(page) };
-        query.section_after = Some(resume);
+    let Some(place) = place else {
+        return Ok(SubjectPart { hits: Vec::new(), next: None, edep_max, rows_scanned: 0 });
+    };
+    if !query.predicate.admits_place(&place) {
+        return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "The binding cursor names an unselected place"));
     }
+    query.predicate.places = [place.clone()].into();
+    query.predicate.families.clear();
+    let defined = definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
+    let page = read::read_subject_candidates(
+        &source, &mut budget, defined, &query, cut, scope, owner.erasure_fingerprint(),
+        owner.incarnation_at(cut.basis.position()), after, rows,
+    ).await?;
+    let hits = page.rows.into_iter().map(|(row, _)| {
+        SubjectHit::from_row(DatabaseId(cut.basis.database_id()), row, cut.system_time).ok_or_else(|| Anomaly::from_code(
+            rtdb_typed::errors::INVALID_PREDICATE, "The binding section returned an invalid row",
+        ))
+    }).collect::<Result<_>>()?;
+    Ok(SubjectPart {
+        hits,
+        next: page.next.or_else(|| Some(read::SubjectCandidatePosition { suffix: Vec::new(), place })),
+        edep_max,
+        rows_scanned: page.examined,
+    })
+}
+
+/// One place is chosen from the explicit routes and the heads of their family ranges.
+async fn next_binding_place(
+    source: &DurableSections<'_>, predicate: &Predicate, after: Option<&[u8]>, budget: &mut ReadBudget,
+) -> Result<Option<Vec<u8>>> {
+    let mut next = predicate.places.iter().find(|place| after.is_none_or(|after| place.as_slice() > after)).cloned();
+    if predicate.families.is_empty() { return Ok(next); }
+    let table = KeyIndex::Places.table(&predicate.table);
+    let start = after.map(|after| successor(&ordered_place(after)));
+    let ranges = predicate.families.iter().filter_map(|family| {
+        let (mut lo, hi) = rtdb_typed::seek::family_entries(family);
+        if let Some(start) = &start && &lo < start { lo.clone_from(start); }
+        (lo < hi).then_some((lo, hi))
+    });
+    let captured = OrderedRanges::open(source.head, source.storage, source.cut, &BTreeSet::from([table.clone()])).await?;
+    for range in ranges {
+        let wanted = NonZeroUsize::MIN;
+        let mut allowance = RowWindowAllowance::new(wanted);
+        let found = captured.seek_row_window(&table, &byte_range(range)?, false, wanted, &mut allowance, budget).await?;
+        let Some((id, _)) = found.into_iter().next() else { continue };
+        let place = match id {
+            EntityId::Binary(key) => split_ordered_place(&key).map(|(place, _)| place),
+            _ => None,
+        }.filter(|place| predicate.admits_place(place))
+            .ok_or_else(|| not_typed(&predicate.table))?;
+        if next.as_ref().is_none_or(|next| &place < next) {
+            next = Some(place);
+        }
+    }
+    Ok(next)
 }
 
 pub(crate) async fn capture_indexed_interest(

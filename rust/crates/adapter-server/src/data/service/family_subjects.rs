@@ -1,12 +1,13 @@
 //! An issuance-bounded family scan and the receiving member exchanges.
 
-use std::{sync::Arc, time::Duration};
+use std::{num::NonZeroU32, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rtdb_adapter_api::{evidence::member_read, typed};
+use rtdb_cell::pool_reads::FamilyRoster;
 use rtdb_database::{
     feeds::AdapterReadGrant,
-    serving::{FamilySubjectGrant, MemberRead, PlacedDatabase},
+    serving::{FamilySubjectGrant, MemberRead, MemberSubjectPosition, MemberSubjectWork, PlacedDatabase},
 };
 use rtdb_grpc::{admission::PublicCall, origin::RequestOrigin};
 use rtdb_trust::trust_roots::AdmittedCapability;
@@ -15,6 +16,7 @@ use rtdb_typed::{
     filter::Predicate,
     model::MAX_KEY_BYTES,
     query::effective_limit,
+    read::SubjectCandidatePosition,
 };
 use rtdb_value::{
     error::{Kind, NotFoundKind},
@@ -34,7 +36,7 @@ pub(super) const FEATURE: &str = "typed.family-subject-hits";
 const MAX_TIME: Duration = Duration::from_secs(30);
 const DEFAULT_SKEW_CEIL: Duration = Duration::from_secs(5);
 const COORDINATE_BYTES: usize = 24;
-const MAX_MEMBERS: usize = (1 << 20) / COORDINATE_BYTES - 128;
+const MAX_MEMBERS: usize = ((1 << 20) - 6 * MAX_KEY_BYTES) / COORDINATE_BYTES;
 
 fn invalid_cursor() -> Status {
     invalid_request_status("Invalid family subject cursor")
@@ -53,37 +55,73 @@ fn require_hit_support(metadata: &MetadataMap) -> Result<(), Status> {
 
 struct Cursor {
     members: Vec<(DatabaseId, u64)>,
+    intaken: usize,
     current: usize,
-    keyset: Option<proto::Keyset>,
+    position: Option<proto::FamilyMemberPosition>,
+}
+
+enum Progress {
+    Discover(FamilyRoster),
+    Read(Cursor),
+}
+
+impl Progress {
+    fn encode(&self, context: &[u8; 32]) -> Result<Vec<u8>, Status> {
+        let mut bytes = context.to_vec();
+        match self {
+            Self::Discover(roster) => {
+                bytes.push(0);
+                bytes.extend(roster.encode().map_err(member_error)?);
+            }
+            Self::Read(cursor) => {
+                bytes.push(1);
+                cursor.encode(&mut bytes);
+            }
+        }
+        Ok(bytes)
+    }
+
+    fn decode(bytes: &[u8], context: &[u8; 32], root: DatabaseId) -> Option<Self> {
+        let (found, bytes) = bytes.split_first_chunk::<32>()?;
+        if found != context { return None; }
+        let (phase, payload) = bytes.split_first()?;
+        match phase {
+            0 => FamilyRoster::decode(payload, root).map(Self::Discover),
+            1 => Cursor::decode(payload).map(Self::Read),
+            _ => None,
+        }
+    }
 }
 
 impl Cursor {
-    fn encode(&self, context: &[u8; 32]) -> Vec<u8> {
-        let mut bytes = context.to_vec();
+    fn encode(&self, bytes: &mut Vec<u8>) {
         bytes.extend_from_slice(&(self.members.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(&(self.intaken as u32).to_be_bytes());
         bytes.extend_from_slice(&(self.current as u32).to_be_bytes());
         for (database, position) in &self.members {
             bytes.extend_from_slice(&database.0);
             bytes.extend_from_slice(&position.to_be_bytes());
         }
-        if let Some(keyset) = &self.keyset {
-            keyset
-                .encode(&mut bytes)
-                .expect("a Vec has capacity for a keyset");
+        if let Some(position) = &self.position {
+            position
+                .encode(bytes)
+                .expect("a Vec has capacity for a member position");
         }
-        bytes
     }
 
-    fn decode(bytes: &[u8], context: &[u8; 32]) -> Option<Self> {
-        let (found, bytes) = bytes.split_first_chunk::<32>()?;
+    fn decode(bytes: &[u8]) -> Option<Self> {
         let (count, bytes) = bytes.split_first_chunk::<4>()?;
+        let (intaken, bytes) = bytes.split_first_chunk::<4>()?;
         let (current, bytes) = bytes.split_first_chunk::<4>()?;
         let count = u32::from_be_bytes(*count) as usize;
+        let intaken = u32::from_be_bytes(*intaken) as usize;
         let current = u32::from_be_bytes(*current) as usize;
-        if found != context || count > MAX_MEMBERS || current >= count {
+        if count > MAX_MEMBERS || intaken > count || current > count
+            || intaken < count && current != 0
+        {
             return None;
         }
-        let (entries, keyset) = bytes.split_at_checked(count.checked_mul(COORDINATE_BYTES)?)?;
+        let (entries, position) = bytes.split_at_checked(count.checked_mul(COORDINATE_BYTES)?)?;
         let members = entries
             .chunks_exact(COORDINATE_BYTES)
             .map(|entry| {
@@ -96,23 +134,27 @@ impl Cursor {
         if !members.windows(2).all(|pair| pair[0].0 < pair[1].0) {
             return None;
         }
-        let keyset = if keyset.is_empty() {
+        let position = if position.is_empty() {
             None
         } else {
-            Some(proto::Keyset::decode(keyset).ok()?)
+            if intaken != count || current == count { return None; }
+            let position = proto::FamilyMemberPosition::decode(position).ok()?;
+            member_position(position.clone()).ok()?;
+            Some(position)
         };
         Some(Self {
             members,
+            intaken,
             current,
-            keyset,
+            position,
         })
     }
 
-    fn advance(&mut self, keyset: Option<proto::Keyset>) {
-        if keyset.is_none() {
+    fn advance(&mut self, position: Option<proto::FamilyMemberPosition>) {
+        if position.is_none() {
             self.current += 1;
         }
-        self.keyset = keyset;
+        self.position = position;
     }
 }
 
@@ -120,6 +162,7 @@ struct Selection {
     routes: Predicate,
     subject: [u8; 32],
     limit: u32,
+    work: proto::WorkBudget,
 }
 
 impl Selection {
@@ -156,11 +199,14 @@ impl Selection {
             .as_ref()
             .try_into()
             .map_err(|_| invalid_request_status("A binding subject is 32 bytes"))?;
+        let work = scan.work_budget.as_ref().filter(|work| work.member_visits > 0 && work.rows_scanned > 0)
+            .cloned().ok_or_else(|| invalid_request_status("A family subject scan requires positive work limits"))?;
         Ok((
             Self {
                 routes,
                 subject,
                 limit: scan.limit,
+                work,
             },
             &scan.after,
         ))
@@ -171,9 +217,17 @@ impl Selection {
         reply: &proto::FamilyMemberPageReply,
         member: DatabaseId,
         ceiling: Option<u64>,
+        rows: u32,
+        position: Option<&proto::FamilyMemberPosition>,
     ) -> Result<(), Status> {
         if reply.member_database_id.as_ref() != member.0.as_slice()
             || ceiling.is_some_and(|at| reply.ceiling != at)
+            || reply.rows_scanned > rows
+            || reply.hits.len() > reply.rows_scanned as usize
+            || rows == 0 && reply.next.is_some()
+            || reply.next.as_ref().is_some_and(|next| {
+                position == Some(next) || member_position(next.clone()).is_err()
+            })
             || reply.hits.len() > effective_limit(self.limit)
             || reply.hits.iter().any(|hit| {
                 hit.member_database_id != reply.member_database_id
@@ -188,6 +242,25 @@ impl Selection {
         }
         Ok(())
     }
+}
+
+fn member_position(position: proto::FamilyMemberPosition) -> Result<MemberSubjectPosition, Status> {
+    if position.table > 1 || position.suffix.len() > 4 * MAX_KEY_BYTES
+        || position.place.len() > MAX_KEY_BYTES
+        || !position.suffix.is_empty() && position.place.is_empty()
+    {
+        return Err(invalid_cursor());
+    }
+    let after = (!position.place.is_empty()).then(|| SubjectCandidatePosition {
+        suffix: position.suffix.to_vec(),
+        place: position.place.to_vec(),
+    });
+    Ok(MemberSubjectPosition { table: position.table, part: position.part, after })
+}
+
+fn wire_position(position: MemberSubjectPosition) -> proto::FamilyMemberPosition {
+    let (suffix, place) = position.after.map_or_else(Default::default, |after| (after.suffix.into(), after.place.into()));
+    proto::FamilyMemberPosition { table: position.table, part: position.part, suffix, place }
 }
 
 enum MemberAuthority<'a> {
@@ -407,12 +480,13 @@ impl DataService {
             unreachable!()
         };
         shape.after.clear();
-        let mut context = Sha256::new_with_prefix(b"rtdb.read/family-subjects/context/v1\0");
+        shape.work_budget = None;
+        let mut context = Sha256::new_with_prefix(b"rtdb.read/family-subjects/context/v2\0");
         context.update(member_read::request_digest(&context_input));
         context.update(admitted.principal().receipt_namespace().into_bytes());
         context.update(capability.pool().as_str().as_bytes());
         let context = context.finalize().into();
-        let mut run_member = async |member: DatabaseId, ceiling, keyset| {
+        let mut run_member = async |member: DatabaseId, ceiling, rows_scanned, position: Option<proto::FamilyMemberPosition>| {
             let pool = routing.family_member_pool(member).await.map_err(member_error)?;
             if &pool != capability.pool() {
                 let relay = relay.as_mut().ok_or_else(|| {
@@ -422,7 +496,8 @@ impl DataService {
                     delegation: None,
                     query: None,
                     ceiling,
-                    keyset,
+                    rows_scanned,
+                    position: position.clone(),
                     routed: Some(proto::RoutedFamilyMember {
                         root: to_wire(root),
                         member: to_wire(member),
@@ -431,7 +506,7 @@ impl DataService {
                 };
                 let result = relay.read(pool, request).await?;
                 let reply = result.page.ok_or_else(incomplete)?;
-                selection.check_member_reply(&reply, member, ceiling)?;
+                selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;
                 let cutoff = self.member_cutoff(result.answer_deadline_nanos)?;
                 return Ok(MemberPage { reply, delivery: Delivery::Relayed(cutoff) });
             }
@@ -454,7 +529,8 @@ impl DataService {
                 delegation: Some(delegation),
                 query: Some(body.clone()),
                 ceiling,
-                keyset,
+                rows_scanned,
+                position,
                 routed: None,
             };
             self.read_family_member(routing, request, &selection, admitted.origin(), None, admitted.cancellation())
@@ -463,52 +539,51 @@ impl DataService {
 
         let mut selected = None;
         let mut edep_max = 0;
-        let cursor = if after.is_empty() {
-            let members = routing.family_members(root).await.map_err(member_error)?;
-            if members.len() > MAX_MEMBERS {
-                return Err(incomplete());
-            }
-            let mut cursor = Cursor {
-                members: Vec::with_capacity(members.len()),
-                current: 0,
-                keyset: None,
-            };
-            for member in members {
-                let page = run_member(member, None, None).await?;
-                edep_max = edep_max.max(page.reply.edep_max);
-                cursor.members.push((member, page.reply.ceiling));
-                if selected.is_none() {
-                    let has_page = !page.reply.hits.is_empty() || page.reply.keyset.is_some();
-                    cursor.advance(page.reply.keyset.clone());
-                    if has_page {
+        let mut visits = selection.work.member_visits.min(256);
+        let mut rows = selection.work.rows_scanned.min(rtdb_typed::read::SECTION_PAGE_WORK as u32);
+        let mut progress = if after.is_empty() {
+            Progress::Discover(FamilyRoster::new(root))
+        } else {
+            let payload = tokens.open_family_subject_cursor(after).await.map_err(|_| invalid_cursor())?;
+            Progress::decode(&payload, &context, root).ok_or_else(invalid_cursor)?
+        };
+        if let Progress::Discover(roster) = &mut progress
+            && let Some(members) = routing.family_members(roster, &mut visits, MAX_MEMBERS).await.map_err(member_error)?
+        {
+            progress = Progress::Read(Cursor { members: members.into_iter().map(|member| (member, 0)).collect(),
+                intaken: 0, current: 0, position: None });
+        }
+        let complete = match &mut progress {
+            Progress::Discover(_) => false,
+            Progress::Read(cursor) => {
+                while visits > 0 && let Some((member, ceiling)) = cursor.members.get_mut(cursor.intaken) {
+                    visits -= 1;
+                    let page = run_member(*member, None, 0, None).await?;
+                    *ceiling = page.reply.ceiling;
+                    edep_max = edep_max.max(page.reply.edep_max);
+                    cursor.intaken += 1;
+                }
+                while visits > 0 && rows > 0 && let Some(&(member, ceiling)) = cursor.members.get(cursor.current) {
+                    visits -= 1;
+                    let position = cursor.position.take();
+                    let page = run_member(member, Some(ceiling), rows, position.clone()).await?;
+                    selection.check_member_reply(&page.reply, member, Some(ceiling), rows, position.as_ref())?;
+                    edep_max = edep_max.max(page.reply.edep_max);
+                    rows -= page.reply.rows_scanned;
+                    cursor.advance(page.reply.next.clone());
+                    if !page.reply.hits.is_empty() {
                         selected = Some(page);
+                        break;
                     }
                 }
+                cursor.current == cursor.members.len() && visits > 0 && rows > 0
             }
-            cursor
-        } else {
-            let payload = tokens
-                .open_family_subject_cursor(after)
-                .await
-                .map_err(|_| invalid_cursor())?;
-            let mut cursor = Cursor::decode(&payload, &context).ok_or_else(invalid_cursor)?;
-            while let Some(&(member, ceiling)) = cursor.members.get(cursor.current) {
-                let page = run_member(member, Some(ceiling), cursor.keyset.take()).await?;
-                edep_max = edep_max.max(page.reply.edep_max);
-                let has_page = !page.reply.hits.is_empty() || page.reply.keyset.is_some();
-                cursor.advance(page.reply.keyset.clone());
-                if has_page {
-                    selected = Some(page);
-                    break;
-                }
-            }
-            cursor
         };
         report.observe_edep(edep_max);
         capability.check(self.0.wall.now()).map_err(member_error)?;
-        let next = if cursor.current < cursor.members.len() {
+        let next = if !complete {
             tokens
-                .seal_family_subject_cursor(&cursor.encode(&context))
+                .seal_family_subject_cursor(&progress.encode(&context)?)
                 .await
                 .map_err(member_error)?
                 .into()
@@ -645,7 +720,18 @@ impl DataService {
         };
         let routed = origin.relayed;
         let (target, authority) = self.authorized_member(routing, member, authority, origin).await?;
-        let keyset = request.keyset.as_ref().map(typed::keyset).transpose()?;
+        let rows_scanned = request.rows_scanned;
+        let position = request.position.clone();
+        if rows_scanned > selection.work.rows_scanned {
+            return Err(invalid_request_status("The member page exceeds the delegated scan's row budget"));
+        }
+        let work = match (request.ceiling, NonZeroU32::new(rows_scanned), request.position.clone()) {
+            (None, None, None) => MemberSubjectWork::Intake,
+            (Some(ceiling), Some(rows), position) => MemberSubjectWork::Scan {
+                ceiling, rows, position: position.map(member_position).transpose()?.unwrap_or_default(),
+            },
+            _ => return Err(invalid_request_status("A member scan requires its intake ceiling and a row budget")),
+        };
         match target {
             FamilyMemberTarget::Writer(WriterTarget::Peer(peer)) if !routed => {
                 let mut peer = relay(peer).await.map_err(|_| incomplete())?;
@@ -663,7 +749,7 @@ impl DataService {
                 })?;
                 let cutoff = self.member_response_cutoff(response.metadata())?;
                 let reply = response.into_inner();
-                selection.check_member_reply(&reply, member, ceiling)?;
+                selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;
                 Ok(MemberPage {
                     reply,
                     delivery: Delivery::Relayed(cutoff),
@@ -683,8 +769,7 @@ impl DataService {
                         MemberRead::Writer,
                         &authority,
                         selection,
-                        request.ceiling,
-                        keyset,
+                        work,
                         cancellation,
                     )
                     .await?;
@@ -709,8 +794,7 @@ impl DataService {
                         MemberRead::Dormant,
                         &authority,
                         selection,
-                        request.ceiling,
-                        keyset,
+                        work,
                         cancellation,
                     )
                     .await?;
@@ -759,8 +843,7 @@ impl DataService {
         source: MemberRead,
         authority: &OwnerGrant<'_>,
         selection: &Selection,
-        ceiling: Option<u64>,
-        keyset: Option<rtdb_typed::filter::Keyset>,
+        work: MemberSubjectWork,
         cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<MemberPage, Status> {
         let history = authority.routing.family_subject_history(authority.member).map_err(member_error)?;
@@ -771,9 +854,8 @@ impl DataService {
                 authority,
                 &selection.routes,
                 selection.subject,
-                ceiling,
+                work,
                 selection.limit,
-                keyset,
                 cancellation,
             )
             .await
@@ -785,7 +867,8 @@ impl DataService {
         Ok(MemberPage {
             reply: proto::FamilyMemberPageReply {
                 ceiling: page.ceiling,
-                keyset: page.next.as_ref().map(typed::keyset_to_wire),
+                next: page.next.map(wire_position),
+                rows_scanned: page.rows_scanned,
                 edep_max: page.edep_max,
                 hits: page.hits.into_iter().map(|hit| proto::FamilySubjectHit {
                     member_database_id: to_wire(hit.member_database_id),
@@ -869,6 +952,7 @@ mod tests {
             },
             subject: [3; 32],
             limit: 1,
+            work: proto::WorkBudget { member_visits: 1, rows_scanned: 1 },
         };
         let member = DatabaseId([4; 16]);
         let place = Bytes::from_static(b"family\0member");
@@ -880,18 +964,20 @@ mod tests {
         };
         let reply = proto::FamilyMemberPageReply {
             ceiling: 9,
-            keyset: None,
+            next: None,
+            rows_scanned: 1,
             edep_max: 0,
             hits: vec![hit],
             member_database_id: to_wire(member),
         };
         let check = |page: &proto::FamilyMemberPageReply| {
-            selection.check_member_reply(page, member, Some(9))
+            selection.check_member_reply(page, member, Some(9), 1, None)
         };
         assert!(check(&reply).is_ok());
         assert!(check(&proto::FamilyMemberPageReply { hits: Vec::new(), ..reply.clone() }).is_ok());
         assert!(check(&proto::FamilyMemberPageReply { ceiling: 9, ..Default::default() }).is_err());
         assert!(check(&proto::FamilyMemberPageReply { ceiling: 10, ..reply.clone() }).is_err());
+        assert!(check(&proto::FamilyMemberPageReply { rows_scanned: 2, ..reply.clone() }).is_err());
         let mut wrong_member = reply.clone();
         wrong_member.hits[0].member_database_id = to_wire(DatabaseId([8; 16]));
         assert!(check(&wrong_member).is_err());
@@ -905,23 +991,25 @@ mod tests {
     }
 
     #[test]
-    fn cursor_keeps_every_intake_ceiling_and_exclusive_keyset() {
+    fn cursor_keeps_every_intake_ceiling_and_exclusive_candidate() {
         let members = vec![(DatabaseId([1; 16]), 20), (DatabaseId([2; 16]), 5)];
         let mut cursor = Cursor {
             members: members.clone(),
+            intaken: members.len(),
             current: 0,
-            keyset: None,
+            position: None,
         };
         cursor.advance(None);
-        let after = typed::keyset_to_wire(&rtdb_typed::filter::Keyset(vec![
-            rtdb_typed::model::Value::Binary(vec![1]),
-        ]));
+        let after = proto::FamilyMemberPosition {
+            table: 1, part: 0, suffix: Bytes::from_static(&[1]), place: Bytes::from_static(b"place"),
+        };
         cursor.advance(Some(after.clone()));
-        let sealed = cursor.encode(&[3; 32]);
-        let cursor = Cursor::decode(&sealed, &[3; 32]).unwrap();
+        let sealed = Progress::Read(cursor).encode(&[3; 32]).unwrap();
+        let root = DatabaseId([1; 16]);
+        let Progress::Read(cursor) = Progress::decode(&sealed, &[3; 32], root).unwrap() else { unreachable!() };
         assert_eq!(cursor.current, 1);
         assert_eq!(cursor.members, members);
-        assert_eq!(cursor.keyset, Some(after));
-        assert!(Cursor::decode(&sealed, &[4; 32]).is_none());
+        assert_eq!(cursor.position, Some(after));
+        assert!(Progress::decode(&sealed, &[4; 32], root).is_none());
     }
 }

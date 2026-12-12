@@ -1,6 +1,6 @@
 //! Binding pages over one settled family member, under the ordinary answer lease.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Arc};
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::certificate::Selection;
@@ -10,9 +10,9 @@ use rtdb_shard::{
     FamilyMemberPage, FamilyMemberPoint, FamilyMemberPoints, LogShardDatabases, ReadLease, ShardPort,
 };
 use rtdb_typed::{
-    erase::binding::{self, BindingRef, DescendantBindingProbe, SubjectPage, SubjectRows, SubjectScan, require_subject_routes},
-    filter::{Keyset, Predicate},
-    read::ReadBinding,
+    erase::binding::{self, BindingRef, DescendantBindingProbe, SubjectHit, SubjectScan, require_subject_routes},
+    filter::Predicate,
+    read::{ReadBinding, SubjectCandidatePosition},
 };
 use rtdb_unit_store::{HeldView, ReadContext};
 use rtdb_value::{
@@ -46,6 +46,27 @@ pub const CROSS_POOL: Code = Code::new(
 pub enum MemberRead {
     Writer,
     Dormant,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct MemberSubjectPosition {
+    pub table: u32,
+    pub part: u32,
+    pub after: Option<SubjectCandidatePosition>,
+}
+
+pub enum MemberSubjectWork {
+    Intake,
+    Scan { ceiling: u64, position: MemberSubjectPosition, rows: NonZeroU32 },
+}
+
+#[derive(Default)]
+pub struct MemberSubjectPage {
+    pub ceiling: u64,
+    pub hits: Vec<SubjectHit>,
+    pub next: Option<MemberSubjectPosition>,
+    pub edep_max: u64,
+    pub rows_scanned: u32,
 }
 
 /// The member's pool-scoped durable history, available even when it has no writer.
@@ -125,13 +146,15 @@ struct OwnerReader<'a> {
     storage: &'a DatabaseFiles,
     context: &'a ReadContext,
     cut: TimedCut,
+    after: Option<SubjectCandidatePosition>,
+    rows: NonZeroU32,
 }
 
 #[async_trait::async_trait]
 impl<'a> FamilyMemberOwnerRead for OwnerReader<'a> {
     type Delegation = &'a dyn FamilySubjectGrant;
     type Admission = (Arc<CapturedHead>, ReaderScope, TimedCut);
-    type Page = SubjectRows;
+    type Page = crate::feeds::SubjectPart;
 
     async fn admit_owner(
         &self,
@@ -222,7 +245,7 @@ impl<'a> FamilyMemberOwnerRead for OwnerReader<'a> {
         &self,
         (owner, scope, cut): Self::Admission,
         page: &FamilyMemberOwnerPage<'_>,
-    ) -> Result<SubjectRows> {
+    ) -> Result<Self::Page> {
         let context = self
             .context
             .clone()
@@ -236,6 +259,8 @@ impl<'a> FamilyMemberOwnerRead for OwnerReader<'a> {
             &scope,
             page.query.clone(),
             Some(page.window),
+            self.after.clone(),
+            self.rows,
         )
         .await
     }
@@ -502,17 +527,20 @@ impl PlacedDatabase {
         grant: &dyn FamilySubjectGrant,
         routes: &Predicate,
         subject: Digest,
-        ceiling: Option<u64>,
+        work: MemberSubjectWork,
         limit: u32,
-        keyset: Option<Keyset>,
         cancellation: &CancellationToken,
-    ) -> Result<(SubjectPage, Arc<dyn AdapterReadDelivery>)> {
+    ) -> Result<(MemberSubjectPage, Arc<dyn AdapterReadDelivery>)> {
         self.serve(async {
             cancellation
                 .run_until_cancelled(async {
                     if *history.log.database().as_bytes() != self.database_id() {
                         return Err(ProtectedRowUnreadable.into());
                     }
+                    let ceiling = match &work {
+                        MemberSubjectWork::Intake => None,
+                        MemberSubjectWork::Scan { ceiling, .. } => Some(*ceiling),
+                    };
                     grant.check().await?;
                     let handle = &self.handle;
                     let admission = handle.admit_replica_read(ceiling).await?;
@@ -622,15 +650,16 @@ impl PlacedDatabase {
                                 } else {
                                     current
                                 };
-                                let mut member_parts = Vec::new();
-                                for name in [binding::table(), binding::attachment_table()] {
+                                let tables = [binding::table(), binding::attachment_table()];
+                                let mut readable = [false; 2];
+                                for (index, name) in tables.iter().enumerate() {
                                     let table = name.table_ref();
                                     let exists = |basis: Cut| {
                                         head.fold().meta.definition_at_version(&table, basis.version())
                                             .is_some_and(|definition| !definition.dropped)
                                     };
                                     for basis in [current.basis, cut.basis] {
-                                        if name != binding::table() && !exists(basis) { continue; }
+                                        if index != 0 && !exists(basis) { continue; }
                                         let label = visibility_at_cut(&head, &table, basis)
                                             .map(|column| column.column.as_str());
                                         if exists(basis) && label != Some(rtdb_typed::model::PLACE) {
@@ -638,9 +667,22 @@ impl PlacedDatabase {
                                         }
                                         require_subject_routes(&scope, label, &routes.places, &routes.families)?;
                                     }
-                                    if !exists(cut.basis) { continue; }
+                                    readable[index] = exists(cut.basis);
+                                }
+                                let edep_max = head.owner_read_evidence().edep_at(cut.basis.version()).unwrap_or_default();
+                                let mut result = MemberSubjectPage { ceiling, edep_max, ..Default::default() };
+                                let MemberSubjectWork::Scan { position, rows, .. } = work else { return Ok(result) };
+                                let start = position.table as usize;
+                                if start >= tables.len() { return Err(incomplete()); }
+                                for index in start..tables.len() {
+                                    if !readable[index] { continue; }
+                                    let (part, after) = if index == start {
+                                        (position.part, position.after.clone())
+                                    } else {
+                                        (0, None)
+                                    };
                                     let scan = SubjectScan::for_table(
-                                        name,
+                                        tables[index].clone(),
                                         routes.places.clone(),
                                         routes.families.clone(),
                                         subject,
@@ -651,8 +693,8 @@ impl PlacedDatabase {
                                             "Invalid family binding selection",
                                         )
                                     })?;
-                                    let query = scan.page(limit, keyset.clone());
-                                    if placed {
+                                    let query = scan.page(limit, None);
+                                    let (page, more) = if placed {
                                         let (tables, windows) =
                                             ReadBinding::coverage(&certificate_bindings(
                                                 &head,
@@ -678,28 +720,45 @@ impl PlacedDatabase {
                                             storage: &self.storage,
                                             context: &ctx,
                                             cut,
+                                            after,
+                                            rows,
                                         };
                                         let request = FamilyMemberPage {
                                             ceiling: cut.basis,
                                             selection: &selection,
                                             query: &query,
                                             delegation: &grant,
+                                            part: part as usize,
                                         };
-                                        let parts = rtdb_shard::read_placed_family_member(
+                                        rtdb_shard::read_placed_family_member(
                                             databases.as_ref(),
                                             head.state(),
                                             request,
                                             &reader,
                                         )
-                                        .await?;
-                                        member_parts.extend(parts);
+                                        .await?
                                     } else {
-                                        member_parts.push(family_subject_rows(
-                                            &head, &head, &storage, cut, &scope, query, None,
-                                        ).await?);
-                                    }
+                                        if part != 0 { return Err(incomplete()); }
+                                        (family_subject_rows(
+                                            &head, &head, &storage, cut, &scope, query, None, after, rows,
+                                        ).await?, false)
+                                    };
+                                    result.hits = page.hits;
+                                    result.rows_scanned = page.rows_scanned;
+                                    result.edep_max = result.edep_max.max(page.edep_max);
+                                    let table = index as u32;
+                                    result.next = if page.next.is_some() {
+                                        Some(MemberSubjectPosition { table, part, after: page.next })
+                                    } else if more {
+                                        Some(MemberSubjectPosition { table, part: part + 1, after: None })
+                                    } else if index == 0 && readable[1] {
+                                        Some(MemberSubjectPosition { table: 1, part: 0, after: None })
+                                    } else {
+                                        None
+                                    };
+                                    break;
                                 }
-                                Ok(SubjectRows::merge(member_parts, limit).into_page(ceiling))
+                                Ok(result)
                             },
                         )
                         .await?;

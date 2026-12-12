@@ -535,12 +535,15 @@ rule ErasedUnitsStayClosed {
     -- Data Read accepts Query.family_subjects alone at a database with no open ancestor.
     -- The public caller requires typed.family-subject-hits so a unit-only client cannot treat unrecognized hits as an empty page.
     -- The predicate selects sys.unit_bindings and explicit places or families.
+    -- The hit limit bounds output and WorkBudget independently bounds member visits and binding candidates examined per request.
     -- Intake fixes the root and the recursive children, disposing children until their disposal receipt settles, and declared-loss successors.
+    -- Ancestor and child directory pages and the capture of each member ceiling spend member visits before the scan returns hits.
     -- Each fixed member has its own issuance ceiling at its settled intake cut.
-    -- The sealed continuation carries the fixed member set, every ceiling, the current member and the exclusive row keyset.
+    -- The sealed continuation carries discovery progress or the fixed member set, captured ceilings, current member and exclusive candidate position.
+    -- An exhausted work limit returns a continuation with complete false even if the request produced no hits.
     -- A later member inherits covered history from its parent and its subsequent issuances lie outside the scan.
     -- The read walks the fixed member IDs in order and applies each member's current family mask.
-    -- Each member merges the ordered bindings and lineage attachments at its fixed intake cut under the same exclusive keyset and admitted logical place scope.
+    -- Each member scans bindings and lineage attachments at its fixed intake cut under the admitted logical place scope.
     -- The current family mask still applies, and adoption after intake cannot hide a retained attachment from that scan.
     -- A surviving parent attachment makes the unit discoverable by subject after its descendant's restore, loss or disposal.
     -- A serving writer supplies a hot member's linearizable head.
@@ -557,10 +560,10 @@ rule ErasedUnitsStayClosed {
     -- The chain must cover the member's database audience and tenant.
     -- Every selected route must be readable under the member's own catalog and labels.
     -- Within the pool a node holding a grant chain can act for its authenticated principal.
-    -- A placed member certifies its owner windows at the fixed intake ceiling and reads every window after the same exclusive keyset.
+    -- A placed member certifies its owner windows at the fixed intake ceiling and advances through them in certificate order within each table.
     -- Each owner admission checks the verified member grant, the owner catalog and window, and the live retention floor before projecting bindings under the current family mask.
-    -- The member merges the resulting windows in binding order and advances by the last returned row key.
-    -- A changed pool route is resolved before the next member exchange while the continuation retains that member's original ceiling and keyset.
+    -- Within a window the scan visits places in key order and resumes after its last examined binding candidate, including candidates filtered out of the hit page.
+    -- A changed pool route is resolved before the next member exchange while the continuation retains that member's original ceiling and candidate position.
     -- An unreadable selection refuses ProtectedRowUnreadable, an unavailable member refuses incomplete Busy, and a member below its floor refuses BasisRetired.
     -- No unavailable or refusing member is skipped.
     -- Each hit carries the unit, the authenticated logical member ID, and the exact place and visibility label of the admitted binding row.

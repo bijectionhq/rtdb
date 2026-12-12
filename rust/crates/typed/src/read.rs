@@ -940,8 +940,10 @@ async fn answer_at<S: SectionSource>(
                     let (answer, footprint) = match plan {
                         OrderedQuery::Rows(plan) => {
                             let mut erasure = AnswerErasure::default();
+                            let mut work = OrderedRowWork::section();
                             let answer = ordered_answer(
                                 captured, &page_cut, defined, query, plan, &places, &mut erasure, admission, telemetry.as_deref_mut(),
+                                &mut work,
                             ).await?;
                             row_erasures.insert(number, erasure);
                             answer
@@ -1174,6 +1176,66 @@ impl SectionPageCut {
 
 /// Maximum candidate work for a bounded section page.
 pub const SECTION_PAGE_WORK: usize = 1 << 12;
+
+struct OrderedRowWork {
+    limit: usize,
+    examined: usize,
+    strict: bool,
+}
+
+impl OrderedRowWork {
+    fn section() -> Self {
+        Self { limit: SECTION_PAGE_WORK, examined: 0, strict: false }
+    }
+}
+
+/// An exclusive ordered position in a member's fixed binding section.
+#[derive(Clone, Debug)]
+pub struct SubjectCandidatePosition {
+    pub suffix: Vec<u8>,
+    pub place: Vec<u8>,
+}
+
+pub struct SubjectCandidates {
+    pub rows: Vec<AdapterRow>,
+    pub next: Option<SubjectCandidatePosition>,
+    pub examined: u32,
+}
+
+/// Read only the binding candidates funded by this member exchange. The
+/// receiver has already admitted every selected route under the current mask.
+#[allow(clippy::too_many_arguments)]
+pub async fn read_subject_candidates<S: SectionSource>(
+    source: &S, budget: &mut S::Budget, defined: &Defined, query: &Query,
+    cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64,
+    after: Option<SubjectCandidatePosition>, limit: std::num::NonZeroU32,
+) -> Result<SubjectCandidates> {
+    let Shape::Rows { order, after: None, .. } = &query.shape else {
+        return Err(invalid_predicate("A binding candidate page needs an ordered selection"));
+    };
+    if !crate::erase::binding::is_system_table(&query.predicate.table) || defined.def.valid_time
+        || query.predicate.places.len() != 1 || !query.predicate.families.is_empty()
+    {
+        return Err(invalid_predicate("A binding candidate page needs one exact place on a binding table"));
+    }
+    query.check(&defined.def).map_err(invalid_predicate)?;
+    let mut plan = ordered_row_plan(&defined.def, query, order, None)
+        .ok_or_else(|| invalid_predicate("No ordered index covers the binding candidates"))?;
+    if let Some(after) = after {
+        plan.after_candidate(after.suffix, after.place);
+    }
+    let context = SectionPageCut { cut, scope: scope.read_fingerprint(), erasures, incarnation };
+    let mut work = OrderedRowWork { limit: (limit.get() as usize).min(SECTION_PAGE_WORK), examined: 0, strict: true };
+    let (answer, _) = ordered_answer(source, &context, defined, query, &plan, &query.predicate.places,
+        &mut AnswerErasure::default(), budget, None, &mut work).await?;
+    let (rows, next) = match answer {
+        Answer::Rows { rows, resume: None } => (rows, None),
+        Answer::SectionRows { rows, resume: SectionCursor { position: SectionPosition::Rows { suffix, place }, .. } } =>
+            (rows, Some(SubjectCandidatePosition { suffix, place })),
+        _ => unreachable!("a funded binding page resumes after its last candidate"),
+    };
+    Ok(SubjectCandidates { rows, next, examined: work.examined as u32 })
+}
 
 pub(crate) fn ordered_row_plan(
     def: &TableDef, query: &Query, order: &[crate::filter::OrderKey], after: Option<&Keyset>,
@@ -1500,9 +1562,11 @@ impl PartialOrd for OrderedEntry<'_> {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn ordered_answer<S: SectionSource>(
     captured: &S, at: &SectionPageCut, defined: &Defined, query: &Query, plan: &index::OrderedPage,
     places: &BTreeSet<Vec<u8>>, erasure: &mut AnswerErasure, budget: &mut S::Budget, mut work: Option<&mut QueryWork>,
+    row_work: &mut OrderedRowWork,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     let Shape::Rows { project, order, limit, after } = &query.shape else { unreachable!() };
     let cut = at.cut;
@@ -1549,12 +1613,11 @@ async fn ordered_answer<S: SectionSource>(
         Some((first, keys))
     }).peekable();
     let limit = effective_limit(*limit);
-    let mut examined = 0usize;
     let mut last = None;
     let mut last_examined: Option<OrderedEntry<'_>> = None;
     loop {
-        if examined == SECTION_PAGE_WORK {
-            if candidates.peek().is_none() { break; }
+        if row_work.examined == row_work.limit || row_work.strict && rows.len() == limit {
+            if !row_work.strict && candidates.peek().is_none() { break; }
             let stop = last_examined.expect("each page can examine a candidate");
             // A continuation also observes that at least one candidate remains after the work cap.
             let ranges = bounds.iter().map(|bound| bound.range.clone()).collect();
@@ -1566,14 +1629,15 @@ async fn ordered_answer<S: SectionSource>(
             if let Some(work) = &mut work { work.section(work.index_entries > 0); }
             return Ok((Answer::SectionRows { rows, resume }, footprint));
         }
-        let wanted = (limit + 1 - rows.len()).min(32).min(SECTION_PAGE_WORK - examined);
+        let lookahead = usize::from(!row_work.strict);
+        let wanted = (limit + lookahead - rows.len()).min(32).min(row_work.limit - row_work.examined);
         let batch = candidates.by_ref().take(wanted).map(|(entry, keys)| {
             let key = rtdb_index::derive::entry_row(entry.key, plan.arity())
                 .ok_or_else(|| invalid_predicate("An ordered entry names no row"))?;
             Ok((entry, key, keys))
         }).collect::<Result<Vec<_>>>()?;
         if batch.is_empty() { break; }
-        examined += batch.len();
+        row_work.examined += batch.len();
         let found = captured.rows(defined, batch.iter().map(|(_, key, _)| index::row_point(key)).collect(), None, budget).await?;
         for ((entry, _, keys), histories) in batch.into_iter().zip(found) {
             {

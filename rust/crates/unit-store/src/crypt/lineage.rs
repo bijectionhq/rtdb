@@ -361,6 +361,69 @@ async fn indexed_with_limit(store: &UnitStore, parent: Uuid, index: &str, limit:
     }
 }
 
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub enum FamilyEdges {
+    #[default]
+    Start,
+    Live { after: String, matched: u64, pinned: u64 },
+    Disposing { after: Option<String> },
+}
+
+pub struct FamilyEdgePage {
+    pub members: Vec<Uuid>,
+    pub visits: u32,
+    pub next: Option<FamilyEdges>,
+}
+
+/// One bounded physical listing under the fixed parent. Declared-loss successors
+/// are live child links and appear in that index while their link is admitted.
+pub async fn family_edges(
+    store: &UnitStore, parent: Uuid, edge: FamilyEdges, limit: u32,
+) -> Result<FamilyEdgePage> {
+    let (index, after, mut matched, mut pinned) = match edge {
+        FamilyEdges::Start => (CHILDREN, None, 0, 0),
+        FamilyEdges::Live { after, matched, pinned } => (CHILDREN, Some(after), matched, pinned),
+        FamilyEdges::Disposing { after } => (DISPOSING_CHILDREN, after, 0, 0),
+    };
+    let current = lineage(store, parent).await?;
+    let incomplete = || Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(),
+        "Family membership changed while listing a parent's child edges");
+    if current.has_pending_child_edit() { return Err(incomplete()); }
+    let limit = (limit as usize).min(CHILD_PAGE_SIZE);
+    if limit == 0 { return Err(reach_limit()); }
+    let directory = ObjectKey::new(format!("{}/{}/{index}", Register::Lineage.root(), parent.simple()))?;
+    let after = after.map(rtdb_blob::ListContinuation::new);
+    let page = store.list_register_page(&directory, after.as_ref(), limit).await?;
+    if page.entries.len() > limit || page.next.is_some() && page.next == after {
+        return Err(incomplete());
+    }
+    let visits = (page.entries.len() as u32).max(1);
+    let mut members = Vec::new();
+    for object in &page.entries {
+        let name = object.key.as_str().rsplit('/').next().ok_or_else(malformed)?;
+        let child = Uuid::try_parse(name).map_err(|_| malformed())?;
+        if index == CHILDREN {
+            let record = lineage(store, child).await?;
+            if record.unlinked || record.parent() != Some(parent) { continue; }
+            matched += 1;
+            pinned += u64::from(current.edges.contains_key(&edge_key(child)));
+        }
+        members.push(child);
+    }
+    let after = page.next.map(|next| next.as_str().to_owned());
+    let next = match (index == CHILDREN, after) {
+        (true, Some(after)) => Some(FamilyEdges::Live { after, matched, pinned }),
+        (true, None) => {
+            if matched != current.live_children || pinned != current.edges.len() as u64 {
+                return Err(incomplete());
+            }
+            Some(FamilyEdges::Disposing { after: None })
+        }
+        (false, after) => after.map(|after| FamilyEdges::Disposing { after: Some(after) }),
+    };
+    Ok(FamilyEdgePage { members, visits, next })
+}
+
 /// The children whose disposal has yet to unlink them.
 pub async fn children(store: &UnitStore, parent: Uuid) -> Result<BTreeSet<Uuid>> {
     let mut children = BTreeSet::new();

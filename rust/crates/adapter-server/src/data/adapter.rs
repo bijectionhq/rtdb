@@ -102,7 +102,9 @@ pub trait FamilyMemberRouting: Send + Sync {
         &self, name: &str, account: Option<&str>,
     ) -> rtdb_value::error::Result<(DatabaseId, rtdb_database::read_tokens::ReadTokens)>;
 
-    async fn family_members(&self, root: DatabaseId) -> rtdb_value::error::Result<std::collections::BTreeSet<DatabaseId>>;
+    async fn family_members(
+        &self, roster: &mut rtdb_cell::pool_reads::FamilyRoster, visits: &mut u32, max_members: usize,
+    ) -> rtdb_value::error::Result<Option<std::collections::BTreeSet<DatabaseId>>>;
 
     async fn family_member_pool(&self, member: DatabaseId) -> rtdb_value::error::Result<rtdb_value::names::PoolName>;
 

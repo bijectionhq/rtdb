@@ -6,10 +6,11 @@
       ],
       "require": {
         "FS1 serves hits only to clients that require the hit reply": "require_hit_support\\(&metadata\\)\\?;[\\s\\S]*?FamilySubjectPage \\{ hits, next \\}",
-        "MR checks the returned hits and echoed member before selecting a peer page": "let cutoff = self\\.member_response_cutoff\\(response\\.metadata\\(\\)\\)\\?;\\s*let reply = response\\.into_inner\\(\\);\\s*selection\\.check_member_reply\\(&reply, member, ceiling\\)\\?;",
+        "MR checks the returned hits and echoed member before selecting a peer page": "let cutoff = self\\.member_response_cutoff\\(response\\.metadata\\(\\)\\)\\?;\\s*let reply = response\\.into_inner\\(\\);\\s*selection\\.check_member_reply\\(&reply, member, ceiling, rows_scanned, position\\.as_ref\\(\\)\\)\\?;",
         "MR rejects a label or place outside the delegated selection": "hit\\.label != hit\\.place\\s*\\|\\| !self\\.routes\\.admits_place\\(&hit\\.place\\)",
-        "FS1 captures every fixed member and propagates its refusal": "for\\s+member\\s+in\\s+members\\s+\\{\\s+let\\s+page\\s+=\\s+run_member\\(member,\\s+None,\\s+None\\)\\.await\\?;",
-        "FS1 resumption reads the cursor member at its original ceiling": "while\\s+let\\s+Some\\(\\&\\(member,\\s+ceiling\\)\\)\\s+=\\s+cursor\\.members\\.get\\(cursor\\.current\\)\\s+\\{\\s+let\\s+page\\s+=\\s+run_member\\(member,\\s+Some\\(ceiling\\),\\s+cursor\\.keyset\\.take\\(\\)\\)\\.await\\?;",
+        "FS1 captures every fixed member and propagates its refusal": "while visits > 0 && let Some\\(\\(member, ceiling\\)\\) = cursor\\.members\\.get_mut\\(cursor\\.intaken\\) \\{\\s*visits -= 1;\\s*let page = run_member\\(\\*member, None, 0, None\\)\\.await\\?;",
+        "FS1 resumption reads the cursor member at its original ceiling": "while visits > 0 && rows > 0 && let Some\\(&\\(member, ceiling\\)\\) = cursor\\.members\\.get\\(cursor\\.current\\) \\{\\s*visits -= 1;\\s*let position = cursor\\.position\\.take\\(\\);\\s*let page = run_member\\(member, Some\\(ceiling\\), rows, position\\.clone\\(\\)\\)\\.await\\?;",
+        "FS1 keeps a continuation when either budget is exhausted": "cursor\\.current == cursor\\.members\\.len\\(\\) && visits > 0 && rows > 0[\\s\\S]*?let next = if !complete \\{\\s*tokens\\s*\\.seal_family_subject_cursor\\(&progress\\.encode\\(&context\\)\\?\\)",
         "MR reads dormant members without a writer": "\\&database,\\s+MemberRead::Dormant,\\s+\\&authority,\\s+selection,",
         "MR derives the reader scope from the verified member authority": "fn reader_scope\\(&self\\) -> ReaderScope \\{\\s*self\\.authority\\.capability\\(\\)\\.reader_scope\\(\\)",
         "MR rechecks the delegated grant and member audience at owner admission": "async fn check\\(&self\\)[\\s\\S]*?let capability = self\\.authority\\.capability\\(\\);\\s*let account = self\\.authority\\.account\\(\\);[\\s\\S]*?\\.admit_family_member\\(self\\.member, account, capability\\.coverage\\(\\)\\)\\.await\\?;[\\s\\S]*?if let MemberAuthority::Delegated \\{ delegation, \\.\\. \\} = &self\\.authority \\{\\s*delegation\\.require_live\\(now\\.as_micros\\(\\), self\\.skew_ceil_micros\\)\\?;\\s*\\}\\s*capability\\.check\\(now\\)"
@@ -39,7 +40,7 @@
         "rust/crates/database/src/serving/family_member.rs"
       ],
       "require": {
-        "MR sends placed registrations through the fixed certified owner tiling": "let placed = head\\.shard_placement\\(\\)\\.registers_units\\(\\);[\\s\\S]*?if placed \\{[\\s\\S]*?ceiling: cut\\.basis,[\\s\\S]*?let parts = rtdb_shard::read_placed_family_member\\(\\s*databases\\.as_ref\\(\\),\\s*head\\.state\\(\\),\\s*request,\\s*&reader,\\s*\\)\\s*\\.await\\?;",
+        "MR sends placed registrations through the fixed certified owner tiling": "let placed = head\\.shard_placement\\(\\)\\.registers_units\\(\\);[\\s\\S]*?if placed \\{[\\s\\S]*?ceiling: cut\\.basis,[\\s\\S]*?rtdb_shard::read_placed_family_member\\(\\s*databases\\.as_ref\\(\\),\\s*head\\.state\\(\\),\\s*request,\\s*&reader,\\s*\\)\\s*\\.await\\?",
         "MR admits each certified owner page with the current grant and family mask": "async fn admit_owner\\(\\s*&self,\\s*grant: &Self::Delegation,\\s*page: &FamilyMemberOwnerPage<'_>,\\s*\\) -> Result<Self::Admission> \\{\\s*grant\\.check\\(\\)\\.await\\?;[\\s\\S]*?check_owner_floor\\(self\\.history, self\\.databases, storage_db, at\\)\\.await\\?;\\s*let owner = self\\s*\\.databases\\s*\\.archive_owner_head\\(\\s*&self\\.history\\.opener,\\s*self\\.home\\.state\\(\\),\\s*page\\.certificate,\\s*page\\.owner,\\s*\\)\\s*\\.await\\?;\\s*let owner = Arc::new\\(self\\.admission\\.admit_owner\\(&owner\\.into\\(\\)\\)\\);",
         "MR checks the physical pool and live history floor of every certified owner": "async fn check_owner_floor\\([\\s\\S]*?if log\\.db\\.pool != history\\.log\\.db\\.pool \\{[\\s\\S]*?rtdb_log::checked_head\\(&log, &observed\\.head\\.value\\)\\?;\\s*let floor = RestorableFloor::from_head\\(&observed\\.head\\)\\.map_err\\(log_error\\)\\?;\\s*require_floor\\(at\\.0, floor\\.position\\)\\?;"
       }
@@ -90,7 +91,7 @@
         "rust/crates/typed/src/erase/binding.rs"
       ],
       "require": {
-        "MR merges windows by the exclusive logical row key": "page\\.rows\\s*\\.sort_by\\(\\|\\(left, _\\), \\(right, _\\)\\| Keyset::compare\\(&order, left, right\\)\\);[\\s\\S]*?page\\.rows\\.truncate\\(limit\\);[\\s\\S]*?page\\.next = page\\.rows\\.last\\(\\)\\.map\\(\\|\\(key, _\\)\\| key\\.clone\\(\\)\\);"
+        "The embedded member merges windows by the exclusive logical row key": "page\\.rows\\s*\\.sort_by\\(\\|\\(left, _\\), \\(right, _\\)\\| Keyset::compare\\(&order, left, right\\)\\);[\\s\\S]*?page\\.rows\\.truncate\\(limit\\);[\\s\\S]*?page\\.next = page\\.rows\\.last\\(\\)\\.map\\(\\|\\(key, _\\)\\| key\\.clone\\(\\)\\);"
       }
     }
   ]

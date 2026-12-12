@@ -32,7 +32,7 @@ struct ReservationConflictToken;
 struct FamilySubjectCursor;
 
 impl TokenPayload for FamilySubjectCursor {
-    const PURPOSE: &'static str = "rtdb.read/family-subjects/v1";
+    const PURPOSE: &'static str = "rtdb.read/family-subjects/v2";
     const MAX_BYTES: usize = 1 << 20;
 
     fn invalid() -> rtdb_value::error::Anomaly {

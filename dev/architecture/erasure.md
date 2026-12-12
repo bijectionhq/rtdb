@@ -116,11 +116,13 @@ The carrier owner's placement snapshot preserves positive binding premises under
 
 ### Placed family subject scans
 
-The root scan records each logical member's intake ceiling under its verified delegated or client grant.
+The root scan resumes bounded roster discovery and records each logical member's intake ceiling under its verified delegated or client grant.
+The query's work budget counts directory steps and member exchanges separately from binding candidates, and the hit limit bounds only returned hits.
+An exhausted budget returns an incomplete page with an opaque continuation even when no hit was found.
 For a placed member, the receiving node uses SHARD's certified owner tiling at that ceiling and opens the retained owner roots without taking a writer seat.
 It checks the member grant, catalog visibility and live retention before reading each clipped window under the current family mask.
 The owner page receiver admits its own archived head under the mask after checking the physical database's live floor.
-All windows use the same exclusive keyset, and the member merges them in the binding query's order before advancing the cursor.
+The cursor walks one table, owner window and place at a time and advances after the last examined candidate even when its row was filtered out.
 A refusal from any selected window aborts the scan.
 Erase-by-name submits the units from the completed scan to the root's erase-by-digest path.
 The carrier can reuse a premise with a marker for its own carrier place.

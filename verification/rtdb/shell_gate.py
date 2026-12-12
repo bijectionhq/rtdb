@@ -29788,7 +29788,7 @@ class ShellTests(unittest.TestCase):
             ('FS1 serves hits only to clients that require the hit reply',
              'require_hit_support(&metadata)?;', ('',)),
             ('MR checks the returned hits and echoed member before selecting a peer page',
-             'let reply = response.into_inner();\n                selection.check_member_reply(&reply, member, ceiling)?;',
+             'let reply = response.into_inner();\n                selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;',
              ('let reply = response.into_inner();',)),
             ('MR rejects a label or place outside the delegated selection',
              'hit.label != hit.place\n                    || !self.routes.admits_place(&hit.place)',
@@ -29800,13 +29800,20 @@ class ShellTests(unittest.TestCase):
              'SubjectHit::from_row(member, row, read.cut.system_time)',
              ('SubjectHit::from_row(DatabaseId([0; 16]), row, read.cut.system_time)',)),
             ('FS1 captures every fixed member and propagates its refusal',
-             'for member in members {\n'
-             '                let page = run_member(member, None, None).await?;',
-             ('for member in members.into_iter().filter(|member| *member == root) {\n                let page = run_member(member, None, None).await?;', 'for member in members {\n                let Ok(page) = run_member(member, None, None).await else { continue; };')),
+             'while visits > 0 && let Some((member, ceiling)) = cursor.members.get_mut(cursor.intaken) {\n'
+             '                    visits -= 1;\n'
+             '                    let page = run_member(*member, None, 0, None).await?;',
+             ('while let Some((member, ceiling)) = cursor.members.get_mut(cursor.intaken) {\n'
+              '                    let page = run_member(*member, None, 0, None).await?;',
+              'while visits > 0 && let Some((member, ceiling)) = cursor.members.get_mut(cursor.intaken) {\n'
+              '                    visits -= 1;\n'
+              '                    let Ok(page) = run_member(*member, None, 0, None).await else { continue; };')),
             ('FS1 resumption reads the cursor member at its original ceiling',
-             'while let Some(&(member, ceiling)) = cursor.members.get(cursor.current) {\n'
-             '                let page = run_member(member, Some(ceiling), cursor.keyset.take()).await?;',
-             ('while let Some(&(member, ceiling)) = cursor.members.get(cursor.current) {\n                let page = run_member(member, None, cursor.keyset.take()).await?;',)),
+             'let page = run_member(member, Some(ceiling), rows, position.clone()).await?;',
+             ('let page = run_member(member, None, rows, position.clone()).await?;',)),
+            ('FS1 keeps a continuation when either budget is exhausted',
+             'cursor.current == cursor.members.len() && visits > 0 && rows > 0',
+             ('cursor.current == cursor.members.len()',)),
             ('MR reads dormant members without a writer',
              '&database,\n'
              '                        MemberRead::Dormant,\n'
@@ -29858,7 +29865,7 @@ class ShellTests(unittest.TestCase):
              ('let _ = storage_db;',)),
             ('MR checks the physical pool and live history floor of every certified owner',
              'require_floor(at.0, floor.position)?;', ('let _ = floor;',)),
-            ('MR merges windows by the exclusive logical row key',
+            ('The embedded member merges windows by the exclusive logical row key',
              '.sort_by(|(left, _), (right, _)| Keyset::compare(&order, left, right));',
              ('.reverse();',)),
             ('MR clips ordered section entries to the certified cell window',

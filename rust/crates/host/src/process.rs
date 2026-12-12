@@ -403,9 +403,9 @@ impl rtdb_adapter_server::data::adapter::FamilyMemberRouting for PoolAdapter {
     }
 
     async fn family_members(
-        &self, root: rtdb_value::coord::DatabaseId,
-    ) -> Result<std::collections::BTreeSet<rtdb_value::coord::DatabaseId>> {
-        self.agent()?.residency().reads().family_members(root).await
+        &self, roster: &mut rtdb_cell::pool_reads::FamilyRoster, visits: &mut u32, max_members: usize,
+    ) -> Result<Option<std::collections::BTreeSet<rtdb_value::coord::DatabaseId>>> {
+        self.agent()?.residency().reads().family_members(roster, visits, max_members).await
     }
 
     async fn family_member_pool(

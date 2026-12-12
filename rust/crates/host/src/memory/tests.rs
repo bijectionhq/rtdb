@@ -656,6 +656,7 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
                 subject: bytes::Bytes::from_static(&[5; 32]),
                 limit: 1,
                 after: Default::default(),
+                work_budget: Some(data::WorkBudget { member_visits: 256, rows_scanned: 1 }),
             })),
             ..Default::default()
         }],
@@ -678,6 +679,16 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
     let mut pages = data_client.read(family_read(&chain)).await.unwrap().into_inner();
     let response = pages.message().await.unwrap().unwrap();
     assert!(matches!(response.outcome, Some(data::read_reply::Outcome::Page(page)) if page.complete));
+    assert!(pages.message().await.unwrap().is_none());
+    let mut budgeted = family_read(&chain);
+    let Some(data::query::Shape::FamilySubjects(scan)) = &mut budgeted.get_mut().queries[0].shape else { unreachable!() };
+    scan.work_budget.as_mut().unwrap().member_visits = 1;
+    let mut pages = data_client.read(budgeted).await.unwrap().into_inner();
+    let response = pages.message().await.unwrap().unwrap();
+    let Some(data::read_reply::Outcome::Page(page)) = response.outcome else { panic!("expected a budgeted page") };
+    assert!(!page.complete);
+    assert!(matches!(page.answers[0].answer.as_ref(), Some(data::answer::Answer::FamilySubjects(found))
+        if found.hits.is_empty() && !found.next.is_empty()));
     assert!(pages.message().await.unwrap().is_none());
 
     let mut point = with_chain(data::FamilyMemberPageRequest {

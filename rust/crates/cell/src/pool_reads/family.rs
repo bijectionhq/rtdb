@@ -2,17 +2,52 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 
+use bincode::Options;
 use logkeeper_contract::{EndCause, Head};
 use rtdb_database::serving::{CROSS_POOL, FamilySubjectHistory};
 use rtdb_log::{DatabaseLog, FreshCut, FreshProbe, log_error};
 use rtdb_unit_store::{crypt::lineage, reclaim_ledger::CollectionRecords};
 use rtdb_value::labels::ProtectedRowUnreadable;
+use serde::{Deserialize, Serialize};
 
 use super::*;
 
 pub enum FamilyMember {
     Hot,
     Dormant(Arc<DatabaseHandle>),
+}
+
+/// Passive progress collecting a fixed roster before opening member cuts.
+#[derive(Serialize, Deserialize)]
+pub struct FamilyRoster {
+    root: DatabaseId,
+    ancestors: BTreeSet<DatabaseId>,
+    ancestor: Option<DatabaseId>,
+    pending: BTreeSet<DatabaseId>,
+    members: BTreeSet<DatabaseId>,
+    active: Option<(DatabaseId, lineage::FamilyEdges)>,
+}
+
+impl FamilyRoster {
+    pub fn new(root: DatabaseId) -> Self {
+        Self {
+            root, ancestors: BTreeSet::new(), ancestor: Some(root),
+            pending: [root].into(), members: BTreeSet::new(), active: None,
+        }
+    }
+
+    fn encoding() -> impl Options {
+        bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes().with_limit(1 << 20)
+    }
+
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        Self::encoding().serialize(self).map_err(|_| incomplete())
+    }
+
+    pub fn decode(bytes: &[u8], root: DatabaseId) -> Option<Self> {
+        let roster: Self = Self::encoding().deserialize(bytes).ok()?;
+        (roster.root == root).then_some(roster)
+    }
 }
 
 fn incomplete() -> Anomaly {
@@ -51,49 +86,50 @@ impl PoolReads {
     }
 
     /// Enumerate the live, disposing, and declared-loss descendants before taking member cuts.
-    pub async fn family_members(&self, root: DatabaseId) -> Result<BTreeSet<DatabaseId>> {
+    pub async fn family_members(
+        &self, roster: &mut FamilyRoster, visits: &mut u32, max_members: usize,
+    ) -> Result<Option<BTreeSet<DatabaseId>>> {
         let store = self.opener.store().as_ref();
-        let mut ancestor = lineage::lineage(store, root.uuid()).await?.parent();
-        let mut ancestors = BTreeSet::from([root.uuid()]);
-        while let Some(parent) = ancestor {
-            if !ancestors.insert(parent) {
+        while *visits > 0 && let Some(parent) = roster.ancestor {
+            *visits -= 1;
+            if !roster.ancestors.insert(parent) || roster.ancestors.len() > max_members {
                 return Err(incomplete());
             }
-            let (_, head) = self.family_head(parent.into()).await?;
-            if !matches!(head.value, Head::End { .. }) {
-                return Err(ProtectedRowUnreadable.into());
+            if parent != roster.root {
+                let (_, head) = self.family_head(parent).await?;
+                if !matches!(head.value, Head::End { .. }) {
+                    return Err(ProtectedRowUnreadable.into());
+                }
             }
-            ancestor = lineage::lineage(store, parent).await?.parent();
+            roster.ancestor = lineage::lineage(store, parent.uuid()).await?.parent().map(DatabaseId::from);
+        }
+        if roster.ancestor.is_none() {
+            roster.ancestors.clear();
         }
         let receipts = CollectionRecords::new(store);
-        let mut members = BTreeSet::new();
-        let mut pending = vec![root.uuid()];
-        while let Some(member) = pending.pop() {
-            if members.contains(&member.into())
-                || (member != root.uuid() && receipts.disposal_settled(member).await?.is_some())
-            {
+        while *visits > 0 {
+            if let Some((parent, after)) = roster.active.take() {
+                let page = lineage::family_edges(store, parent.uuid(), after, *visits).await?;
+                *visits -= page.visits;
+                roster.pending.extend(page.members.into_iter().map(DatabaseId::from)
+                    .filter(|member| !roster.members.contains(member)));
+                if roster.pending.len() + roster.members.len() > max_members {
+                    return Err(incomplete());
+                }
+                roster.active = page.next.map(|next| (parent, next));
                 continue;
             }
-            let manifest = lineage::lineage(store, member).await?;
-            let children = lineage::children(store, member).await?;
-            if manifest.has_pending_child_edit()
-                || manifest.edges.keys().any(|key| {
-                    uuid::Uuid::try_parse(key).map_or(true, |child| !children.contains(&child))
-                })
-            {
-                return Err(incomplete());
+            let Some(member) = roster.pending.pop_first() else {
+                return Ok(Some(std::mem::take(&mut roster.members)));
+            };
+            *visits -= 1;
+            if member != roster.root && receipts.disposal_settled(member.uuid()).await?.is_some() {
+                continue;
             }
-            pending.extend(children);
-            pending.extend(lineage::disposing_children(store, member).await?);
-            pending.extend(
-                lineage::loss_links(store, [member])
-                    .await?
-                    .into_iter()
-                    .map(|(_, successor)| successor),
-            );
-            members.insert(member.into());
+            roster.members.insert(member);
+            roster.active = Some((member, lineage::FamilyEdges::Start));
         }
-        Ok(members)
+        Ok(None)
     }
 
     /// The current route of a fixed logical member, independent of its intake ceiling.

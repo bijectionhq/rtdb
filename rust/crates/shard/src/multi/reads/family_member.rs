@@ -18,6 +18,7 @@ pub struct FamilyMemberPage<'a, D> {
     pub selection: &'a Selection,
     pub query: &'a Query,
     pub delegation: &'a D,
+    pub part: usize,
 }
 
 /// One certified window at the member's fixed ceiling, addressed to its physical owner.
@@ -159,36 +160,33 @@ async fn certify_window(
     )))
 }
 
-/// Enumerates the owners from the member's settled placement and reads every selected window, or refuses the entire step.
-/// The caller supplies the member's settled Home head and merges the resulting owner pages by the logical query's keyset.
+/// Reads one window of the member's settled placement in certificate order.
+/// The boolean records whether another certified window follows this one.
 pub async fn read_placed_family_member<R: FamilyMemberOwnerRead>(
     logs: &dyn CertificateFrames, home: &HeadState, request: FamilyMemberPage<'_, R::Delegation>, reader: &R,
-) -> Result<Vec<R::Page>> {
-    let FamilyMemberPage { ceiling, selection, query, delegation } = request;
+) -> Result<(R::Page, bool)> {
+    let FamilyMemberPage { ceiling, selection, query, delegation, part } = request;
     let coverage = certify_coverage(logs, home, ceiling, selection).await?;
     let table = selection.tables[0];
-    let mut pages = Vec::new();
     match coverage {
         MemberCoverage::Single(certificate) => {
             let owner = ShardId::HOME;
             let owner_database = Uuid::from_bytes(ceiling.database_id());
-            for window in CellRange::coalesce(selection.windows.clone()) {
-                let page = FamilyMemberOwnerPage { ceiling, table, window, owner, owner_database, certificate: &certificate, query };
-                pages.push(read_page(reader, delegation, &page).await?);
-            }
+            let windows = CellRange::coalesce(selection.windows.clone());
+            let window = windows.get(part).cloned().ok_or_else(|| missing(ceiling))?;
+            let page = FamilyMemberOwnerPage { ceiling, table, window, owner, owner_database, certificate: &certificate, query };
+            Ok((read_page(reader, delegation, &page).await?, part + 1 < windows.len()))
         }
         MemberCoverage::Placed(coverage) => {
-            for tile in &coverage.owner_windows {
-                let owner = ShardId(tile.shard);
-                let owner_database = owner_database(&coverage, owner, ceiling)?;
-                let window = CellRange { start: tile.start, end: tile.end };
-                let certificate = certify_window(logs, home, ceiling, table, owner, window).await?;
-                let page = FamilyMemberOwnerPage { ceiling, table, window, owner, owner_database, certificate: &certificate, query };
-                pages.push(read_page(reader, delegation, &page).await?);
-            }
+            let tile = coverage.owner_windows.get(part).ok_or_else(|| missing(ceiling))?;
+            let owner = ShardId(tile.shard);
+            let owner_database = owner_database(&coverage, owner, ceiling)?;
+            let window = CellRange { start: tile.start, end: tile.end };
+            let certificate = certify_window(logs, home, ceiling, table, owner, window).await?;
+            let page = FamilyMemberOwnerPage { ceiling, table, window, owner, owner_database, certificate: &certificate, query };
+            Ok((read_page(reader, delegation, &page).await?, part + 1 < coverage.owner_windows.len()))
         }
     }
-    Ok(pages)
 }
 
 async fn read_page<R: FamilyMemberOwnerRead>(
