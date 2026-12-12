@@ -207,6 +207,19 @@ entity FenceIntentReplay {
     }
 }
 
+-- X.26 prepares the physical fence only after Home durably bars the same owner epoch on Control.
+-- The Keeper takeover preserves the physical end for the following install-end and placement steps.
+entity FenceIntentSeal {
+    intent_durable: Boolean
+    keeper_sealed: Boolean
+    old_epoch_grant: Boolean
+
+    invariant FenceSealFollowsIntent {
+        keeper_sealed implies intent_durable
+        intent_durable implies not old_epoch_grant
+    }
+}
+
 -- R79 §3.1: home folds a table placement change with its durable transaction before composing a later Mark.
 -- The first Place commits to the table placements already declared, and later changes add a Tables trail leaf.
 -- A lost append changes the table projection only when home reads the committed transaction back.

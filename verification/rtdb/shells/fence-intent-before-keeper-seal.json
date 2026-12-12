@@ -1,0 +1,18 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/home/control.rs"],
+      "require": {
+        "Keeper takeover follows successful durable intent and the same placed database": "self\\.append_control\\(Control::FenceIntent \\{ shard, epoch, database \\}\\)\\.await\\?;[\\s\\S]*?if !placement\\.has_fence_intent\\(shard, epoch\\)\\s*\\|\\| placement\\.stream_of\\(shard\\)\\.map\\(\\|stream\\| stream\\.database\\(\\)\\) != Some\\(database\\)[\\s\\S]*?let reader = databases\\.take_over\\(database\\)\\.await\\?;\\s*let installed_end = reader\\.settled_end\\(\\)\\.await\\?;",
+        "A barred old epoch's segment request returns Fenced": "let shard = ShardId\\(entry\\.shard\\);\\s*if placement\\.has_fence_intent\\(shard, entry\\.epoch\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::WRITER_FENCED,"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/home/grants.rs"],
+      "require": {
+        "A barred seat cannot take a later version": "if state\\.meta\\.shard_placement\\(\\)\\.has_fence_intent\\(seat\\.shard, seat\\.epoch\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::WRITER_FENCED,[\\s\\S]*?let grants = state\\.sequencer\\.grant_to",
+        "An Xact cannot take versions for a barred participant": "if placement\\.epoch\\(participant\\)\\.is_some_and\\(\\|epoch\\| placement\\.has_fence_intent\\(participant, epoch\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::WRITER_FENCED,"
+      }
+    }
+  ]
+}

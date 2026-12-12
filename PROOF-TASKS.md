@@ -4836,3 +4836,20 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.26, `FenceIntentReplay`, `fence-intent-replayed-before-registration`.
 - mutation-controls: Accept the intent on the data stream, drop it while projecting or reloading a checkpoint, or register a segment under the barred epoch.
 - shell classifications: MOVED — owner-segments binds the additional X.26 predicate, and cutover-checked-snapshot, first-split-cell-coverage and mark-time-floor bind all branches of the placed snapshot wrapper. LOST — none.
+
+### R87 X.26 physical fence ordering
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/{control,grants}.rs`, `verification/tla/XactFenceSealOrder.tla`.
+- obligation: Start the Keeper takeover only after the control slot has durably folded the barrier for its exact owner database and epoch. Such a fold prevents old-epoch admissions to new segments and new grants. Bind the readback to the end of that takeover before allowing the placement fence.
+- maps-to: R87 X.25 and X.26, `fence-intent-before-keeper-seal`.
+- mutation-controls: SealFirst, AllowOldGrant, AllowOldRegistration, or read a different recovered end.
+- shell classifications: MOVED — none. LOST — none.
+
+### R87 X.6 and V1-H with a lost coordinator and Home as holder
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{sharded/loss.rs,sharded/restore.rs,home/commit.rs,home/restoring.rs,xacts/evidence.rs}`.
+- obligation: Give a declared loss a progress path when the missing quorum belongs to a coordinator and Home holds an unresolved terminal for it. The versioned loss declaration and the restore checkpoint cannot pass the terminal under V1-H. X7′ has no sealed end for this loss and the hold is discharged by Restored, which is later than that checkpoint.
+- maps-to: R87 CUT-C, CUT-L, X7′, X.19, V1-H, R60 L1/L6 and A2.
+- mutation-controls: let a versioned declaration overtake the held slot, infer Void from absent keepers, or clear a Held before durable undo.

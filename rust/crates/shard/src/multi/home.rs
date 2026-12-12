@@ -581,6 +581,15 @@ pub(crate) fn reach_of(placement: &ShardPlacement, record: &Record, sections: &r
     }
 }
 
+/// The native end sealed in an independent owner's database after Home barred its placement epoch.
+pub(in crate::multi) struct SealedOwnerEnd {
+    shard: ShardId,
+    epoch: u64,
+    database: uuid::Uuid,
+    reader: Arc<dyn HomeLog>,
+    installed_end: Lsn,
+}
+
 impl Home {
     /// Home over `log` under the writer epoch `home_epoch`, after the version `last` its log already holds, with the
     /// fold metadata `meta` of its head (its placement map) and its stream map `stream`: a home whose log holds no frame

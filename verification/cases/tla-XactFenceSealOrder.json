@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactFenceSealOrder.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-fence-seal-order",
+      "config": "verification/tla/XactFenceSealOrder.cfg"
+    },
+    {
+      "name": "tlc-xact-fence-seal-order-sealfirst",
+      "config": "verification/tla/XactFenceSealOrderSealFirst.cfg",
+      "violation": "SealRequiresBarrier"
+    },
+    {
+      "name": "tlc-xact-fence-seal-order-allowoldgrant",
+      "config": "verification/tla/XactFenceSealOrderAllowOldGrant.cfg",
+      "violation": "BarsOldGrant"
+    },
+    {
+      "name": "tlc-xact-fence-seal-order-allowoldregistration",
+      "config": "verification/tla/XactFenceSealOrderAllowOldRegistration.cfg",
+      "violation": "BarsOldRegistration"
+    }
+  ]
+}

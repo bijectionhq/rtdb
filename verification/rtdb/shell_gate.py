@@ -27089,6 +27089,27 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_fence_intent_precedes_keeper_seal(self):
+        shell = "fence-intent-before-keeper-seal"
+        for law, original, mutants in (
+            ("Keeper takeover follows successful durable intent and the same placed database",
+             "self.append_control(Control::FenceIntent { shard, epoch, database }).await?;",
+             ("drop(self.append_control(Control::FenceIntent { shard, epoch, database }));",)),
+            ("Keeper takeover follows successful durable intent and the same placed database",
+             "|| placement.stream_of(shard).map(|stream| stream.database()) != Some(database)",
+             ("|| false",)),
+            ("Keeper takeover follows successful durable intent and the same placed database",
+             "let installed_end = reader.settled_end().await?;", ("let installed_end = Lsn(0);",)),
+            ("A barred old epoch's segment request returns Fenced",
+             "if placement.has_fence_intent(shard, entry.epoch) {", ("if false {",)),
+            ("A barred seat cannot take a later version",
+             "if state.meta.shard_placement().has_fence_intent(seat.shard, seat.epoch) {", ("if false {",)),
+            ("An Xact cannot take versions for a barred participant",
+             "if placement.epoch(participant).is_some_and(|epoch| placement.has_fence_intent(participant, epoch)) {",
+             ("if false {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_fence_intent_replays_before_segment_registration(self):
         shell = "fence-intent-replayed-before-registration"
         for law, original, mutants in (

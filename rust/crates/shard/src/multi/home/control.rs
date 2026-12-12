@@ -6,13 +6,14 @@ use logkeeper_contract::Lsn;
 use rtdb_format::log_record::shard::{ScopedErase, ShardRecord};
 use rtdb_history::mark_fold::SegmentEntry;
 
-use super::{Bound, DbHead, FrameStream, Home, HomeState, LoggedFrame, Record, ShardId, Version, own::Lease, oneshot};
+use super::{Bound, DbHead, FrameStream, Home, HomeState, LoggedFrame, Record, ShardId, SealedOwnerEnd, Version, own::Lease, oneshot};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 pub(super) enum Control {
     Lease(Lease),
     ScopedGrant { version: Version, coordinator: ShardId, participants: Vec<ShardId>, scope: ScopedErase },
     OwnerSegment { entry: SegmentEntry, seat: Option<String> },
+    FenceIntent { shard: ShardId, epoch: u64, database: uuid::Uuid },
     Mark { purpose: MarkPurpose, witnessed: Timestamp },
 }
 
@@ -131,8 +132,23 @@ impl HomeState {
                     marked: self.scoped_marked.0.min(version.0.saturating_sub(1)),
                 }
             }
+            Control::FenceIntent { shard, epoch, database } => {
+                if placement.epoch(*shard) != Some(*epoch)
+                    || placement.stream_of(*shard).map(|stream| stream.database()) != Some(*database) {
+                    return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED,
+                        "A placement fence intent must name the current epoch of an independent owner"));
+                }
+                if placement.has_fence_intent(*shard, *epoch) {
+                    return Ok(None);
+                }
+                ShardRecord::FenceIntent { shard: *shard, epoch: *epoch }
+            }
             Control::OwnerSegment { entry, seat } => {
                 let shard = ShardId(entry.shard);
+                if placement.has_fence_intent(shard, entry.epoch) {
+                    return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED,
+                        "Home has durably barred this owner epoch before a Keeper seal"));
+                }
                 if entry.base_lsn == 0 || !placement.accepts_segment(shard, entry.epoch, seat.as_deref()) {
                     return Err(super::segments::refused(*entry, seat.as_deref()));
                 }
@@ -174,6 +190,25 @@ impl HomeState {
 }
 
 impl Home {
+    pub(in crate::multi) async fn arm_owner_fence(
+        self: &Arc<Self>, shard: ShardId, epoch: u64, databases: &dyn crate::multi::own::own_log::ShardDatabases,
+    ) -> Result<SealedOwnerEnd> {
+        let database = self.placement().stream_of(shard).map(|stream| stream.database())
+            .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::WRITER_FENCED, "The fenced owner has no independent database"))?;
+        self.append_control(Control::FenceIntent { shard, epoch, database }).await?;
+        // A concurrent topology operation can replace the stream while the Control request waits.
+        let placement = self.placement();
+        if !placement.has_fence_intent(shard, epoch)
+            || placement.stream_of(shard).map(|stream| stream.database()) != Some(database)
+        {
+            return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED,
+                "The pending owner fence no longer names the current independent stream"));
+        }
+        let reader = databases.take_over(database).await?;
+        let installed_end = reader.settled_end().await?;
+        Ok(SealedOwnerEnd { shard, epoch, database, reader, installed_end })
+    }
+
     pub(super) async fn append_control(self: &Arc<Self>, entry: Control) -> Result<Option<Bound>> {
         let (reply, answer) = oneshot::channel();
         let lead = {
@@ -299,6 +334,46 @@ mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
     use rtdb_history::frame_header::FrameCoordinates;
     use rtdb_value::coord::WriterEpoch;
+
+    #[tokio::test]
+    async fn owner_fence_intent_bars_the_old_epoch_and_seals_without_a_data_version() -> Result<()> {
+        use crate::multi::own::own_log::{MemoryShardDatabases, ShardDatabases as _};
+        use rtdb_format::log_record::shard::PlaceRange;
+        use rtdb_log::errors::WRITER_FENCED;
+        use rtdb_writer::sequencer::{GlobalGate, GrantRequest, Seat};
+
+        let old_owner = ShardId(1);
+        let owner_db = uuid::Uuid::from_u128(2);
+        let databases = MemoryShardDatabases::new();
+        let original = databases.create(owner_db).await?;
+        let meta = DbHead::genesis([1; 16])
+            .fold_shard_record(&ShardRecord::Prepare { shard: old_owner, database: owner_db }, 1)?
+            .fold_shard_record(&ShardRecord::Stream { shard: old_owner, database: owner_db }, 2)?
+            .fold_shard_record(&ShardRecord::Place {
+                places: vec![PlaceRange::of_cells(1, 5)], shard: old_owner, epoch: 1, seat: None,
+            }, 3)?;
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(4)));
+        let home = Home::new(log.clone(), FrameCoordinates::default(), WriterEpoch(7), Version(3), meta);
+
+        let sealed = home.arm_owner_fence(old_owner, 1, &databases).await?;
+        assert_eq!((sealed.shard, sealed.epoch, sealed.database, sealed.installed_end), (old_owner, 1, owner_db, Lsn(0)));
+        assert_eq!(sealed.reader.settled_end().await?, Lsn(0));
+        assert_eq!(original.append(Vec::new()).await.unwrap_err().code, WRITER_FENCED);
+        let frames = log.frames();
+        let [(at, intent)] = frames.as_slice() else { panic!("One Control entry") };
+        assert_eq!(intent.coordinates.stream, FrameStream::Control);
+        assert_eq!(intent.version(*at)?, Version(3));
+        assert_eq!(home.placement().epoch(old_owner), Some(1));
+
+        let entry = SegmentEntry { shard: old_owner.0, epoch: 1, base_lsn: 1, segment: [5; 16], genesis_digest: [6; 32] };
+        assert_eq!(home.register_segment(entry, None).await.unwrap_err().code, WRITER_FENCED);
+        let seat = Seat { shard: old_owner, epoch: 1 };
+        let ask = GrantRequest::observed(Timestamp(42), false);
+        let mut state = home.lock();
+        assert_eq!(home.take(&mut state, seat, GlobalGate::Owner, &[ask], true, &[]).unwrap_err().code, WRITER_FENCED);
+        assert_eq!(state.sequencer.last(), Version(3));
+        Ok(())
+    }
 
     #[test]
     fn a_sliced_home_defers_the_mark_while_a_copy_is_owed_but_takes_the_lease() -> Result<()> {

@@ -21,6 +21,10 @@ impl Home {
         -> Result<Vec<rtdb_writer::sequencer::Grant>>
     {
         state.park_mark.admit_grant()?;
+        if state.meta.shard_placement().has_fence_intent(seat.shard, seat.epoch) {
+            return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED,
+                "Home has durably barred this owner epoch before a Keeper seal"));
+        }
         let after = Predecessor { next_lsn: self.log.next(), time: state.previous };
         let grants = state.sequencer.grant_to(seat, self.stream, after, gate, asks)?;
         // One round of the sequencer: it shortens the gap after the last gate window, whose waiting global wakes on it.
@@ -296,7 +300,12 @@ impl Home {
                 };
                 let home_epoch = state.sequencer.home_epoch();
                 for &participant in &ask.participants {
-                    let placed = participant == ShardId::HOME || state.meta.shard_placement().epoch(participant).is_some();
+                    let placement = state.meta.shard_placement();
+                    if placement.epoch(participant).is_some_and(|epoch| placement.has_fence_intent(participant, epoch)) {
+                        return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED,
+                            "The Xact names an owner epoch that Home barred before its Keeper seal"));
+                    }
+                    let placed = participant == ShardId::HOME || placement.epoch(participant).is_some();
                     if !placed {
                         return Err(stale("A participant of the cross-shard transaction is not a placed shard"));
                     }
