@@ -1089,7 +1089,7 @@ impl ShardWriter {
             results.push(Err(error));
             return results;
         }
-        let mut replies = self.transact_cross_after_once(neighbours, ready, participants).await;
+        let mut replies = self.transact_cross_after_once(neighbours, ready, parties).await;
         // A neighbour decided in the shared append whose spend of an escrowed bound moved a row another shard holds runs again
         // as an `Xact` with it (SHARD-v2 R59); the transaction's own reply is its own.
         let decided = replies.len().min(neighbours.len());
