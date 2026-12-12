@@ -300,7 +300,7 @@ impl BatchSort {
                         let comparison = match *cached {
                             Some((previous, comparison)) if previous == rows => comparison,
                             _ => {
-                                let comparison = run_key.compare(other_key, plan);
+                                let comparison = run_key.compare(other_key, plan)?;
                                 *cached = Some((rows, comparison));
                                 comparison
                             }
@@ -845,15 +845,15 @@ struct Key {
 }
 
 impl Key {
-    fn compare(&self, other: &Self, plan: &SortPlan) -> Ordering {
+    fn compare(&self, other: &Self, plan: &SortPlan) -> Result<Ordering> {
         for (index, order) in plan.order.iter().enumerate() {
             let dir = Direction::new(order.descending, order.nulls_first);
-            let comparison = dir.compare_key(&self.cells[index], &other.cells[index]);
+            let comparison = dir.compare_scalar(&self.cells[index], &other.cells[index])?;
             if !comparison.is_eq() {
-                return comparison;
+                return Ok(comparison);
             }
         }
-        Ordering::Equal
+        Ok(Ordering::Equal)
     }
 }
 
@@ -886,10 +886,10 @@ impl BlockKeys {
     ) -> Result<Ordering> {
         self.load(left, read)?;
         self.load(right, read)?;
-        Ok(self.keys[left]
+        self.keys[left]
             .as_ref()
             .expect("loaded sort key")
-            .compare(self.keys[right].as_ref().expect("loaded sort key"), plan))
+            .compare(self.keys[right].as_ref().expect("loaded sort key"), plan)
     }
 }
 
@@ -1227,7 +1227,7 @@ fn sort_keys_compare_high_precision_decimals_exactly_without_f64_rounding() {
     let batch = ColumnBatch::settled(vec![col], 2, lease).unwrap();
     let k0 = comparison_key(&batch, 0, &plan, &[0], false).unwrap();
     let k1 = comparison_key(&batch, 1, &plan, &[0], false).unwrap();
-    assert_eq!(k1.compare(&k0, &plan), Ordering::Less);
+    assert_eq!(k1.compare(&k0, &plan).unwrap(), Ordering::Less);
 }
 
 #[cfg(test)]

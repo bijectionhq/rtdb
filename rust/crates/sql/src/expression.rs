@@ -548,10 +548,9 @@ impl ExpressionBinder<'_, '_> {
                                 Ok(Expr::Literal(Value::Utf8(trunc_field(expr)?)))
                             } else {
                                 let demand = if !can_reach
+                                    || scalar.builtin().is_some_and(uri_component)
                                     || matches!(scalar.builtin(), Some(B::Mod | B::ColDescription | B::PgIndexamHasProperty
-                                        | B::Abs | B::Length | B::CurrentSchemas | B::CurrentSetting
-                                        | B::UriScheme | B::UriUserInfo | B::UriHost | B::UriPort
-                                        | B::UriPath | B::UriQuery | B::UriFragment | B::Greatest | B::Least))
+                                        | B::Abs | B::Length | B::CurrentSchemas | B::CurrentSetting | B::Greatest | B::Least))
                                 {
                                     EffectDemand::NullOnly
                                 } else if scalar.is(B::Coalesce) && matches!(demand, EffectDemand::Projection) {
@@ -1182,6 +1181,10 @@ impl ScalarName {
     }
 }
 
+fn uri_component(id: B) -> bool {
+    matches!(id, B::UriScheme | B::UriUserInfo | B::UriHost | B::UriPort | B::UriPath | B::UriQuery | B::UriFragment)
+}
+
 pub(crate) fn scalar_name(fn_name: &ast::ObjectName, args: &[ast::CallArg]) -> Result<ScalarName> {
     let names = identifiers(fn_name);
     let unknown = || {
@@ -1217,7 +1220,7 @@ pub(crate) fn scalar_name(fn_name: &ast::ObjectName, args: &[ast::CallArg]) -> R
                     | B::PeriodSucceeds | B::PeriodStrictlySucceeds | B::PeriodImmediatelySucceeds
                     | B::PeriodLeads | B::PeriodStrictlyLeads | B::PeriodImmediatelyLeads
                     | B::PeriodLags | B::PeriodStrictlyLags | B::PeriodImmediatelyLags
-                ) || (last.quoted && matches!(id, B::Coalesce | B::CurrentSchema | B::Length))
+                ) || (last.quoted && (matches!(id, B::Coalesce | B::CurrentSchema | B::Length) || uri_component(id)))
                     || (names.len() == 2 && !matches!(id,
                         B::Version | B::CurrentSchema | B::CurrentSchemas | B::CurrentDatabase
                         | B::Abs | B::Log10 | B::Sinh | B::Cosh | B::Tanh | B::Mod

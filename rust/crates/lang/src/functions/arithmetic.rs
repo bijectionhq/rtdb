@@ -6,7 +6,7 @@ use rtdb_value::{
     error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},
     numeric::{integer, number},
-    order::OrderKey,
+    order::{Direction, OrderKey},
     value::Value,
 };
 
@@ -344,7 +344,7 @@ fn eval_extremum(args: &[Value], ctx: &EvalContext<'_>, pick_greater: bool) -> R
         let replace = match &best {
             None => true,
             Some((cur, _)) => {
-                let ord = key.cmp(cur);
+                let ord = Direction::ASC_NULLS_LAST.compare_scalar(&key, cur)?;
                 if pick_greater { ord == Ordering::Greater } else { ord == Ordering::Less }
             }
         };

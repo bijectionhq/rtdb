@@ -939,6 +939,17 @@ pub fn validate_comparison_types(left: &LogicalType, right: &LogicalType) -> Res
     validate_comparison_pairs(left, right, validate_comparable_pair)
 }
 
+/// Validates the possible types of a sort key. URI pairs are refused only if the sort compares them.
+pub fn validate_sort_key_types(ty: &LogicalType) -> Result<()> {
+    validate_comparison_pairs(ty, ty, |left, right| {
+        if matches!((left, right), (LogicalType::Scalar(ScalarType::Uri), LogicalType::Scalar(ScalarType::Uri))) {
+            Ok(())
+        } else {
+            validate_comparable_pair(left, right)
+        }
+    })
+}
+
 /// Validates an ordered predicate, including mixed byte-buffer operands.
 pub fn validate_predicate_comparison_types(left: &LogicalType, right: &LogicalType) -> Result<()> {
     let byte_buffer = |ty: &LogicalType| matches!(ty, LogicalType::Scalar(

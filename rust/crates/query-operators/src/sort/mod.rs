@@ -132,7 +132,10 @@ impl KeyTypes {
         self.seen = seen;
         Ok(())
     }
-    fn validate(&self) -> Result<()> { for ty in &self.values { rtdb_plan::validate_comparison_types(ty, ty)?; } Ok(()) }
+    fn validate(&self) -> Result<()> {
+        for ty in &self.values { rtdb_lang::validate_sort_key_types(ty)?; }
+        Ok(())
+    }
 }
 /// Whether comparing keys of these types is a total preorder that never fails.
 /// Only then does the stable sort of a block's first rows and the remaining input place first what a stable sort of everything does.
@@ -141,10 +144,10 @@ fn orders_consistently(types: &[LogicalType]) -> bool {
     use rtdb_value::logical::ScalarType as S;
     types.iter().all(|ty| {
         let legs = ty.legs();
-        let interval = legs.iter().any(|leg| matches!(leg, LogicalType::Scalar(S::Interval(_) | S::IntervalMonthDayMicro)));
+        let may_refuse = legs.iter().any(|leg| matches!(leg, LogicalType::Scalar(S::Interval(_) | S::IntervalMonthDayMicro | S::Uri)));
         let exact = legs.iter().any(|leg| matches!(leg, LogicalType::Scalar(S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64)));
         let inexact = legs.iter().any(|leg| matches!(leg, LogicalType::Scalar(S::F16 | S::F32 | S::F64 | S::Decimal { .. })));
-        !interval && !(exact && inexact)
+        !may_refuse && !(exact && inexact)
     })
 }
 fn type_bytes(types: &Vec<LogicalType>) -> Result<usize> {

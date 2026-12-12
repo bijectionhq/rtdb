@@ -390,6 +390,11 @@ impl<'a> OrderKey<'a> {
             return Some(left == right);
         }
         match (self, other) {
+            (Self::Uri(left), Self::Uri(right)) => {
+                let left = crate::uri::UriParts::parse(left).ok()?;
+                let right = crate::uri::UriParts::parse(right).ok()?;
+                Some(left.equivalent(&right))
+            }
             (Self::List(a), Self::List(b)) => {
                 if a.len() != b.len() {
                     return Some(false);
@@ -589,6 +594,15 @@ impl Direction {
                 if self.descending { ord.reverse() } else { ord }
             }
         }
+    }
+
+    /// Compares reached scalar keys. A URI has a structural key but no scalar order.
+    pub fn compare_scalar<'a>(self, left: &OrderKey<'a>, right: &OrderKey<'a>) -> Result<Ordering> {
+        if matches!((left, right), (OrderKey::Uri(_), OrderKey::Uri(_))) {
+            return Err(crate::error::Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH,
+                "Scalar comparison is not applicable to URIs"));
+        }
+        Ok(self.compare_key(left, right))
     }
 
     /// Compares two `(OrderKey, Iid)` pairs under this direction's total order.
@@ -1097,7 +1111,7 @@ mod arrow_support {
                 return Ok(left.iter().map(|&byte| byte as i8).cmp(right.iter().map(|&byte| byte as i8)));
             }
         }
-        Ok(Direction::ASC_NULLS_LAST.compare_key(&left, &right))
+        Direction::ASC_NULLS_LAST.compare_scalar(&left, &right)
     }
 
     fn interval_unit_name(value: &Value) -> Option<&'static str> {
