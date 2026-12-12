@@ -889,19 +889,23 @@ impl DataService {
         let routing = self.family_member_routing().ok_or_else(incomplete)?;
         let egress =
             rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
-        let (selection, _) = Selection::open(request.get_ref().query.as_ref().ok_or_else(protected)?)?;
+        let query = request.get_ref().query.as_ref().ok_or_else(protected)?;
+        query.check_bytes(query.encoded_len())?;
+        let (selection, _) = Selection::open(query)?;
         let body_bytes = request.get_ref().encoded_len();
+        let resumed = query.resume_bytes();
+        let charged_bytes = 32 * (body_bytes - resumed) + 4 * resumed;
         let page = if request.get_ref().routed.is_some() {
             self.require_features(request.metadata())?;
             let admitted = Admitted::of(&request)?;
             let (metadata, _, body) = request.into_parts();
-            let _charged = charge(admitted.memory(), body_bytes, 32)?;
+            let _charged = charge(admitted.memory(), charged_bytes, 1)?;
             run(&admitted, self.read_family_member(
                 routing, body, &selection, admitted.origin(), Some((&admitted, metadata)), admitted.cancellation(),
             ), RefusalEffect::NotApplied).await??
         } else {
             let peer = PublicCall::of(&request)?;
-            let _charged = charge(peer.memory(), body_bytes, 32)?;
+            let _charged = charge(peer.memory(), charged_bytes, 1)?;
             let origin = RequestOrigin { relayed: true, ..Default::default() };
             peer.cancellation().run_until_cancelled(self.read_family_member(
                 routing, request.into_inner(), &selection, origin, None, peer.cancellation(),

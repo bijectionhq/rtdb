@@ -17,6 +17,8 @@ pub const READ_ENVELOPE_BYTES: usize = 4 * 1024 * 1024;
 pub trait TokenPayload {
     const PURPOSE: &'static str;
     const MAX_BYTES: usize;
+    /// The largest token including its wire envelope.
+    const MAX_SEALED_BYTES: usize = Self::MAX_BYTES + HEADER_BYTES + TAG_BYTES;
 
     fn invalid() -> Anomaly;
 }
@@ -84,11 +86,6 @@ impl AnswerHandle {
 
 /// An opaque work position for a typed section scan.
 pub struct SectionCursorToken;
-
-impl SectionCursorToken {
-    /// The largest section cursor the token sealer can put on the wire, including its envelope.
-    pub const MAX_SEALED_BYTES: usize = Self::MAX_BYTES + HEADER_BYTES + TAG_BYTES;
-}
 
 impl TokenPayload for SectionCursorToken {
     const PURPOSE: &'static str = "rtdb.read/section-cursor/v1";

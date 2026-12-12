@@ -31,6 +31,8 @@ struct ReservationConflictToken;
 
 struct FamilySubjectCursor;
 
+pub const MAX_FAMILY_SUBJECT_CURSOR_BYTES: usize = FamilySubjectCursor::MAX_SEALED_BYTES;
+
 impl TokenPayload for FamilySubjectCursor {
     const PURPOSE: &'static str = "rtdb.read/family-subjects/v2";
     const MAX_BYTES: usize = 1 << 20;

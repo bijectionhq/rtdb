@@ -8,7 +8,8 @@ use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_history::history_pin::FeedPinRequest;
 use rtdb_history::row_deadline::{FiredKey, MAX_ROW_DEADLINE_KEY_BYTES, RowAddress};
-use rtdb_index::read_token::{READ_ENVELOPE_BYTES, SectionCursorToken};
+use rtdb_database::read_tokens::MAX_FAMILY_SUBJECT_CURSOR_BYTES;
+use rtdb_index::read_token::{READ_ENVELOPE_BYTES, SectionCursorToken, TokenPayload};
 use rtdb_typed::changes::ChangeLimits;
 use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}, error::{Anomaly, Code, IncorrectKind, Kind, Result}, id::TableRef};
 use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
@@ -111,9 +112,28 @@ fn section_resume_bytes(queries: &[proto::Query]) -> usize {
     }).sum()
 }
 
+fn family_resume_bytes(query: &proto::Query, scan: &proto::query::FamilySubjects) -> usize {
+    if !(1..=MAX_FAMILY_SUBJECT_CURSOR_BYTES).contains(&scan.after.len()) { return 0; }
+    let field_bytes = prost::encoding::bytes::encoded_len(3, &scan.after);
+    let scan_bytes = scan.encoded_len();
+    let scan_extra = field_bytes + prost::length_delimiter_len(scan_bytes)
+        - prost::length_delimiter_len(scan_bytes - field_bytes);
+    let query_bytes = query.encoded_len();
+    scan_extra + prost::length_delimiter_len(query_bytes)
+        - prost::length_delimiter_len(query_bytes - scan_extra)
+}
+
 impl ReadFrame for proto::ReadRequest {
     fn resume_budget() -> usize { section_resume_budget() }
-    fn resume_bytes(&self) -> usize { section_resume_bytes(&self.queries) }
+    fn resume_bytes(&self) -> usize {
+        if let [query] = self.queries.as_slice()
+            && query.section_after.is_none()
+            && let Some(proto::query::Shape::FamilySubjects(scan)) = &query.shape
+        {
+            return family_resume_bytes(query, scan);
+        }
+        section_resume_bytes(&self.queries)
+    }
 }
 
 impl ReadFrame for proto::SealedReadRequest {
@@ -1243,6 +1263,32 @@ mod tests {
         let mut oversized = live;
         oversized.database = "x".repeat(READ_ENVELOPE_BYTES);
         assert!(decode_read_frame::<proto::ReadRequest>(oversized.encode_to_vec().as_slice()).is_err());
+    }
+
+    #[test]
+    fn a_family_read_at_the_byte_limit_has_room_for_its_continuation() {
+        let mut request = proto::ReadRequest {
+            database: "x".repeat(READ_ENVELOPE_BYTES),
+            queries: vec![proto::Query {
+                shape: Some(proto::query::Shape::FamilySubjects(proto::query::FamilySubjects {
+                    subject: Bytes::from_static(&[1; 32]),
+                    limit: 1,
+                    work_budget: Some(proto::WorkBudget { member_visits: 1, rows_scanned: 1 }),
+                    after: Bytes::new(),
+                })),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let extra = request.encoded_len() - READ_ENVELOPE_BYTES;
+        request.database.truncate(READ_ENVELOPE_BYTES - extra);
+        assert_eq!(request.encoded_len(), READ_ENVELOPE_BYTES);
+        let Some(proto::query::Shape::FamilySubjects(scan)) = &mut request.queries[0].shape else { unreachable!() };
+        scan.after = Bytes::from(vec![1; MAX_FAMILY_SUBJECT_CURSOR_BYTES]);
+        assert_eq!(request.encoded_len() - request.resume_bytes(), READ_ENVELOPE_BYTES);
+        assert!(decode_read_frame::<proto::ReadRequest>(request.encode_to_vec().as_slice()).is_ok());
+        request.database.push('x');
+        assert!(decode_read_frame::<proto::ReadRequest>(request.encode_to_vec().as_slice()).is_err());
     }
 
     #[test]
