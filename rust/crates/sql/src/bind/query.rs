@@ -664,7 +664,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             aggregates.push(aggregate);
         }
 
-        let grouped_source = (!named_groups.is_empty() || empty_grouping_set).then(|| input.schema().clone());
+        let grouped_source = (!named_groups.is_empty()).then(|| input.schema().clone());
         let (mut input, projected, names) = if let Some(source) = inferred_scope {
             let aggregate_fields = aggregates.iter().map(|aggregate| aggregate.field.clone()).collect();
             for aggregate in &aggregates {
