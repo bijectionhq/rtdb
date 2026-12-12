@@ -1446,8 +1446,11 @@ impl<'b> Parser<'b> {
     }
 
     fn parse_expr_bp_inner(&mut self, min_bp: u8) -> Result<Expr, ParseError> {
-        let mut lhs = self.parse_prefix_expr(min_bp)?;
+        let lhs = self.parse_prefix_expr(min_bp)?;
+        self.parse_expr_tail(lhs, min_bp)
+    }
 
+    fn parse_expr_tail(&mut self, mut lhs: Expr, min_bp: u8) -> Result<Expr, ParseError> {
         loop {
             // Postfix operators: ::type, [index], .field, AT TIME ZONE, IS ..., NOT ... / IN / BETWEEN / LIKE
             if self.eat_punct(Punct::PgCast) {
@@ -1974,8 +1977,8 @@ impl<'b> Parser<'b> {
             let (from, length, units) = if self.eat_kw("FROM") {
                 let f = Some(Box::new(self.parse_expr_bp(0)?));
                 let l = if self.eat_kw("FOR") {
-                    Some(Box::new(self.parse_expr_bp(0)?))
-                } else if !self.is_punct(Punct::RParen) && !self.is_kw("USING") && !self.is_punct(Punct::Comma) {
+                    Some(Box::new(self.parse_substring_length()?))
+                } else if self.starts_bare_substring_operand() {
                     Some(Box::new(self.parse_expr_bp(0)?))
                 } else {
                     None
@@ -1983,7 +1986,7 @@ impl<'b> Parser<'b> {
                 let units = self.parse_optional_using_units()?;
                 (f, l, units)
             } else if self.eat_kw("FOR") {
-                let l = Some(Box::new(self.parse_expr_bp(0)?));
+                let l = Some(Box::new(self.parse_substring_length()?));
                 let units = self.parse_optional_using_units()?;
                 (None, l, units)
             } else if self.eat_punct(Punct::Comma) {
@@ -1994,11 +1997,11 @@ impl<'b> Parser<'b> {
                     None
                 };
                 (f, l, None)
-            } else if !self.is_punct(Punct::RParen) && !self.is_kw("USING") {
+            } else if self.starts_bare_substring_operand() {
                 let f = Some(Box::new(self.parse_expr_bp(0)?));
                 let l = if self.eat_kw("FOR") {
-                    Some(Box::new(self.parse_expr_bp(0)?))
-                } else if !self.is_punct(Punct::RParen) && !self.is_kw("USING") && !self.is_punct(Punct::Comma) {
+                    Some(Box::new(self.parse_substring_length()?))
+                } else if self.starts_bare_substring_operand() {
                     Some(Box::new(self.parse_expr_bp(0)?))
                 } else {
                     None
@@ -2258,6 +2261,47 @@ impl<'b> Parser<'b> {
         }
         let end = self.expect_punct(close)?;
         Ok(Expr { kind: ExprKind::Record(fields), span: start.merge(end) })
+    }
+
+    fn starts_bare_substring_operand(&self) -> bool {
+        match &self.current().kind {
+            TokenKind::Number(number) => number.bytes().all(|byte| byte.is_ascii_digit()),
+            TokenKind::PositionalParam(_) | TokenKind::Punct(Punct::Question | Punct::LParen) => true,
+            _ => false,
+        }
+    }
+
+    fn parse_substring_length(&mut self) -> Result<Expr, ParseError> {
+        let first = self.current();
+        let second = self.peek(1);
+        let number = if first.span.end == second.span.start {
+            match (&first.kind, &second.kind) {
+                (TokenKind::Punct(Punct::Dot), TokenKind::Number(number)) => Some(format!("0.{number}")),
+                (TokenKind::Number(number), TokenKind::Word { raw, .. })
+                    if raw.eq_ignore_ascii_case("L") && number.bytes().all(|byte| byte.is_ascii_digit()) =>
+                {
+                    Some(number.clone())
+                }
+                (TokenKind::Number(number), TokenKind::Punct(Punct::Dot))
+                    if number.bytes().all(|byte| byte.is_ascii_digit())
+                        && !matches!(self.peek(2).kind, TokenKind::Word { .. } | TokenKind::QuotedIdent(_)) =>
+                {
+                    Some(format!("{number}.0"))
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let Some(number) = number else { return self.parse_expr_bp(0); };
+        let span = first.span.merge(second.span);
+        self.enter()?;
+        self.advance();
+        self.advance();
+        let lhs = Expr { kind: ExprKind::Literal(Literal::Number(number)), span };
+        let result = stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || self.parse_expr_tail(lhs, 0));
+        self.leave();
+        result
     }
 
     fn parse_optional_using_units(&mut self) -> Result<Option<Ident>, ParseError> {
