@@ -395,6 +395,14 @@ impl Sharded {
         self.rest().await?;
         self.enforce_flush().await?;
         let receipt = receipt?;
+        use rtdb_typed::submit::{Evidence, Refusal};
+        if !self.placement().is_absent()
+            && matches!(&receipt.adapter, Some(Evidence::Unrecorded(cause))
+                if matches!(cause.site_and_cause().1, Refusal::BindingConflict { .. }))
+        {
+            // The caller needs this exact reference to reseal. This decision released no parts.
+            return Ok(receipt);
+        }
         // The settled parts' keys retire once no owner's root names them: an owner whose copy is not durable yet still names
         // its parts, and a later verb retires them.
         Self::retire_unheld(ground, &self.heads(buffers).await?).await?;

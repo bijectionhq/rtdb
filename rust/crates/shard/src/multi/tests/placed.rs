@@ -925,10 +925,9 @@ async fn binding_partb_remote_freeze_parks_then_conflict_and_closure_keep_typed_
 
     two.rebase(live).unwrap();
     let conflicting = anchored(&home, typed(&home, 212, vec![], vec![conflict()]));
-    assert!(matches!(judged(&mut home, conflicting).await,
-        Evidence::Unrecorded(Refusal::BindingConflict {
-            mutation: 0, current, binding_ref_index: _, binding_ref: _,
-        }) if current == unit));
+    assert_eq!(judged(&mut home, conflicting).await, Evidence::Unrecorded(Refusal::BindingConflict {
+        mutation: 0, current: unit, binding_ref_index: 0, binding_ref: different.clone(),
+    }));
 
     let erase = typed(&home, 213, vec![], vec![adapter::Mutation::Erase(adapter::EraseUnits {
         units: [unit.bytes()].into(), permit: [1; 32], hold: None,
@@ -937,6 +936,51 @@ async fn binding_partb_remote_freeze_parks_then_conflict_and_closure_keep_typed_
     two.catch_up().await.unwrap();
     let closed = anchored(&home, typed(&home, 214, vec![], vec![put_bound(&carrier, b"closed", vec![incumbent])]));
     assert!(matches!(judged(&mut home, closed).await, Evidence::Unrecorded(Refusal::BindingClosed { mutation: 0 })));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn binding_partb_publish_preserves_the_conflicting_reference_and_the_staged_part() {
+    use rtdb_typed::{
+        erase::binding::{BindingIntent, BindingRef, BoundUnit},
+        submit::{Evidence, Refusal},
+    };
+    use super::staged::{ground, holdings, publication, stage};
+
+    let (database, mut home, mut two, carrier, bindings) = binding_fixture().await;
+    let first = anchored(&home, typed(&home, 215, vec![], vec![put_bound(&carrier, b"seed", bindings.clone())]));
+    assert!(applied(&judged(&mut home, first).await));
+    two.catch_up().await.unwrap();
+
+    let incumbent = &bindings[0];
+    let current = incumbent.intent.unit();
+    let conflicting = BindingRef {
+        intent: BindingIntent::Propose(BoundUnit::new(current.anchor().cell_number(), [99; 16])),
+        ..incumbent.clone()
+    };
+    let (ground, id) = (ground(), publication(&home));
+    stage(&mut two, &ground, &id, &incumbent.place, b"staged", 1).await;
+    let held = two.head().meta.staging_root().clone();
+    let holdings = holdings(&ground, &id, &[(ShardId::HOME, &home), (ShardId(2), &two)]).await;
+    let manifest = rtdb_writer::publication::manifest_across(&holdings).unwrap().unwrap();
+    let tail = rtdb_tx::publication::Part::new(vec![], vec![
+        put_bound(&carrier, b"terminal", vec![bindings[1].clone(), conflicting.clone()]),
+    ], None).unwrap();
+    let publish = ground.directory().prepare_publish_across(
+        &holdings, &id, manifest, Some(&tail), None,
+        rtdb_value::labels::DecisionVisibility::unrestricted(), home.head().snapshot(),
+    ).await.unwrap();
+
+    let before = home.head().cut().basis.position();
+    assert_eq!(judged(&mut home, ShardRequest::Plain(publish)).await,
+        Evidence::Unrecorded(Refusal::BindingConflict {
+            mutation: 1, current, binding_ref_index: 1, binding_ref: conflicting,
+        }));
+    two.catch_up().await.unwrap();
+    assert!(cross_frames(&database).iter().any(|(stream, _, record)| *stream == 0
+        && matches!(record, ShardRecord::Xact { v, outcome: XactOutcome::Refuse, .. } if *v > before)));
+    assert_eq!(two.head().meta.staging_root(), &held);
+    assert!(!written_at(&two, &incumbent.place, b"staged").await);
+    assert!(!written_at(&home, &carrier, b"terminal").await);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

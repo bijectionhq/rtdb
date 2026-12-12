@@ -49,6 +49,30 @@
         "UB8 only proposals in the applied arm trigger binding closure replans": "(?s)let Some\\(Evidence::Applied \\{ branch, \\.\\. \\}\\) = receipt\\.adapter\\.as_ref\\(\\).*?submit\\.selected_ops\\(\\*branch\\).*?ops\\.iter\\(\\)\\.filter_map\\(\\|op\\| match op \\{\\s*Mutation::PutBound \\{ bindings, \\.\\. \\} => Some\\(bindings\\)",
         "RM2 local append closure uses the applied receipt to identify the binding": "is_binding_proposal\\(&request, tx\\.receipt\\(\\), digest\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "UB8 a conflict names the exact reference at its carrier-local index": "(?s)for \\(binding_ref_index, binding\\) in bindings\\.iter\\(\\)\\.enumerate\\(\\) \\{.*?BindingRefusal::Conflict \\{ current \\} => Refusal::BindingConflict \\{\\s*mutation,\\s*current,\\s*binding_ref_index,\\s*binding_ref: binding\\.clone\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
+      ],
+      "require": {
+        "X3 a coordinated refusal preserves the unrecorded judge response": "Ok\\(Decided::Answered\\(reply\\)\\) => \\(XactOutcome::Refuse, Vec::new\\(\\), Ok\\(Attempted::Answered\\(reply\\)\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/publication.rs"
+      ],
+      "require": {
+        "UB8 an unapplied Publish returns its binding conflict before staged retirement": "(?s)if !self\\.placement\\(\\)\\.is_absent\\(\\)\\s*&& matches!\\(&receipt\\.adapter, Some\\(Evidence::Unrecorded\\(cause\\)\\)\\s*if matches!\\(cause\\.site_and_cause\\(\\)\\.1, Refusal::BindingConflict \\{ \\.\\. \\}\\)\\)\\s*\\{[^}]*return Ok\\(receipt\\);\\s*\\}.*?Self::retire_unheld"
+      }
     }
   ]
 }

@@ -4752,3 +4752,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Ordinary purge progress, archival and retirement cannot derive empty-selector evidence from a bulk entry, and the pass still handles later per-unit erases.
 - maps-to: R106 BK2, SHARD-v2 §5.1 K11, `bulk-retire-after-resolution`.
 - mutation-controls: treat the bulk entry as an ordinary empty unit selector or issue a receipt without page evidence.
+
+### SHARD Part B coordinated conflict evidence
+
+- status: todo
+- files: `rust/crates/typed/src/judge.rs`, `rust/crates/shard/src/multi/{writer/cross_attempt.rs,sharded/publication.rs}`
+- obligation: Preserve the original selected carrier's conflict index and exact reference from judgement through the coordinated refusal and its reply, leaving staged parts held.
+- maps-to: SHARD-v2 §4 X3, Part B UB8, `binding-cross-owner`.
+- mutation-controls: replace the index or echoed reference, erase the typed refusal at the coordinator, or run staged retirement before returning the refusal.

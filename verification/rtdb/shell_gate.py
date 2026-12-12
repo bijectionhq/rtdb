@@ -7109,6 +7109,17 @@ class ShellTests(unittest.TestCase):
              "settling.insert(placement.unit_anchor_owner_at(decision.unit().anchor(), before)?.shard);", ""),
             ("UB6 and UB11 failed participants refuse with the same incomplete Busy",
              "if binding && answered.is_err() { Ok(Decided::Answered(Err(binding_incomplete()))) }", "if false { decided }"),
+            ("UB8 a conflict names the exact reference at its carrier-local index",
+             "binding_ref_index,\n                binding_ref: binding.clone(),",
+             "binding_ref_index: 0,\n                binding_ref: binding.clone(),"),
+            ("UB8 a conflict names the exact reference at its carrier-local index",
+             "binding_ref: binding.clone(),", "binding_ref: bindings[0].clone(),"),
+            ("X3 a coordinated refusal preserves the unrecorded judge response",
+             "Ok(Decided::Answered(reply)) => (XactOutcome::Refuse, Vec::new(), Ok(Attempted::Answered(reply))),",
+             "Ok(Decided::Answered(reply)) => (XactOutcome::Refuse, Vec::new(), Err(stale(\"Refused\"))),"),
+            ("UB8 an unapplied Publish returns its binding conflict before staged retirement",
+             "if matches!(cause.site_and_cause().1, Refusal::BindingConflict { .. }))",
+             "if matches!(cause.site_and_cause().1, Refusal::BindingClosed { .. }))"),
         ):
             self.check_rejected_replacements("binding-cross-owner", law, original, (mutant,))
 
