@@ -146,7 +146,9 @@ impl MemoryDatabase {
         };
         let position = prepared.position().0;
         let mut state = self.state.as_ref().clone();
-        state.clearance = clearance;
+        if let Cow::Owned(clearance) = clearance {
+            state.clearance = clearance;
+        }
         state.clearance_erase_epoch = family.erase_epoch();
         if let Cow::Owned(carries) = reflected {
             state.carries = Arc::new(carries);

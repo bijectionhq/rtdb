@@ -3,12 +3,13 @@
 use super::*;
 
 impl State {
-    pub(super) fn reflected_clearance(&self, erased: &BTreeSet<UnitDigest>, epoch: usize) -> Result<ClearanceIndex> {
-        let mut clearance = self.clearance.clone();
-        if self.clearance_erase_epoch != epoch {
-            for unit in erased { clearance.close_unit(&unit.0)?; }
+    pub(super) fn reflected_clearance(&self, erased: &BTreeSet<UnitDigest>, epoch: usize) -> Result<Cow<'_, ClearanceIndex>> {
+        if self.clearance_erase_epoch == epoch {
+            return Ok(Cow::Borrowed(&self.clearance));
         }
-        Ok(clearance)
+        let mut clearance = self.clearance.clone();
+        for unit in erased { clearance.close_unit(&unit.0)?; }
+        Ok(Cow::Owned(clearance))
     }
 
     pub(super) fn inherit(&mut self, filter: &ForkFilter) -> Result<()> {

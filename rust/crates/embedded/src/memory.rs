@@ -486,7 +486,9 @@ impl MemoryDatabase {
         }
         let marker = self.next_cut(time)?;
         let erased = family.closed_units(id);
-        state.clearance = state.reflected_clearance(&erased, family.erase_epoch())?;
+        if let Cow::Owned(clearance) = state.reflected_clearance(&erased, family.erase_epoch())? {
+            state.clearance = clearance;
+        }
         state.clearance_erase_epoch = family.erase_epoch();
         self.restore_deadlines(&mut state, cap, marker, &erased);
         state.time = Some(time);
