@@ -1,0 +1,60 @@
+//! Signed evidence for databases that use the shard runtime.
+
+use logkeeper_contract::Lsn;
+use rtdb_history::frame_header::{ControlKind, FrameHeader, FrameStream};
+use rtdb_log::sealed_frame::SealedFrame;
+use rtdb_value::{coord::Version, error::Result};
+
+/// Versions are ordered only within the selected stream. Equal Control versions may commit to different folds.
+pub async fn certificate_in_stream<F, Fut>(
+    start: Lsn, end: Lsn, from: Version, through: Version,
+    selected: impl Fn(FrameStream) -> bool, judge: Option<[u8; 32]>, read: F,
+) -> Result<Option<SealedFrame>>
+where
+    F: Fn(Lsn) -> Fut,
+    Fut: std::future::Future<Output = Result<Option<SealedFrame>>>,
+{
+    let (mut low, mut high) = (start.0, end.0);
+    let mut first = None;
+    while low <= high {
+        let middle = low + (high - low) / 2;
+        let mut landed = None;
+        for at in middle..=high {
+            if let Some(frame) = read(Lsn(at)).await?
+                && selected(frame.frame.opening.header.coordinates().stream)
+            {
+                landed = Some((at, frame));
+                break;
+            }
+        }
+        if let Some((at, frame)) = landed {
+            if frame.version()? < from {
+                let Some(next) = at.checked_add(1) else { break };
+                low = next;
+                continue;
+            }
+            first = Some((at, frame));
+        }
+        high = middle - 1;
+    }
+    let Some((first_at, first_frame)) = first else { return Ok(None) };
+    let mut first_frame = Some(first_frame);
+    for at in first_at..=end.0 {
+        let Some(frame) = (if at == first_at { first_frame.take() } else { read(Lsn(at)).await? }) else { continue };
+        let header = &frame.frame.opening.header;
+        if !selected(header.coordinates().stream) {
+            continue;
+        }
+        if frame.version()? > through {
+            break;
+        }
+        if !matches!(header, FrameHeader::Continuing(_)) {
+            continue;
+        }
+        let mark = header.control().filter(|control| control.kind == ControlKind::Mark).map(|control| control.digest);
+        if mark == judge {
+            return Ok(Some(frame));
+        }
+    }
+    Ok(None)
+}

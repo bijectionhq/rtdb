@@ -40,10 +40,11 @@ use rtdb_log::segment_log::{DropCoveredError, FreshHead, SeatedLog, SegmentLog, 
 use rtdb_store::register::Db;
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Version, WriterEpoch}};
+use rtdb_shard_proof::certificate_in_stream;
 use rtdb_writer::OwnerPoolResolver;
 use uuid::Uuid;
 
-use crate::owner::home::log::{HomeLog, SegmentHomeLog, certificate_in_stream};
+use crate::owner::home::log::{HomeLog, SegmentHomeLog};
 use super::own_log::{OwnStorage, ShardDatabases};
 
 /// Where `core`'s database family keeps its seal archives: its store, storage domain and units (R79 §3.2). Its owner databases'

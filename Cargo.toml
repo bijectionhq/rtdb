@@ -27,6 +27,7 @@ rtdb-adapter-api = { path = "rust/crates/adapter-api" }
 rtdb-adapter-server = { path = "rust/crates/adapter-server" }
 rtdb-shard = { path = "rust/crates/shard" }
 rtdb-shard-api = { path = "rust/crates/shard-api" }
+rtdb-shard-proof = { path = "rust/crates/shard-proof" }
 rtdb-auth = { path = "rust/crates/auth" }
 rtdb-fold-core = { path = "rust/crates/fold-core" }
 rtdb-fold-persisted = { path = "rust/crates/fold-persisted" }

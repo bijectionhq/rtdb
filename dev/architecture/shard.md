@@ -1,6 +1,6 @@
 # Shard subsystem
 
-Spec: [shard.allium](../../spec/shard.allium) · Lean namespace: `RTDB.Shard` (the existing shard proofs sit under `RTDB.Multi` until renamed) · Crates: `rtdb-shard`, `rtdb-shard-api`.
+Spec: [shard.allium](../../spec/shard.allium) · Lean namespace: `RTDB.Shard` (the existing shard proofs sit under `RTDB.Multi` until renamed) · Crates: `rtdb-shard`, `rtdb-shard-api`, `rtdb-shard-proof`.
 
 ## Scope and invariants
 
@@ -17,6 +17,9 @@ It owns:
 
 `rtdb-shard-api` serves and calls the internal `rtdb.shard.v1.ShardPort` protocol between home and remote shard writers or followers (SHARD-v2 R4).
 It depends on `rtdb-shard` for the port's request and reply types, where it used to depend on `rtdb-writer`.
+
+`rtdb-shard-proof` searches the selected stream for signed frames within the requested version bounds.
+It matches a Mark by the digest of its fold, including when several Control frames share a version.
 
 A database of one shard is the single writer's database: it records no placement snapshot and no shard protocol (A18), so the single-log writer stays exactly what [writer.md](writer.md) describes.
 

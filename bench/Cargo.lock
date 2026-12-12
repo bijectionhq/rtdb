@@ -5140,6 +5140,7 @@ dependencies = [
  "rtdb-keys",
  "rtdb-log",
  "rtdb-maintenance",
+ "rtdb-shard-proof",
  "rtdb-store",
  "rtdb-tx",
  "rtdb-typed",
@@ -5177,6 +5178,16 @@ dependencies = [
  "tonic-prost",
  "tower",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-shard-proof"
+version = "0.1.0"
+dependencies = [
+ "logkeeper-contract",
+ "rtdb-history",
+ "rtdb-log",
+ "rtdb-value",
 ]
 
 [[package]]

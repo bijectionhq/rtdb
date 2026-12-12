@@ -1810,6 +1810,7 @@ entity PlacedFamilyMemberPoints {
 -- The Mark and every other control entry still append.
 -- R87 X.36: a Mark certifies only below every holder's unfilled reserved terminal slot, live or fenced; a holder of unknown slots caps below its v.
 -- R87 X.36.1: the Mark frame keeps its Control position t; its fold's w ≤ t is the certified cut, never below an earlier Mark's.
+-- Evidence searches apply version bounds within one stream and choose a Mark by its committed fold digest.
 -- A judge authenticates at w ≤ its version, only an untimed Control Mark stands below its position, and its rows answer through w only.
 
 -- Custody tenancy §R4.2 (SL3): writing or rebuilding a checked event page preserves the keyed digest remainder for every event.

@@ -15,7 +15,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `rtdb` | [rtdb.allium](../../spec/rtdb.allium) | `RTDB.Env`, `RTDB.System` | [README.md](README.md) | workspace-wide guarantees and premises |
 | `history` | [history.allium](../../spec/history.allium) | `RTDB.Core.History` | [history.md](history.md) | `rtdb-history`, `rtdb-format`, `rtdb-fold-core`, `rtdb-fold-persisted` |
 | `writer` | [writer.allium](../../spec/writer.allium) | `RTDB.Writer` | [writer.md](writer.md) | `rtdb-writer`, `rtdb-tx`, `rtdb-resolve` |
-| `shard` | [shard.allium](../../spec/shard.allium) | `RTDB.Shard` | [shard.md](shard.md) | `rtdb-shard`, `rtdb-shard-api` |
+| `shard` | [shard.allium](../../spec/shard.allium) | `RTDB.Shard` | [shard.md](shard.md) | `rtdb-shard`, `rtdb-shard-api`, `rtdb-shard-proof` |
 | `read` | [read.allium](../../spec/read.allium) | `RTDB.Read` | [read.md](read.md) | `rtdb-database`, `rtdb-embedded`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session` |
 | `catalog` | [catalog.allium](../../spec/catalog.allium) | `RTDB.Catalog` | [catalog.md](catalog.md) | `rtdb-fold-persisted`, `rtdb-format` |
 | `compaction` | [compaction.allium](../../spec/compaction.allium) | `RTDB.Reclaim.Compaction` | [compaction.md](compaction.md) | `rtdb-maintenance` |
@@ -173,7 +173,7 @@ It owns copy-on-write traversal and editing, with separate ports for reading pag
 
 ## 4. Write path
 
-**Crates.** `rtdb-erasure`, `rtdb-maintenance`, `rtdb-shard`, `rtdb-shard-api`, `rtdb-tx`, `rtdb-writer`.
+**Crates.** `rtdb-erasure`, `rtdb-maintenance`, `rtdb-shard`, `rtdb-shard-api`, `rtdb-shard-proof`, `rtdb-tx`, `rtdb-writer`.
 
 **Owns.** Transaction admission, replay, the resolution port and the decision pipeline live in `rtdb-tx`.
 `rtdb-writer` sequences, applies, publishes and flushes database writes.
@@ -181,6 +181,7 @@ It owns copy-on-write traversal and editing, with separate ports for reading pag
 It implements the writer's `Plane` port (`ShardPlane`) and holds the `WriterShards` handle, sits above `rtdb-writer` and below `rtdb-database`, `rtdb-cell` and `rtdb-host`, and is specified in [shard.md](shard.md).
 `rtdb-shard-api` serves and calls the internal `rtdb.shard.v1.ShardPort` protocol between home and remote shard writers or followers (SHARD-v2 R4).
 The node serves this protocol over `rtdb-shard/1` ALPN on its peer listener when configured with `ShardHome::Remote`.
+`rtdb-shard-proof` is part of the shard extension layer and owns the search for signed owner and Mark frames used by R79 proofs.
 The verified certificate supplies the caller role: a follower certificate, and a pool member that dials with no shard (an unseated member: the follower handles of a node's pool reads and seated followers), are `CallerRole::Follower`, which may make only `FOLLOWER_CALLS` (the read-lease calls, `CutTime`, and home's reads), never a call that writes, adopts, publishes or grants; a member that claims a shard is `CallerRole::Shard(id)` only where home's placement seats this node's writer of it, and any other claim is refused. A member of another pool is refused first (`admits_pool_node`).
 A follower handle of a database with placed shards holds a port to home, attached when it is opened or on the first read that sees the placement placing a shard, so a handle opened before sharding gains it without being reopened; one port per database.
 The writer opens its home front as it wakes and closes it on park or drop.
@@ -198,6 +199,8 @@ The writer takes a resolved transaction through the resolution port.
 - `rtdb-writer -> rtdb-reclaim` for ledger recording and retirement decisions.
 - `rtdb-shard -> rtdb-writer` for the single-log writer and its `Plane` port, and `rtdb-shard -> rtdb-tx`, `rtdb-history`, `rtdb-fold-persisted`, `rtdb-log`, `rtdb-format` and `rtdb-value` for transactions, cuts, folds and log evidence.
 - `rtdb-shard-api -> rtdb-shard` for the shard port's request and reply types, in place of any dependency on `rtdb-writer`.
+- `rtdb-shard`, `rtdb-shard-api` and `rtdb-host` may use `rtdb-shard-proof` for placed evidence.
+- `rtdb-shard-proof` uses base crates only.
 - `rtdb-database`, `rtdb-cell` and `rtdb-host` may use `rtdb-shard` (sharded reads, seat intents and the shard node, assembly); `rtdb-writer` must not use `rtdb-shard`.
 - `rtdb-erasure -> rtdb-reclaim` for reclaim decisions and evidence, and `rtdb-erasure -> rtdb-maintenance` for rewrites.
 

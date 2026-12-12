@@ -19,6 +19,12 @@
       }
     },
     {
+      "paths": ["rust/crates/shard-proof/src/lib.rs"],
+      "require": {
+        "the R79 evidence search keeps one stream, authenticated version bounds and the Mark digest (R87 X.36.1)": "selected\\(frame\\.frame\\.opening\\.header\\.coordinates\\(\\)\\.stream\\)[\\s\\S]*?frame\\.version\\(\\)\\? < from[\\s\\S]*?if !selected\\(header\\.coordinates\\(\\)\\.stream\\) \\{[\\s\\S]*?if frame\\.version\\(\\)\\? > through[\\s\\S]*?control\\.kind == ControlKind::Mark\\)\\.map\\(\\|control\\| control\\.digest\\);\\s*if mark == judge \\{"
+      }
+    },
+    {
       "paths": ["rust/crates/log/src/scoped_head.rs"],
       "require": {
         "the child's birth CAS retains the predecessor certificate alongside the original birth (R79 §3.5)": "if let Some\\(\\(_, certificate\\)\\) = &fork_evidence \\{\\s*birth\\.parent_certificate = certificate;\\s*\\}"
