@@ -1012,7 +1012,7 @@ mod tests {
 
     #[test]
     fn hold_gate_exempts_control_beacons_and_xact_obligations() {
-        use rtdb_format::log_record::shard::CopyKind;
+        use rtdb_format::log_record::shard::{CopyKind, ShardId};
         let empty = HistoryEntry::default();
         let decision = |outcome| Record::Shard(ShardRecord::Xact {
             v: 10, transaction: [1; 32], coordinator: ShardId::HOME,
