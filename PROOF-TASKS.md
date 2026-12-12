@@ -5961,6 +5961,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: audit 15 §16.6–16.7 RN3-S and SWB3.
 - mutation-controls: Use the current bound or the witnessed upper bound, expire early, or allow an undeclared bound to expire.
 
+### R130 stale-work bounds at lineage births
+
+- status: todo
+- files: `rust/crates/unit-store/src/crypt/lineage/stale_work.rs`
+- obligation: Preserve a declared bound under raises and inherit the maximum at the edge's birth.
+  Bind those decisions to the persisted registry CAS and its acknowledgement at cutover.
+- maps-to: audit 15 §16.7 SWB1 and SWB2.
+- mutation-controls: Allow a decrease or inherit the declaration alone.
+
 ### R130 retirement against family holds
 
 - status: todo

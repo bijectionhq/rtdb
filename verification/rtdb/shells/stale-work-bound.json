@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/unit-store/src/crypt/lineage/stale_work.rs"],
+      "note": "Audit 15 §16.7 SWB1 and SWB2, staged lineage decision.",
+      "require": {
+        "lowering a declared bound is a typed refusal": "if requested < self\\.0 \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::STALE_WORK_BOUND_LOWERED",
+        "birth takes the maximum of the inherited and declared bounds": "parent\\.max\\(declared\\.map\\(Self\\)\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/fold-persisted/src/ledger/closure_page/stale_work.rs"],
       "note": "Audit 15 §16.7 SWB3, staged retirement horizon.",
       "require": {

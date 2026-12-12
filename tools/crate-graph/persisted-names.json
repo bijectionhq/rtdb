@@ -2147,6 +2147,7 @@
    "rtdb/slice-bounds",
    "rtdb/split-filter",
    "rtdb/stale-root",
+   "rtdb/stale-work-bound-lowered",
    "rtdb/stream-misaligned",
    "rtdb/stream-regressed",
    "rtdb/struct",

@@ -2756,6 +2756,15 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("page-gc", law, original, mutants)
 
+    def test_r130_lineage_bound_inherits_and_only_raises(self):
+        for law, original, mutants in (
+            ("lowering a declared bound is a typed refusal",
+             "if requested < self.0 {", ("if requested > self.0 {", "if false {")),
+            ("birth takes the maximum of the inherited and declared bounds",
+             "parent.max(declared.map(Self))", ("declared.map(Self)", "parent.min(declared.map(Self))")),
+        ):
+            self.check_rejected_replacements("stale-work-bound", law, original, mutants)
+
     def test_r130_plain_fence_waits_for_the_recorded_bound(self):
         for law, original, mutants in (
             ("the deadline uses the bound recorded at retirement decision",
