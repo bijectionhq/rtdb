@@ -2242,6 +2242,7 @@ entity CheckedCutoverFloor {
 -- The loss set used for c0 contains only sealed owners and earlier declarations.
 -- A refuted owner's plan contributes no bound, and its Held evidence can lower a sealed owner's bound.
 -- Every declaration is tagged with the roster, and Home retains that roster through its last declaration and refuted epoch replacement.
+-- The seat journal records the refuted owner's next epoch before Home's replacement Place.
 -- After the replacement, the old epoch's slots are fenced past, and the Held is undone by the durable Restored interval.
 -- When any result or required evidence is unresolved, Home remains Restoring and retries the same gate on wake or operator retry.
 -- MOVED (loss-refuted-owner-held-evidence, loss-batch-roster): live and resumed declarations use one completeness gate.

@@ -28336,6 +28336,9 @@ class ShellTests(unittest.TestCase):
             ("Home records the result before completing a refuted fence",
              "self.home.record_loss_decision(roster.batch, shard, decision).await",
              "Ok::<(), Anomaly>(())"),
+            ("A refuted owner journals the replacement seat before Place",
+             "intents.record(self.database, shard, placement.ranges_of(shard), node, next, None).await?;",
+             "let _ = intents;"),
             ("Retry uses recorded decisions and sends only undecided owners to Keeper",
              "LossPhase::Decided(decision) => decision,\n                LossPhase::Proposed | LossPhase::Barred => {",
              "LossPhase::Decided(_) | LossPhase::Proposed | LossPhase::Barred => {"),
@@ -28380,8 +28383,12 @@ class ShellTests(unittest.TestCase):
         shell = "fence-intent-replayed-before-registration"
         for law, original, mutants in (
             ("A FenceIntent opens only from an untimed placed Control header",
-             "if next.placed && on_control && next.time == ContinuingTime::Untimed && next.commitment.is_none())",
-             ("if next.placed && next.time == ContinuingTime::Untimed && next.commitment.is_none())",)),
+             "Record::Shard(ShardRecord::FenceIntent { .. }) => {\n"
+             "                    if !matches!(header, FrameHeader::Continuing(next)\n"
+             "                        if next.placed && on_control && next.time == ContinuingTime::Untimed && next.commitment.is_none())",
+             ("Record::Shard(ShardRecord::FenceIntent { .. }) => {\n"
+              "                    if !matches!(header, FrameHeader::Continuing(next)\n"
+              "                        if next.placed && next.time == ContinuingTime::Untimed && next.commitment.is_none())",)),
             ("The current epoch stops registering once its intent folds",
              "&& !self.has_fence_intent(shard, epoch)", ("&& true",)),
             ("The segment fold does not index a barred epoch",

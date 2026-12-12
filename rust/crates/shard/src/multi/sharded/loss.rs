@@ -518,6 +518,12 @@ impl Sharded {
         let placement = self.home.placement();
         self.home.read_own_log(shard, Arc::clone(&log));
         let seat = placement.seat_of(shard).or(self.node.as_deref()).map(str::to_owned);
+        if let (Some(node), Some(intents)) = (seat.as_deref(), self.seat_intents.as_deref()) {
+            let next = epoch.checked_add(1).ok_or_else(|| Anomaly::from_code(
+                rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A refuted owner's epoch is exhausted",
+            ))?;
+            intents.record(self.database, shard, placement.ranges_of(shard), node, next, None).await?;
+        }
         let next = self.home.fence_loss_survivor(shard, epoch, seat, batch).await?;
         if !self.runs_elsewhere(&self.home.placement(), shard) {
             if let Some(lane) = self.lanes.remove(&shard) {
@@ -965,6 +971,57 @@ mod tenure_fences {
         assert_eq!(c0, Version(11));
         let restored = rtdb_history::mark_fold::UndoneLeaf { cap_version: c0.0, marker_version: 16 };
         assert_eq!(UnsettledHold::recover(holder, &fenced, &[restored])?, None);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn loss_roster_failed_seat_intent_leaves_the_refuted_epoch_barred() -> Result<()> {
+        use crate::{MemoryHomeLog, SeatCandidate, SeatIntents, ShardedCore, test_support::{Cell, DATABASE}};
+        use logkeeper_contract::Lsn;
+        use rtdb_fold_persisted::history::PlacedRange;
+        use rtdb_format::log_record::shard::PlaceRange;
+        use rtdb_store::register::Pool;
+        use rtdb_writer::plane::Plane;
+        use uuid::Uuid;
+
+        struct UnavailableSeatJournal;
+        #[async_trait::async_trait]
+        impl SeatIntents for UnavailableSeatJournal {
+            async fn split_receiver(&self, _: Uuid, _: ShardId) -> Result<Option<SeatCandidate>> {
+                Ok(None)
+            }
+
+            async fn record(&self, db: Uuid, shard: ShardId, _: Vec<PlacedRange>, node: &str, epoch: u64, _: Option<&Pool>) -> Result<()> {
+                assert_eq!((db, shard, node, epoch), (DATABASE, ShardId(1), "node-a", 2));
+                Err(Anomaly::from_code(crate::errors::OWNER_UNREACHABLE, "The fixture cannot write the seat journal"))
+            }
+        }
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut core = cell.writer(DATABASE, 1).await;
+        crate::ShardPlane::default().start(&mut core, std::num::NonZeroU32::new(2).unwrap()).await?;
+        let shard = ShardId(1);
+        core.split_shard(ShardId::HOME, shard, vec![PlaceRange::of_cells(1, 5)], None).await?;
+        let sharded = core.sharded_or_refuse()?;
+        let database = sharded.home.placement().stream_of(shard).unwrap().database();
+        let batch = Uuid::from_u128(10);
+        let successor = Uuid::from_u128(11);
+        sharded.node = Some("node-a".into());
+        sharded.seat_intents = Some(Arc::new(UnavailableSeatJournal));
+        sharded.home.enter_restoring(Version(u64::MAX));
+        sharded.home.append_loss_roster(batch, vec![LossBatchOwner {
+            shard, epoch: 1, successor, keepers: vec![1, 2], statement: Vec::new(),
+        }]).await?;
+        sharded.home.bar_loss_owner(shard, 1, batch).await?;
+        sharded.home.record_loss_decision(batch, shard, LossDecision::Refuted(LossRefutation::Quorum)).await?;
+        let log = Arc::new(MemoryHomeLog::starting_at(Lsn(1)));
+        let refused = sharded.reseat_loss_survivor(batch, shard, 1, database, log).await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::OWNER_UNREACHABLE);
+        let placement = sharded.home.placement();
+        assert_eq!(placement.epoch(shard), Some(1));
+        assert!(placement.has_fence_intent(shard, 1));
+        assert!(sharded.home.loss_roster_is_open());
         Ok(())
     }
 

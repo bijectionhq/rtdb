@@ -11,7 +11,8 @@
         "The seal uses the stored keepers and statement": "let evidence = logkeeper_contract::LossEvidence \\{\\s*keepers: keepers\\.iter\\(\\)\\.copied\\(\\)\\.map\\(logkeeper_contract::KeeperId\\)\\.collect\\(\\),\\s*statement: statement\\.clone\\(\\)\\.into\\(\\),\\s*\\};\\s*let outcome = match self\\.own\\.declare_lost\\(database, successor, evidence\\)\\.await",
         "Home records the result before completing a refuted fence": "self\\.home\\.record_loss_decision\\(roster\\.batch, shard, decision\\)\\.await[\\s\\S]*?for \\(shard, epoch, database, log\\) in fenced \\{\\s*self\\.reseat_loss_survivor\\(roster\\.batch, shard, epoch, database, log\\)\\.await\\?;",
         "Retry uses recorded decisions and sends only undecided owners to Keeper": "LossPhase::Decided\\(decision\\) => decision,\\s*LossPhase::Proposed \\| LossPhase::Barred => \\{[\\s\\S]*?self\\.own\\.declare_lost\\(database, successor, evidence\\)\\.await",
-        "UnprovenLoss decides the owner as refuted with stale evidence": "if error\\.code == rtdb_log::errors::UNPROVEN_LOSS \\{\\s*return Self::Refuted \\{ cause: LossRefutation::EvidenceStale, error \\};"
+        "UnprovenLoss decides the owner as refuted with stale evidence": "if error\\.code == rtdb_log::errors::UNPROVEN_LOSS \\{\\s*return Self::Refuted \\{ cause: LossRefutation::EvidenceStale, error \\};",
+        "A refuted owner journals the replacement seat before Place": "intents\\.record\\(self\\.database, shard, placement\\.ranges_of\\(shard\\), node, next, None\\)\\.await\\?;\\s*\\}\\s*let next = self\\.home\\.fence_loss_survivor\\(shard, epoch, seat, batch\\)\\.await\\?;"
       }
     },
     {
