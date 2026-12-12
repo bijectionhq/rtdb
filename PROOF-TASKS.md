@@ -5825,3 +5825,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: The round folds only once home's own answer is in. Home and every placed owner whose stream lies in home's log relearn their one unresolved durable Held from home's data stream at its slots and its frame header's time, under its seat epoch (a home-log owner's frame epoch; home's, the newest Lease below the Held on its stream). The terminal slot stays outstanding iff the seat still holds that epoch; otherwise the slots are released (X.4). A Held with no lease below it on home's stream is released.
 - maps-to: R87 X.37.2 source 1, X.37.5, T1, `resumed-home-relearns-slots`, `version-lease`.
 - mutation-controls: fold ignores home's answer, home's epoch read from a header that carries none, home-log owners skipped, beacon never answers.
+
+### R87 X.37.3 no slotless holder (stage-1 acknowledgement and fresh-version copy deleted)
+
+- status: todo
+- files: `rust/crates/shard/src/multi/xacts.rs` (`XactLedger::{open, open_predicted, open_scoped, fold_round}`), `rust/crates/shard/src/multi/home/grants.rs` (the reserved take's opening), `rust/crates/shard/src/multi/home.rs` (`Home::behalf_batch`).
+- obligation: Only the coordinator is acknowledged at the opening; every other participant acknowledges by its durable Held. After the V9' round every non-coordinator participant of an open Xact is held, reserved, or released (owes nothing; undecided -> coordinator hold-dead). A terminal is written at its reserved slot under the live epoch, or at a fresh version only for a held holder whose slots a fence released (X.4); any other owed terminal is LOG_CORRUPTED, and none is owed before the round folds.
+- maps-to: R87 X.37.3, X.4, T1, X1-D, `no-slotless-holder`, `xact-ledger`, `xact-guard-parties`.
+- mutation-controls: fresh-version terminal under the same epoch, terminal owed before the round folds, round leaves an unheld holder owing or alive, home-log owner acknowledged without a Held.

@@ -588,7 +588,8 @@ mod tests {
             let home = Home::new(log, FrameCoordinates::default(), WriterEpoch(7), Version(20), root);
             let mut state = home.lock();
             let coordinator = ShardId(1);
-            state.xacts.open(Version(10), [3; 32], coordinator, 1, [ShardId::HOME, coordinator].into(), [ShardId::HOME].into())?;
+            state.xacts.open(Version(10), [3; 32], coordinator, 1, [ShardId::HOME, coordinator].into())?;
+            state.xacts.ack(ShardId::HOME, Version(10))?;
             let (mark, _mark_reply) = oneshot::channel();
             let (lease, _lease_reply) = oneshot::channel();
             state.controls.push_back(Requested { entry: Control::Mark { purpose: MarkPurpose::Refresh, witnessed: Timestamp(20) }, reply: mark });

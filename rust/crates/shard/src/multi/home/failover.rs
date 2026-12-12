@@ -620,7 +620,7 @@ mod tests {
         let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(4)));
         let home = Home::new(log, FrameCoordinates::default(), WriterEpoch(7), Version(3), meta);
         let participants = BTreeSet::from([ShardId::HOME, owner]);
-        home.lock().xacts.open(Version(10), [7; 32], ShardId::HOME, 7, participants, BTreeSet::from([ShardId::HOME]))?;
+        home.lock().xacts.open(Version(10), [7; 32], ShardId::HOME, 7, participants)?;
 
         home.quiesce_owner_intake(std::iter::once(owner));
         let interval = Duration::from_secs(1);

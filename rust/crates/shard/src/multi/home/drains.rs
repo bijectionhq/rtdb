@@ -482,7 +482,7 @@ mod tests {
         let home = Home::new(log.clone(), FrameCoordinates::default(), WriterEpoch(7), Version(20), DbHead::genesis([1; 16]));
         let coordinator = ShardId(1);
         let holder = ShardId(2);
-        home.lock().xacts.open(Version(10), [3; 32], coordinator, 1, [coordinator, holder].into(), BTreeSet::new())?;
+        home.lock().xacts.open(Version(10), [3; 32], coordinator, 1, [coordinator, holder].into())?;
         let started = Instant::now();
         let Err(refusal) = home.begin_placement(Record::Shard(ShardRecord::Stream { shard: coordinator, database: uuid::Uuid::nil() })).await
         else { panic!("A silent holder must eventually yield the placement drain") };

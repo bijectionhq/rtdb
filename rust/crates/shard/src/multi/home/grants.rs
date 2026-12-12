@@ -529,18 +529,15 @@ impl Home {
                     Err(error) => return Err(error),
                 };
                 let grant = *taken.last().expect("a grant answers every ask");
-                // `v` is a version of the coordinator's stream alone: a participant takes a fresh version for its
-                // copy (X4), within the lease then, so the participants' streams hold nothing at `v`.
-                //
-                // A participant whose appender is home itself (stage 1) holds from the opening; a shard writing
-                // its own log acknowledges when its port delivers the hold ([`Home::ack_holds`]).
-                let acked: BTreeSet<ShardId> = ask.participants.iter().copied()
-                    .filter(|participant| state.meta.shard_placement().stream_of(*participant).is_none()).collect();
+                // `v` is a version of the coordinator's stream alone: each holder writes its `Held` and its terminal at its
+                // reserved slots (X4″), so the participants' streams hold nothing at `v`. R87 X.37.3: every participant other
+                // than the coordinator is a holder, one whose stream lies in home's log included: home appends its `Held` at
+                // h_p and its terminal at t_p on that stream, and it acknowledges by the `Held` alone.
                 let opened = match &ask.scoped {
                     Some(scoped) => state.xacts.open_scoped(
-                        grant.version, ask.transaction, ask.shard, ask.epoch, ask.participants.clone(), acked, scoped.scope.clone(),
+                        grant.version, ask.transaction, ask.shard, ask.epoch, ask.participants.clone(), scoped.scope.clone(),
                     ),
-                    None => state.xacts.open(grant.version, ask.transaction, ask.shard, ask.epoch, ask.participants.clone(), acked),
+                    None => state.xacts.open(grant.version, ask.transaction, ask.shard, ask.epoch, ask.participants.clone()),
                 };
                 // X1-D: each reserved holder is owed its `Held`, and acknowledges only by it.
                 let opened = opened.and_then(|()| state.xacts.reserve(grant.version, &reserved));

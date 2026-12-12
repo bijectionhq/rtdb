@@ -269,7 +269,8 @@ mod root_tests {
         let v = Version(20);
         for (decision, terminal, expected) in [(true, false, 19), (true, true, 30), (false, true, 19)] {
             let mut ledger = crate::multi::xacts::XactLedger::default();
-            ledger.open(v, [3; 32], a, 1, BTreeSet::from([a, b]), BTreeSet::from([a, b]))?;
+            ledger.open(v, [3; 32], a, 1, BTreeSet::from([a, b]))?;
+            ledger.ack(b, v)?;
             if terminal {
                 ledger.landed(b, &Record::Shard(ShardRecord::Copy { v: v.0, kind: CopyKind::Void }));
             }

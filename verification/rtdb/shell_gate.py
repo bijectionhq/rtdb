@@ -14292,7 +14292,8 @@ class ShellTests(unittest.TestCase):
         held_batch = "state.require_unheld(ask.shard)?;\n                if !windowed && !state.armed.gates(ask.shard) {"
         for law, original, replacement in (
             ("opening a transaction holds every participant and owes nothing before the decision",
-             "acked.insert(coordinator);\n        acked.retain", "acked.retain"),
+             # R87 X.37.3 mutant "home-log owner acknowledged without a Held": a participant holds from the opening.
+             "let acked = BTreeSet::from([coordinator]);", "let acked = participants.clone();"),
             ("a participant's copy is due only once nothing is outstanding to its stream and may_end holds, at a fresh version",
              " || !state.xacts.may_end(shard, behalf.v)", ""),
             ("a participant's copy is due only once nothing is outstanding to its stream and may_end holds, at a fresh version",
@@ -18985,6 +18986,28 @@ class ShellTests(unittest.TestCase):
             (home_log, "{ home_epoch_at(&frames, hold.slots.held_at) }", ("{ Some(stamp.epoch) }",)),
             (home_log, "placement.stream_of(*shard).is_none() && ", ("false && ",)),
             (beacons, "        self.relearn_home_log_helds().await?;\n", ("",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_x37_no_slotless_holder_mutants(self):
+        """R87 X.37.3: the stage-1 copy path is gone. Only the coordinator holds from the opening, a holder with no slots under its
+        live epoch is corrupt rather than given a fresh version, and the round leaves no holder slotless."""
+        shell = "no-slotless-holder"
+        fresh = ("R87 X.37.3 the one terminal at a fresh version is X.4's, of a held holder whose slots a fence released; no "
+                 "terminal is owed before the round folds, and a slotless holder under its live epoch is LOG_CORRUPTED")
+        round_ = ("R87 X.37.3 T1 after the round a holder that listed no Held and holds no slots is released and owes nothing, its "
+                  "undecided transaction's coordinator answered hold-dead")
+        opening = "R87 X.37.3 only the coordinator holds from the opening: a home-log owner is a holder acknowledged by its Held alone"
+        for law, original, mutants in (
+            # a fresh-version terminal under the same epoch; a terminal owed before the round folds holder answers.
+            (fresh, "if !state.xacts.is_held(behalf.v, shard) {", ("if false {",)),
+            (fresh, "if state.registry.holds() {\n            return Ok(None);\n        }\n        if !state.xacts.is_held",
+             ("if !state.xacts.is_held",)),
+            # the round leaves an unheld holder slotless, or owing.
+            (round_, "                    open.copied.insert(holder);\n", ("",)),
+            (round_, "                    open.dead.insert(holder);\n                } else {", ("                } else {",)),
+            # home-log owner acknowledged without a `Held`.
+            (opening, "participants, acked: BTreeSet::from([coordinator]), end: None,", ("participants, acked: participants.clone(), end: None,",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

@@ -1574,6 +1574,18 @@ impl Home {
                 frames: vec![ShardFrame::record(at, record).with_time(Some(time))], released: Vec::new(),
             }));
         }
+        // R87 X.37.3: the one terminal at a fresh version is X.4's, at the successor epoch's first granted version, of a holder
+        // whose durable `Held` a fence since released. Until a resumed home's V9′ round folds, no holder's slots are known, so
+        // nothing is owed yet; after it, every holder has its slots, holds a released `Held`, or owes nothing. A holder with
+        // no slots under its live epoch is corrupt, never given a fresh version (the stage-1 copy is gone).
+        if state.registry.holds() {
+            return Ok(None);
+        }
+        if !state.xacts.is_held(behalf.v, shard) {
+            return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+                "A holder of an open Xact has no slots under its live epoch")
+                .with_context("shard", shard.0.into()).with_context("version", behalf.v.0.into()));
+        }
         let outstanding = state.outstanding.get(&shard);
         if outstanding.is_some_and(|outstanding| !outstanding.is_empty()) || !state.xacts.may_end(shard, behalf.v)
             || state.armed.gates(shard)

@@ -25,7 +25,7 @@
       ],
       "require": {
         "Grant term validation rejects a guard with a fold obligation": "if !ask\\.participants\\.contains\\(&ask\\.shard\\) \\|\\| !ask\\.participants\\.is_disjoint\\(&ask\\.guards\\)",
-        "Only participants enter the grant and the Xact ledger": "let participants: Vec<ShardId> = ask\\.participants\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\);[\\s\\S]*?let holders: BTreeMap<ShardId, u64> = ask\\.participants\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|holder\\| \\*holder != ask\\.shard\\)[\\s\\S]*?self\\.take_reserved_xact\\(&mut state, seat, joined, \\*decision, &holders\\)[\\s\\S]*?state\\.xacts\\.open\\(grant\\.version, ask\\.transaction, ask\\.shard, ask\\.epoch, ask\\.participants\\.clone\\(\\), acked\\)",
+        "Only participants enter the grant and the Xact ledger": "let participants: Vec<ShardId> = ask\\.participants\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\);[\\s\\S]*?let holders: BTreeMap<ShardId, u64> = ask\\.participants\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|holder\\| \\*holder != ask\\.shard\\)[\\s\\S]*?self\\.take_reserved_xact\\(&mut state, seat, joined, \\*decision, &holders\\)[\\s\\S]*?state\\.xacts\\.open\\(grant\\.version, ask\\.transaction, ask\\.shard, ask\\.epoch, ask\\.participants\\.clone\\(\\)\\)",
         "Only participants receive bounds at the Xact version": "for &participant in &ask\\.participants \\{\\s*state\\.grant_bounds\\.note\\(participant, grant\\.version\\);"
       }
     },
