@@ -136,7 +136,7 @@ impl Parser<'_> {
         if !distinct {
             let _ = self.eat_kw("ALL");
         }
-        let projection = self.parse_select_projection()?;
+        let projection = self.parse_select_projection(true)?;
         let mut named_windows = Vec::new();
         if self.eat_kw("WINDOW") {
             loop {
@@ -245,7 +245,7 @@ impl Parser<'_> {
         if !distinct {
             let _ = self.eat_kw("ALL");
         }
-        let projection = self.parse_select_projection()?;
+        let projection = self.parse_select_projection(false)?;
 
         let mut from = Vec::new();
         if self.eat_kw("FROM") {
@@ -291,17 +291,30 @@ impl Parser<'_> {
         })
     }
 
-    fn parse_select_projection(&mut self) -> Result<Vec<SelectItem>, ParseError> {
+    fn at_projection_end(&self) -> bool {
+        self.is_eof() || self.is_punct(Punct::RParen) || self.is_punct(Punct::Semi)
+            || ["FROM", "WHERE", "GROUP", "HAVING", "WINDOW", "ORDER", "OFFSET", "LIMIT", "FETCH",
+                "UNION", "EXCEPT", "INTERSECT", "SELECT"].iter().any(|keyword| self.is_kw(keyword))
+    }
+
+    fn parse_select_projection(&mut self, from_pipeline: bool) -> Result<Vec<SelectItem>, ParseError> {
         let mut projection = Vec::new();
         let mut first = true;
         loop {
-            if self.is_eof() || self.is_punct(Punct::RParen)
-                || ["FROM", "WHERE", "GROUP", "HAVING", "WINDOW", "ORDER", "OFFSET", "LIMIT", "FETCH",
-                    "UNION", "EXCEPT", "INTERSECT", "SELECT"].iter().any(|keyword| self.is_kw(keyword))
-            {
+            if from_pipeline && self.is_kw("SELECT") {
+                let start = self.pos;
+                match self.parse_select_item() {
+                    Ok(item) if self.at_projection_end() || self.is_punct(Punct::Comma) => {
+                        projection.push(item);
+                    }
+                    _ => {
+                        self.pos = start;
+                        break;
+                    }
+                }
+            } else if self.at_projection_end() {
                 break;
-            }
-            if !self.is_punct(Punct::Comma) {
+            } else if !self.is_punct(Punct::Comma) {
                 let item = self.parse_select_item()?;
                 if !first && matches!(&item, SelectItem::Wildcard { qualifier: None, .. })
                     && self.is_punct(Punct::Comma)
@@ -422,7 +435,7 @@ impl Parser<'_> {
             TokenKind::QuotedIdent(_) => true,
             TokenKind::Word { keyword: None, .. } => true,
             TokenKind::Word { keyword: Some(kw), .. } => {
-                kw.class == KeywordClass::Unreserved
+                kw.class != KeywordClass::Reserved
                     && !matches!(
                         kw.canonical,
                         "EXCLUDE" | "RENAME" | "RETURNING" | "SETTING"
@@ -725,7 +738,13 @@ impl Parser<'_> {
         }
         let name = self.parse_ident()?;
         let columns = if self.eat_punct(Punct::LParen) {
-            let cols = self.parse_ident_list()?;
+            let cols = self.parse_identifier_list(|parser| {
+                if parser.is_kw("SELECT") {
+                    parser.parse_any_ident()
+                } else {
+                    parser.parse_ident()
+                }
+            })?;
             self.expect_punct(Punct::RParen)?;
             cols
         } else {

@@ -2980,7 +2980,7 @@ impl<'b> Parser<'b> {
                 Ok(Ident { value, quoted: true, span: tok.span })
             }
             TokenKind::Word { raw, keyword } => {
-                if keyword.is_some_and(|kw| kw.class == KeywordClass::Reserved)
+                if keyword.is_some_and(|kw| kw.class == KeywordClass::Reserved && kw.canonical != "SELECT")
                     && self.peek(1).kind != TokenKind::Punct(Punct::LParen)
                 {
                     return Err(self.unexpected(Expected::Rule("identifier or expression")));
@@ -3008,9 +3008,16 @@ impl<'b> Parser<'b> {
     }
 
     fn parse_ident_list(&mut self) -> Result<Vec<Ident>, ParseError> {
-        let mut out = vec![self.parse_ident()?];
+        self.parse_identifier_list(Self::parse_ident)
+    }
+
+    fn parse_identifier_list(
+        &mut self,
+        parse: fn(&mut Self) -> Result<Ident, ParseError>,
+    ) -> Result<Vec<Ident>, ParseError> {
+        let mut out = vec![parse(self)?];
         while self.eat_punct(Punct::Comma) {
-            out.push(self.parse_ident()?);
+            out.push(parse(self)?);
         }
         Ok(out)
     }
