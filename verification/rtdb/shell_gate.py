@@ -26811,6 +26811,8 @@ class ShellTests(unittest.TestCase):
              "message TransactionMetadata { bytes sliced = 98;", "PO-1 descriptor source changed"),
             ("rust/crates/tx/proto/outcome.proto", "message Anchor {",
              "message Anchor { bytes attempt = 98;", "PO-1 descriptor source changed"),
+            ("rust/crates/fold-persisted/proto/registers.proto", "message BranchTableEntry {",
+             "message BranchTableEntry { bytes placed_stage = 98;", "PO-1 descriptor source changed"),
             ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::SlicedDefinitions>()",
              "inventory.add::<crate::history::SlicedDefinitions>()", "PO-1 open admission set changed"),
         ):
@@ -26822,7 +26824,7 @@ class ShellTests(unittest.TestCase):
                 target.write_text(source)
                 check = {**next(check for check in checks if path in check["paths"]), "paths": [path]}
                 if "frozen_proto" in check:
-                    check["frozen_proto"] = {path: proto_source_digest(source)}
+                    check["frozen_proto"] = {path: check["frozen_proto"][path]}
                 trial = root / manifest.name
                 trial.write_text(json.dumps({"checks": [check]}))
                 self.assertEqual(check_shell(root, trial), [])
