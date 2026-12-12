@@ -20,7 +20,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use super::{Dialer, REQUEST_WITHIN, unreachable};
 use crate::{rank::Candidate, routing::seats::{ForwardedSeat, SeatReply}};
 
-pub(super) const ALPN: &str = "rtdb-seat/1";
+pub(crate) const ALPN: &str = "rtdb-seat/1";
 const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -46,7 +46,7 @@ pub(crate) enum SeatAnswer {
     Refused(Anomaly),
 }
 
-pub(super) fn admits(own: &PoolAddress, peer: &Certified) -> bool {
+pub(crate) fn admits(own: &PoolAddress, peer: &Certified) -> bool {
     peer.role == PoolRole::Member && !own.is_control() && !peer.scope.is_control() && peer.scope.cell == own.cell
 }
 

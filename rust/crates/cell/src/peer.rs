@@ -569,7 +569,7 @@ pub async fn serve(
     }, |_| async {}).await
 }
 
-async fn read_open<T: serde::de::DeserializeOwned>(
+pub(crate) async fn read_open<T: serde::de::DeserializeOwned>(
     stream: &mut NetStream, alpn: &str, clock: &dyn rtdb_effects::Monotonic,
 ) -> Result<T> {
     timeout(clock, REQUEST_WITHIN, crate::peer_protocol::read_frame(stream, alpn))

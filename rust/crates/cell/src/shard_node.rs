@@ -611,15 +611,27 @@ mod tests {
         assert!(matches!(current.check_placement(&NodeId::new("node-b"), place.anchor_cell(), &placed_on("node-b", 1)), SeatReply::Answered(())));
     }
 
-    struct PeerSeat(forwarded::SeatedRequests);
+    struct SeatExtension(forwarded::SeatedRequests);
+
+    #[async_trait::async_trait]
+    impl crate::peer::ExtensionProtocol for SeatExtension {
+        fn alpn(&self) -> &'static str { crate::peer::seat::ALPN }
+
+        async fn serve(
+            &self, own: &rtdb_identity::PoolAddress, peer: &rtdb_identity::Certified,
+            mut stream: rtdb_net::NetStream, clock: &dyn rtdb_effects::Monotonic,
+        ) -> Result<()> {
+            assert!(crate::peer::seat::admits(own, peer));
+            let request = crate::peer::read_open(&mut stream, self.alpn(), clock).await?;
+            self.0.serve(request, &mut stream).await
+        }
+    }
+
+    struct PeerSeat([Arc<dyn crate::peer::ExtensionProtocol>; 1]);
 
     #[async_trait::async_trait]
     impl crate::peer::Handler for PeerSeat {
-        fn serves_seat(&self) -> bool { true }
-
-        async fn serve_seat(&self, _: &rtdb_identity::Certified, request: crate::peer::seat::ForwardSeat, stream: &mut rtdb_net::NetStream) -> Result<()> {
-            self.0.serve(request, stream).await
-        }
+        fn extension_protocols(&self) -> &[Arc<dyn crate::peer::ExtensionProtocol>] { &self.0 }
 
         async fn handle(&self, _: rtdb_identity::Certified, _: crate::peer::Request, _: rtdb_net::NetStream) {
             panic!("expected the seat ALPN");
@@ -654,7 +666,8 @@ mod tests {
         });
         let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, clock.clone()));
-        let handler = PeerSeat(forwarded::SeatedRequests::new(node, buffers, budget.clone(), clock.clone()));
+        let seat = SeatExtension(forwarded::SeatedRequests::new(node, buffers, budget.clone(), clock.clone()));
+        let handler = PeerSeat([Arc::new(seat)]);
         let cancel = CancellationToken::new();
         let server = tokio::spawn(serve(bound, clock, receiver, wall.clone(), Arc::new(handler), cancel.clone()));
         let request = rtdb_database::transaction::AnchoredRequest::Status { key: vec![1; 16] };
