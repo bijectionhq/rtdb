@@ -532,7 +532,13 @@ impl ExpressionBinder<'_, '_> {
                             if scalar.is(B::DateTrunc) && index == 0 {
                                 Ok(Expr::Literal(Value::Utf8(trunc_field(expr)?)))
                             } else {
-                                let demand = if can_reach { EffectDemand::Scalar } else { EffectDemand::NullOnly };
+                                let demand = if !can_reach
+                                    || matches!(scalar.builtin(), Some(B::Mod | B::ColDescription | B::PgIndexamHasProperty))
+                                {
+                                    EffectDemand::NullOnly
+                                } else {
+                                    EffectDemand::Scalar
+                                };
                                 let value = self.expr_with_demand(expr, input, replacements, demand)?;
                                 if scalar.is(B::Coalesce) && matches!(&value,
                                     Expr::Literal(value) if !matches!(value, Value::Null | Value::Undefined)
@@ -1155,13 +1161,19 @@ pub(crate) fn scalar_name(fn_name: &ast::ObjectName, args: &[ast::CallArg]) -> R
             Some(rtdb_lang::Resolved::Scalar(id)) if !id.is_bitwise() => {
                 if matches!(id,
                     B::CurrentUser | B::Like | B::Ilike | B::LikeRegex
+                    | B::Double | B::MetaDouble | B::DistinctFrom | B::Compare | B::CompareNullsFirst
+                    | B::CompareNullsLast | B::GetField | B::IsTrue | B::IsFalse | B::Sleep | B::Random
                     | B::PeriodContains | B::PeriodEquals | B::PeriodStrictlyContains | B::PeriodStrictlyOverlaps
                     | B::PeriodPrecedes | B::PeriodStrictlyPrecedes | B::PeriodImmediatelyPrecedes
                     | B::PeriodSucceeds | B::PeriodStrictlySucceeds | B::PeriodImmediatelySucceeds
                     | B::PeriodLeads | B::PeriodStrictlyLeads | B::PeriodImmediatelyLeads
                     | B::PeriodLags | B::PeriodStrictlyLags | B::PeriodImmediatelyLags
-                ) || (names.len() == 2
-                    && !matches!(id, B::Version | B::CurrentSchema | B::CurrentSchemas | B::CurrentDatabase))
+                ) || (last.quoted && matches!(id, B::Coalesce | B::CurrentSchema | B::Length))
+                    || (names.len() == 2 && !matches!(id,
+                        B::Version | B::CurrentSchema | B::CurrentSchemas | B::CurrentDatabase
+                        | B::Abs | B::Log10 | B::Sinh | B::Cosh | B::Tanh | B::Mod
+                        | B::FormatType | B::ColDescription | B::PgIndexamHasProperty
+                    ))
                 {
                     return Err(unknown());
                 }

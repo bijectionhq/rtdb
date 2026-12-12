@@ -738,7 +738,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("format"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 1, pattern: TypePattern::Any },
-                result: utf8_nullable(),
+                result: ResultRule::Derived(|args| utf8_nullable().derive(&args[..1])),
                 kernel: Kernel::Elementwise(eval_format),
                 volatility: Volatility::Immutable,
             }]),
@@ -864,7 +864,10 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("string_to_array"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 2, pattern: TypePattern::Any },
-                result: ResultRule::FixedNullable(LogicalType::list(LogicalType::Scalar(ScalarType::Utf8).maybe())),
+                result: ResultRule::Derived(|args| {
+                    let output = LogicalType::list(LogicalType::Scalar(ScalarType::Utf8).maybe());
+                    ResultRule::FixedNullable(output).derive(&args[..1])
+                }),
                 kernel: Kernel::Elementwise(eval_string_to_array),
                 volatility: Volatility::Immutable,
             }]),

@@ -125,13 +125,23 @@ fn eval_mod(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
             if b == 0 {
                 return Err(div_zero());
             }
-            a.checked_rem(b).ok_or_else(overflow)
+            let remainder = if b == -1 { 0 } else { a % b };
+            if remainder != 0 && (remainder < 0) != (b < 0) {
+                Ok(remainder + b)
+            } else {
+                Ok(remainder)
+            }
         },
         |a, b| {
             if b == 0.0 {
                 return Err(div_zero());
             }
-            Ok(a % b)
+            let remainder = a % b;
+            if remainder != 0.0 && b.is_finite() && (remainder < 0.0) != (b < 0.0) {
+                Ok(remainder + b)
+            } else {
+                Ok(remainder)
+            }
         },
     )
 }

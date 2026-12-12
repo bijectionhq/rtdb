@@ -121,10 +121,6 @@ fn eval_true_stub(_args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::Bool(true))
 }
 
-fn eval_false_stub(_args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(Value::Bool(false))
-}
-
 fn eval_pg_get_userbyid(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     if args.first().is_none_or(is_null) {
         return Ok(Value::Null);
@@ -239,7 +235,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("format_type"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                result: utf8_nullable(),
+                result: ResultRule::Derived(|args| utf8_nullable().derive(&args[..1])),
                 kernel: Kernel::Elementwise(eval_format_type),
                 volatility: Volatility::Stable,
             }]),
@@ -249,7 +245,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("col_description"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                result: utf8_nullable(),
+                result: ResultRule::Fixed(LogicalType::Null),
                 kernel: Kernel::Elementwise(eval_null_stub),
                 volatility: Volatility::Stable,
             }]),
@@ -258,9 +254,9 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::PgIndexamHasProperty,
             names: Nameable::named("pg_indexam_has_property"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Any, TypePattern::Text]),
-                result: bool_nonnull(),
-                kernel: Kernel::Elementwise(eval_false_stub),
+                params: Params::fixed([TypePattern::Any, TypePattern::Any]),
+                result: ResultRule::Fixed(LogicalType::Null),
+                kernel: Kernel::Elementwise(eval_null_stub),
                 volatility: Volatility::Stable,
             }]),
         },

@@ -682,10 +682,28 @@ impl<'a> ProgramRun<'a> {
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Vec<Value>> {
+        if dispatch.scalar_id() == rtdb_lang::ScalarId::Cardinality
+            && let [array] = args
+            && let Some(len) = array_constructor_len(array)
+        {
+            let count = i32::try_from(len).map_err(|_| {
+                Anomaly::from_code(rtdb_lang::errors::OVERFLOW_ERROR, "Array cardinality exceeds signed 32 bits")
+            })?;
+            return Ok(vec![Value::I32(count); mask.len()]);
+        }
         if dispatch.scalar_id() == rtdb_lang::ScalarId::LikeRegex {
             return self.eval_regex_predicate(args, batch, mask, ctx);
         }
-        if dispatch.scalar_id().is_bitwise() && args.iter().any(is_null_literal) {
+        let scalar = dispatch.scalar_id();
+        if scalar.is_bitwise() && args.iter().any(is_null_literal) {
+            return Ok(vec![Value::Null; mask.len()]);
+        }
+        if matches!(scalar, rtdb_lang::ScalarId::ColDescription | rtdb_lang::ScalarId::PgIndexamHasProperty)
+            || (scalar == rtdb_lang::ScalarId::Mod && args.iter().any(is_null_literal))
+        {
+            for arg in args.iter().filter(|arg| selects_payload(arg)) {
+                self.eval_node_masked(arg, batch, mask, ctx)?;
+            }
             return Ok(vec![Value::Null; mask.len()]);
         }
         if dispatch.scalar_id() == rtdb_lang::ScalarId::EntitySortKey
@@ -1070,6 +1088,14 @@ impl<'a> ProgramRun<'a> {
                     .collect())
             }
         }
+    }
+}
+
+fn array_constructor_len(node: &ProgramNode) -> Option<usize> {
+    match node {
+        ProgramNode::Lowered(LoweredNode::List { items, .. }) => Some(items.len()),
+        ProgramNode::Lowered(LoweredNode::RunConst { inner, .. }) => array_constructor_len(inner),
+        _ => None,
     }
 }
 
