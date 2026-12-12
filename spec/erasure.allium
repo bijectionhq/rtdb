@@ -232,6 +232,8 @@ entity EraseStatusAnswer {
     -- Collection examines a prefix of committed entries and stops at the first one whose cut is at or above the family minimum or whose complete purge receipt is not archived.
     -- It also stops while the keepers' witnessed lower bound has not passed the witness window, the decision lease plus skew, or the admission's recorded in-flight bound.
     -- The retirement head retains the joined protected-generation floors.
+    -- The same head retains the minimum witness window and maximum skew allowance of all committed retirements on the issuer.
+    -- The publication that advances the frontier persists both extrema before removal, and later retirements can only lower the window floor or raise the skew ceiling.
     -- The embedded plane closes the same unit digests for every family member before it acknowledges the erase.
     -- Its purge rewrites retained snapshots, change images and derived sections while preserving the uncovered history and erased-version tombstones.
     -- Its receipt settles after each reached member has purged or released its copies and uses the same typed facts and wire codec as the hosted receipt.
