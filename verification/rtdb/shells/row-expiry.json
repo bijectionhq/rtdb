@@ -47,10 +47,18 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
       ],
       "require": {
-        "an unchanged guard's changes carry the rows live with an expiry at its basis": "if\\s+def\\.expires\\s*\\{\\s*changes\\.expiring\\s*=\\s*expiring_rows\\(view,\\s*defined,\\s*predicate,\\s*basis,\\s*after\\)\\?\\.into_iter\\(\\)\\.map\\(\\|\\(_, row\\)\\| row\\)\\.collect\\(\\);\\s*\\}[\\s\\S]*?fn\\s+expiring_rows\\(\\s*view: &View<'_>, defined: &Defined, predicate: &Predicate, basis: Cut, live_at: Timestamp,\\s*\\)[\\s\\S]*?\\.filter\\(\\|event\\| !event_after\\(event, basis\\)\\)[\\s\\S]*?\\.filter\\(\\|\\(_, row\\)\\|\\s*predicate\\.admits_place\\(&row\\.place\\)\\s*&&\\s*row\\.expires\\.is_some\\(\\)\\s*&&\\s*row\\.live_at\\(live_at\\.0\\)\\)"
+        "an unchanged guard's changes carry the rows live with an expiry at its basis": "if\\s+def\\.expires\\s*\\{\\s*changes\\.expiring\\s*=\\s*expiring_rows\\(view,\\s*defined,\\s*predicate,\\s*basis,\\s*after\\)\\?\\.into_iter\\(\\)\\.map\\(\\|\\(_, row\\)\\| row\\)\\.collect\\(\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/expiry.rs"
+      ],
+      "require": {
+        "an unchanged guard's expiring inputs are live at its basis": "fn\\s+expiring_rows\\(\\s*view: &View<'_>, defined: &Defined, predicate: &Predicate, basis: Cut, live_at: Timestamp,\\s*\\)[\\s\\S]*?\\.filter\\(\\|event\\| !event_after\\(event, basis\\)\\)[\\s\\S]*?\\.filter\\(\\|\\(_, row\\)\\|\\s*predicate\\.admits_place\\(&row\\.place\\)\\s*&&\\s*row\\.expires\\.is_some\\(\\)\\s*&&\\s*row\\.live_at\\(live_at\\.0\\)\\)"
       }
     },
     {

@@ -26,7 +26,7 @@
         "rust/crates/tx/src/transact/outcome.rs"
       ],
       "require": {
-        "an admitted record's receipt key is its canonical request's key": "let\\s+key\\s+=\\s+proto::RequestKey::decode\\(request\\.payload\\(\\)\\)\\.ok\\(\\)\\.and_then\\(\\|fields\\|\\s+fields\\.key\\)\\.ok_or_else\\(invalid_record\\)\\?;[\\s\\S]*?if\\s+key\\s+!=\\s+self\\.receipt\\.key\\s+\\|\\|\\s+!time_matches\\s+\\{"
+        "an admitted record's receipt key is its canonical request's key": "let\\s+key\\s+=\\s+proto::RequestKey::decode\\(request\\.payload\\(\\)\\?\\)\\.ok\\(\\)\\.and_then\\(\\|fields\\|\\s+fields\\.key\\)\\.ok_or_else\\(invalid_record\\)\\?;[\\s\\S]*?if\\s+key\\s+!=\\s+self\\.receipt\\.key\\s+\\|\\|\\s+!time_matches\\s+\\{"
       }
     },
     {

@@ -96,7 +96,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "PO-3 replay requires the exact admissions of the inherited root": "let\\ inherited\\ =\\ self\\.transactions\\.head\\(\\)\\.meta\\.inherited_birth_admission\\(\\)\\?;\\s+if\\ entry\\.sections\\.decode_section::<rtdb_history::admission::SchemaAdmitted>\\(\\)\\?\\ !=\\ inherited\\ \\{\\s+return Err\\("
+        "PO-3 replay requires the exact admissions of the inherited root": "let meta = &self\\.transactions\\.head\\(\\)\\.meta;[\\s\\S]*?let inherited = meta\\.inherited_birth_admission\\(\\)\\?;\\s+if\\ entry\\.sections\\.decode_section::<rtdb_history::admission::SchemaAdmitted>\\(\\)\\?\\ !=\\ inherited\\ \\{\\s+return Err\\("
       }
     },
     {

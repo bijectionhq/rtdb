@@ -2590,8 +2590,8 @@ class ShellTests(unittest.TestCase):
     def test_member_resolution_requires_an_exact_attachment_digest(self):
         law = "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)"
         for original, mutants in (
-            ("units.iter().map(index::digest_entries).collect();\n    Ok(carrying_versions",
-             ("Vec::new();\n    Ok(carrying_versions",)),
+            ("units.iter().map(index::digest_entries).collect();\n    carrying_versions",
+             ("Vec::new();\n    carrying_versions",)),
             ("|row| row.units.iter().any(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0))",
              ("|_| true", "|row| row.units.iter().all(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0))")),
         ):
@@ -11366,10 +11366,20 @@ class ShellTests(unittest.TestCase):
             ("the checkpoint folds local slots as well as positioned routes",
              "history.record(addresses);", ("if addresses.local_slots().is_some() { history.record(addresses); }",)),
             ("an address names the owner of its cell by the placement at the cut",
-             "owner: before.shard_placement().owner(cell).shard.0", ("owner: 0",)),
+             "table: table.clone(), cell, owner: before.shard_placement().owner(cell).shard.0",
+             ("table: table.clone(), cell, owner: 0",)),
+            ("an exact erase receipt routes by its kept event cell and its original writer receipt",
+             "                        owner: before.shard_placement().owner(cell).shard.0,",
+             ("                        owner: 0,",)),
+            ("an exact erase receipt routes by its kept event cell and its original writer receipt",
+             "row_addresses.push((address, route.writer_receipt));",
+             ("row_addresses.push((address, 0));",)),
             ("an address keeps only its table, its cell, the owner at the cut and whether its table is governed (SHARD-v2 R61: no erased key material)",
-             "governed: meta.visibility(table).is_some(),",
-             ("governed: false,",)),
+             "\n        governed: meta.visibility(table).is_some(),",
+             ("\n        governed: false,",)),
+            ("an exact erase receipt routes by its kept event cell and its original writer receipt",
+             "\n                        governed: meta.visibility(table).is_some(),",
+             ("\n                        governed: false,",)),
             ("the addresses are authored in the staged sections with the commit",
              "sections.row_addresses = Some(RowAddresses::from_writer(", ("sections.row_addresses = Some(RowAddresses::new(",)),
             ("an address receipt is derived from the header actually assigned by the writer",
@@ -12038,8 +12048,10 @@ class ShellTests(unittest.TestCase):
              'self.rooted_through().is_some_and(|through| version.0 < through)'),
             (law10, 'Effect::Place { .. } => true,',
              'Effect::Place { .. } => owns(Place::Home),'),
-            (law10, 'Ok(Self { effects, receipt_elsewhere, appended, ..self.clone() })',
+            (law10, 'Ok(Self { metadata, effects, receipt_elsewhere, appended, ..self.clone() })',
              'Ok(Self { effects, receipt_elsewhere, appended, metadata: Metadata::default(), ..self.clone() })'),
+             (law10, 'metadata.set_edep_stamp(self.edep_stamp(), &effects);',
+             'metadata.set_edep_stamp(None, &effects);'),
             (law10, 'MetadataSections::routed(text_erase, text_writes, row_addresses)',
              'self.appended.clone().unwrap_or_default()'),
             ("a retained typed text transition counts into the partial of the shard that applies it and follows the transaction placement",
@@ -15561,9 +15573,9 @@ class ShellTests(unittest.TestCase):
              "if !expiry_live_at(expires, identity.time.0) { return Err(Refusal::Expired { mutation }); }", ""),
             ("an unchanged guard's changes carry the rows live with an expiry at its basis",
              "changes.expiring = expiring_rows(view, defined, predicate, basis, after)?.into_iter().map(|(_, row)| row).collect();", ""),
-            ("an unchanged guard's changes carry the rows live with an expiry at its basis",
+            ("an unchanged guard's expiring inputs are live at its basis",
              "row.expires.is_some() && row.live_at(live_at.0)", "row.expires.is_some()"),
-            ("an unchanged guard's changes carry the rows live with an expiry at its basis",
+            ("an unchanged guard's expiring inputs are live at its basis",
              "!event_after(event, basis)).collect();", "event.system_from <= live_at).collect();"),
             ("a typed change read drops a row expired at its batch's time",
              "if visible && matches(after) {", "if visible && selection.matches(after) {"),
@@ -20120,10 +20132,10 @@ class ShellTests(unittest.TestCase):
         """R79 §3.1, CR8: PLACED from home's log prefix or an owner database; CONTROL only on Mark and Xact frames."""
         for law, original, mutants in (
             ("PLACED comes from home's log prefix, or marks an owner database's frame (R79 §3.1)",
-             "let placed = coordinates.stream != rtdb_history::frame_header::FrameStream::Home || self.placed();",
-             ("let placed = self.placed();", "let placed = true;")),
+             "let placed = coordinates.stream != rtdb_history::frame_header::FrameStream::Home || log.placed();",
+             ("let placed = log.placed();", "let placed = true;")),
             ("PLACED comes from home's log prefix, or marks an owner database's frame (R79 §3.1)",
-             "            self.mark_placed();\n        }", ("        }",)),
+             "        log.mark_placed();\n    }", ("    }",)),
             ("CONTROL appears only on Mark and Xact frames and commits to the record (R79 §3.1)",
              "&& next.commitment == shard_control(operation).map(rtdb_history::frame_header::HeaderCommitment::Control)",
              ("&& true",)),
@@ -26759,6 +26771,17 @@ class ShellTests(unittest.TestCase):
                 self.assertEqual(source.count(original), 1)
                 target.write_text(source.replace(original, replacement))
                 self.assertEqual(check_shell(root, trial), [f"{manifest.stem}: {failure}: {path}"])
+
+    def test_a_trimmed_replay_requires_a_root_or_the_adjacent_fork_basis(self):
+        law = "a trimmed prefix needs a published root or a fork basis at its floor"
+        for original, mutants in (
+            ("decoded.iter().rev().find_map(|decoded| {", ("decoded.iter().find_map(|decoded| {",)),
+            ("decoded.first().filter(|first| first.at == floor)", ("decoded.first()",)),
+            ("fork.catalog().through.0.checked_add(1) == Some(floor.0)", ("true",)),
+            ("if root.is_none() && forked.is_none() && floor != Lsn(1) {",
+             ("if root.is_none() && floor != Lsn(1) {", "if false {")),
+        ):
+            self.check_rejected_replacements("multi-replay", law, original, mutants)
 
     def test_sliced_birth_admissions(self):
         for law, original, mutants in (
