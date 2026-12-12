@@ -969,16 +969,72 @@ impl UnitStore {
         self.get_reserved_scan_range(key, range, reservation).await
     }
 
-    /// Reads each range of `read` in order, each under its own reservation.
+    /// Reads each range in order under its own reservation. Adjacent ranges may share a sealed read;
+    /// each range opens and checks its chunks only when the scan reaches it.
     pub fn get_reserved_scan_ranges(self: Arc<Self>, read: ScanRead) -> futures::stream::BoxStream<'static, Result<RetainedBytes>> {
-        use futures::StreamExt;
-        futures::stream::iter(read.ranges).then(move |ScanRange { range, reservation }| {
-            let key = read.key.clone();
-            let store = Arc::clone(&self);
-            async move {
-                store.get_reserved_scan_range_with_length(&key, read.length, range, reservation).await
-            }
-        }).boxed()
+        use futures::{StreamExt, stream};
+        stream::once(async move {
+            let window = self.coalesced_scan_window(&read).await.ok().flatten().map(Arc::new);
+            stream::iter(read.ranges).then(move |ScanRange { range, reservation }| {
+                let key = read.key.clone();
+                let store = Arc::clone(&self);
+                let window = window.clone();
+                async move {
+                    if let Some(window) = window {
+                        reservation.check_range(&range)?;
+                        match window.open(&store, &key, range.clone()).await {
+                            Ok(bytes) => return reservation.finish(bytes),
+                            Err(Error::CorruptUnit { .. }) => {
+                                if let Some(tiers) = store.tiers(&key) { tiers.forget(&key); }
+                            }
+                            Err(error) => return Err(error),
+                        }
+                    }
+                    store.get_reserved_scan_range_with_length(&key, read.length, range, reservation).await
+                }
+            })
+        }).flatten().boxed()
+    }
+
+    async fn coalesced_scan_window(&self, read: &ScanRead) -> Result<Option<ScanWindow>> {
+        let key = &read.key;
+        let Some(tiers) = self.tiers(key) else { return Ok(None); };
+        if read.ranges.len() < 2 || !sealed_family(key)? || PageView::parse(key)?.is_some() {
+            return Ok(None);
+        }
+        if read.ranges.iter().any(|entry| entry.range.start >= entry.range.end || entry.range.end > read.length)
+            || !read.ranges.windows(2).all(|pair| pair[0].range.end == pair[1].range.start)
+        {
+            return Ok(None);
+        }
+        let window = read.ranges[0].range.start..read.ranges.last().expect("at least two ranges").range.end;
+        let header = self.tiered(key, |source| Self::header(source, key)).await?;
+        let chunks = header.covering(key, &window)?;
+        let physical = header.physical(&chunks);
+        let Ok(bytes) = usize::try_from(physical.end - physical.start) else { return Ok(None); };
+        let Ok(scratch) = read.scratch.reserve(bytes) else { return Ok(None); };
+        let ctx = self.read_ctx.current().with_retained_owner(scratch.clone());
+        let sealed = tiers.read_range(key, physical.clone(), &ctx).await?;
+        if sealed.len() != bytes { return Ok(None); }
+        Ok(Some(ScanWindow { header, physical_start: physical.start, sealed, _scratch: scratch }))
+    }
+}
+
+struct ScanWindow {
+    header: UnitHeader,
+    physical_start: u64,
+    sealed: Bytes,
+    _scratch: Arc<rtdb_budget::memory::MemoryReservation>,
+}
+
+impl ScanWindow {
+    async fn open(&self, store: &UnitStore, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
+        let chunks = self.header.covering(key, &range)?;
+        let physical = self.header.physical(&chunks);
+        let start = (physical.start - self.physical_start) as usize;
+        let end = (physical.end - self.physical_start) as usize;
+        let keyring = store.keyring(key, self.header.seal).await?;
+        unit::open_range(&keyring, key, &self.header, range, &self.sealed[start..end])
     }
 }
 

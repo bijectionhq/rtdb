@@ -31,6 +31,8 @@ pub struct ScanRead {
     pub key: ObjectKey,
     pub length: u64,
     pub ranges: Vec<ScanRange>,
+    /// A scan can fall back to individual reads when its budget cannot hold a sealed window.
+    pub scratch: std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
 }
 
 pub fn checked_range(key: &ObjectKey, range: Range<u64>, length: u64) -> Result<Range<usize>> {

@@ -222,7 +222,7 @@ impl BufferPool {
             let reservation = reserve_read(bytes, allocation, |bytes| self.reserve(bytes).or_else(|_| reserve_from(fallback, bytes)))?;
             Ok(ScanRange { range, reservation })
         }).collect::<Result<Vec<_>>>()?;
-        let read = ScanRead { key: key.clone(), length, ranges };
+        let read = ScanRead { key: key.clone(), length, ranges, scratch: Arc::clone(fallback) };
         let budget = Arc::clone(&self.budget);
         Ok(Arc::clone(&self.store).get_reserved_scan_ranges(read).map(move |result| {
             budget.missed();
