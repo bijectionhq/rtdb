@@ -20350,7 +20350,7 @@ class ShellTests(unittest.TestCase):
              ("shard != ShardId::HOME && self.epochs.contains_key(&shard.0) && self.seat_of(shard) == seat",
               "shard != ShardId::HOME && self.epochs.get(&shard.0) == Some(&epoch)")),
             ("an owner segment indexes only under its shard's current epoch (R79 §3.2, S2)",
-             "if *shard != ShardId::HOME && next.epochs.get(&shard.0) == Some(epoch) {\n                    next = next.with_segment(", ("if *shard != ShardId::HOME {\n                    next = next.with_segment(",)),
+             "if *shard != ShardId::HOME && next.epochs.get(&shard.0) == Some(epoch)\n                    && !next.has_fence_intent(*shard, *epoch)\n                {\n                    next = next.with_segment(", ("if *shard != ShardId::HOME && !next.has_fence_intent(*shard, *epoch) {\n                    next = next.with_segment(",)),
             ("a registration supersedes every entry of its shard and epoch at or above its base (R79 §3.2, S2)",
              "let end = held.partition_point(|segment| (segment.shard, segment.epoch) <= (entry.shard, entry.epoch));",
              ("let end = held.partition_point(|segment| segment.key() <= entry.key());",)),
@@ -27064,6 +27064,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_fence_intent_replays_before_segment_registration(self):
+        shell = "fence-intent-replayed-before-registration"
+        for law, original, mutants in (
+            ("A FenceIntent opens only from an untimed placed Control header",
+             "if next.placed && on_control && next.time == ContinuingTime::Untimed && next.commitment.is_none())",
+             ("if next.placed && next.time == ContinuingTime::Untimed && next.commitment.is_none())",)),
+            ("The current epoch stops registering once its intent folds",
+             "&& !self.has_fence_intent(shard, epoch)", ("&& true",)),
+            ("The segment fold does not index a barred epoch",
+             "&& !next.has_fence_intent(*shard, *epoch)", ("&& true",)),
+            ("Home projects the durable barrier into its checkpoint",
+             "self.fence_intents.clone_from(&home.fence_intents);", ("self.fence_intents = Default::default();",)),
+            ("Snapshot opening keeps the recovered active barriers",
+             "fence_intents: Arc::new(fence_intents)", ("fence_intents: Default::default()",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_decision_slot_uses_the_authenticated_coordinator_epoch(self):
         shell = "xact-authenticated-decision-slot"
         for law, original, mutants in (
@@ -27122,8 +27139,8 @@ class ShellTests(unittest.TestCase):
             ("A checked placement wraps exactly the same Mark-fold bytes",
              "if self.xact_cutover_checked {", ("if true {",)),
             ("An unchecked snapshot stays readable with the same schema identity",
-             "MarkFoldState::decode(checked.unwrap_or(&bytes))",
-             ("MarkFoldState::decode(checked.unwrap())",)),
+             "let mark_bytes = control.as_ref().map(|control| control.mark.as_slice()).or(checked).unwrap_or(&bytes);",
+             ("let mark_bytes = checked.unwrap();", "let mark_bytes = control.as_ref().unwrap().mark.as_slice();",)),
             ("Opening a marked never-prepared snapshot is refused",
              "if xact_cutover_checked && !scopes.registers() {", ("if false {",)),
         ):

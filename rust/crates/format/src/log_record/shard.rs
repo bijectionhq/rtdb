@@ -324,6 +324,8 @@ pub enum ShardRecord {
     /// trail leaf, since a frame's segment is judged under the judging Mark, never at its own version. Idempotent, keyed by
     /// `(shard, epoch, base_lsn, segment)`; it gates no grant.
     OwnerSegment { shard: ShardId, epoch: u64, segment: [u8; 16], genesis_digest: [u8; 32], base_lsn: u64 },
+    /// R87 X.26: Home bars the named owner epoch before asking Keeper to seal.
+    FenceIntent { shard: ShardId, epoch: u64 },
     /// R87 §8(b): the first-split scan completed these ranges, and the staged-parts pass has settled.
     ScanCovered { places: Vec<PlaceRange> },
 }
@@ -346,6 +348,7 @@ impl ShardRecord {
             Self::ShardLossDeclared { .. } => "ShardLossDeclared",
             Self::ShardSuccession { .. } => "ShardSuccession",
             Self::OwnerSegment { .. } => "OwnerSegment",
+            Self::FenceIntent { .. } => "FenceIntent",
             Self::ScanCovered { .. } => "ScanCovered",
         }
     }
@@ -355,14 +358,14 @@ impl ShardRecord {
     pub fn scope(&self) -> RecordScope {
         match self {
             Self::Place { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::Mark { .. } | Self::Adoption { .. } | Self::Reservation { .. }
-            | Self::Lease { .. } | Self::ScopedGrant { .. } | Self::ShardLossDeclared { .. } | Self::ShardSuccession { .. } | Self::OwnerSegment { .. } | Self::ScanCovered { .. } => RecordScope::Global,
+            | Self::Lease { .. } | Self::ScopedGrant { .. } | Self::ShardLossDeclared { .. } | Self::ShardSuccession { .. } | Self::OwnerSegment { .. } | Self::FenceIntent { .. } | Self::ScanCovered { .. } => RecordScope::Global,
             Self::Xact { .. } | Self::Held { .. } | Self::Copy { .. } | Self::Adopted { .. } => RecordScope::Stream,
         }
     }
 
     /// The records placement replay may read from the dedicated Control stream.
     pub fn is_control_entry(&self) -> bool {
-        matches!(self, Self::Mark { .. } | Self::Lease { .. } | Self::ScopedGrant { .. } | Self::OwnerSegment { .. })
+        matches!(self, Self::Mark { .. } | Self::Lease { .. } | Self::ScopedGrant { .. } | Self::OwnerSegment { .. } | Self::FenceIntent { .. })
     }
 
     /// The share of a cross-shard transaction this record folds on the stream that holds it, and the version it folds at: a

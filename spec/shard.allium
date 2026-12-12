@@ -194,6 +194,19 @@ entity ControlSlot {
     }
 }
 
+-- X.26 adds the placed-only FenceIntent to that slot.
+-- On replay a FenceIntent names the current epoch of an independent owner and bars its segment registration.
+-- The barrier survives Home checkpoints and ends with the old placement epoch.
+entity FenceIntentReplay {
+    intent_in_prefix: Boolean
+    placement_epoch_changed: Boolean
+    old_epoch_segment_registered: Boolean
+
+    invariant FenceIntentBarsOldEpochSegment {
+        (intent_in_prefix and not placement_epoch_changed) implies not old_epoch_segment_registered
+    }
+}
+
 -- R79 §3.1: home folds a table placement change with its durable transaction before composing a later Mark.
 -- The first Place commits to the table placements already declared, and later changes add a Tables trail leaf.
 -- A lost append changes the table projection only when home reads the committed transaction back.

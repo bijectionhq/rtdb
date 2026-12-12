@@ -1,0 +1,19 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/tx/src/log_entry.rs"],
+      "require": {
+        "A FenceIntent opens only from an untimed placed Control header": "Record::Shard\\(ShardRecord::FenceIntent \\{ \\.\\. \\}\\) => \\{\\s*if !matches!\\(header, FrameHeader::Continuing\\(next\\)\\s*if next\\.placed && on_control && next\\.time == ContinuingTime::Untimed && next\\.commitment\\.is_none\\(\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/history/shard_placement.rs"],
+      "require": {
+        "The current epoch stops registering once its intent folds": "pub fn accepts_segment[^}]*&& !self\\.has_fence_intent\\(shard, epoch\\)",
+        "The segment fold does not index a barred epoch": "ShardRecord::OwnerSegment \\{ shard, epoch, segment, genesis_digest, base_lsn \\} => \\{[^}]*&& !next\\.has_fence_intent\\(\\*shard, \\*epoch\\)",
+        "Home projects the durable barrier into its checkpoint": "self\\.fence_intents\\.clone_from\\(&home\\.fence_intents\\);",
+        "Snapshot opening keeps the recovered active barriers": "fence_intents: Arc::new\\(fence_intents\\)"
+      }
+    }
+  ]
+}

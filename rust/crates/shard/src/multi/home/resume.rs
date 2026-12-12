@@ -92,6 +92,9 @@ impl HomeResume {
                     if frame.coordinates.ordinal != 0 || resume.stream.is_some_and(|previous| version <= previous) {
                         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home's stream is out of version order"));
                     }
+                    if matches!(frame.record, Record::Shard(ShardRecord::FenceIntent { .. })) {
+                        return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A FenceIntent requires Control"));
+                    }
                     resume.stream = Some(version);
                     resume.observe(&frame.record, &frame.sections)?;
                     if let Record::Shard(ShardRecord::Xact { .. } | ShardRecord::Copy { .. }) = &frame.record {

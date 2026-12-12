@@ -578,6 +578,9 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
         ShardRecord::OwnerSegment { shard, epoch, segment, genesis_digest, base_lsn } => Kind::OwnerSegment(OwnerSegment {
             shard: shard.0, epoch: *epoch, segment: segment.to_vec(), genesis_digest: genesis_digest.to_vec(), base_lsn: *base_lsn,
         }),
+        ShardRecord::FenceIntent { shard, epoch } => Kind::FenceIntent(FenceIntent {
+            shard: shard.0, epoch: *epoch,
+        }),
         ShardRecord::ScanCovered { places } => Kind::ScanCovered(ScanCovered { places: places.iter().map(wire_place_range).collect() }),
         ShardRecord::Prepare { shard, database } => Kind::Prepare(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
         ShardRecord::Stream { shard, database } => Kind::Stream(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
@@ -649,6 +652,21 @@ pub(super) struct OwnerSegment {
 
 /// Refuses a registration of home's own segment (home's segments are not indexed, R79 §3.3 step 4), one under no epoch, at
 /// log position 0, or whose segment id or genesis digest has the wrong length.
+#[derive(Clone, PartialEq, Message)]
+pub(super) struct FenceIntent {
+    #[prost(uint32, tag = "1")]
+    shard: u32,
+    #[prost(uint64, tag = "2")]
+    epoch: u64,
+}
+
+pub(super) fn fence_intent(intent: FenceIntent) -> Result<ShardRecord> {
+    if intent.shard == ShardId::HOME.0 || intent.shard == u32::MAX || intent.epoch == 0 {
+        return Err(invalid("A FenceIntent requires an independent shard and a positive placement epoch"));
+    }
+    Ok(ShardRecord::FenceIntent { shard: ShardId(intent.shard), epoch: intent.epoch })
+}
+
 pub(super) fn owner_segment(registered: OwnerSegment) -> Result<ShardRecord> {
     if registered.shard == ShardId::HOME.0 || registered.epoch == 0 || registered.base_lsn == 0 {
         return Err(invalid("An owner segment names a shard other than home, an epoch and a log position above zero"));

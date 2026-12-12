@@ -39,7 +39,7 @@
       ],
       "require": {
         "home accepts a segment only from a placed shard other than home, under its current epoch and recorded seat (R79 §3.2, S2)": "shard\\s+!=\\s+ShardId::HOME\\s+\\&\\&\\s+self\\.epochs\\.get\\(\\&shard\\.0\\)\\s+==\\s+Some\\(\\&epoch\\)\\s+\\&\\&\\s+self\\.seat_of\\(shard\\)\\s+==\\s+seat",
-        "an owner segment indexes only under its shard's current epoch (R79 §3.2, S2)": "if\\s+\\*shard\\s+!=\\s+ShardId::HOME\\s+\\&\\&\\s+next\\.epochs\\.get\\(\\&shard\\.0\\)\\s+==\\s+Some\\(epoch\\)\\s+\\{\\s*next\\s+=\\s+next\\.with_segment\\("
+        "an owner segment indexes only under its shard's current epoch (R79 §3.2, S2)": "if\\s+\\*shard\\s+!=\\s+ShardId::HOME\\s+\\&\\&\\s+next\\.epochs\\.get\\(\\&shard\\.0\\)\\s+==\\s+Some\\(epoch\\)\\s+&&\\s+!next\\.has_fence_intent\\(\\*shard,\\s*\\*epoch\\)\\s+\\{\\s*next\\s+=\\s+next\\.with_segment\\("
       }
     },
     {

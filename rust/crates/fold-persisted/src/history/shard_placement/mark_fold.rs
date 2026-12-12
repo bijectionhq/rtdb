@@ -582,6 +582,7 @@ impl ShardPlacement {
         }
         if shard != ShardId::HOME && previous != Some(epoch) {
             self.mark_fold.epoch_from.insert(shard.0, at);
+            Arc::make_mut(&mut self.fence_intents).remove(&shard.0);
         }
     }
 

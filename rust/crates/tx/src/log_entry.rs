@@ -318,6 +318,14 @@ fn decode_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<OpenedBody
                             "An Xact Void requires its coordinator's placed data stream above the decision slot"));
                     }
                 }
+                Record::Shard(ShardRecord::FenceIntent { .. }) => {
+                    if !matches!(header, FrameHeader::Continuing(next)
+                        if next.placed && on_control && next.time == ContinuingTime::Untimed && next.commitment.is_none())
+                    {
+                        return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+                            "A FenceIntent requires an untimed, placed Control frame"));
+                    }
+                }
                 Record::Shard(operation) if on_control && operation.is_control_entry() => {
                     if let FrameHeader::Continuing(next) = header
                         && !agrees_with_shard_header(operation, next, at)
@@ -477,7 +485,7 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
         // cut.
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => false,
         // The scoped erase's control record (SHARD-v2 §5.1): home's write-ahead grant, no row.
-        Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::Lease { .. }) => false,
+        Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::Lease { .. } | ShardRecord::FenceIntent { .. }) => false,
         // A declared loss and its succession (SHARD-v2 R60 L1, L2) name who writes a stream from which cut: no row. What they
         // undo is undone by the `Restored` that follows them, which masks as a restore does.
         Record::Shard(ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. }) => false,
@@ -795,7 +803,7 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
         Record::Shard(ShardRecord::Held { .. }) => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => true,
-        Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::Lease { .. }) => true,
+        Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::Lease { .. } | ShardRecord::FenceIntent { .. }) => true,
         Record::Shard(ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. } | ShardRecord::OwnerSegment { .. }) => true,
         Record::Shard(ShardRecord::ScanCovered { .. }) => true,
         Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
@@ -1295,6 +1303,30 @@ mod tests {
             scoped: None,
         }));
         assert_eq!(masking(&xact.record).unwrap_err().code.name, SHARD_SHARE_INVALID, "an xact's shares are resolved transactions");
+    }
+
+    #[test]
+    fn fence_intent_opens_only_as_untimed_placed_control() {
+        let record = Record::Shard(ShardRecord::FenceIntent {
+            shard: rtdb_format::log_record::shard::ShardId(1), epoch: 7,
+        });
+        let bytes = encode_continuing(&record, &HistoryEntry::default()).unwrap();
+        let decode = |stream, placed, time| {
+            let header = FrameHeader::Continuing(ContinuingHeader {
+                time, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() },
+                digest: [0; 32], placed, commitment: None,
+            });
+            decode_body(&bytes, &header, Lsn(1))
+        };
+        assert!(matches!(decode(FrameStream::Control, true, ContinuingTime::Untimed).unwrap(),
+            OpenedBody::Shard(ShardRecord::FenceIntent { epoch: 7, .. })));
+        for (stream, placed, time) in [
+            (FrameStream::Home, true, ContinuingTime::Untimed),
+            (FrameStream::Control, false, ContinuingTime::Untimed),
+            (FrameStream::Control, true, ContinuingTime::Committed(Timestamp(42))),
+        ] {
+            assert!(matches!(decode(stream, placed, time), Err(error) if error.code == rtdb_log::errors::LOG_CORRUPTED));
+        }
     }
 
     #[test]

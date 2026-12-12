@@ -182,6 +182,9 @@ pub struct ShardPlacement {
     /// version is complete through it whatever its stream holds (V5').
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     fences: Arc<BTreeMap<u32, u64>>,
+    /// The current owner epochs for which Home has begun a Keeper fence (R87 X.26).
+    #[serde(skip)]
+    fence_intents: Arc<BTreeMap<u32, u64>>,
     /// The units an erase by unit closed, by the unit's digest (`rtdb_value::unit_digest::UnitDigest`), each with the
     /// version of the erase's global record, which every shard stamps at its own version (SHARD-v2 A13): the shard's
     /// erased-units ledger, which its writer reads at the version below a decision and a replay of home's log rebuilds.
@@ -438,7 +441,7 @@ impl ShardPlacement {
     pub fn is_absent(&self) -> bool {
         self.version == 0 && self.ranges.is_empty() && self.epochs.is_empty() && self.streams.is_empty() && self.prepared.is_empty()
             && self.lease.is_none() && self.mark_w.is_none() && self.last_grants.is_empty() && self.issued.is_empty() && self.fences.is_empty()
-            && self.erased_units.is_empty()
+            && self.fence_intents.is_empty() && self.erased_units.is_empty()
             && self.seats.is_empty() && self.retired.is_empty() && self.merged.is_empty() && self.adoptions.is_empty()
             && self.scopes.snapshot_is_empty() && self.mark_fold.is_empty()
     }
@@ -450,6 +453,7 @@ impl ShardPlacement {
         self.mark_w = home.mark_w;
         self.last_grants.clone_from(&home.last_grants);
         self.issued.clone_from(&home.issued);
+        self.fence_intents.clone_from(&home.fence_intents);
         self.set_mark_fold_state(home.mark_fold.clone());
         if self.scopes.grants() != home.scopes.grants() {
             Arc::make_mut(&mut self.scopes).set_home_grants(&home.scopes);
@@ -615,6 +619,12 @@ impl ShardPlacement {
     /// shard that runs in home's process, which has no seat). A zombie seat, a stale epoch and a forged owner are refused.
     pub fn accepts_segment(&self, shard: ShardId, epoch: u64, seat: Option<&str>) -> bool {
         shard != ShardId::HOME && self.epochs.get(&shard.0) == Some(&epoch) && self.seat_of(shard) == seat
+            && !self.has_fence_intent(shard, epoch)
+    }
+
+    /// Whether Home has durably barred this owner epoch before a Keeper seal.
+    pub fn has_fence_intent(&self, shard: ShardId, epoch: u64) -> bool {
+        self.fence_intents.get(&shard.0) == Some(&epoch)
     }
 
     /// Whether `node` holds `shard`'s writer seat.
@@ -752,6 +762,7 @@ impl ShardPlacement {
             }
         }
         if database == [0; 16] {
+            Arc::make_mut(&mut self.fence_intents).remove(&shard.0);
             Arc::make_mut(&mut self.streams).remove(&shard.0);
         } else {
             Arc::make_mut(&mut self.streams).insert(shard.0, OwnStream { database, since: at });
@@ -1537,6 +1548,15 @@ impl ShardPlacement {
                 next.control_tenure(*home_epoch, *tenure_from)?;
                 next.lease_step(VersionLease { through_version: *lease_v, through_micros: *lease_t, through_reservation: *lease_r }, issued);
             }
+            ShardRecord::FenceIntent { shard, epoch } => {
+                if !control || !next.registers_units() || *epoch == 0
+                    || next.epoch(*shard) != Some(*epoch) || next.stream_of(*shard).is_none()
+                {
+                    return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID,
+                        "A FenceIntent belongs to the current epoch of an independent owner on Home Control"));
+                }
+                Arc::make_mut(&mut next.fence_intents).insert(shard.0, *epoch);
+            }
             ShardRecord::Adoption { place, shard } => next.adoption(*shard, *place, at)?,
             ShardRecord::Xact { .. } | ShardRecord::Held { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } => {}
             // SHARD-v2 R60 L1: a declared loss changes no placement; home holds the pause it begins, and a resumed home derives it
@@ -1557,7 +1577,9 @@ impl ShardPlacement {
             // whose epoch a fence overtook before it landed indexes nothing (home answers its writer refused), so a zombie seat's
             // segment is never registered. It is no trail leaf: a segment is judged under the judging Mark (S1).
             ShardRecord::OwnerSegment { shard, epoch, segment, genesis_digest, base_lsn } => {
-                if *shard != ShardId::HOME && next.epochs.get(&shard.0) == Some(epoch) {
+                if *shard != ShardId::HOME && next.epochs.get(&shard.0) == Some(epoch)
+                    && !next.has_fence_intent(*shard, *epoch)
+                {
                     next = next.with_segment(rtdb_history::mark_fold::SegmentEntry {
                         shard: shard.0, epoch: *epoch, base_lsn: *base_lsn, segment: *segment, genesis_digest: *genesis_digest,
                     });
@@ -1604,6 +1626,17 @@ impl Register<crate::history::IndexHead> for ShardPlacement {
 // A checked snapshot wraps its existing Mark bytes without changing the placement descriptor.
 // The leading zero is outside the Mark fold's state version.
 const XACT_CUTOVER_CHECKED_PREFIX: &[u8] = b"\0xact-cutover-checked\0";
+const FENCE_INTENTS_PREFIX: &[u8] = b"\0fence-intents\0";
+
+#[derive(Message)]
+struct ControlSnapshot {
+    #[prost(bytes, tag = "1")]
+    mark: Vec<u8>,
+    #[prost(bool, tag = "2")]
+    cutover_checked: bool,
+    #[prost(message, repeated, tag = "3")]
+    fence_intents: Vec<proto::ShardEpochEntry>,
+}
 
 impl Schema for ShardPlacement {
     const NAME: &'static str = SHARD_PLACEMENT_SNAPSHOT_NAME;
@@ -1671,7 +1704,16 @@ impl Schema for ShardPlacement {
             }).collect(),
             mark_fold: (self.registers_units() || !self.mark_fold.is_empty()).then(|| {
                 let mark = self.mark_fold.encode();
-                if self.xact_cutover_checked {
+                if !self.fence_intents.is_empty() {
+                    let control = ControlSnapshot {
+                        mark,
+                        cutover_checked: self.xact_cutover_checked,
+                        fence_intents: self.fence_intents.iter().map(|(&shard, &epoch)| proto::ShardEpochEntry {
+                            shard: Some(shard), epoch: Some(epoch),
+                        }).collect(),
+                    };
+                    [FENCE_INTENTS_PREFIX, control.encode_to_vec().as_slice()].concat()
+                } else if self.xact_cutover_checked {
                     [XACT_CUTOVER_CHECKED_PREFIX, mark.as_slice()].concat()
                 } else {
                     mark
@@ -1815,12 +1857,31 @@ impl ShardPlacement {
         if reservation_fence.is_some_and(|fence| reservations.keys().next().is_some_and(|&first| first <= fence.through)) {
             return Err(invalid_snapshot("No live reservation lies at or below the restore fence"));
         }
+        let own_streams = streams(snapshot.streams)?;
+        let mut fence_intents = BTreeMap::new();
         let (mark_fold, xact_cutover_checked) = match snapshot.mark_fold {
             Some(bytes) => {
                 let checked = bytes.strip_prefix(XACT_CUTOVER_CHECKED_PREFIX);
-                let mark = MarkFoldState::decode(checked.unwrap_or(&bytes))
+                let control = bytes.strip_prefix(FENCE_INTENTS_PREFIX).map(ControlSnapshot::decode)
+                    .transpose().map_err(|error| invalid_snapshot(error.to_string()))?;
+                if let Some(control) = &control {
+                    if snapshot.registration.is_none() || control.fence_intents.is_empty() {
+                        return Err(invalid_snapshot("A fence-intent snapshot requires a prepared database and an intent"));
+                    }
+                    for entry in &control.fence_intents {
+                        let shard = not_home(entry.shard.ok_or_else(|| field("a fence intent's shard"))?)?;
+                        let epoch = entry.epoch.filter(|epoch| *epoch > 0).ok_or_else(|| field("a fence intent's positive epoch"))?;
+                        if epochs.get(&shard) != Some(&epoch) || !own_streams.contains_key(&shard)
+                            || fence_intents.insert(shard, epoch).is_some()
+                        {
+                            return Err(invalid_snapshot("A fence intent names one current independent owner epoch"));
+                        }
+                    }
+                }
+                let mark_bytes = control.as_ref().map(|control| control.mark.as_slice()).or(checked).unwrap_or(&bytes);
+                let mark = MarkFoldState::decode(mark_bytes)
                     .ok_or_else(|| invalid_snapshot("The placement snapshot's Mark fold does not decode"))?;
-                (mark, checked.is_some())
+                (mark, checked.is_some() || control.is_some_and(|control| control.cutover_checked))
             }
             None if snapshot.registration.is_some() => return Err(invalid_snapshot("A prepared placement requires its Mark fold")),
             None => (MarkFoldState::default(), false),
@@ -1840,7 +1901,7 @@ impl ShardPlacement {
             version: snapshot.version.ok_or_else(|| field("its version"))?,
             ranges,
             epochs,
-            streams: Arc::new(streams(snapshot.streams)?),
+            streams: Arc::new(own_streams),
             prepared: Arc::new(streams(snapshot.prepared)?),
             lease: snapshot.lease.map(|lease| Ok::<_, Anomaly>(VersionLease {
                 through_version: lease.through_version.ok_or_else(|| field("a lease's version"))?,
@@ -1851,6 +1912,7 @@ impl ShardPlacement {
             last_grants: versions_by_shard(snapshot.last_grants.into_iter().map(|entry| (entry.shard, entry.version)), "a last grant")?,
             issued: versions_by_shard(snapshot.issued.into_iter().map(|entry| (entry.shard, entry.version)), "an issued bound")?,
             fences: Arc::new(versions_by_shard(snapshot.fences.into_iter().map(|entry| (entry.shard, entry.version)), "a fence")?.into_iter().collect()),
+            fence_intents: Arc::new(fence_intents),
             erased_units: Arc::new(erased_units),
             scopes: Arc::new(scopes),
             reservation_redemptions: Arc::new(reservation_redemptions),
@@ -2521,6 +2583,40 @@ mod tests {
             assert_eq!(ShardPlacement::try_decode(&wire.encode_to_vec()).unwrap_err().code,
                 crate::errors::INVALID_PLACEMENT_SNAPSHOT);
         }
+    }
+
+    #[test]
+    fn fence_intent_survives_the_control_checkpoint_and_bars_only_its_epoch() {
+        let shard = ShardId(1);
+        let database = uuid::Uuid::from_u128(2);
+        let place = |epoch| ShardRecord::Place {
+            places: vec![PlaceRange::of_cells(1, 5)], shard, epoch, seat: Some("writer".to_owned()),
+        };
+        let open = ShardPlacement::default()
+            .fold_record(&ShardRecord::Prepare { shard, database }, 1).unwrap()
+            .fold_record(&ShardRecord::Stream { shard, database }, 2).unwrap()
+            .fold_record(&place(1), 3).unwrap()
+            .with_xact_cutover_checked().unwrap();
+        let intent = ShardRecord::FenceIntent { shard, epoch: 1 };
+        assert_eq!(open.fold_record(&intent, 3).unwrap_err().code, crate::errors::PLACEMENT_INVALID);
+
+        let pending = open.fold_control_frame(&intent, 3).unwrap();
+        assert_eq!(pending.fold_control_frame(&intent, 3).unwrap(), pending);
+        let projected = open.clone().with_home_controls(&pending);
+        let recovered = ShardPlacement::try_decode(&projected.encode().unwrap()).unwrap();
+        assert!(recovered.xact_cutover_checked());
+        assert_eq!(recovered.mark_fold_state(), open.mark_fold_state());
+        assert!(recovered.has_fence_intent(shard, 1));
+        assert!(!recovered.accepts_segment(shard, 1, Some("writer")));
+        assert!(!recovered.has_fence_intent(shard, 2));
+        let zombie = ShardRecord::OwnerSegment {
+            shard, epoch: 1, segment: [5; 16], genesis_digest: [6; 32], base_lsn: 1,
+        };
+        assert_eq!(recovered.fold_control_frame(&zombie, 3).unwrap(), recovered);
+
+        let successor = recovered.fold_record(&place(2), 4).unwrap();
+        assert!(!successor.has_fence_intent(shard, 1));
+        assert!(successor.accepts_segment(shard, 2, Some("writer")));
     }
 
     #[test]

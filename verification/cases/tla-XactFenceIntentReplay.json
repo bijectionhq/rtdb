@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactFenceIntentReplay.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-fence-intent-replay",
+      "config": "verification/tla/XactFenceIntentReplay.cfg"
+    },
+    {
+      "name": "tlc-xact-fence-intent-replay-forgetintent",
+      "config": "verification/tla/XactFenceIntentReplayForgetIntent.cfg",
+      "violation": "OldEpochRegistrationBarred"
+    },
+    {
+      "name": "tlc-xact-fence-intent-replay-ignoreintent",
+      "config": "verification/tla/XactFenceIntentReplayIgnoreIntent.cfg",
+      "violation": "OldEpochRegistrationBarred"
+    }
+  ]
+}

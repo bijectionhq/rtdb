@@ -4826,3 +4826,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: The delivered page includes the maximum of the qualifying owner registers at that cut, including an admitted carrier of retired history from the covered tenure. An invalidation joins the registers and admitted masks from its judging pin.
 - maps-to: SHARD-v2 §3 and §4 X10, R103 CO-EDEP and CO-CARRY, `owner-edep` and `placed-feed-edep`.
 - mutation-controls: include a future tenure, keep only the first owner, drop the carried tenure, or omit a selected owner's admitted mask.
+
+### R87 X.26 replay of a pending fence
+
+- status: todo
+- files: `rust/crates/format/src/log_record/{shard.rs,wire.rs,wire/shard.rs}`, `rust/crates/fold-persisted/src/history/shard_placement.rs`, `rust/crates/tx/src/{log_entry,replay}.rs`, `verification/tla/XactFenceIntentReplay.tla`.
+- obligation: Preserve an intent from the sealed Control header through replay and a Home checkpoint. A later registration from the barred epoch cannot introduce segment evidence. A subsequent epoch can register.
+- maps-to: R87 X.26, `FenceIntentReplay`, `fence-intent-replayed-before-registration`.
+- mutation-controls: Accept the intent on the data stream, drop it while projecting or reloading a checkpoint, or register a segment under the barred epoch.
+- shell classifications: MOVED — owner-segments binds the additional X.26 predicate, and cutover-checked-snapshot, first-split-cell-coverage and mark-time-floor bind all branches of the placed snapshot wrapper. LOST — none.
