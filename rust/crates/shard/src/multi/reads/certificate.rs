@@ -306,7 +306,7 @@ impl crate::LogShardDatabases {
             };
             let kind = ReadKind::OwnerPage { after: after.0, owner: owner.0, witness: witness.clone(), tenancy };
             let mut client = ClientState::default();
-            let verified = certificate::verify_single_log_owner_cut(&frame, database.into_bytes(), cut.0, selection, &kind, &mut client)
+            let verified = certificate::verify_single_log_owner_cut(&frame, None, database.into_bytes(), cut.0, selection, &kind, &mut client)
                 .map_err(certificate::Invalid::anomaly)?;
             let owner = verified.owner_page.ok_or_else(missing)?;
             let certificate = ArchiveOwnerCertificate::SingleLog { version: cut.0, frame: Box::new(frame) };

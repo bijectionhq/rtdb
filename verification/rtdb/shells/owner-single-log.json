@@ -33,7 +33,7 @@
         "rust/crates/adapter-api/src/evidence/certificate.rs"
       ],
       "require": {
-        "SHARD-v2 §9 a pass with a single-log opening verifies the existing read frame": "pub fn verify_owner_pass_cut[\\s\\S]*?let frame = read_cut_frame\\(evidence\\)\\?;[\\s\\S]*?core::verify_single_log_owner_cut\\(&frame, database, cut\\.position, selection, &kind, state\\)"
+        "SHARD-v2 §9 a pass with a single-log opening verifies the existing read frame": "pub fn verify_owner_pass_cut[\\s\\S]*?let frame = read_cut_frame\\(evidence\\)\\?;[\\s\\S]*?core::verify_single_log_owner_cut\\(&frame, None, database, cut\\.position, selection, &kind, state\\)"
       }
     }
   ]

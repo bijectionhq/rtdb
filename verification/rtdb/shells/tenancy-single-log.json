@@ -1,0 +1,24 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/history/src/frame_header.rs"
+      ],
+      "require": {
+        "SP7-N1 keeps version eight and assigns one coordinate tag": "const HEADER_VERSION: u8 = 8;[\\s\\S]*?const TENANCY: u8 = 0x04;",
+        "SP7-N1 refuses placed, foreign and empty commitments": "!placed && stream == FrameStream::Home && \\(1\\.\\.=MAX_LEAVES\\)\\.contains\\(&self\\.tree\\.size\\)",
+        "SP7-N1 opens root and marker inside the authenticated header": "if tag & TENANCY != 0 \\{\\s*let tree = TreeRoot::take\\(&mut bytes\\)\\.ok_or_else\\(malformed\\)\\?;\\s*let incarnation_marker = Version\\(u64::from_be_bytes\\(take\\(&mut bytes\\)\\?\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "SP7′ verifies both modes with the signed tree and incarnation": "tenancy_at\\(\\s*proof, commitment\\.map\\(\\|commitment\\| commitment\\.tree\\), &\\[SINGLE_LOG_TILE\\], &BTreeMap::from\\(\\[\\(0, 0\\)\\]\\),\\s*&selection\\.windows, family, v, database, marker,\\s*\\)[\\s\\S]*?tenancy_at\\(\\s*certificate\\.tenancy\\.as_ref\\(\\), e_v\\.tenancy, &placement\\.leaves,",
+        "SP7′ uses the frame marker when deciding whether a span is seated": "let marker = commitment\\.map_or\\(0, \\|commitment\\| commitment\\.incarnation_marker\\.0\\);[\\s\\S]*?span\\.seated_database == database && span\\.seated_marker == marker",
+        "SP7′ verifies the unplaced frame and known placement bound before opening the tree": "pub fn verify_single_log_owner_cut\\([\\s\\S]*?state\\.require_single_log\\(v\\)\\?;\\s*let opened = open_single_log\\(frame, database, v\\)\\?;[\\s\\S]*?let commitment = opened\\.header\\.tenancy\\(\\);"
+      }
+    }
+  ]
+}

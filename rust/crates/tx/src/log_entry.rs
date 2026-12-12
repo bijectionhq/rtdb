@@ -971,6 +971,7 @@ mod tests {
         let database = uuid::Uuid::from_u128(1);
         let epoch = WriterEpoch(2);
         let header = FrameHeader::Genesis {
+            tenancy: None,
             birth: Birth::Created { database: database.into(), writer_epoch: epoch },
             coordinates: FrameCoordinates::default(),
             digest: [0; 32],
@@ -1001,7 +1002,7 @@ mod tests {
         }).unwrap();
         let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
         let (_, entry) = ForkGenesis::encode(filtered, catalog, Some(&opening)).unwrap();
-        let header = FrameHeader::Genesis { birth: Birth::Forked(filtered), coordinates: FrameCoordinates::default(), digest: [0; 32] };
+        let header = FrameHeader::Genesis { tenancy: None, birth: Birth::Forked(filtered), coordinates: FrameCoordinates::default(), digest: [0; 32] };
         let body = decode_body(&entry.encode().unwrap(), &header, Lsn(5)).unwrap();
         assert!(agrees_with_header(database, 5, WriterEpoch(2), &body, &header, || [2; 32], |_| unreachable!()).unwrap());
         assert!(!agrees_with_header(database, 5, WriterEpoch(2), &body, &header, || [9; 32], |_| unreachable!()).unwrap());
@@ -1058,7 +1059,7 @@ mod tests {
         let admission = admitted.repeat_for_birth(&["rtdb.fold.SlicedDefinitions", "rtdb.fold.SlicedDefinitionsSnapshot"])?;
         let mut sections = base.sections().to_vec();
         sections.push(Framed::encode(&admission)?.into_untyped());
-        let header = FrameHeader::Genesis { birth: Birth::Forked(birth), coordinates: FrameCoordinates::default(), digest: [0; 32] };
+        let header = FrameHeader::Genesis { tenancy: None, birth: Birth::Forked(birth), coordinates: FrameCoordinates::default(), digest: [0; 32] };
 
         let body = decode_body(&HistoryEntry::new(sections.clone())?.encode()?, &header, Lsn(5))?;
         assert!(agrees_with_header(database, 5, WriterEpoch(2), &body, &header, || [0; 32], |_| unreachable!())?);
@@ -1101,7 +1102,7 @@ mod tests {
 
         let beacon = Record::Beacon;
         let time = sections_time(&HistoryEntry::default()).unwrap();
-        let header = FrameHeader::Continuing(rtdb_history::frame_header::ContinuingHeader { time, coordinates: Default::default(), digest: [3; 32], placed: false, commitment: None });
+        let header = FrameHeader::Continuing(rtdb_history::frame_header::ContinuingHeader { tenancy: None, time, coordinates: Default::default(), digest: [3; 32], placed: false, commitment: None });
         let opening = FrameOpening { header, record_leaf: [7; 32] };
         let frame = StoredFrame { opening, ciphertext: b"ciphertext" }.encode().unwrap();
         let FrameHeader::Continuing(decoded) = StoredFrame::decode(&frame).unwrap().opening.header else { panic!("continuing frame") };
@@ -1208,6 +1209,7 @@ mod tests {
         assert!(!log.placed(), "no Place precedes a fresh log's frames");
         assert_eq!(control_of(&Record::Beacon), None);
         let header = FrameHeader::Continuing(ContinuingHeader {
+            tenancy: None,
             time: ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(5)), coordinates: FrameCoordinates::default(),
             digest: [3; 32], placed: log.placed(), commitment: None,
         });
@@ -1226,6 +1228,7 @@ mod tests {
         use rtdb_format::log_record::shard::{LastGrant, Share, ShardId, XactOutcome};
         use rtdb_history::frame_header::{ContinuingHeader, ControlCommitment, ControlKind, HeaderCommitment, xact_control_digest};
         let header = |commitment| FrameHeader::Continuing(ContinuingHeader {
+            tenancy: None,
             time: ContinuingTime::Untimed, coordinates: FrameCoordinates::default(), digest: [3; 32], placed: true, commitment,
         });
         let agrees = |record: Record, header: &FrameHeader| {
@@ -1435,6 +1438,7 @@ mod tests {
         let bytes = encode_continuing(&record, &HistoryEntry::default()).unwrap();
         let time = ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(50));
         let header = |stream, placed, time, commitment| FrameHeader::Continuing(ContinuingHeader {
+            tenancy: None,
             time, coordinates: FrameCoordinates { stream, offset: 4, ordinal: 0 }, digest: [0; 32], placed, commitment,
         });
         let owner = FrameStream::Shard { shard: 1_u32.try_into().unwrap(), epoch: 5, home_epoch: 3 };
@@ -1475,6 +1479,7 @@ mod tests {
         } });
         let bytes = encode_continuing(&record, &HistoryEntry::default()).unwrap();
         let header = |coordinates, placed, time| FrameHeader::Continuing(ContinuingHeader {
+            tenancy: None,
             time, coordinates, placed, digest: [0; 32], commitment: None,
         });
         let control = FrameCoordinates { stream: FrameStream::Control, ..coordinates };
@@ -1515,6 +1520,7 @@ mod tests {
             let bytes = encode_continuing(&record, &HistoryEntry::default()).unwrap();
             let commitment = control_of(&record).map(HeaderCommitment::Control);
             let header = |stream, placed| FrameHeader::Continuing(ContinuingHeader {
+                tenancy: None,
                 time: ContinuingTime::Untimed, coordinates: FrameCoordinates { stream, offset: 4, ordinal: 0 },
                 digest: [0; 32], placed, commitment,
             });

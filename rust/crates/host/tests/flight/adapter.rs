@@ -1223,6 +1223,7 @@ mod pool_desk {
         };
         let opening = FrameOpening {
             header: FrameHeader::Genesis {
+                tenancy: None,
                 coordinates: Default::default(),
                 digest: [3; 32],
                 birth: Birth::Created { database: database.into(), writer_epoch: WriterEpoch(1) },

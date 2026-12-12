@@ -13,8 +13,8 @@
         "rust/crates/history/src/frame_header.rs"
       ],
       "require": {
-        "the continuing frame overhead is derived from the header's fields": "const CONTINUING_FRAME_HEADER_MAX_BYTES: usize = \\(1 \\+ 1 \\+ 32\\) \\+ 1 \\+ 8 \\+ 8 \\+ \\(4 \\+ 8 \\+ 8\\) \\+ 4 \\+ \\(1 \\+ 32\\);",
-        "the genesis header overhead includes the coordinates and the canonical birth": "const GENESIS_FRAME_HEADER_MAX_BYTES: usize = \\(1 \\+ 1 \\+ 32\\) \\+ 1 \\+ 8 \\+ \\(4 \\+ 8 \\+ 8\\) \\+ 4 \\+ Birth::MAX_CANONICAL_BYTES;",
+        "the continuing frame overhead is derived from the header's fields": "const CONTINUING_FRAME_HEADER_MAX_BYTES: usize = \\(1 \\+ 1 \\+ 32\\) \\+ 1 \\+ 8 \\+ 8 \\+ \\(4 \\+ 8 \\+ 8\\) \\+ 4 \\+ TENANCY_BYTES \\+ \\(1 \\+ 32\\);",
+        "the genesis header overhead includes the coordinates and the canonical birth": "const GENESIS_FRAME_HEADER_MAX_BYTES: usize = \\(1 \\+ 1 \\+ 32\\) \\+ 1 \\+ 8 \\+ \\(4 \\+ 8 \\+ 8\\) \\+ 4 \\+ TENANCY_BYTES \\+ Birth::MAX_CANONICAL_BYTES;",
         "the universal header bound covers both header variants": "pub const FRAME_HEADER_MAX_BYTES: usize = if GENESIS_FRAME_HEADER_MAX_BYTES > CONTINUING_FRAME_HEADER_MAX_BYTES \\{\\s*GENESIS_FRAME_HEADER_MAX_BYTES\\s*\\} else \\{\\s*CONTINUING_FRAME_HEADER_MAX_BYTES\\s*\\};",
         "a stored frame's overhead is its magic, its lengths, its record leaf and its header": "const FRAME_ENVELOPE_MAX_BYTES: usize = 12 \\+ 4 \\+ 4 \\+ 32;[\\s\\S]*?pub const CONTINUING_FRAME_OVERHEAD_MAX: usize = FRAME_ENVELOPE_MAX_BYTES \\+ CONTINUING_FRAME_HEADER_MAX_BYTES;[\\s\\S]*?pub const FRAME_OVERHEAD_MAX: usize = FRAME_ENVELOPE_MAX_BYTES \\+ FRAME_HEADER_MAX_BYTES;"
       }

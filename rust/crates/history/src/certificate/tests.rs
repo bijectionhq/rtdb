@@ -47,6 +47,7 @@ fn sealed(signer: &Signer, db: u128, at: u64, header: ContinuingHeader) -> Seale
 
 fn header(version: u64, at: u64, stream: FrameStream, placed: bool, commitment: Option<HeaderCommitment>) -> ContinuingHeader {
     ContinuingHeader {
+        tenancy: None,
         time: ContinuingTime::Untimed,
         coordinates: FrameCoordinates { stream, offset: version as i64 - at as i64, ordinal: 0 },
         digest: [version as u8; 32],
@@ -697,11 +698,11 @@ fn single_log_evidence_is_home_s_unplaced_frame_and_the_embedded_database_has_no
     let unplaced = sealed(&home, HOME, 30, header(30, 30, FrameStream::Home, false, None));
     let mut state = ClientState::default();
     let judged = |evidence: CutEvidence, state: &mut ClientState| judge(&evidence, database(HOME), 30, &Selection::default(), &ReadKind::Head, state);
-    assert_eq!(judged(CutEvidence::SingleLog(Box::new(unplaced.clone())), &mut state), Ok(Verdict::SingleLog { at: 30 }));
+    assert_eq!(judged(CutEvidence::SingleLog { frame: Box::new(unplaced.clone()), tenancy: None }, &mut state), Ok(Verdict::SingleLog { at: 30 }));
     let placed = sealed(&home, HOME, 30, header(30, 30, FrameStream::Home, true, None));
-    assert_eq!(judged(CutEvidence::SingleLog(Box::new(placed)), &mut state), Err(Invalid::Downgrade), "a dropped certificate");
+    assert_eq!(judged(CutEvidence::SingleLog { frame: Box::new(placed), tenancy: None }, &mut state), Err(Invalid::Downgrade), "a dropped certificate");
     let other = sealed(&home, HOME, 31, header(31, 31, FrameStream::Home, false, None));
-    assert_eq!(judged(CutEvidence::SingleLog(Box::new(other)), &mut state), Err(Invalid::SingleLog));
+    assert_eq!(judged(CutEvidence::SingleLog { frame: Box::new(other), tenancy: None }, &mut state), Err(Invalid::SingleLog));
     assert_eq!(judged(CutEvidence::Embedded, &mut state), Ok(Verdict::Embedded));
     assert_eq!(state, ClientState::default(), "N = 1 keeps today's verdict and raises nothing");
 }
@@ -845,7 +846,7 @@ fn tenancy_proofs_accept_overlapping_neighbours_and_return_only_the_requested_fa
     let epochs = [(0, 0)].into();
     let check = |leaves: &[TenancyLeaf], first, count, family| {
         let run = TenancyProof { proof: prove(leaves, first, count), leaves: leaves[first..first + count].to_vec() };
-        tenancy_at(Some(&run), Some(tree_of(leaves)), &placement, &epochs, &[window], family, 55, database(HOME), 0)
+        tenancy_at(Some(&run), Some(tree_of(leaves)), &placement.leaves, &epochs, &[window], family, 55, database(HOME), 0)
     };
     assert_eq!(check(&leaves, 0, 3, seat.family).unwrap()[0].span, seat);
     assert_eq!(check(&leaves, 0, 3, seat.family).unwrap().len(), 1);
@@ -940,7 +941,7 @@ fn first_placement_junction_refuses_a_previously_admitted_single_log_cut_at_plac
     let world = World::new();
     let database = database(HOME);
     let at = |v| sealed(&world.home, HOME, v, header(v, v, FrameStream::Home, false, None));
-    let cut = |v| CutEvidence::SingleLog(Box::new(at(v)));
+    let cut = |v| CutEvidence::SingleLog { frame: Box::new(at(v)), tenancy: None };
     let mut state = ClientState::default();
     let selection = Selection { tables: vec![], windows: vec![CellRange::ALL] };
     assert!(matches!(judge(&cut(9), database, 9, &selection, &ReadKind::Exact, &mut state),
@@ -948,7 +949,7 @@ fn first_placement_junction_refuses_a_previously_admitted_single_log_cut_at_plac
     assert_eq!(state.single_log_high, 9);
     check(&world.certificate(58), 58, &ReadKind::Pinned, &mut state).unwrap();
     assert_eq!(judge(&cut(10), database, 10, &selection, &ReadKind::Exact, &mut state), Err(Invalid::Downgrade));
-    assert!(verify_single_log_owner_cut(&at(9), database, 9, &selection, &ReadKind::Coverage, &mut state).is_ok());
+    assert!(verify_single_log_owner_cut(&at(9), None, database, 9, &selection, &ReadKind::Coverage, &mut state).is_ok());
 
     let mut unknown = ClientState::default();
     judge(&cut(10), database, 10, &selection, &ReadKind::Exact, &mut unknown).unwrap();
@@ -967,7 +968,7 @@ fn first_placement_junction_accepts_a_home_subwindow_below_the_boundary() {
     let window = CellRange { start: 5, end: Some(12) };
     let selection = Selection { tables: vec![7], windows: vec![window] };
     let kind = ReadKind::OwnerPage { after: 7, owner: 0, witness: None, tenancy: None };
-    let verified = verify_single_log_owner_cut(&frame, database(HOME), 9, &selection, &kind, &mut state).unwrap();
+    let verified = verify_single_log_owner_cut(&frame, None, database(HOME), 9, &selection, &kind, &mut state).unwrap();
     assert_eq!(verified.owner_windows, [PlacementLeaf { start: 5, end: Some(12), shard: 0 }]);
     assert_eq!(verified.owner_leaves, [SINGLE_LOG_TILE]);
     assert_eq!(state.single_log_high, 9);
@@ -1000,4 +1001,55 @@ fn first_placement_junction_accepts_the_incarnation_of_an_earlier_single_log_res
     assert!(boundary.boundary.unwrap().first_placement);
     assert_eq!(boundary.incarnation_lsn, HomeLsn(7));
     assert_eq!(boundary.undone, world.undone);
+}
+
+#[test]
+fn single_log_tenancy_authenticates_the_family_run_and_reports_the_signed_incarnation() {
+    use crate::frame_header::TenancyCommitment;
+    use rtdb_value::coord::Version;
+
+    let world = World::new();
+    let database = database(HOME);
+    let window = CellRange { start: 5, end: Some(12) };
+    let seat = TenancyLeaf { seated_database: database, seated_marker: 3, tenure: 4, ..span(&world, window) };
+    let neighbour = TenancyLeaf { family: FamilyId([2; 32]), ..seat };
+    let leaves = vec![seat, neighbour];
+    let proof = TenancyProof { proof: prove(&leaves, 0, leaves.len()), leaves: leaves.clone() };
+    let selection = Selection { tables: vec![7], windows: vec![window] };
+    let kind = ReadKind::Tenancy { family: seat.family };
+    let owner = ReadKind::OwnerPage {
+        after: 7, owner: 0, witness: None,
+        tenancy: Some(OwnerTenancy { family: seat.family, participant: seat.participant, tenure: seat.tenure }),
+    };
+    let mut at = header(8, 8, FrameStream::Home, false, None);
+    let tree = tree_of(&leaves);
+    at.tenancy = Some(TenancyCommitment { tree, incarnation_marker: Version(3) });
+    let signed = sealed(&world.home, HOME, 8, at.clone());
+    let mut state = ClientState::default();
+    let evidence = CutEvidence::SingleLog { frame: Box::new(signed.clone()), tenancy: Some(proof.clone()) };
+    let Verdict::Certified(verified) = judge(&evidence, database, 8, &selection, &kind, &mut state).unwrap()
+        else { panic!("tenancy certificate") };
+    assert_eq!(state.single_log_high, 8);
+    assert_eq!(verified.tenancy, [VerifiedTenancy {
+        span: seat, seated: true, owners: vec![TenancyOwner { shard: 0, epoch: 0, cells: vec![window] }],
+    }]);
+    assert!(matches!(judge(&evidence, database, 8, &selection, &owner, &mut state), Ok(Verdict::Certified(_))));
+
+    let omit_run = CutEvidence::SingleLog { frame: Box::new(signed.clone()), tenancy: None };
+    assert_eq!(judge(&omit_run, database, 8, &selection, &kind, &mut state), Err(Invalid::Tenancy));
+
+    at.tenancy = Some(TenancyCommitment { tree, incarnation_marker: Version(7) });
+    let mut tampered = signed;
+    tampered.opening.header = FrameHeader::Continuing(at.clone());
+    assert!(verify_single_log_owner_cut(&tampered, Some(&proof), database, 8, &selection, &kind, &mut state).is_err());
+    let restored = sealed(&world.home, HOME, 8, at);
+    let verified = verify_single_log_owner_cut(&restored, Some(&proof), database, 8, &selection, &kind, &mut state).unwrap();
+    assert!(!verified.tenancy[0].seated);
+    assert_eq!(verify_single_log_owner_cut(&restored, Some(&proof), database, 8, &selection, &owner, &mut state),
+        Err(Invalid::Tenancy));
+
+    state.placed_from = Some(8);
+    let before = state.clone();
+    assert_eq!(judge(&evidence, database, 8, &selection, &kind, &mut state), Err(Invalid::Downgrade));
+    assert_eq!(state, before);
 }

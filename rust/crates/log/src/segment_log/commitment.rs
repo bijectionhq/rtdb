@@ -276,8 +276,9 @@ mod tests {
             DatabaseId([3; 16]),
             ForkOrigin::SucceedsLoss { lost: DatabaseId([4; 16]), start: LossStart::At(point) },
         ).unwrap());
-        let genesis = FrameHeader::Genesis { birth, coordinates, digest: [5; 32] };
+        let genesis = FrameHeader::Genesis { tenancy: None, birth, coordinates, digest: [5; 32] };
         let continuing = FrameHeader::Continuing(ContinuingHeader {
+            tenancy: None,
             time: ContinuingTime::Committed(Timestamp(1)),
             coordinates,
             digest: [6; 32],
@@ -304,12 +305,12 @@ mod tests {
     fn a_terminal_names_its_original_by_version_and_its_evidence_maps_it_through_the_frames_offset() {
         let time = ContinuingTime::Terminal(Version(14));
         for (offset, original) in [(0, Lsn(14)), (10, Lsn(4))] {
-            let header = FrameHeader::Continuing(ContinuingHeader { time, coordinates: FrameCoordinates::aligned(offset), digest: [3; 32], placed: false, commitment: None });
+            let header = FrameHeader::Continuing(ContinuingHeader { tenancy: None, time, coordinates: FrameCoordinates::aligned(offset), digest: [3; 32], placed: false, commitment: None });
             let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [7; 32] }, ciphertext: b"ciphertext" }.encode().unwrap();
             let (_, time) = frame_evidence(&frame).unwrap();
             assert!(matches!(time, FrameTime::Terminal(at) if at == original), "offset {offset}");
         }
-        let header = FrameHeader::Continuing(ContinuingHeader { time, coordinates: FrameCoordinates::aligned(15), digest: [3; 32], placed: false, commitment: None });
+        let header = FrameHeader::Continuing(ContinuingHeader { tenancy: None, time, coordinates: FrameCoordinates::aligned(15), digest: [3; 32], placed: false, commitment: None });
         let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [7; 32] }, ciphertext: b"ciphertext" }.encode().unwrap();
         assert_eq!(frame_evidence(&frame).unwrap_err().code.name, "rtdb/version-unmapped");
     }

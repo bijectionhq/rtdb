@@ -51,6 +51,7 @@ pub(crate) fn sealed_frame(
 
     let openings = (previous_last + 1..=last).map(|lsn| FrameOpening {
         header: FrameHeader::Continuing(ContinuingHeader {
+            tenancy: None,
             time: ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(lsn as i64 + offset)),
             coordinates: FrameCoordinates::aligned(offset),
             digest: [lsn as u8; 32],
@@ -214,7 +215,8 @@ pub(crate) fn created_birth_evidence(
     };
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
     let opening = FrameOpening {
-        header: FrameHeader::Genesis { coordinates: Default::default(), digest: [3; 32],
+        header: FrameHeader::Genesis {
+            tenancy: None, coordinates: Default::default(), digest: [3; 32],
             birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(writer_epoch) },
         },
         record_leaf: [5; 32],
@@ -238,7 +240,8 @@ pub(crate) fn birth_evidence(
     genesis.db.db = DbId(u128::from_be_bytes(child));
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
     let opening = FrameOpening {
-        header: FrameHeader::Genesis { coordinates: Default::default(), digest: [3; 32],
+        header: FrameHeader::Genesis {
+            tenancy: None, coordinates: Default::default(), digest: [3; 32],
             birth: Birth::Forked(ForkedBirth::new(DatabaseId(child), ForkOrigin::Branch {
                 from: ForkPoint {
                     cut: TimedCut { basis: Cut::new(parent, position), system_time: time_micros.map_or(Timestamp::MIN, Timestamp) },
@@ -341,6 +344,7 @@ fn succession_birth_evidence(child: [u8; 16], first: u64) -> proto::ForkBirthEvi
     let point = ForkPoint { cut: TimedCut { basis: Cut::new([1; 16], 2), system_time: Timestamp(20) }, filter: None };
     let opening = FrameOpening {
         header: FrameHeader::Genesis {
+            tenancy: None,
             coordinates: FrameCoordinates::aligned_at(Lsn(1), Version(first)).unwrap(), digest: [3; 32],
             birth: Birth::Forked(ForkedBirth::new(DatabaseId(child), ForkOrigin::SucceedsLoss {
                 lost: DatabaseId([1; 16]), start: LossStart::At(point),
@@ -416,6 +420,7 @@ pub(crate) fn sealed_restore_entry(
     let opening = RestoredRecordOpening { fields, salt: restore_open_salt(&record_salt) };
     let frame_opening = FrameOpening {
         header: FrameHeader::Continuing(ContinuingHeader {
+            tenancy: None,
             time: ContinuingTime::Untimed,
             coordinates: rtdb_history::frame_header::FrameCoordinates::aligned(
                 i64::try_from(fields.marker_version.0).unwrap() - i64::try_from(fields.marker_position.0).unwrap(),
@@ -450,6 +455,7 @@ fn exact_floor_evidence(signer: &Signer, seg: &SegmentGenesis, floor_pos: u64) -
     let database_id = Bytes::copy_from_slice(&seg.db.db.0.to_be_bytes());
     let opening = FrameOpening {
         header: FrameHeader::Continuing(ContinuingHeader {
+            tenancy: None,
             time: ContinuingTime::Untimed, coordinates: Default::default(), digest: [3; 32], placed: false, commitment: None,
         }),
         record_leaf: [5; 32],
@@ -698,6 +704,7 @@ pub(crate) fn placed_cut_certificate(
     let mark_lsn = Lsn(21);
     let opening = FrameOpening {
         header: FrameHeader::Continuing(ContinuingHeader {
+            tenancy: None,
             time: ContinuingTime::Untimed,
             coordinates: FrameCoordinates::aligned(39),
             digest: [3; 32],

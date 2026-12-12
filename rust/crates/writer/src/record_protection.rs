@@ -130,10 +130,11 @@ impl RecordProtection for LogRecordProtection {
                 if birth.filter_digest() != derived {
                     return Err(rtdb_log::seal_pack::malformed());
                 }
-                (FrameHeader::Genesis { birth, coordinates, digest }, None)
+                (FrameHeader::Genesis { tenancy: None, birth, coordinates, digest }, None)
             }
             HeaderInput::Continuing { time, placed, control } => (
                 FrameHeader::Continuing(ContinuingHeader {
+                    tenancy: None,
                     time, coordinates, digest, placed, commitment: control.map(rtdb_history::frame_header::HeaderCommitment::Control),
                 }),
                 None,
@@ -146,6 +147,7 @@ impl RecordProtection for LogRecordProtection {
                 }
                 let restored = payload.restored_opening(fields)?;
                 let header = FrameHeader::Continuing(ContinuingHeader {
+                    tenancy: None,
                     time: ContinuingTime::Untimed, coordinates, digest, placed, commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(restored.digest()?)),
                 });
                 (header, Some(restored))

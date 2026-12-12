@@ -141,6 +141,7 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
         else { panic!("expected a writer at birth"); };
     let append = async |writer: &dyn logkeeper_contract::Writer, position, time| {
         let header = FrameHeader::Continuing(ContinuingHeader {
+            tenancy: None,
             time: ContinuingTime::Committed(Timestamp(time)), coordinates: FrameCoordinates::aligned(0),
             digest: [3; 32], placed: false, commitment: None,
         });

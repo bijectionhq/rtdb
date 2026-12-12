@@ -422,10 +422,12 @@ pub fn verify_wire(
         }
         let frame = match kind {
             ReadKind::ScanPage { .. } => decode_single_log_frame(wire, frame)?,
-            ReadKind::OwnerPage { .. } => decode_single_log(wire, frame)?,
+            ReadKind::OwnerPage { .. } | ReadKind::Tenancy { .. } => decode_single_log(wire, frame)?,
             _ => return Err(Invalid::Malformed.anomaly()),
         };
-        return core::verify_single_log_owner_cut(&frame, database, v, selection, kind, state).map_err(Invalid::anomaly);
+        let tenancy = decode_tenancy_proof(wire)?;
+        return core::verify_single_log_owner_cut(&frame, tenancy.as_ref(), database, v, selection, kind, state)
+            .map_err(Invalid::anomaly);
     }
     let certificate = decode_page(wire, database, v, kind, state)?;
     core::verify_and_remember_page(certificate, page_digest(wire), database, v, selection, kind, state)
@@ -474,12 +476,15 @@ pub fn verify_read_page(
     if matches!(kind, ReadKind::ScanPage { .. }) {
         return Err(Invalid::ScanWindow.anomaly());
     }
+    if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::Tenancy { .. }) {
+        return Err(Invalid::Downgrade.anomaly());
+    }
     state.require_single_log(cut.position).map_err(Invalid::anomaly)?;
     match &evidence.anchor {
         Some(proto::read_cut_evidence::Anchor::Genesis(_)) if cut.position == 0
             && evidence.frame.is_none() && evidence.sealed.is_none() && evidence.frame_sealed.is_none() => Ok(None),
         Some(proto::read_cut_evidence::Anchor::Record(_)) => {
-            let evidence = CutEvidence::SingleLog(Box::new(read_cut_frame(evidence)?));
+            let evidence = CutEvidence::SingleLog { frame: Box::new(read_cut_frame(evidence)?), tenancy: None };
             judge(&evidence, database, cut.position, selection, kind, state).map(Some)
         }
         _ => Err(invalid()),
@@ -550,7 +555,7 @@ pub fn verify_owner_pass_cut(
     if frame.opening.header.system_time().is_some_and(|time| Some(time.0) != cut.time_micros) {
         return Err(Invalid::Judge.anomaly());
     }
-    core::verify_single_log_owner_cut(&frame, database, cut.position, selection, &kind, state).map_err(Invalid::anomaly)
+    core::verify_single_log_owner_cut(&frame, None, database, cut.position, selection, &kind, state).map_err(Invalid::anomaly)
 }
 
 /// The owner rows and placement authenticated immediately before a handoff.
@@ -597,7 +602,7 @@ pub fn verify_handoff_predecessor(
             return Err(Invalid::Judge.anomaly());
         }
         let selection = Selection { tables: Vec::new(), windows: vec![window] };
-        core::verify_single_log_owner_cut(&frame, database, after, &selection, &ReadKind::Coverage, state)
+        core::verify_single_log_owner_cut(&frame, None, database, after, &selection, &ReadKind::Coverage, state)
             .map_err(Invalid::anomaly)?
     };
     Ok(Predecessor { rows: verified.rows, owner_windows: verified.owner_windows })
@@ -629,7 +634,7 @@ pub fn verify_change_page(
         return Ok(None);
     }
     let sealed = page.frame_sealed.as_ref().or(page.sealed.as_ref()).ok_or_else(invalid)?;
-    let evidence = CutEvidence::SingleLog(Box::new(sealed_frame(sealed, required(&page.frame)?)?));
+    let evidence = CutEvidence::SingleLog { frame: Box::new(sealed_frame(sealed, required(&page.frame)?)?), tenancy: None };
     judge(&evidence, database, cut.position, selection, &kind, state).map(Some)
 }
 
@@ -781,7 +786,7 @@ fn decode_single_log(wire: &proto::CutCertificate, frame: &proto::owner_frame::S
 
 fn decode_single_log_frame(wire: &proto::CutCertificate, frame: &proto::owner_frame::Sealed) -> Result<SealedFrame> {
     if wire.judge.is_some() || wire.at_version.is_some() || !wire.rows.is_empty() || !wire.owners.is_empty()
-        || wire.placement.is_some() || wire.tables.is_some() || wire.tenancy.is_some()
+        || wire.placement.is_some() || wire.tables.is_some()
         || wire.reuse_of.is_some() || !wire.reused_owners.is_empty()
         || frame.row_at_frame.is_some() || frame.segment.is_some() || frame.tenure.is_some()
     {

@@ -3,6 +3,7 @@
 use sha2::{Digest as _, Sha256};
 use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis};
 use crate::lineage::Birth;
+use crate::merkle::{MAX_LEAVES, TreeRoot};
 use crate::fork_filter::ForkFilter;
 use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Version}, timestamp::Timestamp};
 
@@ -316,11 +317,12 @@ const HEADER_VERSION: u8 = 8;
 
 /// The most bytes a continuing frame header encodes to ([`FrameHeader::encode`]): the header version, the variant and the
 /// hiding digest (1 + 1 + 32), the tag byte (1), a time (8), an offset (8), a shard stream's shard, epoch and home
-/// epoch (4 + 8 + 8), an ordinal (4), and a restore or control commitment (1 + 32; the two never coexist, and a control
+/// epoch (4 + 8 + 8), an ordinal (4), a tenancy commitment (48), and a restore or control commitment (1 + 32;
+/// the latter two never coexist, and a control
 /// commitment's kind rides in its tag byte, R79 §3.1), each counted whether or not the others can occur with it.
-const CONTINUING_FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 32) + 1 + 8 + 8 + (4 + 8 + 8) + 4 + (1 + 32);
-/// Genesis uses the same fixed prefix and coordinates, with a canonical birth in place of time and commitment.
-const GENESIS_FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 32) + 1 + 8 + (4 + 8 + 8) + 4 + Birth::MAX_CANONICAL_BYTES;
+const CONTINUING_FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 32) + 1 + 8 + 8 + (4 + 8 + 8) + 4 + TENANCY_BYTES + (1 + 32);
+/// Genesis uses the same fixed prefix and coordinates, with a canonical birth in place of time and restore or control commitment.
+const GENESIS_FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 32) + 1 + 8 + (4 + 8 + 8) + 4 + TENANCY_BYTES + Birth::MAX_CANONICAL_BYTES;
 pub const FRAME_HEADER_MAX_BYTES: usize = if GENESIS_FRAME_HEADER_MAX_BYTES > CONTINUING_FRAME_HEADER_MAX_BYTES {
     GENESIS_FRAME_HEADER_MAX_BYTES
 } else {
@@ -346,6 +348,9 @@ const CONTROL_XACT: u8 = 0x20 | HEADER_CONTROL;
 /// A database that never prepares for a split, and every genesis, never carries it.
 const PLACED: u8 = 0x80;
 const TIME: u8 = 0x03;
+/// Custody tenancy §R6.2: an unplaced Home frame commits its nonempty tenancy tree.
+const TENANCY: u8 = 0x04;
+const TENANCY_BYTES: usize = 32 + 8 + 8;
 /// R87 §2.10.6: the stream discriminator in the coordinate tag, separate from the R79 commitment kind.
 const CONTROL: u8 = 0x08;
 const OFFSET: u8 = 0x10;
@@ -361,6 +366,7 @@ pub enum FrameHeader {
         birth: Birth,
         coordinates: FrameCoordinates,
         digest: [u8; 32],
+        tenancy: Option<TenancyCommitment>,
     },
     Continuing(ContinuingHeader),
 }
@@ -373,9 +379,24 @@ pub struct ContinuingHeader {
     /// R79 §3.1 `PLACED`: the frame lies in a placed database's history (see [`PLACED`]). Fixed at append from the log
     /// prefix the frame follows.
     pub placed: bool,
+    pub tenancy: Option<TenancyCommitment>,
     /// The public commitment the frame's control record opens, if it is one: a `Restored` marker's or a home Mark's or a
     /// coordinator's `Xact`'s. A header holds at most one, by construction.
     pub commitment: Option<HeaderCommitment>,
+}
+
+/// The family-major tree and the fence incarnation in force at this Home frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TenancyCommitment {
+    pub tree: TreeRoot,
+    pub incarnation_marker: Version,
+}
+
+impl TenancyCommitment {
+    fn valid(self, genesis: bool, placed: bool, stream: FrameStream) -> bool {
+        !placed && stream == FrameStream::Home && (1..=MAX_LEAVES).contains(&self.tree.size)
+            && (!genesis || self.incarnation_marker == Version(0))
+    }
 }
 
 /// The public commitment a control frame's header carries (R79 §3.1): never both a restore and a control commitment.
@@ -521,6 +542,14 @@ impl FrameHeader {
         }
     }
 
+    /// The tenancy commitment carried by an unplaced Home frame.
+    pub fn tenancy(&self) -> Option<TenancyCommitment> {
+        match self {
+            Self::Genesis { tenancy, .. } => *tenancy,
+            Self::Continuing(header) => header.tenancy,
+        }
+    }
+
     /// The committed time opened by a continuing frame's header.
     pub fn system_time(&self) -> Option<Timestamp> {
         match self {
@@ -530,7 +559,7 @@ impl FrameHeader {
     }
 
     /// The version, header variant and hiding digest precede the time and coordinate flags.
-    /// Present times and coordinates follow the flags, then any birth or restore commitment.
+    /// Present times and coordinates follow the flags, then tenancy and any birth or control commitment.
     pub fn encode(&self) -> Result<Vec<u8>> {
         let mut bytes = vec![HEADER_VERSION];
         let time = match self {
@@ -567,6 +596,13 @@ impl FrameHeader {
             }
         }
         if ordinal != 0 { tag |= ORDINAL; }
+        let tenancy = self.tenancy();
+        if let Some(tenancy) = tenancy {
+            if !tenancy.valid(matches!(self, Self::Genesis { .. }), self.placed(), stream) {
+                return Err(malformed());
+            }
+            tag |= TENANCY;
+        }
         bytes.push(tag);
         match time {
             ContinuingTime::Untimed => {}
@@ -580,6 +616,10 @@ impl FrameHeader {
             bytes.extend(home_epoch.to_be_bytes());
         }
         if ordinal != 0 { bytes.extend(ordinal.to_be_bytes()); }
+        if let Some(tenancy) = tenancy {
+            tenancy.tree.encode_into(&mut bytes);
+            bytes.extend(tenancy.incarnation_marker.0.to_be_bytes());
+        }
         let commitment = match self {
             Self::Genesis { .. } => None,
             Self::Continuing(header) => header.commitment,
@@ -621,7 +661,7 @@ impl FrameHeader {
         };
         let digest = take(&mut bytes)?;
         let [tag] = take(&mut bytes)?;
-        if tag & !(TIME | CONTROL | OFFSET | SHARD | ORDINAL | NEGATIVE) != 0
+        if tag & !(TIME | TENANCY | CONTROL | OFFSET | SHARD | ORDINAL | NEGATIVE) != 0
             || tag & (CONTROL | SHARD) == (CONTROL | SHARD)
         {
             return Err(malformed());
@@ -656,6 +696,17 @@ impl FrameHeader {
             0
         };
         let coordinates = FrameCoordinates { stream, offset, ordinal };
+        let tenancy = if tag & TENANCY != 0 {
+            let tree = TreeRoot::take(&mut bytes).ok_or_else(malformed)?;
+            let incarnation_marker = Version(u64::from_be_bytes(take(&mut bytes)?));
+            let tenancy = TenancyCommitment { tree, incarnation_marker };
+            if !tenancy.valid(!continuing, placed, stream) {
+                return Err(malformed());
+            }
+            Some(tenancy)
+        } else {
+            None
+        };
         if !continuing {
             if time != ContinuingTime::Untimed || stream == FrameStream::Control { return Err(malformed()); }
             let birth = Birth::from_canonical_bytes(bytes).map_err(|_| malformed())?;
@@ -664,7 +715,7 @@ impl FrameHeader {
             {
                 return Err(malformed());
             }
-            return Ok(Self::Genesis { birth, coordinates, digest });
+            return Ok(Self::Genesis { birth, coordinates, digest, tenancy });
         }
         let commitment = match bytes.split_first() {
             None => None,
@@ -676,7 +727,7 @@ impl FrameHeader {
                 Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Xact, digest: digest.try_into().map_err(|_| malformed())? })),
             _ => return Err(malformed()),
         };
-        let next = ContinuingHeader { time, coordinates, digest, placed, commitment };
+        let next = ContinuingHeader { time, coordinates, digest, placed, tenancy, commitment };
         if stream == FrameStream::Control && !next.valid_control_stream() { return Err(malformed()); }
         Ok(Self::Continuing(next))
     }
@@ -817,11 +868,11 @@ mod tests {
     const FLAGS: usize = 2 + 32;
 
     fn continuing(time: ContinuingTime, coordinates: FrameCoordinates) -> FrameHeader {
-        FrameHeader::Continuing(ContinuingHeader { time, coordinates, digest: [1; 32], placed: false, commitment: None })
+        FrameHeader::Continuing(ContinuingHeader { tenancy: None, time, coordinates, digest: [1; 32], placed: false, commitment: None })
     }
 
     fn genesis(birth: Birth, coordinates: FrameCoordinates) -> FrameHeader {
-        FrameHeader::Genesis { birth, coordinates, digest: [3; 32] }
+        FrameHeader::Genesis { tenancy: None, birth, coordinates, digest: [3; 32] }
     }
 
     #[test]
@@ -909,6 +960,7 @@ mod tests {
     fn public_header_contains_only_time_and_a_hiding_digest_for_a_data_frame() {
         let plaintext = b"subject=patient-123;value=yes";
         let first = ContinuingHeader {
+            tenancy: None,
             time: ContinuingTime::Committed(Timestamp(-17)),
             coordinates: FrameCoordinates::default(),
             digest: hiding_digest(&[1; 32], plaintext),
@@ -1061,6 +1113,7 @@ mod tests {
     fn control_has_its_own_tag_and_a_reserved_address() {
         let coordinates = FrameCoordinates { stream: FrameStream::Control, offset: -2, ordinal: 3 };
         let header = FrameHeader::Continuing(ContinuingHeader {
+            tenancy: None,
             time: ContinuingTime::Untimed, coordinates, digest: [1; 32], placed: true, commitment: None,
         });
         let bytes = header.encode().unwrap();
@@ -1100,6 +1153,7 @@ mod tests {
                         let at_coordinates = |coordinates| match &birth {
                             Some(birth) => genesis(birth.clone(), coordinates),
                             None => FrameHeader::Continuing(ContinuingHeader {
+                                tenancy: None,
                                 time, coordinates, digest: [1; 32], placed: false, commitment: restore_digest.map(HeaderCommitment::Restore),
                             }),
                         };
@@ -1119,7 +1173,7 @@ mod tests {
     }
 
     #[test]
-    fn a_coordinate_flagged_at_its_elided_value_or_an_unknown_flag_is_refused() {
+    fn a_coordinate_flagged_at_its_elided_value_or_a_truncated_tenancy_is_refused() {
         let header = continuing(ContinuingTime::Committed(Timestamp(3)), FrameCoordinates::default());
         let mut bytes = header.encode().unwrap();
         bytes[FLAGS] |= OFFSET;
@@ -1142,8 +1196,43 @@ mod tests {
         bytes.extend((1_u64 << 63).to_be_bytes());
         assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header", "a positive offset past i64");
         let mut bytes = header.encode().unwrap();
-        bytes[FLAGS] = (bytes[FLAGS] & !TIME) | 4;
-        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header", "an unknown kind");
+        bytes[FLAGS] = (bytes[FLAGS] & !TIME) | TENANCY;
+        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header", "a truncated tenancy commitment");
+    }
+
+    #[test]
+    fn tenancy_header_opens_before_restore_and_birth_on_version_eight() {
+        let coordinates = FrameCoordinates { offset: 5, ordinal: 2, ..FrameCoordinates::default() };
+        let tree = TreeRoot::of(&[[5; 32]]);
+        let mut header = continuing(ContinuingTime::Untimed, coordinates);
+        let FrameHeader::Continuing(next) = &mut header else { unreachable!() };
+        next.tenancy = Some(TenancyCommitment { tree, incarnation_marker: Version(8) });
+        next.commitment = Some(HeaderCommitment::Restore([6; 32]));
+        let bytes = header.encode().unwrap();
+        let start = FLAGS + 1 + 8 + 4;
+        assert_eq!(bytes[0], 8);
+        assert_eq!(bytes[FLAGS], OFFSET | ORDINAL | TENANCY);
+        assert_eq!(&bytes[start..start + 32], &tree.root);
+        assert_eq!(&bytes[start + 32..start + 40], &1_u64.to_be_bytes());
+        assert_eq!(&bytes[start + 40..start + 48], &8_u64.to_be_bytes());
+        assert_eq!(bytes[start + 48], HEADER_RESTORE);
+        assert_eq!(FrameHeader::decode(&bytes).unwrap(), header);
+        let mut placed = bytes.clone();
+        placed[1] |= PLACED;
+        assert!(FrameHeader::decode(&placed).is_err());
+        let mut empty = bytes;
+        empty[start..start + 32].copy_from_slice(&TreeRoot::empty().root);
+        empty[start + 32..start + 40].fill(0);
+        assert!(FrameHeader::decode(&empty).is_err());
+
+        let birth = Birth::Created {
+            database: DatabaseId([1; 16]), writer_epoch: WriterEpoch(1),
+        };
+        let commitment = TenancyCommitment { tree, incarnation_marker: Version(0) };
+        let header = FrameHeader::Genesis { birth, coordinates, digest: [3; 32], tenancy: Some(commitment) };
+        let bytes = header.encode().unwrap();
+        assert_eq!(&bytes[start + 48..], birth.canonical_bytes());
+        assert_eq!(FrameHeader::decode_genesis(&bytes).unwrap(), header);
     }
 
     #[test]
@@ -1196,6 +1285,7 @@ mod tests {
         let opening = RestoredRecordOpening { fields, salt: salt_r };
         let digest = opening.digest().unwrap();
         let continuing = ContinuingHeader {
+            tenancy: None,
             time: ContinuingTime::Untimed,
             coordinates: FrameCoordinates::default(),
             digest: hiding_digest(&record_salt, b"full-record-entry"),
@@ -1302,6 +1392,7 @@ mod tests {
     #[test]
     fn a_control_commitment_round_trips_at_the_length_of_a_restore_commitment_and_never_beside_one() {
         let at = |commitment| FrameHeader::Continuing(ContinuingHeader {
+            tenancy: None,
             time: ContinuingTime::Untimed, coordinates: FrameCoordinates::aligned(1), digest: [1; 32], placed: true, commitment,
         });
         let mark = at(Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: mark_fold_digest(b"fold") })));
@@ -1329,6 +1420,7 @@ mod tests {
         bytes.extend([7; 32]);
         assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header", "a second commitment");
         let timed_restore = FrameHeader::Continuing(ContinuingHeader {
+            tenancy: None,
             time: ContinuingTime::Committed(Timestamp(1)), coordinates: FrameCoordinates::default(), digest: [1; 32], placed: false,
             commitment: Some(HeaderCommitment::Restore([7; 32])),
         });

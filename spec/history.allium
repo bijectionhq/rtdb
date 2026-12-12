@@ -45,6 +45,12 @@
 -- Its time range nominates only deadlines at or below the witnessed cutoff.
 -- The row order locates the same deadlines when their rows or table are removed.
 
+-- Custody tenancy §R6.2: version 8 reserves coordinate tag 0x04 for a tenancy root, tree size and incarnation marker.
+-- A reader accepts the commitment only on an unplaced Home frame and only for a nonempty tree.
+-- Its 48 bytes follow the ordinal and precede the restore or control commitment or the canonical birth.
+-- A birth commitment uses marker zero.
+-- The writer continues to emit the prior header shape pending the Bijection repin.
+
 -- The database identity is encoded as exactly 16 bytes on the adapter wire.
 value DatabaseId {
     bytes: Bytes

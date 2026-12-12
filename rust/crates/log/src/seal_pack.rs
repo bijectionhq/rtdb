@@ -337,6 +337,7 @@ mod tests {
         let genesis = test_genesis(&signer, Lsn(1));
         let birth_opening = FrameOpening {
             header: FrameHeader::Genesis {
+                tenancy: None,
                 birth: Birth::Created {
                     database: DatabaseId(crate::log_address::database(&genesis.db).into_bytes()),
                     writer_epoch: WriterEpoch(1),
@@ -348,6 +349,7 @@ mod tests {
         };
         let untimed_opening = FrameOpening {
             header: FrameHeader::Continuing(ContinuingHeader {
+                tenancy: None,
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates::default(),
                 digest: hiding_digest(&[2; 32], b"beacon"),
@@ -416,6 +418,7 @@ mod tests {
         let genesis = test_genesis(&signer, Lsn(1));
         let mark = FrameOpening {
             header: FrameHeader::Continuing(ContinuingHeader {
+                tenancy: None,
                 time: ContinuingTime::Committed(Timestamp(20)),
                 coordinates: FrameCoordinates { stream: FrameStream::Control, offset: 3, ordinal: 0 },
                 digest: [1; 32], placed: true,
@@ -425,6 +428,7 @@ mod tests {
         };
         let home = FrameOpening {
             header: FrameHeader::Continuing(ContinuingHeader {
+                tenancy: None,
                 time: ContinuingTime::Committed(Timestamp(10)),
                 coordinates: FrameCoordinates::aligned(1),
                 digest: [4; 32], placed: true, commitment: None,

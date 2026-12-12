@@ -80,7 +80,7 @@ pub async fn read_placed_family_member<R: FamilyMemberOwnerRead>(
         let kind = ReadKind::OwnerPage { after: at.0, owner: ShardId::HOME.0, witness, tenancy: None };
         let whole = Selection { tables: vec![*table], windows: vec![CellRange::ALL] };
         let mut client = ClientState { incarnation_lsn: incarnation, ..ClientState::default() };
-        certificate::verify_single_log_owner_cut(&frame, ceiling.database_id(), at.0, &whole, &kind, &mut client)
+        certificate::verify_single_log_owner_cut(&frame, None, ceiling.database_id(), at.0, &whole, &kind, &mut client)
             .map_err(certificate::Invalid::anomaly)?;
         let certificate = ArchiveOwnerCertificate::SingleLog { version: at.0, frame: Box::new(frame) };
         for window in CellRange::coalesce(selection.windows.clone()) {

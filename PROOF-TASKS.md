@@ -5116,3 +5116,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z5, X.26, X1-D, `lost-holder-unacked-coordinator-refuses`.
 - mutation-controls: AcceptLate, KillAcknowledged, GrantDeadCommit, mark before durability or wait on the dead holder.
 - shell classifications: MOVED — xact-ledger binds acknowledgement of live participants to the typed result. LOST — none.
+
+### Single-log tenancy root
+
+- status: todo
+- files: rust/crates/history/src/frame_header.rs, rust/crates/history/src/certificate.rs, rust/crates/fold-persisted/src/history/tenancy.rs, rust/crates/writer/src/record_protection.rs.
+- obligation: After the separately gated writer activation, the unplaced Home frame at every version commits exactly the family-major tree and marker after its own effect, including on restores and births.
+  Step 3′ accepts the same leaves and owner epochs as the placed verifier over the trivial tiling and refuses single-log evidence at or above the known first Place.
+- maps-to: Custody tenancy §R6.2 SP7-N1, SP7′, and R79 CR5.
+- mutation-controls: Omit a later nonempty commitment, use the predecessor tree on an edit, carry the old marker across restore, carry the field on a placed frame, bypass the first Place bound, set the bit for an empty tree, or bump header version.

@@ -156,8 +156,8 @@ fn evidence_record_at(
     let salt = [6; 32];
     let digest = hiding_digest(&salt, bytes);
     let header = match birth {
-        Some(birth) => FrameHeader::Genesis { birth, coordinates, digest },
-        None => FrameHeader::Continuing(ContinuingHeader { time, coordinates, digest, placed: false, commitment: None }),
+        Some(birth) => FrameHeader::Genesis { tenancy: None, birth, coordinates, digest },
+        None => FrameHeader::Continuing(ContinuingHeader { tenancy: None, time, coordinates, digest, placed: false, commitment: None }),
     };
     let opening = FrameOpening { header, record_leaf: record_leaf(&salt, bytes) };
     let commit = opening.commitment().unwrap();
@@ -176,6 +176,7 @@ fn restored_evidence_record(
         salt: restore_open_salt(&record_salt),
     };
     let header = FrameHeader::Continuing(ContinuingHeader {
+        tenancy: None,
         time: ContinuingTime::Untimed,
         coordinates: rtdb_history::frame_header::FrameCoordinates::aligned_at(fields.marker_position, fields.marker_version).unwrap(),
         digest: hiding_digest(&record_salt, plaintext),

@@ -530,7 +530,7 @@ pub enum ReadKind {
     Coverage,
     /// A strict scan page whose start must equal the end of the preceding page, or the requested start.
     ScanPage { covered_from: u64 },
-    /// A placed tenancy read. The selection names the table and the cell windows whose seats are requested.
+    /// A tenancy read. The selection names the table and the cell windows whose seats are requested.
     Tenancy { family: FamilyId },
     /// A dedicated one-version feed page at a roster change.
     FeedBoundary { after: u64 },
@@ -771,7 +771,7 @@ pub enum CutEvidence {
     /// A placed database's certificate.
     Certified(Box<Certificate>),
     /// A single-log database's anchor frame at `v` under its Exact seal.
-    SingleLog(Box<SealedFrame>),
+    SingleLog { frame: Box<SealedFrame>, tenancy: Option<TenancyProof> },
     /// The embedded database: one stream and no log, so no frame by construction (N = 1).
     Embedded,
 }
@@ -791,14 +791,26 @@ pub fn judge(
 ) -> Result<Verdict, Invalid> {
     match evidence {
         CutEvidence::Certified(certificate) => verify(certificate, database, v, selection, kind, state).map(Verdict::Certified),
-        _ if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::FeedBoundary { .. } | ReadKind::TenancyBoundary { .. } | ReadKind::ScanPage { .. } | ReadKind::Tenancy { .. }) => Err(Invalid::Downgrade),
-        CutEvidence::SingleLog(frame) => {
+        CutEvidence::SingleLog { frame, tenancy } => {
             state.require_single_log(v)?;
+            if matches!(kind, ReadKind::Tenancy { .. } | ReadKind::OwnerPage { .. }) {
+                return verify_single_log_owner_cut(frame, tenancy.as_ref(), database, v, selection, kind, state)
+                    .map(Verdict::Certified);
+            }
+            if matches!(kind, ReadKind::FeedBoundary { .. } | ReadKind::TenancyBoundary { .. } | ReadKind::ScanPage { .. }) {
+                return Err(Invalid::Downgrade);
+            }
+            if tenancy.is_some() {
+                return Err(Invalid::Tenancy);
+            }
             let at = single_log(frame, database, v)?;
             state.single_log_high = state.single_log_high.max(v);
             state.page_certificate = None;
             Ok(Verdict::SingleLog { at })
         }
+        CutEvidence::Embedded if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::FeedBoundary { .. }
+            | ReadKind::TenancyBoundary { .. } | ReadKind::ScanPage { .. } | ReadKind::Tenancy { .. }) =>
+            Err(Invalid::Downgrade),
         CutEvidence::Embedded => Ok(Verdict::Embedded),
     }
 }
@@ -823,25 +835,45 @@ fn open_single_log(frame: &SealedFrame, database: [u8; 16], v: u64) -> Result<Op
 /// The implicit placement authenticated by a Home frame on the single-log version line.
 pub const SINGLE_LOG_TILE: PlacementLeaf = PlacementLeaf { start: 0, end: None, shard: 0 };
 
-/// Admits the single-log instance of an owner page or a pass's opening cut.
+/// Admits the single-log instance of a tenancy read, an owner page or a pass's opening cut.
 pub fn verify_single_log_owner_cut(
-    frame: &SealedFrame, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
+    frame: &SealedFrame, proof: Option<&TenancyProof>, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
 ) -> Result<Verified, Invalid> {
     state.require_single_log(v)?;
     let opened = open_single_log(frame, database, v)?;
     if state.known_loss.is_some() {
         return Err(Invalid::Downgrade);
     }
+    let tenancy = if let Some(family) = kind.tenancy_family() {
+        let commitment = opened.header.tenancy();
+        let marker = commitment.map_or(0, |commitment| commitment.incarnation_marker.0);
+        if selection.tables.len() != 1 || marker > v {
+            return Err(Invalid::Tenancy);
+        }
+        tenancy_at(
+            proof, commitment.map(|commitment| commitment.tree), &[SINGLE_LOG_TILE], &BTreeMap::from([(0, 0)]),
+            &selection.windows, family, v, database, marker,
+        ).ok_or(Invalid::Tenancy)?
+    } else if proof.is_some() {
+        return Err(Invalid::Tenancy);
+    } else {
+        Vec::new()
+    };
     let line_time = opened.header.system_time();
     let (feed_after, owner_page) = match kind {
-        ReadKind::OwnerPage { after, owner, witness, tenancy } => {
+        ReadKind::OwnerPage { after, owner, witness, tenancy: expected } => {
             if *after > v { return Err(Invalid::Feed); }
             if *owner != SINGLE_LOG_TILE.shard || selection.tables.len() != 1
                 || !matches!(selection.windows.as_slice(), [window] if window.end_wide() > u128::from(window.start))
             {
                 return Err(Invalid::Owners);
             }
-            if tenancy.is_some() { return Err(Invalid::Tenancy); }
+            if let Some(expected) = *expected {
+                let [window] = selection.windows.as_slice() else { return Err(Invalid::Placement) };
+                if !tenancy_covers_owner(&tenancy, expected, window, *owner, 0) {
+                    return Err(Invalid::Tenancy);
+                }
+            }
             let time = match (line_time, witness) {
                 (Some(time), Some(TimeWitness::Judge)) => Some(time),
                 (None, None) => None,
@@ -865,11 +897,11 @@ pub fn verify_single_log_owner_cut(
             scan_page_selection(selection, *window, *covered_from)?;
             (None, None)
         }
-        ReadKind::Pinned | ReadKind::Coverage => (None, None),
+        ReadKind::Pinned | ReadKind::Coverage | ReadKind::Tenancy { .. } => (None, None),
         _ => return Err(Invalid::Downgrade),
     };
     let owner_windows = match kind {
-        ReadKind::OwnerPage { .. } | ReadKind::ScanPage { .. } =>
+        ReadKind::OwnerPage { .. } | ReadKind::ScanPage { .. } | ReadKind::Tenancy { .. } =>
             selection.windows.iter().map(|window|
             PlacementLeaf { start: window.start, end: window.end, shard: SINGLE_LOG_TILE.shard }).collect(),
         ReadKind::Pinned | ReadKind::Coverage => match selection.windows.as_slice() {
@@ -885,7 +917,7 @@ pub fn verify_single_log_owner_cut(
         database, version: v, placed_from: 0, incarnation_lsn: state.incarnation_lsn, undone: Vec::new(), feed_after, boundary: None,
         rows: vec![OwnerIdentity { shard: SINGLE_LOG_TILE.shard, database, epoch: 0, epoch_from: 0, fenced_through: 0 }],
         w: v, home_epoch: 0, judge_time: line_time, owners: vec![SINGLE_LOG_TILE.shard],
-        owner_windows, owner_leaves: vec![SINGLE_LOG_TILE], owner_page, tenancy: Vec::new(),
+        owner_windows, owner_leaves: vec![SINGLE_LOG_TILE], owner_page, tenancy,
     })
 }
 
@@ -988,7 +1020,7 @@ pub fn verify(
         let placement = certificate.placement.as_ref().ok_or(Invalid::Tenancy)?;
         let rows = certificate.owners.iter().map(|owner| (owner.at_v.row.shard, owner.at_v.row.epoch)).collect();
         tenancy_at(
-            certificate.tenancy.as_ref(), e_v.tenancy, placement, &rows, &selection.windows,
+            certificate.tenancy.as_ref(), e_v.tenancy, &placement.leaves, &rows, &selection.windows,
             family, v, database, fold.incarnation.marker_version,
         ).ok_or(Invalid::Tenancy)?
     } else if certificate.tenancy.is_some() {
@@ -1194,7 +1226,7 @@ pub fn tenancy_window(windows: &[CellRange], family: FamilyId) -> Option<(Family
 
 /// Step 3′ authenticates a family-major run, including the neighbours that establish vacancy at either edge.
 fn tenancy_at(
-    proof: Option<&TenancyProof>, root: Option<TreeRoot>, placement: &PlacementProof, epochs: &BTreeMap<u32, u64>,
+    proof: Option<&TenancyProof>, root: Option<TreeRoot>, placement: &[PlacementLeaf], epochs: &BTreeMap<u32, u64>,
     windows: &[CellRange], family: FamilyId, at: u64, database: [u8; 16], marker: u64,
 ) -> Option<Vec<VerifiedTenancy>> {
     let (key, hull) = tenancy_window(windows, family)?;
@@ -1234,7 +1266,7 @@ fn tenancy_at(
         for window in windows {
             let Some(clipped) = span.cells.intersect(window) else { continue };
             let mut tiled = Vec::new();
-            for leaf in &placement.leaves {
+            for leaf in placement {
                 if let Some(part) = (CellRange { start: leaf.start, end: leaf.end }).intersect(&clipped) {
                     tiled.push(part);
                     owners.entry(leaf.shard).or_default().push(part);

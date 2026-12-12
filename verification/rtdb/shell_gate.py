@@ -583,6 +583,30 @@ class ShellTests(unittest.TestCase):
             'progress.flushed_handoff_pending(place);',
             ('progress.handoff_pending(place);',))
 
+    def test_tenancy_single_log_reader_mutants(self):
+        shell = 'tenancy-single-log'
+        for law, original, mutants in (
+            ('SP7-N1 keeps version eight and assigns one coordinate tag',
+             'const HEADER_VERSION: u8 = 8;', ('const HEADER_VERSION: u8 = 9;',)),
+            ('SP7-N1 refuses placed, foreign and empty commitments',
+             '!placed && stream == FrameStream::Home && (1..=MAX_LEAVES).contains(&self.tree.size)',
+             ('stream == FrameStream::Home && (1..=MAX_LEAVES).contains(&self.tree.size)',
+              '!placed && stream == FrameStream::Home && self.tree.size <= MAX_LEAVES')),
+            ('SP7-N1 opens root and marker inside the authenticated header',
+             'let incarnation_marker = Version(u64::from_be_bytes(take(&mut bytes)?));',
+             ('let incarnation_marker = Version(0);',)),
+            ('SP7′ verifies both modes with the signed tree and incarnation',
+             'proof, commitment.map(|commitment| commitment.tree), &[SINGLE_LOG_TILE]',
+             ('proof, None, &[SINGLE_LOG_TILE]', 'proof, previous_tree, &[SINGLE_LOG_TILE]')),
+            ('SP7′ uses the frame marker when deciding whether a span is seated',
+             'let marker = commitment.map_or(0, |commitment| commitment.incarnation_marker.0);',
+             ('let marker = 0;',)),
+            ('SP7′ verifies the unplaced frame and known placement bound before opening the tree',
+             'state.require_single_log(v)?;\n    let opened = open_single_log(frame, database, v)?;',
+             ('let opened = open_single_log(frame, database, v)?;',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_tenancy_colocation_mutants(self):
         shell = 'tenancy-colocation'
         for law, original, mutant in (

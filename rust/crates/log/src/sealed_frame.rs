@@ -428,6 +428,7 @@ pub(crate) mod tests {
 
         let prior_opening = FrameOpening {
             header: FrameHeader::Continuing(ContinuingHeader {
+                tenancy: None,
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates::default(),
                 digest: hiding_digest(&[0x11; 32], b"prior-frame"),
@@ -449,6 +450,7 @@ pub(crate) mod tests {
         let restore_opening = RestoredRecordOpening { fields, salt: salt_r };
         let restore_frame_opening = FrameOpening {
             header: FrameHeader::Continuing(ContinuingHeader {
+                tenancy: None,
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates::default(),
                 digest: hiding_digest(&record_salt, b"restored-record"),
@@ -503,6 +505,7 @@ pub(crate) mod tests {
         let genesis = test_genesis(&signer, Lsn(1));
         let opening = |text: &[u8]| FrameOpening {
             header: FrameHeader::Continuing(ContinuingHeader {
+                tenancy: None,
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates::aligned(20),
                 digest: hiding_digest(&[0x22; 32], text),

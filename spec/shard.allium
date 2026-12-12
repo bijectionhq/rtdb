@@ -1758,7 +1758,11 @@ entity PlacedFamilyMemberPage {
 -- A later discharge can satisfy an earlier erase and re-arms any earlier compaction dues whose receipts land.
 -- A landing receipt advances its existing due keys, then advances the current closed-anchor owners from fresh durable placement.
 
--- A placed tenancy certificate opens the retained home tenancy edition at its requested cut.
+-- Custody tenancy §R6.2 (SP7′): Step 3′ opens the root and incarnation from the trail and Mark at a placed cut.
+-- At an unplaced cut it opens the tenancy root and marker from the Exact Home frame's signed header and uses the one Home tile at epoch zero.
+-- A signed header without the tenancy commitment denotes the empty tree.
+-- The client admits a single-log tenancy certificate only below its known first Place.
+-- Both modes use the same family-bound verifier.
 -- The run includes the neighbouring leaves that prove vacant gaps and must open the tenancy root of the trail entry at the cut.
 
 -- Custody tenancy §A.8 (SP8′): each certified owner page for a tenancy proves the requested seated participant and tenure over its whole clipped cell window.
