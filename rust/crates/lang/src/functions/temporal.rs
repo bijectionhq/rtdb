@@ -7,7 +7,7 @@ use rtdb_value::{
     calendar::{CivilDate, CivilDateTime, DateUnit},
     error::{Anomaly, Result},
     instant_text::Instant,
-    logical::{LogicalType, ScalarType, TimeUnit},
+    logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit},
     numeric::integer,
     value::Value,
     zone::ZoneId,
@@ -150,6 +150,44 @@ fn eval_extract(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::I64(out))
 }
 
+fn truncate_interval(value: &Value, precision: &str) -> Option<Result<Value>> {
+    let (mut months, mut days, mut clock, ticks_per_millisecond) = match value {
+        Value::IntervalYearMonth(months) => (*months, 0, 0, 1_000_000),
+        Value::IntervalDayTime { days, milliseconds } => (0, *days, i64::from(*milliseconds), 1),
+        Value::IntervalMonthDayMicro { months, days, nanoseconds }
+        | Value::IntervalMonthDayNano { months, days, nanoseconds } => (*months, *days, *nanoseconds, 1_000_000),
+        _ => return None,
+    };
+    match precision {
+        "millennium" | "century" | "decade" | "year" | "quarter" | "month" => {
+            let quantum = match precision { "millennium" => 12_000, "century" => 1_200, "decade" => 120, "year" => 12, "quarter" => 3, _ => 1 };
+            months = months / quantum * quantum;
+            days = 0;
+            clock = 0;
+        }
+        "week" => { days = days / 7 * 7; clock = 0; }
+        "day" => clock = 0,
+        _ => {
+            let millis = match precision {
+                "hour" => 3_600_000,
+                "minute" => 60_000,
+                "second" => 1_000,
+                "millisecond" | "milliseconds" => 1,
+                "microsecond" | "microseconds" => 0,
+                _ => return Some(Err(Anomaly::from_code(crate::errors::INVALID_FIELD, format!("Unsupported DATE_TRUNC interval precision: {precision}")))),
+            };
+            let quantum = if millis == 0 { (ticks_per_millisecond / 1_000).max(1) } else { millis * ticks_per_millisecond };
+            clock = clock / quantum * quantum;
+        }
+    }
+    Some(Ok(match value {
+        Value::IntervalYearMonth(_) => Value::IntervalYearMonth(months),
+        Value::IntervalDayTime { .. } => Value::IntervalDayTime { days, milliseconds: clock as i32 },
+        Value::IntervalMonthDayMicro { .. } => Value::IntervalMonthDayMicro { months, days, nanoseconds: clock },
+        _ => Value::IntervalMonthDayNano { months, days, nanoseconds: clock },
+    }))
+}
+
 fn eval_date_trunc(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     if args.iter().any(is_null) {
         return Ok(Value::Null);
@@ -157,9 +195,26 @@ fn eval_date_trunc(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let (Some(Value::Utf8(precision)), Some(source)) = (args.first(), args.get(1)) else {
         return Err(time_err("DATE_TRUNC expects (text, temporal[, timezone])"));
     };
+    let precision = precision.to_ascii_lowercase();
+    if let Some(result) = truncate_interval(source, &precision) { return result; }
+    if let Value::Timestamp { value, unit, timezone } = source {
+        let fraction = match precision.as_str() {
+            "millisecond" | "milliseconds" => Some(1_000),
+            "microsecond" | "microseconds" => Some(1_000_000),
+            _ => None,
+        };
+        if let Some(fraction) = fraction {
+            let quantum = (unit.units_per_second() / fraction).max(1);
+            let value = value.div_euclid(quantum).checked_mul(quantum).ok_or_else(overflow)?;
+            return Ok(Value::Timestamp { value, unit: *unit, timezone: timezone.clone() });
+        }
+    }
     let zone = match args.get(2) {
         Some(Value::Utf8(z)) => ZoneId::parse(z)?,
-        None => ctx.timezone,
+        None => match source {
+            Value::Timestamp { timezone: Some(zone), .. } => ZoneId::parse(zone)?,
+            _ => ctx.timezone,
+        },
         _ => return Err(time_err("DATE_TRUNC timezone must be text")),
     };
     let (local, _) = to_civil_datetime(source, zone)?;
@@ -169,12 +224,15 @@ fn eval_date_trunc(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let minute = (sec_of_day / 60) % 60;
     let second = sec_of_day % 60;
 
-    let truncated = match precision.to_ascii_lowercase().as_str() {
+    let truncated = match precision.as_str() {
         "year" => CivilDateTime::midnight(CivilDate::from_ymd(year, 1, 1)?),
         "quarter" => CivilDateTime::midnight(CivilDate::from_ymd(year, ((month - 1) / 3) * 3 + 1, 1)?),
         "month" => CivilDateTime::midnight(CivilDate::from_ymd(year, month, 1)?),
         "week" => {
             let back = i64::from(local.date().iso_day_of_week() - 1);
+            if source.logical_type() == LogicalType::Scalar(ScalarType::DateDay) {
+                i32::try_from(local.date().epoch_day() - back).map_err(|_| overflow())?;
+            }
             CivilDateTime::midnight(local.date().plus_days(-back)?)
         }
         "day" => CivilDateTime::midnight(local.date()),
@@ -194,12 +252,23 @@ fn eval_date_trunc(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
 
     match source {
         Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => {
-            Ok(Value::calendar_date(truncated.date(), DateUnit::Day))
+            let unit = match source.logical_type() {
+                LogicalType::Scalar(ScalarType::DateMilli) => {
+                    truncated.date().epoch_day().checked_mul(86_400_000).ok_or_else(overflow)?;
+                    DateUnit::Millisecond
+                }
+                _ => {
+                    i32::try_from(truncated.date().epoch_day()).map_err(|_| overflow())?;
+                    DateUnit::Day
+                }
+            };
+            Ok(Value::calendar_date(truncated.date(), unit))
         }
-        Value::Timestamp { unit, timezone, .. } => {
+        Value::Timestamp { value, unit, timezone } => {
             let per_sec = unit.units_per_second();
             let ticks = if timezone.is_some() {
-                let inst = zone.resolve_local(truncated, None)?;
+                let offset = zone.offset_at(value.div_euclid(per_sec))?;
+                let inst = zone.resolve_local(truncated, Some(offset))?;
                 inst.seconds()
                     .checked_mul(per_sec)
                     .and_then(|s| s.checked_add(i64::from(inst.nanos()) / (1_000_000_000 / per_sec)))
@@ -221,41 +290,113 @@ fn eval_date_trunc(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     }
 }
 
-fn eval_date_bin(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    if args.iter().any(is_null) {
-        return Ok(Value::Null);
+/// A stride's clock resolution and calendar components. The same stride
+/// supplies the quotient's tick width and the origin's calendar shift.
+fn bin_stride_type(ty: &LogicalType) -> Option<TimeUnit> {
+    match ty {
+        LogicalType::Scalar(ScalarType::Duration(unit)) => Some(*unit),
+        LogicalType::Scalar(ScalarType::Interval(IntervalUnit::DayTime)) => Some(TimeUnit::Millisecond),
+        LogicalType::Scalar(ScalarType::IntervalMonthDayMicro) => Some(TimeUnit::Microsecond),
+        LogicalType::Scalar(ScalarType::Interval(IntervalUnit::MonthDayNano)) => Some(TimeUnit::Nanosecond),
+        _ => None,
     }
+}
+
+fn date_bin_type(args: &[LogicalType]) -> Result<LogicalType> {
+    if args.contains(&LogicalType::Nothing) { return Ok(LogicalType::Nothing); }
+    if args.contains(&LogicalType::Null) { return Ok(LogicalType::Null); }
+    let nonnull = |ty: &LogicalType| match ty {
+        LogicalType::Maybe(inner) => inner.as_ref().clone(),
+        ty => ty.clone(),
+    };
+    let stride = bin_stride_type(&nonnull(&args[0])).ok_or_else(|| time_err("DATE_BIN requires a duration or day-time interval"))?;
+    let origin = args.get(2).map(nonnull).unwrap_or_else(tstz_ty);
+    let (unit, timezone) = match origin {
+        LogicalType::Scalar(ScalarType::Timestamp { unit, timezone }) => (unit.max(stride), timezone),
+        LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli) => (stride, None),
+        _ => return Err(time_err("DATE_BIN origin must be a date or timestamp")),
+    };
+    let result = LogicalType::Scalar(ScalarType::Timestamp { unit, timezone });
+    Ok(if args.iter().any(LogicalType::nullable) { result.maybe() } else { result })
+}
+
+fn bin_ticks(value: &Value, target: TimeUnit, session_zone: Option<&ZoneId>) -> Result<i64> {
+    if let Some(day) = value.date_days() {
+        return target.midnight_ticks(day);
+    }
+    let Value::Timestamp { value, unit, timezone } = value else {
+        return Err(time_err("DATE_BIN requires date or timestamp coordinates"));
+    };
+    let local = unit.local_ticks(*value, session_zone.filter(|_| timezone.is_some()))?;
+    unit.rescale_ticks(local, target)
+}
+
+fn bin_coordinate(value: &Value) -> Result<(TimeUnit, Option<&str>)> {
+    match value {
+        Value::Timestamp { unit, timezone, .. } => Ok((*unit, timezone.as_deref())),
+        value if value.date_days().is_some() => Ok((TimeUnit::Microsecond, None)),
+        _ => Err(time_err("DATE_BIN requires date or timestamp coordinates")),
+    }
+}
+
+fn add_bin_days(ticks: i64, unit: TimeUnit, timezone: Option<&str>, months: i64, days: i64) -> Result<i64> {
+    if months == 0 && days == 0 { return Ok(ticks); }
+    let hz = unit.units_per_second();
+    let seconds = ticks.div_euclid(hz);
+    let zone = timezone.map(ZoneId::parse).transpose()?;
+    let offset = zone.as_ref().map(|zone| zone.offset_at(seconds)).transpose()?;
+    let local = seconds.checked_add(offset.map_or(0, |offset| i64::from(offset.seconds()))).ok_or_else(overflow)?;
+    let date = CivilDate::from_epoch_day(local.div_euclid(86_400))?.plus_months(months)?.plus_days(days)?;
+    let shifted = TimeUnit::Second.midnight_ticks(date.epoch_day())?
+        .checked_add(local.rem_euclid(86_400)).ok_or_else(overflow)?;
+    let seconds = match zone {
+        Some(zone) => shifted.checked_sub(i64::from(zone.offset_for_local(shifted, offset)?.seconds())).ok_or_else(overflow)?,
+        None => shifted,
+    };
+    seconds.checked_mul(hz).and_then(|seconds| seconds.checked_add(ticks.rem_euclid(hz))).ok_or_else(overflow)
+}
+
+fn eval_date_bin(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    if args.iter().any(is_null) { return Ok(Value::Null); }
     let (Some(stride), Some(source)) = (args.first(), args.get(1)) else {
         return Err(time_err("DATE_BIN expects (stride, source[, origin])"));
     };
-    let stride_us: i64 = match stride {
-        Value::Duration { value, unit } => unit.rescale_ticks(*value, TimeUnit::Microsecond)?,
-        Value::IntervalMonthDayNano { months: 0, days, nanoseconds }
-        | Value::IntervalMonthDayMicro { months: 0, days, nanoseconds } => {
-            i64::from(*days) * 86_400_000_000 + *nanoseconds / 1_000
-        }
-        _ => return Err(time_err("DATE_BIN stride must be a fixed duration/interval without months")),
+    let default_origin = Value::Timestamp { value: 0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let origin = args.get(2).unwrap_or(&default_origin);
+    let (source_unit, source_zone) = bin_coordinate(source)?;
+    let (origin_unit, origin_zone) = bin_coordinate(origin)?;
+    let difference_unit = source_unit.max(origin_unit);
+    let localize = (source_zone.is_some() != origin_zone.is_some()).then_some(&ctx.timezone);
+    let source_ticks = bin_ticks(source, difference_unit, localize)?;
+    let origin_ticks = bin_ticks(origin, difference_unit, localize)?;
+    let difference = source_ticks.checked_sub(origin_ticks).ok_or_else(overflow)?;
+
+    let stride_unit = bin_stride_type(&stride.logical_type()).ok_or_else(|| time_err("DATE_BIN requires a duration or day-time interval"))?;
+    let output_unit = if origin.date_days().is_some() { stride_unit } else { origin_unit.max(stride_unit) };
+    let (months, days, nanos) = match stride {
+        Value::IntervalMonthDayMicro { months, days, nanoseconds }
+        | Value::IntervalMonthDayNano { months, days, nanoseconds } => (*months, *days, i128::from(*nanoseconds)),
+        Value::IntervalDayTime { days, milliseconds } => (0, *days, i128::from(*milliseconds) * 1_000_000),
+        Value::Duration { value, unit } => (0, 0, i128::from(*value) * i128::from(1_000_000_000 / unit.units_per_second())),
+        _ => return Err(time_err("DATE_BIN requires a duration or day-time interval")),
     };
-    if stride_us <= 0 {
-        return Err(Anomaly::from_code(crate::errors::INVALID_ARGUMENT, "DATE_BIN stride must be positive"));
+    if months > 0 {
+        return Err(Anomaly::from_code(crate::errors::CANNOT_NORMALIZE_INTERVAL_WITH_MONTHS, "Cannot convert the stride's month component to a fixed number of ticks"));
     }
-    let Value::Timestamp { value, unit, timezone } = source else {
-        return Err(time_err("DATE_BIN source must be a timestamp"));
-    };
-    let origin_us = match args.get(2) {
-        None => 0i64,
-        Some(Value::Timestamp { value: ov, unit: ou, .. }) => ou.rescale_ticks(*ov, TimeUnit::Microsecond)?,
-        _ => return Err(time_err("DATE_BIN origin must be a timestamp")),
-    };
-    let src_us = unit.rescale_ticks(*value, TimeUnit::Microsecond)?;
-    let offset = (src_us - origin_us).rem_euclid(stride_us);
-    let binned_us = src_us - offset;
-    let out = TimeUnit::Microsecond.rescale_ticks(binned_us, *unit)?;
-    Ok(Value::Timestamp {
-        value: out,
-        unit: *unit,
-        timezone: timezone.clone(),
-    })
+    let stride_ticks = (i128::from(days) * 86_400_000_000_000 + nanos) / i128::from(1_000_000_000 / difference_unit.units_per_second());
+    let stride_ticks = i64::try_from(stride_ticks).map_err(|_| overflow())?;
+    if stride_ticks == 0 {
+        return Err(Anomaly::from_code(crate::errors::DIVISION_BY_ZERO, "DATE_BIN stride is zero at the comparison precision"));
+    }
+    let bins = difference.checked_div(stride_ticks).ok_or_else(overflow)?;
+    let months = i64::from(months).checked_mul(bins).ok_or_else(overflow)?;
+    let days = i64::from(days).checked_mul(bins).ok_or_else(overflow)?;
+    let origin_ticks = bin_ticks(origin, output_unit, None)?;
+    let shifted = add_bin_days(origin_ticks, output_unit, origin_zone, months, days)?;
+    let nanos = nanos.checked_mul(i128::from(bins)).ok_or_else(overflow)?;
+    let ticks = nanos.div_euclid(i128::from(1_000_000_000 / output_unit.units_per_second()));
+    let value = i64::try_from(i128::from(shifted) + ticks).map_err(|_| overflow())?;
+    Ok(Value::Timestamp { value, unit: output_unit, timezone: origin_zone.map(str::to_owned) })
 }
 
 fn eval_age(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
@@ -467,14 +608,14 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("date_bin"),
             body: Body::Compute(vec![
                 ComputeOverload {
-                    params: Params::fixed([TypePattern::Any, TypePattern::Timestamp]),
-                    result: ResultRule::SameAsArg(1),
+                    params: Params::fixed([TypePattern::Any, TypePattern::Temporal]),
+                    result: ResultRule::Derived(date_bin_type),
                     kernel: Kernel::Elementwise(eval_date_bin),
                     volatility: Volatility::Immutable,
                 },
                 ComputeOverload {
-                    params: Params::fixed([TypePattern::Any, TypePattern::Timestamp, TypePattern::Timestamp]),
-                    result: ResultRule::SameAsArg(1),
+                    params: Params::fixed([TypePattern::Any, TypePattern::Temporal, TypePattern::Temporal]),
+                    result: ResultRule::Derived(date_bin_type),
                     kernel: Kernel::Elementwise(eval_date_bin),
                     volatility: Volatility::Immutable,
                 },

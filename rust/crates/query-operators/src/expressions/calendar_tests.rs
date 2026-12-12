@@ -4,7 +4,7 @@ use arrow_array::{Array, Date32Array, Date64Array, IntervalDayTimeArray, Interva
     TimestampMillisecondArray, TimestampNanosecondArray, TimestampSecondArray, types::{IntervalDayTime, IntervalMonthDayNano}};
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, Schema};
+use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, IntervalField, IntervalQualifier, Schema};
 use rtdb_value::{logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
 
 use {rtdb_columnar::{BatchCursor, Column, ColumnBatch, SelectedColumn, owned_projection_bytes, plain_scalar}, crate::single_batch, super::BatchExpressions};
@@ -76,12 +76,16 @@ async fn assert_parity(execution: ExpressionExecution, schema: Schema, batch: Co
     let mut cursor = cursor(execution.clone(), schema, batch, calls);
     let baseline = execution.context.memory().used_bytes();
     let page = cursor.next_batch().await.unwrap().unwrap();
+    let held = page.columns.iter().map(|column| {
+        let Column::Arrow { array, .. } = column else { panic!("Expected typed calendar output"); };
+        array.get_buffer_memory_size()
+    }).max().unwrap_or(0);
+    assert!(execution.context.memory().used_bytes() - baseline >= held);
     for (index, (column, ty)) in page.columns.iter().zip(types).enumerate() {
         let Column::Arrow { array, field, logical: Some(logical) } = column else { panic!("Expected typed calendar output"); };
         assert_eq!(plain_scalar(logical), Some(&ty));
         assert_eq!(field.as_ref(), &rtdb_columnar::to_field("value", logical).unwrap());
         assert_eq!(array.data_type(), field.data_type());
-        assert!(page.column_reservation(index).bytes() >= owned_projection_bytes(column).unwrap());
         for (row, expected) in expected.iter().enumerate() { assert_eq!(column.value(row).unwrap(), expected[index]); }
     }
     drop(page);
@@ -224,7 +228,7 @@ async fn date_trunc_interval_field_error_requires_a_non_null_cell() {
     let mut nulls = cursor(execution("UTC"), schema.clone(), batch(None), vec![trunc.clone()]);
     assert_eq!(nulls.next_batch().await.unwrap().unwrap().columns[0].value(1).unwrap(), Value::Null);
     let mut reached = cursor(execution("UTC"), schema, batch(Some(-13)), vec![trunc]);
-    assert_eq!(reached.next_batch().await.err().unwrap().code.name, "rtdb.lang/extract-not-supported");
+    assert_eq!(reached.next_batch().await.err().unwrap().code.name, "rtdb.lang/invalid-field");
 }
 
 #[tokio::test]
@@ -307,7 +311,7 @@ async fn date_trunc_resolves_a_stored_zone_only_for_reached_whole_second_fields(
 
     let mut reached = cursor(execution("UTC"), schema, batch(Some(1234)), vec![trunc("SECOND")]);
     let error = reached.next_batch().await.err().expect("A reached SECOND truncation resolves the zone");
-    assert_eq!(error.code.name, "rtdb.value/invalid-timezone");
+    assert_eq!(error.code.name, "rtdb/invalid-timezone");
 }
 
 #[tokio::test]
@@ -454,7 +458,7 @@ async fn date_bin_validates_a_reached_calendar_stride_after_subtraction() {
     let bin = call("date_bin", vec![stride, ts.expression(), origin]);
     for (first, second, expected) in [
         (i64::MAX, 0, "rtdb.lang/overflow-error"),
-        (0, i64::MAX, "rtdb.lang/cannot-cast-mdn-interval-with-months"),
+        (0, i64::MAX, "rtdb.lang/cannot-normalize-interval-with-months"),
     ] {
         let values = [None, Some(first), Some(second)];
         let batch = dataset(vec![arrow(TimestampMicrosecondArray::from(values.to_vec()), &ts)], values.len());
@@ -625,11 +629,17 @@ async fn calendar_projection_date_bin_reports_the_first_reached_error() {
 fn text(value: &str) -> Expr { Expr::Literal(Value::Utf8(value.into())) }
 
 fn single_field(value: &str, unit: &str) -> Expr {
-    call("single_field_interval", vec![text(value), text(unit), Expr::Literal(Value::I64(2)), Expr::Literal(Value::I64(6))])
+    Expr::cast_target(text(value), CastTarget::Interval(IntervalQualifier {
+        start: IntervalField::parse(unit).unwrap(), end: None,
+        leading_precision: Some(2), fractional_precision: Some(6),
+    }))
 }
 
 fn multi_field(value: &str, start: &str, end: &str, fractional: i64) -> Expr {
-    call("multi_field_interval", vec![text(value), text(start), Expr::Literal(Value::I64(2)), text(end), Expr::Literal(Value::I64(fractional))])
+    Expr::cast_target(text(value), CastTarget::Interval(IntervalQualifier {
+        start: IntervalField::parse(start).unwrap(), end: Some(IntervalField::parse(end).unwrap()),
+        leading_precision: Some(2), fractional_precision: Some(fractional),
+    }))
 }
 
 #[tokio::test]

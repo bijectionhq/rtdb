@@ -603,8 +603,26 @@ impl<'a> ProgramRun<'a> {
             return Ok(vec![Value::Binary(handle); mask.len()]);
         }
         let mut eval_args = Vec::with_capacity(args.len());
-        for arg in args {
-            eval_args.push(self.eval_node_masked(arg, batch, mask, ctx)?);
+        if dispatch.scalar_id() == rtdb_lang::ScalarId::DateBin
+            && let [stride, source, origin @ ..] = args
+        {
+            let strides = self.eval_node_masked(stride, batch, mask, ctx)?;
+            let origins = origin.first().map(|origin| self.eval_node_masked(origin, batch, mask, ctx)).transpose()?;
+            let source_rows = mask.iter().enumerate().filter_map(|(position, row)| {
+                let present = |value: &Value| !matches!(value, Value::Null | Value::Undefined);
+                (present(&strides[position]) && origins.as_ref().is_none_or(|origins| present(&origins[position]))).then_some((position, row))
+            }).collect::<Vec<_>>();
+            let selected = RowMask::Indices(source_rows.iter().map(|&(_, row)| row).collect());
+            let mut sources = vec![Value::Null; mask.len()];
+            for ((position, _), source) in source_rows.into_iter().zip(self.eval_node_masked(source, batch, &selected, ctx)?) {
+                sources[position] = source;
+            }
+            eval_args.extend([strides, sources]);
+            eval_args.extend(origins);
+        } else {
+            for arg in args {
+                eval_args.push(self.eval_node_masked(arg, batch, mask, ctx)?);
+            }
         }
         let n = mask.len();
         let mut out = Vec::with_capacity(n);
