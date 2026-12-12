@@ -5783,3 +5783,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: A Control Mark at position t certifies w ≤ t, never below an earlier Mark's w, and w lies below every holder's unfilled reserved terminal slot (home's own debt and a holder of unknown slots below v). The verifier authenticates fold.w ≤ judge.version (strictly below only for an untimed Control Mark), asserts v ≤ fold.w, and accepts Fenced evidence only for fenced_through ≤ fold.w. Together: no certified cut ≥ v judges a holder of Xact(v) complete before its terminal is durable, live or fenced.
 - maps-to: R87 X.36, X.36.1, CR6′ (rebound), L-V5, `mark-below-pending-terminal`, `cut-verifier`, `tenancy`.
 - mutation-controls: compose at the top, drop the durable-w floor, ignore live holders, cap at the terminal slot itself, accept v > w, accept a fence above w, stamp the Mark at w, authenticate only w == version, locate the judge frame at w only.
+
+### R87 X.19 activation: durable Held, holder terminals and trim protection together
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{xacts.rs,xacts/take.rs,home.rs,home/grants.rs,home/own.rs,trim.rs}`, `spec/shard.allium`.
+- obligation: Every placed Xact take reserves each holder's (h_p, t_p) in the same round as (v, v+1); a holder acknowledges only by its durable Held at h_p; its terminal (an empty share included) lands exactly once at t_p while the seat keeps the take's epoch, else first at the successor epoch; a refused or lost reserved frame keeps its slot; an unheld holder of a refused or voided Xact is discharged; the coordinator's decision outlives every holder terminal. No receipt-only commit is trimmed while a holder is unresolved.
+- maps-to: R87 X.19, X1-S, X1-D, X4″, XT-TIME, X.25.2, X9-E, X.36, `held-terminal-trim-same-commit`, `reserved-holder-protocol`.
+- mutation-controls: skip reserve, ack blindly, terminal at a fresh version under the same epoch, drop empty-share terminals, release a refused reserved slot, trim on writers only.
