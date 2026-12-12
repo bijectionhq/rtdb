@@ -15,7 +15,7 @@
     {
       "paths": ["rust/crates/erasure/src/passes/collection.rs"],
       "require": {
-        "archive retirement resolves a legacy logical floor through a signed opening": "RestorableFloor::recorded_lsn\\(head\\)[\\s\\S]*?Ok\\(at\\.min\\(recorded\\)\\)[\\s\\S]*?archive\\.home_frame\\(rtdb_value::coord::Version\\(floor\\.position\\), recorded\\)\\.await\\?;\\s+Ok\\(frame\\.map\\(\\|frame\\| frame\\.position\\(\\)\\)\\.transpose\\(\\)\\?\\.unwrap_or\\(Lsn\\(0\\)\\)\\)"
+        "archive retirement resolves a legacy logical floor through a signed opening": "RestorableFloor::recorded_lsn\\(head\\)[\\s\\S]*?Ok\\(Some\\(at\\)\\)[\\s\\S]*?archive\\.home_frame\\(rtdb_value::coord::Version\\(floor\\.position\\), head\\.value\\.recorded\\(\\)\\)\\.await\\?;\\s+frame\\.map\\(\\|frame\\| frame\\.position\\(\\)\\)\\.transpose\\(\\)"
       }
     },
     {

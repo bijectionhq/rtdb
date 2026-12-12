@@ -387,19 +387,18 @@ where F: Future<Output = Result<bool>> + Send,
 
 fn db_root(db: Uuid, through: u64, digest: [u8; 32]) -> DbRoot { DbRoot { db, root: root_ref(db, through, digest) } }
 
-async fn archive_floor(
+async fn archive_floor_bound(
     archive: &rtdb_unit_store::seal_archive::Archive<'_>, head: Option<&Versioned<Head>>,
-) -> Result<Lsn> {
-    let Some(head) = head else { return Ok(Lsn(0)); };
-    let recorded = head.value.recorded();
+) -> Result<Option<Lsn>> {
+    let Some(head) = head else { return Ok(None); };
     if let Some(at) = RestorableFloor::recorded_lsn(head).map_err(rtdb_log::log_error)? {
-        return Ok(at.min(recorded));
+        return Ok(Some(at));
     }
     let floor = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?;
-    if floor.position == 0 { return Ok(Lsn(0)); }
+    if floor.position == 0 { return Ok(None); }
     // Older annexes carry only the version. An archived opening can authenticate the physical boundary.
-    let frame = archive.home_frame(rtdb_value::coord::Version(floor.position), recorded).await?;
-    Ok(frame.map(|frame| frame.position()).transpose()?.unwrap_or(Lsn(0)))
+    let frame = archive.home_frame(rtdb_value::coord::Version(floor.position), head.value.recorded()).await?;
+    frame.map(|frame| frame.position()).transpose()
 }
 
 /// Passive state of one collection pass: the evidence it projects for the `rtdb-reclaim` kernel, which decides every
@@ -1167,7 +1166,7 @@ impl Reclamation<'_> {
         let registered = collection.registered_epoch(db).await?;
         let has_live_roots = collection.has_registered_root(db).await?;
         let archive = rtdb_unit_store::seal_archive::Archive::new(store, self.storage.domain_name(), db);
-        let archive_floor = archive_floor(&archive, head).await?;
+        let archive_floor = archive_floor_bound(&archive, head).await?.unwrap_or(Lsn(0));
         let mut expired: BTreeSet<_> = archive.retired(archive_floor).await?.into_iter().collect();
         expired.extend(tags.keys().filter(|key| archive.expired_upload(key, archive_floor)).cloned());
         let mut active_erases = BTreeSet::new();

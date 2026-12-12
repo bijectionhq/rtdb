@@ -19097,6 +19097,16 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-successor", law, original, changes)
 
+    def test_collection_requires_the_settled_physical_prefix(self):
+        for original, mutant in (
+            ("(settled >= bound && candidate > already_collected).then_some(candidate)",
+             "(settled.0 >= candidate.0 && candidate > already_collected).then_some(candidate)"),
+            ("segment_collection_frontier(logkeeper_contract::Lsn(0), now, retirements)",
+             "segment_collection_frontier(logkeeper_contract::Lsn(history.collected_before), now, retirements)"),
+        ):
+            self.check_rejected_replacements("restorable-floor",
+                "the collection receipt is bounded by the settled segment frontier", original, (mutant,))
+
     def test_archive_creation_and_recovery_use_the_physical_floor(self):
         for law, original, mutant in (
             ("the committed floor is the only floor that can skip a pack",
@@ -19115,7 +19125,7 @@ class ShellTests(unittest.TestCase):
             ("a floor raise carries its physical bound into the same annex write",
              "annex.floor_lsn = archive_boundary;", "annex.floor_lsn = Some(Lsn(floor.position));"),
             ("archive retirement resolves a legacy logical floor through a signed opening",
-             "archive.home_frame(rtdb_value::coord::Version(floor.position), recorded).await?",
+             "archive.home_frame(rtdb_value::coord::Version(floor.position), head.value.recorded()).await?",
              "archive.cut(Lsn(floor.position)).await?"),
             ("an archive upload at the floor is retained by its physical end",
              "Lsn(range.last) < floor", "Lsn(range.last) <= floor"),
@@ -19411,7 +19421,7 @@ class ShellTests(unittest.TestCase):
             ("root retirement receives the confirmed head", "self.witnessed_lower(db).await, head,",
              "self.witnessed_lower(db).await, &unconfirmed_head,"),
             ("archive retirement uses only the confirmed annex",
-             "let archive_floor = archive_floor(&archive, head).await?;",
+             "let archive_floor = archive_floor_bound(&archive, head).await?.unwrap_or(Lsn(0));",
              "let archive_floor = head.map_or(Lsn(0), |head| head.value.recorded());"),
             ("the writer passes the same log and head into reclamation", "self.reclaim.collect(self, log, head).await",
              "self.reclaim.collect(self, log, &log.head().await.map_err(rtdb_log::log_error)?).await"),

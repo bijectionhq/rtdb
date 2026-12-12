@@ -36,19 +36,19 @@ async fn history_collection_stops_at_unproved_gaps_and_overlapping_keys() {
 
     records.record_segment_drop(DATABASE, tail, SegmentExtent { base: 15, end: 20, begins_log: false }).await.unwrap();
     records.settle_segment_drop(DATABASE, tail, expired).await.unwrap();
-    assert_eq!(segment_collection_frontier(0, now, extents().await), 1);
+    assert_eq!(segment_collection_frontier(Lsn(0), now, extents().await), Lsn(1));
 
     records.record_segment_drop(DATABASE, birth, SegmentExtent { base: 7, end: 10, begins_log: true }).await.unwrap();
     records.settle_segment_drop(DATABASE, birth, expired).await.unwrap();
-    assert_eq!(segment_collection_frontier(0, now, extents().await), 11);
+    assert_eq!(segment_collection_frontier(Lsn(0), now, extents().await), Lsn(11));
 
     records.record_segment_drop(DATABASE, crossing, SegmentExtent { base: 9, end: 15, begins_log: false }).await.unwrap();
-    assert_eq!(segment_collection_frontier(0, now, extents().await), 9);
+    assert_eq!(segment_collection_frontier(Lsn(0), now, extents().await), Lsn(9));
     records.withdraw_segment_drop(DATABASE, crossing).await.unwrap();
-    assert_eq!(segment_collection_frontier(0, now, extents().await), 9);
+    assert_eq!(segment_collection_frontier(Lsn(0), now, extents().await), Lsn(9));
     records.record_segment_drop(DATABASE, crossing, SegmentExtent { base: 9, end: 15, begins_log: false }).await.unwrap();
     records.settle_segment_drop(DATABASE, crossing, expired).await.unwrap();
-    assert_eq!(segment_collection_frontier(0, now, extents().await), 21);
+    assert_eq!(segment_collection_frontier(Lsn(0), now, extents().await), Lsn(21));
 }
 
 #[test]

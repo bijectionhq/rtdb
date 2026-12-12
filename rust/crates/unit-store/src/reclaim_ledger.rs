@@ -782,13 +782,13 @@ impl SegmentRetirement {
 /// The first position without a gap-free covering set of settled, expired segment keys.
 /// A pending or withdrawn overlapping extent can still hold its own copy of the range.
 pub fn segment_collection_frontier(
-    already_collected: u64,
+    already_collected: logkeeper_contract::Lsn,
     now: rtdb_log::Witnessed,
     mut retirements: Vec<SegmentRetirement>,
-) -> u64 {
+) -> logkeeper_contract::Lsn {
     let first_local_position = retirements.iter().filter(|record| record.extent.begins_log)
         .map(|record| record.extent.base).min().unwrap_or(1);
-    let start = already_collected.max(first_local_position);
+    let start = already_collected.0.max(first_local_position);
     let unsettled = retirements.iter().filter(|record| record.extent.base <= record.extent.end)
         .filter(|record| match record.state {
             SegmentRetirementState::Pending | SegmentRetirementState::Withdrawn => true,
@@ -806,7 +806,7 @@ pub fn segment_collection_frontier(
         }
         through = through.max(record.extent.end.saturating_add(1));
     }
-    through.min(unsettled).max(already_collected)
+    logkeeper_contract::Lsn(through.min(unsettled).max(already_collected.0))
 }
 
 /// A whole-log tile must start with an authenticated local genesis and reach the exact admitted end.

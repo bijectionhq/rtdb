@@ -3,7 +3,7 @@ use rtdb_fold_persisted::placed_roots::{self, ColdRoot, RootRef};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_log::{DatabaseLog, restorable_floor::RetainedHistory};
 use rtdb_unit_store::reclaim_ledger::segment_collection_frontier;
-use rtdb_value::coord::Lsn;
+use rtdb_value::coord::{Lsn, Version};
 
 use super::*;
 
@@ -14,6 +14,12 @@ pub struct ShardCollectionEvidence {
     pub shard: ShardId,
     pub placement_epoch: u64,
     pub collected_before: Lsn,
+}
+
+fn certified_collection_version(
+    candidate: Version, already_collected: Version, settled: logkeeper_contract::Lsn, bound: logkeeper_contract::Lsn,
+) -> Option<Version> {
+    (settled >= bound && candidate > already_collected).then_some(candidate)
 }
 
 impl ByReachability {
@@ -78,10 +84,12 @@ impl Reclamation<'_> {
         if !self.lost_owners_settled(db).await? {
             return Ok(true);
         }
+        let archive = rtdb_unit_store::seal_archive::Archive::new(store, self.storage.domain_name(), db);
+        let Some(archive_bound) = archive_floor_bound(&archive, Some(head)).await? else { return Ok(true); };
         if retirements_pending != 0
             || meta.fork_edge().is_some()
             || self.storage.fork_staging(rtdb_store::register::Db(db))?.has_writers().await?
-            || !rtdb_unit_store::seal_archive::Archive::new(store, self.storage.domain_name(), db).retired(required).await?.is_empty()
+            || !archive.retired(archive_bound).await?.is_empty()
             || !root_serves_pruned_floor(newest, &catalog, required, raised.time).await?
         {
             return Ok(true);
@@ -117,11 +125,11 @@ impl Reclamation<'_> {
         }
         let now = self.time.bounded().await?;
         let retirements = records.segment_retirements(db).await?.into_iter().map(|(_, record)| record).collect();
-        candidate = candidate.min(segment_collection_frontier(history.collected_before, now, retirements));
-        if candidate <= history.collected_before {
-            return Ok(true);
-        }
-        let settled = log.record_collection(head, candidate).await.map_err(rtdb_log::write_error)?;
+        let settled_lsn = segment_collection_frontier(logkeeper_contract::Lsn(0), now, retirements);
+        let Some(candidate) = certified_collection_version(
+            Version(candidate), Version(history.collected_before), settled_lsn, archive_bound,
+        ) else { return Ok(true); };
+        let settled = log.record_collection(head, candidate.0).await.map_err(rtdb_log::write_error)?;
         Ok(settled.collected_before < required)
     }
 
@@ -151,6 +159,20 @@ impl Reclamation<'_> {
             root_ref(db, root.root_publish.through.0, root.root_publish.root), self.storage.store().clone(),
             self.storage.object_names(db).await?, cache,
         ).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use logkeeper_contract::Lsn as LogLsn;
+
+    #[test]
+    fn a_collection_receipt_requires_the_physical_prefix_under_its_version() {
+        assert_eq!(certified_collection_version(Version(47), Version(42), LogLsn(6), LogLsn(7)), None);
+        assert_eq!(certified_collection_version(Version(47), Version(42), LogLsn(7), LogLsn(7)), Some(Version(47)));
+        assert_eq!(certified_collection_version(Version(47), Version(42), LogLsn(49), LogLsn(50)), None);
+        assert_eq!(certified_collection_version(Version(42), Version(42), LogLsn(50), LogLsn(50)), None);
     }
 }
 
