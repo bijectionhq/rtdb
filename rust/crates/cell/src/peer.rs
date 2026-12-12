@@ -148,7 +148,7 @@ pub enum Request {
     CreatePlaced { order: crate::records::ReceiptKey, request: crate::control::PlacedCreate },
     AttachPlaced(crate::control::PlacedAttach),
     FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryRequest),
-    Maintain { db: Db },
+    Maintain { db: Db, work: crate::due_runner::MaintenanceWork },
 }
 
 /// A node another process can dial: its id and, when known, its peer address.

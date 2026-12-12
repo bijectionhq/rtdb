@@ -69,7 +69,7 @@ impl DueExecutor for MockExecutor {
     async fn head_state(&self, _db: Db) -> Result<HeadFireState> { Ok(*self.head.lock()) }
     async fn park_if_idle(&self, _db: Db) -> Result<()> { Ok(()) }
     async fn reseat(&self, db: Db) -> Result<()> { self.reseats.lock().push(db); Ok(()) }
-    async fn maintain(&self, db: Db) -> Result<FireOutcome> {
+    async fn maintain(&self, db: Db, _work: &MaintenanceWork) -> Result<FireOutcome> {
         self.purposes.lock().push(db);
         Ok(self.outcome.lock().clone())
     }

@@ -460,6 +460,29 @@ pub struct StagedIndex {
     pub expires_at_micros: i64,
 }
 
+/// A one-shot expiry nomination. Its stamp binds the full staged projection and its lease.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IndexStageExpiry {
+    pub table: TableName,
+    pub name: String,
+    pub expires_at_micros: i64,
+    pub stamp: [u8; 32],
+}
+
+impl StagedIndex {
+    pub fn expiry(&self, table: &TableName) -> rtdb_value::error::Result<IndexStageExpiry> {
+        use sha2::{Digest, Sha256};
+
+        let encoded = serde_json::to_vec(&(table, self)).map_err(|error| {
+            rtdb_value::error::Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, error.to_string())
+        })?;
+        let stamp = Sha256::new_with_prefix(b"rtdb.index-stage-expiry/v1\0").chain_update(encoded).finalize().into();
+        Ok(IndexStageExpiry {
+            table: table.clone(), name: self.index.name.clone(), expires_at_micros: self.expires_at_micros, stamp,
+        })
+    }
+}
+
 /// Evidence of the index sections held and missing at one cut, across the owners that answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SectionCoverage {

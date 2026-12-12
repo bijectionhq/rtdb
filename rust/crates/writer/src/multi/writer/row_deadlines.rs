@@ -142,7 +142,7 @@ impl DeadlineEdits {
     pub fn of_frame(
         record: &rtdb_format::log_record::Record, sections: &rtdb_history::Entry, staged: &AutomaticExpiryEdits,
     ) -> Result<Option<Self>> {
-        let Some(tx) = Self::frame_transaction(record, sections)? else { return Ok(None) };
+        let Some(tx) = rtdb_tx::log_entry::frame_transaction(record, sections)? else { return Ok(None) };
         Self::of_frame_transaction(&tx, staged)
     }
 
@@ -172,7 +172,7 @@ impl DeadlineEdits {
         record: &rtdb_format::log_record::Record, sections: &rtdb_history::Entry, staged: &AutomaticExpiryEdits,
         keys: &rtdb_keys::lineage::LineageKeys, can_arm: bool, guarded: &GuardedElsewhere,
     ) -> Result<Option<Self>> {
-        let Some(tx) = Self::frame_transaction(record, sections)? else { return Ok(None) };
+        let Some(tx) = rtdb_tx::log_entry::frame_transaction(record, sections)? else { return Ok(None) };
         let custody = match record {
             rtdb_format::log_record::Record::Shard(rtdb_format::log_record::shard::ShardRecord::Copy { .. }) => ReactionCustody::Copied,
             _ => ReactionCustody::Decided(guarded.clone()),
@@ -202,25 +202,6 @@ impl DeadlineEdits {
         let edits = Self { owner: None, ..self };
         (!edits.removals.is_empty() || !edits.edits.is_empty() || !edits.automatic.is_empty() || edits.reactions.is_some()
             || edits.rewind.is_some() || !edits.lanes.is_empty() || edits.keyed.is_some()).then_some(edits)
-    }
-
-    /// The transaction a frame carries: its own, or the share of a cross-shard transaction it folds.
-    fn frame_transaction(
-        record: &rtdb_format::log_record::Record, sections: &rtdb_history::Entry,
-    ) -> Result<Option<rtdb_tx::transact::ResolvedTransact>> {
-        Ok(match TransactionRecord::from_entry(sections)? {
-            Some(TransactionRecord::Tx(tx)) => Some(tx),
-            None => match record {
-                rtdb_format::log_record::Record::Shard(record) => match record.share_of() {
-                    Some((_, share)) => {
-                        let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share)?;
-                        Some(tx)
-                    }
-                    None => None,
-                },
-                _ => None,
-            },
-        })
     }
 
     fn of_transaction(tx: &rtdb_tx::transact::ResolvedTransact) -> Result<Option<Self>> {

@@ -1448,3 +1448,22 @@ mod tests {
         })
     }
 }
+
+/// The transaction a frame carries: its own, or the share of a cross-shard transaction it folds.
+pub fn frame_transaction(
+    record: &rtdb_format::log_record::Record, sections: &rtdb_history::Entry,
+) -> Result<Option<crate::transact::ResolvedTransact>> {
+    Ok(match TransactionRecord::from_entry(sections)? {
+        Some(TransactionRecord::Tx(tx)) => Some(tx),
+        None => match record {
+            rtdb_format::log_record::Record::Shard(record) => match record.share_of() {
+                Some((_, share)) => {
+                    let TransactionRecord::Tx(tx) = share_transaction(share)?;
+                    Some(tx)
+                }
+                None => None,
+            },
+            _ => None,
+        },
+    })
+}

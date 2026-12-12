@@ -606,9 +606,23 @@ impl Residency {
         self.wake_admitted(database, WakeKind::Demand).await
     }
 
-    pub(super) async fn maintain_held(&self, hold: InUse) -> Result<bool> {
+    pub(super) async fn maintain_held(&self, hold: InUse, work: &crate::due_runner::MaintenanceWork) -> Result<bool> {
+        use crate::due_runner::MaintenanceWork;
+        use rtdb_typed::submit::{Evidence, Refusal, SWEEP_PRINCIPAL, Submit, SubmitSeal, WindowSide};
         let db = Db(hold.db_id.uuid());
         let seat = hold.attachment.upgrade().ok_or_else(not_held)?;
+        if let MaintenanceWork::ExpireIndex(expiry) = work {
+            let writer = seat.handle().adapter_writer().await?;
+            let (receipt, _) = seat.handle().adapter_submit(
+                writer.epoch, SWEEP_PRINCIPAL, Submit::expire_index_stage(writer.db_log.bytes(), expiry.clone()),
+                SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted(),
+            ).await?;
+            return match receipt.adapter {
+                Some(Evidence::Applied { .. } | Evidence::Validated { .. }) => Ok(false),
+                Some(Evidence::Unrecorded(Refusal::OutsideWindow(WindowSide::Early))) => Ok(true),
+                other => Err(Anomaly::from_code(crate::errors::DUE_EXECUTOR, format!("Index stage expiry answered {other:?}"))),
+            };
+        }
         let cancellation = seat.bind_maintenance()?;
         seat.writer().flush().await?;
         let owed = self.jobs.pass(db.0, seat.writer(), &cancellation).await?;

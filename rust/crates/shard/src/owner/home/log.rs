@@ -11,7 +11,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_unit_store::crypt::lineage::hold_fence::{self, AppendGate};
 use rtdb_log::deadline::RowDeadlineHead;
-use rtdb_format::log_record::{Record, shard::ShardId};
+use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{Entry, Retained, SegmentLog, log_error, next, segment_log_error}};
 use rtdb_tx::log_entry::RecordLog;
@@ -966,6 +966,11 @@ impl HomeLog for SegmentHomeLog {
         let mut edited = Vec::with_capacity(frames.len());
         if let Some(sink) = &self.deadlines {
             for frame in &frames {
+                if let Some(reporter) = &sink.reporter
+                    && !matches!(&frame.record, Record::Shard(ShardRecord::Copy { .. }))
+                {
+                    rtdb_writer::due::arm_index_stages(reporter.as_ref(), sink.home.0, &frame.record, &frame.sections).await?;
+                }
                 // The deadlines a frame arms name the shard of its stream as their hint (SHARD-v2 R4). The owner's staged
                 // automatic-expiry delta settles under this append's reservation, with the frame (SHARD-v2 R69).
                 let Some(shard) = stream_shard(frame.coordinates.stream) else {

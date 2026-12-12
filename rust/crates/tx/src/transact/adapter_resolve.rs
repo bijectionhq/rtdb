@@ -102,6 +102,10 @@ pub(super) fn read_keys(
         }
         typed_point(lineage_keys, &placement, table, key)
     };
+    if let Some(expiry) = submit.index_stage_expiry() {
+        keys.insert(point(lineage_keys, &cells::definitions(), &entity_id(&cells::definition_id(&expiry.table))));
+        return;
+    }
     keys.insert(whole_table(&cells::definitions()));
     for (table, key) in submit.rows() {
         keys.insert(typed_point(&table.table_ref(), &key));
@@ -291,6 +295,18 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             }),
         };
         if predecessor.receipt.is_some() {
+            return Ok(predecessor);
+        }
+        if let Some(expiry) = submit.index_stage_expiry() {
+            let registry = cells::definitions();
+            let id = entity_id(&cells::definition_id(&expiry.table));
+            let iid = view.reads.entity_iid(&registry, &id)?;
+            let events = unmasked(view, &registry, view.reads.point(&registry, iid)?);
+            if let Some(StoredOperation::Put(stored)) = events.into_iter().next().map(|event| event.operation) {
+                let defined = cells::decode_definition(&stored)?;
+                if defined.def.table != expiry.table { return Err(invalid_record()); }
+                predecessor.definitions.insert(expiry.table.clone(), defined);
+            }
             return Ok(predecessor);
         }
         predecessor.definitions = definitions(view)?;
@@ -1544,6 +1560,15 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
         *principal != adapter::SWEEP_PRINCIPAL
         || !submit.sweep_entries().is_some_and(|entries| entries.iter().all(|entry| entry.expires <= receipt.system_time.0))
         || !matches!(frame.outcome(), BatchOutcome::Writes { branch: adapter::Branch::Primary, .. })
+    ) {
+        return Err(invalid_record());
+    }
+    if submit.names_index_expiry().is_some() && (
+        *principal != adapter::SWEEP_PRINCIPAL
+        || !submit.index_stage_expiry().is_some_and(|expiry| expiry.expires_at_micros <= receipt.system_time.0)
+        || !matches!(frame.outcome(), BatchOutcome::Writes { branch: adapter::Branch::Primary, writes, .. }
+            if writes.iter().all(|write| matches!(write, adapter::Write::Define { def, .. }
+                if submit.index_stage_expiry().is_some_and(|expiry| expiry.table == def.table))))
     ) {
         return Err(invalid_record());
     }

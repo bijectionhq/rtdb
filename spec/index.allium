@@ -512,6 +512,12 @@ rule RefuseStageHeld {
         state.staged unchanged
 }
 
+-- An append admitting a staged projection first arms its exact lease in the durable due queue.
+-- A fire reads only the owning table definition and proposes removal at the deciding writer.
+-- A current stage with a different lease or projection validates without removal.
+-- A deciding cut earlier than the deadline refuses retryably and leaves the invitation pending.
+-- The invitation follows the database through parking, takeover and pool movement.
+
 rule RefuseDefineWhileBuilding {
     -- Coverage counts retained files, durable live segments and speculative writes at the decision basis.
     -- A placed table uses the conjunction of every owner's section evidence at the pinned basis.

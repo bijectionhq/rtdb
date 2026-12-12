@@ -128,7 +128,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     }
     let keys = snapshot.lineage_keys();
     let gating = submit.all_ops().any(|op| matches!(op,
-        Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::DropTable { .. }));
+        Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. }));
     let erasing = submit.all_ops().any(|op| matches!(op, Mutation::Erase(_)));
     let mut reach = Reach {
         placed: true, places: BTreeSet::new(), cells: BTreeSet::new(), reads: BTreeSet::new(), open: erases || witnessed,
@@ -200,7 +200,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
                 reach.cells.insert(role_cell);
             }
             Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delete { .. } | Mutation::Add(_) | Mutation::Erase(_)
-            | Mutation::RowDeadline(_) | Mutation::Reaction(_) | Mutation::SweepExpired(_) | Mutation::Retract { .. } | Mutation::MoveBounds(_)
+            | Mutation::RowDeadline(_) | Mutation::Reaction(_) | Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::Retract { .. } | Mutation::MoveBounds(_)
             | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::Observe(_) => {}
         }
     }

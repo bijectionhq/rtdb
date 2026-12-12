@@ -248,9 +248,19 @@ impl DueRunner {
                 }
                 DuePurpose::ScopeJob { due, at_micros }
             }
+            DueKind::IndexExpiry => {
+                let db = db()?;
+                let Some(payload) = timers.marker_name(claimed).await? else { return Ok(FireOutcome::Superseded); };
+                let expiry = serde_json::from_str(&payload).map_err(|_| malformed("index stage expiry payload"))?;
+                if marker.id != DueMarker::index_expiry(marker.pool.clone(), db, &expiry).id {
+                    return Err(malformed("matching index stage expiry payload"));
+                }
+                let _permit = self.wake_permits.acquire().await.expect("semaphore open");
+                return self.executor.maintain(db, &MaintenanceWork::ExpireIndex(expiry)).await;
+            }
             DueKind::Maintenance => {
                 let _permit = self.wake_permits.acquire().await.expect("semaphore open");
-                return self.executor.maintain(db()?).await;
+                return self.executor.maintain(db()?, &MaintenanceWork::Pass).await;
             }
             DueKind::Collect => DuePurpose::Collect { due_at_micros: Some(at_micros) },
             DueKind::Sweep => DuePurpose::Sweep { at_micros },

@@ -301,7 +301,7 @@ fn mutations_to_wire<'a>(
                 };
                 Op::Retract(proto::Retract { row: Some(row_id(table, place, id)), from: from.map(bound), to: to.map(bound) })
             }
-            Mutation::SweepExpired(_) => return Err(invalid("an expiry sweep requires the writer's maintenance port")),
+            Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) => return Err(invalid("an expiry sweep requires the writer's maintenance port")),
             Mutation::SetGlobal { key, value_digest } => Op::SetGlobal(proto::SetGlobal {
                 key: global_key(key)?.into(), value_digest: Bytes::copy_from_slice(value_digest),
             }),

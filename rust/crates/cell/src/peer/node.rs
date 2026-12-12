@@ -151,9 +151,9 @@ impl Handler for NodeHandler {
                 }
             }
             Request::SealHandoff { .. } => Answer::refused(&Anomaly::from_code(crate::errors::TAKEOVER_POOL, "Only a node of this pool seals over a handoff")),
-            Request::Maintain { db } if self.node.admits_pool_node(&peer).await => {
+            Request::Maintain { db, work } if self.node.admits_pool_node(&peer).await => {
                 let claimant = NodeId::new(peer.node.to_string());
-                match self.node.mover().maintain_here(db, &claimant).await {
+                match self.node.mover().maintain_here(db, &work, &claimant).await {
                     Ok(owed) => Answer::Maintenance { owed },
                     Err(error) => Answer::refused(&error),
                 }

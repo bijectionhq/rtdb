@@ -657,6 +657,18 @@ pub trait DueReporter: Send + Sync {
         Box::pin(async { Ok(Vec::new()) })
     }
 
+    fn arm_index_stage_expiry(
+        &self, database: Uuid, expiry: rtdb_typed::model::IndexStageExpiry,
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        let _ = (database, expiry);
+        Box::pin(async {
+            Err(rtdb_value::error::Anomaly::from_code(
+                rtdb_index::errors::STAGED_INDEX_UNCOVERED,
+                "The pool has no index stage expiry sink",
+            ))
+        })
+    }
+
     fn arm_row_deadline<'a>(
         &'a self,
         _database: Uuid,
@@ -690,6 +702,27 @@ pub trait DueReporter: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
     }
+}
+
+/// Arms leases before the append carrying them can become durable.
+pub async fn arm_index_stages(
+    reporter: &dyn DueReporter, database: Uuid,
+    record: &rtdb_format::log_record::Record, sections: &rtdb_history::Entry,
+) -> Result<()> {
+    use rtdb_typed::{judge::BatchOutcome, submit::{Lineage, Write}};
+
+    let Some(tx) = rtdb_tx::log_entry::frame_transaction(record, sections)? else { return Ok(()); };
+    let Some(frame) = tx.adapter_frame().map(rtdb_tx::adapter::SubmitFrame::decode).transpose()? else {
+        return Ok(());
+    };
+    let BatchOutcome::Writes { writes, .. } = frame.outcome() else { return Ok(()); };
+    for write in writes {
+        let Write::Define { def, lineage: Lineage::Evolves { staged, .. }, .. } = write else { continue; };
+        for stage in staged.iter().filter(|stage| stage.expires_at_micros > tx.receipt().system_time.0) {
+            reporter.arm_index_stage_expiry(database, stage.expiry(&def.table)?).await?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

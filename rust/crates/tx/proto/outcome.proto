@@ -1188,6 +1188,12 @@ message Mutation {
     optional TypedTableDef def = 2;
     optional TypedStageLease lease = 3;
   }
+  message ExpireIndexStage {
+    optional TypedTable table = 1;
+    optional string name = 2;
+    optional sint64 expires_at_micros = 3;
+    optional bytes stamp = 4;
+  }
   message DropTable {
     optional TypedTable table = 1;
     optional bytes permit = 2;
@@ -1278,6 +1284,7 @@ message Mutation {
     SetGlobal set_global = 17;
     TypedGuard observe = 18;
     PutBound put_bound = 19;
+    ExpireIndexStage expire_index_stage = 20;
   }
 }
 

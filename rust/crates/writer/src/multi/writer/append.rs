@@ -105,6 +105,10 @@ impl Authority {
             if !places_version(self.stream, write) {
                 return Err(AttemptError::Local(order_error("A frame's append position does not hold the version its grant gave it")));
             }
+            if let Some(reporter) = &self.due_reporter {
+                crate::due::arm_index_stages(reporter.as_ref(), self.db_log.database, &write.entry.record, &write.entry.sections)
+                    .await.map_err(AttemptError::Local)?;
+            }
             let frame = if let Some(genesis) = &write.genesis {
                 if !singleton {
                     return Err(AttemptError::Local(order_error("Genesis occupies a singleton batch")));

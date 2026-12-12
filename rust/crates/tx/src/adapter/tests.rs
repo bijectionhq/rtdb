@@ -880,6 +880,30 @@ fn a_live_stage_is_renewed_by_its_owner_and_refuses_another_owner_until_expiry()
 }
 
 #[test]
+fn an_expiry_nomination_ends_only_the_lease_it_names() {
+    use rtdb_typed::submit::WindowSide;
+
+    let mut held = staged_owner(&["owner"]);
+    held.expires_at_micros = 120;
+    let nomination = Submit::expire_index_stage(DATABASE_ID.bytes(), held.expiry(&table()).unwrap());
+    let mut view = defined();
+    view.definitions.get_mut(&table()).unwrap().staged = vec![held.clone()];
+
+    assert_eq!(decide(&view, &nomination).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+    let Resolution::Append(batch) = decide_with_principal(&view, SWEEP_PRINCIPAL, &nomination).unwrap() else {
+        panic!("expired stage must be removed");
+    };
+    assert!(matches!(batch.outcome(), BatchOutcome::Writes { writes, .. }
+        if matches!(writes.as_slice(), [Write::Define { lineage: Lineage::Evolves { staged, .. }, .. }] if staged.is_empty())));
+
+    held.expires_at_micros = 200;
+    view.definitions.get_mut(&table()).unwrap().staged = vec![held.clone()];
+    assert!(matches!(decide_with_principal(&view, SWEEP_PRINCIPAL, &nomination).unwrap(), Resolution::Validated { .. }));
+    let early = Submit::expire_index_stage(DATABASE_ID.bytes(), held.expiry(&table()).unwrap());
+    assert_eq!(decide_with_principal(&view, SWEEP_PRINCIPAL, &early).unwrap_err(), Refusal::OutsideWindow(WindowSide::Early));
+}
+
+#[test]
 fn a_second_schema_mutation_of_one_table_is_refused_at_its_ordinal() {
     let define = Mutation::Define(def());
     let stage = stage_op(def(), b"first", 200);

@@ -369,6 +369,7 @@ pub enum Mutation {
     Define(TableDef),
     DefineGoverned { def: TableDef, visibility: rtdb_value::labels::Visibility },
     PrepareIndex { def: TableDef, lease: StageLease },
+    ExpireIndexStage(crate::model::IndexStageExpiry),
     DropTable { table: TableName, permit: [u8; 32] },
     Put { table: TableName, row: PutRow },
     PutBound { table: TableName, row: PutRow, bindings: Vec<crate::erase::binding::BindingRef> },
@@ -656,7 +657,7 @@ pub fn row_addresses<'a>(
             }
             Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
             Mutation::Add(add) => { rows.insert((add.table.clone(), row_key(&add.place, &add.id))); }
-            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)
+            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_)
             | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_) | Mutation::RaiseGenerationFloor { .. }
             | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::Observe(_) => {}
         }
@@ -829,6 +830,7 @@ impl Submit {
                 | Mutation::Retract { table, .. } => { tables.insert(table.clone()); }
                 Mutation::PutBound { table, .. } => { tables.extend([table.clone(), crate::erase::binding::table()]); }
                 Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
+                Mutation::ExpireIndexStage(expiry) => { tables.insert(expiry.table.clone()); }
                 Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),
                 Mutation::Reaction(reaction::ReactionMutation::Enroll(interest)) => { tables.insert(interest.table.clone()); }
                 Mutation::Reaction(reaction::ReactionMutation::Withdraw(_) | reaction::ReactionMutation::Advance { .. } | reaction::ReactionMutation::Lane(_)) => {}
@@ -906,7 +908,7 @@ impl Submit {
                 Some((table.clone(), Some(row_key(place, id)))),
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Add(_) | Mutation::Erase(_)
-            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
+            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
             | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::Observe(_) => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
             .collect()
@@ -1015,6 +1017,23 @@ impl Submit {
         let Some(HistoryWindow::NotBefore(deadline)) = self.within else { return None; };
         (self.guards.is_empty() && matches!(self.external_escrow(), Some(crate::escrow::Order::Release { .. })))
             .then_some(deadline)
+    }
+
+    pub fn expire_index_stage(database_id: [u8; 32], expiry: crate::model::IndexStageExpiry) -> Self {
+        Self {
+            database_id, retry_key: expiry.stamp.to_vec(), guards: Vec::new(), alternative: None, within: None,
+            ops: vec![Mutation::ExpireIndexStage(expiry)],
+        }
+    }
+
+    pub fn index_stage_expiry(&self) -> Option<&crate::model::IndexStageExpiry> {
+        let [Mutation::ExpireIndexStage(expiry)] = self.ops.as_slice() else { return None; };
+        (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none()
+            && self.retry_key.as_slice() == expiry.stamp).then_some(expiry)
+    }
+
+    pub fn names_index_expiry(&self) -> Option<usize> {
+        self.all_ops().position(|op| matches!(op, Mutation::ExpireIndexStage(_)))
     }
 
     /// The ordinal of an operation of either branch that sweeps, which only the writer's sweep carries, alone.

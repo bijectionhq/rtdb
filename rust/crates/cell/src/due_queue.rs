@@ -91,6 +91,7 @@ pub enum DueKind {
     Collect,
     /// Compaction, missing sections, artefacts and router work for a writer.
     Maintenance,
+    IndexExpiry,
     /// The erasure-verification sample.
     Sweep,
     /// `pin_expiry/<db>`: a history pin's folded expiry. Reach the database's writer, waking it if parked, so that a
@@ -111,10 +112,10 @@ pub enum DueKind {
 }
 
 impl DueKind {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
         Self::Collect, Self::Maintenance, Self::Sweep, Self::PinExpiry, Self::RegisterDisposal, Self::RowDeadline,
-        Self::RowExpiry, Self::AfterErase, Self::ScopeJob,
+        Self::RowExpiry, Self::AfterErase, Self::ScopeJob, Self::IndexExpiry,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -130,6 +131,7 @@ impl DueKind {
             Self::Erasure => "erasure",
             Self::Collect => "collect",
             Self::Maintenance => "maintenance",
+            Self::IndexExpiry => "index_expiry",
             Self::Sweep => "sweep",
             Self::PinExpiry => "pin_expiry",
             Self::RegisterDisposal => "register_disposal",
@@ -150,7 +152,7 @@ impl DueKind {
     fn follows_database(self) -> bool {
         match self {
             Self::Erasure | Self::Collect | Self::Maintenance | Self::Sweep | Self::PinExpiry
-            | Self::RowDeadline | Self::RowExpiry | Self::AfterErase | Self::ScopeJob => true,
+            | Self::RowDeadline | Self::RowExpiry | Self::AfterErase | Self::ScopeJob | Self::IndexExpiry => true,
             Self::Orphan | Self::Fence | Self::Awake | Self::Unbound | Self::Fork | Self::ForkStaging
             | Self::ForkEdge | Self::Dispose | Self::RegisterDisposal => false,
         }
@@ -159,7 +161,7 @@ impl DueKind {
     /// For these invitations the subject's token is part of the obligation's identity.
     fn keeps_id_when_retimed(self) -> bool {
         matches!(self, Self::RegisterDisposal | Self::RowDeadline
-            | Self::AfterErase | Self::ScopeJob | Self::Maintenance)
+            | Self::AfterErase | Self::ScopeJob | Self::Maintenance | Self::IndexExpiry)
     }
 }
 
@@ -187,6 +189,11 @@ pub fn pacing_millis(at_micros: i64) -> Millis {
 impl DueMarker {
     /// A marker about database `db`.
     pub fn of_db(pool: Pool, at: Millis, kind: DueKind, db: Db) -> Self { Self { pool, at, kind, id: db.to_string() } }
+
+    pub(crate) fn index_expiry(pool: Pool, db: Db, expiry: &rtdb_typed::model::IndexStageExpiry) -> Self {
+        let token = expiry.stamp.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        Self { pool, at: pacing_millis(expiry.expires_at_micros), kind: DueKind::IndexExpiry, id: format!("{db}.{token}") }
+    }
 
     /// The due of `after`, a follow-up the erase of `issuer` owes, keyed by the erase, what is owed, the owner and the
     /// placement version (SHARD-v2 R52, R53): arming it again finds the same item.
@@ -308,6 +315,11 @@ impl DueMarker {
         if marker.kind == DueKind::RowDeadline { marker.row_deadline_subject()?; }
         if marker.kind == DueKind::AfterErase && !marker.is_after_erase() { return None; }
         if marker.kind == DueKind::ScopeJob && !marker.is_scope_job() { return None; }
+        if marker.kind == DueKind::IndexExpiry && !token.is_some_and(|token|
+            token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        {
+            return None;
+        }
         Some(marker)
     }
 
@@ -630,7 +642,7 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
     let untokened = marker.id == marker.subject();
     index.iter()
         .filter_map(|(key, entry)| Some((key, entry, DueMarker::from_index(&marker.pool, marker.subject(), key)?)))
-        .find(|(_, entry, armed)| armed.kind == marker.kind && ((matches!(marker.kind, DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance) && armed.id == marker.id)
+        .find(|(_, entry, armed)| armed.kind == marker.kind && ((matches!(marker.kind, DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry) && armed.id == marker.id)
             || (untokened && entry.body.deadline == body.deadline)))
         .map(|(key, _, armed)| (key.clone(), armed))
 }
@@ -851,13 +863,23 @@ impl DueRegisters<'_> {
         }
     }
 
-    pub(crate) async fn holds_maintenance_claim(&self, pool: &Pool, db: Db, node: &NodeId, now: Millis) -> Result<bool> {
+    pub(crate) async fn holds_maintenance_claim(
+        &self, pool: &Pool, db: Db, work: &crate::due_runner::MaintenanceWork, node: &NodeId, now: Millis,
+    ) -> Result<bool> {
+        use crate::due_runner::MaintenanceWork;
+        let (kind, id) = match work {
+            MaintenanceWork::Pass => (DueKind::Maintenance, db.to_string()),
+            MaintenanceWork::ExpireIndex(expiry) => {
+                let marker = DueMarker::index_expiry(pool.clone(), db, expiry);
+                (marker.kind, marker.id)
+            }
+        };
         let subject = db.to_string();
         let key = subject_key(pool, &subject)?;
         let Some(index) = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? else { return Ok(false); };
         Ok(index.value.iter().any(|(key, entry)| {
             entry.body.claim.as_ref().is_some_and(|claim| claim.node == *node)
-                && DueMarker::from_index(pool, &subject, key).is_some_and(|marker| marker.kind == DueKind::Maintenance && now < marker.at)
+                && DueMarker::from_index(pool, &subject, key).is_some_and(|marker| marker.kind == kind && marker.id == id && now < marker.at)
         }))
     }
 
@@ -1810,11 +1832,11 @@ mod tests {
         timers.arm(&first, node.as_str()).await.unwrap();
         let work = timers.due(&pool, &first.prefix(), 20, 1).await.unwrap().pop().unwrap();
         let claim = timers.retime(&work, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
-        assert!(timers.holds_maintenance_claim(&pool, database, &node, 21).await.unwrap());
+        assert!(timers.holds_maintenance_claim(&pool, database, &crate::due_runner::MaintenanceWork::Pass, &node, 21).await.unwrap());
         let next = DueMarker::of_db(pool.clone(), 25, DueKind::Maintenance, database);
         timers.arm(&next, node.as_str()).await.unwrap();
         timers.settle(&claim.work, 22).await.unwrap();
-        assert!(!timers.holds_maintenance_claim(&pool, database, &node, 22).await.unwrap());
+        assert!(!timers.holds_maintenance_claim(&pool, database, &crate::due_runner::MaintenanceWork::Pass, &node, 22).await.unwrap());
         let owed = timers.markers_of(&pool, first.subject()).await.unwrap();
         assert_eq!(owed, [DueMarker::of_db(pool, 22, DueKind::Maintenance, database)]);
     }

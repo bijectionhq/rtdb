@@ -981,6 +981,10 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
             def: Some(table_def(def, None)),
             lease: Some(stage_lease(&lease.owner, lease.expires_at_micros)),
         }),
+        Mutation::ExpireIndexStage(expiry) => Kind::ExpireIndexStage(proto::mutation::ExpireIndexStage {
+            table: Some(table(&expiry.table)), name: Some(expiry.name.clone()),
+            expires_at_micros: Some(expiry.expires_at_micros), stamp: Some(expiry.stamp.to_vec()),
+        }),
         Mutation::DropTable { table: dropped, permit } => Kind::DropTable(DropTable {
             table: Some(table(dropped)), permit: Some(permit.to_vec()),
         }),
@@ -1057,6 +1061,11 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             let def = table_def_of(Some(definition))?;
             Mutation::PrepareIndex { def, lease: stage_lease_of(stage.lease)? }
         }
+        Kind::ExpireIndexStage(expiry) => Mutation::ExpireIndexStage(rtdb_typed::model::IndexStageExpiry {
+            table: table_name_of(expiry.table)?, name: required(expiry.name, "an expiring stage's name")?,
+            expires_at_micros: required(expiry.expires_at_micros, "a stage expiry's time")?,
+            stamp: required(expiry.stamp, "an expiring stage's stamp")?.try_into().map_err(|_| invalid("A stage stamp has 32 bytes"))?,
+        }),
         Kind::DropTable(drop) => Mutation::DropTable {
             table: table_name_of(drop.table)?, permit: array(required(drop.permit, "a drop's permit")?, "drop permit")?,
         },

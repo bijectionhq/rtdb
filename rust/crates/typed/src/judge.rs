@@ -757,7 +757,7 @@ fn writes_bounds(op: &Mutation) -> bool {
         Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::PutBound { table, .. }
         | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
         Mutation::Add(add) => &add.table,
-        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Reaction(_)
+        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Reaction(_)
         | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } => return false,
     };
     crate::bound::is_bound_table(table)
@@ -1200,8 +1200,21 @@ fn materialize<'v, V: Predecessor>(
                     }
                 }
             }
-            // A sweep is decided alone, never among a batch's operations ([`sweep_expired`]).
-            // A sweep and a system `Xact` are each decided alone, never among a batch's operations.
+            Mutation::ExpireIndexStage(expiry) => {
+                if identity.time.0 < expiry.expires_at_micros {
+                    return Err(Refusal::OutsideWindow(crate::submit::WindowSide::Early));
+                }
+                let Some(current) = view.definition(&expiry.table)? else { continue; };
+                let Some(held) = current.staged.iter().find(|stage| stage.index.name == expiry.name) else { continue; };
+                if &held.expiry(&expiry.table).map_err(|_| Refusal::EvidenceUnavailable)? != expiry { continue; }
+                let staged = current.staged.iter().filter(|stage| stage.index.name != expiry.name).cloned().collect();
+                emitted.push(Write::Define {
+                    def: current.def.clone(),
+                    lineage: Lineage::Evolves { added: current.added.clone(), adds: BTreeSet::new(), staged },
+                    visibility: None,
+                    uncovered_fields: current.uncovered_fields.clone(),
+                });
+            }
             Mutation::SetGlobal { key, value_digest } => {
                 if key.is_empty() || key.len() > crate::model::MAX_KEY_BYTES {
                     return Err(Refusal::InvalidMutation { mutation });
@@ -1471,6 +1484,11 @@ impl SubmitJudge {
         {
             return Err(Refusal::InvalidMutation { mutation });
         }
+        if let Some(mutation) = submit.names_index_expiry()
+            && (principal != SWEEP_PRINCIPAL || submit.index_stage_expiry().is_none())
+        {
+            return Err(Refusal::InvalidMutation { mutation });
+        }
         // Only the shard runtime moves escrowed bounds (SHARD-v2 R59), alone in its submission and under its own receipt scope, which
         // carries nothing else.
         if let Some(mutation) = submit.names_system()
@@ -1581,6 +1599,7 @@ impl SubmitJudge {
             | Mutation::Erase(_)
             | Mutation::RowDeadline(_)
             | Mutation::SweepExpired(_)
+            | Mutation::ExpireIndexStage(_)
             | Mutation::Retract { .. }
             | Mutation::MoveBounds(_)
             | Mutation::ExternalEscrow(_)

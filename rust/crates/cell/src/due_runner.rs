@@ -277,6 +277,12 @@ pub enum FireOutcome {
     Failed { error: String },
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub enum MaintenanceWork {
+    Pass,
+    ExpireIndex(rtdb_typed::model::IndexStageExpiry),
+}
+
 /// Ports injected into [`DueRunner`] for head inspection, wakes, pass F probe/release, row
 /// deadlines, and pool-level work.
 #[async_trait]
@@ -286,7 +292,7 @@ pub trait DueExecutor: Send + Sync {
     async fn head_state(&self, db: Db) -> Result<HeadFireState>;
     async fn park_if_idle(&self, db: Db) -> Result<()>;
     async fn reseat(&self, db: Db) -> Result<()>;
-    async fn maintain(&self, db: Db) -> Result<FireOutcome>;
+    async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome>;
     async fn fire_row_deadline(&self, db: Db, row: &RowDeadlineDue) -> Result<()>;
     /// Runs any generic pool-level or wake-based purpose (`Erase`, `Collect`, `App`, `Dispose`, ...).
     async fn run_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome>;
@@ -684,6 +690,17 @@ impl std::fmt::Debug for CellDueReporter {
 }
 
 impl DueReporter for CellDueReporter {
+    fn arm_index_stage_expiry(
+        &self, database: Uuid, expiry: rtdb_typed::model::IndexStageExpiry,
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        Box::pin(async move {
+            let marker = DueMarker::index_expiry(self.pool.clone(), Db(database), &expiry);
+            let name = serde_json::to_string(&expiry)
+                .map_err(|error| Anomaly::from_code(crate::errors::DUE_KEY, error.to_string()))?;
+            self.registers.timers().arm_named(&marker, &self.armed_by, Some(&name)).await
+        })
+    }
+
     fn arm_erase_collection(&self, issuer: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
             self.registers.timers().arm(&DueMarker::of_db(self.pool.clone(), 0, DueKind::Collect, Db(issuer)), &self.armed_by).await

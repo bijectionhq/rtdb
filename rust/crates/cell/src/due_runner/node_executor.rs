@@ -16,7 +16,7 @@ use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, NotFoundKind
 use uuid::Uuid;
 
 use super::{
-    DueExecutor, Disposal, FireOutcome, RegisterDisposal, HeadFireState,
+    DueExecutor, Disposal, FireOutcome, MaintenanceWork, RegisterDisposal, HeadFireState,
     row_deadlines,
 };
 use crate::agent::disposal::DisposalRunner;
@@ -61,7 +61,7 @@ pub trait PoolDueWork: Send + Sync {
     /// Erasure verification reclaim pass on the writer currently held by this node.
     async fn reclaim(&self, db: Db) -> Result<()>;
     /// Executes the pass at the current writer on behalf of the durable due claim.
-    async fn maintain(&self, db: Db) -> Result<FireOutcome>;
+    async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome>;
     /// Closes an abandoned fork edge `parent -> child` from the parent's lineage manifest alone.
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()>;
     /// Drains and settles an abandoned fork staging attempt (T9a).
@@ -501,11 +501,11 @@ fn router_retirement_pending() -> Anomaly {
 
 #[async_trait]
 impl PoolDueWork for NodePoolDueWork {
-    async fn maintain(&self, db: Db) -> Result<FireOutcome> {
+    async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome> {
         let peers = self.family_peers.as_ref().ok_or_else(|| {
             Anomaly::from_code(crate::errors::DUE_EXECUTOR, "The maintenance claim has no writer route")
         })?;
-        peers.maintain(db).await
+        peers.maintain(db, work).await
     }
 
     async fn erase(&self, db: Db) -> Result<()> {
@@ -1060,9 +1060,9 @@ impl DueExecutor for NodeDueExecutor {
         Ok(())
     }
 
-    async fn maintain(&self, db: Db) -> Result<FireOutcome> {
+    async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome> {
         match self.classify_head(db).await? {
-            HeadFireState::Hot | HeadFireState::Cold => self.work.maintain(db).await,
+            HeadFireState::Hot | HeadFireState::Cold => self.work.maintain(db, work).await,
             HeadFireState::Suspended => Ok(FireOutcome::Deferred),
             HeadFireState::EndMoved => Ok(FireOutcome::Rerouted),
             HeadFireState::EndDropped | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),
