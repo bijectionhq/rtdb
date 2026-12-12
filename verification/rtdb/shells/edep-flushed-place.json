@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head.rs"
+      ],
+      "require": {
+        "R123 a flushed adoption installs only after validating the exact giver list and is keyed once by Place": "if self\\.catalog\\(\\)\\.merge_composed\\(place\\) \\{ return Ok\\(self\\.clone\\(\\)\\); \\}\\s*self\\.meta\\.shard_placement\\(\\)\\.require_flushed_place\\(place, owner, givers\\)\\?;[\\s\\S]*?let mut inherited = composed\\.meta\\.with_flushed_edep_cover\\(\\s*place, opened\\.iter\\(\\)\\.map\\(\\|\\(giver, _\\)\\| giver\\.meta\\.index\\(\\)\\.as_ref\\(\\)\\),\\s*\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/edep_cover.rs"
+      ],
+      "require": {
+        "R123 every flushed giver contributes its own register as of Place and the receiver folds once at that version": "let mut stamps = givers\\.into_iter\\(\\)\\.filter_map\\(\\|giver\\| giver\\.edep_cover_at\\(place\\)\\);\\s*let Some\\(first\\) = stamps\\.next\\(\\) else \\{\\s*return Ok\\(self\\.clone\\(\\)\\);\\s*\\};\\s*let carried = stamps\\.try_fold\\(first\\.clone\\(\\), \\|carried, stamp\\| carried\\.join\\(stamp\\)\\)\\?;\\s*let mut next = self\\.clone\\(\\);\\s*next\\.index_mut\\(\\)\\.join_edep_cover_at\\(place, &carried, &crate::catalog::roots::host_inventory\\(\\)\\)\\?;"
+      }
+    }
+  ]
+}

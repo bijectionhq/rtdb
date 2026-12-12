@@ -217,3 +217,38 @@ const WITNESS_DIGEST: [u8; 32] = [
     0xce, 0x26, 0xdd, 0xb1, 0x5a, 0x56, 0x4f, 0xc4, 0x6a, 0xb0, 0xc5, 0x65, 0xd6, 0x81, 0xe4, 0x53,
     0x65, 0x2c, 0x7a, 0x63, 0x41, 0x72, 0xa8, 0xf3, 0xc1, 0xff, 0xe9, 0xf7, 0x39, 0xa5, 0xcb, 0x20,
 ];
+
+#[test]
+fn edep_cover_flushed_givers_join_at_place_and_leave_earlier_cuts_and_givers_intact() -> Result<()> {
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+    use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+
+    let database = [1; 16];
+    let at = |version| TimedCut { basis: Cut::new(database, version), system_time: Timestamp(version as i64) };
+    let genesis = DbHead::genesis(database);
+    let place = Version(3);
+    let carried = |head: &DbHead, version, stamp: &EdepCoverStamp| {
+        head.advance(at(version))?.with_edep_cover_stamp(&EdepCoverSection(stamp.clone()))
+    };
+    let own = stamp(&[entry("000", 1), entry("01", 2), entry("1", 2)]);
+    let first = stamp(&[entry("001", 2)]);
+    let second = stamp(&[entry("100", 3)]);
+    let after_place = stamp(&[entry("0", 9)]);
+    let giver_one = carried(&genesis, 2, &first)?;
+    let giver_one = carried(&giver_one, 4, &after_place)?;
+    let giver_two = carried(&genesis, 2, &second)?;
+    let receiver = carried(&genesis, 1, &own)?.fold_shard_record(&ShardRecord::Place {
+        places: vec![PlaceRange::of_cells(1, 2)], shard: ShardId(1), epoch: 1, seat: None,
+    }, place.0)?;
+    let givers = [giver_one.index().as_ref(), giver_two.index().as_ref()];
+    let joined = receiver.with_flushed_edep_cover(place, givers)?;
+    let expected = own.join(&first.join(&second)?)?;
+    assert_eq!(joined.index().edep_cover_at(Version(2)), Some(&own));
+    assert_eq!(joined.index().edep_cover_at(place), Some(&expected));
+    assert!(first.covered_by(&expected) && second.covered_by(&expected));
+    assert!(!after_place.covered_by(&expected));
+    assert_eq!(giver_one.index().edep_cover_at(place), Some(&first));
+    assert_eq!(giver_two.index().edep_cover_at(place), Some(&second));
+    assert_eq!(joined.with_flushed_edep_cover(place, givers)?.index().edep_cover_at(place), Some(&expected));
+    Ok(())
+}

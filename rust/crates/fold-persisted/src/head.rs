@@ -607,7 +607,9 @@ impl HeadState {
         }
         let shares: Vec<_> = opened.iter().map(|(head, cells)| (head, cells.clone())).collect();
         let mut composed = self.composed_flushed_handoff(place, at, &shares).await?;
-        let mut inherited = composed.meta.as_ref().clone();
+        let mut inherited = composed.meta.with_flushed_edep_cover(
+            place, opened.iter().map(|(giver, _)| giver.meta.index().as_ref()),
+        )?;
         for (giver, (head, _)) in givers.iter().zip(&opened) {
             if giver.shard != ShardId::HOME && inherited.shard_placement().ranges_of(giver.shard).is_empty() {
                 inherited = inherited.inherit_owner_counters(&head.meta, place)?;

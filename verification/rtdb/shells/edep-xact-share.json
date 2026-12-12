@@ -56,7 +56,7 @@
         "rust/crates/fold-persisted/src/history/edep_cover.rs"
       ],
       "require": {
-        "R123 the register joins the section at the stamped head cut": "self\\.edep_cover\\.join_at\\(self\\.cut\\.basis\\.version\\(\\), &stamp\\.0\\)\\?;"
+        "R123 the register joins the section at the stamped head cut": "self\\.join_edep_cover_at\\(self\\.cut\\.basis\\.version\\(\\), &stamp\\.0, inventory\\)[\\s\\S]*?self\\.edep_cover\\.join_at\\(version, stamp\\)\\?;"
       }
     }
   ]

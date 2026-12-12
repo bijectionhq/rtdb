@@ -28755,10 +28755,25 @@ class ShellTests(unittest.TestCase):
             ("PO-1 an unstamped checkpoint omits the cover register",
              "if !self.edep_cover.is_empty() {", ("if true {",)),
             ("R123 the register joins the section at the stamped head cut",
-             "self.edep_cover.join_at(self.cut.basis.version(), &stamp.0)?;",
-             ("self.edep_cover.join_at(Version(1), &stamp.0)?;",)),
+             "self.join_edep_cover_at(self.cut.basis.version(), &stamp.0, inventory)",
+             ("self.join_edep_cover_at(Version(1), &stamp.0, inventory)",)),
         ):
             self.check_rejected_replacements("edep-xact-share", law, original, mutants)
+
+    def test_r123_flushed_place_mutants(self):
+        for law, original, mutants in (
+            ("R123 a flushed adoption installs only after validating the exact giver list and is keyed once by Place",
+             "self.meta.shard_placement().require_flushed_place(place, owner, givers)?;",
+             ("",)),
+            ("R123 every flushed giver contributes its own register as of Place and the receiver folds once at that version",
+             "giver.edep_cover_at(place)", ("giver.edep_cover_at(Version(u64::MAX))",)),
+            ("R123 every flushed giver contributes its own register as of Place and the receiver folds once at that version",
+             "stamps.try_fold(first.clone(), |carried, stamp| carried.join(stamp))?",
+             ("first.clone()",)),
+            ("R123 every flushed giver contributes its own register as of Place and the receiver folds once at that version",
+             "join_edep_cover_at(place, &carried,", ("join_edep_cover_at(Version(place.0 + 1), &carried,",)),
+        ):
+            self.check_rejected_replacements("edep-flushed-place", law, original, mutants)
 
     def test_owner_edep_binds_strict_increases_reads_and_restore(self):
         for law, original, mutant in (

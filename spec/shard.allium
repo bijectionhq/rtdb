@@ -2464,3 +2464,8 @@ entity PendingOwnerHistoryHold {
 -- Held, guards, refused decisions and void terminals contribute no stamp.
 -- A stamp joins the owner's surviving register by the cover-plus-floor upper-bound order.
 -- The lazy share section is absent on unstamped writes.
+
+-- At a flushed Place, adoption joins the receiver's cover register with every sealed giver's value as of the Place.
+-- It joins the giver contributions in the recorded giver order and installs them once at the Place version.
+-- Replay opens the same sealed roots and uses the same boundary.
+-- The giver retains its own register.

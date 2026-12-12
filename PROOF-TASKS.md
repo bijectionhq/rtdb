@@ -5867,3 +5867,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Unstamped frames and checkpoints preserve PO-1.
 - maps-to: R123 §10.x X.19, X.4, X.37.1, PO-1, `edep-xact-share`
 - mutation-controls: Omit the share section or its fold, use the physical terminal version, omit its round-trip to the holder terminal, or eagerly admit the owner families.
+
+### R123 flushed Place cover
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/head.rs`, `rust/crates/fold-persisted/src/history/edep_cover.rs`, `rust/crates/shard/src/multi/writer/adoption.rs`
+- obligation: Compose the receiver's cover register once at the flushed Place under the existing receiver grant barrier.
+  Every sealed giver contributes its value as of the same version on both live adoption and replay.
+- maps-to: R123 §10.x Step 3, CO-CARRY, R5.5, `edep-flushed-place`
+- mutation-controls: Omit exact giver validation, read a later giver value, omit one giver, or join at a different version.

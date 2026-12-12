@@ -219,6 +219,12 @@ impl IndexHead {
     pub(super) fn fold_edep_cover_stamp(
         &mut self, stamp: &EdepCoverSection, inventory: &SchemaInventory,
     ) -> Result<()> {
+        self.join_edep_cover_at(self.cut.basis.version(), &stamp.0, inventory)
+    }
+
+    fn join_edep_cover_at(
+        &mut self, version: Version, stamp: &EdepCoverStamp, inventory: &SchemaInventory,
+    ) -> Result<()> {
         for (family, id) in [
             (EdepCoverSection::NAME, EdepCoverSection::ID),
             (EdepRegister::NAME, EdepRegister::ID),
@@ -227,7 +233,7 @@ impl IndexHead {
                 self.admitted = self.admitted.apply(SchemaAdmitted::from_single(family, id), inventory)?;
             }
         }
-        self.edep_cover.join_at(self.cut.basis.version(), &stamp.0)?;
+        self.edep_cover.join_at(version, stamp)?;
         Ok(())
     }
 }
@@ -237,6 +243,23 @@ impl DbHead {
     pub fn with_edep_cover_stamp(&self, stamp: &EdepCoverSection) -> Result<Self> {
         let mut next = self.clone();
         next.index_mut().fold_edep_cover_stamp(stamp, &crate::catalog::roots::host_inventory())?;
+        Ok(next)
+    }
+
+    /// Folds the sealed giver stamps at their common Place before the receiver can write past it.
+    pub(crate) fn with_flushed_edep_cover<'a>(
+        &self, place: Version, givers: impl IntoIterator<Item = &'a IndexHead>,
+    ) -> Result<Self> {
+        if place.0 == 0 || place.0 > self.shard_placement().version() {
+            return Err(invalid("An erasure dependency carry requires a folded Place"));
+        }
+        let mut stamps = givers.into_iter().filter_map(|giver| giver.edep_cover_at(place));
+        let Some(first) = stamps.next() else {
+            return Ok(self.clone());
+        };
+        let carried = stamps.try_fold(first.clone(), |carried, stamp| carried.join(stamp))?;
+        let mut next = self.clone();
+        next.index_mut().join_edep_cover_at(place, &carried, &crate::catalog::roots::host_inventory())?;
         Ok(next)
     }
 }
