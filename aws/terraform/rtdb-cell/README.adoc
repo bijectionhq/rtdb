@@ -34,7 +34,7 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `ca`, `issuer`, `issuer_log_retention_days` | The module's own CA and the issuance function's zip, when `identity` is null.
 | `issuer_https_ca_pem` | The pinned HTTPS trust anchors for the issuance function URL.
 | `aws_https_ca_pem` | The pinned HTTPS trust anchors for S3, KMS, CloudWatch and the issuance function's ACM PCA connection.
-| `keepers` | The composed Logkeeper keepers: `subnet_ids` (private dual-stack, one per zone and at least three), `per_zone`, `instance_type`, `ami_id`, `image_repository_name`, `image_digest`, `q_ms`, `segment_expiry_secs`.
+| `keepers` | The composed Logkeeper keepers: `subnet_ids` (private IPv6-enabled, one per zone and at least three), `per_zone`, `instance_type`, `ami_id`, `image_repository_name`, `image_digest`, `q_ms`, `segment_expiry_secs`.
 | `assignment_root` | Optional: the cell's KMS assignment key by ARN (`kms_key_arn`), an asymmetric `SIGN_VERIFY` key whose public half the control process registers as the cell's first grant root at genesis.
 | `genesis_pools` | Initial data pool name by pool class for classes named by `genesis_databases`. Use those same names when applying the independent pool roots.
 | `genesis_databases` | Optional list of distinct `{ role = string, pool_class = string }` declarations. Each class must exist in the release manifest's `pool_classes` and have an entry in `genesis_pools`.
@@ -184,9 +184,10 @@ Keepers mint their identity from the cell CA at first boot and advertise it unde
 Logkeeper owns the keepers' role and grants the owner-feed directory prefixes of the data pools registered in `node_pools`.
 Supply the deployment's keeper clock drift bound through `keepers.advance_directory_drift_ms` when defining those pools.
 Keepers hold no keys and store ciphertext only.
-The keeper groups require private dual-stack subnets in `serving_network.vpc_id`, in the home VPC at bootstrap or the shared member VPC after transit is configured.
-Each keeper receives a private IPv4 address and an IPv6 address, listens on `[::]:5448` over both families and publishes both endpoints in its `hints.advertise` list.
-The keepers' security group admits both trusted address families, and Logkeeper authenticates the connecting pool certificate.
+The keeper groups require private IPv6-enabled subnets in `serving_network.vpc_id`, in the home VPC at bootstrap or the shared member VPC after transit is configured.
+Each keeper listens on IPv6 TCP port 5448 and publishes its IPv6 endpoint in its `hints.advertise` list.
+The Logkeeper module consumes the Cell's trusted IPv6 prefix list and owns the rule on the keeper security group.
+Logkeeper authenticates the connecting pool certificate.
 `keepers.image_digest` must be the keeper image digest the release manifest names.
 
 == Registers

@@ -546,8 +546,8 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- Deployed Cell services bind and dial only native IPv6.
 -- IPv4 literals, IPv4-mapped IPv6 and member DNS answers containing IPv4 are refused with the MemberIpv4 kind.
 -- Member address admission applies to the member record, a joined membership view and incoming authenticated peer transport.
--- The AWS cell module requires each keeper subnet to be private and dual-stack in the serving VPC.
--- Each hosted keeper accepts IPv4 and IPv6 on TCP 5448 and publishes both endpoints in its signed hint.
+-- The AWS cell module passes private IPv6-enabled keeper subnets and the trusted IPv6 prefix list to Logkeeper.
+-- Each hosted keeper listens on IPv6 TCP port 5448 and publishes its IPv6 endpoint in its signed hint.
 -- Each member contract binds its private IPv6-enabled subnets by physical Availability Zone ID, its node, worker and follower security groups, and the attachment to its selected regional gateway.
 -- Gateways peer within the cell region using static routes to other gateways' IPv6 aggregates.
 -- The network owner installs a static IPv6 route for each VPC attachment on its gateway and disables propagation.

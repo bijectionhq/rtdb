@@ -4434,6 +4434,28 @@ class ShellTests(unittest.TestCase):
             occurrences=5,
         )
 
+    def test_rtdb_consumes_logkeepers_ipv6_configuration(self):
+        shell = "member-network-ipv6"
+        self.check_rejected_replacements(
+            shell, "the Logkeeper module consumes the Cell's trusted IPv6 list",
+            "trusted_prefix_list_ids   = toset([var.trusted_prefix_lists.ipv6])",
+            ("trusted_prefix_list_ids   = toset([])",),
+        )
+        self.check_forbidden_replacements(
+            shell, "Logkeeper owns keeper admission", 'module "keepers" {',
+            ('resource "aws_vpc_security_group_ingress_rule" "keeper_trusted" {}\n\nmodule "keepers" {',),
+        )
+        self.check_rejected_replacements(
+            shell, "the RTDB keeper transport uses Logkeeper's directory",
+            "logkeeper_net::connect(transport_identity, directory.discovery().clone())",
+            ("logkeeper_net::connect(transport_identity, direct_addresses)",),
+        )
+        self.check_forbidden_replacements(
+            shell, "RTDB has no keeper family fallback",
+            "hints, cell, zones.names().to_vec(), scale.node_buckets, [],",
+            ("hints, cell, zones.names().to_vec(), scale.node_buckets, [], Family::Ipv4,",),
+        )
+
     def test_cell_account_readback_uses_the_operator_boundary_and_current_registers(self):
         shell = "member-account-readback"
         for law, original, mutants in (

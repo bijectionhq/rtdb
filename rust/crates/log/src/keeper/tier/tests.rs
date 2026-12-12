@@ -2,7 +2,6 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
-    net::Ipv4Addr,
     sync::Arc,
     time::Duration,
 };
@@ -13,7 +12,7 @@ use logkeeper_contract::{
     CellId, Clock, DbId, DbRef, HeadVersion, Heads, KeeperId, Next, NoRoots, NodeId, PoolId, Refusal, Scope,
     Sealed, WriteError,
 };
-use logkeeper_net::{Discovery, Family};
+use logkeeper_net::Discovery;
 use logkeeper_proto::{HintState, KeeperHint, KeeperPresence, MAX_BUCKET_READS, index_hint};
 use logkeeper_testkit::{
     CountingPort, CountingRegisters, CountingSegmentKeys, MemoryKeepers, MemorySegmentKeys, TestIdentities,
@@ -24,7 +23,6 @@ use super::{LogTier, MAX_CALL_TIMEOUT, Placement, Scale, TierRefusal, Zones};
 fn directory(hints: Arc<dyn Objects>, zones: &Zones) -> Arc<KeeperDirectory> {
     Arc::new(KeeperDirectory::new(
         hints, CellId::new("cell").unwrap(), zones.names().to_vec(), Scale::default().node_buckets, [],
-        Family::preferred_by(Some(Ipv4Addr::LOCALHOST.into())),
     ).unwrap())
 }
 
@@ -527,7 +525,7 @@ fn now_ms() -> u64 {
 
 fn addresses(keeper: u128) -> [String; 2] {
     [
-        format!("10.0.{}.{}:5448", keeper / 256, keeper % 256),
+        format!("[2001:db8:1::{keeper:x}]:5448"),
         format!("[2001:db8::{keeper:x}]:5448"),
     ]
 }

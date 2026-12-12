@@ -1,8 +1,8 @@
-use std::{net::Ipv4Addr, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use logkeeper_contract::{CellId, Head, KeyDigest, Lsn, NodeId as LogNode, Next, Record, Refusal, RootBasis, WriteError};
-use logkeeper_net::{Discovery, Family};
+use logkeeper_net::Discovery;
 use logkeeper_proto::{HintState, KeeperHint, index_hint};
 use rtdb_store::register::{Pool, RegisterStore};
 use rtdb_log::CellLimits;
@@ -78,7 +78,7 @@ fn directory_over(hints: Arc<dyn logkeeper::Objects>, names: &[&str]) -> Arc<log
     let zones = rtdb_log::keeper::Zones::new(names.iter().map(|name| (*name).to_owned())).unwrap();
     Arc::new(logkeeper::KeeperDirectory::new(
         hints, CellId::new("cell").unwrap(), zones.names().to_vec(),
-        rtdb_log::keeper::Scale::default().node_buckets, [], Family::preferred_by(Some(Ipv4Addr::LOCALHOST.into())),
+        rtdb_log::keeper::Scale::default().node_buckets, [],
     ).unwrap())
 }
 
@@ -93,6 +93,15 @@ fn hint(keeper: u128, zone: &str, expires_at_ms: u64, addresses: &[&str]) -> Kee
     ).with_load(0, 10)
 }
 
+#[test]
+fn keeper_hint_publication_requires_native_ipv6_endpoints() {
+    let ipv6 = hint(1, "a", 60_000, &["[2001:db8::1]:5448"]);
+    assert_eq!(KeeperHint::decode(&ipv6.bytes().unwrap()).unwrap().addresses, ipv6.addresses);
+    for address in ["10.0.0.1:5448", "[::ffff:10.0.0.1]:5448"] {
+        assert!(hint(1, "a", 60_000, &[address]).bytes().is_none());
+    }
+}
+
 #[tokio::test]
 async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_alone() {
     use logkeeper_proto::{HintBucket, hint_members_key};
@@ -101,16 +110,16 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
     let now = u64::try_from(rtdb_effects::system::wall().now().as_millis().max(0)).unwrap();
     let far = now + 60_000;
     let live = [
-        hint(1, "a", far, &["10.0.0.1:5448"]),
+        hint(1, "a", far, &["[2001:db8::1]:5448"]),
         hint(2, "b", far, &["[2001:db8::2]:5448"]),
-        hint(3, "c", far, &["[2001:db8::3]:5448", "10.0.0.3:5448"]),
+        hint(3, "c", far, &["[2001:db8::3]:5448", "[2001:db8:1::3]:5448"]),
     ];
-    let expired = hint(4, "c", 1, &["10.0.0.4:5448"]);
+    let expired = hint(4, "c", 1, &["[2001:db8::4]:5448"]);
     let other_zone = hint(5, "d", far, &["[2001:db8::5]:5448"]);
     for hint in live.iter().chain([&expired, &other_zone]) {
         index_hint(&objects, "cell", hint, now, &mut 0).await.unwrap();
     }
-    index_hint(&objects, "other", &hint(9, "a", far, &["10.0.0.9:5448"]), now, &mut 0).await.unwrap();
+    index_hint(&objects, "other", &hint(9, "a", far, &["[2001:db8::9]:5448"]), now, &mut 0).await.unwrap();
     logkeeper::Objects::put_if(&objects, "hint/cell/a/b/stray", Bytes::from_static(b"not a hint"), logkeeper::Condition::Absent).await.unwrap();
 
     let objects = Arc::new(objects);

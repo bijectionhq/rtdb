@@ -10,11 +10,9 @@
 -- Logkeeper admits log format 22 and keeper segment wire version 0xDB exclusively.
 -- In a cloud cell, Logkeeper reads keeper hints and conditionally updates heads through its S3 object port at the bucket root.
 -- The fence-recovery census lists and reads those same head objects.
--- Keeper advertisements use the Logkeeper keeper-hint/v8 format and carry one to sixteen distinct endpoints in canonical order.
--- A hosted node or follower prefers the IP family of its own advertised IP, then of its specific bind IP when the advertised host is absent or a name.
--- With no configured IP it prefers IPv4.
--- Discovery preserves every live endpoint for the keeper, and the transport tries the preferred family first and the other family after connection failure.
--- The peer certificate must name the requested keeper on either family.
+-- Keeper advertisements use Logkeeper keeper-hint/v9 and carry one to sixteen distinct literal IPv6 endpoints in canonical order.
+-- Discovery preserves every live IPv6 endpoint for the keeper, and the Logkeeper transport dials those endpoints.
+-- The peer certificate must name the requested keeper.
 -- The authenticated pool determines genesis, append, beacon and prefix trim authority within its storage domain.
 -- A caller of another pool of the same cell and domain may read, describe, fence, repair and drop a segment.
 -- After a covered drop deletes the segment key, Logkeeper makes a best-effort attempt to fence any keeper that refuses to drop the bytes because it is unfenced, and retries the drop once if fencing succeeds.

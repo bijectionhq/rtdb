@@ -13,9 +13,8 @@ The Logkeeper R88 pin admits only log format 22 and segment wire version `0xDB`.
 Every genesis and segment header commits to its storage domain.
 Each node holds one Logkeeper client for its certificate's pool and the domain bound by the pool's `PoolDomain` record.
 Nodes and followers share a `KeeperDirectory` with their Logkeeper mTLS transport.
-The directory learns canonical endpoint sets from `logkeeper/keeper-hint/v8` and resolves a keeper by its identity.
-It uses the advertised IP or a specific bind IP to select the preferred dial family, which defaults to IPv4 when neither is available.
-The transport dials that family first, falls through to the other family on connection failure, and requires the same keeper identity on both families.
+The directory learns canonical IPv6 endpoint sets from `logkeeper/keeper-hint/v9` and resolves a keeper by its identity.
+The Logkeeper transport dials IPv6 and requires the requested keeper's identity.
 Logkeeper owns the keeper-side listener and advertisement rendering.
 Genesis, append, beacon and prefix trim require the authenticated owning pool.
 Segment queries, reads, descriptions, plaintext commitments, fences, repairs and covered drops may cross pools in the same cell and storage domain.

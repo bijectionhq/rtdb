@@ -126,6 +126,28 @@
       "require": {
         "each deployed role runs on the member network": "(?s)async fn node_providers\\(.*?MemberNetwork::new\\(.*?async fn worker_providers\\(.*?MemberNetwork::new\\(.*?async fn follower_providers\\(.*?MemberNetwork::new\\(.*?async fn ingress_providers\\(.*?MemberNetwork::new\\(.*?async fn control_providers\\(.*?MemberNetwork::new\\("
       }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/keepers.tf"
+      ],
+      "require": {
+        "the Logkeeper module consumes the Cell's trusted IPv6 list": "trusted_prefix_list_ids\\s*= toset\\(\\[var\\.trusted_prefix_lists\\.ipv6\\]\\)"
+      },
+      "forbid": {
+        "Logkeeper owns keeper admission": "^\\s*resource \"aws_vpc_security_group_ingress_rule\""
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/deploy/src/providers/keepers.rs"
+      ],
+      "require": {
+        "the RTDB keeper transport uses Logkeeper's directory": "logkeeper_net::connect\\(transport_identity, directory\\.discovery\\(\\)\\.clone\\(\\)\\)"
+      },
+      "forbid": {
+        "RTDB has no keeper family fallback": "\\b(?:own_ip|preferred_by|Family::Ipv4)\\b"
+      }
     }
   ]
 }

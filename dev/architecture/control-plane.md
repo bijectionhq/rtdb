@@ -617,8 +617,9 @@ Member endpoints, including peer-cache endpoints, must use native IPv6.
 Publication and membership reads refuse IPv4 literals and IPv4-mapped IPv6 with the typed `MemberIpv4` error.
 Member DNS lookups refuse a result containing an IPv4 address before dialing any address.
 Incoming peer TLS checks the address family before admitting the certificate.
-The cell root passes private dual-stack subnets in the serving VPC to Logkeeper, one per keeper zone.
-Each hosted keeper listens on `[::]:5448` and publishes its IPv4 and IPv6 endpoints in the same signed hint.
+The cell root passes the trusted IPv6 prefix list and private IPv6-enabled subnets in the serving VPC to Logkeeper.
+Each keeper zone supplies its own subnet.
+Each hosted keeper listens on `[::]:5448` and publishes its IPv6 endpoint in its signed hint.
 AWS requires dual-stack subnets for the IPv6-capable NLB.
 The NLB admits only trusted IPv6 sources and uses IPv6 target groups to reach the ingress tasks.
 The NLB subnets and Fargate task subnets are supplied separately.

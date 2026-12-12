@@ -688,10 +688,9 @@ run "the_edge_admits_one_trusted_ipv6_prefix_list_per_port" {
   assert {
     condition = (
       toset([for rule in values(aws_vpc_security_group_ingress_rule.peer) : rule.prefix_list_id]) == toset(values(var.trusted_prefix_lists)) &&
-      toset([for rule in values(aws_vpc_security_group_ingress_rule.control_trusted) : rule.prefix_list_id]) == toset(values(var.trusted_prefix_lists)) &&
-      toset([for rule in values(aws_vpc_security_group_ingress_rule.keeper_trusted) : rule.prefix_list_id]) == toset(values(var.trusted_prefix_lists))
+      toset([for rule in values(aws_vpc_security_group_ingress_rule.control_trusted) : rule.prefix_list_id]) == toset(values(var.trusted_prefix_lists))
     )
-    error_message = "Home peer, control and keeper listeners admit the same trusted ranges."
+    error_message = "Home peer and control listeners admit the same trusted ranges."
   }
 }
 
