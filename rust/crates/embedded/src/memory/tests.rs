@@ -96,7 +96,7 @@ fn stamped_submits_bind_receipts_and_reads_to_the_erasure_dependency() {
     let refused = complete(db.read(&[unknown], Some(committed), &ReaderScope::Unrestricted, 1 << 20, Timestamp(4), None))
         .err().expect("unknown table");
     assert_eq!(refused.reason.code, rtdb_typed::errors::UNKNOWN_TABLE);
-    assert_eq!(refused.edep_cover, Some(erase.clone()));
+    assert_eq!(refused.cover, Some(erase.clone()));
     assert_eq!(complete(db.read(&[], Some(committed), &ReaderScope::Unrestricted, 1 << 20, Timestamp(4), None)).unwrap().edep_cover, None);
 }
 
