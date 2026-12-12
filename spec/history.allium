@@ -439,6 +439,7 @@ rule RecordInPlaceRestore {
 -- A single-owner commit records the table and opaque writer receipt of each addressable event without an ownership cell.
 -- R74 attaches point routes to existing typed put and delete receipts.
 -- In never-placed history, an exact row erasure signs the ledger receipt and the possible survivor repair position with the row-id coordinate captured before losing the key.
+-- Both exact-erasure positions carry the bound column coordinates captured from the row's unmasked predecessor history.
 -- Synthetic positions are admitted to keyed postings and excluded from the ordinary writer slot stream.
 -- A route can attest multiple declared-column coordinates, each in a different namespace from its row-id coordinate.
 -- A never-placed writer authors put coordinates from the written row under the active enrollments and their ordered column definitions.

@@ -24348,8 +24348,11 @@ class ShellTests(unittest.TestCase):
             ("None => BTreeMap::new(),",))
         self.check_rejected_replacements(shell,
             "an exact single-owner erase signs the ledger and repair routes before folding the receipt index (R74)",
-            "for order in [ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage] {",
-            ("for order in [ChangeEventOrder::Ledger] {",))
+            "[ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage]",
+            ("[ChangeEventOrder::Ledger, ChangeEventOrder::Ledger]",))
+        self.check_rejected_replacements(shell,
+            "an exact single-owner erase signs the ledger and repair routes before folding the receipt index (R74)",
+            "route.column_coordinates = coordinates.clone();", ("",))
         self.check_rejected_replacements(shell,
             "SL1 keyed row and exact-erase coordinates use the folded slice at the written cut",
             "let row_hash = crate::typed::placer::coordinate_of(keys, table, key, sliced)?;",

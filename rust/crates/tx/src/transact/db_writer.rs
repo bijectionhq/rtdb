@@ -1063,9 +1063,17 @@ fn stage_over(
     crate::typed::derive::fold_total_clearance(base, &mut meta, effects, &index, histories)?;
     if address_admitted && before.shard_placement().is_absent() {
         let sliced = |table: &TableRef| meta.index().tenancy_namespace(table, cut.basis).is_some();
-        for (table, route) in keyed_exact_erase_addresses(keys, effects, sliced)? {
-            row_slots.push(RowSlot { table: table.clone(), writer_receipt: route.writer_receipt });
-            keyed_rows.push(route);
+        for (table, key, mut routes) in keyed_exact_erase_addresses(keys, effects, sliced)? {
+            if let Some(columns) = receipt_keys.and_then(|selected| selected.0.get(table)) {
+                let coordinates = columns.predecessor_coordinates(base, histories, table, key, routes[0].iid)?;
+                for route in &mut routes {
+                    route.column_coordinates = coordinates.clone();
+                }
+            }
+            for route in routes {
+                row_slots.push(RowSlot { table: table.clone(), writer_receipt: route.writer_receipt });
+                keyed_rows.push(route);
+            }
         }
         row_slots.sort_unstable_by_key(|slot| slot.writer_receipt);
     }
@@ -1156,18 +1164,17 @@ fn keyed_address_for_key(
 /// survivor repair while the effect still holds the typed storage key. Projection decides whether a survivor exists.
 fn keyed_exact_erase_addresses<'a>(
     keys: &LineageKeys, effects: &'a [Effect], sliced: impl Fn(&TableRef) -> bool,
-) -> Result<Vec<(&'a TableRef, KeyedRowAddress)>> {
+) -> Result<Vec<(&'a TableRef, &'a [u8], [KeyedRowAddress; 2])>> {
     let mut seen = BTreeSet::new();
     let mut addresses = Vec::new();
     for effect in effects {
         let Effect::EraseVersions { table, id: EntityId::Binary(key), iid, versions, .. } = effect else { continue; };
         if versions.is_empty() || !seen.insert((table, *iid)) { continue; }
-        for order in [ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage] {
-            let receipt = change_event_key(table, order, &[&iid.0]);
-            if let Some(address) = keyed_address_for_key(keys, table, key, *iid, receipt, sliced(table))? {
-                addresses.push((table, address));
-            }
-        }
+        let [ledger, repair] = [ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage]
+            .map(|order| change_event_key(table, order, &[&iid.0]));
+        let Some(ledger) = keyed_address_for_key(keys, table, key, *iid, ledger, sliced(table))? else { continue; };
+        let repair = KeyedRowAddress { writer_receipt: repair, ..ledger.clone() };
+        addresses.push((table, key.as_slice(), [ledger, repair]));
     }
     Ok(addresses)
 }
@@ -1200,11 +1207,13 @@ fn keyed_exact_erasure_signs_the_ledger_and_repair_in_the_row_id_namespace() {
         ends_visible: false, kept_counts: BTreeSet::new(),
     };
     let effects = [erase.clone(), erase];
-    let routes = keyed_exact_erase_addresses(&keys, &effects, |_| false).unwrap();
+    let pairs = keyed_exact_erase_addresses(&keys, &effects, |_| false).unwrap();
+    let [(held, key, routes)] = pairs.as_slice() else { panic!("expected one erased row"); };
+    assert_eq!(*held, &table);
+    assert_eq!(*key, row.as_slice());
     let receipts = [ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage].map(|order| change_event_key(&table, order, &[&iid.0]));
-    assert_eq!(routes.iter().map(|(_, route)| route.writer_receipt).collect::<Vec<_>>(), receipts);
-    for (held, route) in routes {
-        assert_eq!(held, &table);
+    assert_eq!(routes.each_ref().map(|route| route.writer_receipt), receipts);
+    for route in routes {
         assert_eq!(route.iid, iid);
         assert_eq!(route.place_digest, keys.change_place(&table, b"input"));
         assert_eq!(route.row_hash, keys.row_coordinate(&table, &row));

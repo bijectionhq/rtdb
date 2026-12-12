@@ -97,14 +97,14 @@ impl ReactionRegistry {
                         return Err(invalid("A commit edits a reaction place's lane partition once, under an existing enrollment"));
                     }
                     advances.insert(id);
-                    let entry = self.entries.get(&id).ok_or_else(|| stale("The reaction enrollment is absent"))?;
-                    entry.require_principal(principal)?;
-                    if entry.interest.keyed().is_none()
-                        || entry.interest.members.as_ref().is_some_and(|members| !members.admits(&edit.place))
+                    let enrollment = self.entries.get(&id).ok_or_else(|| stale("The reaction enrollment is absent"))?;
+                    enrollment.require_principal(principal)?;
+                    if enrollment.interest.keyed().is_none()
+                        || enrollment.interest.members.as_ref().is_some_and(|members| !members.admits(&edit.place))
                     {
                         return Err(invalid("The lane edit is outside its keyed enrollment"));
                     }
-                    let address = ReactionAddress::new(entry.interest.table.table_ref(), &edit.place, id)
+                    let address = ReactionAddress::new(enrollment.interest.table.table_ref(), &edit.place, id)
                         .ok_or_else(|| invalid("The lane edit names an invalid custody address"))?;
                     decision.lane_edits.push((address, principal, edit.clone()));
                 }

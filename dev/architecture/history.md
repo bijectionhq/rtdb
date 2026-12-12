@@ -52,6 +52,7 @@ The current descriptor rejects routed addresses that lack original receipts as i
 Single-owner commits record the table and original writer receipt at that commit, with the key, label and ownership cell absent.
 For R74 the transaction adds a point route for each addressable typed put or delete, keyed by its original receipt.
 In never-placed history, exact row erasures also sign the existing ledger and possible survivor-repair positions with the row-id coordinate from the erasing effect.
+The writer captures bound column coordinates from the same unmasked predecessor row for both positions before publishing the erase.
 Only the stored writer positions count toward ordinary Changes slot pagination.
 The signed route can carry one coordinate per bound column, and the checkpoint opens a distinct posting namespace for each selector.
 At a never-placed writer, the ordered predecessor binds the active enrollment columns before the writer signs a put or delete receipt.
