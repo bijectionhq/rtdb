@@ -73,7 +73,7 @@ impl ControlPlane {
         journals.retain(|pool, _| pressure.contains_key(pool));
         let pressure = &pressure;
         stream::iter(classes).for_each_concurrent(CANDIDATES, |(class, pools)| async move {
-            if let Err(error) = self.balance_class(&class, &pools, pressure).await {
+            if let Err(error) = self.balance_class(&class, &pools, pressure, now).await {
                 tracing::debug!(class = class.as_str(), code = %error.code, "The class balance step was deferred");
             }
         }).await;
@@ -84,7 +84,7 @@ impl ControlPlane {
         self.desk.records().store().family(ControlFamily::PoolClassBalance.declaration())
     }
 
-    async fn balance_class(&self, class: &PoolClass, pools: &[Pool], pressure: &BTreeMap<Pool, PoolPressure>) -> Result<()> {
+    async fn balance_class(&self, class: &PoolClass, pools: &[Pool], pressure: &BTreeMap<Pool, PoolPressure>, now: i64) -> Result<()> {
         let key = ControlFamily::PoolClassBalance.key(self.desk.cell().as_str(), &[class.as_str()])?;
         let tenures = self.class_tenures();
         let observed = tenures.read(&key).await?;
