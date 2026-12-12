@@ -32,6 +32,10 @@ pub const ARITY: Code = Code::new(
     "rtdb.lang/arity",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const ARRAY_DIMENSION_ERROR: Code = Code::new(
+    "rtdb.lang/array-dimension-error",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
 pub const ARRAY_ELEMENT_ERROR: Code = Code::new(
     "rtdb.lang/array-element-error",
     Kind::Incorrect(IncorrectKind::Invalid),

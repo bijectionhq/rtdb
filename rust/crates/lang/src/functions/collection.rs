@@ -3,6 +3,7 @@
 use rtdb_value::{
     error::{Anomaly, Result},
     id::Keyword,
+    list_value::ListView,
     logical::{LogicalType, ScalarType},
     numeric::integer,
     order::OrderKey,
@@ -94,45 +95,36 @@ fn eval_cardinality(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     }
 }
 
-fn eval_array_length(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let (Some(arr), Some(dim)) = (args.first(), args.get(1)) else {
-        return Err(col_err("ARRAY_LENGTH expects 2 arguments"));
+fn array_at_dimension(args: &[Value]) -> Result<Option<ListView<'_>>> {
+    let [array, dimension] = args else {
+        return Err(col_err("An array bound expects a list and a dimension"));
     };
-    if is_null(arr) || is_null(dim) { return Ok(Value::Null); }
-    let Some(d) = integer(dim) else { return Err(col_err("ARRAY_LENGTH dimension must be integer")); };
-    if d != 1 {
-        return Ok(Value::Null);
+    if is_null(array) || is_null(dimension) {
+        return Ok(None);
     }
-    let Some(view) = arr.list_view() else { return Err(col_err("ARRAY_LENGTH requires array operand")); };
-    Ok(Value::I32(view.len() as i32))
+    let Value::List(array) = array else {
+        return Err(col_err("An array bound requires an ordinary list"));
+    };
+    let Value::I64(dimension) = dimension else {
+        return Err(col_err("An array bound requires a signed 64-bit dimension"));
+    };
+    if *dimension != 1 {
+        return Err(Anomaly::from_code(crate::errors::ARRAY_DIMENSION_ERROR, "The array dimension must be 1"));
+    }
+    Ok(Some(array.view()))
+}
+
+fn eval_array_length(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let Some(array) = array_at_dimension(args)? else {
+        return Ok(Value::Null);
+    };
+    i32::try_from(array.len()).map(Value::I32).map_err(|_| {
+        Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error")
+    })
 }
 
 fn eval_array_lower(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let (Some(arr), Some(dim)) = (args.first(), args.get(1)) else {
-        return Err(col_err("ARRAY_LOWER expects 2 arguments"));
-    };
-    if is_null(arr) || is_null(dim) { return Ok(Value::Null); }
-    let Some(d) = integer(dim) else { return Err(col_err("ARRAY_LOWER dimension must be integer")); };
-    let Some(view) = arr.list_view() else { return Err(col_err("ARRAY_LOWER requires array operand")); };
-    if d != 1 || view.is_empty() {
-        Ok(Value::Null)
-    } else {
-        Ok(Value::I32(1))
-    }
-}
-
-fn eval_array_upper(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let (Some(arr), Some(dim)) = (args.first(), args.get(1)) else {
-        return Err(col_err("ARRAY_UPPER expects 2 arguments"));
-    };
-    if is_null(arr) || is_null(dim) { return Ok(Value::Null); }
-    let Some(d) = integer(dim) else { return Err(col_err("ARRAY_UPPER dimension must be integer")); };
-    let Some(view) = arr.list_view() else { return Err(col_err("ARRAY_UPPER requires array operand")); };
-    if d != 1 || view.is_empty() {
-        Ok(Value::Null)
-    } else {
-        Ok(Value::I32(view.len() as i32))
-    }
+    Ok(array_at_dimension(args)?.map_or(Value::Null, |_| Value::I32(1)))
 }
 
 fn eval_trim_array(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -322,7 +314,7 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::ArrayLength,
             names: Nameable::named("array_length"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::List, TypePattern::Int]),
+                params: Params::fixed([TypePattern::List, TypePattern::Exact(ScalarType::I64)]),
                 result: i32_nullable(),
                 kernel: Kernel::Elementwise(eval_array_length),
                 volatility: Volatility::Immutable,
@@ -332,7 +324,7 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::ArrayLower,
             names: Nameable::named("array_lower"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::List, TypePattern::Int]),
+                params: Params::fixed([TypePattern::List, TypePattern::Exact(ScalarType::I64)]),
                 result: i32_nullable(),
                 kernel: Kernel::Elementwise(eval_array_lower),
                 volatility: Volatility::Immutable,
@@ -342,9 +334,9 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::ArrayUpper,
             names: Nameable::named("array_upper"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::List, TypePattern::Int]),
+                params: Params::fixed([TypePattern::List, TypePattern::Exact(ScalarType::I64)]),
                 result: i32_nullable(),
-                kernel: Kernel::Elementwise(eval_array_upper),
+                kernel: Kernel::Elementwise(eval_array_length),
                 volatility: Volatility::Immutable,
             }]),
         },
