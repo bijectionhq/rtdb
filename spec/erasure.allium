@@ -379,6 +379,11 @@ rule EraseByUnit {
     -- Every other exit of the turn removes the instance while it is below Granted, so a parked erase holds no fence; a Granted{v} instance stands until v is decided.
     -- A new turn of the same run updates the instance's ticket by CAS, or re-opens a new instance and captures again; captures never outlive their instance.
     -- The issuer's scoped erase turn holds its owners and captures their versions at the predecessor of the scoped grant.
+    -- A hold adds no participant of its own: the Xact's participants are its exact owner set plus the owners of the cells its held copies are written at, bound to its instance; a copy owner outside them makes the decision replan, never a refusal.
+    -- At the grant the coordinator reads every live owner of the family's places over the issuer's retained window at the grant's predecessor, the trail floor checked first; owners that left the placement are captured before the allocation, certified at the end of their tenure or through their receivers.
+    -- The copies an Xact commits exclude every source version closed by an erase ordered before it: an issuer erase decided Commit below it, read from its participants' decided state, or an ancestor closure in the decision's fresh family closure.
+    -- A held copy's key is the digest of the hold, the source table, row and version, and the writer database, so a re-put is idempotent.
+    -- The copies one Xact carries inline stay within HOLD_INLINE_BYTES; an oversized delta refuses its version retryably, and the third round raises hold-capture-blocked with cause CaptureTooLarge.
     -- The scoped Xact carries the held copies and unit closures together.
     -- A committed hold's Granted{v} instance becomes a fresh Publishing{v} instance by one CAS before its mask publishes; a refused one is removed by its full identity.
     -- The issuer's Home due judges only that issuer's instances: below Granted by its own ticket table, Granted{v} by its owed map, Publishing by driving it to its mark.

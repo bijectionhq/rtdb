@@ -369,7 +369,9 @@ impl ShardWriter {
                 let before = Version(self.pipeline.durable().cut().basis.position());
                 let places = self.family_of(units, before).await?;
                 let scope = ScopedAsk { scope: ScopedErase { units: units.to_vec(), plan: run.plan, resolves }, places };
-                let mut participants = self.work_owners(work, &scope).await;
+                // H.15.0: a later turn's ask names the copy owners its instance's capture found, so R_t orders them in the FIFO.
+                let held = snapshot.as_ref().and_then(|snapshot| snapshot.decision.hold.as_ref());
+                let mut participants = self.work_owners(work, &scope, held).await;
                 participants.extend(extra);
                 self.port.ask_erase_turn(AskEraseTurn {
                     run, coordinator_epoch: self.epoch, home_epoch: self.home_epoch, units: units.to_vec(),
@@ -476,7 +478,7 @@ impl ShardWriter {
     async fn allocate_scoped(
         &mut self, work: &ScopedWork<'_, '_>, auth: EraseWork<'_>, scoped: &ScopedDecision, extra: &BTreeSet<ShardId>, joined: &mut cross::Joined<'_, '_>,
     ) -> Result<EraseCross> {
-        let mut participants = self.work_owners(work, &scoped.ask).await;
+        let mut participants = self.work_owners(work, &scoped.ask, scoped.hold.as_ref()).await;
         participants.extend(extra);
         let planned = self.family.mark();
         let work = match work {
@@ -503,14 +505,18 @@ impl ShardWriter {
         result
     }
 
-    async fn work_owners(&self, work: &ScopedWork<'_, '_>, scope: &ScopedAsk) -> BTreeSet<ShardId> {
+    /// X11's exact P of the whole transaction (§2.10-H.15.0): the owners of `Fam` and the anchors, of the cells it writes, stages,
+    /// guards, reads or claims, its settlements, C, and the owners of the cells its held copies are written at (`copy_owners`,
+    /// bound to the instance). A hold adds no owner of its own: no custody blanket.
+    async fn work_owners(&self, work: &ScopedWork<'_, '_>, scope: &ScopedAsk, held: Option<&HoldSnapshot>) -> BTreeSet<ShardId> {
         let mut participants = self.scoped_participants(scope);
+        participants.extend(held.into_iter().flat_map(|held| held.copy_owners.iter().copied()));
         if let ScopedWork::Client(ready) = work {
             let placement = self.head().meta.shard_placement();
             participants.extend(row_cells(&ready.transact, self.head()).into_iter().map(|cell| placement.owner(cell).shard));
             participants.extend(self.scoped_read_owners(ready).await);
             participants.extend(ready.transact.owner_settlements().into_iter().flat_map(|settlements| settlements.keys().copied()));
-            if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() || ready.transact.hold_family().is_some() {
+            if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() {
                 participants.extend(super::custody_owners(placement));
             }
         }

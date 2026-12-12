@@ -389,6 +389,14 @@ impl FamilyCapture {
                 let head = with_capture_masks(issuer, &self.erasure_reader.current());
                 self.capture_undone_cuts(member, &head, Some(&self.home_log), units, admission, &mut captured)
                     .await?;
+                // §2.10-H.2.4, H.14, H.15.0: a placed issuer's givers, immutable below their `Place`, are captured with the
+                // descendants before the allocation; its live owners are read at the grant, under the `Xact`'s X1 holds.
+                if !capture_issuer && !head.meta.shard_placement().held_by_home() {
+                    for giver in self.plane.family_hold_giver_heads(self, &self.home_log, &head).await? {
+                        self.capture_hold_head(&with_capture_masks(&giver, &self.erasure_reader.current()), units, admission, &mut captured)
+                            .await?;
+                    }
+                }
                 if capture_issuer {
                     self.capture_hold_head(&head, units, admission, &mut captured)
                         .await?;

@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/hold.rs"
+      ],
+      "require": {
+        "G9 the copies at x exclude versions closed by an issuer erase decided below x, read from the decided state at x-1, and by the fresh family closure (\u00a72.10-H.19 G9)": "self\\.erasures\\.closes\\(\\&digest\\)\\s*\\|\\|\\s*heads\\.iter\\(\\)\\.any\\(\\|head\\|\\s*head\\.meta\\.shard_placement\\(\\)\\.is_unit_erased\\(\\&digest\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer/cross.rs"
+      ],
+      "require": {
+        "G9 the decided erase state is read at every participant at v-1 and filters the inline copies (\u00a72.10-H.19 G9)": "for\\s*owner\\s*in\\s*participants\\.iter\\(\\)\\.filter\\(\\|owner\\|\\s*\\*\\*owner\\s*!=\\s*self\\.shard\\)\\s*\\{\\s*heads\\.push\\(peers\\.state_at\\(\\*owner,\\s*\\&buffers\\)\\.await\\?\\.0\\.head\\(\\)\\.clone\\(\\)\\);\\s*\\}\\s*\\}\\s*self\\.exclude_closed_before\\(\\&heads,\\s*\\&mut\\s*versions\\);"
+      }
+    }
+  ]
+}

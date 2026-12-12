@@ -5,10 +5,28 @@
         "rust/crates/shard/src/multi/family_hold.rs"
       ],
       "require": {
-        "U11 a placed descendant is captured over every owner of its retained window, HT checked for it first (\u00a72.10-H.19 U11, H.2.4)": "let\\s*floor\\s*=\\s*Version\\(judged\\.meta\\.raised_floor\\(\\)\\.map_or\\(0,\\s*\\|floor\\|\\s*floor\\.position\\)\\);(?:\\s*//[^\\n]*)*\\s*judged\\.meta\\.shard_placement\\(\\)\\.require_hold_trail\\(floor\\.0\\)\\?;\\s*let\\s*givers\\s*=\\s*historical_heads\\(\\&dbs,\\s*\\&judged,\\s*\\&live,\\s*floor,\\s*at\\)\\.await\\?;\\s*Ok\\(live\\.into_iter\\(\\)\\.map\\(\\|read\\|\\s*read\\.head\\)\\.chain\\(givers\\)\\.collect\\(\\)\\)[\\s\\S]*?let\\s*tenures\\s*=\\s*placement\\.historical_owners_everywhere\\(floor,\\s*at\\);",
+        "U11 a placed descendant is captured over every owner of its retained window, HT checked for it first (\u00a72.10-H.19 U11, H.2.4)": "let\\s*floor\\s*=\\s*Version\\(judged\\.meta\\.raised_floor\\(\\)\\.map_or\\(0,\\s*\\|floor\\|\\s*floor\\.position\\)\\);(?:\\s*//[^\\n]*)*\\s*judged\\.meta\\.shard_placement\\(\\)\\.require_hold_trail\\(floor\\.0\\)\\?;\\s*let\\s*live_databases:\\s*BTreeMap<ShardId,\\s*Uuid>\\s*=\\s*live\\.iter\\(\\)\\.map\\(\\|read\\|\\s*\\(read\\.shard,\\s*read\\.database\\)\\)\\.collect\\(\\);\\s*let\\s*givers\\s*=\\s*historical_heads\\(\\&dbs,\\s*\\&judged,\\s*\\&live_databases,\\s*floor,\\s*at\\)\\.await\\?;\\s*Ok\\(live\\.into_iter\\(\\)\\.map\\(\\|read\\|\\s*read\\.head\\)\\.chain\\(givers\\)\\.collect\\(\\)\\)[\\s\\S]*?let\\s*tenures\\s*=\\s*placement\\.historical_owners_everywhere\\(floor,\\s*at\\);",
         "H.2.4 a giver that left the placement is read certified at the end of its tenure (\u00a72.10-H.2.4, H.19 U11)": "match\\s*certified_owner_reads\\(dbs,\\s*judged,\\s*tenure\\.to,\\s*Some\\(\\&BTreeSet::from\\(\\[shard\\]\\)\\)\\)\\.await\\s*\\{",
-        "H.14 a giver no source read is captured through the receiver of its finished merge, else the capture cannot complete (\u00a72.10-H.14, H.2.6)": "Err\\(_\\)\\s*=>\\s*unread\\.push\\(\\(shard,\\s*tenure\\)\\),[\\s\\S]*?if\\s*!held_by_receiver\\(placement,\\s*\\&tenures,\\s*\\&live,\\s*\\&readable,\\s*\\(shard,\\s*tenure\\),\\s*at,\\s*tenures\\.len\\(\\)\\)\\s*\\{\\s*return\\s*Err\\(capture_blocked\\(\"SourceUnavailable\"\\)[\\s\\S]*?\\.and_then\\(\\|\\(_,\\s*merged\\)\\|\\s*merged\\.ended\\(\\)\\)\\s*else\\s*\\{\\s*return\\s*false;\\s*\\};",
-        "H.14 the receiver holds a giver's rows below its Place only in a read at or above the merge's end, followed recursively (\u00a72.10-H.14)": "if\\s*live\\.contains_key\\(\\&receiver\\)\\s*\\&\\&\\s*ended\\s*<=\\s*at\\.0\\s*\\{\\s*return\\s*true;\\s*\\}[\\s\\S]*?held\\.from\\.0\\s*<=\\s*place\\s*\\&\\&\\s*place\\s*<=\\s*held\\.to\\.0\\s*\\&\\&\\s*held\\.to\\s*<\\s*at\\s*\\&\\&\\s*ended\\s*<=\\s*held\\.to\\.0[\\s\\S]*?readable\\.contains\\(\\&\\(owner,\\s*held\\)\\)\\s*\\|\\|\\s*held_by_receiver\\(placement,\\s*tenures,\\s*live,\\s*readable,\\s*\\(owner,\\s*held\\),\\s*at,\\s*depth\\)"
+        "H.14 a giver no source read is captured through the receiver of its finished merge, else the capture cannot complete (\u00a72.10-H.14, H.2.6)": "Err\\(_\\)\\s*=>\\s*unread\\.push\\(\\(shard,\\s*tenure\\)\\),[\\s\\S]*?if\\s*!held_by_receiver\\(placement,\\s*\\&tenures,\\s*live,\\s*\\&readable,\\s*\\(shard,\\s*tenure\\),\\s*at,\\s*tenures\\.len\\(\\)\\)\\s*\\{\\s*return\\s*Err\\(capture_blocked\\(\\\"SourceUnavailable\\\"\\)[\\s\\S]*?\\.and_then\\(\\|\\(_,\\s*merged\\)\\|\\s*merged\\.ended\\(\\)\\)\\s*else\\s*\\{\\s*return\\s*false;\\s*\\};",
+        "H.14 the receiver holds a giver's rows below its Place only in a read at or above the merge's end, followed recursively (\u00a72.10-H.14)": "if\\s*live\\.contains_key\\(\\&receiver\\)\\s*\\&\\&\\s*ended\\s*<=\\s*at\\.0\\s*\\{\\s*return\\s*true;\\s*\\}[\\s\\S]*?held\\.from\\.0\\s*<=\\s*place\\s*\\&\\&\\s*place\\s*<=\\s*held\\.to\\.0\\s*\\&\\&\\s*held\\.to\\s*<\\s*at\\s*\\&\\&\\s*ended\\s*<=\\s*held\\.to\\.0[\\s\\S]*?readable\\.contains\\(\\&\\(owner,\\s*held\\)\\)\\s*\\|\\|\\s*held_by_receiver\\(placement,\\s*tenures,\\s*live,\\s*readable,\\s*\\(owner,\\s*held\\),\\s*at,\\s*depth\\)",
+        "H.2.4 the issuer's givers are read certified at the end of each tenure or through their receiver, HT first (\u00a72.10-H.2.4, H.14)": "placement\\.require_hold_trail\\(floor\\.0\\)\\?;\\s*let\\s*live:\\s*BTreeMap<ShardId,\\s*Uuid>\\s*=\\s*placement\\.shards\\(\\)\\s*\\.filter_map\\(\\|shard\\|\\s*placement\\.stream_of\\(shard\\)\\.map\\(\\|stream\\|\\s*\\(shard,\\s*stream\\.database\\(\\)\\)\\)\\)\\s*\\.collect\\(\\);\\s*historical_heads\\(\\&dbs,\\s*home,\\s*\\&live,\\s*floor,\\s*at\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/erasure/hold.rs"
+      ],
+      "require": {
+        "H.2.4 a placed issuer's givers are captured with the descendants, before the allocation (\u00a72.10-H.2.4, H.14, H.15.0)": "if\\s*!capture_issuer\\s*\\&\\&\\s*!head\\.meta\\.shard_placement\\(\\)\\.held_by_home\\(\\)\\s*\\{\\s*for\\s*giver\\s*in\\s*self\\.plane\\.family_hold_giver_heads\\(self,\\s*\\&self\\.home_log,\\s*\\&head\\)\\.await\\?\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/hold.rs"
+      ],
+      "require": {
+        "H.2.4 the grant reads every live owner of Fam over the retained window, HT first, live owners only at v-1 (\u00a72.10-H.2.4)": "placement\\.require_hold_trail\\(floor\\.0\\)\\?;\\s*let\\s*before\\s*=\\s*Version\\(grant\\.0\\.checked_sub\\(1\\)\\.ok_or_else\\(fenced\\)\\?\\);\\s*let\\s*live:\\s*BTreeSet<ShardId>\\s*=\\s*placement\\.shards\\(\\)\\.collect\\(\\);\\s*let\\s*mut\\s*owners\\s*=\\s*BTreeSet::from\\(\\[self\\.shard\\]\\);\\s*for\\s*\\(shard,\\s*tenure\\)\\s*in\\s*placement\\.historical_owners\\(places,\\s*floor,\\s*before\\)\\s*\\{\\s*if\\s*live\\.contains\\(\\&shard\\)\\s*\\{\\s*owners\\.insert\\(shard\\);",
+        "H.2.4 a giver whose tenure ended after the capture's issuer cut refuses v, so the next turn captures it (\u00a72.10-H.2.4, H.2.6)": "\\}\\s*else\\s*if\\s*tenure\\.to\\s*>=\\s*givers_through\\s*\\{\\s*return\\s*Err\\(fenced\\(\\)\\);\\s*\\}"
       }
     }
   ]

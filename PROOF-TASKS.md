@@ -5627,3 +5627,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   A gate-refused batch's versions are released at once and the batch never lands at them (U9).
 - maps-to: §2.10-H.19.3 HC5′, HC7; H.19 G10, U7, U9, U13; `HoldGateXact`; `hold-undone-everywhere`, `hold-issuer-handoff`, `hold-capture-settled-owner`.
 - mutation-controls: restore bypasses HOLD(lineage), restore admitted beside a standing hold, restore party dropped by age, End with a live instance, retry at the same version.
+
+### §2.10-H H-g exact P and historical capture
+
+- status: todo
+- files: `rust/crates/shard/src/multi/writer/scoped.rs`, `rust/crates/shard/src/multi/writer/hold.rs`, `rust/crates/shard/src/owner/writer/cross.rs`, `rust/crates/shard/src/multi/family_hold.rs`, `rust/crates/tx/src/typed/hold_places.rs`, `rust/crates/writer/src/multi/erasure/hold.rs`
+- obligation: A hold's Xact holds exactly X11's P of the whole transaction, held copies included: no owner joins for being a hold, and every owner of a cell a held copy is written at is a participant or the decision replans (H.15.0).
+  The copies at v include every retained version of a held unit at every live owner of Fam over the issuer's retained window at v-1 and at every owner that left it (HC5′, H.2.4, H.14), excluding exactly the versions closed by an erase ordered before v (G9).
+- maps-to: §2.10-H.19.3 HC5′; H.2.4; H.14; H.15.0; H.15.7; H.19 G9; `HoldGateXact`; `hold-p-exact`, `hold-copy-owner-in-p`, `hold-capture-givers`, `hold-capture-large`, `hold-after-older-erase`.
+- mutation-controls: custody owners in P, drop the copy share, write the copy at C, refuse the client on Missed, live owners only, skip merged-away givers, inline everything, non-deterministic copy key, filter by published masks only.

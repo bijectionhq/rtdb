@@ -1,0 +1,21 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "H.15.0 P gains no owner for being a hold: the custody blanket covers reactions and spans only (\u00a72.10-H.15.0, H.2.4)": "if\\s*super::reacts\\(\\&ready\\.transact\\)\\s*\\|\\|\\s*ready\\.transact\\.span_grant\\(\\)\\.is_some\\(\\)\\s*\\{\\s*participants\\.extend\\(super::custody_owners\\(placement\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs",
+        "rust/crates/shard/src/multi/writer/hold.rs"
+      ],
+      "forbid": {
+        "H.15.0 no hold path adds the custody owners to P, nor reads them as a blanket at the grant (\u00a72.10-H.15.0, H.2.4)": "hold_family\\(\\)\\.is_some\\(\\)|custody_owners\\(placement\\)\\.collect\\(\\)"
+      }
+    }
+  ]
+}

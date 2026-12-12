@@ -770,9 +770,10 @@ impl<'r, 'a> CrossWork<'r, 'a> {
         self.scoped_decision().map(|scoped| scoped.attempt)
     }
 
-    /// The descendant and undone copies the run's hold instance captured (§2.10-H.15.5), which its decision carries.
-    fn hold_copies(&self) -> Option<&'r [rtdb_typed::submit::FamilyHoldVersion]> {
-        self.scoped_decision().and_then(|scoped| scoped.hold.as_ref()).map(|hold| hold.copies.as_slice())
+    /// The capture the run's hold instance took in its turn (§2.10-H.15.5) and the family places `Fam` it holds, which its
+    /// decision carries.
+    fn hold_capture(&self) -> Option<(&'r super::hold::HoldSnapshot, &'r BTreeSet<rtdb_value::id::Place>)> {
+        self.scoped_decision().and_then(|scoped| scoped.hold.as_ref().map(|hold| (hold, &scoped.ask.places)))
     }
 }
 
@@ -1305,21 +1306,30 @@ impl ShardWriter {
     async fn decide_cross(
         &mut self, ready: &Ready<'_>, grant: crate::ShardGrant, admission: &mut Admission, floor: Timestamp,
         opened: &dyn ClaimVerifier, participants: &BTreeSet<ShardId>, scoped_attempt: Option<FreezeAttempt>,
-        hold_copies: Option<&[rtdb_typed::submit::FamilyHoldVersion]>,
+        hold: Option<(&super::hold::HoldSnapshot, &BTreeSet<rtdb_value::id::Place>)>,
     ) -> Result<Decided> {
         let request: &GuardedWrite = &ready.transact;
         let buffers = Arc::clone(&self.buffers);
         let claims: &dyn ClaimVerifier = opened;
         let memory = Arc::clone(self.pipeline.durable().memory());
         let peers = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, memory, participants.clone());
-        // §2.10-H.2.2, H.2.4: a hold's copies are its instance's descendant and undone captures, taken in the turn, and the issuer's
-        // live owners read here at `v − 1`. A hold decided without its instance's captures would mask what it never copied.
+        // §2.10-H.2.2, H.2.4: a hold's copies are its instance's descendant, undone and giver captures, taken in the turn, and the
+        // issuer's live owners read here at `v − 1`. A hold decided without its instance's captures would mask what it never copied.
         let captured;
-        let request = match (request.hold_units(), hold_copies) {
-            (Some(units), Some(descendants)) if scoped_attempt.is_some() => {
-                let mut versions = descendants.to_vec();
+        let request = match (request.hold_units(), hold) {
+            (Some(units), Some((held, places))) if scoped_attempt.is_some() => {
+                let mut versions = held.copies.clone();
                 let own = self.pipeline.read_head(request)?;
-                self.capture_hold_at_grant(&own, grant.version, peers.as_ref(), &units, admission, &mut versions).await?;
+                self.capture_hold_at_grant(&own, grant.version, peers.as_ref(), &units, places, held.givers_through, admission, &mut versions).await?;
+                // §2.10-H.19 G9: every participant's decided erase state at `v − 1`, and the fresh family closure.
+                let mut heads = vec![own];
+                if let Some(peers) = peers.as_ref() {
+                    for owner in participants.iter().filter(|owner| **owner != self.shard) {
+                        heads.push(peers.state_at(*owner, &buffers).await?.0.head().clone());
+                    }
+                }
+                self.exclude_closed_before(&heads, &mut versions);
+                self.require_inline_copies(&versions)?;
                 captured = request.clone().with_hold_family(versions);
                 &captured
             }

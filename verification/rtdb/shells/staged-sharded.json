@@ -5,7 +5,7 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "a publication across owners holds every owner that settles a part as a participant (SHARD-v2 R37, R57 §7)": "if let Some\\(settlements\\) = ready\\.transact\\.owner_settlements\\(\\) \\{\\s*shards\\.extend\\(settlements\\.keys\\(\\)\\.copied\\(\\)\\);\\s*\\}",
+        "a publication across owners holds every owner that settles a part as a participant (SHARD-v2 R37, R57 \u00a77)": "if let Some\\(settlements\\) = ready\\.transact\\.owner_settlements\\(\\) \\{\\s*shards\\.extend\\(settlements\\.keys\\(\\)\\.copied\\(\\)\\);\\s*\\}",
         "every owner's settlement is judged at its own v - 1 before any share exists, and a refusal refuses the whole decision (SHARD-v2 R37, R56 K9)": "if let Err\\(error\\) = self\\.judge_settlements\\(&settlements, request, owners\\.as_ref\\(\\), &buffers\\)\\.await \\{\\s*return Ok\\(Decided::Answered\\(Err\\(error\\)\\)\\);\\s*\\}\\s*\\}\\s*let mut settling:[\\s\\S]*?let shares = match self\\.owner_shares\\(&head, &tx, index_metadata, global, participants, &settling\\)\\?",
         "each owner's share installs that owner's own settlement and no other's (SHARD-v2 R37)": "share\\.with_owner_staging\\(settlements\\.get\\(&shard\\)\\.map\\(\\|settlement\\| settlement\\.edit\\.clone\\(\\)\\)\\)",
         "an owner that settles has a share though it writes no row (SHARD-v2 R37)": "let writes = index_metadata \\|\\| \\(global && participants\\.contains\\(&shard\\)\\) \\|\\| settling\\.contains\\(&shard\\)\\s*\\|\\|"
@@ -19,7 +19,7 @@
         "a settlement installs only over the staging root it was prepared over (SHARD-v2 R37)": "if head\\.meta\\.staging_root\\(\\) != &settlement\\.edit\\.predecessor \\{\\s*return Err",
         "an install refuses a part whose unit an erase closed since it was staged (SHARD-v2 R56 K9, K10)": "match closed_since_stage\\(head\\.meta\\.shard_placement\\(\\), &closed, settlement\\) \\{\\s*Some\\(unit\\) => Err\\(Anomaly::erased\\(unit\\.to_vec\\(\\)\\)\\),[\\s\\S]*?uncovered\\.or_else\\(\\|\\| settlement\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| unit\\.0\\)\\.find\\(\\|unit\\| closed\\.closes\\(unit\\) \\|\\| placement\\.is_unit_erased\\(unit\\)\\)\\)",
         "an install compares a part's closing copies with its persisted decision fold set (SHARD-v2 R56 K9, K10)": "let fold_set = staged\\.decision_fold_set\\.as_ref\\(\\)\\?;\\s*staged\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| unit\\.0\\)\\s*\\.find\\(\\|unit\\| placement\\.unit_closed_at\\(unit\\)\\.is_some_and\\(\\|at\\| !fold_set\\.covers_copy\\(at\\)\\)\\)",
-        "a Publish's scoped erase names the units of both arms (SHARD-v2 R56 §5.1)": "let arms = submit\\.ops\\.iter\\(\\)\\.chain\\(submit\\.alternative\\.iter\\(\\)\\.flat_map\\(\\|alternative\\| alternative\\.on_false\\.iter\\(\\)\\)\\);"
+        "a Publish's scoped erase names the units of both arms (SHARD-v2 R56 \u00a75.1)": "let arms = submit\\.ops\\.iter\\(\\)\\.chain\\(submit\\.alternative\\.iter\\(\\)\\.flat_map\\(\\|alternative\\| alternative\\.on_false\\.iter\\(\\)\\)\\);"
       }
     },
     {
@@ -27,7 +27,7 @@
         "rust/crates/shard/src/placement/parts.rs"
       ],
       "require": {
-        "a part is staged at the owner of its span's first cell (SHARD-v2 R37, R57 §7)": "placement\\.owner\\(part_anchor_cell\\(cell\\)\\)\\.shard[\\s\\S]*?Some\\(span\\) => Cell::At\\(span\\.start\\),"
+        "a part is staged at the owner of its span's first cell (SHARD-v2 R37, R57 \u00a77)": "placement\\.owner\\(part_anchor_cell\\(cell\\)\\)\\.shard[\\s\\S]*?Some\\(span\\) => Cell::At\\(span\\.start\\),"
       }
     },
     {
@@ -36,14 +36,14 @@
       ],
       "require": {
         "a Stage of an abandoned publication is refused at every owner while one retains its receipt (SHARD-v2 R37)": "if directory\\.retains_abandonment\\(meta\\.staging_root\\(\\), id, meta\\.witnessed_lo\\(\\)\\)\\.await\\? \\{\\s*return Err",
-        "a part a split left whole at two owners is fixed until it settles (SHARD-v2 R37, R57 §7)": "if \\*shard != custodian && directory\\.held_part\\(meta\\.staging_root\\(\\), id, &key\\)\\.await\\?\\.is_some\\(\\) \\{\\s*return Err",
+        "a part a split left whole at two owners is fixed until it settles (SHARD-v2 R37, R57 \u00a77)": "if \\*shard != custodian && directory\\.held_part\\(meta\\.staging_root\\(\\), id, &key\\)\\.await\\?\\.is_some\\(\\) \\{\\s*return Err",
         "a staged edit's pages are published before the edit is ordered (SHARD-v2 R37)": "Some\\(edit\\) => \\{\\s*ground\\.pages\\.finish\\(\\)\\.await\\?;\\s*if bindings\\.is_empty\\(\\) \\&\\& tenancy\\.is_none\\(\\) \\{\\s*self\\.commit_edits\\(vec!\\[\\(custodian, edit\\)\\], lease_cutoff, buffers\\)\\.await\\?;[\\s\\S]*?else \\{\\s*let install = StageInstall::new\\([\\s\\S]*?self\\.install_bound_stage\\(install, buffers\\)",
-        "a Publish that erases by unit is refused before any owner is held until its database scopes its erases (SHARD-v2 R56 §5.1, §6)": "let scoped = !crate::staging::scoped_erase_units\\(&request\\)\\.is_empty\\(\\);\\s*if scoped && !home\\.meta\\.shard_placement\\(\\)\\.scopes_erasure\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::PUBLISH_SCOPED_ERASE",
+        "a Publish that erases by unit is refused before any owner is held until its database scopes its erases (SHARD-v2 R56 \u00a75.1, \u00a76)": "let scoped = !crate::staging::scoped_erase_units\\(&request\\)\\.is_empty\\(\\);\\s*if scoped && !home\\.meta\\.shard_placement\\(\\)\\.scopes_erasure\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::PUBLISH_SCOPED_ERASE",
         "a Publish that erases by unit is always the coordinator's scoped Xact, never settled at home's view alone (SHARD-v2 R56 K1, K5, K6)": "let request = if !scoped && !binds && involved\\.iter\\(\\)\\.all\\(\\|shard\\| \\*shard == ShardId::HOME\\) \\{",
         "a protected part's units attach at their anchors before it lands, and its fold set is captured at its custodian after (SHARD-v2 R56 K3, K9, X12)": "Some\\(protected\\) => \\{\\s*self\\.attach_staged\\(key\\.cell, protected, &bindings\\)\\.await\\?;\\s*self\\.heads\\(buffers\\)\\.await\\?\\s*\\}[\\s\\S]*?let head = heads\\.get\\(&custodian\\)[\\s\\S]*?PreparedStagePart::at_attach_grant\\(part, placement, protected\\.database_mark, protected\\.lineage\\)\\?[\\s\\S]*?directory\\.stage\\(head\\.meta\\.staging_root\\(\\), id, key, expected, prepared,",
         "a protected part is refused where its custodian holds a closure of one of its units (SHARD-v2 R56 K2, K9)": "!proposal && \\(placement\\.is_unit_erased\\(&digest\\) \\|\\| closed\\.closes\\(&digest\\)\\)\\s*\\}\\) \\{\\s*return Err\\(Anomaly::erased\\(unit\\.clone\\(\\)\\)\\);",
         "a protected part registers every cell its rows write and the cell it is staged at (SHARD-v2 R56 K3, X12)": "if !self\\.home\\.placement\\(\\)\\.registers_units\\(\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}[\\s\\S]*?protected\\.registrations\\.iter\\(\\)\\.map\\(\\|\\(unit, cell\\)\\| Attach \\{ unit: \\*unit, cell: \\*cell \\}\\)\\.collect\\(\\);\\s*attaches\\.extend\\(protected\\.anchor_keys\\.iter\\(\\)\\.map\\(\\|unit\\| Attach \\{ unit: \\*unit, cell: at \\}\\)\\);\\s*let commit = AnchorCommit::Stage \\{",
-        "staged payload keys retire against every owner's staging root (R37, SHARD-v2 R37, R57 §7)": "let roots: Vec<StagingRoot> = heads\\.values\\(\\)\\.map\\(\\|head\\| head\\.meta\\.staging_root\\(\\)\\.clone\\(\\)\\)\\.collect\\(\\);\\s*ground\\.pages\\.retire_unheld_payloads\\(&roots\\)\\.await",
+        "staged payload keys retire against every owner's staging root (R37, SHARD-v2 R37, R57 \u00a77)": "let roots: Vec<StagingRoot> = heads\\.values\\(\\)\\.map\\(\\|head\\| head\\.meta\\.staging_root\\(\\)\\.clone\\(\\)\\)\\.collect\\(\\);\\s*ground\\.pages\\.retire_unheld_payloads\\(&roots\\)\\.await",
         "a replacement, an abandonment and a Publish across owners retire the keys no owner's root names (R37, SHARD-v2 R37)": "if expected\\.is_some\\(\\) \\{\\s*Self::retire_unheld\\(ground, &heads\\)\\.await\\?;\\s*\\}[\\s\\S]*?self\\.commit_edits\\(edits, None, buffers\\)\\.await\\?;[^\\n]*\\n(?:\\s*//[^\\n]*\\n)*\\s*Self::retire_unheld\\(ground, &self\\.heads\\(buffers\\)\\.await\\?\\)\\.await\\?;\\s*Ok\\(released\\)[\\s\\S]*?let receipt = receipt\\?;\\s*use rtdb_typed::submit::\\{Evidence, Refusal\\};\\s*if !self\\.placement\\(\\)\\.is_absent\\(\\)\\s*&& matches!\\(&receipt\\.adapter, Some\\(Evidence::Unrecorded\\(cause\\)\\)\\s*if matches!\\(cause\\.site_and_cause\\(\\)\\.1, Refusal::BindingConflict \\{ \\.\\. \\} \\| Refusal::BindingClosed \\{ \\.\\. \\}\\s*\\| Refusal::BindingProposalExpired \\{ \\.\\. \\} \\| Refusal::DescendantBindingUnread \\{ \\.\\. \\} \\| Refusal::BindingProbeRetired\\)\\)\\s*\\{(?:\\s*//[^\\n]*)*\\s*return Ok\\(receipt\\);\\s*\\}(?:\\s*//[^\\n]*\\n)*\\s*Self::retire_unheld\\(ground, &self\\.heads\\(buffers\\)\\.await\\?\\)\\.await\\?;\\s*Ok\\(receipt\\)"
       }
     },
@@ -61,7 +61,7 @@
       ],
       "require": {
         "a Stage's attach holds the owner of every cell it marks (SHARD-v2 R56 K3, R37)": "if let AnchorCommit::Stage \\{ attaches, \\.\\. \\} = &commit \\{\\s*owners\\.extend\\(attaches\\.iter\\(\\)\\.map\\(\\|attach\\| placement\\.owner\\(attach\\.cell\\)\\.shard\\)\\);\\s*\\}",
-        "a scoped Publish holds every owner that settles a part or a discard (SHARD-v2 R56 K5, K6, R37)": "async\\s+fn\\s+allocate_scoped\\([\\s\\S]*?let\\s+mut\\s+participants\\s+=\\s+self\\.work_owners\\(work,\\s+\\&scoped\\.ask\\)\\.await;[\\s\\S]*?self\\.transact_erase_cross\\(work,\\s+participants,\\s+auth,\\s*joined\\)\\.await[\\s\\S]*?participants\\.extend\\(ready\\.transact\\.owner_settlements\\(\\)\\.into_iter\\(\\)\\.flat_map\\(\\|settlements\\|\\s+settlements\\.keys\\(\\)\\.copied\\(\\)\\)\\);",
+        "a scoped Publish holds every owner that settles a part or a discard (SHARD-v2 R56 K5, K6, R37)": "async\\s+fn\\s+allocate_scoped\\([\\s\\S]*?let\\s+mut\\s+participants\\s+=\\s+self\\.work_owners\\(work,\\s+\\&scoped\\.ask,\\s+scoped\\.hold\\.as_ref\\(\\)\\)\\.await;[\\s\\S]*?self\\.transact_erase_cross\\(work,\\s+participants,\\s+auth,\\s*joined\\)\\.await[\\s\\S]*?participants\\.extend\\(ready\\.transact\\.owner_settlements\\(\\)\\.into_iter\\(\\)\\.flat_map\\(\\|settlements\\|\\s+settlements\\.keys\\(\\)\\.copied\\(\\)\\)\\);",
         "a scoped erase's participant with no share of its own settles no staged part (SHARD-v2 R56 K6, R37)": "None => base\\.retaining_places_and_routers\\(self\\.head\\(\\), &OwnedBy \\{ placement: &placement, shard \\}, self\\.typed_places\\)\\?\\s*\\.with_owner_staging\\(None\\),"
       }
     },
@@ -103,7 +103,7 @@
         "rust/crates/writer/src/publication/directory/across.rs"
       ],
       "require": {
-        "an address two owners hold must be the same leaf on both (SHARD-v2 R37, R57 §7)": "Some\\(held\\) if held != part => return Err\\(moved\\(\\)\\),",
+        "an address two owners hold must be the same leaf on both (SHARD-v2 R37, R57 \u00a77)": "Some\\(held\\) if held != part => return Err\\(moved\\(\\)\\),",
         "a Publish across owners binds the whole manifest of every holding (SHARD-v2 R37)": "if whole\\.is_empty\\(\\) \\|\\| manifest\\(&whole\\) != expected \\{ return Err\\(moved\\(\\)\\); \\}",
         "a Publish that erases by unit discards, in each owner's settlement, every other staged part carrying a unit it closes (SHARD-v2 R56 K6)": "let closed: BTreeSet<UnitDigest> = submit\\.erased_units\\(\\)\\.iter\\(\\)\\.map\\(\\|unit\\| UnitDigest::of\\(unit\\)\\)\\.collect\\(\\);\\s*if !closed\\.is_empty\\(\\) \\{\\s*for \\(shard, holding\\) in holdings \\{\\s*let held = settlements\\.get\\(shard\\)\\.map_or\\(&holding\\.root, \\|settlement: &OwnerSettlement\\| &settlement\\.edit\\.next\\)\\.clone\\(\\);\\s*let Some\\(removal\\) = self\\.discard_closed_units\\(&held, &closed\\)\\.await\\? else \\{ continue \\};\\s*match settlements\\.get_mut\\(shard\\) \\{\\s*Some\\(settlement\\) => settlement\\.edit\\.next = removal\\.edit\\.next,\\s*None => \\{"
       }

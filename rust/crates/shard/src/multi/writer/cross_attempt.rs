@@ -170,7 +170,7 @@ impl ShardWriter {
                 Ok(Decided::Answered(Err(Anomaly::from_code(rtdb_tx::errors::WINDOW_EXPIRED, "The transaction window has expired"))))
             } else {
                 match work {
-                    CrossWork::Write(ready) | CrossWork::Scoped { ready, .. } => self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants, work.scoped_attempt(), work.hold_copies()).await,
+                    CrossWork::Write(ready) | CrossWork::Scoped { ready, .. } => self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants, work.scoped_attempt(), work.hold_capture()).await,
                     CrossWork::Router { kernel, .. } => self.decide_router_cross(kernel, grant, &mut admission, participants, work.scoped_attempt()).await
                         .map_err(|error| if work.stage_bindings().is_some() { binding_error(error) } else { error }),
                 }

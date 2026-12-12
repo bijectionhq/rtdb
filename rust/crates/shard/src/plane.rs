@@ -323,6 +323,12 @@ impl Plane for ShardPlane {
         crate::multi::family_hold::undone_owner_heads(capture, log, before, through, restore_at).await
     }
 
+    async fn family_hold_giver_heads(
+        &self, capture: &rtdb_writer::erasure::FamilyCapture, log: &rtdb_log::segment_log::SegmentLog, home: &HeadState,
+    ) -> Result<Vec<HeadState>> {
+        crate::multi::family_hold::issuer_giver_heads(capture, log, home).await
+    }
+
     async fn family_hold_settle_owners(
         &self, capture: &rtdb_writer::erasure::FamilyCapture, log: &rtdb_log::segment_log::SegmentLog, home: &HeadState,
         instance: &rtdb_unit_store::crypt::lineage::hold_fence::FenceInstance,

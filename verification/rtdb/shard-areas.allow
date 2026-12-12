@@ -38,7 +38,8 @@ owner/plane.rs	ShardedCore	1
 owner/plane.rs	WriterShards	2
 owner/plane.rs	compose_successor	1
 owner/plane.rs	dispose_lost_owners	1
-owner/plane.rs	multi	7
+owner/plane.rs	issuer_giver_heads	1
+owner/plane.rs	multi	8
 owner/plane.rs	placed_capture_heads	1
 owner/plane.rs	publish_owner_job	1
 owner/plane.rs	require_unplaced_since	1

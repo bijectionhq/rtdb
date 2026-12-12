@@ -87,6 +87,18 @@ pub fn hold_owners(effects: &[Effect], placement: &ShardPlacement, grant: Versio
         .collect()
 }
 
+/// The owners of the cells the held copies of `copies` are written at, at `at` (§2.10-H.15.0): [`hold_owners`] of the copies
+/// before their decision. A copy lies at its source row's cell, located under the source table by `places`, as the decision's
+/// `sys.held` put of it is; a system table's version is never copied. These owners join the exact P of the hold's `Xact`.
+pub fn copy_owners(
+    copies: &[rtdb_typed::submit::FamilyHoldVersion], placement: &ShardPlacement, at: Version, places: &Locator,
+) -> Result<BTreeSet<ShardId>> {
+    copies.iter()
+        .filter(|copy| !rtdb_typed::erase::binding::is_system_table(&copy.source.table))
+        .map(|copy| Ok(placement.owner_at(places.cell(&copy.source.table.table_ref(), &copy.source.row.key()), at.0)?.shard))
+        .collect()
+}
+
 /// Refuses a decision by `deciding` whose held copies lie at a source row's cell another shard owns at `grant` (SHARD-v2 R33,
 /// R57 §6): a held copy is ordered by the serial decision of the owner of its source row's cell, so a decision by the owner holds
 /// exactly its own cells, and an erase that holds copies at another owner's places is a global record (V6') mixed with
@@ -214,6 +226,31 @@ mod tests {
         assert!(require_owned_holds(&[copy_of(b"near")], &placement, Version(9), &at(home), ShardId::HOME).is_ok());
         assert!(require_owned_holds(&[copy_of(b"far")], &placement, Version(9), &at(far), ShardId(2)).is_ok(), "shard 2 decides its own holds");
         assert!(require_owned_holds(&[], &placement, Version(9), &at(near), ShardId::HOME).is_ok(), "no hold, nothing to check");
+    }
+
+    /// §2.10-H.15.0: a held copy's owner, which P adds, is the owner of its source row's cell, whoever owns `Fam`; a descendant-only
+    /// row's copy commits there. GUESSED fixture: the `FamilyHoldVersion`, `UnitVersion` and `Row` literals.
+    #[test]
+    fn a_copy_owner_is_the_owner_of_its_source_cell() {
+        let placement = shard_two_owns_the_upper_half();
+        let copy = |place: &[u8]| rtdb_typed::submit::FamilyHoldVersion {
+            source: rtdb_typed::submit::UnitVersion {
+                table: TableName::try_from("app.items".to_owned()).unwrap(),
+                version: rtdb_typed::submit::VersionAt { system_from: rtdb_value::timestamp::Timestamp(1), version: 3, ordinal: 0 },
+                row: rtdb_typed::model::Row {
+                    id: b"r1".to_vec(), place: place.to_vec(), units: BTreeSet::new(), valid: rtdb_typed::model::ValidTime::ALWAYS,
+                    expires: None, columns: Default::default(),
+                },
+                origin: 3,
+            },
+            database: rtdb_value::coord::DatabaseId([1; 16]),
+            label_column: None,
+        };
+        let copies = [copy(b"near"), copy(b"far")];
+        assert_eq!(copy_owners(&copies, &placement, Version(9), &at(far_for_far)).unwrap(), BTreeSet::from([ShardId::HOME, ShardId(2)]));
+        assert_eq!(copy_owners(&copies[1..], &placement, Version(9), &at(far_for_far)).unwrap(), BTreeSet::from([ShardId(2)]),
+            "the copy commits at its source cell's owner, never at C");
+        assert!(copy_owners(&[], &placement, Version(9), &at(far)).unwrap().is_empty());
     }
 
     #[test]

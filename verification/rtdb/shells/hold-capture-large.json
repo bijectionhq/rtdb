@@ -1,0 +1,36 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/hold.rs"
+      ],
+      "require": {
+        "H.15.7 an inline delta over HOLD_INLINE_BYTES refuses v retryably, and the third round raises CaptureTooLarge (\u00a72.10-H.15.7, H.2.6)": "if\\s*bytes\\s*<=\\s*HOLD_INLINE_BYTES\\s*\\{\\s*self\\.hold_inline_rounds\\.store\\(0,\\s*Ordering::Relaxed\\);\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*let\\s*rounds\\s*=\\s*self\\.hold_inline_rounds\\.fetch_add\\(1,\\s*Ordering::Relaxed\\)\\.saturating_add\\(1\\);\\s*let\\s*error\\s*=\\s*capture_blocked\\(\"CaptureTooLarge\"\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer/cross.rs"
+      ],
+      "require": {
+        "H.15.7 every hold decision bounds its inline copies after the G9 filter (\u00a72.10-H.15.7)": "self\\.exclude_closed_before\\(\\&heads,\\s*\\&mut\\s*versions\\);\\s*self\\.require_inline_copies\\(\\&versions\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "H.15.7 a held copy's key is deterministic: hold, source table, source key, source version and writer database (\u00a72.10-H.15.7)": "digest\\.update\\(b\"rtdb\\.typed\\.v1/held\\\\0\"\\);\\s*for\\s*part\\s*in\\s*\\[hold\\.id\\.as_slice\\(\\),\\s*source\\.table\\.to_string\\(\\)\\.as_bytes\\(\\),\\s*\\&source\\.row\\.place,\\s*\\&source\\.row\\.id\\]\\s*\\{\\s*digest\\.update\\(\\(part\\.len\\(\\)\\s*as\\s*u64\\)\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(part\\);\\s*\\}\\s*digest\\.update\\(source\\.version\\.system_from\\.0\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(source\\.version\\.version\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(source\\.version\\.ordinal\\.to_be_bytes\\(\\)\\);\\s*if\\s*let\\s*Some\\(database\\)\\s*=\\s*source_database\\s*\\{\\s*digest\\.update\\(database\\.0\\);\\s*\\}\\s*let\\s*id:\\s*Digest\\s*=\\s*digest\\.finalize\\(\\)\\.into\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/erasure/hold.rs"
+      ],
+      "require": {
+        "H.15.7 a live issuer version is never captured before the allocation: it is read at the grant (\u00a72.10-H.15.7, H.2.4)": "if\\s*capture_issuer\\s*\\{\\s*self\\.capture_hold_head\\(\\&head,\\s*units,\\s*admission,\\s*\\&mut\\s*captured\\)"
+      }
+    }
+  ]
+}

@@ -309,6 +309,13 @@ pub trait Plane: Send + Sync + 'static {
         instance: &rtdb_unit_store::crypt::lineage::hold_fence::FenceInstance,
     ) -> Result<()>;
 
+    /// The placed issuer's owners of its retained window that left the placement by `home`'s cut, each read certified at the end
+    /// of its tenure, or through the receiver of the merge that retired it (§2.10-H.2.4, H.14, H.15.0): the immutable givers a
+    /// hold captures before its allocation. HT is checked first. Its live owners are read at the grant, under its X1 holds.
+    async fn family_hold_giver_heads(
+        &self, capture: &crate::erasure::FamilyCapture, log: &rtdb_log::segment_log::SegmentLog, home: &HeadState,
+    ) -> Result<Vec<HeadState>>;
+
     /// Holds a change-feed cursor's retention on every owner of the database (SHARD-v2 R62), after the writer's ordered record
     /// admitted `order` under `name`. The record is the pin; this makes every shard keep the history it names, the owners the cursor's
     /// position has had and will have alike. Called for every database, N = 1 included, where no runtime runs and the pin register of
@@ -498,6 +505,12 @@ impl Plane for NoPlane {
         &self, _: &crate::erasure::FamilyCapture, _: &rtdb_log::segment_log::SegmentLog, _: &HeadState,
         _: &rtdb_unit_store::crypt::lineage::hold_fence::FenceInstance,
     ) -> Result<()> {
+        Err(rtdb_unit_store::crypt::lineage::hold_fence::fenced())
+    }
+
+    async fn family_hold_giver_heads(
+        &self, _: &crate::erasure::FamilyCapture, _: &rtdb_log::segment_log::SegmentLog, _: &HeadState,
+    ) -> Result<Vec<HeadState>> {
         Err(rtdb_unit_store::crypt::lineage::hold_fence::fenced())
     }
     async fn cursor_pin(&self, _: &WriterCore, _: &str, _: CursorPinOrder) -> Result<()> { Ok(()) }

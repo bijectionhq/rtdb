@@ -174,8 +174,26 @@ pub(crate) async fn placed_capture_heads(
     let floor = Version(judged.meta.raised_floor().map_or(0, |floor| floor.position));
     // HT for the member (H.2.4, U11): a trail above its history floor cannot name its givers.
     judged.meta.shard_placement().require_hold_trail(floor.0)?;
-    let givers = historical_heads(&dbs, &judged, &live, floor, at).await?;
+    let live_databases: BTreeMap<ShardId, Uuid> = live.iter().map(|read| (read.shard, read.database)).collect();
+    let givers = historical_heads(&dbs, &judged, &live_databases, floor, at).await?;
     Ok(live.into_iter().map(|read| read.head).chain(givers).collect())
+}
+
+/// H.2.4, H.14, H.15.0: the placed issuer's immutable givers at `home`, its own head: every owner of its retained window
+/// `[floor, at]` whose tenure ended below `at`, read certified at `Place.version − 1` or through the receiver of the merge that
+/// retired it, HT checked first. The issuer's own streams are never settled for its own instance (H.19 G2): a giver's history below
+/// its `Place` is immutable, and a receiver that holds it is a live owner, read at the grant at `v − 1 ≥ at`. A tenure that ends
+/// after `at` is read at the grant or refuses it there ([`crate::ShardWriter`]'s `capture_hold_at_grant`).
+pub(crate) async fn issuer_giver_heads(capture: &FamilyCapture, log: &SegmentLog, home: &HeadState) -> Result<Vec<HeadState>> {
+    let dbs = member_databases(capture, log)?;
+    let at = home.cut().basis.version();
+    let floor = Version(home.meta.raised_floor().map_or(0, |floor| floor.position));
+    let placement = home.meta.shard_placement();
+    placement.require_hold_trail(floor.0)?;
+    let live: BTreeMap<ShardId, Uuid> = placement.shards()
+        .filter_map(|shard| placement.stream_of(shard).map(|stream| (shard, stream.database())))
+        .collect();
+    historical_heads(&dbs, home, &live, floor, at).await
 }
 
 /// H.13.2's capture cut, taken once every stream of the member is settled: at or above every version a settled stream landed at
@@ -260,11 +278,10 @@ async fn complete_owner_reads(
 /// at the last version of that tenure, `Place.version − 1`: its history below the `Place` is immutable. One that cannot be read
 /// there is captured through the receiver of the merge that retired it, or the capture cannot complete (H.2.6).
 async fn historical_heads(
-    dbs: &LogShardDatabases, judged: &HeadState, live: &[OwnerRead], floor: Version, at: Version,
+    dbs: &LogShardDatabases, judged: &HeadState, live: &BTreeMap<ShardId, Uuid>, floor: Version, at: Version,
 ) -> Result<Vec<HeadState>> {
     let placement = judged.meta.shard_placement();
     let tenures = placement.historical_owners_everywhere(floor, at);
-    let live: BTreeMap<ShardId, Uuid> = live.iter().map(|read| (read.shard, read.database)).collect();
     let mut heads = Vec::new();
     let mut readable = BTreeSet::new();
     let mut unread = Vec::new();
@@ -283,7 +300,7 @@ async fn historical_heads(
         }
     }
     for (shard, tenure) in unread {
-        if !held_by_receiver(placement, &tenures, &live, &readable, (shard, tenure), at, tenures.len()) {
+        if !held_by_receiver(placement, &tenures, live, &readable, (shard, tenure), at, tenures.len()) {
             return Err(capture_blocked("SourceUnavailable").with_context("shard", shard.0.into())
                 .with_context("tenure-end", tenure.to.0.into()));
         }

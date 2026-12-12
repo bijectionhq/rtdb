@@ -1,0 +1,30 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "H.15.0 P adds the owners of the cells the held copies are written at, bound to the instance (\u00a72.10-H.15.0, H.15.5)": "let\\s*mut\\s*participants\\s*=\\s*self\\.scoped_participants\\(scope\\);\\s*participants\\.extend\\(held\\.into_iter\\(\\)\\.flat_map\\(\\|held\\|\\s*held\\.copy_owners\\.iter\\(\\)\\.copied\\(\\)\\)\\);",
+        "H.15.0 a later turn's ask names the copy owners, so R_t orders them in the FIFO (\u00a72.10-H.15.0)": "let\\s*held\\s*=\\s*snapshot\\.as_ref\\(\\)\\.and_then\\(\\|snapshot\\|\\s*snapshot\\.decision\\.hold\\.as_ref\\(\\)\\);\\s*let\\s*mut\\s*participants\\s*=\\s*self\\.work_owners\\(work,\\s*\\&scope,\\s*held\\)\\.await;",
+        "H.15.0 a copy owner outside P is a Missed share: Replan extends P, never a refusal to the client (\u00a72.10-H.15.0)": "Ok\\(EraseCross::Replan\\(owners\\)\\)\\s*=>\\s*\\{\\s*extra\\.extend\\(owners\\);\\s*\\*snapshot\\s*=\\s*None;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/hold_places.rs"
+      ],
+      "require": {
+        "H.15.0 a copy's owner is its source row's cell's owner, never C (\u00a72.10-H.15.0, R33)": "\\.map\\(\\|copy\\|\\s*Ok\\(placement\\.owner_at\\(places\\.cell\\(\\&copy\\.source\\.table\\.table_ref\\(\\),\\s*\\&copy\\.source\\.row\\.key\\(\\)\\),\\s*at\\.0\\)\\?\\.shard\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/hold.rs"
+      ],
+      "require": {
+        "H.15.0 the copy owners are taken with the capture, under the instance, at the snapshot's map (\u00a72.10-H.15.0)": "Ok\\(copies\\)\\s*=>\\s*self\\.hold_copy_owners\\(\\&copies,\\s*\\&issuer\\)\\.map\\(\\|copy_owners\\|\\s*\\(copies,\\s*copy_owners\\)\\),"
+      }
+    }
+  ]
+}

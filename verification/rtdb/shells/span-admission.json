@@ -21,7 +21,7 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "every cross attempt, including a scoped erase, extends SPAN participants before asking for a grant (R79 S4, SHARD-v2 §5.1 K5)": "loop \\{\\s*if work\\.write\\(\\)\\.is_some_and\\(\\|ready\\| global_xact\\(&ready\\.transact\\)\\)\\s*\\|\\|\\s*work\\.write\\(\\)\\.and_then\\(\\|ready\\| ready\\.transact\\.span_grant\\(\\)\\)\\.is_some\\(\\)\\s*\\{\\s*participants\\.extend\\(super::custody_owners\\(self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\)\\);\\s*\\}\\s*match self\\.cross_attempt\\(work, &participants, &mut alone\\)\\.await"
+        "every cross attempt, including a scoped erase, extends SPAN participants before asking for a grant (R79 S4, SHARD-v2 \u00a75.1 K5)": "loop \\{\\s*if work\\.write\\(\\)\\.is_some_and\\(\\|ready\\| global_xact\\(&ready\\.transact\\)\\)\\s*\\|\\|\\s*work\\.write\\(\\)\\.and_then\\(\\|ready\\| ready\\.transact\\.span_grant\\(\\)\\)\\.is_some\\(\\)\\s*\\{\\s*participants\\.extend\\(super::custody_owners\\(self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\)\\);\\s*\\}\\s*match self\\.cross_attempt\\(work, &participants, &mut alone\\)\\.await"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
-        "scoped SPAN includes every custody owner before both the erase turn and the framed grant (R79 S4, SHARD-v2 §5.1 K5)": "async fn take_erase_turn\\([\\s\\S]*?let mut participants = self\\.work_owners\\(work, &scope\\)\\.await;\\s*participants\\.extend\\(extra\\);\\s*self\\.port\\.ask_erase_turn\\(AskEraseTurn \\{[\\s\\S]*?async fn allocate_scoped\\([\\s\\S]*?let mut participants = self\\.work_owners\\(work, &scoped\\.ask\\)\\.await;[\\s\\S]*?self\\.transact_erase_cross\\(work, participants, auth,\\s*joined\\)\\.await[\\s\\S]*?if super::reacts\\(&ready\\.transact\\) \\|\\| ready\\.transact\\.span_grant\\(\\)\\.is_some\\(\\) \\|\\| ready\\.transact\\.hold_family\\(\\)\\.is_some\\(\\) \\{\\s*participants\\.extend\\(super::custody_owners\\(placement\\)\\);"
+        "scoped SPAN includes every custody owner before both the erase turn and the framed grant (R79 S4, SHARD-v2 \u00a75.1 K5)": "async fn take_erase_turn\\([\\s\\S]*?let mut participants = self\\.work_owners\\(work, &scope, held\\)\\.await;\\s*participants\\.extend\\(extra\\);\\s*self\\.port\\.ask_erase_turn\\(AskEraseTurn \\{[\\s\\S]*?async fn allocate_scoped\\([\\s\\S]*?let mut participants = self\\.work_owners\\(work, &scoped\\.ask, scoped\\.hold\\.as_ref\\(\\)\\)\\.await;[\\s\\S]*?self\\.transact_erase_cross\\(work, participants, auth,\\s*joined\\)\\.await[\\s\\S]*?if super::reacts\\(&ready\\.transact\\) \\|\\| ready\\.transact\\.span_grant\\(\\)\\.is_some\\(\\) \\{\\s*participants\\.extend\\(super::custody_owners\\(placement\\)\\);"
       }
     },
     {

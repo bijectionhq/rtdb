@@ -16,6 +16,9 @@
 
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_value::id::Place;
+
 use rtdb_fold_persisted::{catalog::Admission, head::HeadState};
 use rtdb_format::log_record::shard::FreezeAttempt;
 use rtdb_tx::transact::{Receipt, Resolved, TransactState, read_until};
@@ -32,8 +35,18 @@ use super::{SLOT_WINDOW_MAX, ShardWriter, entry::Ready};
 /// `TURN_CAP` (§2.10-E): the longest a turn holds, which bounds every wait a hold create makes inside one.
 const TURN_CAP: Duration = SLOT_WINDOW_MAX.saturating_mul(2);
 
-/// The consecutive turns whose capture could not complete after which `hold-capture-blocked` is raised (§2.10-H.2.6).
+/// The consecutive turns whose capture could not complete after which `hold-capture-blocked` is raised (§2.10-H.2.6), and the
+/// rounds an oversized inline delta is refused before it is raised with cause `CaptureTooLarge` (§2.10-H.15.7, H.15.11).
 const BLOCKED_ALERT_AFTER: u32 = 3;
+
+/// `HOLD_INLINE_BYTES` (§2.10-H.15.7, H.15.11): the most held copies one `Xact` carries inline, half of the segment log's
+/// 4 MiB append bound, so the `Xact`'s record never meets `SegmentLogError::TooLarge`.
+pub(crate) const HOLD_INLINE_BYTES: usize = 2 * 1024 * 1024;
+
+/// The bytes a held copy of `version` adds to its `Xact`: its source row as charged, and its `sys.held` columns.
+fn inline_bytes(version: &FamilyHoldVersion) -> usize {
+    version.source.row.charged_bytes().saturating_add(256)
+}
 
 /// The legal hold a client run carries, read once at the run's entry, before any capture (§2.10-H.2.2): its request id, the
 /// logical digest of the request as the client sent it, and the units it holds.
@@ -57,11 +70,17 @@ impl HoldRequest {
     }
 }
 
-/// A turn's capture, bound to the instance it was taken under (§2.10-H.15.5): its fence handle and the descendant and undone
-/// copies. Any close of the instance discards it, and the next turn captures again under a new instance.
+/// A turn's capture, bound to the instance it was taken under (§2.10-H.15.5): its fence handle, the descendant, undone and
+/// giver copies, the owners of the cells they are written at, and the issuer cut its givers were read below. Any close of the
+/// instance discards it, and the next turn captures again under a new instance.
 pub(crate) struct HoldSnapshot {
     pub(super) fence: HoldFence,
     pub(super) copies: Vec<FamilyHoldVersion>,
+    /// `Snapshot.copy_owners` (§2.10-H.15.0): the owners of the copies' cells at the snapshot, which P adds, the asks of later
+    /// turns included.
+    pub(super) copy_owners: BTreeSet<ShardId>,
+    /// The issuer version its givers were captured at: an owner whose tenure ended at or above it was not (H.2.4, H.14).
+    pub(super) givers_through: Version,
 }
 
 /// What a hold create inside a turn came to.
@@ -128,10 +147,14 @@ impl ShardWriter {
             tokio::time::sleep(next).await;
         };
         let issuer = self.head().clone();
-        match port.settle_and_capture_descendants(&fence, &instance, &issuer, &hold.units).await {
-            Ok(copies) => {
+        let captured = match port.settle_and_capture_descendants(&fence, &instance, &issuer, &hold.units).await {
+            Ok(copies) => self.hold_copy_owners(&copies, &issuer).map(|copy_owners| (copies, copy_owners)),
+            Err(error) => Err(error),
+        };
+        match captured {
+            Ok((copies, copy_owners)) => {
                 self.hold_blocked = 0;
-                Ok(HoldOpened::Captured(HoldSnapshot { fence, copies }))
+                Ok(HoldOpened::Captured(HoldSnapshot { fence, copies, copy_owners, givers_through: issuer.cut().basis.version() }))
             }
             Err(error) => {
                 self.close_hold(&fence).await;
@@ -139,6 +162,14 @@ impl ShardWriter {
                 Err(error)
             }
         }
+    }
+
+    /// §2.10-H.15.0: the owners of the cells the held copies of `copies` are written at, located with this coordinator's map at
+    /// `head`, the snapshot's: `hold_places::copy_owners`, the decision's own `hold_owners` of the copies. P adds them, so a
+    /// copy of a descendant-only row or of an undone version commits at its source cell's owner, never at C or at the descendant.
+    pub(super) fn hold_copy_owners(&self, copies: &[FamilyHoldVersion], head: &HeadState) -> Result<BTreeSet<ShardId>> {
+        let at = head.cut().basis.version();
+        rtdb_tx::typed::hold_places::copy_owners(copies, head.meta.shard_placement(), at, &self.locator())
     }
 
     /// §2.10-H.15.4: the instance follows its run onto a new turn, by a CAS of its ticket; `false` once it was closed (the due
@@ -258,6 +289,39 @@ impl ShardWriter {
         }
     }
 
+    /// §2.10-H.19 G9 (flagged for the owner's review): the copies an `Xact` at `x` commits exclude every source version closed by an
+    /// erase ordered before it: (i) an erase of the issuer decided `Commit` below `x`, read from the decided erase state at `x − 1`
+    /// that `heads` (this coordinator's and every participant's, read at `x − 1` once X2's completeness made it final) folded,
+    /// never from the published masks alone; (ii) an ancestor's closure in the decision's fresh `FamilyClosure`, `self.erasures`.
+    /// A version an earlier erase closed was never held, so nothing held is lost.
+    pub(super) fn exclude_closed_before(&self, heads: &[HeadState], versions: &mut Vec<FamilyHoldVersion>) {
+        let closed = |unit: &Vec<u8>| {
+            let digest = UnitDigest::of(unit).0;
+            self.erasures.closes(&digest) || heads.iter().any(|head| head.meta.shard_placement().is_unit_erased(&digest))
+        };
+        versions.retain(|version| !version.source.row.units.iter().any(closed));
+    }
+
+    /// §2.10-H.15.7, H.2.6: the copies an `Xact` carries inline stay within `HOLD_INLINE_BYTES`. An oversized delta refuses `v`
+    /// retryably, and after three such rounds `hold-capture-blocked` is raised with cause `CaptureTooLarge`; the client is never
+    /// refused, and `erasure-behind` covers the wait.
+    pub(super) fn require_inline_copies(&self, versions: &[FamilyHoldVersion]) -> Result<()> {
+        use std::sync::atomic::Ordering;
+
+        let bytes = versions.iter().map(inline_bytes).fold(0usize, usize::saturating_add);
+        if bytes <= HOLD_INLINE_BYTES {
+            self.hold_inline_rounds.store(0, Ordering::Relaxed);
+            return Ok(());
+        }
+        let rounds = self.hold_inline_rounds.fetch_add(1, Ordering::Relaxed).saturating_add(1);
+        let error = capture_blocked("CaptureTooLarge").with_context("bytes", (bytes as u64).into());
+        if rounds >= BLOCKED_ALERT_AFTER {
+            tracing::error!(alert = "hold-capture-blocked", code = %error.code, shard = self.shard.0, rounds,
+                bytes, "A legal hold's inline copies exceed HOLD_INLINE_BYTES in consecutive rounds");
+        }
+        Err(error)
+    }
+
     /// H.2.6: a capture that could not complete ends the turn retryably; the third consecutive one raises `hold-capture-blocked`,
     /// naming what blocked it. The erase waits; the client is never refused, and `erasure-behind` covers the delay.
     fn note_hold_blocked(&mut self, error: &Anomaly) {
@@ -268,19 +332,32 @@ impl ShardWriter {
         }
     }
 
-    /// The issuer's live owners at `grant − 1`, captured inside the `Xact` under its X1 holds (§2.10-H.2.4, H.2.7): this coordinator
-    /// through its own head and every other owner through `peers`, each read exactly below the grant. P stays the custody owners
-    /// until the exact P lands (H-g), a superset of the owners these reads need.
+    /// H(Fam) at `grant − 1`, inside the `Xact` under its X1 holds (§2.10-H.2.4, H.2.7, H.14): HT is checked first; every live
+    /// shard that held a place of `places` (`Fam`) in the issuer's retained window `[floor, v − 1]` is read exactly below the
+    /// grant, this coordinator through its own head and every other owner through `peers`, a read-only peer taking no hold; a
+    /// giver that left the placement was captured below `givers_through` with the descendants, immutable below its `Place`, and
+    /// one whose tenure ended at or above it refuses `v`, so the next turn captures it (H.2.6). P gains no owner for being a
+    /// hold: the live owners of `Fam` at `v − 1` are in P by X12.
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn capture_hold_at_grant(
         &self, head: &HeadState, grant: Version, peers: Option<&PeerContext<'_>>, units: &BTreeSet<Vec<u8>>,
-        admission: &mut Admission, versions: &mut Vec<FamilyHoldVersion>,
+        places: &BTreeSet<Place>, givers_through: Version, admission: &mut Admission, versions: &mut Vec<FamilyHoldVersion>,
     ) -> Result<()> {
         use hold_fence::fenced;
 
         let placement = head.meta.shard_placement();
-        let owners: BTreeSet<_> = super::custody_owners(placement).collect();
-        if placement.independent_streams().any(|(shard, _)| !owners.contains(&shard)) {
-            return Err(fenced());
+        let floor = Version(head.meta.raised_floor().map_or(0, |floor| floor.position));
+        // HT (H.2.4): a trail above the history floor cannot name the owners of the retained window.
+        placement.require_hold_trail(floor.0)?;
+        let before = Version(grant.0.checked_sub(1).ok_or_else(fenced)?);
+        let live: BTreeSet<ShardId> = placement.shards().collect();
+        let mut owners = BTreeSet::from([self.shard]);
+        for (shard, tenure) in placement.historical_owners(places, floor, before) {
+            if live.contains(&shard) {
+                owners.insert(shard);
+            } else if tenure.to >= givers_through {
+                return Err(fenced());
+            }
         }
         for owner in owners {
             let peer;
@@ -298,5 +375,32 @@ impl ShardWriter {
             versions.extend(rtdb_tx::transact::retained_hold_versions(&head, &self.buffers, admission, units).await?);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// §2.10-H.15.7, H.15.11: an inline delta of three times `HOLD_INLINE_BYTES` of copies is over the bound, and one copy is
+    /// within it. GUESSED fixture: the `FamilyHoldVersion`, `UnitVersion` and `Row` literals.
+    #[test]
+    fn a_capture_of_three_inline_bounds_is_over_the_inline_bound() {
+        let copy = |bytes: usize| FamilyHoldVersion {
+            source: rtdb_typed::submit::UnitVersion {
+                table: rtdb_typed::model::TableName::try_from("app.items".to_owned()).unwrap(),
+                version: rtdb_typed::submit::VersionAt { system_from: rtdb_value::timestamp::Timestamp(1), version: 3, ordinal: 0 },
+                row: rtdb_typed::model::Row {
+                    id: vec![1; bytes], place: b"p".to_vec(), units: BTreeSet::new(), valid: rtdb_typed::model::ValidTime::ALWAYS,
+                    expires: None, columns: Default::default(),
+                },
+                origin: 3,
+            },
+            database: rtdb_value::coord::DatabaseId([1; 16]),
+            label_column: None,
+        };
+        assert!(inline_bytes(&copy(16)) < HOLD_INLINE_BYTES);
+        let large: usize = (0..3).map(|_| inline_bytes(&copy(HOLD_INLINE_BYTES))).sum();
+        assert!(large > 3 * HOLD_INLINE_BYTES - 1, "a capture of 3 x HOLD_INLINE_BYTES never rides inline");
     }
 }
