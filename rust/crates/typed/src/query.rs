@@ -24,7 +24,7 @@ mod vector;
 pub use aggregate::{AggregateMerger, MergedAggregate};
 pub use ranked::{Nearness, RankedCursor, RankedPage, RankedPosition, RankedWindow, ReadFootprint, VectorServed};
 pub use section::{ScanCertificateOpening, ScanPredecessor, SectionCursor, SectionPosition};
-pub use fuse::{ComponentRanks, FusedHit, TextProbe, VectorProbe};
+pub use fuse::{ComponentRanks, FuseComponent, FuseRank, FusedHit, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW};
 pub use spatial::{EARTH_RADIUS_M, MAX_WKB_BYTES, SpatialArea, SpatialProbe, haversine_m};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
 pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics};
@@ -75,7 +75,7 @@ pub enum Shape {
     Vector { index: String, vector: Vec<F32>, near: Option<Nearness>, project: Projection, limit: u32, after: Option<RankedCursor> },
     Spatial { index: String, area: SpatialArea, project: Projection, limit: u32, after: Option<RankedCursor> },
     Total { index: String, group: Vec<Value>, frame: Option<TotalFrame> },
-    Fuse { text: TextProbe, vector: VectorProbe, project: Projection, limit: u32, after: Option<RankedCursor> },
+    Fuse { components: Vec<FuseComponent>, project: Projection, limit: u32, after: Option<RankedCursor> },
     Describe,
     /// A page of row identities in the member unit index's key order.
     UnitRows { project: Projection, limit: u32, after: Option<Keyset> },
@@ -157,7 +157,7 @@ pub enum Answer<R, C = SectionCursor, D = rtdb_index::witness::DerivedFootprint<
     /// Rows with their scores, best first.
     Ranked(RankedPage<R, D>),
     Nearest { page: RankedPage<R, D>, served: VectorServed },
-    Fused { page: RankedPage<FusedHit<R>, D>, served: VectorServed },
+    Fused { page: RankedPage<FusedHit<R>, D>, served: Vec<Option<VectorServed>>, footprints: Vec<ReadFootprint<D>> },
     Described(crate::read::Described),
     EmptyRange { first_occupied: Option<rtdb_value::coord::Version> },
 }
@@ -354,11 +354,7 @@ impl Query {
                 SpatialProbe::new(def, self)?;
                 Ok(())
             }
-            Shape::Fuse { .. } => {
-                let (text, vector) = self.fuse_components();
-                text.check(def)?;
-                vector.check(def)
-            }
+            Shape::Fuse { .. } => self.check_fuse(),
         }
     }
 

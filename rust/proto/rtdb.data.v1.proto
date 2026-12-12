@@ -1905,7 +1905,7 @@ message Measure {
 }
 
 // A ranked page resumes strictly after this position at the same retained cut.
-// Fuse uses descending score, then ascending place bytes, id bytes and valid_from_micros.
+// Fuse uses descending score, then ascending table, place bytes, id bytes and valid_from_micros.
 // Other ranked reads break score ties by id, place, version and valid-time start.
 message RankedCursor {
   Cut cut = 1;
@@ -1920,6 +1920,8 @@ message RankedCursor {
   sint64 valid_from_micros = 9;
   // Required presence. Zero identifies staged hits and logical replay positions.
   optional uint64 version = 10;
+  // Present for a fused position.
+  Table table = 11;
 }
 
 // Continues a bounded section page at the same retained cut.
@@ -2042,15 +2044,27 @@ message Query {
     // Selects an exact read at this cut, including when ReadRequest.at is omitted.
     RankedCursor after = 7;
   }
-  // Reciprocal-rank fusion of the two ranked windows at the query's cut.
+  // Weighted reciprocal-rank fusion of 2 to 32 rankings at the read's cut.
+  // The enclosing Query has no predicate or staged overlay for this shape.
   message Fuse {
-    // Both components take their projection and cut from Fuse.
-    // Their limits select how far each ranking contributes.
-    Text text = 1;
-    Vector vector = 2;
-    Projection project = 3;
-    uint32 limit = 4;
-    RankedCursor after = 5;
+    message Component {
+      Table table = 1;
+      repeated bytes places = 2;
+      oneof rank {
+        Text text = 3;
+        Vector vector = 4;
+      }
+      // Finite and nonnegative. At least one component has positive weight.
+      double weight = 5;
+      Filter filter = 6;
+      repeated bytes families = 7;
+      ValidSelect valid = 8;
+      Staged staged = 9;
+    }
+    repeated Component components = 1;
+    Projection project = 2;
+    uint32 limit = 3;
+    RankedCursor after = 4;
   }
   message Within {
     double west = 1;
@@ -2720,14 +2734,26 @@ message Answer {
     VectorServed served = 4;
   }
   message Fused {
-    // Rows with _origin and descending Float64 reciprocal-rank _score.
-    // Equal scores are ordered by ascending place bytes, id bytes and effective valid-time start.
-    // Nullable UInt32 _text_rank and _vector_rank are one-based ranks in the
-    // component windows. A null means the row did not enter that window.
-    bytes arrow_ipc = 1;
+    message Rank { optional uint32 rank = 1; }
+    message Hit {
+      Table table = 1;
+      Query.Staged.Row row = 2;
+      double score = 3;
+      // One slot per component. Present ranks start at one.
+      repeated Rank ranks = 4;
+      uint64 origin = 5;
+      bytes origin_database = 6;
+    }
+    message Component {
+      ReadFootprint footprint = 1;
+      VectorServed served = 2;
+      bytes recorded_answer = 3;
+      bytes answer_recipe = 4;
+    }
+    repeated Hit hits = 1;
     RankedCursor resume = 2;
     ReadFootprint footprint = 3;
-    VectorServed vector_served = 4;
+    repeated Component components = 4;
   }
   oneof answer {
     Rows rows = 1;

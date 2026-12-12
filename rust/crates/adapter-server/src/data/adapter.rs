@@ -547,7 +547,7 @@ impl ReadCall {
         if queries.iter().any(|query| query.query.is_describe()) {
             self.admit_describe()?;
         }
-        self.admit_every_place(queries.iter().any(|query| !query.query.is_describe() && query.query.predicate.every_place()))?;
+        self.admit_every_place(queries.iter().filter(|query| !query.query.is_describe()).flat_map(|query| query.query.predicates()).any(|predicate| predicate.every_place()))?;
         let tokens = self.attachment().read_tokens();
         let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
         let redeems_count = queries.iter().any(|query| matches!(query.shape, rtdb_typed::query::Shape::CountContributors(_)));
@@ -560,6 +560,9 @@ impl ReadCall {
                 read_cut_refusal(database, at.exact(), &error)
             }
         };
+        let fuse_queries: std::collections::BTreeMap<_, Vec<_>> = queries.iter().enumerate()
+            .filter_map(|(index, query)| query.fuse_queries().map(|components| (index, components.collect())))
+            .collect();
         let counts: Vec<bool> = queries.iter()
             .map(|query| matches!(query.shape, rtdb_typed::query::Shape::Count | rtdb_typed::query::Shape::CompleteCount)).collect();
         let complete_aggregates: Vec<_> = queries.iter()
@@ -708,6 +711,21 @@ impl ReadCall {
             }
             let mut page = typed_read_page(cut, &read, evidence, &witnesses, &tokens).await?;
             if speculative.is_none() {
+                for (index, wire) in page.answers.iter_mut().enumerate() {
+                    let Some(queries) = fuse_queries.get(&index) else { continue };
+                    let Some(proto::answer::Answer::Fused(fused)) = &mut wire.answer else { unreachable!() };
+                    if let Some(records) = read.fuse_records.get(&index) {
+                        for ((component, record), query) in fused.components.iter_mut().zip(records).zip(queries) {
+                            if let Some(record) = record {
+                                let observation = read.hold_answer(&tokens, record).await.map_err(|error| refusal_of(&error))?;
+                                component.recorded_answer = observation.sealed.into();
+                                component.answer_recipe = observation.recipe.into();
+                            } else if query.predicate.has_membership() {
+                                return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                            }
+                        }
+                    }
+                }
                 for (recorded, wire) in read.recorded_answers.iter().zip(&mut page.answers) {
                     if let Some(recorded) = recorded {
                         let observation = read.hold_answer(&tokens, recorded).await.map_err(|error| refusal_of(&error))?;

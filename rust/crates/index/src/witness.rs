@@ -530,7 +530,14 @@ impl<A: Clone> DerivedFootprint<A> {
 
     pub fn combine(mut self, other: Self) -> Self {
         debug_assert!(self.total_time.is_none() && other.total_time.is_none());
-        self.projections.extend(other.projections);
+        for projection in other.projections {
+            if let Sections::Membership(membership) = projection.sections.as_ref()
+                && self.memberships().any(|existing| existing == membership)
+            {
+                continue;
+            }
+            self.projections.push(projection);
+        }
         self
     }
 

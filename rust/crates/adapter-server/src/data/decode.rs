@@ -495,6 +495,9 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
                     table(describe.table.as_ref())?;
                     describes = true;
                 }
+                Some(proto::query::Shape::Fuse(fuse)) => {
+                    for component in &fuse.components { table(component.table.as_ref())?; }
+                }
                 Some(_) => table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()))?,
                 None => return Err(invalid_request_status("a query names its shape")),
             }
@@ -509,6 +512,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
         if at == ReadAt::Speculative {
             require(!request.require_cut_evidence && requested_seal == proto::SealKind::Covering
                 && request.queries.iter().all(|query| query.staged.is_none() && query.section_after.is_none()
+                    && !matches!(&query.shape, Some(proto::query::Shape::Fuse(fuse)) if fuse.components.iter().any(|component| component.staged.is_some()))
                     && !matches!(query.shape, Some(proto::query::Shape::CompleteCount(_) | proto::query::Shape::CompleteGroups(_) | proto::query::Shape::LiveMin(_) | proto::query::Shape::EmptyRange(_)))),
                 "a speculative read carries no cut evidence, staged edits or retained section cursor")?;
         }
@@ -661,8 +665,13 @@ impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
             proto::refusal::LimitKind::BatchSize, rtdb_typed::model::MAX_QUERIES as u64,
             "a read names at most 64 queries").map_err(Malformed)?;
         for query in &request.queries {
-            table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref())).map_err(Malformed)?;
-            require(query.shape.is_some(), "a query names its shape").map_err(Malformed)?;
+            match &query.shape {
+                Some(proto::query::Shape::Fuse(fuse)) => {
+                    for component in &fuse.components { table(component.table.as_ref()).map_err(Malformed)?; }
+                }
+                Some(_) => { table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref())).map_err(Malformed)?; }
+                None => return Err(Malformed(invalid_request_status("a query names its shape"))),
+            }
         }
         let queries = typed_wire::queries(&request.queries).map_err(|_| InvalidPredicate(database))?;
         Ok(Self { database, at: request.at, queries, work: request.report_work.into() })
@@ -1009,6 +1018,7 @@ mod tests {
             generation: [2; 32],
             ranking: [3; 32],
             position: RankedPosition {
+                table: None,
                 score: F64(0.75), id: b"a".to_vec(), place: b"tenant".to_vec(),
                 version: Version(11), ordinal: 7, valid_from: -10,
             },

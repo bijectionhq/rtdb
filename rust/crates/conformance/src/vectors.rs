@@ -10,7 +10,7 @@ use rtdb_typed::{
         ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, PlaceBy, Row, StageLease,
         TableDef, TableName, ValidTime, Value,
     },
-    query::{Group, Measure, Projection, Query, Shape, SpatialArea, Staged, TextProbe, VectorProbe},
+    query::{Group, Measure, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
     submit::{
         BoundedAdd, EraseUnits, Guard, HistoryWindow, Instant, Key, Mutation, PutRow, Refusal,
         RowDeadlineAddress, RowDeadlineEdit, Term, WindowSide,
@@ -677,12 +677,6 @@ impl Fixture {
         };
         let project = Projection::Columns(["body".into()].into());
         let vector = vec![F32(1.0), F32(0.0)];
-        let vector_probe = VectorProbe {
-            index: "by_embedding".into(),
-            vector: vector.clone(),
-            near: None,
-            limit: 32,
-        };
         let expected = || cells(HERE, 1, [("body", Value::Utf8("fox here".into()))]);
         Vector {
             name: "C4 vector, fused and spatial answers stay within their selected place",
@@ -701,8 +695,8 @@ impl Fixture {
                     shape(
                         &def,
                         Shape::Vector {
-                            index: vector_probe.index.clone(),
-                            vector,
+                            index: "by_embedding".into(),
+                            vector: vector.clone(),
                             near: None,
                             project: project.clone(),
                             limit: 32,
@@ -733,12 +727,18 @@ impl Fixture {
                     shape(
                         &def,
                         Shape::Fuse {
-                            text: TextProbe {
-                                index: "by_body".into(),
-                                query: "fox".into(),
-                                limit: 32,
-                            },
-                            vector: vector_probe,
+                            components: vec![
+                                FuseComponent {
+                                    predicate: predicate(&def, HERE),
+                                    rank: FuseRank::Text { index: "by_body".into(), query: "fox".into() },
+                                    weight: F64(1.0), window: 32, staged: Default::default(),
+                                },
+                                FuseComponent {
+                                    predicate: predicate(&def, HERE),
+                                    rank: FuseRank::Vector { index: "by_embedding".into(), vector, near: None },
+                                    weight: F64(1.0), window: 32, staged: Default::default(),
+                                },
+                            ],
                             project,
                             limit: 32,
                             after: None,

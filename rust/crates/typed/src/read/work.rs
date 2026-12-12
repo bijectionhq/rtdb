@@ -141,6 +141,22 @@ impl QueryWork {
         }
     }
 
+    pub(super) fn fused(mut components: impl Iterator<Item = Self>) -> Self {
+        let mut work = components.next().expect("fusion has a first ranking");
+        work.access = AccessPath::Fuse;
+        for component in components {
+            if work.secondary_index.is_none() { work.secondary_index = component.index; }
+            work.index_entries = work.index_entries.saturating_add(component.index_entries);
+            work.rows_examined = work.rows_examined.saturating_add(component.rows_examined);
+            work.ranked_candidates = work.ranked_candidates.saturating_add(component.ranked_candidates);
+            work.sections_read = work.sections_read.saturating_add(component.sections_read);
+            work.serve_ns = work.serve_ns.saturating_add(component.serve_ns);
+            work.member_roots = work.member_roots.saturating_add(component.member_roots);
+            work.exact &= component.exact;
+        }
+        work
+    }
+
     pub(super) fn path(&mut self, access: AccessPath, index: Option<&str>) {
         self.access = access;
         self.index = index.map(str::to_owned);
@@ -173,8 +189,10 @@ impl QueryWork {
             Answer::Count(_) | Answer::Groups(_) | Answer::SectionAggregate { .. } | Answer::Total { .. } | Answer::Described(_)
                 | Answer::EmptyRange { .. } => 0,
         } as u64;
-        if let Answer::Nearest { served, .. } | Answer::Fused { served, .. } = answer {
-            self.exact = served.exact;
+        match answer {
+            Answer::Nearest { served, .. } => self.exact = served.exact,
+            Answer::Fused { served, .. } => self.exact = served.iter().flatten().all(|report| report.exact),
+            _ => {}
         }
     }
 }

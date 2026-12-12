@@ -149,7 +149,8 @@ enum AnswerValue<'a> {
     ScopedFlatVector { rows: Vec<(Row, F64)>, resume: Option<(F64, &'a [u8], &'a [u8])>, recall: F64, bound: F64, examined: u64 },
     AggregatePage { fragment: &'a AggregateFragment, position: Option<&'a SectionPosition> },
     ApproximateVector { rows: Vec<(Row, F64)>, resume: Option<(F64, &'a [u8], &'a [u8])>, mode: Nearness, bound: F64, examined: u64 },
-    Fused { rows: Vec<(Row, F64, Option<u32>, Option<u32>)>, resume: Option<(F64, &'a [u8], &'a [u8])>, vector: (Nearness, bool, F64, u64) },
+    Fused { rows: Vec<(&'a TableName, Row, F64, &'a [Option<u32>])>,
+        resume: Option<&'a crate::query::RankedPosition>, served: Vec<Option<(Nearness, bool, F64, u64)>> },
 }
 
 impl RecordedAnswer {
@@ -169,7 +170,8 @@ impl RecordedAnswer {
                     Self::admits_aggregate_page(query, indexed) && matches!(cursor.position, SectionPosition::Aggregate { .. })
                 }),
                 Shape::Total { .. } | Shape::Spatial { .. } | Shape::Vector { .. }
-                | Shape::Text { .. } | Shape::Fuse { .. } => query.section_after.is_none(),
+                | Shape::Text { .. } => query.section_after.is_none(),
+                Shape::Fuse { .. } => query.section_after.is_none() && query.shares_fuse_selection(),
                 _ => false,
             }
     }
@@ -230,7 +232,10 @@ impl RecordedAnswer {
         predicate.filter = query.predicate.row_filter().cloned();
         let witness = WitnessEvidence::new(cut, incarnation, scope, selection, footprint.into_answer_ranges(), cut.system_time);
         let spans_places = query.predicate.spans_places();
-        let query = Query { predicate, ..query.clone() };
+        let mut query = Query { predicate, ..query.clone() };
+        if let Shape::Fuse { components, .. } = &mut query.shape {
+            for component in components { component.predicate = query.predicate.clone(); }
+        }
         let erasure = if matches!(query.shape, Shape::Rows { .. }) {
             let Some(erasure) = answer.row_erasure.clone() else { return Ok(None); };
             erasure
@@ -273,7 +278,9 @@ impl RecordedAnswer {
                     erasure.add_unit_refs(&row.units, budget)?;
                 }
             }
-            for row in admitted_staged_rows(&self.query, cut.system_time, access, visibility).filter(|row| predicate.matches(row)) {
+            let component = self.query.fuse_queries().and_then(|mut queries| queries.next());
+            let overlay = component.as_ref().unwrap_or(&self.query);
+            for row in admitted_staged_rows(overlay, cut.system_time, access, visibility).filter(|row| predicate.matches(row)) {
                 erasure.add_units(row, budget)?;
             }
         }
@@ -364,7 +371,8 @@ impl RecordedAnswer {
 
     pub fn uses_rank_routers(&self) -> bool {
         (self.signed_vector && matches!(self.query.shape, Shape::Vector { near, .. } if near != Some(Nearness::Exact)))
-            || matches!(self.query.shape, Shape::Fuse { ref vector, .. } if vector.near != Some(Nearness::Exact))
+            || matches!(self.query.shape, Shape::Fuse { ref components, .. } if components.iter().any(|component|
+                matches!(component.rank, crate::query::FuseRank::Vector { near, .. } if near != Some(Nearness::Exact))))
     }
 
     fn admits_aggregate_page(query: &Query, indexed: bool) -> bool {
@@ -398,7 +406,9 @@ impl RecordedAnswer {
 
     pub fn staged_expired_at(&self, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
         let corpus = matches!(self.query.shape, Shape::Text { .. } | Shape::Fuse { .. });
-        admitted_staged_rows(&self.query, self.witness.cut().system_time, access, visibility)
+        let component = self.query.fuse_queries().and_then(|mut queries| queries.next());
+        let overlay = component.as_ref().unwrap_or(&self.query);
+        admitted_staged_rows(overlay, self.witness.cut().system_time, access, visibility)
             .any(|row| (self.query.predicate.matches(row) || corpus && self.query.predicate.valid.admits(&row.valid))
                 && !row.live_at(time.0))
     }
@@ -726,9 +736,10 @@ fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
             rows: page.rows.iter().map(|((row, _), score)| (projected(row), *score)).collect(),
             resume: logical_rank_resume(page), mode: served.mode, bound: served.bound, examined: served.examined,
         },
-        Answer::Fused { page, served } => AnswerValue::Fused {
-            rows: page.rows.iter().map(|(hit, score)| (projected(&hit.row.0), *score, hit.ranks.text, hit.ranks.vector)).collect(),
-            resume: logical_rank_resume(page), vector: (served.mode, served.exact, served.bound, served.examined),
+        Answer::Fused { page, served, .. } => AnswerValue::Fused {
+            rows: page.rows.iter().map(|(hit, score)| (&hit.table, projected(&hit.row.0), *score, hit.ranks.as_slice())).collect(),
+            resume: page.resume.as_ref().map(|cursor| &cursor.position),
+            served: served.iter().map(|served| served.map(|report| (report.mode, report.exact, report.bound, report.examined))).collect(),
         },
         _ => return Ok(None),
     };

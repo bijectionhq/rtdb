@@ -284,10 +284,11 @@ Single-log text observations over explicit places reuse the serving BM25 scorer,
 For a table without valid-time slices, replay compares the new page from the recorded logical score, id and place.
 The single-log signed replay also serves approximate vector and fused observations over explicit places on those tables.
 It loads the predecessor's router lifecycle, models and calibration when the query uses learned routing.
-It compares the vector serving evidence and the fused text and vector component ranks along with the page.
-Fuse takes a bounded window from each of the text and vector section readers under the same captured cut, predicate and staged overlay.
-It combines the windows by reciprocal rank with offset 60, carries the vector component's serving evidence, and pins its continuation to both projection identities and the fused order.
-The cursor binds each hit's component ranks and resumes strictly after the last hit's descending score and ascending `(place, id, valid_from)` position.
+It compares the vector serving evidence and each nullable component rank along with the page.
+Fuse takes 2 to 32 bounded text or vector windows at one cut, with each component's table, predicate, staged overlay and read authority.
+It adds each weight divided by 60 plus its one-based rank, and reports how each vector component served.
+The cursor binds the component selections, projection identities and ranks, and resumes strictly after the last hit's descending score and ascending `(table, place, id, valid_from)` position.
+A shared selection can carry one scored observation, and independent selections carry their component observations.
 Text cursors bind the section generation and candidate ranking after erasure and reader admission, so a change to that ranking requires a fresh read.
 Data Read and the typed evaluator use the same cut check for ranked cursors.
 A ranked cursor naming a different exact cut of the same database returns `RankedContinuationStale` with definite non-application, including when the mismatch is detected before routing.

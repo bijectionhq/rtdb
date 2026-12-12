@@ -235,7 +235,7 @@ entity TypedRead {
     -- An epoch witness also rechecks when an admitted corpus expiration becomes due before the sweep folds its signed retractions.
     -- The exact corpus path also records the signed ranges supplying its admitted document and term statistics.
     -- A section-served nearest or aggregate answer also records its signed key ranges and their section generation, including for empty results.
-    -- A fused answer keeps the dependencies of both component reads under their respective projections.
+    -- A fused answer keeps the dependencies of every component read under its own projection and selection.
     -- A derived witness envelope authenticates the database, cut, incarnation, section identities, valid selector and effective read scope.
     -- A witness can be opened with a readable token key and the same database, incarnation and read scope.
     -- The judge requires the sealed exact cut to survive above or at the retained floor, including when a hold keeps the cut past the usual readable window.
@@ -370,10 +370,12 @@ entity TypedRead {
     -- The signed range includes the next prefix because its presence can determine the continuation.
     -- When that observation can change, ordering runs the same bounded prefix walk over the signed predecessor with the assigned expiry clock.
     -- The flat read refuses an approximate request above its small filtered population bound until committed calibration is available.
-    -- Fuse takes ranked text and vector windows from those sections at the same authorized cut and under one predicate and staged overlay.
-    -- Each row receives the sum of 1 divided by 60 plus its one-based rank within each contributing window.
-    -- Each fused row carries its nullable one-based text and vector ranks from those windows.
-    -- Descending fused score orders the page, with the vector component's serving evidence attached and the cursor pinned to the same cut.
+    -- Fuse takes 2 to 32 text or vector windows at one cut, with each table's read authority, predicate and staged overlay.
+    -- Each row receives the sum of its component weights divided by 60 plus its one-based ranks.
+    -- Weights are finite and nonnegative, with at least one positive weight, and a zero-weight window contributes no rows.
+    -- Each hit carries its table and a nullable one-based rank for every component.
+    -- The page sorts by descending score, then by table, place, row ID and valid-time start.
+    -- The cursor pins the component selections and ranking at that cut, and each vector component reports how it served.
     -- A query whose filter's top-level conjunction requires _units to contain a unit is sought through the table's
     -- units index instead: that unit's entries, at every place at once, name the rows read by key at its places.
     -- An embedded table maintains the same digest-to-key relation with its retained row histories.

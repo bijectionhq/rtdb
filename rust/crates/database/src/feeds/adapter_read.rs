@@ -61,6 +61,7 @@ pub struct AdapterRows {
     pub register: rtdb_format::census::CensusRegister,
     pub answers: Vec<TypedAnswer>,
     pub recorded_answers: Vec<Option<RecordedAnswer>>,
+    pub fuse_records: BTreeMap<usize, Vec<Option<RecordedAnswer>>>,
     pub frame_digest: Option<[u8; 32]>,
     pub exact_seal: Option<rtdb_log::writer_seal::WriterSeal>,
     pub certificate: Option<rtdb_history::certificate::Certificate>,
@@ -138,7 +139,6 @@ pub(crate) async fn read_typed_at(
         read::require_primary_ranges(query)?;
     }
     let placed_database = !head.shard_placement().is_absent();
-    let indexed = queries.iter().any(|query| query.predicate.has_membership());
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
     use rtdb_typed::count_contributors;
 
@@ -162,14 +162,18 @@ pub(crate) async fn read_typed_at(
     };
     let original_queries = queries;
     let queries = redemption.as_ref().map_or(original_queries, |(queries, _, _)| queries.as_slice());
-    let names = selection_tables(queries.iter().map(|query| &query.predicate));
+    let routing: Vec<_> = queries.iter().flat_map(|query| {
+        query.fuse_queries().map_or_else(|| vec![query.clone()], Iterator::collect)
+    }).collect();
+    let indexed = routing.iter().any(|query| query.predicate.has_membership());
+    let names = selection_tables(routing.iter().map(|query| &query.predicate));
     let home = names.iter().any(|name| head.row_iids(&name.table_ref()).class().is_home())
         .then(|| head.fold().meta.index().edep_at(version)).flatten();
     work.observe_edep(home.unwrap_or_default());
     let (mut source, definitions, _membership_clock) = open_typed_sections(
         head, storage, cut, scope, shard_read, &names, indexed, &mut admission,
     ).await?;
-    for query in queries.iter().filter(|query| placed_database && query.predicate.has_membership()) {
+    for query in routing.iter().filter(|query| placed_database && query.predicate.has_membership()) {
         let data = definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
         query.check(&data.def).map_err(|detail| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, detail))?;
     }
@@ -178,11 +182,11 @@ pub(crate) async fn read_typed_at(
     // The rows and index entries of a table placed across owners lie at its owners' places, so a read of it that spans
     // shards reads every owner at one pinned cut (SHARD-v2): a database of one shard reads its one head, as before.
     let placed_tables: Vec<TableRef> = names.iter().map(TableName::table_ref)
-        .filter(|table| !head.row_iids(table).class().is_home() || queries.iter().any(|query| {
+        .filter(|table| !head.row_iids(table).class().is_home() || routing.iter().any(|query| {
             query.predicate.table.is_legal_hold() && query.predicate.table.table_ref() == *table && read::query_unit(query).is_some()
         })).collect();
     if placed_database && (indexed || !placed_tables.is_empty()) {
-        source.open_placed(queries, queries.iter().map(|query| &query.predicate), &placed_tables, &mut admission, work).await?;
+        source.open_placed(&routing, routing.iter().map(|query| &query.predicate), &placed_tables, &mut admission, work).await?;
         // One pinned cut, one time: expiry and visibility are judged at the version line's time at the cut, the same for
         // every owner (SHARD-v2 R36), and a cursor binds the state of every owner it read, not home's alone.
         cut = source.cut;
@@ -215,12 +219,20 @@ pub(crate) async fn read_typed_at(
     }
     let local_sections = head.shard_placement().is_absent();
     let mut recorded_answers = Vec::new();
+    let mut fuse_records = BTreeMap::new();
     if record_answers && redemption.is_none() {
         recorded_answers.reserve(queries.len());
-        for (query, answer) in queries.iter().zip(&result.answers) {
+        for (index, (query, answer)) in queries.iter().zip(&result.answers).enumerate() {
             let recorded = RecordedAnswer::record(&source, &mut admission, &definitions, cut, incarnation, scope, query, answer).await?;
             // A signed-replay answer of a placed database is recorded too (SHARD-v2 R38): its record is divided across the owners
             // the read pinned ([`AnswerOwners`]), and the guard judge replays it over every owner at its own pin.
+            if recorded.is_none() && let Some(inputs) = result.fuse_inputs.get(&index) {
+                let mut records = Vec::with_capacity(inputs.len());
+                for (component, input) in query.fuse_queries().expect("fusion inputs have queries").zip(inputs) {
+                    records.push(RecordedAnswer::record(&source, &mut admission, &definitions, cut, incarnation, scope, &component, input).await?);
+                }
+                fuse_records.insert(index, records);
+            }
             recorded_answers.push(recorded);
         }
     }
@@ -241,7 +253,7 @@ pub(crate) async fn read_typed_at(
     }
     Ok(AdapterRows {
         cut, incarnation, local_sections, edep_max: work.edep_max(),
-        register, answers: result.answers, recorded_answers, frame_digest: None, exact_seal: None, certificate: None, frame: None, placed_from: None, ack_roster: None, work: result.work,
+        register, answers: result.answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, certificate: None, frame: None, placed_from: None, ack_roster: None, work: result.work,
         global_generations: None, read_bindings: Vec::new(), scan: None, coverage_publications,
         owner_edep_max,
         memory: Arc::new(admission), _ranked_pins: source.ranked_pins,
@@ -421,6 +433,14 @@ pub(crate) fn certificate_bindings(
         "The selected table identity is unavailable at the certified cut")
         .with_context("cut", cut.basis.position().into());
     queries.iter().map(|query| {
+        if let Some(components) = query.fuse_queries() {
+            let components: Vec<_> = components.collect();
+            let bindings = certificate_bindings(head, &components, cut)?;
+            let tables = bindings.iter().flat_map(|binding| binding.tables.clone()).collect();
+            let windows: BTreeSet<_> = bindings.into_iter().flat_map(|binding| binding.windows).collect();
+            let windows = if windows.contains(&CellRange::ALL) { vec![CellRange::ALL] } else { windows.into_iter().collect() };
+            return Ok(ReadBinding { tables, windows, row_cells: Vec::new() });
+        }
         let predicate = &query.predicate;
         let tables = predicate.selected_tables().into_iter().map(|name| {
             let table = name.table_ref();

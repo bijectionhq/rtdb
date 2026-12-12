@@ -234,7 +234,7 @@ fn nearness_to_wire(near: Nearness) -> proto::query::vector::Nearness {
 fn staged_to_wire(staged: &Staged) -> Option<proto::query::Staged> {
     use proto::query::{
         Staged as Wire,
-        staged::{Key, Row},
+        staged::Key,
     };
     if staged.is_empty() {
         return None;
@@ -246,25 +246,28 @@ fn staged_to_wire(staged: &Staged) -> Option<proto::query::Staged> {
             place: Bytes::copy_from_slice(place),
         };
         match replacement {
-            Some(row) => wire.additions.push(Row {
-                key: Some(key),
-                units: keys_to_wire(&row.units),
-                valid_from_micros: Some(row.valid.from),
-                valid_to_micros: row.valid.to,
-                expires_micros: row.expires,
-                columns: row
-                    .columns
-                    .iter()
-                    .map(|(name, value)| proto::typed_value::Field {
-                        name: name.clone(),
-                        value: Some(value_to_wire(value)),
-                    })
-                    .collect(),
-            }),
+            Some(row) => wire.additions.push(typed_row_to_wire(row)),
             None => wire.retractions.push(key),
         }
     }
     Some(wire)
+}
+
+pub(super) fn typed_row_to_wire(row: &rtdb_typed::model::Row) -> proto::query::staged::Row {
+    proto::query::staged::Row {
+        key: Some(proto::query::staged::Key {
+            id: Bytes::copy_from_slice(&row.id),
+            place: Bytes::copy_from_slice(&row.place),
+        }),
+        units: keys_to_wire(&row.units),
+        valid_from_micros: Some(row.valid.from),
+        valid_to_micros: row.valid.to,
+        expires_micros: row.expires,
+        columns: row.columns.iter().map(|(name, value)| proto::typed_value::Field {
+            name: name.clone(),
+            value: Some(value_to_wire(value)),
+        }).collect(),
+    }
 }
 
 /// Encode a typed query with a previously sealed section continuation when the read is resumed.
@@ -422,35 +425,31 @@ pub fn query_to_wire(
             limit: *limit,
             after: after.as_ref().map(ranked_cursor_to_wire),
         }),
-        Shape::Fuse {
-            text,
-            vector,
-            project,
-            limit,
-            after,
-        } => q::Shape::Fuse(q::Fuse {
-            text: Some(q::Text {
-                index: text.index.clone(),
-                query: text.query.clone(),
-                limit: text.limit,
-                project: None,
-                after: None,
-            }),
-            vector: Some(q::Vector {
-                index: vector.index.clone(),
-                vector: vector.vector.iter().map(|value| value.0).collect(),
-                limit: vector.limit,
-                nearness: vector.near.map(nearness_to_wire),
-                project: None,
-                after: None,
-            }),
-            project: projected(project),
-            limit: *limit,
-            after: after.as_ref().map(ranked_cursor_to_wire),
-        }),
+        Shape::Fuse { components, project, limit, after } => {
+            use q::fuse::{Component, component::Rank};
+            use rtdb_typed::query::FuseRank;
+            query.check_fuse().map_err(tonic::Status::invalid_argument)?;
+            let components = components.iter().map(|component| {
+                let p = predicate_to_wire(&component.predicate);
+                let rank = match &component.rank {
+                    FuseRank::Text { index, query } => Rank::Text(q::Text {
+                        index: index.clone(), query: query.clone(), limit: component.window, project: None, after: None,
+                    }),
+                    FuseRank::Vector { index, vector, near } => Rank::Vector(q::Vector {
+                        index: index.clone(), vector: vector.iter().map(|value| value.0).collect(),
+                        limit: component.window, nearness: near.map(nearness_to_wire), project: None, after: None,
+                    }),
+                };
+                Component { table: p.table, places: p.places, families: p.families, valid: p.valid, filter: p.filter,
+                    rank: Some(rank), weight: component.weight.0, staged: staged_to_wire(&component.staged) }
+            }).collect();
+            q::Shape::Fuse(q::Fuse { components, project: projected(project), limit: *limit,
+                after: after.as_ref().map(ranked_cursor_to_wire) })
+        }
+
     };
     Ok(proto::Query {
-        predicate: Some(predicate_to_wire(&query.predicate)),
+        predicate: (!matches!(query.shape, Shape::Fuse { .. })).then(|| predicate_to_wire(&query.predicate)),
         shape: Some(shape),
         staged: staged_to_wire(&query.staged),
         section_after: section_after.map(SealedSectionCursor::to_wire),

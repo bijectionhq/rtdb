@@ -17,7 +17,7 @@ impl BoundHeads {
         let id = uuid::Uuid::from_bytes(request.database.0);
         let queries = request.queries;
         let (pool, scope) = self.sealed_read_scope(id).await?;
-        if scope != ReaderScope::Unrestricted && queries.iter().any(|query| query.query.predicate.every_place()) {
+        if scope != ReaderScope::Unrestricted && queries.iter().flat_map(|query| query.query.predicates()).any(|predicate| predicate.every_place()) {
             return Err(Reason::Unauthorized(Default::default()));
         }
         let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;

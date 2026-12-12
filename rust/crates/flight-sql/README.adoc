@@ -237,8 +237,11 @@ Without one, only an in-memory database issues tokens, under a volatile key serv
 
 `RTDB_SEARCH(table, column, query[, analyzer])` returns matching rows with `_score` in descending score order.
 `RTDB_NEAREST(table, column, vector, limit)` returns the nearest vectors with `_distance` in ascending cosine-distance order.
-`RTDB_HYBRID(table, text_column, query, vector_column, vector, window, limit[, analyzer])` fuses the first `window` rows of the exact RTDB_SEARCH ranking and of the exact RTDB_NEAREST ranking at one snapshot by reciprocal rank fusion with k = 60.
-A row's `_score` is the sum of 1 / (60 + rank) over the windows that hold it, text first, with ranks from 1, and the function returns the first `limit` rows by descending `_score`.
+`RTDB_HYBRID(table, text_column, query, vector_column, vector, window, limit[, analyzer][, text_weight[, vector_weight]])` fuses the first `window` rows of the exact RTDB_SEARCH ranking and of the exact RTDB_NEAREST ranking at one snapshot by reciprocal rank fusion with k = 60.
+A row's `_score` is the sum of weight / (60 + rank) over the windows that hold it, with ranks from 1.
+The function returns the first `limit` rows by descending `_score`.
+The weights default to 1 and must be finite and nonnegative, with at least one positive weight.
+A zero-weight window contributes no rows or score.
 These functions break ranking ties by internal row identity.
 `MATCH`, `SEARCH_SCORE` and `COSINE_DISTANCE` are also available as SQL expressions.
 `MATCH`, `SEARCH_SCORE`, `SEARCH_TERMS` and `SEARCH_LENGTH` take an optional analyzer name as a string literal after their other arguments, `simple` by default.

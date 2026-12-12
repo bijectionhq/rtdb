@@ -1570,14 +1570,11 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     }
 
     fn hybrid_table(&mut self, expressions: &[ast::Expr], alias: Option<&ast::TableAlias>) -> Result<Arc<Relation>> {
-        let [table, text, query, vector, probe, window, limit, analyzer @ ..] = expressions else {
+        let [table, text, query, vector, probe, window, limit, options @ ..] = expressions else {
             return Err(error(
-                "RTDB_HYBRID requires a table, text column, query, vector column, vector, window, limit and an optional analyzer",
+                "RTDB_HYBRID requires a table, text column, query, vector column, vector, window, and limit",
             ));
         };
-        if analyzer.len() > 1 {
-            return Err(error("RTDB_HYBRID takes at most one analyzer"));
-        }
         let parts = match &table.kind {
             ast::ExprKind::Ident(part) => vec![part.clone()],
             ast::ExprKind::CompoundIdent(parts) => parts.clone(),
@@ -1605,10 +1602,33 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         let constant = |context: &mut Self, expression: &ast::Expr| {
             context.expression_binder().expr(expression, &Schema::default(), &BTreeMap::new())
         };
-        let mut text_arguments = vec![text.expression(), constant(self, query)?];
-        if let [analyzer] = analyzer {
-            text_arguments.push(constant(self, analyzer)?);
+        let options = options.iter().map(|option| constant(self, option)).collect::<Result<Vec<_>>>()?;
+        let (analyzer, weights) = match options.as_slice() {
+            [analyzer @ Expr::Literal(Value::Utf8(_)), weights @ ..] => (Some(analyzer.clone()), weights),
+            weights => (None, weights),
+        };
+        let weight = |argument: Option<&Expr>| {
+            let value = match argument {
+                None => 1.0,
+                Some(Expr::Literal(Value::I64(value))) => *value as f64,
+                Some(Expr::Literal(Value::F64(value))) => *value,
+                _ => return Err(error("RTDB_HYBRID weights must be numeric literals")),
+            };
+            if !value.is_finite() || value < 0.0 {
+                return Err(error("RTDB_HYBRID weights must be finite and nonnegative"));
+            }
+            Ok(value)
+        };
+        if weights.len() > 2 {
+            return Err(error("RTDB_HYBRID takes an optional analyzer and up to two weights"));
         }
+        let text_weight = weight(weights.first())?;
+        let vector_weight = weight(weights.get(1))?;
+        if text_weight == 0.0 && vector_weight == 0.0 {
+            return Err(error("RTDB_HYBRID requires at least one positive weight"));
+        }
+        let mut text_arguments = vec![text.expression(), constant(self, query)?];
+        text_arguments.extend(analyzer);
         let probe = constant(self, probe)?;
         let window = constant(self, window)?;
         let fetch = constant(self, limit)?;
@@ -1649,28 +1669,26 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         };
         let (input, text_rank) = rank(self, input, "_hybrid_text_rank", &matched_field, score_field.expression(), true)?;
         let (input, near_rank) = rank(self, input, "_hybrid_near_rank", &near_field, distance_field.expression(), false)?;
-        let windowed = |member: &Field, rank: &Field| {
+        let windowed = |member: &Field, rank: &Field, weight: f64| {
+            if weight == 0.0 { return Expr::Literal(Value::Bool(false)); }
             Expr::binary(BinaryOp::And, member.expression(), Expr::binary(BinaryOp::LtEq, rank.expression(), window.clone()))
         };
-        let reciprocal = |member: &Field, rank: &Field| Expr::Case {
+        let text_in = windowed(&matched_field, &text_rank, text_weight);
+        let vector_in = windowed(&near_field, &near_rank, vector_weight);
+        let reciprocal = |selected: Expr, rank: &Field, weight: f64| Expr::Case {
             branches: vec![(
-                windowed(member, rank),
+                selected,
                 Expr::binary(
                     BinaryOp::Divide,
-                    Expr::Literal(Value::F64(1.0)),
+                    Expr::Literal(Value::F64(weight)),
                     Expr::binary(BinaryOp::Add, Expr::Literal(Value::F64(HYBRID_RANK_CONSTANT)), rank.expression()),
                 ),
             )],
             otherwise: Box::new(Expr::Literal(Value::F64(0.0))),
         };
-        let input = Arc::new(
-            input.filter(Expr::binary(
-                BinaryOp::Or,
-                windowed(&matched_field, &text_rank),
-                windowed(&near_field, &near_rank),
-            ))?,
-        );
-        let fused = Expr::binary(BinaryOp::Add, reciprocal(&matched_field, &text_rank), reciprocal(&near_field, &near_rank));
+        let input = Arc::new(input.filter(Expr::binary(BinaryOp::Or, text_in.clone(), vector_in.clone()))?);
+        let fused = Expr::binary(BinaryOp::Add,
+            reciprocal(text_in, &text_rank, text_weight), reciprocal(vector_in, &near_rank, vector_weight));
         let mut score_field = self.expressions.ids.field("_score", None, LogicalType::Scalar(ScalarType::F64))?;
         score_field.qualifier = text.qualifier.clone();
         let input = Arc::new(input.extend(vec![NamedExpr { field: score_field.clone(), expr: fused }])?);

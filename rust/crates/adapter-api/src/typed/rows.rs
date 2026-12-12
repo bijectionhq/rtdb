@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, io::Cursor, sync::Arc};
 
 use arrow_array::{
     Array, ArrayRef, BinaryArray, BooleanArray, Decimal128Array, FixedSizeBinaryArray, FixedSizeListArray, Float32Array, Float64Array,
-    Int64Array, ListArray, RecordBatch, StringArray, StructArray, TimestampMicrosecondArray, UInt32Array, UInt64Array,
+    Int64Array, ListArray, RecordBatch, StringArray, StructArray, TimestampMicrosecondArray, UInt64Array,
     builder::{BinaryBuilder, ListBuilder},
 };
 use arrow_buffer::{NullBuffer, OffsetBuffer};
@@ -13,7 +13,6 @@ use arrow_ipc::{reader::StreamReader, writer::StreamWriter};
 use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
 use bytes::Bytes;
 use rtdb_typed::model::{self as typed, ColumnType, EXPIRES, F32, F64, FieldType, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value};
-use rtdb_typed::query::ComponentRanks;
 use rtdb_typed::submit::{Instant, PutRow, Term};
 use tonic::Status;
 
@@ -24,8 +23,6 @@ pub const TYPED_KEY: &str = "rtdb.typed";
 pub const ORIGIN: &str = "_origin";
 pub const ORIGIN_DATABASE: &str = "_origin_database";
 pub const SCORE: &str = "_score";
-pub const TEXT_RANK: &str = "_text_rank";
-pub const VECTOR_RANK: &str = "_vector_rank";
 
 fn invalid(message: &'static str) -> Status {
     invalid_request_status(message)
@@ -92,13 +89,11 @@ pub struct ReadExtra {
     /// The ancestor database that wrote the version; `None` for this database.
     pub origin_database: Option<[u8; 16]>,
     pub score: Option<f64>,
-    pub ranks: ComponentRanks,
 }
 
 pub enum ReadExtras<'a> {
     Rows(&'a [ReadExtra]),
     Ranked(&'a [ReadExtra]),
-    Fused(&'a [ReadExtra]),
 }
 
 fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Status> {
@@ -262,9 +257,8 @@ fn encode_with_valid_from(
         columns.push(build(&column.ty, &values)?);
     }
     if let Some(extras) = extras {
-        let ranked = matches!(extras, ReadExtras::Ranked(_) | ReadExtras::Fused(_));
-        let fused = matches!(extras, ReadExtras::Fused(_));
-        let (ReadExtras::Rows(extras) | ReadExtras::Ranked(extras) | ReadExtras::Fused(extras)) = extras;
+        let ranked = matches!(extras, ReadExtras::Ranked(_));
+        let (ReadExtras::Rows(extras) | ReadExtras::Ranked(extras)) = extras;
         fields.push(Field::new(ORIGIN, DataType::UInt64, false));
         columns.push(Arc::new(extras.iter().map(|extra| extra.origin).collect::<UInt64Array>()));
         fields.push(Field::new(ORIGIN_DATABASE, DataType::FixedSizeBinary(16), true));
@@ -275,12 +269,7 @@ fn encode_with_valid_from(
             fields.push(Field::new(SCORE, DataType::Float64, true));
             columns.push(Arc::new(extras.iter().map(|extra| extra.score).collect::<Float64Array>()));
         }
-        if fused {
-            fields.push(Field::new(TEXT_RANK, DataType::UInt32, true));
-            columns.push(Arc::new(extras.iter().map(|extra| extra.ranks.text).collect::<UInt32Array>()));
-            fields.push(Field::new(VECTOR_RANK, DataType::UInt32, true));
-            columns.push(Arc::new(extras.iter().map(|extra| extra.ranks.vector).collect::<UInt32Array>()));
-        }
+
     }
     let schema = Arc::new(Schema::new(fields));
     let batch = RecordBatch::try_new(Arc::clone(&schema), columns).map_err(|_| invalid("typed rows do not form a batch"))?;
@@ -369,15 +358,12 @@ pub fn decode(def: &TableDef, bytes: &[u8]) -> Result<Vec<Row>, Status> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum ReadLayout { Rows, Ranked, Fused }
+pub(super) enum ReadLayout { Rows, Ranked }
 
 pub(super) fn decode_read(def: &TableDef, bytes: &[u8], layout: ReadLayout) -> Result<Vec<(Row, ReadExtra)>, Status> {
     let mut fields = vec![(ORIGIN, DataType::UInt64), (ORIGIN_DATABASE, DataType::FixedSizeBinary(16))];
-    if matches!(layout, ReadLayout::Ranked | ReadLayout::Fused) {
+    if matches!(layout, ReadLayout::Ranked) {
         fields.push((SCORE, DataType::Float64));
-    }
-    if matches!(layout, ReadLayout::Fused) {
-        fields.extend([(TEXT_RANK, DataType::UInt32), (VECTOR_RANK, DataType::UInt32)]);
     }
     decode_with(def, bytes, &fields, |batch, index| {
         let origin = read_column::<UInt64Array>(batch, ORIGIN)?;
@@ -393,22 +379,12 @@ pub(super) fn decode_read(def: &TableDef, bytes: &[u8], layout: ReadLayout) -> R
             return Err(invalid("a staged read row cannot name an origin database"));
         }
         let mut extra = ReadExtra { origin, origin_database, ..Default::default() };
-        if matches!(layout, ReadLayout::Ranked | ReadLayout::Fused) {
+        if matches!(layout, ReadLayout::Ranked) {
             let score = read_column::<Float64Array>(batch, SCORE)?;
             if score.is_null(index) || !score.value(index).is_finite() || score.value(index) < 0.0 {
                 return Err(invalid("a ranked row must carry a finite nonnegative score"));
             }
             extra.score = Some(score.value(index));
-        }
-        if matches!(layout, ReadLayout::Fused) {
-            let rank = |name| -> Result<Option<u32>, Status> {
-                let column = read_column::<UInt32Array>(batch, name)?;
-                Ok((!column.is_null(index)).then(|| column.value(index)))
-            };
-            extra.ranks = ComponentRanks { text: rank(TEXT_RANK)?, vector: rank(VECTOR_RANK)? };
-            if extra.ranks.text == Some(0) || extra.ranks.vector == Some(0) || extra.ranks == ComponentRanks::default() {
-                return Err(invalid("a fused row must carry at least one one-based component rank"));
-            }
         }
         Ok(extra)
     })

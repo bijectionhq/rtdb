@@ -4,7 +4,7 @@ use prost::Message;
 use rtdb_typed::{
     model::{F32, F64, ValidTime},
     query::{
-        AggregateFragment, Answer, ComponentRanks, FusedHit, GroupFragment, MeasureFragment,
+        AggregateFragment, Answer, FuseComponent, FuseRank, FusedHit, GroupFragment, MeasureFragment,
         RankedPage,
     },
     read::AdapterOrigin,
@@ -110,6 +110,7 @@ fn ranked() -> RankedCursor {
         generation: [2; 32],
         ranking: [3; 32],
         position: RankedPosition {
+            table: None,
             score: F64(0.5),
             id: b"id".to_vec(),
             place: b"place".to_vec(),
@@ -118,6 +119,12 @@ fn ranked() -> RankedCursor {
             valid_from: -10,
         },
     }
+}
+
+fn fused_cursor(table: &TableName) -> RankedCursor {
+    let mut cursor = ranked();
+    cursor.position.table = Some(table.clone());
+    cursor
 }
 
 fn section() -> SealedSectionCursor {
@@ -347,30 +354,31 @@ fn codec_round_trips_every_typed_query_shape() {
             after: Some(ranked()),
         },
         Shape::Fuse {
-            text: TextProbe {
-                index: "terms".into(),
-                query: "raven".into(),
-                limit: 3,
-            },
-            vector: VectorProbe {
-                index: "embeddings".into(),
-                vector: vec![F32(1.0)],
-                near: Some(Nearness::Approximate { recall: F64(0.75) }),
-                limit: 4,
-            },
+            components: vec![
+                FuseComponent {
+                    predicate: selection_predicate(),
+                    rank: FuseRank::Text { index: "terms".into(), query: "raven".into() },
+                    weight: F64(1.0), window: 3, staged: Default::default(),
+                },
+                FuseComponent {
+                    predicate: Predicate { table: TableName::new("app", "embeddings").unwrap(), ..selection_predicate() },
+                    rank: FuseRank::Vector { index: "embeddings".into(), vector: vec![F32(1.0)],
+                        near: Some(Nearness::Approximate { recall: F64(0.75) }) },
+                    weight: F64(0.75), window: 4, staged: Default::default(),
+                },
+            ],
             project,
             limit: 3,
-            after: Some(ranked()),
+            after: Some(fused_cursor(&selection_predicate().table)),
         },
     ];
     for shape in shapes {
         let section_after = supports_section_cursor(&shape).then_some(&opaque);
+        let staged = if matches!(shape, Shape::Fuse { .. }) { Staged::default() } else {
+            Staged::new(vec![row()], vec![(b"place".to_vec(), b"removed".to_vec())]).unwrap()
+        };
         let request = Query {
-            predicate: selection_predicate(),
-            shape,
-            section_after: None,
-            staged: Staged::new(vec![row()], vec![(b"place".to_vec(), b"removed".to_vec())])
-                .unwrap(),
+            predicate: selection_predicate(), shape, section_after: None, staged,
         };
         let encoded = protobuf(query_to_wire(&request, section_after).unwrap());
         assert_eq!(
@@ -602,17 +610,18 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
     let fused = RankedPage {
         rows: vec![(
             FusedHit {
+                table: footprint.table.clone(),
                 row: row.clone(),
-                ranks: ComponentRanks {
-                    text: Some(1),
-                    vector: None,
-                },
+                ranks: vec![Some(1), None],
             },
             F64(0.01),
         )],
-        resume: Some(ranked()),
+        resume: Some(fused_cursor(&footprint.table)),
         footprint: footprint.clone(),
     };
+    let component_footprints = vec![footprint.clone(), ReadFootprint {
+        table: TableName::new("app", "embeddings").unwrap(), ..footprint.clone()
+    }];
     for (body, section_footprint) in [
         (
             Answer::Rows {
@@ -662,7 +671,8 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
         (
             Answer::Fused {
                 page: fused,
-                served,
+                served: vec![None, Some(served)],
+                footprints: component_footprints,
             },
             None,
         ),

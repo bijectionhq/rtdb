@@ -383,6 +383,7 @@ impl<S: ReadSections> RankedSectionViews for LocalRankedSections<S> {
 
 pub struct ReadResult {
     pub answers: Vec<TypedAnswer>,
+    pub fuse_inputs: BTreeMap<usize, Vec<TypedAnswer>>,
     pub work: Vec<QueryWork>,
 }
 
@@ -639,10 +640,70 @@ pub async fn answer<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
     cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
 ) -> Result<ReadResult> {
-    let mut work = clock.map_or_else(Vec::new, |_| vec![QueryWork::empty(); queries.len()]);
-    let result = answer_at(captured, admission, definitions, queries, cut, scope, erasures, incarnation, clock, &mut work).await;
-    report.record(&work);
-    result.map(|answers| ReadResult { answers, work })
+    if !queries.iter().any(|query| matches!(query.shape, Shape::Fuse { .. })) {
+        let mut work = clock.map_or_else(Vec::new, |_| vec![QueryWork::empty(); queries.len()]);
+        let result = answer_at(captured, admission, definitions, queries, cut, scope, erasures, incarnation, clock, &mut work).await;
+        report.record(&work);
+        return result.map(|answers| ReadResult { answers, fuse_inputs: BTreeMap::new(), work });
+    }
+    let mut expanded = Vec::new();
+    for query in queries {
+        if let Some(components) = query.fuse_queries() {
+            query.check_fuse().map_err(invalid_predicate)?;
+            if let Shape::Fuse { after: Some(after), .. } = &query.shape { after.check_cut(cut.basis)?; }
+            expanded.extend(components);
+        } else {
+            expanded.push(query.clone());
+        }
+    }
+    let mut work = clock.map_or_else(Vec::new, |_| vec![QueryWork::empty(); expanded.len()]);
+    let result = answer_at(captured, admission, definitions, &expanded, cut, scope, erasures, incarnation, clock, &mut work).await;
+    let mut reports = work.into_iter();
+    let mut merged_work = Vec::new();
+    for query in queries {
+        if let Shape::Fuse { components, .. } = &query.shape {
+            if clock.is_some() {
+                merged_work.push(QueryWork::fused(reports.by_ref().take(components.len())));
+            }
+        } else if let Some(report) = reports.next() {
+            merged_work.push(report);
+        }
+    }
+    report.record(&merged_work);
+    let mut individual = result?.into_iter();
+    let mut answers = Vec::with_capacity(queries.len());
+    let mut fuse_inputs = BTreeMap::new();
+    for (number, query) in queries.iter().enumerate() {
+        let Shape::Fuse { components, .. } = &query.shape else {
+            answers.push(individual.next().expect("each ordinary query has one answer"));
+            continue;
+        };
+        let mut generation = Sha256::new_with_prefix(b"rtdb.typed-fuse.cursor.generation\0")
+            .chain_update(scope.read_fingerprint()).chain_update(erasures);
+        for component in components {
+            let name = &component.predicate.table;
+            let table_generation = captured.generation(&name.table_ref());
+            let key = section_key(&definitions[name].def, component.rank.index(), table_generation)
+                .ok_or_else(|| invalid_predicate("No ranked projection"))?;
+            generation.update(table_generation.to_be_bytes());
+            generation.update(key.identity);
+        }
+        let inputs: Vec<_> = individual.by_ref().take(components.len()).collect();
+        let hits: usize = inputs.iter().map(|input| match &input.answer {
+            Answer::Ranked(page) | Answer::Nearest { page, .. } => page.rows.len(),
+            _ => unreachable!("a fusion component answers a ranked window"),
+        }).sum();
+        admission.charge((hits
+            * (std::mem::size_of::<crate::query::FusedHit<AdapterRow>>() + components.len() * std::mem::size_of::<Option<u32>>())) as u64)?;
+        let mut fused = inputs[0].clone();
+        fused.answer = query.fuse_rank(cut, Some(generation.finalize().into()),
+            inputs.iter().map(|input| input.answer.clone()))?;
+        if let Some(telemetry) = merged_work.get_mut(number) { telemetry.returned(&fused.answer); }
+        answers.push(fused);
+        fuse_inputs.insert(number, inputs);
+    }
+    report.record(&merged_work);
+    Ok(ReadResult { answers, fuse_inputs, work: merged_work })
 }
 
 async fn answer_at<S: SectionSource>(
@@ -760,14 +821,6 @@ async fn answer_at<S: SectionSource>(
                     Shape::Vector { .. } => {
                         let (_, ranking) = query.vector_rank::<AdapterOrigin>(&defined.def, cut, [0; 32])?;
                         section_answers.insert(number, (ranking.finish(), None));
-                    }
-                    Shape::Fuse { .. } => {
-                        let (text, vector) = query.fuse_components();
-                        let empty = text.text_window::<AdapterOrigin>(cut, [0; 32], [0; 32])?.finish();
-                        let (_, ranking) = vector.vector_rank::<AdapterOrigin>(&defined.def, cut, [0; 32])?;
-                        let Answer::Nearest { page, served } = ranking.finish() else { unreachable!() };
-                        let answer = query.fuse_rank(cut, [0; 32], empty, page, served)?;
-                        section_answers.insert(number, (answer, None));
                     }
                     Shape::Total { index, .. } => {
                         let Some(IndexKind::Total { sums, .. }) = defined.def.index(index).map(|index| &index.kind) else {
@@ -894,11 +947,10 @@ async fn answer_at<S: SectionSource>(
                     (answer, Some(footprint))
                 } else {
                     match &query.shape {
-                        Shape::Text { .. } | Shape::Vector { .. } | Shape::Fuse { .. } => {
+                        Shape::Text { .. } | Shape::Vector { .. } => {
                             let places = section_places(&query.predicate, members);
                             let index = match &query.shape {
                                 Shape::Text { index, .. } | Shape::Vector { index, .. } => index,
-                                Shape::Fuse { text, .. } => &text.index,
                                 _ => unreachable!(),
                             };
                             let key = section_key(&defined.def, index, captured.generation(&table))
@@ -908,7 +960,6 @@ async fn answer_at<S: SectionSource>(
                             let answer = match &query.shape {
                                 Shape::Text { .. } => text_answer(captured, cut, defined, query, &places, admission, access, additions, telemetry.as_deref_mut()).await?,
                                 Shape::Vector { .. } => vector_answer(captured, cut, defined, query, &places, admission, access, additions, telemetry.as_deref_mut()).await?,
-                                Shape::Fuse { .. } => fuse_answer(captured, cut, defined, query, &places, admission, access, additions, telemetry.as_deref_mut()).await?,
                                 _ => unreachable!(),
                             };
                             captured.finish_ranked();
@@ -1077,7 +1128,7 @@ pub fn is_ranked_query(query: &Query) -> bool {
 }
 
 pub fn is_section_query(query: &Query) -> bool {
-    matches!(query.shape, Shape::Text { .. } | Shape::Vector { .. } | Shape::Fuse { .. } | Shape::Total { .. }
+    matches!(query.shape, Shape::Text { .. } | Shape::Vector { .. } | Shape::Total { .. }
         | Shape::Spatial { .. } | Shape::EmptyRange { .. })
 }
 
@@ -1757,47 +1808,6 @@ async fn score_vector_candidates<S: RankedPageSource>(
     Ok(())
 }
 
-async fn fuse_answer<S: SectionSource>(
-    captured: &S, cut: Cut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
-    budget: &mut S::Budget, access: RowAccess<'_>,
-    additions: &[&Row], work: Option<&mut QueryWork>,
-) -> Result<Answer<AdapterRow>> {
-    fused_page(&ServingRanked(captured), RankBoundary::Captured(cut), defined, query, places, budget, access, additions, work).await
-}
-
-async fn fused_page<S: RankedPageSource>(
-    captured: &S, boundary: RankBoundary, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
-    budget: &mut S::Budget, access: RowAccess<'_>, additions: &[&Row], mut work: Option<&mut QueryWork>,
-) -> Result<Answer<AdapterRow>> {
-    let cut = boundary.cut();
-    let Shape::Fuse { text, vector, .. } = &query.shape else { unreachable!() };
-    let table_generation = captured.generation(&defined.def.table.table_ref());
-    let text_key = section_key(&defined.def, &text.index, table_generation).ok_or_else(|| invalid_predicate("No text projection"))?;
-    let vector_key = section_key(&defined.def, &vector.index, table_generation).ok_or_else(|| invalid_predicate("No vector projection"))?;
-    let generation = Sha256::new_with_prefix(b"rtdb.typed-fuse.cursor.generation\0")
-        .chain_update(table_generation.to_be_bytes()).chain_update(text_key.identity).chain_update(vector_key.identity)
-        .finalize().into();
-    let (text_query, vector_query) = query.fuse_components();
-    let text_answer = text_page(
-        captured, boundary, defined, &text_query, places, budget, access, additions, work.as_deref_mut(),
-    ).await?;
-    let text_candidates = work.as_ref().map(|work| work.ranked_candidates);
-    let vector_answer = vector_page(
-        captured, boundary, defined, &vector_query, places, budget, access, additions, work.as_deref_mut(),
-    ).await?;
-    let Answer::Ranked(text_page) = text_answer else { unreachable!() };
-    let Answer::Nearest { page: vector_page, served } = vector_answer else { unreachable!() };
-    if let Some((work, text_candidates)) = work.zip(text_candidates) {
-        work.secondary_index = work.index.take();
-        work.path(AccessPath::Fuse, Some(&text.index));
-        work.ranked_candidates = work.ranked_candidates.saturating_add(text_candidates);
-    }
-    match boundary {
-        RankBoundary::Captured(_) => query.fuse_rank(cut, generation, text_page, vector_page, served),
-        RankBoundary::Recorded(_) => query.fuse_replay_rank(cut, text_page, vector_page, served),
-    }
-}
-
 async fn text_answer<S: SectionSource>(
     captured: &S, cut: Cut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
     budget: &mut S::Budget, access: RowAccess<'_>, additions: &[&Row], work: Option<&mut QueryWork>,
@@ -1815,7 +1825,18 @@ pub async fn replay_ranked<S: RankedPageSource>(
     match &query.shape {
         Shape::Text { .. } => text_page(source, boundary, defined, query, places, budget, access, &additions, None).await,
         Shape::Vector { .. } => vector_page(source, boundary, defined, query, places, budget, access, &additions, None).await,
-        Shape::Fuse { .. } => fused_page(source, boundary, defined, query, places, budget, access, &additions, None).await,
+        Shape::Fuse { .. } if query.shares_fuse_selection() => {
+            let mut answers = Vec::new();
+            for component in query.fuse_queries().expect("fusion has components") {
+                let staged: Vec<_> = admitted_staged_rows(&component, cut.system_time, access, visibility).collect();
+                answers.push(match component.shape {
+                    Shape::Text { .. } => text_page(source, boundary, defined, &component, places, budget, access, &staged, None).await?,
+                    Shape::Vector { .. } => vector_page(source, boundary, defined, &component, places, budget, access, &staged, None).await?,
+                    _ => unreachable!("fusion uses text and vector ranks"),
+                });
+            }
+            query.fuse_rank(cut, None, answers)
+        }
         _ => Err(invalid_predicate("The observation does not name a signed ranked read")),
     }
 }

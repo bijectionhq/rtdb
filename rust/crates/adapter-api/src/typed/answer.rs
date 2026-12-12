@@ -34,6 +34,7 @@ pub fn answer_to_wire(def: &TableDef, answer: &DecodedAnswer) -> Result<proto::A
         answer.recorded_answer.clone().unwrap_or_default(),
         answer.answer_recipe.clone(),
         |footprint| typed_wire::footprint_to_wire(footprint, footprint.derived.as_deref()),
+        |footprint| typed_wire::footprint_to_wire(footprint, footprint.derived.as_deref()),
         |cursor| Ok(cursor.to_wire()),
     )?;
     wire.count_contributors = answer.count_contributors.as_ref().map(contributors_to_wire).transpose()?;
@@ -57,6 +58,7 @@ pub fn sealed_answer_to_wire(
         Bytes::new(),
         Bytes::new(),
         |footprint| typed_wire::footprint_to_wire(footprint, witness),
+        |footprint| typed_wire::footprint_to_wire(footprint, None),
         |cursor| {
             sealed
                 .as_ref()
@@ -76,6 +78,7 @@ fn encode_answer<C, D>(
     recorded_answer: Bytes,
     answer_recipe: Bytes,
     footprint: impl Fn(&ReadFootprint<D>) -> proto::ReadFootprint,
+    component_footprint: impl Fn(&ReadFootprint<D>) -> proto::ReadFootprint,
     section_cursor: impl Fn(&C) -> Result<proto::SectionCursor, Status>,
 ) -> Result<proto::Answer, Status> {
     use proto::answer::{Answer as Wire, Groups, Rows, SectionPage, Total, section_page};
@@ -161,12 +164,27 @@ fn encode_answer<C, D>(
             served: Some(typed_wire::vector_served_to_wire(served)),
         }),
         Answer::Described(answer) => Wire::Described(typed_wire::described_to_wire(answer)),
-        Answer::Fused { page, served } => Wire::Fused(proto::answer::Fused {
-            arrow_ipc: fused_ipc(def, page)?,
+        Answer::Fused { page, served, footprints } => Wire::Fused(proto::answer::Fused {
+            hits: page.rows.iter().map(|(hit, score)| {
+                let extra = read_extra(&hit.row.1, None);
+                proto::answer::fused::Hit {
+                    table: Some(typed_wire::table_to_wire(&hit.table)),
+                    row: Some(super::encode::typed_row_to_wire(&hit.row.0)),
+                    score: score.0,
+                    ranks: hit.ranks.iter().map(|rank| proto::answer::fused::Rank { rank: *rank }).collect(),
+                    origin: extra.origin,
+                    origin_database: extra.origin_database.map_or_else(Bytes::new, |id| Bytes::copy_from_slice(&id)),
+                }
+            }).collect(),
             resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
             footprint: Some(footprint(&page.footprint)),
-            vector_served: Some(typed_wire::vector_served_to_wire(served)),
+            components: footprints.iter().zip(served).map(|(dependency, served)| proto::answer::fused::Component {
+                footprint: Some(component_footprint(dependency)),
+                served: served.as_ref().map(typed_wire::vector_served_to_wire),
+                ..Default::default()
+            }).collect(),
         }),
+
     };
     Ok(proto::Answer {
         answer: Some(wire),
@@ -193,7 +211,6 @@ fn read_extra(origin: &AdapterOrigin, score: Option<f64>) -> typed_rows::ReadExt
         origin,
         origin_database,
         score,
-        ranks: Default::default(),
     }
 }
 
@@ -204,27 +221,6 @@ fn ranked_ipc<D>(def: &TableDef, page: &RankedPage<AdapterRow, D>) -> Result<byt
         .map(|((row, origin), score)| (row.clone(), read_extra(origin, Some(score.0))))
         .unzip();
     typed_rows::encode(def, &rows, Some(typed_rows::ReadExtras::Ranked(&extras)))
-}
-
-fn fused_ipc<D>(
-    def: &TableDef,
-    page: &RankedPage<FusedHit<AdapterRow>, D>,
-) -> Result<bytes::Bytes, Status> {
-    let (rows, extras): (Vec<_>, Vec<_>) = page
-        .rows
-        .iter()
-        .map(|(hit, score)| {
-            let (row, origin) = &hit.row;
-            (
-                row.clone(),
-                typed_rows::ReadExtra {
-                    ranks: hit.ranks,
-                    ..read_extra(origin, Some(score.0))
-                },
-            )
-        })
-        .unzip();
-    typed_rows::encode(def, &rows, Some(typed_rows::ReadExtras::Fused(&extras)))
 }
 
 /// Decode one typed query reply under the table definition from its read page.
@@ -342,35 +338,46 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
             }
         }
         Wire::Fused(fused) => {
-            if summary.is_some() {
-                return Err(invalid("a fused answer carries only ranked read evidence"));
+            use rtdb_typed::query::{MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW};
+            if summary.is_some() || !(2..=MAX_FUSE_COMPONENTS).contains(&fused.components.len()) {
+                return Err(invalid("a fused answer carries 2 to 32 ranked components"));
             }
-            let rows =
-                typed_rows::decode_read(def, &fused.arrow_ipc, typed_rows::ReadLayout::Fused)?;
+            let footprints = fused.components.iter().map(|component| ranked_footprint(component.footprint.as_ref()))
+                .collect::<Result<Vec<_>, _>>()?;
+            let served = fused.components.iter().map(|component| component.served.as_ref().map(|served| vector_served(Some(served))).transpose())
+                .collect::<Result<_, _>>()?;
+            let rows = fused.hits.iter().map(|hit| {
+                let table = typed_wire::table(hit.table.as_ref())?;
+                let row = typed_wire::typed_row(hit.row.as_ref().ok_or_else(|| invalid("a fused hit needs a row"))?)?;
+                let ranks: Vec<_> = hit.ranks.iter().map(|rank| rank.rank).collect();
+                if ranks.len() != footprints.len() || ranks.iter().all(Option::is_none)
+                    || ranks.iter().zip(&footprints).any(|(rank, component)| rank.is_some_and(|rank|
+                        !(1..=MAX_FUSE_WINDOW).contains(&rank) || component.table != table))
+                    || !hit.score.is_finite() || hit.score < 0.0
+                {
+                    return Err(invalid("a fused hit needs a finite score and one slot per component rank"));
+                }
+                let origin_database = if hit.origin_database.is_empty() { None } else {
+                    Some(hit.origin_database.as_ref().try_into().map_err(|_| invalid("a read origin database must hold sixteen bytes"))?)
+                };
+                if hit.origin == 0 && origin_database.is_some() {
+                    return Err(invalid("a staged read row cannot name an origin database"));
+                }
+                let origin = origin(&typed_rows::ReadExtra { origin: hit.origin, origin_database, score: None });
+                Ok((FusedHit { table, row: (row, origin), ranks }, F64(hit.score)))
+            }).collect::<Result<_, Status>>()?;
+            let resume = fused.resume.as_ref().map(typed_wire::ranked_cursor).transpose()?;
+            if resume.as_ref().is_some_and(|cursor| !footprints.iter().any(|component|
+                Some(&component.table) == cursor.position.table.as_ref()))
+            {
+                return Err(invalid("a fused continuation names a component table"));
+            }
             Answer::Fused {
-                page: RankedPage {
-                    rows: rows
-                        .into_iter()
-                        .map(|(row, extra)| {
-                            Ok((
-                                FusedHit {
-                                    row: (row, origin(&extra)),
-                                    ranks: extra.ranks,
-                                },
-                                rank_score(&extra)?,
-                            ))
-                        })
-                        .collect::<Result<_, Status>>()?,
-                    resume: fused
-                        .resume
-                        .as_ref()
-                        .map(typed_wire::ranked_cursor)
-                        .transpose()?,
-                    footprint: ranked_footprint(fused.footprint.as_ref())?,
-                },
-                served: vector_served(fused.vector_served.as_ref())?,
+                page: RankedPage { rows, resume, footprint: ranked_footprint(fused.footprint.as_ref())? },
+                served, footprints,
             }
         }
+
     };
     if let Answer::EmptyRange { first_occupied } = &answer {
         let witnessed = section_footprint.as_ref().is_some_and(|footprint| footprint.derived.is_some());
@@ -729,109 +736,5 @@ mod tests {
         );
     }
 
-    #[test]
-    fn fused_arrow_rows_carry_nullable_component_ranks() {
-        use arrow_array::UInt32Array;
-        use arrow_ipc::reader::StreamReader;
-        use rtdb_typed::{
-            model::{F64, Row, ValidTime},
-            query::{ComponentRanks, FusedHit, ReadFootprint},
-        };
-        use std::{collections::BTreeSet, io::Cursor};
 
-        let table = TableName::new("app", "items").unwrap();
-        let def = TableDef {
-            table: table.clone(),
-            columns: Vec::new(),
-            indexes: Vec::new(),
-            valid_time: false,
-            expires: false,
-            place_by: None,
-        };
-        let hit = |id, ranks| {
-            (
-                FusedHit {
-                    row: (
-                        Row {
-                            id: vec![id],
-                            place: b"home".to_vec(),
-                            units: BTreeSet::new(),
-                            valid: ValidTime::ALWAYS,
-                            expires: None,
-                            columns: BTreeMap::new(),
-                        },
-                        AdapterOrigin::Staged,
-                    ),
-                    ranks,
-                },
-                F64(0.01),
-            )
-        };
-        let mut page: RankedPage<FusedHit<AdapterRow>> = RankedPage {
-            rows: vec![
-                hit(
-                    1,
-                    ComponentRanks {
-                        text: Some(1),
-                        vector: Some(2),
-                    },
-                ),
-                hit(
-                    2,
-                    ComponentRanks {
-                        text: None,
-                        vector: Some(1),
-                    },
-                ),
-            ],
-            resume: None,
-            footprint: ReadFootprint {
-                table,
-                places: BTreeSet::new(),
-                families: BTreeSet::new(),
-                derived: None,
-                text_statistics_partition_limit: false,
-                count_contributor_digest: None,
-                aggregate_contributor_digest: None,
-            },
-        };
-        let ipc = fused_ipc(&def, &page).unwrap();
-        let batch = StreamReader::try_new(Cursor::new(ipc), None)
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap();
-        let ranks = |name| {
-            batch
-                .column_by_name(name)
-                .unwrap()
-                .as_any()
-                .downcast_ref::<UInt32Array>()
-                .unwrap()
-                .iter()
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(ranks(typed_rows::TEXT_RANK), [Some(1), None]);
-        assert_eq!(ranks(typed_rows::VECTOR_RANK), [Some(2), Some(1)]);
-
-        page.rows.clear();
-        let ipc = fused_ipc(&def, &page).unwrap();
-        let reader = StreamReader::try_new(Cursor::new(ipc), None).unwrap();
-        assert_eq!(
-            reader
-                .schema()
-                .field_with_name(typed_rows::TEXT_RANK)
-                .unwrap()
-                .data_type(),
-            &arrow_schema::DataType::UInt32
-        );
-        assert_eq!(
-            reader
-                .schema()
-                .field_with_name(typed_rows::VECTOR_RANK)
-                .unwrap()
-                .data_type(),
-            &arrow_schema::DataType::UInt32
-        );
-    }
 }

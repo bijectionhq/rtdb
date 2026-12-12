@@ -219,7 +219,7 @@ pub fn verify(
         .zip(&bindings.queries)
         .map(|(query, binding)| {
             let query = typed::query(query).map_err(|_| invalid())?.query;
-            let expected = query.predicate.selected_tables();
+            let expected: BTreeSet<_> = query.predicates().flat_map(|predicate| predicate.selected_tables()).collect();
             let tables = binding
                 .tables
                 .iter()

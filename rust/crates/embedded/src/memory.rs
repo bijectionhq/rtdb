@@ -76,6 +76,7 @@ pub struct MemoryRead {
     pub result: ReadResult,
     pub witnesses: Vec<Option<Vec<u8>>>,
     pub recorded_answers: Vec<Option<AnswerObservation>>,
+    pub fuse_records: BTreeMap<usize, Vec<Option<AnswerObservation>>>,
     /// Erasure-family dependency of this retained cut and its applied masks.
     pub edep_max: u64,
     /// The read's cut evidence, which a client judges with the one verifier (`rtdb_history::certificate::judge`, R79 §3.3):

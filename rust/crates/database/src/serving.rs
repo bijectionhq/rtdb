@@ -738,7 +738,7 @@ impl PlacedDatabase {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 if self.handle.follows() { return Err(rtdb_writer::adapter_submit::not_seat()); }
-                if queries.iter().any(|query| query.predicate.has_membership()) {
+                if queries.iter().flat_map(|query| query.predicates()).any(|predicate| predicate.has_membership()) {
                     return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "An indexed place set requires a committed read"));
                 }
                 let (head, generation, position) = self.handle.writes.speculative_head()?;

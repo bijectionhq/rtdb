@@ -119,6 +119,16 @@ impl MemoryDatabase {
         }
     }
 
+    fn hold_read_answer(&self, answer: RecordedAnswer) -> Result<AnswerObservation> {
+        let (handle, body, recipe) = answer.record_parts()?;
+        let sealer = TokenSealer::new(self.id);
+        let sealed = sealer.seal::<AnswerReadToken>(0, &self.key, &handle.to_bytes())?.into_bytes();
+        let recipe = sealer.seal::<AnswerRecipeToken>(0, &self.key, &recipe)?.into_bytes();
+        let erasure = answer.erasure().clone();
+        self.answers.lock().expect("memory answer holds").insert(handle, HeldAnswer { body, erasure });
+        Ok(AnswerObservation { sealed, recipe })
+    }
+
     async fn read_at(
         &self, queries: &[Query], at: u64, scope: &ReaderScope, budget: usize, now: Timestamp, clock: Option<read::WorkClock<'_>>,
         report: &read::ReadReport,
@@ -171,7 +181,7 @@ impl MemoryDatabase {
             report.observe_edep(family.mask_edep(id));
             observation.erasure().check(|unit| current.contains(unit), |_, _| false)?;
             return Ok(MemoryRead {
-                cut, result, witnesses: vec![None], recorded_answers: vec![None],
+                cut, result, witnesses: vec![None], recorded_answers: vec![None], fuse_records: BTreeMap::new(),
                 edep_max: report.edep_max(), evidence: CutEvidence::Embedded,
             });
         }
@@ -184,18 +194,18 @@ impl MemoryDatabase {
             TokenSealer::new(self.id).seal::<DerivedReadToken>(0, &self.key, &payload).map(|sealed| Some(sealed.into_bytes()))
         }).collect::<Result<_>>()?;
         let mut recorded_answers = Vec::with_capacity(queries.len());
-        for (answer, query) in result.answers.iter().zip(queries) {
-            let Some(answer) = RecordedAnswer::record(&source, &mut budget, &definitions, cut, self.state.incarnation, scope, query, answer).await? else {
-                recorded_answers.push(None);
-                continue;
-            };
-            let (handle, body, recipe) = answer.record_parts()?;
-            let sealer = TokenSealer::new(self.id);
-            let sealed = sealer.seal::<AnswerReadToken>(0, &self.key, &handle.to_bytes())?.into_bytes();
-            let recipe = sealer.seal::<AnswerRecipeToken>(0, &self.key, &recipe)?.into_bytes();
-            let erasure = answer.erasure().clone();
-            self.answers.lock().expect("memory answer holds").insert(handle, HeldAnswer { body, erasure });
-            recorded_answers.push(Some(AnswerObservation { sealed, recipe }));
+        let mut fuse_records = BTreeMap::new();
+        for (index, (answer, query)) in result.answers.iter().zip(queries).enumerate() {
+            let recorded = RecordedAnswer::record(&source, &mut budget, &definitions, cut, self.state.incarnation, scope, query, answer).await?;
+            if recorded.is_none() && let Some(inputs) = result.fuse_inputs.get(&index) {
+                let mut records = Vec::with_capacity(inputs.len());
+                for (component, input) in query.fuse_queries().expect("fusion inputs have queries").zip(inputs) {
+                    let record = RecordedAnswer::record(&source, &mut budget, &definitions, cut, self.state.incarnation, scope, &component, input).await?;
+                    records.push(record.map(|record| self.hold_read_answer(record)).transpose()?);
+                }
+                fuse_records.insert(index, records);
+            }
+            recorded_answers.push(recorded.map(|record| self.hold_read_answer(record)).transpose()?);
         }
         if queries.iter().any(|query| matches!(query.shape, Shape::EmptyRange { .. })) {
             let family = self.erasures.lock().expect("memory erase ledger");
@@ -205,7 +215,7 @@ impl MemoryDatabase {
                 return Err(DerivedReadToken::invalid());
             }
         }
-        Ok(MemoryRead { cut, result, witnesses, recorded_answers, edep_max: report.edep_max(), evidence: CutEvidence::Embedded })
+        Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, edep_max: report.edep_max(), evidence: CutEvidence::Embedded })
     }
 
     pub async fn read(

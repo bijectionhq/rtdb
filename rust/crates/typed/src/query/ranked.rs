@@ -14,6 +14,7 @@ const MAX_RANKED_HITS: usize = 128;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RankedPosition {
+    pub table: Option<TableName>,
     pub score: F64,
     pub id: Vec<u8>,
     pub place: Vec<u8>,
@@ -98,7 +99,7 @@ pub(super) enum RankOrder {
 }
 
 impl RankOrder {
-    fn compare_prefix(self, score: F64, id: &[u8], place: &[u8], other: &RankedPosition) -> Ordering {
+    fn compare_prefix(self, score: F64, table: Option<&TableName>, id: &[u8], place: &[u8], other: &RankedPosition) -> Ordering {
         let other_id = other.id.as_slice();
         let other_place = other.place.as_slice();
         match self {
@@ -106,7 +107,7 @@ impl RankOrder {
             Self::Descending => other.score.cmp(&score)
                 .then_with(|| (id, place).cmp(&(other_id, other_place))),
             Self::Fused => other.score.cmp(&score)
-                .then_with(|| (place, id).cmp(&(other_place, other_id))),
+                .then_with(|| (table, place, id).cmp(&(other.table.as_ref(), other_place, other_id))),
         }
     }
 
@@ -130,7 +131,7 @@ impl<R> Ord for Scored<R> {
     fn cmp(&self, other: &Self) -> Ordering {
         let left = &self.position;
         let right = &other.position;
-        self.order.compare_prefix(left.score, &left.id, &left.place, right)
+        self.order.compare_prefix(left.score, left.table.as_ref(), &left.id, &left.place, right)
             .then_with(|| self.order.compare_suffix(left.version, left.ordinal, left.valid_from, right))
     }
 }
@@ -216,14 +217,14 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
 
     /// A coarse check used before hydrating a posting. Versions and valid-time slices resolve the remaining ties.
     pub fn may_include(&self, score: F64, id: &[u8], place: &[u8]) -> bool {
-        self.after.as_ref().is_none_or(|after| !self.order.compare_prefix(score, id, place, after.position()).is_lt())
+        self.after.as_ref().is_none_or(|after| !self.order.compare_prefix(score, None, id, place, after.position()).is_lt())
             && !self.beyond_page(score, id, place)
     }
 
     /// Whether this and every later posting in rank order are past the lookahead.
     pub fn beyond_page(&self, score: F64, id: &[u8], place: &[u8]) -> bool {
         self.best.len() > self.limit && self.best.peek().is_some_and(|worst| {
-            self.order.compare_prefix(score, id, place, &worst.position).is_gt()
+            self.order.compare_prefix(score, None, id, place, &worst.position).is_gt()
         })
     }
 
@@ -232,13 +233,21 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
     }
 
     pub(crate) fn add_version(&mut self, row: &Row, extra: &R, score: F64, (version, ordinal): (Version, u64)) {
-        let compare = |position: &RankedPosition| self.order.compare_prefix(score, &row.id, &row.place, position)
+        self.add_at(None, row, extra, score, (version, ordinal));
+    }
+
+    pub(super) fn add_fused(&mut self, table: &TableName, row: &Row, extra: &R, score: F64) {
+        self.add_at(Some(table), row, extra, score, (Version(0), 0));
+    }
+
+    fn add_at(&mut self, table: Option<&TableName>, row: &Row, extra: &R, score: F64, (version, ordinal): (Version, u64)) {
+        let compare = |position: &RankedPosition| self.order.compare_prefix(score, table, &row.id, &row.place, position)
             .then_with(|| self.order.compare_suffix(version, ordinal, row.valid.from, position));
         if self.after.as_ref().is_some_and(|after| {
             let order = match after {
                 After::Version(position) => compare(position),
-                After::Row(position) => self.order.compare_prefix(score, &row.id, &row.place, position),
-                After::Slice(position) => self.order.compare_prefix(score, &row.id, &row.place, position)
+                After::Row(position) => self.order.compare_prefix(score, table, &row.id, &row.place, position),
+                After::Slice(position) => self.order.compare_prefix(score, table, &row.id, &row.place, position)
                     .then_with(|| row.valid.from.cmp(&position.valid_from)),
             };
             !order.is_gt()
@@ -249,7 +258,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         }
         let scored = Scored {
             order: self.order,
-            position: RankedPosition { score, id: row.id.clone(), place: row.place.clone(), version, ordinal, valid_from: row.valid.from },
+            position: RankedPosition { table: table.cloned(), score, id: row.id.clone(), place: row.place.clone(), version, ordinal, valid_from: row.valid.from },
             row: (self.project.apply(row.clone()), extra.clone()),
         };
         if self.best.len() > self.limit {

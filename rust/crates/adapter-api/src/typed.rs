@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, PlaceBy, Row, TableDef, TableName, ValidTime, Value}, query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, Staged, TextProbe, VectorProbe, VectorServed}};
+use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, PlaceBy, Row, TableDef, TableName, ValidTime, Value}, query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, Staged, FuseComponent, FuseRank, MAX_FUSE_COMPONENTS, VectorServed}};
 use rtdb_value::{coord::Cut, labels::{ReaderScopeToken, Visibility}};
 use tonic::Status;
 
@@ -676,7 +676,13 @@ pub fn queries(queries: &[proto::Query]) -> Result<Vec<DecodedQuery>, Status> {
     if queries.len() > MAX_QUERIES {
         return Err(invalid("too many typed queries"));
     }
-    let (edits, bytes) = queries.iter().filter_map(|query| query.staged.as_ref()).fold((0, 0), |(edits, bytes), staged| {
+    let (edits, bytes) = queries.iter().flat_map(|query| {
+        let components = match &query.shape {
+            Some(proto::query::Shape::Fuse(fuse)) => fuse.components.as_slice(),
+            _ => &[],
+        };
+        query.staged.iter().chain(components.iter().filter_map(|component| component.staged.as_ref()))
+    }).fold((0, 0), |(edits, bytes), staged| {
         (edits + staged.additions.len() + staged.retractions.len(), bytes + staged.encoded_len())
     });
     if edits > MAX_STAGED_EDITS || bytes > MAX_STAGED_BYTES {
@@ -709,23 +715,25 @@ pub fn vector_served_to_wire(served: &VectorServed) -> proto::VectorServed {
 }
 
 fn staged(staged: &proto::query::Staged) -> Result<Staged, Status> {
-    let additions = staged.additions.iter().map(|row| {
-        let key = row.key.as_ref().ok_or_else(|| invalid("missing staged row key"))?;
-        let mut columns = BTreeMap::new();
-        for field in &row.columns {
-            if columns.insert(field.name.clone(), value(field.value.as_ref())?).is_some() {
-                return Err(invalid("duplicate staged row column"));
-            }
-        }
-        let valid = ValidTime::new(row.valid_from_micros.unwrap_or(i64::MIN), row.valid_to_micros)
-            .ok_or_else(|| invalid("an empty staged valid-time range"))?;
-        Ok(Row {
-            id: key.id.to_vec(), place: key.place.to_vec(), units: row.units.iter().map(|unit| unit.to_vec()).collect(),
-            valid, expires: row.expires_micros, columns,
-        })
-    }).collect::<Result<Vec<_>, Status>>()?;
+    let additions = staged.additions.iter().map(typed_row).collect::<Result<Vec<_>, _>>()?;
     let retractions = staged.retractions.iter().map(|key| (key.place.to_vec(), key.id.to_vec())).collect();
     Staged::new(additions, retractions).map_err(invalid_request_status)
+}
+
+fn typed_row(row: &proto::query::staged::Row) -> Result<Row, Status> {
+    let key = row.key.as_ref().ok_or_else(|| invalid("missing typed row key"))?;
+    let mut columns = BTreeMap::new();
+    for field in &row.columns {
+        if columns.insert(field.name.clone(), value(field.value.as_ref())?).is_some() {
+            return Err(invalid("duplicate typed row column"));
+        }
+    }
+    let valid = ValidTime::new(row.valid_from_micros.unwrap_or(i64::MIN), row.valid_to_micros)
+        .ok_or_else(|| invalid("an empty typed valid-time range"))?;
+    Ok(Row {
+        id: key.id.to_vec(), place: key.place.to_vec(), units: row.units.iter().map(|unit| unit.to_vec()).collect(),
+        valid, expires: row.expires_micros, columns,
+    })
 }
 
 /// A public query and the continuation that its database must authenticate before executing it.
@@ -833,18 +841,37 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
             after: spatial.after.as_ref().map(ranked_cursor).transpose()?,
         },
         Wire::Fuse(fuse) => {
-            let text = fuse.text.as_ref().ok_or_else(|| invalid("a fuse names a text component"))?;
-            let vector = fuse.vector.as_ref().ok_or_else(|| invalid("a fuse names a vector component"))?;
-            if text.after.is_some() || vector.after.is_some() || text.project.is_some() || vector.project.is_some() {
-                return Err(invalid("fuse components use the fusion projection and cut"));
+            use proto::query::fuse::component::Rank;
+            if query.predicate.is_some() || query.staged.is_some() || query.section_after.is_some()
+                || !(2..=MAX_FUSE_COMPONENTS).contains(&fuse.components.len())
+            {
+                return Err(invalid("a fuse names 2 to 32 components, each with its own selection"));
             }
+            let components = fuse.components.iter().map(|component| {
+                let (rank, window) = match component.rank.as_ref().ok_or_else(|| invalid("missing fusion ranking"))? {
+                    Rank::Text(probe) if probe.after.is_none() && probe.project.is_none() => (
+                        FuseRank::Text { index: probe.index.clone(), query: probe.query.clone() }, probe.limit,
+                    ),
+                    Rank::Vector(probe) if probe.after.is_none() && probe.project.is_none() => (
+                        FuseRank::Vector { index: probe.index.clone(), vector: probe.vector.iter().copied().map(F32).collect(),
+                            near: nearness(probe.nearness.as_ref())? }, probe.limit,
+                    ),
+                    _ => return Err(invalid("fusion components use the fusion projection and cut")),
+                };
+                Ok(FuseComponent {
+                    predicate: Predicate {
+                        table: table(component.table.as_ref())?,
+                        places: component.places.iter().map(|place| place.to_vec()).collect(),
+                        families: component.families.iter().map(|family| family.to_vec()).collect(),
+                        valid: valid_select(component.valid.as_ref())?,
+                        filter: component.filter.as_ref().map(filter).transpose()?,
+                    },
+                    rank, weight: F64(component.weight), window,
+                    staged: component.staged.as_ref().map(staged).transpose()?.unwrap_or_default(),
+                })
+            }).collect::<Result<Vec<_>, Status>>()?;
             Shape::Fuse {
-                text: TextProbe { index: text.index.clone(), query: text.query.clone(), limit: text.limit },
-                vector: VectorProbe {
-                    index: vector.index.clone(), vector: vector.vector.iter().copied().map(F32).collect(),
-                    near: nearness(vector.nearness.as_ref())?, limit: vector.limit,
-                },
-                project: projection(fuse.project.as_ref()), limit: fuse.limit,
+                components, project: projection(fuse.project.as_ref()), limit: fuse.limit,
                 after: fuse.after.as_ref().map(ranked_cursor).transpose()?,
             }
         }
@@ -853,14 +880,17 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
     if section_after.is_some() && !supports_section_cursor(&shape) {
         return Err(invalid("the section cursor must accompany a section-paged query"));
     }
-    Ok(DecodedQuery {
-        query: Query {
-            predicate: predicate(query.predicate.as_ref())?, shape,
-            staged: query.staged.as_ref().map(staged).transpose()?.unwrap_or_default(),
-            section_after: None,
-        },
-        section_after,
-    })
+    let representative = match &shape {
+        Shape::Fuse { components, .. } => components[0].predicate.clone(),
+        _ => predicate(query.predicate.as_ref())?,
+    };
+    let query = Query {
+        predicate: representative, shape,
+        staged: query.staged.as_ref().map(staged).transpose()?.unwrap_or_default(),
+        section_after: None,
+    };
+    if matches!(query.shape, Shape::Fuse { .. }) { query.check_fuse().map_err(tonic::Status::invalid_argument)?; }
+    Ok(DecodedQuery { query, section_after })
 }
 
 fn supports_section_cursor(shape: &Shape) -> bool {
@@ -922,6 +952,7 @@ pub fn ranked_cursor(cursor: &proto::RankedCursor) -> Result<RankedCursor, Statu
         generation: cursor.generation.as_ref().try_into().map_err(|_| invalid("a ranked cursor generation must hold 32 bytes"))?,
         ranking: cursor.ranking.as_ref().try_into().map_err(|_| invalid("a ranked cursor ranking must hold 32 bytes"))?,
         position: RankedPosition {
+            table: cursor.table.as_ref().map(|name| table(Some(name))).transpose()?,
             score: F64(cursor.score),
             id: cursor.id.to_vec(),
             place: cursor.place.to_vec(),
@@ -942,6 +973,7 @@ pub fn ranked_cursor_to_wire(cursor: &RankedCursor) -> proto::RankedCursor {
         }),
         generation: Bytes::copy_from_slice(&cursor.generation),
         ranking: Bytes::copy_from_slice(&cursor.ranking),
+        table: cursor.position.table.as_ref().map(table_to_wire),
         score: cursor.position.score.0,
         id: Bytes::copy_from_slice(&cursor.position.id),
         place: Bytes::copy_from_slice(&cursor.position.place),
@@ -1140,6 +1172,7 @@ mod tests {
             generation: [2; 32],
             ranking: [3; 32],
             position: RankedPosition {
+                table: None,
                 score: F64(0.75), id: b"a".to_vec(), place: b"tenant".to_vec(),
                 version: rtdb_value::coord::Version(20), ordinal: 7, valid_from: -10,
             },

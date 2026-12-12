@@ -130,7 +130,7 @@ pub(crate) async fn read_strict_scan_at(
     }];
     Ok(AdapterRows {
         cut, incarnation: head.incarnation_at(version.0), local_sections: shard_read.is_none(), edep_max: report.edep_max(),
-        register, answers, recorded_answers: Vec::new(), frame_digest: None, exact_seal: None, certificate: None,
+        register, answers, recorded_answers: Vec::new(), fuse_records: Default::default(), frame_digest: None, exact_seal: None, certificate: None,
         read_bindings: certificate_bindings(head, std::slice::from_ref(query), cut)?,
         scan: Some(ScanPage { window, predecessor }), coverage_publications: Vec::new(), frame: None,
         placed_from: None, ack_roster: None, work, owner_edep_max, global_generations: None,
