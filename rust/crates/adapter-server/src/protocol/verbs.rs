@@ -831,7 +831,8 @@ async fn register<P: ChangeFeedPort>(
                 None => WriterChangeCursor::commit(at),
             };
             let (admission, lane) = port.admit_keyed(&authority, &rows, after).await?;
-            let window_bytes = lane.windows().count() as u64 * std::mem::size_of::<(rtdb_value::cell::KeyHashRange, WriterChangeCursor)>() as u64;
+            let window_bytes = lane.windows().count()
+                .saturating_mul(std::mem::size_of::<(rtdb_value::cell::KeyHashRange, WriterChangeCursor)>());
             reservation.grow_to(reservation.bytes().saturating_add(window_bytes.saturating_mul(4)))
                 .map_err(|_| change_feed_bytes_refusal())?;
             (Target::Keyed(KeyedInterest { rows, lane }), admission)

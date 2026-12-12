@@ -105,18 +105,25 @@ async fn project_change_window<A>(
     let mut touched = Vec::with_capacity(tables.len());
     let mut touch_memory = Vec::new();
     let mut times = BTreeMap::new();
-    let ordinary_scans = read.interests.tables().flat_map(|name| {
-        let ranges = match read.interests.table_read(name) {
-            TableRead::Whole => Vec::new(),
-            TableRead::Places(ranges) => ranges,
-        };
+    let mut scans = Vec::new();
+    for name in read.interests.tables() {
         // Each scope reads the table once: a touch it withholds or hides reaches none of that scope's interests.
-        read.interests.scopes(name).map(move |scope| (name, scope, ranges.clone(), None))
-    });
-    let keyed_scans = keyed().map(|(id, interest, admission)| {
-        (&interest.rows.selection.table, &admission.scope, Vec::new(), Some((id, interest)))
-    });
-    for (name, scope, ranges, keyed) in ordinary_scans.chain(keyed_scans) {
+        for scope in read.interests.scopes(name) {
+            scans.push((name, scope, None));
+        }
+    }
+    for (id, interest, admission) in keyed() {
+        scans.push((&interest.rows.selection.table, &admission.scope, Some((id, interest))));
+    }
+    for (name, scope, keyed) in scans {
+        let ranges = if keyed.is_some() {
+            Vec::new()
+        } else {
+            match read.interests.table_read(name) {
+                TableRead::Whole => Vec::new(),
+                TableRead::Places(ranges) => ranges,
+            }
+        };
         let request = AdapterChangesRequest {
             table: name.table_ref(), ranges, after: scan_after, after_event: scan_receipt,
             through: read.through, scope: scope.clone(), scan_events: read.event_pages.map(ChangeLimits::event_limit),
