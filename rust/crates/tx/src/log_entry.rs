@@ -198,8 +198,7 @@ impl RecordLog for SegmentLog {
     }
 
     fn decode(&self, at: Lsn, bytes: &[u8]) -> Result<Entry<Record>> {
-        let framed = unframe(bytes)?;
-        let header = StoredFrame::opening(bytes)?.header;
+        let (header, framed) = self.decode_record_frame(bytes)?;
         if !created_header_matches(self.database, at, framed.epoch, &header)? {
             return Err(invalid_genesis());
         }

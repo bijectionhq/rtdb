@@ -137,6 +137,7 @@ impl Installation {
         };
         ports.plane = Some(plane);
         ports.head_extension = self.heads;
+        ports.frame_extension = self.extension.is_none().then_some(self.frames);
         ports
     }
 

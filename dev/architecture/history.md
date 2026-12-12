@@ -203,3 +203,8 @@ When a checkpoint supersedes that graph, its retirement record compares the obje
 Its control edit compares the exact predecessor and advances the register without moving the visible row cut.
 That edit uses the same control fold as fork pins, retention and current-open fence enrollments.
 Fork birth and restore start with an empty pending directory.
+
+
+The hosted database runtime supplies the frame decoder and the head's readable schema inventory.
+The aligned decoder opens the ordinary header and refuses a required extension on the authenticated replay path.
+Replay checks newly admitted schemas before folding the frame's keeper witness or changing its stream position.

@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 use rtdb_fold_persisted::catalog::roots::{Catalogs, ForkPin};
 use rtdb_log::segment_log::{Entry, Retained};
-use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
+use rtdb_history::{admission::{SchemaAdmitted, SchemaInventory}, frame_header::{FrameCoordinates, FrameStream}};
 use crate::log_entry::{AppliedLogHead, RecordLog};
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
 
@@ -166,6 +166,7 @@ const INDEX_READ_BUFFER_BYTES: usize = 4 << 20;
 /// Its memory is bounded by the unpublished budget: the live index holds only rows above the newest absorb, and `records` only the log above the trim floor, which trails the newest `RootPublish` by at most one flush cut.
 pub struct Committed {
     pub transactions: TransactState,
+    readable_schemas: SchemaInventory,
     prepared_census: Option<(Version, rtdb_fold_persisted::census::CensusFold)>,
     /// The buffers the reads a record derives its index entries from are prefetched through
     /// ([`Committed::prepare_index_reads`]).
@@ -291,6 +292,7 @@ impl Committed {
         Ok(Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
                 .with_adapter_receipt_retention(receipt_retention),
+            readable_schemas: catalogs.schemas()?,
             prepared_census: None,
             buffers,
             floor,
@@ -1023,6 +1025,10 @@ impl Committed {
         if !replay_order::admits_entry(next(self.head)?.0, lsn.0, self.epoch.0, entry.epoch.0) {
             return Err(invalid("The log records are out of order"));
         }
+        let mut admission = entry.sections.decode_section::<SchemaAdmitted>()?;
+        if let Some(admission) = &admission {
+            self.readable_schemas.require_reads(admission)?;
+        }
         let control = entry.coordinates.stream == FrameStream::Control;
         if control && !self.home_prepared() {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Control frame precedes the first durable Prepare"));
@@ -1095,7 +1101,7 @@ impl Committed {
                 return Err(invalid("The genesis opens another filter than its birth root"));
             }
             let inherited = meta.inherited_birth_admission()?;
-            if entry.sections.decode_section::<rtdb_history::admission::SchemaAdmitted>()? != inherited {
+            if admission != inherited {
                 return Err(invalid("The genesis does not admit exactly its inherited lazy families"));
             }
             self.expected_fork_filter_digest = None;
@@ -1104,10 +1110,10 @@ impl Committed {
         let mut receipt = None;
         for section in entry.sections.sections() {
             match section.family() {
-                <rtdb_history::admission::SchemaAdmitted as rtdb_value::schema::Schema>::NAME => {
-                    let admission: rtdb_history::admission::SchemaAdmitted = section.decode()?;
+                <SchemaAdmitted as rtdb_value::schema::Schema>::NAME => {
+                    let admission = admission.take().ok_or_else(|| invalid("Missing checked schema admission"))?;
                     let mut head = self.transactions.head().clone();
-                    head.meta = Arc::new(head.meta.admit_schemas(admission, &rtdb_fold_persisted::catalog::roots::host_inventory())?);
+                    head.meta = Arc::new(head.meta.admit_schemas(admission, &self.readable_schemas)?);
                     self.transactions.rebase(head)?;
                 }
                 // The control sections: fork pins, their release and materialization, history pins and their release,
@@ -1434,6 +1440,31 @@ pub(crate) fn invalid(message: &str) -> Anomaly {
 mod schema_admission_tests {
     use rtdb_value::schema::{Framed, SchemaId};
     use rtdb_history::admission::SchemaAdmitted;
+
+    #[tokio::test]
+    async fn base_replay_refuses_the_first_required_extension_admission() {
+        use super::*;
+        use rtdb_fold_persisted::history::PlacementSnapshot;
+        use rtdb_value::{error::{Kind, UnsupportedKind}, schema::Schema};
+
+        let database = Uuid::from_u128(42);
+        let mut catalogs = crate::follower::tests::test_catalogs();
+        catalogs.head_extension = Some(&rtdb_fold_persisted::BaseHead);
+        let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await.unwrap();
+        let admission = SchemaAdmitted::from_single(PlacementSnapshot::NAME, PlacementSnapshot::ID);
+        let entry = Entry {
+            record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::aligned(17),
+            sections: rtdb_history::Entry::single(&admission).unwrap(), fork: None, witnessed: Vec::new(),
+        };
+
+        let error = state.apply(Lsn(1), entry, 0).await.err().unwrap();
+        assert!(error.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)));
+        assert_eq!(state.head, Lsn(0));
+        assert_eq!(state.stream, FrameCoordinates::default());
+        assert!(!state.stream_fixed);
+        assert!(state.transactions.head().meta.index().admitted().is_empty());
+    }
 
     #[test]
     fn folding_an_unreadable_schema_admission_refuses_behind_schema() {

@@ -35,14 +35,20 @@ pub struct StoredFrame<'a> {
 
 impl<'a> StoredFrame<'a> {
     pub fn decode(bytes: &'a [u8]) -> Result<Self> {
-        Self::decode_as(bytes, MAGIC)
+        Self::decode_as(bytes, MAGIC, FrameHeader::decode)
     }
 
     pub(super) fn opened(bytes: &'a [u8]) -> Result<(Self, usize)> {
+        Self::opened_with(bytes, FrameHeader::decode)
+    }
+
+    pub(super) fn opened_with(
+        bytes: &'a [u8], decode: impl FnOnce(&[u8]) -> Result<FrameHeader>,
+    ) -> Result<(Self, usize)> {
         let bytes = bytes.strip_prefix(OPENED).ok_or_else(invalid)?;
         let (length, rest) = bytes.split_first_chunk::<4>().ok_or_else(invalid)?;
         let stored_length = u32::from_be_bytes(*length) as usize;
-        Ok((Self::decode_as(rest, &[])?, stored_length))
+        Ok((Self::decode_as(rest, &[], decode)?, stored_length))
     }
 
     pub(super) fn opened_charge(bytes: &[u8]) -> Result<u64> {
@@ -55,11 +61,11 @@ impl<'a> StoredFrame<'a> {
         Ok(frame.opening)
     }
 
-    fn decode_as(bytes: &'a [u8], magic: &[u8]) -> Result<Self> {
+    fn decode_as(bytes: &'a [u8], magic: &[u8], decode: impl FnOnce(&[u8]) -> Result<FrameHeader>) -> Result<Self> {
         let bytes = bytes.strip_prefix(magic).ok_or_else(invalid)?;
         let (length, rest) = bytes.split_first_chunk::<4>().ok_or_else(invalid)?;
         let (opening, ciphertext) = rest.split_at_checked(u32::from_be_bytes(*length) as usize).ok_or_else(invalid)?;
-        Ok(Self { opening: FrameOpening::decode(opening)?, ciphertext })
+        Ok(Self { opening: FrameOpening::decode_with(opening, decode)?, ciphertext })
     }
 
     pub fn encode(&self) -> Result<Bytes> {

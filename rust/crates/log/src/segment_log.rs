@@ -12,6 +12,7 @@ use logkeeper_contract::{
     BatchSeal, Fresh, Lsn, Record as KeeperRecord, Refusal, SegmentRef, TimeWitness, Unknown, UnknownCause,
     WriteError, WriteResult,
 };
+use rtdb_history::frame_header::FrameHeader;
 use rtdb_value::{coord::WriterEpoch, error::{Anomaly, AnomalyCategory, FaultKind, Kind, Result}};
 use uuid::Uuid;
 
@@ -157,6 +158,7 @@ pub struct SegmentLog {
     /// The segment this database writes, once it observed its own head CAS install it (SPEC r4 §2.3).
     seat: Option<SeatedLog>,
     protection: Option<Arc<dyn commitment::RecordProtection>>,
+    frame_extension: Option<&'static dyn rtdb_history::FrameExtension>,
     fork_birth: Option<(rtdb_history::lineage::ForkedBirth, Option<Bytes>)>,
     /// R79 §3.1 `PLACED`: whether a `Place` precedes the next home frame in this log. Set once the writer's replay finds the
     /// database placed, or a `Place` frame of this log is sealed; never cleared, so every later home frame carries it.
@@ -287,7 +289,7 @@ pub struct Framed {
 
 impl SegmentLog {
     pub fn new(database: Uuid) -> Self {
-        Self { database, tail: Arc::default(), seat: None, protection: None, fork_birth: None, placed: Arc::default() }
+        Self { database, tail: Arc::default(), seat: None, protection: None, frame_extension: None, fork_birth: None, placed: Arc::default() }
     }
 
     /// R79 §3.1: whether a `Place` precedes the next home frame this log seals.
@@ -298,6 +300,20 @@ impl SegmentLog {
 
     pub fn with_record_protection(self, protection: Arc<dyn commitment::RecordProtection>) -> Self {
         Self { protection: Some(protection), ..self }
+    }
+
+    pub fn with_frame_extension(self, frame_extension: Option<&'static dyn rtdb_history::FrameExtension>) -> Self {
+        Self { frame_extension, ..self }
+    }
+
+    /// Decodes a retained frame that already passed the log's seal and plaintext commitment checks.
+    pub fn decode_record_frame(&self, bytes: &[u8]) -> Result<(FrameHeader, Framed)> {
+        let (stored, _) = commitment::StoredFrame::opened_with(bytes, |header| match self.frame_extension {
+            Some(extension) => extension.decode_header(header),
+            None => FrameHeader::decode(header),
+        })?;
+        let framed = unframe_payload(stored.ciphertext)?;
+        Ok((stored.opening.header, framed))
     }
 
     /// The protection this log seals and opens its frames under: what a stage-2 shard's own database seals its frames

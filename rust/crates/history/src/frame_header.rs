@@ -749,8 +749,12 @@ impl FrameOpening {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
+        Self::decode_with(bytes, FrameHeader::decode)
+    }
+
+    pub fn decode_with(bytes: &[u8], decode: impl FnOnce(&[u8]) -> Result<FrameHeader>) -> Result<Self> {
         let (record_leaf, header) = bytes.split_first_chunk::<32>().ok_or_else(malformed)?;
-        Ok(Self { header: FrameHeader::decode(header)?, record_leaf: *record_leaf })
+        Ok(Self { header: decode(header)?, record_leaf: *record_leaf })
     }
 
     pub fn decode_genesis(bytes: &[u8]) -> Result<Self> {
