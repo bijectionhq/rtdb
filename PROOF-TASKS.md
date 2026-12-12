@@ -5934,3 +5934,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve an existing cut at a successor through a same-owner predecessor key during grace, bounded by the physical retained floor, while refusing new leases below the raised floor.
 - maps-to: audit 15 R120.1, RL1, RL2, R87 X.35.1/X.35.3, `lease-retake-continuation`.
 - mutation-controls: continuation checks raised, new take bypasses raised, continuation after grace, continuation missing earlier key, continuation below physical retention.
+
+### R130 page roster
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/ledger/closure_page/roster.rs`
+- obligation: Preserve every durable holder across competing CAS updates and release the roster entry only after the origin and all holders retire.
+  Show that a retry cannot reintroduce a holder after release.
+- maps-to: audit 15 §1.2 and §1.6 PAGE-GC, PageCover.tla.
+- mutation-controls: Ignore either release condition, register a new holder after release, or replace a tag other than the observed tag.

@@ -97,7 +97,7 @@ impl<'a> RetirementPages<'a> {
     }
 }
 
-fn encode(value: &impl Serialize) -> Result<Bytes> {
+pub(super) fn encode(value: &impl Serialize) -> Result<Bytes> {
     let mut bytes = Vec::new();
     ciborium::into_writer(value, &mut bytes).map_err(corrupt)?;
     Ok(Bytes::from(bytes))

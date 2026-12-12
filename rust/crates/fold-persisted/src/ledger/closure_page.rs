@@ -13,7 +13,9 @@ pub use super::bulk::DigestSet;
 use super::erase_ledger::corrupt;
 
 mod objects;
+mod roster;
 pub use objects::RetirementPages;
+pub use roster::{PageHolder, PageRoster};
 
 pub type PageDigest = [u8; 32];
 

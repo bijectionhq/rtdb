@@ -70,6 +70,35 @@ fn page_residue_requires_the_whole_subtree_to_pass_its_census_heads() {
     assert!(live.subtree_clear(&census, holder, &page(origin, None)).unwrap());
 }
 
+#[tokio::test]
+async fn page_roster_releases_only_after_origin_and_all_holders_retire() {
+    let store = rtdb_unit_store::memory::units();
+    let founder = Uuid::from_u128(1);
+    let roster = PageRoster::new(&store, founder, "domain").unwrap();
+    let holders = [2, 3].map(|member| PageHolder { member: Uuid::from_u128(member), partition: ShardId::HOME });
+    let page = [1; 32];
+    let without_holders = [2; 32];
+
+    assert!(!roster.released(page).await.unwrap());
+    let (a, b) = tokio::join!(roster.record_holder(page, holders[0]), roster.record_holder(page, holders[1]));
+    a.unwrap();
+    b.unwrap();
+    roster.record_holder(page, holders[0]).await.unwrap();
+    roster.retire_holder(page, holders[0]).await.unwrap();
+    roster.retire_origin(page).await.unwrap();
+    assert!(!roster.released(page).await.unwrap());
+    roster.retire_holder(page, holders[1]).await.unwrap();
+    assert!(roster.released(page).await.unwrap());
+    assert!(roster.record_holder(page, holders[1]).await.is_err());
+
+    roster.record_holder(without_holders, holders[0]).await.unwrap();
+    roster.retire_holder(without_holders, holders[0]).await.unwrap();
+    assert!(!roster.released(without_holders).await.unwrap());
+    roster.retire_origin(without_holders).await.unwrap();
+    roster.retire_origin(without_holders).await.unwrap();
+    assert!(roster.released(without_holders).await.unwrap());
+}
+
 #[test]
 fn page_residue_birth_exemption_is_strict_and_clamps_every_edge() {
     let [origin, child, early, equal] = [1, 2, 3, 4].map(Uuid::from_u128);

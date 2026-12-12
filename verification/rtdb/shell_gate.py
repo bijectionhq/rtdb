@@ -2744,6 +2744,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("page-content-address", law, original, (mutant,))
 
+    def test_r130_roster_releases_only_when_both_retirements_settle(self):
+        for law, original, mutants in (
+            ("page release requires committed origin retirement and no holders",
+             "self.origin_retired && self.holders.is_empty()",
+             ("self.origin_retired", "self.holders.is_empty()", "self.origin_retired || self.holders.is_empty()")),
+            ("a released page cannot acquire another reference holder",
+             "if entry.released() {", ("if false {",)),
+            ("a roster edit replaces only the observed revision",
+             "self.store.replace(&self.key, &tag, bytes)", ("self.store.create(&self.key, bytes)",)),
+        ):
+            self.check_rejected_replacements("page-gc", law, original, mutants)
+
     def test_r130_page_replay_windows(self):
         for shell, law, original, mutant in (
             ("page-residue-covers-subtree", "every member of the holder's subtree must clear the page",
