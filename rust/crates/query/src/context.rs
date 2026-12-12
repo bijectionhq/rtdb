@@ -1517,6 +1517,9 @@ mod accelerator_tests {
         let narrowed = sharded.narrowed_to(&sharded.partitions()[1]).unwrap();
         assert_eq!(narrowed.partitions()[0].read().cut(), sharded.partitions()[1].read().cut());
         assert_eq!(narrowed.partitions()[0].share(), &share(false, true));
+        let placed = sharded.narrowed_to(&sharded.partitions()[0]).unwrap();
+        assert_eq!(placed.partitions()[0].share(), &share(true, false));
+        assert!(sharded.narrowed_to(&narrowed.partitions()[0]).is_none());
         let listed = sharded.listed_partitions();
         assert_eq!(listed.len(), 2, "home's two shares are one state");
         assert!(Arc::ptr_eq(listed[0].trie_catalog_ref(), home.trie_catalog_ref()));

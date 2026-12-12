@@ -31,7 +31,7 @@
       ],
       "require": {
         "a snapshot keeps each partition's share from its capture": "let partitions = capture\\.partitions\\(\\)\\.iter\\(\\)\\.cloned\\(\\)\\.collect\\(\\);",
-        "a narrowed snapshot keeps its partition's share": "let index = self\\.snapshots\\(\\)\\.position\\(\\|held\\| std::ptr::eq\\(held, partition\\)\\)\\?;\\s*Some\\(Self \\{ partitions: vec!\\[self\\.partitions\\[index\\]\\.clone\\(\\)\\]",
+        "a narrowed snapshot keeps its partition's share": "pub fn narrowed_to\\(&self, partition: &Partition\\) -> Option<Self> \\{\\s*let partition = self\\.partitions\\.iter\\(\\)\\.find\\(\\|held\\| std::ptr::eq\\(\\*held, partition\\)\\)\\?;\\s*Some\\(Self \\{ partitions: vec!\\[partition\\.clone\\(\\)\\]",
         "a read is shared iff some partition serves less than every row": "pub\\s+fn\\s+is_shared\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*self\\.partitions\\.iter\\(\\)\\.any\\(\\|part\\|\\s*\\*part\\.share\\(\\)\\s*!=\\s*PartitionShare::Whole\\)\\s*\\}",
         "a statement cap lowers each partition to the cap, and a shared one also to its own head": "let next = snapshot\\.system_time_cap\\(\\)\\.unwrap_or\\(head\\.system_time\\)\\.min\\(cap\\);\\s*if shared \\{ next\\.min\\(head\\.system_time\\) \\} else \\{ next \\}"
       }

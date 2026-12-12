@@ -50,6 +50,7 @@ use "./history.allium" as history
 -- Prepared protocol execution keeps the same admitted catalog, pins, observation and delivery guard through rebinding.
 -- Row and Arrow execution resolve statement settings from the bound plan and argument row before constructing the execution context.
 -- SQL execution uses the bound query's settings for that statement, including its clock and system-time cap.
+-- Narrowing a SQL capture preserves the selected admitted partition's owner share even when another share uses the same snapshot.
 -- The transaction records the query's claim footprint before execution.
 -- A fast parameter projection runs in that same execution context.
 
