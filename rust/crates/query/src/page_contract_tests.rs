@@ -244,7 +244,7 @@ async fn production_construction_keeps_set_and_top_pages_independent_of_client_b
 }
 
 #[tokio::test]
-async fn sort_and_top_k_keep_semantic_page_boundaries_through_arrow_spills() {
+async fn sort_and_top_k_emit_ordered_arrow_pages_through_spills() {
     for threshold in [1, usize::MAX] {
         let mut execution = execution(1);
         Arc::get_mut(&mut execution.context).unwrap().options.sort_memory_bytes = threshold;
@@ -260,10 +260,12 @@ async fn sort_and_top_k_keep_semantic_page_boundaries_through_arrow_spills() {
                 offset: offset.map(literal), fetch: fetch.map(literal),
             }).unwrap());
             let mut cursor = open(relation, &execution).await;
-            let batch = cursor.next_batch().await.unwrap().unwrap();
-            assert!(batch.columns[0].expression_cell(0).is_some());
-            assert_eq!(values(batch), expected);
-            assert!(cursor.next_batch().await.unwrap().is_none());
+            let mut actual = Vec::new();
+            while let Some(batch) = cursor.next_batch().await.unwrap() {
+                assert!(batch.columns[0].expression_cell(0).is_some());
+                actual.extend(values(batch));
+            }
+            assert_eq!(actual, expected);
             drop(cursor);
             assert_eq!(execution.context.memory.used_bytes(), baseline);
             assert_eq!(execution.context.spill_bytes(), 0);

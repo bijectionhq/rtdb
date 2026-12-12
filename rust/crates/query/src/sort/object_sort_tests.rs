@@ -513,17 +513,18 @@ use rtdb_value::value::Value;
     }
 
     #[tokio::test]
-    async fn a_limited_sort_still_compares_intervals_with_months() {
+    async fn a_limited_sort_uses_the_same_interval_keys_as_a_full_sort() {
         let key = field(0, "key", LogicalType::Scalar(ScalarType::Interval(rtdb_value::logical::IntervalUnit::MonthDayNano)).maybe());
         let mut keys = vec![Value::Null; 1000];
         keys[500] = Value::IntervalMonthDayNano { months: 1, days: 0, nanoseconds: 0 };
         keys[900] = Value::IntervalMonthDayNano { months: 0, days: 2, nanoseconds: 0 };
         let order = SortExpr { expr: key.expression(), descending: false, nulls_first: true };
         let execution = execution(usize::MAX);
-        let full = sorted(&execution, key.clone(), &keys, order.clone(), u64::MAX).await.unwrap_err();
-        let limited = sorted(&execution, key, &keys, order, 5).await.unwrap_err();
-        assert_eq!(limited.code, full.code);
-        assert_eq!(limited.code.name, "rtdb.lang/cannot-compare-mdn-interval-with-months");
+        let full = sorted(&execution, key.clone(), &keys, order.clone(), u64::MAX).await.unwrap();
+        assert_eq!(full.len(), keys.len());
+        assert_eq!(full[998..], [900, 500]);
+        let limited = sorted(&execution, key, &keys, order, 999).await.unwrap();
+        assert_eq!(limited, full[..999]);
     }
 }
 

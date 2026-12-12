@@ -129,11 +129,11 @@ impl BatchSort {
                     logical_run_rows = 0;
                 }
             }
-            let payload_bytes = batch.working_set_bytes(context.memory())?;
+            let row_bytes = sort_input_bytes(&batch, &self.key_columns, context)?;
             let rows = block.positions.len().saturating_add(batch.len);
             if !self.in_memory
                 && !block.positions.is_empty()
-                && (block.charged().saturating_add(payload_bytes).saturating_add(ordering_bytes(rows))
+                && (block.working_set().saturating_add(row_bytes).saturating_add(ordering_bytes(rows))
                     > context.options().memory_bytes
                     || (retained_rows.is_none() || !orders_consistently(&key_types.values))
                         && rows > BLOCK_ROWS)
@@ -151,7 +151,7 @@ impl BatchSort {
             }
             block.append(
                 batch,
-                payload_bytes,
+                row_bytes,
                 &self.key_columns,
                 self.projected,
                 &mut key_types,
@@ -176,10 +176,10 @@ impl BatchSort {
                     return Ok(Sorted::Memory(candidates));
                 }
                 while let Some(rows) = candidates.next(&self.plan, &self.projection, limit)? {
-                    let payload_bytes = rows.working_set_bytes(context.memory())?;
+                    let row_bytes = sort_input_bytes(&rows, &self.key_columns, context)?;
                     block.append(
                         rows,
-                        payload_bytes,
+                        row_bytes,
                         &self.key_columns,
                         self.projected,
                         &mut key_types,
@@ -198,7 +198,7 @@ impl BatchSort {
             key_types.validate()?;
         }
         let spill_tail =
-            !self.in_memory && !block.positions.is_empty() && block.charged() > context.options().memory_bytes;
+            !self.in_memory && !block.positions.is_empty() && block.working_set().saturating_add(ordering_bytes(block.positions.len())) > context.options().memory_bytes;
         let tail = block.order(&self.plan, &self.key_columns, self.projected)?;
         if runs.files.is_empty() && !spill_tail {
             return Ok(Sorted::Memory(tail));
@@ -393,6 +393,15 @@ enum Sorted {
 
 /// The scratch ordering a block of `rows` takes beside the block itself, which counts against the
 /// sort's share so that a block spills before ordering it could outgrow that share.
+fn sort_input_bytes(batch: &ColumnBatch, keys: &[usize], work: &dyn SortWork) -> Result<usize> {
+    let payload = batch.working_set_bytes(work.memory())?;
+    (0..batch.len).try_fold(payload, |bytes, row| {
+        work.check_cancelled_at(row)?;
+        let key = key_bound(batch, keys, row, size_of::<OwnedOrderKey>())?;
+        bytes.checked_add(key).ok_or_else(sort_size_error)
+    })
+}
+
 fn ordering_bytes(rows: usize) -> usize {
     rows.saturating_mul(4 * size_of::<usize>() + size_of::<Option<Key>>())
 }
@@ -400,7 +409,7 @@ fn ordering_bytes(rows: usize) -> usize {
 struct Block {
     batches: Vec<Option<Source>>,
     positions: Vec<(usize, usize)>,
-    payload_bytes: usize,
+    row_bytes: usize,
     scratch: Arc<MemoryReservation>,
 }
 
@@ -414,19 +423,19 @@ impl Block {
         Ok(Self {
             batches: vec![],
             positions: vec![],
-            payload_bytes: 0,
+            row_bytes: 0,
             scratch: memory.reserve(256)?,
         })
     }
 
-    fn charged(&self) -> usize {
-        self.payload_bytes.saturating_add(self.scratch.bytes())
+    fn working_set(&self) -> usize {
+        self.row_bytes.saturating_add(self.scratch.bytes())
     }
 
     fn append(
         &mut self,
         batch: ColumnBatch,
-        payload_bytes: usize,
+        row_bytes: usize,
         columns: &[usize],
         projected: bool,
         types: &mut KeyTypes,
@@ -443,7 +452,7 @@ impl Block {
         self.positions.reserve_exact(batch.len);
         let source = self.batches.len();
         self.positions.extend((0..batch.len).map(|row| (source, row)));
-        self.payload_bytes = self.payload_bytes.saturating_add(payload_bytes);
+        self.row_bytes = self.row_bytes.saturating_add(row_bytes);
         self.batches.push(Some(Source { remaining: batch.len, batch }));
         Ok(())
     }
