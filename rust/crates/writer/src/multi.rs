@@ -561,6 +561,11 @@ impl WriterCore {
                 if let Some(registers) = &seat.log.scoped_heads
                     && registers.birth(&seat.log.db).await.map_err(rtdb_log::log_anomaly)?.is_none()
                 {
+                    // An append acknowledgment precedes the keepers advertising the commit.
+                    // Open birth evidence after a fresh quorum confirms that position.
+                    if self.db_log.head().await.map_err(segment_log_error)? < at {
+                        return Err(rtdb_log::seal_pack::malformed());
+                    }
                     let segment = seat.log.segment_holding(at).await.map_err(rtdb_log::log_anomaly)?
                         .ok_or_else(rtdb_log::seal_pack::malformed)?;
                     let birth = rtdb_log::sealed_frame::SealedBirth::from_batch(seat.log.frame_batch(&segment, at).await?)?;
