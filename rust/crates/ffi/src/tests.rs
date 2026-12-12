@@ -183,7 +183,7 @@ fn a_principal_is_bound_to_its_region_and_a_session_retains_it() {
     let other = Native::open();
     let mut error = 0;
     let mut principal = 0;
-    let user = b"embedded user";
+    let user = b"rtdb";
     let app = b"ffi-test";
     ok(unsafe { (abi().database_authenticate)(native.database, 1, user.as_ptr(), user.len(), std::ptr::null(), 0, &mut principal, &mut error) }, error);
     let name = native.name.as_bytes();
@@ -1111,10 +1111,11 @@ fn adbc_set_query_rejection_has_no_side_effect_and_show_schema_requires_prepare(
     let operation = native.operation();
     let session = handles::session(native.session).unwrap();
     let token = handles::cancellation(operation, &session).unwrap();
+    let application_name = session.blocking_session().unwrap().state().settings().application_name().map(str::to_owned);
     let set = native.statement("SET application_name = 'changed'");
     let set = handles::statement(set).unwrap();
     assert!(matches!(set.query(&token), Err(error) if error.code.name == "rtdb.ffi/not-a-query"));
-    assert_eq!(session.blocking_session().unwrap().state().settings().application_name(), None);
+    assert_eq!(session.blocking_session().unwrap().state().settings().application_name(), application_name.as_deref());
     assert!(set.schema(true, &token).unwrap().schema.fields().is_empty());
     let show = native.statement("SHOW application_name");
     let show = handles::statement(show).unwrap();
