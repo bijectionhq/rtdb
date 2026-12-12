@@ -5279,6 +5279,9 @@ class ShellTests(unittest.TestCase):
              "binding.intent.descendant() != Some(member)"),
             ("AD1 carrier replay requires the exact recorded adoption premise",
              "&& *from == descendant", "&& true"),
+            ("AD1 a probe replan keeps its reservation",
+             "rtdb_typed::submit::Refusal::DescendantBindingUnread { .. },",
+             "rtdb_typed::submit::Refusal::BindingProbeRetired,"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 

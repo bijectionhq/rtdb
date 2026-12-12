@@ -69,6 +69,14 @@
         "AD2 a probe uses the authenticated label before opening the binding point": "pub async fn probe_descendant_bindings[\\s\\S]*?if bindings\\.iter\\(\\)\\.any\\(\\|binding\\| \\{\\s*binding\\.intent\\.descendant\\(\\) != Some\\(member\\) \\|\\| !visibility\\.admits_write_label\\(&binding\\.place\\)[\\s\\S]*?return Err\\(rtdb_value::labels::ProtectedRowUnreadable\\.into\\(\\)\\);[\\s\\S]*?let rows = entity_rows\\(view, &def, &key\\)\\?;",
         "AD1 carrier replay requires the exact recorded adoption premise": "BindingPremise \\{ carrier: owner, point: held, decision, adopted_from: Some\\(from\\) \\}\\s*if \\*owner == carrier && \\*held == point && decision\\.unit\\(\\) == unit && \\*from == descendant"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "AD1 a probe replan keeps its reservation": "let write = match planned \\{\\s*Planned::Answer\\(receipt\\) => \\{\\s*if matches!\\(&receipt\\.adapter, Some\\(rtdb_typed::submit::Evidence::Unrecorded\\(\\s*rtdb_typed::submit::Refusal::DescendantBindingUnread \\{ \\.\\. \\},\\s*\\)\\)\\) \\{\\s*return Ok\\(SerialReceipt \\{ receipt, new_position: None \\}\\);\\s*\\}\\s*if !receipt\\.replayed && let Some\\(ticket\\)"
+      }
     }
   ]
 }

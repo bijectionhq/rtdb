@@ -574,6 +574,11 @@ impl WriterCore {
         }
         let write = match planned {
             Planned::Answer(receipt) => {
+                if matches!(&receipt.adapter, Some(rtdb_typed::submit::Evidence::Unrecorded(
+                    rtdb_typed::submit::Refusal::DescendantBindingUnread { .. },
+                ))) {
+                    return Ok(SerialReceipt { receipt, new_position: None });
+                }
                 if !receipt.replayed && let Some(ticket) = request.turn().and_then(|turn| turn.attempt.as_ref()) {
                     if self.reservation_now() >= ticket.lapse() {
                         return Err(rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
