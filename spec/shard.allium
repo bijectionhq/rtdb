@@ -1159,6 +1159,10 @@ entity CoordinatorTrimHomeReports {
 -- Every owner's fold uses that version even when its own stream's front is lower.
 -- After folding the granted predecessor, the deciding owner reports a GlobalChanged guard at its ordinal in the complete assembled request.
 -- A restore takes the named generation at its surviving version and a fork starts with the generations from its birth cut.
+-- The named-global subscription reads only Home's durable applied stream, including plain globals and committed R114 shares at their decision versions.
+-- Its cursor covers a complete Home version under the database incarnation and resumes at a successor Home from the same retained history.
+-- A restore removes named generations above its cut and changes the cursor incarnation at the Home marker even if no Home row batch advanced.
+-- The Home publication pairs the applied stream version and its generation history in one immutable value.
 -- A root with no named generations emits no GlobalGenerations section.
 -- MOVED (timed-global, global-stamp, fold-meta, fold-subfolds, inherited-restore, replica-restore, generation-floor, placed-row-keys, shard-tenure-fences, row-deadline-head, staged-publication, r97-shard-anchor): R94 adds the visible named record while preserving the previous routing, fold ordering, and descriptor lineage.
 

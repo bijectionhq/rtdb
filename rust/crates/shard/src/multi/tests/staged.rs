@@ -228,6 +228,56 @@ async fn r114_a_home_part_and_placed_publish_share_one_version_and_gate_an_idle_
     }).count(), 1);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn named_global_stream_resumes_in_home_order_across_failover() {
+    use rtdb_typed::submit::global_changes::Change;
+
+    let (mut database, mut home, mut two) = defined().await;
+    let (alpha, zeta) = (b"alpha".to_vec(), b"zeta".to_vec());
+    let keys = std::collections::BTreeSet::from([alpha.clone(), zeta.clone()]);
+    let reader = home.reader();
+    let start = reader.named_global_changes(&keys, Version(0), None).await.unwrap();
+    assert!(start.changes.is_empty());
+    let copied = two.reader().named_global_changes(&keys, Version(0), None).await.unwrap_err();
+    assert_eq!(copied.code, rtdb_writer::errors::INCOMPLETE);
+
+    let set = |key| adapter::Mutation::SetGlobal { key, value_digest: [8; 32] };
+    let request = super::expiring::typed(&home, 20, Vec::new(), vec![set(zeta.clone()), set(alpha.clone())]);
+    let plain = home.run(&[request]).await.remove(0).unwrap();
+    assert!(applied(plain.adapter.as_ref().unwrap()));
+    let first = reader.named_global_changes(&keys, Version(0), Some(start.cursor)).await.unwrap();
+    assert_eq!(first.changes, [
+        Change { generation: plain.basis.version(), key: alpha.clone() },
+        Change { generation: plain.basis.version(), key: zeta },
+    ]);
+
+    let (ground, id) = (ground(), publication(&home));
+    let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
+    two.catch_up().await.unwrap();
+    stage(&mut two, &ground, &id, &far, b"stream", 1).await;
+    let tail = Part::new(Vec::new(), vec![set(alpha.clone())], None).unwrap();
+    let request = prepared_with(&ground, &id, &home, &two, Some(&tail), DecisionVisibility::unrestricted()).await.unwrap();
+    let published = run_r114(&database, &mut home, &ShardRequest::Plain(request), &[ShardId(2)]).await;
+    assert!(applied(published.adapter.as_ref().unwrap()));
+    two.catch_up().await.unwrap();
+
+    let port = database.own_port(ShardId(2)).await;
+    database.home = reseat_in_memory_home(&database.home, &database.log, DbHead::genesis([1; 16])).unwrap();
+    port.follow(Arc::clone(&database.home)).await.unwrap();
+    database.home.beacon().await.unwrap();
+    let epoch = database.home.home_epoch();
+    // Guessed fixture: the installed in-memory log still contains the entire Home prefix.
+    let successor = ShardWriter::open(ShardWriterParts {
+        home_epoch: epoch, ..super::topology::parts(&database, ShardId::HOME, epoch.0).await
+    }).await.unwrap();
+    let reader = successor.reader();
+    let resumed = reader.named_global_changes(&keys, Version(0), Some(first.cursor)).await.unwrap();
+    assert_eq!(resumed.cursor.incarnation, first.cursor.incarnation);
+    assert_eq!(resumed.changes, [Change { generation: published.basis.version(), key: alpha }]);
+    let again = reader.named_global_changes(&keys, Version(0), Some(resumed.cursor)).await.unwrap();
+    assert!(again.changes.is_empty());
+}
+
 pub(super) async fn run_r114(
     database: &Database, home: &mut ShardWriter, request: &ShardRequest, owners: &[ShardId],
 ) -> Receipt {

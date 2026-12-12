@@ -117,6 +117,8 @@ impl<P: crate::OwnerPort + ?Sized> crate::OwnerPort for UnpublishedGate<P> {
         self.port.stream_round(shard, epoch, home_epoch).await
     }
 
+    async fn confirm_home_read(&self) -> Result<()> { self.port.confirm_home_read().await }
+
     fn witnessed_lower(&self) -> rtdb_value::timestamp::Timestamp { self.port.witnessed_lower() }
 
     async fn stage_erased_reactions(&self, shard: ShardId, erased: Vec<rtdb_writer::writer::row_deadlines::ErasedReactions>) -> Result<()> {

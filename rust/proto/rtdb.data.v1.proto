@@ -1367,7 +1367,7 @@ message ReadGlobalGenerationsReply {
   bytes seal = 5;
 }
 
-// A subscription to 1 to 64 distinct named globals on a never-placed database.
+// A subscription to 1 to 64 distinct named globals in the serving Home's commit order.
 // Requires unrestricted database read authority and typed.named-global-changes.
 message SubscribeGlobalChangesRequest {
   string database = 1;

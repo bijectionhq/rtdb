@@ -1640,6 +1640,8 @@ impl crate::OwnerPort for Home {
         Ok(StreamRound { head: state.streams.get(&shard).copied() })
     }
 
+    async fn confirm_home_read(&self) -> Result<()> { self.log.confirm_home_read().await }
+
     fn witnessed_lower(&self) -> Timestamp { self.log.witnessed_lower() }
 
     fn carried_witness(&self) -> Option<Timestamp> { self.log.carried_witness() }

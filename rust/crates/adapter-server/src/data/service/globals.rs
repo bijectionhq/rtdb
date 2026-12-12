@@ -47,7 +47,6 @@ struct GlobalSubscription {
     admitted: Admitted,
     call: ReadCall,
     keys: BTreeSet<Vec<u8>>,
-    progress: AppliedProgress,
     cursor: Cursor,
     _held: Held,
     _charge: Arc<MemoryReservation>,
@@ -56,21 +55,20 @@ struct GlobalSubscription {
 impl GlobalSubscription {
     async fn next_page(mut self) -> Result<Option<(proto::GlobalChangesPage, Self)>, Status> {
         loop {
-            self.progress.mark_seen();
-            let page = global_page(&self.call, &self.admitted, &self.keys, Some(self.cursor)).await?;
+            let (page, mut progress) = global_page(&self.call, &self.admitted, &self.keys, Some(self.cursor)).await?;
             self.service.check_read(&self.admitted, self.call.database())?;
             self.cursor = page.cursor;
             if !page.changes.is_empty() {
                 return Ok(Some((global_changes_to_wire(page), self)));
             }
-            run(&self.admitted, self.progress.local_changed(), RefusalEffect::NotApplied).await?.map_err(pre)?;
+            run(&self.admitted, progress.local_changed(), RefusalEffect::NotApplied).await?.map_err(pre)?;
         }
     }
 }
 
 async fn global_page(
     call: &ReadCall, admitted: &Admitted, keys: &BTreeSet<Vec<u8>>, after: Option<Cursor>,
-) -> Result<Page, Status> {
+) -> Result<(Page, AppliedProgress), Status> {
     let refused = |reason| status_from_refusal(
         proto::Refusal::new(reason, RefusalEffect::NotApplied), "Named global changes refused",
     );
@@ -133,12 +131,10 @@ impl DataService {
             proto::Refusal::new(reason, RefusalEffect::NotApplied), "Named global subscription refused",
         );
         crate::protocol::database::admit(call.database_id(), &database.0).map_err(refused)?;
-        run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
-        let progress = run(&admitted, call.open_named_global_changes(), RefusalEffect::NotApplied).await?.map_err(pre)?;
-        let first = global_page(&call, &admitted, &keys, cursor).await?;
+        let (first, _) = global_page(&call, &admitted, &keys, cursor).await?;
         self.check_read(&admitted, call.database())?;
         let subscription = GlobalSubscription {
-            service: self.clone(), admitted, call, keys, progress, cursor: first.cursor, _held: held, _charge: charge,
+            service: self.clone(), admitted, call, keys, cursor: first.cursor, _held: held, _charge: charge,
         };
         let pages = futures::stream::once(async move { Ok(global_changes_to_wire(first)) })
             .chain(futures::stream::try_unfold(subscription, GlobalSubscription::next_page)).boxed();

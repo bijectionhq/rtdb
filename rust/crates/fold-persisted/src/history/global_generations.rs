@@ -135,13 +135,21 @@ impl super::DbHead {
         &self, keys: &std::collections::BTreeSet<Vec<u8>>, floor: Version,
         after: Option<rtdb_typed::submit::global_changes::Cursor>,
     ) -> Result<rtdb_typed::submit::global_changes::Page> {
+        self.named_global_changes_through(keys, floor, after, self.head().basis.version())
+    }
+
+    /// The named-global projection through the applied version of this Home stream.
+    /// On placed Home a control frame, including a restore, may advance the stream without a row batch.
+    pub fn named_global_changes_through(
+        &self, keys: &std::collections::BTreeSet<Vec<u8>>, floor: Version,
+        after: Option<rtdb_typed::submit::global_changes::Cursor>, through: Version,
+    ) -> Result<rtdb_typed::submit::global_changes::Page> {
         use rtdb_typed::{fence::FenceIncarnation, submit::global_changes::{Cursor, page}};
-        let cut = self.head().basis;
         let head = Cursor {
-            position: cut.version(),
+            position: through,
             incarnation: FenceIncarnation {
-                database: rtdb_value::coord::DatabaseId(cut.database_id()),
-                marker: Version(self.incarnation_at(cut.position())),
+                database: rtdb_value::coord::DatabaseId(self.head().basis.database_id()),
+                marker: Version(self.incarnation_at(through.0)),
             },
         };
         page(head, floor, after, keys, |key, after, through| {
@@ -201,6 +209,11 @@ mod tests {
         let restored = loaded.restored(rewind.clone()).unwrap();
         assert_eq!(restored.named_generation(key, Version(3)), Some(Version(1)));
         assert!(restored.named_global_changes(&keys, Version(0), Some(page.cursor)).is_err());
+        let start = restored.named_global_changes_through(&keys, Version(0), None, Version(3)).unwrap().cursor;
+        let from_cap = rtdb_typed::submit::global_changes::Cursor { position: Version(1), ..start };
+        let kept = restored.named_global_changes_through(&keys, Version(0), Some(from_cap), Version(3)).unwrap();
+        assert_eq!(kept.cursor, start);
+        assert!(kept.changes.is_empty());
         assert_eq!(loaded.restored_global_replica(rewind).unwrap().named_generation(key, Version(3)), Some(Version(1)));
         let child = DbHead::fork_child(&loaded, database, [2; 16], 2, Some(at(1)), ForkEdge {
             predecessor: crate::catalog::database_id(uuid::Uuid::from_bytes(database)), through: rtdb_value::coord::Lsn(2), evidence: [5; 32],

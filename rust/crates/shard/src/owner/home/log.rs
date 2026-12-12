@@ -122,6 +122,9 @@ pub trait HomeLog: Send + Sync {
     /// Recovers the exact end after an unknown append once the writer has been fenced.
     async fn recover_append(&self, _first: Lsn) -> Result<Option<RecoveredAppend>> { Ok(None) }
 
+    /// Confirms this log's serving seat through the keeper's fresh read rule.
+    async fn confirm_home_read(&self) -> Result<()> { self.settled_end().await.map(drop) }
+
     async fn settled_end(&self) -> Result<Lsn> { Ok(Lsn(self.next().0.saturating_sub(1))) }
 
     /// Reads a stream at a known physical end. The default implements the in-memory log's already-final end.
@@ -435,6 +438,10 @@ impl SegmentHomeLog {
 
 #[async_trait::async_trait]
 impl HomeLog for SegmentHomeLog {
+    async fn confirm_home_read(&self) -> Result<()> {
+        self.db_log.head().await.map(drop).map_err(segment_log_error)
+    }
+
     async fn publish_first_placement_mark(&self, fold: &rtdb_history::mark_fold::MarkFold) -> Result<()> {
         use std::sync::atomic::Ordering::{Acquire, Release};
         use rtdb_history::{certificate::{HomeProof, SealedFrame}, frame_header::FrameStream};

@@ -401,6 +401,11 @@ pub trait OwnerPort: Send + Sync {
     /// `home_epoch` is no longer current.
     async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound>;
 
+    /// Confirms the physical Home log before its local named-global projection answers.
+    async fn confirm_home_read(&self) -> Result<()> {
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port holds no serving Home log"))
+    }
+
     /// The keepers' newest witnessed lower bound at home's appends (SHARD-v1 §5: the appender's witness in stage 1): a
     /// decision due before `T` is known late once it reaches `T`. `Timestamp::MIN` from a port that witnesses nothing.
     fn witnessed_lower(&self) -> Timestamp { Timestamp::MIN }

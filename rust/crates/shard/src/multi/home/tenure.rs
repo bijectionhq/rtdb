@@ -18,7 +18,7 @@ use rtdb_value::{
     schema::Schema,
 };
 
-use crate::{Bound, FenceGrant, FrameBatch};
+use crate::{Bound, FenceGrant, FrameBatch, owner::reads::fresh::AppliedHead};
 
 use super::{Home, HomeState};
 
@@ -230,7 +230,7 @@ pub(crate) struct FenceOpener {
     home: Arc<Home>,
     cell: Cell,
     registers: Arc<dyn FenceRegisters>,
-    heads: watch::Receiver<Option<HeadState>>,
+    heads: watch::Receiver<Option<AppliedHead>>,
 }
 
 impl FenceOpener {
@@ -251,7 +251,7 @@ impl FenceOpener {
                     .then(|| state.fences.reading(state.sequencer.home_epoch()))
             };
             let retry = match (read, at) {
-                (Some(read), Some(at)) => self.refresh(read, &at).await.is_err(),
+                (Some(read), Some(at)) => self.refresh(read, &at.head).await.is_err(),
                 _ => false,
             };
             tokio::select! {

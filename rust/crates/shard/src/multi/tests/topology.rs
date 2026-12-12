@@ -732,6 +732,42 @@ async fn an_owner_folds_a_published_bulk_mask_before_acknowledging_a_restore() {
 }
 
 #[tokio::test]
+async fn named_global_stream_reopens_at_the_restore_marker_without_a_home_batch() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let mut one = database.writer(ShardId(1), 1).await;
+    let key = b"installed-program".to_vec();
+    let keys = std::collections::BTreeSet::from([key.clone()]);
+    let request = super::expiring::typed(&home, 20, Vec::new(), vec![
+        rtdb_typed::submit::Mutation::SetGlobal { key: key.clone(), value_digest: [8; 32] },
+    ]);
+    let written = home.run(&[request]).await.remove(0).unwrap();
+    let before = home.reader().named_global_changes(&keys, Version(0), None).await.unwrap().cursor;
+    one.catch_up().await.unwrap();
+    let kept = one.transact(&[delete(b"kept", ONE)]).await.remove(0).unwrap();
+    // A Home-only restore participant leaves its own batch below the cut, but must still expose the new marker.
+    let entry = restored(&database, kept.system_time.0, kept.basis.version(), &[ShardId::HOME, ShardId(1)]).await;
+    let bound = restore_with_fixture(&database, std::slice::from_mut(&mut home), entry).await.unwrap();
+    assert_eq!(home.head().cut().basis.version(), written.basis.version());
+    let reader = home.reader();
+    let error = reader.named_global_changes(&keys, Version(0), Some(before)).await.unwrap_err();
+    assert_eq!(error.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::IncarnationChanged));
+    let reopened = reader.named_global_changes(&keys, Version(0), None).await.unwrap();
+    assert_eq!(reopened.cursor.position, bound.through);
+    assert_eq!(reopened.cursor.incarnation.marker, bound.through);
+    assert_eq!(home.head().meta.named_generation(&key, reopened.cursor.position), Some(written.basis.version()));
+    assert!(reopened.changes.is_empty());
+
+    let request = super::expiring::typed(&home, 21, Vec::new(), vec![
+        rtdb_typed::submit::Mutation::SetGlobal { key: key.clone(), value_digest: [9; 32] },
+    ]);
+    let next = home.run(&[request]).await.remove(0).unwrap();
+    let page = reader.named_global_changes(&keys, Version(0), Some(reopened.cursor)).await.unwrap();
+    assert_eq!(page.changes, [rtdb_typed::submit::global_changes::Change { generation: next.basis.version(), key }]);
+}
+
+#[tokio::test]
 async fn a_restore_undoes_a_definition_an_idle_shard_applied_after_the_cap() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();

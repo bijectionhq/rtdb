@@ -3613,6 +3613,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: SHARD-v2 §1 A13 and §5, R94, R114 GX1
 - mutation-controls: Omit the ordinal when the database is placed, rebase it to the current part or choose the first guard.
 
+### R94 placed named-global stream
+
+- status: todo
+- files: rust/crates/shard/src/owner/reads/fresh.rs, rust/crates/fold-persisted/src/history/global_generations.rs, rust/crates/database/src/serving.rs
+- obligation: Every emitted change is from a selected Home decision in the certified durable prefix, with one emission per key and decision when resumed exclusively. Home replacement preserves the order and retained cursor. Restore rewinds generations to its cut, invalidates the old cursor, and retains the marker in the new cursor even when the batch cut is older.
+- maps-to: SHARD-v2 §1 A13 and A21, §4 X3 and X10, §7 V9′, R94 and R114 GX1
+- mutation-controls: Accept a non-Home copy as history, capture an unconfirmed fold, stamp the cursor at the row-batch position, or drop the restore rewind.
+
 ## R87 step 6a: a repeated merge answers completion only after retirement
 
 - status: todo

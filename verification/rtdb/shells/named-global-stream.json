@@ -1,0 +1,42 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/database/src/serving.rs"],
+      "require": {
+        "the placed subscription watches and pages the same Home reader (SHARD-v2 A13, R94)": "(?s)if let Some\\(reads\\) = self\\.handle\\.shard_reads\\(\\)\\.await\\? \\{\\s*let home = reads\\.readers\\.get\\(&ShardId::HOME\\).*?let progress = progress\\.with_shards\\(\\[home\\.clone\\(\\)\\]\\);.*?home\\.named_global_changes\\(keys, floor, after\\)\\.await\\?",
+        "the existing single-log subscription uses the same generation register (SHARD-v2 section 9, R94)": "(?s)let head = self\\.linearizable_head\\(\\)\\.await\\?;.*?let page = head\\.fold\\(\\)\\.meta\\.named_global_changes\\(keys, floor, after\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/owner/reads/fresh.rs"],
+      "require": {
+        "Home versions and folds are published together after apply (SHARD-v2 section 7, R94)": "self\\.published\\.send_replace\\(Some\\(AppliedHead \\{ through: applied, head: head\\.clone\\(\\) \\}\\)\\);",
+        "only a current local Home fold covering its certified stream is served (SHARD-v2 section 7, R94)": "(?s)if self\\.shard != ShardId::HOME \\|\\| self\\.is_remote\\(\\) \\{.*?self\\.port\\.confirm_home_read\\(\\)\\.await\\?;\\s*let certified = self\\.fresh\\(None\\)\\.await\\?;\\s*let applied = self\\.progress\\.published\\.borrow\\(\\)\\.clone\\(\\)\\.filter\\(\\|state\\| state\\.through >= certified\\).*?meta\\.named_global_changes_through\\(keys, floor, after, applied\\.through\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/owner/home/log.rs"],
+      "require": {
+        "a fenced Home cannot serve through a cached epoch (SHARD-v2 section 7, R94)": "impl HomeLog for SegmentHomeLog \\{\\s*async fn confirm_home_read\\(&self\\) -> Result<\\(\\)> \\{\\s*self\\.db_log\\.head\\(\\)\\.await\\.map\\(drop\\)\\.map_err\\(segment_log_error\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/history/global_generations.rs"],
+      "require": {
+        "the stream cursor takes the applied version and its restore incarnation (SHARD-v2 R60, R94)": "(?s)pub fn named_global_changes_through\\(.*?position: through,.*?marker: Version\\(self\\.incarnation_at\\(through\\.0\\)\\),.*?page\\(head, floor, after, keys,"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/history/restore.rs"],
+      "require": {
+        "both Home restore fold forms remove the undone generations (SHARD-v2 R60, R94)": "(?s)pub fn restored\\(.*?global_generations\\.rewind\\(rtdb_value::coord::Version\\(position\\)\\);.*?pub fn restored_global_replica\\(.*?global_generations\\.rewind\\(rtdb_value::coord::Version\\(restore\\.position\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/database/src/read_progress.rs"],
+      "require": {
+        "an empty page waits for Home to apply even without outer writer progress (SHARD-v2 A21, R94)": "(?s)pub async fn local_changed\\(.*?wake\\.reader\\.applied_after\\(wake\\.seen\\).*?tokio::select! \\{\\s*changed = self\\.0\\.local_changed\\(\\) => changed,\\s*_ = shards => Ok\\(\\(\\)\\),"
+      }
+    }
+  ]
+}

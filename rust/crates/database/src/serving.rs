@@ -562,15 +562,6 @@ impl PlacedDatabase {
 
 }
 
-fn require_single_global_home(head: &CapturedHead) -> Result<()> {
-    if !head.shard_placement().is_absent() {
-        let kind = rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::Unsupported);
-        return Err(Anomaly::from_code(kind.code(), "The Home change stream requires a never-placed database")
-            .with_context("feature", "typed.named-global-changes".into()));
-    }
-    Ok(())
-}
-
 fn global_generations_at(
     meta: &rtdb_fold_persisted::history::DbHead, cut: Cut, records: &[rtdb_typed::submit::GlobalRef],
 ) -> rtdb_typed::submit::GlobalGenerationsAt {
@@ -599,31 +590,35 @@ impl PlacedDatabase {
         self.typed_read(queries, &[], at, evidence, authority.into(), cancellation, work.into()).await
     }
 
-    /// Confirms the initial Home cut before subscribing to subsequent applied progress.
-    pub async fn open_named_global_changes(&self, scope: &ReaderScope) -> Result<AppliedProgress> {
-        rtdb_typed::submit::global_changes::require_scope(scope)?;
-        self.serve(async {
-            require_single_global_home(&self.current_head().await?)?;
-            self.handle.confirm_head_read().await?;
-            Ok(self.watch_applied().await)
-        }).await
-    }
-
-    /// Projects ordered named-global changes from the current never-placed Home fold.
+    /// Captures a page from Home and the progress to wait on if there are no selected changes yet.
     pub async fn named_global_changes(
-        &self, keys: &std::collections::BTreeSet<Vec<u8>>,
+        &self, keys: &BTreeSet<Vec<u8>>,
         after: Option<rtdb_typed::submit::global_changes::Cursor>, scope: &ReaderScope,
-    ) -> Result<rtdb_typed::submit::global_changes::Page> {
+    ) -> Result<(rtdb_typed::submit::global_changes::Page, AppliedProgress)> {
         use rtdb_typed::submit::global_changes::require_scope;
         use rtdb_value::coord::Version;
         require_scope(scope)?;
         self.serve(async {
-            let head = self.current_head().await?;
-            require_single_global_home(&head)?;
+            let progress = self.watch_applied().await;
+            if let Some(reads) = self.handle.shard_reads().await? {
+                let home = reads.readers.get(&ShardId::HOME).ok_or_else(|| Anomaly::from_code(
+                    rtdb_writer::errors::INCOMPLETE, "Home is not serving named global changes"))?;
+                let progress = progress.with_shards([home.clone()]);
+                let admission = self.handle.admit_replica_read(None).await?;
+                let floor = Version(admission.floor_in_force().unwrap_or(0));
+                let page = home.named_global_changes(keys, floor, after).await?;
+                return Ok((page, progress));
+            }
+            let head = self.linearizable_head().await?;
+            // If placement started during head capture, reopen through the Home stream publication.
+            if !head.shard_placement().is_absent() {
+                return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Home placement changed during the subscription read"));
+            }
             let admission = self.handle.admit_replica_read(None).await?;
             let birth = head.fold().meta.inherited_birth_version().unwrap_or_default();
             let floor = Version(admission.floor_in_force().unwrap_or(0)).max(birth);
-            head.fold().meta.named_global_changes(keys, floor, after)
+            let page = head.fold().meta.named_global_changes(keys, floor, after)?;
+            Ok((page, progress))
         }).await
     }
 

@@ -22,6 +22,7 @@ use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 use tokio::sync::watch;
 
 use rtdb_fold_core::erasure::LineageErasures;
+use rtdb_typed::submit::global_changes::{Cursor, Page};
 
 use crate::ShardPort;
 
@@ -67,6 +68,13 @@ struct Progress {
     rooted: Version,
 }
 
+/// One immutable publication couples the folded state to the stream version it covers.
+#[derive(Clone, Debug)]
+pub(crate) struct AppliedHead {
+    through: Version,
+    pub(crate) head: HeadState,
+}
+
 /// A shard writer's progress as its fresh reads see it (a Monitor Object): its acknowledged head, the state it applied
 /// there, the grant requests it has in flight, and the epoch it writes under. The writer updates it; any number of
 /// readers wait on it.
@@ -74,7 +82,7 @@ struct Progress {
 pub struct ShardProgress {
     progress: watch::Sender<Progress>,
     /// The state the writer last applied, which the serving layer reads a fresh read from (SHARD-v1 §4).
-    published: watch::Sender<Option<HeadState>>,
+    published: watch::Sender<Option<AppliedHead>>,
     /// The `(shard, epoch)` epoch the writer holds now: a self-recovery fence moves it, and every reader of the writer
     /// applies the one reader rule under it from then on (V9).
     epoch: AtomicU64,
@@ -139,7 +147,7 @@ impl ShardProgress {
     /// Publishes `head`, the state the writer applied through `applied`, before the head moves: a read that sees the
     /// head at `applied` finds a state holding every frame at or below it.
     pub fn publish(&self, head: &HeadState, applied: Version) {
-        self.published.send_replace(Some(head.clone()));
+        self.published.send_replace(Some(AppliedHead { through: applied, head: head.clone() }));
         self.progress.send_if_modified(|progress| {
             let moved = applied > progress.applied;
             progress.applied = progress.applied.max(applied);
@@ -148,7 +156,7 @@ impl ShardProgress {
     }
 
     /// The state the writer last published, `None` before its first.
-    pub fn head(&self) -> Option<HeadState> { self.published.borrow().clone() }
+    pub fn head(&self) -> Option<HeadState> { self.published.borrow().as_ref().map(|state| state.head.clone()) }
 
     /// Records that the shard's durable stream holds the `Adopted` of the `Place` at `place` (SHARD-v2 R63).
     pub fn note_adopted(&self, place: Version) {
@@ -332,8 +340,25 @@ impl ShardReader {
     /// answered a version, it holds every frame of the shard's stream at or below that version.
     pub fn head(&self) -> Option<HeadState> { self.progress.head() }
 
+    /// Projects named globals from a fresh publication of Home's own durable stream.
+    pub async fn named_global_changes(
+        &self, keys: &BTreeSet<Vec<u8>>, floor: Version, after: Option<Cursor>,
+    ) -> Result<Page> {
+        if self.shard != ShardId::HOME || self.is_remote() {
+            return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Named global changes require the serving Home"));
+        }
+        self.port.confirm_home_read().await?;
+        let certified = self.fresh(None).await?;
+        let applied = self.progress.published.borrow().clone().filter(|state| state.through >= certified)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_FRESH_BEHIND, "Home has not published its confirmed fold"))?;
+        let meta = &applied.head.meta;
+        let floor = floor.max(meta.inherited_birth_version().unwrap_or_default())
+            .max(Version(meta.raised_floor().map_or(0, |raised| raised.position)));
+        meta.named_global_changes_through(keys, floor, after, applied.through)
+    }
+
     /// Wakes home's fence opener when a first fence mutation reaches the durable head.
-    pub(crate) fn published_heads(&self) -> watch::Receiver<Option<HeadState>> {
+    pub(crate) fn published_heads(&self) -> watch::Receiver<Option<AppliedHead>> {
         self.progress.published.subscribe()
     }
 

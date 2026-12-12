@@ -49,8 +49,16 @@ impl AppliedProgress {
         }
     }
 
+    /// Waits on the serving writer and on any owner progress captured for this read.
     pub async fn local_changed(&mut self) -> Result<()> {
-        self.0.local_changed().await
+        if self.1.is_empty() {
+            return self.0.local_changed().await;
+        }
+        let shards = futures::future::select_all(self.1.iter().map(|wake| Box::pin(wake.reader.applied_after(wake.seen))));
+        tokio::select! {
+            changed = self.0.local_changed() => changed,
+            _ = shards => Ok(()),
+        }
     }
 }
 

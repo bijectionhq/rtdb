@@ -26765,6 +26765,36 @@ class ShellTests(unittest.TestCase):
              "Some(0)\n    }\n\n\n    fn escrow_incarnation"),
         )
 
+    def test_r94_placed_home_stream(self):
+        shell = "named-global-stream"
+        for law, original, mutant in (
+            ("the placed subscription watches and pages the same Home reader (SHARD-v2 A13, R94)",
+             "let home = reads.readers.get(&ShardId::HOME)", "let home = reads.readers.values().last()"),
+            ("the existing single-log subscription uses the same generation register (SHARD-v2 section 9, R94)",
+             "let page = head.fold().meta.named_global_changes(keys, floor, after)?;", "let page = todo!();"),
+            ("Home versions and folds are published together after apply (SHARD-v2 section 7, R94)",
+             "Some(AppliedHead { through: applied, head: head.clone() })", "Some(AppliedHead { through: self.applied(), head: head.clone() })"),
+            ("only a current local Home fold covering its certified stream is served (SHARD-v2 section 7, R94)",
+             "let certified = self.fresh(None).await?;", "let certified = self.applied();"),
+            ("only a current local Home fold covering its certified stream is served (SHARD-v2 section 7, R94)",
+             ".filter(|state| state.through >= certified)", ""),
+            ("only a current local Home fold covering its certified stream is served (SHARD-v2 section 7, R94)",
+             "self.port.confirm_home_read().await?;", ""),
+            ("a fenced Home cannot serve through a cached epoch (SHARD-v2 section 7, R94)",
+             "self.db_log.head().await.map(drop).map_err(segment_log_error)",
+             "Ok(())"),
+            ("the stream cursor takes the applied version and its restore incarnation (SHARD-v2 R60, R94)",
+             "marker: Version(self.incarnation_at(through.0)),", "marker: Version(self.incarnation_at(self.head().basis.position())),"),
+            ("both Home restore fold forms remove the undone generations (SHARD-v2 R60, R94)",
+             "index.global_generations.rewind(rtdb_value::coord::Version(position));", ""),
+            ("both Home restore fold forms remove the undone generations (SHARD-v2 R60, R94)",
+             "index.global_generations.rewind(rtdb_value::coord::Version(restore.position));", ""),
+            ("an empty page waits for Home to apply even without outer writer progress (SHARD-v2 A21, R94)",
+             "changed = self.0.local_changed() => changed,\n            _ = shards => Ok(()),",
+             "changed = self.0.local_changed() => changed,"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_r94_atomic_publication_globals(self):
         shell = "global-expectation"
         self.check_rejected_replacements(

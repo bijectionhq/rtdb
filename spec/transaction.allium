@@ -999,7 +999,9 @@ rule RefuseIncompatibleDefinition {
 -- A subscription from the applied head first acknowledges that cut.
 -- A cursor from an old incarnation or below the retained floor refuses and requires a fresh open.
 -- Only unrestricted readers can subscribe.
--- Home delivery at N = 1 is driven by applied progress and emits selected changes without a separate held read per append.
+-- Home delivery is driven by the serving Home's applied progress at every shard count.
+-- At N > 1 a committed R114 global contributes at the Xact's decision version.
+-- A successor Home resumes the same cursor in the same incarnation.
 -- A staged SetGlobal must belong to a Home part and Stage does not install it.
 -- Publish installs selected Home globals, selected rows, and its receipt at the same version under the ordinary SetGlobal authority.
 -- Global expectations on the staged parts, the terminal part, and Publish apply to both arms of the same decision.
