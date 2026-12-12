@@ -34,6 +34,7 @@ use rtdb_fold_persisted::placed_roots::{
     ColdImage, ColdRoot, RootRef, birth_object, publication, put_birth_root, recovery::{Won, walk},
     retained::RegisteredRetainedRoot,
 };
+use rtdb_format::log_record::shard::ShardId;
 use rtdb_log::{DatabaseLog, lost_end::LostEnd, seat::Seat, WitnessedTime, log_anomaly, write_anomaly};
 use rtdb_log::segment_log::{DropCoveredError, FreshHead, SeatedLog, SegmentLog, commitment::RecordProtection, log_error, segment_log_error};
 use rtdb_store::register::Db;
