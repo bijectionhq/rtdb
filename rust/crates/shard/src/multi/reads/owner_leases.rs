@@ -71,8 +71,26 @@ impl OwnerReadLeases {
         Ok(())
     }
 
-    pub(crate) fn take(&mut self, at: Version, time: Timestamp, now: Instant) -> Result<(OwnerLeaseKey, Duration)> {
+    pub(crate) fn take(
+        &mut self, at: Version, time: Timestamp, raised: Version, now: Instant,
+    ) -> Result<(OwnerLeaseKey, Duration)> {
+        require_retained(at, self.retained.max(raised))?;
+        self.hold(at, time, now)
+    }
+
+    /// The caller routes the predecessor key to the same owner that issued it.
+    pub(crate) fn retake(
+        &mut self, at: Version, time: Timestamp, predecessor: OwnerLeaseKey, now: Instant,
+    ) -> Result<(OwnerLeaseKey, Duration)> {
+        if predecessor.epoch >= self.epoch || self.retention_after.is_none_or(|after| now >= after) {
+            return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED,
+                "The owner cannot continue this predecessor lease"));
+        }
         require_retained(at, self.retained)?;
+        self.hold(at, time, now)
+    }
+
+    fn hold(&mut self, at: Version, time: Timestamp, now: Instant) -> Result<(OwnerLeaseKey, Duration)> {
         self.expire(now);
         self.next = self.next.checked_add(1).ok_or_else(|| Anomaly::from_code(
             rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The owner seat exhausted its read lease identities",
@@ -121,11 +139,11 @@ mod tests {
         let pins = Arc::new(ReadPins::default());
         let installed = Instant::now();
         let mut previous = OwnerReadLeases::new(1, Arc::clone(&pins), Version(4));
-        let (old, _) = previous.take(Version(5), Timestamp(50), installed).unwrap();
+        let (old, _) = previous.take(Version(5), Timestamp(50), Version(0), installed).unwrap();
         drop(previous);
 
         let mut current = OwnerReadLeases::reseated(2, pins, Version(4), installed);
-        let (new, _) = current.take(Version(5), Timestamp(50), installed).unwrap();
+        let (new, _) = current.take(Version(5), Timestamp(50), Version(0), installed).unwrap();
         assert_eq!(current.renew(old, installed).unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
         current.release(new);
         let required = READ_LEASE_TTL + Duration::from_millis(80);
@@ -141,7 +159,7 @@ mod tests {
         let pins = Arc::new(ReadPins::default());
         let now = Instant::now();
         let mut leases = OwnerReadLeases::new(1, Arc::clone(&pins), Version(4));
-        let (key, ttl) = leases.take(Version(5), Timestamp(50), now).unwrap();
+        let (key, ttl) = leases.take(Version(5), Timestamp(50), Version(0), now).unwrap();
         assert_eq!(ttl, READ_LEASE_TTL);
         assert_eq!(pins.floor(), Some(Version(5)));
         assert_eq!(pins.floor_time(), Some(Timestamp(50)));
@@ -150,17 +168,49 @@ mod tests {
         leases.begin_trim(Version(6), expired).unwrap();
         assert_eq!(pins.floor(), None);
         assert_eq!(leases.renew(key, expired).unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
-        assert_eq!(leases.take(Version(5), Timestamp(50), expired).unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
-        assert!(leases.take(Version(6), Timestamp(60), expired).is_ok());
+        assert_eq!(leases.take(Version(5), Timestamp(50), Version(0), expired).unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
+        assert!(leases.take(Version(6), Timestamp(60), Version(0), expired).is_ok());
+    }
+
+    #[test]
+    fn r120_owner_lease_continues_below_raised_only_in_the_successor_grace() {
+        let pins = Arc::new(ReadPins::default());
+        let installed = Instant::now();
+        let physical = Version(4);
+        let raised = Version(6);
+        let cut = Version(5);
+        let time = Timestamp(50);
+        let predecessor = OwnerReadLeases::new(1, Arc::clone(&pins), physical)
+            .take(cut, time, physical, installed).unwrap().0;
+        let mut successor = OwnerReadLeases::reseated(2, Arc::clone(&pins), physical, installed);
+        let grace_ends = installed + RESEAT_TRIM_WAIT;
+        let during_grace = grace_ends - Duration::from_nanos(1);
+
+        assert_eq!(successor.take(cut, time, raised, during_grace).unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
+        assert_eq!(successor.retake(Version(3), time, predecessor, during_grace).unwrap_err().code,
+            rtdb_writer::errors::CUT_RETIRED);
+        for epoch in [2, 3] {
+            let other = OwnerLeaseKey { epoch, id: predecessor.id };
+            assert_eq!(successor.retake(cut, time, other, during_grace).unwrap_err().code,
+                rtdb_writer::errors::CUT_RETIRED);
+        }
+        let (key, _) = successor.retake(cut, time, predecessor, during_grace).unwrap();
+        assert_eq!(key.epoch, 2);
+        assert_eq!(pins.floor(), Some(cut));
+        assert_eq!(pins.floor_time(), Some(time));
+        assert_eq!(successor.begin_trim(raised, grace_ends).unwrap_err().code, rtdb_writer::errors::INCOMPLETE);
+        successor.release(key);
+        assert_eq!(successor.retake(cut, time, predecessor, grace_ends).unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
+        successor.begin_trim(raised, grace_ends).unwrap();
     }
 
     #[test]
     fn r87_owner_lease_from_old_seat_cannot_renew_or_release_the_new_seats_pin() {
         let pins = Arc::new(ReadPins::default());
         let now = Instant::now();
-        let old_key = OwnerReadLeases::new(1, Arc::clone(&pins), Version(0)).take(Version(4), Timestamp(40), now).unwrap().0;
+        let old_key = OwnerReadLeases::new(1, Arc::clone(&pins), Version(0)).take(Version(4), Timestamp(40), Version(0), now).unwrap().0;
         let mut active = OwnerReadLeases::new(2, Arc::clone(&pins), Version(0));
-        let (key, _) = active.take(Version(7), Timestamp(70), now).unwrap();
+        let (key, _) = active.take(Version(7), Timestamp(70), Version(0), now).unwrap();
         assert_eq!(old_key.id, key.id);
         active.release(old_key);
         assert_eq!(active.renew(old_key, now).unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);

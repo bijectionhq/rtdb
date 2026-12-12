@@ -29211,6 +29211,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("reseat-lease-wait", law, original, (mutant,))
 
+    def test_r120_lease_retake_is_a_continuation_during_grace(self):
+        for law, original, mutant in (
+            ("A new lease checks both the raised floor and the physical floor",
+             "require_retained(at, self.retained.max(raised))?;", "require_retained(at, self.retained)?;"),
+            ("A continuation needs an earlier seat key while successor grace is active",
+             "predecessor: OwnerLeaseKey, now", "now"),
+            ("A continuation needs an earlier seat key while successor grace is active",
+             "predecessor.epoch >= self.epoch", "false"),
+            ("A continuation needs an earlier seat key while successor grace is active",
+             "self.retention_after.is_none_or(|after| now >= after)", "false"),
+            ("A continuation uses the physical floor even below raised",
+             "require_retained(at, self.retained)?;", "require_retained(at, self.retained.max(raised))?;"),
+        ):
+            self.check_rejected_replacements("lease-retake-continuation", law, original, (mutant,))
+
     def test_r87_owner_read_leases_bind_pins_and_epoch(self):
         shell = "owner-read-lease-pins"
         for law, original, mutant in (

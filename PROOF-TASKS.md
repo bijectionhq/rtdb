@@ -5926,3 +5926,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Reopening a parked or placed head preserves the cover and recognizes the same retry without a duplicate append.
 - maps-to: R123b §10.x.2, CO-EDEP, PO-1, `edep-restore-head-stamp`, `edep-wire-cutover`
 - mutation-controls: Omit the stamped Beacon, append a Beacon without a stamp, rewind the register on the Beacon, reappend after a retry, or reuse a retired scalar tag.
+
+### R120.1 owner lease continuation
+
+- status: todo
+- files: `rust/crates/shard/src/multi/reads/owner_leases.rs`, `verification/tla/OwnerReadLeaseReseat.tla`
+- obligation: Preserve an existing cut at a successor through a same-owner predecessor key during grace, bounded by the physical retained floor, while refusing new leases below the raised floor.
+- maps-to: audit 15 R120.1, RL1, RL2, R87 X.35.1/X.35.3, `lease-retake-continuation`.
+- mutation-controls: continuation checks raised, new take bypasses raised, continuation after grace, continuation missing earlier key, continuation below physical retention.

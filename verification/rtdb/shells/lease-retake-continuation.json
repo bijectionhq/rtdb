@@ -1,0 +1,15 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/owner_leases.rs"
+      ],
+      "note": "Audit 15 R120.1 and R87 X.35.1/X.35.3.",
+      "require": {
+        "A new lease checks both the raised floor and the physical floor": "fn take\\([^{}]*\\{\\s*require_retained\\(at, self\\.retained\\.max\\(raised\\)\\)\\?;",
+        "A continuation needs an earlier seat key while successor grace is active": "fn retake\\([^{}]*predecessor: OwnerLeaseKey[^{}]*\\{\\s*if predecessor\\.epoch >= self\\.epoch \\|\\| self\\.retention_after\\.is_none_or\\(\\|after\\| now >= after\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::CUT_RETIRED",
+        "A continuation uses the physical floor even below raised": "fn retake[\\s\\S]*?require_retained\\(at, self\\.retained\\)\\?;\\s*self\\.hold\\(at, time, now\\)"
+      }
+    }
+  ]
+}
