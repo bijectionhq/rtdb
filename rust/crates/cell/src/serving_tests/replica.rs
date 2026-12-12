@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use rtdb_database::replica::ReplicaHandle;
 use rtdb_effects::Tick;
-use crate::test_support::placed_cell::PlacedCell;
+use crate::test_support::hosted_cell::HostedCell;
 
 const DATABASE: Uuid = Uuid::from_u128(7);
 
@@ -41,14 +41,14 @@ fn put(key: u8, id: i64, label: u8) -> GuardedWrite {
     })
 }
 
-async fn cell() -> PlacedCell {
-    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+async fn cell() -> HostedCell {
+    let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
     cell.create(DATABASE).await;
     cell
 }
 
 /// A replica following `DATABASE` from a read-only seat of `cell`, which it drives itself.
-async fn follow(cell: &PlacedCell) -> (WriterHandle, Arc<()>, ReplicaHandle) {
+async fn follow(cell: &HostedCell) -> (WriterHandle, Arc<()>, ReplicaHandle) {
     let reader = cell.reader(DATABASE).await;
     let owner = Arc::new(());
     let seed = reader.assign_follower(&owner).await.unwrap();

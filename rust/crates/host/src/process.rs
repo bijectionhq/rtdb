@@ -19,7 +19,7 @@ use crate::providers::{DomainMedia, IngressProviders, Keys, NodeProviders, Opene
 use crate::spec::{IngressSections, NodeSections, ShardHome};
 use crate::logkeeper_logs::LogkeeperLogs;
 use crate::read_demand::{PoolReadDemand, ReadPlace, register_pool_read_demand};
-use crate::{PlacedOptions, ServerDriver, config::{NodeConfiguration, PeerCacheSettings}};
+use crate::{HostedOptions, ServerDriver, config::{NodeConfiguration, PeerCacheSettings}};
 use rtdb_read_tiers::DiskCache;
 use rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_unit_store::plaintext_cache::{PlaintextCacheConfig, PlaintextTier, SpillConfig};
@@ -441,7 +441,7 @@ impl rtdb_adapter_server::data::adapter::FamilyMemberRouting for PoolAdapter {
         let agent = self.agent()?;
         match agent.residency().reads().family_member(member).await? {
             FamilyMember::Dormant(handle) => Ok(FamilyMemberTarget::Dormant(
-                rtdb_database::serving::PlacedDatabase::new(handle, Arc::clone(&self.memory)))),
+                rtdb_database::serving::HostedDatabase::new(handle, Arc::clone(&self.memory)))),
             FamilyMember::Hot => {
                 let origin = if origin.relayed { AdapterOrigin::Relay }
                     else { AdapterOrigin::Client { proof: origin.proof, remote: origin.remote } };
@@ -478,10 +478,10 @@ impl rtdb_adapter_server::data::adapter::ReadIndexRouting for PoolAdapter {
 pub(crate) async fn followed_attachment(
     reads: &rtdb_cell::pool_reads::PoolReads, db_id: rtdb_value::coord::DatabaseId,
     read: &rtdb_database::ReplicaRead, pool: &str, memory: &Arc<MemoryBudget>,
-) -> Result<Arc<rtdb_database::serving::PlacedDatabase>> {
+) -> Result<Arc<rtdb_database::serving::HostedDatabase>> {
     let feed_key = reads.feed_key(db_id).await?;
     Ok(Arc::new(
-        rtdb_database::serving::PlacedDatabase::new(reads.reader(db_id, read).await?, Arc::clone(memory))
+        rtdb_database::serving::HostedDatabase::new(reads.reader(db_id, read).await?, Arc::clone(memory))
             .with_capability_scope(pool.to_owned(), feed_key),
     ))
 }
@@ -658,9 +658,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     ));
     let lifecycle = Arc::new(PoolLifecycle::new(desk, pool.clone(), Arc::clone(effects.wall()), control_lifecycle.clone()));
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
-    let placed = PlacedOptions { pool_data: Some(pool_data), control_lifecycle: Some(control_lifecycle), key_home: Some(Arc::clone(&domain.storage.key_home)), ..Default::default() };
+    let placed = HostedOptions { pool_data: Some(pool_data), control_lifecycle: Some(control_lifecycle), key_home: Some(Arc::clone(&domain.storage.key_home)), ..Default::default() };
     let session_state = session_state_keyring(&domain.session_state).await?;
-    let (server, server_driver) = Box::pin(ServerDriver::open_placed_application(
+    let (server, server_driver) = Box::pin(ServerDriver::open_hosted_application(
         settings.configuration, settings.allocation_limit_bytes, memory, placed, session_state, effects.clone(), settings.network.clone(),
     )).await?;
     let opened = async {

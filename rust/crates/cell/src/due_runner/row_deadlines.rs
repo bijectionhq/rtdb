@@ -794,7 +794,7 @@ mod tests {
         det.block_on(async move {
         use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, put_birth_root}};
         use rtdb_store::register::Cell;
-        use crate::test_support::placed_cell::PlacedCell;
+        use crate::test_support::hosted_cell::HostedCell;
         use rtdb_typed::submit::{Mutation, PutRow, Submit, Term};
         use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
         use rtdb_value::timestamp::Timestamp;
@@ -824,7 +824,7 @@ mod tests {
             jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
         }
         impl TestDatabases {
-            fn of(cell: &crate::test_support::placed_cell::PlacedCell) -> Self {
+            fn of(cell: &crate::test_support::hosted_cell::HostedCell) -> Self {
                 Self { opener: cell.storage().clone(), collection: Arc::clone(cell.collection()), jobs: Arc::clone(cell.logs().jobs()) }
             }
         }
@@ -849,7 +849,7 @@ mod tests {
             async fn end(&self, _: Db) {}
         }
 
-        let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
+        let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
         let objects = Arc::clone(cell.store());
         let registers = Registers::in_memory();
         let (from, to) = (Pool::new("pool"), Pool::new("destination"));
@@ -1130,7 +1130,7 @@ mod tests {
         use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, put_birth_root}};
         use crate::records::{Resume, ScopeRef, Suspension, SuspensionRecord};
         use rtdb_value::coord::TerminalCut;
-        use crate::test_support::placed_cell::PlacedCell;
+        use crate::test_support::hosted_cell::HostedCell;
         use rtdb_typed::submit::{Mutation, PutRow, Submit, Term};
         use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
         use rtdb_value::timestamp::Timestamp;
@@ -1145,7 +1145,7 @@ mod tests {
             fn of(&self, _: &Pool) -> Result<PoolLog> { Ok(self.0.clone()) }
         }
 
-        let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
+        let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
         let objects = Arc::clone(cell.store());
         let registers = Registers::in_memory();
         let pool = Pool::new("pool");
@@ -1343,7 +1343,7 @@ mod tests {
             placed_roots::{ColdImage, put_birth_root},
         };
         use rtdb_history::row_deadline::{Armed, Slot, restored_deadline_event_id};
-        use crate::test_support::placed_cell::PlacedCell;
+        use crate::test_support::hosted_cell::HostedCell;
         use rtdb_typed::submit::{self as adapter, Evidence, Key, Mutation, PutRow, Submit, Term};
         use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
         use rtdb_value::timestamp::Timestamp;
@@ -1365,7 +1365,7 @@ mod tests {
             let now = Arc::clone(&now);
             Arc::new(move || Timestamp(now.load(Ordering::SeqCst)))
         };
-        let cell = PlacedCell::new(clock);
+        let cell = HostedCell::new(clock);
         let objects = Arc::clone(cell.store());
         let registers = Registers::in_memory();
         let pool = Pool::new("pool");

@@ -22544,8 +22544,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "view-cache", "the database crate constructs the adapter lifecycle port, and the underlying lifecycle verbs stay private",
-            "pub struct AdapterLifecyclePort<'a>(&'a PlacedDatabase);",
-            ("pub struct AdapterLifecyclePort<'a>(pub &'a PlacedDatabase);",),
+            "pub struct AdapterLifecyclePort<'a>(&'a HostedDatabase);",
+            ("pub struct AdapterLifecyclePort<'a>(pub &'a HostedDatabase);",),
         )
         self.check_rejected_replacements(
             "view-cache", "the database crate constructs the adapter lifecycle port, and the underlying lifecycle verbs stay private",

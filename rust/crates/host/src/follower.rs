@@ -34,7 +34,7 @@ use crate::logkeeper_logs::LogkeeperLogs;
 use crate::process::{PoolFlight, PoolSeat, followed_attachment, follower_opener, staged_session_state_keyring};
 use crate::providers::FollowerProviders;
 use crate::spec::FollowerSections;
-use crate::{PlacedOptions, ServerDriver};
+use crate::{HostedOptions, ServerDriver};
 
 /// How long a follower's drain may take: inside its task's 30-second stop timeout (`rtdb-pool`), with time to stop after.
 pub(crate) const FOLLOWER_DRAIN_WITHIN: Duration = Duration::from_secs(20);
@@ -152,9 +152,9 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let cache_root = configuration.disk_cache.as_ref().map(|cache| cache.path.clone());
     let adapter = Arc::new(FollowerAdapter { pool: pool.as_str().to_owned(), memory: Arc::clone(&memory), reads: OnceLock::new() });
     let pool_data = rtdb_adapter_server::data::service::PoolData { ingress: adapter.clone(), heads: Arc::clone(&heads), successor: None };
-    let placed = PlacedOptions { pool_data: Some(pool_data), key_home: Some(Arc::clone(&storage.key_home)), ..Default::default() };
+    let placed = HostedOptions { pool_data: Some(pool_data), key_home: Some(Arc::clone(&storage.key_home)), ..Default::default() };
     let session_state = staged_session_state_keyring(&session_state).await?;
-    let (server, server_driver) = Box::pin(ServerDriver::open_placed_application(
+    let (server, server_driver) = Box::pin(ServerDriver::open_hosted_application(
         configuration, allocation_limit_bytes, Arc::clone(&memory), placed, session_state, effects.clone(), network.clone(),
     )).await?;
     let opened = async {

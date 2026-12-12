@@ -16,7 +16,7 @@ use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, PlaceBy, Tabl
 use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
 use uuid::Uuid;
 
-use fixtures::placed_cell::PlacedCell;
+use fixtures::hosted_cell::HostedCell;
 
 const DATABASE: Uuid = Uuid::from_u128(0x5348_4152_4452_3630);
 const CHILD: Uuid = Uuid::from_u128(0x5348_4152_4452_3631);
@@ -49,8 +49,8 @@ fn define() -> adapter::Mutation {
 }
 
 /// A database with one flushed definition (guess: enough for a root a fork can inherit), at N = 1.
-async fn flushed(clock: &Arc<AtomicI64>) -> (PlacedCell, rtdb_writer::WriterHandle, Timestamp) {
-    let cell = PlacedCell::new({
+async fn flushed(clock: &Arc<AtomicI64>) -> (HostedCell, rtdb_writer::WriterHandle, Timestamp) {
+    let cell = HostedCell::new({
         let clock = Arc::clone(clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -128,7 +128,7 @@ async fn restore_of_a_database_of_one_shard_is_unchanged() {
 
 /// The last restore marker `DATABASE`'s head publishes, by its marker position: the low word of the named incarnation generation a
 /// head read reports (round 54). `None` before any restore.
-async fn last_marker(cell: &PlacedCell) -> Option<u64> {
+async fn last_marker(cell: &HostedCell) -> Option<u64> {
     let log = cell.logs().observer(DATABASE);
     let observed = log.observe_head().await.unwrap();
     observed.last_restore(&log.db).unwrap().map(|restore| restore.marker_position().0)

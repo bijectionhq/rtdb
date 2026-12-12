@@ -19,7 +19,7 @@ use super::*;
 
 struct ScanFixture {
     running: Running,
-    _cell: crate::fixtures::placed_cell::PlacedCell,
+    _cell: crate::fixtures::hosted_cell::HostedCell,
     seat: Seat,
     data: DataClient<Channel>,
     chain: tonic::metadata::AsciiMetadataValue,
@@ -29,8 +29,8 @@ struct ScanFixture {
 
 impl ScanFixture {
     async fn start(shards: u32) -> Self {
-        use crate::fixtures::placed_cell::PlacedCell;
-        use rtdb_database::attached::PlacementAt;
+        use crate::fixtures::hosted_cell::HostedCell;
+        use rtdb_database::attached::AttachmentAt;
         use rtdb_session::serving::Attachment;
 
         const HOST: &str = "strict-scan.test";
@@ -87,7 +87,7 @@ impl ScanFixture {
         roots.install_signer(signer).unwrap();
 
         let time = Arc::new(AtomicI64::new(100));
-        let cell = PlacedCell::new({
+        let cell = HostedCell::new({
             let time = Arc::clone(&time);
             Arc::new(move || Timestamp(time.fetch_add(20, Ordering::SeqCst)))
         });
@@ -119,9 +119,9 @@ impl ScanFixture {
         }
         writer.flush().await.unwrap();
         let seat = Seat::new(writer);
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
-        let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
-        running.node.attach_multi("tenant".into(), serving, PlacementAt { database, version: epoch, segment: 1 }, permit).await.unwrap();
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
+        let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
+        running.node.attach_hosted("tenant".into(), serving, AttachmentAt { database, version: epoch, segment: 1 }, permit).await.unwrap();
 
         let network = rtdb_net::TcpNetwork::new(monotonic);
         let stream = network.dial(running.server.address(), Duration::from_secs(5)).await.unwrap()

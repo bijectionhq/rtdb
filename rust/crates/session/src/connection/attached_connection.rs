@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, future::Future, sync::{Arc, Weak}, time::Duration};
 
-use rtdb_database::attached::PlacementToken;
+use rtdb_database::attached::AttachmentGeneration;
 use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_value::coord::{Cut as Basis, DatabaseId};
 use crate::portable::ReadFloor;
@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_auth::{Principal, Right};
 use crate::admission::authorize_principal;
-use crate::{LogQueryCapture, connection::{OpenWrite, PlacedSession, SubmitClocks}, session::{QueryBasis, Session}, QueryCapture};
+use crate::{LogQueryCapture, connection::{OpenWrite, AttachedSession, SubmitClocks}, session::{QueryBasis, Session}, QueryCapture};
 use crate::txn::{ClientKey, SubmissionKey, Submitting};
 
 /// What a commit submits under: its transaction's client key, if it declared one, and the statement timeout bounding
@@ -181,7 +181,7 @@ impl Node {
         let delivery = |attachment, inflight| {
             Arc::new(crate::serving::HeldQueryDelivery::new(
                 self.monotonic(), Arc::clone(self.catalog()), database.to_owned(), attachment,
-                Arc::clone(held.placement_token()), Some(inflight),
+                Arc::clone(held.attachment_generation()), Some(inflight),
             )) as Arc<dyn rtdb_query::QueryDeliveryGuard>
         };
         crate::open_captured_context(
@@ -237,7 +237,7 @@ pub struct SessionPlacement {
     node: Node,
     identity: Arc<Principal>,
     database: String,
-    placement: PlacedSession<Database, PlacementToken>,
+    placement: AttachedSession<Database, AttachmentGeneration>,
     memory: Arc<MemoryBudget>,
 }
 
@@ -247,14 +247,14 @@ impl SessionPlacement {
         let local = node.catalog().database(&database)?;
         authorize_principal(&identity, &local, Right::Read, node.now())?;
         local.serving().placed().authorize_provisioned(identity.user_id())?;
-        let placement = PlacedSession::new(&local, local.placement_token());
+        let placement = AttachedSession::new(&local, local.attachment_generation());
         let memory = Arc::clone(node.memory());
         let service = Arc::new(Self { node, identity, database: database.clone(), placement, memory });
         Session::new(Arc::clone(&service), database, service.node.default_timezone(), service.node.default_statement_timeout(), service.node.cancellation())
     }
 
     fn placement(&self) -> Weak<Database> {
-        self.placement.attachment(self.node.catalog().database(&self.database).ok(), |current, token| current.placement_token().continues(token))
+        self.placement.attachment(self.node.catalog().database(&self.database).ok(), |current, token| current.attachment_generation().continues(token))
     }
 
     fn database(&self) -> Result<Arc<Database>> {
@@ -271,7 +271,7 @@ impl SessionPlacement {
         self.placement.while_placed(
             self.node.monotonic().now().into_tokio(), read,
             |deadline| self.node.catalog().reopen_settled(database, deadline),
-            |token| self.node.catalog().database(database).is_ok_and(|current| current.placement_token().continues(token)),
+            |token| self.node.catalog().database(database).is_ok_and(|current| current.attachment_generation().continues(token)),
         ).await
     }
 

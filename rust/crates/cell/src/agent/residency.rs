@@ -7,7 +7,7 @@ use rtdb_log::{PoolLog, log_error};
 use rtdb_store::register::Db;
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Kind, Result, UnsupportedKind}}, rtdb_effects::Monotonic};
 use crate::residency::ResidencyOverload;
-use rtdb_database::attached::{LocalAttachments, PlacedOpenPermit, PlacementAt};
+use rtdb_database::attached::{LocalAttachments, AttachmentOpenPermit, AttachmentAt};
 use rtdb_maintenance::jobs::{JobDispatcher, JobRoot};
 use tokio::{sync::{Notify, watch::Receiver}, time::Instant};
 
@@ -38,9 +38,9 @@ pub(super) const JOB_RETRY_INTERVALS: u32 = 20;
 /// What the serving region of a writer just seated here starts from.
 struct ServingRegion {
     /// Where the seat's seal placed the writer.
-    placement: PlacementAt,
+    placement: AttachmentAt,
     /// The node's open slot the attachment holds.
-    permit: PlacedOpenPermit,
+    permit: AttachmentOpenPermit,
     feed_key: Vec<u8>,
     /// Fenced segments lie below the writer's (a roll, a failover or a move): its flush covers them at once.
     rolled: bool,
@@ -556,7 +556,7 @@ impl Residency {
             let permit = self.attachments.reserve_open()?.ok_or_else(|| {
                 ResidencyOverload::AwakeState.into_anomaly_with("The node has no free database open slot")
             })?;
-            let placement = PlacementAt { database: db.0, version: seated.seat_version, segment: seated.opened.segment };
+            let placement = AttachmentAt { database: db.0, version: seated.seat_version, segment: seated.opened.segment };
             let erase_only = if seated.transient_erase() {
                 erase_only_refusal(seated.grant, &self.log().database(db.0).db)
             } else {
@@ -903,7 +903,7 @@ async fn a_cold_read_only_wake_leaves_job_planning_dormant() {
 #[cfg(test)]
 #[tokio::test]
 async fn tenancy_cursors_advance_after_a_database_leaves_and_audit_wraps() {
-    let cell = crate::test_support::placed_cell::PlacedCell::new(Arc::new(|| Timestamp(10)));
+    let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
     let ids = [1, 2, 3].map(DatabaseId::from_log_number);
     let now = Instant::now();
     let mut holdings = Tenancies::default();
@@ -930,7 +930,7 @@ async fn tenancy_cursors_advance_after_a_database_leaves_and_audit_wraps() {
 #[cfg(test)]
 #[tokio::test]
 async fn requests_and_progress_follow_the_owning_attachment() {
-    let cell = crate::test_support::placed_cell::PlacedCell::new(Arc::new(|| Timestamp(10)));
+    let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
     let db = DatabaseId::from_log_number(1);
     cell.create(db.uuid()).await;
     let now = Instant::now();
@@ -964,7 +964,7 @@ async fn requests_and_progress_follow_the_owning_attachment() {
 #[cfg(test)]
 #[tokio::test]
 async fn only_erases_can_hold_a_transient_seat_and_the_last_release_makes_it_due() {
-    let cell = crate::test_support::placed_cell::PlacedCell::new(Arc::new(|| Timestamp(10)));
+    let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
     let db = DatabaseId::from_log_number(1);
     cell.create(db.uuid()).await;
     let now = Instant::now();

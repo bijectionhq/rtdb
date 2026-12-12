@@ -9,7 +9,7 @@ mod fixtures;
 
 use std::{collections::BTreeSet, sync::{Arc, atomic::{AtomicI64, Ordering}}};
 
-use rtdb_database::{DatabaseHandle, feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterReadEvidence::None as NoEvidence}, serving::PlacedDatabase};
+use rtdb_database::{DatabaseHandle, feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterReadEvidence::None as NoEvidence}, serving::HostedDatabase};
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_shard::WriterShards as _;
 use rtdb_typed::{
@@ -22,7 +22,7 @@ use rtdb_value::{labels::{DecisionVisibility, ReaderScope}, timestamp::Timestamp
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use fixtures::placed_cell::PlacedCell;
+use fixtures::hosted_cell::HostedCell;
 
 const ROWS: u8 = 48;
 
@@ -72,20 +72,20 @@ fn query(shape: Shape) -> Query {
 
 /// 48 places each hold one row: the first half is written at home, then the quarter `[0x40, 0x80)` splits off to shard 1,
 /// and the second half is written after, so some places' histories span both owners.
-async fn two_owners() -> (PlacedDatabase, PlacedCell) {
+async fn two_owners() -> (HostedDatabase, HostedCell) {
     let (writer, cell, _, _) = seeded().await;
-    (PlacedDatabase::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory)), cell)
+    (HostedDatabase::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory)), cell)
 }
 
 /// [`two_owners`] before its writer is wrapped, with the clock the cell reads and the epoch its submissions carry, for a test
 /// that goes on writing, merging or erasing after the read it holds.
-async fn seeded() -> (Arc<rtdb_writer::WriterHandle>, PlacedCell, Arc<AtomicI64>, u64) {
+async fn seeded() -> (Arc<rtdb_writer::WriterHandle>, HostedCell, Arc<AtomicI64>, u64) {
     seeded_with_shards(2).await
 }
 
-async fn seeded_with_shards(shards: u32) -> (Arc<rtdb_writer::WriterHandle>, PlacedCell, Arc<AtomicI64>, u64) {
+async fn seeded_with_shards(shards: u32) -> (Arc<rtdb_writer::WriterHandle>, HostedCell, Arc<AtomicI64>, u64) {
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = PlacedCell::new({
+    let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -147,7 +147,7 @@ async fn unit_pages_merge_matching_keys_across_owners() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn placed_membership_uses_the_registry_at_the_frame_cut_and_counts_empty_roots() {
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = PlacedCell::new({
+    let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -213,7 +213,7 @@ async fn placed_membership_uses_the_registry_at_the_frame_cut_and_counts_empty_r
     clock.fetch_add(10, Ordering::SeqCst);
     let later = send(5, vec![data(3, &roots[3])]).await.unwrap().0.basis.position();
     writer.flush().await.unwrap();
-    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
     let mut selected = query(Shape::Total { frame: None, index: "by_tag".into(), group: vec![Value::Utf8("fox".into())] });
     selected.predicate.places.clear();
     selected.predicate.families.insert(b"team".to_vec());
@@ -326,7 +326,7 @@ async fn the_typed_feed_merges_two_owners_by_version_each_once_across_a_split() 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_typed_feed_delivers_a_retired_owners_touch_at_its_original_position() {
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = PlacedCell::new({
+    let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -366,7 +366,7 @@ async fn a_held_typed_feed_delivers_a_retired_owners_touch_at_its_original_posit
         after: from, through: Some(at), after_event: None, scan_events: None, scope: ReaderScope::Unrestricted,
     };
     writer.flush().await.unwrap();
-    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
+    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
     let cancellation = CancellationToken::new();
     let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(request.clone(), &cancellation).await.unwrap() else {
         panic!("expected the original owner's touches");
@@ -449,7 +449,7 @@ async fn placed_delete_before_image(receiver: ShardId) {
     let head = reads.readers[&receiver].head().unwrap();
     let expected_receipt = head.meta.index().row_addresses(at..=at).filter_map(|commit| commit.positioned_rows())
         .flatten().find(|(row, _)| row.table == table && row.cell == Cell::At(moved_cell)).unwrap().1;
-    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
+    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
     for (after, after_event) in [(at.0 - 1, None), (at.0, Some(expected_receipt))] {
         let page = driver.adapter_changes(AdapterChangesRequest {
             table: table.clone(), ranges: vec![place_key_range(&place).unwrap()], after, after_event,
@@ -468,12 +468,12 @@ async fn placed_delete_before_image(receiver: ShardId) {
 
 /// A count of the 48 places, held at the head: the cut's position, and the sealed handle and recipe the redemption echoes.
 /// The count must be recorded (its places are explicit) and the hold divides its record across the owners the read pinned.
-async fn hold_count(driver: &PlacedDatabase, shape: Shape) -> (u64, rtdb_typed::recorded_answer::AnswerObservation) {
+async fn hold_count(driver: &HostedDatabase, shape: Shape) -> (u64, rtdb_typed::recorded_answer::AnswerObservation) {
     hold_count_at(driver, shape, None).await
 }
 
 /// [`hold_count`] at the cut `at` names, the head where it names none.
-async fn hold_count_at(driver: &PlacedDatabase, shape: Shape, at: Option<u64>) -> (u64, rtdb_typed::recorded_answer::AnswerObservation) {
+async fn hold_count_at(driver: &HostedDatabase, shape: Shape, at: Option<u64>) -> (u64, rtdb_typed::recorded_answer::AnswerObservation) {
     let (read, _) = driver.adapter_read(vec![query(shape)], at, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false).await.unwrap();
     assert_eq!(read.answers[0].answer, Answer::Count(u64::from(ROWS)), "the count spans both owners");
     let recorded = read.recorded_answers[0].as_ref().expect("a placed count over explicit places is recorded");
@@ -483,7 +483,7 @@ async fn hold_count_at(driver: &PlacedDatabase, shape: Shape, at: Option<u64>) -
 
 /// One page of the held count's contributors at the cut it was held at, with the `tag` column projected.
 async fn contributors(
-    driver: &PlacedDatabase, position: u64, observation: &rtdb_typed::recorded_answer::AnswerObservation, offset: u64,
+    driver: &HostedDatabase, position: u64, observation: &rtdb_typed::recorded_answer::AnswerObservation, offset: u64,
 ) -> rtdb_value::error::Result<rtdb_typed::count_contributors::Page> {
     let request = rtdb_typed::count_contributors::Request {
         handle: observation.sealed.clone(), answer_recipe: observation.recipe.clone(), columns: BTreeSet::from(["tag".to_owned()]), offset,
@@ -536,7 +536,7 @@ async fn stamped_placed_publish_and_merged_changes_use_the_selected_owners() {
     let (writer, cell, clock, _) = seeded().await;
     let bind = writer.adapter_writer().await.unwrap();
     let admission = PublicationAdmission { writer: bind, grant: None };
-    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
+    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
     let head = writer.confirmed_head().await.unwrap();
     let reads = writer.shard_reads().await.unwrap().unwrap();
     let staged_at = |owner, index| {
@@ -617,7 +617,7 @@ async fn held_complete_group_values_match_over_both_owners() {
     use rtdb_tx::transact::LiveWitness;
 
     let (writer, cell, clock, epoch) = seeded().await;
-    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
+    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
     let scope = ReaderScope::Unrestricted;
     let groups = query(Shape::CompleteGroups { group_by: Vec::new(), measures: vec![Measure::Count] });
     let (read, _) = driver.adapter_read(vec![groups], None, NoEvidence, &scope, &CancellationToken::new(), false).await.unwrap();
@@ -653,7 +653,7 @@ async fn held_complete_group_values_match_over_both_owners() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_count_redeems_the_same_contributors_after_an_owner_merges_away() {
     let (writer, cell, _, _) = seeded().await;
-    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
+    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
     let (position, observation) = hold_count(&driver, Shape::CompleteCount).await;
     let before = named(&contributors(&driver, position, &observation, 0).await.unwrap());
 
@@ -670,7 +670,7 @@ async fn a_held_count_redeems_the_same_contributors_after_an_owner_merges_away()
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_selective_erase_of_a_contributor_s_unit_invalidates_the_held_count() {
     let (writer, cell, clock, epoch) = seeded().await;
-    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
+    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
     let (position, observation) = hold_count(&driver, Shape::CompleteCount).await;
     assert_eq!(named(&contributors(&driver, position, &observation, 0).await.unwrap()), every_row());
 
@@ -695,7 +695,7 @@ async fn a_selective_erase_of_a_contributor_s_unit_invalidates_the_held_count() 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_certified_follower_replays_a_placed_count_page_over_every_pinned_owner() {
     let (writer, cell, _, _) = seeded().await;
-    let writer_driver = PlacedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
+    let writer_driver = HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
     let (position, _) = hold_count(&writer_driver, Shape::CompleteCount).await;
     let reads = writer.shard_reads().await.unwrap().expect("the writer runs the shards");
     reads.mark(rtdb_value::coord::Version(position), None).await.unwrap();
@@ -703,7 +703,7 @@ async fn a_certified_follower_replays_a_placed_count_page_over_every_pinned_owne
     let id = Uuid::from_u128(0x504c_4143_4544_0002);
     let handle = DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await.unwrap().with_home_port(home);
     assert!(handle.shard_reads().await.unwrap().is_none(), "the follower has no writer, so no shard runtime of its own");
-    let follower = PlacedDatabase::new(handle, Arc::clone(&cell.memory));
+    let follower = HostedDatabase::new(handle, Arc::clone(&cell.memory));
 
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
     let observation = loop {
@@ -761,7 +761,7 @@ async fn exact_point_footprint_can_certify_a_version_committed_by_the_other_half
     let (moved_commit, _) = submit(210, id.clone()).await.unwrap();
     clock.fetch_add(10, Ordering::SeqCst);
     let (sibling_commit, _) = submit(211, other_id).await.unwrap();
-    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
+    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
     let mut point = query(Shape::Rows { project: Projection::All, order: vec![], limit: 1, after: None });
     point.predicate.places = [place.clone()].into();
     point.predicate.filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id.clone()) });

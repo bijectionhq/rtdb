@@ -7,7 +7,7 @@ use rtdb_adapter_api::{evidence::member_read, typed};
 use rtdb_cell::pool_reads::FamilyRoster;
 use rtdb_database::{
     feeds::AdapterReadGrant,
-    serving::{FamilySubjectGrant, MemberRead, MemberSubjectPosition, MemberSubjectWork, PlacedDatabase},
+    serving::{FamilySubjectGrant, MemberRead, MemberSubjectPosition, MemberSubjectWork, HostedDatabase},
 };
 use rtdb_grpc::{admission::PublicCall, origin::RequestOrigin};
 use rtdb_trust::trust_roots::AdmittedCapability;
@@ -834,7 +834,7 @@ impl DataService {
 
     async fn local_family_subject_page(
         &self,
-        database: &PlacedDatabase,
+        database: &HostedDatabase,
         source: MemberRead,
         authority: &OwnerGrant<'_>,
         selection: &Selection,

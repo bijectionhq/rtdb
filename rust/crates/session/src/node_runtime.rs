@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_database::attached::{LocalCatalog, LocalCatalogDriver, LocalPlacement, PlacedOpenPermit, PlacementAt, Reopen};
+use rtdb_database::attached::{LocalCatalog, LocalCatalogDriver, AttachmentPort, AttachmentOpenPermit, AttachmentAt, Reopen};
 use rtdb_database::attached::placed_opens_for;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_auth::AuthUsers;
@@ -24,7 +24,7 @@ pub use runtime::build_auth_batches;
 
 pub use config::NodeOptions;
 pub use database::{Database, WriteResolverContext};
-use database::{DatabaseFactory, PlacedServingAttachment};
+use database::{DatabaseFactory, HostedServingAttachment};
 use rtdb_auth::Principal;
 use rtdb_effects::WallClock;
 
@@ -89,7 +89,7 @@ impl NodeRun {
 #[derive(Clone)]
 pub struct Node {
     factory: Arc<DatabaseFactory>,
-    placement: Arc<LocalPlacement<Database, PlacedServingAttachment>>,
+    placement: Arc<AttachmentPort<Database, HostedServingAttachment>>,
     run: Arc<NodeRun>,
     pub(crate) runtime: Arc<runtime::RuntimeProviders>,
     scan_fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
@@ -99,7 +99,7 @@ pub struct Node {
 
 pub struct NodeDriver {
     node: Node,
-    catalog: LocalCatalogDriver<Database, PlacedServingAttachment>,
+    catalog: LocalCatalogDriver<Database, HostedServingAttachment>,
 }
 
 impl Node {
@@ -128,7 +128,7 @@ impl Node {
             clock: services.clock, cpu: services.cpu, entropy: services.entropy, monotonic: services.monotonic,
             side_indexes: if options.scan_acceleration { services.side_indexes } else { Arc::new(services.side_indexes.without_acceleration()) },
             options });
-        let (placement, catalog_driver) = LocalPlacement::channel(
+        let (placement, catalog_driver) = AttachmentPort::channel(
             Arc::clone(&catalog), factory.options.command_capacity, placed_opens_for(factory.memory.limit_bytes() as u64), closed,
         );
         let shared_plans = Arc::new(crate::SharedPlans::new(&factory.memory));
@@ -270,19 +270,19 @@ impl Node {
     }
 
     /// Attaches the exact serving database selected by a placed node's host.
-    pub async fn attach_multi(
-        &self, name: String, driver: Arc<crate::serving::Attachment>, placement: PlacementAt,
-        permit: PlacedOpenPermit,
+    pub async fn attach_hosted(
+        &self, name: String, driver: Arc<crate::serving::Attachment>, placement: AttachmentAt,
+        permit: AttachmentOpenPermit,
     ) -> Result<Arc<Database>> {
         self.ensure_open()?;
         self.placement.attach(name, permit, |name| {
-            let token = self.catalog().placement_for(name, placement);
-            PlacedServingAttachment { driver, token }
+            let token = self.catalog().attachment_generation_for(name, placement);
+            HostedServingAttachment { driver, token }
         }, same_serving_attachment).await
     }
 
     /// Reserves one placed open before starting replay. Returns `None` while every slot is in use.
-    pub fn try_reserve_placed_open(&self) -> Result<Option<PlacedOpenPermit>> {
+    pub fn try_reserve_attachment_open(&self) -> Result<Option<AttachmentOpenPermit>> {
         self.ensure_open()?;
         self.placement.try_reserve_open()
     }
@@ -307,9 +307,9 @@ impl Node {
 }
 
 fn same_serving_attachment(
-    database: Arc<Database>, requested: &database::PlacedServingAttachment,
+    database: Arc<Database>, requested: &database::HostedServingAttachment,
 ) -> Result<Arc<Database>> {
-    if database.application_placement() != requested.token.at()
+    if database.attachment_at() != requested.token.at()
         || !std::ptr::eq(database.serving(), requested.driver.as_ref())
     {
         return Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, "Another database is attached at this name"));
@@ -370,19 +370,19 @@ mod query_owner_tests {
 impl rtdb_database::attached::LocalAttachments for Node {
     fn memory(&self) -> &MemoryBudget { Node::memory(self) }
     fn open_utilization(&self) -> f64 { self.placement.open_utilization() }
-    fn reserve_open(&self) -> Result<Option<PlacedOpenPermit>> { self.try_reserve_placed_open() }
+    fn reserve_open(&self) -> Result<Option<AttachmentOpenPermit>> { self.try_reserve_attachment_open() }
     fn attached(&self, name: &str) -> bool { self.catalog().database(name).is_ok() }
     fn reopen(&self, name: &str) -> Box<dyn Send> { Box::new(Node::reopen(self, name)) }
 
     async fn attach(
-        &self, name: String, handle: Arc<rtdb_database::DatabaseHandle>, placement: PlacementAt, permit: PlacedOpenPermit,
+        &self, name: String, handle: Arc<rtdb_database::DatabaseHandle>, placement: AttachmentAt, permit: AttachmentOpenPermit,
         access: Option<rtdb_database::attached::TenantAccess>, pool: String, feed_key: Vec<u8>,
     ) -> Result<()> {
-        let serving = crate::serving::Attachment::new(rtdb_database::serving::PlacedDatabase::new(handle, Arc::clone(self.memory()))
+        let serving = crate::serving::Attachment::new(rtdb_database::serving::HostedDatabase::new(handle, Arc::clone(self.memory()))
             .with_tenant_access(access)
             .with_capability_scope(pool, feed_key)
             .with_anchor_router(self.anchor_router.clone()));
-        self.attach_multi(name, Arc::new(serving), placement, permit).await.map(drop)
+        self.attach_hosted(name, Arc::new(serving), placement, permit).await.map(drop)
     }
 
     async fn detach(&self, name: String) -> Result<()> { self.detach_local(name).await }

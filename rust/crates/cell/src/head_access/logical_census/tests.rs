@@ -4,7 +4,7 @@ use logkeeper_contract::{Ending, HeadVersion, Lsn, Next, Versioned};
 use rtdb_value::canonical_size::document_bytes;
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
 use crate::records::{QuarantineRecord, QuarantineStatus, Resume, ScopeRef, Suspension, SuspensionRecord};
-use crate::test_support::placed_cell::PlacedCell;
+use crate::test_support::hosted_cell::HostedCell;
 use rtdb_tx::transact::{Cell as TxCell, Effects, Row, RowEffect, GuardedWrite, Window};
 use rtdb_value::{id::{EntityId, TableRef}, value::Value};
 
@@ -17,7 +17,7 @@ impl PoolLogs for TestPool {
 }
 
 struct Fixture {
-    cell: PlacedCell,
+    cell: HostedCell,
     log: DatabaseLog,
     access: HeadAccess,
     inventory: FootprintInventory,
@@ -26,7 +26,7 @@ struct Fixture {
 impl Fixture {
     async fn new() -> Self {
         let database = Uuid::from_u128(42);
-        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(database).await;
         let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), database);
         let registers = Registers::in_memory();
@@ -420,7 +420,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
         jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
     }
     impl TestDatabases {
-        fn of(cell: &crate::test_support::placed_cell::PlacedCell) -> Self {
+        fn of(cell: &crate::test_support::hosted_cell::HostedCell) -> Self {
             Self { opener: cell.storage().clone(), collection: Arc::clone(cell.collection()), jobs: Arc::clone(cell.logs().jobs()) }
         }
     }
@@ -446,7 +446,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
         async fn end(&self, _: Db) {}
     }
 
-    let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
+    let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
     let objects = Arc::clone(cell.store());
     let registers = Registers::in_memory();
     let (from, to) = (Pool::new("pool"), Pool::new("destination"));

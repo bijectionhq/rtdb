@@ -20,13 +20,13 @@ use rtdb_fold_persisted::catalog::TrieCatalog;
 use rtdb_fold_persisted::catalog::Decision;
 use rtdb_maintenance::jobs::{JobReply, JobRequest};
 use rtdb_session::node_runtime::{Database, Node, NodeOptions, NodeServices};
-use rtdb_database::attached::PlacementAt;
+use rtdb_database::attached::AttachmentAt;
 use rtdb_session::serving::Attachment;
 use rtdb_effects::{WallClock, WallTime};
 #[path = "../fixtures/mod.rs"]
 mod fixtures;
 
-use fixtures::placed_cell::PlacedCell;
+use fixtures::hosted_cell::HostedCell;
 use rtdb_tx::transact::{Cell, Effects, Receipt, Row, RowEffect, GuardedWrite, ValidTime, Window};
 use rtdb_value::{id::{EntityId, TableRef}, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};
 use tokio::task::JoinHandle;
@@ -105,7 +105,7 @@ struct Attached {
 
 pub struct Placed {
     pub node: Node,
-    pub cell: PlacedCell,
+    pub cell: HostedCell,
     pub clock: Arc<TestClock>,
     driver: JoinHandle<Result<()>>,
     jobs: JobDispatcher,
@@ -146,7 +146,7 @@ impl Placed {
 
     async fn open(options: &NodeOptions, services: NodeServices, clock: Arc<TestClock>) -> Self {
         let (node, driver) = rtdb_host::node_assembly::open(options.clone(), services).await.unwrap();
-        let cell = PlacedCell::new(
+        let cell = HostedCell::new(
             Arc::new({
                 let clock = clock.clone();
                 move || Timestamp(clock.now().as_micros())
@@ -173,10 +173,10 @@ impl Placed {
         let epoch = self.epochs.fetch_add(1, Ordering::Relaxed);
         let writer_node = if epoch % 2 == 1 { 1 } else { 2 };
         let seat = Arc::new(Seat::new(self.cell.writer(db_id, writer_node).await));
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory))));
-        let permit = self.node.try_reserve_placed_open().unwrap().expect("a placed open slot is free");
-        let placement = PlacementAt { database: db_id, version: u64::try_from(epoch).unwrap(), segment: 0 };
-        let database = self.node.attach_multi(name.into(), Arc::clone(&serving), placement, permit).await.unwrap();
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory))));
+        let permit = self.node.try_reserve_attachment_open().unwrap().expect("a placed open slot is free");
+        let placement = AttachmentAt { database: db_id, version: u64::try_from(epoch).unwrap(), segment: 0 };
+        let database = self.node.attach_hosted(name.into(), Arc::clone(&serving), placement, permit).await.unwrap();
         self.attached.lock().unwrap().insert(name.into(), Attached { db_id, serving, seat });
         database
     }
@@ -211,10 +211,10 @@ impl Placed {
             writer.split_shard(ShardId::HOME, receiver, places).await.unwrap();
         }
         let seat = Arc::new(Seat::new(writer));
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory))));
-        let permit = self.node.try_reserve_placed_open().unwrap().expect("a placed open slot is free");
-        let placement = PlacementAt { database: db_id, version: u64::try_from(epoch).unwrap(), segment: 0 };
-        let database = self.node.attach_multi(name.into(), Arc::clone(&serving), placement, permit).await.unwrap();
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory))));
+        let permit = self.node.try_reserve_attachment_open().unwrap().expect("a placed open slot is free");
+        let placement = AttachmentAt { database: db_id, version: u64::try_from(epoch).unwrap(), segment: 0 };
+        let database = self.node.attach_hosted(name.into(), Arc::clone(&serving), placement, permit).await.unwrap();
         self.attached.lock().unwrap().insert(name.into(), Attached { db_id, serving, seat });
         database
     }

@@ -26,28 +26,19 @@ const LIMITS: CellLimits = CellLimits::from_quiet_ms(100, 64 << 20, 1 << 20);
 /// Passive: one cell's databases, logged on in-process keepers ([`CellLogs`]) and stored in one storage domain opened
 /// at a [`MemoryBlobStore`] leaf through [`UnitStore::open_provider`], with the lease clock its keyrings and masking
 /// marks are leased on.
-pub struct PlacedCell {
+pub struct HostedCell {
     pub memory: Arc<MemoryBudget>,
     pub buffers: Arc<BufferPool>,
     logs: CellLogs,
     /// The domain's collection, which deletes through the leaf's retirement.
-    collection: Arc<crate::erasure_bridge::DomainCollection>,
+    collection: Arc<rtdb_cell::erasure_bridge::DomainCollection>,
     /// The clock the cell's keyrings and masking marks are leased on.
     lease: Arc<ManualLeaseClock>,
 }
 
-impl PlacedCell {
+impl HostedCell {
     /// A cell whose keepers start at `[0, 1]`, its writers stamping transactions with `clock`.
     pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
-        Self::open(clock, None)
-    }
-
-    /// A cell whose collection keeps its reclaim registers and fork staging in `registers`.
-    pub fn reclaiming_in(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: rtdb_log::terminal_register::Registers) -> Self {
-        Self::open(clock, Some(registers))
-    }
-
-    fn open(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: Option<rtdb_log::terminal_register::Registers>) -> Self {
         struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
         impl rtdb_effects::WallClock for ClosureWall {
             fn now(&self) -> rtdb_effects::WallTime {
@@ -81,14 +72,14 @@ impl PlacedCell {
         let (keys, key_retirement) = LocalKeyService::default().with_retirement();
         let domain = StorageDomain::new("test").unwrap();
         let incidents: Arc<dyn rtdb_observe::IncidentSink> = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
-        let collection = Arc::new(crate::erasure_bridge::DomainCollection::new(
+        let collection = Arc::new(rtdb_cell::erasure_bridge::DomainCollection::new(
             ByReachability::new(key_retirement),
-            crate::erasure_bridge::CollectionParts {
+            rtdb_cell::erasure_bridge::CollectionParts {
                 domain: domain.clone(),
                 units: units.clone(),
                 keys: keys.clone(),
-                options: crate::erasure_bridge::erasure_options(&settings, Duration::from_secs(5 * 60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
-                registers: registers.unwrap_or_else(|| rtdb_log::terminal_register::Registers::new(spaces.registers)),
+                options: rtdb_cell::erasure_bridge::erasure_options(&settings, Duration::from_secs(5 * 60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
+                registers: rtdb_log::terminal_register::Registers::new(spaces.registers),
                 incidents: Arc::clone(&incidents),
                 terminals: None,
                 objects: ObjectRetirement::new(Arc::new(retirement)),
@@ -140,11 +131,6 @@ impl PlacedCell {
 
     pub fn storage(&self) -> &DatabaseOpener {
         self.logs.storage()
-    }
-
-    /// The domain's collection, which the cell's disposal and erase passes run through.
-    pub fn collection(&self) -> &Arc<crate::erasure_bridge::DomainCollection> {
-        &self.collection
     }
 
     /// The storage domain's objects as a node reads and writes them: units sealed under their keyrings, root objects

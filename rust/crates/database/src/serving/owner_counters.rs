@@ -18,7 +18,7 @@ pub struct CounterCoverage {
     pub page: CounterPage,
 }
 
-impl PlacedDatabase {
+impl HostedDatabase {
     /// A caller-driven sweep. Demand for an owed counter can advance the
     /// existing keeper time floor even when the owner has no user writes.
     pub async fn owner_counter_page(

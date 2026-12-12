@@ -9,12 +9,12 @@ pub const REOPEN_WAIT: Duration = Duration::from_secs(10);
 const REOPEN_PAUSE: Duration = Duration::from_millis(20);
 
 /// The attachment a session opened on and the placement its reopens continue.
-pub struct PlacedSession<Attachment, Placement> {
+pub struct AttachedSession<Attachment, Placement> {
     attachment: Mutex<Weak<Attachment>>,
     token: Arc<Placement>,
 }
 
-impl<A, P> PlacedSession<A, P> {
+impl<A, P> AttachedSession<A, P> {
     pub fn new(attachment: &Arc<A>, token: &Arc<P>) -> Self {
         Self { attachment: Mutex::new(Arc::downgrade(attachment)), token: Arc::clone(token) }
     }

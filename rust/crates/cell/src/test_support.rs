@@ -1,2 +1,2 @@
 pub(crate) mod cell_logs;
-pub(crate) mod placed_cell;
+pub(crate) mod hosted_cell;

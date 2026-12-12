@@ -87,7 +87,7 @@ use rtdb_host::handle::HostHandle;
 use rtdb_host::providers::{Certification, ControlProviders, Providers};
 use rtdb_host::spec::{ControlSections, ProcessSpec, Role};
 use rtdb_net::Network as _;
-use rtdb_host::{PlacedOptions, ServerDriver, ServerHandle};
+use rtdb_host::{HostedOptions, ServerDriver, ServerHandle};
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_format::derived::KindId;
 use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, Receipt, Row, RowEffect, GuardedWrite, Window};
@@ -386,7 +386,7 @@ impl Cell {
             "server: {port: 0}\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}", &|_| None, false, std::time::UNIX_EPOCH,
         )?;
         let memory = MemoryBudget::new(configuration.node_options(ALLOCATION_LIMIT)?.execution_memory_bytes);
-        let placed = PlacedOptions::default();
+        let placed = HostedOptions::default();
         let effects = rtdb_effects::system::effects();
         let network = Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone()));
         let listener = network.bind("[::1]:0".parse::<std::net::SocketAddr>().unwrap().into()).await?;
@@ -394,7 +394,7 @@ impl Cell {
         // The node's source registry, as `start_node` builds it: this build installs no adapter, so it refuses every bind.
         // Every node of the test cell seals portable session state under the one key its pool shares.
         let session_state = rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x53; 32]));
-        let (server, driver) = Box::pin(ServerDriver::open_placed_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed, session_state, effects.clone(), network.clone())).await?;
+        let (server, driver) = Box::pin(ServerDriver::open_hosted_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed, session_state, effects.clone(), network.clone())).await?;
         let node_id = rtdb_store::register::NodeId::new(identity.node().to_string());
         let pool = Pool::new(options.pool.as_str());
         let membership = Arc::default();

@@ -329,10 +329,10 @@ async fn a_parent_read_grant_cannot_open_the_childs_fork_filter() {
 #[tokio::test]
 async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasure() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, placed_roots::{ColdImage, put_birth_root, recovery::Won}};
-    use crate::test_support::placed_cell::PlacedCell;
+    use crate::test_support::hosted_cell::HostedCell;
     use {rtdb_history::fork_filter::ForkFilter, rtdb_value::{coord::TimedCut as Cut, timestamp::Timestamp}};
 
-    let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
+    let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
     let storage = cell.storage();
     let registers = Registers::in_memory();
     let fixture = Fixture::with_root_fetch(registers, Some(storage.parent_roots()));
@@ -657,7 +657,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
     use rtdb_fold_persisted::placed_roots::{ColdImage, recovery::Won};
     use rtdb_log::{DatabaseLog, scoped_head::decode_head_record};
     use rtdb_value::coord::TerminalCut;
-    use crate::test_support::placed_cell::PlacedCell;
+    use crate::test_support::hosted_cell::HostedCell;
     use rtdb_history::lineage::restore::RestoreScopeChange;
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -687,7 +687,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
     let store = Arc::new(PausePublication::default());
     let registers = Arc::new(ScopedHeadRegisters::new(store.clone()));
     let db = Uuid::from_u128(42);
-    let cell = PlacedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(100)));
+    let cell = HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(100)));
     cell.create(db).await;
     let storage = cell.storage();
     let memory = MemoryKeepers::new(3, 3, Q.as_millis() as u64).in_cell(cell_id()).unwrap();
@@ -2007,7 +2007,7 @@ async fn footprint_counts_the_birth_root_and_preserves_a_quarantined_entry() {
     use rtdb_cell::records::{QuarantineRecord, QuarantineStatus};
 
     let fixture = Fixture::new();
-    let cell = crate::test_support::placed_cell::PlacedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(1)));
+    let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(1)));
     fixture.heads.attach_footprint_inventory(FootprintInventory::new(cell.storage().clone()));
     let blank = fixture.bind("blank", 1).await;
     let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
@@ -2042,7 +2042,7 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
     use rtdb_log::restorable_floor::RestorableFloor;
 
     let fixture = Fixture::new();
-    let cell = crate::test_support::placed_cell::PlacedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(1)));
+    let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(1)));
     fixture.heads.attach_footprint_inventory(FootprintInventory::new(cell.storage().clone()));
     let db = fixture.create("parked", 1).await;
     let address = address(db);
@@ -3146,7 +3146,7 @@ use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlin
     let memory = MemoryBudget::new(1 << 20);
     let objects = fixture.registers.shared().objects();
     let log = fixture.logs.of(&pool).unwrap();
-    let storage = crate::test_support::placed_cell::PlacedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(0)));
+    let storage = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(0)));
     let founder = Uuid::from_u128(101);
     write_birth(storage.storage().store(), founder, founder).await.unwrap();
     fixture.heads.attach_sealed_changes_reader(SealedChangesReader::new(pool.clone(), storage.storage().clone()));

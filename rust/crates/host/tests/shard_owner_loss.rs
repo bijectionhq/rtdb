@@ -9,7 +9,7 @@ mod fixtures;
 
 use std::{collections::BTreeSet, num::NonZeroU32, sync::{Arc, atomic::{AtomicI64, Ordering}}};
 
-use rtdb_database::{DatabaseHandle, feeds::AdapterReadEvidence::None as NoEvidence, serving::PlacedDatabase};
+use rtdb_database::{DatabaseHandle, feeds::AdapterReadEvidence::None as NoEvidence, serving::HostedDatabase};
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_shard::WriterShards as _;
 use rtdb_typed::{
@@ -23,7 +23,7 @@ use rtdb_value::{labels::{DecisionVisibility, ReaderScope}, timestamp::Timestamp
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use fixtures::placed_cell::PlacedCell;
+use fixtures::hosted_cell::HostedCell;
 
 const DATABASE: Uuid = Uuid::from_u128(0x5348_4152_444c_4f53);
 const PLACES: u8 = 48;
@@ -57,8 +57,8 @@ fn places() -> Vec<Vec<u8>> { (0..PLACES).map(|index| format!("place-{index}").i
 fn second_quarter() -> Vec<PlaceRange> { vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }] }
 
 /// A placed cell, its writer at `shards` shards, the table defined at 105.
-async fn sharded(clock: &Arc<AtomicI64>, shards: u32) -> (PlacedCell, Arc<rtdb_writer::WriterHandle>) {
-    let cell = PlacedCell::new({
+async fn sharded(clock: &Arc<AtomicI64>, shards: u32) -> (HostedCell, Arc<rtdb_writer::WriterHandle>) {
+    let cell = HostedCell::new({
         let clock = Arc::clone(clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -87,9 +87,9 @@ async fn write_places(clock: &Arc<AtomicI64>, writer: &rtdb_writer::WriterHandle
 }
 
 /// How many rows a scan of every place answers, read across every owner at one cut.
-async fn rows_read(cell: &PlacedCell, writer: &Arc<rtdb_writer::WriterHandle>) -> usize {
+async fn rows_read(cell: &HostedCell, writer: &Arc<rtdb_writer::WriterHandle>) -> usize {
     // GUESS: a database handle over the writer's shared handle reads its placed rows as `placed_typed.rs`'s driver does.
-    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::clone(writer)), Arc::clone(&cell.memory));
+    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::clone(writer)), Arc::clone(&cell.memory));
     let (cancel, scope) = (CancellationToken::new(), ReaderScope::Unrestricted);
     let scan = Query {
         predicate: Predicate { table: placed(), places: places().into_iter().collect(), families: BTreeSet::new(), valid: ValidSelect::All, filter: None },

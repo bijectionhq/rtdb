@@ -45,7 +45,7 @@ pub use tenancy_read::TenancyRead;
 
 /// A named local attachment that supplies a placed database to kernel-facing services.
 pub trait ServingAttachment: crate::attached::LocalAttachment {
-    fn placed(&self) -> &PlacedDatabase;
+    fn placed(&self) -> &HostedDatabase;
 }
 
 /// A provider of the current attachment for requests that need only its serving ports.
@@ -251,7 +251,7 @@ impl<'a> From<&'a ReaderScope> for AdapterReadAuthority<'a> {
     fn from(scope: &'a ReaderScope) -> Self { Self { scope, mark_principal: None } }
 }
 
-pub struct PlacedDatabase {
+pub struct HostedDatabase {
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
     handle: Arc<DatabaseHandle>,
     database_id: [u8; 16],
@@ -264,7 +264,7 @@ pub struct PlacedDatabase {
     writer_gate: Option<Arc<WriterWorkGate>>,
 }
 
-impl PlacedDatabase {
+impl HostedDatabase {
     /// Captures the scoped registry dependencies of an indexed Changes selection at its complete basis.
     pub async fn adapter_indexed_interest(
         &self, selection: rtdb_typed::interest::IndexedSelection, at: u64, positioned: bool, now: Timestamp,
@@ -296,9 +296,9 @@ impl PlacedDatabase {
     }
 
     /// The follower read API of this attachment, whose database must be followed ([`DatabaseHandle::follow`]).
-    pub fn follower(self: &Arc<Self>) -> Result<MultiFollower> {
+    pub fn follower(self: &Arc<Self>) -> Result<HostedFollower> {
         self.handle.require_follows()?;
-        Ok(MultiFollower { serving: Arc::clone(self) })
+        Ok(HostedFollower { serving: Arc::clone(self) })
     }
 
     /// The writer this serves; the control plane drives its writer epoch through it.
@@ -421,7 +421,7 @@ impl PlacedDatabase {
     }
 }
 
-impl PlacedDatabase {
+impl HostedDatabase {
     pub fn database_id(&self) -> [u8; 16] {
         self.database_id
     }
@@ -452,14 +452,14 @@ impl PlacedDatabase {
 }
 
 #[derive(Clone, Copy)]
-pub struct LifecyclePort<'a>(&'a PlacedDatabase);
+pub struct LifecyclePort<'a>(&'a HostedDatabase);
 
 #[derive(Clone, Copy)]
-pub struct HealthPort<'a>(&'a PlacedDatabase);
+pub struct HealthPort<'a>(&'a HostedDatabase);
 
 /// The adapter's lifecycle verbs on one catalog attachment: feed holds, pin release, floor raises and erase status. Only a catalog
 /// attachment hands one out (`crate::node_runtime::Database::adapter_lifecycle`); a pool reader has none.
-pub struct AdapterLifecyclePort<'a>(&'a PlacedDatabase);
+pub struct AdapterLifecyclePort<'a>(&'a HostedDatabase);
 
 impl AdapterLifecyclePort<'_> {
     /// The adapter's feed hold: a pin of the database's history from the batch at `after` until `until`.
@@ -490,7 +490,7 @@ impl AdapterLifecyclePort<'_> {
     }
 }
 
-impl PlacedDatabase {
+impl HostedDatabase {
     pub async fn check_read_delivery(&self, _generation: Option<u64>, cancellation: &CancellationToken) -> Result<()> {
         self.release_read(None, cancellation).await.map(drop)
     }
@@ -524,7 +524,7 @@ impl HealthPort<'_> {
     }
 }
 
-impl PlacedDatabase {
+impl HostedDatabase {
     pub async fn changes(
         &self,
         request: Changes,
@@ -594,7 +594,7 @@ fn global_generations_at(
 
 /// The adapter's typed reads of this attachment's database: its queries at the head or at an applied position, the
 /// row changes after a feed cursor, a table's definition, and the wait for a later applied position.
-impl PlacedDatabase {
+impl HostedDatabase {
     /// The adapter's typed queries at the writer's head or at an applied position, with the plaintext view that
     /// fences their delivery. A head read is linearizable: it is captured only after the writer confirms its applied
     /// head holds every commit acknowledged before the call, and a followed attachment refuses it
@@ -1295,7 +1295,7 @@ impl PlacedDatabase {
 
 /// The byte-table adapter's exchange with this attachment's database: the writer an exchange binds, and submits and
 /// handoffs under the writer epoch it bound.
-impl PlacedDatabase {
+impl HostedDatabase {
     /// The database's immutable birth feed key, when this attachment knows it: a capability whose coverage is feed-key
     /// ranges admits the database only when the ranges contain it.
     pub fn feed_key(&self) -> Option<&[u8]> { self.capability_scope.as_ref().map(|(_, key)| key.as_slice()) }
@@ -1425,7 +1425,7 @@ impl PlacedDatabase {
 
 /// The adapter's lifecycle verbs on this attachment's database, served only through a catalog attachment's
 /// [`AdapterLifecyclePort`] (`crate::node_runtime::Database::adapter_lifecycle`), never on a pool reader.
-impl PlacedDatabase {
+impl HostedDatabase {
     async fn pin_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_value::coord::TimedCut> {
         self.serve(async { self.handle.pin_feed(&name, after, until).await }).await
     }
@@ -1456,7 +1456,7 @@ impl PlacedDatabase {
 
 }
 
-impl PlacedDatabase {
+impl HostedDatabase {
     /// The `sys.held` copies the batch at `position` put, or none once that batch is no longer retained.
     async fn erase_held(&self, head: &CapturedHead, position: u64) -> Result<Option<u64>> {
         let request = crate::feeds::AdapterChangesRequest {
@@ -1487,7 +1487,7 @@ fn interrupted() -> Anomaly {
     Anomaly::from_code(crate::errors::REQUEST_CANCELLED, "The request was cancelled")
 }
 
-impl PlacedDatabase {
+impl HostedDatabase {
     /// Refuses unless this node's state covers every commit now.
     pub async fn confirm_linearizable(&self) -> Result<()> {
         self.handle.confirm_linearizable().await
@@ -1514,14 +1514,14 @@ impl PlacedDatabase {
 }
 
 /// The follower read API of an attachment whose database is followed: reads admitted at the replica's applied head.
-pub struct MultiFollower {
-    serving: Arc<PlacedDatabase>,
+pub struct HostedFollower {
+    serving: Arc<HostedDatabase>,
 }
 
-impl MultiFollower {
-    pub fn placed(&self) -> &PlacedDatabase { self.serving.as_ref() }
+impl HostedFollower {
+    pub fn placed(&self) -> &HostedDatabase { self.serving.as_ref() }
 
-    pub fn matches_attachment(&self, attachment: &PlacedDatabase) -> bool {
+    pub fn matches_attachment(&self, attachment: &HostedDatabase) -> bool {
         std::ptr::eq(Arc::as_ptr(&self.serving), attachment)
     }
 
@@ -1607,7 +1607,7 @@ impl MultiFollower {
     }
 }
 
-impl MultiFollower {
+impl HostedFollower {
     /// The selector a follower reads at: `Linearizable` waits for the follower to apply the committed head and then
     /// reads the latest cut.
     async fn confirmed(&self, at: ReadSelector) -> Result<ReadSelector> {

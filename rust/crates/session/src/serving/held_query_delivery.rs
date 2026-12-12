@@ -1,7 +1,7 @@
 use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
-use rtdb_database::attached::{LocalCatalog, PlacementToken};
+use rtdb_database::attached::{LocalCatalog, AttachmentGeneration};
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::time::Instant;
@@ -16,7 +16,7 @@ pub struct HeldQueryDelivery<A: ServingAttachment> {
     name: String,
     attachment: Weak<A>,
     /// The placement the producing attachment continued.
-    token: Arc<PlacementToken>,
+    token: Arc<AttachmentGeneration>,
     /// What the read delivers under, where it holds a snapshot of rows.
     inflight: Option<InflightBasis>,
 }
@@ -27,7 +27,7 @@ impl<A: ServingAttachment> HeldQueryDelivery<A> {
         catalog: Arc<LocalCatalog<A>>,
         name: String,
         attachment: Weak<A>,
-        token: Arc<PlacementToken>,
+        token: Arc<AttachmentGeneration>,
         inflight: Option<InflightBasis>,
     ) -> Self {
         Self { monotonic, catalog, name, attachment, token, inflight }
@@ -46,7 +46,7 @@ impl<A: ServingAttachment> HeldQueryDelivery<A> {
         let deadline = self.monotonic.now().saturating_add(REOPEN_WAIT).into_tokio();
         loop {
             if let Ok(current) = self.catalog.database(&self.name)
-                && current.placement_token().continues(token)
+                && current.attachment_generation().continues(token)
             {
                 return Ok(current);
             }

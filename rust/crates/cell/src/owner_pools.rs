@@ -121,10 +121,10 @@ mod tests {
 
     #[tokio::test]
     async fn owner_pool_resolver_is_available_to_local_and_remote_owner_construction() {
-        use crate::test_support::placed_cell::PlacedCell;
+        use crate::test_support::hosted_cell::HostedCell;
         use rtdb_value::timestamp::Timestamp;
 
-        let cell = PlacedCell::new(Arc::new(|| Timestamp(0)));
+        let cell = HostedCell::new(Arc::new(|| Timestamp(0)));
         let home = cell.logs().observer_pool();
         let earlier = Pool::new("earlier");
         let mut earlier_log = home.clone();

@@ -14,7 +14,7 @@ use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, PlaceBy, Tabl
 use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
 use uuid::Uuid;
 
-use fixtures::placed_cell::PlacedCell;
+use fixtures::hosted_cell::HostedCell;
 
 const DATABASE: Uuid = Uuid::from_u128(0x5348_4152_4452_3730);
 const SUCCESSOR: Uuid = Uuid::from_u128(0x5348_4152_4452_3731);
@@ -32,13 +32,13 @@ fn define() -> adapter::Mutation {
 
 /// A database of two shards, shard 1 holding the second quarter of the cells, flushed and checkpointed with home's root of roots
 /// listing shard 1's root (guess: `flush` publishes the root of roots and its checkpointed root object).
-async fn split_and_flushed(clock: &Arc<AtomicI64>) -> (PlacedCell, rtdb_writer::WriterHandle) {
+async fn split_and_flushed(clock: &Arc<AtomicI64>) -> (HostedCell, rtdb_writer::WriterHandle) {
     split_and_flushed_over(clock, vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]).await
 }
 
 /// [`split_and_flushed`] giving shard 1 `places`.
-async fn split_and_flushed_over(clock: &Arc<AtomicI64>, places: Vec<PlaceRange>) -> (PlacedCell, rtdb_writer::WriterHandle) {
-    let cell = PlacedCell::new({
+async fn split_and_flushed_over(clock: &Arc<AtomicI64>, places: Vec<PlaceRange>) -> (HostedCell, rtdb_writer::WriterHandle) {
+    let cell = HostedCell::new({
         let clock = Arc::clone(clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });

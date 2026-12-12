@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use serde_json::Value as Json;
-use fixtures::placed_cell::PlacedCell;
+use fixtures::hosted_cell::HostedCell;
 use rtdb_typed::{submit::{self as adapter, Evidence, Guard, Instant, Refusal, Term}, filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
@@ -135,7 +135,7 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
     for (ordinal, case) in vectors["guards"].as_array().expect("guards").iter().enumerate() {
         let name = case["name"].as_str().expect("a scenario name");
         let clock = Arc::new(AtomicI64::new(0));
-        let cell = PlacedCell::new({
+        let cell = HostedCell::new({
             let clock = Arc::clone(&clock);
             Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
         });

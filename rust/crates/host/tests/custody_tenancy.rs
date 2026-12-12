@@ -19,7 +19,7 @@ use rtdb_value::{cell::{Cell, KeyHashRange}, coord::{DatabaseId, LogId}, error::
 use rtdb_writer::{WriterHandle, publication::PublicationAdmission};
 use uuid::Uuid;
 
-use fixtures::placed_cell::PlacedCell;
+use fixtures::hosted_cell::HostedCell;
 
 const PARENT: Uuid = Uuid::from_u128(0x435553544f44595f54454e414e435901);
 const CHILD: Uuid = Uuid::from_u128(0x435553544f44595f54454e414e435902);
@@ -42,7 +42,7 @@ impl rtdb_writer::FenceRegisters for FixedCellStamp {
 }
 
 struct Fixture {
-    cell: PlacedCell,
+    cell: HostedCell,
     writer: WriterHandle,
     clock: Arc<AtomicI64>,
     issuer: FenceIssuer,
@@ -53,7 +53,7 @@ async fn open() -> Fixture {
     let issuer = FenceIssuer { generation: NonZeroU64::MIN, store_epoch: 0, lineage };
     let registers = Arc::new(FixedCellStamp(LineageStamp::new(issuer, Default::default(), lineage).unwrap()));
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = PlacedCell::with_fence_registers({
+    let cell = HostedCell::with_fence_registers({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     }, registers);
@@ -122,7 +122,7 @@ async fn send(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn hosted_tenancy_colocation_adopts_both_live_givers() {
-    use rtdb_database::{DatabaseHandle, feeds::AdapterReadEvidence::None as NoEvidence, serving::PlacedDatabase};
+    use rtdb_database::{DatabaseHandle, feeds::AdapterReadEvidence::None as NoEvidence, serving::HostedDatabase};
     use rtdb_typed::{filter::{Predicate, ValidSelect}, query::{Answer, Projection, Query, Shape}};
     use rtdb_value::labels::ReaderScope;
 
@@ -166,7 +166,7 @@ async fn hosted_tenancy_colocation_adopts_both_live_givers() {
     writer.flush().await.unwrap();
     let head = writer.confirmed_head().await.unwrap();
     assert!(head.catalog().merge_composed(rtdb_value::coord::Version(place)));
-    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(fixture.writer)), Arc::clone(&fixture.cell.memory));
+    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(fixture.writer)), Arc::clone(&fixture.cell.memory));
     let tenancy = driver.read_tenancy(
         &table.table_ref(), FAMILY, range(), std::num::NonZeroUsize::MIN, rtdb_value::coord::Version(place),
         &ReaderScope::Unrestricted, None,
@@ -279,7 +279,7 @@ async fn hosted_publish_refuses_a_part_staged_under_the_previous_tenure() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn read_tenancy_proves_the_single_log_edition_at_each_cut() {
-    use rtdb_database::{DatabaseHandle, serving::PlacedDatabase};
+    use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
     use rtdb_history::certificate::CutEvidence;
     use rtdb_value::{coord::Version, labels::ReaderScope};
 
@@ -293,7 +293,7 @@ async fn read_tenancy_proves_the_single_log_edition_at_each_cut() {
         vec![edit(&table, fixture.issuer, Some(expected.expected), None)], vec![],
     ).await.unwrap();
     let writer = Arc::new(fixture.writer);
-    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&fixture.cell.memory));
+    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&fixture.cell.memory));
     let table = table.table_ref();
     let read = |version| driver.read_tenancy(&table, FAMILY, range(), std::num::NonZeroUsize::MIN, Version(version),
         &ReaderScope::Unrestricted, None);

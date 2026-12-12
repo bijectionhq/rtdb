@@ -349,7 +349,7 @@ impl HeadAccess {
 
     pub async fn swap_fence_lineage(
         &self, namespace: rtdb_typed::fence::FenceNamespace, proposal: &crate::fences::FenceLineageProposal,
-        database: &rtdb_database::serving::PlacedDatabase,
+        database: &rtdb_database::serving::HostedDatabase,
     ) -> Result<crate::fences::FenceLineageSwap> {
         let units = database.files().engine_files().object_store();
         crate::fences::FenceLineages::new(self.registers.shared().objects().clone(), self.cell.clone())

@@ -6,10 +6,10 @@ use std::time::Duration;
 use rtdb_auth::{AuthConfig, Authenticator, Secret};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
-use rtdb_database::attached::PlacementAt;
+use rtdb_database::attached::AttachmentAt;
 use rtdb_session::serving::Attachment;
 use rtdb_effects::{WallClock, WallTime};
-use crate::fixtures::placed_cell::PlacedCell;
+use crate::fixtures::hosted_cell::HostedCell;
 use rtdb_pgwire::{ServerConfig, ServerDriver, ServerHandle};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_value::{error::Result, timestamp::Timestamp};
@@ -42,7 +42,7 @@ pub struct Running {
     seat: Seat,
     extra_seats: Vec<Seat>,
     clock: TickClock,
-    _cell: PlacedCell,
+    _cell: HostedCell,
 }
 
 impl Running {
@@ -66,13 +66,13 @@ impl Running {
         configure: impl FnOnce(&mut NodeServices), isolated_databases: u32,
     ) -> Self {
         let clock = TickClock(Arc::new(AtomicI64::new(1_000_000)));
-        let cell = PlacedCell::new({
+        let cell = HostedCell::new({
             let clock = clock.clone();
             Arc::new(move || clock.tick())
         });
         cell.create(DATABASE).await;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);
-        let multi = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_writer_gate(Arc::new(rtdb_database::serving::WriterWorkGate::default()))));
+        let multi = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_writer_gate(Arc::new(rtdb_database::serving::WriterWorkGate::default()))));
 
         let node_clock: Arc<dyn WallClock> = Arc::new(clock.clone());
         let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), Arc::clone(&node_clock), None).await.unwrap();
@@ -82,19 +82,19 @@ impl Running {
         options.execution_memory_bytes = options.execution_memory_bytes.max((isolated_databases as usize + 1) * (64 << 20));
         let (node, driver) = crate::fixtures::node::open(options, services).await.unwrap();
         let node_task = tokio::spawn(driver.run());
-        let permit = node.try_reserve_placed_open().unwrap().expect("a fresh placed node has an open slot");
-        let placement = PlacementAt { database: DATABASE, version: 1, segment: 0 };
-        node.attach_multi("rtdb".to_owned(), Arc::clone(&multi), placement, permit).await.unwrap();
+        let permit = node.try_reserve_attachment_open().unwrap().expect("a fresh placed node has an open slot");
+        let placement = AttachmentAt { database: DATABASE, version: 1, segment: 0 };
+        node.attach_hosted("rtdb".to_owned(), Arc::clone(&multi), placement, permit).await.unwrap();
         let mut extra_seats = Vec::new();
         for index in 1..=isolated_databases {
             let database = Uuid::from_u128(DATABASE.as_u128() + u128::from(index));
             cell.create(database).await;
             let seat = Seat::new(cell.writer(database, 1).await);
-            let serving = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
+            let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
                 .with_writer_gate(Arc::new(rtdb_database::serving::WriterWorkGate::default()))));
-            let permit = node.try_reserve_placed_open().unwrap().expect("an open slot for the fixture database");
-            let placement = PlacementAt { database, version: 1, segment: 0 };
-            node.attach_multi(format!("rtdb_case_{index}"), serving, placement, permit).await.unwrap();
+            let permit = node.try_reserve_attachment_open().unwrap().expect("an open slot for the fixture database");
+            let placement = AttachmentAt { database, version: 1, segment: 0 };
+            node.attach_hosted(format!("rtdb_case_{index}"), serving, placement, permit).await.unwrap();
             extra_seats.push(seat);
         }
         let keyring = rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x57; 32]));

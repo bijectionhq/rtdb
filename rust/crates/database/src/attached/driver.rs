@@ -17,10 +17,10 @@ enum LocalCatalogCommand<A, R> {
 }
 
 /// A reservation for one replay and attachment on its issuing cell.
-pub struct PlacedOpenPermit(OwnedSemaphorePermit);
+pub struct AttachmentOpenPermit(OwnedSemaphorePermit);
 
 /// The command port for changing a cell's hosted attachments.
-pub struct LocalPlacement<A: LocalAttachment, R> {
+pub struct AttachmentPort<A: LocalAttachment, R> {
     catalog: Arc<LocalCatalog<A>>,
     commands: mpsc::Sender<LocalCatalogCommand<A, R>>,
     slots: Arc<Semaphore>,
@@ -28,7 +28,7 @@ pub struct LocalPlacement<A: LocalAttachment, R> {
     closed: fn() -> Anomaly,
 }
 
-impl<A: LocalAttachment, R> LocalPlacement<A, R> {
+impl<A: LocalAttachment, R> AttachmentPort<A, R> {
     pub fn channel(
         catalog: Arc<LocalCatalog<A>>, capacity: usize, open_limit: usize, closed: fn() -> Anomaly,
     ) -> (Self, LocalCatalogDriver<A, R>) {
@@ -43,16 +43,16 @@ impl<A: LocalAttachment, R> LocalPlacement<A, R> {
         1.0 - self.slots.available_permits() as f64 / self.open_limit.max(1) as f64
     }
 
-    pub fn try_reserve_open(&self) -> Result<Option<PlacedOpenPermit>> {
+    pub fn try_reserve_open(&self) -> Result<Option<AttachmentOpenPermit>> {
         match Arc::clone(&self.slots).try_acquire_owned() {
-            Ok(slot) => Ok(Some(PlacedOpenPermit(slot))),
+            Ok(slot) => Ok(Some(AttachmentOpenPermit(slot))),
             Err(TryAcquireError::NoPermits) => Ok(None),
             Err(TryAcquireError::Closed) => Err((self.closed)()),
         }
     }
 
     pub async fn attach(
-        &self, name: String, permit: PlacedOpenPermit,
+        &self, name: String, permit: AttachmentOpenPermit,
         prepare: impl FnOnce(&str) -> R,
         confirm_existing: impl FnOnce(Arc<A>, &R) -> Result<Arc<A>>,
     ) -> Result<Arc<A>> {

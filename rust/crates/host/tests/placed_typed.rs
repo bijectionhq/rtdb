@@ -9,7 +9,7 @@ mod fixtures;
 use rtdb_shard::WriterShards as _;
 use std::{collections::BTreeSet, sync::{Arc, atomic::{AtomicI64, Ordering}}};
 
-use rtdb_database::{DatabaseHandle, feeds::AdapterReadEvidence::None as NoEvidence, serving::PlacedDatabase};
+use rtdb_database::{DatabaseHandle, feeds::AdapterReadEvidence::None as NoEvidence, serving::HostedDatabase};
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_typed::{
     filter::{Column, OrderKey, Predicate, ValidSelect},
@@ -21,7 +21,7 @@ use rtdb_value::{labels::{DecisionVisibility, ReaderScope}, timestamp::Timestamp
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use fixtures::placed_cell::PlacedCell;
+use fixtures::hosted_cell::HostedCell;
 
 fn placed() -> TableName { TableName::new("app", "placed").unwrap() }
 
@@ -69,7 +69,7 @@ fn rows(read: &rtdb_database::feeds::AdapterRows) -> usize {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_placed_typed_table_is_read_by_point_scan_and_rank_across_its_owners() {
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = PlacedCell::new({
+    let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -96,7 +96,7 @@ async fn a_placed_typed_table_is_read_by_point_scan_and_rank_across_its_owners()
     }
     writer.flush().await.unwrap();
 
-    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
     let (cancel, scope) = (CancellationToken::new(), ReaderScope::Unrestricted);
     let scan = |places: BTreeSet<Vec<u8>>| query(places, Shape::Rows {
         project: Projection::All, order: vec![OrderKey { column: Column::Id, descending: false }], limit: 0, after: None,
@@ -131,7 +131,7 @@ async fn commit_relative_deadlines_share_the_cross_owner_grant() {
     use rtdb_value::{coord::{DatabaseId, LogId}, place::row_key};
 
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = PlacedCell::new({
+    let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });

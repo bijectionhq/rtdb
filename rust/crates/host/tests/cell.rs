@@ -50,7 +50,7 @@ async fn a_custody_duty_fires_at_the_receiver_after_source_erase_and_closure() {
         head_access::SealedChangesReader,
         lifecycle::shard_topology::{PrefixRange, ShardSplit},
     };
-    use rtdb_database::{DatabaseHandle, feeds::AdapterReadEvidence, serving::PlacedDatabase};
+    use rtdb_database::{DatabaseHandle, feeds::AdapterReadEvidence, serving::HostedDatabase};
     use rtdb_format::log_record::shard::ShardId;
     use rtdb_history::row_deadline::{RowAddress, RowRange};
     use rtdb_typed::{
@@ -80,7 +80,7 @@ async fn a_custody_duty_fires_at_the_receiver_after_source_erase_and_closure() {
     assert!(matches!(node.wake(custody).await.unwrap(), Verdict::Accept { .. }));
     let seat = node.seats().held(custody).unwrap();
     let handle = seat.handle();
-    let driver = PlacedDatabase::new(Arc::clone(handle), Arc::clone(&node.storage().settings().memory));
+    let driver = HostedDatabase::new(Arc::clone(handle), Arc::clone(&node.storage().settings().memory));
     let table = TableName::new("app", "duties").unwrap();
     let table_ref = table.table_ref();
     let address = DutyAddress::new(table.clone(), b"custody-place".to_vec(), uuid::Uuid::from_u128(42)).unwrap();

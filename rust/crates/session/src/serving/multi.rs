@@ -5,7 +5,7 @@ use rtdb_database::{
     feeds::{ChangePage, Changes, MultiFollowerProgress},
     held_read::HeldRead, read_capture::{CapturedHead, DatabaseRead},
     read_selector::ReadSelector,
-    serving::{MultiFollower, PlacedDatabase}, sharded_read,
+    serving::{HostedFollower, HostedDatabase}, sharded_read,
     transaction::{OrderedReceipt, OrderedTransaction},
 };
 use rtdb_value::{
@@ -18,15 +18,15 @@ use crate::{AdmittedQuery, ServingScope, connection::Writer, cut};
 
 /// A placed database with the SQL admission and write-resolution ports.
 pub struct Attachment {
-    placed: Arc<PlacedDatabase>,
+    placed: Arc<HostedDatabase>,
 }
 
 impl Attachment {
-    pub fn new(placed: PlacedDatabase) -> Self {
+    pub fn new(placed: HostedDatabase) -> Self {
         Self { placed: Arc::new(placed) }
     }
 
-    pub fn placed(&self) -> &Arc<PlacedDatabase> { &self.placed }
+    pub fn placed(&self) -> &Arc<HostedDatabase> { &self.placed }
 
     pub fn query(&self) -> QueryPort<'_> { QueryPort(self) }
 
@@ -40,7 +40,7 @@ impl Attachment {
 }
 
 /// SQL admission for a followed database.
-pub struct FollowerQuery(MultiFollower);
+pub struct FollowerQuery(HostedFollower);
 
 impl FollowerQuery {
     pub fn matches_attachment(&self, attachment: &Attachment) -> bool {
@@ -63,7 +63,7 @@ impl FollowerQuery {
         }).await
     }
 
-    pub fn placed(&self) -> &MultiFollower { &self.0 }
+    pub fn placed(&self) -> &HostedFollower { &self.0 }
 }
 
 impl Attachment {

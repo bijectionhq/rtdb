@@ -12,7 +12,7 @@ use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, PlaceBy, Tabl
 use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
 use uuid::Uuid;
 
-use fixtures::placed_cell::PlacedCell;
+use fixtures::hosted_cell::HostedCell;
 
 const DATABASE: Uuid = Uuid::from_u128(0x5348_4152_4445_5241);
 const UNIT: &[u8] = b"tenant/gone";
@@ -79,7 +79,7 @@ async fn placed_uniqueness_uses_both_sides_of_a_cell_split_after_takeover() {
     }
 
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = PlacedCell::new({
+    let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -140,7 +140,7 @@ async fn placed_uniqueness_uses_both_sides_of_a_cell_split_after_takeover() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_erase_by_unit_is_covered_in_home_s_database_and_in_each_shard_s() {
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = PlacedCell::new({
+    let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -190,7 +190,7 @@ async fn a_merged_shard_erase_waits_for_disposal_and_the_witnessed_lease_deadlin
     use rtdb_unit_store::reclaim_ledger::{CollectionKey, CollectionRecords, DisposalSettled};
 
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = PlacedCell::new({
+    let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -259,7 +259,7 @@ async fn a_merged_shard_erase_waits_for_disposal_and_the_witnessed_lease_deadlin
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_erase_by_unit_with_rows_in_a_shared_base_file_is_covered_in_the_giver_and_the_receiver() {
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = PlacedCell::new({
+    let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -318,7 +318,7 @@ async fn an_erase_by_unit_with_rows_in_a_shared_base_file_is_covered_in_the_give
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_erase_by_unit_over_a_placed_table_is_covered_in_every_owner() {
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = PlacedCell::new({
+    let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -369,7 +369,7 @@ async fn scoped_erase_closure_survives_restore_at_the_owning_shard() {
     use std::{collections::BTreeSet, num::NonZeroU32};
 
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = PlacedCell::new({
+    let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -441,7 +441,7 @@ async fn an_erase_after_a_merge_waits_for_the_retired_owner_database_it_does_not
 
     const LATER: &[u8] = b"tenant/later";
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = PlacedCell::new({
+    let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -510,7 +510,7 @@ async fn a_publish_carrying_a_scoped_erase_is_answered_only_after_the_masking_ma
     use rtdb_writer::publication::PublicationAdmission;
 
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = PlacedCell::new({
+    let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -581,7 +581,7 @@ async fn a_sharded_fork_member_resolves_its_root_s_erase_by_its_own_derived_scop
     const CHILD: Uuid = Uuid::from_u128(0x5348_4152_4445_5242);
 
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = PlacedCell::new({
+    let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -659,7 +659,7 @@ async fn a_sharded_fork_member_resolves_its_root_s_erase_by_its_own_derived_scop
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_erase_after_the_first_split_finds_the_rows_written_before_it() {
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = PlacedCell::new({
+    let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -702,7 +702,7 @@ async fn an_erase_after_the_first_split_finds_the_rows_written_before_it() {
 
 /// The two-shard placed database of the tests above, scoped from its `Place`, with its table defined and one row of `UNIT`
 /// written: the writer, its binding and the database id its submits name.
-async fn scoped_placed(cell: &PlacedCell, clock: &AtomicI64) -> (rtdb_writer::WriterHandle, adapter::AdapterWriter, [u8; 32]) {
+async fn scoped_placed(cell: &HostedCell, clock: &AtomicI64) -> (rtdb_writer::WriterHandle, adapter::AdapterWriter, [u8; 32]) {
     cell.create(DATABASE).await;
     let writer = cell.writer(DATABASE, 1).await;
     writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
@@ -735,7 +735,7 @@ async fn a_staged_part_carrying_an_erased_unit_holds_the_family_purge_receipt_un
     use rtdb_writer::publication::PublicationAdmission;
 
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = PlacedCell::new({
+    let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -796,7 +796,7 @@ async fn the_family_purge_receipt_names_the_positions_of_the_claims_it_settled_f
 
     const LATER: &[u8] = b"tenant/later";
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = PlacedCell::new({
+    let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });

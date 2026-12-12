@@ -71,12 +71,12 @@ fn no_writer() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::placed_cell::PlacedCell;
+    use crate::test_support::hosted_cell::HostedCell;
     use rtdb_value::timestamp::Timestamp;
 
     #[tokio::test]
     async fn a_scratch_database_refuses_maintenance_admission() {
-        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let db = Uuid::from_u128(1);
         cell.create(db).await;
         let seat = Seat::new(cell.reader(db).await);
@@ -85,7 +85,7 @@ mod tests {
 
     #[tokio::test]
     async fn dropping_the_last_handle_cancels_the_seats_bound_tasks() {
-        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let db = Uuid::from_u128(1);
         cell.create(db).await;
         let seat = Seat::new(cell.writer(db, 1).await);
@@ -101,7 +101,7 @@ mod tests {
 
     #[tokio::test]
     async fn parking_the_seat_cancels_bound_tasks_before_awaiting_the_writer() {
-        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let db = Uuid::from_u128(1);
         cell.create(db).await;
         let seat = Seat::new(cell.writer(db, 1).await);

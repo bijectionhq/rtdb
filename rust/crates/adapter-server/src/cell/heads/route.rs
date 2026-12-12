@@ -185,7 +185,7 @@ impl BoundHeads {
     }
 
     pub(crate) async fn swap_fence_lineage(
-        &self, proposal: &rtdb_cell::fences::FenceLineageProposal, database: &rtdb_database::serving::PlacedDatabase,
+        &self, proposal: &rtdb_cell::fences::FenceLineageProposal, database: &rtdb_database::serving::HostedDatabase,
     ) -> Result<rtdb_cell::fences::FenceLineageSwap> {
         let namespace = rtdb_typed::fence::FenceNamespace(crate::data::adapter::submit_principal(&self.principal));
         self.heads.access.swap_fence_lineage(namespace, proposal, database).await

@@ -10,7 +10,7 @@ mod replica;
 
 #[tokio::test]
 async fn the_placed_handle_reports_the_writer_epoch_and_confirmed_basis() {
-    let cell = crate::test_support::placed_cell::PlacedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(10)));
+    let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(10)));
     let id = uuid::Uuid::from_u128(1);
     cell.create(id).await;
     let writer = cell.writer(id, 1).await;
@@ -33,7 +33,7 @@ async fn the_placed_handle_reports_the_writer_epoch_and_confirmed_basis() {
 
 #[tokio::test]
 async fn an_applied_batch_read_stops_at_its_captured_head() {
-    let cell = crate::test_support::placed_cell::PlacedCell::new(Arc::new(|| Timestamp(10)));
+    let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
     let id = uuid::Uuid::from_u128(1);
     cell.create(id).await;
     let database = DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await));
@@ -48,7 +48,7 @@ async fn an_applied_batch_read_stops_at_its_captured_head() {
 async fn client_receipt_status_reads_only_its_tagged_key() {
     use rtdb_tx::ledger::{LedgerKey, PrincipalKey, ReceiptStatus, RetryKey};
 
-    let cell = crate::test_support::placed_cell::PlacedCell::new(std::sync::Arc::new(|| Timestamp(10)));
+    let cell = crate::test_support::hosted_cell::HostedCell::new(std::sync::Arc::new(|| Timestamp(10)));
     let id = uuid::Uuid::from_u128(1);
     cell.create(id).await;
     let handle = DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await));

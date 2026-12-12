@@ -134,7 +134,7 @@ async fn a_full_query_at_two_shards_through_the_session() {
         reads.mark(rtdb_value::coord::Version(fresh.position()), None).await.unwrap();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         let (follower, assigned, view) = loop {
-            let follower = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(
+            let follower = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(
                 rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(placed.cell.reader(placed.database_id("rtdb")).await)).await.unwrap(),
                 Arc::clone(&placed.cell.memory),
             )));
@@ -200,7 +200,7 @@ async fn an_idle_database_s_head_is_its_last_write_and_a_follower_at_least_it_re
         let reads = writer.placed().handle().shard_reads().await.unwrap().expect("this node writes the database across shards");
         reads.mark(rtdb_value::coord::Version(head.position()), None).await.unwrap();
 
-        let follower = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(
+        let follower = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(
             rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(placed.cell.reader(placed.database_id("rtdb")).await)).await.unwrap(),
             Arc::clone(&placed.cell.memory),
         )));
@@ -743,7 +743,7 @@ async fn a_follower_scan_of_a_placed_table_succeeds_under_a_read_lease_and_refus
         for leased in [true, false] {
             let handle = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(placed.cell.reader(placed.database_id("rtdb")).await)).await.unwrap();
             let handle = if leased { handle.with_home_port(Arc::clone(&home)) } else { handle };
-            let follower = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(handle, Arc::clone(&placed.cell.memory))));
+            let follower = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(handle, Arc::clone(&placed.cell.memory))));
             let assigned = follower.follower().unwrap();
             let read = assigned.query_sql(ReadSelector::at_least(fresh), "rtdb", text, node.now(), &cancellation).await.unwrap();
             let answered = open_ranked_sql(read, &follower.placed().handle().files(), &placed, text).await;
@@ -786,7 +786,7 @@ async fn a_follower_of_a_sharded_database_holds_a_lease_at_home_and_its_placed_s
         let handle = rtdb_database::DatabaseHandle::follow(Arc::new(placed.cell.reader(id).await)).await.unwrap();
         let handle = rtdb_cell::pool_reads::attach_home_port(handle, rtdb_value::coord::DatabaseId::from(id), Some(&home)).await.unwrap();
         assert!(handle.home_port().is_some(), "a database with placed shards gives its follower the port to home");
-        let follower = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(handle, Arc::clone(&placed.cell.memory))));
+        let follower = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(handle, Arc::clone(&placed.cell.memory))));
         let text = "SELECT COUNT(*) FROM orders WHERE SEARCH_SCORE(note, 'fox') > 0";
         let read = follower.follower().unwrap().query_sql(ReadSelector::at_least(fresh), "rtdb", text, node.now(), &cancellation).await.unwrap();
         let cursor = open_ranked_sql(read, &follower.placed().handle().files(), &placed, text).await.unwrap();

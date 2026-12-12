@@ -12,7 +12,7 @@ use rtdb_value::{
     place::FamilyId,
 };
 
-use super::PlacedDatabase;
+use super::HostedDatabase;
 
 pub struct TenancyRead {
     pub version: Version,
@@ -22,7 +22,7 @@ pub struct TenancyRead {
     pub next: Option<u32>,
 }
 
-impl PlacedDatabase {
+impl HostedDatabase {
     /// Reads the selected family at a retained cut and authenticates the page including its vacant gaps.
     pub async fn read_tenancy(
         &self, table: &TableRef, family: &[u8], window: KeyHashRange, limit: NonZeroUsize,

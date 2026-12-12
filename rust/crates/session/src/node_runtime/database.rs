@@ -10,16 +10,16 @@ use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_database::attached::{LocalAttachment, PlacementAt, PlacementToken};
+use rtdb_database::attached::{LocalAttachment, AttachmentAt, AttachmentGeneration};
 
 use super::NodeOptions;
 use crate::serving::Attachment;
-use rtdb_database::serving::{PlacedDatabase, ServingAttachment};
+use rtdb_database::serving::{HostedDatabase, ServingAttachment};
 use rtdb_effects::WallClock;
 
-pub(crate) struct PlacedServingAttachment {
+pub(crate) struct HostedServingAttachment {
     pub driver: Arc<Attachment>,
-    pub token: Arc<PlacementToken>,
+    pub token: Arc<AttachmentGeneration>,
 }
 
 /// A database a placement authority put on this node: the Multi driver that serves it, and the placement that put it here.
@@ -31,7 +31,7 @@ pub struct Database {
     resolve: Arc<dyn Resolver>,
     pub(crate) memory: Arc<MemoryBudget>,
     serving: Arc<Attachment>,
-    placement_token: Arc<PlacementToken>,
+    attachment_generation: Arc<AttachmentGeneration>,
     submitted_bytes: AtomicU64,
     query_cpu: Arc<rtdb_query::QueryCpu>,
     fragment_origin: rtdb_query_scan::FragmentOrigin,
@@ -55,8 +55,8 @@ impl Database {
         })?;
         codec.validate(table, name, columns, partition_columns, options)
     }
-    pub fn application_placement(&self) -> PlacementAt { self.placement_token.at() }
-    pub(crate) fn placement_token(&self) -> &Arc<PlacementToken> { &self.placement_token }
+    pub fn attachment_at(&self) -> AttachmentAt { self.attachment_generation.at() }
+    pub(crate) fn attachment_generation(&self) -> &Arc<AttachmentGeneration> { &self.attachment_generation }
     pub fn serving(&self) -> &Attachment { self.serving.as_ref() }
 
     pub fn wire_database_id(&self) -> uuid::Uuid { uuid::Uuid::from_bytes(self.serving.placed().database_id()) }
@@ -92,13 +92,13 @@ impl Database {
 impl LocalAttachment for Database {
     fn name(&self) -> &str { Database::name(self) }
 
-    fn placement_token(&self) -> &Arc<PlacementToken> { Database::placement_token(self) }
+    fn attachment_generation(&self) -> &Arc<AttachmentGeneration> { Database::attachment_generation(self) }
 
     fn cancel(&self) { Database::cancel(self); }
 }
 
 impl ServingAttachment for Database {
-    fn placed(&self) -> &PlacedDatabase { self.serving.placed().as_ref() }
+    fn placed(&self) -> &HostedDatabase { self.serving.placed().as_ref() }
 }
 
 /// SQL resolution of a session's write on this database (`crate::connection::placed_write`).
@@ -163,8 +163,8 @@ pub(crate) struct DatabaseFactory {
 
 impl DatabaseFactory {
     /// The attachment of `name` that `placed` serves: it reads and resolves through the driver's own files.
-    pub(crate) fn open(&self, name: String, placed: PlacedServingAttachment, parent: &CancellationToken) -> Result<Arc<Database>> {
-        let PlacedServingAttachment { driver, token } = placed;
+    pub(crate) fn open(&self, name: String, placed: HostedServingAttachment, parent: &CancellationToken) -> Result<Arc<Database>> {
+        let HostedServingAttachment { driver, token } = placed;
         let storage = driver.placed().files().clone();
         let memory = Arc::clone(&self.memory);
         let query_cpu = Arc::new(rtdb_query::QueryCpu::new(self.cpu.clone()));
@@ -179,7 +179,7 @@ impl DatabaseFactory {
         static ATTACHMENTS: AtomicU64 = AtomicU64::new(0);
         Ok(Arc::new(Database {
             attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), protected_equality_epoch: uuid::Uuid::new_v4(), name, storage, resolve, memory,
-            serving: driver, placement_token: token,
+            serving: driver, attachment_generation: token,
             submitted_bytes: AtomicU64::new(0), query_cpu, fragment_origin,
             side_indexes: Arc::clone(&self.side_indexes), cancellation,
         }))

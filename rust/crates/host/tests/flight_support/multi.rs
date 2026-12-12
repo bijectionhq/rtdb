@@ -19,10 +19,10 @@ use rtdb_adapter_server::data::service::{DataRoutes, DataService};
 use rtdb_native_api::grpc::{ExactReplicaResolver, NativeService};
 use rtdb_grpc::admission::AdmissionLayer;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
-use rtdb_database::attached::PlacementAt;
+use rtdb_database::attached::AttachmentAt;
 use rtdb_session::serving::Attachment;
 use rtdb_effects::{WallClock, WallTime};
-use crate::fixtures::placed_cell::PlacedCell;
+use crate::fixtures::hosted_cell::HostedCell;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_value::{error::Result, id::{TableIids, TableRef}, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
@@ -99,7 +99,7 @@ pub struct Running {
     pub server: ServerHandle,
     server_task: JoinHandle<Result<()>>,
     pub clock: Arc<ManualClock>,
-    pub cell: Arc<PlacedCell>,
+    pub cell: Arc<HostedCell>,
     /// The clock the node and the cell read, which a restart keeps.
     node_clock: Arc<TickClock>,
     setup: Setup,
@@ -141,7 +141,7 @@ impl Running {
     fn start_setup<'a>(setup: Setup, placements: &'a [&'a str]) -> StartFuture<'a> {
         Box::pin(async move {
             let node_clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
-            let cell = Arc::new(PlacedCell::new(Arc::new({
+            let cell = Arc::new(HostedCell::new(Arc::new({
                 let clock = Arc::clone(&node_clock);
                 move || Timestamp(clock.now().as_micros())
             })));
@@ -153,7 +153,7 @@ impl Running {
         })
     }
 
-    async fn open(setup: Setup, cell: Arc<PlacedCell>, ticks: Arc<TickClock>, names: Names) -> Self {
+    async fn open(setup: Setup, cell: Arc<HostedCell>, ticks: Arc<TickClock>, names: Names) -> Self {
         let node_clock: Arc<dyn WallClock> = ticks.clone();
         let auth = Authenticator::open(AuthConfig::SingleRootUser { password: setup.password.as_deref().map(Secret::new) }, MemoryBudget::new(64 << 20), node_clock.clone(), None).await.unwrap();
         let services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(),
@@ -218,10 +218,10 @@ impl Running {
         let version = self.attachments.fetch_add(1, Ordering::Relaxed);
         let node = u8::try_from(version).expect("fewer than 256 attachments");
         let seat = Arc::new(Seat::new(self.cell.writer(id, node).await));
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)).with_writer_gate(Arc::new(rtdb_database::serving::WriterWorkGate::default()))));
-        let permit = self.node.try_reserve_placed_open().unwrap().expect("a placed open slot");
-        let placement = PlacementAt { database: id, version, segment: u128::from(version) };
-        self.node.attach_multi(name.to_owned(), Arc::clone(&serving), placement, permit).await.unwrap();
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)).with_writer_gate(Arc::new(rtdb_database::serving::WriterWorkGate::default()))));
+        let permit = self.node.try_reserve_attachment_open().unwrap().expect("a placed open slot");
+        let placement = AttachmentAt { database: id, version, segment: u128::from(version) };
+        self.node.attach_hosted(name.to_owned(), Arc::clone(&serving), placement, permit).await.unwrap();
         self.names.lock().unwrap().0.get_mut(name).expect("a created name").1 = Some(Placed { id, serving, seat });
     }
 

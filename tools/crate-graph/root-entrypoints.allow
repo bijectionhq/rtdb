@@ -204,7 +204,7 @@ rtdb-host	rust/crates/host/src/lib.rs	mod tracing	Exposes the shared host assemb
 rtdb-host	rust/crates/host/src/lib.rs	use resources::KeyHomeMedia	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use resources::source_kinds	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use runtime::ListenerAddresses	Exposes the shared host assembly and lifecycle API to launchers.
-rtdb-host	rust/crates/host/src/lib.rs	use runtime::PlacedOptions	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/host/src/lib.rs	use runtime::HostedOptions	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use runtime::ServerDriver	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use runtime::ServerHandle	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/logging.rs	enum LogOutput	Installs root logging configuration: the process tracing subscriber the launcher configures (pass G).
@@ -268,7 +268,7 @@ rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn session_state
 rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn keyrings	Carries a storage domain's key home media and opens its key services for assembly.
 rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn segment_keys	Carries a storage domain's key home media and opens its key services for assembly.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerDriver > fn close_without_run	Configures or drives the shared server lifecycle and listeners.
-rtdb-host	rust/crates/host/src/runtime.rs	impl ServerDriver > fn open_placed_application	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/host/src/runtime.rs	impl ServerDriver > fn open_hosted_application	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerDriver > fn run	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn addresses	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn authenticator	Configures or drives the shared server lifecycle and listeners.
@@ -279,7 +279,7 @@ rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn node	Configures
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn primary_pgwire	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn shutdown	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	struct ListenerAddresses	Configures or drives the shared server lifecycle and listeners.
-rtdb-host	rust/crates/host/src/runtime.rs	struct PlacedOptions	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/host/src/runtime.rs	struct HostedOptions	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	struct ServerDriver	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	struct ServerHandle	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/spec.rs	enum Role	Assembles a process from its role's spec and its providers (Pass O).

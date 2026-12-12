@@ -61,6 +61,6 @@ mod runtime;
 pub mod process_runtime;
 pub mod node_assembly;
 mod resources;
-pub use runtime::{ServerDriver, ServerHandle, ListenerAddresses, PlacedOptions};
+pub use runtime::{ServerDriver, ServerHandle, ListenerAddresses, HostedOptions};
 #[cfg(feature = "multi")]
 pub use resources::KeyHomeMedia;

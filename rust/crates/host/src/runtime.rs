@@ -17,7 +17,7 @@ use crate::{
 
 /// What a node placed by an outside authority needs beyond its configuration.
 #[derive(Default)]
-pub struct PlacedOptions {
+pub struct HostedOptions {
     pub flight_peer: Option<Arc<dyn rtdb_flight_sql::FlightPeerVerifier>>,
     #[cfg(feature = "multi")]
     pub exact_replicas: Option<Arc<dyn rtdb_native_api::grpc::ExactReplicaResolver>>,
@@ -108,8 +108,8 @@ impl ServerDriver {
     /// Run exactly once; request shutdown through the handle and join this run before releasing dependencies.
     /// The supplied execution budget must match the cache/execution split of the process allocation ceiling.
     /// Every frontend seals its portable session state under `session_state`, the keyring of the node's pool.
-    pub async fn open_placed_application(
-        config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions,
+    pub async fn open_hosted_application(
+        config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: HostedOptions,
         session_state: rtdb_session::portable::SessionStateKeyring, effects: rtdb_effects::Effects, network: Arc<dyn Network>,
     ) -> Result<(ServerHandle, Self)> {
         let options = config.node_options(allocation_limit_bytes)?;
@@ -146,7 +146,7 @@ impl ServerDriver {
         let authority: Arc<dyn TransactionAuthorization> =
             Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone()));
         let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics, Arc::clone(effects.monotonic()))?;
-        let PlacedOptions {
+        let HostedOptions {
             flight_peer,
             #[cfg(feature = "multi")]
             exact_replicas,

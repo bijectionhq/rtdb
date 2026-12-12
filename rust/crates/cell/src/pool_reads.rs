@@ -227,7 +227,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::test_support::{cell_logs::CellLogs, placed_cell::PlacedCell};
+    use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
 
     /// A home that no read of a database of one shard may dial.
     struct NoHome;
@@ -238,7 +238,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_follower_of_a_database_of_one_shard_holds_no_port_to_home() {
-        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(12);
         cell.create(id).await;
         let pool = Pool::new(CellLogs::scope().pool.to_string());
@@ -264,7 +264,7 @@ mod tests {
     /// idempotent: raced from many tasks, exactly one attach wins and the handle keeps that port.
     #[tokio::test]
     async fn a_followed_handle_gains_one_port_exactly_once_under_concurrency() {
-        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(13);
         cell.create(id).await;
         let pool = Pool::new(CellLogs::scope().pool.to_string());
@@ -287,7 +287,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_followed_reader_checks_its_scope_against_the_database_log_without_a_seat() {
-        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(11);
         cell.create(id).await;
         let pool = Pool::new(CellLogs::scope().pool.to_string());

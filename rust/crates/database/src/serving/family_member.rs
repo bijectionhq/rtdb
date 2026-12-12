@@ -31,7 +31,7 @@ use crate::{
     feeds::{AdapterReadDelivery, certificate_bindings, family_subject_rows},
     read_capture::CapturedHead,
     read_files::DatabaseFiles,
-    serving::PlacedDatabase,
+    serving::HostedDatabase,
     visibility::visibility_at_cut,
 };
 
@@ -390,7 +390,7 @@ impl<'a> FamilyMemberOwnerPointRead for PointReader<'a> {
     }
 }
 
-impl PlacedDatabase {
+impl HostedDatabase {
     /// Reads the member's binding points under one captured answer lease.
     pub async fn descendant_binding_probe(
         &self, source: MemberRead, history: &FamilySubjectHistory, grant: &dyn FamilyPointGrant,

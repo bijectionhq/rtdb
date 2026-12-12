@@ -59,7 +59,7 @@ predicates) are taken as sound, as point access is proved here.
 
 Production correspondence (`shells/sharded-serving.json`):
 - `rust/crates/session/src/serving/multi.rs`: `Attachment::{admit_query, admit_sharded}`.
-- `rust/crates/database/src/serving.rs`: `PlacedDatabase::{changes, merged_changes}`.
+- `rust/crates/database/src/serving.rs`: `HostedDatabase::{changes, merged_changes}`.
 - `rust/crates/database/src/sharded_read.rs`: `select`, `cuts_at`, `ShardCuts::admitted`.
 - `rust/crates/fold-persisted/src/read/capture.rs`: `AdmittedRead::open`; `rust/crates/fold-persisted/src/read.rs`:
   `open`.

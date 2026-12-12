@@ -42,7 +42,7 @@ use rtdb_effects::{WallClock, WallTime};
 use rtdb_database::feeds::AdapterReadDelivery;
 use rtdb_database::read_progress::{FeedAdvance, FeedFamilyBasis, InflightBasis};
 use rtdb_typed::submit::SubmitWork;
-use rtdb_database::serving::{AdapterLifecyclePort, PlacedDatabase, ServingAttachment};
+use rtdb_database::serving::{AdapterLifecyclePort, HostedDatabase, ServingAttachment};
 use rtdb_tx::transact::LiveWitness;
 use rtdb_index::witness::WitnessEvidence;
 use rtdb_value::timestamp::Timestamp;
@@ -124,7 +124,7 @@ pub trait FamilyMemberRouting: Send + Sync {
 
 pub enum FamilyMemberTarget {
     Writer(WriterTarget),
-    Dormant(PlacedDatabase),
+    Dormant(HostedDatabase),
 }
 
 /// Placement for the pool node that initiates and certifies head reads.
@@ -146,7 +146,7 @@ pub struct FollowerFanout {
 /// Where a bounded read runs.
 pub enum ReaderTarget {
     /// On this member, from the followed replica of the database.
-    Replica(Arc<PlacedDatabase>),
+    Replica(Arc<HostedDatabase>),
     /// On the follower the pool placed the database's reads on, over the peer relay.
     Peer(rtdb_net::NetStream),
 }
@@ -164,7 +164,7 @@ pub(crate) enum Reading {
     Catalog(Arc<dyn ServingAttachment>),
     /// Through pool ingress, the followed replica of a database another node may write, bound to the one bounded read
     /// it may answer: at or above that read's cut, once the replica has applied it, never at the replica's own head.
-    Replica { attachment: Arc<PlacedDatabase>, read: ReplicaRead, name: String, covering_seal: Option<proto::SealEvidence> },
+    Replica { attachment: Arc<HostedDatabase>, read: ReplicaRead, name: String, covering_seal: Option<proto::SealEvidence> },
 }
 
 impl Reading {
@@ -187,13 +187,13 @@ impl Reading {
 /// What a call is bound to: the placed database whose ports it drives.
 pub(crate) trait Serves: Send + Sync {
     fn database_name(&self) -> &str;
-    fn serving(&self) -> &PlacedDatabase;
+    fn serving(&self) -> &HostedDatabase;
 }
 
 impl Serves for Reading {
     fn database_name(&self) -> &str { self.name() }
 
-    fn serving(&self) -> &PlacedDatabase {
+    fn serving(&self) -> &HostedDatabase {
         match self {
             Self::Catalog(database) => database.placed(),
             Self::Replica { attachment, .. } => attachment.as_ref(),
@@ -204,7 +204,7 @@ impl Serves for Reading {
 impl Serves for Arc<dyn ServingAttachment> {
     fn database_name(&self) -> &str { self.as_ref().name() }
 
-    fn serving(&self) -> &PlacedDatabase { self.as_ref().placed() }
+    fn serving(&self) -> &HostedDatabase { self.as_ref().placed() }
 }
 
 /// An admitted data call under its principal and writer epoch, bound to the database `D` once admitted on it.
@@ -328,7 +328,7 @@ impl<D: Serves> Call<D> {
     pub(crate) fn database(&self) -> &D { &self.database }
 
     /// The placed database the call drives.
-    pub(super) fn attachment(&self) -> &PlacedDatabase { self.database.serving() }
+    pub(super) fn attachment(&self) -> &HostedDatabase { self.database.serving() }
 
     /// Checks the current scope and reader authority (writer epoch lease and capability or configured credentials).
     pub(crate) async fn bound_scope(&self) -> Outcome<()> {
@@ -1482,7 +1482,7 @@ pub(crate) fn principal_pin_name(principal: &Principal, pin_id: u64) -> String {
 /// The writer's seal of its committed tip, taken after the reply's cut was decided, so its batch end is at or above
 /// that cut. None where the attachment does not write the database or could not seal its tip: a covering seal is the
 /// writer's to give, and its absence refuses nothing.
-async fn tip_evidence(attachment: &PlacedDatabase, cancellation: &CancellationToken) -> Option<proto::SealEvidence> {
+async fn tip_evidence(attachment: &HostedDatabase, cancellation: &CancellationToken) -> Option<proto::SealEvidence> {
     let tip = attachment.adapter_tip_seal(cancellation).await.ok()??;
     Some(crate::protocol::seal_evidence::seal_evidence(&tip.genesis, tip.seal.as_ref(), proto::SealKind::Covering))
 }
@@ -1727,20 +1727,20 @@ mod tests {
         use uuid::Uuid;
 
         use super::*;
-        use crate::test_support::{placed_cell::PlacedCell, suspension};
+        use crate::test_support::{hosted_cell::HostedCell, suspension};
 
         const TENANT: DatabaseId = DatabaseId([17; 16]);
         const DATABASE: Uuid = Uuid::from_bytes(TENANT.0);
 
         /// The cell's writer of `DATABASE` at node 1, reading its suspension records from `registers`, and its epoch.
-        async fn writer(cell: &PlacedCell, registers: &Registers) -> (Arc<PlacedDatabase>, u64, Seat) {
+        async fn writer(cell: &HostedCell, registers: &Registers) -> (Arc<HostedDatabase>, u64, Seat) {
             cell.create(DATABASE).await;
             let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
                 ports.row_deadline_store = Some(registers.shared().objects().clone());
                 ports.census_fence_reader = Some(Arc::new(registers.control_records()));
             }));
             let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
-            let writer = Arc::new(PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)));
+            let writer = Arc::new(HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)));
             let epoch = writer.local_writer_epoch().await.unwrap();
             (writer, epoch, seat)
         }
@@ -1755,18 +1755,18 @@ mod tests {
         }
 
         /// `attachment` bound to the bounded read `request` names.
-        fn replica(attachment: Arc<PlacedDatabase>, request: &ReadRequest) -> Reading {
+        fn replica(attachment: Arc<HostedDatabase>, request: &ReadRequest) -> Reading {
             Reading::Replica { attachment, read: bounded(request), name: request.database.clone(), covering_seal: None }
         }
 
         /// `writer`'s own attachment, answering at or above the empty prefix: the scope races drive a bound call's
         /// checks over it.
-        fn writer_reading(writer: &Arc<PlacedDatabase>) -> Reading {
+        fn writer_reading(writer: &Arc<HostedDatabase>) -> Reading {
             replica(Arc::clone(writer), &ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(0)), ..read() })
         }
 
         /// A read call bound to `writer`'s database at the writer epoch `epoch`.
-        async fn reading(writer: &Arc<PlacedDatabase>, epoch: u64) -> Arc<ReadCall> {
+        async fn reading(writer: &Arc<HostedDatabase>, epoch: u64) -> Arc<ReadCall> {
             Arc::new(call(Some(epoch)).await.bind(writer_reading(writer), Right::Read).unwrap())
         }
 
@@ -1775,7 +1775,7 @@ mod tests {
         }
 
         /// Defines the typed table `app.rows` through the writer's own typed submit.
-        async fn define(writer: &PlacedDatabase) {
+        async fn define(writer: &HostedDatabase) {
             let cancellation = CancellationToken::new();
             let bound = writer.adapter_writer(&cancellation).await.unwrap();
             let binding = WriterBinding { database: TENANT, db_log: bound.db_log, epoch: WriterEpoch(bound.epoch) };
@@ -1819,7 +1819,7 @@ mod tests {
             use rtdb_typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName}, submit as typed};
 
             let registers = Registers::in_memory();
-            let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
+            let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
             let (writer, epoch, _seat) = writer(&cell, &registers).await;
             let definition = |name| typed::Mutation::Define(TableDef {
                 table: TableName::new("app", name).unwrap(),
@@ -1886,7 +1886,7 @@ mod tests {
             use rtdb_typed::{model::{PlaceBy, TableDef, TableName}, submit as typed};
             use rtdb_unit_store::{crypt::tokens::open_read_token, held_answers::{HeldAnswers, HeldManifest}};
 
-            let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
+            let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
             cell.create(DATABASE).await;
             let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
                 ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
@@ -1934,7 +1934,7 @@ mod tests {
             };
             send(2, vec![put(home.clone())], None).await;
             raw.flush().await.unwrap();
-            let writer = Arc::new(PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&raw))), Arc::clone(&cell.memory)));
+            let writer = Arc::new(HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&raw))), Arc::clone(&cell.memory)));
             let mut request = typed_read();
             request.queries[0].predicate.as_mut().unwrap().places = vec![home.clone().into(), remote.clone().into()];
             let mut replies = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
@@ -1975,7 +1975,7 @@ mod tests {
             use rtdb_format::log_record::shard::{PlaceRange, ShardId};
             use rtdb_typed::{model::{PlaceBy, TableDef, TableName}, submit as typed};
 
-            let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
+            let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
             cell.create(DATABASE).await;
             let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
                 ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
@@ -2037,7 +2037,7 @@ mod tests {
                 version: opening.version, coordinator: opening.coordinator, participants: opening.participants.clone(),
             });
             raw.flush().await.unwrap();
-            let writer = Arc::new(PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&raw))), Arc::clone(&cell.memory)));
+            let writer = Arc::new(HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&raw))), Arc::clone(&cell.memory)));
             let original = request(2, vec![put(&home), put(&remote)]);
             let anchor = rtdb_tx::typed::spread::reach(head.snapshot(), &original).anchor(placement).unwrap();
             let key = typed::receipt_key(&[7; 32], &original.retry_key);
@@ -2123,7 +2123,7 @@ mod tests {
                 submit as typed,
             };
 
-            let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
+            let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
             cell.create(DATABASE).await;
             let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
                 ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
@@ -2206,7 +2206,7 @@ mod tests {
                 report_work: true,
                 ..read()
             };
-            let writer = Arc::new(PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&raw))), Arc::clone(&cell.memory)));
+            let writer = Arc::new(HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&raw))), Arc::clone(&cell.memory)));
             let read = reading(&writer, epoch).await;
             let mut replies = Arc::clone(&read).checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
             let page = replies.next().await.unwrap().unwrap();
@@ -2345,7 +2345,7 @@ mod tests {
         async fn a_sealed_total_guard_ignores_another_group_and_rejects_tampering() {
             use crate::protocol::{ChangeFeedPort, interests::Target};
             use rtdb_typed::{submit as typed, model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value}};
-            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, _) = writer(&cell, &Registers::in_memory()).await;
             let table = TableName::new("app", "totals").unwrap();
             let decide = |retry, op: Option<typed::Mutation>, guard: Option<typed::Guard>| {
@@ -2452,7 +2452,7 @@ mod tests {
         }
 
         /// A feed of `writer`'s database opened by a call bound to no writer epoch, under configured credentials.
-        async fn feed(writer: &Arc<PlacedDatabase>) -> FeedPort {
+        async fn feed(writer: &Arc<HostedDatabase>) -> FeedPort {
             let opened = call(None).await.bind(writer_reading(writer), Right::Read).unwrap();
             FeedPort::new(opened, None, RequestOrigin::default(), None, None)
         }
@@ -2484,7 +2484,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_hosted_count_redeems_its_held_recipe_at_the_exact_cut() {
-            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, seat) = writer(&cell, &Registers::in_memory()).await;
             define(&writer).await;
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
@@ -2514,7 +2514,7 @@ mod tests {
 
         #[tokio::test]
         async fn report_work_adds_only_per_query_work_to_a_live_page() {
-            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, _) = writer(&cell, &Registers::in_memory()).await;
             define(&writer).await;
             let read = reading(&writer, epoch).await;
@@ -2534,7 +2534,7 @@ mod tests {
             let monotonic = Arc::clone(det.effects().monotonic());
             det.block_on(async move {
                 let registers = Registers::in_memory();
-                let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+                let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
                 let (writer, epoch, seat) = writer(&cell, &registers).await;
                 define(&writer).await;
                 seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
@@ -2560,7 +2560,7 @@ mod tests {
             let monotonic = Arc::clone(det.effects().monotonic());
             det.block_on(async move {
                 let registers = Registers::in_memory();
-                let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+                let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
                 let (writer, epoch, seat) = writer(&cell, &registers).await;
                 define(&writer).await;
                 seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
@@ -2582,7 +2582,7 @@ mod tests {
         #[tokio::test]
         async fn a_read_captured_before_its_writer_retires_is_refused_without_a_page() {
             let registers = Registers::in_memory();
-            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, seat) = writer(&cell, &registers).await;
             let read = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&read()).unwrap()).await.unwrap();
             let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
@@ -2598,7 +2598,7 @@ mod tests {
         #[tokio::test]
         async fn a_suspend_after_a_scoped_read_captures_its_page_refuses_delivery() {
             let registers = Registers::in_memory();
-            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, seat) = writer(&cell, &registers).await;
             define(&writer).await;
             let read = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&typed_read()).unwrap()).await.unwrap();
@@ -2612,7 +2612,7 @@ mod tests {
         /// A typed change page read of `writer`'s database by a feed opened under no writer epoch, whose one interest
         /// (id 1) follows every place of `app.rows` under its own call bound to the writer epoch `epoch`, held at
         /// `pause` once its page is captured.
-        async fn paused_poll(writer: &Arc<PlacedDatabase>, epoch: u64, pause: &Arc<Pause>) -> tokio::task::JoinHandle<Outcome<FeedPage>> {
+        async fn paused_poll(writer: &Arc<HostedDatabase>, epoch: u64, pause: &Arc<Pause>) -> tokio::task::JoinHandle<Outcome<FeedPage>> {
             use rtdb_typed::{model::TableName, submit as typed};
 
             let after = writer.handle().current_head().await.unwrap().cut().basis.position();
@@ -2658,7 +2658,7 @@ mod tests {
         #[tokio::test]
         async fn an_every_place_interest_is_admitted_under_its_own_writer_epoch_on_a_feed_opened_without_one() {
             let registers = Registers::in_memory();
-            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, _) = writer(&cell, &registers).await;
             define(&writer).await;
             let port = feed(&writer).await;
@@ -2676,7 +2676,7 @@ mod tests {
         #[tokio::test]
         async fn a_chain_an_interest_presents_on_a_listener_admitting_no_chain_is_unauthorized() {
             let registers = Registers::in_memory();
-            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, _, _) = writer(&cell, &registers).await;
             define(&writer).await;
             let chained = proto::InterestAuthority { capability_chain: bytes::Bytes::from_static(b"chain"), writer_epoch: None };
@@ -2687,7 +2687,7 @@ mod tests {
         #[tokio::test]
         async fn a_suspend_during_a_scoped_typed_change_poll_delivers_no_page() {
             let registers = Registers::in_memory();
-            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, seat) = writer(&cell, &registers).await;
             define(&writer).await;
             let pause = Arc::new(Pause::default());
@@ -2706,7 +2706,7 @@ mod tests {
             let monotonic = Arc::clone(det.effects().monotonic());
             det.block_on(async move {
                 let registers = Registers::in_memory();
-                let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+                let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
                 let (writer, epoch, seat) = writer(&cell, &registers).await;
                 define(&writer).await;
                 seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
@@ -2731,7 +2731,7 @@ mod tests {
             use rtdb_typed::model::TableName;
             use crate::protocol::ChangeFeedPort;
 
-            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let registers = Registers::in_memory();
             let (writer, epoch, _) = writer(&cell, &registers).await;
             let cancellation = CancellationToken::new();
@@ -2783,7 +2783,7 @@ mod tests {
             ).await.err().expect("unreadable winner refuses the guard");
             assert!(matches!(refusal_of(&refused), Reason::ProtectedRowUnreadable(_)));
             let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
-            let follower = Arc::new(PlacedDatabase::new(followed, Arc::clone(&cell.memory)));
+            let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)));
             let wire_table = proto::Table { schema: "app".into(), name: "governed".into() };
             let place = bytes::Bytes::from_static(b"home");
             let request = ReadRequest {
@@ -2835,12 +2835,12 @@ mod tests {
         #[tokio::test]
         async fn a_followed_read_answers_at_its_min_cut_and_refuses_a_cut_its_follower_has_not_applied() {
             let registers = Registers::in_memory();
-            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, _, _) = writer(&cell, &registers).await;
             define(&writer).await;
             let defined = writer.handle().current_head().await.unwrap().cut().basis.position();
             let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
-            let follower = Arc::new(PlacedDatabase::new(followed, Arc::clone(&cell.memory)));
+            let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)));
             let read_on = |request: &ReadRequest| {
                 let reading = replica(Arc::clone(&follower), request);
                 let request = request.clone();
@@ -2863,13 +2863,13 @@ mod tests {
         #[tokio::test]
         async fn a_replica_answers_an_exact_read_once_it_has_applied_the_position_and_refuses_one_it_has_not() {
             let registers = Registers::in_memory();
-            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, _, seat) = writer(&cell, &registers).await;
             define(&writer).await;
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
             let defined = writer.handle().current_head().await.unwrap().cut().basis.position();
             let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
-            let follower = Arc::new(PlacedDatabase::new(followed, Arc::clone(&cell.memory)));
+            let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)));
             let read_on = |request: &ReadRequest| {
                 let reading = replica(Arc::clone(&follower), request);
                 let request = request.clone();
@@ -2889,7 +2889,7 @@ mod tests {
         #[tokio::test]
         async fn a_certified_replica_read_answers_the_certified_cut_even_with_a_newer_applied_head() {
             let registers = Registers::in_memory();
-            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, seat) = writer(&cell, &registers).await;
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
             define(&writer).await;
@@ -2897,7 +2897,7 @@ mod tests {
             let basis = writer.handle().certify_read_index(Some(scope)).await.unwrap().basis();
             seat.maintenance().set_history_window(Duration::from_secs(120)).await.unwrap();
             let followed = rtdb_database::DatabaseHandle::follow(Arc::new(cell.reader(DATABASE).await)).await.unwrap();
-            let follower = Arc::new(PlacedDatabase::new(followed, Arc::clone(&cell.memory)));
+            let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)));
             let applied = follower.handle().follower_head().unwrap().cut().basis;
             assert!(applied.position() > basis.position());
 
@@ -2920,11 +2920,11 @@ mod tests {
         #[tokio::test]
         async fn a_followed_replica_refuses_a_head_read() {
             let registers = Registers::in_memory();
-            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, _, _) = writer(&cell, &registers).await;
             define(&writer).await;
             let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
-            let follower = PlacedDatabase::new(followed, Arc::clone(&cell.memory));
+            let follower = HostedDatabase::new(followed, Arc::clone(&cell.memory));
             for evidence in [
                 rtdb_database::feeds::AdapterReadEvidence::None,
                 rtdb_database::feeds::AdapterReadEvidence::Digest,
@@ -2941,7 +2941,7 @@ mod tests {
         #[tokio::test]
         async fn a_typed_change_page_valid_at_its_final_scope_check_is_delivered() {
             let registers = Registers::in_memory();
-            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, _) = writer(&cell, &registers).await;
             define(&writer).await;
             let pause = Arc::new(Pause::default());

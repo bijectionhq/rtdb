@@ -63,11 +63,11 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::test_support::placed_cell::PlacedCell;
+    use crate::test_support::hosted_cell::HostedCell;
 
     #[tokio::test]
     async fn a_followed_database_is_opened_once_and_shared_by_its_readers() {
-        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(3);
         cell.create(id).await;
         let followers = Followers::new(4);
@@ -86,7 +86,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_least_recently_read_database_is_dropped_past_capacity() {
-        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let (one, two) = (Uuid::from_u128(4), Uuid::from_u128(5));
         cell.create(one).await;
         cell.create(two).await;

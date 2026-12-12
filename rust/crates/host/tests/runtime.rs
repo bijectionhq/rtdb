@@ -1,7 +1,7 @@
 #![recursion_limit = "256"]
 
 use std::time::Duration;
-use rtdb_host::{PlacedOptions, ServerDriver, ServerHandle, config::NodeConfiguration};
+use rtdb_host::{HostedOptions, ServerDriver, ServerHandle, config::NodeConfiguration};
 use rtdb_value::error::Result;
 use tokio::net::TcpStream;
 
@@ -11,7 +11,7 @@ async fn open(config: NodeConfiguration) -> Result<(ServerHandle, ServerDriver)>
 
 async fn open_with_allocation(config: NodeConfiguration, limit: usize) -> Result<(ServerHandle, ServerDriver)> {
     let memory = rtdb_budget::memory::MemoryBudget::new(config.node_options(limit)?.execution_memory_bytes);
-    ServerDriver::open_placed_application(config, limit, memory, PlacedOptions::default(), rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x53; 32])), rtdb_effects::system::effects(), std::sync::Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()))).await
+    ServerDriver::open_hosted_application(config, limit, memory, HostedOptions::default(), rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x53; 32])), rtdb_effects::system::effects(), std::sync::Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()))).await
 }
 
 #[tokio::test]
@@ -28,8 +28,8 @@ async fn placed_replay_slots_follow_the_runtime_execution_budget() {
         let expected = placed_opens_for(node.memory().limit_bytes() as u64);
         assert!(expected > previous);
         assert_eq!(node.open_utilization(), 0.0);
-        let permits: Vec<_> = (0..expected).map(|_| node.try_reserve_placed_open().unwrap().unwrap()).collect();
-        assert!(node.try_reserve_placed_open().unwrap().is_none());
+        let permits: Vec<_> = (0..expected).map(|_| node.try_reserve_attachment_open().unwrap().unwrap()).collect();
+        assert!(node.try_reserve_attachment_open().unwrap().is_none());
         assert_eq!(node.open_utilization(), 1.0);
         drop(permits);
         assert_eq!(node.open_utilization(), 0.0);

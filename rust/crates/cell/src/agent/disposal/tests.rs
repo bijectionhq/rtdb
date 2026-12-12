@@ -5,7 +5,7 @@ use rtdb_fold_persisted::placed_roots::ColdImage;
 use crate::records::{ForkDisposition, ForkPublication, NamedRecord, ParkedSeal, QuarantineRecord, QuarantineStatus};
 use rtdb_log::terminal_register::TerminalRegisters;
 use rtdb_store::register::RegisterStore;
-use crate::test_support::{cell_logs::CellLogs, placed_cell::PlacedCell};
+use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
 use rtdb_unit_store::crypt::lineage;
 use rtdb_writer::{DatabaseOpener, WriterHandle};
 use uuid::Uuid;
@@ -21,7 +21,7 @@ struct TestDatabases {
 }
 
 impl TestDatabases {
-    fn of(cell: &PlacedCell) -> Self {
+    fn of(cell: &HostedCell) -> Self {
         Self { opener: cell.storage().clone(), collection: Arc::clone(cell.collection()), jobs: Arc::clone(cell.logs().jobs()) }
     }
 }
@@ -63,7 +63,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let store = RegisterStore::in_memory();
     let registers = Registers::new(store.space().clone());
     let shared = registers.shared();
-    let cell_fixture = PlacedCell::reclaiming_in(Arc::new(|| Timestamp(0)), shared.clone());
+    let cell_fixture = HostedCell::reclaiming_in(Arc::new(|| Timestamp(0)), shared.clone());
     let objects = shared.objects();
     let fixture_logs = cell_fixture.logs();
     let log = PoolLog::new(Arc::new(fixture_logs.handle(1)), fixture_logs.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope);

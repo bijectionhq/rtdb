@@ -9,7 +9,7 @@ const ORDERED_KIND: &str = "ordered-index";
 use rtdb_fold_persisted::catalog::Decision;
 use rtdb_maintenance::jobs::JobKind;
 use rtdb_session::node_runtime::NodeServices;
-use rtdb_database::attached::PlacementAt;
+use rtdb_database::attached::AttachmentAt;
 use rtdb_session::serving::Attachment;
 use rtdb_session::session::Session;
 use rtdb_session::session::AutonomousTxOptions;
@@ -151,10 +151,10 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
     };
     placed.cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
     let seat = Seat::new(placed.cell.writer(child_id, 1).await);
-    let serving = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&placed.cell.memory))));
-    let permit = placed.node.try_reserve_placed_open().unwrap().expect("a placed open slot is free");
-    let placement = PlacementAt { database: child_id, version: 1_000, segment: 0 };
-    placed.node.attach_multi("child".into(), Arc::clone(&serving), placement, permit).await.unwrap();
+    let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&placed.cell.memory))));
+    let permit = placed.node.try_reserve_attachment_open().unwrap().expect("a placed open slot is free");
+    let placement = AttachmentAt { database: child_id, version: 1_000, segment: 0 };
+    placed.node.attach_hosted("child".into(), Arc::clone(&serving), placement, permit).await.unwrap();
 
     let child_catalog = Arc::clone(seat.maintenance().applied_head().await.unwrap().snapshot().trie_catalog_ref());
     let inherited = child_catalog.iter_tries(&orders()).flat_map(|trie| trie.derived_files())

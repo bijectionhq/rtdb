@@ -29,7 +29,7 @@ The request does not read the binding, its unit or its erase state.
 
 `Data.PlaceCensus` selects one typed table and requires complete row-read authority for that table.
 The call uses the current writer epoch or unrestricted Read.
-The hosted and embedded Data service uses the captured `PlacedDatabase` and its custody delivery gate.
+The hosted and embedded Data service uses the captured `HostedDatabase` and its custody delivery gate.
 The in-process `rtdb_embedded::memory::MemoryDatabase::place_census` uses its retained state and the caller's admitted read scope.
 Both pass their indexed occupancy to `rtdb_typed::place_census` for keyset pagination, continuation validation and terminal witness construction.
 A fork contributes retained puts inherited through its birth cut under its filter, plus its own retained puts through the census cut.

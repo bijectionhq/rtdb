@@ -455,7 +455,7 @@ impl ChangeFeedPort for FeedPort {
 
 /// The attached database's head, as the typed change projection reads it.
 pub(super) struct AttachedChanges<'a> {
-    pub(super) attachment: &'a PlacedDatabase,
+    pub(super) attachment: &'a HostedDatabase,
     pub(super) database: DatabaseId,
     pub(super) cancellation: &'a CancellationToken,
 }

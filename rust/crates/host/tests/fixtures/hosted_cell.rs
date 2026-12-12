@@ -5,8 +5,8 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 use rtdb_erasure::{ByReachability, Collector};
-use rtdb_fold_persisted::catalog::Limits;
-use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
+use rtdb_fold_persisted::{catalog::Limits, derived::DerivedBuilder};
+use rtdb_keys::{keyrings::UnitKeyrings, memory::{LocalKeyService, ManualLeaseClock}};
 use rtdb_log::CellLimits;
 use {
     rtdb_keys::StorageDomain,
@@ -26,19 +26,46 @@ const LIMITS: CellLimits = CellLimits::from_quiet_ms(100, 64 << 20, 1 << 20);
 /// Passive: one cell's databases, logged on in-process keepers ([`CellLogs`]) and stored in one storage domain opened
 /// at a [`MemoryBlobStore`] leaf through [`UnitStore::open_provider`], with the lease clock its keyrings and masking
 /// marks are leased on.
-pub struct PlacedCell {
+pub struct HostedCell {
     pub memory: Arc<MemoryBudget>,
     pub buffers: Arc<BufferPool>,
     logs: CellLogs,
     /// The domain's collection, which deletes through the leaf's retirement.
     collection: Arc<rtdb_cell::erasure_bridge::DomainCollection>,
+    /// The provider leaf the domain is opened at, for a test that loses objects past the domain's retirement.
+    leaf: Arc<MemoryBlobStore>,
     /// The clock the cell's keyrings and masking marks are leased on.
     lease: Arc<ManualLeaseClock>,
 }
 
-impl PlacedCell {
+impl HostedCell {
     /// A cell whose keepers start at `[0, 1]`, its writers stamping transactions with `clock`.
     pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
+        let lease = Arc::new(ManualLeaseClock::default());
+        let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
+        Self::with_keyrings(clock, lease, keyrings)
+    }
+
+    pub fn with_keyrings(
+        clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
+        lease: Arc<ManualLeaseClock>,
+        keyrings: Arc<UnitKeyrings>,
+    ) -> Self {
+        Self::configured(clock, lease, keyrings, None)
+    }
+
+    pub fn with_fence_registers(
+        clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: Arc<dyn rtdb_writer::FenceRegisters>,
+    ) -> Self {
+        let lease = Arc::new(ManualLeaseClock::default());
+        let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
+        Self::configured(clock, lease, keyrings, Some(registers))
+    }
+
+    fn configured(
+        clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, lease: Arc<ManualLeaseClock>, keyrings: Arc<UnitKeyrings>,
+        fence_registers: Option<Arc<dyn rtdb_writer::FenceRegisters>>,
+    ) -> Self {
         struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
         impl rtdb_effects::WallClock for ClosureWall {
             fn now(&self) -> rtdb_effects::WallTime {
@@ -63,15 +90,15 @@ impl PlacedCell {
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
             hold_lease: rtdb_unit_store::crypt::lineage::hold_fence::HOLD_LEASE,
         };
-        let lease = Arc::new(ManualLeaseClock::default());
-        let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
-        let (opened, retirement) = MemoryBlobStore::new("test")
+        let leaf = MemoryBlobStore::new("test");
+        let (opened, retirement) = leaf
             .open_with_retirement(&StorageRoot::root())
             .expect("a memory leaf opens at its root");
         let (units, spaces) = UnitStore::open_provider(opened, keyrings, PlaintextTier::Off).expect("a unit store opens over the leaf");
         let (keys, key_retirement) = LocalKeyService::default().with_retirement();
         let domain = StorageDomain::new("test").unwrap();
         let incidents: Arc<dyn rtdb_observe::IncidentSink> = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
+        let registers = rtdb_log::terminal_register::Registers::new(spaces.registers);
         let collection = Arc::new(rtdb_cell::erasure_bridge::DomainCollection::new(
             ByReachability::new(key_retirement),
             rtdb_cell::erasure_bridge::CollectionParts {
@@ -79,7 +106,7 @@ impl PlacedCell {
                 units: units.clone(),
                 keys: keys.clone(),
                 options: rtdb_cell::erasure_bridge::erasure_options(&settings, Duration::from_secs(5 * 60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
-                registers: rtdb_log::terminal_register::Registers::new(spaces.registers),
+                registers: registers.clone(),
                 incidents: Arc::clone(&incidents),
                 terminals: None,
                 objects: ObjectRetirement::new(Arc::new(retirement)),
@@ -97,24 +124,30 @@ impl PlacedCell {
             parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
             incidents,
             reclaim: collection.clone(),
-            ports: PoolPorts { masking_marks: Some(masking_marks), ..PoolPorts::default() },
+            ports: PoolPorts {
+                masking_marks: Some(masking_marks),
+                fence_registers,
+                row_deadline_store: Some(registers.objects().clone()),
+                plane: Some(Arc::new(rtdb_shard::ShardPlane::default())),
+                ..PoolPorts::default()
+            },
         });
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
-            rtdb_fold_persisted::derived::DerivedKinds::default(), Arc::clone(&memory), settings.erase_ledger_bytes,
+            rtdb_host::node_assembly::default_derived_kinds(), Arc::clone(&memory), settings.erase_ledger_bytes,
             Arc::clone(&settings.monotonic), Arc::clone(&settings.wall),
         ));
         let store = Arc::clone(opener.store());
         let logs = CellLogs::new(opener, jobs, store).with_limits(LIMITS);
         logs.set_keeper_interval(0, 1);
-        Self { memory, buffers: logs.storage().buffers(), logs, collection, lease }
+        Self { memory, buffers: logs.storage().buffers(), logs, collection, leaf, lease }
     }
 
     /// The same cell, whose writers opened from here on run under the cell bound `erase_inflight`.
     pub fn with_erase_inflight(&self, erase_inflight: rtdb_fold_core::erasure::EraseInflight) -> Self {
         let logs = self.logs.with_storage(self.logs.storage().reconfigured(|settings| settings.erase_inflight = erase_inflight));
         Self {
-            memory: Arc::clone(&self.memory), buffers: Arc::clone(&self.buffers), logs, collection: Arc::clone(&self.collection),
+            memory: Arc::clone(&self.memory), buffers: Arc::clone(&self.buffers), logs, collection: Arc::clone(&self.collection), leaf: Arc::clone(&self.leaf),
             lease: Arc::clone(&self.lease),
         }
     }
@@ -133,10 +166,36 @@ impl PlacedCell {
         self.logs.storage()
     }
 
+    /// The domain's job planning and building, which the cell's writers' job loops dispatch.
+    pub fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> {
+        self.logs.jobs()
+    }
+
     /// The storage domain's objects as a node reads and writes them: units sealed under their keyrings, root objects
     /// and registers in their own spaces of the leaf.
     pub fn store(&self) -> &Arc<UnitStore> {
         self.logs.storage().store()
+    }
+
+    /// The row units (`~objects/…`) the leaf holds, by the keys the domain names them with.
+    pub async fn stored_units(&self) -> std::collections::BTreeSet<rtdb_blob::ObjectKey> {
+        let space = rtdb_blob::ObjectKey::new(rtdb_blob::UNIT_SPACE_PREFIX).unwrap();
+        let prefix = space.join(&rtdb_blob::ObjectKey::new("~objects").unwrap()).unwrap();
+        let ctx = rtdb_blob::ReadContext::foreground();
+        let listed = rtdb_blob::list_all(self.leaf.as_ref(), Some(&prefix), rtdb_blob::DEFAULT_LIST_PAGE_LIMIT, &ctx).await.unwrap();
+        listed.into_iter().map(|meta| meta.key.strip_prefix(&space).unwrap()).collect()
+    }
+
+    /// Deletes each of `units` from the leaf past the domain's retirement: objects lost under the cell's readers.
+    pub async fn lose_units(&self, units: &std::collections::BTreeSet<rtdb_blob::ObjectKey>) {
+        use rtdb_blob::BlobStore as _;
+        let space = rtdb_blob::ObjectKey::new(rtdb_blob::UNIT_SPACE_PREFIX).unwrap();
+        let ctx = rtdb_blob::ReadContext::foreground();
+        for unit in units {
+            let key = space.join(unit).unwrap();
+            let meta = self.leaf.head(&key, &ctx).await.unwrap();
+            assert!(self.leaf.delete_tagged(&key, &meta.tag).await.unwrap(), "{unit} is lost");
+        }
     }
 
     /// Sets the keepers' clocks so their witnessed interval is `[lower, upper]`, neither bound before the one last set.
