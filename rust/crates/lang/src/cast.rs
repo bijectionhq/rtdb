@@ -484,13 +484,8 @@ fn duration_seconds(seconds: f64) -> Result<i128> {
 fn duration_text(text: &str) -> Result<i128> {
     match temporal_text::DurationLiteral::parse(text) {
         Ok(duration) => Ok(duration.nanoseconds()),
-        Err(error) => {
-            let interval = temporal_text::parse_interval_literal(text).map_err(|_| cast_err(error))?;
-            let Some((0, days, nanoseconds)) = temporal_text::interval_parts(&interval) else {
-                return Err(cast_err("Cannot convert months to a fixed duration"));
-            };
-            Ok(i128::from(days) * 86_400_000_000_000 + i128::from(nanoseconds))
-        }
+        Err(error) => temporal_text::parse_fixed_duration_interval(text)
+            .map_err(|interval| cast_err(interval.message().unwrap_or(&error))),
     }
 }
 

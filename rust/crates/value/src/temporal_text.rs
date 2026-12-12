@@ -491,22 +491,36 @@ impl IntervalLiteralError {
 /// Parses an ISO-8601 (`P...T...`) or PostgreSQL (`N years ...`) interval literal into a [`crate::value::Value`].
 #[cfg(feature = "arrow")]
 pub fn parse_interval_literal(text: &str) -> std::result::Result<crate::value::Value, IntervalLiteralError> {
-    let parsed = parse_iso_interval(text)
-        .and_then(|value| value.map_or_else(|| parse_postgres_interval(text), |value| Ok(Some(value))));
-    match parsed {
-        Ok(Some((months, days, nanoseconds))) => Ok(if nanoseconds % 1000 != 0 {
-            crate::value::Value::IntervalMonthDayNano { months, days, nanoseconds }
-        } else if days != 0 || nanoseconds != 0 {
-            crate::value::Value::IntervalMonthDayMicro { months, days, nanoseconds }
-        } else {
-            crate::value::Value::IntervalYearMonth(months)
-        }),
-        Ok(None) => Err(IntervalLiteralError::NoMatch),
-        Err(message) => Err(IntervalLiteralError::Invalid(message)),
+    let (months, days, nanoseconds) = parse_interval_parts(text, false)?;
+    Ok(if nanoseconds % 1000 != 0 {
+        crate::value::Value::IntervalMonthDayNano { months, days, nanoseconds }
+    } else if days != 0 || nanoseconds != 0 {
+        crate::value::Value::IntervalMonthDayMicro { months, days, nanoseconds }
+    } else {
+        crate::value::Value::IntervalYearMonth(months)
+    })
+}
+
+/// Parses interval text used as a fixed duration, with fractional clock units.
+pub fn parse_fixed_duration_interval(text: &str) -> std::result::Result<i128, IntervalLiteralError> {
+    let (months, days, nanoseconds) = parse_interval_parts(text, true)?;
+    if months != 0 {
+        return Err(IntervalLiteralError::Invalid("Cannot convert months to a fixed duration".into()));
     }
+    Ok(i128::from(days) * 86_400 * NANOS_PER_SECOND + i128::from(nanoseconds))
 }
 
 type IntervalParts = (i32, i32, i64);
+
+fn parse_interval_parts(text: &str, fractional_units: bool) -> std::result::Result<IntervalParts, IntervalLiteralError> {
+    parse_iso_interval(text)
+        .and_then(|value| match value {
+            Some(parts) => Ok(Some(parts)),
+            None => parse_postgres_interval(text, fractional_units),
+        })
+        .map_err(IntervalLiteralError::Invalid)?
+        .ok_or(IntervalLiteralError::NoMatch)
+}
 
 fn parse_iso_interval(text: &str) -> std::result::Result<Option<IntervalParts>, String> {
     let (negative, rest) = match text.strip_prefix("-P") {
@@ -648,7 +662,7 @@ fn parse_iso_time_duration(text: &str, negative: bool) -> std::result::Result<i1
     Ok(nanos)
 }
 
-fn parse_postgres_interval(text: &str) -> std::result::Result<Option<IntervalParts>, String> {
+fn parse_postgres_interval(text: &str, fractional_units: bool) -> std::result::Result<Option<IntervalParts>, String> {
     let lower = text.to_lowercase();
     let bytes = lower.as_bytes();
     let mut i = 0;
@@ -672,7 +686,7 @@ fn parse_postgres_interval(text: &str) -> std::result::Result<Option<IntervalPar
             i = num_start + 1;
             continue;
         }
-        if bytes.get(i) == Some(&b'.') && bytes.get(i + 1).is_some_and(u8::is_ascii_digit) {
+        if fractional_units && bytes.get(i) == Some(&b'.') && bytes.get(i + 1).is_some_and(u8::is_ascii_digit) {
             i += 1;
             while i < bytes.len() && bytes[i].is_ascii_digit() {
                 i += 1;
