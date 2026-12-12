@@ -17,7 +17,7 @@
       ],
       "require": {
         "a successor uses the durable Mark floor as a grant predecessor": "let last_time = last_time\\.into_iter\\(\\)[\\s\\S]*?\\.chain\\(meta\\.shard_placement\\(\\)\\.mark_time_floor\\(\\)\\.map\\(Timestamp\\)\\)\\s*\\.max\\(\\);[\\s\\S]*?previous: last_time,",
-        "an in-flight park Mark closes grant admission": "state\\.park_mark\\.admit_grant\\(\\)\\?;\\s*let after = Predecessor"
+        "an in-flight park Mark closes grant admission": "state\\.park_mark\\.admit_grant\\(\\)\\?;\\s*if state\\.meta\\.shard_placement\\(\\)\\.has_fence_intent\\(seat\\.shard, seat\\.epoch\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::WRITER_FENCED,[^}]*\\}\\s*let after = Predecessor"
       }
     },
     {

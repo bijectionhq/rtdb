@@ -4853,3 +4853,5 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Give a declared loss a progress path when the missing quorum belongs to a coordinator and Home holds an unresolved terminal for it. The versioned loss declaration and the restore checkpoint cannot pass the terminal under V1-H. X7′ has no sealed end for this loss and the hold is discharged by Restored, which is later than that checkpoint.
 - maps-to: R87 CUT-C, CUT-L, X7′, X.19, V1-H, R60 L1/L6 and A2.
 - mutation-controls: let a versioned declaration overtake the held slot, infer Void from absent keepers, or clear a Held before durable undo.
+
+- R87 X.26 shell classification: MOVED — owner-page-mark now binds park admission before the fence-intent refusal and sequencer proposal. LOST — none.
