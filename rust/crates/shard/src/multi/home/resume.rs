@@ -95,6 +95,7 @@ impl HomeResume {
                         cross.push((version, ShardId::HOME, frame.record.clone()));
                     }
                     meta = admit_lazy_schemas(meta, &frame.sections)?;
+                    fold_history_floor(&mut meta, version, &frame.sections)?;
                     // SHARD-v2 R60 §3: a `Restored` fences the reservation book at its own record.
                     if let Some(restored) = restored_section(&frame.sections)? {
                         meta = meta.fence_reservations(version.0, restored.position.0, Some(restored.cap));

@@ -5,6 +5,7 @@
         "rust/crates/shard/src/multi/home/read_leases.rs"
       ],
       "require": {
+        "a selected owner below the retained floor is refused before a lease is installed (SHARD-v2 R1, A13)": "fn take\\([\\s\\S]*?-> Result<ReadLeaseGrant> \\{\\s*if !shards\\.is_empty\\(\\) \\{\\s*crate::retired_below\\(retained_floor, at\\)\\?;\\s*\\}\\s*self\\.purge\\(now\\);\\s*self\\.next \\+= 1;",
         "a lease is taken for its ttl and never past its maximum (SHARD-v2 ix-interface 2)": "let until = \\(now \\+ READ_LEASE_TTL\\)\\.min\\(cap\\);",
         "a renewal extends a lease to its ttl and never past its maximum": "lease\\.until = \\(now \\+ READ_LEASE_TTL\\)\\.min\\(lease\\.cap\\);",
         "a lease home does not hold, or that lapsed, is refused on renewal, never taken again": "let lease = self\\.held\\.get_mut\\(&id\\)\\.ok_or_else\\(\\|\\| lapsed\\(id\\)\\)\\?;",
@@ -17,8 +18,18 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
+        "home checks the committed floor and installs the lease under one lock (SHARD-v2 R1, A13)": "let mut state = self\\.lock\\(\\);\\s*let retained_floor = state\\.meta\\.raised_floor\\(\\);\\s*state\\.read_leases\\.take\\(shards, at, retained_floor, now\\)",
+        "home folds the committed history floor into lease admission metadata (SHARD-v2 R1, A13)": "if let Err\\(error\\) = fold_history_floor\\(&mut self\\.meta, version, sections\\)[\\s\\S]*?fn fold_history_floor\\([^\\n]*\\n\\s*if let Some\\(section\\) = sections\\.section\\(<HistoryFloorRaised as rtdb_value::schema::Schema>::NAME\\) \\{\\s*\\*meta = meta\\.fold_control\\(section, version\\.0\\)\\?;",
         "home answers a shard's read floor from the live read leases (and, lower, from the cursor holds of SHARD-v2 R62)": "pub fn read_floor\\(&self, shard: ShardId\\) -> Option<Version> \\{\\s*let lo = self\\.log\\.witnessed_lower\\(\\);\\s*let state = self\\.lock\\(\\);\\s*\\[state\\.read_leases\\.floor\\(shard, std::time::Instant::now\\(\\)\\), state\\.cursors\\.floor\\(lo\\)\\]",
         "a renewal is home's, and refused when lapsed": "self\\.lock\\(\\)\\.read_leases\\.renew\\(id, std::time::Instant::now\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/resume.rs"
+      ],
+      "require": {
+        "home replay folds the history floor before serving leases (SHARD-v2 R1, A13)": "meta = admit_lazy_schemas\\(meta, &frame\\.sections\\)\\?;\\s*fold_history_floor\\(&mut meta, version, &frame\\.sections\\)\\?;"
       }
     },
     {

@@ -4217,3 +4217,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.4-X X.2 step 9 and X7′, `void-never-from-trimmed-read`.
 - mutation-controls: treat truncation as absence, accept a Control frontier, read past succession, swallow a decode error or skip the empty commit.
 - shell classifications: MOVED — none. LOST — none.
+
+## Read-lease floor admission (SHARD-v2 R1, A13)
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home.rs`, `rust/crates/shard/src/multi/home/{read_leases,resume}.rs`, `spec/shard.allium`.
+- obligation: A lease for a nonempty selection covers a cut at or above the committed history floor shared by its owners when Home admits it. A cut below that floor receives CutRetired and installs no lease. Committed raises govern live and resumed admission alike.
+- maps-to: `RTDB.Shard` ReadLeaseHoldsRetainedHistory and `read-lease`.
+- mutation-controls: Grant below the floor, omit the floor at admission, or leave committed raises out of the live or resumed fold.

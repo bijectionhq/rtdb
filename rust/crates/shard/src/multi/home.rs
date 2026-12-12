@@ -47,6 +47,7 @@ use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord}};
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::history::{PlaceOwner, PlacedRange, ShardPlacement};
+use rtdb_fold_persisted::sections::HistoryFloorRaised;
 use rtdb_value::coord::WriterEpoch;
 use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
 use rtdb_value::{error::{Anomaly, Result}, id::Place, coord::Version, timestamp::Timestamp};
@@ -313,9 +314,8 @@ impl HomeState {
                 self.reservations.restored(fence);
             }
         }
-        if let Ok(Some(raised)) = sections.decode_section::<rtdb_fold_persisted::sections::HistoryFloorRaised>() {
-            let placement = self.meta.shard_placement().prune_mark_fold(raised.position.0);
-            self.meta = self.meta.with_shard_placement(placement);
+        if let Err(error) = fold_history_floor(&mut self.meta, version, sections) {
+            tracing::error!(%error, "Home's log holds a history floor raise its metadata refuses");
         }
         self.refresh_erase_turns();
         stage_2_record
@@ -503,7 +503,14 @@ pub(crate) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -
 
 /// Whether `sections` carry a `HistoryFloorRaised` (SHARD-v2 A13): the visible-class global a shard acknowledges.
 pub(crate) fn floor_raised(sections: &rtdb_history::Entry) -> bool {
-    sections.section(<rtdb_fold_persisted::sections::HistoryFloorRaised as rtdb_value::schema::Schema>::NAME).is_some()
+    sections.section(<HistoryFloorRaised as rtdb_value::schema::Schema>::NAME).is_some()
+}
+
+fn fold_history_floor(meta: &mut DbHead, version: Version, sections: &rtdb_history::Entry) -> Result<()> {
+    if let Some(section) = sections.section(<HistoryFloorRaised as rtdb_value::schema::Schema>::NAME) {
+        *meta = meta.fold_control(section, version.0)?;
+    }
+    Ok(())
 }
 
 /// `record` / `sections` as an entry a classifier reads.
@@ -1338,8 +1345,10 @@ impl Home {
 
     /// [`ShardPort::take_read_lease`] as of `now`: the lease clock is an argument, so a test lets a lease lapse without waiting for
     /// its whole ttl. Only liveness reads it, never what a cut reads.
-    pub fn take_read_lease_at(&self, shards: BTreeSet<ShardId>, at: Version, now: std::time::Instant) -> ReadLeaseGrant {
-        self.lock().read_leases.take(shards, at, now)
+    pub fn take_read_lease_at(&self, shards: BTreeSet<ShardId>, at: Version, now: std::time::Instant) -> Result<ReadLeaseGrant> {
+        let mut state = self.lock();
+        let retained_floor = state.meta.raised_floor();
+        state.read_leases.take(shards, at, retained_floor, now)
     }
 
     /// The lowest version a live read lease holds on each shard that has one ([`Home::read_floor`]).
@@ -2312,7 +2321,7 @@ impl ShardPort for Home {
     }
 
     async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
-        Ok(self.take_read_lease_at(shards, at, std::time::Instant::now()))
+        self.take_read_lease_at(shards, at, std::time::Instant::now())
     }
 
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { self.lock().read_leases.renew(id, std::time::Instant::now()) }

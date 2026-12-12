@@ -23,6 +23,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, time::{Duration, Instant}};
 
+use rtdb_fold_persisted::history::RaisedFloor;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
@@ -52,13 +53,19 @@ pub(super) struct ReadLeases {
 
 impl ReadLeases {
     /// Holds retention at `at` on `shards` from `now`, for [`READ_LEASE_TTL`] and at most [`READ_LEASE_MAX`].
-    pub(super) fn take(&mut self, shards: BTreeSet<ShardId>, at: Version, now: Instant) -> ReadLeaseGrant {
+    /// The committed raise at Home is the retained floor for every selected owner.
+    pub(super) fn take(
+        &mut self, shards: BTreeSet<ShardId>, at: Version, retained_floor: Option<RaisedFloor>, now: Instant,
+    ) -> Result<ReadLeaseGrant> {
+        if !shards.is_empty() {
+            crate::retired_below(retained_floor, at)?;
+        }
         self.purge(now);
         self.next += 1;
         let cap = now + READ_LEASE_MAX;
         let until = (now + READ_LEASE_TTL).min(cap);
         self.held.insert(self.next, Lease { shards, at, until, cap });
-        ReadLeaseGrant { id: self.next, ttl: until - now }
+        Ok(ReadLeaseGrant { id: self.next, ttl: until - now })
     }
 
     /// Extends lease `id` to [`READ_LEASE_TTL`] from `now`, never past its maximum. A lease that lapsed, or that home does
@@ -107,8 +114,8 @@ mod tests {
     #[test]
     fn a_lease_holds_its_version_on_each_of_its_shards_until_it_is_released() {
         let (mut leases, now) = (ReadLeases::default(), Instant::now());
-        let low = leases.take(shards(&[1, 2]), Version(4), now);
-        let high = leases.take(shards(&[2]), Version(9), now);
+        let low = leases.take(shards(&[1, 2]), Version(4), None, now).unwrap();
+        let high = leases.take(shards(&[2]), Version(9), None, now).unwrap();
         assert_eq!(leases.floor(ShardId(1), now), Some(Version(4)));
         assert_eq!(leases.floor(ShardId(2), now), Some(Version(4)), "the lowest lease on a shard is its floor");
         assert_eq!(leases.floor(ShardId(3), now), None);
@@ -122,7 +129,7 @@ mod tests {
     #[test]
     fn a_lease_whose_holder_died_lapses_after_its_ttl_and_a_renewal_after_that_is_refused_cut_retired() {
         let (mut leases, now) = (ReadLeases::default(), Instant::now());
-        let lease = leases.take(shards(&[1]), Version(4), now);
+        let lease = leases.take(shards(&[1]), Version(4), None, now).unwrap();
         assert_eq!(lease.ttl, READ_LEASE_TTL);
         let before = now + READ_LEASE_TTL - Duration::from_millis(1);
         assert_eq!(leases.floor(ShardId(1), before), Some(Version(4)));
@@ -136,7 +143,7 @@ mod tests {
     #[test]
     fn a_renewal_extends_the_lease_but_never_past_its_maximum() {
         let (mut leases, start) = (ReadLeases::default(), Instant::now());
-        let lease = leases.take(shards(&[1]), Version(4), start);
+        let lease = leases.take(shards(&[1]), Version(4), None, start).unwrap();
         let (mut now, edge) = (start, start + READ_LEASE_MAX - Duration::from_secs(1));
         while now < edge {
             now = (now + READ_LEASE_TTL / 2).min(edge);

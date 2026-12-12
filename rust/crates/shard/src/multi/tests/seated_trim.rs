@@ -379,7 +379,7 @@ async fn a_lease_whose_holder_died_expires_and_the_seated_trim_proceeds() {
     listed.record(seated.writer.epoch(), &root);
     // Taken as of a past instant, so it lapses 300 ms from now without the test waiting out its whole ttl; nothing renews it.
     let past = std::time::Instant::now().checked_sub(READ_LEASE_TTL - Duration::from_millis(300)).expect("the clock is past the ttl");
-    let grant = seated.loopback.database.home.take_read_lease_at(std::collections::BTreeSet::from([SHARD]), root.frontier, past);
+    let grant = seated.loopback.database.home.take_read_lease_at(std::collections::BTreeSet::from([SHARD]), root.frontier, past).unwrap();
     seated.trim.after(&listed, &seated.writer, &*seated.home).await;
     assert_eq!(seated.held(), before, "a live lease holds the trim");
     tokio::time::sleep(Duration::from_millis(400)).await;

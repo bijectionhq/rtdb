@@ -1136,6 +1136,37 @@ async fn a_cross_shard_decision_reading_below_the_floor_is_refused_and_one_at_it
     decision(floor).state_at(ShardId::HOME, &buffers).await.unwrap_or_else(|error| panic!("a read at the floor is answered: {error:?}"));
 }
 
+#[tokio::test]
+async fn a_read_lease_refuses_a_cut_below_the_retained_floor_after_a_raise_and_reseat() {
+    use std::collections::BTreeSet;
+
+    use rtdb_fold_persisted::sections::HistoryFloorRaised;
+
+    let (database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
+    let below = writers[0].transact(&[delete(b"one", Place::Home)]).await.remove(0).unwrap();
+    let retained = writers[0].transact(&[delete(b"two", Place::Home)]).await.remove(0).unwrap();
+    let below = Version(below.basis.position());
+    let floor = Version(retained.basis.position());
+    let raise = rtdb_history::Entry::single(&HistoryFloorRaised { position: floor, time: retained.system_time.0 }).unwrap();
+    database.home.begin_global_sections(raise).await.unwrap().commit().await.unwrap();
+
+    let reseated = reseat_in_memory_home(&database.home, &database.log, DbHead::genesis([1; 16])).unwrap();
+    let owner = ShardId(1);
+    for home in [&database.home, &reseated] {
+        let both = BTreeSet::from([ShardId::HOME, owner]);
+        for selected in [BTreeSet::from([owner]), both.clone()] {
+            let refused = home.take_read_lease(selected, below).await.unwrap_err();
+            assert_eq!(refused.code, rtdb_writer::errors::CUT_RETIRED);
+        }
+        assert!(home.read_floors().is_empty());
+
+        let grant = home.take_read_lease(both, floor).await.unwrap();
+        assert_eq!(home.read_floor(ShardId::HOME), Some(floor));
+        assert_eq!(home.read_floor(owner), Some(floor));
+        home.release_read_lease(grant.id).await.unwrap();
+    }
+}
+
 /// SHARD-v2 V11 (R70): a cross-shard decision reading a peer whose head lies above its predecessor reads it at the time of the
 /// version line at that predecessor, by version: home's granted time there, and, home's ledger lost, the time the peer's own
 /// durable stream records at it. Never the decision's grant time less a microsecond, which under a non-decreasing clock can

@@ -26009,6 +26009,23 @@ class ShellTests(unittest.TestCase):
             placement.write_text("use crate::owner::Owner;\n")
             self.assertTrue(check_shell(root, manifest))
 
+    def test_read_lease_floor_mutants(self):
+        for law, original, mutants in (
+            ("a selected owner below the retained floor is refused before a lease is installed (SHARD-v2 R1, A13)",
+             "        if !shards.is_empty() {\n            crate::retired_below(retained_floor, at)?;\n        }\n",
+             ("",)),
+            ("home checks the committed floor and installs the lease under one lock (SHARD-v2 R1, A13)",
+             "state.read_leases.take(shards, at, retained_floor, now)",
+             ("state.read_leases.take(shards, at, None, now)",)),
+            ("home folds the committed history floor into lease admission metadata (SHARD-v2 R1, A13)",
+             "*meta = meta.fold_control(section, version.0)?;",
+             ("let _ = (meta, section, version);",)),
+            ("home replay folds the history floor before serving leases (SHARD-v2 R1, A13)",
+             "                    fold_history_floor(&mut meta, version, &frame.sections)?;\n",
+             ("",)),
+        ):
+            self.check_rejected_replacements("read-lease", law, original, mutants)
+
     def test_a_reader_holds_the_lease_it_took_through_home(self):
         self.check_rejected_replacements(
             "read-lease", "a reader's retention hold owns the same lease it takes through its home port",

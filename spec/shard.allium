@@ -241,6 +241,21 @@ entity ShardedRead {
     }
 }
 
+-- SHARD-v2 R1 and A13 govern read-lease admission on the shared version line.
+-- Home's latest committed history floor applies to every owner in the selection, including after Home resumes.
+-- A cut below that floor receives CutRetired and acquires no lease on any owner.
+-- A cut at the floor remains eligible for a lease.
+entity ReadLeaseAdmission {
+    cut: Integer
+    owners: Set<ShardId>
+    retained_floor: Integer?
+    granted: Boolean
+
+    invariant ReadLeaseHoldsRetainedHistory {
+        (granted and not owners.is_empty and retained_floor != null) implies cut >= retained_floor
+    }
+}
+
 -- A seat hint is the pool's private, durable intent that a node will seat a database's shard.
 entity SeatHint {
     pool: String
