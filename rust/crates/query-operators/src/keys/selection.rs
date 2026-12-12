@@ -9,11 +9,8 @@ use rtdb_columnar::{
 };
 
 pub(super) fn select_keys(batch: &ColumnBatch, rows: &[(usize, usize)], memory: &Arc<MemoryBudget>) -> Result<ColumnBatch> {
-    if let Some(&(0, start)) = rows.first()
-        && let Some(end) = start.checked_add(rows.len()).filter(|&end| end <= batch.len)
-        && rows.iter().copied().eq((start..end).map(|row| (0, row)))
-    {
-        match select_key_span(batch, start..end, memory) {
+    if let Some(span) = contiguous_key_span(batch, rows) {
+        match select_key_span(batch, None, span, memory) {
             Ok(Some(keys)) => return Ok(keys),
             Ok(None) => {}
             Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {}
@@ -31,8 +28,14 @@ pub(super) fn select_keys(batch: &ColumnBatch, rows: &[(usize, usize)], memory: 
     gather_rows(&[batch], rows, &positions, GatherCustody::RetainSources, memory)
 }
 
-fn select_key_span(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
-    let width = batch.columns.len();
+fn contiguous_key_span(batch: &ColumnBatch, rows: &[(usize, usize)]) -> Option<Range<usize>> {
+    let Some(&(0, start)) = rows.first() else { return None; };
+    let end = start.checked_add(rows.len()).filter(|&end| end <= batch.len)?;
+    rows.iter().copied().eq((start..end).map(|row| (0, row))).then_some(start..end)
+}
+
+fn select_key_span(batch: &ColumnBatch, positions: Option<&[usize]>, rows: Range<usize>, memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
+    let width = positions.map_or(batch.columns.len(), <[usize]>::len);
     let base = width.checked_mul(size_of::<Column>() + size_of::<Arc<MemoryReservation>>())
         .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
     let scratch = width.checked_mul(256).and_then(|bytes| bytes.checked_add(base)).ok_or_else(size_error)?;
@@ -43,7 +46,9 @@ fn select_key_span(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryB
     let mut columns = Vec::with_capacity(width);
     let mut appended = Vec::with_capacity(width);
     let mut views = Vec::with_capacity(width);
-    for (position, column) in batch.columns.iter().enumerate() {
+    for index in 0..width {
+        let position = positions.map_or(index, |positions| positions[index]);
+        let column = &batch.columns[position];
         let owner = batch.column_reservation(position);
         let (array, field, logical, owner, span) = match column {
             Column::Arrow { array, field, logical } => (array, field, logical, owner, rows.clone()),
@@ -93,6 +98,11 @@ fn select_key_span(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryB
 }
 
 pub fn compact_group_key_columns(batch: &ColumnBatch, rows: &[(usize, usize)], positions: Option<&[usize]>, memory: &Arc<MemoryBudget>) -> Result<ColumnBatch> {
+    if let Some(span) = contiguous_key_span(batch, rows)
+        && let Some(keys) = select_key_span(batch, positions, span, memory)?
+    {
+        return Ok(keys);
+    }
     let width = positions.map_or(batch.columns.len(), <[usize]>::len);
     let _positions = memory.reserve(width.checked_mul(std::mem::size_of::<usize>()).ok_or_else(size_error)?)?;
     let output_positions: Vec<_> = (0..width).collect();

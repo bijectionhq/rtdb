@@ -2170,7 +2170,21 @@ fn pack_evaluated_cells<T: Borrow<Value>>(
         let array = if ty == LogicalType::Null {
             Arc::new(NullArray::new(run.len())) as ArrayRef
         } else {
-            let funded = crate::values_funded::copy_funded_column_slice(&ty, run, memory)?;
+            let funded = if run.iter().map(Borrow::borrow).any(Value::has_calendar_object) {
+                let bytes = run.iter().map(Borrow::borrow).try_fold(0usize, |bytes, value| {
+                    bytes.checked_add(std::mem::size_of::<Value>()).and_then(|bytes| bytes.checked_add(value.retained_bytes().ok()?))
+                        .ok_or_else(size_error)
+                })?;
+                let _scratch = memory.reserve(bytes)?;
+                let admitted = run.iter().map(|value| {
+                    let mut value = value.borrow().clone();
+                    value.admit_expression_dates()?;
+                    Ok(value)
+                }).collect::<Result<Vec<_>>>()?;
+                crate::values_funded::copy_funded_column_slice(&ty, &admitted, memory)?
+            } else {
+                crate::values_funded::copy_funded_column_slice(&ty, run, memory)?
+            };
             Arc::clone(funded.array())
         };
         let custody = memory.reserve(field.size())?;
