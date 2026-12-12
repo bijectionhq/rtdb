@@ -5,7 +5,7 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_lang::sql_eq_in_timezone;
 use rtdb_value::numeric::number;
 use rtdb_plan::{AggregateExpr, AggregateFunction, Binder, NamedExpr, PercentileFraction, PercentileKind, Schema};
-use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
+use rtdb_value::{logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, error::Result, value::Value};
 
 use rtdb_columnar::{BatchCursor, Column, ColumnBatch};
 use crate::keys::KeyWork;
@@ -513,7 +513,8 @@ impl CollectionVectors {
         let memory = context.memory();
         let continuous = kind == PercentileKind::Continuous;
         let borrow_winners = !continuous && match rtdb_columnar::plain_scalar(&output.data_type) {
-            None | Some(ScalarType::Keyword | ScalarType::Uri | ScalarType::Utf8 | ScalarType::Binary) => true,
+            None | Some(ScalarType::Keyword | ScalarType::Uri | ScalarType::Utf8 | ScalarType::Binary
+                | ScalarType::Interval(IntervalUnit::MonthDayNano) | ScalarType::IntervalMonthDayMicro) => true,
             _ => false,
         };
         let item_bytes = if borrow_winners { std::mem::size_of::<Option<(usize, usize)>>() } else { std::mem::size_of::<Value>() };
@@ -530,6 +531,7 @@ impl CollectionVectors {
             number(cell.as_ref()).ok_or_else(|| invalid(crate::errors::PERCENTILE_INPUT, "Continuous percentile requires numeric values"))
         };
         let zone = rtdb_value::zone::ZoneId::parse(context.timezone())?;
+        let ranking = PercentileRanking::for_input(&input_type);
         for group in 0..groups {
             context.check_cancelled_at(group)?;
             let rows = positions.next().unwrap_or_default();
@@ -538,24 +540,33 @@ impl CollectionVectors {
                 continue;
             }
             let (low, high, weight) = percentile_ranks(kind, fraction, rows.len() as i32)?;
-            let (lower, upper) = if rows.len().saturating_mul(std::mem::size_of::<usize>()) > context.sort_options().memory_bytes {
+            let (lower, upper) = if let [only] = rows.as_slice() {
+                (*only, *only)
+            } else if rows.len().saturating_mul(std::mem::size_of::<usize>()) > context.sort_options().memory_bytes {
                 let input = PercentileInput {
                     batches: Arc::clone(&batches),
                     rows: Arc::new(rows),
                     work: execution.clone(),
                     start: 0,
+                    ranking,
+                    projected: self.projected,
                     _reservation: Arc::clone(&self.reservation),
                 };
-                Self::spilled_ranks(input, low as u64, high as u64, descending, &input_type, self.projected, execution).await?
+                Self::spilled_ranks(input, low as u64, high as u64, descending, &input_type).await?
             } else {
                 let indices = crate::sort::sort_ordinals(rows.len(), context, |left, right| {
                     let (left, right) = if descending { (rows[right], rows[left]) } else { (rows[left], rows[right]) };
-                    rtdb_value::order::compare_values(
-                        read(left)?.as_ref(),
-                        read(right)?.as_ref(),
-                        rtdb_value::order::Direction::ASC_NULLS_LAST,
-                        zone,
-                    )
+                    let left = read(left)?;
+                    let right = read(right)?;
+                    let (left_key, right_key);
+                    let (left, right) = if let Some(ranking) = ranking {
+                        left_key = ranking.key(left.as_ref())?;
+                        right_key = ranking.key(right.as_ref())?;
+                        (&left_key, &right_key)
+                    } else {
+                        (left.as_ref(), right.as_ref())
+                    };
+                    rtdb_value::order::compare_values(left, right, rtdb_value::order::Direction::ASC_NULLS_LAST, zone)
                 })?;
                 (rows[indices.values[low as usize]], rows[indices.values[high as usize]])
             };
@@ -595,17 +606,20 @@ impl CollectionVectors {
     }
 
     async fn spilled_ranks<W: AggregateWork>(input: PercentileInput<W>, low: u64, high: u64,
-        descending: bool, ty: &LogicalType, projected: bool, execution: &W) -> Result<((usize, usize), (usize, usize))> {
+        descending: bool, ty: &LogicalType) -> Result<((usize, usize), (usize, usize))> {
         use crate::sort::BatchSort;
         use rtdb_plan::SortExpr;
 
         let mut binder = Binder::default();
-        let key = binder.field("value", None, ty.clone())?;
+        let ranked_type = input.ranking.map_or_else(|| ty.clone(), PercentileRanking::logical_type);
+        let key = binder.field("value", None, ranked_type)?;
         let ordinal = binder.field("position", None, LogicalType::Scalar(ScalarType::I64))?;
         let schema = Schema::new(vec![key.clone(), ordinal])?;
         let rows = Arc::clone(&input.rows);
         let order = vec![SortExpr { expr: key.expression(), descending, nulls_first: false }];
-        let mut sorted = BatchSort::new(Box::new(input), schema, order, execution.sort_work(), projected, low, high + 1)?;
+        let work = input.work.sort_work();
+        let projected = input.projected;
+        let mut sorted = BatchSort::new(Box::new(input), schema, order, work, projected, low, high + 1)?;
         let mut first = None;
         let mut last = None;
         while let Some(batch) = sorted.next_batch().await? {
@@ -623,11 +637,70 @@ impl CollectionVectors {
     }
 }
 
+/// Percentile-specific comparison keys. The selected row still supplies the exact result.
+#[derive(Clone, Copy)]
+enum PercentileRanking {
+    Decimal,
+    Timestamp(TimeUnit),
+    MonthDay,
+}
+
+impl PercentileRanking {
+    fn for_input(input: &LogicalType) -> Option<Self> {
+        let legs = input.legs();
+        let present = || legs.iter().filter(|ty| **ty != LogicalType::Null);
+        if present().any(|ty| matches!(ty, LogicalType::Scalar(ScalarType::Decimal { .. })))
+            && present().all(|ty| matches!(ty, LogicalType::Scalar(scalar) if rtdb_lang::types::is_numeric_scalar(scalar)) )
+        {
+            return Some(Self::Decimal);
+        }
+        if present().count() > 0 && present().all(|ty| matches!(ty, LogicalType::Scalar(
+            ScalarType::Interval(IntervalUnit::MonthDayNano) | ScalarType::IntervalMonthDayMicro)))
+        {
+            return Some(Self::MonthDay);
+        }
+        let LogicalType::Scalar(ScalarType::Timestamp { timezone, .. }) = present().next()? else { return None; };
+        let units = || present().map(|ty| match ty {
+            LogicalType::Scalar(ScalarType::Timestamp { unit, timezone: zone }) if timezone.is_some() == zone.is_some() => Some(*unit),
+            _ => None,
+        });
+        let widest = units().try_fold(TimeUnit::Second, |widest, unit| Some(widest.max(unit?)))?;
+        units().any(|unit| unit != Some(widest)).then_some(Self::Timestamp(widest))
+    }
+
+    fn logical_type(self) -> LogicalType {
+        LogicalType::Scalar(match self {
+            Self::Decimal => ScalarType::F64,
+            Self::Timestamp(_) | Self::MonthDay => ScalarType::I64,
+        })
+    }
+
+    fn key(self, value: &Value) -> Result<Value> {
+        match (self, value) {
+            (Self::Decimal, value) => number(value).map(Value::F64),
+            (Self::Timestamp(target), Value::Timestamp { value, unit, .. }) => {
+                return unit.rescale_ticks(*value, target).map(Value::I64);
+            }
+            (Self::MonthDay, Value::IntervalMonthDayMicro { months, days, nanoseconds }
+                | Value::IntervalMonthDayNano { months, days, nanoseconds }) => {
+                if *months > 0 {
+                    return Err(invalid(rtdb_value::errors::INTERVAL_MONTHS_UNCOMPARABLE,
+                        "Cannot compare month-day-micro/nano intervals with positive months"));
+                }
+                Some(Value::I64(i64::from(*days).wrapping_mul(86_400_000_000_000).wrapping_add(*nanoseconds)))
+            }
+            _ => None,
+        }.ok_or_else(|| invalid(crate::errors::PERCENTILE_INPUT, "Value does not match the percentile ranking type"))
+    }
+}
+
 struct PercentileInput<W: AggregateWork> {
     batches: Arc<Vec<ColumnBatch>>,
     rows: Arc<Vec<(usize, usize)>>,
     work: W,
     start: usize,
+    ranking: Option<PercentileRanking>,
+    projected: bool,
     _reservation: Arc<MemoryReservation>,
 }
 
@@ -642,8 +715,17 @@ impl<W: AggregateWork> BatchCursor for PercentileInput<W> {
         let run_rows = (self.work.sort_options().memory_bytes / bytes_per_row).clamp(1, 4096);
         let end = (self.start + run_rows).min(self.rows.len());
         let memory = self.work.memory();
-        let rows = self.rows[self.start..end].iter().copied().map(Some);
-        let (column, charge) = rtdb_columnar::gather_nullable_column_iter(|page| &self.batches[page], rows, 0, memory)?;
+        let rows = &self.rows[self.start..end];
+        let (column, charge) = if let Some(ranking) = self.ranking {
+            let _key_reservation = memory.reserve(rows.len() * size_of::<Value>())?;
+            let keys = rows.iter().map(|&(page, row)| {
+                let batch = &self.batches[page];
+                ranking.key(Rows { batch, projected: self.projected, memory }.value(row, Some(0))?.as_ref())
+            }).collect::<Result<Vec<_>>>()?;
+            rtdb_columnar::pack_evaluated_column(&keys, memory)?
+        } else {
+            rtdb_columnar::gather_nullable_column_iter(|page| &self.batches[page], rows.iter().copied().map(Some), 0, memory)?
+        };
         let mut batch = ColumnBatch::settled(vec![column], end - self.start, charge)?;
         let (column, charge) = rtdb_columnar::ordinal_column(batch.len, self.start as i64, "position", &self.work)?;
         batch.append_column(column, charge, memory)?;
