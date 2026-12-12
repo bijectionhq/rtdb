@@ -7056,11 +7056,16 @@ class ShellTests(unittest.TestCase):
              "self.database.erasure().ensure_owed_ledger_entry(position).await?;\n                self.refresh_ledgers_now().await?;",
              "self.database.erasure().ensure_owed_ledger_entry(position).await?;"),
             ("new ledger entries are written before publishing and marking",
-             "self.write_ledger_entry(&ledger, position).await?;\n            self.arm_after_erase(position).await?;\n            ledger.publish_and_mark(position).await?;",
-             "ledger.publish_and_mark(position).await?;\n            self.write_ledger_entry(&ledger, position).await?;\n            self.arm_after_erase(position).await?;"),
+             "self.write_ledger_entry(&ledger, position).await?;\n            self.arm_after_erase(position).await?;\n            self.publish_mask(&ledger, position).await?;",
+             "self.publish_mask(&ledger, position).await?;\n            self.write_ledger_entry(&ledger, position).await?;\n            self.arm_after_erase(position).await?;"),
             ("new ledger entries are written before publishing and marking",
-             "            self.arm_after_erase(position).await?;\n            ledger.publish_and_mark(position).await?;",
-             "            ledger.publish_and_mark(position).await?;"),
+             "            self.arm_after_erase(position).await?;\n            self.publish_mask(&ledger, position).await?;",
+             "            self.publish_mask(&ledger, position).await?;"),
+            ("a masking mark is published inside the settled exclusive publication fence",
+             "let fence = MaskPublication::acquire(self.database.store.as_ref(), &seat.log, position).await?;\n        let marked = ledger.publish_and_mark(position).await?;",
+             "let marked = ledger.publish_and_mark(position).await?;\n        let fence = MaskPublication::acquire(self.database.store.as_ref(), &seat.log, position).await?;"),
+            ("a masking mark is published inside the settled exclusive publication fence",
+             "fence.finish().await?;\n        Ok(marked)", "Ok(marked)"),
             ("a new or recovered ledger entry publishes keys before raising and reading its mark",
              "let publishers = publish_entry_keys(&self.units, &self.domain, self.database, position).await?;", "let publishers = BTreeSet::new();"),
             ("a new ledger entry over the unrooted mark requires a pass",
@@ -7717,6 +7722,8 @@ class ShellTests(unittest.TestCase):
              "let marked = marks.read(database).await?.erase.map(Version);",
              "let marked = None;"),
             ("recovery starts with the live mark and the installed grants",
+             "self.finish_mark_publication(through.0).await?;", ""),
+            ("recovery starts with the live mark and the installed grants",
              "ScopedEraseLedger::recover(database, marked, installed)",
              "ScopedEraseLedger::recover(database, marked, [])"),
             ("the lowest grant needs a definite outcome and a committed grant needs every granted report",
@@ -7753,7 +7760,7 @@ class ShellTests(unittest.TestCase):
             ("home writes the granted cut and whole shard inventory before arming purge and observing publication",
              "self.arm_scoped_purge().await?;", ""),
             ("home writes the granted cut and whole shard inventory before arming purge and observing publication",
-             "ledger.publish_and_mark(position).await? != position", "false"),
+             "self.publish_mask(&ledger, position).await? != position", "false"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(
@@ -16082,7 +16089,7 @@ class ShellTests(unittest.TestCase):
              "        }\n        self.arm_after_erase(position).await?;\n",
              ("        }\n",)),
             ("a written ledger entry arms its follow-ups before the masking mark passes the erase (SHARD-v2 R52, R53)",
-             "            self.arm_after_erase(position).await?;\n            ledger", ("            ledger",)),
+             "            self.arm_after_erase(position).await?;\n            self.publish_mask", ("            self.publish_mask",)),
             ("a follow-up is owed by the shard whose stream lives in the database, else home, and is unsharded at N = 1 (SHARD-v2 R52, R53)",
              "if !self.sharded { return DueTarget::Unsharded; }", ("",)),
             ("a follow-up is owed by the shard whose stream lives in the database, else home, and is unsharded at N = 1 (SHARD-v2 R52, R53)",
@@ -16201,8 +16208,8 @@ class ShellTests(unittest.TestCase):
                 "    ResolveFamily { member: DatabaseId, issuer: DatabaseId, position: u64 },\n    /// The pool's due owner reports a superseded upstream lease that it released.",
             ))
         self.check_forbidden_replacements(shell, law,
-            "        self.arm_after_erase(position).await?;\n        ledger.publish_and_mark(position).await?;", (
-                "        self.arm_family_resolution(position).await?;\n        self.arm_after_erase(position).await?;\n        ledger.publish_and_mark(position).await?;",
+            "        self.arm_after_erase(position).await?;\n        self.publish_mask(&ledger, position).await?;", (
+                "        self.arm_family_resolution(position).await?;\n        self.arm_after_erase(position).await?;\n        self.publish_mask(&ledger, position).await?;",
             ))
         self.check_forbidden_replacements(shell, law,
             "    Erasure,\n    /// Collection of retired files (GC by reachability).\n    Collect,", (
@@ -18777,10 +18784,10 @@ class ShellTests(unittest.TestCase):
         for original, replacement in (
             ("if !written.contains(&position) {\n            self.write_ledger_entry(&ledger, position).await?;\n        }",
              "if written.contains(&position) { return Ok(()); }"),
-            ("        }\n        self.arm_after_erase(position).await?;\n        ledger.publish_and_mark(position).await?;",
+            ("        }\n        self.arm_after_erase(position).await?;\n        self.publish_mask(&ledger, position).await?;",
              "        }\n        self.arm_after_erase(position).await?;"),
-            ("        }\n        self.arm_after_erase(position).await?;\n        ledger.publish_and_mark(position).await?;",
-             "        }\n        ledger.publish_and_mark(position).await?;"),
+            ("        }\n        self.arm_after_erase(position).await?;\n        self.publish_mask(&ledger, position).await?;",
+             "        }\n        self.publish_mask(&ledger, position).await?;"),
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 
