@@ -184,6 +184,15 @@ impl ExpressionExecution {
         program: &Program,
         row: ExpressionRow<'_>,
     ) -> Result<Value> {
+        self.with_invocation(scope, program, |run, ctx| run.eval_row(row, ctx))
+    }
+
+    fn with_invocation<T>(
+        &self,
+        scope: &rtdb_budget::allocation::AllocationScope,
+        program: &Program,
+        evaluate: impl FnOnce(&mut ProgramRun<'_>, &LangEvalContext<'_>) -> Result<T>,
+    ) -> Result<T> {
         self.context.check_cancelled()?;
         let cancellation = TokenCancellation {
             query: self.context.cancellation(),
@@ -196,7 +205,7 @@ impl ExpressionExecution {
         let ctx = self.lang_eval_context(scope, &cancellation, &names);
         let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
         let mut run = ProgramRun::with_builtins(program, &inputs);
-        run.eval_row(row, &ctx)
+        evaluate(&mut run, &ctx)
     }
 
     pub async fn evaluate_apply_argument(
@@ -205,10 +214,7 @@ impl ExpressionExecution {
         program: &Program,
         row: &OuterInput,
     ) -> Result<OverlayValue> {
-        let value = self
-            .evaluate_invocation_row(scope, program, ExpressionRow::Borrowed(row))
-            .await?;
-        Ok(OverlayValue::Scalar(value))
+        self.with_invocation(scope, program, |run, ctx| run.eval_capture(row, ctx))
     }
 
     pub async fn evaluate_list_invocation(

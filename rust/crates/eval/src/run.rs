@@ -26,7 +26,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::parameters::ParameterValues;
+use crate::parameters::{ArrowBinding, OverlayValue, ParameterValues};
 use crate::program::{LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot};
 use crate::regex_cache::compile_like_pattern;
 use crate::selection::{RowMask, SelectionNode};
@@ -222,6 +222,36 @@ impl<'a> ProgramRun<'a> {
         let mask = RowMask::All(1);
         let mut values = self.eval_node_masked(&self.program.root, EvalInput::Row(row), &mask, ctx)?;
         Ok(values.pop().unwrap_or(Value::Null))
+    }
+
+    /// Captures a reached list without unpacking its Arrow cells.
+    pub fn eval_capture(&mut self, row: &dyn RowInput, ctx: &EvalContext<'_>) -> Result<OverlayValue> {
+        ctx.check_cancelled()?;
+        let input = EvalInput::Row(ExpressionRow::Borrowed(row));
+        let mask = RowMask::All(1);
+        let mut captured = self.eval_captured_node(&self.program.root, input, &mask, ctx)?;
+        Ok(captured.pop().unwrap_or(OverlayValue::Scalar(Value::Null)))
+    }
+
+    fn eval_captured_node(
+        &mut self, node: &ProgramNode, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Vec<OverlayValue>> {
+        match node {
+            ProgramNode::Lowered(LoweredNode::Column { index, .. }) => {
+                if let EvalInput::Row(ExpressionRow::Borrowed(row)) = input
+                    && let (Some(cell), Some(owner)) = (row.arrow_cell(*index), row.arrow_backing(*index))
+                    && let Some(binding) = ArrowBinding::from_list_cell(cell, owner, self.program.result_type(), ctx.budget)?
+                {
+                    return Ok(vec![OverlayValue::Arrow(binding)]);
+                }
+            }
+            ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::Case { branches, otherwise, .. })) => {
+                let rows = mask.iter().collect::<Vec<_>>();
+                return self.eval_case(branches, otherwise, input, &rows, ctx, Self::eval_captured_node);
+            }
+            _ => {}
+        }
+        Ok(self.eval_node_masked(node, input, mask, ctx)?.into_iter().map(OverlayValue::Scalar).collect())
     }
 
     /// Evaluates a column-free program on a single virtual row (used for constant folding and
@@ -603,6 +633,50 @@ impl<'a> ProgramRun<'a> {
         Ok(out)
     }
 
+    fn eval_case<T>(
+        &mut self,
+        branches: &[(ProgramNode, ProgramNode)],
+        otherwise: &ProgramNode,
+        input: EvalInput<'_>,
+        rows: &[usize],
+        ctx: &EvalContext<'_>,
+        mut evaluate: impl FnMut(&mut Self, &ProgramNode, EvalInput<'_>, &RowMask, &EvalContext<'_>) -> Result<Vec<T>>,
+    ) -> Result<Vec<T>> {
+        let mut results: Vec<Option<T>> = std::iter::repeat_with(|| None).take(rows.len()).collect();
+        let mut remaining: Vec<usize> = (0..rows.len()).collect();
+        for (condition, then) in branches {
+            if remaining.is_empty() {
+                break;
+            }
+            let condition_rows = RowMask::Indices(remaining.iter().map(|&position| rows[position]).collect());
+            let decisions = self.eval_node_masked(condition, input, &condition_rows, ctx)?;
+            let mut matched = Vec::new();
+            let mut unmatched = Vec::new();
+            for (position, decision) in remaining.into_iter().zip(decisions) {
+                match decision {
+                    Value::Bool(true) => matched.push(position),
+                    _ => unmatched.push(position),
+                }
+            }
+            if !matched.is_empty() {
+                let branch_rows = RowMask::Indices(matched.iter().map(|&position| rows[position]).collect());
+                let answers = evaluate(self, then, input, &branch_rows, ctx)?;
+                for (position, answer) in matched.into_iter().zip(answers) {
+                    results[position] = Some(answer);
+                }
+            }
+            remaining = unmatched;
+        }
+        if !remaining.is_empty() {
+            let fallback_rows = RowMask::Indices(remaining.iter().map(|&position| rows[position]).collect());
+            let answers = evaluate(self, otherwise, input, &fallback_rows, ctx)?;
+            for (position, answer) in remaining.into_iter().zip(answers) {
+                results[position] = Some(answer);
+            }
+        }
+        Ok(results.into_iter().map(|value| value.expect("CASE decides each reached row")).collect())
+    }
+
     fn eval_selection(
         &mut self,
         sel: &SelectionNode,
@@ -614,40 +688,7 @@ impl<'a> ProgramRun<'a> {
         let n = row_indices.len();
         match sel {
             SelectionNode::Case { branches, otherwise, .. } => {
-                let mut results = vec![Value::Null; n];
-                let mut remaining: Vec<usize> = (0..n).collect();
-                for (cond, val) in branches {
-                    if remaining.is_empty() {
-                        break;
-                    }
-                    let sub_mask = RowMask::Indices(remaining.iter().map(|&p| row_indices[p]).collect());
-                    let cond_vals = self.eval_node_masked(cond, batch, &sub_mask, ctx)?;
-                    let mut matched_pos = Vec::new();
-                    let mut next_remaining = Vec::new();
-                    for (&pos, c) in remaining.iter().zip(cond_vals.iter()) {
-                        if matches!(c, Value::Bool(true)) {
-                            matched_pos.push(pos);
-                        } else {
-                            next_remaining.push(pos);
-                        }
-                    }
-                    if !matched_pos.is_empty() {
-                        let val_mask = RowMask::Indices(matched_pos.iter().map(|&p| row_indices[p]).collect());
-                        let branch_vals = self.eval_node_masked(val, batch, &val_mask, ctx)?;
-                        for (pos, v) in matched_pos.into_iter().zip(branch_vals) {
-                            results[pos] = v;
-                        }
-                    }
-                    remaining = next_remaining;
-                }
-                if !remaining.is_empty() {
-                    let ow_mask = RowMask::Indices(remaining.iter().map(|&p| row_indices[p]).collect());
-                    let ow_vals = self.eval_node_masked(otherwise, batch, &ow_mask, ctx)?;
-                    for (pos, v) in remaining.into_iter().zip(ow_vals) {
-                        results[pos] = v;
-                    }
-                }
-                Ok(results)
+                self.eval_case(branches, otherwise, batch, &row_indices, ctx, Self::eval_node_masked)
             }
 
             SelectionNode::SimpleCase { operand, branches, otherwise, .. } => {
