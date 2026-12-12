@@ -2241,6 +2241,9 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     let SubmitOrder::Settled(replay) = db.submit_ordered(&write(5), writer, &visibility, Timestamp(15), &early_yield)
     else { panic!("the settled submission replays after its turn lapses"); };
     assert_eq!(replay, original);
+    let different_stamp = ErasureStamp { inherited: 1, primary_survivor: false };
+    assert!(matches!(db.submit_ordered_with_erasure(&write(5), writer, &visibility, Timestamp(15), &early_yield, different_stamp),
+        SubmitOrder::Refused(Refusal::KeyConflict)));
     let changed = Submit { ops: vec![put(1, "different request", b"unit/subject")], ..write(5) };
     assert!(matches!(db.submit_ordered(&changed, writer, &visibility, Timestamp(15), &early_yield),
         SubmitOrder::Refused(Refusal::KeyConflict)));

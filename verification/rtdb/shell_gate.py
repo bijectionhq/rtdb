@@ -18359,10 +18359,13 @@ class ShellTests(unittest.TestCase):
             ("embedded clearance reflects family unit closures before judgement (R85)",
              "for unit in erased { clearance.close_unit(&unit.0)?; }", ("let _ = erased;",)),
             ("embedded clearance reflects family unit closures before judgement (R85)",
-             "if self.clearance_erase_epoch != epoch {", ("if false {",)),
+             "if self.clearance_erase_epoch == epoch {", ("if true {", "if self.clearance_erase_epoch != epoch {")),
             ("the embedded judge consumes clearance reflected under the family epoch (R85)",
              "PredecessorView::new(self, &reflected, &clearance, request, &erased, &family, visibility.read_scope())",
              ("PredecessorView::new(self, &reflected, &self.state.clearance, request, &erased, &family, visibility.read_scope())",)),
+            ("the embedded judge consumes clearance reflected under the family epoch (R85)",
+             "self.state.reflected_clearance(&erased, family.erase_epoch())",
+             ("self.state.reflected_clearance(&erased, self.state.clearance_erase_epoch)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
@@ -26787,6 +26790,9 @@ class ShellTests(unittest.TestCase):
              "let check = self.reservations.check(turn, standing);", "let check = reservation::Check::default();"),
             ("a recorded retry precedes reservation admission",
              "if self.receipts.contains_key(&(principal, request.retry_key.clone())) {", "if false {"),
+            ("a recorded retry precedes reservation admission",
+             "return match self.submit_stamped(request, principal, visibility, time, stamp)",
+             "return match self.submit(request, principal, visibility, time)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

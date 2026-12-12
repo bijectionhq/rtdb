@@ -154,6 +154,7 @@ use "./read.allium" as read
 -- A grant is disclosed only after its redemption record is durable.
 -- At the single-log authority, an appending attempt ends the turn in the same frame as the transaction.
 -- Within the same incarnation a recorded retry returns its original receipt even after its turn has ended or lapsed.
+-- Embedded retries check the authenticated request fingerprint with its erasure dependency stamp before reservation admission.
 -- A single-log restore ends earlier turns and releases their stock at the restore marker.
 -- The single-log writer refuses a prior incarnation's ticket with ReservationRestored, of the CutUndone kind and naming the restore marker, before looking up an attempt's receipt (SHARD-v2 R60).
 -- The single-log writer refuses a prior incarnation's deciding conflict with ReservationRestored before replaying any grant, and a conflict of the restored incarnation redeems fresh above the marker.

@@ -138,6 +138,7 @@ It nets that read's transaction-local events with the retained sections and appl
   An owner whose image belongs to a prior placement must install the precise contributions of its new cells before serving clearance.
   The group entry stores counts by expiry instant, with bounded-depth lookup over the timestamp domain.
   Unit erasure removes contributions through their attachment index before judgement, including after fork and restore.
+  The embedded judge borrows the retained clearance image for the current family erase epoch and projects the closed units before judging when the epoch differs.
   A Decimal input has precision from 1 to 38 digits and scale from zero through precision.
   A non-null value contributes its signed coefficient at the declared scale, and null contributes zero.
   Definition admission refuses unsupported measure types, including Float64.
