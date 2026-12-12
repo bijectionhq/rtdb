@@ -1,0 +1,21 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/typed/src/seek.rs"
+      ],
+      "require": {
+        "an ordered tuple encodes the place and indexed values (R87 §5)": "fn ordered_tuple_key[^\n]*\\{\\s*let mut key = ordered_place\\(place\\);\\s*for value in values \\{\\s*if !ordered_field\\(&value\\.field\\(\\), &mut key\\) \\{ return None; \\}\\s*\\}\\s*Some\\(key\\)",
+        "equality seeks and row postings use the same tuple before the row identity (R87 §5)": "(?s)pub fn ordered_prefix[^\n]*\\{\\s*let lo = ordered_tuple_key\\(place, prefix\\)\\?;.*?fn ordered_row_key[^\n]*\\{[^}]*let mut key = ordered_tuple_key\\(&row\\.place, values\\)\\?;\\s*ordered_bytes\\(&row\\.id, &mut key\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "unique counts seek the same tuple as equality reads (R87 §5)": "(?s)fn check_unique.*?let prefix = crate::seek::ordered_tuple_key\\(place, values\\)\\.ok_or_else\\(invalid\\)\\?;.*?unique_holders\\(&UniqueRead \\{ table: table\\.clone\\(\\), projection, prefix,"
+      }
+    }
+  ]
+}

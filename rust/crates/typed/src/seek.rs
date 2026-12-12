@@ -515,12 +515,18 @@ pub fn aggregate_index<'a>(
 
 /// The entries at `place` whose leading indexed values are `prefix`.
 pub fn ordered_prefix(place: &[u8], prefix: &[Value]) -> Option<KeyRange> {
-    let mut lo = ordered_place(place);
-    for value in prefix {
-        if !ordered_field(&value.field(), &mut lo) { return None; }
-    }
+    let lo = ordered_tuple_key(place, prefix)?;
     let hi = successor(&lo);
     Some((lo, hi))
+}
+
+/// The ordered place and indexed values, before the row identity or valid-time suffix.
+pub(crate) fn ordered_tuple_key<'a>(place: &[u8], values: impl IntoIterator<Item = &'a Value>) -> Option<Vec<u8>> {
+    let mut key = ordered_place(place);
+    for value in values {
+        if !ordered_field(&value.field(), &mut key) { return None; }
+    }
+    Some(key)
 }
 
 /// The storage keys of exactly the row at `key`: a point read as a key range.
@@ -723,11 +729,8 @@ impl OrderedPage {
 }
 
 pub(crate) fn ordered_row_key(columns: &[String], row: &super::model::Row) -> Option<Vec<u8>> {
-    let mut key = ordered_place(&row.place);
-    for column in columns {
-        let value = row.columns.get(column).unwrap_or(&Value::Null);
-        if !ordered_field(&value.field(), &mut key) { return None; }
-    }
+    let values = columns.iter().map(|column| row.columns.get(column).unwrap_or(&Value::Null));
+    let mut key = ordered_tuple_key(&row.place, values)?;
     ordered_bytes(&row.id, &mut key);
     Some(key)
 }
@@ -1016,6 +1019,47 @@ mod tests {
         let range = ordered_prefix(b"p", &[Value::Binary(b"u\0".to_vec())]).unwrap();
         assert!(within(&place_entries(b"p"), &range.0), "a prefix stays inside its place");
         assert!(!within(&range, &ordered_prefix(b"p", &[Value::Binary(b"u".to_vec())]).unwrap().0), "a shorter value is another value");
+    }
+
+    #[test]
+    fn an_ordered_tuple_names_all_rows_with_the_same_indexed_values() {
+        use crate::{index_projection::{Image, projection}, model::ValidTime};
+        use rtdb_index::{derive::ProjectableImage, projection::{FlatRouting, VersionId}};
+
+        let def = parts_table();
+        let index = def.index("by_part_rank").unwrap();
+        let IndexKind::Ordered { columns } = &index.kind else { panic!("expected an ordered index") };
+        let projection = projection(&def, index, &[]).unwrap();
+        let place = b"a\0place";
+        let part = Value::Binary(b"key\0value".to_vec());
+        let tuple = ordered_tuple_key(place, [&part, &Value::Null]).unwrap();
+        let range = ordered_prefix(place, &[part.clone(), Value::Null]).unwrap();
+        assert_eq!(range.0, tuple);
+        let entry = |id: u8, rank: Option<i64>| {
+            let mut row = Row {
+                id: vec![id],
+                place: place.to_vec(),
+                columns: [("part".to_owned(), part.clone())].into(),
+                units: BTreeSet::new(),
+                valid: ValidTime::ALWAYS,
+                expires: None,
+            };
+            if let Some(rank) = rank {
+                row.columns.insert("rank".to_owned(), Value::Int64(rank));
+            }
+            let query_key = ordered_row_key(columns, &row).unwrap();
+            let image = Image { row, version: VersionId { iid: [id; 16], system_from: 1, version: 1, ordinal: 0 } };
+            let (entry_key, _, _) = projection.derive(&image.project(&[]), &FlatRouting).entries.pop().unwrap();
+            assert_eq!(entry_key, query_key);
+            entry_key
+        };
+        let first = entry(1, None);
+        let second = entry(2, None);
+        assert_ne!(first, second);
+        assert!(within(&range, &first));
+        assert!(within(&range, &second));
+        assert!(!within(&range, &entry(1, Some(0))));
+        assert_eq!(ordered_tuple_key(place, [&Value::List(Vec::new())]), None);
     }
 
     #[test]

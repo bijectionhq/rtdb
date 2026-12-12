@@ -1411,7 +1411,6 @@ fn materialize<'v, V: Predecessor>(
 
 fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCondition, mutation: usize) -> Result<(), Refusal> {
     use crate::{index_projection, model::{IndexKind, MAX_KEY_BYTES, PLACE}};
-    use rtdb_value::index_key::{ordered_field, ordered_place};
 
     let UniqueCondition { table, index, place, values } = condition;
     let invalid = || Refusal::InvalidMutation { mutation };
@@ -1421,13 +1420,13 @@ fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCond
     if place.is_empty() || place.len() > MAX_KEY_BYTES || values.len() != columns.len() {
         return Err(invalid());
     }
-    let mut prefix = ordered_place(place);
     for (column, value) in columns.iter().zip(values) {
         let column = def.column(column).ok_or_else(invalid)?;
-        if !(column.ty.admits(value) || *value == Value::Null && column.nullable) || !ordered_field(&value.field(), &mut prefix) {
+        if !(column.ty.admits(value) || *value == Value::Null && column.nullable) {
             return Err(invalid());
         }
     }
+    let prefix = crate::seek::ordered_tuple_key(place, values).ok_or_else(invalid)?;
     let label_column = overlay.label_column(table);
     let label = match label_column {
         Some(PLACE) => Some(place.as_slice()),

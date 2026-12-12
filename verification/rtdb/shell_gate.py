@@ -29075,6 +29075,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("sliced-places", law, original, mutants)
 
+    def test_r91_ordered_tuple_key(self):
+        for law, original, mutants in (
+            ("an ordered tuple encodes the place and indexed values (R87 §5)",
+             "let mut key = ordered_place(place);\n    for value in values {",
+             ("let mut key = Vec::new();\n    for value in values {",
+              "let mut key = ordered_place(place);\n    for value in values.into_iter().skip(1) {")),
+            ("equality seeks and row postings use the same tuple before the row identity (R87 §5)",
+             "let mut key = ordered_tuple_key(&row.place, values)?;",
+             ("let mut key = ordered_place(&row.place);",)),
+            ("unique counts seek the same tuple as equality reads (R87 §5)",
+             "let prefix = crate::seek::ordered_tuple_key(place, values).ok_or_else(invalid)?;",
+             ("let prefix = place.clone();",)),
+        ):
+            self.check_rejected_replacements("ordered-tuple-key", law, original, mutants)
+
     def test_r91_typed_place_hints(self):
         shell = "typed-place-hint"
         for law, original, mutants in (
