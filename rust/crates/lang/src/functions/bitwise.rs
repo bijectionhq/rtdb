@@ -2,7 +2,8 @@
 
 use rtdb_value::{
     error::{Anomaly, Result},
-    numeric::integer,
+    logical::LogicalType,
+    numeric::{integer, integer_value},
     value::Value,
 };
 
@@ -29,11 +30,11 @@ fn binary_bit(args: &[Value], op: fn(i64, i64) -> i64) -> Result<Value> {
     let (Some(ia), Some(ib)) = (integer(a), integer(b)) else {
         return Err(bit_err("Bitwise operator requires integer operands"));
     };
-    let out = op(ia as i64, ib as i64);
-    Ok(match (a, b) {
-        (Value::I32(_), Value::I32(_)) => Value::I32(out as i32),
-        _ => Value::I64(out),
-    })
+    let result = ResultRule::PromoteArgs.derive(&[a.logical_type(), b.logical_type()])?;
+    let LogicalType::Scalar(result) = result else {
+        return Err(bit_err("Bitwise operator requires compatible integer operands"));
+    };
+    integer_value(i128::from(op(ia as i64, ib as i64)), &result)
 }
 
 fn eval_bit_and(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -64,12 +65,37 @@ fn eval_bit_not(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     }
 }
 
+fn shift_bit(args: &[Value], shift: fn(i64, u32) -> i64) -> Result<Value> {
+    let [left, count] = args else {
+        return Err(bit_err("Bitwise shift expects 2 arguments"));
+    };
+    if is_null(left) || is_null(count) {
+        return Ok(Value::Null);
+    }
+    let (Some(value), Some(count)) = (integer(left), integer(count)) else {
+        return Err(bit_err("Bitwise shift requires integer operands"));
+    };
+    if matches!(left, Value::I64(_)) {
+        return Ok(Value::I64(shift(value as i64, count as u32)));
+    }
+    let count = i32::try_from(count).map_err(|_| {
+        Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error")
+    })?;
+    let out = shift(value as i64, (count as u32) & 31);
+    match left {
+        Value::I8(_) => Ok(Value::I8(out as i8)),
+        Value::I16(_) => Ok(Value::I16(out as i16)),
+        Value::I32(_) => Ok(Value::I32(out as i32)),
+        _ => Err(bit_err("Bitwise shift requires a signed integer left operand")),
+    }
+}
+
 fn eval_bit_shl(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    binary_bit(args, |a, b| a.wrapping_shl(b as u32))
+    shift_bit(args, i64::wrapping_shl)
 }
 
 fn eval_bit_shr(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    binary_bit(args, |a, b| a.wrapping_shr(b as u32))
+    shift_bit(args, i64::wrapping_shr)
 }
 
 fn bit_binary_def(id: ScalarId, name: &'static str, result: ResultRule, func: crate::kernel::RowFn) -> FunctionDef {
