@@ -930,19 +930,21 @@ class ShellTests(unittest.TestCase):
              ('self.rest().await?;',)),
         ):
             self.check_rejected_replacements('erase-writer-yield', law, original, mutants)
-        for tuple in ('(_, _, reply, _)', '(_, reply, _)'):
+        for site, fields, request in (
+            ('in-process', '(_, _, reply, _)', '(request, hops, reply, pending)'),
+            ('hosted', '(_, reply, _)', '(request, reply, pending)'),
+        ):
             self.check_rejected_replacements(
-                'erase-writer-yield', 'E9 the writer wakes on cancellation and withdraws without waiting for a turn retry',
-                f'parked.iter_mut().position(|{tuple}| reply.poll_closed(cx).is_ready())',
+                'erase-writer-yield', f'E9 the {site} writer wakes on cancellation and withdraws without waiting for a turn retry',
+                f'parked.iter_mut().position(|{fields}| reply.poll_closed(cx).is_ready())',
                 ('None::<usize>',),
             )
-        for pop in (
-            'let (request, hops, reply, pending) = parked.pop_front().expect("a queued erase");',
-            'let (request, reply, pending) = parked.pop_front().expect("a queued erase");',
-        ):
+            pop = f'let {request} = parked.pop_front().expect("a queued erase");'
             original = pop + '\n                    if reply.is_closed() {\n                        writer.abandon_scoped(pending).await;'
             mutant = pop + '\n                    if reply.is_closed() {'
-            self.check_rejected_replacements('erase-writer-yield', 'E9 the writer withdraws once the parked reply is closed', original, (mutant,))
+            self.check_rejected_replacements(
+                'erase-writer-yield', f'E9 the {site} writer withdraws once the parked reply is closed', original, (mutant,),
+            )
 
     def test_scoped_erase_attempt_mutants(self):
         for shell, law, original, mutants in (

@@ -10,9 +10,21 @@
     {
       "paths": ["rust/crates/shard/src/multi/lane.rs", "rust/crates/shard/src/multi/remote/seated.rs"],
       "require": {
-        "E5 the writer retries parked erases as an independent event": "\\(\\) = &mut erase_wake, if has_parked => \\{\\s*erase_wake\\.set\\(tokio::time::sleep\\(RENEW_EVERY\\)\\);",
-        "E9 the writer wakes on cancellation and withdraws without waiting for a turn retry": "closed = futures::future::poll_fn\\(\\|cx\\| \\{[\\s\\S]*?reply\\.poll_closed\\(cx\\)\\.is_ready\\(\\)[\\s\\S]*?if has_parked => \\{[\\s\\S]*?parked\\.remove\\(closed\\)[^;]+;\\s*writer\\.abandon_scoped\\(pending\\)\\.await;",
-        "E9 the writer withdraws once the parked reply is closed": "if reply\\.is_closed\\(\\) \\{\\s*writer\\.abandon_scoped\\(pending\\)\\.await;\\s*continue;"
+        "E5 the writer retries parked erases as an independent event": "\\(\\) = &mut erase_wake, if has_parked => \\{\\s*erase_wake\\.set\\(tokio::time::sleep\\(RENEW_EVERY\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/lane.rs"],
+      "require": {
+        "E9 the in-process writer wakes on cancellation and withdraws without waiting for a turn retry": "closed = futures::future::poll_fn\\(\\|cx\\| \\{[\\s\\S]*?reply\\.poll_closed\\(cx\\)\\.is_ready\\(\\)[\\s\\S]*?if has_parked => \\{[\\s\\S]*?parked\\.remove\\(closed\\)[^;]+;\\s*writer\\.abandon_scoped\\(pending\\)\\.await;",
+        "E9 the in-process writer withdraws once the parked reply is closed": "if reply\\.is_closed\\(\\) \\{\\s*writer\\.abandon_scoped\\(pending\\)\\.await;\\s*continue;"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/remote/seated.rs"],
+      "require": {
+        "E9 the hosted writer wakes on cancellation and withdraws without waiting for a turn retry": "closed = futures::future::poll_fn\\(\\|cx\\| \\{[\\s\\S]*?reply\\.poll_closed\\(cx\\)\\.is_ready\\(\\)[\\s\\S]*?if has_parked => \\{[\\s\\S]*?parked\\.remove\\(closed\\)[^;]+;\\s*writer\\.abandon_scoped\\(pending\\)\\.await;",
+        "E9 the hosted writer withdraws once the parked reply is closed": "if reply\\.is_closed\\(\\) \\{\\s*writer\\.abandon_scoped\\(pending\\)\\.await;\\s*continue;"
       }
     },
     {
