@@ -28,6 +28,7 @@ use rtdb_identity::Certified;
 use rtdb_store::register::{Cell, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
+use crate::database_runtime::{self, PoolRuntime};
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
 use crate::logkeeper_logs::LogkeeperLogs;
@@ -157,6 +158,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let (server, server_driver) = Box::pin(ServerDriver::open_hosted_application(
         configuration, allocation_limit_bytes, Arc::clone(&memory), placed, session_state, effects.clone(), network.clone(),
     )).await?;
+    let runtime = database_runtime::install();
     let opened = async {
         let own_log = logs.lifecycle_logs().pools.of(&pool)?;
         let parent_roots = logs.lifecycle_logs().parent_roots
@@ -166,6 +168,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
             PoolSeat { registers: &registers, pool: &pool, node: &node, cell: cell.clone() },
             parent_roots,
             crate::resources::reclaim_incidents(server.metrics())?,
+            &runtime,
         )?;
         let grants = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), cell.clone(), pool.clone());
         let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
@@ -180,13 +183,11 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
             return Err(error);
         }
     };
-    // A follower reaches the home of a database with shards seated on other nodes through the peer front, as the follower its
-    // certificate names, so a placed read holds its cut by a read lease there (SHARD-v2 ix-interface 2).
-    let route = Arc::new(rtdb_cell::pool_reads::HomeRoute::new(pool.clone(), own_log.clone(), registers.control_records(), Arc::clone(effects.wall())));
-    let dialer = rtdb_cell::peer::Dialer::new(network.clone(), identity.clone(), HOME_DIAL_WITHIN, Arc::clone(effects.wall()))?;
-    let home: Arc<dyn rtdb_cell::pool_reads::FollowerHome> = Arc::new(crate::shard_front::FollowerPorts::new(route, dialer));
+    let home = runtime.connect_follower(PoolRuntime {
+        network: &network, identity: &identity, registers: &registers, log: &own_log, pool: &pool, effects: &effects,
+    })?;
     let _ = adapter.reads.set(PoolReads::new(PoolReadsParts {
-        cell, pool: pool.clone(), registers: registers.clone(), log: own_log, opener, max_followed, home: Some(home),
+        cell, pool: pool.clone(), registers: registers.clone(), log: own_log, opener, max_followed, home,
     }));
     let flight = server.flight().map(|handle| Arc::new(PoolFlight(handle.clone())) as Arc<dyn AdapterIngress>);
     let listener = network.bind(peer.into()).await?;
@@ -267,9 +268,6 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     }
     Ok((HostHandle::new(commands, lifecycle, None), driver))
 }
-
-/// How long a read follower waits to connect to the home of a database it reads.
-const HOME_DIAL_WITHIN: Duration = Duration::from_secs(10);
 
 /// How long a displaced follower may take to stop admitting reads before it exits.
 const MEMBER_DISPLACED_PARK: Duration = Duration::from_secs(5);

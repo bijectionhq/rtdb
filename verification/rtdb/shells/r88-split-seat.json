@@ -16,7 +16,7 @@
       }
     },
     {
-      "paths": ["rust/crates/host/src/shard_front.rs"],
+      "paths": ["rust/crates/host/src/database_runtime/shard_front.rs"],
       "require": {
         "an admitted shard peer certifies the installed writer's physical pool": "let role = caller_role\\(peer, shard, &endpoint\\)\\?;\\s*if let CallerRole::Shard\\(shard\\) = role\\s*&& !endpoint\\.owner_pool\\(shard\\)\\.await\\?\\.is_some_and\\(\\|pool\\| pool\\.as_str\\(\\) == peer\\.scope\\.pool\\(\\)\\)"
       }

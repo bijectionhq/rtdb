@@ -1,3 +1,4 @@
+#![cfg(feature = "shard")]
 //! SHARD-v2 R60 §2 H1–H5, §6 RV2, S5; R60 P1 §4 "D′: u = C" (UNRUN; the fixtures follow `shard_lifecycle_guard.rs` and are guesses
 //! where marked): the declared loss of the home of a database of two shards composes its successor `D′` at one shard, at the cut
 //! `C` of home's durable checkpoint.

@@ -240,6 +240,7 @@ fn assert_exact_seal(page: &proto::RowChangePage, expected_cut: u64) {
     assert!(seal.holds(Lsn(expected_cut)), "Exact seal holds the page cut");
 }
 
+#[cfg(feature = "shard")]
 struct LiveOwnerFixture {
     cell: HostedCell,
     access: HeadAccess,
@@ -252,6 +253,7 @@ struct LiveOwnerFixture {
     cells: rtdb_value::cell::CellRange,
 }
 
+#[cfg(feature = "shard")]
 impl LiveOwnerFixture {
     async fn new() -> Self {
         use rtdb_format::log_record::shard::{PlaceRange, ShardId};
@@ -334,6 +336,7 @@ impl LiveOwnerFixture {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg(feature = "shard")]
 async fn an_owner_seat_binds_the_pin_from_its_own_named_floor() {
     let fixture = LiveOwnerFixture::new().await;
     let name = rtdb_history::history_pin::feed_pin_name(b"reader", 17);
@@ -347,6 +350,7 @@ async fn an_owner_seat_binds_the_pin_from_its_own_named_floor() {
     assert_eq!(fixture.named_pin(&name).await.unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
 }
 
+#[cfg(feature = "shard")]
 struct OwnerFixtureClock<'a> {
     archive: &'a rtdb_cell::head_access::OwnerArchive,
     certificate: &'a rtdb_cell::head_access::ArchiveOwnerCertificate,
@@ -355,6 +359,7 @@ struct OwnerFixtureClock<'a> {
 }
 
 #[async_trait::async_trait]
+#[cfg(feature = "shard")]
 impl rtdb_database::feeds::LineClock for OwnerFixtureClock<'_> {
     async fn time_at(&self, version: u64) -> Result<Option<Timestamp>> {
         let files = self.archive.files();
@@ -366,6 +371,7 @@ impl rtdb_database::feeds::LineClock for OwnerFixtureClock<'_> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg(feature = "shard")]
 async fn owner_page_rows_equal_home_feed_rows_clipped_to_the_cells() {
     use rtdb_database::{DatabaseHandle, feeds::{AdapterChanges, AdapterChangesRequest, OwnerFeed, read_adapter_owner_changes}, serving::HostedDatabase};
     use rtdb_value::{coord::Version, labels::{LabelScope, ReaderScope}};
@@ -406,6 +412,7 @@ async fn owner_page_rows_equal_home_feed_rows_clipped_to_the_cells() {
 }
 
 #[tokio::test]
+#[cfg(feature = "shard")]
 async fn an_idle_owner_advances_the_archives_witness_at_the_same_version() {
     use rtdb_adapter_api::evidence::certificate::verify_owner_change_page;
     use rtdb_history::certificate::{ClientState, Selection, TimeWitness};
@@ -517,6 +524,7 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg(feature = "shard")]
 async fn parked_owner_archive_certifies_the_giver_before_returning_its_merge_boundary() {
     use rtdb_format::log_record::shard::{PlaceRange, ShardId};
     use rtdb_shard::WriterShards as _;
@@ -1092,6 +1100,7 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
 }
 
 #[tokio::test]
+#[cfg(feature = "shard")]
 async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_rows() {
     use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
 use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
@@ -1338,6 +1347,7 @@ fn counted(page: &proto::ReadPage) -> u64 {
 }
 
 #[tokio::test]
+#[cfg(feature = "shard")]
 async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_within_its_hold_only() {
     use rtdb_log::terminal_register::TerminalCause;
 
@@ -1668,6 +1678,7 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg(feature = "shard")]
 async fn erase_by_name_closes_bindings_issued_by_a_placed_descendant() {
     erase_descendant_bindings_by_name(true).await;
 }
@@ -1676,6 +1687,7 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
     use rtdb_cell::pool_reads::{FamilyMember, FamilyRoster, PoolReads, PoolReadsParts};
     use rtdb_database::{DatabaseHandle, serving::{FamilyPointGrant, FamilySubjectGrant, MemberRead, MemberSubjectWork, HostedDatabase}};
     use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    #[cfg(feature = "shard")]
     use rtdb_shard::WriterShards as _;
     use rtdb_typed::{
         erase::binding::{self, BindingIntent, BindingRef, BoundUnit, DescendantBindingProbe, SubjectHit},
@@ -1750,6 +1762,7 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
     child.adapter_submit(child_epoch, [4; 32], batch(child_id, 1, vec![
         adapter::Mutation::PutBound { table, row, bindings: vec![binding] },
     ]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    #[cfg(feature = "shard")]
     if placed {
         assert_ne!(cell_number, home_cell);
         clock.store(110, Ordering::SeqCst);
@@ -1905,6 +1918,7 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
 }
 
 #[tokio::test]
+#[cfg(feature = "shard")]
 async fn first_placement_junction_opens_the_live_home_predecessor_and_the_split_window() {
     use rtdb_adapter_api::evidence::certificate;
     use rtdb_database::DatabaseHandle;

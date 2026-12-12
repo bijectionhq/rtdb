@@ -18,10 +18,10 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/process.rs"
+        "rust/crates/host/src/database_runtime/placed.rs"
       ],
       "require": {
-        "the node's opener hands its writers the pool's seat candidates (SHARD-v2 \u00a77)": "seat_candidates:\\s*Some\\(rtdb_cell::shard_node::PoolSeatCandidates::new\\(\\s*Arc::clone\\(&membership\\)"
+        "the node's opener hands its writers the pool's seat candidates (SHARD-v2 \u00a77)": "seat_candidates:\\s*Some\\(PoolSeatCandidates::new\\(\\s*Arc::clone\\(membership\\),\\s*pool\\.registers\\.control_records\\(\\),\\s*cell,\\s*pool\\.pool\\.clone\\(\\),\\s*Arc::clone\\(pool\\.effects\\.wall\\(\\)\\)"
       }
     },
     {

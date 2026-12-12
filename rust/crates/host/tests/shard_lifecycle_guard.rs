@@ -1,3 +1,4 @@
+#![cfg(feature = "shard")]
 //! SHARD-v2 R60 guard, lifted path by path (UNRUN; the fixtures follow `shard_erase.rs` and are guesses where marked): fork, restore and
 //! declared loss of a database of more than one shard were refused with `rtdb.shard/restore-unsupported-sharded` until
 //! R60 wired each real path; every path is now lifted and the code is retired. At N = 1 the same calls are unchanged. Lifted: the restore in place (R60 §4), an owner's

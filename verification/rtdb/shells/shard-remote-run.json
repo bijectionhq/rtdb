@@ -24,7 +24,7 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/shard_front.rs"
+        "rust/crates/host/src/database_runtime/shard_front.rs"
       ],
       "require": {
         "ShardFront::open has a caller: the writer's ShardServing hook": "fn\\s+open\\(&self,\\s*database:\\s*uuid::Uuid,\\s*endpoint:\\s*Arc<HomeEndpoint>\\)\\s*\\{\\s*ShardFront::open\\(self,",
@@ -33,11 +33,11 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/process.rs"
+        "rust/crates/host/src/database_runtime/placed.rs"
       ],
       "require": {
-        "the opener's writers open and close the node's shard front": "ports\\.plane\\s*=\\s*Some\\(Arc::new\\(rtdb_shard::ShardPlane\\s*\\{[^}]*?serving:\\s*Some\\(Arc::clone\\(front\\)",
-        "the front's wake path is the node's agent": "front\\.attach_wake\\(Arc::new\\(crate::shard_front::AgentWake\\(Arc::downgrade\\(&agent\\)\\)\\)\\)"
+        "the opener's writers open and close the node's shard front": "let Some\\(front\\) = &self\\.front else \\{ return opener \\};\\s*opener\\.reattached\\(\\|ports\\| \\{[\\s\\S]*?serving: Some\\(Arc::clone\\(front\\) as Arc<dyn ShardServing>\\)",
+        "the front's wake path is the node's agent": "front\\.attach_wake\\(Arc::new\\(AgentWake\\(Arc::downgrade\\(agent\\)\\)\\)\\);"
       }
     },
     {
@@ -103,16 +103,16 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/process.rs"
+        "rust/crates/host/src/database_runtime/placed.rs"
       ],
       "require": {
-        "a node that serves remote shards runs the one reconciler of its seated shards": "NodeShards::new\\(settings\\.identity\\.node\\(\\)\\.to_string\\(\\),\\s*host,\\s*followers\\)",
-        "a node whose shards run in process follows and reconciles none": "shard_front\\.as_ref\\(\\)\\.map\\(\\|_\\|\\s*rtdb_cell::shard_node::SeatedFollowers::new"
+        "a node that serves remote shards runs the one reconciler of its seated shards": "if let Some\\(followers\\) = self\\.followers \\{[\\s\\S]*?NodeShards::new\\(pool\\.identity\\.node\\(\\)\\.to_string\\(\\),\\s*host,\\s*followers\\)[\\s\\S]*?driver\\.spawn\\(async move \\{ running\\.run\\(monotonic, cancellation\\)\\.await;",
+        "a node whose shards run in process follows and reconciles none": "fn attach_readers\\([^\\n]+\\{\\s*if self\\.remote_seats\\(\\) \\{\\s*self\\.followers = Some\\(SeatedFollowers::new"
       }
     },
     {
       "paths": [
-        "rust/crates/host/src/shard_front.rs"
+        "rust/crates/host/src/database_runtime/shard_front.rs"
       ],
       "require": {
         "a shard writer re-resolves the node that writes its database at every dial and wakes none": "impl Dial for RoutedDial[\\s\\S]*?self\\.route\\.addr_of\\(self\\.db_id\\)\\.await[^;]+;\\s*PeerDial::new\\(self\\.dialer\\.clone\\(\\), addr, pool, self\\.db_id, Some\\(self\\.shard\\)\\)\\.dial\\(\\)\\.await"
@@ -145,10 +145,10 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/process.rs"
+        "rust/crates/host/src/database_runtime/placed.rs"
       ],
       "require": {
-        "the node's writers record remote seat intents in the pool's private journal": "seat_intents:\\s*Some\\(rtdb_cell::shard_node::PoolSeatIntents::new\\("
+        "the node's writers record remote seat intents in the pool's private journal": "seat_intents:\\s*Some\\(PoolSeatIntents::new\\(pool\\.registers\\.control_records\\(\\),\\s*cell\\.clone\\(\\),\\s*pool\\.pool\\.clone\\(\\)\\)"
       }
     },
     {
@@ -170,7 +170,7 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/seat_requests.rs"
+        "rust/crates/host/src/database_runtime/seat_requests.rs"
       ],
       "require": {
         "request-aware ingress uses the seat router and the authenticated dial": "self\\.ingress\\.forward_by_hint\\(pool, database, place\\.anchor_cell\\(\\),[\\s\\S]*?self\\.dialer\\.forward_seat\\(&route\\.pool, &member, database, seat, place, request,"

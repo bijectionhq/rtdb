@@ -1,0 +1,130 @@
+//! Installs the hosted database runtime and its extensions.
+
+use std::sync::Arc;
+
+use rtdb_adapter_server::cell::heads::route::NodeHeads;
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_cell::agent::Agent;
+use rtdb_cell::head_access::HeadAccess;
+use rtdb_cell::membership::Membership;
+use rtdb_cell::peer::node::ShardPorts;
+use rtdb_cell::pool_reads::{FollowerHome, OwnerFeedHome};
+use rtdb_cell::registers::Registers;
+use rtdb_cell::shard_node::forwarded::SeatedRequests;
+use rtdb_effects::Effects;
+use rtdb_identity::NodeIdentity;
+use rtdb_keys::StorageDomain;
+use rtdb_log::PoolLog;
+use rtdb_net::Network;
+use rtdb_session::node_runtime::Node;
+use rtdb_store::register::{NodeId, Pool};
+use rtdb_unit_store::{cache::BufferPool, keyrings::LeaseClock};
+use rtdb_value::error::{Anomaly, Result};
+use rtdb_writer::{DatabaseOpener, PoolPorts, plane::{NoPlane, Plane}};
+
+use crate::driver::HostDriver;
+use crate::spec::ShardHome;
+
+#[cfg(feature = "shard")]
+mod placed;
+
+/// A passive installation shared by the process's writer and follower opens.
+pub struct Installation {
+    extension: Option<Box<dyn Extension>>,
+}
+
+pub fn install() -> Installation {
+    let extension: Option<Box<dyn Extension>> = {
+        #[cfg(feature = "shard")]
+        { Some(Box::new(placed::Extension)) }
+        #[cfg(not(feature = "shard"))]
+        { None }
+    };
+    Installation { extension }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct PoolRuntime<'a> {
+    pub network: &'a Arc<dyn Network>,
+    pub identity: &'a NodeIdentity,
+    pub registers: &'a Registers,
+    pub log: &'a PoolLog,
+    pub pool: &'a Pool,
+    pub effects: &'a Effects,
+}
+
+trait Extension: Send + Sync {
+    fn plane(&self, node: Option<&NodeId>) -> Arc<dyn Plane>;
+    fn connect_node(&self, pool: PoolRuntime<'_>, home: ShardHome) -> Result<Box<dyn NodeExtension>>;
+    fn connect_follower(&self, pool: PoolRuntime<'_>) -> Result<Arc<dyn FollowerHome>>;
+}
+
+impl Installation {
+    pub fn pool_ports(
+        &self, registers: &Registers, pool: &Pool, node: &NodeId, domain: &StorageDomain,
+        lease: Arc<dyn LeaseClock>,
+    ) -> PoolPorts {
+        self.writer_ports(rtdb_cell::databases::pool_ports(registers, pool, node, domain, lease), Some(node))
+    }
+
+    pub fn writer_ports(&self, mut ports: PoolPorts, node: Option<&NodeId>) -> PoolPorts {
+        let plane = match &self.extension {
+            Some(extension) => extension.plane(node),
+            None => Arc::new(NoPlane),
+        };
+        ports.plane = Some(plane);
+        ports
+    }
+
+    pub(crate) fn connect_node(&self, pool: PoolRuntime<'_>, home: ShardHome) -> Result<Option<Box<dyn NodeExtension>>> {
+        match &self.extension {
+            Some(extension) => extension.connect_node(pool, home).map(Some),
+            None if home == ShardHome::Remote => Err(Anomaly::from_code(
+                rtdb_cell::errors::SHARD_PORT, "Remote database seats require the hosted runtime extension",
+            )),
+            None => Ok(None),
+        }
+    }
+
+    pub(crate) fn connect_follower(&self, pool: PoolRuntime<'_>) -> Result<Option<Arc<dyn FollowerHome>>> {
+        self.extension.as_ref().map(|extension| extension.connect_follower(pool)).transpose()
+    }
+}
+
+pub(crate) trait NodeExtension: Send + Sync {
+    fn attach_head_access(&self, access: &HeadAccess) -> Option<OwnerFeedHome>;
+    fn prepare_listener(&mut self);
+    fn attach_opener(
+        &mut self, opener: DatabaseOpener, node: &NodeId, pool: PoolRuntime<'_>, membership: &Arc<Membership>,
+    ) -> DatabaseOpener;
+    fn attach_readers(&mut self, heads: &NodeHeads, opener: &DatabaseOpener, pool: PoolRuntime<'_>);
+    fn remote_seats(&self) -> bool;
+    fn attach_router(
+        &self, runtime: Node, heads: &NodeHeads, pool: PoolRuntime<'_>, membership: &Arc<Membership>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Node>;
+    fn attach_agent(&self, agent: &Agent);
+    fn launch(
+        self: Box<Self>, driver: &mut HostDriver, pool: PoolRuntime<'_>, agent: &Arc<Agent>, buffers: Arc<BufferPool>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<PeerServices>;
+}
+
+#[derive(Default)]
+pub(crate) struct PeerServices {
+    pub ports: Option<Arc<dyn ShardPorts>>,
+    pub requests: Option<SeatedRequests>,
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_opt_in_installs_the_extension() {
+        let runtime = install();
+        assert_eq!(runtime.extension.is_some(), cfg!(feature = "shard"));
+        assert!(runtime.writer_ports(PoolPorts::default(), None).plane.is_some());
+    }
+}

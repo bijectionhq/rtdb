@@ -1,4 +1,4 @@
-#![cfg(feature = "hosted")]
+#![cfg(feature = "shard")]
 #![recursion_limit = "256"]
 
 //! SHARD-v2 R60 §2 L4, L5, S4, an owner seated on another node, end to end over two nodes of one cell (UNRUN; the fixtures follow

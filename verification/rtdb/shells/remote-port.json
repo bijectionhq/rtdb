@@ -94,11 +94,11 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/process.rs"
+        "rust/crates/host/src/database_runtime/placed.rs"
       ],
       "require": {
         "a node whose shards run in process builds no shard peer front": "ShardHome::Local => None,",
-        "a node serving home to remote shards builds the one shard peer front": "ShardHome::Remote => Some\\(Arc::new\\(crate::shard_front::ShardFront::new\\(\\)\\)\\)"
+        "a node serving home to remote shards builds the one shard peer front": "ShardHome::Remote => Some\\(Arc::new\\(ShardFront::new\\(\\)\\)\\)"
       },
       "forbid": {
         "the host builds no endpoint of its own": "HomeEndpoint::new"
@@ -106,7 +106,7 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/shard_front.rs"
+        "rust/crates/host/src/database_runtime/shard_front.rs"
       ],
       "require": {
         "a follower certificate is a follower and may not name a shard": "\\(PoolRole::Follower, None\\) => Ok\\(CallerRole::Follower\\),\\s*\\(PoolRole::Follower, Some\\(_\\)\\) => Err",

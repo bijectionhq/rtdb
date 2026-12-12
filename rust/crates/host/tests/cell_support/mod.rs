@@ -615,7 +615,7 @@ impl Cell {
             parent_roots,
             incidents,
             reclaim: collection.clone(),
-            ports: rtdb_cell::databases::pool_ports(&self.registers, pool, node, &domain, Arc::clone(keyrings.clock())),
+            ports: rtdb_host::database_runtime::install().pool_ports(&self.registers, pool, node, &domain, Arc::clone(keyrings.clock())),
         });
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),

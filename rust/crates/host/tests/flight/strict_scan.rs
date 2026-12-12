@@ -5,6 +5,7 @@ use rtdb_crypto::{ConnectionProof, signed::Signed};
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_history::certificate::{ClientState, ReadKind, Verdict};
 use rtdb_net::Network;
+#[cfg(feature = "shard")]
 use rtdb_shard::WriterShards as _;
 use rtdb_trust::{
     capability::{Chain, Coverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition},
@@ -94,6 +95,7 @@ impl ScanFixture {
         let database = uuid::Uuid::from_bytes(TENANT.0);
         cell.create(database).await;
         let writer = cell.writer(database, 1).await;
+        #[cfg(feature = "shard")]
         writer.start_shards_with(NonZeroU32::new(shards).unwrap()).await.unwrap();
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         let definition = TableDef {
@@ -105,6 +107,7 @@ impl ScanFixture {
                 ops, guards: vec![], alternative: None, within: None }, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
         );
         send(1, vec![Mutation::Define(definition.clone())]).await.unwrap();
+        #[cfg(feature = "shard")]
         if shards > 1 {
             writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::of_cells(1 << 62, 1 << 63)]).await.unwrap();
         }
@@ -180,6 +183,7 @@ fn scan_certificate(page: &proto::ReadPage) -> &proto::CutCertificate {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg(feature = "shard")]
 async fn strict_scan_across_two_owners_verifies_with_the_client() {
     let mut fixture = ScanFixture::start(2).await;
     let query = fixture.query(64);
@@ -201,6 +205,7 @@ async fn strict_scan_across_two_owners_verifies_with_the_client() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg(feature = "shard")]
 async fn strict_scan_reuses_the_preceding_windows_certificate() {
     let mut fixture = ScanFixture::start(2).await;
     let mut query = fixture.query(1);

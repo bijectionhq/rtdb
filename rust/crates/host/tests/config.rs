@@ -581,6 +581,7 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
         &configuration, media, &memory, None, &rtdb_effects::system::effects(), seat, roots,
         Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
         Arc::new(NoErasureTime),
+        &rtdb_host::database_runtime::install(),
     ).err().unwrap();
     assert_eq!(refused.code, rtdb_host::errors::KEY_RETIREMENT_ROLE);
 }

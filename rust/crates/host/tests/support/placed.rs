@@ -2,6 +2,7 @@
 
 #![allow(dead_code)]
 
+#[cfg(feature = "shard")]
 use rtdb_shard::WriterShards as _;
 use rtdb_cell::seat::Seat;
 use std::{
@@ -192,11 +193,13 @@ impl Placed {
     /// Splits `places` of `name` off home to shard 1 (SHARD-v1 §0), so `name` runs two shards from here on: detaches
     /// it, shuts its writer down, and attaches it again under a writer that fails over from it, starts the shard
     /// runtime and splits. A session opened before reads the replaced database no longer.
+    #[cfg(feature = "shard")]
     pub async fn split(&self, name: &str, places: Vec<rtdb_format::log_record::shard::PlaceRange>) -> Arc<Database> {
         self.split_into(name, vec![places]).await
     }
 
     /// [`Self::split`] into `splits.len() + 1` shards: home gives the places `splits[k]` names to shard `k + 1`, in turn.
+    #[cfg(feature = "shard")]
     pub async fn split_into(&self, name: &str, splits: Vec<Vec<rtdb_format::log_record::shard::PlaceRange>>) -> Arc<Database> {
         use rtdb_format::log_record::shard::ShardId;
         self.node.detach_local(name.into()).await.unwrap();

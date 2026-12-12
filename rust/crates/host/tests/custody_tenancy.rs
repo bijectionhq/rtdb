@@ -7,6 +7,7 @@ use std::{num::NonZeroU64, sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Dur
 
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+#[cfg(feature = "shard")]
 use rtdb_shard::WriterShards as _;
 use rtdb_tx::{publication::{Part, PartCell, PartKey, PublicationId}, transact::{FencePremises, Receipt}};
 use rtdb_typed::{
@@ -121,6 +122,7 @@ async fn send(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg(feature = "shard")]
 async fn hosted_tenancy_colocation_adopts_both_live_givers() {
     use rtdb_database::{DatabaseHandle, feeds::AdapterReadEvidence::None as NoEvidence, serving::HostedDatabase};
     use rtdb_typed::{filter::{Predicate, ValidSelect}, query::{Answer, Projection, Query, Shape}};
@@ -192,6 +194,7 @@ async fn hosted_tenancy_colocation_adopts_both_live_givers() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg(feature = "shard")]
 async fn equal_family_names_stay_isolated_across_hosted_namespaces() {
     let fixture = open().await;
     let writer = &fixture.writer;

@@ -1,3 +1,4 @@
+#![cfg(feature = "shard")]
 //! SHARD-v2 R60 at N > 1, end to end (UNRUN; the fixtures follow `placed_typed.rs`, `shard_erase.rs` and `shard_lifecycle_guard.rs`
 //! and are guesses where marked, see VERIFY-DEBT): a merged giver's disposal waits on P2′ and on every referrer while its rows stay
 //! readable at home (R60 P1 §6, P2′), and the declared loss of an owner while home survives restores the database in place for a

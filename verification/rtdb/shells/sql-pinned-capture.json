@@ -139,12 +139,12 @@
         "rust/crates/host/src/follower.rs"
       ],
       "require": {
-        "a read follower process hands its pool reads the port to home (SHARD-v2 ix-interface 2)": "max_followed,\\s+home:\\s+Some\\(home\\),"
+        "a read follower process hands its pool reads the port to home (SHARD-v2 ix-interface 2)": "let home = runtime\\.connect_follower\\(PoolRuntime \\{[^}]+\\}\\)\\?;\\s*let _ = adapter\\.reads\\.set\\(PoolReads::new\\(PoolReadsParts \\{[^}]*max_followed,\\s*home,"
       }
     },
     {
       "paths": [
-        "rust/crates/host/src/shard_front.rs"
+        "rust/crates/host/src/database_runtime/shard_front.rs"
       ],
       "require": {
         "a follower dials home as a follower, naming no shard, through the peer front (SHARD-v2 ix-interface 2)": "PeerDial::new\\(self\\.dialer\\.clone\\(\\),\\s+addr,\\s+pool,\\s+self\\.db_id,\\s+None\\)\\.dial\\(\\)\\.await"
@@ -184,18 +184,18 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/process.rs"
+        "rust/crates/host/src/database_runtime/placed.rs"
       ],
       "require": {
-        "a node's pool reads are given their route to home (SHARD-v2 ix-interface 2)": "agent\\.residency\\(\\)\\.reads\\(\\)\\.attach_home\\(home\\);"
+        "a node's pool reads are given their route to home (SHARD-v2 ix-interface 2)": "if self\\.remote_seats\\(\\) \\{\\s*agent\\.residency\\(\\)\\.reads\\(\\)\\.attach_home\\(Arc::clone\\(&self\\.home\\)\\);"
       }
     },
     {
       "paths": [
-        "rust/crates/host/src/process.rs"
+        "rust/crates/host/src/database_runtime/placed.rs"
       ],
       "require": {
-        "a node's seated followers are given their route to home (SHARD-v2 ix-interface 2)": "follower_home\\.clone\\(\\),"
+        "a node's seated followers are given their route to home (SHARD-v2 ix-interface 2)": "SeatedFollowers::new\\(\\s*pool\\.pool\\.clone\\(\\),\\s*Arc::clone\\(&self\\.route\\),\\s*opener\\.clone\\(\\),\\s*pool\\.registers\\.control_records\\(\\),\\s*heads\\.access\\(\\)\\.seat_view\\(\\),\\s*Some\\(Arc::clone\\(&self\\.home\\)\\),"
       }
     },
     {

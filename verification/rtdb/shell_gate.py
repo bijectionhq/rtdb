@@ -9658,8 +9658,8 @@ class ShellTests(unittest.TestCase):
             ("    pub async fn lazily(&self, writer: &WriterHandle) { let _ = writer.shard_endpoint().await; }\n    pub fn close(&self, db_id: DatabaseId) {",))
         self.check_forbidden_replacements(
             shell, "the host builds no endpoint of its own",
-            "    let shard_ports: Option<Arc<dyn ShardPorts>> = Some(match &shard_front {",
-            ("    let _endpoint = HomeEndpoint::new(home, databases);\n    let shard_ports: Option<Arc<dyn ShardPorts>> = Some(match &shard_front {",))
+            "        let ports: Arc<dyn ShardPorts> = match self.front {",
+            ("        let _endpoint = HomeEndpoint::new(home, databases);\n        let ports: Arc<dyn ShardPorts> = match self.front {",))
         self.check_forbidden_replacements(
             shell, "the shard peer front binds no listener of its own",
             "pub struct ShardFront {",
@@ -12874,9 +12874,9 @@ class ShellTests(unittest.TestCase):
             ("a parked home is woken through the node's wake path on the first dial",
              "hold.ok_or_else(no_home)?\n        };", "return Err(no_home());\n        };"),
             ("the opener's writers open and close the node's shard front",
-             "serving: Some(Arc::clone(front) as Arc<dyn rtdb_shard::ShardServing>)", "serving: None"),
+             "serving: Some(Arc::clone(front) as Arc<dyn ShardServing>)", "serving: None"),
             ("the front's wake path is the node's agent",
-             "front.attach_wake(Arc::new(crate::shard_front::AgentWake(Arc::downgrade(&agent))));", ""),
+             "front.attach_wake(Arc::new(AgentWake(Arc::downgrade(agent))));", ""),
             ("a writer opened by the node carries the node's front",
              "plane: self.ports.plane.clone().unwrap_or_else(|| Arc::new(crate::pipeline::plane::NoPlane)),", "plane: Arc::new(crate::pipeline::plane::NoPlane),"),
         ):
@@ -12938,9 +12938,9 @@ class ShellTests(unittest.TestCase):
             ("the reconciler wakes on changes in hints and placement",
              "_ = hints.changed() => {}", "_ = futures::future::pending::<()>() => {}"),
             ("a node that serves remote shards runs the one reconciler of its seated shards",
-             "NodeShards::new(settings.identity.node().to_string(), host, followers)", "NodeShards::none()"),
+             "NodeShards::new(pool.identity.node().to_string(), host, followers)", "NodeShards::none()"),
             ("a node whose shards run in process follows and reconciles none",
-             "shard_front.as_ref().map(|_| rtdb_cell::shard_node::SeatedFollowers::new", "Some(()).map(|_| rtdb_cell::shard_node::SeatedFollowers::new"),
+             "if self.remote_seats() {\n            self.followers = Some(SeatedFollowers::new", "if true {\n            self.followers = Some(SeatedFollowers::new"),
             ("a shard writer re-resolves the node that writes its database at every dial and wakes none",
              "impl Dial for RoutedDial {\n    async fn dial(&self) -> io::Result<Box<dyn Duplex>> {\n        let (pool, addr) = self.route.addr_of(self.db_id)",
              "impl Dial for RoutedDial {\n    async fn dial(&self) -> io::Result<Box<dyn Duplex>> {\n        let (pool, addr) = agent.mover().adapter_writer(self.db_id)"),
@@ -12975,7 +12975,7 @@ class ShellTests(unittest.TestCase):
             ("a writer opened by the node carries the node's seat journal",
              "rust/crates/writer/src/opener.rs", "plane: self.ports.plane.clone().unwrap_or_else(|| Arc::new(crate::pipeline::plane::NoPlane)),", "plane: Arc::new(crate::pipeline::plane::NoPlane),"),
             ("the node's writers record remote seat intents in the pool's private journal",
-             "rust/crates/host/src/process.rs", "seat_intents: Some(rtdb_cell::shard_node::PoolSeatIntents::new(", "seat_intents: Some(rtdb_cell::shard_node::NoIntents::new("),
+             "rust/crates/host/src/database_runtime/placed.rs", "seat_intents: Some(PoolSeatIntents::new(", "seat_intents: Some(NoIntents::new("),
             ("a node forwarded a request by hint answers Moved with placement unless placement and its running writer both hold the hinted seat",
              "rust/crates/cell/src/shard_node.rs", "SeatReply::Answered(()) if running => SeatReply::Answered(()),", "SeatReply::Answered(()) => SeatReply::Answered(()),"),
             ("the seat journal records the exact intent through the pool's route journal",
@@ -15127,7 +15127,7 @@ class ShellTests(unittest.TestCase):
              "self.live_nodes(now)\n            .filter(|candidate| !candidate.record.draining())",
              ("self.records().iter().filter(|record| record.expires_at_millis > now).map(|record| Candidate::of(record.clone())).collect::<Vec<_>>().iter()\n            .filter(|candidate| !candidate.record.draining())",)),
             ("the node's opener hands its writers the pool's seat candidates (SHARD-v2 §7)",
-             "seat_candidates: Some(rtdb_cell::shard_node::PoolSeatCandidates::new(", ("seat_candidates: None.or(Some(rtdb_cell::shard_node::PoolSeatCandidates::new(",)),
+             "seat_candidates: Some(PoolSeatCandidates::new(", ("seat_candidates: None.or(Some(PoolSeatCandidates::new(",)),
             ("a failover round chooses from the port's live nodes and, with none, fails nothing over (SHARD-v2 §7)",
              "let nodes = self.candidates.live();", ("let nodes = seated_nodes(&placement);",)),
             ("a failover round chooses from the port's live nodes and, with none, fails nothing over (SHARD-v2 §7)",
@@ -18238,11 +18238,11 @@ class ShellTests(unittest.TestCase):
             ("a seated follower's handle attaches its port to home once placement places a shard, without reopening it (SHARD-v2 ix-interface 2)",
              'ensure_home_port(&handle, db_id, self.home.as_ref());', ('',)),
             ("a node's pool reads are given their route to home (SHARD-v2 ix-interface 2)",
-             'agent.residency().reads().attach_home(home);', ('drop(home);',)),
+             'agent.residency().reads().attach_home(Arc::clone(&self.home));', ('drop(home);',)),
             ("a node's seated followers are given their route to home (SHARD-v2 ix-interface 2)",
-             'follower_home.clone(),', ('None,',)),
+             'Some(Arc::clone(&self.home)),', ('None,',)),
             ('a read follower process hands its pool reads the port to home (SHARD-v2 ix-interface 2)',
-             'max_followed, home: Some(home),', ('max_followed, home: None,',)),
+             'max_followed, home,', ('max_followed, home: None,',)),
             ('a follower dials home as a follower, naming no shard, through the peer front (SHARD-v2 ix-interface 2)',
              'PeerDial::new(self.dialer.clone(), addr, pool, self.db_id, None).dial().await', ('PeerDial::new(self.dialer.clone(), addr, pool, self.db_id, Some(ShardId(1))).dial().await',)),
         ):

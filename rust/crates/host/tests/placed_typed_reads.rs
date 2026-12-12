@@ -1,3 +1,4 @@
+#![cfg(feature = "shard")]
 //! The typed reads of a table placed across two owners that used to refuse `rtdb.shard/cross-shard` (SHARD-v2, unrun: the
 //! fixtures follow `placed_typed.rs` and are guessed, see VERIFY-DEBT): a total combines each owner's wide partial and
 //! applies its policy once, an ordered read pages across both owners in the index's own order under a cursor, and the typed

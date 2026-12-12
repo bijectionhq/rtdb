@@ -16,7 +16,8 @@ use rtdb_identity::{NodeIdentity, Standing, PeerPolicy};
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::{HostHandle, NodeParts};
 use crate::providers::{DomainMedia, IngressProviders, Keys, NodeProviders, OpenedObjects, StorageMedia};
-use crate::spec::{IngressSections, NodeSections, ShardHome};
+use crate::database_runtime::{self, Installation, NodeExtension, PoolRuntime};
+use crate::spec::{IngressSections, NodeSections};
 use crate::logkeeper_logs::LogkeeperLogs;
 use crate::read_demand::{PoolReadDemand, ReadPlace, register_pool_read_demand};
 use crate::{HostedOptions, ServerDriver, config::{NodeConfiguration, PeerCacheSettings}};
@@ -42,7 +43,7 @@ use rtdb_cell::membership::{Membership, MembershipClient};
 use rtdb_edge::front::{FlightIngress, Front, PgwireIngress};
 use rtdb_edge::ingress::{Ingress, Splice};
 use rtdb_cell::peer::advertised;
-use rtdb_cell::peer::node::{AdapterIngress, NodeHandler, ShardPorts};
+use rtdb_cell::peer::node::{AdapterIngress, NodeHandler};
 use rtdb_net::{NetAddress, NetStream, Network};
 use rtdb_cell::zone_peers;
 
@@ -81,6 +82,7 @@ pub fn node_domain(
     parent_roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
     erasure_time: Arc<dyn rtdb_maintenance::jobs::ErasureTime>,
+    runtime: &Installation,
 ) -> Result<NodeDomain> {
     let StorageMedia { domain, objects, keys, keyrings, .. } = media;
     let Keys::Retiring(retirement) = keys else {
@@ -106,7 +108,7 @@ pub fn node_domain(
         objects: rtdb_unit_store::retirement::ObjectRetirement::new(objects_retirement),
     }).with_retirement_windows(configuration.domain_storage.erase_retirement.as_ref()
         .map(crate::config::EraseRetirementSettings::authorize).transpose()?));
-    let ports = rtdb_cell::databases::pool_ports(seat.registers, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
+    let ports = runtime.pool_ports(seat.registers, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
     let opener = DatabaseOpener::new(OpenerParts {
         domain: domain.clone(),
         units: opened.units.clone(),
@@ -193,6 +195,7 @@ pub(crate) fn follower_opener(
     cache: Option<&Arc<DiskCache>>, effects: &rtdb_effects::Effects, seat: PoolSeat<'_>,
     parent_roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
+    runtime: &Installation,
 ) -> Result<DatabaseOpener> {
     let StorageMedia { domain, objects, keys, keyrings, .. } = media;
     let Keys::Shared(keys) = keys else {
@@ -203,7 +206,7 @@ pub(crate) fn follower_opener(
         return Err(Anomaly::from_code(crate::errors::KEY_RETIREMENT_ROLE, "A read follower never deletes objects and takes no provider retirement handle"));
     }
     let opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
-    let ports = rtdb_cell::databases::pool_ports(seat.registers, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
+    let ports = runtime.pool_ports(seat.registers, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
     Ok(DatabaseOpener::new(OpenerParts {
         domain,
         units: opened.units,
@@ -277,8 +280,8 @@ struct NodeSettings {
     logs: rtdb_cell::lifecycle::LifecycleLogs,
     heads: Arc<rtdb_adapter_server::cell::heads::route::NodeHeads>,
     own_log: rtdb_log::PoolLog,
-    home_route: Arc<rtdb_cell::pool_reads::HomeRoute>,
-    follower_home: Option<Arc<dyn rtdb_cell::pool_reads::FollowerHome>>,
+    runtime: Installation,
+    extension: Option<Box<dyn NodeExtension>>,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
     standing: watch::Receiver<Standing>,
     /// Also opens the pool's storage domain (`databases::writer_databases`), once the serving node exists: its writers
@@ -308,7 +311,6 @@ struct NodeSettings {
     /// The pool's limits, published with its membership headroom as its envelope.
     pool_limits: rtdb_cell::pool_envelope::PoolLimits,
     follower_read_target: std::num::NonZeroU32,
-    shard_home: ShardHome,
 }
 
 struct PoolAdapter {
@@ -536,20 +538,15 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let lifecycle_logs = logs.lifecycle_logs();
     let own_log = lifecycle_logs.pools.of(&pool)?;
-    let home_route = Arc::new(rtdb_cell::pool_reads::HomeRoute::new(
-        pool.clone(), own_log.clone(), registers.control_records(), Arc::clone(effects.wall()),
-    ));
-    // A follower reaches Home as an unseated member. Even a Never database can answer its idle Beacon request.
-    let dialer = rtdb_cell::peer::Dialer::new(network.clone(), identity.clone(), SHARD_DIAL_WITHIN, Arc::clone(effects.wall()))?;
-    let home: Arc<dyn rtdb_cell::pool_reads::FollowerHome> =
-        Arc::new(crate::shard_front::FollowerPorts::new(Arc::clone(&home_route), dialer));
-    let follower_home = (shard_home == ShardHome::Remote).then(|| Arc::clone(&home));
+    let runtime = database_runtime::install();
+    let extension = runtime.connect_node(PoolRuntime {
+        network: &network, identity: &identity, registers: &registers, log: &own_log, pool: &pool, effects: &effects,
+    }, shard_home)?;
     let access = rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(), Some((pool, logs.pool_feed())),
         rtdb_store::register::Cell::new(identity.scope().cell.to_string()),
     );
-    access.install_owner_time_home(home);
-    let owner_feed_home = follower_home.clone().map(rtdb_cell::pool_reads::OwnerFeedHome::new);
+    let owner_feed_home = extension.as_ref().and_then(|extension| extension.attach_head_access(&access));
     let heads = rtdb_adapter_server::cell::heads::route::NodeHeads::new(access, owner_feed_home);
     configuration = configuration.with_adapter_heads(Arc::clone(&heads));
     configuration.trust_roots = Some(heads.clone());
@@ -561,9 +558,9 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     };
     let follower_read_target = follower_read_target.unwrap_or(std::num::NonZeroU32::new(200).unwrap());
     let settings = NodeSettings {
-        effects, network, identity, registers, logs: lifecycle_logs, heads, own_log, home_route, follower_home, standing, configuration, allocation_limit_bytes, memory,
+        effects, network, identity, registers, logs: lifecycle_logs, heads, own_log, runtime, extension, standing, configuration, allocation_limit_bytes, memory,
         peer, client, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, agent, history_policy,
-        pool_limits, pool_class, follower_read_target, shard_home,
+        pool_limits, pool_class, follower_read_target,
     };
     let (handle, mut driver) = node(settings, domain).await?;
     let cancellation = driver.cancellation();
@@ -632,13 +629,14 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         lifecycle_acts.clone(),
         storage_configuration.domain_storage.legal_erasure_bound,
     ));
-    // SHARD-v2 R4: the shard peer front is built only where the node serves home to remote shards; a node of databases of
-    // one shard, and a node whose shards all run in process, builds only the Mark-only peer surface. The placed
-    // writers open and close their endpoints as they wake and park.
-    let shard_front = match settings.shard_home {
-        ShardHome::Local => None,
-        ShardHome::Remote => Some(Arc::new(crate::shard_front::ShardFront::new())),
+    let pool_runtime = PoolRuntime {
+        network: &settings.network, identity: &settings.identity, registers: &settings.registers,
+        log: &settings.own_log, pool: &pool, effects: &effects,
     };
+    let mut extension = settings.extension;
+    if let Some(extension) = &mut extension {
+        extension.prepare_listener();
+    }
     let demand = Arc::new(PoolReadDemand::new(effects.monotonic().now(), settings.follower_read_target, settings.agent.admission.max_open));
     let adapter = Arc::new(PoolAdapter {
         pool: pool.as_str().to_owned(), memory: Arc::clone(&settings.memory), agent: Default::default(), demand: Arc::clone(&demand),
@@ -678,6 +676,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
             parent_roots,
             crate::resources::reclaim_incidents(server.metrics())?,
             Arc::new(KeeperErasureTime::over(own_log.clone())),
+            &settings.runtime,
         )?;
         // SHARD-v2 R59: the cell's per-database quota, as the node is configured, backstops the U its databases open under;
         // a node configured otherwise starts nothing. Each database's writer open checks it again (`open_writer`).
@@ -685,21 +684,10 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         let owner_pools = Arc::new(rtdb_cell::owner_pools::OwnerPools::new(
             &settings.registers, own_log.clone(), Arc::clone(&settings.logs.pools), opener.store().as_ref().clone(),
         ));
-        let opener = opener.reattached(|ports| {
-            ports.owner_pools = Some(owner_pools);
-            if let Some(front) = &shard_front {
-                ports.plane = Some(Arc::new(rtdb_shard::ShardPlane {
-                    node: Some(node_id.as_str().to_owned()),
-                    serving: Some(Arc::clone(front) as Arc<dyn rtdb_shard::ShardServing>),
-                    seat_intents: Some(rtdb_cell::shard_node::PoolSeatIntents::new(settings.registers.control_records(), rtdb_cell::peer::own_cell(&settings.identity.scope()), pool.clone())
-                        as Arc<dyn rtdb_shard::SeatIntents>),
-                    seat_candidates: Some(rtdb_cell::shard_node::PoolSeatCandidates::new(
-                        Arc::clone(&membership), settings.registers.control_records(),
-                        rtdb_cell::peer::own_cell(&settings.identity.scope()), pool.clone(), Arc::clone(effects.wall()),
-                    ) as Arc<dyn rtdb_shard::SeatCandidates>),
-                }));
-            }
-        });
+        let mut opener = opener.reattached(|ports| ports.owner_pools = Some(owner_pools));
+        if let Some(extension) = &mut extension {
+            opener = extension.attach_opener(opener, &node_id, pool_runtime, &membership);
+        }
         let cell = rtdb_store::register::Cell::new(own_log.scope.cell.as_str());
         let demand_registration = register_pool_read_demand(server.metrics(), &cell, &pool, Arc::clone(&demand))?;
         let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.shared().clone(), cell.clone(), pool.clone());
@@ -710,17 +698,15 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         settings.heads.attach_footprint_inventory(rtdb_cell::head_access::FootprintInventory::new(opener.clone()));
         settings.heads.attach_fork_filter_reader(rtdb_cell::head_access::ForkFilterReader::new(pool.clone(), opener.clone()));
         let databases = rtdb_cell::databases::writer_databases(opener, collection, jobs, Arc::clone(&membership));
-        let follower_home = settings.follower_home.clone();
-        let seated = shard_front.as_ref().map(|_| rtdb_cell::shard_node::SeatedFollowers::new(
-            pool.clone(), Arc::clone(&settings.home_route), databases.opener().clone(), settings.registers.control_records(), settings.heads.access().seat_view(),
-            follower_home.clone(),
-        ));
+        if let Some(extension) = &mut extension {
+            extension.attach_readers(&settings.heads, databases.opener(), pool_runtime);
+        }
         settings.heads.attach_sealed_changes_reader(rtdb_cell::head_access::SealedChangesReader::new(
             pool.clone(), databases.opener().clone(),
         ));
-        Ok::<_, Anomaly>((databases, roots, rotations, demand_registration, seated, follower_home))
+        Ok::<_, Anomaly>((databases, roots, rotations, demand_registration))
     }.await;
-    let (databases, roots, rotations, demand_registration, seated, follower_home) = match opened {
+    let (databases, roots, rotations, demand_registration) = match opened {
         Ok(opened) => opened,
         Err(error) => {
             server.shutdown();
@@ -753,7 +739,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     }
     {
         let mut routes = settings.heads.route_view_follower();
-        if seated.is_some() {
+        if extension.as_ref().is_some_and(|extension| extension.remote_seats()) {
             routes = routes.for_seated_pool(pool.clone());
         }
         let clock = Arc::clone(effects.monotonic());
@@ -776,21 +762,11 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
             agent_options.peer_cache = join(peer, cancellation.clone(), driver.components()).await?;
         }
     }
-    let seated_requests = if seated.is_some() {
-        let cell = rtdb_cell::peer::own_cell(&settings.identity.scope());
-        let router = CellRouter::new(registers.clone(), cell, Duration::ZERO, None, Arc::clone(effects.wall()))
-            .with_membership(Arc::clone(&membership));
-        let ingress = Ingress::new(router, settings.heads.access().seat_view());
-        let dialer = rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), SHARD_DIAL_WITHIN, Arc::clone(effects.wall()))?;
-        Some(crate::seat_requests::SeatRequests { ingress, dialer, memory: Arc::clone(&settings.memory) })
-    } else {
-        None
-    };
     let mut attachments = server.node().clone();
-    if let Some(requests) = seated_requests {
-        attachments = attachments.with_anchor_router(Arc::new(requests));
+    if let Some(extension) = &extension {
+        attachments = extension.attach_router(attachments, &settings.heads, pool_runtime, &membership, &settings.memory)?;
     }
-    let shard_buffers = databases.opener().buffers();
+    let buffers = databases.opener().buffers();
     let read_clock = Arc::clone(effects.monotonic());
     let agent = Agent::new(AgentParts {
         network: settings.network.clone(),
@@ -803,8 +779,8 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         read_placement: Some(Arc::new(move || demand.placement(read_clock.now()))),
     })?;
     let _ = adapter.agent.set(Arc::downgrade(&agent));
-    if let Some(home) = follower_home {
-        agent.residency().reads().attach_home(home);
+    if let Some(extension) = &extension {
+        extension.attach_agent(&agent);
     }
     agent.bind_pool_acts(&lifecycle_acts);
     settings.heads.access().install_deadline_owners(agent.deadline_owners());
@@ -835,31 +811,15 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     driver.spawn(rtdb_edge::front::serve(client, front, effects.monotonic().clone(), cancellation.clone()));
     let heads = Arc::clone(&settings.heads);
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
-    if let Some(front) = &shard_front {
-        front.attach_wake(Arc::new(crate::shard_front::AgentWake(Arc::downgrade(&agent))));
-    }
-    // A node that serves remote shards also runs the shards placement seats on it: one reconciler, which reads placement
-    // and starts and stops their writers (SHARD-v2 R4).
-    let shard_node = match seated {
-        Some(followers) => {
-            let dialer = rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), SHARD_DIAL_WITHIN, Arc::clone(effects.wall()))?;
-            let home = Arc::new(crate::shard_front::PeerHome::new(Arc::clone(followers.home_route()), dialer));
-            let host = Arc::new(rtdb_cell::shard_node::NodeSeatedHost::new(Arc::clone(&followers), home));
-            let node = rtdb_cell::shard_node::NodeShards::new(settings.identity.node().to_string(), host, followers);
-            let (running, monotonic, cancellation) = (Arc::clone(&node), Arc::clone(effects.monotonic()), cancellation.clone());
-            driver.spawn(async move { running.run(monotonic, cancellation).await; Ok(()) });
-            Some(node)
-        }
-        None => None,
+    let peers = match extension {
+        Some(extension) => extension.launch(&mut driver, pool_runtime, &agent, buffers, &settings.memory)?,
+        None => database_runtime::PeerServices::default(),
     };
-    let shard_ports: Option<Arc<dyn ShardPorts>> = Some(match &shard_front {
-        Some(front) => Arc::clone(front) as Arc<dyn ShardPorts>,
-        None => Arc::new(crate::shard_front::IdleOwnerFront(crate::shard_front::AgentWake(Arc::downgrade(&agent)))),
+    let handler = Arc::new(NodeHandler {
+        node: agent.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()),
+        shard_ports: peers.ports, seated_requests: peers.requests,
+        flight: flight.map(|flight| flight as Arc<dyn AdapterIngress>), roots_rotated, membership,
     });
-    let seated_requests = shard_node.as_ref().map(|node| rtdb_cell::shard_node::forwarded::SeatedRequests::new(
-        Arc::clone(node), shard_buffers, Arc::clone(&settings.memory), Arc::clone(effects.monotonic()),
-    ));
-    let handler = Arc::new(NodeHandler { node: agent.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()), shard_ports, seated_requests, flight: flight.map(|flight| flight as Arc<dyn AdapterIngress>), roots_rotated, membership });
     driver.spawn(rtdb_cell::peer::serve(peer, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
     {
         let agent = Arc::clone(&agent);
@@ -870,12 +830,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         driver.stop_with(move || server.shutdown());
     }
     driver.hold(demand_registration);
-    let handle = HostHandle::new(commands, host_lifecycle, Some(NodeParts { server, agent, lifecycle, registers, shard_front, shard_node }));
+    let handle = HostHandle::new(commands, host_lifecycle, Some(NodeParts { server, agent, lifecycle, registers }));
     Ok((handle, driver))
 }
-
-/// How long a shard writer's node waits to connect to its database's home.
-const SHARD_DIAL_WITHIN: Duration = Duration::from_secs(10);
 
 /// How often a starting node reads its member record until it names the node's peer address.
 const MEMBERSHIP_POLL: Duration = Duration::from_millis(100);

@@ -1,4 +1,4 @@
-#![cfg(feature = "hosted")]
+#![cfg(feature = "shard")]
 #![recursion_limit = "256"]
 
 //! SHARD-v2 R60 P1 §4 "Deadline state", seam D, end to end at N = 2 (UNRUN; fixtures follow `cell.rs`'s custody duty test and are

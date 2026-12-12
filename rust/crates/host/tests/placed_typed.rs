@@ -1,3 +1,4 @@
+#![cfg(feature = "shard")]
 //! A typed table placed across two owners by its keys' place (SHARD-v2, unrun: the fixtures follow `session_serving.rs`
 //! and `shard_erase.rs` and are guessed, see VERIFY-DEBT): every single-owner submission is routed to the owner of the
 //! place of its row, and a point read, a scan and a ranked read each answer the rows of both owners at one cut.

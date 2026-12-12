@@ -1,3 +1,4 @@
+#![cfg(feature = "shard")]
 //! The erase job over a database of shards (SHARD-v2 R5c): a typed table whose rows carry the erasure unit on both
 //! shards is purged in every shard's database, and the erase is purged for the member only once each is covered.
 #![cfg(feature = "hosted")]

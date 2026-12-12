@@ -116,6 +116,14 @@ impl HostedCell {
             rtdb_log::terminal_register::Registers::in_memory(), domain.as_str().to_owned(),
             Arc::clone(units.keys().clock()),
         );
+        let ports = PoolPorts {
+            masking_marks: Some(masking_marks),
+            fence_registers,
+            row_deadline_store: Some(registers.objects().clone()),
+            ..PoolPorts::default()
+        };
+        #[cfg(feature = "hosted")]
+        let ports = rtdb_host::database_runtime::install().writer_ports(ports, None);
         let opener = DatabaseOpener::new(OpenerParts {
             domain: domain.clone(),
             units: units.clone(),
@@ -124,13 +132,7 @@ impl HostedCell {
             parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
             incidents,
             reclaim: collection.clone(),
-            ports: PoolPorts {
-                masking_marks: Some(masking_marks),
-                fence_registers,
-                row_deadline_store: Some(registers.objects().clone()),
-                plane: Some(Arc::new(rtdb_shard::ShardPlane::default())),
-                ..PoolPorts::default()
-            },
+            ports,
         });
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
