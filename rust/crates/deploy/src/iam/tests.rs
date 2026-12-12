@@ -366,6 +366,23 @@ fn a_pool_root_writes_only_its_own_pool() {
 }
 
 #[test]
+fn control_fence_recovery_can_list_and_read_the_physical_heads() {
+    use logkeeper_contract::{CellId, DbId, DbRef, PoolId};
+    use rtdb_log::scoped_head::HeadCensus;
+
+    let control = section(None, "control");
+    let list = statement(&control, "ControlFenceRecoveryList");
+    assert_eq!(strings(&list["Action"]), ["s3:ListBucket"]);
+    assert!(strings(&list["Condition"]["StringLike"]["s3:prefix"]).iter().any(|prefix| prefix == HeadCensus::PREFIX));
+    let address = DbRef { cell: CellId::new("c1").unwrap(), pool: PoolId::new("p1").unwrap(), db: DbId(1) };
+    let key = logkeeper::head_key(&address);
+    assert!(key.starts_with(HeadCensus::PREFIX));
+    let get = statement(&control, "ControlFenceRecoveryHeads");
+    assert_eq!(strings(&get["Action"]), ["s3:GetObject"]);
+    assert!(strings(&get["Resource"]).iter().any(|pattern| covers(pattern, &format!("{REGISTERS}/{key}"))));
+}
+
+#[test]
 fn each_roots_terraform_template_is_its_rendered_policy() {
     for root in Root::ALL {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(root.module()).join("registers-policy.json.tftpl");

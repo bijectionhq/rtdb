@@ -353,13 +353,16 @@ pub struct HeadCensus {
 }
 
 impl HeadCensus {
+    /// Physical prefix for the recovery listing and its deployment grant.
+    pub const PREFIX: &'static str = "head/";
+
     pub fn new(bucket: Arc<dyn logkeeper_proto::Bucket>) -> Self {
         let heads = ScopedHeadRegisters::new(bucket.clone());
         Self { bucket, heads }
     }
 
     pub async fn keys(&self) -> Result<Vec<String>, Refusal> {
-        self.bucket.list("head/").await.map_err(read_error)
+        self.bucket.list(Self::PREFIX).await.map_err(read_error)
     }
 
     pub async fn read(&self, db: &DbRef) -> Result<HeadObservation, Refusal> {

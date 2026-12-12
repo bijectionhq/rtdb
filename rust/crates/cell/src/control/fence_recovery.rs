@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::{CellId, DbId, DbRef, EndCause, Head, Lsn, Refusal};
-use rtdb_log::{head_annex::HeadAnnex, scoped_head::HeadObservation};
+use rtdb_log::{head_annex::HeadAnnex, scoped_head::{HeadCensus, HeadObservation}};
 use rtdb_typed::fence::{FenceAuthority, FenceNamespace, FenceRegister, LineageStamp};
 use rtdb_value::coord::DatabaseId;
 
@@ -241,7 +241,7 @@ impl FenceRebuildPools for PoolRecovery<'_> {
 }
 
 fn head_identity(key: &str) -> Option<(Pool, DatabaseId)> {
-    let (pool, key) = key.strip_prefix("head/")?.split_once('/')?;
+    let (pool, key) = key.strip_prefix(HeadCensus::PREFIX)?.split_once('/')?;
     let (_, db) = key.split_once('/')?;
     Some((crate::peer::data_pool(pool).ok()?, DatabaseId::from_uuid(Uuid::parse_str(db).ok()?)))
 }
