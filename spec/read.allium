@@ -10,6 +10,7 @@
 -- A query cast to the exact type of a struct or special collection preserves its concrete representation.
 -- A timestamp cast of a date with an explicit offset resolves midnight in that offset and carries the target timezone.
 -- Text-to-time, timestamp and duration casts truncate the requested fractional precision in the target unit.
+-- A one-dimensional PostgreSQL text array cast decodes its elements and nulls before applying the concrete element cast.
 -- Database serving owns captured file reads and change feeds consumed by the native protocol.
 -- ReadFences under Read observes one committed head and returns its incarnation, sealed ranges and current confirmations in the selected namespace.
 -- Point entries are named with their last-change version and page in ascending key order strictly after the cursor.

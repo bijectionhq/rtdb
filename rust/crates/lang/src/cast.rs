@@ -259,12 +259,22 @@ fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -
             _ => cast_to_scalar(value, &ScalarType::IntervalMonthDayMicro, ctx),
         },
         CastTarget::List(element) => {
-            let Some(view) = value.list_view() else {
-                return Err(cast_err("Expected list value for list cast"));
-            };
-            let mut items = Vec::with_capacity(view.len());
-            for item in view.iter() {
-                items.push(apply_cast_value(item.as_ref(), element, ctx)?);
+            let mut items = Vec::new();
+            if let Value::Utf8(text) = value {
+                target.validate_source(&value.logical_type())?;
+                rtdb_pg_codec::visit_array(text, |item| {
+                    let item = item.map_or(Value::Null, |text| Value::Utf8(text.into_owned()));
+                    items.push(apply_cast_value(&item, element, ctx)?);
+                    Ok(())
+                })?;
+            } else {
+                let Some(view) = value.list_view() else {
+                    return Err(cast_err("Expected list value for list cast"));
+                };
+                items.reserve(view.len());
+                for item in view.iter() {
+                    items.push(apply_cast_value(item.as_ref(), element, ctx)?);
+                }
             }
             Ok(Value::list(items))
         }

@@ -4871,6 +4871,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-effects",
  "rtdb-geometry",
+ "rtdb-pg-codec",
  "rtdb-sql-syntax",
  "rtdb-value",
  "serde",

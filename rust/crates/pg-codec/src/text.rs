@@ -157,7 +157,8 @@ pub(super) fn interval_type(days: i32, nanoseconds: i64) -> ScalarType {
     else { ScalarType::Interval(IntervalUnit::YearMonth) }
 }
 
-fn visit_array<'a>(text: &'a str, visit: impl FnMut(Option<std::borrow::Cow<'a, str>>) -> Result<()>) -> Result<()> {
+/// Visits the decoded members of a one-dimensional PostgreSQL text array.
+pub fn visit_array<'a>(text: &'a str, visit: impl FnMut(Option<std::borrow::Cow<'a, str>>) -> Result<()>) -> Result<()> {
     visit_array_elements(text, false, visit)
 }
 

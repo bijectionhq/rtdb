@@ -504,6 +504,9 @@ impl CastTarget {
                             element: inner,
                         } => element.validate_source(&inner)?,
                         LogicalType::Scalar(ScalarType::Utf8) => {
+                            if matches!(element.as_ref(), Self::Logical(LogicalType::Maybe(_))) {
+                                return Err(Anomaly::from_code(crate::errors::CAST_ERROR, "A text array requires a concrete element cast"));
+                            }
                             element.validate_source(&LogicalType::Scalar(ScalarType::Utf8).maybe())?
                         }
                         _ => (),
