@@ -56,7 +56,6 @@ pub const RETIREMENT_FORMAT: Code = Code::new("rtdb/retirement-format", Kind::Un
 pub const RETIREMENT_RECORD: Code = Code::new("rtdb/retirement-record", Kind::Fault(FaultKind::Internal));
 pub const ROOT_REGISTRY: Code = Code::new("rtdb/root-registry", Kind::Fault(FaultKind::Internal));
 pub const ROOT_REGISTRY_FORMAT: Code = Code::new("rtdb/root-registry-format", Kind::Unsupported(UnsupportedKind::Unsupported));
-pub const STALE_WORK_BOUND_LOWERED: Code = Code::new("rtdb/stale-work-bound-lowered", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TOKEN_AUTHORITY_METADATA: Code = Code::new("rtdb/token-authority-metadata", Kind::Fault(FaultKind::Internal));
 pub const TOKEN_AUTHORITY_UNAVAILABLE: Code =
     Code::new("rtdb/token-authority-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));

@@ -152,19 +152,6 @@ impl SlotRecord {
         self.instances.iter().find(|instance| instance.identity == *identity)
     }
 
-    /// RN-H1 tests the entire family slot at the retirement boundary.
-    /// Another issuer's positions are on another line and cannot certify that its instance is newer.
-    pub fn blocks_erase_retirement(&self, issuer: Uuid, through: Version) -> bool {
-        self.instances.iter().any(|instance| {
-            let position = match instance.phase {
-                FencePhase::Granted { v } => v,
-                FencePhase::Publishing { mark } => Version(mark),
-                FencePhase::Arming | FencePhase::Capturing | FencePhase::Captured => return false,
-            };
-            instance.identity.issuer != issuer || position <= through
-        })
-    }
-
     /// One demand observes or expires one blocking ordinary head in the slot version it read.
     /// The caller commits this edit by CAS with admission. A new read after a lost CAS re-evaluates
     /// the head from scratch, and restore parties never acquire deadlines.
@@ -766,31 +753,6 @@ mod tests {
             identity: fence.identity(), added_at, phase: FencePhase::Arming, held: HeldUnits::Units(BTreeSet::new()),
             subtree: Vec::new(), coordinator: None, ticket: None,
         }
-    }
-
-    #[tokio::test]
-    async fn erase_retirement_waits_for_granted_and_publishing_family_instances() {
-        let store = crate::memory::units();
-        let family = Uuid::from_u128(1);
-        let other = Uuid::from_u128(2);
-        let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch: 1, h: 0 };
-        let hold = HoldFence::hold(family, family, [2; 32], attempt, BTreeSet::new());
-        assert!(matches!(hold.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap(), HoldOpen::Opened(_)));
-        hold.seal_capture(&store).await.unwrap();
-        assert!(!SlotRecord::current(&store, family).await.unwrap().blocks_erase_retirement(family, Version(9)));
-
-        hold.grant(&store, Version(9)).await.unwrap();
-        let granted = SlotRecord::current(&store, family).await.unwrap();
-        assert!(!granted.blocks_erase_retirement(family, Version(8)));
-        assert!(granted.blocks_erase_retirement(family, Version(9)));
-
-        assert!(hold.publish_hold(&store, |phase| *phase == FencePhase::Granted { v: Version(9) }, 9).await.unwrap());
-        let publishing = SlotRecord::current(&store, family).await.unwrap();
-        assert!(!publishing.blocks_erase_retirement(family, Version(8)));
-        assert!(publishing.blocks_erase_retirement(family, Version(9)));
-        assert!(publishing.blocks_erase_retirement(other, Version(1)));
-        HoldFence::release_published(&store, family, family, 9).await.unwrap();
-        assert!(!SlotRecord::current(&store, family).await.unwrap().blocks_erase_retirement(family, Version(9)));
     }
 
     #[test]

@@ -2147,7 +2147,6 @@
    "rtdb/slice-bounds",
    "rtdb/split-filter",
    "rtdb/stale-root",
-   "rtdb/stale-work-bound-lowered",
    "rtdb/stream-misaligned",
    "rtdb/stream-regressed",
    "rtdb/struct",
@@ -15048,6 +15047,15 @@
     "proto.message rtdb.fold.EdepStamp"
    ],
    "reason": "SHARD-v2 R123 \u00a710.x: the paired hard cutover retires the unenrolled scalar owner families and replaces their public wire fields with reserved tags and names"
+  },
+  {
+   "names": [
+    "error.code rtdb/stale-work-bound-lowered",
+    "key.prefix censuses/",
+    "serde.variant PageAnchors::Placed",
+    "serde.variant PageAnchors::Unpartitioned"
+   ],
+   "reason": "Retire the unused R130 staging under the RTDB owner's 2026-12-12 N > 1 freeze and SHARD seam review C3. No production path emitted or read these names."
   }
  ]
 }

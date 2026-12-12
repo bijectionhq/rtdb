@@ -5909,14 +5909,6 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R123b §10.x, mask non-rewind, `edep-birth-stamp`
 - mutation-controls: Ignore the birth stamp, use a later owner cover, stamp the old line, or add an empty envelope to an unstamped root.
 
-### R130 page replay windows
-
-- status: todo
-- files: `rust/crates/fold-persisted/src/ledger/closure_page.rs`
-- obligation: Prove each unit's replayable frames are contained in the page's per-line windows, and show that whole-subtree exclusion covers each member, including post-census births.
-- maps-to: audit 15 §1.4–1.6 and §16.5, W1, RS-P, MM1–MM3, PageCover.tla
-- mutation-controls: check only the holder, truncate descendant windows at the origin's cut, exempt equality, replace exact marks with surviving postings, or exempt an ancestor line by the origin's mint bound.
-
 ### R123 stamped restore at head and wire cutover
 
 - status: todo
@@ -5935,15 +5927,6 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: audit 15 R120.1, RL1, RL2, R87 X.35.1/X.35.3, `lease-retake-continuation`.
 - mutation-controls: continuation checks raised, new take bypasses raised, continuation after grace, continuation missing earlier key, continuation below physical retention.
 
-### R130 page roster
-
-- status: todo
-- files: `rust/crates/fold-persisted/src/ledger/closure_page/roster.rs`
-- obligation: Preserve every durable holder across competing CAS updates and release the roster entry only after the origin and all holders retire.
-  Show that a retry cannot reintroduce a holder after release.
-- maps-to: audit 15 §1.2 and §1.6 PAGE-GC, PageCover.tla.
-- mutation-controls: Ignore either release condition, register a new holder after release, or replace a tag other than the observed tag.
-
 ### R120 seat lease tenure
 
 - status: todo
@@ -5952,34 +5935,6 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: audit 15 R120.1 and RL2, R87 X.35.1/X.35.3, `owner-lease-install`.
 - mutation-controls: key by placement alone, ignore a physical installation, seed the successor from an unverified frontier.
 
-### R130 plain fence horizon
-
-- status: todo
-- files: `rust/crates/fold-persisted/src/ledger/closure_page/stale_work.rs`
-- obligation: Show that the persisted decision time and bound cannot authorize release until keeper-witnessed lower time reaches their sum.
-  An undeclared bound never authorizes release.
-- maps-to: audit 15 §16.6–16.7 RN3-S and SWB3.
-- mutation-controls: Use the current bound or the witnessed upper bound, expire early, or allow an undeclared bound to expire.
-
-### R130 stale-work bounds at lineage births
-
-- status: todo
-- files: `rust/crates/unit-store/src/crypt/lineage/stale_work.rs`
-- obligation: Preserve a declared bound under raises and inherit the maximum at the edge's birth.
-  Bind those decisions to the persisted registry CAS and its acknowledgement at cutover.
-- maps-to: audit 15 §16.7 SWB1 and SWB2.
-- mutation-controls: Allow a decrease or inherit the declaration alone.
-
-### R130 retirement against family holds
-
-- status: todo
-- files: `rust/crates/unit-store/src/crypt/lineage/hold_fence.rs`
-- obligation: Retirement must wait for every family slot instance granted or publishing at or below its cut.
-  Show that a foreign issuer's unrelated numeric position cannot stand in for proof that its instance is newer.
-  Bind the slot observation to the retirement swap at cutover.
-- maps-to: audit 15 §16.3 RN-H1 and H.19.0.
-- mutation-controls: Ignore either phase, admit equal positions, or discard foreign lines.
-
 ### R120 client continuity over all selected owners
 
 - status: todo
@@ -5987,15 +5942,6 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve all selected owner leases at the fixed version and time through renewal or a valid continuation, with validity and the acquisition maximum measured from request send.
 - maps-to: audit 15 R120 §3.3 and §R120.1, R87 §2.5 and X.35.3, `owner-lease-client`.
 - mutation-controls: check only one owner, re-take as new, continue after lapse, start a deadline at reply, reset the original maximum at a reseat.
-
-### R130 unpartitioned holder selection
-
-- status: todo
-- files: `rust/crates/fold-persisted/src/ledger/closure_page.rs`
-- obligation: If the traversal finds no uncovered member, every member below the departing origin or holder with a replay window has a live covering ref.
-  Bind repeated durable publication and fresh enumeration to the final swap at cutover.
-- maps-to: audit 15 §1.3 and §1.5 COVER-P, PageCover.tla.
-- mutation-controls: Start at the retiring holder, skip a child's subtree when only the child's window is clear, or enumerate the fixed census and miss a later birth.
 
 ### R120 lease admission at the installed writer
 

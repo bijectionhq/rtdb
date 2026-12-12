@@ -338,3 +338,44 @@ The existing readiness checks at configuration decode, domain assembly and datab
 | Creation can skip the mint witness on an undated unit | **GONE BY DESIGN** | Coordinator O6 makes mint time mandatory. Embedded and hosted creation require a lower time witness independently of the horizon. |
 | A plain Put refuses both bound-unit formats | Moved | RTDBIND2 remains the reserved binding format for plain Put admission. RTDBIND1 is no longer a binding format under O6. |
 | Placed Publish admits the adopted request before dispatch | Moved | The control follows the admitted request through the intervening Home counter lookup. |
+
+## Parked R130 erasure retirement
+
+For every row below, the authority is the RTDB owner's 2026-12-12 freeze on new N > 1 features (`cell-scale/audit-16/PLAN.md:30`, RTDB owner ruling) and SHARD's seam review (`seam-review.md` §3, R130 deletion, and required change C3).
+The seven staging commits supplied no production callers, persisted entry points or deployed format.
+Bijection S3 still calls for a durable raise-only lineage declaration inherited at fork and declared-loss successor birth (`cell-scale/audit-16/PLAN.md`, S3).
+The SWB1–SWB2 rows retire the staged helper and its checks.
+
+| Former binding | Law | Disposition | Reason |
+| --- | --- | --- | --- |
+| `minmint-compacted` (MM1–MM2) | minimum mint comes from persisted exact erase marks | **GONE BY DESIGN** | Exact-mask mint compaction was staged only for closure-page replay windows. |
+| `minmint-compacted` (MM1–MM2) | every decision floor precedes the earliest mark and is covered by the lineage lower bound | **GONE BY DESIGN** | Exact-mask mint compaction was staged only for closure-page replay windows. |
+| `page-exempt-birth-cut` (MM3) | the origin replay window includes the mint version | **GONE BY DESIGN** | The page-specific mint exemption and birth-cut projection are deleted. |
+| `page-exempt-birth-cut` (MM3) | the page's mint bound never narrows an ancestor-line window | **GONE BY DESIGN** | The page-specific mint exemption and birth-cut projection are deleted. |
+| `page-residue-covers-subtree` (RS-P/W1) | every member of the holder's subtree must clear the page | **GONE BY DESIGN** | Retirement publishes no page residue for a member or its subtree. |
+| `page-residue-covers-subtree` (RS-P/W1) | descendant windows end at their authenticated census heads | **GONE BY DESIGN** | Retirement publishes no page residue for a member or its subtree. |
+| `page-residue-covers-subtree` (RS-P/W1) | every ancestral projection clamps to the intervening birth cut | **GONE BY DESIGN** | Retirement publishes no page residue for a member or its subtree. |
+| `page-content-address` (RN1) | immutable retirement evidence is verified by type and content on read | **GONE BY DESIGN** | Closure pages, censuses and their separate digest-set namespace are deleted. |
+| `page-content-address` (RN1) | the unit root is written at the retirement namespace for the origin partition | **GONE BY DESIGN** | Closure pages, censuses and their separate digest-set namespace are deleted. |
+| `page-content-address` (RN1) | retirement digest sets survive erasure selector removal | **GONE BY DESIGN** | Closure pages, censuses and their separate digest-set namespace are deleted. |
+| `page-gc` (PAGE-GC) | page release requires committed origin retirement and no holders | **GONE BY DESIGN** | There is no closure-page holder roster to release or edit. |
+| `page-gc` (PAGE-GC) | a released page cannot acquire another reference holder | **GONE BY DESIGN** | There is no closure-page holder roster to release or edit. |
+| `page-gc` (PAGE-GC) | a roster edit replaces only the observed revision | **GONE BY DESIGN** | There is no closure-page holder roster to release or edit. |
+| `stale-work-bound` (SWB1–SWB2) | lowering a declared bound is a typed refusal | **GONE BY DESIGN** | The staged value helper had no registry field, control caller or birth binding. |
+| `stale-work-bound` (SWB1–SWB2) | birth takes the maximum of the inherited and declared bounds | **GONE BY DESIGN** | The staged value helper had no registry field, control caller or birth binding. |
+| `stale-work-bound` (SWB3) | the deadline uses the bound recorded at retirement decision | **GONE BY DESIGN** | The staged plain-unit fence horizon is deleted. |
+| `stale-work-bound` (SWB3) | elapsed time starts at the decision and uses the witnessed lower bound | **GONE BY DESIGN** | The staged plain-unit fence horizon is deleted. |
+| `stale-work-bound` (SWB3) | an undeclared bound does not release a plain-unit fence | **GONE BY DESIGN** | The staged plain-unit fence horizon is deleted. |
+| `retired-after-publication` (RN-H1) | both granted and publishing instances constrain retirement | **GONE BY DESIGN** | The staged retirement predicate is deleted. |
+| `retired-after-publication` (RN-H1) | the family slot blocks inclusive positions and incomparable issuers | **GONE BY DESIGN** | The staged retirement predicate is deleted. |
+| `page-hand-down` (COVER-P) | hand-down starts strictly below the retiring issuer or holder | **GONE BY DESIGN** | Retirement performs no closure-page hand-down. |
+| `page-hand-down` (COVER-P) | only a live covering ref skips the subtree of a candidate | **GONE BY DESIGN** | Retirement performs no closure-page hand-down. |
+| `page-hand-down` (COVER-P) | hand-down enumerates the current family against the original windows | **GONE BY DESIGN** | Retirement performs no closure-page hand-down. |
+| R130 §1.2 | A closure page binds the origin partition, retired interval, exact unit set, mint lower bound, closing cut and census | **GONE BY DESIGN** | Closure pages have no production writer or reader. |
+| W1 / PageCover | Every unit’s replayable frames are contained in the page’s per-line windows | **GONE BY DESIGN** | The closure-page replay-window proof task is retired. |
+| W1 / PageCover | The ancestor window ends at the origin's birth cut projected onto the ancestor's line | **GONE BY DESIGN** | The birth projection was specific to closure-page replay. |
+| PAGE-GC | One family roster records durable page-ref holders by member and partition with the origin's retirement state | **GONE BY DESIGN** | Retirement has no page refs or roster. |
+| PAGE-GC | A holder leaves the roster after its ref retires, and origin retirement is marked after the head commits | **GONE BY DESIGN** | The page-ref and origin settlement transitions are deleted with the roster. |
+| COVER-P / PageCover | Each hand-down publication precedes a fresh family enumeration before the final swap | **GONE BY DESIGN** | The staged hand-down cutover obligation is retired. |
+| SWB1 / R130 registry cutover | A raise is durable in the lineage registry before acknowledgement | **GONE BY DESIGN** | The R130 registry cutover obligation is retired. S3 still needs the durable declaration and its raise rule. |
+| RN-H1 / R130 retirement swap | The family slot check is ordered against the retirement swap | **GONE BY DESIGN** | The proof task belonged to the staged retirement predicate. |

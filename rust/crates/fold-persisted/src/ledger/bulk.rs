@@ -127,44 +127,25 @@ pub(super) struct DigestPages<'a> {
     domain: &'a str,
     issuer: Uuid,
     position: u64,
-    owner: PageOwner,
-}
-
-#[derive(Clone, Copy)]
-enum PageOwner {
-    Erase(Option<u32>),
-    Retirement(u32),
+    publisher: Option<u32>,
 }
 
 impl<'a> DigestPages<'a> {
     pub(super) fn new(domain: &'a str, issuer: Uuid, position: u64) -> Self {
-        Self { domain, issuer, position, owner: PageOwner::Erase(None) }
+        Self { domain, issuer, position, publisher: None }
     }
 
     pub(super) fn for_publisher(self, publisher: u32) -> Self {
-        Self { owner: PageOwner::Erase(Some(publisher)), ..self }
-    }
-
-    pub(super) fn for_retirement(domain: &'a str, issuer: Uuid, partition: u32, position: u64) -> Self {
-        Self { domain, issuer, position, owner: PageOwner::Retirement(partition) }
+        Self { publisher: Some(publisher), ..self }
     }
 
     fn key(&self, kind: &str, hash: Hash) -> Result<ObjectKey> {
         let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
-        match self.owner {
-            PageOwner::Erase(publisher) => {
-                let name = match publisher {
-                    Some(publisher) => format!("partition-{publisher:08x}-{kind}-{hex}"),
-                    None => format!("bulk-{kind}-{hex}"),
-                };
-                Ok(page_prefix(self.domain, self.issuer, self.position)?.join(&ObjectKey::new(name)?)?)
-            }
-            PageOwner::Retirement(partition) => {
-                let prefix = super::closure_page::retirement_prefix(self.domain, self.issuer)?;
-                let name = format!("{partition:08x}/sets/{:016x}/{kind}-{hex}", self.position);
-                Ok(prefix.join(&ObjectKey::new(name)?)?)
-            }
-        }
+        let name = match self.publisher {
+            Some(publisher) => format!("partition-{publisher:08x}-{kind}-{hex}"),
+            None => format!("bulk-{kind}-{hex}"),
+        };
+        Ok(page_prefix(self.domain, self.issuer, self.position)?.join(&ObjectKey::new(name)?)?)
     }
 
     pub(super) async fn write(&self, sealing: &UnitStore, digests: &[[u8; 32]]) -> Result<DigestSet> {
@@ -303,4 +284,30 @@ fn content_hash(kind: &[u8], bytes: &[u8]) -> Hash {
     hash.update([0]);
     hash.update(bytes);
     hash.finalize().into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn digest_page_keys_keep_the_pre_r130_names() {
+        let pages = DigestPages::new("test", Uuid::from_u128(1), 0x42);
+        let digest = [0xab; 32];
+
+        assert_eq!(
+            pages.key("page", digest).unwrap().as_str(),
+            concat!(
+                "data/test/erase-ledger/pages/00000000000000000000000000000001/0000000000000042/",
+                "bulk-page-abababababababababababababababababababababababababababababababab",
+            ),
+        );
+        assert_eq!(
+            pages.for_publisher(0x2a).key("index", digest).unwrap().as_str(),
+            concat!(
+                "data/test/erase-ledger/pages/00000000000000000000000000000001/0000000000000042/",
+                "partition-0000002a-index-abababababababababababababababababababababababababababababababab",
+            ),
+        );
+    }
 }
