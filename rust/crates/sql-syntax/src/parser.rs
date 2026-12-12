@@ -1724,11 +1724,11 @@ impl<'b> Parser<'b> {
             TokenKind::Punct(Punct::PgNotRegex) => Some((BinaryOp::RegexNotMatch, 45, 46)),
             TokenKind::Punct(Punct::PgNotRegexI) => Some((BinaryOp::RegexNotIMatch, 45, 46)),
             TokenKind::Punct(Punct::Concat) => Some((BinaryOp::Concat, 60, 61)),
-            TokenKind::Punct(Punct::BitwiseOr) => Some((BinaryOp::BitOr, 52, 53)),
-            TokenKind::Punct(Punct::BitwiseXor) => Some((BinaryOp::BitXor, 54, 55)),
-            TokenKind::Punct(Punct::Ampersand) => Some((BinaryOp::BitAnd, 56, 57)),
-            TokenKind::Punct(Punct::ShiftLeft) => Some((BinaryOp::ShiftLeft, 58, 59)),
-            TokenKind::Punct(Punct::ShiftRight) => Some((BinaryOp::ShiftRight, 58, 59)),
+            TokenKind::Punct(Punct::BitwiseOr) => Some((BinaryOp::BitOr, 60, 61)),
+            TokenKind::Punct(Punct::BitwiseXor) => Some((BinaryOp::BitXor, 60, 61)),
+            TokenKind::Punct(Punct::Ampersand) => Some((BinaryOp::BitAnd, 60, 61)),
+            TokenKind::Punct(Punct::ShiftLeft) => Some((BinaryOp::ShiftLeft, 60, 61)),
+            TokenKind::Punct(Punct::ShiftRight) => Some((BinaryOp::ShiftRight, 60, 61)),
             TokenKind::Punct(Punct::Plus) => Some((BinaryOp::Add, 70, 71)),
             TokenKind::Punct(Punct::Minus) => Some((BinaryOp::Sub, 70, 71)),
             TokenKind::Punct(Punct::Asterisk) => Some((BinaryOp::Mul, 80, 81)),
@@ -1837,7 +1837,7 @@ impl<'b> Parser<'b> {
             });
         }
         if self.eat_punct(Punct::Tilde) {
-            let expr = self.parse_expr_bp(90)?;
+            let expr = self.parse_expr_bp(61)?;
             return Ok(Expr {
                 span: start.merge(expr.span),
                 kind: ExprKind::Unary { op: UnaryOp::BitNot, expr: Box::new(expr) },
