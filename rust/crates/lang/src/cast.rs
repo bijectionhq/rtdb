@@ -243,6 +243,7 @@ fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -
             Ok(Value::Duration { value: i64::try_from(ticks).map_err(|_| overflow())?, unit: *unit })
         }
         CastTarget::Interval(qualifier) => crate::interval_cast::cast(value, qualifier, ctx),
+        CastTarget::DeferredInterval(qualifier) => crate::interval_cast::cast(value, &qualifier.resolve(&value.logical_type())?, ctx),
         CastTarget::IntervalDefault => match value {
             Value::IntervalYearMonth(_)
             | Value::IntervalDayTime { .. }
@@ -286,7 +287,11 @@ fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -
             let source = value.logical_type();
             target.validate_source(&source)?;
             if target.consumes_temporal_precision(&source) {
-                apply_cast_value(value, &target.with_precision(precision.execution()?)?, ctx)
+                crate::fractional_precision(precision.planning()?, false)?;
+                // The checked numeric coercion can round across a boundary
+                // at which the nanosecond representation already saturates.
+                let digits = precision.execution()?.clamp(0, 9);
+                apply_cast_value(value, &target.with_precision(digits)?, ctx)
             } else {
                 apply_cast_value(value, target, ctx)
             }

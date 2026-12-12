@@ -142,83 +142,141 @@ impl IntervalQualifier {
     }
 
     pub fn validate_source(&self, source: &LogicalType) -> Result<()> {
-        use IntervalField as F;
-        for leg in source
-            .legs()
-            .into_iter()
-            .filter(|leg| !matches!(leg, LogicalType::Null | LogicalType::Nothing))
-        {
-            let is_int = matches!(
-                leg,
-                LogicalType::Scalar(
-                    ScalarType::I8
-                        | ScalarType::I16
-                        | ScalarType::I32
-                        | ScalarType::I64
-                        | ScalarType::U8
-                        | ScalarType::U16
-                        | ScalarType::U32
-                        | ScalarType::U64
-                )
-            );
-            if is_int {
-                if let Some(end) = self.end {
-                    return Err(Anomaly::from_code(crate::errors::ATTEMPTING_TO_CAST_INT_TO_MULTI_FIELD_INTERVAL, "Cannot cast integer to a multi field interval")
-                    .with_context("start-field", self.start.name().into())
-                    .with_context("end-field", end.name().into()));
-                }
-                continue;
-            }
-            if matches!(leg, LogicalType::Scalar(ScalarType::Duration(_))) && self.year_month() {
-                return Err(Anomaly::from_code(crate::errors::INVALID_CAST, "Cannot cast a duration to a year-month interval"));
-            }
-            if matches!(leg, LogicalType::Scalar(ScalarType::Utf8)) {
-                self.validate_units()?;
-            }
-            let leading = self.leading_precision.ok_or_else(|| {
-                Anomaly::from_code(crate::errors::INVALID_INTERVAL_PRECISION, "Interval cast requires leading-precision")
-            })?;
-            if !(1..=8).contains(&leading) {
-                return Err(Anomaly::from_code(crate::errors::INVALID_INTERVAL_PRECISION, if leading < 1 {
-                        "The minimum leading field precision is 1."
-                    } else {
-                        "The maximum leading field precision is 8."
-                    })
-                .with_context("precision", leading.into()));
-            }
-            if !matches!(leg, LogicalType::Scalar(ScalarType::Utf8)) {
-                self.validate_units()?;
-            }
-            if self.end == Some(F::Second)
-                || self.start == F::Second && matches!(leg, LogicalType::Scalar(ScalarType::Utf8))
-            {
-                let fraction = self.fractional_precision.ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::INVALID_INTERVAL_FRACTIONAL_PRECISION, "Interval cast requires fractional-precision")
-                })?;
-                fractional_precision(fraction, true)?;
-            }
-            if matches!(
-                &leg,
-                LogicalType::Scalar(ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro)
-            ) {
-                let source_ym = matches!(leg, LogicalType::Scalar(ScalarType::Interval(IntervalUnit::YearMonth)));
-                if self.year_month() != source_ym {
-                    return Err(Anomaly::from_code(crate::errors::UNSUPPORTED_CAST, if source_ym {
-                            "Cannot cast a Year-Month interval with a non Year-Month interval qualifier"
-                        } else {
-                            "Cannot cast a non Year-Month interval with a Year-Month interval qualifier"
-                        }));
-                }
-            }
-            let needs_fraction = !self.year_month()
-                && (self.end.is_some()
-                    || !matches!(leg, LogicalType::Scalar(ScalarType::Utf8))
-                    || self.start == F::Second);
-            if needs_fraction && self.fractional_precision.is_none() {
-                return Err(Anomaly::from_code(crate::errors::INVALID_INTERVAL_FRACTIONAL_PRECISION, "Interval cast requires fractional-precision"));
+        for leg in source.legs() {
+            if !matches!(leg, LogicalType::Null | LogicalType::Nothing) {
+                self.clone().resolve_precisions(&leg, |part| Ok(match part {
+                    IntervalPrecision::Leading => self.leading_precision,
+                    IntervalPrecision::Fractional => self.fractional_precision,
+                }))?;
             }
         }
         Ok(())
+    }
+
+    fn resolve_precisions(
+        &mut self, leg: &LogicalType, mut option: impl FnMut(IntervalPrecision) -> Result<Option<i64>>,
+    ) -> Result<()> {
+        use IntervalField as F;
+        if matches!(leg, LogicalType::Scalar(
+            ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64
+                | ScalarType::U8 | ScalarType::U16 | ScalarType::U32 | ScalarType::U64
+        )) {
+            if let Some(end) = self.end {
+                return Err(Anomaly::from_code(crate::errors::ATTEMPTING_TO_CAST_INT_TO_MULTI_FIELD_INTERVAL, "Cannot cast integer to a multi field interval")
+                    .with_context("start-field", self.start.name().into())
+                    .with_context("end-field", end.name().into()));
+            }
+            return Ok(());
+        }
+        self.require_duration_compatibility(leg)?;
+        let text = matches!(leg, LogicalType::Scalar(ScalarType::Utf8));
+        if text { self.validate_units()?; }
+        let leading = option(IntervalPrecision::Leading)?.ok_or_else(|| {
+            Anomaly::from_code(crate::errors::INVALID_INTERVAL_PRECISION, "Interval cast requires leading-precision")
+        })?;
+        if !(1..=8).contains(&leading) {
+            return Err(Anomaly::from_code(crate::errors::INVALID_INTERVAL_PRECISION, if leading < 1 {
+                    "The minimum leading field precision is 1."
+                } else {
+                    "The maximum leading field precision is 8."
+                })
+            .with_context("precision", leading.into()));
+        }
+        self.leading_precision = Some(leading);
+        if !text { self.validate_units()?; }
+        let consume_fraction_before_family_check = self.end == Some(F::Second) || self.start == F::Second && text;
+        if consume_fraction_before_family_check {
+            let fraction = option(IntervalPrecision::Fractional)?.ok_or_else(missing_interval_fraction)?;
+            fractional_precision(fraction, true)?;
+            self.fractional_precision = Some(fraction);
+        }
+        if matches!(leg, LogicalType::Scalar(ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro)) {
+            let source_ym = matches!(leg, LogicalType::Scalar(ScalarType::Interval(IntervalUnit::YearMonth)));
+            if self.year_month() != source_ym {
+                return Err(Anomaly::from_code(crate::errors::UNSUPPORTED_CAST, if source_ym {
+                    "Cannot cast a Year-Month interval with a non Year-Month interval qualifier"
+                } else {
+                    "Cannot cast a non Year-Month interval with a Year-Month interval qualifier"
+                }));
+            }
+        }
+        let needs_fraction = !self.year_month() && (self.end.is_some() || !text || self.start == F::Second);
+        if needs_fraction && !consume_fraction_before_family_check {
+            self.fractional_precision = Some(option(IntervalPrecision::Fractional)?.ok_or_else(missing_interval_fraction)?);
+        }
+        Ok(())
+    }
+
+    fn require_duration_compatibility(&self, leg: &LogicalType) -> Result<()> {
+        if matches!(leg, LogicalType::Scalar(ScalarType::Duration(_))) && self.year_month() {
+            return Err(Anomaly::from_code(crate::errors::INVALID_CAST, "Cannot cast a duration to a year-month interval"));
+        }
+        Ok(())
+    }
+}
+
+enum IntervalPrecision { Leading, Fractional }
+
+fn missing_interval_fraction() -> Anomaly {
+    Anomaly::from_code(crate::errors::INVALID_INTERVAL_FRACTIONAL_PRECISION, "Interval cast requires fractional-precision")
+}
+
+/// The written XTQL qualifier field, before any source consumes it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum IntervalFieldInput {
+    Name(String),
+    Malformed,
+}
+
+impl IntervalFieldInput {
+    pub fn resolve(&self) -> Result<IntervalField> {
+        match self {
+            Self::Name(name) => IntervalField::parse(name),
+            Self::Malformed => Err(Self::malformed()),
+        }
+    }
+
+    fn malformed() -> Anomaly {
+        Anomaly::from_code(MALFORMED_XTQL_CAST, "Interval qualifier fields require strings")
+    }
+}
+
+/// XTQL interval options are consumed in the order required by each source.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct DeferredInterval {
+    pub start: Option<IntervalFieldInput>,
+    pub end: Option<IntervalFieldInput>,
+    pub leading: Option<DeferredPrecision>,
+    pub fractional: Option<DeferredPrecision>,
+}
+
+impl DeferredInterval {
+    pub(crate) fn resolve(&self, source: &LogicalType) -> Result<IntervalQualifier> {
+        let start = self.start.as_ref().ok_or_else(IntervalFieldInput::malformed)?.resolve()?;
+        let mut qualifier = IntervalQualifier { start, end: None, leading_precision: None, fractional_precision: None };
+        qualifier.require_duration_compatibility(source)?;
+        qualifier.end = self.end.as_ref().map(IntervalFieldInput::resolve).transpose()?;
+        qualifier.resolve_precisions(source, |part| match part {
+            IntervalPrecision::Leading => self.leading.map(DeferredPrecision::planning).transpose(),
+            IntervalPrecision::Fractional => self.fractional.map(DeferredPrecision::planning).transpose(),
+        })?;
+        Ok(qualifier)
+    }
+
+    fn result_type(&self, source: &LogicalType) -> LogicalType {
+        match self.resolve(source) {
+            Ok(qualifier) => qualifier.result_type(source),
+            Err(_) => LogicalType::Scalar(ScalarType::IntervalMonthDayMicro),
+        }
+    }
+
+    fn retained_bytes(&self) -> Result<usize> {
+        [&self.start, &self.end].into_iter().try_fold(0usize, |size, field| match field {
+            Some(IntervalFieldInput::Name(name)) => size.checked_add(name.capacity()).ok_or_else(|| {
+                Anomaly::from_code(crate::errors::ALLOCATION_OVERFLOW, "Interval qualifier exceeds addressable memory")
+            }),
+            _ => Ok(size),
+        })
     }
 }
 
@@ -273,14 +331,14 @@ pub const MALFORMED_XTQL_CAST: rtdb_value::error::Code = rtdb_value::error::Code
 );
 
 impl DeferredPrecision {
-    fn planning(self) -> Result<i64> {
+    pub(crate) fn planning(self) -> Result<i64> {
         match self {
             Self::Number { planning, .. } => Ok(planning),
             Self::Malformed => Err(Self::malformed()),
         }
     }
 
-    pub(crate) fn execution(self) -> Result<i64> {
+    pub fn execution(self) -> Result<i64> {
         match self {
             Self::Number { execution: Some(value), .. } => Ok(value),
             Self::Number { execution: None, .. } => Err(Anomaly::from_code(
@@ -315,6 +373,7 @@ pub enum CastTarget {
     /// A written logical target whose nullability or run-end layout can refuse an identity cast.
     ExplicitLogical(LogicalType),
     WithTemporalPrecision { target: Box<CastTarget>, precision: DeferredPrecision },
+    DeferredInterval(DeferredInterval),
 }
 
 impl CastTarget {
@@ -447,6 +506,7 @@ impl CastTarget {
             Self::Duration { unit, .. } => LogicalType::Scalar(ScalarType::Duration(*unit)),
             Self::IntervalDefault => LogicalType::Scalar(ScalarType::IntervalMonthDayMicro),
             Self::Interval(q) => q.result_type(&LogicalType::Scalar(ScalarType::Utf8)),
+            Self::DeferredInterval(q) => q.result_type(&LogicalType::Scalar(ScalarType::Utf8)),
             Self::List(element) => LogicalType::list(element.logical_type()),
             Self::RegClass => LogicalType::Scalar(ScalarType::RegClass),
             Self::RegProc => LogicalType::Scalar(ScalarType::RegProc),
@@ -475,6 +535,7 @@ impl CastTarget {
                         }
                     }
                     Self::Interval(q) => q.result_type(&leg),
+                    Self::DeferredInterval(q) => q.result_type(&leg),
                     Self::IntervalDefault => match leg {
                         LogicalType::Scalar(
                             ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro,
@@ -557,6 +618,14 @@ impl CastTarget {
                 Ok(())
             }
             Self::Interval(q) => q.validate_source(source),
+            Self::DeferredInterval(q) => {
+                for leg in source.legs() {
+                    if !matches!(leg, LogicalType::Null | LogicalType::Nothing) {
+                        q.resolve(&leg)?;
+                    }
+                }
+                Ok(())
+            },
             Self::WithTemporalPrecision { target, precision } => {
                 target.validate_source(source)?;
                 if source.legs().iter().any(|leg| target.consumes_temporal_precision(leg)) {
@@ -626,6 +695,7 @@ impl CastTarget {
         let base = std::mem::size_of::<Self>();
         let extra = match self {
             Self::Logical(ty) | Self::ExplicitLogical(ty) => ty.retained_bytes()?,
+            Self::DeferredInterval(q) => q.retained_bytes()?,
             Self::Timestamp {
                 timezone: CastTimezone::Explicit(z),
                 ..

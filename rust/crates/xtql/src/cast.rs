@@ -46,29 +46,49 @@ fn expression_target(data_type: LogicalType, options: Option<&Edn>, list_element
 }
 
 pub(crate) fn interval_options(options: Option<&Edn>) -> Result<CastTarget> {
-    let Some(options) = options.filter(|options| !matches!(options.kind, EdnKind::Nil)) else { return Ok(CastTarget::IntervalDefault); };
-    if options.map().is_none() { return Err(error(crate::errors::MALFORMED_CAST, "Cast options must be a map")); }
-    if options.map().is_some_and(|entries| entries.is_empty()) { return Ok(CastTarget::IntervalDefault); }
-    let start_str = options.option("start-field").and_then(|v| match &v.kind { EdnKind::String(s) => Some(s.as_str()), _ => None })
-        .ok_or_else(|| error(crate::errors::MALFORMED_CAST, "Interval qualifier fields require strings"))?;
-    let start = rtdb_plan::IntervalField::parse(start_str)?;
-    let end = match options.option("end-field") {
-        None | Some(Edn { kind: EdnKind::Nil, .. }) => None,
-        Some(Edn { kind: EdnKind::String(s), .. }) => Some(rtdb_plan::IntervalField::parse(s)?),
-        Some(_) => return Err(error(crate::errors::MALFORMED_CAST, "Interval qualifier fields require strings")),
-    };
-    let leading_precision = options.option("leading-precision").filter(|v| !matches!(v.kind, EdnKind::Nil)).map(option_long).transpose()?;
-    let fractional_precision = options.option("fractional-precision").filter(|v| !matches!(v.kind, EdnKind::Nil)).map(option_long).transpose()?;
-    Ok(CastTarget::Interval(rtdb_plan::IntervalQualifier {
-        start,
-        end,
-        leading_precision,
-        fractional_precision,
-    }))
+    interval_target(options, false)
 }
 
 pub(crate) fn interval_alias(options: Option<&Edn>) -> Result<CastTarget> {
-    interval_options(options)
+    interval_target(options, true)
+}
+
+fn interval_target(options: Option<&Edn>, alias: bool) -> Result<CastTarget> {
+    use rtdb_lang::{DeferredInterval, DeferredPrecision, IntervalField, IntervalFieldInput};
+    let Some(options) = options.filter(|options| !matches!(options.kind, EdnKind::Nil)) else {
+        return Ok(CastTarget::IntervalDefault);
+    };
+    let entries = options.map().ok_or_else(|| error(crate::errors::MALFORMED_CAST, "Cast options must be a map"))?;
+    if entries.is_empty() { return Ok(CastTarget::IntervalDefault); }
+    let read = |option| options.option(option).filter(|v| !matches!(v.kind, EdnKind::Nil));
+    let field = |option| read(option).map(|value| match &value.kind {
+        EdnKind::String(name) => IntervalFieldInput::Name(name.clone()),
+        _ => IntervalFieldInput::Malformed,
+    });
+    let start = field("start-field");
+    let fractional = read("fractional-precision");
+    let fractional = if alias {
+        let year_month = start.as_ref().and_then(|field| field.resolve().ok())
+            .is_some_and(|field| matches!(field, IntervalField::Year | IntervalField::Month));
+        match fractional.filter(|v| !year_month && !matches!(v.kind, EdnKind::Bool(false))) {
+            None => None,
+            Some(value) => {
+                let checked = match value.kind {
+                    EdnKind::Character(character) => i64::from(u32::from(character)),
+                    _ => deferred_precision(value)?.execution()?,
+                };
+                Some(DeferredPrecision::Number { planning: checked, execution: Some(checked) })
+            },
+        }
+    } else {
+        fractional.map(deferred_precision).transpose()?
+    };
+    Ok(CastTarget::DeferredInterval(DeferredInterval {
+        start,
+        end: field("end-field"),
+        leading: read("leading-precision").map(deferred_precision).transpose()?,
+        fractional,
+    }))
 }
 
 pub(crate) fn session_timestamp(options: Option<&Edn>) -> Result<CastTarget> {
@@ -79,34 +99,28 @@ pub(crate) fn session_timestamp(options: Option<&Edn>) -> Result<CastTarget> {
 }
 
 fn temporal_precision(target: CastTarget, options: Option<&Edn>) -> Result<CastTarget> {
-    use rtdb_lang::DeferredPrecision;
     let option = options.and_then(|options| options.option("precision"));
     let Some(option) = option.filter(|v| !matches!(v.kind, EdnKind::Nil | EdnKind::Bool(false))) else {
         return Ok(target);
     };
-    let precision = match &option.kind {
+    target.with_deferred_temporal_precision(deferred_precision(option)?)
+}
+
+fn deferred_precision(option: &Edn) -> Result<rtdb_lang::DeferredPrecision> {
+    use rtdb_lang::DeferredPrecision;
+    Ok(match &option.kind {
         EdnKind::Integer(value) => DeferredPrecision::Number { planning: *value, execution: Some(*value) },
         EdnKind::Float(value) => DeferredPrecision::Number { planning: *value as i64, execution: Some(*value as i64) },
         EdnKind::Decimal(value) => {
-            let (planning, execution) = decimal_longs(value)?;
+            let (planning, checked) = decimal_longs(value)?;
+            let execution = checked.and_then(|_| value.parse::<f64>().ok()).map(|value| value as i64);
             DeferredPrecision::Number { planning, execution }
         },
         EdnKind::BigInteger(value) => DeferredPrecision::Number {
             planning: wrapping_decimal_integer(value), execution: value.parse().ok(),
         },
         _ => DeferredPrecision::Malformed,
-    };
-    target.with_deferred_temporal_precision(precision)
-}
-
-fn option_long(form: &Edn) -> Result<i64> {
-    match &form.kind {
-        EdnKind::Integer(value) => Ok(*value),
-        EdnKind::Float(value) => Ok(*value as i64),
-        EdnKind::Decimal(value) => decimal_longs(value).map(|(planning, _)| planning),
-        EdnKind::BigInteger(value) => Ok(wrapping_decimal_integer(value)),
-        _ => Err(error(crate::errors::MALFORMED_CAST, "Cast numeric option requires a number")),
-    }
+    })
 }
 
 fn wrapping_decimal_integer(text: &str) -> i64 {

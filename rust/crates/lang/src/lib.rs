@@ -51,7 +51,7 @@ pub use functions::temporal::{
 pub use kernel::{ColumnFn, ColumnForm, Kernel, Operand, RowFn, RowForm};
 pub use pg_catalog::{CatalogNamesAdapter, PgCatalogLookup, format_relation_name};
 pub use types::{
-    CastTarget, CastTimezone, DecimalRounding, DeferredPrecision, IntervalField, IntervalQualifier,
+    CastTarget, CastTimezone, DecimalRounding, DeferredInterval, DeferredPrecision, IntervalField, IntervalFieldInput, IntervalQualifier,
     MALFORMED_XTQL_CAST, TemporalField, boolean_type,
     default_decimal_type, fractional_precision, is_float_scalar, is_integer_scalar, is_null_only,
     is_numeric_scalar, is_temporal_scalar, least_upper_bound, numeric_promotion, promote_scalar,
