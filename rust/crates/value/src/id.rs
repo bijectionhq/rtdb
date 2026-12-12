@@ -119,6 +119,14 @@ impl PlacementClass {
     /// lowers to this class; only that lowering constructs it.
     pub fn placed_by_key_place(&self) -> bool { self.column() == Some(KEY_PLACE_COLUMN) }
 
+    /// Checks a catalog placement, including the marker emitted by a typed definition.
+    pub fn validate_catalog(&self) -> Result<()> {
+        match self {
+            Self::PlaceBy { column } if column == KEY_PLACE_COLUMN => Ok(()),
+            _ => self.validate(),
+        }
+    }
+
     /// Refuses [`PLACEMENT_INVALID`] for an empty locality column, an internal column other than `_id`, or an empty group
     /// name. A SQL `PLACE BY` goes through it; a typed definition's placement names no column, so [`KEY_PLACE_COLUMN`]
     /// is refused here like any internal column.
@@ -709,6 +717,8 @@ mod placement_tests {
     fn a_typed_table_is_placed_by_the_place_its_keys_carry() {
         let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
         assert_eq!(class.validate().unwrap_err().code.name, PLACEMENT_INVALID, "no client names the key's place");
+        assert_eq!(class.validate_catalog(), Ok(()));
+        assert!(PlacementClass::Group { name: "family".into(), column: KEY_PLACE_COLUMN.into() }.validate_catalog().is_err());
         assert!(class.placed_by_key_place() && !class.placed_by_id());
         assert!(!PlacementClass::PlaceBy { column: "customer".into() }.placed_by_key_place());
         assert!(!PlacementClass::Home.placed_by_key_place());

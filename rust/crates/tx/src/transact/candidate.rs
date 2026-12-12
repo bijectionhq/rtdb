@@ -334,7 +334,6 @@ impl<'a> Candidate<'a> {
     /// [`rtdb_value::id::PLACEMENT_IMMUTABLE`], as is placing a table that holds a definition or a row from before this
     /// transaction, or one this transaction wrote first.
     fn place(&mut self, table: &TableRef, class: &rtdb_value::id::PlacementClass) -> Result<()> {
-        class.validate()?;
         let held = self.placement(table);
         if held == *class { return Ok(()); }
         let immutable = |message: String| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_IMMUTABLE, message);
@@ -393,7 +392,7 @@ impl<'a> Candidate<'a> {
         }
         let cut = self.terms();
         for effect in &effects.catalog {
-            self.execute_catalog(effect)?;
+            self.execute_catalog(effect, false)?;
         }
         for effect in &effects.rows {
             if let RowEffect::Put { rows, .. } = effect
@@ -414,7 +413,7 @@ impl<'a> Candidate<'a> {
         let cut = self.terms();
         for op in ops {
             match op {
-                super::adapter_resolve::LoweredOp::Catalog(effect) => self.execute_catalog(effect)?,
+                super::adapter_resolve::LoweredOp::Catalog(effect) => self.execute_catalog(effect, true)?,
                 super::adapter_resolve::LoweredOp::TypedStorage { table, columns } => self.define_typed_storage(table, columns)?,
                 super::adapter_resolve::LoweredOp::Row(effect) => {
                     if let RowEffect::Put { table, rows, .. } = effect
@@ -654,11 +653,12 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    fn execute_catalog(&mut self, effect: &CatalogEffect) -> Result<()> {
+    fn execute_catalog(&mut self, effect: &CatalogEffect, typed: bool) -> Result<()> {
         match effect {
             CatalogEffect::Declare { table, change: Declaration::Place(class) } => {
                 self.require_unrestricted()?;
                 validate_table(table)?;
+                if typed { class.validate_catalog()?; } else { class.validate()?; }
                 self.place(table, class)
             }
             CatalogEffect::Declare { table, change } => {

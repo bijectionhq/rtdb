@@ -216,7 +216,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     /// Declares `table` placed by `class`, which staging carries to the table catalog. Refuses [`PLACEMENT_IMMUTABLE`]
     /// where the table holds another placement class; the caller refuses placing a table that holds rows at `Home`.
     pub fn declare_placement(&mut self, table: TableRef, class: PlacementClass) -> Result<()> {
-        class.validate()?;
+        class.validate_catalog()?;
         let held = self.placement(&table);
         if held == class { return Ok(()); }
         if !held.is_home() || class.is_home() {
