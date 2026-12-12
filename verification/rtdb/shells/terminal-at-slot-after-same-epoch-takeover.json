@@ -1,0 +1,21 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/format/src/log_record/wire/shard.rs"
+      ],
+      "require": {
+        "The placed Held requires the encoded terminal time even when zero": "#\\[prost\\(int64, optional, tag = \"6\"\\)\\]\\s*terminal_time: Option<i64>,[\\s\\S]*?terminal_time: Some\\(terminal_time\\.0\\),[\\s\\S]*?terminal_time: Timestamp\\(held\\.terminal_time\\.ok_or_else\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts/held.rs"
+      ],
+      "require": {
+        "A reopened same-epoch holder uses the recovered terminal before asking for a successor slot": "match current_epoch\\.cmp\\(&held_epoch\\) \\{\\s*std::cmp::Ordering::Equal => Ok\\(Some\\(self\\.original_terminal\\(kind\\)\\)\\),\\s*std::cmp::Ordering::Greater => Ok\\(None\\),\\s*std::cmp::Ordering::Less => Err\\(",
+        "The original terminal matches the durable slot and time": "at: self\\.slots\\.terminal_at,\\s*time: self\\.terminal_time,"
+      }
+    }
+  ]
+}

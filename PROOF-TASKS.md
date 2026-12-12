@@ -4692,6 +4692,16 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Bind grant identity across the distinction between Keeper append authority and placed-owner epoch. The production reopen paths can take a new Keeper seat under the same placement epoch. A process restart there loses its old offer, and the recovered Held supplies a terminal version but no terminal timestamp. The original slot may be used only with its original granted time and valid authority. A successor slot requires proof the old slot cannot still be written. The same check must preserve an in-place SL′ reseal's original slot.
 - maps-to: R87 X.2 steps 3 and 7, X.4, X.5, X.17, X.19 and XT-TIME
 - mutation-controls: use a new timestamp at the original version, allocate a new version while the old slot is owned, or treat an in-place reseal as a lost slot.
+
+### R87 X.25 durable terminal coordinates
+
+- status: todo
+- files: `rust/crates/format/src/log_record/{shard.rs,wire/shard.rs}`, `rust/crates/shard/src/multi/xacts/held.rs`, `verification/tla/XactTerminalReopen.tla`
+- obligation: Preserve the original reserved terminal version and signed time through Held encoding and owner recovery. In the authenticated placement epoch of Held the original slot stays live across Keeper takeover and in-place reseal. An absent time refuses the opening.
+- maps-to: X.25, X4″, XT-TIME, HolderTerminalAfterReopen, terminal-at-slot-after-same-epoch-takeover
+- mutation-controls: FreshSlot, ForgetTime, AcceptMissingTime.
+- shell classifications: MOVED — xact-holder-append-plan and recovered-xact-hold now bind the reserved coordinates through the durable Held. LOST — none.
+
 ## R104 placed retained-root admission
 
 - status: todo

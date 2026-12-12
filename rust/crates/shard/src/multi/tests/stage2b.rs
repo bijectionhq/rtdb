@@ -388,7 +388,7 @@ async fn resealing_a_terminal_and_held_batch_retries_only_the_unsettled_suffix()
         FrameCoordinates { stream, offset: 31, ordinal: 0 },
         Record::Shard(ShardRecord::Held {
             v: 44, coordinator: ShardId::HOME, coordinator_epoch: HOME_EPOCH.0,
-            transaction: [6; 32], terminal_at: 46,
+            transaction: [6; 32], terminal_at: 46, terminal_time: rtdb_value::timestamp::Timestamp(80),
         }),
     );
     for lost in [LostAppend::Prefix(0), LostAppend::Prefix(1), LostAppend::Full] {

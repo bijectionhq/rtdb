@@ -26792,13 +26792,31 @@ class ShellTests(unittest.TestCase):
              ("at: self.hold.v,\n                time: self.grant.held_time,",
               "at: slots.held_at,\n                time: self.grant.terminal_time,")),
             ("The Held and original terminal plans keep their reserved versions and times",
-             "at: self.grant.versions.terminal_at, time: self.grant.terminal_time,",
-             ("at: self.hold.v, time: self.grant.terminal_time,",
-              "at: self.grant.versions.terminal_at, time: self.grant.held_time,")),
+             "terminal_at: slots.terminal_at.0,\n                    terminal_time: self.grant.terminal_time,",
+             ("terminal_at: self.hold.v.0,\n                    terminal_time: self.grant.terminal_time,",
+              "terminal_at: slots.terminal_at.0,\n                    terminal_time: self.grant.held_time,")),
             ("A terminal plan also requires its exact durable Held and original holder epoch",
              "self.grant.seat_epoch != holder_epoch || durable != self.hold || durable.slots != self.grant.versions",
              ("durable != self.hold || durable.slots != self.grant.versions",
               "self.grant.seat_epoch != holder_epoch || durable.slots != self.grant.versions")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_terminal_slot_survives_same_placement_epoch_takeover(self):
+        shell = "terminal-at-slot-after-same-epoch-takeover"
+        for law, original, mutants in (
+            ("The placed Held requires the encoded terminal time even when zero",
+             'held.terminal_time.ok_or_else(|| invalid("A Held names its granted terminal time"))?',
+             ("held.terminal_time.unwrap_or_default()",)),
+            ("The placed Held requires the encoded terminal time even when zero",
+             "terminal_time: Some(terminal_time.0),", ("terminal_time: None,",)),
+            ("A reopened same-epoch holder uses the recovered terminal before asking for a successor slot",
+             "std::cmp::Ordering::Equal => Ok(Some(self.original_terminal(kind))),",
+             ("std::cmp::Ordering::Equal => Ok(None),",)),
+            ("The original terminal matches the durable slot and time",
+             "at: self.slots.terminal_at,\n            time: self.terminal_time,",
+             ("at: self.v,\n            time: self.terminal_time,",
+              "at: self.slots.terminal_at,\n            time: Timestamp(0),")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

@@ -1291,7 +1291,7 @@ mod tests {
         use rtdb_history::frame_header::{ControlCommitment, ControlKind, HeaderCommitment};
 
         let held = ShardRecord::Held {
-            v: 10, coordinator: ShardId(2), coordinator_epoch: 7, transaction: [4; 32], terminal_at: 12,
+            v: 10, coordinator: ShardId(2), coordinator_epoch: 7, transaction: [4; 32], terminal_at: 12, terminal_time: rtdb_value::timestamp::Timestamp(60),
         };
         let record = Record::Shard(held.clone());
         let bytes = encode_continuing(&record, &HistoryEntry::default()).unwrap();

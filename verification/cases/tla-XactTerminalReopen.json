@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactTerminalReopen.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-terminal-reopen",
+      "config": "verification/tla/XactTerminalReopen.cfg"
+    },
+    {
+      "name": "tlc-xact-terminal-reopen-fresh-slot",
+      "config": "verification/tla/XactTerminalReopenFreshSlot.cfg",
+      "violation": "SameEpochReusesTheTimedTerminal"
+    },
+    {
+      "name": "tlc-xact-terminal-reopen-forget-time",
+      "config": "verification/tla/XactTerminalReopenForgetTime.cfg",
+      "violation": "SameEpochReusesTheTimedTerminal"
+    },
+    {
+      "name": "tlc-xact-terminal-reopen-accept-missing-time",
+      "config": "verification/tla/XactTerminalReopenAcceptMissingTime.cfg",
+      "violation": "HeldNeedsOriginalTerminalTime"
+    }
+  ]
+}

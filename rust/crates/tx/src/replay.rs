@@ -1550,7 +1550,7 @@ mod stage_2_tests {
         assert!(!state.sharded());
         let held = |v| Entry {
             record: Record::Shard(ShardRecord::Held {
-                v, coordinator: ShardId(1), coordinator_epoch: 4, transaction: [4; 32], terminal_at: v + 2,
+                v, coordinator: ShardId(1), coordinator_epoch: 4, transaction: [4; 32], terminal_at: v + 2, terminal_time: rtdb_value::timestamp::Timestamp(25),
             }),
             epoch: WriterEpoch(7), fork: None, sections: Default::default(), witnessed: Vec::new(),
             coordinates: FrameCoordinates { stream: FrameStream::Home, offset: 2, ordinal: 0 },

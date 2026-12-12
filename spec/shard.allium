@@ -1831,3 +1831,22 @@ entity PlacedPredecessorAdmission {
         (installed and survivor) implies frontier >= retained_floor
     }
 }
+
+-- R87 X.25 XT-TIME: a Keeper takeover can keep the placement epoch.
+-- A durable Held carries both the reserved terminal version and its exact granted time.
+-- MOVED (xact-holder-append-plan, recovered-xact-hold): the original terminal plan reads the grant time from Held.
+entity HolderTerminalAfterReopen {
+    same_placement_epoch: Boolean
+    held_time_present: Boolean
+    opened_held: Boolean
+    terminal_at_reserved_slot: Boolean
+    terminal_at_granted_time: Boolean
+
+    invariant HeldNeedsOriginalTerminalTime {
+        opened_held implies held_time_present
+    }
+
+    invariant SameEpochReusesTheTimedTerminal {
+        opened_held and same_placement_epoch implies terminal_at_reserved_slot and terminal_at_granted_time
+    }
+}

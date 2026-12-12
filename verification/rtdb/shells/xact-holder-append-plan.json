@@ -8,7 +8,7 @@
         "The offer first checks the Home epoch and excludes the coordinator": "if self\\.home_epoch != home_epoch \\|\\| self\\.hold\\.coordinator == holder \\{\\s*return Err\\(",
         "Only a matching durable Held may be acknowledged and it may cross the holder epoch": "if matches!\\(progress, HoldProgress::Durable\\(held\\) if held == self\\.hold\\) \\{\\s*return Ok\\(HoldAdmission::Acknowledge \\{ v: self\\.hold\\.v, held_at: slots\\.held_at \\}\\);[\\s\\S]*?if self\\.grant\\.seat_epoch != holder_epoch \\{\\s*return Err\\(",
         "An append in flight is settled before a decided offer can release its slots": "Some\\(held\\) if held == self\\.hold => HoldAdmission::AwaitAppend,\\s*_ if matches!\\(self\\.disposition, HoldDisposition::Refuse \\| HoldDisposition::Void\\) =>\\s*HoldAdmission::Release\\(slots\\)",
-        "The Held and original terminal plans keep their reserved versions and times": "at: slots\\.held_at,\\s*time: self\\.grant\\.held_time,[\\s\\S]*?at: self\\.grant\\.versions\\.terminal_at, time: self\\.grant\\.terminal_time,\\s*record: ShardRecord::Copy \\{ v: self\\.hold\\.v\\.0, kind \\}",
+        "The Held and original terminal plans keep their reserved versions and times": "at: slots\\.held_at,\\s*time: self\\.grant\\.held_time,[\\s\\S]*?terminal_at: slots\\.terminal_at\\.0,\\s*terminal_time: self\\.grant\\.terminal_time,[\\s\\S]*?Ok\\(durable\\.original_terminal\\(kind\\)\\)",
         "A terminal plan also requires its exact durable Held and original holder epoch": "if self\\.grant\\.seat_epoch != holder_epoch \\|\\| durable != self\\.hold \\|\\| durable\\.slots != self\\.grant\\.versions \\{\\s*return Err\\("
       }
     }

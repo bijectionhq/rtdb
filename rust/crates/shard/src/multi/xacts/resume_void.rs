@@ -69,6 +69,7 @@ mod tests {
             coordinator_epoch: EPOCH,
             transaction: digest,
             slots: HolderSlots { held_at: Version(h), terminal_at: Version(terminal) },
+            terminal_time: rtdb_value::timestamp::Timestamp(207),
         }
     }
 

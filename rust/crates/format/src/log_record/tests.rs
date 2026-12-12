@@ -105,25 +105,38 @@ fn a_beacon_has_no_body() {
 #[test]
 fn held_round_trips_in_the_shard_family_and_requires_a_later_terminal_slot() {
     use shard::{ShardId, ShardRecord};
-    let held = |v, terminal_at| ShardRecord::Held {
-        v, coordinator: ShardId(2), coordinator_epoch: 7, transaction: [4; 32], terminal_at,
+    use rtdb_value::timestamp::Timestamp;
+
+    let held = |v, terminal_at, terminal_time| ShardRecord::Held {
+        v, coordinator: ShardId(2), coordinator_epoch: 7, transaction: [4; 32], terminal_at, terminal_time,
     };
-    let record = held(10, 12);
+    let record = held(10, 12, Timestamp(0));
     let section = rtdb_value::schema::Framed::encode(&record).unwrap();
     assert_eq!(section.into_untyped().decode::<ShardRecord>().unwrap(), record);
     assert_eq!(Record::decode(&Record::Shard(record.clone()).encode().unwrap()).unwrap(), Record::Shard(record));
     for (v, terminal_at) in [(10, 11), (u64::MAX, u64::MAX)] {
-        let invalid = held(v, terminal_at).encode().unwrap();
+        let invalid = held(v, terminal_at, Timestamp(0)).encode().unwrap();
         assert_eq!(ShardRecord::try_decode(&invalid).unwrap_err().code, crate::errors::INVALID_LOG_ENVELOPE);
     }
 
-    let mut body = Vec::new();
-    prost::encoding::uint64::encode(1, &10, &mut body);
-    prost::encoding::bytes::encode(4, &vec![4; 31], &mut body);
-    prost::encoding::uint64::encode(5, &12, &mut body);
-    let mut wrong_transaction = Vec::new();
-    prost::encoding::bytes::encode(67, &body, &mut wrong_transaction);
-    assert_eq!(ShardRecord::try_decode(&wrong_transaction).unwrap_err().code, crate::errors::INVALID_LOG_ENVELOPE);
+    let record = held(10, 12, Timestamp(-1));
+    assert_eq!(ShardRecord::try_decode(&record.encode().unwrap()).unwrap(), record);
+
+    let held_bytes = |digest: Vec<u8>, terminal_time: Option<i64>| {
+        let mut body = Vec::new();
+        prost::encoding::uint64::encode(1, &10, &mut body);
+        prost::encoding::bytes::encode(4, &digest, &mut body);
+        prost::encoding::uint64::encode(5, &12, &mut body);
+        if let Some(time) = terminal_time {
+            prost::encoding::int64::encode(6, &time, &mut body);
+        }
+        let mut record = Vec::new();
+        prost::encoding::bytes::encode(67, &body, &mut record);
+        record
+    };
+    for bytes in [held_bytes(vec![4; 32], None), held_bytes(vec![4; 31], Some(0))] {
+        assert_eq!(ShardRecord::try_decode(&bytes).unwrap_err().code, crate::errors::INVALID_LOG_ENVELOPE);
+    }
 }
 
 #[test]
@@ -160,7 +173,7 @@ fn shard_records() -> Vec<shard::ShardRecord> {
             scoped: None,
         },
         ShardRecord::Copy { v: 9, kind: CopyKind::Xact { share: vec![3], sections: Vec::new() } },
-        ShardRecord::Held { v: 9, coordinator: ShardId::HOME, coordinator_epoch: 2, transaction: [1; 32], terminal_at: 11 },
+        ShardRecord::Held { v: 9, coordinator: ShardId::HOME, coordinator_epoch: 2, transaction: [1; 32], terminal_at: 12, terminal_time: rtdb_value::timestamp::Timestamp(22) },
         ShardRecord::Copy { v: 9, kind: CopyKind::Void },
         ShardRecord::Place {
             places: vec![PlaceRange::Home, PlaceRange::Prefixes { start: [0, 0, 0, 0], end: Some([0x80, 0, 0, 0]) },

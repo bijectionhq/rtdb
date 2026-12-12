@@ -1,7 +1,7 @@
 //! The record kinds SHARD-v1 and SHARD-v2 reserve for a database of more than one stream (v1 §2, §8, §9; v2 §4).
 //! A database of one stream writes none of them, and its replay refuses each with [`SHARD_RECORD_UNSUPPORTED`].
 
-use rtdb_value::error::Anomaly;
+use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use uuid::Uuid;
 
 /// The code of the refusal a database of one stream gives every [`ShardRecord`].
@@ -239,8 +239,16 @@ pub enum ShardRecord {
     /// closure at `v`. `None` for every other transaction.
     Xact { v: u64, transaction: [u8; 32], coordinator: ShardId, outcome: XactOutcome, writes: Vec<Share>, scoped: Option<ScopedErase> },
     /// R87 §2.4-X: the holder's obligation at its reserved hold slot.
-    /// The frame version names that slot and `terminal_at` names the second slot.
-    Held { v: u64, coordinator: ShardId, coordinator_epoch: u64, transaction: [u8; 32], terminal_at: u64 },
+    /// The frame version names the hold slot.
+    /// The terminal coordinates survive a Keeper takeover that keeps the holder's placement epoch.
+    Held {
+        v: u64,
+        coordinator: ShardId,
+        coordinator_epoch: u64,
+        transaction: [u8; 32],
+        terminal_at: u64,
+        terminal_time: Timestamp,
+    },
     /// SHARD-v2 §4 X4: a participant's copy of the decision at `v`, written before any later frame of its stream.
     /// Idempotent, keyed by `v`.
     Copy { v: u64, kind: CopyKind },

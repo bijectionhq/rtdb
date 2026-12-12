@@ -2318,6 +2318,7 @@
    "Held#3=uint64",
    "Held#4=bytes=\"vec\"",
    "Held#5=uint64",
+   "Held#6=int64,optional",
    "Kind#47=message",
    "Kind#48=message",
    "Kind#49=message",

@@ -172,6 +172,7 @@ mod tests {
         UnsettledHold {
             v: Version(10), coordinator, coordinator_epoch: 2, transaction: [4; 32],
             slots: HolderSlots { held_at: Version(8), terminal_at: Version(15) },
+            terminal_time: rtdb_value::timestamp::Timestamp(207),
         }
     }
 

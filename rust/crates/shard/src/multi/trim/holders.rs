@@ -141,6 +141,7 @@ mod tests {
     fn holder_trim_keeps_the_held_slot_even_at_root_equality() {
         let hold = UnsettledHold {
             v: Version(10), coordinator: ShardId(1), coordinator_epoch: 2, transaction: [4; 32], slots: SLOTS,
+            terminal_time: rtdb_value::timestamp::Timestamp(207),
         };
         assert!(holder_allows_trim(Version(8), Some(hold)));
         assert!(!holder_allows_trim(SLOTS.held_at, Some(hold)));

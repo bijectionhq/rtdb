@@ -1,7 +1,7 @@
 //! The wire messages of the placed-only shard operations in the record envelope.
 
 use prost::{Message, Oneof};
-use rtdb_value::{error::Result, reservation::Requirement, schema::{Framed, SchemaId}};
+use rtdb_value::{error::Result, reservation::Requirement, schema::{Framed, SchemaId}, timestamp::Timestamp};
 
 use super::{Kind, invalid};
 use crate::log_record::shard::{
@@ -235,6 +235,8 @@ pub(super) struct Held {
     transaction: Vec<u8>,
     #[prost(uint64, tag = "5")]
     terminal_at: u64,
+    #[prost(int64, optional, tag = "6")]
+    terminal_time: Option<i64>,
 }
 
 /// SHARD-v2 §4 X4: a participant's copy of the decision at `v`, keyed by `v`.
@@ -522,9 +524,9 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
             }).collect(),
             scoped: scoped.as_ref().map(wire_scoped),
         }),
-        ShardRecord::Held { v, coordinator, coordinator_epoch, transaction, terminal_at } => Kind::Held(Held {
+        ShardRecord::Held { v, coordinator, coordinator_epoch, transaction, terminal_at, terminal_time } => Kind::Held(Held {
             v: *v, coordinator: coordinator.0, coordinator_epoch: *coordinator_epoch,
-            transaction: transaction.to_vec(), terminal_at: *terminal_at,
+            transaction: transaction.to_vec(), terminal_at: *terminal_at, terminal_time: Some(terminal_time.0),
         }),
         ShardRecord::ScopedGrant { v, coordinator, participants, scope, marked } => Kind::ScopedGrant(ScopedGrant {
             v: *v, coordinator: coordinator.0, participants: participants.iter().map(|shard| shard.0).collect(),
@@ -786,6 +788,7 @@ pub(super) fn held(held: Held) -> Result<ShardRecord> {
     Ok(ShardRecord::Held {
         v: held.v, coordinator: ShardId(held.coordinator), coordinator_epoch: held.coordinator_epoch,
         transaction: transaction(held.transaction)?, terminal_at: held.terminal_at,
+        terminal_time: Timestamp(held.terminal_time.ok_or_else(|| invalid("A Held names its granted terminal time"))?),
     })
 }
 

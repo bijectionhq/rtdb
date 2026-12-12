@@ -14,6 +14,7 @@ pub(crate) struct UnsettledHold {
     pub(crate) coordinator_epoch: u64,
     pub(crate) transaction: [u8; 32],
     pub(crate) slots: HolderSlots,
+    pub(crate) terminal_time: Timestamp,
 }
 
 impl UnsettledHold {
@@ -24,7 +25,7 @@ impl UnsettledHold {
         let mut open: Option<Self> = None;
         for frame in frames {
             match &frame.record {
-                Record::Shard(ShardRecord::Held { v, coordinator, coordinator_epoch, transaction, terminal_at }) => {
+                Record::Shard(ShardRecord::Held { v, coordinator, coordinator_epoch, transaction, terminal_at, terminal_time }) => {
                     if undone.iter().any(|interval| interval.holds(*v)) {
                         continue;
                     }
@@ -42,6 +43,7 @@ impl UnsettledHold {
                         v: Version(*v), coordinator: *coordinator, coordinator_epoch: *coordinator_epoch,
                         transaction: *transaction,
                         slots: HolderSlots { held_at: frame.version, terminal_at: Version(*terminal_at) },
+                        terminal_time: *terminal_time,
                     });
                 }
                 Record::Shard(ShardRecord::Copy { v, .. }) => {
@@ -56,6 +58,26 @@ impl UnsettledHold {
             }
         }
         Ok(open)
+    }
+
+    /// Use the original slot when the reopened seat retains the Held frame's placement epoch.
+    /// The caller supplies the Held epoch from the authenticated owner frame.
+    pub(crate) fn terminal_after_reopen(
+        self, held_epoch: u64, current_epoch: u64, kind: CopyKind,
+    ) -> Result<Option<HolderFrame>> {
+        match current_epoch.cmp(&held_epoch) {
+            std::cmp::Ordering::Equal => Ok(Some(self.original_terminal(kind))),
+            std::cmp::Ordering::Greater => Ok(None),
+            std::cmp::Ordering::Less => Err(crate::stale("A holder cannot reopen before its Held epoch")),
+        }
+    }
+
+    fn original_terminal(self, kind: CopyKind) -> HolderFrame {
+        HolderFrame {
+            at: self.slots.terminal_at,
+            time: self.terminal_time,
+            record: ShardRecord::Copy { v: self.v.0, kind },
+        }
     }
 }
 
@@ -106,7 +128,7 @@ impl HoldOffer {
             return Err(crate::stale("A hold must name a different coordinator and the current Home epoch"));
         }
         let slots = self.grant.versions;
-        if self.hold.slots != slots || slots.held_at.0 == 0 || slots.held_at >= self.hold.v
+        if self.hold.slots != slots || self.hold.terminal_time != self.grant.terminal_time || slots.held_at.0 == 0 || slots.held_at >= self.hold.v
             || self.hold.v.0.checked_add(1).is_none_or(|decision| slots.terminal_at.0 <= decision)
             || self.grant.held_time > self.grant.terminal_time
         {
@@ -142,6 +164,7 @@ impl HoldOffer {
                 record: ShardRecord::Held {
                     v: self.hold.v.0, coordinator: self.hold.coordinator, coordinator_epoch: self.hold.coordinator_epoch,
                     transaction: self.hold.transaction, terminal_at: slots.terminal_at.0,
+                    terminal_time: self.grant.terminal_time,
                 },
             }),
         })
@@ -154,10 +177,10 @@ impl HoldOffer {
         if self.grant.seat_epoch != holder_epoch || durable != self.hold || durable.slots != self.grant.versions {
             return Err(crate::stale("A terminal in the original slot needs that holder epoch and grant"));
         }
-        Ok(HolderFrame {
-            at: self.grant.versions.terminal_at, time: self.grant.terminal_time,
-            record: ShardRecord::Copy { v: self.hold.v.0, kind },
-        })
+        if durable.terminal_time != self.grant.terminal_time {
+            return Err(crate::stale("A terminal in the original slot needs its granted time"));
+        }
+        Ok(durable.original_terminal(kind))
     }
 }
 
@@ -168,7 +191,7 @@ mod tests {
 
     fn held(at: u64, v: u64, terminal_at: u64) -> CommittedFrame {
         CommittedFrame::record(Version(at), Lsn(at - 2), Record::Shard(ShardRecord::Held {
-            v, terminal_at, coordinator: ShardId(1), coordinator_epoch: 7, transaction: [4; 32],
+            v, terminal_at, coordinator: ShardId(1), coordinator_epoch: 7, transaction: [4; 32], terminal_time: Timestamp(207),
         }))
     }
 
@@ -180,7 +203,7 @@ mod tests {
         let slots = HolderSlots { held_at: Version(8), terminal_at: Version(15) };
         HoldOffer {
             hold: UnsettledHold {
-                v: Version(10), coordinator: ShardId(1), coordinator_epoch: 7, transaction: [4; 32], slots,
+                v: Version(10), coordinator: ShardId(1), coordinator_epoch: 7, transaction: [4; 32], slots, terminal_time: Timestamp(207),
             },
             grant: TimedHolderSlots {
                 seat_epoch: 3, versions: slots, held_time: Timestamp(200), terminal_time: Timestamp(207),
@@ -254,7 +277,30 @@ mod tests {
         let hold = UnsettledHold::recover(ShardId(2), &frames, &[]).unwrap().unwrap();
         assert_eq!((hold.v, hold.coordinator, hold.coordinator_epoch, hold.transaction), (Version(10), ShardId(1), 7, [4; 32]));
         assert_eq!(hold.slots, HolderSlots { held_at: Version(8), terminal_at: Version(15) });
+        assert_eq!(hold.terminal_time, Timestamp(207));
         assert_eq!(UnsettledHold::recover(ShardId(1), &frames, &[]).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
+    }
+
+    #[test]
+    fn recover_held_reuses_the_original_terminal_after_same_epoch_takeover() {
+        let frames = [held(8, 10, 15)];
+        let hold = UnsettledHold::recover(ShardId(2), &frames, &[]).unwrap().unwrap();
+        let kind = CopyKind::Xact { share: vec![], sections: vec![] };
+        for holder_epoch in [3, 5] {
+            assert_eq!(hold.terminal_after_reopen(holder_epoch, holder_epoch, kind.clone()).unwrap(), Some(HolderFrame {
+                at: Version(15), time: Timestamp(207), record: ShardRecord::Copy { v: 10, kind: kind.clone() },
+            }));
+        }
+        assert_eq!(hold.terminal_after_reopen(3, 4, kind.clone()).unwrap(), None);
+        assert!(hold.terminal_after_reopen(3, 2, kind).is_err());
+    }
+
+    #[test]
+    fn held_offer_refuses_a_mismatched_terminal_time() {
+        let mut offer = offer(HoldDisposition::Open);
+        offer.grant.terminal_time = Timestamp(208);
+        assert!(offer.admit(ShardId(2), WriterEpoch(5), 3, HoldProgress::Unstarted).is_err());
+        assert!(offer.original_terminal(3, offer.hold, CopyKind::Void).is_err());
     }
 
     #[test]
