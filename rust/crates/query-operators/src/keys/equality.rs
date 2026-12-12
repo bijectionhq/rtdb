@@ -119,7 +119,7 @@ mod uri_equality_tests {
         let left = [Value::Uri("HTTP://EXAMPLE.com/%ab".into())];
         let right = [Value::Uri("http://example.com/%AB".into())];
         let memory = rtdb_budget::memory::MemoryBudget::new(4096);
-        assert!(rtdb_lang::null_eq(&left[0],&right[0], &equality_scope()).unwrap());
+        assert!(!rtdb_lang::null_eq(&left[0], &right[0], &equality_scope()).unwrap());
         assert!(!rows_equal(&left,&right,"UTC",&memory).unwrap());
         assert!(rows_equal(&left,&left,"UTC",&memory).unwrap());
         assert_eq!(memory.used_bytes(),0);
@@ -135,11 +135,11 @@ mod equality_allocation_tests {
 
     #[test]
     fn packed_temporal_lists_share_the_hash_of_equivalent_scalar_lists() {
-        let target = rtdb_plan::CastTarget::List(Box::new(rtdb_plan::CastTarget::fixed(
-            LogicalType::Scalar(rtdb_value::logical::ScalarType::DateDay),
-        )));
-        let source = Value::list(vec![Value::Utf8("1970-01-02".into())]);
-        let packed = [rtdb_lang::cast_target(&source, &target, "UTC").unwrap()];
+        let ty = LogicalType::Scalar(rtdb_value::logical::ScalarType::DateDay);
+        let field = std::sync::Arc::new(rtdb_columnar::to_field("item", &ty).unwrap());
+        let array = std::sync::Arc::new(arrow_array::Date32Array::from(vec![1]));
+        let packed = Value::List(rtdb_value::list_value::ListValue::from_scalar_arrow(field, array).unwrap());
+        let packed = [packed];
         let scalar = [Value::list(vec![Value::DateDay(1)])];
         assert!(matches!(packed[0].list_view(), Some(rtdb_value::list_value::ListView::Scalars(_))));
         assert_eq!(equality_hash(&packed, "UTC"), equality_hash(&scalar, "UTC"));

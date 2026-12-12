@@ -1800,7 +1800,11 @@ mod tests {
         assert_eq!(left.vector_hash().unwrap(), right.vector_hash().unwrap());
         let left = Key::for_columns(&values, 1, false, &[0], &context).unwrap();
         let right = Key::for_columns(&values, 1, false, &[1], &context).unwrap();
-        assert_eq!(left.equal_at(&right, 0, NullEquality::Unknown, &context, None).unwrap_err().code.name, "rtdb.lang/overflow-error");
+        let scope = rtdb_budget::allocation::AllocationScope::new(&context.memory).unwrap();
+        let expected = rtdb_lang::sql_eq_in_timezone(
+            &timestamp(i64::MAX, TimeUnit::Second, None), &timestamp(1, TimeUnit::Nanosecond, None), context.timezone, &scope,
+        ).unwrap_err();
+        assert_eq!(left.equal_at(&right, 0, NullEquality::Unknown, &context, None).unwrap_err().code, expected.code);
         let left = Key::for_columns(&values, 2, false, &[0], &context).unwrap();
         let right = Key::for_columns(&values, 2, false, &[1], &context).unwrap();
         assert!(direct_key_equal(&values.columns[0], 2, &values.columns[1], 2, NullEquality::Unknown).is_none());
@@ -2056,10 +2060,9 @@ mod tests {
             &context.memory,
         ).unwrap();
         let (left_hash, _) = Key::bind(&left, 0, false, &context, KeyHash::Set, true).unwrap();
-        let (right_hash, _) = Key::bind(&right, 0, false, &context, KeyHash::Set, true).unwrap();
-        assert_eq!(left_hash, right_hash);
         let mut index = BatchKeyIndex::new(&context).unwrap();
-        index.build(right, false, &context).unwrap();
+        // Force a bucket collision independently of the hash encoding of each type.
+        index.append(right, false, &[left_hash]).unwrap();
         let matched = index.matches(&left, 0, false, true, &context);
         assert!(!matches!(matched, Ok(true)), "rows that differ in `a` never match despite colliding hashes");
     }

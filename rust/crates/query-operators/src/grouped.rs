@@ -1,5 +1,7 @@
 use std::{collections::HashMap, mem::size_of, sync::Arc};
 
+use arrow_schema::DataType;
+
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::CellReadCheck;
 use rtdb_plan::{AggregateExpr, AggregateFunction};
@@ -25,7 +27,7 @@ pub struct Rows<'a> {
 
 pub enum AggregateCell<'a> {
     Borrowed(&'a Value),
-    Read { value: Value, _reservation: Arc<rtdb_budget::memory::MemoryReservation> },
+    Read { value: Value, _reservation: Option<Arc<MemoryReservation>> },
 }
 
 impl AsRef<Value> for AggregateCell<'_> {
@@ -104,7 +106,22 @@ impl<'a> Rows<'a> {
     pub fn value(&self, row: usize, position: Option<usize>) -> Result<AggregateCell<'a>> {
         let Some(position) = position else { return Ok(AggregateCell::Borrowed(&Value::Null)); };
         let column = &self.batch.columns[position];
-        let reservation = self.memory.reserve(column.bound(row)?)?;
+        let inline = match column.arrow_cell(row) {
+            Some(None) => true,
+            Some(Some((array, _, logical, _))) => {
+                // The exact scalar reader for these layouts returns its value on the stack.
+                let direct = matches!(array.data_type(),
+                    DataType::Null | DataType::Boolean | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 |
+                    DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64 |
+                    DataType::Float16 | DataType::Float32 | DataType::Float64 | DataType::Date32 | DataType::Date64 |
+                    DataType::Timestamp(_, None) | DataType::Time32(_) | DataType::Time64(_) |
+                    DataType::Duration(_) | DataType::Interval(_));
+                direct && logical.is_none_or(|logical| matches!(logical, LogicalType::Scalar(_) | LogicalType::Null)
+                    || matches!(logical, LogicalType::Maybe(inner) if matches!(inner.as_ref(), LogicalType::Scalar(_))))
+            }
+            None => false,
+        };
+        let reservation = if inline { None } else { Some(self.memory.reserve(column.bound(row)?)?) };
         let mut value = column.value(row)?;
         if self.projected { value.admit_expression_dates()?; }
         Ok(AggregateCell::Read { value, _reservation: reservation })
