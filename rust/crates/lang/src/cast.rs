@@ -515,14 +515,16 @@ fn instant_timestamp_ticks(instant: Instant, unit: TimeUnit) -> Result<i64> {
 
 pub(crate) fn text_timestamp_ticks(text: &str, unit: TimeUnit, zone: Option<&ZoneId>) -> Result<i64> {
     let text = text.trim();
-    let instant = Instant::parse_iso(text).or_else(|_| {
-        let date = CivilDate::parse_iso(text)?;
-        let seconds = match zone {
-            Some(zone) => zone.start_of_day(date)?,
-            None => date.epoch_day() * 86_400,
-        };
-        Instant::new(seconds, 0)
-    })?;
+    let instant = Instant::parse_iso(text)
+        .or_else(|_| rtdb_value::sql_time::parse_sql_zoned_datetime(text).map(|(instant, _)| instant))
+        .or_else(|_| {
+            let date = CivilDate::parse_iso(text)?;
+            let seconds = match zone {
+                Some(zone) => zone.start_of_day(date)?,
+                None => date.epoch_day() * 86_400,
+            };
+            Instant::new(seconds, 0)
+        })?;
     instant_timestamp_ticks(instant, unit)
 }
 
