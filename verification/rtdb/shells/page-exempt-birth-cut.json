@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/fold-persisted/src/ledger/closure_page.rs"],
+      "note": "R130 §1.4 and §16.5, MM3.",
+      "require": {
+        "the origin replay window includes the mint version": "let min_mint = page\\.min_mint\\.unwrap_or_default\\(\\);\\s*\\(first\\.max\\(min_mint\\), page\\.max_cut\\)[\\s\\S]*?let end = upper\\.min\\(end\\);\\s*if floor < end && start <= end",
+        "the page's mint bound never narrows an ancestor-line window": "else if let Some\\(cut\\) = census\\.projected_birth\\(origin, line\\) \\{\\s*\\(first, cut\\)"
+      }
+    }
+  ]
+}

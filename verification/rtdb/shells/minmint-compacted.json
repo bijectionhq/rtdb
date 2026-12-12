@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/fold-persisted/src/ledger/closure_page.rs"],
+      "note": "R130-M §16.5, MM1 and MM2.",
+      "require": {
+        "minimum mint comes from persisted exact erase marks": "let mark = subjects\\.versions\\.values\\(\\)\\.flat_map\\(BTreeMap::values\\)\\.flatten\\(\\)\\s*\\.map\\(\\|mark\\| Version\\(mark\\.version\\)\\)\\.min\\(\\)\\?;",
+        "every decision floor precedes the earliest mark and is covered by the lineage lower bound": "if earliest <= highest \\|\\| lowest < highest \\|\\| issuer\\.floor < highest \\{\\s*return None;\\s*\\}[\\s\\S]*?if member\\.floor\\.max\\(member\\.inherited_floor\\) < cut && member\\.inherited_floor < highest \\{\\s*return None;"
+      }
+    }
+  ]
+}

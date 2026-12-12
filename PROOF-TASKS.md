@@ -5908,3 +5908,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: A composed birth or loss successor inherits the certified cut's cover and joins the admitted client stamp at its first new version. A restore rewinds only the owner register and joins its client stamp at the marker.
 - maps-to: R123b §10.x, mask non-rewind, `edep-birth-stamp`
 - mutation-controls: Ignore the birth stamp, use a later owner cover, stamp the old line, or add an empty envelope to an unstamped root.
+
+### R130 page replay windows
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/ledger/closure_page.rs`
+- obligation: Prove each unit's replayable frames are contained in the page's per-line windows, and show that whole-subtree exclusion covers each member, including post-census births.
+- maps-to: audit 15 §1.4–1.6 and §16.5, W1, RS-P, MM1–MM3, PageCover.tla
+- mutation-controls: check only the holder, truncate descendant windows at the origin's cut, exempt equality, replace exact marks with surviving postings, or exempt an ancestor line by the origin's mint bound.

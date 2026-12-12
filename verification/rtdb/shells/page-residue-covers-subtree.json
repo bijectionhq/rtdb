@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/fold-persisted/src/ledger/closure_page.rs"],
+      "note": "R130 §1.4 and §1.5, RS-P and W1.",
+      "require": {
+        "every member of the holder's subtree must clear the page": "for &database in self\\.members\\.keys\\(\\) \\{\\s*if \\(database == holder \\|\\| self\\.projected_birth\\(database, holder\\)\\.is_some\\(\\)\\)\\s*&& self\\.needs\\(census, database, page\\)\\?",
+        "descendant windows end at their authenticated census heads": "\\(closed\\.first_own, closed\\.head\\)",
+        "every ancestral projection clamps to the intervening birth cut": "upper = upper\\.min\\(birth\\.cut\\);"
+      }
+    }
+  ]
+}

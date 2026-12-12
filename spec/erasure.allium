@@ -232,6 +232,13 @@ entity EraseStatusAnswer {
     -- Exact entry access checks retirement on both sides of the object read and refuses EraseRetired for a retired entry.
     -- Single-owner collection computes one minimum over checkpoint-verified published roots of all lineage members, including forks and loss successors.
     -- R104 E-104 keeps the existing retirement authorization and floor checks while the flagged family's hand-down pass is pending.
+    -- R130 stages immutable closure pages and lineage censuses before the retirement cutover.
+    -- The page names its origin partition, retired interval, exact unit set, mint lower bound, closing cut and census.
+    -- Its replay window on the origin's line starts at the persisted exact-mask minimum only when every decision and reachable census floor supports that minimum.
+    -- The origin window includes the mint version, so a birth at that version is still in reach.
+    -- An ancestor's window ends at the origin's birth cut projected onto that ancestor's line.
+    -- A descendant's own-line window ends at its authenticated census head.
+    -- RS-P requires the entire holder subtree to be clear of page windows, including descendants born after the page census.
     -- A member stays in the floor calculation until its disposal has settled, and an unavailable member floor prevents retirement.
     -- A disposal publishes its retention edge before unlinking the live fork, and releases it only after the disposal receipt lands.
     -- Collection examines a prefix of committed entries and stops at the first one whose cut is at or above the family minimum or whose complete purge receipt is not archived.

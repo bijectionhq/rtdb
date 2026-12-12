@@ -2770,6 +2770,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_r130_page_replay_windows(self):
+        for shell, law, original, mutant in (
+            ("page-residue-covers-subtree", "every member of the holder's subtree must clear the page",
+             "(database == holder || self.projected_birth(database, holder).is_some())", "database == holder"),
+            ("page-residue-covers-subtree", "descendant windows end at their authenticated census heads",
+             "(closed.first_own, closed.head)", "(closed.first_own, page.max_cut)"),
+            ("page-residue-covers-subtree", "every ancestral projection clamps to the intervening birth cut",
+             "upper = upper.min(birth.cut);", "upper = birth.cut;"),
+            ("minmint-compacted", "minimum mint comes from persisted exact erase marks",
+             "let mark = subjects.versions.values().flat_map(BTreeMap::values).flatten()",
+             "let mark = surviving_postings.iter()"),
+            ("minmint-compacted", "every decision floor precedes the earliest mark and is covered by the lineage lower bound",
+             "member.inherited_floor < highest {", "member.inherited_floor > highest {"),
+            ("page-exempt-birth-cut", "the origin replay window includes the mint version",
+             "if floor < end && start <= end", "if floor < end && start < end"),
+            ("page-exempt-birth-cut", "the page's mint bound never narrows an ancestor-line window",
+             "(first, cut)", "(first.max(page.min_mint.unwrap_or_default()), cut)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_retirement_keeps_the_strict_floor_and_refuses_a_retired_entry(self):
         for law, original, mutant in (
             ("only a position strictly below the signed family floor can retire",

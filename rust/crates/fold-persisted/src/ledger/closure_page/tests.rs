@@ -1,0 +1,102 @@
+use rtdb_fold_core::erasure::EraseMark;
+use rtdb_value::{id::{Iid, TableRef}, timestamp::Timestamp};
+
+use super::*;
+
+fn member(parent: Option<(Uuid, u64)>, head: u64, floor: u64) -> CensusMember {
+    CensusMember {
+        birth: parent.map(|(parent, cut)| CensusBirth { parent, cut: Version(cut) }),
+        first_own: Version(parent.map_or(1, |(_, cut)| cut + 1)),
+        head: Version(head),
+        floor: Version(floor),
+        inherited_floor: Version(0),
+    }
+}
+
+fn page(issuer: Uuid, min_mint: Option<u64>) -> ClosurePage {
+    ClosurePage {
+        units: DigestSet { root: [1; 32], count: 1, page_bytes: 4096 * 32 },
+        origin: ClosureOrigin { issuer, partition: ShardId::HOME },
+        previous: None,
+        through: Version(100),
+        min_mint: min_mint.map(Version),
+        max_cut: Version(100),
+        census: [2; 32],
+    }
+}
+
+#[test]
+fn page_residue_requires_the_whole_subtree_to_pass_its_census_heads() {
+    let [origin, holder, child] = [1, 2, 3].map(Uuid::from_u128);
+    let mut members = BTreeMap::from([
+        (origin, member(None, 110, 110)),
+        (holder, member(Some((origin, 50)), 510, 510)),
+        (child, member(Some((holder, 500)), 610, 101)),
+    ]);
+    let census = LineageCensus::new(origin, members.clone()).unwrap();
+    assert!(!census.needs(&census, holder, &page(origin, None)).unwrap());
+    assert!(!census.subtree_clear(&census, holder, &page(origin, None)).unwrap());
+
+    members.get_mut(&child).unwrap().floor = Version(610);
+    let live = LineageCensus::new(origin, members).unwrap();
+    assert!(live.subtree_clear(&census, holder, &page(origin, None)).unwrap());
+}
+
+#[test]
+fn page_residue_birth_exemption_is_strict_and_clamps_every_edge() {
+    let [origin, child, early, equal] = [1, 2, 3, 4].map(Uuid::from_u128);
+    let members = BTreeMap::from([
+        (origin, member(None, 110, 0)),
+        (child, member(Some((origin, 50)), 500, 0)),
+    ]);
+    let census = LineageCensus::new(origin, members.clone()).unwrap();
+    let late = LineageCensus::new(origin, [
+        (early, member(Some((origin, 49)), 120, 0)),
+        (equal, member(Some((child, 50)), 610, 0)),
+    ].into_iter().chain(members).collect()).unwrap();
+    assert!(!late.needs(&census, early, &page(origin, Some(50))).unwrap());
+    assert!(late.needs(&census, equal, &page(origin, Some(50))).unwrap());
+    assert!(late.needs(&census, early, &page(origin, None)).unwrap());
+    assert!(!late.needs(&census, equal, &page(origin, Some(51))).unwrap());
+}
+
+#[test]
+fn page_residue_mint_bound_keeps_the_origins_ancestor_window() {
+    let [parent, origin, late] = [1, 2, 3].map(Uuid::from_u128);
+    let members = BTreeMap::from([
+        (parent, member(None, 110, 0)),
+        (origin, member(Some((parent, 20)), 110, 0)),
+    ]);
+    let census = LineageCensus::new(parent, members.clone()).unwrap();
+    let live = LineageCensus::new(parent, members.into_iter().chain([
+        (late, member(Some((origin, 24)), 115, 0)),
+    ]).collect()).unwrap();
+    assert!(live.needs(&census, late, &page(origin, Some(25))).unwrap());
+}
+
+#[test]
+fn page_residue_min_mint_requires_exact_marks_and_all_decision_and_census_floors() {
+    let [origin, child] = [1, 2].map(Uuid::from_u128);
+    let mut members = BTreeMap::from([
+        (origin, member(None, 120, 10)),
+        (child, member(Some((origin, 60)), 120, 0)),
+    ]);
+    let table = TableRef::new("public", "t");
+    let masks = ErasedSubjects {
+        t_e: Timestamp(100),
+        version: 100,
+        tables: BTreeMap::new(),
+        versions: [(table, [(Iid([0; 16]), BTreeSet::from([
+            EraseMark { time: Timestamp(31), version: 31, ordinal: 1 },
+            EraseMark { time: Timestamp(40), version: 40, ordinal: 1 },
+        ]))].into())].into(),
+    };
+    let census = LineageCensus::new(origin, members.clone()).unwrap();
+    assert_eq!(census.exact_min_mint(origin, [(Some(Version(10)), &masks)]), None);
+
+    members.get_mut(&child).unwrap().inherited_floor = Version(10);
+    let census = LineageCensus::new(origin, members).unwrap();
+    assert_eq!(census.exact_min_mint(origin, [(Some(Version(10)), &masks)]), Some(Version(31)));
+    assert_eq!(census.exact_min_mint(origin, [(None, &masks)]), None);
+    assert_eq!(census.exact_min_mint(origin, [(Some(Version(9)), &masks), (Some(Version(10)), &masks)]), None);
+}
