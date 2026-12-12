@@ -387,7 +387,8 @@ mod tests {
     }
 
     fn annexed(value: Head, standing: &Standing) -> Versioned<Head> {
-        let annex = rtdb_log::head_annex::HeadAnnex { control: standing.encode().unwrap(), ..Default::default() };
+        let mut annex = rtdb_log::head_annex::HeadAnnex::default();
+        annex.control = standing.encode().unwrap();
         Versioned { version: HeadVersion(7), value, annex: annex.encode() }
     }
 

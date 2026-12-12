@@ -11,7 +11,6 @@ use uuid::Uuid;
 
 use crate::deadline::{RowDeadlineRoots, decided_row_deadline_roots, terminal_end};
 use crate::head_annex::HeadAnnex;
-use crate::restorable_floor::RestorableFloor;
 use crate::segment_log::commitment::{FrameTime, frame_evidence};
 
 const TAG: &[u8] = b"rtdb/head-scope/v13\0";
@@ -280,14 +279,15 @@ impl AdoptedHead {
         {
             return Err(Refusal::InvalidBasis);
         }
-        let annex = RestorableFloor::decode(&self.annex).ok_or(Refusal::Corrupted)?;
+        let annex = HeadAnnex::decode(&self.annex).ok_or(Refusal::Corrupted)?;
         match &self.floor_frame {
-            None if annex.position == 0 => {}
-            Some(frame) if annex.position > 0 => {
+            None if annex.floor.position == 0 => {}
+            Some(frame) if annex.floor.position > 0 => {
                 let at = frame.position().map_err(|_| Refusal::InvalidBasis)?;
                 let version = frame.version().map_err(|_| Refusal::InvalidBasis)?;
                 let coordinates = frame.frame.opening.header.coordinates();
-                if at > self.through || version.0 != annex.position
+                if at > self.through || version.0 != annex.floor.position
+                    || annex.floor_lsn.is_some_and(|bound| bound > at)
                     || !frame.witness.genesis.db.same_database(&self.db)
                     || coordinates.stream != FrameStream::Home || coordinates.ordinal != 0
                 {
@@ -309,7 +309,7 @@ impl AdoptedHead {
         if restores.as_ref().is_some_and(|evidence| evidence.last.marker_position() > self.through) {
             return Err(Refusal::InvalidBasis);
         }
-        if annex.position == 0 {
+        if annex.floor.position == 0 {
             let has_floor = match self.origin {
                 Some(BirthOrigin::Fork(parent)) => birth.is_some_and(|birth| {
                     birth.branch().is_some_and(|point| point.cut.basis.database.0 == parent.into_bytes())

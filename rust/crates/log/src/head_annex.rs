@@ -16,6 +16,8 @@ const TAG: &[u8] = b"rtdb/head-annex/v4\0";
 const TAG_V5: &[u8] = b"rtdb/head-annex/v5\0";
 /// A nonempty namespace set, followed by the otherwise unchanged v4 or v5 annex.
 const TAG_V6: &[u8] = b"rtdb/head-annex/v6\0";
+/// A checked floor's physical archive boundary, followed by its annex.
+const TAG_V7: &[u8] = b"rtdb/head-annex/v7\0";
 
 /// Owner-sectioned head annex carried by Logkeeper heads (Pass C §3.1, §4; Amendment 7 keeps
 /// row-deadline roots alongside `RestorableFloor` and the opaque control-plane `Standing` section).
@@ -24,6 +26,7 @@ const TAG_V6: &[u8] = b"rtdb/head-annex/v6\0";
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HeadAnnex {
     pub floor: RestorableFloor,
+    pub(crate) floor_lsn: Option<Lsn>,
     /// Collection settled every historical copy strictly below this database position.
     pub collected_before: u64,
     /// A clean pass has released the copies below this bound. Previously issued leases can still be active.
@@ -49,6 +52,12 @@ impl HeadAnnex {
         if bytes.is_empty() {
             return Some(Self::default());
         }
+        let (floor_lsn, bytes) = if let Some(remaining) = bytes.strip_prefix(TAG_V7) {
+            let (at, remaining) = remaining.split_first_chunk::<8>()?;
+            (Some(Lsn(u64::from_be_bytes(*at))), remaining)
+        } else {
+            (None, bytes)
+        };
         let mut lineage_stamps = BTreeSet::new();
         let bytes = if let Some(remaining) = bytes.strip_prefix(TAG_V6) {
             let (count, remaining) = remaining.split_first_chunk::<2>()?;
@@ -117,11 +126,12 @@ impl HeadAnnex {
                 (before, Some((candidate, WitnessedDeadline::from_micros(i64::from_be_bytes(until.try_into().ok()?)))))
             }
         };
-        if collected_before > position {
+        if collected_before > position || (floor_lsn.is_some() && position == 0) {
             return None;
         }
         let value = Self {
             floor: RestorableFloor { position, time_micros },
+            floor_lsn,
             collected_before,
             collection_candidate,
             row_deadlines,
@@ -140,6 +150,10 @@ impl HeadAnnex {
         }
         let control_len = u16::try_from(self.control.len()).expect("control annex section fits u16");
         let mut bytes = Vec::new();
+        if let Some(at) = self.floor_lsn {
+            bytes.extend_from_slice(TAG_V7);
+            bytes.extend_from_slice(&at.0.to_be_bytes());
+        }
         if !self.lineage_stamps.is_empty() {
             let count = u16::try_from(self.lineage_stamps.len()).expect("lineage stamp annex section fits u16");
             bytes.extend_from_slice(TAG_V6);
@@ -215,6 +229,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_raised_floor_round_trips_its_physical_archive_bound_separately() {
+        let mut annex = full();
+        let legacy = HeadAnnex::decode(&annex.encode()).unwrap();
+        assert_eq!(legacy.floor.position, 9);
+        assert_eq!(legacy.floor_lsn, None);
+
+        annex.floor_lsn = Some(Lsn(5));
+        let encoded = annex.encode();
+        assert!(encoded.starts_with(TAG_V7));
+        assert_eq!(HeadAnnex::decode(&encoded), Some(annex));
+    }
+
+    #[test]
     fn the_head_annex_v4_round_trips_control_section_and_refuses_older_versions() {
         let value = full();
         let retired = HeadAnnex {
@@ -285,6 +312,7 @@ mod tests {
     fn full() -> HeadAnnex {
         HeadAnnex {
             floor: RestorableFloor { position: 9, time_micros: Some(-1) },
+            floor_lsn: None,
             collected_before: 0,
             collection_candidate: None,
             row_deadlines: RowDeadlineRoots { slots: Some([1; 32]), fired: Some([2; 32]) },

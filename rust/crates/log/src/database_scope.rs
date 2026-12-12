@@ -371,8 +371,14 @@ impl DatabaseLog {
         let Some(registers) = &self.scoped_heads else {
             // The source head held the floor over the image it moved, whose whole log lies at or below its cut.
             let floor = RestorableFloor::from_head(&source.head)?;
+            let boundary = RestorableFloor::recorded_lsn(&source.head)?;
+            if boundary.is_some_and(|at| at > through) {
+                return Err(Refusal::InvalidBasis.into());
+            }
             let head = birth.await?;
-            return self.raise_restorable_floor(HeadObservation::from_parts(head, 0, after, source.cut), floor, through).await;
+            return self.install_restorable_floor(
+                HeadObservation::from_parts(head, 0, after, source.cut), floor, boundary.unwrap_or(through), boundary,
+            ).await;
         };
         let version = HeadVersion(after.0.checked_add(1).ok_or(Refusal::Corrupted)?);
         let adoption = source.for_adoption(&self.db, through, version, inherited_version, origin, floor_frame)?;

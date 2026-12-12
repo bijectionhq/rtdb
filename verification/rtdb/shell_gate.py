@@ -19047,6 +19047,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-successor", law, original, changes)
 
+    def test_archive_retirement_carries_the_raised_lsn(self):
+        for law, original, mutant in (
+            ("a floor raise carries its physical bound into the same annex write",
+             "annex.floor_lsn = archive_boundary;", "annex.floor_lsn = Some(Lsn(floor.position));"),
+            ("archive retirement resolves a legacy logical floor through a signed opening",
+             "archive.home_frame(rtdb_value::coord::Version(floor.position), recorded).await?",
+             "archive.cut(Lsn(floor.position)).await?"),
+            ("an archive upload at the floor is retained by its physical end",
+             "Lsn(range.last) < floor", "Lsn(range.last) <= floor"),
+            ("a floor's physical boundary has a distinct persisted annex tag",
+             "bytes.extend_from_slice(TAG_V7);\n            bytes.extend_from_slice(&at.0.to_be_bytes());",
+             ""),
+        ):
+            self.check_rejected_replacements("archive-floor-coordinates", law, original, (mutant,))
+
     def test_reclamation_uses_the_logical_frontier_for_the_floor_anchor(self):
         for law, original, mutant in (
             ("root retirement excludes the restore basis at the floor",
@@ -19152,7 +19167,7 @@ class ShellTests(unittest.TestCase):
             ("adoption verifies the inherited proof for the recorded origin under the empty annex",
              "if !has_floor { return Err(Refusal::InvalidBasis); }", ""),
             ("adoption bounds carried floor evidence by the moved cut",
-             "if at > self.through || version.0 != annex.position", "if version.0 != annex.position"),
+             "if at > self.through || version.0 != annex.floor.position", "if version.0 != annex.floor.position"),
             ("pool adoption checks the raised floor seal before it creates the destination",
              "&from_log, &old, Some(&history), rtdb_value::coord::Version(floor.position),", "&from_log, &old, Some(&history), rtdb_value::coord::Version(1),"),
             ("pool adoption checks the raised floor seal before it creates the destination",
@@ -19333,8 +19348,8 @@ class ShellTests(unittest.TestCase):
             ("root retirement receives the confirmed head", "self.witnessed_lower(db).await, head,",
              "self.witnessed_lower(db).await, &unconfirmed_head,"),
             ("archive retirement uses only the confirmed annex",
-             "let floor = head.map(RestorableFloor::from_head).transpose().map_err(rtdb_log::log_error)?\n            .map_or(0, |floor| floor.position);",
-             "let floor = head.map_or(0, |head| head.value.recorded().0);"),
+             "let archive_floor = archive_floor(&archive, head).await?;",
+             "let archive_floor = head.map_or(Lsn(0), |head| head.value.recorded());"),
             ("the writer passes the same log and head into reclamation", "self.reclaim.collect(self, log, head).await",
              "self.reclaim.collect(self, log, &log.head().await.map_err(rtdb_log::log_error)?).await"),
             ("the cell collection bridge forwards the same log and head", "self.reach.collect(&self.erasure(opener), log, head).await",

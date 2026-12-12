@@ -14,6 +14,11 @@ impl RestorableFloor {
         Self::decode(&head.annex).ok_or(Refusal::Corrupted)
     }
 
+    /// The physical archive boundary carried by a checked floor raise.
+    pub fn recorded_lsn(head: &Versioned<Head>) -> Result<Option<Lsn>, Refusal> {
+        Ok(HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?.floor_lsn)
+    }
+
     pub(crate) fn decode(bytes: &[u8]) -> Option<Self> {
         Some(HeadAnnex::decode(bytes)?.floor)
     }
@@ -59,7 +64,13 @@ impl DatabaseLog {
     /// cover it, and no pending row-deadline append may lie at or below it. Once a database's versions leave its log
     /// positions the two differ, and neither stands for the other.
     pub async fn raise_restorable_floor(
-        &self, mut observed: HeadObservation, floor: RestorableFloor, at: Lsn,
+        &self, observed: HeadObservation, floor: RestorableFloor, at: Lsn,
+    ) -> WriteResult<Versioned<Head>> {
+        self.install_restorable_floor(observed, floor, at, Some(at)).await
+    }
+
+    pub(crate) async fn install_restorable_floor(
+        &self, mut observed: HeadObservation, floor: RestorableFloor, at: Lsn, archive_boundary: Option<Lsn>,
     ) -> WriteResult<Versioned<Head>> {
         let epoch = observed.writer_epoch;
         let original = observed.head.clone();
@@ -91,6 +102,7 @@ impl DatabaseLog {
                 return Err(Refusal::Busy.into());
             }
             annex.floor = floor;
+            annex.floor_lsn = archive_boundary;
             match self.heads.set_annex(&self.db, head.version, annex.encode()).await {
                 Ok(committed) if RestorableFloor::from_head(&committed)?.position >= floor.position => return Ok(committed),
                 Ok(_) => return Err(Refusal::Corrupted.into()),

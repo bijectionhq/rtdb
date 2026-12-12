@@ -34,7 +34,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use logkeeper_contract::{Head, Versioned};
+use logkeeper_contract::{Head, Lsn, Versioned};
 use futures::StreamExt;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, Successors, reachable_index_pages, reachable_pages};
 use rtdb_blob::key::ObjectKey;
@@ -386,6 +386,21 @@ where F: Future<Output = Result<bool>> + Send,
 }
 
 fn db_root(db: Uuid, through: u64, digest: [u8; 32]) -> DbRoot { DbRoot { db, root: root_ref(db, through, digest) } }
+
+async fn archive_floor(
+    archive: &rtdb_unit_store::seal_archive::Archive<'_>, head: Option<&Versioned<Head>>,
+) -> Result<Lsn> {
+    let Some(head) = head else { return Ok(Lsn(0)); };
+    let recorded = head.value.recorded();
+    if let Some(at) = RestorableFloor::recorded_lsn(head).map_err(rtdb_log::log_error)? {
+        return Ok(at.min(recorded));
+    }
+    let floor = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?;
+    if floor.position == 0 { return Ok(Lsn(0)); }
+    // Older annexes carry only the version. An archived opening can authenticate the physical boundary.
+    let frame = archive.home_frame(rtdb_value::coord::Version(floor.position), recorded).await?;
+    Ok(frame.map(|frame| frame.position()).transpose()?.unwrap_or(Lsn(0)))
+}
 
 /// Passive state of one collection pass: the evidence it projects for the `rtdb-reclaim` kernel, which decides every
 /// removal ([`rtdb_reclaim::decide_object_removal`]) and every reach ([`rtdb_reclaim::reach`]). The kernel answers
@@ -1152,10 +1167,9 @@ impl Reclamation<'_> {
         let registered = collection.registered_epoch(db).await?;
         let has_live_roots = collection.has_registered_root(db).await?;
         let archive = rtdb_unit_store::seal_archive::Archive::new(store, self.storage.domain_name(), db);
-        let floor = head.map(RestorableFloor::from_head).transpose().map_err(rtdb_log::log_error)?
-            .map_or(0, |floor| floor.position);
-        let mut expired: BTreeSet<_> = archive.retired(floor).await?.into_iter().collect();
-        expired.extend(tags.keys().filter(|key| archive.expired_upload(key, floor)).cloned());
+        let archive_floor = archive_floor(&archive, head).await?;
+        let mut expired: BTreeSet<_> = archive.retired(archive_floor).await?.into_iter().collect();
+        expired.extend(tags.keys().filter(|key| archive.expired_upload(key, archive_floor)).cloned());
         let mut active_erases = BTreeSet::new();
         let erase_issuers: BTreeSet<Uuid> = tags.values().flatten()
             .filter_map(|claim| match claim.claimant {

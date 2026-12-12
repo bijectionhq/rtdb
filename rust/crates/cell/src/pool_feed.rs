@@ -1463,10 +1463,8 @@ mod tests {
             root: Bytes::new(),
             basis: RootBasis::Empty,
         });
-        let annex = HeadAnnex {
-            row_deadlines: RowDeadlineRoots { slots: None, fired: Some([9; 32]) },
-            ..HeadAnnex::default()
-        };
+        let mut annex = HeadAnnex::default();
+        annex.row_deadlines = RowDeadlineRoots { slots: None, fired: Some([9; 32]) };
         assert_eq!(
             classify_head(&cold, &annex, &Standing::default(), None),
             FeedChangeKind::RowDue { fired_root: [9; 32] }

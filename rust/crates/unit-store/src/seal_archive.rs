@@ -206,15 +206,15 @@ impl<'a> Archive<'a> {
         }
     }
 
-    pub async fn retired(&self, floor: u64) -> Result<Vec<ObjectKey>> {
-        if floor == 0 { return Ok(Vec::new()); }
+    pub async fn retired(&self, floor: Lsn) -> Result<Vec<ObjectKey>> {
+        if floor == Lsn(0) { return Ok(Vec::new()); }
         let (manifest, _) = self.manifest().await?;
-        manifest.packs[..manifest.seek(floor)].iter().map(|pack| self.key(pack.range)).collect()
+        manifest.packs[..manifest.seek(floor.0)].iter().map(|pack| self.key(pack.range)).collect()
     }
 
-    pub fn expired_upload(&self, key: &ObjectKey, floor: u64) -> bool {
-        floor > 0 && key.as_str().strip_prefix(&self.prefix()).and_then(SegmentRange::parse)
-            .is_some_and(|range| range.last < floor)
+    pub fn expired_upload(&self, key: &ObjectKey, floor: Lsn) -> bool {
+        floor > Lsn(0) && key.as_str().strip_prefix(&self.prefix()).and_then(SegmentRange::parse)
+            .is_some_and(|range| Lsn(range.last) < floor)
     }
 
     pub async fn forget_deleted(&self, deleted: &BTreeSet<&ObjectKey>) -> Result<()> {
@@ -354,10 +354,10 @@ mod tests {
         let store = crate::memory::units();
         let archive = Archive::new(&store, "domain", Uuid::nil());
         let pack = archive.key(SegmentRange { first: 3, last: 5, segment: 1 }).unwrap();
-        assert!(!archive.expired_upload(&pack, 5));
-        assert!(archive.expired_upload(&pack, 6));
-        assert!(!archive.expired_upload(&archive.manifest_key().unwrap(), 6));
-        assert!(!Archive::new(&store, "domain", Uuid::from_u128(1)).expired_upload(&pack, 6));
+        assert!(!archive.expired_upload(&pack, Lsn(5)));
+        assert!(archive.expired_upload(&pack, Lsn(6)));
+        assert!(!archive.expired_upload(&archive.manifest_key().unwrap(), Lsn(6)));
+        assert!(!Archive::new(&store, "domain", Uuid::from_u128(1)).expired_upload(&pack, Lsn(6)));
     }
 
     #[tokio::test]
@@ -372,8 +372,8 @@ mod tests {
         second_write.unwrap();
         third_write.unwrap();
 
-        assert!(archive.retired(7).await.unwrap().is_empty());
-        let retired = archive.retired(8).await.unwrap();
+        assert!(archive.retired(Lsn(7)).await.unwrap().is_empty());
+        let retired = archive.retired(Lsn(8)).await.unwrap();
         assert_eq!(retired, vec![archive.key(first.range).unwrap()]);
         archive.forget_deleted(&retired.iter().collect()).await.unwrap();
         archive.index(first).await.unwrap();

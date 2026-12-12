@@ -133,6 +133,8 @@ rule CollectBelowARaisedFloor {
     -- No live pin, scoped hold, pinned read or fork child's birth lies below it because the raise was clamped to them.
     -- The prior recovery and restore bases can be retired after the complete pruned root becomes the checked recovery basis and the original seal at the floor is archived.
     -- Root ranking compares each catalog's version frontier with the restorable version and uses the physical root coordinate to order and address root objects.
+    -- Seal archive collection compares pack endpoints with the physical position committed by the floor raise, keeping the pack at that position.
+    -- A legacy annex without that position must obtain a signed opening for its floor before retiring archive packs.
     -- Live root registrations, claims, fork edges and incoming birth references still protect the roots they name.
     -- A collection due stays armed while its pass reports retained retirement records, so a held object is retried even if the database stays parked.
     -- An acknowledged explicit raise has a durable collection due.
