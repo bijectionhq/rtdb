@@ -575,6 +575,8 @@ class ShellTests(unittest.TestCase):
             ('bulk-mask-before-unfence', 'BK1 publish every digest page before the mark that admits it',
              'keys.extend(objects.keys(units, bulk.set).await?);',
              'keys.push(entry_key(domain, issuer, position)?);'),
+            ('bulk-mask-before-unfence', 'BK1 restore refreshes the committed mask before rebasing',
+             'self.read_committed_masks().await?;\n        // SHARD-v2 R73', '// SHARD-v2 R73'),
             ('bulk-mask-refuses-write', 'BK1 family membership consults the live bulk set',
              'self.closed.contains_key(unit) || self.bulk.values().any(|mask| mask.units.binary_search(unit).is_ok())',
              'self.closed.contains_key(unit)'),

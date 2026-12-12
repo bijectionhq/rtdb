@@ -702,6 +702,35 @@ fn declare(key: &[u8], table: &TableRef) -> GuardedWrite {
 }
 
 #[tokio::test]
+async fn an_owner_folds_a_published_bulk_mask_before_acknowledging_a_restore() {
+    use rtdb_fold_persisted::ledger::erase_ledger::{BulkImport, EraseLedger};
+
+    let database = Database::new();
+    let shard = ShardId(1);
+    database.home.place(vec![quarter(0x40)], shard, 1).await.unwrap();
+    let mut owner = database.writer(shard, 1).await;
+    let issuer = uuid::Uuid::from_u128(0xa6);
+    let (family, marks) = super::executor::family_over(&database, issuer, &[issuer]).await;
+    owner.with_family(family);
+    let ledger = EraseLedger::new(Arc::clone(&database.store), database.store.as_ref().clone(), "test".into(), issuer, Some(marks));
+    let unit = [5; 32];
+    ledger.write_bulk(database.store.as_ref(), BulkImport {
+        position: 14, id: [7; 32], t_e: Timestamp(60), erase_by: Timestamp(95), scope: vec![issuer], shards: Vec::new(),
+        inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT, digests: &[unit], excluded: &[], edep_stamp: None,
+    }).await.unwrap();
+    ledger.publish_and_mark(14).await.unwrap();
+    assert!(!owner.held_erasures().closes(&unit));
+
+    let at = owner.head().cut().basis.version();
+    let entry = restored(&database, 500, at, &[ShardId::HOME, shard]).await;
+    let bound = restore_with_fixture(&database, std::slice::from_mut(&mut owner), entry).await.unwrap();
+    assert!(owner.held_erasures().closes(&unit));
+    assert!(owner.head().snapshot().lineage_erasures().closes(&unit));
+    assert_eq!(owner.globals_through(), bound.through);
+    assert!(database.home.unacknowledged(bound.through).is_empty());
+}
+
+#[tokio::test]
 async fn a_restore_undoes_a_definition_an_idle_shard_applied_after_the_cap() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();

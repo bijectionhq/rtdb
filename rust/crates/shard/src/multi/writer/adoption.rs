@@ -819,6 +819,8 @@ impl ShardWriter {
         let Some(section) = sections.section(<rtdb_history::lineage::Restored as Schema>::NAME) else { return Ok(()) };
         let rtdb_history::lineage::Restored { cap, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
         self.check_restorable(position)?;
+        // The ledger is outside the rewound history. Install its committed mask before this owner acknowledges the marker.
+        self.read_committed_masks().await?;
         // SHARD-v2 R73 at N > 1, R60 §4, R63: the shard's reaction custody adopts its exact checkpoint at the cut, under the
         // record's marker, before its head is rebased, as the single owner's restore stages it in the `Restored` frame's own
         // append. Once per marker, so a writer that applies the record again, here or on another node, changes nothing.

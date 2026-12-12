@@ -248,6 +248,7 @@ entity EraseStatusAnswer {
     -- Admitted family masks hide each digest in the live bulk set at every cut and refuse its attachment on later writes.
     -- A fenced append checking known unit digests opens only candidate bulk pages and confirms filter hits against the stored digests.
     -- The ledger entry survives a rewind of the member's log.
+    -- An owner refreshes the committed ledger mask before acknowledging a placed restore marker.
     -- The bulk mask itself gives no evidence that a local anchor has been resolved.
     -- A resolution batch skips held digests, which remain masked.
     -- Ordinary entry retirement cannot retire a bulk closure using evidence for an empty per-unit list.

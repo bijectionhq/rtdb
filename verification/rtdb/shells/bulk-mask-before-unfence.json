@@ -7,6 +7,14 @@
       "require": {
         "BK1 publish every digest page before the mark that admits it": "keys\\.extend\\(objects\\.keys\\(units,\\s+bulk\\.set\\)\\.await\\?\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/adoption.rs"
+      ],
+      "require": {
+        "BK1 restore refreshes the committed mask before rebasing": "(?s)async fn apply_restored\\(.*?self\\.check_restorable\\(position\\)\\?;\\s*[^\\n]*\\n\\s*self\\.read_committed_masks\\(\\)\\.await\\?;.*?self\\.rebase\\(restored\\.with_census\\(census\\)\\)\\?;"
+      }
     }
   ]
 }
