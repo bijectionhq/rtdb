@@ -4624,3 +4624,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.11 and X.24, `XactCutoverOpen`, `cutover-scan-gates-every-unmarked-open`
 - mutation-controls: SkipReadScan, RequireReaderMarker, WriteFromReader, ignore a rejected retained scan.
 - shell classifications: MOVED — none. LOST — none.
+
+## R100 scoped erase publisher ownership
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/history/shard_placement.rs`, `rust/crates/fold-persisted/src/ledger/{bulk,erase_ledger}.rs`, `rust/crates/shard/src/multi/sharded.rs`, `rust/crates/writer/src/multi/erasure/scoped.rs`
+- obligation: the common mark reaches a scoped erase after the complete set has been published for each historical anchor owner, independent of later placement changes; a lookup using a held anchor row opens only its publisher's page and uses its captured mark.
+- maps-to: `spec/erasure.allium` R100, K7/K8 and the partition lookup subset of PL1/LF1.
+- mutation-controls: use today's anchor owner, publish one partition, rename the old address, ignore the captured mark, or fold the whole partition during a per-unit lookup.

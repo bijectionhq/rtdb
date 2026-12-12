@@ -112,6 +112,9 @@ pub struct Entry {
     /// A declared R106 closure lives on the erasure line independently of every database rewind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bulk_closure: Option<BulkClosure>,
+    /// The complete digest set is sealed under each historical anchor publisher's partition.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub scoped_partitions: BTreeMap<u32, DigestSet>,
     /// The family erases this entry resolves, each by its issuer and its position in the issuer's log: an entry of a
     /// fork family member, not of the erase's issuer, naming the versions of the member's own history that carry one of
     /// the erase's units. Empty for an erase the database issued itself, which every other member of its family owes
@@ -503,6 +506,9 @@ async fn publish_entry_keys(
             keys.extend(objects.keys(units, excluded).await?);
         }
     }
+    for (publisher, set) in written.scoped_partitions {
+        keys.extend(DigestPages::new(domain, issuer, position).for_publisher(publisher).keys(units, set).await?);
+    }
     units.publish_stored_names(keys).await?;
     Ok(())
 }
@@ -625,7 +631,7 @@ async fn write(
 ) -> Result<()> {
     write_entry(
         sealing, domain, issuer, position, t_e, erase_by, erased, versions, units, BTreeSet::new(), resolves, scope, &[],
-        inflight, BTreeSet::new(), BTreeSet::new(), Default::default(), edep_stamp,
+        inflight, BTreeSet::new(), BTreeSet::new(), Default::default(), edep_stamp, BTreeMap::new(),
     ).await
 }
 
@@ -639,6 +645,7 @@ async fn write_entry(
     confirmed_kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
     purged_generations: rtdb_value::unit_digest::PurgedGenerations,
     edep_stamp: Option<u64>,
+    scoped_partitions: BTreeMap<u32, DigestSet>,
 ) -> Result<()> {
     type Subjects = (BTreeMap<Iid, u64>, BTreeSet<(Iid, EraseMark)>);
     let mut by_table: BTreeMap<TableRef, Subjects> = BTreeMap::new();
@@ -672,7 +679,7 @@ async fn write_entry(
     let shards = shards.iter().copied().collect::<BTreeSet<_>>().into_iter().map(|database| *database.as_bytes()).collect();
     ciborium::into_writer(&Entry {
         tables, t_e, erase_by, scope, inflight_micros, units, anchors, resolves, shards,
-        kept_totals, confirmed_kept_totals, purged_generations, edep_stamp, bulk_closure: None,
+        kept_totals, confirmed_kept_totals, purged_generations, edep_stamp, bulk_closure: None, scoped_partitions,
     }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await {
         // The entry is create-only: one a racing writer sealed first stands, and every read takes its bound and scope.
@@ -758,22 +765,52 @@ impl EraseLedger {
         retirement::require_entry(&self.store, &self.domain, self.database, owed.position).await?;
         write_entry(
             sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units, owed.anchors,
-            owed.resolves, &owed.scope, &owed.shards, owed.inflight, kept_totals, BTreeSet::new(), purged_generations, edep_stamp,
+            owed.resolves, &owed.scope, &owed.shards, owed.inflight, kept_totals, BTreeSet::new(), purged_generations, edep_stamp, BTreeMap::new(),
         ).await
     }
 
-    /// Seals each participant's owner-specific confirmations, leaving no unconfirmed carry duties.
+    /// Seals scoped evidence and every historical anchor publisher's copy before the common masking mark.
     pub async fn write_with_confirmed_kept_totals(
         &self, sealing: &UnitStore, owed: OwedEntry<'_>,
         confirmed_kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
         purged_generations: rtdb_value::unit_digest::PurgedGenerations,
-        edep_stamp: Option<u64>,
+        edep_stamp: Option<u64>, publishers: BTreeSet<u32>,
     ) -> Result<()> {
         retirement::require_entry(&self.store, &self.domain, self.database, owed.position).await?;
+        let digests: Vec<_> = owed.units.iter().copied().collect::<BTreeSet<_>>().into_iter().collect();
+        let pages = DigestPages::new(&self.domain, self.database, owed.position);
+        let mut partitions = BTreeMap::new();
+        for publisher in publishers {
+            let set = pages.for_publisher(publisher).write(sealing, &digests).await?;
+            partitions.insert(publisher, set);
+        }
         write_entry(
             sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units, owed.anchors,
-            owed.resolves, &owed.scope, &owed.shards, owed.inflight, BTreeSet::new(), confirmed_kept_totals, purged_generations, edep_stamp,
+            owed.resolves, &owed.scope, &owed.shards, owed.inflight, BTreeSet::new(), confirmed_kept_totals, purged_generations,
+            edep_stamp, partitions,
         ).await
+    }
+
+    /// Opens one publisher's page for a unit whose row is held by the anchor owner at the read cut.
+    /// The closing version comes from that row, which travels with the anchor on a Place.
+    pub async fn scoped_unit_closed(
+        &self, mark: &LedgerMark, trail: &crate::history::ShardPlacement,
+        anchor: rtdb_value::unit_digest::UnitAnchorKey, row: &crate::history::UnitAnchor,
+    ) -> Result<bool> {
+        let Some(position) = row.closed else { return Ok(false); };
+        if mark.newest(*self.database.as_bytes()).is_none_or(|through| through < position) {
+            return Ok(false);
+        }
+        let predecessor = position.checked_sub(1).ok_or_else(|| corrupt("A closing entry has no predecessor"))?;
+        let publisher = trail.unit_anchor_owner_at(anchor, predecessor)?.shard.0;
+        let entry = entry(&self.store, &self.domain, self.database, position).await?;
+        if !entry.anchors.contains(&anchor) {
+            return Ok(false);
+        }
+        let set = entry.scoped_partitions.get(&publisher).copied()
+            .ok_or_else(|| corrupt("The scoped erase has no entry in its named publisher partition"))?;
+        DigestPages::new(&self.domain, self.database, position)
+            .for_publisher(publisher).contains(&self.store, set, &anchor.digest().0).await
     }
 
     /// Stages a bulk closure. Only publishing its keys and raising the masking mark makes it visible.
@@ -795,7 +832,7 @@ impl EraseLedger {
             units: Vec::new(), anchors: BTreeSet::new(), resolves: Vec::new(),
             shards: bulk.shards.into_iter().map(Uuid::into_bytes).collect(),
             kept_totals: BTreeSet::new(), confirmed_kept_totals: BTreeSet::new(), purged_generations: Default::default(),
-            edep_stamp: bulk.edep_stamp, bulk_closure: Some(closure.clone()),
+            edep_stamp: bulk.edep_stamp, bulk_closure: Some(closure.clone()), scoped_partitions: BTreeMap::new(),
         };
         let mut bytes = Vec::new();
         ciborium::into_writer(&entry, &mut bytes).map_err(corrupt)?;
@@ -1164,7 +1201,7 @@ mod tests {
             shards: Vec::new(),
             kept_totals: BTreeSet::new(),
             confirmed_kept_totals: BTreeSet::new(), purged_generations: Default::default(),
-            edep_stamp: None, bulk_closure: None,
+            edep_stamp: None, bulk_closure: None, scoped_partitions: BTreeMap::new(),
         };
         let mut bytes = Vec::new();
         ciborium::into_writer(&entry, &mut bytes).unwrap();
@@ -1314,12 +1351,48 @@ mod tests {
             position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &[], versions: &[],
             units: &[[9; 32]], anchors: Default::default(), resolves: &[], scope: vec![issuer], shards: vec![participant, unrelated],
             inflight: EraseInflight::DEFAULT,
-        }, BTreeSet::from([confirmation.clone()]), Default::default(), Some(12)).await.unwrap();
+        }, BTreeSet::from([confirmation.clone()]), Default::default(), Some(12), BTreeSet::from([1, 2])).await.unwrap();
         ledger.publish_and_mark(9).await.unwrap();
         let standing = entry(units.as_ref(), "test", issuer, 9).await.unwrap();
         assert!(standing.kept_totals.is_empty());
         assert_eq!(standing.edep_stamp, Some(12));
         assert_eq!(standing.receipt_kept_totals().cloned().collect::<Vec<_>>(), vec![confirmation]);
+    }
+
+    #[tokio::test]
+    async fn a_closed_anchor_reads_its_historical_partition_at_the_captured_mark() {
+        use crate::history::{ShardPlacement, UnitAnchor};
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+        use rtdb_value::unit_digest::{UnitAnchorKey, UnitDigest};
+
+        let (raw, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(65);
+        let (_, sealing) = sealing_handle(&units, issuer).await;
+        let ledger = EraseLedger::new(Arc::clone(&units), units.as_ref().clone(), "test".into(), issuer, None);
+        let key = UnitAnchorKey::from_parts(12, UnitDigest([3; 32]));
+        let place = |shard, epoch| ShardRecord::Place {
+            places: vec![PlaceRange::of_cells(10, 30)], shard, epoch, seat: None,
+        };
+        let trail = ShardPlacement::default().fold_record(&place(ShardId(1), 1), 5).unwrap()
+            .fold_record(&place(ShardId::HOME, 0), 11).unwrap();
+        let row = UnitAnchor { closed: Some(9), ..Default::default() };
+
+        ledger.write_with_confirmed_kept_totals(sealing.as_ref(), OwedEntry {
+            position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &[], versions: &[],
+            units: &[[3; 32], [4; 32]], anchors: BTreeSet::from([key]), resolves: &[], scope: vec![issuer],
+            shards: Vec::new(), inflight: EraseInflight::DEFAULT,
+        }, BTreeSet::new(), Default::default(), None, BTreeSet::from([1, 2])).await.unwrap();
+        let captured = |through| LedgerMark(vec![(*issuer.as_bytes(), Some(through))]);
+        assert!(!ledger.scoped_unit_closed(&captured(8), &trail, key, &row).await.unwrap());
+        ledger.publish_and_mark(9).await.unwrap();
+
+        let standing = entry(units.as_ref(), "test", issuer, 9).await.unwrap();
+        let pages = DigestPages::new("test", issuer, 9);
+        let other = pages.for_publisher(2);
+        let object = other.keys(units.as_ref(), standing.scoped_partitions[&2]).await.unwrap().pop().unwrap();
+        raw.remove(&object).await;
+        assert!(ledger.scoped_unit_closed(&captured(9), &trail, key, &row).await.unwrap());
+        assert_eq!(trail.unit_anchor_owner_at(key, 11).unwrap().shard, ShardId::HOME);
     }
 
     #[tokio::test]

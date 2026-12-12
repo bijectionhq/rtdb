@@ -5,7 +5,7 @@
         "rust/crates/writer/src/multi/erasure/scoped.rs"
       ],
       "require": {
-        "R103 a scoped ledger entry carries its trusted stamp before raising the mark": "\\},\\s+ready\\.kept_totals,\\s+ready\\.purged_generations,\\s+ready\\.edep_stamp\\)\\.await\\?;"
+        "R103 a scoped ledger entry carries its trusted stamp before raising the mark": "\\},\\s+ready\\.kept_totals,\\s+ready\\.purged_generations,\\s+ready\\.edep_stamp,\\s+grant\\.publishers\\.into_iter\\(\\)\\.map\\(\\|publisher\\|\\s+publisher\\.0\\)\\.collect\\(\\)\\)\\.await\\?;"
       }
     },
     {

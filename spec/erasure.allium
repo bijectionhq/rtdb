@@ -560,6 +560,13 @@ rule FamilyEraseCompletesInTwoPhases {
         answer.purged = (answer.root_purged and answer.family_window_purged)
 }
 
+-- R100 binds each scoped entry's digest pages to the historical owners of its anchor cells at the grant predecessor.
+-- Every publisher was a copy participant.
+-- Each publisher's partition has the complete digest set, and the common masking mark waits for the publication of all copies.
+-- Moving the anchor, merging a shard, or succeeding a lost owner does not rename its already-published partition.
+-- A reader holding an anchor row can use its closing version and the placement trail to open just the recorded publisher's page at a captured mark.
+-- The family ledger remains the carrier of exact-version and purge evidence.
+
 rule LedgerCarriesExactVersions {
     -- The batch stages no event for an erase by unit.
     -- The erase ledger entry it owes names each erased version by table, iid, system time, transaction version and ordinal, beside the whole

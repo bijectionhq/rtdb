@@ -23,6 +23,7 @@ pub struct ScopedEraseGrant {
     pub inflight: EraseInflight,
     pub durable: ScopedGrantEntry,
     pub shards: BTreeMap<ShardId, Uuid>,
+    pub publishers: BTreeSet<ShardId>,
 }
 
 /// A definite outcome from a durable participant report or the coordinator's installed end.
@@ -114,7 +115,8 @@ impl ScopedEraseLedger {
         let version = grant.version;
         if self.settled >= Some(version) { return Ok(()) }
         if !grant.durable.participants.contains(&grant.durable.coordinator)
-            || grant.durable.units.is_empty() || grant.erase_by <= grant.time
+            || grant.durable.units.is_empty() || grant.erase_by <= grant.time || grant.publishers.is_empty()
+            || grant.publishers.iter().any(|publisher| !grant.durable.participants.contains(&publisher.0))
         {
             return Err(invalid(version, "A scoped erase grant needs its coordinator, closed units and a legal deadline"));
         }
@@ -234,7 +236,8 @@ impl ErasureView<'_> {
                 anchors: ready.scope.units.iter().copied().collect(),
                 resolves: ready.scope.resolves.as_slice(), scope: lineage, shards: grant.shards.into_values().collect(),
                 inflight: grant.inflight,
-            }, ready.kept_totals, ready.purged_generations, ready.edep_stamp).await?;
+            }, ready.kept_totals, ready.purged_generations, ready.edep_stamp,
+                grant.publishers.into_iter().map(|publisher| publisher.0).collect()).await?;
             self.arm_after_erase(position).await?;
             self.arm_scoped_purge().await?;
             if ledger.publish_and_mark(position).await? != position {
@@ -275,6 +278,7 @@ mod tests {
                 coordinator: 1, participants: BTreeSet::from([1, 2]),
                 units: vec![rtdb_value::unit_digest::UnitAnchorKey::from_parts(0x8190, rtdb_value::unit_digest::UnitDigest([4; 32]))], plan: [5; 32], resolves: Some(([6; 16], 3)),
             },
+            publishers: BTreeSet::from([ShardId(1)]),
             shards: BTreeMap::from([(ShardId(1), Uuid::from_u128(11)), (ShardId(2), Uuid::from_u128(12)), (ShardId(3), Uuid::from_u128(13))]),
         }
     }

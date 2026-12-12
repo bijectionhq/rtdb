@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "K7 the scoped publisher is the owner of the anchor at the grant predecessor": "let\\s+publisher\\s+=\\s+self\\.unit_anchor_owner_at\\(anchor,\\s+predecessor\\)\\?\\.shard;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+      ],
+      "require": {
+        "K8 the mark publication opens every historical publisher partition": "for\\s+\\(publisher,\\s+set\\)\\s+in\\s+written\\.scoped_partitions\\s+\\{"
+      }
+    }
+  ]
+}

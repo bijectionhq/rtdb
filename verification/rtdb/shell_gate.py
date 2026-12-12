@@ -498,6 +498,23 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_r100_ledger_partition_mutants(self):
+        for shell, law, original, mutant in (
+            ('ledger-partition-follows-place', 'K7 the scoped publisher is the owner of the anchor at the grant predecessor',
+             'let publisher = self.unit_anchor_owner_at(anchor, predecessor)?.shard;',
+             'let publisher = self.owner(anchor.cell()).shard;'),
+            ('ledger-partition-follows-place', 'K8 the mark publication opens every historical publisher partition',
+             'for (publisher, set) in written.scoped_partitions {',
+             'for (publisher, set) in written.scoped_partitions.into_iter().take(1) {'),
+            ('lazy-mask-per-unit', 'LF1 the committed prefix must cover the anchor closing position',
+             'if mark.newest(*self.database.as_bytes()).is_none_or(|through| through < position) {',
+             'if false {'),
+            ('lazy-mask-per-unit', 'LF1 a digest lookup opens a single indexed page',
+             'let page = self.read_page(store, range, page_count(set, at)).await?;',
+             'let page = self.all(store, set, u64::MAX).await?;'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_r106_bulk_closure_mutants(self):
         for shell, law, original, mutant in (
             ('bulk-mask-before-unfence', 'BK1 publish every digest page before the mark that admits it',
@@ -518,8 +535,8 @@ class ShellTests(unittest.TestCase):
     def test_r103_edep_mask_mutants(self):
         for law, original, mutant in (
             ('R103 a scoped ledger entry carries its trusted stamp before raising the mark',
-             '}, ready.kept_totals, ready.purged_generations, ready.edep_stamp).await?;',
-             '}, ready.kept_totals, ready.purged_generations, None).await?;'),
+             '}, ready.kept_totals, ready.purged_generations, ready.edep_stamp,\n                grant.publishers.into_iter().map(|publisher| publisher.0).collect()).await?;',
+             '}, ready.kept_totals, ready.purged_generations, None,\n                grant.publishers.into_iter().map(|publisher| publisher.0).collect()).await?;'),
             ('R103 owner archive evidence includes the admission mask as well as the versioned register',
              'let edep = head.state().meta.index().edep_at(Version(certificate.version))\n                    .max(head.state().snapshot().lineage_erasures().admitted_edep());',
              'let edep = head.state().meta.index().edep_at(Version(certificate.version));'),

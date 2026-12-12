@@ -125,17 +125,25 @@ pub(super) struct DigestPages<'a> {
     domain: &'a str,
     issuer: Uuid,
     position: u64,
+    publisher: Option<u32>,
 }
 
 impl<'a> DigestPages<'a> {
     pub(super) fn new(domain: &'a str, issuer: Uuid, position: u64) -> Self {
-        Self { domain, issuer, position }
+        Self { domain, issuer, position, publisher: None }
+    }
+
+    pub(super) fn for_publisher(self, publisher: u32) -> Self {
+        Self { publisher: Some(publisher), ..self }
     }
 
     fn key(&self, kind: &str, hash: Hash) -> Result<ObjectKey> {
         let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
-        let suffix = ObjectKey::new(format!("bulk-{kind}-{hex}"))?;
-        Ok(page_prefix(self.domain, self.issuer, self.position)?.join(&suffix)?)
+        let name = match self.publisher {
+            Some(publisher) => format!("partition-{publisher:08x}-{kind}-{hex}"),
+            None => format!("bulk-{kind}-{hex}"),
+        };
+        Ok(page_prefix(self.domain, self.issuer, self.position)?.join(&ObjectKey::new(name)?)?)
     }
 
     pub(super) async fn write(&self, sealing: &UnitStore, digests: &[[u8; 32]]) -> Result<DigestSet> {
@@ -202,6 +210,15 @@ impl<'a> DigestPages<'a> {
         let Some(range) = listed.pages.get(index) else { return Ok(None) };
         let count = page_count(set, index);
         self.read_page(store, range, count).await.map(Some)
+    }
+
+    pub(super) async fn contains(&self, store: &UnitStore, set: DigestSet, digest: &[u8; 32]) -> Result<bool> {
+        let index = self.index(store, set).await?;
+        let at = index.pages.partition_point(|page| page.last < *digest);
+        let Some(range) = index.pages.get(at) else { return Ok(false) };
+        if *digest < range.first || !range.filter.may_contain(digest) { return Ok(false); }
+        let page = self.read_page(store, range, page_count(set, at)).await?;
+        Ok(page.binary_search(digest).is_ok())
     }
 
     pub(super) async fn exclude(&self, store: &UnitStore, set: DigestSet, units: &mut Vec<Hash>) -> Result<()> {

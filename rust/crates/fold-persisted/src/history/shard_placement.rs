@@ -1072,6 +1072,23 @@ impl ShardPlacement {
         self.owner_at(anchor.cell(), at)
     }
 
+    /// R100 K7: the publishers are exactly the owners of the erased units' anchor cells at the predecessor.
+    pub fn scoped_erase_publishers(&self, version: u64, grant: &ScopedGrantEntry) -> Result<BTreeSet<ShardId>> {
+        let predecessor = version.checked_sub(1).ok_or_else(|| {
+            Anomaly::from_code(crate::errors::ERASE_LEDGER, "A scoped erase has no predecessor")
+        })?;
+        let mut publishers = BTreeSet::new();
+        for &anchor in &grant.units {
+            let publisher = self.unit_anchor_owner_at(anchor, predecessor)?.shard;
+            if !grant.participants.contains(&publisher.0) {
+                return Err(Anomaly::from_code(crate::errors::ERASE_LEDGER,
+                    "The scoped erase's anchor owner is absent from its durable participants"));
+            }
+            publishers.insert(publisher);
+        }
+        Ok(publishers)
+    }
+
     /// The custody of `cell` at the cut `at`: [`Self::owner_at`], the `Place` that gave the owner the cell, and whether the
     /// owner has adopted it by the one rule of [`Custody`]. `roots` is the shard roots home's catalog lists, which carry
     /// the second half of the rule. The adoption counts from the version of its record: at a cut below it the owner had
@@ -3189,6 +3206,29 @@ mod tests {
         };
         assert_eq!(ShardPlacement::try_decode(&forged.encode_to_vec()).unwrap_err().code.name, crate::errors::INVALID_PLACEMENT_SNAPSHOT.name,
             "an ended merge names a retired database");
+    }
+
+    #[test]
+    fn ledger_publishers_use_the_anchor_owners_before_the_grant_after_merge_and_loss() {
+        let placed = |shard, epoch| ShardRecord::Place {
+            places: vec![PlaceRange::of_cells(10, 30)], shard, epoch, seat: None,
+        };
+        let old_owner = ShardId(1);
+        let anchor = UnitAnchorKey::from_parts(12, rtdb_value::unit_digest::UnitDigest([2; 32]));
+        let grant = ScopedGrantEntry {
+            coordinator: 1, participants: BTreeSet::from([1]), units: vec![anchor], plan: [7; 32], resolves: None,
+        };
+        let before = ShardPlacement::default().fold_record(&placed(old_owner, 1), 5).unwrap();
+        let lost = uuid::Uuid::from_u128(10);
+        let successor = uuid::Uuid::from_u128(11);
+        let succeeded = before.fold_record(&ShardRecord::ShardLossDeclared {
+            shard: old_owner, lost, successor, c0: 6,
+        }, 7).unwrap().fold_record(&ShardRecord::ShardSuccession {
+            shard: old_owner, database: successor, epoch: 2, cut: 6,
+        }, 10).unwrap();
+        let merged = succeeded.fold_record(&placed(ShardId::HOME, 0), 11).unwrap();
+        assert_eq!(merged.scoped_erase_publishers(9, &grant).unwrap(), BTreeSet::from([old_owner]));
+        assert!(merged.scoped_erase_publishers(12, &grant).is_err());
     }
 
     /// R79 §3.1, CR6: a Mark's fold is recomputed by every replay; a forged or stale digest, and a zombie home's Mark under an

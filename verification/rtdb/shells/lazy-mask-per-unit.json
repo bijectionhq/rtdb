@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+      ],
+      "require": {
+        "LF1 the committed prefix must cover the anchor closing position": "if\\s+mark\\.newest\\(\\*self\\.database\\.as_bytes\\(\\)\\)\\.is_none_or\\(\\|through\\|\\s+through\\s+<\\s+position\\)\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/ledger/bulk.rs"
+      ],
+      "require": {
+        "LF1 a digest lookup opens a single indexed page": "let\\s+page\\s+=\\s+self\\.read_page\\(store,\\s+range,\\s+page_count\\(set,\\s+at\\)\\)\\.await\\?;"
+      }
+    }
+  ]
+}

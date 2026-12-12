@@ -1992,8 +1992,9 @@ impl ShardedCore for WriterCore {
                 let owner = shards.get(&share.shard).copied().unwrap_or(database);
                 evidence.push((erase.v, share.shard, scoped_evidence(&tx, &meta, owner)?));
             }
+            let publishers = placement.scoped_erase_publishers(erase.v.0, &durable)?;
             grants.push(rtdb_writer::erasure::scoped::ScopedEraseGrant {
-                version: erase.v, time, erase_by: rtdb_history::erasure_time::legal_erase_by(time),
+                publishers, version: erase.v, time, erase_by: rtdb_history::erasure_time::legal_erase_by(time),
                 inflight: self.options().erase_inflight, durable, shards: shards.clone(),
             });
         }
