@@ -58,7 +58,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
         "a successor's authority is (database, epoch): home answers a shard's ask only at the epoch placement holds for it, so a lost seat at e is never credited (SHARD-v2 R60 L5)": "meta\\.shard_placement\\(\\)\\.epoch\\(shard\\)\\s*==\\s*Some\\(epoch\\)"

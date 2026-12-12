@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/commit.rs"
       ],
       "require": {
         "a group asks one-slot grants for each record": "let\\s*asks\\s*=\\s*vec!\\[GrantRequest::observed\\(floor,\\s*false\\);\\s*count\\];",
@@ -39,7 +39,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/commit.rs"
       ],
       "require": {
         "a group takes the log only with no group holding it and no begun record in flight": "if\\s+!state\\.appending\\s+\\&\\&\\s+state\\.begun\\.is_empty\\(\\)[\\s\\S]*?\\&\\&\\s+state\\.outstanding\\.get\\(\\&ShardId::HOME\\)\\.is_none_or\\(BTreeSet::is_empty\\)[\\s\\S]*?state\\.appending\\s+=\\s+true;"

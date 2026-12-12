@@ -63,7 +63,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
       ],
       "require": {
         "table_changes delegates readable-window basis retirement to judge_step::retired_basis": "if\\s+rtdb_typed::judge::judge_step::retired_basis\\(since\\.0,\\s*after\\.0,\\s*head\\.system_time\\.0,\\s*window\\)\\s*\\{\\s*return\\s+Ok\\(Err\\(ChangeError::Retired\\s*\\{\\s*floor:\\s*Version\\(head\\.basis\\.position\\(\\)\\)\\s*\\}\\)\\);\\s*\\}"

@@ -20,7 +20,8 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/multi/writer.rs",
+        "rust/crates/writer/src/multi/writer/submission.rs"
       ],
       "require": {
         "the writer decides a typed submit under its bound epoch, or under its grant's epoch, expiry and erase rights": "Self::Typed\\s*\\{\\s*epoch,\\s*grant:\\s*Some\\(grant\\),\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{\\s*TransactionOrder::Granted\\s*\\{\\s*epoch:\\s*\\*epoch,\\s*expiry:\\s*grant\\.expiry,\\s*erases:\\s*grant\\.erases\\s*\\}\\s*\\}\\s*Self::Typed\\s*\\{\\s*epoch,\\s*grant:\\s*None,\\s*\\.\\.\\s*\\}\\s*=>\\s*TransactionOrder::Bound\\s*\\{\\s*epoch:\\s*\\*epoch\\s*\\},[\\s\\S]*?async\\s+fn\\s+require_transaction_order\\(&self,\\s*request:\\s*&GuardedWrite,\\s*order:\\s*TransactionOrder<'_>\\)\\s*->\\s*Result<\\(\\)>\\s*\\{(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+let\\s+TransactionOrder::Bound\\s*\\{\\s*epoch\\s*\\}\\s*=\\s*order\\s*\\{\\s*self\\.write_view\\(\\)\\.require_adapter_epoch\\(epoch\\)\\?;\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}",

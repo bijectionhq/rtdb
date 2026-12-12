@@ -12,7 +12,8 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home.rs",
+        "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
         "a successor uses the durable Mark floor as a grant predecessor": "let last_time = last_time\\.into_iter\\(\\)[\\s\\S]*?\\.chain\\(meta\\.shard_placement\\(\\)\\.mark_time_floor\\(\\)\\.map\\(Timestamp\\)\\)\\s*\\.max\\(\\);[\\s\\S]*?previous: last_time,",

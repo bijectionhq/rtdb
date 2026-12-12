@@ -59,7 +59,9 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/multi/writer.rs",
+        "rust/crates/writer/src/multi/writer/decisions.rs",
+        "rust/crates/writer/src/multi/writer/submission.rs"
       ],
       "require": {
         "a write's caller prefetches its reads at the writer's last published snapshot before queueing it": "(?s)async fn order<T>\\(.*?let mut work = Work \\{ request, claims, origin, prefetched: None \\};\\s*if work\\.batchable\\(\\) && work\\.origin\\.scope\\(\\)\\.is_none\\(\\) \\{\\s*match self\\.prefetch\\(&work\\.request, &work\\.claims, work\\.origin\\.visibility\\(\\)\\)\\.await \\{\\s*Ok\\(reads\\) => work\\.prefetched = reads,\\s*Err\\(error\\) => tracing::debug!\\([^\\n]+\\),\\s*\\}\\s*\\}\\s*self\\.input\\s*\\.send\\(Submission::Write\\(work\\)\\).*?async fn prefetch\\(&self,[^\\n]*\\n\\s*let Some\\(snapshot\\) = self\\.snapshot\\.borrow\\(\\)\\.clone\\(\\) else \\{ return Ok\\(None\\) \\};\\s*let snapshot = &snapshot\\.decision;\\s*let mut admission = Admission::read\\(&self\\.memory\\)\\?;\\s*let reads = snapshot\\.prefetch\\(request, self\\.write_features, claims, visibility, &self\\.buffers, &mut admission\\)\\.await\\?;\\s*Ok\\(Some\\(Prefetched \\{ mark: snapshot\\.mark, reads, admission \\}\\)\\)",

@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
         "home's grants wait for the tenure's Mark (R79 §3.1)": "pub\\(crate\\)\\s+async\\s+fn\\s+grant_for\\(\\&self,\\s+ask:\\s+GrantAsk,\\s+own:\\s+bool\\)\\s+\\->\\s+Result<Option<Granted>>\\s+\\{[\\s\\S]*?self\\.open_tenure\\(ask\\.shard\\s+!=\\s+ShardId::HOME\\)\\.await\\?;[\\s\\S]*?pub\\(crate\\)\\s+async\\s+fn\\s+grant_xact_for\\([\\s\\S]*?self\\.open_tenure\\(true\\)\\.await\\?;"

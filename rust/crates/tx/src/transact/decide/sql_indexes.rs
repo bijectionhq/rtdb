@@ -38,7 +38,7 @@ pub(in crate::transact) fn check(view: &View<'_>, decided: &Decided, time: Times
     for (staged, targets) in &pending {
         if targets.iter().any(|target| {
             let evidence = &coverage[&target.key];
-            !evidence.complete() || (!staged && evidence.held != 0)
+            !evidence.complete() || (!*staged && evidence.held != 0)
         }) {
             return Err(Anomaly::from_code(crate::errors::SQL_INDEX_BUILDING, "The SQL index needs a live matching stage and complete owner coverage"));
         }

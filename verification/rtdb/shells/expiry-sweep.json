@@ -16,7 +16,7 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs", "rust/crates/tx/src/transact/adapter_resolve/rows.rs"],
       "require": {
         "expiry entry ends lower to ordinary deletes over all valid time": "index::Entry::End \\{ index, key, \\.\\. \\} => RowEffect::Delete \\{\\s*table: index, ids: vec!\\[entity_id\\(&key\\)\\], valid: Some\\(ValidTime::Literal\\(rtdb_value::time::Interval::ALL\\)\\),",
         "a guard ignores before images already expired at its basis": "changes\\.images\\.extend\\(before\\.into_iter\\(\\)\\.filter\\(\\|row\\| row\\.live_at\\(after\\.0\\)\\)"

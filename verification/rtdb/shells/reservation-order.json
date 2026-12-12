@@ -91,7 +91,8 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/multi/writer.rs",
+        "rust/crates/writer/src/multi/writer/decisions.rs"
       ],
       "require": {
         "a hosted Publish fences the ticket before receipt lookup": "(?s)let order = self\\.begin_publication\\(admission, id\\)\\.await\\?;\\s*self\\.require_current_turn\\(&turn\\)\\?;.*?state\\.retry_publication",

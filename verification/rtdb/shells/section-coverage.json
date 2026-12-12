@@ -126,16 +126,16 @@
         "rust/crates/tx/src/transact/decide/sql_indexes.rs"
       ],
       "require": {
-        "SQL activation checks complete coverage of every projected section at the decision basis": "let coverage = view\\.reads\\.coverage\\(&key\\.table, key\\.identity, key\\.generation\\)\\?;\\s*Ok\\(\\(key, coverage\\.complete\\(\\)\\)\\)[\\s\\S]*?if targets\\.iter\\(\\)\\.all\\(\\|target\\| coverage\\[&target\\.key\\]\\) \\{ continue; \\}",
-        "a SQL stage can add hidden declarations and preserves the rest of the table definition": "current\\.staged_side_indexes\\.len\\(\\) >= proposed\\.staged_side_indexes\\.len\\(\\)[\\s\\S]*?current\\.staged_side_indexes\\.clone_from\\(&proposed\\.staged_side_indexes\\);\\s*if current != \\*proposed \\{ return Err\\(invalid_record\\(\\)\\); \\}"
+        "SQL activation checks complete coverage and a matching lease on populated generations": "view\\.reads\\.coverage\\(&key\\.table, key\\.identity, key\\.generation\\)\\?;\\s*Ok\\(\\(key, coverage\\)\\)[\\s\\S]*?let evidence = &coverage\\[&target\\.key\\];\\s*!evidence\\.complete\\(\\) \\|\\| \\(!\\*staged && evidence\\.held != 0\\)",
+        "SQL activation matches the exact staged definition at the deciding time": "stage\\.lease\\.valid_at\\(time\\.0\\) && stage\\.declaration\\.same_definition\\(declaration\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/decide.rs"
+        "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "a first SQL stage drops all release effects and uses a receipt namespace separate from the release": "sql_indexes::Activation::Stage\\(metadata\\) => \\(\\s*Outcome::Refused \\{ error: building\\(\\) \\},\\s*Decided \\{ metadata, effects: Vec::new\\(\\) \\},\\s*Some\\(sql_indexes::namespace\\(cut\\.basis\\)\\),"
+        "an explicit SQL preparation checks its lease and installs stage metadata": "if let Some\\(lease\\) = &side\\.prepare \\{\\s*if !lease\\.valid_at\\(cut\\.system_time\\.0\\) \\|\\| !rtdb_fold_persisted::index::sql::maintained_kind\\(&next\\.kind\\) \\{[\\s\\S]*?if held\\.is_some_and\\(\\|prior\\| prior\\.lease\\.owner != lease\\.owner\\) \\{[\\s\\S]*?definition\\.staged_side_indexes\\.insert"
       }
     },
     {
@@ -143,7 +143,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "ordinary refusals cannot publish effects or metadata and SQL stage refusals must first pass stage validation": "let sql_stage = super::decide::sql_indexes::validate_stage\\(tx, &self\\.head\\.meta\\)\\?;[\\s\\S]*?matches!\\(&receipt\\.outcome, Outcome::Refused \\{ \\.\\. \\}\\) && !sql_stage\\s*&& \\(!tx\\.effects\\.is_empty\\(\\) \\|\\| !tx\\.metadata\\.is_empty\\(\\)\\)"
+        "a refused record cannot carry write effects or metadata": "matches!\\(&receipt\\.outcome, Outcome::Refused \\{ \\.\\. \\}\\)\\s*&& \\(!tx\\.effects\\.is_empty\\(\\) \\|\\| !tx\\.metadata\\.is_empty\\(\\)\\)"
       }
     },
     {

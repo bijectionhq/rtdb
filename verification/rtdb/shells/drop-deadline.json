@@ -21,7 +21,8 @@
     {
       "paths": [
         "rust/crates/cell/src/records/due_reports.rs",
-        "rust/crates/cell/src/records.rs"
+        "rust/crates/cell/src/records.rs",
+        "rust/crates/cell/src/records/drop.rs"
       ],
       "require": {
         "the per-pool drop CAS preserves and returns its first record": "ControlFamily::DropEvidence\\.key\\(pool\\.as_str\\(\\),\\s*&\\[&db\\.to_string\\(\\)\\]\\)[\\s\\S]*?let\\s+key\\s+=\\s+self\\.drop_key\\(pool,\\s+db\\)\\?;\\s+match\\s+self\\.drops\\(\\)\\.create\\(\\&key,\\s+record\\)\\.await\\?\\s+\\{\\s+CasOutcome::Applied\\(_\\)\\s+=>\\s+Ok\\(record\\.clone\\(\\)\\),\\s+CasOutcome::Conflict\\s+=>\\s+self\\s*\\.drops\\(\\)\\s*\\.read\\(\\&key\\)\\s*\\.await\\?\\s*\\.map\\(\\|recorded\\|\\s+recorded\\.value\\)"

@@ -52,7 +52,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
         "home grants an ordinary batch one version per write, no terminal": "pub\\(crate\\)\\s+async\\s+fn\\s+grant_for\\([^)]*\\)\\s*->\\s*Result<Option<Granted>>\\s*\\{[^;]*;[^;]*;[^;]*;\\s*let\\s+requests\\s*=\\s*ask\\.asks\\.iter\\(\\)\\.map\\(\\|ask\\|\\s*GrantRequest\\s*\\{\\s*floor:\\s*if\\s+ask\\.floor\\s*==\\s*Timestamp::MIN\\s*\\{\\s*witnessed\\s*\\}\\s*else\\s*\\{\\s*ask\\.floor\\s*\\},\\s*time:\\s*ask\\.time,\\s*window:\\s*ask\\.window,\\s*slots:\\s*Slots::One,"

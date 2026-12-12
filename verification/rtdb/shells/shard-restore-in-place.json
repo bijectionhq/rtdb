@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
         "while home is Restoring no grant is given, home's own included (SHARD-v2 R60 A1, L1)": "//\\s+SHARD-v2\\s+R60\\s+A1,\\s+L1:\\s+no\\s+client\\s+commit,[^\\n]*\\n\\s+state\\.check_not_restoring\\(\\)\\?;\\s+//\\s+SHARD-v2\\s+§7\\s+step\\s+4:\\s+a\\s+resumed\\s+home\\s+grants\\s+nothing",

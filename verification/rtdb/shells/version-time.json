@@ -63,7 +63,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
       ],
       "require": {
         "a typed unchanged guard separates later writes and basis images by version": "(?s)let basis = Cut \\{ basis: Basis::new\\(head\\.basis\\.database_id\\(\\), since\\.0\\), system_time: after \\};.*?let later: Vec<&StoredEvent> = events\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|event\\| event_after\\(event, basis\\)\\).*?let before = cells::visible_rows\\(defined, id, events\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|event\\| !event_after\\(event, basis\\)\\)\\)\\?;",
@@ -257,7 +257,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
       ],
       "require": {
         "a typed proof refuses an intersecting inherited erase before using row changes": "(?s)if inherited_erase_since\\(view, &table, predicate, since\\) \\{\\s*return Ok\\(Err\\(ChangeError::Unavailable\\)\\);"

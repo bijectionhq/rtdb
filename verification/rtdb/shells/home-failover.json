@@ -16,7 +16,8 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home.rs",
+        "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
         "V9': a resumed home awaits every shard that writes its own log under an epoch and holds ranges, and decides the old home's frames against the lease it resumed above": "let\\s*awaiting:\\s*BTreeSet<ShardId>\\s*=\\s*\\{[\\s\\S]*?placement\\.epoch\\(\\*shard\\)\\.is_some\\(\\)\\s*&&\\s*!placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)[\\s\\S]*?let\\s*takeover\\s*=\\s*lease\\.map\\(\\|lease\\|\\s*failover::Takeover::new\\(Version\\(lease\\.through_version\\),\\s*Timestamp\\(lease\\.through_micros\\),\\s*gating\\)\\);",

@@ -46,7 +46,8 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home.rs",
+        "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
         "home's own global ask is outstanding and armed at its version": "outstanding\\.insert\\(grant\\.terminal\\.unwrap_or\\(grant\\.version\\)\\);[\\s\\S]*?if\\s*ask\\.shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*for\\s*\\(grant,\\s*ask\\)\\s*in\\s*grants\\.iter\\(\\)\\.zip\\(\\&ask\\.asks\\)\\s*\\{\\s*if\\s*ask\\.global\\s*\\{[\\s\\S]*?state\\.armed\\.insert\\(grant\\.version,\\s*Reach::Visible\\);",

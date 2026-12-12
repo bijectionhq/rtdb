@@ -8797,20 +8797,18 @@ class ShellTests(unittest.TestCase):
             ("typed coverage is complete only with an owner answer and no missing section (SHARD-v2 ix-guard)",
              "pub fn complete(self) -> bool { self.owners > 0 && self.missing == 0 }",
              ("pub fn complete(self) -> bool { self.missing == 0 }", "pub fn complete(self) -> bool { self.held > 0 }")),
-            ("SQL activation checks complete coverage of every projected section at the decision basis",
-             "Ok((key, coverage.complete()))", ("Ok((key, true))",)),
-            ("SQL activation checks complete coverage of every projected section at the decision basis",
-             "if targets.iter().all(|target| coverage[&target.key]) { continue; }",
-             ("if targets.iter().any(|target| coverage[&target.key]) { continue; }",)),
-            ("a SQL stage can add hidden declarations and preserves the rest of the table definition",
-             "if current != *proposed { return Err(invalid_record()); }", ("",)),
-            ("a first SQL stage drops all release effects and uses a receipt namespace separate from the release",
-             "Some(sql_indexes::namespace(cut.basis)),", ("receipt_namespace,",)),
-            ("a first SQL stage drops all release effects and uses a receipt namespace separate from the release",
-             "Decided { metadata, effects: Vec::new() },", ("Decided { metadata, effects: decided.effects },",)),
-            ("ordinary refusals cannot publish effects or metadata and SQL stage refusals must first pass stage validation",
-             "let sql_stage = super::decide::sql_indexes::validate_stage(tx, &self.head.meta)?;",
-             ("let sql_stage = true;",)),
+            ("SQL activation checks complete coverage and a matching lease on populated generations",
+             "!evidence.complete() || (!*staged && evidence.held != 0)",
+             ("!evidence.complete()", "!*staged && evidence.held != 0")),
+            ("SQL activation matches the exact staged definition at the deciding time",
+             "stage.lease.valid_at(time.0) && stage.declaration.same_definition(declaration)",
+             ("stage.lease.valid_at(time.0)", "stage.declaration.same_definition(declaration)")),
+            ("an explicit SQL preparation checks its lease and installs stage metadata",
+             "if held.is_some_and(|prior| prior.lease.owner != lease.owner) {",
+             ("if false {",)),
+            ("a refused record cannot carry write effects or metadata",
+             "&& (!tx.effects.is_empty() || !tx.metadata.is_empty()))",
+             ("&& !tx.effects.is_empty())", "&& !tx.metadata.is_empty())")),
             ("a coverage request not held is a miss the next round reads",
              "self.held(ReadKey::Coverage { table: table.clone(), identity, generation })?;",
              ("",)),
@@ -16379,26 +16377,14 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, replacements)
 
     def test_a_sql_stage_is_published_as_global_metadata_on_the_decision_basis(self):
-        shell = "sql-stage-shares"
-        v = "SHARD-v2 ix-stage"
         for law, original, mutants in (
-            (f"a validated SQL stage-only record is the one refusal a cross decision still turns into shares ({v})",
-             "let stage = refused && tx.is_sql_stage(&head.meta)?;",
-             ("let stage = false;", "let stage = refused;")),
-            (f"a validated SQL stage-only record is the one refusal a cross decision still turns into shares ({v})",
-             "if refused && !stage && !recorded {", ("if refused && !stage {", "if refused {", "if false {")),
-            (f"a stage is a share of every shard, though it writes no row ({v})",
+            ("refused cross transactions without a terminal typed receipt return without appending",
+             "if refused && !recorded {", ("if false {", "if refused {")),
+            ("index stage metadata goes to every owner",
              "let writes = index_metadata || (global && participants.contains(&shard))",
              ("let writes = (global && participants.contains(&shard))", "let writes = true")),
-            (f"a stage record is public only as the validation that constrains it to hidden strictly additive declarations ({v})",
-             "{ validate_stage(self, head) }", ("{ Ok(true) }", "{ Ok(false) }")),
-            (f"a stage is staged across owners and a declaration already staged is not staged again ({v})",
-             "if current.is_some_and(|definition| definition.staged_side_indexes.contains_key(&declaration.name)) {",
-             ("if view.reads.across().is_some() || current.is_some_and(|definition| definition.staged_side_indexes.contains_key(&declaration.name)) {", "if false {")),
-            (f"a refused record carries metadata or effects only as a validated stage ({v})",
-             "&& !sql_stage", ("&& true", "&& sql_stage")),
         ):
-            self.check_rejected_replacements(shell, law, original, mutants)
+            self.check_rejected_replacements("sql-stage-shares", law, original, mutants)
 
     def test_sql_vector_maintenance_uses_the_same_place_to_train_and_calibrate(self):
         for law, original, mutants in (
@@ -16443,17 +16429,15 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("text-statistics-epoch", law, original, mutants)
 
     def test_placed_sql_activation_uses_all_owner_coverage(self):
-        law = "SQL activation waits for complete coverage at the decision basis (wave 46 I5/I9)"
-        for original, mutants in (
-            ("Ok((key, coverage.complete()))", ("Ok((key, true))", "Ok((key, coverage.held > 0))")),
-            ("if targets.iter().all(|target| coverage[&target.key])", ("if targets.iter().any(|target| coverage[&target.key])",)),
-            ("if !incomplete { return Ok(Activation::Ready); }", ("return Ok(Activation::Ready);",)),
-        ):
-            self.check_rejected_replacements("sql-stage-shares", law, original, mutants)
+        self.check_rejected_replacements(
+            "sql-stage-shares", "SQL activation checks complete coverage and a matching lease on populated generations",
+            "!evidence.complete() || (!*staged && evidence.held != 0)",
+            ("!*staged && evidence.held != 0", "!evidence.complete()"),
+        )
         self.check_forbidden_replacements(
             "sql-stage-shares", "covered placed SQL declarations activate through the same decision as home (wave 46 I5/I9)",
-            "if !incomplete { return Ok(Activation::Ready); }",
-            ("if placed_activation { return Ok(Activation::Pending); }\n    if !incomplete { return Ok(Activation::Ready); }",),
+            "!evidence.complete() || (!*staged && evidence.held != 0)",
+            ("placed_activation || !evidence.complete() || (!*staged && evidence.held != 0)",),
         )
 
     def test_a_placed_sql_scan_reads_every_owner_under_one_pinned_capture(self):

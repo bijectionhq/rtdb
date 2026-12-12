@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
         "E4 Home parks or refreezes a ticket before it takes its framed grant": "Some\\(EraseDeferred::Refreeze\\(erase\\.turn\\)\\)"
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
         "E4 deferred outcomes take only the joined plain requests": "self\\.take\\(\\&mut\\s+state,\\s+seat,\\s+gate,\\s+\\&request\\[\\.\\.ask\\.joined\\.len\\(\\)\\],\\s+true,\\s+\\&\\[\\]\\)"

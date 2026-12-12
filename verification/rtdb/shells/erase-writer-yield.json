@@ -47,7 +47,7 @@
       }
     },
     {
-      "paths": ["rust/crates/shard/src/multi/sharded.rs"],
+      "paths": ["rust/crates/shard/src/multi/sharded/submission.rs"],
       "require": {
         "K12 resolutions run on the live Home lane": "self\\.resume\\(\\);\\s*let \\(reply, answer\\) = oneshot::channel\\(\\);\\s*self\\.routes\\.dispatch\\(Job \\{ request: Work::Resolve\\(resolution\\.clone\\(\\)\\),"
       }

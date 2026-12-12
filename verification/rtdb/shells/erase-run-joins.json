@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
+        "rust/crates/shard/src/multi/sharded/submission.rs"
       ],
       "require": {
         "E1 an in-process retry that joined does not send a second writer job": "Admission::Join\\s+=>\\s+return,\\s+Admission::Start\\(run\\)\\s+=>\\s+Reply::Tracked\\(Box::new\\(run\\)\\),"

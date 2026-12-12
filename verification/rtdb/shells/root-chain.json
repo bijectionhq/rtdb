@@ -2,7 +2,8 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home.rs",
+        "rust/crates/shard/src/multi/home/commit.rs"
       ],
       "require": {
         "only a group closing with a RootPublish after other records is rooted": "let\\s+closes\\s*=\\s*logged\\.len\\(\\)\\s*>\\s*1\\s*&&\\s*logged\\.last\\(\\)\\.is_some_and\\(\\|frame\\|\\s*frame\\.sections\\.section\\(<rtdb_fold_persisted::sections::RootPublish\\s+as\\s+rtdb_value::schema::Schema>::NAME\\)\\.is_some\\(\\)\\);",
@@ -46,7 +47,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/commit.rs"
       ],
       "require": {
         "home appends the group's records, reads the chain through the record before its RootPublish, seals it and appends the RootPublish alone": "if\\s+publish\\.through\\.0\\.checked_add\\(1\\)\\s+!=\\s+Some\\(at\\)\\s+\\|\\|\\s+from\\.0\\s+>\\s+at\\s+\\{[\\s\\S]*?self\\.append_versioned\\(logged\\)\\.await\\?;[\\s\\S]*?let\\s+sealed\\s+=\\s+self\\.log\\.chain\\(seed,\\s+from,\\s+Lsn\\(publish\\.through\\.0\\)\\)\\.await\\?;[\\s\\S]*?root\\.sections\\s+=\\s+sealed_root\\(std::mem::take\\(\\&mut\\s+root\\.sections\\),\\s+sealed\\)\\?;[\\s\\S]*?let\\s+appended\\s+=\\s+self\\.append_versioned\\(vec!\\[root\\]\\)\\.await\\?;"

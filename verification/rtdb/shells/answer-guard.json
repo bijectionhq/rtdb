@@ -253,7 +253,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
       ],
       "require": {
         "signed replay enumerates current family members through the selected place index ranges": "(?s)fn family_members.*?seeks\\(view, &Index::Places\\.of\\(table\\), selection\\.family_ranges\\(\\)\\)\\?"

@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
         "A20-P ticketless Xacts are refused when a copy party meets a live drain": "if\\s+erase\\.is_none\\(\\)\\s+\\&\\&\\s+state\\.drains\\.blocks_xact\\(\\&ask\\.participants\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::PLACE_DRAINING,"
@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
         "SPAN checks active topology drains including unversioned ones": "if\\s+state\\.drains\\.any_draining_or_armed\\(\\)\\s+\\|\\|\\s+!span::owners"

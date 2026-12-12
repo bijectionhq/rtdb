@@ -2,7 +2,8 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home.rs",
+        "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
         "a landed frame passes every outstanding version of its stream at or below it and becomes the stream's last": "fn\\s*passed\\(\\&mut\\s*self,\\s*shard:\\s*ShardId,\\s*version:\\s*Version\\)\\s*\\->\\s*bool\\s*\\{\\s*let\\s*Some\\(outstanding\\)\\s*=\\s*self\\.outstanding\\.get_mut\\(\\&shard\\)\\s*else\\s*\\{\\s*return\\s*false\\s*\\};\\s*let\\s*above\\s*=\\s*outstanding\\.split_off\\(\\&Version\\(version\\.0\\.saturating_add\\(1\\)\\)\\);\\s*let\\s*holes\\s*=\\s*std::mem::replace\\(outstanding,\\s*above\\);\\s*shard\\s*==\\s*ShardId::HOME",

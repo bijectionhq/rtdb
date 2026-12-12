@@ -5,8 +5,16 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "a validated SQL stage-only record is the one refusal a cross decision still turns into shares (SHARD-v2 ix-stage)": "let\\s+stage\\s+=\\s+refused\\s+&&\\s+tx\\.is_sql_stage\\(&head\\.meta\\)\\?;(?:\\s*//[^\\n]*)*\\s+let\\s+recorded\\s+=\\s+refused\\s+&&\\s+tx\\.is_recorded_total_bound_refusal\\(\\);\\s+if\\s+refused\\s+&&\\s+!stage\\s+&&\\s+!recorded\\s+\\{",
-        "a stage is a share of every shard, though it writes no row (SHARD-v2 ix-stage)": "let\\s+writes\\s+=\\s+index_metadata\\s+\\|\\|\\s+\\(global && participants\\.contains\\(&shard\\)\\)\\s+\\|\\|\\s+settling\\.contains\\(&shard\\)\\s+\\|\\|\\s+(?:\\(reacts\\s+&&\\s+participants\\.contains\\(&shard\\)\\)\\s+\\|\\|\\s+)?edits\\.is_some\\(\\)\\s*\\|\\|\\s*share\\.effects\\(\\)\\.iter\\(\\)\\.any\\(\\|effect\\|\\s+!matches!\\(effect,\\s+Effect::Place\\s+\\{\\s+\\.\\.\\s+\\}\\)\\);"
+        "refused cross transactions without a terminal typed receipt return without appending": "let recorded = refused && tx\\.is_recorded_total_bound_refusal\\(\\);\\s*if refused && !recorded \\{\\s*return Ok\\(Decided::Answered",
+        "index stage metadata goes to every owner": "let\\s+writes\\s*=\\s*index_metadata\\s+\\|\\|\\s+\\(global && participants\\.contains\\(&shard\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/candidate.rs"
+      ],
+      "require": {
+        "an explicit SQL preparation checks its lease and installs stage metadata": "if let Some\\(lease\\) = &side\\.prepare \\{\\s*if !lease\\.valid_at\\(cut\\.system_time\\.0\\) \\|\\| !rtdb_fold_persisted::index::sql::maintained_kind\\(&next\\.kind\\) \\{[\\s\\S]*?if held\\.is_some_and\\(\\|prior\\| prior\\.lease\\.owner != lease\\.owner\\) \\{[\\s\\S]*?definition\\.staged_side_indexes\\.insert"
       }
     },
     {
@@ -14,9 +22,8 @@
         "rust/crates/tx/src/transact/decide/sql_indexes.rs"
       ],
       "require": {
-        "a stage record is public only as the validation that constrains it to hidden strictly additive declarations (SHARD-v2 ix-stage)": "pub\\s+fn\\s+is_sql_stage\\(&self,\\s+head:\\s+&DbHead\\)\\s+->\\s+Result<bool>\\s+\\{\\s+validate_stage\\(self,\\s+head\\)\\s+\\}",
-        "a stage is staged across owners and a declaration already staged is not staged again (SHARD-v2 ix-stage)": "if\\s+current\\.is_some_and\\(\\|definition\\|\\s+definition\\.staged_side_indexes\\.contains_key\\(&declaration\\.name\\)\\)\\s+\\{",
-        "SQL activation waits for complete coverage at the decision basis (wave 46 I5/I9)": "view\\.reads\\.coverage\\(&key\\.table, key\\.identity, key\\.generation\\)\\?;\\s*Ok\\(\\(key, coverage\\.complete\\(\\)\\)\\)[\\s\\S]*?if targets\\.iter\\(\\)\\.all\\(\\|target\\| coverage\\[&target\\.key\\]\\) \\{ continue; \\}\\s*incomplete = true;[\\s\\S]*?if !incomplete \\{ return Ok\\(Activation::Ready\\); \\}"
+        "SQL activation checks complete coverage and a matching lease on populated generations": "view\\.reads\\.coverage\\(&key\\.table, key\\.identity, key\\.generation\\)\\?;\\s*Ok\\(\\(key, coverage\\)\\)[\\s\\S]*?let evidence = &coverage\\[&target\\.key\\];\\s*!evidence\\.complete\\(\\) \\|\\| \\(!\\*staged && evidence\\.held != 0\\)",
+        "SQL activation matches the exact staged definition at the deciding time": "stage\\.lease\\.valid_at\\(time\\.0\\) && stage\\.declaration\\.same_definition\\(declaration\\)"
       },
       "forbid": {
         "covered placed SQL declarations activate through the same decision as home (wave 46 I5/I9)": "placed_activation|SQL_INDEX_PLACEMENT|\\.placement\\(|\\.is_home\\(\\)"
@@ -27,7 +34,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "a refused record carries metadata or effects only as a validated stage (SHARD-v2 ix-stage)": "&&\\s+!sql_stage\\s+&&\\s+\\(!tx\\.effects\\.is_empty\\(\\)\\s+\\|\\|\\s+!tx\\.metadata\\.is_empty\\(\\)\\)\\)"
+        "a refused record cannot carry write effects or metadata": "matches!\\(&receipt\\.outcome, Outcome::Refused \\{ \\.\\. \\}\\)\\s*&& \\(!tx\\.effects\\.is_empty\\(\\) \\|\\| !tx\\.metadata\\.is_empty\\(\\)\\)"
       }
     }
   ]

@@ -19,7 +19,8 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/multi/writer.rs",
+        "rust/crates/writer/src/multi/writer/submission.rs"
       ],
       "require": {
         "the batch predicate rejects erasures and validation-only transactions": "fn\\s+batchable\\(\\&self\\)\\s+\\->\\s+bool\\s+\\{\\s+!self\\.request\\.uses_erasure\\(\\)\\s+\\&\\&\\s+!self\\.request\\.validates_only\\(\\)\\s+&&\\s+self\\.request\\.turn\\(\\)\\.is_none\\(\\)\\s*&& !self\\.request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_, submit\\)\\| submit\\.has_reaction_edits\\(\\) \\|\\| submit\\.has_issued_fence_writes\\(\\)\\)\\s+\\}",

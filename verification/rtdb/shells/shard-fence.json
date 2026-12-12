@@ -2,7 +2,8 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home.rs",
+        "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
         "a batch or grant is current only under the placement map's epoch and home's epoch, home's own under the writer epoch": "fn\\s+current\\(state:\\s*\\&HomeState,\\s*meta:\\s*\\&DbHead,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64,\\s*home_epoch:\\s*WriterEpoch\\)\\s*\\->\\s*bool\\s*\\{\\s*let\\s+home\\s*=\\s*state\\.sequencer\\.home_epoch\\(\\);\\s*home_epoch\\s*==\\s*home\\s*\\&\\&\\s*if\\s+shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*epoch\\s*==\\s*home\\.0\\s*\\}\\s*else\\s*\\{\\s*meta\\.shard_placement\\(\\)\\.epoch\\(shard\\)\\s*==\\s*Some\\(epoch\\)\\s*\\}\\s*\\}",

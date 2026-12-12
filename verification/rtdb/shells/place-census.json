@@ -356,7 +356,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/multi/writer/decisions.rs"
       ],
       "require": {
         "hosted ordering admits predecessor occupancy from the staged decision's basis before checking the reservation (R81)": "(?s)for probe in check\\.occupancy_probes\\(write\\.index\\(\\)\\) \\{\\s*let mut retained = false;\\s*rtdb_fold_persisted::index::visit_occupancy_runs\\(\\s*base\\.snapshot\\(\\), buffers, probe\\.table, &probe\\.range\\(\\), base\\.cut\\(\\)\\.basis\\.position\\(\\), buffers\\.read_memory\\(\\),\\s*\\|entries\\| \\{\\s*retained \\|= rtdb_index::occupancy::has_retained\\(entries, probe\\.generation\\)\\?;\\s*Ok\\(\\(\\)\\)\\s*\\},\\s*\\)\\.await\\?;\\s*if retained \\{ occupied\\.insert\\(probe\\); \\}\\s*\\}\\s*if let Some\\(until\\) = check\\.defer_with_occupancy\\(&changes, write\\.index\\(\\), &occupied\\)"

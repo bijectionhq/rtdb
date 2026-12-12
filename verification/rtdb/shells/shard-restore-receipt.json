@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/records.rs"
+        "rust/crates/cell/src/records/restore.rs"
       ],
       "require": {
         "the receipt fields of a restore of shards are skipped when absent, so a receipt of one log keeps its bytes (SHARD-v2 R60 S7, section 8)": "#\\[serde\\(default,\\s+skip_serializing_if\\s+=\\s+\\\"Option::is_none\\\"\\)\\]\\s+pub\\s+cut:\\s+Option<LossCut>,[\\s\\S]*?#\\[serde\\(default,\\s+skip_serializing_if\\s+=\\s+\\\"Option::is_none\\\"\\)\\]\\s+pub\\s+undone:\\s+Option<UndoneInterval>,[\\s\\S]*?#\\[serde\\(default,\\s+skip_serializing_if\\s+=\\s+\\\"Vec::is_empty\\\"\\)\\]\\s+pub\\s+cause:\\s+Vec<rtdb_history::lineage::Cause>,"

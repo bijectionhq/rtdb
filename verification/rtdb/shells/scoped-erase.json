@@ -79,7 +79,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
         "a ScopedGrant is durable before any hold is sent or the grant answered, and a grant it cannot make durable is voided (SHARD-v2 §5.1 K5)": "if\\s*let\\s*Err\\(error\\)\\s*=\\s*home\\.write_scoped_grant\\(v,\\s*ask\\.shard,\\s*\\&ask\\.participants,\\s*\\&scoped\\.scope\\)\\.await\\s*\\{\\s*home\\.lock\\(\\)\\.xacts\\.void\\(v\\);",

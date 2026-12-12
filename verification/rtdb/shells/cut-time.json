@@ -10,7 +10,8 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home.rs",
+        "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
         "home records the time of each timed grant on the version line it grants": "if timed \\{\\s*for grant in &grants \\{\\s*if let Some\\(time\\) = grant\\.time\\.ok\\(\\) \\{\\s*state\\.times\\.grant\\(grant\\.version, time\\);",

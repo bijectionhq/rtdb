@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
         "a take stays within the durable issued bound of every shard writing its own log that its versions name (SHARD-v2 R60 §1 F1)": "self\\.check_issued\\(state,\\s*\\&issued,\\s*last\\)\\?;"
@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
         "a take waiting on the lease asks its shards' issued bounds raised by the renewal it waits on (SHARD-v2 R60 §1 F1)": "state\\.want_issued\\(\\&issued,\\s*last\\);"
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
         "a cross-shard transaction's versions name every participant (SHARD-v2 R60 §1 F1)": "self\\.take\\(\\&mut\\s*state,\\s*seat,\\s*gate,\\s*\\&request,\\s*true,\\s*\\&participants\\)"

@@ -163,7 +163,7 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/staged.rs", "rust/crates/tx/src/transact/adapter_resolve/rows.rs"],
       "require": {
         "a staged prefix certifies only guards that passed through the staged predecessor": "(?s)let Some\\(def\\) = definitions\\.get\\(&predicate\\.table\\)\\.filter\\(\\|def\\| prefix_eligible\\(view, def\\)\\) else \\{ continue; \\};\\s*if \\*since > through \\|\\| predicate\\.check\\(&def\\.def\\)\\.is_err\\(\\) \\{ continue; \\}\\s*if let Ok\\(changes\\) = place_changes\\(view, def, predicate, Version\\(\\*since\\)\\)\\?\\s*&& changes\\.wholesale\\.is_none\\(\\)\\s*&& changes\\.expiring\\.is_empty\\(\\)\\s*&& changes\\.images\\.iter\\(\\)\\.all\\(\\|\\(at, row\\)\\| at\\.0 <= through && \\(at\\.0 <= \\*since \\|\\| !predicate\\.matches\\(row\\)\\)\\)",
         "a usable staged prefix keeps the original basis and restricts only the candidate-key scan": "(?s)if let Some\\(&\\(through, mask\\)\\) = prefix\\s*&& since\\.0 <= through && through <= view\\.cut\\.basis\\.position\\(\\)\\s*&& prefix_eligible\\(view, defined\\)\\s*&& mask == view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.read_fingerprint\\(\\).*?place_changes_after\\(view, defined, predicate, since, Version\\(through\\)\\)\\?.*?Ok\\(changes\\) if changes\\.wholesale\\.is_none\\(\\) => return Ok\\(Ok\\(changes\\)\\),.*?place_changes\\(view, defined, predicate, since\\).*?fn place_changes_after\\(.*?let after = match change_basis_time\\(view, since\\)\\?.*?changed_rows\\(view, &def\\.table, predicate, changed_after\\)"
@@ -321,7 +321,9 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/staged.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
       ],
       "require": {
         "Stage certifies only a proven absence on its local public non-expiring definition": "(?s)if let adapter::Guard::Absent \\{ predicate \\} = guard \\{\\s*let Some\\(def\\) = definitions\\.get\\(&predicate\\.table\\)\\.filter\\(\\|def\\| prefix_eligible\\(view, def\\)\\).*?if !predicate\\.has_membership\\(\\) && predicate\\.pinned_keys\\(\\)\\.is_none\\(\\)\\s*&& definition_at_or_before\\(view, &predicate\\.table\\.table_ref\\(\\), through\\)\\s*&& predicate\\.check\\(&def\\.def\\)\\.is_ok\\(\\)\\s*&& !sought_rows\\(view, def, predicate\\)\\?\\.iter\\(\\)\\.any\\(\\|row\\| predicate\\.matches\\(row\\)\\).*?absent_guards\\.insert",

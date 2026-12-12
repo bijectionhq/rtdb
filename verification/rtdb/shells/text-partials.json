@@ -185,7 +185,8 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
+        "rust/crates/shard/src/multi/sharded/submission.rs",
+        "rust/crates/shard/src/multi/sharded/text_sampling.rs"
       ],
       "require": {
         "the anchors sample on the tick after every serial commit, over writers at rest, as an unsplit place advances at its own commit (SHARD-v2 R57 §3.1)": "self\\.rest\\(\\)\\.await\\?;\\s*//[^\\n]*\\n\\s*//[^\\n]*\\n\\s*self\\.sample_text\\(\\)\\.await\\?;\\s*self\\.enforce_flush\\(\\)\\.await\\?;",
@@ -228,7 +229,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
+        "rust/crates/shard/src/multi/sharded/text_sampling.rs"
       ],
       "require": {
         "a place born split is found by its owners' partials and started by the shard that owns its anchor cell (SHARD-v2 R57 \u00a73.1)": "for \\(key, name, place, anchor\\) in writer\\.shared_text_places\\(\\)\\?[\\s\\S]*?places\\.extend\\(born\\.remove\\(shard\\)"
@@ -236,7 +237,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
+        "rust/crates/shard/src/multi/sharded/text_sampling.rs"
       ],
       "require": {
         "a database none of whose places is shared holds no partial and no history, and its tick appends nothing (SHARD-v2 R57 \u00a73.1)": "text_history_places\\(\\)\\.is_empty\\(\\) && writer\\.head\\(\\)\\.meta\\.text_partial_places\\(\\)\\.is_empty\\(\\)"

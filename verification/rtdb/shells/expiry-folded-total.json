@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve/expiry.rs"
       ],
       "require": {
         "an expiry transfer authenticates its group as well as its source version and deadline": "(?s)fn verify_expiry_transfers.*?let Some\\(defined\\) = definitions\\(view\\)\\?\\.remove\\(table\\).*?let Some\\(mut event\\) = expired_put\\(key, ended, at\\)\\?.*?event\\.group = expiry_group\\(&defined, projection, at, ended, &event\\)\\?;\\s*if &event != claim \\{ return Ok\\(false\\); \\}"
@@ -81,7 +81,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve/expiry.rs"
       ],
       "require": {
         "expiry evidence contains the predecessor version ordinal and its elapsed deadline": "(?s)fn expired_put.*?cells::expiry\\(stored\\)\\?\\.filter\\(\\|expiry\\| \\*expiry <= at\\.0\\).*?let version = expiry_event_version\\(event\\);\\s*Ok\\(Some\\(ExpiredEvent \\{ key: key\\.to_vec\\(\\), version, deadline, group: None \\}\\)\\).*?fn expiry_event_version\\(event: &StoredEvent\\).*?iid: event\\.iid\\.0, system_from: event\\.system_from\\.0, version: event\\.header\\(\\)\\.version\\(\\)\\.transaction_version\\(\\)\\.0, ordinal: event\\.header\\(\\)\\.ordinal\\(\\)"

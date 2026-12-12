@@ -2,7 +2,8 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home.rs",
+        "rust/crates/shard/src/multi/home/grants.rs"
       ],
       "require": {
         "a home resumed below the home epoch its log names is refused": "pub\\s*fn\\s*resuming\\(log:\\s*Arc<dyn\\s*HomeLog>,\\s*stream:\\s*FrameCoordinates,\\s*home_epoch:\\s*WriterEpoch,\\s*meta:\\s*DbHead,\\s*resume:\\s*HomeResume\\)\\s*\\->\\s*Result<Arc<Self>>\\s*\\{\\s*if\\s*home_epoch\\.0\\s*<\\s*resume\\.home_epoch\\s*\\{\\s*return\\s*Err\\(",
