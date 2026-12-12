@@ -103,7 +103,7 @@ pub use multi::fork::{
     fork_frontier_at, restore,
     roots_for_fork, shards_to_flush,
 };
-pub use multi::birth_deadlines::{BirthDeadlineSources, BirthDeadlines, DeadlineListing, Recarry};
+pub use multi::birth_deadlines::{BirthDeadlineSources, BirthDeadlines, BirthPlacementVersion, DeadlineListing, Recarry};
 pub use multi::loss::home_loss::{CarriedHold, HomeLossPlan, Survivor, carry_places, require_versioned_listings, successor_head, successor_listings};
 pub use owner::reads::fresh::{
     FreshRead, GrantRequested, HomeRegistration, READ_PATIENCE, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardHead, ShardProgress, ShardReader, ShardReads, DeadlineHolders, DeadlineOwner,

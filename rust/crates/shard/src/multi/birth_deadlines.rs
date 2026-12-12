@@ -18,10 +18,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState, history::ShardPlacement};
+use rtdb_fold_persisted::{catalog::{BoundedCatalog, ShardRoot, database_id, root_name}, head::HeadState, history::ShardPlacement};
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_value::{
-    cell::{Cell, CellMask, CellRange}, coord::{TimedCut, Version}, error::{Anomaly, Result}, id::Place,
+    cell::{Cell, CellMask, CellRange}, coord::{Lsn, TimedCut, Version}, error::{Anomaly, Result}, id::Place, object::ObjectRef,
 };
 use uuid::Uuid;
 
@@ -218,12 +218,26 @@ pub struct BirthDeadlineSources {
     pub locator: rtdb_tx::typed::placer::Locator,
 }
 
+/// The placement version recorded in the parent root of roots a fork pins.
+#[derive(Clone, Copy)]
+pub struct BirthPlacementVersion(Version);
+
+impl BirthPlacementVersion {
+    /// Opens the digest-pinned root by its physical address and reads its folded placement.
+    pub async fn from_root(catalog: &BoundedCatalog, parent: Uuid, at: Lsn, digest: [u8; 32]) -> Result<Self> {
+        let root = catalog.install_listed(ObjectRef { name: root_name(database_id(parent), at), digest }).await?;
+        let head = root.head_image()?.ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH,
+            "The pinned fork root records no head"))?;
+        Ok(Self(Version(head.shard_placement().version())))
+    }
+}
+
 impl BirthDeadlineSources {
     /// The sources of a fork child of the parent `parent` born at `u = w` and cut `cut`, from `home`, the parent home's head as it
     /// stands now (at or above the birth's root): its map's trail reaches `u`, and the roots it lists reach the cut and each owner's
     /// last `Place` adopted by `u` ([`crate::birth_listings_at`]). A cell an owner had not adopted at `u` is refused retryably.
     /// `None` where no shard other than home held a cell at `u`.
-    pub async fn of_fork(home: HeadState, parent: Uuid, u: Version, cut: TimedCut) -> Result<Option<Self>> {
+    pub async fn of_fork(home: HeadState, parent: Uuid, BirthPlacementVersion(u): BirthPlacementVersion, cut: TimedCut) -> Result<Option<Self>> {
         Self::of(home, parent, u, cut, Unadopted::Refuse, None).await
     }
 

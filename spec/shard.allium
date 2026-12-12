@@ -92,6 +92,8 @@ entity BatchGrant {
 -- The cut's time must be at or below the greatest head time of all heads used to resolve the cut, including any D′ survivor contributing time evidence without cells at C.
 -- The child head, its live index and its catalog publication are stamped at that greatest head time, so the child's head is never earlier than its cut.
 -- The fork edge still names the physical position of the root of roots in home's log.
+-- R60 P1 §4 seam D: a placed fork enumerates deadline holders at the placement version folded in the pinned root of roots.
+-- That root's physical position addresses its object, and the historical cut selects which deadlines the child inherits.
 -- If that position exceeds the inherited version frontier, it bounds the child's starting coordinate and the successor's first version independently of the inherited cap.
 -- R60 §4, S7: the lifecycle Rewind of a database of shards served here runs in place at the exact version asked, under the pause, its writer keeping its epoch; its receipt names that version, the undone interval up to the Restored record's version, the cause and the marker's home LSN; a repeat with nothing written above the record answers the same receipt, and a version whose time a later batch shares is refused.
 -- Home raises the ceiling by compare-and-set, to the next multiple of 2^32, before a lease above it is durable; the raise is monotone and an ended head's ceiling is final.

@@ -430,6 +430,49 @@ async fn a_fork_of_two_shards_is_born_at_one_shard_composing_each_owner_s_root_a
 }
 
 #[tokio::test]
+async fn placed_fork_deadlines_use_the_pinned_placement_version() -> Result<()> {
+    use rtdb_fold_persisted::catalog::{catalog_id, roots::write_root};
+    use rtdb_value::coord::{Cut, TimedCut};
+
+    let database = Database::new();
+    let parent = uuid::Uuid::from_bytes([1; 16]);
+    let owner_db = uuid::Uuid::from_bytes([2; 16]);
+    let shard = ShardId(1);
+    let places = vec![quarter(0x40)];
+    let at = RootLsn(7);
+    let cut = |version| TimedCut { basis: Cut::new(*parent.as_bytes(), version), system_time: Timestamp(200) };
+    let cache = PageCache::new(MemoryBudget::new(1 << 20));
+    let keys = rtdb_keys::memory::lineage_keys();
+    let head = |shard, meta| HeadState::empty(catalog_id(parent, shard), meta, &database.store, cache.clone(), Default::default(), keys.clone());
+    let place = |shard, places| ShardRecord::Place { places, shard, epoch: 1, seat: None };
+
+    let parent_meta = DbHead::genesis(*parent.as_bytes())
+        .fold_shard_record(&ShardRecord::Prepare { shard, database: owner_db }, 38)?
+        .fold_shard_record(&ShardRecord::Stream { shard, database: owner_db }, 39)?
+        .fold_shard_record(&place(shard, places.clone()), 40)?
+        .fold_shard_record(&place(ShardId::HOME, vec![PlaceRange::Home]), 43)?
+        .advance(cut(44))?;
+    let home = head(ShardId::HOME, parent_meta.clone());
+    let owner = head(shard, DbHead::genesis(*parent.as_bytes()).advance(cut(42))?);
+    let owner_through = RootLsn(3);
+    let frontier = Version(42);
+    let (root, _) = write_root(&owner.image()?.with_frontier(frontier, owner_through), owner.catalog(), owner_through, &database.store).await?;
+    let catalog = home.catalog().with_shard_roots(vec![ShardRoot { shard, places: places.clone(), root, frontier, through: owner_through }])?;
+    let home = home.with_catalog(Arc::new(catalog));
+    let (pinned, _) = write_root(&home.image()?.with_frontier(Version(44), at), home.catalog(), at, &database.store).await?;
+
+    let latest = parent_meta.fold_shard_record(&place(ShardId::HOME, places), 60)?;
+    let home = home.with_meta(Arc::new(latest));
+    let placement = crate::BirthPlacementVersion::from_root(home.catalog(), parent, at, pinned.digest).await?;
+    let sources = crate::BirthDeadlineSources::of_fork(home, parent, placement, cut(42)).await?.unwrap();
+    assert_eq!(sources.u, Version(43));
+    assert_eq!(sources.cut, cut(42));
+    assert_eq!(sources.owners[0].shard, shard);
+    assert_eq!(sources.deadlines.listings[1].database, owner_db);
+    Ok(())
+}
+
+#[tokio::test]
 async fn birth_root_listed_fork_caps_at_the_owner_version_even_when_home_lsn_is_higher() -> Result<()> {
     use rtdb_fold_persisted::{
         catalog::{catalog_id, roots::write_root}, meta::HeadLimits, persisted::history::ForkFrom, read, sections::HistoryWindow,

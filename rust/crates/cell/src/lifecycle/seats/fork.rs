@@ -326,8 +326,8 @@ impl Seats {
     /// What a birth at N > 1 reads its child's deadline state from (SHARD-v2 R60 P1 §4, seam D), `None` where the parent's map shows
     /// no shard other than home holding a cell at the birth's `u`:
     ///
-    /// - a fork child composed at `u = w` (a capped shared or filtered birth at an exact cut, `u` the root of roots' position the
-    ///   child is born on, whose map is the one at `w`): the parent home's head, from its writer here or loaded from its newest root,
+    /// - a fork child composed at `u = w` (a capped shared or filtered birth at an exact cut, `w` the placement version folded
+    ///   in the root of roots it pins): the parent home's head, from its writer here or loaded from its newest root,
     ///   with every listed owner root ([`rtdb_shard::BirthDeadlineSources::of_fork`]); an owner that had not adopted at `u` refuses
     ///   retryably;
     /// - D′, the successor of a lost home, at `u = C`, the position its root is born at: the lost home's durable head and the owners'
@@ -356,7 +356,9 @@ impl Seats {
                     return Ok(None);
                 }
                 let cut = TimedCut { basis: Cut::new(*fork.parent.as_bytes(), position), system_time: time };
-                rtdb_shard::BirthDeadlineSources::of_fork(home, fork.parent, Version(fork.at), cut).await
+                let at = rtdb_value::coord::Lsn(fork.at);
+                let placement = rtdb_shard::BirthPlacementVersion::from_root(home.catalog(), fork.parent, at, fork.root).await?;
+                rtdb_shard::BirthDeadlineSources::of_fork(home, fork.parent, placement, cut).await
             }
             ForkCut::DeclaredLoss { lost } => {
                 let reader = self.databases.reader_database(DatabaseId::from(lost)).await?;
