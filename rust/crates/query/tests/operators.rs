@@ -846,12 +846,13 @@ async fn left_apply_keeps_dependent_page_order_and_pads_an_unmatched_outer_row()
     let input = numbers(0, "outer", &[1, 0, 1]);
     let first = numbers(1, "dependent", &[8, 6]);
     let second = numbers(1, "dependent", &[7]);
-    let pages = Arc::new(Relation::new(first.schema().clone(), RelationNode::Set {
-        left: first, right: second, operator: SetOperator::Union, all: true,
-    }).unwrap());
     let enabled = Expr::binary(BinaryOp::Eq, Expr::Parameter { index: 0, data_type: scalar(ScalarType::I64) },
         Expr::Literal(Value::I64(1)));
-    let dependent = Arc::new(pages.filter(enabled).unwrap());
+    let first = Arc::new(first.filter(enabled.clone()).unwrap());
+    let second = Arc::new(second.filter(enabled).unwrap());
+    let dependent = Arc::new(Relation::new(first.schema().clone(), RelationNode::Set {
+        left: first, right: second, operator: SetOperator::Union, all: true,
+    }).unwrap());
     let schema = input.schema().concat(&dependent.schema().nullable().unwrap()).unwrap();
     let arguments = vec![(0, input.schema().fields()[0].expression())];
     let plan = Arc::new(Relation::new(schema, RelationNode::Apply {

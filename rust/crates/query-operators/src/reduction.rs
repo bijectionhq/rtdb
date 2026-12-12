@@ -300,6 +300,12 @@ impl ScalarAccumulator {
     pub fn scalar_extremum(&mut self, value: &Value, output: &LogicalType, minimum: bool, timezone: &str, memory: &Arc<rtdb_budget::memory::MemoryBudget>, state: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
         if matches!(value, Value::Null | Value::Undefined) { return Ok(()); }
         let _value = memory.reserve(value.retained_bytes()?)?;
+        if let Value::DateMilli(ticks) = value
+            && rtdb_columnar::plain_scalar(output) == Some(&ScalarType::DateMilli)
+        {
+            self.date_extremum(*ticks, true, minimum);
+            return Ok(());
+        }
         let value = rtdb_lang::cast(value, output, timezone)?;
         let numeric = match value {
             Value::I8(value) => Some(NumericCell::Integer(i64::from(value))),
