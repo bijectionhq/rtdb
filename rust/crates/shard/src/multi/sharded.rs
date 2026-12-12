@@ -1586,7 +1586,7 @@ pub trait ShardedCore: Send + Sync {
 async fn restore_context(core: &mut WriterCore) -> Result<restore::RestoreContext> {
     let epoch = core.authority()?;
     let publication = core.flush_read().publications_under(epoch).publication();
-    let predecessor = restore_predecessor(core, &publication).await?;
+    let predecessor = super::predecessor::resolve(core, &publication).await?;
     Ok(restore::RestoreContext {
         database: core.options().database,
         buffers: core.buffers(),
@@ -1597,53 +1597,6 @@ async fn restore_context(core: &mut WriterCore) -> Result<restore::RestoreContex
         commit_time: core.commit_time().await?,
         predecessor,
     })
-}
-
-/// The predecessor home's next `Restored` names (SHARD-v2 R60 §4, L6, engine audit A9): the version of the newest restore home's
-/// head folded, a version of home's line and never the log position its frame lies at. It stands only where a reader of the restore
-/// chain can follow it: through the retained restore index to the signed opening of a `Restored` at its own home LSN, or as the
-/// first mark of a successor's birth ([`DbHead::birth_succession`]), which the signed `SucceedsLoss` birth authenticates and no frame
-/// holds. A marker a failure left unpublished, its record committed and its publication not, is published again from home's own
-/// frame at that version before it is named. Any other is refused [`RESTORE_PREDECESSOR`](crate::errors::RESTORE_PREDECESSOR).
-///
-/// [`DbHead::birth_succession`]: rtdb_fold_persisted::history::DbHead::birth_succession
-async fn restore_predecessor(core: &mut WriterCore, publication: &rtdb_writer::flush::Publication) -> Result<Option<Version>> {
-    let head = core.sharded().and_then(Sharded::home_head).ok_or_else(rtdb_log::no_writer)?;
-    let Some(marker) = head.meta.last_restore_marker() else { return Ok(None) };
-    if head.meta.birth_succession() == Some(marker) {
-        return Ok(Some(marker));
-    }
-    let db = core.segment_log().seat().ok_or_else(rtdb_log::no_writer)?.log.db.clone();
-    let domain = core.options().domain.clone();
-    let store = Arc::clone(&publication.store);
-    if rtdb_unit_store::receipt_seals::restore_marker(store.as_ref(), &domain, &db, marker).await?.is_some() {
-        return Ok(Some(marker));
-    }
-    let log = Arc::clone(core.sharded_or_refuse()?.home_log());
-    let mut lsn = None;
-    for frame in own_tail(log.as_ref(), ShardId::HOME, Version(marker.0.saturating_sub(1)), marker).await? {
-        if frame.version == marker && frame.sections.decode_section::<rtdb_history::lineage::Restored>()?.is_some() {
-            lsn = Some(frame.lsn);
-        }
-    }
-    let unresolved = || Anomaly::from_code(crate::errors::RESTORE_PREDECESSOR,
-        "The newest restore home folded resolves to no authenticated Restored opening at its own home LSN")
-        .with_context("marker", marker.0.into());
-    let lsn = lsn.ok_or_else(unresolved)?;
-    core.forks().publish_restore_marker(lsn).await?;
-    match rtdb_unit_store::receipt_seals::restore_marker(store.as_ref(), &domain, &db, marker).await? {
-        Some(_) => Ok(Some(marker)),
-        None => Err(unresolved()),
-    }
-}
-
-/// Publishes the restore marker of home's `Restored` frame, as the restore of one log publishes its own (round 54): the low word of
-/// the database's named incarnation generation advances through it. A restore that undid nothing appended no frame and publishes none.
-async fn publish_marker(core: &mut WriterCore, restored: &RestoredShards) -> Result<()> {
-    match restored.marker {
-        Some(at) => core.forks().publish_restore_marker(at).await,
-        None => Ok(()),
-    }
 }
 
 #[async_trait::async_trait]
@@ -1867,7 +1820,7 @@ impl ShardedCore for WriterCore {
             let finish = async {
                 let context = restore_context(self).await?;
                 let restored = self.sharded_or_refuse()?.lose_declared(&context, None).await?;
-                publish_marker(self, &restored).await
+                restore::publish_marker(self, &restored).await
             };
             if let Err(error) = finish.await {
                 drop(self.take_plane());
@@ -2177,7 +2130,7 @@ impl ShardedCore for WriterCore {
     async fn restore_shards(&mut self, time: rtdb_value::timestamp::Timestamp, keep_undone: Option<String>) -> Result<rtdb_writer::Restored> {
         let context = restore_context(self).await?;
         let restored = self.sharded_or_refuse()?.restore_to_time(context, time, keep_undone).await?;
-        publish_marker(self, &restored).await?;
+        restore::publish_marker(self, &restored).await?;
         Ok(restored.restored)
     }
 
@@ -2186,7 +2139,7 @@ impl ShardedCore for WriterCore {
         let mut batch = self.sharded_or_refuse()?.lose_owners(context, losses, None).await?;
         if let Ok(Some(restored)) = &mut batch.restoration {
             let publish = async {
-                publish_marker(self, restored).await?;
+                restore::publish_marker(self, restored).await?;
                 self.sharded_or_refuse()?.certify_restore(restored).await
             };
             if let Err(error) = publish.await {
@@ -2199,7 +2152,7 @@ impl ShardedCore for WriterCore {
     async fn restore_shards_to(&mut self, version: Version) -> Result<RestoredShards> {
         let context = restore_context(self).await?;
         let mut restored = self.sharded_or_refuse()?.restore_to_version(context, version).await?;
-        publish_marker(self, &restored).await?;
+        restore::publish_marker(self, &restored).await?;
         self.sharded_or_refuse()?.certify_restore(&mut restored).await?;
         Ok(restored)
     }

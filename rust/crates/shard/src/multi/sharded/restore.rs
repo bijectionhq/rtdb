@@ -547,3 +547,11 @@ mod tests {
         }
     }
 }
+
+/// A restore that undid nothing appended no marker.
+pub(super) async fn publish_marker(core: &mut rtdb_writer::WriterCore, restored: &RestoredShards) -> Result<()> {
+    if let Some(at) = restored.marker {
+        core.forks().publish_restore_marker(at).await?;
+    }
+    Ok(())
+}

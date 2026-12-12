@@ -359,6 +359,28 @@ impl HomeState {
         }
     }
 
+    fn apply_reconciliation(&mut self, outcome: super::lost_xact::Reconciliation) -> bool {
+        use super::lost_xact::Reconciliation;
+        match outcome {
+            Reconciliation::Copy { shard, landed: Some(frame), .. } => {
+                self.xacts.landed(shard, &frame.record);
+                let head = self.streams.entry(shard).or_insert(frame.version);
+                *head = (*head).max(frame.version);
+                self.forwarded.entry(shard).or_default().push(frame);
+                true
+            }
+            Reconciliation::Copy { shard, v, landed: None } => {
+                self.xacts.not_landed(shard, v);
+                false
+            }
+            Reconciliation::Global { version, landed } => {
+                self.recovered_global(version, landed);
+                false
+            }
+            Reconciliation::Unresolved => false,
+        }
+    }
+
     /// Home learned the outcome of its lost frame at `version` ([`Home::recover_lost`]): `landed` is the frame read
     /// back, or `None` where it never landed. A landed one is folded as an appended frame is and, when it ships, joins
     /// the shipped list in version order; either way the version leaves the gate (V6).
@@ -1152,8 +1174,10 @@ impl Home {
         if nothing_lost {
             return;
         }
-        let end = match self.log.settled_end().await {
-            Ok(end) => end,
+        use super::lost_xact::{Pending, SettledLog, reconcile};
+
+        let settled = match SettledLog::read(self.log.as_ref()).await {
+            Ok(settled) => settled,
             Err(error) => {
                 tracing::warn!(%error, "Home could not read its settled end");
                 return;
@@ -1162,40 +1186,13 @@ impl Home {
         let mut pushed = false;
         let lost = self.lock().xacts.lost();
         for (shard, v, after) in lost {
-            let read = self.log.stream_end_at(shard, after, end).await;
-            let mut state = self.lock();
-            match read {
-                Ok(frames) => {
-                    let ended = frames.into_iter().find(|frame| matches!(&frame.record,
-                        Record::Shard(ShardRecord::Copy { v: at, .. }) if *at == v.0));
-                    match ended {
-                        Some(frame) => {
-                            state.xacts.landed(shard, &frame.record);
-                            let head = state.streams.entry(shard).or_insert(frame.version);
-                            *head = (*head).max(frame.version);
-                            state.forwarded.entry(shard).or_default().push(frame);
-                            pushed = true;
-                        }
-                        None => state.xacts.not_landed(shard, v),
-                    }
-                }
-                // A log that reads no stream back holds only what its appends answered: the lost one did not land.
-                Err(error) if crate::is_unsupported(&error) => state.xacts.not_landed(shard, v),
-                Err(error) => tracing::warn!(%error, shard = shard.0, "Home could not read back a participant's lost copy"),
-            }
+            let outcome = reconcile(&settled, Pending::Copy { shard, v, after }).await;
+            pushed |= self.lock().apply_reconciliation(outcome);
         }
-        // V6: home's own frames that may gate, whose append's outcome was lost, are read back the same way: one found is
-        // folded and shipped, one not found never landed, and either leaves the gate.
-        let lost_globals: Vec<(Version, Version)> = self.lock().lost_globals.iter().map(|(version, lost)| (*version, lost.after)).collect();
+        let lost_globals: Vec<_> = self.lock().lost_globals.iter().map(|(version, lost)| (*version, lost.after)).collect();
         for (version, after) in lost_globals {
-            let read = self.log.stream_end_at(ShardId::HOME, after, end).await;
-            let mut state = self.lock();
-            match read {
-                Ok(frames) => state.recovered_global(version, frames.into_iter().find(|frame| frame.version == version)),
-                // A log that reads no stream back holds only what its appends answered: the lost one did not land.
-                Err(error) if crate::is_unsupported(&error) => state.recovered_global(version, None),
-                Err(error) => tracing::warn!(%error, version = version.0, "Home could not read back its own lost global record"),
-            }
+            let outcome = reconcile(&settled, Pending::Global { version, after }).await;
+            self.lock().apply_reconciliation(outcome);
         }
         let lead = {
             let mut state = self.lock();
