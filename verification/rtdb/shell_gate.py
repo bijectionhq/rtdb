@@ -24335,6 +24335,9 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, live_lane,
             "call.attachment().require_keyed_history().await.map_err(|error| refusal_of(&error))?;", ("",))
         self.check_rejected_replacements(shell, live_lane, "if after > lane.retained_after()", ("if false",))
+        observed_lane = "signed keyed observations settle at their current lane addresses (R74)"
+        self.check_rejected_replacements(shell, observed_lane, "route.coordinate(keyed.key())", ("Some(route.row_hash)",))
+        self.check_rejected_replacements(shell, observed_lane, "place.address.lane(lane.guard().start)", ("place.address.clone()",))
         immutable = "an ordered put guards the declared key before changing the arm overlay (R74)"
         self.check_rejected_replacements(shell, immutable, "overlay.guard_reaction_keys(&write)?;", ("",))
         self.check_rejected_replacements(shell, immutable, "self.view.view.versions(table, &row_key)?",

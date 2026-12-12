@@ -886,10 +886,11 @@ impl PlacedDatabase {
                 let head = self.current_head().await?;
                 let admission = self.handle.admit_replica_read(None).await?;
                 let head = admission.mask(&head);
+                let keyed_basis = InflightBasis::of(&head);
                 let page = crate::feeds::read_adapter_keyed_changes(
                     &head, &self.storage, &request, admission.floor_in_force().unwrap_or(0), place, key, lane,
                 ).await?;
-                self.handle.require_current_family(&InflightBasis::of(&head)).await?;
+                self.handle.require_current_family(&keyed_basis).await?;
                 Ok(page)
             }).await.ok_or_else(interrupted)?
         }).await

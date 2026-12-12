@@ -106,9 +106,9 @@ impl FeedPort {
             None
         };
         let page = self.opened.poll_changes(request, head.as_ref()).await;
-        let witness_head = head.as_ref().filter(|_| matches!(&page, Ok(RowChangeResponse::Page(_))));
         let lapsed = self.keyed_lapsed(request.interests).await;
         if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }
+        let witness_head = head.as_ref().filter(|_| matches!(&page, Ok(RowChangeResponse::Page(_))));
         let (advances, invalid) = self.witness_advances(request.interests, witness_head).await;
         let snapshot = self.opened.monotonic.now();
         let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;

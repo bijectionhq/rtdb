@@ -171,7 +171,8 @@ impl RowAddresses {
         }
     }
 
-    pub(crate) fn keyed_rows(&self) -> impl Iterator<Item = (&TableRef, &KeyedRowAddress)> {
+    /// The signed point routes that belong to this exact record.
+    pub fn keyed_rows(&self) -> impl Iterator<Item = (&TableRef, &KeyedRowAddress)> {
         self.keyed_rows.values().map(|row| {
             (self.table_for_receipt(row.writer_receipt).expect("a keyed route has a signed address or slot"), row)
         })

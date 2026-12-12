@@ -142,6 +142,12 @@
       "require": {
         "live keyed Changes requires certified history and the current bound lane (R74)": "(?s)call\\.attachment\\(\\)\\.require_keyed_history\\(\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;.*?let lane = call\\.open_bound_lane\\(rows\\)\\.await\\?;\\s*if after > lane\\.retained_after\\(\\).*?\\.adapter_keyed_changes\\(request, interest\\.place\\(\\), &interest\\.rows\\.key, &interest\\.lane, self\\.cancellation\\)"
       }
+    },
+    {
+      "paths": ["rust/crates/writer/src/multi/writer/row_deadlines/reactions.rs"],
+      "require": {
+        "signed keyed observations settle at their current lane addresses (R74)": "(?s)for \\(table, route\\) in addresses\\.keyed_rows\\(\\).*?route\\.coordinate\\(keyed\\.key\\(\\)\\)\\.filter\\(\\|hash\\| keyed\\.range\\(\\)\\.contains\\(\\*hash\\)\\).*?observation\\.hashes\\.insert\\(hash\\);.*?index\\.reaction_lanes\\(roots, &place\\.address, place\\.principal, self\\.at\\)\\.await\\?;.*?partition\\.covering\\(hash\\).*?decision\\.observe\\(place\\.address\\.lane\\(lane\\.guard\\(\\)\\.start\\)\\);"
+      }
     }
   ]
 }

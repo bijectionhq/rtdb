@@ -255,7 +255,7 @@
     {
       "paths": ["rust/crates/adapter-server/src/data/adapter/change_feed.rs"],
       "require": {
-        "positioned pages judge a witnessed interest independently of its row receipt": "(?s)pub\\(crate\\) async fn change_page\\(.*?let head = if request\\.interests\\.witnesses\\(\\)\\.next\\(\\)\\.is_some\\(\\) \\{.*?attachment\\.adapter_witness_head\\(\\)\\.await.*?let page = self\\.opened\\.poll_changes\\(request, head\\.as_ref\\(\\)\\)\\.await;\\s*let witness_head = head\\.as_ref\\(\\)\\.filter\\(\\|_\\| matches!\\(&page, Ok\\(RowChangeResponse::Page\\(_\\)\\)\\)\\);\\s*let \\(advances, invalid\\) = self\\.witness_advances\\(request\\.interests, witness_head\\)\\.await"
+        "positioned pages judge a witnessed interest independently of its row receipt": "(?s)pub\\(crate\\) async fn change_page\\(.*?let head = if request\\.interests\\.witnesses\\(\\)\\.next\\(\\)\\.is_some\\(\\) \\{.*?attachment\\.adapter_witness_head\\(\\)\\.await.*?let page = self\\.opened\\.poll_changes\\(request, head\\.as_ref\\(\\)\\)\\.await;\\s*let lapsed = self\\.keyed_lapsed\\(request\\.interests\\)\\.await;\\s*if !lapsed\\.is_empty\\(\\) \\{ return Ok\\(FeedPage::Lapsed\\(lapsed\\)\\); \\}\\s*let witness_head = head\\.as_ref\\(\\)\\.filter\\(\\|_\\| matches!\\(&page, Ok\\(RowChangeResponse::Page\\(_\\)\\)\\)\\);\\s*let \\(advances, invalid\\) = self\\.witness_advances\\(request\\.interests, witness_head\\)\\.await"
       }
     },
     {

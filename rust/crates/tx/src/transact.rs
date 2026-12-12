@@ -1352,7 +1352,7 @@ impl ResolvedTransact {
 
     /// The payload-free addresses of the row events this record's commit wrote, with the writer receipts its coordinator signed
     /// (SHARD-v2 R61): the whole commit's on a decided record, the share holder's own rows' on a share or an adopted copy.
-    pub(crate) fn row_addresses(&self) -> Option<&rtdb_fold_persisted::sections::RowAddresses> {
+    pub fn row_addresses(&self) -> Option<&rtdb_fold_persisted::sections::RowAddresses> {
         self.appended.as_ref()?.row_addresses.as_ref()
     }
 

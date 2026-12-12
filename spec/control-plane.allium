@@ -1365,6 +1365,8 @@ value ReactionSlotTransition {
     -- A client may negotiate keyed reactions only when the serving path admits the opt-in enrollment and lane edits.
     -- An advance requires the pending firing of the guarded lane even when an older firing named the same range.
     -- Only a successor with a matching event beyond its own constituent frontier gets a new due.
+    -- A never-placed owner matches the signed key coordinate of each written receipt against the active enrollment and its covered lane.
+    -- Every affected lane contributes one observation at the deciding version to the same reserved deadline root, including when a firing is already pending.
     -- Seeding a due seeks the newest matching receipt at each covered prefix without visiting the receipts before it.
     -- A declared column key supplied by an active enrollment is immutable for a row in the ordered predecessor.
     -- The embedded predecessor binds distinct declared key columns from the active registry at its own cut.

@@ -476,6 +476,8 @@ The shared lane decision stages one immutable successor partition and the replac
 An advance checks the exact pending firing alongside the lane revision and retires it in that same decision.
 An owner supplies the latest unconsumed receipt for each successor, including matching changes in the deciding frame.
 Only a successor with work beyond its constituent frontier arms a fresh R73 generation.
+For an ordinary write to a never-placed history, the owner matches its signed coordinates under keyed enrollments and resolves each hash at the reservation's current lane partition.
+Each matched lane contributes one coalesced observation to the same R73 deadline root reserved with the write.
 The owner's radix index can seek the greatest receipt in each constituent window directly from the end of each covered prefix.
 The ordered append reserves a deadline root containing the staged cursor partition, every replacement slot and the corresponding fired index.
 An owner checkpoint names that root at the edit's version, and a rewind restores the partition from the same checkpoint that supplies its slots.

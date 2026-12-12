@@ -21,7 +21,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, ForbiddenKind, K
 use uuid::Uuid;
 
 use super::{Append, AttemptError, Authority, WriterCore};
-use reactions::ReactionInterests;
+use reactions::{KeyedObservations, ReactionInterests};
 
 /// The row-deadline changes a record decides: the rows it removes, whose deadlines all end first
 /// (NoDeadlineOutlivesItsRow), then its own deadline edits.
@@ -31,6 +31,7 @@ pub struct DeadlineEdits {
     transition: DeadlineTransition,
     automatic: AutomaticExpiryEdits,
     reactions: Option<ReactionDecision>,
+    keyed: Option<KeyedObservations>,
     /// The owner's own decision of a shard frame (SHARD-v2 R73 at N > 1), projected into its reactions against the custody
     /// root the append stages over, at the frame's exact record offset.
     owner: Option<OwnerProjection>,
@@ -71,7 +72,14 @@ impl DeadlineEdits {
         let mut application = Self::of_transaction(&tx)?;
         if let Some(owner) = reactions {
             let decision = owner.decide(&tx, write.reaction_edits)?;
+            let keyed = KeyedObservations::of(owner.registry.enrollments(), &decision, &tx, owner.head.snapshot().lineage_keys());
             application = Self::with_reactions(application, decision);
+            if let Some(keyed) = keyed {
+                application = Some(Self {
+                    keyed: Some(keyed),
+                    ..application.unwrap_or_else(|| Self::transaction(RowRemovals::default(), Vec::new()))
+                });
+            }
         } else if write.reaction_edits {
             return Err(timer_unavailable());
         }
@@ -86,7 +94,7 @@ impl DeadlineEdits {
     fn transaction(removals: RowRemovals, edits: Vec<(RowDeadlineEdit, RowDeadlineEdited)>) -> Self {
         Self {
             removals, edits, transition: DeadlineTransition::Transaction, automatic: AutomaticExpiryEdits::default(), reactions: None,
-            owner: None, rewind: None, lane: None, target: DueTarget::Unsharded,
+            owner: None, rewind: None, lane: None, keyed: None, target: DueTarget::Unsharded,
         }
     }
 
@@ -178,7 +186,7 @@ impl DeadlineEdits {
     pub fn without_projection(self) -> Option<Self> {
         let edits = Self { owner: None, ..self };
         (!edits.removals.is_empty() || !edits.edits.is_empty() || !edits.automatic.is_empty() || edits.reactions.is_some()
-            || edits.rewind.is_some() || edits.lane.is_some()).then_some(edits)
+            || edits.rewind.is_some() || edits.lane.is_some() || edits.keyed.is_some()).then_some(edits)
     }
 
     /// The transaction a frame carries: its own, or the share of a cross-shard transaction it folds.
@@ -562,7 +570,7 @@ impl DeadlineBatch {
     ) -> Result<Option<Self>> {
         let edits = writes.iter().map(|write| DeadlineEdits::from_append(write, restore, reactions, objects.is_some())).collect::<Result<Vec<_>>>()?;
         if objects.is_none() {
-            if edits.iter().flatten().any(|edits| !edits.edits.is_empty() || !edits.automatic.entries.is_empty() || edits.reactions.is_some()) {
+            if edits.iter().flatten().any(|edits| !edits.edits.is_empty() || !edits.automatic.entries.is_empty() || edits.reactions.is_some() || edits.keyed.is_some()) {
                 return Err(timer_unavailable());
             }
             return Ok(None);
@@ -915,7 +923,11 @@ impl DeadlineEdits {
                 timers.insert(timer_key, timer(armed));
             }
         }
-        if let Some(reactions) = reactions {
+        let keyed = match &self.keyed {
+            Some(observations) => Some(observations.decide(index, roots).await?),
+            None => None,
+        };
+        for reactions in reactions.into_iter().chain(keyed.as_ref()) {
             for (address, edit) in reactions.slots() {
                 let row = address.row();
                 let slots = match rows.entry(row.clone()) {
@@ -954,7 +966,7 @@ impl DeadlineEdits {
             table: fired.row.table, row_key: fired.row.row_key, role: fired.role,
             at_micros: fired.slot.armed.at_micros, event_id: fired.slot.armed.event_id,
         }).chain(cancelled.iter().map(RowDeadlineDue::from)));
-        let next = if let Some(reactions) = reactions && next != predecessor {
+        let next = if let Some(reactions) = reactions.or(keyed.as_ref()) && next != predecessor {
             index.record_reaction_cut(next, reactions.version()).await?
         } else {
             next

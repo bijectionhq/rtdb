@@ -180,6 +180,10 @@ impl<C: Copy + Ord> LanePartition<C> {
 
     pub fn lane(&self, start: u32) -> Option<&Lane<C>> { self.0.get(&start) }
 
+    pub fn covering(&self, hash: u32) -> Option<&Lane<C>> {
+        self.0.range(..=hash).next_back().map(|(_, lane)| lane).filter(|lane| lane.range().contains(hash))
+    }
+
     /// Builds the whole successor. The owner installs it with the handler effects and the associated R73 slot changes.
     pub fn decide(&self, edit: LaneEdit<C>, at: Version) -> Result<Self> {
         let mut lanes = self.0.clone();
