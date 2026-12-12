@@ -77,7 +77,7 @@ pub enum ScalarId {
     Coalesce, Nullif,
     Keyword, LocalName, Namespace,
     UriScheme, UriUserInfo, UriHost, UriPort, UriPath, UriQuery, UriFragment,
-    Patch, EntitySortKey, GenerateSeries, RowNumber, LocalRowNumber,
+    Patch, EntitySortKey, GenerateSeries, IntegerSeriesCardinality, IntegerSeriesNth, RowNumber, LocalRowNumber,
     // Session / catalog info
     CurrentUser, CurrentDatabase, CurrentSchema, CurrentSchemas, CurrentSetting,
     Version, XtVersion, SnapshotToken,
@@ -145,6 +145,7 @@ impl ScalarId {
             S::UriScheme => "uri_scheme", S::UriUserInfo => "uri_user_info", S::UriHost => "uri_host",
             S::UriPort => "uri_port", S::UriPath => "uri_path", S::UriQuery => "uri_query", S::UriFragment => "uri_fragment",
             S::Patch => "_patch", S::EntitySortKey => "entity_sort_key", S::GenerateSeries => "generate_series",
+            S::IntegerSeriesCardinality => "_integer_series_cardinality", S::IntegerSeriesNth => "_integer_series_nth",
             S::RowNumber => "row_number", S::LocalRowNumber => "local_row_number",
             S::CurrentUser => "current_user", S::CurrentDatabase => "current_database", S::CurrentSchema => "current_schema",
             S::CurrentSchemas => "current_schemas", S::CurrentSetting => "current_setting",

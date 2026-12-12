@@ -116,7 +116,7 @@ impl LiteralAdmission {
         trailing: Option<ast::DateTimeField>,
         fractional_precision: Option<u64>,
     ) -> Result<rtdb_plan::Expr> {
-        use rtdb_plan::{Expr, IntervalField, ScalarId};
+        use rtdb_plan::{CastTarget, Expr, IntervalField, IntervalQualifier};
         let expression = if let Some(start) = leading {
             let literal_value = Expr::Literal(Value::Utf8(value.to_owned()));
             let start = crate::types::interval_field(start)?;
@@ -125,18 +125,13 @@ impl LiteralAdmission {
                 (_, _, None, precision) => precision.unwrap_or(6),
                 _ => return Err(error("Unsupported interval leading precision")),
             };
-            let fractional = Expr::Literal(Value::I64(i64::try_from(fractional).map_err(error)?));
-            let leading = Expr::Literal(Value::I64(2));
-            let unit = |field: IntervalField| Expr::Literal(Value::Utf8(field.name().into()));
-            let (name, args) = if let Some(end) = trailing {
-                (
-                    ScalarId::MultiFieldInterval,
-                    vec![literal_value, unit(start), leading, unit(crate::types::interval_field(end)?), fractional],
-                )
-            } else {
-                (ScalarId::SingleFieldInterval, vec![literal_value, unit(start), leading, fractional])
+            let qualifier = IntervalQualifier {
+                start,
+                end: trailing.map(crate::types::interval_field).transpose()?,
+                leading_precision: Some(2),
+                fractional_precision: Some(i64::try_from(fractional).map_err(error)?),
             };
-            Expr::call(name, args)?
+            Expr::cast(literal_value, CastTarget::Interval(qualifier))?
         } else {
             Expr::Literal(self.temporal(value_span, TemporalLiteralKind::Interval, value))
         };

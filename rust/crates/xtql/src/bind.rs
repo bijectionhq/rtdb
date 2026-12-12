@@ -656,7 +656,11 @@ fn scalar_call(name: &str, args: Vec<PExpr>) -> Result<PExpr> {
         if args.len() != 3 { return Err(error(crate::errors::MALFORMED_CALL, "if requires condition, consequent, and alternative")); }
         return Ok(PExpr::Case { branches: vec![(args[0].clone(), args[1].clone())], otherwise: Box::new(args[2].clone()) });
     }
-    PExpr::call_named(&normal(name), args)
+    let name = normal(name);
+    if name == "generate_series" {
+        return PExpr::call(rtdb_plan::ScalarId::GenerateSeries, args);
+    }
+    PExpr::call_named(&name, args)
 }
 fn required_expr(expr: &Expr, parameters: &Parameters, result: &mut BTreeSet<String>) {
     match expr {

@@ -1074,8 +1074,8 @@ pub(crate) fn scalar_name(fn_name: &ast::ObjectName, args: &[ast::CallArg]) -> R
         ScalarName::PgSleepFor
     } else {
         match catalog.resolve(&spelling) {
-            Some(rtdb_lang::Resolved::Table(rtdb_lang::TableFnId::Range)) => ScalarName::Series(Series::Range),
-            Some(rtdb_lang::Resolved::Table(rtdb_lang::TableFnId::GenerateSeries)) => ScalarName::Series(Series::GenerateSeries),
+            Some(rtdb_lang::Resolved::Table(rtdb_lang::TableFnId::Range)) if !last.quoted => ScalarName::Series(Series::Range),
+            Some(rtdb_lang::Resolved::Table(rtdb_lang::TableFnId::GenerateSeries)) if !last.quoted => ScalarName::Series(Series::GenerateSeries),
             Some(rtdb_lang::Resolved::Scalar(id)) => {
                 if names.len() == 2
                     && !matches!(id, B::Version | B::CurrentSchema | B::CurrentSchemas | B::CurrentDatabase)

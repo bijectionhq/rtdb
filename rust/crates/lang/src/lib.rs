@@ -15,6 +15,7 @@
 
 pub mod aggregate;
 pub mod cast;
+mod interval_cast;
 pub mod catalog;
 pub mod context;
 pub mod env;
@@ -23,6 +24,7 @@ pub mod kernel;
 pub mod lift;
 pub mod pg_catalog;
 pub mod regex;
+pub mod series;
 pub mod types;
 pub mod value_ops;
 pub mod volatility;

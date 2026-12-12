@@ -96,6 +96,18 @@ pub const INVALID_FORMAT: Code = Code::new(
     "rtdb.lang/invalid-format",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const INVALID_INTERVAL: Code = Code::new(
+    "rtdb.lang/invalid-interval",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_INTERVAL_STRING: Code = Code::new(
+    "rtdb.lang/invalid-interval-string",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const CANNOT_NORMALIZE_INTERVAL_WITH_MONTHS: Code = Code::new(
+    "rtdb.lang/cannot-normalize-interval-with-months",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
 pub const INVALID_INTERVAL_FRACTIONAL_PRECISION: Code = Code::new(
     "rtdb.lang/invalid-interval-fractional-precision",
     Kind::Incorrect(IncorrectKind::Invalid),

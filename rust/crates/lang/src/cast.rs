@@ -222,10 +222,23 @@ fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -
             cast_to_timestamp(value, *unit, zone_owned.as_deref(), ctx)
         }
         CastTarget::Time { unit, .. } => cast_to_time(value, *unit, ctx),
-        CastTarget::Duration { unit, .. } => {
-            cast_to_scalar(value, &ScalarType::Duration(*unit), ctx)
+        CastTarget::Duration { unit, precision } => {
+            let nanos = match value {
+                Value::Duration { value, unit } => temporal_text::nanos(*value, *unit),
+                Value::Utf8(text) => temporal_text::DurationLiteral::parse(text)
+                    .map_err(cast_err)?.nanoseconds(),
+                _ => return Err(cast_err("Cannot cast this value to a duration")),
+            };
+            let quantum = match precision {
+                Some(precision) => 10i128.pow(9 - crate::fractional_precision(*precision, false)?),
+                None => 1,
+            };
+            let nanos_per_tick = 1_000_000_000 / i128::from(unit.units_per_second());
+            let ticks = nanos / quantum * quantum / nanos_per_tick;
+            Ok(Value::Duration { value: i64::try_from(ticks).map_err(|_| overflow())?, unit: *unit })
         }
-        CastTarget::IntervalDefault | CastTarget::Interval(_) => match value {
+        CastTarget::Interval(qualifier) => crate::interval_cast::cast(value, qualifier, ctx),
+        CastTarget::IntervalDefault => match value {
             Value::IntervalYearMonth(_)
             | Value::IntervalDayTime { .. }
             | Value::IntervalMonthDayMicro { .. }

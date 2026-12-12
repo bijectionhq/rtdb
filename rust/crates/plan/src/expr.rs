@@ -56,7 +56,28 @@ impl Expr {
     }
 
     /// Builds a compute-only [`Expr::Call`] via an explicit [`FunctionCatalog`].
-    pub fn call_with_catalog(catalog: &FunctionCatalog, id: ScalarId, args: Vec<Expr>) -> Result<Self> {
+    pub fn call_with_catalog(catalog: &FunctionCatalog, mut id: ScalarId, mut args: Vec<Expr>) -> Result<Self> {
+        let indexed = match (id, args.as_slice()) {
+            (ScalarId::Cardinality, [series]) | (ScalarId::Nth, [series, _]) => {
+                matches!(series, Self::Call { dispatch, return_type, .. }
+                    if dispatch.scalar_id() == ScalarId::GenerateSeries
+                        && return_type.legs().iter().all(|leg| match leg {
+                            LogicalType::Null => true,
+                            LogicalType::List { element, .. } => **element == LogicalType::Scalar(ScalarType::I64),
+                            _ => false,
+                        }) && *return_type != LogicalType::Nothing)
+            }
+            _ => false,
+        };
+        if indexed {
+            let Self::Call { args: mut series, .. } = args.remove(0) else { unreachable!() };
+            series.append(&mut args);
+            args = series;
+            id = match id {
+                ScalarId::Cardinality => ScalarId::IntegerSeriesCardinality,
+                _ => ScalarId::IntegerSeriesNth,
+            };
+        }
         let arg_types: Vec<LogicalType> = args.iter().map(Self::data_type).collect();
         match catalog.select_scalar(id, &arg_types)? {
             Selected::Compute { dispatch, result_type } => Ok(Self::Call { dispatch, args, return_type: result_type }),

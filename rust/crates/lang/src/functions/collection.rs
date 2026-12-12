@@ -23,6 +23,35 @@ fn col_err(msg: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, msg)
 }
 
+fn nth_type(args: &[LogicalType]) -> Result<LogicalType> {
+    if args[0] == LogicalType::Null || args[1] == LogicalType::Null {
+        return Ok(LogicalType::Null);
+    }
+    if args[0] == LogicalType::Nothing || args[1] == LogicalType::Nothing {
+        return Ok(LogicalType::Nothing);
+    }
+    let idx_inner = match &args[1] {
+        LogicalType::Maybe(inner) => inner.as_ref(),
+        other => other,
+    };
+    if !matches!(idx_inner, LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64)) {
+        return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "NTH index must be a signed integer"));
+    }
+    let src_inner = match &args[0] {
+        LogicalType::Maybe(inner) => inner.as_ref(),
+        other => other,
+    };
+    match src_inner {
+        LogicalType::List { kind: rtdb_value::logical::ListKind::FixedSizeList(_), .. } => {
+            Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "NTH does not accept fixed-size lists"))
+        }
+        LogicalType::List { kind: rtdb_value::logical::ListKind::List, element } => {
+            Ok(element.as_ref().clone().maybe())
+        }
+        _ => Ok(LogicalType::Null),
+    }
+}
+
 fn eval_nth(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [list, index] = args else { return Err(col_err("NTH expects 2 arguments")); };
     if is_null(list) || is_null(index) { return Ok(Value::Null); }
@@ -264,34 +293,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("nth"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                result: ResultRule::Derived(|args| {
-                    if args[0] == LogicalType::Null || args[1] == LogicalType::Null {
-                        return Ok(LogicalType::Null);
-                    }
-                    if args[0] == LogicalType::Nothing || args[1] == LogicalType::Nothing {
-                        return Ok(LogicalType::Nothing);
-                    }
-                    let idx_inner = match &args[1] {
-                        LogicalType::Maybe(inner) => inner.as_ref(),
-                        other => other,
-                    };
-                    if !matches!(idx_inner, LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64)) {
-                        return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "NTH index must be a signed integer"));
-                    }
-                    let src_inner = match &args[0] {
-                        LogicalType::Maybe(inner) => inner.as_ref(),
-                        other => other,
-                    };
-                    match src_inner {
-                        LogicalType::List { kind: rtdb_value::logical::ListKind::FixedSizeList(_), .. } => {
-                            Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "NTH does not accept fixed-size lists"))
-                        }
-                        LogicalType::List { kind: rtdb_value::logical::ListKind::List, element } => {
-                            Ok(element.as_ref().clone().maybe())
-                        }
-                        _ => Ok(LogicalType::Null),
-                    }
-                }),
+                result: ResultRule::Derived(nth_type),
                 kernel: Kernel::Elementwise(eval_nth),
                 volatility: Volatility::Immutable,
             }]),
@@ -456,8 +458,31 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::SyntaxOnly,
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 2, pattern: TypePattern::Any },
-                result: ResultRule::Derived(|args| Ok(LogicalType::list(args.first().cloned().unwrap_or(LogicalType::Scalar(ScalarType::I64))))),
-                kernel: Kernel::Elementwise(|_, _| Err(col_err("GENERATE_SERIES runs as a table source"))),
+                result: ResultRule::Derived(crate::series::result_type),
+                kernel: Kernel::Elementwise(crate::series::materialize),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::IntegerSeriesCardinality,
+            names: Nameable::SyntaxOnly,
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::Variadic { min: 2, pattern: TypePattern::Any },
+                result: i32_nullable(),
+                kernel: Kernel::Elementwise(crate::series::cardinality),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::IntegerSeriesNth,
+            names: Nameable::SyntaxOnly,
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::Variadic { min: 3, pattern: TypePattern::Any },
+                result: ResultRule::Derived(|args| {
+                    let (index, series) = args.split_last().expect("NTH has an index");
+                    nth_type(&[crate::series::result_type(series)?, index.clone()])
+                }),
+                kernel: Kernel::Elementwise(crate::series::nth),
                 volatility: Volatility::Immutable,
             }]),
         },

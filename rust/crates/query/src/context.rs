@@ -1216,9 +1216,23 @@ impl Execution {
     pub async fn open_list(&self, expression: rtdb_plan::Expr, page_rows: Option<std::num::NonZeroUsize>) -> Result<rtdb_query_operators::list::ListCursor<QueryContext>> {
         let scope = self.scope()?;
         let schema = rtdb_plan::Schema::default();
+        let page_rows = page_rows.map_or(self.context.options.list_batch_rows, std::num::NonZeroUsize::get);
+        if let rtdb_plan::Expr::Call { dispatch, args, .. } = &expression
+            && dispatch.scalar_id() == rtdb_plan::ScalarId::GenerateSeries
+        {
+            scope.reserve(rtdb_budget::allocation::checked_mul(args.len(), std::mem::size_of::<Value>())?)?;
+            let mut values = Vec::with_capacity(args.len());
+            for argument in args {
+                values.push(self.evaluate(&scope, argument, &schema, &[]).await?);
+            }
+            let retained = scope.scratch();
+            let series = rtdb_lang::series::prepare(&values, &retained)?;
+            return Ok(rtdb_query_operators::list::ListCursor::from_series(
+                series, retained.into_reservation()?, page_rows, Arc::clone(&self.context),
+            ));
+        }
         let program = self.prepare_expression(&expression, &schema, &scope)?;
         let values = self.evaluate_list_invocation(&scope, &program, rtdb_eval::ExpressionRow::Values(&[])).await?;
-        let page_rows = page_rows.map_or(self.context.options.list_batch_rows, std::num::NonZeroUsize::get);
         Ok(rtdb_query_operators::list::ListCursor::from_values(values, page_rows, Arc::clone(&self.context)))
     }
 }
