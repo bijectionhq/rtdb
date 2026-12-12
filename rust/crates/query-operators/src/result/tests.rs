@@ -497,13 +497,13 @@ fn result_expands_a_run_end_record_child_and_keeps_sibling_backing_charged() {
     });
     let array = copy_array(&source, &rows).unwrap().slice(1, 2);
     let owner = memory.reserve(array.get_array_memory_size() + 4096).unwrap();
-    let backing = Arc::downgrade(&owner);
     let labels = array.as_any().downcast_ref::<StructArray>().unwrap().column(0).to_data();
     let label_buffer = labels.buffers()[1].data_ptr();
     drop(labels);
     let input = rtdb_columnar::ColumnBatch::settled(vec![rtdb_columnar::Column::Arrow {
         field: Arc::new(to_field("v", &source).unwrap()), logical: Some(source), array,
     }], 2, owner).unwrap();
+    let backing = Arc::downgrade(input.column_reservation(0));
     let schema = Schema::new(vec![rtdb_plan::Field {
         id: rtdb_plan::ColumnId(0), name: "v".into(), qualifier: None,
         qualified_only: false, unnamed: false, data_type: target.clone(),
