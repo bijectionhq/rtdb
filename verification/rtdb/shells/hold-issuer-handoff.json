@@ -39,7 +39,7 @@
         "rust/crates/shard/src/owner/port.rs"
       ],
       "require": {
-        "H.17 the fence slot is keyed by the family lineage, never by the issuer database (\u00a72.10-H.17, H.19.0)": "HoldSlot\\s*\\{\\s*store:\\s*std::sync::Arc::clone\\(self\\.store\\(\\)\\),\\s*family:\\s*self\\.family\\(\\),\\s*issuer:\\s*self\\.database\\(\\)\\s*\\}"
+        "H.17 the fence slot is keyed by the family lineage, never by the issuer database (\u00a72.10-H.17, H.19.0)": "HoldSlot\\s*\\{\\s*store:\\s*std::sync::Arc::clone\\(self\\.store\\(\\)\\),\\s*family:\\s*self\\.family\\(\\),\\s*issuer:\\s*self\\.database\\(\\),\\s*wall:\\s*std::sync::Arc::clone\\(self\\.wall\\(\\)\\),\\s*\\}"
       }
     },
     {
