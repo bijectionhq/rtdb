@@ -106,6 +106,44 @@ fn eval_mul(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     )
 }
 
+fn scale_interval(value: &Value, factor: i128) -> Result<Value> {
+    let scale = |part: i128| part.checked_mul(factor).ok_or_else(overflow);
+    let scale_i32 = |part: i32| i32::try_from(scale(i128::from(part))?).map_err(|_| overflow());
+    Ok(match value {
+        Value::IntervalYearMonth(months) => Value::IntervalYearMonth(scale_i32(*months)?),
+        Value::IntervalDayTime { days, milliseconds } => Value::IntervalDayTime {
+            days: scale_i32(*days)?, milliseconds: scale_i32(*milliseconds)?,
+        },
+        Value::IntervalMonthDayMicro { months, days, nanoseconds }
+        | Value::IntervalMonthDayNano { months, days, nanoseconds } => {
+            let months = scale_i32(*months)?;
+            let days = scale_i32(*days)?;
+            let nanoseconds = i64::try_from(scale(i128::from(*nanoseconds))?).map_err(|_| overflow())?;
+            if matches!(value, Value::IntervalMonthDayMicro { .. }) {
+                Value::IntervalMonthDayMicro { months, days, nanoseconds }
+            } else {
+                Value::IntervalMonthDayNano { months, days, nanoseconds }
+            }
+        }
+        _ => return Err(type_mismatch("Interval scaling requires an interval")),
+    })
+}
+
+fn eval_interval_product(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [left, right] = args else {
+        return Err(type_mismatch("Interval multiplication expects two operands"));
+    };
+    if is_null(left) || is_null(right) {
+        return Ok(Value::Null);
+    }
+    if let Some(factor) = integer(left) {
+        scale_interval(right, factor)
+    } else {
+        let factor = integer(right).ok_or_else(|| type_mismatch("Interval multiplication requires an integer"))?;
+        scale_interval(left, factor)
+    }
+}
+
 fn eval_div(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     binary_num(
         args,
@@ -160,6 +198,8 @@ fn eval_negate(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         return Ok(Value::Null);
     }
     match a {
+        Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. }
+        | Value::IntervalMonthDayMicro { .. } | Value::IntervalMonthDayNano { .. } => scale_interval(a, -1),
         Value::I8(v) => v.checked_neg().map(Value::I8).ok_or_else(overflow),
         Value::I16(v) => v.checked_neg().map(Value::I16).ok_or_else(overflow),
         Value::I32(v) => v.checked_neg().map(Value::I32).ok_or_else(overflow),
@@ -364,6 +404,17 @@ pub fn defs() -> Vec<FunctionDef> {
         {
             let mut def = binary_arith_def(ScalarId::Mul, eval_mul);
             let Body::Compute(overloads) = &mut def.body else { unreachable!() };
+            for (params, interval) in [
+                ([TypePattern::Interval, TypePattern::Int], 0),
+                ([TypePattern::Int, TypePattern::Interval], 1),
+            ] {
+                overloads.push(ComputeOverload {
+                    params: Params::fixed(params),
+                    result: ResultRule::SameAsArg(interval),
+                    kernel: Kernel::Elementwise(eval_interval_product),
+                    volatility: Volatility::Immutable,
+                });
+            }
             overloads.push(ComputeOverload {
                 params: Params::fixed([TypePattern::Period, TypePattern::Period]),
                 result: ResultRule::FixedNullable(super::period::period_ty().maybe()),
@@ -386,12 +437,14 @@ pub fn defs() -> Vec<FunctionDef> {
         FunctionDef {
             id: ScalarId::Negate,
             names: Nameable::SyntaxOnly,
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Numeric]),
-                result: ResultRule::SameAsArg(0),
-                kernel: Kernel::Elementwise(eval_negate),
-                volatility: Volatility::Immutable,
-            }]),
+            body: Body::Compute([TypePattern::Numeric, TypePattern::Interval].into_iter().map(|operand| {
+                ComputeOverload {
+                    params: Params::fixed([operand]),
+                    result: ResultRule::SameAsArg(0),
+                    kernel: Kernel::Elementwise(eval_negate),
+                    volatility: Volatility::Immutable,
+                }
+            }).collect()),
         },
         FunctionDef {
             id: ScalarId::Abs,

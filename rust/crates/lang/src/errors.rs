@@ -8,6 +8,10 @@ pub const INVALID_TIMEZONE: Code = Code::new(
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 
+pub const INVALID_TEMPORAL_STRING: Code = Code::new(
+    "rtdb.lang/invalid-temporal-string",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
 pub const UNKNOWN_PROCEDURE: Code = Code::new(
     "rtdb.sql/unknown-proc",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -79,6 +83,10 @@ pub const EFFECT_IN_SCALAR_CALL: Code = Code::new(
 pub const EMPTY_DISPATCH: Code = Code::new(
     "rtdb.lang/empty-dispatch",
     Kind::Fault(FaultKind::Internal),
+);
+pub const SET_EQUALITY: Code = Code::new(
+    "rtdb.lang/set-equality",
+    Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const FUNCTION_TYPE_MISMATCH: Code = Code::new(
     "rtdb.lang/function-type-mismatch",

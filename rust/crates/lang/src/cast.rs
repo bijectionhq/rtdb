@@ -248,8 +248,13 @@ fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -
             | Value::IntervalDayTime { .. }
             | Value::IntervalMonthDayMicro { .. }
             | Value::IntervalMonthDayNano { .. } => Ok(value.clone()),
-            Value::Utf8(s) => rtdb_value::temporal_text::parse_interval_literal(s)
-                .map_err(|e| cast_err(e.message().unwrap_or("Invalid interval literal"))),
+            Value::Utf8(s) => rtdb_value::temporal_text::parse_interval_literal(s).map_err(|error| {
+                if error.is_overflow() {
+                    overflow()
+                } else {
+                    cast_err(error.message().unwrap_or("Invalid interval literal"))
+                }
+            }),
             Value::Duration { value: ticks, unit } => {
                 let nanos = i64::try_from(rtdb_value::temporal_text::nanos(*ticks, *unit))
                     .map_err(|_| overflow())?;
@@ -553,7 +558,8 @@ fn cast_to_date(value: &Value, millis: bool, ctx: &EvalContext<'_>) -> Result<Va
                 CivilDateTime::from_epoch_second(secs, nanos)?.date().epoch_day()
             }
         }
-        Value::Utf8(s) => CivilDate::parse_iso(s.trim())?.epoch_day(),
+        Value::Utf8(s) => CivilDate::parse_iso(s.trim())
+            .map_err(|error| invalid_temporal_string(s, "date", error))?.epoch_day(),
         _ => return Err(cast_err("Cannot cast value to date")),
     };
     if millis {
@@ -578,18 +584,23 @@ fn instant_timestamp_ticks(instant: Instant, unit: TimeUnit) -> Result<i64> {
 }
 
 pub(crate) fn text_timestamp_ticks(text: &str, unit: TimeUnit, zone: Option<&ZoneId>) -> Result<i64> {
-    let text = text.trim();
-    let instant = Instant::parse_iso(text)
-        .or_else(|_| rtdb_value::sql_time::parse_sql_zoned_datetime(text).map(|(instant, _)| instant))
-        .or_else(|_| {
-            let date = CivilDate::parse_iso(text)?;
-            let seconds = match zone {
-                Some(zone) => zone.start_of_day(date)?,
-                None => date.epoch_day() * 86_400,
-            };
-            Instant::new(seconds, 0)
-        })?;
-    instant_timestamp_ticks(instant, unit)
+    let zoned = zone.is_some();
+    let nanos = rtdb_value::sql_time::parse_sql_timestamp_cast(text.trim(), zoned).map_err(|error| {
+        if zoned && error.code == rtdb_value::errors::INVALID_TIMESTAMP {
+            invalid_temporal_string(text, "timestamp-tz", error)
+        } else {
+            error
+        }
+    })?;
+    let nanos_per_tick = 1_000_000_000 / i128::from(unit.units_per_second());
+    i64::try_from(nanos.div_euclid(nanos_per_tick)).map_err(|_| overflow())
+}
+
+fn invalid_temporal_string(text: &str, kind: &str, cause: Anomaly) -> Anomaly {
+    Anomaly::from_code(crate::errors::INVALID_TEMPORAL_STRING,
+        cause.message.unwrap_or_else(|| format!("Invalid {kind} text")))
+        .with_context("s", text.into())
+        .with_context("date-type", kind.into())
 }
 
 fn cast_to_timestamp(

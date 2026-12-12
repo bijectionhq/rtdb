@@ -480,6 +480,10 @@ pub enum IntervalLiteralError {
 }
 
 impl IntervalLiteralError {
+    pub fn is_overflow(&self) -> bool {
+        matches!(self.message(), Some("long overflow" | "integer overflow" | "Text cannot be parsed to a Duration: overflow"))
+    }
+
     pub fn message(&self) -> Option<&str> {
         match self {
             Self::NoMatch => None,

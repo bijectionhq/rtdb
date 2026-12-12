@@ -989,7 +989,7 @@ pub fn validate_equality_types(left: &LogicalType, right: &LogicalType) -> Resul
             if matches!(l, LogicalType::List { kind: ListKind::Set, .. })
                 && matches!(r, LogicalType::List { kind: ListKind::Set, .. })
             {
-                return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Equality is not defined on Set values"));
+                return Err(Anomaly::from_code(crate::errors::SET_EQUALITY, "Equality is not defined on Set values"));
             }
             if let (
                 LogicalType::List { element: le, .. },

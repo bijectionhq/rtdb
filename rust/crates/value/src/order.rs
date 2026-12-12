@@ -367,6 +367,15 @@ impl<'a> OrderKey<'a> {
         }
     }
 
+    fn byte_buffer(&self) -> Option<&[u8]> {
+        match self {
+            Self::Text(text) | Self::Keyword(text) => Some(text.as_bytes()),
+            Self::Binary(bytes) => Some(bytes),
+            Self::Uuid(bytes) => Some(bytes),
+            _ => None,
+        }
+    }
+
     /// SQL three-valued equality over two order keys.
     /// Returns `None` if an outer operand is `Null` (or a nested element is `Null` with all other
     /// elements equal). `NaN = NaN` yields `Some(false)`; `-0.0 = 0` yields `Some(true)`.
@@ -376,6 +385,9 @@ impl<'a> OrderKey<'a> {
         }
         if self.is_nan() || other.is_nan() {
             return Some(false);
+        }
+        if let (Some(left), Some(right)) = (self.byte_buffer(), other.byte_buffer()) {
+            return Some(left == right);
         }
         match (self, other) {
             (Self::List(a), Self::List(b)) => {

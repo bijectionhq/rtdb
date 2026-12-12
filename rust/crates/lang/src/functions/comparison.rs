@@ -56,7 +56,7 @@ fn eval_null_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     }
     let ka = OrderKey::from_value(a, ctx.timezone)?;
     let kb = OrderKey::from_value(b, ctx.timezone)?;
-    Ok(Value::Bool(ka == kb))
+    Ok(Value::Bool(ka == kb || ka.sql_eq(&kb) == Some(true)))
 }
 
 fn eval_distinct_from(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
