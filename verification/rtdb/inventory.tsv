@@ -2294,13 +2294,13 @@ verification/tla/XactTerminalReopen.tla	-	tla	keep	r-shard-xact	Reopening an Xac
 verification/tla/XactTerminalReopenAcceptMissingTime.cfg	-	tla	keep	r-shard-xact	Reopening an Xact terminal preserves its authenticated slot and time — AcceptMissingTime (HeldNeedsOriginalTerminalTime)	design	active
 verification/tla/XactTerminalReopenForgetTime.cfg	-	tla	keep	r-shard-xact	Reopening an Xact terminal preserves its authenticated slot and time — ForgetTime (SameEpochReusesTheTimedTerminal)	design	active
 verification/tla/XactTerminalReopenFreshSlot.cfg	-	tla	keep	r-shard-xact	Reopening an Xact terminal preserves its authenticated slot and time — FreshSlot (SameEpochReusesTheTimedTerminal)	design	active
-verification/tla/XactCutoverScanReplayBeforeClassification.cfg	-	tla	keep	r-shard-xact	X.11 scan classifies the exact owner suffix before replay (ClassifyBeforeReplay)	design	active
-verification/tla/XactFenceIntentReplayLoseHomeLogIntent.cfg	-	tla	keep	r-shard-xact	Home loss preserves the pending fence intent in Control (IntentSurvivesHomeLoss)	design	active
-verification/tla/XactLossFloorBeforeSealIgnoreLostHolderDebt.cfg	-	tla	keep	r-shard-xact	Survivor preflight carries the lost holder in unresolved transaction debt	design	active
+verification/tla/XactCutoverScanReplayBeforeClassification.cfg	-	tla	keep	r-shard-xact	X.11 scan classifies the exact owner suffix before replay (KindAbsenceIndependentOfReplay)	design	active
+verification/tla/XactFenceIntentReplayLoseHomeLogIntent.cfg	-	tla	keep	r-shard-xact	Home loss preserves the pending fence intent in Control (OldEpochRegistrationBarred)	design	active
+verification/tla/XactLossFloorBeforeSealIgnoreLostHolderDebt.cfg	-	tla	keep	r-shard-xact	Survivor preflight carries the lost holder in unresolved transaction debt (SealRespectsLostHolderDebt)	design	active
 verification/tla/XactOwnerLossSeal.cfg	-	tla	keep	r-shard-xact	Owner loss reconciles the exact checked head and intended successor	design	active
 verification/tla/XactOwnerLossSeal.tla	-	tla	keep	r-shard-xact	Owner loss reconciles the exact checked head and intended successor	design	active
-verification/tla/XactOwnerLossSealAcceptOtherSuccessor.cfg	-	tla	keep	r-shard-xact	Owner loss refuses a checked head sealed for a different successor	design	active
-verification/tla/XactOwnerLossSealInferFromFence.cfg	-	tla	keep	r-shard-xact	Owner loss requires matching head evidence after the fence	design	active
+verification/tla/XactOwnerLossSealAcceptOtherSuccessor.cfg	-	tla	keep	r-shard-xact	Owner loss refuses a checked head sealed for a different successor (AnswerOnlyNamedLoss)	design	active
+verification/tla/XactOwnerLossSealInferFromFence.cfg	-	tla	keep	r-shard-xact	Owner loss requires matching head evidence after the fence (AnswerOnlyNamedLoss)	design	active
 verification/tla/XactFenceOrder.cfg	-	tla	keep	r-shard-xact	Epoch barriers precede placement failover quiescence and Keeper takeover	design	active
 verification/tla/XactFenceOrder.tla	-	tla	keep	r-shard-xact	Epoch barriers precede placement failover quiescence and Keeper takeover	design	active
 verification/tla/XactFenceOrderBarWitness.cfg	-	tla	keep	r-shard-xact	An erasure witness never bars an owner epoch (WitnessNeverBars)	design	active
