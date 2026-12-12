@@ -5,7 +5,7 @@
         "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
-        "a shard routes only the work whose anchor's first cell the placement map gives it": "let\\s*anchor\\s*=\\s*request\\.anchor\\.anchor_cell\\(\\);[\\s\\S]{0,400}?let\\s*owner\\s*=\\s*placement\\.owner\\(anchor\\);\\s*if\\s*owner\\.shard\\s*!=\\s*self\\.shard\\s*\\{\\s*return\\s*Err\\(moved\\(placement\\.version\\(\\),\\s*owner\\.shard\\)\\);\\s*\\}"
+        "a shard routes only the work whose anchor's first cell the placement map gives it": "let\\s*anchor\\s*=\\s*request\\.anchor\\.anchor_cell\\(\\);[\\s\\S]{0,400}?let\\s*owner\\s*=\\s*placement\\.owner\\(anchor\\);\\s*if\\s*owner\\.shard\\s*!=\\s*self\\.shard\\s*\\{\\s*return\\s*Err\\(moved\\(Version\\(placement\\.version\\(\\)\\),\\s*owner\\.shard\\)\\);\\s*\\}"
       }
     },
     {

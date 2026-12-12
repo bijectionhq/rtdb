@@ -241,11 +241,11 @@ impl ShardWriter {
         let key = rtdb_value::place::row_key(place, id);
         let (_, owner) = place_row(head, table, &key)?;
         if owner != self.shard {
-            return Err(crate::moved(placement.version(), owner));
+            return Err(crate::moved(Version(placement.version()), owner));
         }
         let (_, parent) = place_row(head, &rtdb_typed::bound::bounds_table().table, &movement.bound.bound_key().parent_key())?;
         if parent != owner {
-            return Err(crate::misrouted(placement.version(), parent));
+            return Err(crate::misrouted(Version(placement.version()), parent));
         }
         Ok(())
     }
