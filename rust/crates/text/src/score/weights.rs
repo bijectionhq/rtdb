@@ -1,5 +1,5 @@
 //! BM25 term weights, stored document lengths and the window bound, over the query's terms in query-term order.
-//! The file uses only `std`, so `verification/run.py` compiles it alone with `rustc --test` to replay the window-bound witness.
+//! The window bound uses each term's maximum frequency and the minimum stored document length.
 //! See verification/smt/rank-bound.smt2 and spec/search.allium.
 
 use std::collections::BTreeMap;
