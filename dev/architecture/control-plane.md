@@ -25,7 +25,10 @@ Hosted replies and gRPC adapter status details carry non-overload Busy as `Refus
 Connection and admission limits carry their actual overload dimension.
 The cell ingress route contract carries one `rtdb.gateway.v1.PoolTarget` in `x-rtdb-pool-target-bin` metadata per RPC, including streaming RPCs.
 Its separately configured client CA certifies one `urn:rtdb:client-cell:<cell>` URI and one `urn:rtdb:client-pool:<pool>` URI for each allowed data pool.
-Routing admits only a certified pool and preserves the proved key for the target pool's capability admission.
+An ordinary route requires the certificate to name the target pool.
+For owner-scoped `Changes` and `SealedChanges`, the selector may name the certificate-authorized home as `authorized_pool` and the physical owner pool as `pool`.
+The ingress authenticates the target member in its own cell and preserves the client's proved key for the target pool's capability admission.
+On cross-pool requests the ingress appends `x-rtdb-require: changes.owner-relay`, which requires the target to support owner-feed admission.
 The Cell-owned ingress process uses the reserved `ingress` identity and the cell's client DNS wildcard.
 Under `rtdb-pool-http2/1` a data node accepts a relay from that cell's ingress identity and checks the pool and client key carried by each routed RPC.
 The relayed client metadata also names the pool the ingress authorized against the client certificate.

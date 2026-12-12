@@ -1,6 +1,6 @@
 //! One cell-wide client HTTP/2 session, with a pool selected and authorized for each RPC.
 
-use std::{collections::BTreeMap, convert::Infallible, net::SocketAddr, sync::Arc};
+use std::{collections::BTreeMap, convert::Infallible, net::SocketAddr, sync::Arc, time::SystemTime};
 
 use hyper::{body::Incoming, server::conn::http2, service::service_fn};
 use hyper_util::rt::{TokioExecutor, TokioIo};
@@ -12,7 +12,7 @@ use rtdb_grpc::origin::{GATEWAY_ANSWER_DEADLINE_HEADER, set_routed_client};
 use rtdb_identity::ingress::{ClientPoolTrust, IngressClient};
 use rtdb_net::{NetStream, listen::Listening};
 use rtdb_value::{error::{Anomaly, Result}, names::PoolName};
-use rtdb_wire::grpc::{anomaly, pool::take_target};
+use rtdb_wire::grpc::{anomaly, pool::{OWNER_RELAY_FEATURE, owner_feed_path, take_target}};
 use tokio::sync::OnceCell;
 use tonic::{Status, body::Body, codegen::Service, metadata::MetadataMap, transport::{Channel, Endpoint}};
 use tower::ServiceExt;
@@ -89,11 +89,8 @@ impl RoutedIngress {
         &self, mut request: http::Request<Incoming>, client: &IngressClient, hint: &str,
         remote: Option<SocketAddr>, fence: &ConnectionEgress,
     ) -> std::result::Result<http::Response<Body>, Status> {
-        let mut metadata = MetadataMap::from_headers(std::mem::take(request.headers_mut()));
-        let pool = take_target(&mut metadata)?;
         let now = self.effects.wall().now().to_system_time().ok_or_else(|| Status::unavailable("The cell clock is outside the certificate time range"))?;
-        let key = client.authorize(&pool, now).map_err(anomaly)?;
-        *request.headers_mut() = metadata.into_headers();
+        let pool = admit_route(&mut request, client, now, remote)?;
         let watch = request.uri().path() == WATCH_SESSION;
         let read = request.uri().path() == DATA_READ;
         let report_deadline = request.headers().get(GATEWAY_ANSWER_DEADLINE_HEADER).is_some_and(|value| value == "forward");
@@ -101,7 +98,6 @@ impl RoutedIngress {
         if !watch {
             request.headers_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, http::HeaderValue::from_static("forward"));
         }
-        set_routed_client(request.headers_mut(), &pool, &pool, key, remote);
         let mut channel = self.channel(&pool, hint, watch).await?;
         let ready = channel.ready().await.map_err(|_| Status::unavailable("The target pool connection is unavailable"))?;
         let mut response = ready.call(request.map(Body::new)).await
@@ -169,5 +165,98 @@ impl RoutedIngress {
                 async move { dialer.open_ingress_http2(&pool, &member).await.map(TokioIo::new) }
             }))
             .await
+    }
+}
+
+fn admit_route<B>(
+    request: &mut http::Request<B>, client: &IngressClient, now: SystemTime, remote: Option<SocketAddr>,
+) -> std::result::Result<PoolName, Status> {
+    let mut metadata = MetadataMap::from_headers(std::mem::take(request.headers_mut()));
+    let target = take_target(&mut metadata)?;
+    let authorized_pool = match target.authorized_pool.as_ref() {
+        Some(home) if owner_feed_path(request.uri().path()) => home,
+        Some(_) => return Err(Status::permission_denied("An authorized home pool can route only Changes or SealedChanges")),
+        None => &target.pool,
+    };
+    let key = client.authorize(authorized_pool, now).map_err(anomaly)?;
+    *request.headers_mut() = metadata.into_headers();
+    if authorized_pool != &target.pool {
+        request.headers_mut().append("x-rtdb-require", http::HeaderValue::from_static(OWNER_RELAY_FEATURE));
+    }
+    set_routed_client(request.headers_mut(), &target.pool, authorized_pool, key, remote);
+    Ok(target.pool)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prost::Message;
+    use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
+    use rtdb_value::names::CellName;
+    use rtdb_wire::{gateway::v1::RoutedClient, grpc::pool::{POOL_TARGET_HEADER, target, target_owner_feed}};
+    use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn the_ingress_authorizes_the_database_pool_and_forwards_to_the_owner_pool() {
+        let ca_key = KeyPair::generate().unwrap();
+        let mut ca_params = CertificateParams::default();
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca = ca_params.self_signed(&ca_key).unwrap();
+        let issuer = Issuer::new(ca_params, ca_key);
+        let key = KeyPair::generate().unwrap();
+        let mut params = CertificateParams::default();
+        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+        params.subject_alt_names = ["urn:rtdb:client-cell:cell-a", "urn:rtdb:client-pool:home"]
+            .into_iter().map(|name| SanType::URI(name.try_into().unwrap())).collect();
+        let certificate = params.signed_by(&key, &issuer).unwrap();
+        let cell = CellName::try_from("cell-a".to_owned()).unwrap();
+        let trust = ClientPoolTrust::new(cell, std::slice::from_ref(ca.der())).unwrap();
+        let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let client = trust.client(std::slice::from_ref(certificate.der()), now).unwrap();
+        let home = PoolName::try_from("home".to_owned()).unwrap();
+        let owner = PoolName::try_from("owner".to_owned()).unwrap();
+        let other = PoolName::try_from("other".to_owned()).unwrap();
+        let key = rtdb_crypto::ConnectionProof::from_x509_der(certificate.der()).unwrap().key().unwrap();
+        let request = |path: &str, pool: &PoolName, authorized_pool: Option<&PoolName>| {
+            let mut call = tonic::Request::new(());
+            call.metadata_mut().append("x-rtdb-require", "changes.pin-bound".parse().unwrap());
+            match authorized_pool {
+                Some(home) => target_owner_feed(&mut call, pool, home),
+                None => target(&mut call, pool),
+            }
+            let mut request = http::Request::builder().uri(path).body(()).unwrap();
+            *request.headers_mut() = call.metadata().clone().into_headers();
+            request
+        };
+
+        for path in ["/rtdb.data.v1.Data/Changes", "/rtdb.data.v1.Data/SealedChanges"] {
+            let mut routed = request(path, &owner, Some(&home));
+            assert_eq!(admit_route(&mut routed, &client, now, None).unwrap(), owner);
+            let metadata = MetadataMap::from_headers(routed.into_parts().0.headers);
+            assert!(metadata.get_bin(POOL_TARGET_HEADER).is_none());
+            let features: Vec<_> = metadata.get_all("x-rtdb-require").iter().map(|value| value.to_str().unwrap()).collect();
+            assert_eq!(features, ["changes.pin-bound", OWNER_RELAY_FEATURE]);
+            let bytes = metadata.get_bin("x-rtdb-routed-client-bin").unwrap().to_bytes().unwrap();
+            let forwarded = RoutedClient::decode(bytes).unwrap();
+            assert_eq!(forwarded.pool, owner.as_str());
+            assert_eq!(forwarded.authorized_pool, home.as_str());
+            assert_eq!(forwarded.key.as_slice(), key.as_slice());
+
+            for mut refused in [request(path, &owner, None), request(path, &owner, Some(&other)), request(path, &home, Some(&other))] {
+                assert_eq!(admit_route(&mut refused, &client, now, None).unwrap_err().code(), tonic::Code::PermissionDenied);
+            }
+            let mut expired = request(path, &owner, Some(&home));
+            assert_eq!(
+                admit_route(&mut expired, &client, client.not_after(), None).unwrap_err().code(),
+                tonic::Code::PermissionDenied,
+            );
+        }
+        for path in [DATA_READ, "/rtdb.data.v1.Data/Submit", WATCH_SESSION, "/rtdb.data.v1.Data/ChangesOther"] {
+            let mut refused = request(path, &owner, Some(&home));
+            assert_eq!(admit_route(&mut refused, &client, now, None).unwrap_err().code(), tonic::Code::PermissionDenied);
+            let mut direct = request(path, &home, None);
+            assert_eq!(admit_route(&mut direct, &client, now, None).unwrap(), home);
+            assert_eq!(direct.headers().get_all("x-rtdb-require").iter().count(), 1);
+        }
     }
 }

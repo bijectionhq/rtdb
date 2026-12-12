@@ -11,7 +11,8 @@
       "paths": ["rust/crates/cell/src/peer.rs"],
       "require": {
         "only the same cell's ingress can assert a client origin": "own\\.is_data\\(\\) && own\\.cell == peer\\.scope\\.cell && peer\\.scope\\.is_ingress\\(\\) && peer\\.role == PoolRole::Member",
-        "the dedicated ALPN checks that role before it serves": "if stream\\.alpn_protocol\\(\\) == Some\\(INGRESS_ALPN\\.as_bytes\\(\\)\\) \\{[\\s\\S]*?if !admits_ingress_http2\\(\\&scope, \\&peer\\) \\{\\s*return Err\\(open_forbidden\\(\\)\\);[\\s\\S]*?return ingress\\.accept_cell_ingress\\(stream, pool\\);"
+        "the dedicated ALPN checks that role before it serves": "if stream\\.alpn_protocol\\(\\) == Some\\(INGRESS_ALPN\\.as_bytes\\(\\)\\) \\{[\\s\\S]*?if !admits_ingress_http2\\(\\&scope, \\&peer\\) \\{\\s*return Err\\(open_forbidden\\(\\)\\);[\\s\\S]*?return ingress\\.accept_cell_ingress\\(stream, pool\\);",
+        "the ingress dials an authenticated member of the exact pool in its own cell": "async fn dial_with\\([\\s\\S]*?let \\(stream, peer\\) = admit_tls_peer\\([^;]+\\)\\?;\\s*if peer\\.scope\\.cell != self\\.identity\\.scope\\(\\)\\.cell \\{ return Err\\(unauthenticated\\(\\)\\); \\}[\\s\\S]*?pub async fn open_ingress_http2\\([\\s\\S]*?self\\.dial_alpn\\(member\\.record\\.addr\\(\\), INGRESS_ALPN\\)\\.await\\?;\\s*if peer\\.scope\\.pool\\(\\) != pool\\.as_str\\(\\) \\|\\| !peer\\.scope\\.is_data\\(\\) \\|\\| peer\\.role != PoolRole::Member[\\s\\S]*?member\\.record\\.writer_key\\(\\) != Some\\(peer\\.key\\)[\\s\\S]*?return Err[\\s\\S]*?async fn dial_alpn\\([\\s\\S]*?self\\.dial_with\\(addr, config\\)\\.await\\?;"
       }
     },
     {
@@ -40,9 +41,19 @@
       }
     },
     {
+      "paths": ["rust/crates/wire/src/grpc/pool.rs"],
+      "require": {
+        "the owner relay allowlist names exactly Changes and SealedChanges": "pub fn owner_feed_path\\(path: &str\\) -> bool \\{\\s*matches!\\(path, \"/rtdb\\.data\\.v1\\.Data/Changes\" \\| \"/rtdb\\.data\\.v1\\.Data/SealedChanges\"\\)\\s*\\}",
+        "the required owner relay capability is changes.owner-relay": "pub const OWNER_RELAY_FEATURE: &str = \"changes\\.owner-relay\";"
+      }
+    },
+    {
       "paths": ["rust/crates/host/src/routed_ingress.rs"],
       "require": {
-        "every RPC authorizes its exact pool before a node is contacted": "let pool = take_target\\(\\&mut metadata\\)\\?;[\\s\\S]*?let key = client\\.authorize\\(\\&pool, now\\)\\.map_err\\(anomaly\\)\\?;[\\s\\S]*?set_routed_client\\(request\\.headers_mut\\(\\), \\&pool, \\&pool, key, remote\\);\\s*let mut channel = self\\.channel\\(\\&pool, hint, watch\\)\\.await\\?;",
+        "each RPC authorizes its selected route before forwarding to the exact target": "let pool = admit_route\\(&mut request, client, now, remote\\)\\?;[\\s\\S]*?let mut channel = self\\.channel\\(&pool, hint, watch\\)\\.await\\?;[\\s\\S]*?fn admit_route<B>\\([\\s\\S]*?let target = take_target\\(&mut metadata\\)\\?;[\\s\\S]*?set_routed_client\\(request\\.headers_mut\\(\\), &target\\.pool, authorized_pool, key, remote\\);\\s*Ok\\(target\\.pool\\)",
+        "only owner feeds may select a home and every selected pool must be in the live certificate": "let authorized_pool = match target\\.authorized_pool\\.as_ref\\(\\) \\{\\s*Some\\(home\\) if owner_feed_path\\(request\\.uri\\(\\)\\.path\\(\\)\\) => home,\\s*Some\\(_\\) => return Err\\(Status::permission_denied\\(\"[^\"]*\"\\)\\),\\s*None => &target\\.pool,\\s*\\};\\s*let key = client\\.authorize\\(authorized_pool, now\\)\\.map_err\\(anomaly\\)\\?;",
+        "cross-pool calls require target support for interpreting the routed home": "if authorized_pool != &target\\.pool \\{\\s*request\\.headers_mut\\(\\)\\.append\\(\"x-rtdb-require\", http::HeaderValue::from_static\\(OWNER_RELAY_FEATURE\\)\\);\\s*\\}",
+        "the ingress dispatch channel is authenticated through the cell peer dialer": "cached\\.get_or_try_init\\(\\|\\| self\\.connect\\(pool\\.clone\\(\\), member\\)\\)\\.await;[\\s\\S]*?dialer\\.open_ingress_http2\\(&pool, &member\\)\\.await",
         "the client socket inherits the pool answer cutoff before returning the reply": "self\\.admit_answer\\(\\&response, read, fence\\)\\?;[\\s\\S]*?fence\\.restrict\\(cutoff\\)\\.map_err"
       }
     },

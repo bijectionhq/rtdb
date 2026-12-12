@@ -27394,16 +27394,41 @@ class ShellTests(unittest.TestCase):
 
     def test_cell_ingress_checks_the_exact_pool_before_dispatch_and_fences_the_answer(self):
         for law, original, mutant in (
-            ("every RPC authorizes its exact pool before a node is contacted",
-             "let key = client.authorize(&pool, now).map_err(anomaly)?;", "let key = [0; 32];"),
-            ("every RPC authorizes its exact pool before a node is contacted",
+            ("each RPC authorizes its selected route before forwarding to the exact target",
+             "let pool = admit_route(&mut request, client, now, remote)?;", "let pool = sni_pool;"),
+            ("each RPC authorizes its selected route before forwarding to the exact target",
              "self.channel(&pool, hint, watch).await?", "self.channel(&sni_pool, hint, watch).await?"),
+            ("each RPC authorizes its selected route before forwarding to the exact target",
+             "set_routed_client(request.headers_mut(), &target.pool, authorized_pool, key, remote);",
+             "set_routed_client(request.headers_mut(), &target.pool, &target.pool, key, remote);"),
             ("the client socket inherits the pool answer cutoff before returning the reply",
              "self.admit_answer(&response, read, fence)?;", "let _ = fence;"),
             ("a client cannot bypass the routed HTTP/2 listener through the pgwire splice",
              "if !pgwire {", "if false {"),
         ):
             self.check_rejected_replacements("cell-ingress", law, original, (mutant,))
+
+    def test_cell_ingress_owner_relay_rejects_an_unauthorized_home_verb_and_cell(self):
+        for law, original, mutants in (
+            ("only owner feeds may select a home and every selected pool must be in the live certificate",
+             "Some(home) if owner_feed_path(request.uri().path()) => home,", ("Some(home) => home,",)),
+            ("only owner feeds may select a home and every selected pool must be in the live certificate",
+             "let key = client.authorize(authorized_pool, now).map_err(anomaly)?;",
+             ("let key = [0; 32];", "let key = client.authorize(&target.pool, now).map_err(anomaly)?;")),
+            ("the owner relay allowlist names exactly Changes and SealedChanges",
+             '"/rtdb.data.v1.Data/SealedChanges"',
+             ('"/rtdb.data.v1.Data/SealedChanges" | "/rtdb.data.v1.Data/Read"',)),
+            ("the ingress dispatch channel is authenticated through the cell peer dialer",
+             "dialer.open_ingress_http2(&pool, &member).await",
+             ("dialer.open_unchecked(&member).await",)),
+            ("the ingress dials an authenticated member of the exact pool in its own cell",
+             "if peer.scope.cell != self.identity.scope().cell { return Err(unauthenticated()); }",
+             ("if false { return Err(unauthenticated()); }",)),
+            ("cross-pool calls require target support for interpreting the routed home",
+             'request.headers_mut().append("x-rtdb-require", http::HeaderValue::from_static(OWNER_RELAY_FEATURE));',
+             ("",)),
+        ):
+            self.check_rejected_replacements("cell-ingress", law, original, mutants)
 
     def test_typed_busy_mutants(self):
         connection_overload = "Reason::Overloaded(Overloaded { dimension: OverloadDimension::Connections.into() })"

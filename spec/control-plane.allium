@@ -443,11 +443,12 @@ rule IngressClientCertificateNamesPools {
     -- The cell ingress validates the client certificate chain against its configured client issuer anchors.
     -- The certificate names the cell and an explicit set of data pools in URI subject alternative names.
     -- A protected request's capability at the target pool remains bound to the same TLS client key.
-    when: CellIngressRequestAuthorized(certificate_live, correct_cell, target_in_certificate)
-    requires: certificate_live and correct_cell and target_in_certificate
+    -- For a routed owner feed the authorized pool is the named home; otherwise it is the target itself.
+    when: CellIngressRequestAuthorized(certificate_live, correct_cell, authorized_pool_in_certificate)
+    requires: certificate_live and correct_cell and authorized_pool_in_certificate
 
     ensures:
-        target_in_certificate
+        authorized_pool_in_certificate
 }
 
 rule CellIngressRelayBindsTheRequestOrigin {
@@ -475,13 +476,15 @@ rule CellIngressRelayCarriesHomePool {
 rule CellIngressDispatchesEachAuthorizedRpc {
     -- One HTTP/2 session carries concurrent RPCs for several pools, with one fixed target for each RPC stream.
     -- SNI selects the client DNS endpoint and provides a routing hint for choosing a member.
-    -- The edge checks the pool named by the RPC against the live certificate before contacting any node.
-    -- It forwards to a registered member of that pool and installs any relayed answer cutoff before passing the response to the client socket.
-    when: CellIngressRpcDispatched(target_named, pool_authorized, member_authenticated)
-    requires: target_named and pool_authorized and member_authenticated
+    -- The edge checks the requested pool against the live certificate before contacting any node.
+    -- Only Changes and SealedChanges can name a different home pool for that check.
+    -- A cross-pool call requires the changes.owner-relay capability at the target, so a node that cannot interpret the routed home refuses it.
+    -- The edge forwards to a registered member of the target pool in the ingress's own cell and installs any relayed answer cutoff before passing the response to the client socket.
+    when: CellIngressRpcDispatched(target_named, pool_authorized, member_authenticated, same_cell, via_home, changes_rpc, owner_relay_required)
+    requires: target_named and pool_authorized and member_authenticated and same_cell and (not via_home or (changes_rpc and owner_relay_required))
 
     ensures:
-        pool_authorized
+        pool_authorized and same_cell
 }
 
 -- A zone's peer-cache roster carries the live member's advertised address on the same transport as the other node listeners.
