@@ -4709,3 +4709,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   A retiling, restore, owner change or fence invalidates a stale plan before grant.
 - maps-to: NOTE-rev3 §R5.3 and §R5.4, SP4″.
 - mutation-controls: Omit the Place, select the owner holding the fewest cells, plan one span instead of its component, include an unseated span, omit the post-drain recheck, or persist the intent.
+
+### R106 fenced append point admission
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/ledger/{bulk,erase_ledger}.rs`, `rust/crates/shard/src/owner/home/log.rs`
+- obligation: The fenced append's digest-batch decision agrees with the full family closure at the same captured publication boundary. A candidate page is opened at most once per batch, and an exclusion affects resolution only.
+- maps-to: R106 BK1, SHARD-v2 §5.1 K3 and K9, `bulk-mask-refuses-write`.
+- mutation-controls: skip the point check or treat a filter hit as exact membership.

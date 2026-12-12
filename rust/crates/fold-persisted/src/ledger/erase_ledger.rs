@@ -982,6 +982,37 @@ impl ErasureReader {
         Ok(suffix)
     }
 
+    /// Checks known attachment digests at a fresh ledger boundary without reading subject pages or unrelated bulk pages.
+    pub async fn closes_any(&self, issuer: Uuid, units: &BTreeSet<[u8; 32]>, limit: u64) -> Result<bool> {
+        if units.is_empty() {
+            return Ok(false);
+        }
+        within(units.len(), limit)?;
+        let mark = match &self.marks {
+            Some(marks) => Some(marks.read(issuer).await?),
+            None => None,
+        };
+        let (retired, positions) = retained_positions(&self.store, &self.domain, issuer).await?;
+        let positions = match mark {
+            Some(MaskingMark { erase: Some(through) }) => committed_prefix(positions, issuer, through.max(retired.unwrap_or(0)), retired)?,
+            Some(_) => Vec::new(),
+            None => positions,
+        };
+        for position in positions.into_iter().rev() {
+            let entry = entry(&self.store, &self.domain, issuer, position).await?;
+            if entry.units.iter().any(|unit| units.contains(unit)) {
+                return Ok(true);
+            }
+            if let Some(bulk) = entry.bulk_closure {
+                let pages = DigestPages::new(&self.domain, issuer, position);
+                if pages.intersects(&self.store, bulk.set, units).await? {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     /// Re-reads the ledgers of `chain`, the database and every database whose erase reaches it, every entry of each
     /// whether it was issued before or after the fork.
     /// Refuses `Overloaded{erase}`, keeping the erasures it last held, once the chain's erased iids cost more than
@@ -1293,6 +1324,39 @@ mod tests {
         let standing = entry(units.as_ref(), "test", issuer, position).await.unwrap();
         assert_eq!(standing.bulk_closure, Some(closure));
         assert!(standing.units.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_unit_marker_check_only_opens_bulk_pages_that_can_hold_its_units() {
+        let (raw, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(112);
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let ledger = EraseLedger::new(Arc::clone(&units), units.as_ref().clone(), "test".into(), issuer, Some(marks.clone()));
+        let reader = ErasureReader::new(Arc::clone(&units), "test".into(), issuer, Some(marks));
+        let digests: Vec<[u8; 32]> = (0..4097_u64).map(|number| {
+            let mut digest = [0; 32];
+            digest[..8].copy_from_slice(&number.to_be_bytes());
+            digest
+        }).collect();
+        let held = [digests[2]];
+        let position = 9;
+        let closure = ledger.write_bulk(sealing.as_ref(), BulkImport {
+            position, id: [4; 32], t_e: Timestamp(60), erase_by: Timestamp(95),
+            scope: vec![issuer], shards: Vec::new(), inflight: EraseInflight::DEFAULT,
+            digests: &digests, excluded: &held, edep_stamp: None,
+        }).await.unwrap();
+        keys.publish().await.unwrap();
+        let candidate = BTreeSet::from([held[0]]);
+        assert!(!reader.closes_any(issuer, &candidate, SUBJECT_BYTES).await.unwrap());
+
+        ledger.publish_and_mark(position).await.unwrap();
+        let pages = DigestPages::new("test", issuer, position);
+        let last = pages.keys(&units, closure.set).await.unwrap().pop().unwrap();
+        raw.remove(&last).await;
+        assert!(reader.closes_any(issuer, &candidate, SUBJECT_BYTES).await.unwrap());
+        assert!(!reader.closes_any(issuer, &BTreeSet::from([[255; 32]]), SUBJECT_BYTES).await.unwrap());
+        assert!(reader.closes_any(issuer, &BTreeSet::from([digests[4096]]), SUBJECT_BYTES).await.is_err());
     }
 
     #[tokio::test]

@@ -15,6 +15,22 @@
       "require": {
         "BK1 the write fold consults committed family membership": "self\\.committed\\.closes\\(unit\\)\\s+\\|\\|\\s+self\\.copies\\.shard_placement\\(\\)\\.is_unit_erased\\(unit\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/home/log.rs"
+      ],
+      "require": {
+        "BK1 the fenced append checks only its known attachments": "if\\s+self\\.masks\\.closes_any\\(self\\.gate\\.root\\(\\),\\s+units,\\s+self\\.limit\\)\\.await\\?\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/ledger/bulk.rs"
+      ],
+      "require": {
+        "BK1 open only a candidate bulk page and verify its hit": "if\\s+candidates\\(\\)\\.next\\(\\)\\.is_none\\(\\)\\s+\\{\\s+continue;\\s+\\}\\s+let page = self\\.read_page\\(store, range, page_count\\(set, at\\)\\)\\.await\\?;\\s+if\\s+candidates\\(\\)\\.any\\(\\|unit\\|\\s+page\\.binary_search\\(unit\\)\\.is_ok\\(\\)\\)"
+      }
     }
   ]
 }

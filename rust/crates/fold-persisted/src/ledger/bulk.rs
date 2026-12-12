@@ -1,5 +1,7 @@
 //! R106's immutable digest sets. The ledger references the index by content hash, and the index references each page.
 
+use std::collections::BTreeSet;
+
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
 use rtdb_store::ObjectRead;
@@ -219,6 +221,25 @@ impl<'a> DigestPages<'a> {
         if *digest < range.first || !range.filter.may_contain(digest) { return Ok(false); }
         let page = self.read_page(store, range, page_count(set, at)).await?;
         Ok(page.binary_search(digest).is_ok())
+    }
+
+    /// Opens each candidate page at most once and verifies filter hits against the digests.
+    pub(super) async fn intersects(&self, store: &UnitStore, set: DigestSet, units: &BTreeSet<Hash>) -> Result<bool> {
+        let (Some(first), Some(last)) = (units.first(), units.last()) else { return Ok(false) };
+        let index = self.index(store, set).await?;
+        let start = index.pages.partition_point(|page| page.last < *first);
+        let stop = index.pages.partition_point(|page| page.first <= *last);
+        for (at, range) in index.pages.iter().enumerate().take(stop).skip(start) {
+            let candidates = || units.range(range.first..=range.last).filter(|unit| range.filter.may_contain(unit));
+            if candidates().next().is_none() {
+                continue;
+            }
+            let page = self.read_page(store, range, page_count(set, at)).await?;
+            if candidates().any(|unit| page.binary_search(unit).is_ok()) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     pub(super) async fn exclude(&self, store: &UnitStore, set: DigestSet, units: &mut Vec<Hash>) -> Result<()> {

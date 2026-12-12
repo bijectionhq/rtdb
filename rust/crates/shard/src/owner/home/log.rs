@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use logkeeper_contract::{Lsn, Refusal, WriteError};
 use rtdb_fold_persisted::{
-    ledger::erase_ledger::{AncestorMarks, ErasureReader},
+    ledger::erase_ledger::ErasureReader,
     row_deadlines::{RowDeadlineIndex, RowSelector, armed_timers, pending_timers},
 };
 use rtdb_unit_store::crypt::lineage::hold_fence::{self, AppendGate};
@@ -350,11 +350,7 @@ struct HoldAdmission {
 
 impl HoldAdmission {
     async fn check_units(&self, units: &std::collections::BTreeSet<[u8; 32]>) -> Result<()> {
-        if units.is_empty() {
-            return Ok(());
-        }
-        let masks = self.masks.refresh(&[self.gate.root()], self.limit, AncestorMarks::Fresh).await?;
-        if units.iter().any(|unit| masks.closes(unit)) {
+        if self.masks.closes_any(self.gate.root(), units, self.limit).await? {
             return Err(hold_fence::fenced());
         }
         Ok(())
