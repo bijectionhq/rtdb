@@ -205,9 +205,11 @@ impl ExpressionBinder<'_, '_> {
                 return Ok(field.expression());
             }
         }
-        let key_text = expr_key(self.state.source, expression);
-        if let Some(field) = replacements.get(&ReplacementKey::Expression(key_text)) {
-            return Ok(field.expression());
+        if !replacements.is_empty() {
+            let key_text = expr_key(self.state.source, expression);
+            if let Some(field) = replacements.get(&ReplacementKey::Expression(key_text)) {
+                return Ok(field.expression());
+            }
         }
         let bound = match &expression.kind {
             ast::ExprKind::Subquery(query) => self.query_value(query, input, SubqueryValue::Scalar)?,
@@ -896,12 +898,31 @@ impl ExpressionBinder<'_, '_> {
 }
 
 pub(crate) fn expr_key(source: &str, expr: &ast::Expr) -> String {
-    source
-        .get(expr.span.start..expr.span.end)
-        .unwrap_or("")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    let raw = expr.span.slice(source);
+    if !raw.contains(['?', '$']) {
+        return raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    }
+
+    let mut pending = vec![expr];
+    let mut parameters = Vec::new();
+    while let Some(node) = pending.pop() {
+        if let ast::ExprKind::Parameter { index: Some(index) } = node.kind {
+            parameters.push((node.span, index));
+        } else {
+            pending.extend(children(node));
+        }
+    }
+    parameters.sort_unstable_by_key(|(span, _)| span.start);
+    let mut normalized = String::new();
+    let mut last = expr.span.start;
+    for (span, index) in parameters {
+        normalized.push_str(Span::new(last, span.start).slice(source));
+        normalized.push('$');
+        normalized.push_str(&index.to_string());
+        last = span.end;
+    }
+    normalized.push_str(Span::new(last, expr.span.end).slice(source));
+    normalized.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn object_name_str(name: &ast::ObjectName) -> String {
