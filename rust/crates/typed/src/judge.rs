@@ -869,6 +869,7 @@ fn judge_arm<V: Predecessor>(
     };
     selected.map_err(|cause| match cause {
         Refusal::BindingUnread { binding, carrier, .. } => Refusal::BindingUnread { binding, carrier, branch },
+        Refusal::DescendantBindingUnread { bindings, .. } => Refusal::DescendantBindingUnread { bindings, branch },
         Refusal::BindingParked => cause,
         _ if submit.alternative.is_some() => cause.at(branch.into()),
         _ => cause,
@@ -926,7 +927,9 @@ fn bind_carrier(
                         AdoptionRefusal::Closed => closed(),
                         AdoptionRefusal::Freezing => Refusal::BindingParked,
                         AdoptionRefusal::Retired => Refusal::BindingProbeRetired,
-                        AdoptionRefusal::ProbeRequired => Refusal::DescendantBindingUnread { binding: binding.clone() },
+                        AdoptionRefusal::ProbeRequired => Refusal::DescendantBindingUnread {
+                            bindings: vec![binding.clone()], branch: Branch::Primary,
+                        },
                     })?;
                 BindingIntent::Propose(unit)
             }

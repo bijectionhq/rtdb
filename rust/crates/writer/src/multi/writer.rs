@@ -469,7 +469,7 @@ impl WriterHandle {
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, speculation: SpeculativeSubmit,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation,
-            Default::default(), Vec::new(), None).await
+            Default::default(), Vec::new(), None, None).await
     }
 
     pub async fn adapter_submit_with_fences(
@@ -477,7 +477,10 @@ impl WriterHandle {
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, speculation: SpeculativeSubmit,
         fences: rtdb_tx::transact::FencePremises, tenancy_claims: Vec<rtdb_typed::tenancy::TenancyClaim>, edep_stamp: Option<u64>,
+        descendant_reader: Option<Arc<dyn super::erasure::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+        use super::erasure::{ProbeProgress, ProbeRound};
+
         let database = Uuid::from_bytes(self.database_id);
         let local = rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), database);
         let holds: &dyn rtdb_tx::transact::AnswerHolds = self.answer_holds.get().map_or(&local as &dyn rtdb_tx::transact::AnswerHolds, Arc::as_ref);
@@ -490,12 +493,13 @@ impl WriterHandle {
         let mut speculation = speculation;
         let binding_end = binding_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant);
         let mut binding_deadline = None;
+        let mut probes = ProbeRound::new(descendant_reader);
         loop {
             let mut applied = self.watch_applied();
             let (decided, progress) = oneshot::channel();
             let attempt = SpeculativeSubmit { basis_generation: speculation.basis_generation, decided: Some(decided), ..Default::default() };
             let claims = self.verify_claims(&request, None).await;
-            let submitted = self.order(request.clone(), claims, |reply| Origin::Typed {
+            let submitted = self.order(request.clone().with_binding_adoption(probes.evidence()), claims, |reply| Origin::Typed {
                 epoch, grant, seal, speculation: attempt, reply,
             });
             let (result, progress) = tokio::join!(submitted, progress);
@@ -514,6 +518,16 @@ impl WriterHandle {
                     }
                 }
                 result => {
+                    if let Ok((receipt, _)) = &result {
+                        match probes.after_refusal(receipt).await? {
+                            ProbeProgress::Return => {}
+                            ProbeProgress::Retry => continue,
+                            ProbeProgress::Park => {
+                                self.wait_to_rejudge_binding(&mut applied, &mut binding_deadline, binding_end).await?;
+                                continue;
+                            }
+                        }
+                    }
                     if let (Ok(progress), Some(decided)) = (progress, speculation.decided.take()) {
                         let _ = decided.send(progress);
                     }
@@ -2500,14 +2514,14 @@ mod waiting_tests {
             attempt: Some(Ticket::new(basis.database_id(), issued.ticket.sequence() + 9, issued.lapse)), standing: Default::default(),
         };
         let refused = writer.publish_publication_ordered(
-            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), unknown, None,
+            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), unknown, None, Default::default(),
         ).await.unwrap_err();
         assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "the book holds no live turn for the ticket");
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), held, "a refused publication settles nothing");
 
         let own = Turn { attempt: Some(issued.ticket.clone()), standing: Default::default() };
         let receipt = writer.publish_publication_ordered(
-            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), own, None,
+            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), own, None, Default::default(),
         ).await.unwrap();
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);

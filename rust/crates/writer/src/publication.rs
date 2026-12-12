@@ -81,6 +81,7 @@ pub enum PublicationOp {
         id: PublicationId, manifest: Digest, tail: Option<Part>, within: Option<HistoryWindow>, visibility: DecisionVisibility,
         expiry: Option<rtdb_value::timestamp::Timestamp>, turn: rtdb_typed::reservation::Turn,
         edep_stamp: Option<u64>,
+        adoption: rtdb_typed::erase::binding::AdoptionEvidence,
     },
 }
 

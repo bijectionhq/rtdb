@@ -177,6 +177,7 @@ pub(super) enum AfterCutControl {
         /// The reservation turn the assembled decision is ordered by (SHARD-v2 R40).
         turn: rtdb_typed::reservation::Turn,
         edep_stamp: Option<u64>,
+        adoption: rtdb_typed::erase::binding::AdoptionEvidence,
         reply: Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>,
     },
     AbandonParts {
@@ -607,9 +608,9 @@ impl AfterCutControl {
                 let result = db.stage_publication_part(admission, &id, key, expected, part, staging_limit).await;
                 finish(db, status, reply, result);
             }
-            Self::PublishParts { admission, id, manifest, tail, within, visibility, seal, turn, edep_stamp, reply } => {
+            Self::PublishParts { admission, id, manifest, tail, within, visibility, seal, turn, edep_stamp, adoption, reply } => {
                 let result = async {
-                    let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, edep_stamp).await?;
+                    let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, edep_stamp, adoption).await?;
                     // A database of shards seals its receipt as every sharded typed submit's (SHARD-v2 R37).
                     if db.is_sharded() {
                         return match seal {
@@ -735,7 +736,7 @@ impl WriterHandle {
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionVisibility, seal: SubmitSeal, turn: rtdb_typed::reservation::Turn,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.publish_publication_with_edep(admission, id, manifest, tail, within, visibility, seal, turn, None).await
+        self.publish_publication_with_edep(admission, id, manifest, tail, within, visibility, seal, turn, None, None).await
     }
 
     /// Orders Publish with the client stamp committed into the manifest's decision.
@@ -743,14 +744,18 @@ impl WriterHandle {
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionVisibility, seal: SubmitSeal, turn: rtdb_typed::reservation::Turn,
         edep_stamp: Option<u64>,
+        descendant_reader: Option<Arc<dyn crate::erasure::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+        use crate::erasure::{ProbeProgress, ProbeRound};
+
         let binding_end = super::binding_caller_end(within, admission.grant);
         let mut binding_deadline = None;
+        let mut probes = ProbeRound::new(descendant_reader);
         loop {
             let mut applied = self.watch_applied();
             let result = self.call_after_cut(|reply| AfterCutControl::PublishParts {
                 admission, id: id.clone(), manifest, tail: tail.clone(), within, visibility: visibility.clone(), seal,
-                turn: turn.clone(), edep_stamp, reply,
+                turn: turn.clone(), edep_stamp, adoption: probes.evidence(), reply,
             }).await;
             match result {
                 Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {
@@ -766,7 +771,12 @@ impl WriterHandle {
                         () = self.monotonic.sleep(std::time::Duration::from_micros(micros)) => {}
                     }
                 }
-                result => return result,
+                Ok((receipt, exact)) => match probes.after_refusal(&receipt).await? {
+                    ProbeProgress::Return => return Ok((receipt, exact)),
+                    ProbeProgress::Retry => {}
+                    ProbeProgress::Park => self.wait_to_rejudge_binding(&mut applied, &mut binding_deadline, binding_end).await?,
+                },
+                Err(error) => return Err(error),
             }
         }
     }

@@ -377,7 +377,7 @@ impl WriterCore {
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: DecisionVisibility,
     ) -> Result<Receipt> {
-        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default(), None).await
+        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default(), None, Default::default()).await
     }
 
     /// [`Self::publish_publication`] under the caller's reservation `turn` (SHARD-v2 R40): the assembled decision, at the single
@@ -387,6 +387,7 @@ impl WriterCore {
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn, edep_stamp: Option<u64>,
+        adoption: rtdb_typed::erase::binding::AdoptionEvidence,
     ) -> Result<Receipt> {
         use rtdb_tx::publication::{publish_intent, receipt_key};
 
@@ -421,7 +422,7 @@ impl WriterCore {
                 _ => None,
             };
             let op = crate::publication::PublicationOp::Publish {
-                id: id.clone(), manifest, tail: tail.cloned(), within, visibility, expiry, turn, edep_stamp,
+                id: id.clone(), manifest, tail: tail.cloned(), within, visibility, expiry, turn, edep_stamp, adoption,
             };
             // A Publish whose terminal part erased by unit committed one scoped erase `Xact`: it is acknowledged only once its ledger
             // entry is written and the masking mark passed it, in version order (SHARD-v2 §5.1 K7, K8).
@@ -438,6 +439,7 @@ impl WriterCore {
         let holds = rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), self.options.database);
         let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot()).await?
             .with_edep_stamp(edep_stamp)?
+            .with_binding_adoption(adoption)
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds).await
             .with_turn(turn);
         pages.finish().await?;

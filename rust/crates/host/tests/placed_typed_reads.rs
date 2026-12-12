@@ -571,7 +571,7 @@ async fn stamped_placed_publish_and_merged_changes_use_the_selected_owners() {
         clock.fetch_add(10, Ordering::SeqCst);
         let (receipt, _) = writer.publish_publication_with_edep(
             admission, id, manifest.unwrap(), None, None, DecisionVisibility::unrestricted(),
-            adapter::SubmitSeal::ReceiptOnly, Default::default(), Some(u64::from(stamp)),
+            adapter::SubmitSeal::ReceiptOnly, Default::default(), Some(u64::from(stamp)), None,
         ).await.unwrap();
         assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })));
         versions.push(receipt.basis.version());

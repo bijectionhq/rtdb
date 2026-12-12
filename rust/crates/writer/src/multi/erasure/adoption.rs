@@ -1,12 +1,56 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use rtdb_fold_persisted::ledger::retirement::{self, RetirementWindows};
-use rtdb_tx::transact::GuardedWrite;
-use rtdb_typed::{erase::binding::{AdoptionBirth, AdoptionEvidence}, submit::Mutation};
+use rtdb_tx::transact::{GuardedWrite, Receipt};
+use rtdb_typed::{erase::binding::{AdoptionBirth, AdoptionEvidence, BindingRef, DescendantBindingProbe}, submit::{Evidence, Mutation, Refusal}};
 use rtdb_unit_store::{crypt::lineage, unit_store::UnitStore};
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Result}};
 
 use super::ErasureView;
+
+/// One submitted request's authenticated member-read scope.
+#[async_trait::async_trait]
+pub trait DescendantBindingReader: Send + Sync {
+    async fn probe(&self, descendant: DatabaseId, bindings: &[BindingRef]) -> Result<Vec<DescendantBindingProbe>>;
+}
+
+pub(in crate::multi) enum ProbeProgress { Return, Retry, Park }
+
+pub(in crate::multi) struct ProbeRound {
+    reader: Option<Arc<dyn DescendantBindingReader>>,
+    probes: BTreeMap<BindingRef, DescendantBindingProbe>,
+}
+
+impl ProbeRound {
+    pub(in crate::multi) fn new(reader: Option<Arc<dyn DescendantBindingReader>>) -> Self {
+        Self { reader, probes: BTreeMap::new() }
+    }
+
+    pub(in crate::multi) fn evidence(&self) -> AdoptionEvidence {
+        AdoptionEvidence { probes: self.probes.clone(), ..Default::default() }
+    }
+
+    /// Reads after the ordered attempt releases its seat so a member can settle independently.
+    pub(in crate::multi) async fn after_refusal(&mut self, receipt: &Receipt) -> Result<ProbeProgress> {
+        let Some(Evidence::Unrecorded(Refusal::DescendantBindingUnread { bindings, .. })) = &receipt.adapter else {
+            return Ok(ProbeProgress::Return);
+        };
+        let Some(reader) = &self.reader else { return Ok(ProbeProgress::Return); };
+        let descendant = bindings.first().and_then(|binding| binding.intent.descendant())
+            .filter(|&member| bindings.iter().all(|binding| binding.intent.descendant() == Some(member)))
+            .ok_or_else(|| crate::multi::writer::order_error("The decision requested an invalid descendant probe"))?;
+        let results = reader.probe(descendant, bindings).await?;
+        if results.len() != bindings.len() {
+            return Err(crate::multi::writer::order_error("A descendant probe did not answer every requested binding"));
+        }
+        if results.contains(&DescendantBindingProbe::Freezing) {
+            return Ok(ProbeProgress::Park);
+        }
+        self.probes.extend(bindings.iter().cloned().zip(results));
+        Ok(ProbeProgress::Retry)
+    }
+}
 
 impl ErasureView<'_> {
     /// Reads the retirement heads after obtaining this attempt's family mask.

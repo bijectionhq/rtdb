@@ -8,6 +8,8 @@ use super::{HeadState, WriterCore};
 
 pub mod scoped;
 mod adoption;
+pub use adoption::DescendantBindingReader;
+pub(super) use adoption::{ProbeProgress, ProbeRound};
 mod hold;
 pub use hold::settled_family_cut;
 

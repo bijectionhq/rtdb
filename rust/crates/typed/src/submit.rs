@@ -1177,7 +1177,7 @@ pub enum Refusal {
     BindingProposalExpired { mutation: usize, binding_ref_index: usize },
     /// Internal replan: the selected arm needs a current authorized read of this descendant's binding.
     #[serde(skip)]
-    DescendantBindingUnread { binding: crate::erase::binding::BindingRef },
+    DescendantBindingUnread { bindings: Vec<crate::erase::binding::BindingRef>, branch: Branch },
     /// The retirement frontier passed the descendant probe while the carrier was being ordered.
     #[serde(skip)]
     BindingProbeRetired,

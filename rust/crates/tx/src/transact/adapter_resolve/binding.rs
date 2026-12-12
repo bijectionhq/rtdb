@@ -14,6 +14,60 @@ pub(super) fn unit_binding_state(view: &View<'_>, rows: &[typed::Row], time: Tim
     }
 }
 
+/// Reads the requested bindings at one admitted member head.
+/// The caller must admit the delegated principal and database audience before entering this read.
+pub async fn probe_descendant_bindings(
+    head: &HeadState, buffers: &std::sync::Arc<rtdb_unit_store::cache::BufferPool>,
+    admission: &mut rtdb_fold_persisted::catalog::Admission, visibility: &DecisionVisibility,
+    bindings: &[rtdb_typed::erase::binding::BindingRef], birth: Version,
+    basis: &BTreeMap<rtdb_value::coord::DatabaseId, Version>,
+) -> Result<Vec<rtdb_typed::erase::binding::DescendantBindingProbe>> {
+    use rtdb_typed::erase::binding::{self, BindingState, DescendantBindingProbe};
+    use rtdb_value::{cell::Cell, coord::DatabaseId};
+
+    let member = DatabaseId(head.cut().basis.database_id());
+    if bindings.iter().any(|binding| {
+        binding.intent.descendant() != Some(member) || !visibility.admits_write_label(&binding.place)
+    }) {
+        return Err(rtdb_value::labels::ProtectedRowUnreadable.into());
+    }
+    if head.meta.shard_placement().registers_units() {
+        let kind = rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::Unsupported);
+        return Err(Anomaly::from_code(kind.code(), "The descendant binding probe needs all placed owners")
+            .with_context("feature", "typed.unit-binding-adoption.placed".into()));
+    }
+    let table = binding::table().table_ref();
+    let def = Defined::fresh(binding::definition());
+    let (results, _) = super::super::read_until(head, buffers, admission, BTreeSet::new(), |reads| {
+        super::super::receipts::lookup_view(reads, head, |view| {
+            if view.meta().table(&table).is_none() {
+                return Ok(vec![DescendantBindingProbe::NotLive; bindings.len()]);
+            }
+            all_read(bindings.iter().map(|binding| {
+                let key = binding.key();
+                let Cell::At(cell) = crate::typed::placer::declared_cell(head, &table, &key) else { return Err(invalid_record()); };
+                let point = binding.point(cell);
+                let time = head.cut().system_time;
+                let rows = entity_rows(view, &def, &key)?;
+                match unit_binding_state(view, &rows, time, Some(point))? {
+                    BindingState::Freezing => Ok(DescendantBindingProbe::Freezing),
+                    BindingState::Live(unit) if unit == binding.intent.unit() => {
+                        let row = rows.iter().find(|row| row.valid.contains(time.0)).ok_or_else(invalid_record)?;
+                        let Some(typed::Value::Int64(issued)) = row.columns.get(binding::ISSUED) else { return Err(invalid_record()); };
+                        let issued = Version(u64::try_from(*issued).map_err(|_| invalid_record())?);
+                        if issued <= birth {
+                            return Ok(DescendantBindingProbe::NotLive);
+                        }
+                        Ok(DescendantBindingProbe::Live { unit, issued, basis: basis.clone() })
+                    }
+                    BindingState::Live(_) | BindingState::Vacant | BindingState::Closed => Ok(DescendantBindingProbe::NotLive),
+                }
+            }))
+        })
+    }).await?;
+    Ok(results)
+}
+
 pub(super) enum BindingUnitStatus { Open, Freezing, Closed }
 
 pub(super) fn binding_unit_state(view: &View<'_>, unit: rtdb_typed::erase::binding::BoundUnit) -> Result<BindingUnitStatus> {

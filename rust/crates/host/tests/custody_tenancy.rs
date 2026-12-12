@@ -113,7 +113,7 @@ async fn send(
     writer.adapter_submit_with_fences(
         bind.epoch, principal, request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
         Default::default(), None, Default::default(), FencePremises { claims: vec![], expected_incarnation: Some(head.meta.fence_incarnation()) },
-        claims, None,
+        claims, None, None,
     ).await.map(|(receipt, _)| {
         assert!(matches!(receipt.adapter, Some(submit::Evidence::Applied { .. })));
         receipt
@@ -267,11 +267,11 @@ async fn hosted_publish_refuses_a_part_staged_under_the_previous_tenure() {
     fixture.clock.fetch_add(10, Ordering::SeqCst);
     let (current, _) = writer.publish_publication_with_edep(
         admission, transfer_id, transfer.manifest, None, None, DecisionVisibility::unrestricted(),
-        SubmitSeal::ReceiptOnly, Default::default(), None,
+        SubmitSeal::ReceiptOnly, Default::default(), None, None,
     ).await.unwrap();
     fixture.clock.fetch_add(10, Ordering::SeqCst);
     let refused = writer.publish_publication_with_edep(
-        admission, id, staged.manifest, None, None, DecisionVisibility::unrestricted(), SubmitSeal::ReceiptOnly, Default::default(), None,
+        admission, id, staged.manifest, None, None, DecisionVisibility::unrestricted(), SubmitSeal::ReceiptOnly, Default::default(), None, None,
     ).await.unwrap_err();
     assert_eq!(refused.code, rtdb_typed::errors::TENANCY_TENURE);
     assert_eq!(refused.context.get("tenure").and_then(|value| value.as_u64()), Some(current.basis.position()));
