@@ -1,10 +1,35 @@
 {
+  "requires": [
+    "family-subjects",
+    "placed-family-member-point",
+    "unit-binding-retirement"
+  ],
   "checks": [
     {
-      "paths": ["rust/crates/fold-persisted/src/ledger/retirement.rs"],
-      "note": "Child-only units rev 2 §2.4. Bind the closed predicate while CU0, CU1, the witnessed Parent.t_birth_hi, durable RetirementWindows, or the producer contract are absent. Rebind the predicate with the landed law shells, their mutation controls, and the check of both producer capabilities before enabling retirement.",
+      "paths": [
+        "rust/crates/fold-persisted/src/ledger/retirement.rs"
+      ],
+      "note": "REDESIGNED under Child-only units rev 2 §2.4 and SHARD-v2 §5. The required shells check the family scan, the placed POINT receiver, the witnessed birth bound and the durable retirement windows.",
       "require": {
-        "retirement stays closed pending CU0, CU1, t_birth_hi, RetirementWindows and both producers": "^fn erase_retirement_safe\\(\\) -> bool \\{\\s*let landing_adoption_checks_unit_liveness = false;\\s*let erase_by_name_scans_descendant_bindings = false;\\s*landing_adoption_checks_unit_liveness && erase_by_name_scans_descendant_bindings\\s*\\}"
+        "only the checked constructor can issue retirement authority": "^pub struct EnabledRetirement\\(Windows\\);$",
+        "authorize checks readiness and refuses unless both producers are declared": "^impl EnabledRetirement \\{\\s*pub fn authorize\\(windows: Windows, producers: &BTreeSet<String>\\) -> Result<Self> \\{\\s*check_erase_retirement\\(true\\)\\?;\\s*if !producers\\.contains\\(\"typed\\.family-subject-scan\"\\) \\|\\| !producers\\.contains\\(\"typed\\.unit-binding-adoption\"\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORMAT_UNSUPPORTED,\\s*\"[^\"\\n]+\"\\)\\);\\s*\\}\\s*Ok\\(Self\\(windows\\)\\)\\s*\\}",
+        "only checked retirement authority can make an entry eligible to publish": "^pub fn retire_through\\(\\s*issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedSubjects, floor: u64, archive: Option<&ArchivedPurge>,\\s*enabled: EnabledRetirement, now: Witnessed, previous: Option<Retirement>,\\s*\\) -> Option<EligibleRetirement> \\{\\s*let windows = enabled\\.windows\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/erasure_bridge.rs"
+      ],
+      "require": {
+        "the domain collector setter stores only checked retirement authority": "^    pub fn with_retirement_windows\\(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::EnabledRetirement>\\) -> Self \\{\\s*self\\.retirement_windows = windows;\\s*self\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/storage.rs"
+      ],
+      "require": {
+        "the erasure storage setter stores only checked retirement authority": "^    pub fn with_retirement_windows\\(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::EnabledRetirement>\\) -> Self \\{\\s*self\\.retirement_windows = windows;\\s*self\\s*\\}"
       }
     }
   ]

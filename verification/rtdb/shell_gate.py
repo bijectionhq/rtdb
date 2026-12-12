@@ -1,6 +1,6 @@
 """Check the thin-shell rules in verification/rtdb/shells/<shell>.json.
 
-Each rule file has a checks array.
+Each rule file has a checks array and may require other named shells.
 Each check lists path globs and regular expressions or a structural law.
 Every glob must match a file.
 A required expression must match at least one file in the check.
@@ -149,11 +149,21 @@ def proto_source_digest(source):
     return hashlib.sha256(" ".join(tokens).encode()).hexdigest()
 
 
-def check_shell(root, manifest):
-    checks = json.loads(manifest.read_text())["checks"]
+def check_shell(root, manifest, *, chain=()):
+    if manifest.stem in chain:
+        raise ValueError(f"shell dependency cycle: {' -> '.join((*chain, manifest.stem))}")
+    rule = json.loads(manifest.read_text())
+    checks = rule["checks"]
     if not checks:
         raise ValueError(f"{manifest.name}: no shell checks")
     failures = []
+    for name in rule.get("requires", []):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
+            raise ValueError(f"{manifest.stem}: invalid required shell {name!r}")
+        dependency = manifest.with_name(f"{name}.json")
+        if not dependency.is_file():
+            raise ValueError(f"{manifest.stem}: missing required shell {name}")
+        failures.extend(check_shell(root, dependency, chain=(*chain, manifest.stem)))
     for check in checks:
         allowed = {"paths", "exclude", "require", "forbid", "cargo_aws_https", "terraform_outputs", "shard_areas", "frame_stream_matches",
                    "frozen_proto", "open_admissions", "note"}
@@ -28529,24 +28539,56 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("placed-family-member-point", law, original, mutants)
 
     def test_retirement_gate(self):
-        law = "retirement stays closed pending CU0, CU1, t_birth_hi, RetirementWindows and both producers"
-        adoption = "landing_adoption_checks_unit_liveness"
-        scan = "erase_by_name_scans_descendant_bindings"
+        shell = "retirement-gate"
+        producers = ('!producers.contains("typed.family-subject-scan") '
+                     '|| !producers.contains("typed.unit-binding-adoption")')
+        for law, original, mutants in (
+            ("only the checked constructor can issue retirement authority",
+             "pub struct EnabledRetirement(Windows);",
+             ("pub struct EnabledRetirement(pub Windows);",)),
+            ("authorize checks readiness and refuses unless both producers are declared",
+             f"check_erase_retirement(true)?;\n        if {producers} {{",
+             (f"if {producers} {{",
+              'check_erase_retirement(true)?;\n        if !producers.contains("typed.family-subject-scan") {',
+              'check_erase_retirement(true)?;\n        if !producers.contains("typed.unit-binding-adoption") {',
+              'check_erase_retirement(true)?;\n        if false {')),
+            ("the domain collector setter stores only checked retirement authority",
+             "pub fn with_retirement_windows(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::EnabledRetirement>) -> Self {",
+             ("pub fn with_retirement_windows(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::Windows>) -> Self {",)),
+            ("the erasure storage setter stores only checked retirement authority",
+             "pub fn with_retirement_windows(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::EnabledRetirement>) -> Self {",
+             ("pub fn with_retirement_windows(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::Windows>) -> Self {",)),
+            ("only checked retirement authority can make an entry eligible to publish",
+             "enabled: EnabledRetirement, now: Witnessed",
+             ("enabled: Windows, now: Witnessed",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
-        def predicate(adoption_ready, scan_ready, result):
-            return ("fn erase_retirement_safe() -> bool {\n"
-                    f"    let {adoption} = {adoption_ready};\n"
-                    f"    let {scan} = {scan_ready};\n"
-                    f"    {result}\n"
-                    "}")
-
-        both = f"{adoption} && {scan}"
-        self.check_rejected_replacements("retirement-gate", law, predicate("false", "false", both), (
-            "fn erase_retirement_safe() -> bool { true }",
-            predicate("true", "false", adoption),
-            predicate("false", "true", scan),
-            predicate("true", "true", both),
-        ))
+    def test_retirement_gate_requires_landed_laws(self):
+        manifest = RULES / "retirement-gate.json"
+        requires = json.loads(manifest.read_text())["requires"]
+        self.assertEqual(set(requires), {"family-subjects", "placed-family-member-point", "unit-binding-retirement"})
+        with tempfile.TemporaryDirectory() as directory:
+            rules = Path(directory)
+            trial = rules / manifest.name
+            trial.write_text(manifest.read_text())
+            for name in requires:
+                dependency = f"{name}.json"
+                (rules / dependency).write_text((RULES / dependency).read_text())
+            self.assertEqual(check_shell(ROOT, trial), [])
+            for name in requires:
+                with self.subTest(prerequisite=name):
+                    dependency = rules / f"{name}.json"
+                    original = dependency.read_text()
+                    dependency.unlink()
+                    with self.assertRaisesRegex(ValueError, f"retirement-gate: missing required shell {name}"):
+                        check_shell(ROOT, trial)
+                    dependency.write_text(json.dumps({"checks": [{
+                        "paths": ["spec/erasure.allium"],
+                        "require": {"prerequisite law": "(?!)"},
+                    }]}))
+                    self.assertEqual(check_shell(ROOT, trial), [f"{name}: missing prerequisite law in spec/erasure.allium"])
+                    dependency.write_text(original)
 
     def test_family_subjects(self):
         shell = "family-subjects"
@@ -28648,9 +28690,9 @@ class ShellTests(unittest.TestCase):
             ("erase-retirement-refused-until-safe",
              "if enabled && !erase_retirement_safe() {",
              "if false { /* accept enabled retirement */"),
-            ("retirement safety requires both fixes",
-             "landing_adoption_checks_unit_liveness && erase_by_name_scans_descendant_bindings",
-             "landing_adoption_checks_unit_liveness || erase_by_name_scans_descendant_bindings"),
+            ("readiness reflects the landed CU0 and CU1 prerequisites",
+             "fn erase_retirement_safe() -> bool {\n    true\n}",
+             "fn erase_retirement_safe() -> bool {\n    false\n}"),
             ("startup checks configured retirement before decoding the enabled policy",
              "check_erase_retirement(erase_retirement.is_some())?;",
              "check_erase_retirement(false)?;"),

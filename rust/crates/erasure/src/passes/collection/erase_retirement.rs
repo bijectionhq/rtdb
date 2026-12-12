@@ -92,7 +92,7 @@ impl Reclamation<'_> {
     }
 
     pub(super) async fn retire_erases(&self, log: &DatabaseLog) -> Result<Collected> {
-        let Some(windows) = self.storage.retirement_windows() else { return Ok(Collected::default()) };
+        let Some(enabled) = self.storage.retirement_windows() else { return Ok(Collected::default()) };
         let Some(archive) = self.storage.purge_archive() else { return Ok(Collected::default()) };
         let store = self.storage.store().as_ref();
         let domain = self.storage.domain_name();
@@ -140,7 +140,7 @@ impl Reclamation<'_> {
                     }
                 }
             }
-            let Some(eligible) = retirement::retire_through(issuer, position, &entry, &subjects, floor, archived.as_ref(), windows, now, previous) else {
+            let Some(eligible) = retirement::retire_through(issuer, position, &entry, &subjects, floor, archived.as_ref(), enabled, now, previous) else {
                 result.pending += 1;
                 break;
             };

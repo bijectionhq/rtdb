@@ -312,3 +312,10 @@ MOVED: The R56 owner and epoch checks move from mail routing to the current owne
 MOVED: The one-job identity, retry and purge laws move from mail queues to owner-keyed durable dues, the seat timer and the current listing check.
 MOVED: The scoped-erase coordinator and issuer arming bindings move to the owner fold, adoption and seat open. The receipt re-arm and witnessed freeze bound remain in force.
 LOST under D4: Mail-only RPC authorization, message decoding, retries, bounded response caches and report consumption. The hard cutover retires that protocol.
+
+## Erase-record retirement (Child-only units rev 2 §2.4, SHARD-v2 §5)
+
+REDESIGNED: `retirement-gate` requires the existing `family-subjects`, `placed-family-member-point` and `unit-binding-retirement` laws whenever it is checked.
+The gate binds the private authority, the readiness call and both producer declarations in `EnabledRetirement::authorize`, both typed setters, and the typed eligibility check.
+Mutation controls drop each producer, skip readiness, bypass the checked authority and remove or break each required shell.
+The existing readiness checks at configuration decode, domain assembly and database open remain bound.

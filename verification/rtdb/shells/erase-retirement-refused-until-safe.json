@@ -4,8 +4,9 @@
       "paths": ["rust/crates/fold-persisted/src/ledger/retirement.rs"],
       "require": {
         "erase-retirement-refused-until-safe": "pub fn check_erase_retirement\\(enabled: bool\\) -> Result<\\(\\)> \\{\\s*if enabled && !erase_retirement_safe\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(\\s*crate::errors::FORMAT_UNSUPPORTED,",
-        "retirement safety requires both fixes": "fn erase_retirement_safe\\(\\) -> bool \\{\\s*let landing_adoption_checks_unit_liveness = (?:true|false);\\s*let erase_by_name_scans_descendant_bindings = (?:true|false);\\s*landing_adoption_checks_unit_liveness && erase_by_name_scans_descendant_bindings\\s*\\}"
-      }
+        "readiness reflects the landed CU0 and CU1 prerequisites": "^fn erase_retirement_safe\\(\\) -> bool \\{\\s*true\\s*\\}"
+      },
+      "note": "REDESIGNED under Child-only units rev 2 §2.4. The readiness check and startup and database-open bindings remain in place. The retirement-gate shell binds the landed prerequisites and the two-producer authority."
     },
     {
       "paths": ["rust/crates/host/src/config/domain.rs"],

@@ -33,8 +33,10 @@ Collection judges the witness window, decision lease plus skew and recorded in-f
 It preserves the joined protection-generation floors when retiring exact-generation evidence.
 
 The `domainStorage.eraseRetirement` policy supplies `witnessWindow`, `decisionLease` and `skew` as ISO 8601 durations.
-Startup and database open currently refuse an enabled policy with `rtdb/format-unsupported`.
-Retirement requires landing adoption that proves unit liveness and a root erase-by-name scan that includes bindings issued in descendant databases.
+Retirement is opt-in and `EnabledRetirement::authorize` issues its authority only when the policy declares both `typed.family-subject-scan` and `typed.unit-binding-adoption` in `producers`.
+Startup returns `rtdb/format-unsupported` when either capability is missing.
+Both retirement setters and the retirement eligibility check require the checked authority.
+Retirement relies on landing adoption that proves unit liveness and a root erase-by-name scan that includes bindings issued in descendant databases, including placed members.
 An enabled domain also requires producers to mint an unrepeatable incarnation and require a live-incarnation witness before using an existing unit.
 The deployment bounds must cover every witness and lease that could still reference a candidate erase, including those admitted under earlier settings.
 
@@ -75,8 +77,6 @@ The binding label is the full `_place` value, including any member suffix.
 The logical member remains the hit's identity for inherited rows and rows read from a physical owner.
 The direct embedded member-page API uses the same projection after the caller selects and admits a member of its fixed enumeration.
 The producer gathers every page, resolves closure routes using the exact hit labels and places, and issues the existing root erase with the returned units.
-The retirement configuration names both producer capabilities in `domainStorage.eraseRetirement.producers`.
-Both retirement setters accept only the authority checked against those declarations and the startup readiness gate.
 Only the selected arm can read or create this point internally, under the write grant for its binding label.
 The carrier receives the proposed bytes in its ordinary unit set alongside its exact wrapping generations.
 The live binding row carries its own unit, so the existing R97 anchor registration and erase paths include it.

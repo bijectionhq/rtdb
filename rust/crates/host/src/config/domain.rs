@@ -187,20 +187,24 @@ mod tests {
     }
 
     #[test]
-    fn startup_refuses_enabled_erase_retirement() {
-        let engine = |yaml| {
+    fn startup_requires_both_erase_retirement_producers() {
+        let engine = |yaml: &str| {
             let value = super::super::yaml::parse_yaml(yaml).unwrap();
             super::super::NodeConfiguration::from_engine(value, std::time::UNIX_EPOCH)
         };
+        let configured = |producers| {
+            engine(&format!(
+                "domainStorage: {{eraseRetirement: {{witnessWindow: P2D, decisionLease: PT1H, skew: PT3S, producers: [{producers}]}}}}"
+            ))
+        };
         assert_eq!(engine("{}").unwrap().domain_storage.erase_retirement, None);
         assert_eq!(engine("domainStorage: {eraseRetirement: null}").unwrap().domain_storage.erase_retirement, None);
-        let refused = engine(
-            "domainStorage: {eraseRetirement: {witnessWindow: P2D, decisionLease: PT1H, skew: PT3S}}",
-        ).unwrap_err();
-        assert_eq!(refused.code, rtdb_fold_persisted::errors::FORMAT_UNSUPPORTED);
-        let message = refused.message.unwrap();
-        assert!(message.contains("landing adoption"));
-        assert!(message.contains("root erase-by-name"));
-        assert!(message.contains("descendant databases"));
+        for producers in ["", "typed.family-subject-scan", "typed.unit-binding-adoption"] {
+            let refused = configured(producers).unwrap_err();
+            assert_eq!(refused.code, rtdb_fold_persisted::errors::FORMAT_UNSUPPORTED);
+        }
+        let configuration = configured("typed.family-subject-scan, typed.unit-binding-adoption").unwrap();
+        let authority = configuration.domain_storage.erase_retirement.unwrap().authorize().unwrap();
+        assert_eq!(authority.windows().witness, Duration::from_secs(2 * 24 * 60 * 60));
     }
 }

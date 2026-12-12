@@ -98,10 +98,10 @@ impl EnabledRetirement {
     pub fn windows(self) -> Windows { self.0 }
 }
 
+/// Root erase-by-name scans descendant bindings, including placed members (CU0: `3cb2224e5a`, `7f1d4152be`).
+/// Landing adoption checks unit liveness, including the placed POINT receiver (CU1: `b916a57a30`, `45ce76e2a6`, `fe1c779c0f`).
 fn erase_retirement_safe() -> bool {
-    let landing_adoption_checks_unit_liveness = false;
-    let erase_by_name_scans_descendant_bindings = false;
-    landing_adoption_checks_unit_liveness && erase_by_name_scans_descendant_bindings
+    true
 }
 
 /// Checks whether a domain may enable erase-record retirement.
@@ -233,8 +233,9 @@ pub async fn require_lineage_basis(store: &UnitStore, domain: &str, mut issuer: 
 /// The shared guard and digest for publishing the next retirement on an ordered ledger view.
 pub fn retire_through(
     issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedSubjects, floor: u64, archive: Option<&ArchivedPurge>,
-    windows: Windows, now: Witnessed, previous: Option<Retirement>,
+    enabled: EnabledRetirement, now: Witnessed, previous: Option<Retirement>,
 ) -> Option<EligibleRetirement> {
+    let windows = enabled.windows();
     if entry.bulk_closure.is_some() || now.lower() <= entry.inflight().ok()?.deadline(entry.t_e) { return None; }
     if archive?.evidence.family_mask_digest != Some(erase_ledger::family_mask_digest(issuer, &entry.units, subjects)) {
         return None;

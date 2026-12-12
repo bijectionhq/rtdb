@@ -556,9 +556,12 @@ fn attach_root_objects(roots: &rtdb_fold_persisted::placed_roots::ParentRoots, s
 mod tests {
     use super::*;
     use crate::multi::test_support::{Cell as TestCell, DATABASE};
-    use rtdb_fold_persisted::catalog::{Successors, roots::FollowedSuccessors};
+    use rtdb_fold_persisted::{
+        catalog::{Successors, roots::FollowedSuccessors},
+        ledger::retirement::{EnabledRetirement, Windows},
+    };
 
-    struct Retiring;
+    struct Retiring(EnabledRetirement);
 
     impl SuccessorSource for Retiring {
         fn followed_successors(&self, _: Arc<UnitStore>, _: UnitStore, _: Uuid) -> Arc<dyn FollowedSuccessors> {
@@ -572,10 +575,8 @@ mod tests {
 
     #[async_trait::async_trait]
     impl DomainReclaim for Retiring {
-        fn erase_retirement_windows(&self) -> Option<rtdb_fold_persisted::ledger::retirement::Windows> {
-            Some(rtdb_fold_persisted::ledger::retirement::Windows {
-                witness: Duration::from_secs(30), decision: Duration::from_secs(5), skew: Duration::from_secs(1),
-            })
+        fn erase_retirement_windows(&self) -> Option<Windows> {
+            Some(self.0.windows())
         }
 
         async fn collect(
@@ -591,11 +592,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn database_open_refuses_enabled_erase_retirement() {
-        let mut opener = TestCell::new().storage;
-        opener.reclaim = Arc::new(Retiring);
-        for result in [opener.reader_database(DATABASE).await, opener.writer_database(DATABASE).await] {
-            assert_eq!(result.err().unwrap().code, rtdb_fold_persisted::errors::FORMAT_UNSUPPORTED);
-        }
+    async fn database_open_admits_authorized_erase_retirement() {
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        let mut opener = cell.storage;
+        let windows = Windows {
+            witness: Duration::from_secs(30), decision: Duration::from_secs(5), skew: Duration::from_secs(1),
+        };
+        let producers = ["typed.family-subject-scan", "typed.unit-binding-adoption"].into_iter().map(str::to_owned).collect();
+        opener.reclaim = Arc::new(Retiring(EnabledRetirement::authorize(windows, &producers).unwrap()));
+
+        let reader = opener.reader_database(DATABASE).await.unwrap();
+        assert_eq!(reader.database_id(), DATABASE.into_bytes());
+        let writer = opener.writer_database(DATABASE).await.unwrap();
+        assert_eq!(writer.database_id(), DATABASE.into_bytes());
     }
 }
