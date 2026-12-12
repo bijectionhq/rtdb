@@ -361,7 +361,7 @@ impl DbHead {
         let register = census.aggregate().register().clone();
         let time = self.index.cut.system_time;
         self.index_mut().live = LiveRows::new(census);
-        let history = Arc::make_mut(&mut self.rest.0.history);
+        let history = Arc::make_mut(&mut self.census_mut().history);
         let evicted = history.windows(2).take_while(|pair| pair[1].time < floor).count();
         if evicted > 0 {
             history.drain(..evicted);
@@ -388,13 +388,13 @@ impl DbHead {
         if self.census_register() != &active {
             self.index_mut().live = LiveRows::new(crate::census::CensusFold::empty(active));
         }
-        self.rest.0.history = Arc::new(kept);
+        self.census_mut().history = Arc::new(kept);
         self
     }
 
     pub fn with_census_register(mut self, census: rtdb_format::census::CensusRegister) -> Self {
         self.index_mut().live = LiveRows::new(crate::census::CensusFold::empty(census.clone()));
-        self.rest.0.history = Arc::new(vec![CensusRegisterAt { at: 0, time: Timestamp::MIN, register: census }]);
+        self.census_mut().history = Arc::new(vec![CensusRegisterAt { at: 0, time: Timestamp::MIN, register: census }]);
         self
     }
 
@@ -403,7 +403,7 @@ impl DbHead {
     }
 
     pub fn with_filtered_birth_census(mut self, census: crate::census::FilteredBirthCensus) -> Self {
-        self.rest.0.filtered_birth = Some(Arc::new(census));
+        self.census_mut().filtered_birth = Some(Arc::new(census));
         self
     }
 

@@ -6,7 +6,7 @@ use rtdb_value::{coord::{Lsn, TimedCut as Cut, Version}, timestamp::Timestamp};
 
 use crate::{census::{CensusHostRegister, LiveRows}, history::DbHead, meta::{CensusRegisterAt, Defined, HeadLimits, ForkCap, Map}};
 
-use super::{Definitions, Head, IndexHead, Lineage, Retention};
+use super::{Definitions, Head, HostRegisters, IndexHead, Lineage, Retention};
 
 /// The version frontier and line time of the root a child is born on.
 pub struct BirthRoot {
@@ -101,7 +101,7 @@ impl DbHead {
     ) -> Result<Self> {
         let Head {
             index,
-            rest: (
+            rest: HostRegisters(
                 CensusHostRegister {
                     history: census_registers, // (1)
                     filtered_birth: _, // (2)
@@ -197,7 +197,7 @@ impl DbHead {
         };
         let fork_caps = fork_caps.iter().copied().chain(cap).collect::<Vec<_>>();
         let fresh = DbHead::genesis(child).with_edge(edge).with_ancestors(parent_id, census_cutoff, parent).with_limits(limits);
-        let Head { index: fresh, rest: (fresh_census, fresh_placement) } = fresh;
+        let Head { index: fresh, rest: HostRegisters(fresh_census, fresh_placement) } = fresh;
         let fresh = Arc::unwrap_or_clone(fresh);
         let mut erasure_at_birth = super::Erasure::default();
         let through = (selected.system_time, selected.basis.position());
@@ -225,7 +225,7 @@ impl DbHead {
         let anchors = parent.shard_placement().unit_scopes().anchors().iter()
             .filter(|(unit, _)| unit.cell().is_home())
             .map(|(&unit, row)| (unit, row.clone())).collect();
-        let rest = (
+        let rest = HostRegisters(
             CensusHostRegister { history: Arc::new(census_registers), ..fresh_census },
             fresh_placement.with_anchors(anchors),
         );

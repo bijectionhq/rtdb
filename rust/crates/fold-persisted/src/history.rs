@@ -966,6 +966,8 @@ impl Head<HostRegisters> {
 
     pub fn census(&self) -> &CensusHostRegister { &self.rest.0 }
 
+    pub(crate) fn census_mut(&mut self) -> &mut CensusHostRegister { &mut self.rest.0 }
+
     /// The SHARD-v1 placement map, absent in a database of one shard.
     pub fn shard_placement(&self) -> &ShardPlacement { &self.rest.1 }
 
