@@ -5978,3 +5978,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve all selected owner leases at the fixed version and time through renewal or a valid continuation, with validity and the acquisition maximum measured from request send.
 - maps-to: audit 15 R120 §3.3 and §R120.1, R87 §2.5 and X.35.3, `owner-lease-client`.
 - mutation-controls: check only one owner, re-take as new, continue after lapse, start a deadline at reply, reset the original maximum at a reseat.
+
+### R130 unpartitioned holder selection
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/ledger/closure_page.rs`
+- obligation: If the traversal finds no uncovered member, every member below the departing origin or holder with a replay window has a live covering ref.
+  Bind repeated durable publication and fresh enumeration to the final swap at cutover.
+- maps-to: audit 15 §1.3 and §1.5 COVER-P, PageCover.tla.
+- mutation-controls: Start at the retiring holder, skip a child's subtree when only the child's window is clear, or enumerate the fixed census and miss a later birth.

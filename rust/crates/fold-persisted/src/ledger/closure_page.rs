@@ -1,6 +1,6 @@
 //! Immutable retirement evidence and replay windows (R130).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use rtdb_blob::key::ObjectKey;
 use rtdb_fold_core::erasure::ErasedSubjects;
@@ -207,6 +207,39 @@ impl LineageCensus {
             }
         }
         Ok(true)
+    }
+
+    /// Picks one uncovered member for the unpartitioned hand-down pass.
+    /// Start below the retiring issuer or disposing holder. Pass only live refs from member
+    /// ledgers, then repeat against a fresh enumeration after publishing the chosen ref.
+    pub fn next_unpartitioned_holder(
+        &self, census: &Self, retiring: Uuid, page: &ClosurePage, live_refs: &BTreeSet<Uuid>,
+    ) -> Result<Option<Uuid>> {
+        let origin = page.origin.issuer;
+        if census.founder != self.founder || census.member(origin).is_none() || self.member(retiring).is_none()
+            || (retiring != origin && self.projected_birth(retiring, origin).is_none())
+            || page.origin.partition != ShardId::HOME
+        {
+            return Err(corrupt("The unpartitioned hand-down does not name a retirement subtree"));
+        }
+        let mut children = BTreeMap::<Uuid, Vec<Uuid>>::new();
+        for (&database, member) in &self.members {
+            if let Some(birth) = member.birth {
+                children.entry(birth.parent).or_default().push(database);
+            }
+        }
+        let mut pending = VecDeque::new();
+        pending.extend(children.remove(&retiring).into_iter().flatten());
+        while let Some(member) = pending.pop_front() {
+            if live_refs.contains(&member) {
+                continue;
+            }
+            if self.needs(census, member, page)? {
+                return Ok(Some(member));
+            }
+            pending.extend(children.remove(&member).into_iter().flatten());
+        }
+        Ok(None)
     }
 }
 

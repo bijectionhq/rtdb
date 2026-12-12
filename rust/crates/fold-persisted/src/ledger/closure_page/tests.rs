@@ -118,6 +118,32 @@ fn page_residue_birth_exemption_is_strict_and_clamps_every_edge() {
 }
 
 #[test]
+fn unpartitioned_hand_down_picks_uncovered_paths_and_rechecks_late_births() {
+    let [origin, clear, holder, grandchild, late_equal, late_early] = [1, 2, 3, 4, 5, 6].map(Uuid::from_u128);
+    let members = BTreeMap::from([
+        (origin, member(None, 110, 110)),
+        (clear, member(Some((origin, 60)), 120, 120)),
+        (holder, member(Some((clear, 110)), 160, 0)),
+        (grandchild, member(Some((holder, 140)), 180, 0)),
+    ]);
+    let census = LineageCensus::new(origin, members.clone()).unwrap();
+    let page = page(origin, Some(50));
+    let mut refs = BTreeSet::from([origin]);
+    assert_eq!(census.next_unpartitioned_holder(&census, origin, &page, &refs).unwrap(), Some(holder));
+    refs.insert(holder);
+    assert_eq!(census.next_unpartitioned_holder(&census, origin, &page, &refs).unwrap(), None);
+    assert_eq!(census.next_unpartitioned_holder(&census, holder, &page, &refs).unwrap(), Some(grandchild));
+
+    let live = LineageCensus::new(origin, members.into_iter().chain([
+        (late_equal, member(Some((origin, 50)), 115, 0)),
+        (late_early, member(Some((origin, 49)), 115, 0)),
+    ]).collect()).unwrap();
+    assert_eq!(live.next_unpartitioned_holder(&census, origin, &page, &refs).unwrap(), Some(late_equal));
+    refs.insert(late_equal);
+    assert_eq!(live.next_unpartitioned_holder(&census, origin, &page, &refs).unwrap(), None);
+}
+
+#[test]
 fn page_residue_mint_bound_keeps_the_origins_ancestor_window() {
     let [parent, origin, late] = [1, 2, 3].map(Uuid::from_u128);
     let members = BTreeMap::from([

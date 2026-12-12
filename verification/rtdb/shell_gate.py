@@ -2782,6 +2782,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("retired-after-publication", law, original, mutants)
 
+    def test_r130_hand_down_selects_uncovered_member_paths(self):
+        for law, original, mutants in (
+            ("hand-down starts strictly below the retiring issuer or holder",
+             "pending.extend(children.remove(&retiring).into_iter().flatten());",
+             ("pending.push_back(retiring);",)),
+            ("only a live covering ref skips the subtree of a candidate",
+             "if live_refs.contains(&member) {", ("if !self.needs(census, member, page)? {",)),
+            ("hand-down enumerates the current family against the original windows",
+             "for (&database, member) in &self.members {\n            if let Some(birth) = member.birth {",
+             ("for (&database, member) in &census.members {\n            if let Some(birth) = member.birth {",)),
+        ):
+            self.check_rejected_replacements("page-hand-down", law, original, mutants)
+
     def test_r130_page_replay_windows(self):
         for shell, law, original, mutant in (
             ("page-residue-covers-subtree", "every member of the holder's subtree must clear the page",

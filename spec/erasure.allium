@@ -241,6 +241,8 @@ entity EraseStatusAnswer {
     -- An ancestor's window ends at the origin's birth cut projected onto that ancestor's line.
     -- A descendant's own-line window ends at its authenticated census head.
     -- RS-P requires the entire holder subtree to be clear of page windows, including descendants born after the page census.
+    -- Unpartitioned hand-down visits members below the retiring issuer or disposing holder, skipping a subtree only when a live ref below that member already covers it.
+    -- After a ref is durably published, the next hand-down choice uses a fresh family enumeration with the same page census.
     -- One family roster records durable page-ref holders by member and partition with the origin's retirement state.
     -- A holder is removed after its ref retires and the origin is marked retired after its retirement head commits.
     -- PAGE-GC requires both an empty holder set and committed origin retirement, and a released roster entry cannot acquire new holders.
