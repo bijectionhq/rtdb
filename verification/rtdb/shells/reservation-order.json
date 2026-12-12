@@ -158,7 +158,7 @@
       ],
       "require": {
         "a single-log Publish is decided under its turn, as a submission is (SHARD-v2 R40)": "\\.open_adapter_witnesses\\(self\\.options\\.database, self\\.tokens\\.as_ref\\(\\), &holds\\)\\.await\\s*\\.with_turn\\(turn\\);",
-        "a sharded Publish hands the shard runtime its turn (SHARD-v2 R40)": "PublicationOp::Publish \\{ id: id\\.clone\\(\\), manifest, tail: tail\\.cloned\\(\\), within, visibility, expiry, turn \\}"
+        "a sharded Publish hands the shard runtime its turn (SHARD-v2 R40)": "PublicationOp::Publish\\s+\\{\\s+id:\\s+id\\.clone\\(\\),\\s+manifest,\\s+tail:\\s+tail\\.cloned\\(\\),\\s+within,\\s+visibility,\\s+expiry,\\s+turn,\\s+edep_stamp,\\s+\\};"
       }
     },
     {
@@ -166,7 +166,7 @@
         "rust/crates/shard/src/multi/sharded/publication.rs"
       ],
       "require": {
-        "the assembled publication decision carries its turn to whichever owner or coordinator decides it (SHARD-v2 R40)": "let request = request\\.with_turn\\(turn\\);\\s*let request = match expiry \\{"
+        "the assembled publication decision carries its turn to whichever owner or coordinator decides it (SHARD-v2 R40)": "let\\s+request\\s+=\\s+request\\.with_turn\\(turn\\);\\s+Ok\\(match\\s+expiry\\s+\\{"
       }
     },
     {

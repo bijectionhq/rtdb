@@ -24,7 +24,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a dynamic family witness is judged over its owners, never at home's head alone (R86)": "if memberships\\.peek\\(\\)\\.is_none\\(\\) && witness\\.selection\\(\\)\\.places\\.is_empty\\(\\) && witness\\.selection\\(\\)\\.families\\.is_empty\\(\\) \\{\\s*return head\\.live_witness\\(&self\\.storage, witness, scope, now\\)\\.await;",
+        "a dynamic family witness is judged over its owners, never at home's head alone (R86)": "let\\s+requires_owners\\s+=\\s+memberships\\.peek\\(\\)\\.is_some\\(\\)\\s+\\|\\|\\s+!witness\\.selection\\(\\)\\.places\\.is_empty\\(\\)\\s+\\|\\|\\s+!witness\\.selection\\(\\)\\.families\\.is_empty\\(\\);\\s+let\\s+Some\\(placed\\)\\s+=\\s+observed\\.placed\\.as_ref\\(\\)\\.filter\\(\\|_\\|\\s+requires_owners\\)\\s+else\\s+\\{\\s+let\\s+judged\\s+=\\s+head\\.live_witness\\(\\&self\\.storage,\\s+witness,\\s+scope,\\s+now\\)\\.await\\?;",
         "clock-only expiry across owners is judged at the caller's admitted instant (R86)": "placed\\.reads\\.live_witness_at\\(&pin, &placed\\.source, witness, scope, &locate, now\\)\\.await\\?;",
         "the family window route also handles witnesses with multiple membership groups (R86)": "let pin = if witness\\.selection\\(\\)\\.families\\.is_empty\\(\\) && witness\\.footprint\\(\\)\\.memberships\\(\\)\\.nth\\(1\\)\\.is_some\\(\\) \\{"
       }

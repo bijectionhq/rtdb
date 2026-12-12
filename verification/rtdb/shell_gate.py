@@ -25098,7 +25098,7 @@ class ShellTests(unittest.TestCase):
             ("a single-log Publish is decided under its turn, as a submission is (SHARD-v2 R40)",
              ".await\n            .with_turn(turn);", (".await;",)),
             ("a sharded Publish hands the shard runtime its turn (SHARD-v2 R40)",
-             "visibility, expiry, turn };", ("visibility, expiry, turn: Default::default() };",)),
+             "visibility, expiry, turn, edep_stamp,", ("visibility, expiry, turn: Default::default(), edep_stamp,",)),
             ("the assembled publication decision carries its turn to whichever owner or coordinator decides it (SHARD-v2 R40)",
              "let request = request.with_turn(turn);", ("let _ = turn;",)),
         ):
@@ -25420,8 +25420,8 @@ class ShellTests(unittest.TestCase):
             ("a live witness judges expiry at the later of the cut's time and the admitted clock (R86)",
              "let now = cut.time(source).await?.max(clock);", ("let now = cut.time(source).await?;",)),
             ("a dynamic family witness is judged over its owners, never at home's head alone (R86)",
-             "&& witness.selection().places.is_empty() && witness.selection().families.is_empty() {",
-             ("&& (witness.selection().places.is_empty() || !witness.selection().families.is_empty()) {",)),
+             "|| !witness.selection().families.is_empty();",
+             (";",)),
             ("clock-only expiry across owners is judged at the caller's admitted instant (R86)",
              "placed.reads.live_witness_at(&pin, &placed.source, witness, scope, &locate, now).await?;",
              ("placed.reads.live_witness_at(&pin, &placed.source, witness, scope, &locate, Timestamp::MIN).await?;",)),
@@ -26479,7 +26479,7 @@ class ShellTests(unittest.TestCase):
     def test_owner_edep_replies_include_admission_masks_at_the_delivered_cut(self):
         for law, original, mutants in (
             ("R103 a read joins the owner value at its cut with the admitted mask",
-             "self.index.edep_at(cut).max(self.mask_edep)", ("self.index.edep_at(cut)", "self.mask_edep")),
+             "self.owners.iter().filter_map(|owner| owner.edep_at(cut)).max().max(self.mask_edep)", ("self.owners.iter().filter_map(|owner| owner.edep_at(cut)).max()", "self.mask_edep")),
             ("R103 a placed read joins the selected registers with their admitted masks",
              "(owner_edep_max, owner_edep_max.max(mask_edep))", ("(owner_edep_max, owner_edep_max)",)),
             ("R103 the changes page uses the delivered through cut and every admitted mask",
