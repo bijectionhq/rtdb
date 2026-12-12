@@ -2469,16 +2469,46 @@ mod tests {
         /// (id 1) follows every place of `app.rows` under its own call bound to the writer epoch `epoch`, held at
         /// `pause` once its page is captured.
         async fn paused_poll(writer: &Arc<PlacedDatabase>, epoch: u64, pause: &Arc<Pause>) -> tokio::task::JoinHandle<Outcome<FeedPage>> {
+            use rtdb_typed::{model::TableName, submit as typed};
+
+            let after = writer.handle().current_head().await.unwrap().cut().basis.position();
+            let change = typed::Submit {
+                database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
+                retry_key: vec![8; 16],
+                guards: vec![],
+                ops: vec![typed::Mutation::Put {
+                    table: TableName::new("app", "rows").unwrap(),
+                    row: typed::PutRow {
+                        id: b"captured".to_vec(), place: b"public".to_vec(), units: Default::default(),
+                        valid_from: None, valid_to: None, expires: None, columns: Default::default(),
+                    },
+                }],
+                alternative: None,
+                within: None,
+            };
+            let receipt = writer.adapter_submit(
+                epoch, [0; 32], change, typed::SubmitSeal::ReceiptOnly, None,
+                rtdb_value::labels::DecisionVisibility::unrestricted(), &CancellationToken::new(),
+            ).await.unwrap().0;
+            assert!(matches!(receipt.adapter, Some(typed::Evidence::Applied { branch: typed::Branch::Primary, .. })));
             let opened = call(None).await.paused_after_capture(Arc::clone(pause));
             let opened = opened.bind(writer_reading(writer), Right::Read).unwrap();
             let interest = call(Some(epoch)).await.bind(writer_reading(writer), Right::Read).unwrap();
             let port = FeedPort::new(opened, None, RequestOrigin::default(), None, None);
-            tokio::spawn(async move {
+            let mut pending = tokio::spawn(async move {
                 let mut interests = InterestIndex::default();
                 interests.register(1, every_row(), Admission { authority: interest, scope: ReaderScope::Unrestricted, lapses_at: None }, None).unwrap();
                 let open = typed_changes();
-                port.change_page(FeedRead { interests: &interests, after: 0, after_event: None, open: &open }).await
-            })
+                port.change_page(FeedRead { interests: &interests, after, after_event: None, open: &open }).await
+            });
+            tokio::select! {
+                () = pause.ready.notified() => pending,
+                result = &mut pending => panic!("the feed finished before its capture: {:?}", result.map(|reply| reply.err())),
+                () = tokio::time::sleep(Duration::from_secs(5)) => {
+                    pending.abort();
+                    panic!("the feed did not capture a page")
+                }
+            }
         }
 
         #[tokio::test]
@@ -2518,7 +2548,6 @@ mod tests {
             define(&writer).await;
             let pause = Arc::new(Pause::default());
             let pending = paused_poll(&writer, epoch, &pause).await;
-            pause.ready.notified().await;
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
             suspension::suspend(&registers, seat.maintenance(), DATABASE, epoch).await;
             pause.release.notify_one();
@@ -2540,7 +2569,6 @@ mod tests {
                 let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
                 let pause = Arc::new(Pause::default());
                 let pending = paused_poll(&writer, epoch, &pause).await;
-                pause.ready.notified().await;
                 monotonic.sleep(Duration::from_millis(log.limits.quiet_ms())).await;
                 let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
                 let successor_epoch = log.head().await.unwrap().version.0;
@@ -2774,7 +2802,6 @@ mod tests {
             define(&writer).await;
             let pause = Arc::new(Pause::default());
             let pending = paused_poll(&writer, epoch, &pause).await;
-            pause.ready.notified().await;
             pause.release.notify_one();
             let polled = pending.await.unwrap();
             assert!(matches!(polled, Ok(FeedPage::Read(RowChangeResponse::Page(_), _))), "{:?}", polled.err());
