@@ -78,7 +78,7 @@ mod tests {
     fn a_node_on_keeper_hints_without_its_cells_zones_is_refused() {
         let refused = |names: &[&str]| keeper_zones(names.iter().map(|name| (*name).to_owned())).unwrap_err().code;
         assert_eq!(refused(&[]), crate::errors::NO_KEEPER_ZONES);
-        assert_eq!(refused(&["a", ""]), crate::errors::NO_KEEPER_ZONES, "an unnamed zone");
+        assert_eq!(refused(&["euw1-az1", ""]), crate::errors::NO_KEEPER_ZONES, "an unnamed zone");
         assert_eq!(
             keeper_zones(["use1-az2", "use1-az1", "use1-az4"].map(str::to_owned)).unwrap().names().iter().map(|zone| zone.as_str()).collect::<Vec<_>>(),
             ["use1-az1", "use1-az2", "use1-az4"],
@@ -111,7 +111,7 @@ mod tests {
         };
         let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap();
         let hints: Arc<dyn Objects> = Arc::new(logkeeper::MemoryRegisters::new());
-        let zones = keeper_zones(["a", "b", "c"].map(str::to_owned)).unwrap();
+        let zones = keeper_zones(["euw1-az1", "euw1-az2", "euw1-az3"].map(str::to_owned)).unwrap();
         let wrong_domain = StorageDomain::new("other").unwrap();
         let refusal = open(&identity, &wrong_domain, Arc::clone(&hints), Scale::default(), zones.clone()).err().unwrap();
         assert_eq!(refusal.code, rtdb_log::errors::LOG_SCOPE);

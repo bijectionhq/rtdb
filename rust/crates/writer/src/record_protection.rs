@@ -319,7 +319,7 @@ mod tests {
             predecessor: Predecessor::Empty,
             members: (1..=3).map(|id| Member {
                 keeper: KeeperId(id),
-                zone: Zone::new(format!("zone-{id}")).unwrap(),
+                zone: Zone::new(format!("euw1-az{id}")).unwrap(),
             }).collect(),
             masking_base: Lsn(0),
             nonce: 1,

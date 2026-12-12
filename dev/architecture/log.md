@@ -16,6 +16,7 @@ Nodes and followers share a `KeeperDirectory` with their Logkeeper mTLS transpor
 The directory learns canonical IPv6 endpoint sets from `logkeeper/keeper-hint/v9` and resolves a keeper by its identity.
 The Logkeeper transport dials IPv6 and requires the requested keeper's identity.
 Logkeeper owns the keeper-side listener and advertisement rendering.
+RTDB's in-process keeper set models each placement zone as an AWS Availability Zone ID and carries it into the segment's genesis members.
 Genesis, append, beacon and prefix trim require the authenticated owning pool.
 Segment queries, reads, descriptions, plaintext commitments, fences, repairs and covered drops may cross pools in the same cell and storage domain.
 After a covered drop deletes the segment key, Logkeeper attempts to fence any keeper that returns `NotFenced` and retries that keeper's ciphertext drop once if fencing succeeds.

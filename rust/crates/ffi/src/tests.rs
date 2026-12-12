@@ -312,7 +312,7 @@ deployment:
     directory: /var/lib/rtdb
     trust: /var/lib/rtdb/trust.pem
     identity: {{certificate: /var/lib/rtdb/node.pem, privateKey: /var/lib/rtdb/node.key}}
-    keepers: {{zones: [a], quietMs: 1000}}
+    keepers: {{zones: [euw1-az1], quietMs: 1000}}
     domain: local
     keys: {{directory: /var/lib/rtdb/keys}}
 process:

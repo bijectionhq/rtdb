@@ -10,7 +10,7 @@ fn local(directory: &Path) -> Deployment {
         directory: directory.to_owned(),
         trust: file("trust.pem"),
         identity: CertificateFiles { certificate: file("node.pem"), private_key: file("node.key") },
-        keepers: Keepers { zones: vec!["a".into()], quiet_ms: 1000 },
+        keepers: Keepers { zones: vec!["euw1-az1".into()], quiet_ms: 1000 },
         domain: "local".into(),
         keys: FileKeyHome { directory: directory.join("keys") },
     })

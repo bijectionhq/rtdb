@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/log/src/memory.rs"],
+      "require": {
+        "in-process keeper members carry regional AZ IDs": "let zone_idx = \\(idx % zone_count\\) \\+ 1;\\s*let zone = Zone::new\\(format!\\(\"euw1-az\\{zone_idx\\}\"\\)\\)[\\s\\S]*?members\\.push\\(Member \\{ keeper, zone \\}\\);",
+        "in-process placement uses those same keeper members": "KeeperBoundary::new\\(port, Placement::Static\\(self\\.shared\\.members\\.clone\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/deploy/src/providers/keepers.rs"],
+      "require": {
+        "the hosted directory reads the exact configured placement zone keys": "KeeperDirectory::new\\(\\s*hints, cell, zones\\.names\\(\\)\\.to_vec\\(\\), scale\\.node_buckets"
+      }
+    }
+  ]
+}

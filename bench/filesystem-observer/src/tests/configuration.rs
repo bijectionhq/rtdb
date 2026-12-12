@@ -8,7 +8,7 @@ deployment:
     directory: '{directory}'
     trust: /runtime/trust.pem
     identity: {{certificate: /runtime/node.pem, privateKey: /runtime/node.key}}
-    keepers: {{zones: [a], quietMs: 1000}}
+    keepers: {{zones: [euw1-az1], quietMs: 1000}}
     domain: measured
     keys: {{directory: /runtime/keys}}
     clientTls: {{certificate: /runtime/client.pem, privateKey: /runtime/client.key}}

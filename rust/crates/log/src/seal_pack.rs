@@ -254,7 +254,7 @@ mod tests {
 
     fn test_genesis(signer: &Signer, base: Lsn) -> SegmentGenesis {
         let members = (1..=3)
-            .map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("zone-{id}")).unwrap() })
+            .map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap() })
             .collect();
         SegmentGenesis {
             domain: logkeeper_contract::DomainId::new("domain").unwrap(),

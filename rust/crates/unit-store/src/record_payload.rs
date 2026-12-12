@@ -261,7 +261,7 @@ mod tests {
             domain: logkeeper_contract::DomainId::new("domain").unwrap(),
             format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db), db, writer: [1; 32], writer_node: NodeId(1),
             segment_key: signer.public_key(), base: Lsn(1), predecessor: Predecessor::Empty,
-            members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: logkeeper_contract::Zone::new(format!("zone-{id}")).unwrap() }).collect(),
+            members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: logkeeper_contract::Zone::new(format!("euw1-az{id}")).unwrap() }).collect(),
             masking_base: Lsn(0), nonce: 1,
         };
         let commits = batch.iter().map(|(_, _, _, _, commit, _)| *commit).collect::<Vec<_>>();

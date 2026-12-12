@@ -271,7 +271,7 @@ fn open_keepers(
     for idx in 0..keeper_count {
         let keeper = KeeperId(u128::try_from(idx + 1).expect("keeper index fits u128"));
         let zone_idx = (idx % zone_count) + 1;
-        let zone = Zone::new(format!("zone-{zone_idx}")).expect("valid zone name");
+        let zone = Zone::new(format!("euw1-az{zone_idx}")).expect("valid in-process AZ ID");
         members.push(Member { keeper, zone });
     }
     let signers: HashMap<_, _> = members.iter().map(|member| {
@@ -317,6 +317,16 @@ mod held_read_tests {
     use logkeeper_proto::{OwnerHold, OwnerRequest, SegRefusal};
 
     use super::*;
+
+    #[test]
+    fn in_process_keepers_supply_availability_zone_ids_to_segment_placement() {
+        let cell = CellId::new("cell").unwrap();
+        let (_, ports) = in_process(cell, 6, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
+        let boundary = ports.boundary([1; 32], NodeId(1), logkeeper_testkit::test_domain(), PoolId::new("pool").unwrap());
+        let Placement::Static(members) = boundary.placement else { panic!("expected a static in-process roster"); };
+        let zones: Vec<_> = members.iter().map(|member| member.zone.as_str()).collect();
+        assert_eq!(zones, ["euw1-az1", "euw1-az2", "euw1-az3", "euw1-az1", "euw1-az2", "euw1-az3"]);
+    }
 
     #[test]
     fn keeper_evidence_is_scoped_to_the_cell_that_provisioned_its_key() {

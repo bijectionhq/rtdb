@@ -398,7 +398,7 @@ pub(crate) mod tests {
         let members = (1..=3)
             .map(|id| Member {
                 keeper: KeeperId(id),
-                zone: Zone::new(format!("zone-{id}")).unwrap(),
+                zone: Zone::new(format!("euw1-az{id}")).unwrap(),
             })
             .collect();
         SegmentGenesis {

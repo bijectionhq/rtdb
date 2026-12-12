@@ -10,7 +10,7 @@ use rtdb_history::writer_evidence::{BatchEnd, WriterSegment};
 use super::*;
 
 fn members() -> Vec<Member> {
-    (1..=3).map(|n| Member { keeper: KeeperId(n), zone: logkeeper_contract::Zone::new(format!("zone-{n}")).unwrap() }).collect()
+    (1..=3).map(|n| Member { keeper: KeeperId(n), zone: logkeeper_contract::Zone::new(format!("euw1-az{n}")).unwrap() }).collect()
 }
 
 pub(crate) fn genesis(signer: &Signer, base: u64, predecessor: Predecessor) -> SegmentGenesis {

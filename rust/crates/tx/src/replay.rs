@@ -1715,7 +1715,7 @@ mod stream_index_tests {
             domain: DomainId::new("test").unwrap(), format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db),
             db: db.clone(), writer: [1; 32], writer_node: NodeId(1), segment_key: signer.public_key(),
             base: Lsn(1), predecessor: Predecessor::Empty, masking_base: last_masking, nonce: 1,
-            members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("zone-{id}")).unwrap() }).collect(),
+            members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap() }).collect(),
         };
         let batch_seal = BatchSeal::sign_batch(&signer, genesis.id(), through, Lsn(0), chain_base(genesis.id()), [2; 32], [3; 32], through);
         let published = RootRef {

@@ -6,6 +6,7 @@
 -- Owns segments, seals, head feed, declared loss (lost_end), restorable floor, terminal records,
 -- the single RTDB segment write fence (SeatWriter over writer epoch and handoff), and SHARD-v1 aligned/multiplexed framing.
 -- In-process memory media pin keeper signing keys generated for that cell and reuse them across keeper restarts within the cell.
+-- In-process memory media supply regional AWS Availability Zone IDs for keeper placement and segment genesis members.
 -- A keeper scope refusal maps to permission denied, and a writer that observes it withdraws its seat.
 -- Logkeeper admits log format 22 and keeper segment wire version 0xDB exclusively.
 -- In a cloud cell, Logkeeper reads keeper hints and conditionally updates heads through its S3 object port at the bucket root.

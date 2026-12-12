@@ -27,7 +27,7 @@ fn genesis(signer: &Signer, db: u128) -> SegmentGenesis {
         segment_key: signer.public_key(),
         base: Lsn(1),
         predecessor: Predecessor::Empty,
-        members: (1..=3).map(|n| Member { keeper: KeeperId(n), zone: Zone::new(format!("zone-{n}")).unwrap() }).collect(),
+        members: (1..=3).map(|n| Member { keeper: KeeperId(n), zone: Zone::new(format!("euw1-az{n}")).unwrap() }).collect(),
         masking_base: Lsn(0),
         nonce: 1,
     }
