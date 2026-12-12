@@ -4082,6 +4082,60 @@ async fn the_ordered_owner_append_sets_one_reaction_wake_for_matching_rows() {
 }
 
 #[tokio::test]
+async fn never_placed_declared_enrollment_indexes_and_wakes_its_own_committing_put() {
+    use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
+    use rtdb_fold_persisted::row_deadlines::RowDeadlineIndex;
+    use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
+    use rtdb_log::deadline::RowDeadlineHead;
+    use rtdb_store::register::{Db, Pool};
+    use rtdb_typed::{changes::KeySelector, submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation}};
+    use rtdb_value::cell::KeyHashRange;
+
+    struct Timers;
+    impl DueReporter for Timers {
+        fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    writer.options.due_reporter = Some(Arc::new(Timers));
+    let objects = writer.options.row_deadline_store.clone().unwrap();
+    let memory = Arc::clone(&writer.options.memory);
+    let log = cell.logs.observer(DATABASE);
+    let pool = Pool::new(log.db.pool.as_str());
+    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let table = adapter_table();
+    let id = Uuid::from_u128(74);
+    let key = KeySelector::DeclaredColumn("value".into());
+    let range = KeyHashRange::new(0, 1 << 32).unwrap();
+    let interest = ReactionInterest::new_keyed(id, table.clone(), None, key.clone(), range).unwrap();
+    let write = submission(&cell, &writer, 73, vec![], vec![
+        put_value(b"a", b"first"), adapter::Mutation::Reaction(ReactionMutation::Enroll(interest)),
+    ]);
+    let committed = submit(&mut writer, epoch, write).await;
+    assert!(matches!(committed.adapter, Some(Evidence::Applied { .. })));
+    let head = writer.head();
+    let table = table.table_ref();
+    let place = head.snapshot().lineage_keys().change_place(&table, ADAPTER_PLACE);
+    assert_eq!(head.meta.index().keyed_row_addresses(&table, place, range, &key, std::ops::Bound::Unbounded, committed.basis.version())
+        .map(|(at, _)| at).collect::<Vec<_>>(), [committed.basis.version()]);
+    let observed = log.head().await.unwrap();
+    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
+    let address = ReactionAddress::new(table, ADAPTER_PLACE, id).unwrap();
+    assert!(matches!(index.slots(roots, address.lane(0).row()).await.unwrap().get(REACTION_PURPOSE), Some(Slot::Armed(_))));
+    let changed = submission(&cell, &writer, 74, vec![], vec![put_value(b"a", b"second")]);
+    let refusal = submit(&mut writer, epoch, changed).await.adapter;
+    assert!(matches!(refusal, Some(Evidence::Unrecorded(Refusal::Reaction(error)) | Evidence::Refused(Refusal::Reaction(error)))
+        if error.kind == Kind::Conflict(ConflictKind::KeyConflict)));
+}
+
+#[tokio::test]
 async fn staged_reaction_edits_settle_only_at_publish() {
     use crate::{due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue}, publication::PublicationAdmission};
     use rtdb_fold_persisted::row_deadlines::RowDeadlineIndex;

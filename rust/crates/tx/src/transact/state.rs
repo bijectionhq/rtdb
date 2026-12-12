@@ -884,13 +884,14 @@ pub(super) fn resolve(
     head: &HeadState, memory: &Arc<MemoryBudget>, adapter_receipt_retention: std::time::Duration, set: &ReadSet,
     input: Input<'_>,
 ) -> Result<Resolved> {
-    prepare(head, memory, set, |view| {
+    prepare(head, memory, set, input.request.adapter_submit().map(|(_, submit)| submit), |view| {
         super::decide::decide_request(view, input, adapter_receipt_retention)
     })
 }
 
 pub(crate) fn prepare(
     head: &HeadState, memory: &Arc<MemoryBudget>, set: &ReadSet,
+    submit: Option<&rtdb_typed::submit::Submit>,
     decide: impl FnOnce(&View<'_>) -> Result<super::decide::Decision>,
 ) -> Result<Resolved> {
     let reads = Reads::new(set, head);
@@ -915,16 +916,34 @@ pub(crate) fn prepare(
             let stored = StoredReceipt::of(tx.receipt.clone(), &tx)?;
             let row = stored.row(tx.receipt_namespace)?;
             let floor = head.catalog().fold().read_floor();
-            let receipt_keys = if head.meta.shard_placement().is_absent()
+            let mut keys = set.reaction_keys().cloned().unwrap_or_default();
+            if let Some(submit) = submit.filter(|submit| submit.has_reaction_edits())
+                && let Some(frame) = tx.adapter_frame().map(crate::adapter::SubmitFrame::decode).transpose()?
+                && let rtdb_typed::judge::BatchOutcome::Writes { branch, .. } = frame.outcome()
+            {
+                let ops = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
+                keys.extend(ops.iter().filter_map(|op| match op {
+                    rtdb_typed::submit::Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Enroll(interest)) => Some(interest),
+                    _ => None,
+                }));
+            }
+            let receipt_keys = if head.meta.shard_placement().is_absent() && !keys.is_empty()
                 && tx.effects.iter().filter_map(Effect::written_table).any(db_writer::typed_data_table)
-                && let Some(keys) = set.reaction_keys().filter(|keys| !keys.is_empty())
             {
                 let definitions = super::adapter_resolve::definitions(&view);
                 let misses = reads.misses();
                 if !misses.is_empty() {
                     return Ok(Resolved::NeedReads(misses));
                 }
-                Some(ReceiptKeys::bind(keys, definitions?)?)
+                let mut definitions = definitions?;
+                let registry = crate::typed::cells::definitions();
+                for effect in &tx.effects {
+                    if let Effect::Put { table, cells, .. } = effect && *table == registry {
+                        let defined = crate::typed::cells::decode_definition(cells)?;
+                        definitions.insert(defined.def.table.clone(), defined);
+                    }
+                }
+                Some(ReceiptKeys::bind(&keys, definitions)?)
             } else {
                 None
             };

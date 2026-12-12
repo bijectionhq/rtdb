@@ -92,6 +92,9 @@ impl State {
             interests.observe(decision, rows.iter().map(|(table, key)| (table, key.as_slice())),
                 |table, key| keys.row_coordinate(table, key))
         })?;
+        for edit in decision.enrollments() {
+            if let EnrollmentEdit::Enroll { interest, .. } = edit { interest.require_ordinary_custody()?; }
+        }
         if !decision.lane_edits().is_empty() {
             return Err(rtdb_value::error::Anomaly::from_code(
                 rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::UnindexedTx).code(),

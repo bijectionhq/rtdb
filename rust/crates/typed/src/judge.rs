@@ -1013,6 +1013,11 @@ fn materialize<'v, V: Predecessor>(
                     return Err(invalid());
                 }
                 if def.table == legal_hold_definition().table { return Err(invalid()); }
+                for key in view.declared_reaction_keys(&def.table) {
+                    if !crate::changes::DeclaredReactionKey::bind(def, key.column()).is_ok_and(|bound| bound == *key) {
+                        return Err(Refusal::Reaction(Box::new(key.changed())));
+                    }
+                }
                 // The only earlier schema operation on this table can be a drop.
                 let committed = if overlay.fresh.contains(&def.table) { None } else { view.definition(&def.table)? };
                 let uncovered_fields = match (op, committed) {
@@ -1062,6 +1067,9 @@ fn materialize<'v, V: Predecessor>(
             Mutation::DropTable { table, .. } => {
                 overlay.defined(table)?;
                 if *table == legal_hold_definition().table || *table == crate::erase::binding::table() { return Err(Refusal::InvalidMutation { mutation }); }
+                if let Some(key) = view.declared_reaction_keys(table).first() {
+                    return Err(Refusal::Reaction(Box::new(key.changed())));
+                }
                 emitted.push(Write::Drop(table.clone()));
             }
             Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => {
@@ -1182,6 +1190,15 @@ fn materialize<'v, V: Predecessor>(
             }
             Mutation::Reaction(reaction) => {
                 reaction.check().map_err(|_| Refusal::InvalidMutation { mutation })?;
+                if let crate::submit::reaction::ReactionMutation::Enroll(interest) = reaction
+                    && let Some(keyed) = interest.keyed()
+                {
+                    let definition = overlay.defined(&interest.table)?;
+                    if let crate::changes::KeySelector::DeclaredColumn(column) = keyed.key() {
+                        crate::changes::DeclaredReactionKey::bind(&definition, column)
+                            .map_err(|error| Refusal::Reaction(Box::new(error)))?;
+                    }
+                }
             }
             // A sweep is decided alone, never among a batch's operations ([`sweep_expired`]).
             // A sweep and a system `Xact` are each decided alone, never among a batch's operations.

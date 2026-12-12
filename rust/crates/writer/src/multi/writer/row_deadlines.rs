@@ -72,9 +72,10 @@ impl DeadlineEdits {
         let mut application = Self::of_transaction(&tx)?;
         if let Some(owner) = reactions {
             let decision = owner.decide(&tx, write.reaction_edits)?;
-            let keyed = KeyedObservations::of(owner.registry.enrollments(), &decision, &tx, owner.head.snapshot().lineage_keys());
+            let registry = decision.registry().unwrap_or(&owner.registry);
+            let keyed = KeyedObservations::of(registry.enrollments(), decision.version(), &tx, owner.head.snapshot().lineage_keys());
             for (address, principal, edit) in decision.lane_edits() {
-                if !owner.head.meta.shard_placement().is_absent() { return Err(keyed_custody_unavailable()); }
+                owner.require_keyed_custody()?;
                 if !owner.can_arm { return Err(timer_unavailable()); }
                 let receipts = write.reaction_receipts.as_ref().ok_or_else(invalid_frame)?;
                 let place_digest = owner.head.snapshot().lineage_keys().change_place(&address.row().table, &edit.place);
@@ -651,6 +652,17 @@ impl Authority {
 }
 
 impl OwnerReactions {
+    fn require_keyed_custody(&self) -> Result<()> {
+        use rtdb_fold_persisted::sections::RowAddresses;
+        use rtdb_value::schema::Schema;
+        if !self.head.meta.shard_placement().is_absent() || !self.head.meta.admitted_schemas().schemas()
+            .any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID)
+        {
+            return Err(keyed_custody_unavailable());
+        }
+        Ok(())
+    }
+
     fn decide(&self, tx: &rtdb_tx::transact::ResolvedTransact, edits: bool) -> Result<ReactionDecision> {
         let frame = if edits { tx.adapter_frame().map(SubmitFrame::decode).transpose()? } else { None };
         let request;
@@ -666,6 +678,9 @@ impl OwnerReactions {
         let decision = self.registry.decide(tx.receipt().basis.version(), selected, |interests, decision| {
             reactions::observe(interests, tx, self.head.snapshot().lineage_keys(), decision)
         })?;
+        if decision.enrollments().iter().any(|edit| matches!(edit, EnrollmentEdit::Enroll { interest, .. } if interest.keyed().is_some())) {
+            self.require_keyed_custody()?;
+        }
         if !self.can_arm && decision.enrollments().iter().any(|edit| matches!(edit, EnrollmentEdit::Enroll { .. })) {
             return Err(timer_unavailable());
         }

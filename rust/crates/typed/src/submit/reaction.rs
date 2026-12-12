@@ -102,10 +102,16 @@ pub struct DeclaredReactionKeys(BTreeSet<(TableName, String)>);
 
 impl DeclaredReactionKeys {
     pub fn from_interests<'a>(interests: impl IntoIterator<Item = &'a ReactionInterest>) -> Self {
-        Self(interests.into_iter().filter_map(|interest| {
+        let mut keys = Self::default();
+        keys.extend(interests);
+        keys
+    }
+
+    pub fn extend<'a>(&mut self, interests: impl IntoIterator<Item = &'a ReactionInterest>) {
+        self.0.extend(interests.into_iter().filter_map(|interest| {
             let KeySelector::DeclaredColumn(column) = interest.keyed()?.key() else { return None; };
             Some((interest.table.clone(), column.clone()))
-        }).collect())
+        }));
     }
 
     pub fn bind<'def>(

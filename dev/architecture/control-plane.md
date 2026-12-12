@@ -489,6 +489,9 @@ An earlier delete in that arm cannot bypass the check.
 The lineage coordinate uses the canonical typed value with separate table and column domains.
 HotKeySerialHandlerBound is one committing handler per reaction, logical place and key, because one key always lies wholly in one lane.
 The ordered enrollment's key selector and initial range survive canonical request replay and the deadline checkpoint.
+Never-placed hosted Submit admits a keyed enrollment under the signed receipt history and the keeper deadline register.
+The selected arm's enrollment binds the key in time to sign its own row receipts and contribute its first lane due.
+An active declared-column enrollment also prevents changes to the column declaration and removal of its table.
 The authenticated deadline read derives the initial lane's cursor from the commit before enrollment and uses enrollment itself as the first revision.
 The never-placed serving attachment opens one guard under the active writer's keeper deadline root, using the authenticated enroller.
 A split or merge makes predecessor guards stale even when a successor retains a predecessor's hash start.

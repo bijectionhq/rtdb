@@ -1366,6 +1366,9 @@ value ReactionSlotTransition {
     -- A never-placed writer stages the selected arm's lane commands with its decided receipt index in the handler append reservation.
     -- Each commit can replace a given reaction place's partition once.
     -- The durable enrollment binds its authenticated principal, key selector and initial range.
+    -- Never-placed hosted Submit admits a keyed enrollment only with signed receipt history and an available deadline index.
+    -- The selected arm's enrollment supplies its bound column for that arm's signed receipts and lane observations.
+    -- While a declared column remains enrolled, the table must preserve its definition and the column's value on every protected row.
     -- Before the first lane edit, its cursor covers exactly the commits preceding enrollment, and enrollment is the initial guard revision.
     -- Reads and lane edits derive the key and initial range from that enrollment and open the stored partition at the same deadline root.
     -- A never-placed hosted lane open reads the keeper deadline root under the current writer epoch.

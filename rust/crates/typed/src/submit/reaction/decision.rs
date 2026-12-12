@@ -69,7 +69,6 @@ impl ReactionRegistry {
             }
             match edit {
                 ReactionMutation::Enroll(interest) => {
-                    interest.require_ordinary_custody()?;
                     decision.enrollments.push(EnrollmentEdit::Enroll { principal, interest: interest.clone() });
                 }
                 ReactionMutation::Withdraw(id) => {
@@ -174,6 +173,7 @@ impl ReactionDecision {
     pub fn slots(&self) -> &BTreeMap<ReactionAddress, ReactionSlotEdit> { &self.slots }
     pub fn enrollments(&self) -> &[EnrollmentEdit] { &self.enrollments }
     pub fn lane_edits(&self) -> &[(ReactionAddress, Digest, ReactionLaneMutation)] { &self.lane_edits }
+    pub fn registry(&self) -> Option<&ReactionRegistry> { self.registry.as_ref() }
     pub fn into_registry(self) -> Option<ReactionRegistry> { self.registry }
     pub fn edit_enrollment(&mut self, edit: EnrollmentEdit) { self.enrollments.push(edit); }
 

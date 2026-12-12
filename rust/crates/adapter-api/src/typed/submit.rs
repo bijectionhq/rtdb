@@ -92,21 +92,17 @@ pub fn reaction_from_wire(wire: &proto::ReactionEdit) -> Result<ReactionMutation
         Edit::EnrollKeyed(enroll) => {
             let ordinary = enroll.enrollment.as_ref().ok_or_else(|| invalid("missing keyed enrollment"))?;
             if ordinary.range.is_some() { return Err(invalid("a keyed enrollment cannot include an ordinary reaction range")); }
-            reaction_from_wire(&proto::ReactionEdit { edit: Some(Edit::Enroll(ordinary.clone())) })?;
-            super::changes::keyed::key_selector(enroll.key.as_ref())?;
-            super::changes::keyed::hash_range(enroll.lane_range.as_ref())?;
-            return Err(keyed_reactions_unindexed());
+            let ReactionMutation::Enroll(interest) = reaction_from_wire(&proto::ReactionEdit { edit: Some(Edit::Enroll(ordinary.clone())) })?
+                else { unreachable!("the wire arm encodes an enrollment"); };
+            let key = super::changes::keyed::key_selector(enroll.key.as_ref())?;
+            let range = super::changes::keyed::hash_range(enroll.lane_range.as_ref())?;
+            ReactionMutation::Enroll(ReactionInterest::new_keyed(interest.id, interest.table, interest.members, key, range)
+                .map_err(|_| invalid("invalid keyed reaction enrollment"))?)
         }
         Edit::Lane(lane) => ReactionMutation::Lane(super::changes::keyed::lane_edit(lane)?),
     };
     edit.check().map_err(|_| invalid("invalid reaction edit"))?;
     Ok(edit)
-}
-
-fn keyed_reactions_unindexed() -> Status {
-    use prost::Message as _;
-    let refusal = proto::Refusal::new(proto::refusal::Reason::Unindexed(proto::Empty {}), proto::RefusalEffect::NotApplied);
-    Status::with_details(tonic::Code::FailedPrecondition, "Keyed reaction custody is unavailable", refusal.encode_to_vec().into())
 }
 
 pub fn global_key(bytes: &[u8]) -> Result<Vec<u8>, Status> {
@@ -490,7 +486,9 @@ mod tests {
         let id = uuid::Uuid::from_u128(74);
         let interest = ReactionInterest::new_keyed(id, TableName::new("app", "jobs").unwrap(), None,
             KeySelector::DeclaredColumn("tenant".into()), KeyHashRange::new(1, 1 << 32).unwrap()).unwrap();
-        let wire = reaction_to_wire(&ReactionMutation::Enroll(interest)).unwrap();
+        let expected = ReactionMutation::Enroll(interest);
+        let wire = reaction_to_wire(&expected).unwrap();
+        assert_eq!(reaction_from_wire(&wire).unwrap(), expected);
         let Some(Edit::EnrollKeyed(keyed)) = wire.edit else { panic!("expected a keyed enrollment"); };
         assert_eq!(keyed.key.unwrap().by, Some(proto::change_key_selector::By::DeclaredColumn("tenant".into())));
         assert_eq!(keyed.lane_range.unwrap(), proto::CoordinateRange { start: 1, end: 1 << 32 });

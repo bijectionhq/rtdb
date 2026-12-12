@@ -6,7 +6,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, enrollments::Reaction
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_tx::{transact::{Effect, ResolvedTransact}, typed::placer::coordinate_of};
-use rtdb_typed::submit::reaction::{AdmittedInterest, EnrollmentEdit, InterestIndex, ReactionAddress, ReactionDecision, ReactionInterest};
+use rtdb_typed::submit::reaction::{AdmittedInterest, InterestIndex, ReactionAddress, ReactionDecision, ReactionInterest};
 use rtdb_value::{coord::Version, error::Result, hash::Digest, id::{EntityId, TableRef}, place::split_key, value::Value};
 
 /// The admitted interest view supplied by a log owner for its transaction share.
@@ -67,17 +67,10 @@ pub(super) struct KeyedObservations {
 
 impl KeyedObservations {
     pub(super) fn of<'a>(
-        entries: impl Iterator<Item = &'a AdmittedInterest>, decision: &ReactionDecision, tx: &ResolvedTransact, keys: &LineageKeys,
+        entries: impl Iterator<Item = &'a AdmittedInterest>, at: Version, tx: &ResolvedTransact, keys: &LineageKeys,
     ) -> Option<Self> {
         let addresses = tx.row_addresses()?;
-        let withdrawn = decision.enrollments().iter().filter_map(|edit| match edit {
-            EnrollmentEdit::Withdraw { id, .. } => Some(*id),
-            EnrollmentEdit::Enroll { .. } => None,
-        }).collect::<BTreeSet<_>>();
-        let at = decision.version();
-        let selected = entries.filter(|entry| {
-            entry.enrolled_at < at && entry.interest.keyed().is_some() && !withdrawn.contains(&entry.interest.id)
-        })
+        let selected = entries.filter(|entry| entry.enrolled_at <= at && entry.interest.keyed().is_some())
             .collect::<Vec<_>>();
         if selected.is_empty() { return None; }
         let mut places = BTreeMap::new();

@@ -24451,8 +24451,8 @@ class ShellTests(unittest.TestCase):
             ("None => BTreeMap::new(),",))
         self.check_rejected_replacements(shell,
             "an exact single-owner erase signs the ledger and repair routes before folding the receipt index (R74)",
-            "[ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage]",
-            ("[ChangeEventOrder::Ledger, ChangeEventOrder::Ledger]",))
+            "let [ledger, repair] = [ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage]",
+            ("let [ledger, repair] = [ChangeEventOrder::Ledger, ChangeEventOrder::Ledger]",))
         self.check_rejected_replacements(shell,
             "an exact single-owner erase signs the ledger and repair routes before folding the receipt index (R74)",
             "route.column_coordinates = coordinates.clone();", ("",))
@@ -24551,6 +24551,9 @@ class ShellTests(unittest.TestCase):
         observed_lane = "signed keyed observations settle at their current lane addresses (R74)"
         self.check_rejected_replacements(shell, observed_lane, "route.coordinate(keyed.key())", ("Some(route.row_hash)",))
         self.check_rejected_replacements(shell, observed_lane, "place.address.lane(lane.guard().start)", ("place.address.clone()",))
+        signed_enrollment = "the selected keyed enrollment supplies same-arm receipt coordinates (R74)"
+        self.check_rejected_replacements(shell, signed_enrollment,
+            "keys.extend(ops.iter().filter_map", ("keys.extend([].iter().filter_map",))
         immutable = "an ordered put guards the declared key before changing the arm overlay (R74)"
         self.check_rejected_replacements(shell, immutable, "overlay.guard_reaction_keys(&write)?;", ("",))
         self.check_rejected_replacements(shell, immutable, "self.view.view.versions(table, &row_key)?",

@@ -1177,7 +1177,7 @@ fn ordered_erase_replay(
         admitted_at: erase.system_time, commit_ts: erase.system_time, request: Some(request(b"key")), adapter_frame: None,
         receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
-    let resolved = super::state::prepare(&head, &memory, &ReadSet::empty(before), |_| {
+    let resolved = super::state::prepare(&head, &memory, &ReadSet::empty(before), None, |_| {
         Ok(super::decide::Decision::Append { position: erase.basis.position(), tx: record, cut: erase })
     })?;
     let Resolved::Decided(append, _) = resolved else { panic!("erase should need no row reads") };

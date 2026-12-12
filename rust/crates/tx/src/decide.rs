@@ -232,7 +232,11 @@ pub fn dispatch_request(
             DispatchOutcome::Transaction(_) => Err(order_error("Publication dispatch produced a transaction")),
         };
     }
-    let resolved = state::prepare(head, memory, reads, |view| {
+    let submit = match request {
+        Request::Write(write) => write.adapter_submit().map(|(_, submit)| submit),
+        _ => None,
+    };
+    let resolved = state::prepare(head, memory, reads, submit, |view| {
         match dispatch(view, request, context)? {
             DispatchOutcome::Transaction(decision) => Ok(decision),
             DispatchOutcome::Publication(_) => Err(order_error("Transaction dispatch produced a publication")),

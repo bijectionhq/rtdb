@@ -150,6 +150,12 @@
       "require": {
         "signed keyed observations settle at their current lane addresses (R74)": "(?s)for \\(table, route\\) in addresses\\.keyed_rows\\(\\).*?route\\.coordinate\\(keyed\\.key\\(\\)\\)\\.filter\\(\\|hash\\| keyed\\.range\\(\\)\\.contains\\(\\*hash\\)\\).*?observation\\.hashes\\.insert\\(hash\\);.*?index\\.reaction_lanes\\(roots, &place\\.address, place\\.principal, self\\.at\\)\\.await\\?;.*?partition\\.covering\\(hash\\).*?decision\\.observe\\(place\\.address\\.lane\\(lane\\.guard\\(\\)\\.start\\)\\);"
       }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/state.rs"],
+      "require": {
+        "the selected keyed enrollment supplies same-arm receipt coordinates (R74)": "(?s)let mut keys = set\\.reaction_keys\\(\\)\\.cloned\\(\\)\\.unwrap_or_default\\(\\);.*?let ops = submit\\.selected_ops\\(\\*branch\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*keys\\.extend\\(ops\\.iter\\(\\)\\.filter_map.*?ReactionMutation::Enroll\\(interest\\)\\) => Some\\(interest\\),.*?Some\\(ReceiptKeys::bind\\(&keys, definitions\\)\\?\\)"
+      }
     }
   ]
 }
