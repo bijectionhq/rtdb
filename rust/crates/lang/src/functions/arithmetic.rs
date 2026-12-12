@@ -262,7 +262,7 @@ fn eval_extremum(args: &[Value], ctx: &EvalContext<'_>, pick_greater: bool) -> R
     let mut best: Option<(rtdb_value::order::OwnedOrderKey, &Value)> = None;
     for arg in args {
         if is_null(arg) {
-            continue;
+            return Ok(Value::Null);
         }
         let key = OrderKey::from_value(arg, ctx.timezone)?.into_owned();
         let replace = match &best {

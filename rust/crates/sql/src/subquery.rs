@@ -272,7 +272,7 @@ impl ExpressionBinder<'_, '_> {
                 .collect::<Result<Vec<_>>>()?;
             return Ok(values
                 .into_iter()
-                .map(|value| Expr::binary(BinaryOp::Eq, needle.clone(), value))
+                .map(|value| crate::expression::comparison(BinaryOp::Eq, needle.clone(), value))
                 .reduce(|left, right| Expr::binary(BinaryOp::Or, left, right))
                 .unwrap());
         }

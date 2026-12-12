@@ -344,7 +344,14 @@ impl ExpressionBinder<'_, '_> {
                     ast::BinaryOp::RegexIMatch => call(B::LikeRegex, vec![left, right, Expr::Literal(Value::Utf8("i".into()))])?,
                     ast::BinaryOp::RegexNotMatch => Expr::unary(UnaryOp::Not, call(B::LikeRegex, vec![left, right, Expr::Literal(Value::Utf8(String::new()))])?),
                     ast::BinaryOp::RegexNotIMatch => Expr::unary(UnaryOp::Not, call(B::LikeRegex, vec![left, right, Expr::Literal(Value::Utf8("i".into()))])?),
-                    other => Expr::binary(binary_operator(*other)?, left, right),
+                    other => {
+                        let op = binary_operator(*other)?;
+                        if matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) {
+                            comparison(op, left, right)
+                        } else {
+                            Expr::binary(op, left, right)
+                        }
+                    }
                 }
             }
             ast::ExprKind::IsTest { expr, test } => {
@@ -368,7 +375,14 @@ impl ExpressionBinder<'_, '_> {
                 let expr = self.expr_bound(expr, input, replacements)?;
                 let low = self.expr_bound(low, input, replacements)?;
                 let high = self.expr_bound(high, input, replacements)?;
-                let predicate = Expr::between(expr, low, high, *symmetric);
+                let target = temporal_literal_target(&expr);
+                let bound_target = temporal_literal_target(&low).or_else(|| temporal_literal_target(&high));
+                let predicate = Expr::between(
+                    cast_comparison_literal(expr, bound_target.as_ref()),
+                    cast_comparison_literal(low, target.as_ref()),
+                    cast_comparison_literal(high, target.as_ref()),
+                    *symmetric,
+                );
                 if *negated { Expr::unary(UnaryOp::Not, predicate) } else { predicate }
             }
             ast::ExprKind::InList { expr, list, negated } => {
@@ -513,6 +527,7 @@ impl ExpressionBinder<'_, '_> {
                             }
                         }
                         B::Coalesce => Expr::Coalesce(bound_args),
+                        B::Nullif => nullif(bound_args)?,
                         B::PeriodOverlaps => crate::period::overlaps(bound_args)?,
                         B::RangeBins => {
                             let mut iter = bound_args.into_iter();
@@ -1286,6 +1301,40 @@ fn row_constructor(expr: &ast::Expr) -> bool {
 pub(crate) fn references_unqualified_names(expr: &ast::Expr, names: &std::collections::BTreeSet<String>) -> bool {
     matches!(&expr.kind, ast::ExprKind::Ident(name) if names.contains(&identifier(name).normalized()))
         || children(expr).into_iter().any(|expr| references_unqualified_names(expr, names))
+}
+
+fn temporal_literal_target(expr: &Expr) -> Option<CastTarget> {
+    let mut present = expr.data_type().legs().into_iter().filter(|leg| *leg != LogicalType::Null);
+    let Some(LogicalType::Scalar(target)) = present.next() else { return None };
+    if present.next().is_some() || !rtdb_lang::is_temporal_scalar(&target) {
+        return None;
+    }
+    Some(CastTarget::fixed(LogicalType::Scalar(target)))
+}
+
+fn cast_comparison_literal(expr: Expr, target: Option<&CastTarget>) -> Expr {
+    match (expr, target) {
+        (literal @ Expr::Literal(Value::Utf8(_)), Some(target)) => Expr::cast_target(literal, target.clone()),
+        (expr, _) => expr,
+    }
+}
+
+pub(crate) fn comparison(op: BinaryOp, left: Expr, right: Expr) -> Expr {
+    let left_target = temporal_literal_target(&left);
+    let right_target = temporal_literal_target(&right);
+    Expr::binary(op,
+        cast_comparison_literal(left, right_target.as_ref()),
+        cast_comparison_literal(right, left_target.as_ref()))
+}
+
+fn nullif(mut args: Vec<Expr>) -> Result<Expr> {
+    if args.len() != 2 {
+        return call(B::Nullif, args);
+    }
+    let right = args.pop().unwrap();
+    let left = args.pop().unwrap();
+    let target = temporal_literal_target(&left);
+    call(B::Nullif, vec![left, cast_comparison_literal(right, target.as_ref())])
 }
 
 pub(crate) fn reject_ambiguous_columns(expr: &ast::Expr, schema: &Schema) -> Result<()> {

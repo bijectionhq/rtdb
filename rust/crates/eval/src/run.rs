@@ -679,6 +679,22 @@ impl<'a> ProgramRun<'a> {
                 self.eval_node_masked(second, batch, mask, ctx)?
             };
             eval_args.extend(if left_first { [first_values, second_values] } else { [second_values, first_values] });
+        } else if matches!(dispatch.scalar_id(), rtdb_lang::ScalarId::Greatest | rtdb_lang::ScalarId::Least) {
+            let mut active: Vec<_> = mask.iter().enumerate().collect();
+            for arg in args {
+                let mut column = vec![Value::Null; mask.len()];
+                if !active.is_empty() {
+                    let selected = RowMask::Indices(active.iter().map(|&(_, row)| row).collect());
+                    let mut reached = self.eval_node_masked(arg, batch, &selected, ctx)?.into_iter();
+                    active.retain(|&(position, _)| {
+                        let value = reached.next().expect("each selected argument row produces a value");
+                        let present = !is_null(&value);
+                        column[position] = value;
+                        present
+                    });
+                }
+                eval_args.push(column);
+            }
         } else {
             for arg in args {
                 eval_args.push(self.eval_node_masked(arg, batch, mask, ctx)?);
