@@ -2756,6 +2756,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("page-gc", law, original, mutants)
 
+    def test_r130_plain_fence_waits_for_the_recorded_bound(self):
+        for law, original, mutants in (
+            ("the deadline uses the bound recorded at retirement decision",
+             "let Some(bound) = self.bound_at_decision", ("let Some(bound) = current_bound",)),
+            ("elapsed time starts at the decision and uses the witnessed lower bound",
+             "self.has_elapsed_at(now.lower())", ("self.has_elapsed_at(now.upper())",)),
+            ("elapsed time starts at the decision and uses the witnessed lower bound",
+             "elapsed >= bound.as_nanos()", ("elapsed + 1_000 >= bound.as_nanos()",)),
+            ("an undeclared bound does not release a plain-unit fence",
+             "let Some(bound) = self.bound_at_decision else { return false };",
+             ("let Some(bound) = self.bound_at_decision else { return true };",)),
+        ):
+            self.check_rejected_replacements("stale-work-bound", law, original, mutants)
+
     def test_r130_page_replay_windows(self):
         for shell, law, original, mutant in (
             ("page-residue-covers-subtree", "every member of the holder's subtree must clear the page",

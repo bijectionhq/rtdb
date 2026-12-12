@@ -17,6 +17,9 @@ mod roster;
 pub use objects::RetirementPages;
 pub use roster::{PageHolder, PageRoster};
 
+mod stale_work;
+pub use stale_work::PlainFenceHorizon;
+
 pub type PageDigest = [u8; 32];
 
 pub(super) fn retirement_prefix(domain: &str, database: Uuid) -> Result<ObjectKey> {

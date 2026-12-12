@@ -5951,3 +5951,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve the physical frontier and start successor grace on each installed seat, including same-placement reinstallation.
 - maps-to: audit 15 R120.1 and RL2, R87 X.35.1/X.35.3, `owner-lease-install`.
 - mutation-controls: key by placement alone, ignore a physical installation, seed the successor from an unverified frontier.
+
+### R130 plain fence horizon
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/ledger/closure_page/stale_work.rs`
+- obligation: Show that the persisted decision time and bound cannot authorize release until keeper-witnessed lower time reaches their sum.
+  An undeclared bound never authorizes release.
+- maps-to: audit 15 §16.6–16.7 RN3-S and SWB3.
+- mutation-controls: Use the current bound or the witnessed upper bound, expire early, or allow an undeclared bound to expire.
