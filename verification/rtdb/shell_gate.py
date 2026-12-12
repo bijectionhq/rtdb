@@ -25589,6 +25589,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_coordinator_evidence_fails_closed(self):
+        shell = "void-never-from-trimmed-read"
+        for law, original, mutants in (
+            ("A trimmed decision slot fails closed without an explicit successor Void",
+             "DecisionSlot::Trimmed => return Err(Anomaly::from_code(",
+             ("DecisionSlot::Trimmed => return Ok(Anomaly::from_code(",)),
+            ("A read error propagates and a succession never supplies settled absence",
+             "match read? {", ("match read.unwrap_or(CoordinatorRead::Unknown) {",)),
+            ("A read error propagates and a succession never supplies settled absence",
+             "CoordinatorRead::Succeeded { .. } | CoordinatorRead::Unknown => return Ok(CoordinatorEvidence::Pending),",
+             ("CoordinatorRead::Succeeded { .. } | CoordinatorRead::Unknown => return Ok(CoordinatorEvidence::Terminal(CopyKind::Void)),",)),
+            ("Merged evidence never uses a settled empty slot",
+             "(slot, CoordinatorEnd::Open, successor_void),", ("(slot, CoordinatorEnd::Fenced, successor_void),",)),
+            ("Only a later coordinator data frame or an own-log fence settles an empty slot",
+             "if data_of(&frame, hold.coordinator) && frame.version > decision_at", ("if frame.version > decision_at",)),
+            ("Control cannot be evidence of a coordinator data frame",
+             "FrameStream::Control => false,", ("FrameStream::Control => coordinator == ShardId::HOME,",)),
+            ("A receipt-only commit retains its empty terminal share",
+             ".find(|share| share.shard == holder).ok_or_else(bad_decision)?;",
+             (".find(|share| share.shard == holder && !share.payload.is_empty()).ok_or_else(bad_decision)?;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_cutover_checked_snapshot(self):
         shell = "cutover-checked-snapshot"
         for law, original, mutants in (

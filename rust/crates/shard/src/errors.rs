@@ -124,6 +124,10 @@ pub const TOPOLOGY_INVALID: Code = Code::new(super::TOPOLOGY_INVALID, Kind::Inco
 /// Home's log answered a raise of the version ceiling (R60 RV2) with a ceiling below the one asked: home writes no lease above
 /// it, so a successor of a lost home never reuses a version the lease let a shard take.
 pub const VERSION_CEILING_SHORT: Code = Code::new("rtdb.shard/version-ceiling-short", Kind::Fault(FaultKind::Internal));
+/// An unresolved holder's coordinator decision slot is below the retained prefix.
+pub const XACT_EVIDENCE_TRIMMED: Code = Code::new("rtdb.shard/xact-evidence-trimmed", Kind::Fault(FaultKind::Internal));
+/// A lost coordinator's cut kept an Xact with an unresolved holder.
+pub const XACT_EVIDENCE_LINEAGE: Code = Code::new("rtdb.shard/xact-evidence-lineage", Kind::Fault(FaultKind::Internal));
 
 /// The codes of the in-process recorder and workload runtime (test builds only).
 #[cfg(test)]

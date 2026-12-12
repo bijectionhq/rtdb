@@ -2089,3 +2089,9 @@ verification/tla/XactCutoverSnapshot.tla	-	tla	keep	r87-xact	X.11 placed Cutover
 verification/tla/XactCutoverSnapshot.cfg	-	tla	keep	r87-xact	X.11 snapshot marker positive case	design	active
 verification/tla/XactCutoverSnapshotMarkNeverPrepared.cfg	-	tla	keep	r87-xact	X.11 snapshot marker MarkNeverPrepared	design	active
 verification/tla/XactCutoverSnapshotOpenUncheckedAsChecked.cfg	-	tla	keep	r87-xact	X.11 snapshot marker OpenUncheckedAsChecked	design	active
+verification/tla/XactCoordinatorEvidence.tla	-	tla	keep	r87-xact	X7′ passive coordinator evidence	design	active
+verification/tla/XactCoordinatorEvidence.cfg	-	tla	keep	r87-xact	X7′ coordinator evidence positive case	design	active
+verification/tla/XactCoordinatorEvidenceVoidOnTruncatedRead.cfg	-	tla	keep	r87-xact	X7′ coordinator evidence VoidOnTruncatedRead	design	active
+verification/tla/XactCoordinatorEvidenceVoidFromControl.cfg	-	tla	keep	r87-xact	X7′ coordinator evidence VoidFromControl	design	active
+verification/tla/XactCoordinatorEvidenceVoidAcrossSuccession.cfg	-	tla	keep	r87-xact	X7′ coordinator evidence VoidAcrossSuccession	design	active
+verification/tla/XactCoordinatorEvidenceVoidOnReadError.cfg	-	tla	keep	r87-xact	X7′ coordinator evidence VoidOnReadError	design	active

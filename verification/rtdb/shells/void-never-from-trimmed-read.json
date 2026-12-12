@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts/evidence.rs"
+      ],
+      "require": {
+        "A trimmed decision slot fails closed without an explicit successor Void": "if let Some\\(frame\\) = successor_void \\{[\\s\\S]*?frame\\.version <= decision_at \\|\\| frame\\.epoch <= hold\\.coordinator_epoch[\\s\\S]*?DecisionSlot::Trimmed => return Err\\(Anomaly::from_code\\(\\s*crate::errors::XACT_EVIDENCE_TRIMMED,",
+        "A read error propagates and a succession never supplies settled absence": "match read\\? \\{[\\s\\S]*?CoordinatorRead::Succeeded \\{ cut \\} if hold\\.v <= cut => return Err\\(Anomaly::from_code\\(\\s*crate::errors::XACT_EVIDENCE_LINEAGE,[\\s\\S]*?CoordinatorRead::Succeeded \\{ \\.\\. \\} \\| CoordinatorRead::Unknown => return Ok\\(CoordinatorEvidence::Pending\\)",
+        "Merged evidence never uses a settled empty slot": "CoordinatorRead::Adopted \\{ slot, successor_void \\} => \\(slot, CoordinatorEnd::Open, successor_void\\),",
+        "Only a later coordinator data frame or an own-log fence settles an empty slot": "DecisionSlot::Absent => return Ok\\(match end \\{\\s*CoordinatorEnd::Fenced => CoordinatorEvidence::Terminal\\(CopyKind::Void\\),\\s*CoordinatorEnd::LaterFrame\\(frame\\) if data_of\\(&frame, hold\\.coordinator\\) && frame\\.version > decision_at =>\\s*CoordinatorEvidence::Terminal\\(CopyKind::Void\\),",
+        "Control cannot be evidence of a coordinator data frame": "FrameStream::Home => coordinator == ShardId::HOME,\\s*FrameStream::Shard \\{ shard, \\.\\. \\} => coordinator\\.0 == shard\\.get\\(\\),\\s*FrameStream::Control => false,",
+        "A receipt-only commit retains its empty terminal share": "let share = writes\\.iter\\(\\)\\.find\\(\\|share\\| share\\.shard == holder\\)\\.ok_or_else\\(bad_decision\\)\\?;\\s*CopyKind::Xact \\{ share: share\\.payload\\.clone\\(\\), sections: share\\.sections\\.clone\\(\\) \\}"
+      }
+    }
+  ]
+}

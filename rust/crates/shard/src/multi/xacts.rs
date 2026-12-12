@@ -39,6 +39,10 @@ pub(super) mod take;
 #[allow(dead_code)]
 pub(super) mod held;
 
+// X.19 supplies the authenticated read from the placement lineage selected for the decision slot.
+#[allow(dead_code)]
+pub(super) mod evidence;
+
 /// How many ended transactions the ledger remembers the end of, for a coordinator that asks after its participants ended.
 const REMEMBERED: usize = 4096;
 

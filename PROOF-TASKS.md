@@ -4206,3 +4206,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
   A clock adjustment can only shorten an established monotonic deadline.
 - maps-to: NOTE-rev3 B.2, B.3, UB7″, UB11, RM2 and `spec/erasure.allium`.
 - mutation-controls: ignore the typed window or grant expiry, extend a running park after the wall clock changes, or let a frozen bound attach proceed.
+
+## R87 X7′ passive coordinator evidence
+
+- status: todo
+- files: `rust/crates/shard/src/multi/xacts/evidence.rs`, `spec/shard.allium`, `verification/tla/XactCoordinatorEvidence.tla`.
+- obligation: Given a read bound to the lineage owning v+1, an explicit fenced-epoch Void or an untrimmed settled absence within an own log proves Void.
+  Control, merged absence, succession, read errors and trim alone cannot prove it. A committed empty share still yields an Xact terminal.
+  Bind the read source at activation, including the loss cut, exact epoch boundary and successor Void lookup.
+- maps-to: R87 §2.4-X X.2 step 9 and X7′, `void-never-from-trimmed-read`.
+- mutation-controls: treat truncation as absence, accept a Control frontier, read past succession, swallow a decode error or skip the empty commit.
+- shell classifications: MOVED — none. LOST — none.

@@ -1264,6 +1264,21 @@ entity RecoveredXactHold {
     }
 }
 
+-- R87 §2.4-X X7′ adjudicates a read after its caller selects the lineage segment that owns v+1.
+-- An explicit Void comes from the coordinator's data stream at a later epoch and version.
+-- An absent decision slot proves Void only in an untrimmed own log with a fence or a later coordinator data frame.
+-- A durable undo resolves the hold without a terminal, and a succession that kept an unresolved transaction fails closed.
+entity XactEvidenceRead {
+    voided: Boolean
+    explicit_successor_void: Boolean
+    untrimmed_own_log: Boolean
+    settled_absence_on_data: Boolean
+
+    invariant OnlyAuthoritativeCoordinatorEvidenceVoids {
+        voided implies explicit_successor_void or (untrimmed_own_log and settled_absence_on_data)
+    }
+}
+
 -- R87 §2.4-X X1-S and X.17: the layout of a single take orders both sets of holder slots by shard id.
 -- Held slots precede the joined frames, followed by the contiguous transaction and decision versions, then terminal slots.
 -- The coordinator and guards take no holder slot.

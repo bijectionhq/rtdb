@@ -1625,6 +1625,8 @@
    "rtdb.shard/unrouted",
    "rtdb.shard/unsupported",
    "rtdb.shard/version-ceiling-short",
+   "rtdb.shard/xact-evidence-lineage",
+   "rtdb.shard/xact-evidence-trimmed",
    "rtdb.side-index/duplicate-kind",
    "rtdb.side-index/kind-mismatch",
    "rtdb.side-index/reserved-kind",

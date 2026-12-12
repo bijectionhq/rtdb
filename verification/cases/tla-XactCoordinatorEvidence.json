@@ -1,0 +1,32 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactCoordinatorEvidence.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-coordinator-evidence",
+      "config": "verification/tla/XactCoordinatorEvidence.cfg"
+    },
+    {
+      "name": "tlc-xact-coordinator-evidence-void-on-truncated-read",
+      "config": "verification/tla/XactCoordinatorEvidenceVoidOnTruncatedRead.cfg",
+      "violation": "OnlyAuthoritativeCoordinatorEvidenceVoids"
+    },
+    {
+      "name": "tlc-xact-coordinator-evidence-void-from-control",
+      "config": "verification/tla/XactCoordinatorEvidenceVoidFromControl.cfg",
+      "violation": "OnlyAuthoritativeCoordinatorEvidenceVoids"
+    },
+    {
+      "name": "tlc-xact-coordinator-evidence-void-across-succession",
+      "config": "verification/tla/XactCoordinatorEvidenceVoidAcrossSuccession.cfg",
+      "violation": "OnlyAuthoritativeCoordinatorEvidenceVoids"
+    },
+    {
+      "name": "tlc-xact-coordinator-evidence-void-on-read-error",
+      "config": "verification/tla/XactCoordinatorEvidenceVoidOnReadError.cfg",
+      "violation": "OnlyAuthoritativeCoordinatorEvidenceVoids"
+    }
+  ]
+}
