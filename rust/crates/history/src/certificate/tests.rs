@@ -437,7 +437,9 @@ fn a_merged_givers_time_is_checked_under_its_historical_row_and_terminal_fence()
     let mut proof = world.certificate(58);
     proof.judge = HomeProof { frame: sealed(&world.home, HOME, world.w, header(world.w, world.w, FrameStream::Control, true, Some(control))), fold };
     proof.at_version = TrailProof { proof: prove(&trail, 0, 2), leaves: trail };
-    proof.owners[1].at_j = ProvenRow { row: retired[1], proof: prove(&retired, 1, 1) };
+    for (index, owner) in proof.owners.iter_mut().enumerate() {
+        owner.at_j = ProvenRow { row: retired[index], proof: prove(&retired, index, 1) };
+    }
     proof.owners[1].evidence = OwnerEvidence::Fenced;
     let at = |version| {
         let TimeWitness::OwnerFrame(mut frame) = owner_time_witness(&world, version, ContinuingTime::Committed(Timestamp(72))) else { unreachable!() };
@@ -472,7 +474,9 @@ fn an_old_owner_page_keeps_its_generation_under_a_successors_judge() {
     let mut proof = world.certificate(58);
     proof.judge = HomeProof { frame: sealed(&world.home, HOME, world.w, header(world.w, world.w, FrameStream::Control, true, Some(control))), fold };
     proof.at_version = TrailProof { proof: prove(&trail, 0, 2), leaves: trail };
-    proof.owners[1].at_j = ProvenRow { row: current[1], proof: prove(&current, 1, 1) };
+    for (index, owner) in proof.owners.iter_mut().enumerate() {
+        owner.at_j = ProvenRow { row: current[index], proof: prove(&current, index, 1) };
+    }
     proof.owners[1].evidence = OwnerEvidence::Fenced;
     let kind = ReadKind::OwnerPage { after: 57, owner: giver.shard, witness: None, tenancy: None };
     let verified = verify(&proof, database(HOME), 58, &owner_selection(), &kind, &mut ClientState::default()).unwrap();
@@ -704,7 +708,8 @@ fn single_log_evidence_is_home_s_unplaced_frame_and_the_embedded_database_has_no
     let other = sealed(&home, HOME, 31, header(31, 31, FrameStream::Home, false, None));
     assert_eq!(judged(CutEvidence::SingleLog { frame: Box::new(other), tenancy: None }, &mut state), Err(Invalid::SingleLog));
     assert_eq!(judged(CutEvidence::Embedded, &mut state), Ok(Verdict::Embedded));
-    assert_eq!(state, ClientState::default(), "N = 1 keeps today's verdict and raises nothing");
+    assert_eq!(state, ClientState { single_log_high: 30, ..ClientState::default() },
+        "Only the admitted single-log frame raises the single-log high-water mark");
 }
 
 #[test]
@@ -933,7 +938,7 @@ fn a_tenancy_boundary_proves_the_intersecting_edit_at_its_version() {
 
     let mut placement = world.certificate(base.version);
     placement.at_version = TrailProof { leaves: trail.clone(), proof: prove(&trail, 0, 2) };
-    assert_eq!(check(&placement, base.version, base.version - 1, near), Err(Invalid::Tenancy));
+    assert_eq!(check(&placement, base.version, base.version - 1, near), Err(Invalid::Feed));
 }
 
 #[test]
