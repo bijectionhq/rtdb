@@ -895,7 +895,7 @@ fn bind_carrier(
         return Err(invalid());
     }
     let carrier_key = Key { table: carrier_table.table_ref(), bytes: carrier.key().into() };
-    for binding in bindings {
+    for (binding_ref_index, binding) in bindings.iter().enumerate() {
         if binding.place.is_empty() || binding.place.len() > crate::model::MAX_KEY_BYTES {
             return Err(invalid());
         }
@@ -906,7 +906,12 @@ fn bind_carrier(
         let key = binding.key();
         let decision = evidence.decide(binding.intent, issued.get(&key).copied()).map_err(|refusal| match refusal {
             BindingRefusal::Closed => Refusal::BindingClosed { mutation },
-            BindingRefusal::Conflict { current } => Refusal::BindingConflict { mutation, current },
+            BindingRefusal::Conflict { current } => Refusal::BindingConflict {
+                mutation,
+                current,
+                binding_ref_index,
+                binding_ref: binding.clone(),
+            },
             BindingRefusal::WrongCell => invalid(),
             BindingRefusal::Park => Refusal::BindingParked,
         })?;

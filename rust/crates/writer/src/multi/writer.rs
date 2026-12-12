@@ -3806,6 +3806,72 @@ mod waiting_tests {
     }
 
     #[tokio::test]
+    async fn staged_binding_conflict_names_the_reference_without_settling_the_part() {
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+        use rtdb_typed::{
+            erase::binding::{self, BindingIntent, BindingRef, BoundUnit},
+            model::TableDef,
+            submit::PutRow,
+        };
+        use rtdb_value::{cell::Cell as CellAddress, labels::{ReaderScope, Visibility, WriteLabels}};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let writer_binding = writer.writes().adapter_writer().await.unwrap();
+        let admission = PublicationAdmission { writer: writer_binding, grant: None };
+        let id = PublicationId { database: writer_binding.db_log, principal: [1; 32], key: vec![2; 16] };
+        let write = |retry, ops| GuardedWrite::adapter(id.principal, adapter::Submit {
+            database_id: id.database.bytes(), retry_key: vec![retry; 16], guards: vec![], alternative: None, within: None, ops,
+        });
+        let defined = writer.apply_transaction(&write(3, vec![
+            adapter::Mutation::Define(TableDef {
+                table: table(), columns: vec![], indexes: vec![], valid_time: false, expires: false, place_by: None,
+            }),
+            adapter::Mutation::DefineGoverned {
+                def: binding::definition(), visibility: Visibility { column: "_place".into() },
+            },
+        ])).await.unwrap();
+        assert!(matches!(defined.adapter, Some(adapter::Evidence::Applied { .. })));
+
+        let place = b"singleton".to_vec();
+        let proposal = |subject: [u8; 32], nonce: u8| {
+            let key = rtdb_value::place::row_key(&place, &subject);
+            let (CellAddress::At(cell), _) =
+                rtdb_tx::typed::placer::place_row(&writer.head(), &binding::table(), &key).unwrap()
+                else { panic!("binding point has a numeric cell"); };
+            BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(BoundUnit::new(cell, [nonce; 16])) }
+        };
+        let incumbent = proposal([7; 32], 1);
+        let conflicting = proposal([7; 32], 2);
+        let first = proposal([9; 32], 3);
+        let carrier = |id: &[u8], bindings| adapter::Mutation::PutBound {
+            table: table(), row: PutRow {
+                id: id.to_vec(), place: place.clone(), units: BTreeSet::new(),
+                valid_from: None, valid_to: None, expires: None, columns: Default::default(),
+            }, bindings,
+        };
+        cell.reach(writer.head().cut().system_time.0 + 1);
+        let seeded = writer.apply_transaction(&write(4, vec![carrier(b"seed", vec![incumbent.clone()])])).await.unwrap();
+        assert!(matches!(seeded.adapter, Some(adapter::Evidence::Applied { .. })));
+        cell.reach(writer.head().cut().system_time.0 + 1);
+
+        let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
+        let part = Part::new(vec![], vec![carrier(b"staged", vec![first, conflicting.clone()])], None).unwrap();
+        let staged = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap();
+        let before = writer.head().cut();
+        let held = writer.head().meta.staging_root().clone();
+        let blind = ReaderScope::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([place].into()));
+        let refused = writer.publish_publication(admission, &id, staged.manifest, None, None, blind).await.unwrap();
+        assert_eq!(refused.adapter, Some(adapter::Evidence::Unrecorded(adapter::Refusal::BindingConflict {
+            mutation: 0, current: incumbent.intent.unit(), binding_ref_index: 1, binding_ref: conflicting,
+        })));
+        assert_eq!(writer.head().cut(), before);
+        assert_eq!(writer.head().meta.staging_root(), &held);
+    }
+
+    #[tokio::test]
     async fn a_unit_closed_after_stage_preparation_prevents_root_installation() {
         use crate::test_support::{Cell, DATABASE};
         use rtdb_fold_persisted::history::StagingRoot;

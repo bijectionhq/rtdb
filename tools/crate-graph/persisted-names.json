@@ -4149,6 +4149,8 @@
    "rtdb.data.v1.Refusal.BasisRetired.floor=2",
    "rtdb.data.v1.Refusal.BasisRetired.guard_index=3",
    "rtdb.data.v1.Refusal.BindingClosed.mutation_ordinal=1",
+   "rtdb.data.v1.Refusal.BindingConflict.binding_ref=4",
+   "rtdb.data.v1.Refusal.BindingConflict.binding_ref_index=3",
    "rtdb.data.v1.Refusal.BindingConflict.current_unit=2",
    "rtdb.data.v1.Refusal.BindingConflict.mutation_ordinal=1",
    "rtdb.data.v1.Refusal.Busy.code=1",

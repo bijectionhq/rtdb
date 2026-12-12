@@ -64,7 +64,9 @@ async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
     let different = BindingRef { intent: BindingIntent::Propose(fresh), ..binding.clone() };
     let conflict = submission(&cell, &writer, 96, vec![], vec![carrier(b"conflict", different.clone())]);
     let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, conflict, blind.clone()).await.unwrap();
-    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::BindingConflict { mutation: 0, current: old })));
+    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::BindingConflict {
+        mutation: 0, current: old, binding_ref_index: 0, binding_ref: different.clone(),
+    })));
     let erase = submission(&cell, &writer, 93, vec![], vec![erase_unit(&old.bytes())]);
     assert!(matches!(submit(&mut writer, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     let stale = submission(&cell, &writer, 94, vec![], vec![carrier(b"stale", binding)]);

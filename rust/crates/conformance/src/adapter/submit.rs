@@ -239,6 +239,10 @@ fn cause(reason: Reason) -> Result<Refusal> {
             mutation: ordinal(reason.mutation_ordinal)?,
             current: rtdb_typed::erase::binding::BoundUnit::from_bytes(&reason.current_unit)
                 .ok_or("invalid current binding unit")?,
+            binding_ref_index: ordinal(reason.binding_ref_index)?,
+            binding_ref: typed::append::binding_ref_from_wire(
+                reason.binding_ref.as_ref().ok_or("missing conflicting binding reference")?,
+            )?,
         },
         Reason::LogRegressed(reason) => {
             let head = reason.head.ok_or("regression lacks head")?;
@@ -311,6 +315,31 @@ mod tests {
     use crate::{RefusalKind, refusal_catalogue};
 
     use super::*;
+
+    #[test]
+    fn binding_conflict_requires_an_explicit_reference_index_even_at_zero() {
+        use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
+
+        let binding_ref = BindingRef {
+            place: b"singleton".to_vec(),
+            subject: [42; 32],
+            intent: BindingIntent::Existing(BoundUnit::new(54, [1; 16])),
+        };
+        let current = BoundUnit::new(54, [2; 16]);
+        let conflict = wire::refusal::BindingConflict {
+            mutation_ordinal: Some(2),
+            current_unit: current.bytes().into(),
+            binding_ref_index: Some(0),
+            binding_ref: Some(typed::append::binding_ref_to_wire(&binding_ref)),
+        };
+        assert_eq!(
+            cause(Reason::BindingConflict(conflict.clone())).unwrap(),
+            Refusal::BindingConflict { mutation: 2, current, binding_ref_index: 0, binding_ref },
+        );
+        assert!(cause(Reason::BindingConflict(wire::refusal::BindingConflict {
+            binding_ref_index: None, ..conflict
+        })).is_err());
+    }
 
     #[test]
     fn server_carries_the_refusal_catalogue_and_its_structured_payloads() {

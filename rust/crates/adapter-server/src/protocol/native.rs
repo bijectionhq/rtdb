@@ -315,10 +315,14 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::BindingClosed { mutation } => Reason::BindingClosed(proto::refusal::BindingClosed {
             mutation_ordinal: index(mutation),
         }),
-        tx::Refusal::BindingConflict { mutation, current } => Reason::BindingConflict(proto::refusal::BindingConflict {
-            mutation_ordinal: index(mutation),
-            current_unit: current.bytes().into(),
-        }),
+        tx::Refusal::BindingConflict { mutation, current, binding_ref_index, ref binding_ref } => {
+            Reason::BindingConflict(proto::refusal::BindingConflict {
+                mutation_ordinal: index(mutation),
+                current_unit: current.bytes().into(),
+                binding_ref_index: index(binding_ref_index),
+                binding_ref: Some(append::binding_ref_to_wire(binding_ref)),
+            })
+        }
         tx::Refusal::IncarnationChanged => Reason::IncarnationChanged(Empty {}),
         tx::Refusal::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
         tx::Refusal::InvalidKey | tx::Refusal::EvidenceUnavailable | tx::Refusal::BoundUnread { .. } | tx::Refusal::UniqueUnread(_)
@@ -831,11 +835,21 @@ mod tests {
         assert_eq!(decoded[0].subject, [4; 32]);
         assert_eq!(decoded[0].intent, BindingIntent::Existing(unit));
         assert!(binding_refs(&[proto::UnitBindingRef { proposed_unit: Default::default(), ..binding.clone() }]).is_err());
-        assert!(binding_refs(&[proto::UnitBindingRef { subject: vec![4; 31].into(), ..binding }]).is_err());
+        assert!(binding_refs(&[proto::UnitBindingRef { subject: vec![4; 31].into(), ..binding.clone() }]).is_err());
         assert_eq!(submit_refusal(DatabaseId([1; 16]), &tx::Refusal::BindingClosed { mutation: 2 }),
             proto::refusal::Reason::BindingClosed(proto::refusal::BindingClosed { mutation_ordinal: Some(2) }));
-        assert_eq!(submit_refusal(DatabaseId([1; 16]), &tx::Refusal::BindingConflict { mutation: 2, current: unit }),
-            proto::refusal::Reason::BindingConflict(proto::refusal::BindingConflict { mutation_ordinal: Some(2), current_unit: unit.bytes().into() }));
+        let current = BoundUnit::new(54, [6; 16]);
+        assert_eq!(
+            submit_refusal(DatabaseId([1; 16]), &tx::Refusal::BindingConflict {
+                mutation: 2, current, binding_ref_index: 1, binding_ref: decoded[0].clone(),
+            }),
+            proto::refusal::Reason::BindingConflict(proto::refusal::BindingConflict {
+                mutation_ordinal: Some(2),
+                current_unit: current.bytes().into(),
+                binding_ref_index: Some(1),
+                binding_ref: Some(binding),
+            }),
+        );
     }
 
     #[test]

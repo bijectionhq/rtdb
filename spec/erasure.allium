@@ -388,7 +388,8 @@ rule ErasedUnitsStayClosed {
     -- The proposal carries the binding cell, the binding unit domain tag and fresh random bytes from the minter.
     -- Vacancy admits the exact proposal unless the writer required an existing binding or the proposed unit was closed.
     -- A live binding equal to the proposal attaches idempotently.
-    -- A different live unit yields an unapplied binding conflict naming the incumbent, which lets the writer reseal.
+    -- A different live unit yields an unapplied binding conflict naming the incumbent, the mutation ordinal and the exact submitted reference at its zero-based index in that carrier.
+    -- Submit and Publish preserve that reference position so a writer can reseal the conflicting unit among several bindings on the same carrier.
     -- An undecided erase at the binding owner parks either intent internally before disclosing a binding outcome and releases the ordered attempt.
     -- The writer rejudges at a new predecessor after settlement and returns ordinary incompleteness when either the caller's deadline or X8 plus one failover ends the park.
     -- An owner outage has the same incomplete Busy answer as a park timeout, without an owner identifier or erase state.

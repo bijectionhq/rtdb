@@ -1127,9 +1127,14 @@ pub enum Refusal {
     /// The proposed unit is closed or a required live binding is absent.
     #[serde(skip)]
     BindingClosed { mutation: usize },
-    /// The live binding differs from the exact unit the writer sealed under.
+    /// The live binding differs from the proposal at this index in the selected carrier.
     #[serde(skip)]
-    BindingConflict { mutation: usize, current: crate::erase::binding::BoundUnit },
+    BindingConflict {
+        mutation: usize,
+        current: crate::erase::binding::BoundUnit,
+        binding_ref_index: usize,
+        binding_ref: crate::erase::binding::BindingRef,
+    },
     /// The selected arm requires a binding read at the same predecessor.
     #[serde(skip)]
     BindingUnread { binding: crate::erase::binding::BindingRef, carrier: Key, branch: Branch },

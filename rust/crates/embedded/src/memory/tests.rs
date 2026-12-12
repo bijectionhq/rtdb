@@ -80,7 +80,10 @@ fn embedded_ordered_binding_uses_the_caller_unit_and_refuses_a_closed_proposal()
     };
     assert!(matches!(submit(&mut db, 2, old), Ok(Evidence::Applied { .. })));
     assert!(matches!(submit(&mut db, 3, old), Ok(Evidence::Applied { .. })));
-    assert_eq!(submit(&mut db, 4, next), Err(Refusal::BindingConflict { mutation: 0, current: old }));
+    assert_eq!(submit(&mut db, 4, next), Err(Refusal::BindingConflict {
+        mutation: 0, current: old, binding_ref_index: 0,
+        binding_ref: BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(next) },
+    }));
     apply(&mut db, 5, vec![Mutation::Erase(EraseUnits { units: [old.bytes()].into(), permit: [1; 32], hold: None })]);
     assert_eq!(submit(&mut db, 6, old), Err(Refusal::BindingClosed { mutation: 0 }));
     assert!(matches!(submit(&mut db, 7, next), Ok(Evidence::Applied { .. })));

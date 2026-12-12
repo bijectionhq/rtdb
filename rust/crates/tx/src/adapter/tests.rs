@@ -1237,7 +1237,9 @@ fn ordered_binding_parks_both_blind_intents_until_the_incumbent_settles() {
     assert_eq!(judge(&view, &conditional).unwrap_err(), Refusal::BindingParked);
 
     view.bindings.insert(binding.key(), BindingEvidence::Live { point, unit: old });
-    assert_eq!(judge(&view, &resolve).unwrap_err(), Refusal::BindingConflict { mutation: 0, current: old });
+    assert_eq!(judge(&view, &resolve).unwrap_err(), Refusal::BindingConflict {
+        mutation: 0, current: old, binding_ref_index: 0, binding_ref: binding.clone(),
+    });
     assert!(matches!(judge(&view, &existing), Ok(Resolution::Append(_))));
 
     view.bindings.insert(binding.key(), BindingEvidence::Vacant { point });
@@ -1246,6 +1248,36 @@ fn ordered_binding_parks_both_blind_intents_until_the_incumbent_settles() {
     assert!(matches!(batch.outcome(), BatchOutcome::Writes { writes, .. }
         if matches!(writes.as_slice(), [Write::Put { row: created, .. }, Write::Put { row: carrier, .. }]
             if !created.units.contains(&old.bytes()) && created.units == carrier.units)));
+}
+
+#[test]
+fn ordered_binding_conflict_names_the_reference_in_carrier_order() {
+    use rtdb_typed::erase::binding::{self, BindingEvidence, BindingIntent, BindingRef, BoundUnit};
+
+    let first = BindingRef {
+        place: b"singleton".to_vec(),
+        subject: [9; 32],
+        intent: BindingIntent::Propose(BoundUnit::new(54, [1; 16])),
+    };
+    let conflicting = BindingRef {
+        subject: [7; 32],
+        intent: BindingIntent::Propose(BoundUnit::new(55, [2; 16])),
+        ..first.clone()
+    };
+    let current = BoundUnit::new(55, [3; 16]);
+    let mut view = defined();
+    view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
+    view.label_columns.insert(binding::table(), "_place".into());
+    view.bindings.insert(first.key(), BindingEvidence::Vacant { point: first.point(54) });
+    view.bindings.insert(conflicting.key(), BindingEvidence::Live { point: conflicting.point(55), unit: current });
+
+    let Mutation::Put { table, row } = put(b"carrier", "writer") else { unreachable!() };
+    let request = submit(vec![put(b"first", "writer"), Mutation::PutBound {
+        table, row, bindings: vec![first, conflicting.clone()],
+    }]);
+    assert_eq!(decide_with(&view, &request).unwrap_err(), Refusal::BindingConflict {
+        mutation: 1, current, binding_ref_index: 1, binding_ref: conflicting,
+    });
 }
 
 fn arm(id: &[u8], at_micros: i64) -> Mutation {

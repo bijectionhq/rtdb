@@ -883,7 +883,9 @@ async fn binding_partb_remote_freeze_parks_then_conflict_and_closure_keep_typed_
     two.rebase(live).unwrap();
     let conflicting = anchored(&home, typed(&home, 212, vec![], vec![conflict()]));
     assert!(matches!(judged(&mut home, conflicting).await,
-        Evidence::Unrecorded(Refusal::BindingConflict { mutation: 0, current }) if current == unit));
+        Evidence::Unrecorded(Refusal::BindingConflict {
+            mutation: 0, current, binding_ref_index: _, binding_ref: _,
+        }) if current == unit));
 
     let erase = typed(&home, 213, vec![], vec![adapter::Mutation::Erase(adapter::EraseUnits {
         units: [unit.bytes()].into(), permit: [1; 32], hold: None,

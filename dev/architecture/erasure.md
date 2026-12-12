@@ -48,7 +48,9 @@ The caller seals the carrier under an exact unit and sends those same bytes as i
 The unit encodes the big-endian R97 cell, the ASCII tag `RTDBIND1` and 16 bytes of minter entropy.
 Standalone units and units minted for Home rows use the big-endian `HOME_UNIT_PREFIX` published by the Data API.
 A row with numeric cell `0xFFFF_FFFF_FFFF_FFFF` still routes by that cell, and a unit minted with its prefix anchors at Home through the cross-owner attachment path.
-A vacancy creates the proposed unit, a live match attaches idempotently, and a live mismatch returns the current unit so the caller can reseal.
+A vacancy creates the proposed unit, and a live match attaches idempotently.
+A live mismatch in Submit or Publish returns the current unit, the selected mutation ordinal, and the zero-based index and exact value of the conflicting reference in that carrier's `PutBound.bindings`.
+The caller can use those coordinates to reseal the affected unit when the carrier has several bindings.
 An exact-match-only request refuses on vacancy.
 Wrapping-generation attachments retain their separate domain and floor.
 The create verdict requires a create-only live binding in the same decision as the carrier attachment.
