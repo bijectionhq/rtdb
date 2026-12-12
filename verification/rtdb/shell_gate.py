@@ -5931,7 +5931,7 @@ class ShellTests(unittest.TestCase):
             ("The loss checks the snapped bound and joined time before the irreversible Keeper seal",
              "home.meta.check_retained_version(bound)?;", ("",)),
             ("every survivor gives its keyed answer before the survivors flush and the cut is chosen (SHARD-v2 R60 L1, M1)",
-             "        self.home.await_owners_settled(&survivors, DETECTION_INTERVAL).await?;\n", ("",)),
+             "        self.home.await_owners_settled_through(&survivors, c0, DETECTION_INTERVAL).await?;\n", ("",)),
             (cut, "            cut = cut.min(at);\n", ("            cut = at;\n",)),
             (cut, "snap_ties(&heads, &context.buffers, cut).await?", ("cut",)),
             (cut, "        self.home.fix_cut(cut);\n", ("",)),
@@ -27758,6 +27758,20 @@ class ShellTests(unittest.TestCase):
         ))
         self.check_rejected_replacements(shell, "Park waits on the Mark's own settlement predicate within its bound",
                                          "match tokio::time::timeout(patience, wait).await {", ("match wait.await {",))
+
+    def test_r87_loss_excludes_grants_that_wait_for_the_cut(self):
+        shell = "loss-quiesce-excludes-condemned"
+        for law, original, mutants in (
+            ("The loss quiescence waits on pre-cut grants only, including at the boundary",
+             "versions.range(..=through).any", ("versions.iter().any", "versions.range(..through).any")),
+            ("An in-place restore still settles its whole granted range",
+             "self.await_owners_settled_through(owners, Version(u64::MAX), patience).await",
+             ("self.await_owners_settled_through(owners, Version(0), patience).await",)),
+            ("Survivors run until the declared prefix settles and the cut releases later batches",
+             "self.home.fix_cut(c0);\n        self.rest().await?;",
+             ("self.rest().await?;\n        self.home.fix_cut(c0);",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_r87_restore_settles_before_reclaiming_lanes(self):
         shell = "restore-settles-holders-before-rest"

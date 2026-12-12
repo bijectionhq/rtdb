@@ -161,8 +161,6 @@ impl Sharded {
         let placement = self.home.placement();
         let survivors: BTreeSet<ShardId> = placement.shards()
             .filter(|shard| !lost.contains(shard) && (*shard == ShardId::HOME || !placement.ranges_of(*shard).is_empty())).collect();
-        // L1 step 5 (M1): every survivor's keyed answer. A held acknowledgement is one; one that never answers is unreachable (M2).
-        self.home.await_owners_settled(&survivors, DETECTION_INTERVAL).await?;
         // The lost owners' writers here hold state above their durable roots that the loss undoes: none of it survives, and L4 opens
         // each successor from its durable root. Their ports appended to a database now ended.
         for shard in &lost {
@@ -171,6 +169,13 @@ impl Sharded {
             self.trimmed.remove(shard);
             self.gates().remove(shard);
         }
+        // X.31: a survivor may be waiting in admission above the declared bound.
+        let c0 = self.home.restoring_cut().ok_or_else(|| invalid("A declared loss keeps Home paused"))?;
+        self.resume();
+        self.home.await_owners_settled_through(&survivors, c0, DETECTION_INTERVAL).await?;
+        self.home.fix_cut(c0);
+        self.rest().await?;
+
         let owners: BTreeSet<ShardId> = survivors.iter().copied().filter(|shard| *shard != ShardId::HOME).collect();
         let (home_root, mut heads) = self.flush_owners(&owners).await?;
         let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;

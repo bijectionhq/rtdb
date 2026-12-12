@@ -80,10 +80,10 @@ impl HomeState {
 
     /// The owners in `owners` still holding a version granted and neither landed, released nor held (M1): a held version is one
     /// whose acknowledgement the owner gives only once the cut is fixed, so it is that owner's keyed answer.
-    fn unsettled(&self, owners: &BTreeSet<ShardId>) -> Vec<ShardId> {
+    fn unsettled(&self, owners: &BTreeSet<ShardId>, through: Version) -> Vec<ShardId> {
         owners.iter().copied()
             .filter(|shard| self.outstanding.get(shard)
-                .is_some_and(|versions| versions.iter().any(|version| !self.held.contains(&(*shard, *version)))))
+                .is_some_and(|versions| versions.range(..=through).any(|version| !self.held.contains(&(*shard, *version)))))
             .collect()
     }
 }
@@ -179,10 +179,17 @@ impl Home {
     /// [`OWNER_UNREACHABLE`](crate::errors::OWNER_UNREACHABLE) naming the first (M2), and a repeat of the operation, or the owner's
     /// declaration, finishes it.
     pub async fn await_owners_settled(&self, owners: &BTreeSet<ShardId>, patience: Duration) -> Result<()> {
+        self.await_owners_settled_through(owners, Version(u64::MAX), patience).await
+    }
+
+    /// During an owner loss, the declaration's bound excludes grants that wait for its cut to be fixed.
+    pub(in crate::multi) async fn await_owners_settled_through(
+        &self, owners: &BTreeSet<ShardId>, through: Version, patience: Duration,
+    ) -> Result<()> {
         let mut changed = self.globals_committed.subscribe();
         let wait = async {
             loop {
-                if self.lock().unsettled(owners).is_empty() {
+                if self.lock().unsettled(owners, through).is_empty() {
                     return Ok(());
                 }
                 if changed.changed().await.is_err() {
@@ -194,7 +201,7 @@ impl Home {
         match tokio::time::timeout(patience, wait).await {
             Ok(answer) => answer,
             Err(_) => {
-                let first = self.lock().unsettled(owners).first().copied();
+                let first = self.lock().unsettled(owners, through).first().copied();
                 match first {
                     None => Ok(()),
                     Some(shard) => {

@@ -2313,3 +2313,7 @@ verification/tla/XactCutoverProjection.cfg	-	tla	keep	r-shard-xact	The scan reco
 verification/tla/XactCutoverProjectionSkipSuffix.cfg	-	tla	keep	r-shard-xact	The scan reconstructs only the installed owner roster before strict replay — SkipSuffix (ScansInstalledOwners)	design	active
 verification/tla/XactCutoverProjectionAcceptForeign.cfg	-	tla	keep	r-shard-xact	The scan reconstructs only the installed owner roster before strict replay — AcceptForeign (OnlyInstalledRoster)	design	active
 verification/tla/XactCutoverProjectionReplayCovered.cfg	-	tla	keep	r-shard-xact	The scan reconstructs only the installed owner roster before strict replay — ReplayCovered (OnlyInstalledRoster)	design	active
+verification/tla/XactLossQuiesce.tla	-	tla	keep	r-shard-xact	The declared prefix settles before the cut releases later batches and Home rests	design	active
+verification/tla/XactLossQuiesce.cfg	-	tla	keep	r-shard-xact	The declared prefix settles before the cut releases later batches and Home rests	design	active
+verification/tla/XactLossQuiesceWaitAbove.cfg	-	tla	keep	r-shard-xact	The declared prefix settles before the cut releases later batches and Home rests — WaitAbove (CutWaitDoesNotBlockQuiescence)	design	active
+verification/tla/XactLossQuiesceRestBeforeFix.cfg	-	tla	keep	r-shard-xact	The declared prefix settles before the cut releases later batches and Home rests — RestBeforeFix (RestHasNoCutWait)	design	active

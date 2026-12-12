@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactLossQuiesce.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-loss-quiesce",
+      "config": "verification/tla/XactLossQuiesce.cfg"
+    },
+    {
+      "name": "tlc-xact-loss-quiesce-waitabove",
+      "config": "verification/tla/XactLossQuiesceWaitAbove.cfg",
+      "violation": "CutWaitDoesNotBlockQuiescence"
+    },
+    {
+      "name": "tlc-xact-loss-quiesce-restbeforefix",
+      "config": "verification/tla/XactLossQuiesceRestBeforeFix.cfg",
+      "violation": "RestHasNoCutWait"
+    }
+  ]
+}

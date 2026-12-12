@@ -2339,6 +2339,37 @@ async fn while_home_restores_no_grant_is_given_and_a_client_batch_above_the_cut_
     assert!(port.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.is_ok(), "grants resume once the pause is left");
 }
 
+#[tokio::test]
+async fn loss_settlement_waits_at_c0_and_excludes_grants_above_it() {
+    let database = Database::new();
+    let shard = ShardId(1);
+    database.home.place(vec![quarter(0x40)], shard, 1).await.unwrap();
+    let port = own_port(&database, shard).await;
+    let c0 = port.grant(ask(shard, 1, HOME_EPOCH)).await.unwrap().grants[0].version;
+    let above = port.grant(ask(shard, 1, HOME_EPOCH)).await.unwrap().grants[0].version;
+    let owners = std::collections::BTreeSet::from([shard]);
+    database.home.enter_restoring(c0);
+
+    let settled = database.home.await_owners_settled_through(&owners, c0, std::time::Duration::from_secs(5));
+    tokio::pin!(settled);
+    assert!(futures::poll!(&mut settled).is_pending());
+    let release = FrameBatch { terms: Default::default(), shard, epoch: 1, home_epoch: HOME_EPOCH,
+        frames: Vec::new(), released: vec![c0] };
+    port.submit(release).await.unwrap();
+    settled.await.unwrap();
+    assert!(!database.home.complete_through(shard, above));
+
+    let batch = FrameBatch { terms: Default::default(), shard, epoch: 1, home_epoch: HOME_EPOCH,
+        frames: vec![ShardFrame::record(above, Record::Beacon)], released: Vec::new() };
+    let admitted = database.home.admit_own(&batch, false);
+    tokio::pin!(admitted);
+    assert!(futures::poll!(&mut admitted).is_pending());
+    database.home.fix_cut(c0);
+    let refused = admitted.await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::RESTORING);
+    assert_eq!(refused.context.get("cut").and_then(|cut| cut.as_u64()), Some(c0.0));
+}
+
 /// SHARD-v2 R60 §1: the cut of a restore to a time over the line (unrun; guessed fixture: two shards' heads with one batch each).
 #[tokio::test]
 async fn the_cut_of_a_restore_to_a_time_is_the_lowest_last_version_of_the_later_heads() {

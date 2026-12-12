@@ -5254,3 +5254,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   The reply has exactly one admitted result per original ordinal, including distinct keys sharing a cell.
 - maps-to: Child-only units rev 2 §§1.4 and 2.3, CU1 AD2, R79 §3.3, SHARD-v2 §3, placed-family-member-point.
 - mutation-controls: Certify a newer cut, drop one required owner, skip delegation re-admission, or return NotLive without an admitted read.
+
+### R87 X.31 release condemned survivor batches before taking back writers
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{home/restoring.rs,sharded/loss.rs}`, `verification/tla/XactLossQuiesce.tla`.
+- obligation: The declared bound still includes equality in keyed settlement. A survivor above c0 can block on the cut, so quiescence over the prefix cannot depend on it. Setting c0 answers those admissions before the final rest. Compose with the pre-declaration running pause and Z2 obligation arm.
+- maps-to: R87 X.31, R60 L1 M1, `loss-quiesce-excludes-condemned`, `CutWaitDoesNotBlockQuiescence` and `RestHasNoCutWait`.
+- mutation-controls: WaitAbove, RestBeforeFix, omit the boundary or cap the ordinary restore round.
+- shell classifications: MOVED — `shard-owner-loss` and `shard-restore-in-place` bind keyed settlement against their respective protocol ranges. LOST — none.

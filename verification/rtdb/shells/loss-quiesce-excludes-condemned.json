@@ -1,0 +1,23 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/restoring.rs"
+      ],
+      "note": "R87 X.31",
+      "require": {
+        "The loss quiescence waits on pre-cut grants only, including at the boundary": "fn unsettled\\([^\\n]*through: Version\\)[\\s\\S]*?versions\\.range\\(\\.\\.=through\\)\\.any\\(\\|version\\| !self\\.held\\.contains\\(&\\(\\*shard, \\*version\\)\\)\\)[\\s\\S]*?self\\.lock\\(\\)\\.unsettled\\(owners, through\\)\\.is_empty\\(",
+        "An in-place restore still settles its whole granted range": "fn await_owners_settled\\([^\\n]*\\n\\s*self\\.await_owners_settled_through\\(owners, Version\\(u64::MAX\\), patience\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/loss.rs"
+      ],
+      "note": "R87 X.31",
+      "require": {
+        "Survivors run until the declared prefix settles and the cut releases later batches": "let c0 = self\\.home\\.restoring_cut\\(\\)[^;]*;\\s*self\\.resume\\(\\);\\s*self\\.home\\.await_owners_settled_through\\(&survivors, c0, DETECTION_INTERVAL\\)\\.await\\?;\\s*self\\.home\\.fix_cut\\(c0\\);\\s*self\\.rest\\(\\)\\.await\\?;"
+      }
+    }
+  ]
+}
