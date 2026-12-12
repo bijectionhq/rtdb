@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts/resume_void.rs"
+      ],
+      "require": {
+        "A fenced Mark provides no digest": "let mut digest = match decision \\{\\s*FencedDecision::Retained \\{ digest, \\.\\. \\} => Some\\(digest\\),\\s*FencedDecision::Absent => None,",
+        "A resumed Void carries exactly the reported slots and their agreed digest": "let expected = digest.get_or_insert\\(held.transaction\\);\\s*if \\*expected != held.transaction \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::XACT_DIGEST_MISMATCH,[\\s\\S]*?holders.insert\\(holder, held.slots\\);[\\s\\S]*?\\(FencedDecision::Absent, Some\\(digest\\)\\) => FencedRecovery::WriteVoid \\{ digest, holders \\},",
+        "Only absent decision and absent Helds discharge a fenced Mark as never held": "\\(FencedDecision::Absent, None\\) => FencedRecovery::NeverHeld,"
+      }
+    }
+  ]
+}

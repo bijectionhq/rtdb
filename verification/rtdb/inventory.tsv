@@ -2100,3 +2100,9 @@ verification/tla/XactVoidRun.cfg	-	tla	keep	r87-xact	X.21 successor Void run	des
 verification/tla/XactVoidRunFirstEpochOnly.cfg	-	tla	keep	r87-xact	X.21 successor Void run	design	active
 verification/tla/XactVoidRunScanAfterRun.cfg	-	tla	keep	r87-xact	X.21 successor Void run	design	active
 verification/tla/XactVoidRunUnfinishedIsAbsent.cfg	-	tla	keep	r87-xact	X.21 successor Void run	design	active
+verification/tla/XactFencedDigest.tla	-	tla	keep	r87-xact	X.21 fenced Xact digest recovery	design	active
+verification/tla/XactFencedDigest.cfg	-	tla	keep	r87-xact	X.21 fenced Xact digest recovery	design	active
+verification/tla/XactFencedDigestDigestFromMark.cfg	-	tla	keep	r87-xact	X.21 fenced Xact digest recovery	design	active
+verification/tla/XactFencedDigestPlaceholderDigest.cfg	-	tla	keep	r87-xact	X.21 fenced Xact digest recovery	design	active
+verification/tla/XactFencedDigestLeaveNeverHeldUndecided.cfg	-	tla	keep	r87-xact	X.21 fenced Xact digest recovery	design	active
+verification/tla/XactFencedDigestIgnoreDigestMismatch.cfg	-	tla	keep	r87-xact	X.21 fenced Xact digest recovery	design	active

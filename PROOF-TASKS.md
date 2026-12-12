@@ -4293,3 +4293,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   A subsequent roster entry carries the root even when the edition is vacant.
 - maps-to: NOTE-rev3 §A.4, SP7′, and R79 CR6.
 - mutation-controls: Omit the home copy leaf, let an owner copy publish, discard an empty root, forget the pre-split edition, or use the restore marker's version instead of the cap.
+
+### R87 X.21 fenced Xact digest recovery
+
+- status: todo
+- files: rust/crates/shard/src/multi/xacts/resume_void.rs, verification/tla/XactFencedDigest.tla, spec/shard.allium
+- obligation: After the complete V9′ round, show that the recovered Void has exactly the reported holder slots and a digest shared by all reports. With authoritative absence and no reports, prove that discharging the Mark leaves no unsettled holder.
+- maps-to: R87 §2.4-X X.5 and X.21 XD, and mark-only-xact-discharged-never-held.
+- mutation-controls: DigestFromMark, PlaceholderDigest, LeaveNeverHeldUndecided and IgnoreDigestMismatch. Activation still owes complete reports after settlement and the lineage-bound read.

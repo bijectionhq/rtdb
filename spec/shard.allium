@@ -1442,3 +1442,8 @@ entity CertifiedOwnerPage {
 -- The first non-Void data frame ends the run, and an unended run keeps a missing decision pending.
 -- A merged giver's run is read from the giver's retained database and can supply only an explicit Void.
 -- A found Void must agree with the digest in the durable Held.
+
+-- R87 X.21 XD. The complete V9′ round supplies the durable Held reports for a fenced Mark-only Xact.
+-- An absent decision and no durable Held discharge the owed entry without writing a Void.
+-- A surviving Held gives the Void its digest and original slots, and disagreements among durable digests refuse recovery.
+-- A retained decision supplies its own outcome and digest.

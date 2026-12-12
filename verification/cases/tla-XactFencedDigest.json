@@ -1,0 +1,32 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactFencedDigest.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-fenced-digest",
+      "config": "verification/tla/XactFencedDigest.cfg"
+    },
+    {
+      "name": "tlc-xact-fenced-digest-digestfrommark",
+      "config": "verification/tla/XactFencedDigestDigestFromMark.cfg",
+      "violation": "VoidUsesHeld"
+    },
+    {
+      "name": "tlc-xact-fenced-digest-placeholderdigest",
+      "config": "verification/tla/XactFencedDigestPlaceholderDigest.cfg",
+      "violation": "VoidUsesHeld"
+    },
+    {
+      "name": "tlc-xact-fenced-digest-leaveneverheldundecided",
+      "config": "verification/tla/XactFencedDigestLeaveNeverHeldUndecided.cfg",
+      "violation": "ConvergesWithNoEvidence"
+    },
+    {
+      "name": "tlc-xact-fenced-digest-ignoredigestmismatch",
+      "config": "verification/tla/XactFencedDigestIgnoreDigestMismatch.cfg",
+      "violation": "VoidUsesHeld"
+    }
+  ]
+}

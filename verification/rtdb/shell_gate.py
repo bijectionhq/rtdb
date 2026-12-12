@@ -25833,7 +25833,22 @@ class ShellTests(unittest.TestCase):
             ("An exhausted run waits for later evidence",
              "Ok(SuccessorRun::Unfinished)", ("Ok(SuccessorRun::Ended)",)),
             ("A successor decision binds to the durable Held digest",
-             "if *transaction != hold.transaction {", ("if *transaction == [0; 32] {",)),
+             "if *v == hold.v.0 {\n            if *transaction != hold.transaction {",
+             ("if *v == hold.v.0 {\n            if *transaction == [0; 32] {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_fenced_mark_digest_comes_from_durable_evidence(self):
+        shell = "mark-only-xact-discharged-never-held"
+        for law, original, mutants in (
+            ("A fenced Mark provides no digest",
+             "FencedDecision::Absent => None,", ("FencedDecision::Absent => Some(mark.digest),",)),
+            ("A resumed Void carries exactly the reported slots and their agreed digest",
+             "FencedRecovery::WriteVoid { digest, holders }", ("FencedRecovery::WriteVoid { digest: [0; 32], holders }",)),
+            ("A resumed Void carries exactly the reported slots and their agreed digest",
+             "if *expected != held.transaction {", ("if false {",)),
+            ("Only absent decision and absent Helds discharge a fenced Mark as never held",
+             "=> FencedRecovery::NeverHeld,", ("=> FencedRecovery::Pending,",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
