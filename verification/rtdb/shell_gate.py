@@ -28555,6 +28555,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_r87_reseated_lease_wait_counts_ttl_and_skew(self):
+        for law, original, mutant in (
+            ("A successor gives predecessor leases the full TTL and skew",
+             "installed + READ_LEASE_TTL + clock_skew_bound", "installed + READ_LEASE_TTL"),
+            ("Retention admission refuses before the end of the wait",
+             "|after| now < after", "|_| false"),
+            ("Trim consults the reseat wait before moving the retained frontier",
+             "        self.require_retention_ready(now)?;\n", ""),
+        ):
+            self.check_rejected_replacements("reseat-lease-wait", law, original, (mutant,))
+
     def test_r87_owner_read_leases_bind_pins_and_epoch(self):
         shell = "owner-read-lease-pins"
         for law, original, mutant in (

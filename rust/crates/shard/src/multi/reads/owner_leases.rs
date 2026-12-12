@@ -28,12 +28,31 @@ pub(crate) struct OwnerReadLeases {
     pins: Arc<ReadPins>,
     retained: Version,
     held: BTreeMap<u64, Lease>,
+    retention_after: Option<Instant>,
 }
 
 #[allow(dead_code)]
 impl OwnerReadLeases {
     pub(crate) fn new(epoch: u64, pins: Arc<ReadPins>, retained: Version) -> Self {
-        Self { epoch, next: 0, pins, retained, held: BTreeMap::new() }
+        Self { epoch, next: 0, pins, retained, held: BTreeMap::new(), retention_after: None }
+    }
+
+    pub(crate) fn reseated(
+        epoch: u64, pins: Arc<ReadPins>, retained: Version, installed: Instant, clock_skew_bound: Duration,
+    ) -> Self {
+        Self {
+            retention_after: Some(installed + READ_LEASE_TTL + clock_skew_bound),
+            ..Self::new(epoch, pins, retained)
+        }
+    }
+
+    /// The new seat serves reads immediately. Retention work waits for every predecessor lease to expire.
+    pub(crate) fn require_retention_ready(&self, now: Instant) -> Result<()> {
+        if self.retention_after.is_some_and(|after| now < after) {
+            return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
+                "A predecessor read lease may still hold this owner"));
+        }
+        Ok(())
     }
 
     pub(crate) fn take(&mut self, at: Version, time: Timestamp, now: Instant) -> Result<(OwnerLeaseKey, Duration)> {
@@ -63,6 +82,7 @@ impl OwnerReadLeases {
     }
 
     pub(crate) fn begin_trim(&mut self, frontier: Version, now: Instant) -> Result<()> {
+        self.require_retention_ready(now)?;
         self.expire(now);
         if self.pins.floor().is_some_and(|pin| pin < frontier) {
             return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "A read pin holds this owner below the trim"));
@@ -79,6 +99,25 @@ impl OwnerReadLeases {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn r87_reseated_read_leases_admit_reads_and_wait_for_ttl_plus_skew_before_trimming() {
+        let pins = Arc::new(ReadPins::default());
+        let installed = Instant::now();
+        let skew = Duration::from_secs(2);
+        let mut previous = OwnerReadLeases::new(1, Arc::clone(&pins), Version(4));
+        let (old, _) = previous.take(Version(5), Timestamp(50), installed).unwrap();
+        drop(previous);
+
+        let mut current = OwnerReadLeases::reseated(2, pins, Version(4), installed, skew);
+        let (new, _) = current.take(Version(5), Timestamp(50), installed).unwrap();
+        assert_eq!(current.renew(old, installed).unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
+        current.release(new);
+        for at in [installed, installed + READ_LEASE_TTL] {
+            assert_eq!(current.begin_trim(Version(6), at).unwrap_err().code, rtdb_writer::errors::INCOMPLETE);
+        }
+        current.begin_trim(Version(6), installed + READ_LEASE_TTL + skew).unwrap();
+    }
 
     #[test]
     fn r87_owner_lease_pins_both_floors_and_orders_trim() {

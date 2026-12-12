@@ -5727,3 +5727,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Different principals can take at different coordinators concurrently. One database-wide turn per principal stays bound until its durable decision or established Void, with full current owner coverage after registration.
 - maps-to: R79 S4, R87 X.13, `span-guard-no-global-cap`, `OneTurnPerPrincipal`, `IndependentPrincipals`, `RequiresCoverage`.
 - mutation-controls: serialize principals with one shared slot; admit a second turn for one principal; bypass the coverage check.
+
+### R87 X.35.1 expiry across seat epochs
+
+- status: todo
+- files: `rust/crates/shard/src/multi/reads/owner_leases.rs`, `spec/shard.allium`.
+- obligation: If a reader last renewed at the predecessor, the successor cannot begin retention work until the predecessor's TTL plus the skew bound has expired. Local reads may take new leases during this interval.
+- maps-to: R87 §2.5, X.35.1, `reseat-lease-wait`.
+- mutation-controls: trim immediately at reseat; wait the TTL without skew; allow predecessor renewal at the successor.

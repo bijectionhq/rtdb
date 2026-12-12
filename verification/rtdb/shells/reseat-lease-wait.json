@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/reads/owner_leases.rs"],
+      "require": {
+        "A successor gives predecessor leases the full TTL and skew": "retention_after: Some\\(installed \\+ READ_LEASE_TTL \\+ clock_skew_bound\\)",
+        "Retention admission refuses before the end of the wait": "if self\\.retention_after\\.is_some_and\\(\\|after\\| now < after\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::INCOMPLETE",
+        "Trim consults the reseat wait before moving the retained frontier": "fn begin_trim\\([^\\n]*\\n\\s*self\\.require_retention_ready\\(now\\)\\?;[\\s\\S]*?self\\.retained = self\\.retained\\.max\\(frontier\\)"
+      }
+    }
+  ]
+}
