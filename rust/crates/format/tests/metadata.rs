@@ -25,7 +25,11 @@ fn columns() -> Vec<Value> {
         ("col-name".into(), Value::Utf8("_iid".into())),
         ("root-col?".into(), Value::Bool(true)),
         ("count".into(), Value::I64(2)),
-        ("bytes".into(), Value::Struct(StructFields::from([("bloom".into(), Value::Binary(BloomFilter::default().to_bytes().unwrap()))]))),
+        ("bytes".into(), Value::Struct(StructFields::from([
+            ("bloom".into(), Value::Binary(BloomFilter::default().to_bytes().unwrap())),
+            ("min".into(), Value::Null),
+            ("max".into(), Value::Null),
+        ]))),
     ]))]
 }
 
@@ -286,7 +290,8 @@ fn a_run_index_publication_holds_no_digest_of_its_meta_files_plaintext() {
         let put = StoredEvent { position: None, origin: None, commit_position: 0, key_check: None, entity_key: None,
             iid: Iid([1; 16]), system_from: Timestamp(100), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("v".into(), Value::I64(value))])), recency: Some(Timestamp(100)) };
-        let batch = copy_event_batch_with_recency(&[put], None, None, true).unwrap();
+        let columns = StructFields::from([("v".into(), LogicalType::Scalar(ScalarType::I64))]);
+        let batch = copy_event_batch_with_recency(&[put], Some(columns), None, true).unwrap();
         let data = write_file(&batch.schema(), &[batch.clone()]).unwrap();
         let mut metadata = MetadataBuilder::new(true, true, rtdb_value::id::StatsSeed::from_subkey([0x5a; 32]));
         metadata.write_leaf(&batch).unwrap();
@@ -313,8 +318,9 @@ fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
     let put = |iid: u8, value: i64| StoredEvent { position: None, origin: None, commit_position: 0, key_check: None, entity_key: None,
         iid: Iid([iid; 16]), system_from: Timestamp(100), valid_time: Interval::ALL,
         operation: StoredOperation::Put(StructFields::from([("v".into(), Value::I64(value))])), recency: Some(Timestamp(100)) };
-    let first = copy_event_batch_with_recency(&[put(1, 10), put(2, 20)], None, None, true).unwrap();
-    let second = copy_event_batch_with_recency(&[put(3, 20), put(4, 30)], None, None, true).unwrap();
+    let columns = StructFields::from([("v".into(), LogicalType::Scalar(ScalarType::I64))]);
+    let first = copy_event_batch_with_recency(&[put(1, 10), put(2, 20)], Some(columns.clone()), None, true).unwrap();
+    let second = copy_event_batch_with_recency(&[put(3, 20), put(4, 30)], Some(columns.clone()), None, true).unwrap();
     let data = write_file(&first.schema(), &[first.clone(), second.clone()]).unwrap();
     let memory = MemoryBudget::new(16 << 20);
     let seed = rtdb_value::id::StatsSeed::from_subkey([0x5a; 32]);
@@ -339,7 +345,9 @@ fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
     flushed.write_leaf(&first).unwrap();
     assert_eq!(flushed.finish(35 * 86_400_000_000).unwrap().0.column_sketches().unwrap(), None, "a builder not asked to sketch, as a flush's, carries none");
 
-    let prepared = PreparedLeafMetadata::new(&copy_event_batch_with_recency(&[put(1, 10)], None, None, false).unwrap(), &memory, seed).unwrap();
+    let without_recency = StoredEvent { recency: None, ..put(1, 10) };
+    let batch = copy_event_batch_with_recency(&[without_recency], Some(columns), None, false).unwrap();
+    let prepared = PreparedLeafMetadata::new(&batch, &memory, seed).unwrap();
     let mut unseen = MetadataBuilder::new(false, false, seed).sketching();
     unseen.write_prepared_leaf(&prepared, &memory).unwrap();
     assert_eq!(unseen.finish(35 * 86_400_000_000).unwrap().0.column_sketches().unwrap(), None, "a page the builder never saw leaves the file without sketches");

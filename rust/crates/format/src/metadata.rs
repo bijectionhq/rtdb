@@ -1,13 +1,14 @@
 pub mod iid_path;
 
 use rtdb_value::ordered::StructFields;
-use std::{collections::{BTreeMap, HashSet}, io::{Cursor, Read, Seek, SeekFrom, Write}, sync::Arc};
+use std::{collections::{BTreeMap, HashMap, HashSet}, io::{Cursor, Read, Seek, SeekFrom, Write}, sync::Arc};
 
 use arrow_array::{
     Array, ArrayRef, BooleanArray, Int32Array, ListArray, NullArray, RecordBatch, StructArray,
     TimestampMicrosecondArray, UnionArray, builder::BooleanBuilder,
 };
 use arrow_buffer::{NullBuffer, NullBufferBuilder, OffsetBuffer, ScalarBuffer};
+use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
 use rtdb_columnar::{ArrowCell, copy_nullable_cells, copy_selected_cells};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -346,6 +347,30 @@ fn retained_node_bytes(node: &MetadataNode) -> Result<usize> {
     }
 }
 
+/// Count unique backing allocations. Decoded Arrow buffers can all be views of
+/// the same IPC block, whose capacity would otherwise be counted for each view.
+fn stored_column_bytes(columns: &ArrayRef) -> Result<usize> {
+    let mut allocations = HashMap::new();
+    let data = columns.to_data();
+    let mut pending = vec![&data];
+    let mut descriptors = 0usize;
+    while let Some(array) = pending.pop() {
+        let buffers = array.buffers();
+        let size = std::mem::size_of::<ArrayData>() + std::mem::size_of_val(buffers);
+        descriptors = descriptors.checked_add(size).ok_or_else(metadata_size)?;
+        for buffer in buffers.iter().chain(array.nulls().map(NullBuffer::buffer)) {
+            let extent = buffer.ptr_offset().checked_add(buffer.len()).ok_or_else(metadata_size)?;
+            let capacity = buffer.capacity().max(extent);
+            let retained = allocations.entry(buffer.data_ptr()).or_insert(0usize);
+            *retained = (*retained).max(capacity);
+        }
+        pending.extend(array.child_data());
+    }
+    allocations.into_values().try_fold(descriptors, |bytes, capacity| {
+        bytes.checked_add(capacity).ok_or_else(metadata_size)
+    })
+}
+
 fn metadata_size() -> Anomaly { invalid("Metadata allocation exceeds addressable memory") }
 
 impl MetadataBuilder {
@@ -640,7 +665,7 @@ impl MetadataFile {
             }
         }).collect::<Vec<_>>();
         let sketches = schema.metadata().get(COLUMN_SKETCHES);
-        let stored_bytes = batch.get_array_memory_size()
+        let stored_bytes = stored_column_bytes(columns)?
             .checked_add(point.metadata_inventory_bound()?)
             .and_then(|bytes| bytes.checked_add(sketches.map_or(0, String::capacity))).ok_or_else(metadata_size)?;
         let mut schema = metadata_schema(field.as_ref().clone(), recency);
@@ -701,7 +726,20 @@ impl MetadataFile {
                 other => return Err(invalid(format!("Unknown metadata node: {other}"))),
             });
         }
-        let stored_bytes = batch.get_array_memory_size().checked_add(decoded.capacity().checked_mul(std::mem::size_of::<MetadataNode>()).ok_or_else(metadata_size)?).ok_or_else(metadata_size)?;
+        // Each stored leaf references the same statistics array. The list's
+        // sibling arrays and the Arrow node union are dropped after decoding.
+        let columns = decoded.iter().find_map(|node| {
+            let MetadataNode::Leaf { columns, .. } = node else { return None };
+            match columns.0.as_ref() {
+                LeafSource::Stored { columns, .. } => Some(columns),
+                LeafSource::Decoded(_) | LeafSource::Page(_) => None,
+            }
+        });
+        let column_bytes = columns.map_or(Ok(0), stored_column_bytes)?;
+        let inventory = column_bytes.checked_add(std::mem::size_of::<Self>()).ok_or_else(metadata_size)?;
+        let stored_bytes = decoded.iter().try_fold(inventory, |bytes, node| {
+            bytes.checked_add(retained_node_bytes(node)?).ok_or_else(metadata_size)
+        })?;
         let schema = batch.schema();
         let directory_bytes = [PAGE_DIRECTORY, COLUMN_SKETCHES].iter()
             .map(|key| schema.metadata().get(*key).map_or(0, String::capacity)).sum::<usize>();
