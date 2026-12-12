@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/xacts/cutover.rs"],
+      "require": {
+        "Only never-placed or already marked opens bypass the scan": "if !placement\\.registers_units\\(\\) \\|\\| placement\\.xact_cutover_checked\\(\\) \\{\\s*return Ok\\(OpenAdmission::Proceed\\);",
+        "The retained scan must pass before any unmarked placed open is admitted": "scan\\(\\)\\.await\\?;\\s*match mode \\{",
+        "A clean reader proceeds without a marker and only a writable open proposes it": "OpenMode::ReadOnly => Ok\\(OpenAdmission::Proceed\\),\\s*OpenMode::Writable => Ok\\(OpenAdmission::PublishMarker\\(placement\\.clone\\(\\)\\.with_xact_cutover_checked\\(\\)\\?\\)\\),"
+      }
+    }
+  ]
+}

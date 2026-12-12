@@ -1,6 +1,6 @@
 //! First-open Xact cutover decision over authenticated retained sections and Home debt.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, future::Future};
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::history::ShardPlacement;
@@ -8,6 +8,37 @@ use rtdb_format::log_record::{XactCutoverScan, shard::{LastGrant, ShardId, Shard
 use rtdb_history::frame_header::FrameStream;
 use rtdb_log::segment_log::SegmentLog;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::Framed};
+
+/// A sealed open uses the same read-only path as a live reader.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OpenMode {
+    ReadOnly,
+    Writable,
+}
+
+pub(crate) enum OpenAdmission {
+    Proceed,
+    /// The writable opener must append this checked placement before its first other frame.
+    PublishMarker(ShardPlacement),
+}
+
+/// R87 X.24. The marker caches a complete scan of the selected Home prefix and owner roster.
+/// The read-only opener never needs to publish a marker to use an admitted prefix.
+pub(crate) async fn admit_open<Scan>(
+    placement: &ShardPlacement, mode: OpenMode, scan: impl FnOnce() -> Scan,
+) -> Result<OpenAdmission>
+where
+    Scan: Future<Output = Result<()>>,
+{
+    if !placement.registers_units() || placement.xact_cutover_checked() {
+        return Ok(OpenAdmission::Proceed);
+    }
+    scan().await?;
+    match mode {
+        OpenMode::ReadOnly => Ok(OpenAdmission::Proceed),
+        OpenMode::Writable => Ok(OpenAdmission::PublishMarker(placement.clone().with_xact_cutover_checked()?)),
+    }
+}
 
 /// An outstanding Mark or ledger entry, bound to its coordinator by Home's recovery.
 pub(crate) type Debt = (ShardId, Version);
@@ -31,7 +62,8 @@ pub(crate) fn check_retained<'a>(
 }
 
 /// Check the still-retained prefix of each selected physical database, through its installed end.
-/// A preflight caller selects and fences the entire roster before it can persist CutoverChecked.
+/// Read-only callers select committed prefixes.
+/// The writable opener must also fence the old writers before it can persist CutoverChecked.
 /// Its ledger debt is independent of the owed entries recovered here from Home's actual Marks.
 pub(crate) async fn check_installed_logs<'a>(
     home: (&SegmentLog, Lsn),
@@ -162,6 +194,57 @@ mod tests {
         Framed::encode(&ShardRecord::Adopted {
             place: 12, from, root: None, tail: AdoptedTail::Copied(vec![body]),
         }).unwrap().into_untyped()
+    }
+
+    fn prepared() -> ShardPlacement {
+        ShardPlacement::default().fold_record(&ShardRecord::Prepare {
+            shard: ShardId(1), database: uuid::Uuid::from_bytes([7; 16]),
+        }, 3).unwrap()
+    }
+
+    #[tokio::test]
+    async fn cutover_open_scans_an_unmarked_placed_reader_and_admits_it_without_a_marker() {
+        let placement = prepared();
+        let scanned = std::cell::Cell::new(false);
+        let admitted = admit_open(&placement, OpenMode::ReadOnly, || async {
+            scanned.set(true);
+            check_retained([], BTreeSet::new())
+        }).await.unwrap();
+        assert!(scanned.get());
+        assert!(matches!(admitted, OpenAdmission::Proceed));
+        assert!(!placement.xact_cutover_checked());
+    }
+
+    #[tokio::test]
+    async fn cutover_open_proposes_a_marker_only_for_a_writable_open_after_a_clean_scan() {
+        let placement = prepared();
+        let admitted = admit_open(&placement, OpenMode::Writable, || async {
+            check_retained([], BTreeSet::new())
+        }).await.unwrap();
+        let OpenAdmission::PublishMarker(checked) = admitted else { panic!("The first writable open must publish a marker") };
+        assert!(checked.xact_cutover_checked());
+        assert!(!placement.xact_cutover_checked());
+        for mode in [OpenMode::ReadOnly, OpenMode::Writable] {
+            for bypass in [&checked, &ShardPlacement::default()] {
+                let admitted = admit_open(bypass, mode, || async {
+                    panic!("An already marked or never-placed open does not scan")
+                }).await.unwrap();
+                assert!(matches!(admitted, OpenAdmission::Proceed));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn cutover_open_refuses_a_dirty_prefix_in_both_modes() {
+        let placement = prepared();
+        let legacy = home_commit(&[]);
+        for mode in [OpenMode::ReadOnly, OpenMode::Writable] {
+            let refused = admit_open(&placement, mode, || async {
+                check_retained([Ok((FrameStream::Home, &legacy))], BTreeSet::new())
+            }).await.err().unwrap();
+            assert_eq!(refused.code, rtdb_fold_persisted::errors::FORMAT_UNSUPPORTED);
+            assert_eq!(refused.context.get("reason"), Some(&"xact-in-flight-at-cutover".into()));
+        }
     }
 
     #[test]

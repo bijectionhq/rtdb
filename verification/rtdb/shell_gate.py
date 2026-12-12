@@ -26739,6 +26739,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_cutover_scans_every_unmarked_open(self):
+        shell = "cutover-scan-gates-every-unmarked-open"
+        for law, original, mutants in (
+            ("Only never-placed or already marked opens bypass the scan",
+             "if !placement.registers_units() || placement.xact_cutover_checked() {",
+             ("if mode == OpenMode::ReadOnly || !placement.registers_units() || placement.xact_cutover_checked() {",)),
+            ("The retained scan must pass before any unmarked placed open is admitted",
+             "scan().await?;", ("drop(scan().await);",)),
+            ("A clean reader proceeds without a marker and only a writable open proposes it",
+             "OpenMode::ReadOnly => Ok(OpenAdmission::Proceed),",
+             ("OpenMode::ReadOnly => Err(in_flight(\"The reader needs a checked marker\")),",
+              "OpenMode::ReadOnly => Ok(OpenAdmission::PublishMarker(placement.clone().with_xact_cutover_checked()?)),")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_cutover_scan_classifies_kind_absent(self):
         shell = "cutover-scan-classifies-kind-absent"
         for law, original, mutants in (

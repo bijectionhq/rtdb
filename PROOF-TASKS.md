@@ -4615,3 +4615,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Only admission permits rest, and dropping the admitted request releases its position once any armed version has settled.
 - maps-to: NOTE-final §2.10-E E5, E11 and E.14, `split-arms-before-rest`, and `spec/shard.allium`.
 - mutation-controls: rest before asking, rest while waiting, grant over an older parked ticket, or lose the position between stream preparation and Place.
+
+### R87 X.24 unmarked open admission
+
+- status: todo
+- files: `rust/crates/shard/src/multi/xacts/cutover.rs`, `verification/tla/XactCutoverOpen.tla`
+- obligation: Every unmarked placed opener checks its retained Home and owner prefixes before exposure. A sealed or read-only opener proceeds on a clean result alone. A first writable opener publishes the marker before its first other frame. Bind the admission result to the production opener and marker append when X.19 activates.
+- maps-to: R87 X.11 and X.24, `XactCutoverOpen`, `cutover-scan-gates-every-unmarked-open`
+- mutation-controls: SkipReadScan, RequireReaderMarker, WriteFromReader, ignore a rejected retained scan.
+- shell classifications: MOVED — none. LOST — none.

@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactCutoverOpen.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-cutover-open",
+      "config": "verification/tla/XactCutoverOpen.cfg"
+    },
+    {
+      "name": "tlc-xact-cutover-open-skip-read-scan",
+      "config": "verification/tla/XactCutoverOpenSkipReadScan.cfg",
+      "violation": "UnmarkedOpenScans"
+    },
+    {
+      "name": "tlc-xact-cutover-open-require-reader-marker",
+      "config": "verification/tla/XactCutoverOpenRequireReaderMarker.cfg",
+      "violation": "CleanReaderOpens"
+    },
+    {
+      "name": "tlc-xact-cutover-open-write-from-reader",
+      "config": "verification/tla/XactCutoverOpenWriteFromReader.cfg",
+      "violation": "MarkerOnlyForWritable"
+    }
+  ]
+}

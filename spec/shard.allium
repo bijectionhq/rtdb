@@ -1386,6 +1386,30 @@ entity XactCutoverSnapshot {
     }
 }
 
+-- R87 X.24: an unmarked placed open scans the selected committed prefixes before admitting replay or reads.
+-- A passing read-only or sealed open needs no persistent marker.
+-- Only a writable open publishes the marker, before its first other frame.
+entity XactCutoverOpen {
+    prepared: Boolean
+    already_marked: Boolean
+    writable: Boolean
+    scan_passed: Boolean
+    admitted: Boolean
+    publishes_marker: Boolean
+
+    invariant UnmarkedOpenNeedsCleanScan {
+        admitted and prepared and not already_marked implies scan_passed
+    }
+
+    invariant OnlyWritableOpensPublishCutoverMarker {
+        publishes_marker implies prepared and writable and not already_marked and scan_passed
+    }
+
+    invariant UnmarkedWritableOpenPublishesCutoverMarker {
+        admitted and prepared and writable and not already_marked implies publishes_marker
+    }
+}
+
 -- R87 §2.4-X X1-D and XT-TIME: the prepared holder append uses the original version and time.
 -- Re-delivery can acknowledge after a holder fence only from a matching durable Held under the current Home epoch.
 -- A Refuse or Void offer releases both slots if the holder never began its append.
