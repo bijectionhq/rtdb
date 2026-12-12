@@ -634,7 +634,9 @@ message TableRows {
 message RowDeadlineAddress {
   Table table = 1;
   // Ordinary deadlines use the row's place length (two bytes, big-endian), place and id.
-  // Reaction events use 0xffff, the 16-byte enrollment id and the member place, with purpose "reaction".
+  // Unkeyed reaction events use 0xffff, the 16-byte enrollment id and the member place.
+  // Keyed reaction events use 0xfffe, the 16-byte enrollment id, the four-byte big-endian lane start hash and the member place.
+  // Both reaction address forms use purpose "reaction".
   bytes row_key = 2;
   string purpose = 3;
 }
