@@ -968,10 +968,18 @@ impl<'b> Parser<'b> {
         Ok(InsertSource::Query(Box::new(self.parse_query()?)))
     }
 
+    fn parse_mutation_temporal_clauses(&mut self) -> Result<Vec<TemporalClause>, ParseError> {
+        let clauses = self.parse_temporal_clauses()?;
+        if let Some(clause) = clauses.iter().find(|clause| clause.clamp) {
+            return Err(self.detail_error(clause.span, "FOR VALID_TIME ONLY applies to query inputs"));
+        }
+        Ok(clauses)
+    }
+
     fn parse_update(&mut self) -> Result<Update, ParseError> {
         let start = self.expect_kw("UPDATE")?;
         let table = self.parse_object_name()?;
-        let temporal = self.parse_temporal_clauses()?;
+        let temporal = self.parse_mutation_temporal_clauses()?;
         let alias = if self.eat_kw("AS") {
             Some(self.parse_ident()?)
         } else if !self.is_kw("SET") && self.can_start_table_alias() {
@@ -1022,7 +1030,7 @@ impl<'b> Parser<'b> {
         let start = self.expect_kw("DELETE")?;
         self.expect_kw("FROM")?;
         let table = self.parse_object_name()?;
-        let temporal = self.parse_temporal_clauses()?;
+        let temporal = self.parse_mutation_temporal_clauses()?;
         let alias = if self.eat_kw("AS") {
             Some(self.parse_ident()?)
         } else if !self.is_kw("WHERE") && !self.is_kw("RETURNING") && self.can_start_table_alias() {
@@ -1050,7 +1058,7 @@ impl<'b> Parser<'b> {
         let start = self.expect_kw("ERASE")?;
         self.expect_kw("FROM")?;
         let table = self.parse_object_name()?;
-        let temporal = self.parse_temporal_clauses()?;
+        let temporal = self.parse_mutation_temporal_clauses()?;
         let alias = if self.eat_kw("AS") {
             Some(self.parse_ident()?)
         } else if !self.is_kw("WHERE") && !self.is_kw("RETURNING") && self.can_start_table_alias() {
@@ -1078,7 +1086,7 @@ impl<'b> Parser<'b> {
         let start = self.expect_kw("PATCH")?;
         self.expect_kw("INTO")?;
         let table = self.parse_object_name()?;
-        let temporal = self.parse_temporal_clauses()?;
+        let temporal = self.parse_mutation_temporal_clauses()?;
         let source = self.parse_insert_source()?;
         let returning = self.parse_optional_returning()?;
         Ok(Patch {

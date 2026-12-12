@@ -502,6 +502,7 @@ Each row supplies the same number of columns, including zero columns for an empt
 Without an explicit column list, the result columns use `_column_1`, `_column_2` and subsequent names.
 
 Table-period expressions use a scope without local or outer columns.
+The `FOR VALID_TIME ONLY` clause applies to query inputs.
 They admit parameters and scalar expressions that resolve without a column.
 A period specification on a CTE reference reports the CTE name in its planning error.
 
