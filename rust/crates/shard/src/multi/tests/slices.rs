@@ -249,3 +249,27 @@ async fn a_read_between_a_cell_handoff_and_its_adopted_is_refused_after_the_boun
         .await.unwrap().unwrap();
     reader.await_adopted(handoff.place).await.unwrap();
 }
+
+#[tokio::test]
+async fn exact_point_footprint_excludes_the_other_half_of_the_same_place() {
+    let (database, registry, _home, mut two) = quarter_owner().await;
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let far = name_in(&keys, 0x80);
+    let place = place_in_head(&two, &far);
+    let (handoff, _three) = split_upper(&database, &registry, &mut two, &far).await;
+    let reads = super::reads::reads_of(&database, [two.reader()]);
+    let low = rtdb_value::cell::Cell::in_place(place, MIDDLE - 1).number().unwrap();
+    let high = rtdb_value::cell::Cell::in_place(place, MIDDLE).number().unwrap();
+    assert_eq!(
+        reads.owners_of_footprint(&Default::default(), &[low].into(), handoff.place).unwrap(),
+        std::collections::BTreeSet::from([ShardId::HOME, ShardId(2)]),
+    );
+    assert_eq!(
+        reads.owners_of_footprint(&Default::default(), &[high].into(), handoff.place).unwrap(),
+        std::collections::BTreeSet::from([ShardId::HOME, ShardId(3)]),
+    );
+    assert_eq!(
+        reads.owners_of_footprint(&[place].into(), &Default::default(), handoff.place).unwrap(),
+        std::collections::BTreeSet::from([ShardId::HOME, ShardId(2), ShardId(3)]),
+    );
+}

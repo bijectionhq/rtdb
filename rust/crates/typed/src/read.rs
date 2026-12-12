@@ -273,6 +273,8 @@ pub trait SectionSource: OwnerSectionSource {
         -> impl Future<Output = Result<Vec<Vec<u8>>>> + Send;
     fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, budget: &mut Self::Budget)
         -> impl Future<Output = Result<Vec<Vec<(VersionId, AdapterRow)>>>> + Send;
+    fn reads_point_cells(&self, _table: &TableRef) -> bool { false }
+
     fn primary_rows(&self, def: &Defined, ranges: &[RowRange], limit: std::num::NonZeroUsize, budget: &mut Self::Budget)
         -> impl Future<Output = Result<RowWindow>> + Send;
     fn sections(&self, key: &SectionKey, range: &KeyRange, routers: &[CommittedRouter], budget: &mut Self::Budget)

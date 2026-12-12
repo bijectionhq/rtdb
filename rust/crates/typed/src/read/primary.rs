@@ -121,8 +121,16 @@ fn place_range(predicate: &Predicate, place: &[u8]) -> KeyRange {
     (lo, hi)
 }
 
-fn ranges(predicate: &Predicate, destinations: Option<&BTreeSet<Vec<u8>>>, after: Option<(&[u8], Option<i64>)>, reverse: bool) -> Vec<RowRange> {
-    let mut ranges: Vec<_> = if predicate.every_place() && destinations.is_none() {
+fn ranges(
+    query: &Query, placed: bool, destinations: Option<&BTreeSet<Vec<u8>>>,
+    after: Option<(&[u8], Option<i64>)>, reverse: bool,
+) -> Vec<RowRange> {
+    let predicate = &query.predicate;
+    let mut ranges: Vec<_> = if let Some(keys) = super::point_keys(query, placed) {
+        keys.into_iter().map(|(place, id)| RowRange {
+            keys: seek::row_point(&row_key(&place, &id)), place: Some(place), reverse,
+        }).collect()
+    } else if predicate.every_place() && destinations.is_none() {
         vec![RowRange { place: None, keys: seek::whole_range(), reverse }]
     } else {
         destinations.unwrap_or(&predicate.places).iter().map(|place| RowRange {
@@ -199,7 +207,7 @@ pub(super) async fn answer<S: SectionSource>(
     if destinations.is_some_and(|places| places.len() > limit.saturating_add(1024)) {
         return Err(unbounded("The primary row window cannot open every selected destination"));
     }
-    let takes = ranges(&query.predicate, destinations, physical_after, reverse);
+    let takes = ranges(query, source.reads_point_cells(&defined.def.table.table_ref()), destinations, physical_after, reverse);
     let window = source.primary_rows(defined, &takes, rows, budget).await?;
     let path = if id_order.is_none() { AccessPath::PrimaryKeySeek }
         else if query.predicate.every_place() { AccessPath::WholeTable }

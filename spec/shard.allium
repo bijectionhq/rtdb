@@ -2074,3 +2074,6 @@ entity CheckedCutoverFloor {
 -- A placed Rows or PrimaryRows query with explicit places and a bounded top-level id restriction binds each logical key to its R57 cell.
 -- The pool seal covers every key and cell and the corresponding sorted set of single-cell windows.
 -- Other shapes retain their existing placement bindings.
+-- Recovery boundary §1, RF1 and RF2.
+-- The placed read pins Home and the union of the owners of its named row cells and the owners of its named broad places at the cut.
+-- A point footprint uses home's line clock or a timed frame exactly at the cut from its pinned owners.

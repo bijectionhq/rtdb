@@ -18473,13 +18473,13 @@ class ShellTests(unittest.TestCase):
              "scope.extend(change.from);", ("scope.insert(change.to.shard);",)),
             ("the places a feed selects are the places its key ranges name whole, and any other range follows every shard (SHARD-v2 R58)",
              "rtdb_value::place::places_of_ranges(&request.ranges)", ("None::<std::collections::BTreeSet<Vec<u8>>>",)),
-            ("a placed typed read pins and waits on the owners of the places its queries name, never every shard unless a query follows every place (SHARD-v2 R58)",
+            ("a placed typed read pins its places and R57 cells unless a query names an unbounded place set (SHARD-v2 R58, recovery boundary RF1)",
              "None => reads.pin_cut(&owners, at).await?,", ("None => reads.pin_cut(&reads.every_shard(), at).await?,",)),
-            ("a placed typed read pins and waits on the owners of the places its queries name, never every shard unless a query follows every place (SHARD-v2 R58)",
-             "owners.extend(reads.owners_of_places(roots.as_ref(), at, at)?);", ("owners.extend(reads.every_shard());",)),
+            ("a placed typed read pins its places and R57 cells unless a query names an unbounded place set (SHARD-v2 R58, recovery boundary RF1)",
+             "Some(footprint) => owners.extend(reads.owners_of_footprint(&footprint.places, &footprint.cells, at)?),", ("owners.extend(reads.every_shard());",)),
             ("a query of a placed table that follows every place or a family makes the read wait on every shard (SHARD-v2 R58)",
-             "if query.predicate.every_place() || !query.predicate.families.is_empty() { return None; }",
-             ("if !query.predicate.families.is_empty() { return None; }", "if query.predicate.every_place() { return None; }")),
+             "if predicate.every_place() || !predicate.families.is_empty() { return Ok(None); }",
+             ("if !predicate.families.is_empty() { return Ok(None); }", "if predicate.every_place() { return Ok(None); }")),
             ("a range selects a place only where it is exactly that place's key range (SHARD-v2 R58)",
              "if !id.is_empty() || place_key_range(place)?.1 != *end { return None; }", ("if !id.is_empty() { return None; }", "")),
         ):
@@ -25134,8 +25134,8 @@ class ShellTests(unittest.TestCase):
         placed = "placed primary Rows merge every owner's bounded window of a range at the pinned cut (SHARD-v2 R57 §3, ix-paging)"
         merge = "a merged owner key page never outruns an owner that stopped early and holds at most one window (SHARD-v2 R57 §3, ix-paging)"
         for law, original, replacement in (
-            (placed, "Some(place) if !held => self.owners_of(&table, place)?,",
-             "Some(place) if !held => BTreeSet::from([self.owners_of(&table, place)?.pop_first().ok_or_else(missing_rank_owner)?]),"),
+            (placed, "self.owners_of(&table, place)?",
+             "BTreeSet::from([self.owners_of(&table, place)?.pop_first().ok_or_else(missing_rank_owner)?])"),
             (placed, "let exhausted = found.len() < remaining.get();", "let exhausted = true;"),
             (placed, "let merged = rtdb_shard::merge_key_frontiers(frontiers, range.reverse, remaining)?;",
              "let merged = rtdb_shard::merge_key_frontiers(frontiers, range.reverse, NonZeroUsize::MAX)?;"),
@@ -28150,6 +28150,11 @@ class ShellTests(unittest.TestCase):
             self.check_forbidden_replacements(shell, law, original, (f"{refusal}\n        {original}",))
 
     def test_exact_read_cell_footprint_mutants(self):
+        self.check_rejected_replacements(
+            'exact-read-cell-footprint', 'RF1 point reads pin the owners of the row cells',
+            'reads.owners_of_footprint(&footprint.places, &footprint.cells, at)?',
+            ('reads.owners_of_places(Some(&footprint.places), at, at)?',),
+        )
         self.check_rejected_replacements(
             'exact-read-cell-footprint', 'RF4 only row-version shapes qualify for exact cell bindings',
             '|| !matches!(query.shape, Shape::Rows { .. } | Shape::PrimaryRows { .. })',

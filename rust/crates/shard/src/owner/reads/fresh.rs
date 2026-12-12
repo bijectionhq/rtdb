@@ -18,7 +18,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicU64, Ord
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
 use rtdb_value::{coord::WriterEpoch, timestamp::Timestamp};
-use rtdb_value::{error::{Anomaly, Result}, coord::Version};
+use rtdb_value::{error::{Anomaly, Result}, coord::Version, id::Place};
 use tokio::sync::watch;
 
 use rtdb_fold_core::erasure::LineageErasures;
@@ -326,6 +326,18 @@ impl ShardReader {
     /// Refuses [`rtdb_writer::errors::CUT_RETIRED`] a read of this shard's published state at `at` below the floor it folded
     /// ([`ShardReader::raised_floor`]): the check of a read that goes to one shard's reader and holds no [`ShardReads`].
     pub fn require_not_retired(&self, at: Version) -> Result<()> { retired_below(self.raised_floor(), at) }
+
+    /// Home and the owners of the named places and row cells at one cut (recovery boundary RF1).
+    pub fn owners_of_footprint(&self, places: &BTreeSet<Place>, cells: &BTreeSet<u64>, at: Version) -> Result<BTreeSet<ShardId>> {
+        let mut owners = BTreeSet::from([ShardId::HOME]);
+        for &place in places {
+            owners.extend(self.placement.owner_shards_at(place, at.0)?);
+        }
+        for &cell in cells {
+            owners.insert(self.owner_at(rtdb_value::cell::Cell::At(cell), at)?.shard);
+        }
+        Ok(owners)
+    }
 
     /// Asks home for a durable Mark at or above `through` (SHARD-v2 §3, on demand): what a feed or follower that sees
     /// only logs waits for before it proves this shard complete through `through`. Returns the `w` of the newest durable

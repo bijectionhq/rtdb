@@ -188,6 +188,11 @@ impl PinnedCut {
     pub fn parts(&self) -> impl Iterator<Item = &PinnedShard> + '_ { self.parts.values() }
 }
 
+enum PinClock<'a> {
+    Line,
+    Footprint(&'a SectionSource),
+}
+
 impl ShardReads {
     /// Opens the pinned cut of `shards` at `at` (SHARD-v2 ix-interface 2): pins each shard's retention at `at`, waits until
     /// every one is complete through it (V5'), and keeps what each published. Refused Busy [`SHARD_INCOMPLETE`] where a shard
@@ -195,6 +200,15 @@ impl ShardReads {
     ///
     /// [`SHARD_INCOMPLETE`]: crate::owner::reads::fresh::SHARD_INCOMPLETE
     pub async fn pin_cut(&self, shards: &BTreeSet<ShardId>, at: Version) -> Result<PinnedCut> {
+        self.pin_cut_with_clock(shards, at, PinClock::Line).await
+    }
+
+    /// Pins only the row footprint and Home, using a line clock from Home or a selected owner.
+    pub async fn pin_point_cut(&self, shards: &BTreeSet<ShardId>, at: Version, source: &SectionSource) -> Result<PinnedCut> {
+        self.pin_cut_with_clock(shards, at, PinClock::Footprint(source)).await
+    }
+
+    async fn pin_cut_with_clock(&self, shards: &BTreeSet<ShardId>, at: Version, clock: PinClock<'_>) -> Result<PinnedCut> {
         self.require_not_retired(at)?;
         // A giver a merge retired runs no writer; its receivers' adopted state holds its history (`retired_history`), so it is no part.
         let readers = self.readable(shards).iter().map(|shard| self.readers.get(shard).cloned().ok_or_else(|| not_running(*shard)))
@@ -220,15 +234,30 @@ impl ShardReads {
             lease.require_held()?;
         }
         // Asked once every owner is complete through `at`, when no later grant can fall at or below it: home's time of the line at `at`.
-        let time = match readers.first() {
+        let mut time = match readers.first() {
             Some(reader) => reader.cut_time(at).await?,
             None => None,
         };
         // Home holds no time for the cut (it resumed since, or the cut is older than its ledger): the time is the greatest every stream of
         // the database records at it, so the streams the read does not own are pinned, awaited and kept too.
-        let line = match time {
-            None => self.hold_line(shards, at).await?,
-            Some(_) => None,
+        let line = match (time, clock) {
+            (None, PinClock::Line) => self.hold_line(shards, at).await?,
+            (None, PinClock::Footprint(source)) => {
+                for reader in &readers {
+                    let head = reader.head().ok_or_else(|| not_running(reader.shard()))?;
+                    if let Some((version, batch_time)) = rtdb_fold_persisted::persisted::recorded_batch(&head, source.storage(), at).await?
+                        && version == at
+                    {
+                        time = Some(batch_time);
+                        break;
+                    }
+                }
+                if time.is_none() {
+                    return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The exact line time is unavailable from the point footprint"));
+                }
+                None
+            }
+            (Some(_), _) => None,
         };
         // SHARD-v2 R52: one committed family mask, read at the family's publication boundary once every owner is complete, admits
         // every part, so every phase of the read and every owner hide the same erased versions; no part waits on a resolution.

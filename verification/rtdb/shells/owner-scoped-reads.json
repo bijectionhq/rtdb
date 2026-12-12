@@ -30,8 +30,8 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "a placed typed read pins and waits on the owners of the places its queries name, never every shard unless a query follows every place (SHARD-v2 R58)": "(?s)let roots = read_roots\\(head, queries, placed_tables\\);\\s*owners\\.extend\\(reads\\.owners_of_places\\(roots\\.as_ref\\(\\), at, at\\)\\?\\);.*?membership_pins\\.iter\\(\\)\\.position\\(\\|pin\\| pin\\.shards\\(\\)\\.eq\\(owners\\.iter\\(\\)\\.copied\\(\\)\\)\\).*?None => reads\\.pin_cut\\(&owners, at\\)\\.await\\?,",
-        "a query of a placed table that follows every place or a family makes the read wait on every shard (SHARD-v2 R58)": "if\\s+query\\.predicate\\.every_place\\(\\)\\s+\\|\\|\\s+!query\\.predicate\\.families\\.is_empty\\(\\)\\s+\\{\\s+return\\s+None;\\s+\\}"
+        "a placed typed read pins its places and R57 cells unless a query names an unbounded place set (SHARD-v2 R58, recovery boundary RF1)": "(?s)match read_footprint\\(head, queries, placed_tables\\)\\? \\{\\s*Some\\(footprint\\) => owners\\.extend\\(reads\\.owners_of_footprint\\(&footprint\\.places, &footprint\\.cells, at\\)\\?\\),\\s*None => owners\\.extend\\(reads\\.every_shard\\(\\)\\),.*?let cut = match membership_pins[\\s\\S]*?None if point_cut => reads\\.pin_point_cut\\(&owners, at, &source\\)\\.await\\?,\\s*None => reads\\.pin_cut\\(&owners, at\\)\\.await\\?,",
+        "a query of a placed table that follows every place or a family makes the read wait on every shard (SHARD-v2 R58)": "if\\s+predicate\\.every_place\\(\\)\\s+\\|\\|\\s+!predicate\\.families\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}"
       }
     },
     {

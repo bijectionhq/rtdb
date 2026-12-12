@@ -323,19 +323,30 @@ pub(super) async fn capture_indexed_registry(
     Ok(RegistrySnapshot::new(cut, registry))
 }
 
-/// The places a read of `placed` tables names (SHARD-v2 R58): the explicit places of every query of a placed table, so the read
-/// waits only on their owners. `None` where a query of a placed table follows every place or a place family, or names none.
-fn read_roots(head: &CapturedHead, queries: &[Query], placed: &[TableRef]) -> Option<BTreeSet<Place>> {
-    let mut roots = BTreeSet::new();
+#[derive(Default)]
+struct Footprint {
+    places: BTreeSet<Place>,
+    cells: BTreeSet<u64>,
+}
+
+/// Explicit places and row cells of the placed queries outside membership discovery.
+fn read_footprint(head: &CapturedHead, queries: &[Query], placed: &[TableRef]) -> Result<Option<Footprint>> {
+    let mut footprint = Footprint::default();
     for query in queries {
-        let table = query.predicate.table.table_ref();
-        if !placed.contains(&table) || query.predicate.has_membership() { continue; }
-        if query.predicate.every_place() || !query.predicate.families.is_empty() { return None; }
-        if query.predicate.table.is_legal_hold() { return None; }
+        let predicate = &query.predicate;
+        let table = predicate.table.table_ref();
+        if !placed.contains(&table) || predicate.has_membership() { continue; }
+        if predicate.every_place() || !predicate.families.is_empty() { return Ok(None); }
+        if predicate.table.is_legal_hold() { return Ok(None); }
         let iids = head.row_iids(&table);
-        roots.extend(query.predicate.places.iter().map(|name| iids.place(&EntityId::Binary(name.clone()))));
+        let rows = point_row_cells(head, query)?;
+        if rows.is_empty() {
+            footprint.places.extend(predicate.places.iter().map(|name| iids.place(&EntityId::Binary(name.clone()))));
+        } else {
+            footprint.cells.extend(rows.into_iter().map(|row| row.cell));
+        }
     }
-    (!roots.is_empty()).then_some(roots)
+    Ok(Some(footprint))
 }
 
 /// Resolves each original query against the catalog held by the answer.
@@ -363,7 +374,7 @@ pub(crate) fn certificate_bindings(
             Ok((name, entry.oid))
         }).collect::<Result<_>>()?;
         let iids = head.row_iids(&predicate.table.table_ref());
-        let row_cells = point_row_cells(head, query);
+        let row_cells = point_row_cells(head, query)?;
         let windows = if !row_cells.is_empty() {
             RowCell::windows(&row_cells)
         } else if let rtdb_typed::query::Shape::StrictScan { cells, .. } = &query.shape {
@@ -386,13 +397,20 @@ pub(crate) fn certificate_bindings(
     }).collect()
 }
 
-fn point_row_cells(head: &CapturedHead, query: &Query) -> Vec<read::RowCell> {
-    let iids = head.row_iids(&query.predicate.table.table_ref());
+fn point_row_cells(head: &CapturedHead, query: &Query) -> Result<Vec<read::RowCell>> {
+    let table = query.predicate.table.table_ref();
+    let iids = head.row_iids(&table);
     read::point_keys(query, !iids.class().is_home()).into_iter().flatten().map(|(place, id)| {
-        let keyed_place = iids.place(&EntityId::Binary(place.clone()));
-        let cell = iids.table_iids().at(keyed_place, &EntityId::Binary(id.clone())).cell();
-        read::RowCell { place, id, cell }
+        let cell = point_cell(head, &table, &place, &id)?;
+        Ok(read::RowCell { place, id, cell })
     }).collect()
+}
+
+fn point_cell(head: &CapturedHead, table: &TableRef, place: &[u8], id: &[u8]) -> Result<u64> {
+    let key = row_key(place, id);
+    let cell = rtdb_tx::typed::placer::sliced_cell(head.fold(), table, &key)?
+        .unwrap_or_else(|| rtdb_tx::typed::placer::declared_cell(head.fold(), table, &key));
+    cell.number().ok_or_else(missing_rank_owner)
 }
 
 struct DurableSections<'a> {
@@ -496,7 +514,7 @@ impl DurableSections<'_> {
     }
 
     fn owns_version(&self, owner: ShardId, table: &TableRef, name: &[u8], version: VersionId) -> Result<bool> {
-        let place = self.head.row_iids(table).place(&EntityId::Binary(name.to_vec()));
+        let place = rtdb_tx::typed::placer::declared_place(self.head.fold(), table, name);
         let cell = if place == Place::Home { Cell::Home } else { Cell::At(Iid(version.iid).cell()) };
         if cell.place() != place {
             return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A row version and its signed place disagree"));
@@ -572,13 +590,21 @@ impl DurableSections<'_> {
             }
         }
         if queries.iter().any(|query| !query.predicate.has_membership() && placed_tables.contains(&query.predicate.table.table_ref())) {
-            let roots = read_roots(head, queries, placed_tables);
-            owners.extend(reads.owners_of_places(roots.as_ref(), at, at)?);
+            match read_footprint(head, queries, placed_tables)? {
+                Some(footprint) => owners.extend(reads.owners_of_footprint(&footprint.places, &footprint.cells, at)?),
+                None => owners.extend(reads.every_shard()),
+            }
         }
         // Keep the registry and its nominated owner pins while assembling a batch's common cut.
         let membership_time = membership_pins.first().map(|_| self.cut.system_time);
+        let placed_from = head.shard_placement().mark_fold_state().placed_from();
+        let point_cut = placed_from > 0 && at.0 >= placed_from && !queries.is_empty() && queries.iter().all(|query| {
+            let iids = head.row_iids(&query.predicate.table.table_ref());
+            read::point_keys(query, !iids.class().is_home()).is_some()
+        });
         let cut = match membership_pins.iter().position(|pin| pin.shards().eq(owners.iter().copied())) {
             Some(index) => membership_pins.swap_remove(index),
+            None if point_cut => reads.pin_point_cut(&owners, at, &source).await?,
             None => reads.pin_cut(&owners, at).await?,
         };
         crate::read_capture::observe_pinned_edep(report, &cut)?;
@@ -974,6 +1000,10 @@ impl SectionSource for DurableSections<'_> {
         Ok(found)
     }
 
+    fn reads_point_cells(&self, table: &TableRef) -> bool {
+        self.placed_read(table) && !self.head.row_iids(table).class().is_home()
+    }
+
     async fn primary_rows(&self, def: &Defined, ranges: &[RowRange], limit: NonZeroUsize, budget: &mut ReadBudget) -> Result<RowWindow> {
         let table = def.def.table.table_ref();
         let mut window = RowWindow::new(limit);
@@ -1009,7 +1039,20 @@ impl SectionSource for DurableSections<'_> {
         for range in ranges {
             let Some(remaining) = NonZeroUsize::new(wanted - window.keys_examined) else { break; };
             let owners: BTreeSet<ShardId> = match &range.place {
-                Some(place) if !held => self.owners_of(&table, place)?,
+                Some(place) if !held => {
+                    let iids = self.head.row_iids(&table);
+                    if !iids.class().is_home()
+                        && let Some((key_place, id)) = split_key(&range.keys.0)
+                        && key_place == place.as_slice()
+                        && range.keys == rtdb_typed::seek::row_point(&range.keys.0)
+                    {
+                        let (reads, _) = self.shard_read.ok_or_else(missing_rank_owner)?;
+                        let cell = point_cell(self.head, &table, key_place, id)?;
+                        BTreeSet::from([reads.owner_at(Cell::At(cell), self.cut.basis.version())?.shard])
+                    } else {
+                        self.owners_of(&table, place)?
+                    }
+                },
                 _ => placed.heads.keys().copied()
                     .filter(|owner| held || !placed.home_tables.contains(&table) || *owner == ShardId::HOME).collect(),
             };

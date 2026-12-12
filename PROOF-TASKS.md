@@ -5054,3 +5054,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z3-m1, SHARD-v2 R60 P1 P2′, `retain-giver-batch-times-before-floor`.
 - mutation-controls: DisposeBeforeFloor, gate at the listed root frontier, or drop the P2′ checks.
 - shell classifications: MOVED — r60-dprime still requires P2′ before disposal alongside the floor gate. LOST — none.
+
+### Recovery boundary R57 point footprint
+
+- status: todo
+- files: rust/crates/typed/src/read.rs, rust/crates/database/src/feeds/adapter_read.rs, rust/crates/shard/src/owner/reads/{fresh,pinned}.rs, rust/crates/shard/src/multi/reads/certificate.rs, rust/crates/history/src/certificate.rs
+- obligation: Extend R79 completeness to selections of R57 single cells, with exactly Home and the point owners and without dependence on a sibling's sealed frames or seat.
+- maps-to: recovery boundary §1 RF1–RF5, SHARD-v2 §3, R57, R79, and the N = 1 bytes oracle.
+- mutation-controls: whole-place binding, whole-place pin, Exact anchor dependency, altered cell windows or row keys, cell-scoped Count, acceptance of an anchor, and acceptance of a mismatched fired owner.
