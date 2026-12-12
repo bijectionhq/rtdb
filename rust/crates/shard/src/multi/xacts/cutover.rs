@@ -7,6 +7,7 @@ use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::{XactCutoverScan, shard::{LastGrant, ShardId, ShardRecord}};
 use rtdb_history::frame_header::FrameStream;
 use rtdb_log::segment_log::SegmentLog;
+use rtdb_tx::log_entry::CutoverFrame;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::Framed};
 use uuid::Uuid;
 
@@ -96,6 +97,23 @@ fn scan_roster<'a>(
     Ok(installed)
 }
 
+/// Reconstruct only the placement roster and checked marker from Home's installed suffix.
+fn project_roster<'a>(
+    (checkpoint, through): (&ShardPlacement, Lsn),
+    frames: impl Iterator<Item = (Lsn, &'a CutoverFrame)>,
+) -> Result<ShardPlacement> {
+    let mut placement = checkpoint.clone();
+    for (at, frame) in frames {
+        if at <= through || frame.stream != FrameStream::Home {
+            continue;
+        }
+        if let XactCutoverScan::Placement(record) = &frame.operation {
+            placement = placement.fold_record(record, frame.version.0)?;
+        }
+    }
+    Ok(placement)
+}
+
 /// Check the still-retained prefix of each selected physical database, through its installed end.
 /// Read-only callers select committed prefixes.
 /// The writable opener must also fence the old writers before it can persist CutoverChecked.
@@ -103,32 +121,35 @@ fn scan_roster<'a>(
 pub(crate) async fn check_installed_logs<'a>(
     home: (&SegmentLog, Lsn),
     (checkpoint, checkpoint_through): (&ShardPlacement, Lsn),
-    placement: &ShardPlacement,
     owners: BTreeMap<Uuid, OwnerPrefix<'a>>,
     masking_mark: Option<Version>,
     mut debt: BTreeSet<Debt>,
 ) -> Result<()> {
     let (log, installed_end) = home;
-    let installed = scan_roster(log.database, placement, owners)?;
     let (retained_from, retained_home) = log.read_retained(installed_end, |at, bytes| {
         rtdb_tx::log_entry::scan_retained_xact_cutover(log.database, at, bytes)
     }).await?;
     if retained_from.0 > checkpoint_through.0.saturating_add(1) {
         return Err(in_flight("A legacy Home checkpoint lacks the retained suffix that can prove its scoped debt"));
     }
-    let marks = retained_home.iter().filter_map(|frame| match &frame.entry {
+    let checkpoint_at = (checkpoint, checkpoint_through);
+    let home_frames = || retained_home.iter().map(|frame| (frame.at, &frame.entry));
+    let placement = project_roster(checkpoint_at, home_frames())?;
+    let installed = scan_roster(log.database, &placement, owners)?;
+    let marks = retained_home.iter().filter_map(|frame| match (frame.entry.stream, &frame.entry.operation) {
         (FrameStream::Home | FrameStream::Control, XactCutoverScan::Mark { through, last_grant }) => {
             Some((*through, last_grant))
         }
         _ => None,
     });
     let mark_debt = retained_mark_debt(checkpoint.mark_w(), marks);
-    debt.extend(retained_scoped_debt((checkpoint, checkpoint_through), masking_mark, retained_home.iter().map(|frame| (frame.at, &frame.entry)))?);
+    debt.extend(retained_scoped_debt(checkpoint_at, masking_mark, home_frames()
+        .map(|(at, frame)| (at, frame.stream, &frame.operation)))?);
     if let Ok(owed) = &mark_debt {
         debt.extend(owed.iter().copied());
     }
     for frame in retained_home {
-        let (stream, operation) = frame.entry;
+        let CutoverFrame { stream, operation, .. } = frame.entry;
         check_opened(stream, operation, &mut debt)?;
     }
     for (log, installed_end) in installed {
@@ -136,7 +157,7 @@ pub(crate) async fn check_installed_logs<'a>(
             rtdb_tx::log_entry::scan_retained_xact_cutover(log.database, at, bytes)
         }).await?;
         for frame in retained {
-            let (stream, operation) = frame.entry;
+            let CutoverFrame { stream, operation, .. } = frame.entry;
             check_opened(stream, operation, &mut debt)?;
         }
     }
@@ -148,12 +169,12 @@ pub(crate) async fn check_installed_logs<'a>(
 /// A retained grant covered by the checkpoint must not resurrect a debt that the checkpoint has settled.
 fn retained_scoped_debt<'a>(
     (checkpoint, through): (&ShardPlacement, Lsn), masking_mark: Option<Version>,
-    frames: impl Iterator<Item = (Lsn, &'a (FrameStream, XactCutoverScan))>,
+    frames: impl Iterator<Item = (Lsn, FrameStream, &'a XactCutoverScan)>,
 ) -> Result<BTreeSet<Debt>> {
     let mut scoped: BTreeSet<_> = checkpoint.unit_scopes().grants().iter()
         .map(|(&v, grant)| (ShardId(grant.coordinator), Version(v)))
         .collect();
-    for (at, (stream, operation)) in frames {
+    for (at, stream, operation) in frames {
         let XactCutoverScan::ScopedGrant { coordinator, v, marked } = operation else { continue };
         if !matches!(stream, FrameStream::Home | FrameStream::Control) {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
@@ -234,7 +255,8 @@ fn check_operation(
             }
             copied.extend(frames.into_iter().rev().map(|body| (from, body)));
         }
-        XactCutoverScan::Ready | XactCutoverScan::Mark { .. } | XactCutoverScan::ScopedGrant { .. } => {}
+        XactCutoverScan::Ready | XactCutoverScan::Placement(_) | XactCutoverScan::Mark { .. }
+        | XactCutoverScan::ScopedGrant { .. } => {}
     }
     Ok(())
 }
@@ -307,6 +329,45 @@ mod tests {
             let refused = scan_roster(home, &placement, owners).err().unwrap();
             assert_eq!(refused.code, rtdb_log::errors::LOG_UNAVAILABLE);
         }
+    }
+
+    #[test]
+    fn cutover_projects_new_owners_from_only_the_installed_home_suffix() {
+        use rtdb_format::log_record::shard::PlaceRange;
+
+        let from = Lsn(4);
+        let owner = ShardId(2);
+        let current = Uuid::from_u128(2);
+        let foreign = Uuid::from_u128(3);
+        let decode_shard = |version: u64, stream, record: ShardRecord| {
+            let frame = Framed::encode(&record).unwrap().into_untyped();
+            let operation = ShardRecord::scan_xact_cutover(&frame).unwrap();
+            CutoverFrame { stream, version: Version(version), operation }
+        };
+        let prepare = |version, stream, database| decode_shard(version, stream, ShardRecord::Prepare { shard: owner, database });
+        let place = decode_shard(15, FrameStream::Home, ShardRecord::Place {
+            places: vec![PlaceRange::of_cells(1, 5)], shard: owner, epoch: 1, seat: None,
+        });
+        let legacy = CutoverFrame {
+            stream: FrameStream::Home,
+            version: Version(12),
+            operation: ShardRecord::scan_xact_cutover(&home_commit(&[])).unwrap(),
+        };
+        let frames = [
+            (from, prepare(3, FrameStream::Home, foreign)),
+            (Lsn(5), prepare(10, FrameStream::Home, current)),
+            (Lsn(6), legacy),
+            (Lsn(7), prepare(14, FrameStream::Control, foreign)),
+            (Lsn(8), place),
+        ];
+        let checkpoint = ShardPlacement::default();
+        let placement = project_roster((&checkpoint, from), frames.iter().map(|(at, frame)| (*at, frame))).unwrap();
+        assert_eq!(placement.version(), 15);
+        assert_eq!(placement.independent_streams().map(|(shard, owner)| (shard, owner.database())).collect::<Vec<_>>(),
+            vec![(owner, current)]);
+        let (_, legacy) = &frames[2];
+        assert_eq!(legacy.operation, XactCutoverScan::KindAbsent);
+        assert!(check_opened(legacy.stream, legacy.operation.clone(), &mut BTreeSet::new()).is_err());
     }
 
     #[tokio::test]
@@ -479,12 +540,12 @@ mod tests {
         let covered = classify(8, 0);
         let later = classify(14, 10);
         let through = Lsn(4);
-        let early = [(Lsn(3), &covered)];
+        let early = [(Lsn(3), covered.0, &covered.1)];
         let checkpoint_debt = retained_scoped_debt((&opening, through), None, early.into_iter()).unwrap();
         assert_eq!(checkpoint_debt, BTreeSet::from([(coordinator, Version(10))]));
         assert_eq!(finish(checkpoint_debt).unwrap_err().code, rtdb_fold_persisted::errors::FORMAT_UNSUPPORTED);
 
-        let suffix = [(Lsn(3), &covered), (Lsn(5), &later)];
+        let suffix = [(Lsn(3), covered.0, &covered.1), (Lsn(5), later.0, &later.1)];
         assert_eq!(retained_scoped_debt((&opening, through), None, suffix.into_iter()).unwrap(),
             BTreeSet::from([(coordinator, Version(14))]));
         assert!(retained_scoped_debt((&opening, through), Some(Version(14)), suffix.into_iter()).unwrap().is_empty());

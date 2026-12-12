@@ -589,18 +589,26 @@ pub fn scan_copied_xact_cutover(bytes: &[u8]) -> Result<XactCutoverScan> {
     classify_cutover_entry(&entry)
 }
 
+/// A scan-only frame paired with the coordinates of its authenticated header.
+pub struct CutoverFrame {
+    pub stream: FrameStream,
+    pub version: Version,
+    pub operation: XactCutoverScan,
+}
+
 /// Classifies an authenticated retained frame before strict Xact replay.
 /// The caller reads `bytes` from the sealed prefix of the physical database under inspection.
 pub fn scan_retained_xact_cutover(
     database: uuid::Uuid, at: Lsn, bytes: &[u8],
-) -> Result<(FrameStream, XactCutoverScan)> {
+) -> Result<CutoverFrame> {
     let framed = unframe(bytes)?;
     let header = StoredFrame::opening(bytes)?.header;
     if !created_header_matches(database, at, framed.epoch, &header)? {
         return Err(invalid_genesis());
     }
     let classified = classify_cutover_body(&framed.record, &header, at)?;
-    Ok((header.coordinates().stream, classified))
+    let coordinates = header.coordinates();
+    Ok(CutoverFrame { stream: coordinates.stream, version: coordinates.version(at)?, operation: classified })
 }
 
 fn classify_cutover_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<XactCutoverScan> {

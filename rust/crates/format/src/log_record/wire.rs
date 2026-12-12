@@ -92,6 +92,10 @@ impl Record {
             ShardRecord::Mark { w, last_grant, .. } => XactCutoverScan::Mark { through: w, last_grant },
             ShardRecord::ScopedGrant { v, coordinator, marked, .. } => XactCutoverScan::ScopedGrant { coordinator, v, marked },
             ShardRecord::Adopted { from, tail: AdoptedTail::Copied(copied), .. } => XactCutoverScan::Adopted { from, copied },
+            placement @ (ShardRecord::Prepare { .. } | ShardRecord::Place { .. }
+            | ShardRecord::FlushedPlace { .. } | ShardRecord::AdoptedRoots { .. } | ShardRecord::Adoption { .. }
+            | ShardRecord::Stream { .. } | ShardRecord::ShardSuccession { .. }
+            | ShardRecord::CutoverChecked { .. }) => XactCutoverScan::Placement(Box::new(placement)),
             _ => XactCutoverScan::Ready,
         })
     }

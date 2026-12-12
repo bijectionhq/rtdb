@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactCutoverProjection.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-cutover-projection",
+      "config": "verification/tla/XactCutoverProjection.cfg"
+    },
+    {
+      "name": "tlc-xact-cutover-projection-skipsuffix",
+      "config": "verification/tla/XactCutoverProjectionSkipSuffix.cfg",
+      "violation": "ScansInstalledOwners"
+    },
+    {
+      "name": "tlc-xact-cutover-projection-acceptforeign",
+      "config": "verification/tla/XactCutoverProjectionAcceptForeign.cfg",
+      "violation": "OnlyInstalledRoster"
+    },
+    {
+      "name": "tlc-xact-cutover-projection-replaycovered",
+      "config": "verification/tla/XactCutoverProjectionReplayCovered.cfg",
+      "violation": "OnlyInstalledRoster"
+    }
+  ]
+}

@@ -28092,8 +28092,13 @@ class ShellTests(unittest.TestCase):
             ("The scan uses the named physical log and only settled retirement permits absence",
              "Some(OwnerPrefix::Disposed) if !current.contains(&database) => {}",
              ("Some(OwnerPrefix::Disposed) => {}",)),
+            ("The projection uses only authenticated Home data after the selected checkpoint",
+             "at <= through || frame.stream != FrameStream::Home",
+             ("at < through || frame.stream != FrameStream::Home", "at <= through")),
+            ("The projection uses only authenticated Home data after the selected checkpoint",
+             "placement.fold_record(record, frame.version.0)", ("placement.fold_record(record, at.0)",)),
             ("The roster is verified before reading the prefix",
-             "let installed = scan_roster(log.database, placement, owners)?;",
+             "let installed = scan_roster(log.database, &placement, owners)?;",
              ("let installed = Vec::new();",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
@@ -28102,8 +28107,8 @@ class ShellTests(unittest.TestCase):
         shell = "cutover-scoped-ledger-debt"
         for law, original, mutants in (
             ("The scan starts scoped debt from the checkpoint and adds its suffix before inspecting decisions",
-             "debt.extend(retained_scoped_debt((checkpoint, checkpoint_through), masking_mark, retained_home.iter().map(|frame| (frame.at, &frame.entry)))?);",
-             ("let _ = retained_scoped_debt((checkpoint, checkpoint_through), masking_mark, retained_home.iter().map(|frame| (frame.at, &frame.entry)))?;",)),
+             "debt.extend(retained_scoped_debt(checkpoint_at, masking_mark, home_frames()\n        .map(|(at, frame)| (at, frame.stream, &frame.operation)))?);",
+             ("let _ = retained_scoped_debt(checkpoint_at, masking_mark, home_frames()\n        .map(|(at, frame)| (at, frame.stream, &frame.operation)))?;",)),
             ("The checkpoint covers every physical frame omitted from the retained scan",
              "if retained_from.0 > checkpoint_through.0.saturating_add(1) {",
              ("if false {",)),

@@ -14,7 +14,7 @@
         "Remaining Mark or ledger debt refuses the cutover": "if !debt\\.is_empty\\(\\) \\{\\s*return Err\\(in_flight\\(",
         "The cutover scans copied operations under their authenticated giver": "while let Some\\(\\(giver, body\\)\\) = copied\\.pop\\(\\) \\{\\s*let operation = rtdb_tx::log_entry::scan_copied_xact_cutover\\(&body\\)\\?;\\s*check_operation\\(Some\\(giver\\), operation, debt, &mut copied\\)\\?;",
         "An adopted tail enqueues every copied frame with its giver": "XactCutoverScan::Adopted \\{ from, copied: frames \\} => \\{[\\s\\S]*?copied\\.extend\\(frames\\.into_iter\\(\\)\\.rev\\(\\)\\.map\\(\\|body\\| \\(from, body\\)\\)\\);",
-        "Preflight scans through each physical log's installed end": "for \\(log, installed_end\\) in installed \\{\\s*let \\(_, retained\\) = log\\.read_retained\\(installed_end, \\|at, bytes\\| \\{\\s*rtdb_tx::log_entry::scan_retained_xact_cutover\\(log\\.database, at, bytes\\)\\s*\\}\\)\\.await\\?;\\s*for frame in retained \\{\\s*let \\(stream, operation\\) = frame\\.entry;\\s*check_opened\\(stream, operation, &mut debt\\)\\?;"
+        "Preflight scans through each physical log's installed end": "for \\(log, installed_end\\) in installed \\{\\s*let \\(_, retained\\) = log\\.read_retained\\(installed_end, \\|at, bytes\\| \\{\\s*rtdb_tx::log_entry::scan_retained_xact_cutover\\(log\\.database, at, bytes\\)\\s*\\}\\)\\.await\\?;\\s*for frame in retained \\{\\s*let CutoverFrame \\{ stream, operation, \\.\\. \\} = frame\\.entry;\\s*check_opened\\(stream, operation, &mut debt\\)\\?;"
       }
     },
     {

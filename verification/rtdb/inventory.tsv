@@ -2308,3 +2308,8 @@ verification/tla/XactFenceOrderReopenWithoutIntent.cfg	-	tla	keep	r-shard-xact	T
 verification/tla/XactFenceOrderRestFirst.cfg	-	tla	keep	r-shard-xact	The local placement failover bars its target before rest (IntentPrecedesRest)	design	active
 verification/tla/XactFenceOrderSealFirst.cfg	-	tla	keep	r-shard-xact	The independent placement failover bars its target before takeover (IntentPrecedesSeal)	design	active
 verification/tla/XactOwnerLossSealReadFenceAsLoss.cfg	-	tla	keep	r-shard-xact	Resume reads only the named successor of a checked Keeper loss (ReadOnlySealedSuccessor)	design	active
+verification/tla/XactCutoverProjection.tla	-	tla	keep	r-shard-xact	The scan reconstructs only the installed owner roster before strict replay	design	active
+verification/tla/XactCutoverProjection.cfg	-	tla	keep	r-shard-xact	The scan reconstructs only the installed owner roster before strict replay	design	active
+verification/tla/XactCutoverProjectionSkipSuffix.cfg	-	tla	keep	r-shard-xact	The scan reconstructs only the installed owner roster before strict replay — SkipSuffix (ScansInstalledOwners)	design	active
+verification/tla/XactCutoverProjectionAcceptForeign.cfg	-	tla	keep	r-shard-xact	The scan reconstructs only the installed owner roster before strict replay — AcceptForeign (OnlyInstalledRoster)	design	active
+verification/tla/XactCutoverProjectionReplayCovered.cfg	-	tla	keep	r-shard-xact	The scan reconstructs only the installed owner roster before strict replay — ReplayCovered (OnlyInstalledRoster)	design	active

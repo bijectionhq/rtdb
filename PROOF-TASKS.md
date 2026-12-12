@@ -5236,3 +5236,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.27, X.28 Z3 and Z4, R60 RC5, `SealRequiresPreflight`, `SealRespectsJoinedTime` and `shard-owner-loss`.
 - mutation-controls: SealBeforePreflight, SkipFloor, SkipJoinedTime.
 - shell classifications: MOVED — none. LOST — none.
+
+### R87 X.11 construct the cutover roster before strict replay
+
+- status: todo
+- files: `rust/crates/format/src/log_record{.rs,/wire.rs}`, `rust/crates/tx/src/log_entry.rs`, `rust/crates/shard/src/multi/xacts/cutover.rs`, `verification/tla/XactCutoverProjection.tla`.
+- obligation: Preserve the physical roster over checkpoint and suffix, including an independently placed owner whose Stream has not landed and a retired giver. The projection uses Home data and each record's authenticated version. KindAbsent still refuses open after classification and never reaches normal Xact conversion. Integrate the projected roster into read and write open paths.
+- maps-to: R87 X.11, X.24, X.28 Z8, `cutover-owner-roster`, `ScansInstalledOwners` and `OnlyInstalledRoster`.
+- mutation-controls: SkipSuffix, AcceptForeign, ReplayCovered, or use LSN instead of the authenticated version.
+- shell classifications: MOVED — `cutover-owner-roster`, `cutover-refuses-orphan-mark-debt` and `cutover-scoped-ledger-debt` retain the physical suffix, debt and installed-end checks. LOST — none.

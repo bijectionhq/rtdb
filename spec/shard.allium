@@ -2175,3 +2175,8 @@ entity CheckedCutoverFloor {
 
 -- R87 X.27 checks the proposed owner-loss bound and a joined restore time against retained history before any Keeper seal.
 -- The fixed-point and unsettled-holder inputs refine this same preflight.
+
+-- R87 X.11 and Z8 recover the physical owner roster for the cutover scan from the authenticated Home data suffix.
+-- The scan advances placement from the selected checkpoint without normal Xact conversion.
+-- Only topology records above that checkpoint contribute to the roster.
+-- MOVED (cutover-owner-roster, cutover-refuses-orphan-mark-debt, cutover-scoped-ledger-debt): the scan uses the same physical suffix and installed owner ends with authenticated frame versions.
