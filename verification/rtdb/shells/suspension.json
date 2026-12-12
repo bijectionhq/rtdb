@@ -143,7 +143,9 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/data/adapter/change_feed.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
+      ],
       "require": {
         "changes check the writer scope before polling and after capturing the page": "let lapsed = interests_lapsed\\(request\\.interests, None\\)\\.await;\\s*if !lapsed\\.is_empty\\(\\) \\{ return Ok\\(FeedPage::lapsed\\(lapsed\\)\\); \\}\\s*let lapsed = self\\.keyed_lapsed\\(request\\.interests\\)\\.await;\\s*if !lapsed\\.is_empty\\(\\) \\{ return Ok\\(FeedPage::lapsed\\(lapsed\\)\\); \\}\\s*self\\.require_feed_family\\(\\)\\.await\\?;\\s*self\\.require_history_pin\\(request\\.after\\)\\.await\\?;\\s*let attachment = self\\.opened\\.attachment\\(\\);\\s*let head = if request\\.interests\\.witnesses\\(\\)\\.next\\(\\)\\.is_some\\(\\) \\{\\s*Some\\(attachment\\.adapter_witness_head\\(\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?\\)\\s*\\} else \\{\\s*None\\s*\\};\\s*let page = self\\.opened\\.poll_changes\\(request, head\\.as_ref\\(\\)\\)\\.await;\\s*let lapsed = self\\.keyed_lapsed\\(request\\.interests\\)\\.await;\\s*if !lapsed\\.is_empty\\(\\) \\{ return Ok\\(FeedPage::lapsed\\(lapsed\\)\\); \\}\\s*let witness_head = head\\.as_ref\\(\\)\\.filter\\(\\|_\\| matches!\\(&page, Ok\\(RowChangeResponse::Page\\(_\\)\\)\\)\\);\\s*let \\(advances, invalid\\) = self\\.witness_advances\\(request\\.interests, witness_head\\)\\.await;\\s*let snapshot = self\\.opened\\.monotonic\\.now\\(\\);\\s*let lapsed = interests_lapsed\\(request\\.interests, Some\\(snapshot\\)\\)\\.await;\\s*if !lapsed\\.is_empty\\(\\) \\{ return Ok\\(FeedPage::lapsed\\(lapsed\\)\\); \\}\\s*if !invalid\\.is_empty\\(\\) \\{ return Ok\\(FeedPage::Lapsed\\(invalid\\)\\); \\}\\s*self\\.require_feed_family\\(\\)\\.await\\?;\\s*self\\.require_history_pin\\(request\\.after\\)\\.await\\?;\\s*page\\.map\\(\\|page\\| FeedPage::Read\\(page, advances\\)\\)[\\s\\S]*?async fn interest_scope\\(&self\\) -> Outcome<\\(\\)> \\{[^}]*?self\\.bound_scope\\(\\)\\.await\\s*\\}\\s*async fn interest_scope_after_snapshot\\(&self, snapshot: rtdb_effects::Tick\\) -> Outcome<\\(\\)> \\{[^}]*?self\\.bound_scope_after_snapshot\\(snapshot\\)\\.await\\s*\\}"
       }
@@ -180,7 +182,7 @@
         "rust/crates/writer/src/multi/restore.rs"
       ],
       "require": {
-        "the cold restore refuses a head changed since admission": "async\\s+fn\\s+restore_private\\([\\s\\S]*?registers\\.restore_state\\(&log\\.db,\\s+retry,\\s+scope\\.predecessor_epoch\\)[\\s\\S]*?registers\\.begin_restore\\(&log\\.db, expected, retry, scope\\.predecessor_epoch\\)\\s*\\.await\\.map_err\\(log_anomaly\\)\\?[\\s\\S]*?Self::commit_restore_frame\\(log,\\s+working,\\s+at,\\s+frame\\)\\.await\\?,[\\s\\S]*?log\\.seal\\(working\\.version,\\s+Next::Hot"
+        "the cold restore refuses a head changed since admission": "async\\s+fn\\s+restore_private\\([\\s\\S]*?registers\\.restore_state\\(&log\\.db,\\s+retry,\\s+scope\\.predecessor_epoch\\)[\\s\\S]*?registers\\.begin_restore\\(&log\\.db, expected, retry, scope\\.predecessor_epoch\\)\\s*\\.await\\.map_err\\(log_anomaly\\)\\?[\\s\\S]*?Self::commit_restore_frame\\(log,\\s+working,\\s+at,\\s+frame,\\s+hold_gate\\.as_deref\\(\\)\\)\\.await\\?,[\\s\\S]*?log\\.seal\\(working\\.version,\\s+Next::Hot"
       }
     },
     {

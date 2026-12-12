@@ -5595,3 +5595,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
   A checked cutover marker takes a version and a time at least the preceding line time under one Home lock, and recovery resumes at least at the marker time.
 - maps-to: SHARD-v2 §6 V11, R55, R127 item 5, R87 X.19 and `exact-before-fence`.
 - mutation-controls: refuse on a higher witnessed lower bound without flooring the grant, omit an ask or census floor, check the census timestamp as an independent deadline, append a cutover below the predecessor, or omit its recovered floor.
+
+### §2.10-H H-d family slot, stream lease and publication instances
+
+- status: todo
+- files: `rust/crates/unit-store/src/crypt/lineage/hold_fence.rs`, `rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs`, `rust/crates/writer/src/multi/erasure/hold.rs`, `rust/crates/writer/src/multi/erasure.rs`, `rust/crates/shard/src/owner/home/log.rs`
+- obligation: Once every stream of a member is settled for an instance I (no lease; `Ended` through its last; `Open` having read a generation at or after I's add, through its sent extent; or a newer tenure, a `Cold`/`End` head or a fenced private segment), no version of held(I) lands above the settled cut (HG3′).
+  The writer announces `Opening` before it reads the slot and then each strict ancestor's mark; the eraser writes I before it reads any lease.
+  A ticket raises the sent extent before its guard is released. An issuer is never gated by, nor settled for, its own instances (HG5).
+  Every mask publication is a `Publishing` instance removed only after its mark is visible, and a removed publication gates every unit until the issuer's refreshed mark reaches it (HG6, U5).
+- maps-to: §2.10-H.19.3 HG3′, HG5, HG6; H.8; `HoldGateXact`; `hold-lease-settle`, `hold-lease-before-fence`, `root-publication-exclusive`.
+- mutation-controls: read the slot before announcing, settle an `Opening` lease, compare `fence_seen` with the current generation or with another instance's add, bump the generation on a phase move, drop a publication before its mark, raise the sent extent after the guard is released, gate a member by its own instances.

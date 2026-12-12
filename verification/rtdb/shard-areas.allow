@@ -38,9 +38,10 @@ owner/plane.rs	ShardedCore	1
 owner/plane.rs	WriterShards	2
 owner/plane.rs	compose_successor	1
 owner/plane.rs	dispose_lost_owners	1
-owner/plane.rs	multi	5
+owner/plane.rs	multi	6
 owner/plane.rs	publish_owner_job	1
 owner/plane.rs	require_unplaced_since	1
+owner/plane.rs	settle_owner_streams	1
 owner/port.rs	TurnOrder	1
 owner/reads/due_inventory.rs	DueInventoryPage	5
 owner/reads/exact.rs	multi	2

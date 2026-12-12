@@ -42,6 +42,7 @@ pub struct DatabaseSettings {
     /// Each database's `MultiOptions::erase_ledger_bytes`; [`crate::DEFAULT_ERASE_LEDGER_BYTES`] unless a deployment
     /// names one.
     pub erase_ledger_bytes: u64,
+    pub hold_lease: std::time::Duration,
     /// Each database's `MultiOptions::adapter_receipt_retention`; [`crate::DEFAULT_ADAPTER_RECEIPT_RETENTION`] unless a
     /// deployment names one.
     pub adapter_receipt_retention: Duration,
@@ -70,6 +71,7 @@ impl DatabaseSettings {
             lineage_secrets,
             erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
+            hold_lease: rtdb_unit_store::crypt::lineage::hold_fence::HOLD_LEASE,
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound,
             erase_inflight,
@@ -361,6 +363,7 @@ impl DatabaseOpener {
             token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), db_id, rtdb_fold_persisted::catalog::database_id(db_id)),
             erase_backlog: self.settings.erase_backlog,
             erase_ledger_bytes: self.settings.erase_ledger_bytes,
+            hold_lease: self.settings.hold_lease,
             adapter_receipt_retention: self.settings.adapter_receipt_retention,
             legal_erasure_bound: self.settings.legal_erasure_bound,
             erase_inflight: self.settings.erase_inflight,

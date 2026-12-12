@@ -822,7 +822,6 @@ pub async fn put_birth_root(
         (None, _) => None,
     };
     record_birth(store, child, &root).await?;
-    let founder = rtdb_unit_store::crypt::lineage_secrets::lineage_of(store, child).await?;
     if let ColdRoot::Fork(fork) = &root && fork.shared.is_some() && fork.catalog_owner() == child {
         rtdb_unit_store::crypt::lineage::reference_birth_root(store, fork.parent, child, fork.at, fork.root).await?;
     }
@@ -847,11 +846,9 @@ pub async fn put_birth_root(
         ).await?;
     }
     root_object(child, Lsn(0))?.write(store, cold.object().encode()?).await?;
-    // The family scan sees the registered child, or sealing the fence sees this obligation.
-    // The caller can publish the cold head only once both records have landed.
-    if founder != child {
-        rtdb_unit_store::crypt::lineage::hold_fence::admit_birth(store, founder, child).await?;
-    }
+    // §2.10-H.19 G7: the child is registered before its first slot read, and births are never refused by a fence
+    // instance. An eraser's post-create scan finds it, or its first slot read follows the create and gates it by its
+    // ancestry; its inherited versions lie at or below its parent's settled cut.
     Ok(())
 }
 

@@ -9,9 +9,9 @@ use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_history::frame_header::FrameStream;
 use rtdb_log::segment_log::{SegmentLog, segment_log_error};
 use rtdb_tx::{log_entry::RecordLog, transact::TransactState};
-use rtdb_unit_store::crypt::lineage::hold_fence::fenced;
+use rtdb_unit_store::crypt::lineage::hold_fence::{FenceInstance, fenced};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
-use rtdb_writer::{WriterCore, erasure::settled_family_cut};
+use rtdb_writer::{WriterCore, erasure::{SettledStream, settle_stream}};
 use uuid::Uuid;
 
 use crate::{
@@ -96,12 +96,8 @@ pub(crate) async fn certified_owner_heads(dbs: &LogShardDatabases, home: &HeadSt
     Ok(heads)
 }
 
-pub(crate) async fn owner_heads(
-    core: &WriterCore,
-    log: &SegmentLog,
-    home: &HeadState,
-    end: Lsn,
-) -> Result<Vec<HeadState>> {
+/// The shard databases of the placed member whose Home log is `log`, read as the capture's reader.
+fn member_databases(core: &WriterCore, log: &SegmentLog) -> Result<LogShardDatabases> {
     let store = core.unit_store();
     let home_log = &log.seat().ok_or_else(fenced)?.log;
     let protection = log.protection().ok_or_else(fenced)?;
@@ -125,6 +121,31 @@ pub(crate) async fn owner_heads(
         archives,
         core.options().erase_ledger_bytes,
     ).with_hold_fold(core.buffers(), Arc::clone(&core.options().memory));
+    Ok(databases)
+}
+
+/// Settles every owner stream of the placed member whose Home log is `log` for `instance` (§2.10-H.15.2, H.16).
+pub(crate) async fn settle_owner_streams(core: &WriterCore, log: &SegmentLog, home: &HeadState, instance: &FenceInstance) -> Result<()> {
+    let databases = member_databases(core, log)?;
+    let family = Uuid::from_bytes(core.options().units.lineage().0);
+    let placement = home.meta.shard_placement();
+    for shard in placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()) {
+        let stream = placement.stream_of(shard).ok_or_else(fenced)?;
+        let physical = databases.log_of(stream.database()).await?;
+        settle_stream(core.unit_store(), family, instance, &physical, core.options().hold_lease).await?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn owner_heads(
+    core: &WriterCore,
+    log: &SegmentLog,
+    home: &HeadState,
+    end: Lsn,
+    instance: &FenceInstance,
+) -> Result<Vec<HeadState>> {
+    let store = core.unit_store();
+    let databases = member_databases(core, log)?;
     let (floor, home_tail) = log
         .read_retained(end, |at, bytes| log.decode(at, bytes))
         .await?;
@@ -186,7 +207,11 @@ pub(crate) async fn owner_heads(
             return Err(fenced());
         }
         let physical = databases.log_of(stream.database()).await?;
-        let (held, _, through) = settled_family_cut(store, Uuid::from_bytes(core.options().units.lineage().0), &physical).await?;
+        let family = Uuid::from_bytes(core.options().units.lineage().0);
+        // H.19 G11: an owner under a pending private rewind is captured from its base by H-e's reader.
+        let SettledStream::Head { head: held, through, .. } = settle_stream(store, family, instance, &physical, core.options().hold_lease).await? else {
+            return Err(fenced());
+        };
         let (reader, _) = databases.reading_logs(stream.database(), physical).await?;
         let seat = reader.seat().ok_or_else(fenced)?;
         let listed_through = Lsn(listed.through.0);

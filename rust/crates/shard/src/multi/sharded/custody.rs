@@ -214,7 +214,7 @@ pub(super) async fn recover_scoped_hold(core: &mut WriterCore) -> Result<()> {
     use rtdb_unit_store::crypt::lineage::hold_fence::HoldFence;
 
     let epoch = core.home_writer_epoch()?;
-    if let Some(fence) = HoldFence::through_writer(core.unit_store(), core.options().database, epoch).await? {
+    if let Some(fence) = HoldFence::through_writer(core.unit_store(), core.family_lineage(), core.options().database, epoch).await? {
         finish_pending_scoped_masks(core).await?;
         core.close_family_hold(&fence).await?;
     }

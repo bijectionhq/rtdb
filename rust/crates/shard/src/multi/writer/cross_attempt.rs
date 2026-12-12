@@ -299,6 +299,16 @@ impl ShardWriter {
         if committing && let Some(tables) = placed_tables {
             frames.last_mut().expect("the batch ends with its Xact").placed_tables = Some(tables);
         }
+        if self.port.hold_gate().is_some() {
+            let mark = decided_under.applied_ledger_mark(self.head().cut().basis.database_id());
+            for frame in &mut frames { frame.hold_mask = Some(mark.clone()); }
+            // §2.10-H.19 U12: a committing `Xact`'s read is the per-ancestor minimum over the coordinator's decision read
+            // and every share's prepare read. The empty mark lies at or below each of them, so every ancestor mark that
+            // moved since any of those reads is checked.
+            if committing && let Some(xact) = frames.last_mut() {
+                xact.hold_mask = Some(rtdb_fold_core::erasure::LedgerMark::empty());
+            }
+        }
         let batch = FrameBatch { terms, shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames, released };
         let mut receipts = Vec::new();
         let mut terminal_error = None;

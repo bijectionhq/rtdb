@@ -68,12 +68,6 @@ impl FamilyClosure {
         self.read.as_ref().map_or_else(LineageErasures::none, |read| read.reader.current())
     }
 
-    pub(crate) async fn require_hold_admission(&self) -> Result<()> {
-        let Some(read) = &self.read else { return Ok(()) };
-        let root = rtdb_unit_store::crypt::lineage_secrets::lineage_of(read.store.as_ref(), read.database).await?;
-        rtdb_unit_store::crypt::lineage::hold_fence::require_unfenced(read.store.as_ref(), root).await
-    }
-
     pub(crate) async fn require_hold_turn(&self, id: [u8; 32], epoch: u64) -> Result<()> {
         use rtdb_unit_store::crypt::lineage::hold_fence::{fenced, require_erase_turn};
 

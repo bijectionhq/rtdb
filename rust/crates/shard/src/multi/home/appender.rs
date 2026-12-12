@@ -169,7 +169,7 @@ impl Home {
                 }
                 let index = accepted.len();
                 for frame in &batch.frames {
-                    frames.push((frame.version, index, frame.record.clone(), frame.sections.clone(), frame.expiries.clone(), frame.guarded.clone(), frame.placed_tables.clone()));
+                    frames.push((frame.version, index, frame.record.clone(), frame.sections.clone(), frame.expiries.clone(), frame.guarded.clone(), frame.placed_tables.clone(), frame.hold_mask.clone()));
                 }
                 accepted.push((batch, reply));
                 behalf.push(on_behalf);
@@ -187,13 +187,13 @@ impl Home {
         }
         frames.sort_by_key(|(version, ..)| *version);
         let first = self.log.next();
-        let logged = frames.iter().enumerate().map(|(offset, (version, index, record, sections, expiries, guarded, _))| {
+        let logged = frames.iter().enumerate().map(|(offset, (version, index, record, sections, expiries, guarded, _, hold_mask))| {
             let at = Lsn(first.0 + offset as u64);
             let (batch, _) = &accepted[*index];
             // Home's own decisions carry their automatic-expiry delta to the append that holds them (SHARD-v2 R69).
             coordinates(batch, *version, at).map(|coordinates| LoggedFrame {
                 coordinates, record: record.clone(), sections: sections.clone(), expiries: expiries.clone(), guarded: guarded.clone(),
-                tenancy: None,
+                tenancy: None, hold_mask: hold_mask.clone(),
             })
         }).collect::<Result<Vec<_>>>();
         let appended = match logged {
@@ -230,7 +230,7 @@ impl Home {
                     // Each stream's head before the group: where home reads a lost ending back from.
                     let before: BTreeMap<ShardId, Version> = accepted.iter()
                         .map(|(batch, _)| (batch.shard, state.streams.get(&batch.shard).copied().unwrap_or(Version(0)))).collect();
-                    for (version, index, record, sections, _, _, placed_tables) in &frames {
+                    for (version, index, record, sections, _, _, placed_tables, _) in &frames {
                         let shard = accepted[*index].0.shard;
                         if behalf[*index] {
                             state.xacts.refused(shard, record, before.get(&shard).copied());
@@ -281,7 +281,7 @@ impl Home {
         {
             let mut state = self.lock();
             let armed_before = state.armed.len();
-            for (offset, (version, index, record, sections, _, _, placed_tables)) in frames.into_iter().enumerate() {
+            for (offset, (version, index, record, sections, _, _, placed_tables, _)) in frames.into_iter().enumerate() {
                 let lsn = Lsn(first.0 + offset as u64);
                 let shard = accepted[index].0.shard;
                 state.appended = state.appended.max(version);

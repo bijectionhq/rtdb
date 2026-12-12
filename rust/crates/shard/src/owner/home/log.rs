@@ -7,15 +7,14 @@ use std::sync::{Arc, Mutex};
 
 use logkeeper_contract::{Lsn, Refusal, WriteError};
 use rtdb_fold_persisted::{
-    ledger::erase_ledger::ErasureReader,
     row_deadlines::{RowDeadlineIndex, RowSelector, armed_timers, pending_timers},
 };
-use rtdb_unit_store::crypt::lineage::hold_fence::{self, AppendGate, HoldGate};
+use rtdb_unit_store::crypt::lineage::hold_fence::{GateCheck, HoldGate};
 use rtdb_unit_store::{crypt::lineage, unit_store::UnitStore};
 use rtdb_log::deadline::RowDeadlineHead;
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_history::frame_header::{FrameCoordinates, FrameStream, TenancyCommitment};
-use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{Entry, Retained, SegmentLog, log_error, next, segment_log_error}};
+use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{AppendFailure, Claim, Entry, Retained, SegmentLog, log_error, next, segment_log_error}};
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
@@ -85,15 +84,16 @@ pub struct LoggedFrame {
     pub expiries: AutomaticExpiryEdits,
     /// The cursor advances whose guard a held participant's custody slot judged (SHARD-v2 R73): never encoded.
     pub guarded: GuardedElsewhere,
+    pub(crate) hold_mask: Option<rtdb_fold_core::erasure::LedgerMark>,
 }
 
 impl LoggedFrame {
     pub fn record(coordinates: FrameCoordinates, record: Record) -> Self {
-        Self { coordinates, record, sections: rtdb_history::Entry::default(), tenancy: None, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default() }
+        Self { coordinates, record, sections: rtdb_history::Entry::default(), tenancy: None, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default(), hold_mask: None }
     }
 
     pub fn sections(coordinates: FrameCoordinates, sections: rtdb_history::Entry) -> Self {
-        Self { coordinates, record: Record::Beacon, sections, tenancy: None, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default() }
+        Self { coordinates, record: Record::Beacon, sections, tenancy: None, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default(), hold_mask: None }
     }
 
     /// The version of the frame at `at`.
@@ -127,6 +127,8 @@ pub trait HomeLog: Send + Sync {
 
     /// On a descendant, keep independently accepted requests out of one hold-gated append.
     fn gates_family_holds(&self) -> bool { false }
+
+    fn hold_gate(&self) -> Option<Arc<HoldGate>> { None }
 
     async fn publish_first_placement_mark(&self, _fold: &rtdb_history::mark_fold::MarkFold) -> Result<()> { Ok(()) }
 
@@ -347,7 +349,7 @@ pub struct SegmentHomeLog {
     units: Arc<UnitStore>,
     epoch: WriterEpoch,
     census_fence: Option<CensusFence>,
-    hold_admission: Option<HoldAdmission>,
+    hold_gate: Option<Arc<HoldGate>>,
     /// Where the row deadlines the frames edit settle (R12); `None` settles none.
     deadlines: Option<DeadlineSink>,
     /// Whether this database's custody root holds a reaction enrollment (SHARD-v2 R73), as last read: `None` until read,
@@ -369,26 +371,11 @@ struct CensusFence {
     database: rtdb_store::register::Db,
 }
 
-struct HoldAdmission {
-    gate: AppendGate,
-    masks: ErasureReader,
-    limit: u64,
-}
-
-impl HoldAdmission {
-    async fn check_units(&self, units: &std::collections::BTreeSet<[u8; 32]>) -> Result<()> {
-        if self.masks.closes_any(self.gate.root(), units, self.limit).await? {
-            return Err(hold_fence::fenced());
-        }
-        Ok(())
-    }
-}
-
 impl SegmentHomeLog {
     /// Home's log over `db_log`, seated under the writer epoch `epoch`, whose acknowledged head is `head`.
     pub fn new(db_log: SegmentLog, units: Arc<UnitStore>, epoch: WriterEpoch, head: Lsn) -> Result<Self> {
         Ok(Self {
-            db_log, units, epoch, census_fence: None, hold_admission: None, deadlines: None, enrolled: Mutex::new(None), next: Mutex::new(next(head)?),
+            db_log, units, epoch, census_fence: None, hold_gate: None, deadlines: None, enrolled: Mutex::new(None), next: Mutex::new(next(head)?),
             carried: Mutex::new(None), archive: None, placement_mark_published: std::sync::atomic::AtomicBool::new(false),
         })
     }
@@ -399,13 +386,8 @@ impl SegmentHomeLog {
         Self { archive: Some(archive), ..self }
     }
 
-    pub(crate) fn with_hold_admission(self, gate: Option<AppendGate>, domain: &str, limit: u64) -> Self {
-        let hold_admission = gate.map(|gate| HoldAdmission {
-            masks: ErasureReader::new(Arc::clone(gate.store()), domain.to_owned(), gate.root(), None),
-            gate,
-            limit,
-        });
-        Self { hold_admission, ..self }
+    pub(crate) fn with_hold_gate(self, hold_gate: Option<Arc<HoldGate>>) -> Self {
+        Self { hold_gate, ..self }
     }
 
     /// Attaches the logical database's durable census read fence to this log.
@@ -462,7 +444,9 @@ impl SegmentHomeLog {
 
 #[async_trait::async_trait]
 impl HomeLog for SegmentHomeLog {
-    fn gates_family_holds(&self) -> bool { self.hold_admission.is_some() }
+    fn gates_family_holds(&self) -> bool { self.hold_gate.is_some() }
+
+    fn hold_gate(&self) -> Option<Arc<HoldGate>> { self.hold_gate.clone() }
 
     async fn confirm_home_read(&self) -> Result<()> {
         self.db_log.head().await.map(drop).map_err(segment_log_error)
@@ -980,6 +964,7 @@ impl HomeLog for SegmentHomeLog {
             None => return Ok(None),
         };
         self.set_next(next(end)?);
+        if let Some(gate) = &self.hold_gate { gate.settle_recovered(end).await?; }
         if self.deadlines.is_some() {
             settle_deadlines(&seat.log).await?;
         }
@@ -1050,9 +1035,10 @@ impl HomeLog for SegmentHomeLog {
             edited.resize_with(frames.len(), || None);
         }
         let edits_registry = edited.iter().flatten().any(DeadlineEdits::edits_reaction_registry);
-        let gated = self.hold_admission.as_ref().map(|_| HoldGate::classify(frames.iter().map(|frame| {
+        let gated = self.hold_gate.as_ref().map(|_| HoldGate::classify(frames.iter().map(|frame| {
             rtdb_tx::log_entry::HoldFrame(frame.coordinates.stream, &frame.record, &frame.sections)
         }))).transpose()?;
+        let hold_marks = gated.as_ref().map(|_| frames.iter().map(|frame| frame.hold_mask.clone()).collect::<Vec<_>>());
         for frame in frames {
             let mut entry = Entry {
                 epoch: self.epoch, record: frame.record, fork: None, sections: frame.sections, witnessed: Vec::new(),
@@ -1067,16 +1053,13 @@ impl HomeLog for SegmentHomeLog {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home appends no empty group"));
         }
         let last = Lsn(at.0 - 1);
-        let claim = if let (Some(admission), Some(gated)) = (&self.hold_admission, gated) {
-            let claim = admission.gate.admit(self.epoch.0, first.0, last.0, &gated).await?;
-            if let Some(claim) = claim {
-                if let Err(error) = admission.check_units(&gated.units()).await {
-                    claim.settle().await;
-                    return Err(error);
-                }
-                Some(claim)
-            } else {
-                None
+        // §2.10-H.1.2, H.19 U1: the ticket is taken after this group's LSNs are reserved and held until the group is
+        // handed to the keeper, never through the witness wait; its release raises `sent_through` to `last`.
+        let ticket = if let (Some(gate), Some(gated)) = (&self.hold_gate, gated) {
+            let marks = hold_marks.as_ref().expect("classified frames have mark slots");
+            match gate.check(&gated, |index, ancestor| marks[index].as_ref().and_then(|mark| mark.newest(ancestor.into_bytes())), last).await? {
+                GateCheck::Exempt => None,
+                GateCheck::Admitted(ticket) => Some(ticket),
             }
         } else {
             None
@@ -1092,21 +1075,36 @@ impl HomeLog for SegmentHomeLog {
                 );
                 match writer.append(&batch, &records, AppendKind::Other).await {
                     Err(error @ rtdb_writer::writer::row_deadlines::DeadlineAppendFailure::Unsent(_)) => {
-                        if let Some(claim) = claim {
-                            claim.settle().await;
-                        }
+                        if let Some(ticket) = ticket { ticket.unsent(); }
                         return Err(attempt_anomaly(error.into_attempt()));
                     }
                     result => result.map_err(|error| attempt_anomaly(error.into_attempt())),
                 }
             }
-            _ => self.db_log.append_witnessed(records).await
-                .map(|(head, witnessed)| (head, witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi))))
-                .map_err(segment_log_error),
+            _ => {
+                let pending = loop {
+                    match self.db_log.send(records.clone(), AppendKind::Other).await {
+                        Ok(Claim::Sent(pending)) => break Ok(pending),
+                        Ok(Claim::Busy) => self.db_log.ready().await,
+                        Err(error) => break Err(error),
+                    }
+                };
+                let pending = match pending {
+                    Ok(pending) => pending,
+                    Err(error) => {
+                        if let Some(ticket) = ticket { ticket.unsent(); }
+                        return Err(segment_log_error(error));
+                    }
+                };
+                drop(ticket);
+                // §2.10-H.19 U8: an unknown outcome goes to every caller's SL′ `recover_append` at once, which
+                // republishes the lease's sent extent as the recovered end.
+                pending.await.map_err(AppendFailure::into_error)
+                    .map(|(head, witnessed)| (head, witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi))))
+                    .map_err(segment_log_error)
+            }
         };
-        if landed.is_ok() && let Some(claim) = claim {
-            claim.settle().await;
-        }
+        if let (Some(gate), Ok((head, _))) = (&self.hold_gate, &landed) { gate.acknowledge(*head); }
         if edits_registry {
             self.forget_enrollments();
         }

@@ -1632,6 +1632,8 @@ impl Home {
 
 #[async_trait::async_trait]
 impl crate::OwnerPort for Home {
+    fn hold_gate(&self) -> Option<Arc<rtdb_unit_store::crypt::lineage::hold_fence::HoldGate>> { self.log.hold_gate() }
+
 
     async fn stage_erased_reactions(&self, shard: ShardId, erased: Vec<rtdb_writer::writer::row_deadlines::ErasedReactions>) -> Result<()> {
         self.log.stage_erased_reactions(shard, erased).await

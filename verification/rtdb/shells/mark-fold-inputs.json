@@ -5,7 +5,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a replay that folds a Restored marker names the marker's home log position as the fold's incarnation (R79 §6)": "let\\s+restored\\s*=\\s*self\\.transactions\\.head\\(\\)\\.restored\\(restore\\)\\?;\\s*let\\s+meta\\s*=\\s*restored\\.meta\\.restored_at_position\\(frame_version\\.0,\\s+lsn\\.0\\);\\s*self\\.install_restore_census\\(frame_version,\\s+restored\\.with_meta\\(Arc::new\\(meta\\)\\)\\)\\.await\\?;"
+        "a replay that folds a Restored marker names the marker's home log position as the fold's incarnation (R79 \u00a76)": "let\\s+restored\\s*=\\s*self\\.transactions\\.head\\(\\)\\.restored\\(restore\\)\\?;\\s*let\\s+meta\\s*=\\s*restored\\.meta\\.restored_at_position\\(frame_version\\.0,\\s+lsn\\.0\\);\\s*self\\.install_restore_census\\(frame_version,\\s+restored\\.with_meta\\(Arc::new\\(meta\\)\\)\\)\\.await\\?;"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/history/src/mark_fold.rs"
       ],
       "require": {
-        "the incarnation is the Restored marker's header control fields: its log position, its cap and its version (R79 §6)": "pub\\s+fn\\s+of_restored\\(fields:\\s+\\&crate::frame_header::RestoredControlFields\\)\\s+\\->\\s+Self\\s+\\{\\s*Self\\s+\\{\\s+marker_lsn:\\s+fields\\.marker_position\\.0,\\s+cap_version:\\s+fields\\.cap_position\\.0,\\s+marker_version:\\s+fields\\.marker_version\\.0\\s+\\}"
+        "the incarnation is the Restored marker's header control fields: its log position, its cap and its version (R79 \u00a76)": "pub\\s+fn\\s+of_restored\\(fields:\\s+\\&crate::frame_header::RestoredControlFields\\)\\s+\\->\\s+Self\\s+\\{\\s*Self\\s+\\{\\s+marker_lsn:\\s+fields\\.marker_position\\.0,\\s+cap_version:\\s+fields\\.cap_position\\.0,\\s+marker_version:\\s+fields\\.marker_version\\.0\\s+\\}"
       }
     },
     {
@@ -21,8 +21,8 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "a placed database folds its placed tables after every applied and every adopted record (R79 §3.1)": "let\\s+head\\s+=\\s+HeadState::new\\(self\\.head\\.snapshot\\(\\)\\.with_applied\\(\\&write\\)\\?,\\s+Arc::clone\\(self\\.head\\.catalog\\(\\)\\),\\s+meta\\);\\s*self\\.head\\s+=\\s+fold_placed_tables\\(head,\\s+position\\);[\\s\\S]*?let\\s+head\\s+=\\s+HeadState::new\\(self\\.head\\.snapshot\\(\\)\\.with_applied\\(\\&write\\)\\?,\\s+Arc::clone\\(self\\.head\\.catalog\\(\\)\\),\\s+meta\\);\\s*self\\.head\\s+=\\s+fold_placed_tables\\(head,\\s+cut\\.basis\\.position\\(\\)\\);",
-        "the first Place's trail leaf commits to the tables placed before it (R79 §3.1)": "let\\s+seeded\\s+=\\s+if\\s+self\\.head\\.meta\\.shard_placement\\(\\)\\.mark_fold_state\\(\\)\\.placed_from\\(\\)\\s+==\\s+0\\s+\\{\\s*let\\s+placement\\s+=\\s+self\\.head\\.meta\\.shard_placement\\(\\)\\.with_placed_tables\\(placed_table_oids\\(\\&self\\.head\\),\\s+version\\);",
+        "a placed database folds its placed tables after every applied and every adopted record (R79 \u00a73.1)": "let\\s+head\\s+=\\s+HeadState::new\\(self\\.head\\.snapshot\\(\\)\\.with_applied\\(\\&write\\)\\?,\\s+Arc::clone\\(self\\.head\\.catalog\\(\\)\\),\\s+meta\\);\\s*self\\.head\\s+=\\s+fold_placed_tables\\(head,\\s+position\\);[\\s\\S]*?let\\s+head\\s+=\\s+HeadState::new\\(self\\.head\\.snapshot\\(\\)\\.with_applied\\(\\&write\\)\\?,\\s+Arc::clone\\(self\\.head\\.catalog\\(\\)\\),\\s+meta\\);\\s*self\\.head\\s+=\\s+fold_placed_tables\\(head,\\s+cut\\.basis\\.position\\(\\)\\);",
+        "the first Place's trail leaf commits to the tables placed before it (R79 \u00a73.1)": "let\\s+seeded\\s+=\\s+if\\s+self\\.head\\.meta\\.shard_placement\\(\\)\\.mark_fold_state\\(\\)\\.placed_from\\(\\)\\s+==\\s+0\\s+\\{\\s*let\\s+placement\\s+=\\s+self\\.head\\.meta\\.shard_placement\\(\\)\\.with_placed_tables\\(placed_table_oids\\(\\&self\\.head\\),\\s+version\\);",
         "a database never placed folds no placed tables (R79 CR8)": "fn\\s+fold_placed_tables\\(head:\\s+HeadState,\\s+version:\\s+u64\\)\\s+\\->\\s+HeadState\\s+\\{\\s*let\\s+placement\\s+=\\s+head\\.meta\\.shard_placement\\(\\);\\s*if\\s+placement\\.mark_fold_state\\(\\)\\.placed_from\\(\\)\\s+==\\s+0\\s+\\{\\s*return\\s+head;"
       }
     },
@@ -31,7 +31,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "a raised history floor prunes the Mark fold in the fold of home's own record, so every replay prunes alike (R79 §3.1, CR6)": "IndexFamily::HistoryFloorRaised\\(raise\\)\\s+=>\\s+Some\\(raise\\.position\\.0\\),[\\s\\S]*?if\\s+let\\s+Some\\(floor\\)\\s+=\\s+floor\\s+\\{\\s*let history_floor = index\\.retention\\.raised\\.map_or\\(0, \\|raised\\| raised.position\\);\\s*next\\.rest\\.1\\s*=\\s*next\\.rest\\.1\\.prune_mark_fold\\(floor\\)\\.trim_hold_trail\\(floor, history_floor\\);"
+        "a raised history floor prunes the Mark fold in the fold of home's own record, so every replay prunes alike (R79 \u00a73.1, CR6)": "IndexFamily::HistoryFloorRaised\\(raise\\)\\s+=>\\s+Some\\(raise\\.position\\.0\\),[\\s\\S]*?if\\s+let\\s+Some\\(floor\\)\\s+=\\s+floor\\s+\\{\\s*let history_floor = index\\.retention\\.raised\\.map_or\\(0, \\|raised\\| raised.position\\);\\s*next\\.rest\\.1\\s*=\\s*next\\.rest\\.1\\.prune_mark_fold\\(floor\\)\\.trim_hold_trail\\(floor, history_floor\\);"
       }
     },
     {
@@ -47,7 +47,7 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "home folds a lost transaction's table placement only after reading it back (R79 §3.1, CR6)": "fn recovered_global\\([^\\n]*\\{\\s*let Some\\(lost\\) = self\\.lost_globals\\.remove\\(&version\\) else \\{ return \\};\\s*if let Some\\(frame\\) = landed \\{\\s*self\\.fold_placed_tables\\(global::placement_version\\(version, &frame\\.record\\), lost\\.placed_tables\\);"
+        "home folds a lost transaction's table placement only after reading it back (R79 \u00a73.1, CR6)": "fn recovered_global\\([^\\n]*\\{\\s*let Some\\(lost\\) = self\\.lost_globals\\.remove\\(&version\\) else \\{ return \\};\\s*if let Some\\(frame\\) = landed \\{\\s*self\\.fold_placed_tables\\(global::placement_version\\(version, &frame\\.record\\), lost\\.placed_tables\\);"
       }
     },
     {
@@ -55,7 +55,7 @@
         "rust/crates/shard/src/multi/home/appender.rs"
       ],
       "require": {
-        "home folds the staged table placement with a durable transaction (R79 §3.1, CR6)": "let HomeAppended \\{ seal, upper \\} = match appended \\{\\s*Ok\\(appended\\) => appended,\\s*Err\\(error\\) if is_hold_gate_refusal\\(&error\\) => \\{[\\s\\S]*?return;\\s*\\}\\s*Err\\(error\\) => \\{[\\s\\S]*?return;\\s*\\}\\s*\\};[\\s\\S]*?for \\(offset, \\(version, index, record, sections, _, _, placed_tables\\)\\) in frames\\.into_iter\\(\\)\\.enumerate\\(\\) \\{[^{}]*?if shard == ShardId::HOME \\{[^{}]*?state\\.fold_placed_tables\\(global::placement_version\\(version, &record\\), placed_tables\\);\\s*committed_globals \\|= state\\.fold_home_meta\\(version, lsn, &record, &sections\\);"
+        "home folds the staged table placement with a durable transaction (R79 \u00a73.1, CR6)": "let HomeAppended \\{ seal, upper \\} = match appended \\{\\s*Ok\\(appended\\) => appended,\\s*Err\\(error\\) if is_hold_gate_refusal\\(&error\\) => \\{[\\s\\S]*?return;\\s*\\}\\s*Err\\(error\\) => \\{[\\s\\S]*?return;\\s*\\}\\s*\\};[\\s\\S]*?for \\(offset, \\(version, index, record, sections, _, _, placed_tables, _\\)\\) in frames\\.into_iter\\(\\)\\.enumerate\\(\\) \\{[^{}]*?if shard == ShardId::HOME \\{[^{}]*?state\\.fold_placed_tables\\(global::placement_version\\(version, &record\\), placed_tables\\);\\s*committed_globals \\|= state\\.fold_home_meta\\(version, lsn, &record, &sections\\);"
       }
     },
     {
@@ -63,7 +63,7 @@
         "rust/crates/shard/src/multi/home/global.rs"
       ],
       "require": {
-        "the Home table projection uses the logical Xact version or the ordinary frame version (R114 §4.2 GX1)": "fn placement_version\\(frame: Version, record: &Record\\) -> Version \\{\\s*match record \\{\\s*Record::Shard\\(ShardRecord::Xact \\{ v, \\.\\. \\}\\) => Version\\(\\*v\\),\\s*_ => frame,\\s*\\}\\s*\\}"
+        "the Home table projection uses the logical Xact version or the ordinary frame version (R114 \u00a74.2 GX1)": "fn placement_version\\(frame: Version, record: &Record\\) -> Version \\{\\s*match record \\{\\s*Record::Shard\\(ShardRecord::Xact \\{ v, \\.\\. \\}\\) => Version\\(\\*v\\),\\s*_ => frame,\\s*\\}\\s*\\}"
       }
     }
   ]

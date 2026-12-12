@@ -235,7 +235,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "an erase by unit is a global record of the visible class, so no shard is granted above it before it committed (SHARD-v2 A13, §5 V6')": "effect_masks\\(effect\\)\\s*\\|\\|\\s*matches!\\(effect,\\s*Effect::Place\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\|\\|\\s*!crate::erased_units::closed_by\\(tx\\.effects\\(\\)\\)\\.is_empty\\(\\)\\)"
+        "an erase by unit is a global record of the visible class, so no shard is granted above it before it committed (SHARD-v2 A13, \u00a75 V6')": "effect_masks\\(effect\\)\\s*\\|\\|\\s*matches!\\(effect,\\s*Effect::Place\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\|\\|\\s*!crate::erased_units::closed_by\\(tx\\.effects\\(\\)\\)\\.is_empty\\(\\)\\)"
       }
     },
     {
@@ -335,7 +335,7 @@
       ],
       "require": {
         "a serial write decision holds the family closure before it reads (R5b)": "let closure = self\\.database\\.erasure_work\\(\\)\\.hold_family_closure\\(\\)\\.await;\\s*self\\.database\\.require_speculative_basis\\(basis\\)\\?;\\s*closure\\?;\\s*if basis\\.is_some\\(\\) && let Some\\(receipt\\) = self\\.database\\.write_view\\(\\)\\.retry_receipt\\(request, scope\\)\\.await\\? \\{\\s*return Ok\\(Planned::Answer\\(receipt\\)\\);\\s*\\}\\s*if let Some\\(\\(_, submit\\)\\) = request\\.adapter_submit\\(\\) \\{[\\s\\S]*?\\}\\s*let\\s+mut\\s+admission\\s*=\\s*self\\.database\\.write_view\\(\\)\\.admit\\(request\\)\\?;",
-        "a grouped decision holds the family closure before any of its writes (R5b)": "let closure = match self\\.database\\.require_family_hold_admission\\(\\)\\.await \\{\\s*Ok\\(\\(\\)\\) => self\\.database\\.erasure_work\\(\\)\\.hold_family_closure\\(\\)\\.await,\\s*Err\\(error\\) => Err\\(error\\),\\s*\\};\\s*let family_mask_read = self\\.database\\.family_hold_mask_read\\(\\);\\s*let mut group_commit_time = None;\\s*for \\(request, prefetched, visibility, basis\\) in requests \\{\\s*let request = &request;\\s*let decision = async \\{\\s*self\\.database\\.require_speculative_basis\\(basis\\)\\?;\\s*closure\\.as_ref\\(\\)\\.map_err\\(Clone::clone\\)\\?;\\s*if let Some\\(receipt\\) = self\\.database\\.write_view\\(\\)\\.retry_receipt"
+        "a grouped decision holds the family closure before any of its writes (R5b)": "let closure = self\\.database\\.erasure_work\\(\\)\\.hold_family_closure\\(\\)\\.await;\\s*let family_mask_read = self\\.database\\.family_hold_mask_read\\(\\);\\s*let mut group_commit_time = None;\\s*for \\(request, prefetched, visibility, basis\\) in requests \\{\\s*let request = &request;\\s*let decision = async \\{\\s*self\\.database\\.require_speculative_basis\\(basis\\)\\?;\\s*closure\\.as_ref\\(\\)\\.map_err\\(Clone::clone\\)\\?;\\s*if let Some\\(receipt\\) = self\\.database\\.write_view\\(\\)\\.retry_receipt"
       }
     },
     {

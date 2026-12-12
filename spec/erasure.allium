@@ -334,22 +334,26 @@ rule EraseByUnit {
     -- The hold also captures every non-held version newly hidden in an admitted retained cut of the issuer or a descendant.
     -- An erase with a hold requires a complete family cut protected through the mask decision; the judge refuses when that evidence is unavailable.
     -- The embedded decision holds the family lock from reading those cuts through publishing the held rows and closing the units.
-    -- The durable writer publishes a family-root fence carrying the request digest, writer epoch, subject digests and hold identifiers before reading member cuts.
-    -- A descendant's data transaction, committing Xact, or restore records its writer tenure and physical extent before reading the fence.
+    -- The durable writer adds a hold instance to the family's one fence slot, keyed by the family lineage, before reading member cuts; the instance carries the issuer, request digest, attempt, a fresh nonce and the subject digests.
+    -- The slot is one record changed by CAS and never deleted while the lineage exists; its gating generation moves only when an instance is added or removed.
+    -- A descendant's gated append uses a lease for its physical stream and writer tenure.
+    -- An opening lease announces its extent before reading the slot and then every strict ancestor's mark, in that order, and admits no gated append until Open.
+    -- A member is gated only by instances its strict ancestors issued, by the union of their units, or every unit while a publication applies.
     -- A transaction writing a held unit, a restore, and a version erase of unknown units refuse ErasureFenced while the relevant fence stands.
     -- A committing Xact writing a held unit refuses hold-gated before append and lands Refuse in its decision slot.
     -- Held, Copy, Refuse, Void, Control, idle Beacon, and root publications pass while the fence stands.
-    -- A definitive append result settles its admission, and an unknown result leaves it for a fresh keeper cut to cover.
-    -- An awake member's protected cut covers every admitted extent in its tenure or proves that the extent's tenure ended.
-    -- A parked member's seal settles the appends that preceded it.
-    -- Before publishing any root mask, the writer takes the exclusive publication phase of the family-root fence and requires fresh evidence that all admitted descendant append extents are settled.
-    -- A descendant append registers its extent before reading the fence and checks the root's published mark while its claim remains registered, through sending the append.
-    -- During exclusive mask publication new descendant data transactions, committing Xacts and restores refuse.
-    -- The writer releases the publication phase after verifying the mark, and recovery resumes the same publication or releases a phase whose mark already landed.
-    -- A newer mark invalidates a decision only where the refreshed mask closes a unit that decision writes.
-    -- A fork joins the registry before publishing its head and adds its capture obligation to any open fence.
-    -- Sealing the fence requires every admitted birth to be in the protected family cut.
-    -- The sealed fence refuses further births until the mask is published.
+    -- The writer covers its unknown appends by recovering the keeper's installed end before advancing or ending its lease.
+    -- The eraser writes the fence before reading any lease and takes a fresh keeper cut after reading the lease.
+    -- A cut settles a missing lease, an ended lease covered by the cut, or an open lease that read a generation at or after the instance's add and whose sent extent the cut covers.
+    -- A newer tenure, parked seal, ended head, or a fenced pending private rewind fixes all preceding appends, including an Opening lease from that tenure; nothing settles by age.
+    -- The descendant gate refreshes every strict ancestor's mask on renewal and checks only units written under an older mark of that ancestor.
+    -- A renewal drops a removed hold instance at once and keeps every unit gated after a removed publication until its issuer's refreshed mark reaches it.
+    -- Before publishing any root mask, the writer creates a fresh exclusive Publishing instance and settles every descendant stream for that instance.
+    -- While Publishing, descendant data transactions, committing Xacts and restores refuse under the same gate.
+    -- The writer verifies the mask mark before removing the exact publication instance, and recovery resumes the instance or releases it after verifying the mark.
+    -- Decisions and read admission take their own fresh family masks.
+    -- A fork joins the registry before its first slot read and is never refused by an instance.
+    -- The eraser scans the registry once after adding its instance: a birth it misses reads the slot after the add and is gated by its ancestry.
     -- The durable writer traverses the family registry and derives each member's owners from its settled placement records.
     -- Each independent owner contributes its authenticated listed root and settled log suffix after accounting for its placement transfers.
     -- Capture fixes the owed holder terminals at the member cut and waits at most X8 plus one detection interval.

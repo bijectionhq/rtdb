@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_unit_store::crypt::lineage::hold_fence::MaskPublication;
+use rtdb_unit_store::crypt::lineage::hold_fence::HoldFence;
 use rtdb_value::{coord::{Lsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -12,7 +12,10 @@ mod adoption;
 pub use adoption::DescendantBindingReader;
 pub(super) use adoption::{ProbeProgress, ProbeRound};
 mod hold;
-pub use hold::{FamilyCapture, settled_family_cut};
+pub use hold::{FamilyCapture, SettledStream, descendant_hold_gate, hold_arm_wait, settle_stream};
+
+/// The maximum lease of a framed Xact (§2.4-X X8).
+pub const HOLD_XACT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 pub struct ErasureView<'a> {
     pub(super) database: &'a WriterCore,
@@ -311,16 +314,29 @@ impl ErasureView<'_> {
         Ok(())
     }
 
+    /// Every mask publication runs in its own `Publishing` instance gating every unit (§2.10-H.16.1, HG6): the
+    /// instance is added, every stream of the issuer's subtree settles for it, the mask publishes and its mark is
+    /// verified, and only then is the instance removed. A stopped publisher's instance is resumed by the next one.
     async fn publish_mask(&self, ledger: &rtdb_fold_persisted::ledger::erase_ledger::EraseLedger, position: u64) -> Result<u64> {
-        let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        let fence = MaskPublication::acquire(self.database.store.as_ref(), &seat.log, position).await?;
+        let store = self.database.store.as_ref();
+        let issuer = self.database.options.database;
+        let mut fence = HoldFence::publication(self.database.family_lineage(), issuer, position);
+        let instance = fence.open_publication(store, Vec::new()).await?;
+        self.database.family_capture().settle_subtree(self.database, issuer, &instance).await?;
         let marked = ledger.publish_and_mark(position).await?;
-        fence.finish().await?;
+        if marked < position {
+            // H.19 U5: a publication is never removed unpublished.
+            return Err(rtdb_unit_store::crypt::lineage::hold_fence::fenced());
+        }
+        fence.close(store).await?;
         Ok(marked)
     }
 
+    /// Recovery releases the publications whose marks already landed (acc6f0928c's rule, kept).
     async fn finish_mark_publication(&self, through: u64) -> Result<()> {
-        MaskPublication::finish_through(self.database.store.as_ref(), self.database.options.database, through).await
+        HoldFence::release_published(
+            self.database.store.as_ref(), self.database.family_lineage(), self.database.options.database, through,
+        ).await
     }
 
     /// Arms each follow-up the erase at `position` owes as a due of this database targeted at the owner that owes it

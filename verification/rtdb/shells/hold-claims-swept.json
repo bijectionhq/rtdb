@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs"
+      ],
+      "require": {
+        "HG4 the first renewal sweeps and no later renewal does (\u00a72.10-H.1.2)": "if !state\\.swept \\{\\s*self\\.sweep_claims\\(\\)\\.await\\?;\\s*state\\.swept = true;",
+        "HG4 the sweep deletes the legacy claim objects (\u00a72.10-H.1.2)": "for object in &page \\{ self\\.store\\.delete\\(&object\\.key\\)\\.await\\?; \\}"
+      }
+    }
+  ]
+}

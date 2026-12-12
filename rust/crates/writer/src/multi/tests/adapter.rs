@@ -3816,16 +3816,7 @@ async fn a_legal_hold_captures_a_parked_forks_own_version_before_masking_it() {
     assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
 }
 
-fn restore_claim_group() -> rtdb_unit_store::crypt::lineage::hold_fence::HoldGate {
-    use rtdb_unit_store::crypt::lineage::hold_fence::{FrameClass, GatedFrame, HoldGate};
-    struct Restore;
-    impl FrameClass for Restore {
-        fn gated(&self) -> Result<Option<GatedFrame>> { Ok(Some(GatedFrame::Restore)) }
-    }
-    HoldGate::classify([Restore]).unwrap()
-}
-
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_legal_hold_captures_an_awake_members_settled_prefix() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
 
@@ -3834,66 +3825,42 @@ async fn a_legal_hold_captures_an_awake_members_settled_prefix() {
     let (mut root, epoch) = writer_with_history(&cell).await;
     let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
-    let through = child.state().head.0;
-    let gate = child.family_hold_append_gate().unwrap();
-    let claim = gate.admit(child.authority().unwrap().epoch.0, through, through, &restore_claim_group()).await.unwrap().unwrap();
-
+    let lease = child.write_state.writer.as_ref().unwrap().hold_gate.as_ref().unwrap().clone();
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
-    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let end_idle = async {
+        tokio::time::sleep_until(lease.idle_deadline().await.unwrap()).await;
+        lease.end_idle().await.unwrap();
+    };
+    let (receipt, ()) = tokio::join!(submit(&mut root, epoch, erase), end_idle);
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
     assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
-    claim.settle().await;
 }
 
-#[tokio::test]
-async fn a_legal_hold_refuses_an_append_beyond_the_awake_members_settled_prefix() {
+#[tokio::test(start_paused = true)]
+async fn a_legal_hold_waits_for_an_unresolved_descendant_lease_then_fails_closed() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_value::error::{BusyKind, Kind};
+    use rtdb_unit_store::crypt::lineage::hold_fence::{HoldLease, HoldLeaseState};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut root, epoch) = writer_with_history(&cell).await;
     let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
-    let pending = child.state().head.0 + 1;
-    let gate = child.family_hold_append_gate().unwrap();
-    let claim = gate.admit(child.authority().unwrap().epoch.0, pending, pending, &restore_claim_group()).await.unwrap().unwrap();
+    let (mut lease, tag) = HoldLease::read(&cell.store, DATABASE, CHILD).await.unwrap().unwrap();
+    let head = child.state().head;
+    lease.state = HoldLeaseState::Open { fence_seen: 0, sent_through: Lsn(head.0 + 1) };
+    let tag = lease.write(&cell.store, DATABASE, CHILD, Some(&tag)).await.unwrap().unwrap();
+
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
     let refused = root.writes().adapter_submit(epoch, PRINCIPAL, erase.clone(), rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap_err();
     assert_eq!(refused.kind, Kind::Busy(BusyKind::ErasureFenced));
     assert!(rtdb_fold_persisted::ledger::erase_ledger::listed(root.store.as_ref(), &root.options.domain, DATABASE).await.unwrap().is_empty());
     assert!(adapter_rows(&child).await.iter().any(|(id, _)| id == b"child-only"));
-    claim.settle().await;
+    lease.state = HoldLeaseState::Ended { last: head };
+    assert!(lease.write(&cell.store, DATABASE, CHILD, Some(&tag)).await.unwrap().is_some());
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
-}
-
-#[tokio::test]
-async fn ordinary_mask_publication_waits_for_an_admitted_descendant_extent() {
-    use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_unit_store::crypt::lineage::hold_fence::MaskPublication;
-    use rtdb_value::error::{BusyKind, Kind};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, _) = writer_with_history(&cell).await;
-    let (child, _) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-    let gate = child.family_hold_append_gate().unwrap();
-    let epoch = child.authority().unwrap().epoch.0;
-    let pending = child.state().head.0 + 1;
-    let group = restore_claim_group();
-    let claim = gate.admit(epoch, pending, pending, &group).await.unwrap().unwrap();
-    let log = &root.db_log.seat().unwrap().log;
-
-    let refused = MaskPublication::acquire(&root.store, log, 1).await.err().unwrap();
-    assert_eq!(refused.kind, Kind::Busy(BusyKind::ErasureFenced));
-    claim.settle().await;
-
-    let publication = MaskPublication::acquire(&root.store, log, 1).await.unwrap();
-    let refused = gate.admit(epoch, pending, pending, &group).await.err().unwrap();
-    assert_eq!(refused.kind, Kind::Busy(BusyKind::ErasureFenced));
-    publication.finish().await.unwrap();
-
-    gate.admit(epoch, pending, pending, &group).await.unwrap().unwrap().settle().await;
 }
 
 async fn append_after_root_unit_erase(written: &[u8], with_hold: bool) -> (Result<Vec<Receipt>>, Vec<Value>) {
@@ -4000,9 +3967,12 @@ fn hold_unit_erase() -> adapter::Mutation {
     })
 }
 
+/// §2.10-H.19 G7 (unrun): a standing hold instance gates a descendant's write of a held unit, and a birth during its
+/// capture is never refused; the post-create scan or the birth's own ancestry covers it.
 #[tokio::test]
-async fn an_open_legal_hold_fence_checks_descendant_writes_and_enrolls_a_fork_birth() {
+async fn an_open_legal_hold_instance_gates_descendant_writes_and_never_refuses_a_birth() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, placed_roots::put_birth_root};
+    use rtdb_format::log_record::shard::{FreezeAttempt, ShardId};
     use rtdb_unit_store::crypt::lineage::hold_fence::HoldFence;
     use rtdb_value::{error::{BusyKind, Kind}, unit_digest::UnitDigest};
 
@@ -4012,18 +3982,20 @@ async fn an_open_legal_hold_fence_checks_descendant_writes_and_enrolls_a_fork_bi
     let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     let point = root.forks().fork_root(OTHER, ForkFrom::Head).await.unwrap();
     let birth = root.forks().shared_birth(OTHER, &point, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
-    let fence = HoldFence::new([1; 32], epoch, [(b"legal-hold".to_vec(), [UnitDigest::of(UNIT).0].into())].into());
-    fence.open(cell.store.as_ref(), DATABASE).await.unwrap();
+    let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch, h: 0 };
+    let fence = HoldFence::hold(DATABASE, DATABASE, [1; 32], attempt, [(b"legal-hold".to_vec(), [UnitDigest::of(UNIT).0].into())].into());
+    fence.open_hold(cell.store.as_ref(), Vec::new(), None, None).await.unwrap();
 
     let put = submission(&cell, &child, 1, vec![], vec![put_unit(b"racing", b"row", UNIT)]);
     let write = child.writes().adapter_submit(child_epoch, PRINCIPAL, put.clone(), rtdb_value::labels::DecisionVisibility::unrestricted()).await;
     assert_eq!(write.unwrap_err().kind, Kind::Busy(BusyKind::ErasureFenced));
+    let unheld = submission(&cell, &child, 2, vec![], vec![put_unit(b"other", b"row", b"unit/unrelated")]);
+    assert!(matches!(submit(&mut child, child_epoch, unheld).await.adapter, Some(Evidence::Applied { .. })));
     put_birth_root(cell.store.as_ref(), OTHER, &birth, None).await.unwrap();
-    let incomplete = fence.seal_capture(cell.store.as_ref(), DATABASE, &[DATABASE, CHILD].into_iter().collect()).await;
-    assert_eq!(incomplete.unwrap_err().kind, Kind::Busy(BusyKind::ErasureFenced));
-    fence.seal_capture(cell.store.as_ref(), DATABASE, &[DATABASE, CHILD, OTHER].into_iter().collect()).await.unwrap();
+    fence.seal_capture(cell.store.as_ref()).await.unwrap();
 
-    fence.close(cell.store.as_ref(), DATABASE).await.unwrap();
+    fence.close(cell.store.as_ref()).await.unwrap();
+    tokio::time::sleep(child.options().hold_lease).await;
     assert!(matches!(submit(&mut child, child_epoch, put).await.adapter, Some(Evidence::Applied { .. })));
 }
 

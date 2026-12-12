@@ -45,6 +45,9 @@ pub async fn write_birth(store: &UnitStore, database: Uuid, parent: Uuid) -> Res
 
 /// Removes a disposed database's birth record.
 pub async fn forget_birth(store: &UnitStore, database: Uuid) -> Result<()> {
+    if let Some(founder) = birth_founder(store, database).await? && founder != database {
+        super::lineage::hold_fence::delete_lease(store, founder, database).await?;
+    }
     crate::passthrough::delete_missing_ok(store, &record_key(database)?).await
 }
 

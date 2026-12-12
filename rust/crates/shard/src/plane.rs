@@ -313,8 +313,16 @@ impl Plane for ShardPlane {
 
     async fn family_hold_owner_heads(
         &self, core: &WriterCore, log: &rtdb_log::segment_log::SegmentLog, home: &HeadState, end: Lsn,
+        instance: &rtdb_unit_store::crypt::lineage::hold_fence::FenceInstance,
     ) -> Result<Vec<HeadState>> {
-        crate::multi::family_hold::owner_heads(core, log, home, end).await
+        crate::multi::family_hold::owner_heads(core, log, home, end, instance).await
+    }
+
+    async fn family_hold_settle_owners(
+        &self, core: &WriterCore, log: &rtdb_log::segment_log::SegmentLog, home: &HeadState,
+        instance: &rtdb_unit_store::crypt::lineage::hold_fence::FenceInstance,
+    ) -> Result<()> {
+        crate::multi::family_hold::settle_owner_streams(core, log, home, instance).await
     }
 
     async fn cursor_pin(&self, core: &WriterCore, name: &str, order: CursorPinOrder) -> Result<()> {
@@ -644,6 +652,7 @@ pub async fn shard_databases(opener: &DatabaseOpener, db_id: Uuid, home: rtdb_lo
         home, owners, Arc::clone(opener.store()), protection, Arc::new(move || monotonic.now().into_std()), settings.limits.unpublished_bytes,
         archive, settings.erase_ledger_bytes,
     ).with_deadlines(deadlines)
+        .with_hold_lease(settings.hold_lease, opener.masking_marks().cloned(), opener.reader_state(db_id).await?.family_ancestors())
         .with_census_fence_reader(opener.census_fence_reader().cloned())))
 }
 
@@ -812,19 +821,6 @@ async fn scoped_hold_write(
 /// own task and answering for itself (SHARD-v1 §3): a scoped write is refused, a serving write is checked against its
 /// grant at home's writer epoch, and a typed submit runs under its epoch with the seal it asked for.
 pub(crate) async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::UnboundedSender<SealJob>, request: GuardedWrite, origin: Origin) {
-    if !request.validates_only() && request.hold_units().is_none()
-        && let Err(error) = database.require_family_hold_admission().await
-    {
-        if error.kind != rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ErasureFenced) {
-            return origin.refuse(error);
-        }
-        if let Err(error) = database.recover_scoped_hold().await {
-            return origin.refuse(error);
-        }
-        if let Err(error) = database.require_family_hold_admission().await {
-            return origin.refuse(error);
-        }
-    }
     match origin {
         Origin::Scoped(_, reply) => {
             let _ = reply.send(Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,

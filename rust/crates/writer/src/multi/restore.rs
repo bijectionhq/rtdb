@@ -100,7 +100,7 @@ impl Forks<'_> {
     /// when rows remain above the flushed head, `rtdb/name-taken` (Conflict) when an earlier restore's kept fork still
     /// pinned here holds the name, and `rtdb/fold-meta-full` (Busy) when the fork-pin budget is full.
     pub async fn restore_to(&mut self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored> {
-        self.database.require_family_hold_admission().await?;
+        self.database.require_restore_hold_admission().await?;
         self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         // SHARD-v2 R60 §4: a database of more than one shard restores across every owner, through its shard runtime. One woken at
         // N = 1 after merging every owner back keeps only the trail of its `Place`s and the masks of its merges, and restores its own
@@ -260,7 +260,6 @@ impl Forks<'_> {
     pub async fn restore_cold_cut(
         &mut self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
-        self.database.require_family_hold_admission().await?;
         let log = log.for_restore(RestoreTurn {
             db: log.db.clone(), retry: scope.retry_digest, predecessor_epoch: scope.predecessor_epoch, parking: false,
         });
@@ -328,6 +327,7 @@ impl Forks<'_> {
             }
         };
         let at = next(parked.through)?;
+        let hold_gate = self.database.family_hold_gate(log.database(), scope.successor_epoch, parked.through);
         let recovered = Self::recover_restore_frame(log, &working, at).await?;
         let (frame, accepted, restore_opening) = match &recovered {
             Some((segment, _, frame)) => {
@@ -458,7 +458,7 @@ impl Forks<'_> {
         }
         let (hot, segment, keeper_chain) = match recovered {
             Some((segment, chain, _)) => (working, segment, chain),
-            None => Self::commit_restore_frame(log, working, at, frame).await?,
+            None => Self::commit_restore_frame(log, working, at, frame, hold_gate.as_deref()).await?,
         };
         let seal = {
             let _restore = log.scope_restore_register();
@@ -678,13 +678,30 @@ impl Forks<'_> {
 
     async fn commit_restore_frame(
         log: &DatabaseLog, working: Versioned<Head>, at: Lsn, frame: logkeeper_contract::Record,
+        hold_gate: Option<&rtdb_unit_store::crypt::lineage::hold_fence::HoldGate>,
     ) -> Result<(Versioned<Head>, SegmentRef, [u8; 32])> {
         let Sealed::Hot { head, writer } = log.seal(working.version, Next::Hot { checkpoint: None })
             .await.map_err(write_anomaly)? else { return Err(invalid_restore()) };
         let segment = writer.segment().clone();
         if segment.genesis.base != at { return Err(invalid_restore()); }
+        // A parked predecessor alone cannot settle a rewind that has already started.
+        // Read the fence on the new stand, after the public head left Cold (or became private).
+        let ticket = if let Some(gate) = hold_gate {
+            use rtdb_unit_store::crypt::lineage::hold_fence::{FrameClass, GateCheck, GatedFrame, HoldGate};
+            struct Rewind;
+            impl FrameClass for Rewind {
+                fn gated(&self) -> Result<Option<GatedFrame>> { Ok(Some(GatedFrame::Restore)) }
+            }
+            match gate.check(&HoldGate::classify([Rewind])?, |_, _| None, at).await? {
+                GateCheck::Admitted(ticket) => Some(ticket),
+                GateCheck::Exempt => unreachable!("a rewind takes its own gate ticket"),
+            }
+        } else {
+            None
+        };
         let pending = writer.send(at, vec![frame]).map_err(write_anomaly)?;
         let appended = pending.await.map_err(write_anomaly)?;
+        drop(ticket);
         let (end, chain) = fenced_end(log.verifier.as_ref(), &segment,
             log.maintenance.fence(&segment).await.map_err(write_anomaly)?)?;
         if appended.end != at || end != at || appended.chain != chain { return Err(invalid_restore()); }

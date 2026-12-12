@@ -1,8 +1,7 @@
 //! Prepares and acknowledges log appends under a single writer authority.
 
 use super::*;
-use rtdb_fold_persisted::ledger::erase_ledger::{self, AncestorMarks, ErasureReader, MaskingMarks};
-use rtdb_unit_store::crypt::lineage::hold_fence::{AppendClaim, AppendGate, HoldGate};
+use rtdb_unit_store::crypt::lineage::hold_fence::{GateCheck, HoldGate};
 
 pub(in crate::multi) struct Append {
     pub(super) genesis: Option<rtdb_tx::log_entry::GenesisAppend>,
@@ -22,17 +21,15 @@ pub(in crate::multi) struct Append {
     /// An earlier automatic deadline armed by the exact acknowledged record.
     pub(super) armed_expiry_micros: Option<i64>,
     pub(in crate::multi) admit_before: Option<Timestamp>,
-    pub(super) family_mask_read: Option<u64>,
+    /// Every chain ledger's mark the decision read, an ancestor absent reading as never published (§2.10-H.19 G8).
+    pub(super) family_mask_read: rtdb_fold_core::erasure::LedgerMark,
     /// The unpublished bytes this batch reserved at admission, released once it applies.
     pub(in crate::multi) _admission: Option<Admission>,
 }
 
 pub(in crate::multi) struct Authority {
     pub(super) db_log: SegmentLog,
-    pub(super) hold_admission: Option<AppendGate>,
-    pub(super) domain: String,
-    pub(super) masking_marks: Option<MaskingMarks>,
-    pub(super) erase_ledger_bytes: u64,
+    pub(super) hold_gate: Option<Arc<HoldGate>>,
     pub(super) row_deadline_store: Option<RegisterStore>,
     pub(super) reaction_head: Option<rtdb_tx::transact::HeadState>,
     pub(super) owner_reactions: Option<row_deadlines::OwnerReactions>,
@@ -199,49 +196,19 @@ impl Authority {
         Ok(Prepared { records, row_deadlines, cut, writes, charges, tail, frame_digests, restore_opening })
     }
 
-    /// §2.10-H.1.3: the mask only invalidates writes of units closed since their decision's sample.
-    async fn check_family_mask(&self, gate: &AppendGate, gated: &HoldGate, writes: &[Append]) -> Result<()> {
-        if !gated.has_units() {
-            return Ok(());
-        }
-        let root = gate.root();
-        let current = match &self.masking_marks {
-            Some(marks) => marks.read(root).await?.erase,
-            None => erase_ledger::mark(gate.store(), &self.domain, &[root]).await?.newest(root.into_bytes()),
-        };
-        let units = gated.units_where(|index| writes[index].family_mask_read < current);
-        if units.is_empty() {
-            return Ok(());
-        }
-        let reader = ErasureReader::new(Arc::clone(gate.store()), self.domain.clone(), root, self.masking_marks.clone());
-        let mask = reader.refresh(&[root], self.erase_ledger_bytes, AncestorMarks::Fresh).await?;
-        if units.iter().any(|unit| mask.closes(unit)) {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASED_SINCE_DECISION,
-                "A unit this group writes was erased after its decision"));
-        }
-        Ok(())
-    }
-
     /// Claims the next unguarded group immediately (Logkeeper API-v1 §5.4).
-    /// A group carrying deadline transitions holds the send queue while it reserves, appends and settles its packets.
+    /// A due renewal first drains any sends whose acknowledgements this task is holding.
     pub(in crate::multi) async fn send(&self, batch: Prepared, kind: AppendKind) -> Sending {
-        let admission = if let Some(gate) = &self.hold_admission {
-            let first = batch.records[0].0.0;
+        let ticket = if let Some(gate) = &self.hold_gate {
             let gated = match HoldGate::classify(batch.writes.iter().map(|write| {
                 rtdb_tx::log_entry::HoldFrame(self.stream.stream, &write.entry.record, &write.entry.sections)
             })) {
                 Ok(gated) => gated,
                 Err(error) => return Sending::Refused(AttemptError::BeforeAppend(error), batch),
             };
-            match gate.admit(batch.cut.epoch, first, batch.cut.through, &gated).await {
-                Ok(Some(claim)) => {
-                    if let Err(error) = self.check_family_mask(gate, &gated, &batch.writes).await {
-                        claim.settle().await;
-                        return Sending::Refused(AttemptError::BeforeAppend(error), batch);
-                    }
-                    Some(claim)
-                }
-                Ok(None) => None,
+            match gate.check(&gated, |index, ancestor| batch.writes[index].family_mask_read.newest(ancestor.into_bytes()), Lsn(batch.cut.through)).await {
+                Ok(GateCheck::Exempt) => None,
+                Ok(GateCheck::Admitted(ticket)) => Some(ticket),
                 Err(error) => return Sending::Refused(AttemptError::BeforeAppend(error), batch),
             }
         } else {
@@ -249,18 +216,18 @@ impl Authority {
         };
         if batch.row_deadlines.is_some() {
             let Some(writer) = self.deadline_writer() else {
-                settle_hold_append(admission).await;
+                if let Some(ticket) = ticket { ticket.unsent(); }
                 return Sending::Refused(AttemptError::BeforeAppend(no_writer()), batch);
             };
             let landed = async move {
                 let deadlines = batch.row_deadlines.as_ref().expect("checked deadline group");
                 match writer.append(deadlines, &batch.records, kind).await {
                     Ok((head, upper)) => {
-                        settle_hold_append(admission).await;
+                        drop(ticket);
                         batch.acknowledge(head, upper)
                     }
                     Err(row_deadlines::DeadlineAppendFailure::Unsent(error)) => {
-                        settle_hold_append(admission).await;
+                        if let Some(ticket) = ticket { ticket.unsent(); }
                         Err(AppendFailed::Definite { error, batch: Box::new(batch) })
                     }
                     Err(row_deadlines::DeadlineAppendFailure::Unknown(error)) => Err(AppendFailed::Unknown(error)),
@@ -271,37 +238,30 @@ impl Authority {
         let pending = match self.db_log.send(batch.records.clone(), kind).await {
             Ok(Claim::Sent(pending)) => pending,
             Ok(Claim::Busy) => {
-                settle_hold_append(admission).await;
+                if let Some(ticket) = ticket { ticket.unsent(); }
                 return Sending::Busy(batch);
             }
             Err(error) => {
                 if matches!(error, SegmentLogError::Expired | SegmentLogError::TooLarge { .. } | SegmentLogError::Full) {
-                    settle_hold_append(admission).await;
+                    if let Some(ticket) = ticket { ticket.unsent(); }
                 }
                 return Sending::Refused(AttemptError::SegmentLog(error), batch);
             }
         };
+        drop(ticket);
         let holds = pending.holds();
         let landed = async move {
             let (head, witnessed) = match pending.await {
                 Ok(landed) => landed,
                 Err(AppendFailure::Definite(error)) => {
-                    settle_hold_append(admission).await;
                     return Err(AppendFailed::Definite { error: AttemptError::SegmentLog(error), batch: Box::new(batch) });
                 }
                 Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Unknown(AttemptError::SegmentLog(error))),
             };
-            settle_hold_append(admission).await;
             let upper = witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi));
             batch.acknowledge(head, upper)
         };
         Sending::Sent(Sent { holds, landed: Box::pin(landed) })
-    }
-}
-
-async fn settle_hold_append(admission: Option<AppendClaim>) {
-    if let Some(claim) = admission {
-        claim.settle().await;
     }
 }
 
@@ -447,6 +407,7 @@ impl Writes<'_> {
             .as_mut()
             .filter(|writer| !writer.recovering && writer.writer_epoch.epoch == writer_epoch.epoch)
             .ok_or_else(no_writer)?;
+        if let Some(gate) = &writer.hold_gate { gate.acknowledge(through); }
         if let Some(pipeline) = reloaded {
             writer.pipeline = pipeline;
             writer.acknowledged = through;

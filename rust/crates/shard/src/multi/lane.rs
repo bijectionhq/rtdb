@@ -274,6 +274,11 @@ async fn drive(
         let has_parked = !parked.is_empty();
         let accepting = stop.ready.is_some();
         let owes_xact = routes.home().owes(writer.shard());
+        let hold_gate = writer.hold_gate();
+        let hold_idle = match &hold_gate {
+            Some(gate) => gate.idle_deadline().await,
+            None => None,
+        };
         let first = tokio::select! {
             biased;
             () = stop.take.cancelled() => break,
@@ -303,6 +308,13 @@ async fn drive(
                     && let Err(error) = writer.catch_up().await
                 {
                     tracing::warn!(code = %error.code, shard = shard.0, "A shard writer did not fold the frames home appended on its behalf");
+                }
+                continue;
+            }
+            // §2.10-H.1.2: an idle owner stream ends its family hold lease once its sent extent settled.
+            () = async { tokio::time::sleep_until(hold_idle.expect("armed hold lease")).await }, if hold_idle.is_some() => {
+                if let Err(error) = hold_gate.as_ref().expect("armed hold gate").end_idle().await {
+                    tracing::warn!(code = %error.code, shard = writer.shard().0, "Could not end the idle family hold lease");
                 }
                 continue;
             }

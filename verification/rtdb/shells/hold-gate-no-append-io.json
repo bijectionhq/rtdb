@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs"
+      ],
+      "require": {
+        "HG4 a current lease returns an in-memory ticket before renewal (\u00a72.10-H.1.2, H.13.1)": "if self\\.current\\(&state\\) \\{(?:(?!\\.await)[\\s\\S])*?return Ok\\(GateCheck::Admitted\\(GateTicket[\\s\\S]*?drop\\(state\\);[\\s\\S]*?self\\.renew\\(\\)\\.await",
+        "HG4 restore admission only uses memory (\u00a72.10-H.1.2)": "pub async fn admits_restore\\(&self\\) -> Result<\\(\\)> \\{\\s*let state = self\\.state\\.read\\(\\)\\.await;\\s*if !state\\.gating\\(\\)\\.is_open\\(\\) \\{\\s*return Err\\(fenced\\(\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
+      }
+    }
+  ]
+}

@@ -21,7 +21,7 @@
         "rust/crates/writer/src/multi/restore.rs"
       ],
       "require": {
-        "an awake restore of a running database of shards goes through the shard runtime's restore before it reads the head (SHARD-v2 R60 §4)": "pub\\s+async\\s+fn\\s+restore_to\\(\\&mut\\s+self,\\s+time:\\s+Timestamp,\\s+keep_undone:\\s+Option<String>\\)\\s+\\->\\s+Result<Restored>\\s+\\{\\s+self\\.database\\.require_family_hold_admission\\(\\)\\.await\\?;\\s+self\\.database\\.require_admitted\\(rtdb_tx::request::RequestKind::Write\\)\\?;\\s+(?://[^\\n]*\\n\\s+)*if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+let\\s+plane\\s+=\\s+self\\.database\\.plane\\(\\);\\s+return\\s+plane\\.restore\\(self\\.database,\\s+time,\\s+keep_undone\\)\\.await;\\s+\\}\\s+Box::pin\\(async\\s+move\\s+\\{"
+        "an awake restore of a running database of shards goes through the shard runtime's restore before it reads the head (SHARD-v2 R60 \u00a74)": "pub\\s+async\\s+fn\\s+restore_to\\(\\&mut\\s+self,\\s+time:\\s+Timestamp,\\s+keep_undone:\\s+Option<String>\\)\\s+\\->\\s+Result<Restored>\\s+\\{\\s+self\\.database\\.require_restore_hold_admission\\(\\)\\.await\\?;\\s+self\\.database\\.require_admitted\\(rtdb_tx::request::RequestKind::Write\\)\\?;\\s+(?://[^\\n]*\\n\\s+)*if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+let\\s+plane\\s+=\\s+self\\.database\\.plane\\(\\);\\s+return\\s+plane\\.restore\\(self\\.database,\\s+time,\\s+keep_undone\\)\\.await;\\s+\\}\\s+Box::pin\\(async\\s+move\\s+\\{"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/fold-persisted/src/history/fork_child.rs"
       ],
       "require": {
-        "a fork child drops the parent's shard placement, born at one shard, which is why a Fork durable point is never sharded": "_,\\s+//\\s+\\(2\\)\\s+the\\s+shard\\s+placement:\\s+the\\s+child\\s+is\\s+born\\s+at\\s+one\\s+shard\\s+\\(SHARD\\-v1\\s+§8\\)"
+        "a fork child drops the parent's shard placement, born at one shard, which is why a Fork durable point is never sharded": "_,\\s+//\\s+\\(2\\)\\s+the\\s+shard\\s+placement:\\s+the\\s+child\\s+is\\s+born\\s+at\\s+one\\s+shard\\s+\\(SHARD\\-v1\\s+\u00a78\\)"
       }
     },
     {
@@ -53,8 +53,8 @@
         "rust/crates/writer/src/multi/fork.rs"
       ],
       "require": {
-        "a declared-loss successor of a database whose shard runtime runs here is refused RESTORE_AWAKE before any read: a home declared lost runs nowhere (SHARD-v2 R60 §2 H1)": "Box::pin\\(async\\s+move\\s+\\{\\s+if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::RESTORE_AWAKE,",
-        "a loss successor's placement decides its path: the shard runtime composes D′ where the lost root or its log places a cell, and a refusal closes the opened edge (SHARD-v2 R60 §2 H3, S5)": "let\\s+composed\\s+=\\s+match\\s+plane\\.compose_successor\\(self\\.database,\\s+ask\\)\\.await\\s+\\{\\s+Ok\\(composed\\)\\s+=>\\s+composed,\\s+Err\\(refused\\)\\s+=>\\s+\\{\\s+rtdb_unit_store::crypt::lineage::close_edge\\([^;]*;\\s+return\\s+Err\\(refused\\);\\s+\\}\\s+\\};\\s+if\\s+let\\s+Some\\(successor\\)\\s+=\\s+composed\\s+\\{\\s+return\\s+self\\.successor_birth\\("
+        "a declared-loss successor of a database whose shard runtime runs here is refused RESTORE_AWAKE before any read: a home declared lost runs nowhere (SHARD-v2 R60 \u00a72 H1)": "Box::pin\\(async\\s+move\\s+\\{\\s+if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::RESTORE_AWAKE,",
+        "a loss successor's placement decides its path: the shard runtime composes D\u2032 where the lost root or its log places a cell, and a refusal closes the opened edge (SHARD-v2 R60 \u00a72 H3, S5)": "let\\s+composed\\s+=\\s+match\\s+plane\\.compose_successor\\(self\\.database,\\s+ask\\)\\.await\\s+\\{\\s+Ok\\(composed\\)\\s+=>\\s+composed,\\s+Err\\(refused\\)\\s+=>\\s+\\{\\s+rtdb_unit_store::crypt::lineage::close_edge\\([^;]*;\\s+return\\s+Err\\(refused\\);\\s+\\}\\s+\\};\\s+if\\s+let\\s+Some\\(successor\\)\\s+=\\s+composed\\s+\\{\\s+return\\s+self\\.successor_birth\\("
       }
     },
     {
@@ -65,7 +65,7 @@
         "the lost head's placement is the checkpoint's plus the placement records its log holds past it, and a database never placed has the N = 1 successor (SHARD-v2 R60 H3, G2)": "let\\s+tail:\\s+Vec<CommittedFrame>\\s+=\\s+retained\\.iter\\(\\)\\.filter\\(\\|frame\\|\\s+frame\\.version\\s+>\\s+lost\\.frontier\\)\\.cloned\\(\\)\\.collect\\(\\);\\s+let\\s+past\\s+=\\s+PlacementPast::fold\\(opening\\.meta\\.shard_placement\\(\\),\\s+&tail\\)\\?;\\s+if\\s+!past\\.placed\\(\\)\\s+\\{\\s+return\\s+Ok\\(None\\);",
         "a never-flushed loss whose log places a cell past its birth is refused successor-unrooted, retryably, before its successor root is written; a reservation event places nothing (SHARD-v2 R60 H3, G2)": "let\\s+\\(_,\\s+prefix\\)\\s*=\\s*databases\\.retained_home\\(\\)\\.await\\?;\\s*check_unplaced_tail\\(&prefix,\\s*after\\)[\\s\\S]*?let\\s+tail\\s*=\\s*&prefix\\[prefix\\.partition_point\\(\\|\\(at,\\s*_\\)\\|\\s*\\*at\\s*<=\\s*birth\\)\\.\\.\\];\\s*let\\s+placed\\s*=\\s*tail\\.iter\\(\\)\\.find\\(\\|\\(_,\\s*frame\\)\\|\\s*\\{\\s*frame\\.coordinates\\.stream\\s*!=\\s*FrameStream::Home\\s*\\|\\|\\s*matches!\\(&frame\\.record,\\s+Record::Shard\\(record\\)\\s+if\\s+!matches!\\(record,\\s+ShardRecord::Reservation\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s*\\}\\);\\s+match\\s+placed\\s+\\{\\s+None\\s+=>\\s+Ok\\(\\(\\)\\),\\s+Some\\(\\(at,\\s+frame\\)\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::SUCCESSOR_UNROOTED,"
       },
-      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
+      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 \u00a77.1) on the SHARD-v2 lifecycle."
     },
     {
       "paths": [

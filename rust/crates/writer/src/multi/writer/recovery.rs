@@ -74,6 +74,12 @@ impl Writes<'_> {
         let writer_epoch = writer.writer_epoch;
         let acknowledged = writer.acknowledged;
         self.database.require_authority(writer_epoch)?;
+        if let Some(seat) = self.database.db_log.seat()
+            && seat.stand().unknown_seen()
+        {
+            let from = seat.stand().segment.id;
+            seat.writer.recover_append(&seat.log, from, writer_epoch.epoch.0).await.map_err(rtdb_log::write_error)?;
+        }
         // A recovering writer reads the head under its own writer epoch: a fenced or ended log refuses it.
         let Some(head) = self.database.db_log.fresh_head().await.and_then(|head| head.held_at(writer_epoch.epoch)).map_err(super::super::segment_log_error)? else {
             self.database.seat.epoch = None;
@@ -97,6 +103,9 @@ impl Writes<'_> {
         if state.epoch > writer_epoch.epoch || acknowledged.0.saturating_add(1) < state.floor.0 {
             self.withdraw_writer();
             return Err(no_writer());
+        }
+        if let Some(gate) = self.database.write_state.writer.as_ref().and_then(|writer| writer.hold_gate.as_ref()) {
+            gate.settle_recovered(head).await?;
         }
         let stream = state.stream;
         let reload = state.entry_sections.iter().enumerate().any(|(offset, sections)| {

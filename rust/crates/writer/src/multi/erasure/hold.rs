@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
-use logkeeper_contract::{EndCause, Head, Lsn};
+use logkeeper_contract::{EndCause, Head, Lsn, Refusal};
 use rtdb_fold_persisted::{
     catalog::{Admission, roots::Catalogs},
     ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks},
@@ -17,11 +17,12 @@ use rtdb_tx::{
     replay::{Committed, ReplayError},
     transact::{GuardedWrite, TransactState, read_until},
 };
+use rtdb_format::log_record::shard::{FreezeAttempt, ShardId};
 use rtdb_typed::submit::{FamilyHoldVersion, Mutation};
 use rtdb_unit_store::crypt::{
     lineage::{
         self,
-        hold_fence::{self, HoldFence},
+        hold_fence::{self, Closes, FenceInstance, HoldFence, HoldGate, HoldLease, HoldMarks},
     },
     lineage_secrets::lineage_of,
 };
@@ -69,26 +70,42 @@ impl WriterCore {
         }
     }
 
-    pub(in crate::multi) fn family_hold_mask_read(&self) -> Option<u64> {
-        self.erasure_reader
-            .mark()
-            .newest(self.options.units.lineage().0)
+    /// Every ledger of the chain as the decision's closure read it (§2.10-H.17.2(1), H.19 G8).
+    pub(in crate::multi) fn family_hold_mask_read(&self) -> rtdb_fold_core::erasure::LedgerMark {
+        self.erasure_reader.mark()
     }
 
-    pub fn family_hold_append_gate(&self) -> Option<hold_fence::AppendGate> {
-        hold_fence::AppendGate::descendant(
-            Arc::clone(&self.store),
-            Uuid::from_bytes(self.options.units.lineage().0),
-            self.options.database,
-            &self.db_log.seat()?.log,
+    /// The family lineage: the founder's id, constant for the family's life, which keys its fence slot and every
+    /// lease whatever member issues (H.17).
+    pub fn family_lineage(&self) -> Uuid {
+        Uuid::from_bytes(self.options.units.lineage().0)
+    }
+
+    /// This member's strict ancestors from its birth record: the only issuers whose fence instances gate it (H.19 G2).
+    pub fn family_ancestors(&self) -> Vec<Uuid> {
+        self.durable_transactions().head().meta.ancestors().iter()
+            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()
+    }
+
+    /// The gate of one of this member's streams, gated by its strict ancestors (H.19 G2, G8).
+    pub fn family_hold_gate(&self, stream: Uuid, epoch: u64, head: Lsn) -> Option<Arc<HoldGate>> {
+        let ancestors = self.family_ancestors();
+        descendant_hold_gate(
+            Arc::clone(&self.store), self.options.domain.clone(), self.options.masking_marks.clone(),
+            self.options.erase_ledger_bytes, self.family_lineage(), self.options.database, ancestors, stream, epoch, head,
+            self.options.hold_lease,
         )
     }
 
-    /// Also used by plain, SQL, grouped and placed writes, which need not name their units at admission.
-    pub async fn require_family_hold_admission(&self) -> Result<()> {
-        let store = self.store.as_ref();
-        let root = lineage_of(store, self.options.database).await?;
-        hold_fence::require_unfenced(store, root).await
+    pub fn seated_hold_gate(&self) -> Option<Arc<HoldGate>> {
+        self.write_state.writer.as_ref().and_then(|writer| writer.hold_gate.clone())
+    }
+
+    pub async fn require_restore_hold_admission(&self) -> Result<()> {
+        if let Some(gate) = self.seated_hold_gate() {
+            gate.admits_restore().await?;
+        }
+        Ok(())
     }
 
     pub(in crate::multi) async fn settle_previous_family_hold(
@@ -104,10 +121,9 @@ impl WriterCore {
         {
             return Ok(());
         }
-        if let Some(fence) =
-            HoldFence::previous_writer(self.store.as_ref(), self.options.database, writer.epoch.0)
-                .await?
-        {
+        if let Some(fence) = HoldFence::previous_writer(
+            self.store.as_ref(), self.family_lineage(), self.options.database, writer.epoch.0,
+        ).await? {
             self.close_family_hold(&fence).await?;
         }
         Ok(())
@@ -207,15 +223,16 @@ impl WriterCore {
             .ok_or_else(rtdb_log::no_writer)?
             .epoch
             .0;
-        let fence = HoldFence::new(request.logical_sha256()?, epoch, captures);
-        fence
-            .open(self.store.as_ref(), self.options.database)
-            .await?;
+        let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch, h: 0 };
+        let fence = HoldFence::hold(self.family_lineage(), self.options.database, request.logical_sha256()?, attempt, captures);
+        // H.8: the instance is written before any member's lease is read, and the walk below is the one
+        // post-create re-scan of the registry (H.19 G7).
+        let instance = fence.open_hold(self.store.as_ref(), Vec::new(), None, None).await?;
         if retry {
             return Ok((fence, request.clone(), admission));
         }
         match self.family_capture()
-            .capture_family(self, &fence, head, local_writer.is_some(), &units, &mut admission)
+            .capture_family(self, &fence, &instance, head, local_writer.is_some(), &units, &mut admission)
             .await
         {
             Ok(versions) => Ok((fence, request.clone().with_hold_family(versions), admission)),
@@ -227,9 +244,7 @@ impl WriterCore {
     }
 
     pub async fn close_family_hold(&self, fence: &HoldFence) -> Result<()> {
-        fence
-            .close(self.store.as_ref(), self.options.database)
-            .await
+        fence.close(self.store.as_ref()).await
     }
 }
 
@@ -247,6 +262,7 @@ impl FamilyCapture {
         &self,
         core: &WriterCore,
         fence: &HoldFence,
+        instance: &FenceInstance,
         issuer: &rtdb_tx::transact::HeadState,
         capture_issuer: bool,
         units: &BTreeSet<Vec<u8>>,
@@ -286,7 +302,7 @@ impl FamilyCapture {
                 return Err(hold_fence::fenced());
             }
             let sibling = family_member_address(log.sibling(member)).await?;
-            let (state, reader_log) = self.read_family_member(sibling, database).await?;
+            let (state, reader_log) = self.read_family_member(sibling, fence.family(), instance, core.options.hold_lease).await?;
             let head = state.transactions.head();
             let ancestors = head
                 .meta
@@ -320,7 +336,7 @@ impl FamilyCapture {
                 let reader_log = reader_log.as_ref().ok_or_else(hold_fence::fenced)?;
                 let owners = core
                     .plane()
-                    .family_hold_owner_heads(core, reader_log, &head, state.head)
+                    .family_hold_owner_heads(core, reader_log, &head, state.head, instance)
                     .await?;
                 for owner in owners {
                     self.capture_hold_head(
@@ -335,7 +351,7 @@ impl FamilyCapture {
             self.capture_hold_head(&head, units, admission, &mut captured)
                 .await?;
         }
-        fence.seal_capture(store, database, &visited).await?;
+        fence.seal_capture(store).await?;
         Ok(captured)
     }
 
@@ -445,9 +461,51 @@ impl FamilyCapture {
     async fn read_family_member(
         &self,
         log: DatabaseLog,
-        founder: Uuid,
+        family: Uuid,
+        instance: &FenceInstance,
+        interval: Duration,
     ) -> Result<(Committed, Option<SegmentLog>)> {
-        let (head, epoch, through) = settled_family_cut(self.store.as_ref(), founder, &log).await?;
+        // H.19 G11: a pending private rewind is settled by its fenced segment; its capture reads the base's retained
+        // root with H-e's certified reader, so until then it is H.2.6 `SourceUnavailable`.
+        let SettledStream::Head { head, epoch, through } = settle_stream(self.store.as_ref(), family, instance, &log, interval).await? else {
+            return Err(hold_fence::fenced());
+        };
+        self.read_settled_member(log, family, head, epoch, through).await
+    }
+
+    /// H.16, H.15.2: settles every stream of each strict descendant of `issuer` for `instance`, found by one registry
+    /// walk after the instance was added (H.19 G7). The issuer's own streams are never in its own worklist (H.19 G2).
+    pub async fn settle_subtree(&self, core: &WriterCore, issuer: Uuid, instance: &FenceInstance) -> Result<()> {
+        let store = self.store.as_ref();
+        let family = Uuid::from_bytes(self.units.lineage().0);
+        let log = &core.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
+        let mut visited = BTreeSet::new();
+        let mut pending: Vec<Uuid> = lineage::children(store, issuer).await?.into_iter().collect();
+        while let Some(member) = pending.pop() {
+            if !visited.insert(member) {
+                continue;
+            }
+            pending.extend(lineage::children(store, member).await?);
+            let sibling = family_member_address(log.sibling(member)).await?;
+            let settled = settle_stream(store, family, instance, &sibling, core.options.hold_lease).await?;
+            // A pending rewind's fenced segment, an ended log: no stream of the member appends.
+            let SettledStream::Head { head, epoch, through } = settled else { continue };
+            if matches!(head, Head::End { .. }) {
+                continue;
+            }
+            let (state, reader_log) = self.read_settled_member(sibling, family, head, epoch, through).await?;
+            let head = state.transactions.head();
+            if !head.meta.shard_placement().held_by_home() {
+                let reader_log = reader_log.as_ref().ok_or_else(hold_fence::fenced)?;
+                core.plane().family_hold_settle_owners(core, reader_log, head, instance).await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn read_settled_member(
+        &self, log: DatabaseLog, family: Uuid, head: Head, epoch: u64, through: Lsn,
+    ) -> Result<(Committed, Option<SegmentLog>)> {
         let member = log.database();
         let (image, reader) = match &head {
             Head::Cold(_) => (
@@ -460,7 +518,7 @@ impl FamilyCapture {
                 let monotonic = Arc::clone(&self.monotonic);
                 let reader = SegmentLog::new(member)
                     .with_record_protection(Arc::new(
-                        self.record_keys.protection(member, founder),
+                        self.record_keys.protection(member, family),
                     ))
                     .seated(SeatedLog {
                         log,
@@ -534,29 +592,137 @@ async fn family_member_address(mut log: DatabaseLog) -> Result<DatabaseLog> {
     }
 }
 
-/// A fresh quorum position covers any potentially admitted append in the current tenure.
-/// A newer installed tenure (or a parked cut) fixes the prefix of every preceding writer.
-pub async fn settled_family_cut(
-    store: &rtdb_unit_store::unit_store::UnitStore,
-    root: Uuid,
-    log: &DatabaseLog,
-) -> Result<(Head, u64, Lsn)> {
-    let (observed, epoch) = log.head_with_epoch().await.map_err(rtdb_log::log_error)?;
-    let claim_through = hold_fence::append_claim_through(store, root, log, epoch).await?;
-    log.check_head(&observed.value)
-        .map_err(rtdb_log::log_error)?;
-    let fresh = FreshProbe::new(log.clone()).cut().await?;
-    let through = fresh.position();
-    let protected = match (&observed.value, fresh) {
-        (Head::Cold(image), FreshCut::Cold { .. }) => image.cut.through == through,
-        (head @ Head::Hot { .. }, FreshCut::Hot { segment, .. }) => {
-            head.segment().is_some_and(|own| own.id == segment)
-                && claim_through <= through.0
+/// Each strict ancestor's published masking mark and, once it moved, its ledger's closures (H.19 G8).
+struct AncestorLedgers {
+    store: Arc<UnitStore>,
+    domain: String,
+    marks: Option<MaskingMarks>,
+    limit: u64,
+}
+
+#[async_trait::async_trait]
+impl HoldMarks for AncestorLedgers {
+    async fn mark(&self, ancestor: Uuid) -> Result<Option<u64>> {
+        match &self.marks {
+            Some(marks) => Ok(marks.read(ancestor).await?.erase),
+            None => Ok(rtdb_fold_persisted::ledger::erase_ledger::mark(self.store.as_ref(), &self.domain, &[ancestor]).await?
+                .newest(ancestor.into_bytes())),
         }
-        _ => false,
-    };
-    if !protected {
-        return Err(hold_fence::fenced());
     }
-    Ok((observed.value, epoch, through))
+
+    async fn closes(&self, ancestor: Uuid, _mark: Option<u64>) -> Result<Closes> {
+        // The ledger read at or past `mark`: a later mark only closes more, which refuses more.
+        let reader = ErasureReader::new(Arc::clone(&self.store), self.domain.clone(), ancestor, self.marks.clone());
+        let masks = reader.refresh(&[ancestor], self.limit, AncestorMarks::Fresh).await?;
+        Ok(Arc::new(move |unit| masks.closes(unit)))
+    }
+
+    fn unit_erased(&self) -> rtdb_value::error::Anomaly {
+        rtdb_value::error::Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASED_SINCE_DECISION,
+            "A unit this group writes was erased after its decision")
+    }
+}
+
+/// The gate of a member's stream (H.1.2); `None` for the family founder (H.19 G2).
+#[allow(clippy::too_many_arguments)]
+pub fn descendant_hold_gate(
+    store: Arc<UnitStore>, domain: String, marks: Option<MaskingMarks>, limit: u64, family: Uuid, member: Uuid,
+    ancestors: Vec<Uuid>, stream: Uuid, epoch: u64, head: Lsn, interval: Duration,
+) -> Option<Arc<HoldGate>> {
+    let ledgers = Arc::new(AncestorLedgers { store: Arc::clone(&store), domain, marks, limit });
+    HoldGate::descendant(store, family, member, ancestors, stream, epoch, head, interval, ledgers)
+}
+
+/// `HOLD_ARM_WAIT` = 2·L + X8 (H.15.11).
+pub fn hold_arm_wait(interval: Duration) -> Duration {
+    interval.saturating_mul(2) + crate::erasure::HOLD_XACT_WAIT
+}
+
+/// A stream settled for an instance (HG3′).
+pub enum SettledStream {
+    /// No version of the instance's held units lands on the stream above `through`, the fresh keeper cut of `head`.
+    Head { head: Head, epoch: u64, through: Lsn },
+    /// A pending private rewind whose working segment is fenced at `through`, or not yet started; `base` is the parked
+    /// predecessor whose retained root the capture reads (H.19 G11).
+    PrivateRewind { base: Head, through: Lsn },
+}
+
+/// HG3′ (H.1.2, H.8, H.19 G1, G11): the instance is already in the slot, so the lease is read before the keeper cut.
+/// Settled iff (a) no lease, (b) `Ended` through its last, (c) `Open` having seen a generation at or after the
+/// instance's add, through its sent extent, or (d) a newer tenure, a `Cold` or `End` head, or a fenced private
+/// segment. An `Opening` lease settles only by (d). Never by age: past `HOLD_ARM_WAIT` the capture cannot complete.
+pub async fn settle_stream(
+    store: &UnitStore, family: Uuid, instance: &FenceInstance, log: &DatabaseLog, interval: Duration,
+) -> Result<SettledStream> {
+    let probe = FreshProbe::new(log.clone());
+    let wait = async {
+        let mut pause = None;
+        loop {
+            let lease = HoldLease::read(store, family, log.database()).await?.map(|(lease, _)| lease);
+            let (observed, epoch) = match log.head_with_epoch().await {
+                Ok(head) => head,
+                Err(Refusal::Busy) => {
+                    if let Some(rewind) = settle_private_rewind(log).await? {
+                        return Ok(rewind);
+                    }
+                    let next = hold_fence::hold_poll(pause);
+                    pause = Some(next);
+                    tokio::time::sleep(next).await;
+                    continue;
+                }
+                Err(error) => return Err(rtdb_log::log_error(error)),
+            };
+            log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
+            if matches!(observed.value, Head::End { .. }) {
+                let through = observed.value.recorded();
+                return Ok(SettledStream::Head { head: observed.value, epoch, through });
+            }
+            let fresh = probe.cut().await?;
+            let through = fresh.position();
+            let same_head = match (&observed.value, fresh) {
+                (Head::Cold(image), FreshCut::Cold { .. }) => image.cut.through == through,
+                (head @ Head::Hot { .. }, FreshCut::Hot { segment, .. }) => head.segment().is_some_and(|own| own.id == segment),
+                _ => false,
+            };
+            let fixed_tenure = matches!(observed.value, Head::Cold(_))
+                || (log.scoped_heads.is_some() && lease.is_some_and(|lease| lease.epoch < epoch));
+            if same_head && (fixed_tenure || HoldLease::settles(lease.as_ref(), instance, through)) {
+                return Ok(SettledStream::Head { head: observed.value, epoch, through });
+            }
+            let next = hold_fence::hold_poll(pause);
+            pause = Some(next);
+            tokio::time::sleep(next).await;
+        }
+    };
+    tokio::time::timeout(hold_arm_wait(interval), wait).await.map_err(|_| hold_fence::fenced())?
+}
+
+/// H.19 G11: the register holds a pending restore. A `Hot` working segment is fenced, the same idempotent fence the
+/// restorer's recovery and commit issue, which fixes every append to it; a `Cold` one has no appender, and any later
+/// rewind needs a new seal and a gate check, which sees the instance and is refused.
+async fn settle_private_rewind(log: &DatabaseLog) -> Result<Option<SettledStream>> {
+    let Some(registers) = &log.scoped_heads else { return Ok(None) };
+    let Some((base, working, _predecessor_epoch)) = registers.pending_restore(&log.db).await.map_err(rtdb_log::log_error)? else {
+        return Ok(None);
+    };
+    let through = match &working.value {
+        Head::Hot { .. } => {
+            let segment = working.value.segment().ok_or_else(hold_fence::fenced)?;
+            let certificate = log.maintenance.fence(&segment).await.map_err(rtdb_log::write_error)?;
+            rtdb_log::fenced_end(log.verifier.as_ref(), &segment, certificate)?.0
+        }
+        Head::Cold(image) => image.cut.through,
+        Head::End { .. } => return Err(hold_fence::fenced()),
+    };
+    Ok(Some(SettledStream::PrivateRewind { base: base.value, through }))
+}
+
+#[cfg(test)]
+mod lease_tests {
+    use super::*;
+
+    #[test]
+    fn hold_arm_wait_is_two_leases_and_one_xact_bound() {
+        assert_eq!(hold_arm_wait(Duration::from_secs(1)), Duration::from_secs(2) + crate::erasure::HOLD_XACT_WAIT);
+    }
 }

@@ -255,10 +255,7 @@ impl Writes<'_> {
         let features = self.database.write_view().write_features();
         let buffers = Arc::clone(&self.database.buffers);
         let mut decisions = Vec::with_capacity(requests.len());
-        let closure = match self.database.require_family_hold_admission().await {
-            Ok(()) => self.database.erasure_work().hold_family_closure().await,
-            Err(error) => Err(error),
-        };
+        let closure = self.database.erasure_work().hold_family_closure().await;
         let family_mask_read = self.database.family_hold_mask_read();
         let mut group_commit_time = None;
         for (request, prefetched, visibility, basis) in requests {
@@ -310,7 +307,7 @@ impl Writes<'_> {
                     |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
                 ).await?;
                 writer.took(stream, grant, &decision)?;
-                plan(decision, writer_epoch, stream, writer.pipeline.newest_staged(), writer.pipeline.meta(), family_mask_read)
+                plan(decision, writer_epoch, stream, writer.pipeline.newest_staged(), writer.pipeline.meta(), family_mask_read.clone())
                     .map(|planned| planned.holding(admission))
             }.await;
             decisions.push(decision);
@@ -532,13 +529,12 @@ impl WriterCore {
         self.require_transaction_order(request, order).await?;
         if let Some((fence, request, _capture)) = self.prepare_family_hold(request).await? {
             let result = Box::pin(self.resolve_admitted_serial_transaction(&request, order, basis)).await;
-            if result.is_ok() {
-                self.close_family_hold(&fence).await.map_err(interrupted)?;
+            if result.is_err() {
+                self.writes().recover_writer().await.map_err(interrupted)?;
+                self.erasure_work().finish_owed_erasure().await.map_err(interrupted)?;
             }
+            self.close_family_hold(&fence).await.map_err(interrupted)?;
             return result;
-        }
-        if !request.validates_only() {
-            self.require_family_hold_admission().await?;
         }
         self.resolve_admitted_serial_transaction(request, order, basis).await
     }

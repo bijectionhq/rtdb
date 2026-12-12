@@ -687,6 +687,12 @@ impl ScopedHeadRegisters {
         self.staged(db, None).await.map(|staged| staged.map(|(base, _, epoch)| (base, epoch)))
     }
 
+    /// A pending private rewind as the register holds it, whoever restores: `(base, working, predecessor_epoch)`. The
+    /// eraser settles the member's stream by it (§2.10-H.19 G11).
+    pub async fn pending_restore(&self, db: &DbRef) -> ReadResult<Option<(Versioned<Head>, Versioned<Head>, u64)>> {
+        self.staged(db, None).await
+    }
+
     async fn staged(&self, db: &DbRef, identity: Option<([u8; 32], u64)>) -> ReadResult<Option<(Versioned<Head>, Versioned<Head>, u64)>> {
         let Some((bytes, _)) = self.store.get(&head_key(db)).await.map_err(read_error)? else { return Ok(None) };
         if !bytes.starts_with(RESTORE_TAG) { return Ok(None); }

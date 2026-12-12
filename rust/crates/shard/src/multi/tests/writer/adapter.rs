@@ -468,7 +468,9 @@ async fn a_scoped_legal_hold_captures_the_issuer_owner_and_its_fork() {
     }
     assert_eq!(copies, 2);
     assert_eq!(held, BTreeSet::from([b"fork".to_vec(), b"owner".to_vec()]));
-    rtdb_unit_store::crypt::lineage::hold_fence::require_unfenced(root.unit_store(), DATABASE).await.unwrap();
+    // §2.10-H.19.0: the slot stays, with no instance left once the hold erase published and closed.
+    let slot = rtdb_unit_store::crypt::lineage::hold_fence::SlotRecord::current(root.unit_store(), DATABASE).await.unwrap();
+    assert!(slot.instances.is_empty());
 }
 
 /// SHARD-v2 wave 46 I1 (unrun; GUESSED fixtures: the placed table's ordered index, the split `0x40..0x80`, that

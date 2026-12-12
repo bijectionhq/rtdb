@@ -81,7 +81,7 @@
         "rust/crates/writer/src/multi/writer/append.rs"
       ],
       "require": {
-        "rolling groups hold the pipeline and deadline groups hold it through reservation and settlement": "pub\\(in crate::multi\\) async fn send\\(&self, batch: Prepared, kind: AppendKind\\) -> Sending \\{\\s*let admission = if let Some\\(gate\\) = &self\\.hold_admission \\{(?s:.*?)\\};\\s*if\\ batch\\.row_deadlines\\.is_some\\(\\)\\ \\{(?s:.*?)match\\ writer\\.append\\(deadlines,\\ \\&batch\\.records,\\ kind\\)\\.await\\ \\{(?s:.*?)return\\ Sending::Sent\\(Sent\\ \\{\\ holds:\\ true,\\ landed:\\ Box::pin\\(landed\\)\\ \\}\\);\\s*\\}(?s:.*?)let\\ holds\\ =\\ pending\\.holds\\(\\);(?s:.*?)Sending::Sent\\(Sent\\ \\{\\ holds,\\ landed:\\ Box::pin\\(landed\\)\\ \\}\\)"
+        "rolling groups hold the pipeline and deadline groups hold it through reservation and settlement": "pub\\(in crate::multi\\) async fn send\\(&self, batch: Prepared, kind: AppendKind\\) -> Sending \\{\\s*let ticket = if let Some\\(gate\\) = &self\\.hold_gate \\{(?s:.*?)\\};\\s*if\\ batch\\.row_deadlines\\.is_some\\(\\)\\ \\{(?s:.*?)match\\ writer\\.append\\(deadlines,\\ \\&batch\\.records,\\ kind\\)\\.await\\ \\{(?s:.*?)return\\ Sending::Sent\\(Sent\\ \\{\\ holds:\\ true,\\ landed:\\ Box::pin\\(landed\\)\\ \\}\\);\\s*\\}(?s:.*?)let\\ holds\\ =\\ pending\\.holds\\(\\);(?s:.*?)Sending::Sent\\(Sent\\ \\{\\ holds,\\ landed:\\ Box::pin\\(landed\\)\\ \\}\\)"
       }
     },
     {

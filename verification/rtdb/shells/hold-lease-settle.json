@@ -1,0 +1,58 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence.rs"
+      ],
+      "require": {
+        "HG3\u2032 (c) a lease settles an instance it saw at or after the add, through its sent extent (REDESIGNED \u00a72.10-H.19 G1)": "Some\\(HoldLeaseState::Open \\{ fence_seen, sent_through \\}\\) => fence_seen >= instance\\.added_at && through\\.0 >= sent_through\\.0,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs"
+      ],
+      "require": {
+        "HG3 lease ends only after its sent extent settles and no recovery is due (\u00a72.10-H.1.2, H.19 U8)": "if \\*self\\.settled\\.borrow\\(\\) < last \\|\\| \\*self\\.recovery_due\\.borrow\\(\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*let ended",
+        "HG3 a removed publication keeps every unit gated until its issuer's refreshed mark reaches it; a removed hold drops at once (REDESIGNED \u00a72.10-H.19 U5)": "draining\\.retain\\(\\|issuer, mark\\| masks\\.get\\(issuer\\)\\.and_then\\(\\|mask\\| mask\\.mark\\) < Some\\(\\*mark\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence.rs"
+      ],
+      "require": {
+        "HG3\u2032 the generation moves only when the instance set changes, and the slot is never deleted (\u00a72.10-H.19.0, G1)": "if after != before \\{\\s*slot\\.gating_gen = slot\\.gating_gen\\.checked_add\\(1\\)\\.ok_or_else\\(malformed\\)\\?;\\s*for instance in &mut slot\\.instances \\{\\s*if !before\\.contains\\(&instance\\.identity\\) \\{\\s*instance\\.added_at = slot\\.gating_gen;",
+        "HC2 every instance has a fresh nonce compared in full (\u00a72.10-H.12)": "fn fresh_identity\\(issuer: Uuid, request_id: \\[u8; 32\\], attempt: FreezeAttempt\\) -> FenceIdentity \\{\\s*FenceIdentity \\{ issuer, request_id, attempt, instance: \\*Uuid::new_v4\\(\\)\\.as_bytes\\(\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs"
+      ],
+      "require": {
+        "HG3 a renewal publishes the generation it read whenever it changed (\u00a72.10-H.19 G1)": "HoldLeaseState::Open \\{ fence_seen, \\.\\. \\} if fence_seen == view\\.gating_gen => None,\\s*HoldLeaseState::Open \\{ \\.\\. \\} \\| HoldLeaseState::Opening \\{ \\.\\. \\} => Some\\(HoldLease \\{\\s*state: HoldLeaseState::Open \\{ fence_seen: view\\.gating_gen, sent_through: Lsn\\(self\\.sent_through\\(\\)\\.0\\) \\}",
+        "HG5 a member is gated only by instances its strict ancestors issued (\u00a72.10-H.19 G2)": "applicable: slot\\.instances\\.iter\\(\\)\\.filter\\(\\|instance\\| self\\.ancestors\\.contains\\(&instance\\.identity\\.issuer\\)\\)",
+        "H.19 U2 a lease opens over a lower epoch in any state and never over a newer tenure": "Some\\(\\(lease, _\\)\\) if lease\\.epoch > self\\.epoch => return Err\\(fenced\\(\\)\\),\\s*Some\\(\\(lease, tag\\)\\) => \\(opening\\(",
+        "H.19 U1 a ticket raises the sent extent before its guard is released": "pub struct GateTicket \\{\\s*sent_through: Arc<AtomicU64>,\\s*last_gated: Arc<std::sync::Mutex<Instant>>,\\s*last: Option<KeeperLsn>,\\s*_state: OwnedRwLockReadGuard<GateState>,\\s*\\}[\\s\\S]*?impl Drop for GateTicket \\{\\s*fn drop\\(&mut self\\) \\{\\s*if let Some\\(last\\) = self\\.last \\{\\s*self\\.sent_through\\.fetch_max\\(last\\.0, Ordering::AcqRel\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/erasure/hold.rs"
+      ],
+      "require": {
+        "H.19 G11 a pending private rewind settles by fencing its working segment, never by the restorer": "Head::Hot \\{ \\.\\. \\} => \\{\\s*let segment = working\\.value\\.segment\\(\\)\\.ok_or_else\\(hold_fence::fenced\\)\\?;\\s*let certificate = log\\.maintenance\\.fence\\(&segment\\)\\.await\\.map_err\\(rtdb_log::write_error\\)\\?;\\s*rtdb_log::fenced_end\\(log\\.verifier\\.as_ref\\(\\), &segment, certificate\\)\\?\\.0",
+        "HG3 the settle is bounded by HOLD_ARM_WAIT and never settles by age": "tokio::time::timeout\\(hold_arm_wait\\(interval\\), wait\\)\\.await\\.map_err\\(\\|_\\| hold_fence::fenced\\(\\)\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/erasure/hold.rs"
+      ],
+      "require": {
+        "HG3 the lease is read before the fresh keeper cut (\u00a72.10-H.1.2)": "let lease = HoldLease::read[\\s\\S]*?let fresh = probe\\.cut\\(\\)\\.await"
+      }
+    }
+  ]
+}

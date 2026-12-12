@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/erasure.rs"
+      ],
+      "require": {
+        "HG6 every mask publication adds its own Publishing instance and settles the issuer's subtree before the mark (\u00a72.10-H.16.1)": "let mut fence = HoldFence::publication\\(self\\.database\\.family_lineage\\(\\), issuer, position\\);\\s*let instance = fence\\.open_publication\\(store, Vec::new\\(\\)\\)\\.await\\?;\\s*self\\.database\\.family_capture\\(\\)\\.settle_subtree\\(self\\.database, issuer, &instance\\)\\.await\\?;\\s*let marked = ledger\\.publish_and_mark\\(position\\)\\.await\\?;",
+        "HG6 a Publishing instance is removed only after its mark is visible (\u00a72.10-H.19 U5)": "if marked < position \\{[\\s\\S]*?return Err\\([\\s\\S]*?\\}\\s*fence\\.close\\(store\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence.rs"
+      ],
+      "require": {
+        "H.18 a publication is added beside any instance; holds stay mutually exclusive": "if slot\\.instances\\.iter\\(\\)\\.any\\(FenceInstance::is_hold\\) \\{\\s*return Err\\(hold_busy\\(\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/erasure/hold.rs"
+      ],
+      "require": {
+        "H.19 G2 the issuer settles only its strict descendants' streams, found after the instance was added": "let mut pending: Vec<Uuid> = lineage::children\\(store, issuer\\)\\.await\\?\\.into_iter\\(\\)\\.collect\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs"
+      ],
+      "require": {
+        "H.16.1 a Publishing instance gates every unit": "HeldUnits::All => gating\\.all = true,"
+      }
+    }
+  ]
+}

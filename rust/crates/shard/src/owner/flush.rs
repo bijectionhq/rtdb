@@ -98,6 +98,8 @@ mod coordination;
 
 #[async_trait::async_trait]
 impl<P: crate::OwnerPort + ?Sized> crate::OwnerPort for UnpublishedGate<P> {
+    fn hold_gate(&self) -> Option<Arc<rtdb_unit_store::crypt::lineage::hold_fence::HoldGate>> { self.port.hold_gate() }
+
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.port.grant(ask).await }
 
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {

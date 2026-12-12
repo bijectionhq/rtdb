@@ -291,7 +291,14 @@ pub trait Plane: Send + Sync + 'static {
     /// Opens every independent owner at its settled log position while the family fence blocks admission.
     async fn family_hold_owner_heads(
         &self, core: &WriterCore, log: &rtdb_log::segment_log::SegmentLog, home: &HeadState, end: Lsn,
+        instance: &rtdb_unit_store::crypt::lineage::hold_fence::FenceInstance,
     ) -> Result<Vec<HeadState>>;
+
+    /// Settles every owner stream of a placed family member for a fence instance (§2.10-H.15.2, H.16).
+    async fn family_hold_settle_owners(
+        &self, core: &WriterCore, log: &rtdb_log::segment_log::SegmentLog, home: &HeadState,
+        instance: &rtdb_unit_store::crypt::lineage::hold_fence::FenceInstance,
+    ) -> Result<()>;
 
     /// Holds a change-feed cursor's retention on every owner of the database (SHARD-v2 R62), after the writer's ordered record
     /// admitted `order` under `name`. The record is the pin; this makes every shard keep the history it names, the owners the cursor's
@@ -467,7 +474,15 @@ impl Plane for NoPlane {
 
     async fn family_hold_owner_heads(
         &self, _: &WriterCore, _: &rtdb_log::segment_log::SegmentLog, _: &HeadState, _: Lsn,
+        _: &rtdb_unit_store::crypt::lineage::hold_fence::FenceInstance,
     ) -> Result<Vec<HeadState>> {
+        Err(rtdb_unit_store::crypt::lineage::hold_fence::fenced())
+    }
+
+    async fn family_hold_settle_owners(
+        &self, _: &WriterCore, _: &rtdb_log::segment_log::SegmentLog, _: &HeadState,
+        _: &rtdb_unit_store::crypt::lineage::hold_fence::FenceInstance,
+    ) -> Result<()> {
         Err(rtdb_unit_store::crypt::lineage::hold_fence::fenced())
     }
     async fn cursor_pin(&self, _: &WriterCore, _: &str, _: CursorPinOrder) -> Result<()> { Ok(()) }

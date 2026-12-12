@@ -11,10 +11,10 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/lineage/hold_fence.rs"
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs"
       ],
       "require": {
-        "HG1 exempt groups register no physical claim": "if gated.is_exempt\\(\\) \\{ return Ok\\(None\\); \\}"
+        "HG1 exempt groups take no lease or guard (REDESIGNED \u00a72.10-H.1.2)": "if frames\\.is_exempt\\(\\) \\{ return Ok\\(GateCheck::Exempt\\); \\}[\\s\\S]*?read_owned\\(\\)"
       }
     },
     {

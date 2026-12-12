@@ -106,6 +106,10 @@ pub struct LogShardDatabases {
     /// The database's unpublished-bytes bound U, which each shard database's Logkeeper quota backstops (SHARD-v2 R59).
     unpublished: u64,
     erase_ledger_bytes: u64,
+    hold_lease: std::time::Duration,
+    hold_marks: Option<rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks>,
+    /// The member's strict ancestors from its birth record, whose fence instances gate its streams (§2.10-H.19 G2).
+    hold_ancestors: Vec<Uuid>,
     hold_fold: Option<(Arc<rtdb_unit_store::cache::BufferPool>, Arc<rtdb_budget::memory::MemoryBudget>)>,
     /// The newest writer's seat on each shard database, which a trim drops that database's segments through.
     seats: Mutex<BTreeMap<Uuid, SegmentLog>>,
@@ -172,8 +176,16 @@ impl LogShardDatabases {
     ) -> Self {
         Self {
             home, owners, store, protection, runtime_now, deadlines: None, unpublished, seats: Mutex::new(BTreeMap::new()), registering: true,
-            archive, erase_ledger_bytes, hold_fold: None, census_fence_reader: None,
+            archive, erase_ledger_bytes, hold_lease: rtdb_unit_store::crypt::lineage::hold_fence::HOLD_LEASE,
+            hold_marks: None, hold_ancestors: Vec::new(), hold_fold: None, census_fence_reader: None,
         }
+    }
+
+    pub(crate) fn with_hold_lease(
+        self, hold_lease: std::time::Duration, hold_marks: Option<rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks>,
+        hold_ancestors: Vec<Uuid>,
+    ) -> Self {
+        Self { hold_lease, hold_marks, hold_ancestors, ..self }
     }
 
     pub(crate) fn with_hold_fold(
@@ -251,7 +263,7 @@ impl LogShardDatabases {
         let (_, retained) = log.read_retained(end, |at, bytes| log.decode(at, bytes)).await?;
         let frames = retained.into_iter().map(|frame| (frame.at, crate::LoggedFrame {
             coordinates: frame.entry.coordinates, record: frame.entry.record, sections: frame.entry.sections,
-            tenancy: None, expiries: Default::default(), guarded: Default::default(),
+            tenancy: None, expiries: Default::default(), guarded: Default::default(), hold_mask: None,
         })).collect();
         Ok((end, frames))
     }
@@ -510,10 +522,12 @@ impl LogShardDatabases {
         let db_log = SegmentLog::new(database).with_record_protection(Arc::clone(&self.protection)).seated(seat);
         let mut segment = SegmentHomeLog::new(db_log.clone(), Arc::clone(&self.store), epoch, head)?;
         if writes && self.registering {
-            let hold_admission = rtdb_unit_store::crypt::lineage::hold_fence::AppendGate::descendant(
-                Arc::clone(&self.store), Uuid::from_bytes(self.archive.units.lineage().0), self.home.database(), &db_log.seat().ok_or_else(rtdb_log::no_writer)?.log,
+            let hold_gate = rtdb_writer::erasure::descendant_hold_gate(
+                Arc::clone(&self.store), self.archive.domain.clone(), self.hold_marks.clone(), self.erase_ledger_bytes,
+                Uuid::from_bytes(self.archive.units.lineage().0), self.home.database(), self.hold_ancestors.clone(), database,
+                epoch.0, head, self.hold_lease,
             );
-            segment = segment.with_hold_admission(hold_admission, &self.archive.domain, self.erase_ledger_bytes)
+            segment = segment.with_hold_gate(hold_gate)
                 .with_archive(self.archive.feed(database, epoch))
                 .with_census_fence_reader(&self.home, self.census_fence_reader.clone());
         }
@@ -746,6 +760,10 @@ impl ShardDatabases for LogShardDatabases {
     /// Nothing here is held in memory, so a crash between any two steps is finished by the next call.
     async fn drive_disposal(&self, database: Uuid, reclaim: &dyn rtdb_writer::reclaim::WriterReclaim) -> Result<bool> {
         let log = self.log_of(database).await?;
+        // §2.10-H.1.2: the stream's hold lease goes with its database. A retired stream is ended, which settles it by
+        // (d) with or without its lease, so the lease may go first and a retry deletes it again.
+        let family = Uuid::from_bytes(self.archive.units.lineage().0);
+        rtdb_unit_store::crypt::lineage::hold_fence::delete_lease(&self.store, family, database).await?;
         match self.dispose(database).await {
             Ok(()) => {}
             Err(error) if crate::is_database_gone(&error) => return self.disposal_settled(&log, database).await,
@@ -931,6 +949,7 @@ impl OwnDbCore for rtdb_writer::WriterCore {
             seat.log.clone(), owners, Arc::clone(self.unit_store()), protection, Arc::new(move || monotonic.now().into_std()),
             self.options().limits.unpublished_bytes, archive_source(self), self.options().erase_ledger_bytes,
         ).with_deadlines(self.shard_deadlines())
+            .with_hold_lease(self.options().hold_lease, self.options().masking_marks.clone(), self.family_ancestors())
             .with_census_fence_reader(self.options().census_fence_reader.clone())))
     }
 

@@ -97,7 +97,7 @@ pub fn is_definite(error: &Anomaly) -> bool {
 
 /// A legal-hold gate refusal is decided before any data frame is sent.
 pub(crate) fn is_hold_gate_refusal(error: &Anomaly) -> bool {
-    error.is(&Kind::Conflict(ConflictKind::HoldGated))
+    error.is(&Kind::Conflict(ConflictKind::HoldGated | ConflictKind::UnitErasedSinceDecision))
         || error.is(&Kind::Busy(rtdb_value::error::BusyKind::ErasureFenced))
 }
 
@@ -266,15 +266,16 @@ pub struct ShardFrame {
     pub(crate) placed_tables: Option<std::collections::BTreeSet<u32>>,
     /// A home-local approval for a lineage mutation, checked again by the ordered appender.
     pub(crate) fence_read: Option<(rtdb_typed::fence::FenceNamespace, u64)>,
+    pub(crate) hold_mask: Option<rtdb_fold_core::erasure::LedgerMark>,
 }
 
 impl ShardFrame {
     pub fn record(version: Version, record: Record) -> Self {
-        Self { version, record, sections: rtdb_history::Entry::default(), expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default(), placed_tables: None, fence_read: None }
+        Self { version, record, sections: rtdb_history::Entry::default(), expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default(), placed_tables: None, fence_read: None, hold_mask: None }
     }
 
     pub fn sections(version: Version, sections: rtdb_history::Entry) -> Self {
-        Self { version, record: Record::Beacon, sections, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default(), placed_tables: None, fence_read: None }
+        Self { version, record: Record::Beacon, sections, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default(), placed_tables: None, fence_read: None, hold_mask: None }
     }
 
     /// This frame, its owner's append covering instead of guarding the advances `guarded` names (SHARD-v2 R73).
@@ -419,6 +420,8 @@ pub use rtdb_writer::publication::StagingGround;
 /// The ordered log and reservation calls every owner writer needs.
 #[async_trait::async_trait]
 pub trait OwnerPort: Send + Sync {
+    fn hold_gate(&self) -> Option<std::sync::Arc<rtdb_unit_store::crypt::lineage::hold_fence::HoldGate>> { None }
+
     /// Grants `ask`'s batch, or refuses it [`SHARD_STALE`] when its epochs are not current. A grant to a shard other
     /// than home waits while a global record of the visible class is uncommitted (V6).
     async fn grant(&self, ask: GrantAsk) -> Result<Granted>;

@@ -14,7 +14,7 @@
       ],
       "require": {
         "E4 the coordinator settles the plain joined grant before deferring the erase": "joined\\.replies = self\\.finish_plain_grant\\(joined\\.writes, admitted, plain, &\\*opened, planned, &decided_under\\)\\.await\\?;\\s*\\*deferred = Some\\(disposition\\);",
-        "R56 joined frames and the erase decision reach one append": "let mut frames = frames;\\s*frames\\.push\\(ShardFrame::record\\(xact_at, record\\)[^;]+;\\s*(?:if committing && let Some\\(tables\\) = placed_tables \\{[^}]+\\}\\s*)?let batch = FrameBatch \\{[^}]+frames, released \\};[\\s\\S]*?self\\.port\\.submit\\(batch\\)\\.await"
+        "R56 joined frames and the erase decision reach one append": "let mut frames = frames;\\s*frames\\.push\\(ShardFrame::record\\(xact_at, record\\)[^;]+;\\s*(?:if committing && let Some\\(tables\\) = placed_tables \\{[^}]+\\}\\s*)?(?:if self\\.port\\.hold_gate\\(\\)\\.is_some\\(\\) \\{[\\s\\S]*?\\n        \\}\\s*)?let batch = FrameBatch \\{[^}]+frames, released \\};[\\s\\S]*?self\\.port\\.submit\\(batch\\)\\.await"
       }
     },
     {

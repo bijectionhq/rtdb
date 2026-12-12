@@ -18,10 +18,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/home/log.rs"
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs"
       ],
       "require": {
-        "BK1 the fenced append checks only its known attachments": "if\\s+self\\.masks\\.closes_any\\(self\\.gate\\.root\\(\\),\\s+units,\\s+self\\.limit\\)\\.await\\?\\s+\\{"
+        "BK1 the fenced append checks only its known attachments (REDESIGNED \u00a72.10-H.1.3, H.19 G8: the gate checks the written units against each ancestor mask that moved)": "let Some\\(units\\) = frame\\.written_units\\(\\) else \\{ continue \\};\\s*for \\(ancestor, mask\\) in &state\\.masks \\{\\s*if mask\\.mark <= mark_read\\(\\*index, \\*ancestor\\) \\{ continue; \\}\\s*if units\\.iter\\(\\)\\.any\\(\\|unit\\| \\(mask\\.closes\\)\\(unit\\)\\) \\{"
       }
     },
     {

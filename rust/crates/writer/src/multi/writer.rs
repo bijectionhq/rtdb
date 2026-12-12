@@ -1062,6 +1062,11 @@ impl Writer {
         loop {
             // A database of shards starts every writer an operation left at rest again, over the queues it kept, and lets a
             // lane ask a flush; at N = 1 no runtime is running.
+            let hold_gate = database.write_state.writer.as_ref().and_then(|writer| writer.hold_gate.clone());
+            let hold_idle = match &hold_gate {
+                Some(gate) if !database.is_sharded() => gate.idle_deadline().await,
+                _ => None,
+            };
             let flush_due = if database.is_sharded() {
                 let plane = database.plane();
                 Some(plane.tick(&mut database))
@@ -1104,6 +1109,13 @@ impl Writer {
                             tracing::warn!(code = %error.code.name, "A shard's flush its own bytes asked did not finish; the next batch asks it again");
                         }
                         status.publish(&database);
+                        continue;
+                    }
+                    () = async { tokio::time::sleep_until(hold_idle.expect("armed hold lease")).await }, if hold_idle.is_some() => {
+                        if let Err(error) = hold_gate.as_ref().expect("armed hold gate").end_idle().await {
+                            tracing::warn!(code = %error.code, "Could not end the idle family hold lease");
+                            tokio::time::sleep(database.options.hold_lease).await;
+                        }
                         continue;
                     }
                     () = async { monotonic.sleep(expiry_delay.expect("armed row expiry")).await }, if expiry_delay.is_some() => {
@@ -1801,10 +1813,7 @@ impl WriteView<'_> {
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         Ok(Authority {
             db_log: self.database.db_log.clone(),
-            hold_admission: self.database.family_hold_append_gate(),
-            domain: self.database.options.domain.clone(),
-            masking_marks: self.database.options.masking_marks.clone(),
-            erase_ledger_bytes: self.database.options.erase_ledger_bytes,
+            hold_gate: writer.hold_gate.clone(),
             row_deadline_store: self.database.options.row_deadline_store.clone(),
             reaction_head: (!self.database.is_sharded()).then(|| self.database.head()),
             owner_reactions: None,
@@ -1831,6 +1840,7 @@ impl Writes<'_> {
             pipeline: self.database.write_view().new_pipeline()?,
             keeper_time: rtdb_log::KeeperTime::new(&seat.log),
             idle_since: self.database.options.monotonic.now(),
+            hold_gate: self.database.family_hold_gate(self.database.options.database, writer_epoch.epoch.0, state.head),
             next,
             sequencer,
             acknowledged: self.database.state().head,
@@ -2061,7 +2071,7 @@ impl Writes<'_> {
             version: self.database.state().stream.version(at)?,
             at,
             admit_before: None,
-            family_mask_read: None,
+            family_mask_read: rtdb_fold_core::erasure::LedgerMark::empty(),
             _admission: None,
             head_removals: Default::default(),
             automatic_expiries: BTreeMap::new(),
@@ -2189,7 +2199,7 @@ fn plan(
     decision: Decision, writer_epoch: AppendAuthority, stream: FrameCoordinates,
     staged: Option<(u64, &rtdb_fold_persisted::live::StagedWrite)>,
     meta: &rtdb_fold_persisted::history::DbHead,
-    family_mask_read: Option<u64>,
+    family_mask_read: rtdb_fold_core::erasure::LedgerMark,
 ) -> Result<Planned> {
     Ok(match decision {
         Decision::Answer(receipt) => Planned::Answer(receipt),

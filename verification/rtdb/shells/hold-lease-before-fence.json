@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs"
+      ],
+      "require": {
+        "HG3 announce Opening before reading the slot (\u00a72.10-H.8, H.19 G5)": "self\\.open_lease\\(&mut state\\)\\.await\\?;\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*let slot = SlotRecord::current\\(",
+        "HG3 no send while Opening (\u00a72.10-H.8)": "fn current[\\s\\S]*?matches!\\(lease\\.state, HoldLeaseState::Open \\{ \\.\\. \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence.rs"
+      ],
+      "require": {
+        "HG3 an Opening lease settles only under the fixed-tenure rule (\u00a72.10-H.8)": "Some\\(HoldLeaseState::Opening \\{ \\.\\. \\}\\) => false,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/erasure/hold.rs"
+      ],
+      "require": {
+        "HG3 the settle reads the lease after the instance is written and before the keeper cut, and an Opening lease settles only by (d) (\u00a72.10-H.8, H.19.3 HG3\u2032)": "let lease = HoldLease::read\\(store, family, log\\.database\\(\\)\\)\\.await\\?[\\s\\S]*?let fresh = probe\\.cut\\(\\)\\.await\\?;[\\s\\S]*?if same_head && \\(fixed_tenure \\|\\| HoldLease::settles\\(lease\\.as_ref\\(\\), instance, through\\)\\) \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs"
+      ],
+      "require": {
+        "HG3 the slot is read before any ancestor mark, never in parallel (\u00a72.10-H.19 G5)": "let slot = SlotRecord::current\\(&self\\.store, self\\.family\\)\\.await\\?;[\\s\\S]*?for ancestor in &self\\.ancestors \\{\\s*let mark = self\\.marks\\.mark\\(\\*ancestor\\)\\.await\\?;"
+      }
+    }
+  ]
+}

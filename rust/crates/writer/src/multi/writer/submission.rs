@@ -187,6 +187,15 @@ pub(super) async fn burst(
                 if !resent && stopped.is_none() && failures.iter().all(|(_, failed)| matches!(failed, AppendFailed::Definite { .. })) {
                     // No member holds any of them: send them again, as prepared, from the first one's position.
                     resent = true;
+                    // §2.10-H.15.1: nothing past the acknowledged end was appended; the re-sends below are new gated
+                    // sends, each checked again and raising the sent extent afresh (H.19 U3). A lease that cannot be
+                    // republished keeps its higher extent, which only delays a settle.
+                    if let Some(gate) = authority.as_ref().and_then(|authority| authority.hold_gate.as_ref())
+                        && let Some(writer) = database.write_state.writer.as_ref()
+                        && let Err(error) = gate.settle_recovered(writer.acknowledged).await
+                    {
+                        tracing::warn!(code = %error.code, "Could not republish the family hold lease after a definite refusal");
+                    }
                     let again: Vec<_> = failures.into_iter().filter_map(|(waiters, failed)| match failed {
                         AppendFailed::Definite { batch, .. } => Some((waiters, *batch)),
                         AppendFailed::Unknown(_) => None,

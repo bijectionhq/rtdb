@@ -13,16 +13,16 @@
         "rust/crates/unit-store/src/crypt/lineage/hold_fence.rs"
       ],
       "require": {
-        "HG2 the fence refuses a transaction only for a matching written unit or a conservative all-unit erase": "fn touches\\(&self, held: &BTreeSet<\\[u8; 32\\]>\\) -> bool \\{\\s*self.touches_all \\|\\| !self.units.is_disjoint\\(held\\) \\|\\| !self.masked.is_disjoint\\(held\\)\\s*\\}[\\s\\S]*?GatedFrame::Transaction\\(writes\\) if writes.touches\\(&held\\) => return Err\\(fenced\\(\\)\\)",
+        "HG2 the fence refuses a transaction only for a matching written unit or a conservative all-unit erase (REDESIGNED \u00a72.10-H.18: the union over the applicable instances, every unit while a publication applies)": "fn meets\\(&self, writes: &HoldWrites\\) -> bool \\{\\s*self\\.all \\|\\| writes\\.touches_all \\|\\| !writes\\.units\\.is_disjoint\\(&self\\.units\\) \\|\\| !writes\\.masked\\.is_disjoint\\(&self\\.units\\)\\s*\\}[\\s\\S]*?GatedFrame::Transaction\\(writes\\) if gating\\.meets\\(writes\\) => return Err\\(fenced\\(\\)\\)",
         "HG2 K9 checks written units while masking units participate only in fence matching": "fn written_units\\(&self\\) -> Option<&BTreeSet<\\[u8; 32\\]>> \\{\\s*match self \\{\\s*Self::Transaction\\(writes\\) \\| Self::Commit\\(writes\\) => Some\\(&writes.units\\),\\s*Self::Restore => None,"
       }
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/append.rs"
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs"
       ],
       "require": {
-        "HG2 a root mark advance only refuses affected decisions writing a closed unit": "let units = gated.units_where\\(\\|index\\| writes\\[index\\].family_mask_read < current\\);\\s*if units.is_empty\\(\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}[\\s\\S]*?reader.refresh\\(&\\[root\\], self.erase_ledger_bytes, AncestorMarks::Fresh\\).await\\?;\\s*if units.iter\\(\\).any\\(\\|unit\\| mask.closes\\(unit\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::UNIT_ERASED_SINCE_DECISION,"
+        "HG2 an ancestor mark advance only refuses affected decisions writing a unit that ancestor closed (REDESIGNED \u00a72.10-H.1.3, H.17.2(1), H.19 G8)": "for \\(index, frame\\) in &frames\\.frames \\{\\s*let Some\\(units\\) = frame\\.written_units\\(\\) else \\{ continue \\};\\s*for \\(ancestor, mask\\) in &state\\.masks \\{\\s*if mask\\.mark <= mark_read\\(\\*index, \\*ancestor\\) \\{ continue; \\}\\s*if units\\.iter\\(\\)\\.any\\(\\|unit\\| \\(mask\\.closes\\)\\(unit\\)\\) \\{"
       }
     }
   ]

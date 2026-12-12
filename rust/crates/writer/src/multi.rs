@@ -108,6 +108,7 @@ pub struct MultiOptions {
     /// hold more is refused `Overloaded{erase}` at each refresh until compaction of the chain's databases, or fewer
     /// erases, bring it back under.
     pub erase_ledger_bytes: u64,
+    pub hold_lease: Duration,
     /// How long an adapter receipt answers a retry, by the keeper-witnessed lower bound on now; the database's readable
     /// history window caps it.
     pub adapter_receipt_retention: Duration,
@@ -231,6 +232,7 @@ struct Speculation {
     keeper_time: rtdb_log::KeeperTime,
     /// Paces owner-read Beacons after seating, committing a batch or appending a Beacon.
     idle_since: rtdb_effects::Tick,
+    hold_gate: Option<Arc<rtdb_unit_store::crypt::lineage::hold_fence::HoldGate>>,
     /// Every record the writer appends reserves its `Lsn` here.
     next: Lsn,
     /// Grants every transaction its versions and time (SHARD-v1 §3 step 2).

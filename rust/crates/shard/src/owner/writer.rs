@@ -637,6 +637,10 @@ impl ShardWriter {
         }
     }
 
+    pub(crate) fn hold_gate(&self) -> Option<Arc<rtdb_unit_store::crypt::lineage::hold_fence::HoldGate>> {
+        self.port.hold_gate()
+    }
+
     /// Holds the fork family's closure before a decision (SHARD-v2 §12 as built), as the unsharded writer does before
     /// each write decision: where the database's chain holds another ledger, every other ledger's masking mark is read
     /// afresh first, so a decision begun after the family root acknowledged an erase by unit holds its closure. Every
@@ -651,7 +655,6 @@ impl ShardWriter {
     /// acknowledged anywhere in the family carries no closed unit, whether or not this owner folded the erase and whether or
     /// not any member resolved it. Nothing was submitted, so a failure here leaves no outcome unknown.
     pub(crate) async fn hold_committed(&mut self) -> Result<()> {
-        self.family.require_hold_admission().await?;
         self.read_committed_masks().await
     }
 
@@ -753,7 +756,7 @@ impl ShardWriter {
             },
             Err(error) => Err(error),
         };
-        let (frames, released) = match decided {
+        let (mut frames, released) = match decided {
             Ok(decided) => decided,
             Err(error) => {
                 // Nothing was submitted: every granted version is a hole, and home's gate must not wait on it.
@@ -764,6 +767,10 @@ impl ShardWriter {
                 return Err(error);
             }
         };
+        if self.port.hold_gate().is_some() {
+            let mark = decided_under.applied_ledger_mark(self.head().cut().basis.database_id());
+            for frame in &mut frames { frame.hold_mask = Some(mark.clone()); }
+        }
         if !frames.is_empty() || !released.is_empty() {
             // The earliest automatic expiry the frames arm, which the timer arms at once their append is durable (R69).
             let armed = frames.iter().filter_map(|frame| frame.expiries.earliest_armed()).map(Timestamp).min();
