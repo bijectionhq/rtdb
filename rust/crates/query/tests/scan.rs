@@ -41,6 +41,18 @@ fn tx(state: &PartitionState, budget: &Arc<MemoryBudget>, id: i64, system: i64) 
 }
 fn timestamp(value: i64) -> Value { Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) } }
 
+fn record_fixture_batch(write: &mut TransactionBuffer<Snapshot>, at: u64, micros: i64) {
+    use rtdb_fold_core::temporal::time_map::{BATCH_T, batch_iid, batches_table};
+    use rtdb_format::event::{StoredEvent, StoredOperation};
+
+    write.append(batches_table(), StoredEvent {
+        position: None, origin: None, key_check: None, entity_key: None, iid: batch_iid(at),
+        system_from: Timestamp(micros), commit_position: 0, valid_time: Interval::ALL,
+        operation: StoredOperation::Put(StructFields::from([(BATCH_T.into(), timestamp(micros))])),
+        recency: None,
+    }).unwrap();
+}
+
 
 #[tokio::test]
 async fn delegated_scan_refuses_a_later_erase_horizon_and_falls_back() {
@@ -160,6 +172,7 @@ async fn a_cold_fragment_sends_selected_fixed_lists_as_arrow() {
     let mut write = tx(&state, &budget, 0, 10);
     write.put(table(), document(1, selected.clone()), Interval::ALL).unwrap();
     write.put(table(), document(2, skipped), Interval::ALL).unwrap();
+    record_fixture_batch(&mut write, 0, 10);
     state.apply(&write.stage().unwrap()).unwrap();
     persist(&state, &store).await;
     let snapshot = state.snapshot();
@@ -411,6 +424,7 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
     let units = MemoryUnits::new();
     let mut put = tx(&state, &memory, 0, 10);
     put.put(table(), document(1, Value::Utf8("captured".into())), Interval::ALL).unwrap();
+    record_fixture_batch(&mut put, 0, 10);
     state.apply(&put.stage().unwrap()).unwrap();
     persist(&state, units.writer()).await;
     let snapshot = state.snapshot();
@@ -1056,13 +1070,14 @@ async fn independent_query_cap_keeps_the_captured_live_generation_and_durable_id
     persist(&state, &store).await;
     let context = query_context(capped, Arc::clone(&store), false);
     assert_eq!(collect(scan(&context, &["v"], TemporalFilter::Default, TemporalFilter::Default, None), context).await.unwrap(), vec![vec![Value::I64(1)]]);
-    for system_time in [TemporalFilter::Default, TemporalFilter::All] {
-        let context = query_context(current.clone().with_system_time_cap(None).unwrap(), Arc::clone(&store), false);
-        let result = collect(scan(&context, &["v"], TemporalFilter::All, system_time, None), context).await.unwrap();
-        assert_eq!(result.len(), 2);
-        assert!(result.contains(&vec![Value::I64(1)]));
-        assert!(result.contains(&vec![Value::I64(2)]));
-    }
+    let uncapped = query_context(current.clone().with_system_time_cap(None).unwrap(), Arc::clone(&store), false);
+    let at_head = scan(&uncapped, &["v"], TemporalFilter::All, TemporalFilter::Default, None);
+    assert_eq!(collect(at_head, Arc::clone(&uncapped)).await.unwrap(), vec![vec![Value::I64(2)]]);
+    let history = scan(&uncapped, &["v"], TemporalFilter::All, TemporalFilter::All, None);
+    let result = collect(history, uncapped).await.unwrap();
+    assert_eq!(result.len(), 2);
+    assert!(result.contains(&vec![Value::I64(1)]));
+    assert!(result.contains(&vec![Value::I64(2)]));
     let context = query_context(current.clone().with_system_time_cap(None).unwrap(), Arc::clone(&store), false);
     assert_eq!(collect(scan(&context, &["v"], TemporalFilter::All, at(150), None), context).await.unwrap(), vec![vec![Value::I64(1)]]);
     assert!(current.with_system_time_cap(Some(Timestamp(201))).is_err());
@@ -1073,7 +1088,8 @@ async fn each_partition_uses_its_own_read_basis() {
     let budget = MemoryBudget::new(1 << 27);
     let store = rtdb_unit_store::memory::writer();
     let mut partitions = Vec::new();
-    for id in [1, 2] {
+    // The first read fixes the database's admitted cut. The other read has its own narrower cap.
+    for id in [2, 1] {
         let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
         for (tx_id, system, value) in [(0, 100, 1), (1, 200, 2)] {
             let mut write = tx(&state, &budget, tx_id, system);
@@ -1085,7 +1101,8 @@ async fn each_partition_uses_its_own_read_basis() {
     let database = DatabaseSnapshot::new(partitions.into_iter().map(rtdb_fold_persisted::read::over_bare_snapshot).collect(), Arc::new(BufferPool::new(store, 1 << 26, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     let context = QueryContext::new(catalog, Arc::clone(&budget), Timestamp(50), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
-    let rows = collect(scan(&context, &["_id", "v"], TemporalFilter::Default, TemporalFilter::Default, None), context).await.unwrap();
+    let mut rows = collect(scan(&context, &["_id", "v"], TemporalFilter::Default, TemporalFilter::Default, None), context).await.unwrap();
+    rows.sort_by_key(|row| match row[0] { Value::I64(id) => id, _ => panic!("Fixture row needs an integer id") });
     assert_eq!(rows, vec![vec![Value::I64(1), Value::I64(1)], vec![Value::I64(2), Value::I64(2)]]);
 }
 
@@ -1332,8 +1349,10 @@ async fn future_system_time_ranges_see_versions_live_at_the_basis() {
             let rows = collect(scan(&context, &["_id", "v", "_system_from", "_system_to"], TemporalFilter::All, system_time, None), Arc::clone(&context)).await.unwrap();
             assert_eq!(rows, vec![vec![Value::I64(1), Value::I64(2), timestamp(200), Value::Null]]);
         }
+        let end = scan(&context, &["v"], TemporalFilter::All, at(Timestamp::MAX.0), None);
+        let error = collect(end, Arc::clone(&context)).await.unwrap_err();
+        assert_eq!(error.code.name, "rtdb.value/time-overflow");
         for empty in [
-            at(Timestamp::MAX.0),
             TemporalFilter::FromTo { from: Expr::Literal(timestamp(300)), to: Expr::Literal(timestamp(300)) },
             TemporalFilter::FromTo { from: Expr::Literal(timestamp(400)), to: Expr::Literal(timestamp(300)) },
             TemporalFilter::Between { from: Expr::Literal(timestamp(400)), to: Expr::Literal(timestamp(300)) },
