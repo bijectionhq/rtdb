@@ -310,11 +310,11 @@ private theorem presentStep [Std.OrientedOrd Key]
   have updatesErase : eraseActive basis earlier event = true ↔ status = .apply ∧ event.op.isErase = true := by
     rw [applies]
     cases erase : event.op.isErase <;>
-      simp [eraseActive, atAdmission, erase, ← exactMask, and_assoc, and_left_comm, and_comm]
+      simp [eraseActive, atAdmission, erase, ← exactMask, and_assoc, and_comm]
   have updatesWrite : selectedAfter basis earlier event = true ↔ status = .apply ∧ event.op.isErase = false := by
     rw [applies]
     cases erase : event.op.isErase <;>
-      simp [selectedAfter, liveIn, gated, atAdmission, erase, ← exactMask, and_assoc, and_left_comm, and_comm]
+      simp [selectedAfter, liveIn, gated, atAdmission, erase, ← exactMask, and_assoc, and_comm]
   have result : step basis meets previous event = dispatch meets event erasures later status := by
     simp [step, faithful.admitsOrder ahead, activeCursor, status, erasures, later]
   rw [result]

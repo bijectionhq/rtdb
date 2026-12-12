@@ -251,7 +251,7 @@ theorem saturating_delta_stops_at_the_bound {current requested minimum maximum :
       saturatingDelta current requested minimum maximum ≤ requested ∧
       current + saturatingDelta current requested minimum maximum ≤ max current maximum := by
   unfold saturatingDelta
-  rw [if_pos positive]
+  rw [ite_eq_left positive]
   simp only [Int.min_def, Int.max_def]
   repeat' split
   all_goals omega
@@ -560,15 +560,16 @@ theorem add_step_eq_ok {port : ProgramPort S V} {s : S} {ordinal : Nat} {add : C
       run = addOutcome port s ordinal add current delta := by
   unfold addStep at h
   by_cases inverted : add.maximum.toInt < add.minimum.toInt
-  · rw [if_pos inverted] at h
+  · rw [ite_eq_left inverted] at h
     cases h
-  · rw [if_neg inverted] at h
+  · rw [ite_eq_right inverted] at h
     cases hc : port.counter s add.cell with
     | error _ =>
       rw [hc] at h
       cases h
     | ok current =>
       rw [hc] at h
+      dsimp only at h
       cases hd : addDelta add (current.getD 0).toInt with
       | none =>
         rw [hd] at h
@@ -588,7 +589,7 @@ theorem a_bounded_add_records_its_result_from_the_evolving_state {port : Program
   refine ⟨current, delta, counted, judged, rfl, fun zero present => ?_⟩
   show addWrites port s add current delta = []
   unfold addWrites
-  exact if_pos ⟨zero, present⟩
+  exact ite_eq_left ⟨zero, present⟩
 
 /-- The step reads no state but the evolving one: two evolving states with the same counter answer give the
 same results and the same refusal. -/
@@ -598,11 +599,12 @@ theorem a_bounded_add_judges_only_the_evolving_counter (port : ProgramPort S V) 
   unfold addStep
   rw [same]
   by_cases inverted : add.maximum.toInt < add.minimum.toInt
-  · rw [if_pos inverted, if_pos inverted]
-  · rw [if_neg inverted, if_neg inverted]
+  · rw [ite_eq_left inverted, ite_eq_left inverted]
+  · rw [ite_eq_right inverted, ite_eq_right inverted]
     cases port.counter s' add.cell with
     | error _ => rfl
     | ok current =>
+      dsimp only
       cases addDelta add (current.getD 0).toInt with
       | none => rfl
       | some _ => rfl
@@ -617,7 +619,7 @@ theorem the_applied_delta_follows_the_overflow_rule (add : CounterAdd) (before :
   · intro refusing fits
     unfold addDelta
     rw [refusing]
-    exact if_pos fits
+    exact ite_eq_left fits
   · intro clamping
     unfold addDelta
     rw [clamping]
@@ -630,14 +632,14 @@ theorem a_refusing_add_out_of_bounds_refuses {port : ProgramPort S V} {s : S} {o
   have judged : addDelta add (current.getD 0).toInt = none := by
     unfold addDelta
     rw [refusing]
-    exact if_neg outside
+    exact ite_eq_right outside
   unfold addStep
   by_cases inverted : add.maximum.toInt < add.minimum.toInt
-  · rw [if_pos inverted]
-  · rw [if_neg inverted, counted]
+  · rw [ite_eq_left inverted]
+  · rw [ite_eq_right inverted, counted]
     show (match addDelta add (current.getD 0).toInt with
-      | none => .error (.counterOutOfBounds add.cell)
-      | some delta => .ok (addOutcome port s ordinal add current delta)) = _
+      | none => Except.error (ProgramRefusal.counterOutOfBounds add.cell)
+      | some delta => Except.ok (addOutcome port s ordinal add current delta)) = _
     rw [judged]
 
 /-- Inverted bounds refuse `CounterBound` before the counter is read. -/
@@ -645,7 +647,7 @@ theorem inverted_bounds_are_refused (port : ProgramPort S V) (s : S) (ordinal : 
     (inverted : add.maximum.toInt < add.minimum.toInt) :
     addStep port s ordinal add = .error (.counterOutOfBounds add.cell) := by
   unfold addStep
-  rw [if_pos inverted]
+  rw [ite_eq_left inverted]
 
 /-- A refusal ends the batch: a sequence whose first part refuses refuses with it, so nothing after it runs and
 no result is recorded. -/

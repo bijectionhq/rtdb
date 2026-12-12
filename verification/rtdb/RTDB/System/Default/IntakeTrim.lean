@@ -25,14 +25,18 @@ private theorem latest_accepted_is_folded (watermark : Intake.Watermarks) (submi
     · have remainder := ih (Intake.advance watermark intake)
       rw [foldedMarks] at remainder ⊢
       simp only [List.foldl_cons, remainder, latestAccepted, Intake.accepts, accept, ite_true, List.filter_cons]
-      by_cases sourceMatch : intake.src = origin
-      · subst origin
-        simp only [beq_self_eq_true, ite_true, List.getLast?_cons, Option.map_some, Option.some_or]
-        generalize last : (List.filter (fun entry => entry.1.src == intake.src)
-          (Intake.accepts (Intake.advance watermark intake) rest)).getLast? = entry
-        cases entry <;> simp [Intake.advance, accept]
-      · have different : (intake.src == origin) = false := by simp [sourceMatch]
-        simp [different, Intake.advance, accept, Ne.symm sourceMatch]
+      have sourceMatch : origin = intake.src := by
+        cases origin <;> cases intake.src <;> rfl
+      subst origin
+      simp only [beq_self_eq_true, ite_true, List.getLast?_cons, Option.map_some, Option.some_or]
+      have selected : Intake.advance watermark intake intake.src = some intake.coord := by
+        unfold Intake.advance
+        rw [ite_eq_left accept]
+        exact ite_eq_left rfl
+      rw [selected]
+      generalize (List.filter (fun _ => true)
+        (Intake.accepts (Intake.advance watermark intake) rest)).getLast? = entry
+      cases entry <;> rfl
     · have unchanged : Intake.advance watermark intake = watermark := by simp [Intake.advance, accept]
       have remainder := ih watermark
       simpa only [foldedMarks, List.foldl_cons, unchanged, latestAccepted, Intake.accepts, accept, Bool.false_eq_true, ite_false] using remainder

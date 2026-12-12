@@ -146,7 +146,10 @@ theorem advance_extends (hw : Watermarks) (i : Intake) : Extends hw (advance hw 
   · by_cases same : s = i.src
     · subst s
       exact ⟨i.coord, by simp [advance, accepted], Or.inr (by simpa [admissible, known] using accepted)⟩
-    · exact ⟨old, by simp [advance, accepted, same, known], Or.inl rfl⟩
+    · refine ⟨old, ?_, Or.inl rfl⟩
+      unfold advance
+      rw [ite_eq_left accepted]
+      exact (ite_eq_right same).trans known
   · exact ⟨old, by simp [advance, accepted, known], Or.inl rfl⟩
 
 theorem step_extends (logical : Machine S (Batch V)) (state : S × Watermarks) (entry : Entry V) :

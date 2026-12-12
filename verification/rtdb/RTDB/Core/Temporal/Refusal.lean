@@ -13,6 +13,7 @@ theorem sound (accepted : answer events basis meets window = .ok result) :
     result = capturedAnswer events basis window := by
   simpa [answer] using accepted.symm
 
+omit [DecidableEq Key] [Ord Key] in
 theorem at_admission_is_in_cut_when_fresh (fresh : basis.seen = basis.cut)
     (event : Event Key Value) : atAdmission basis event = inCut basis event := by
   unfold atAdmission
@@ -22,7 +23,9 @@ theorem at_admission_is_in_cut_when_fresh (fresh : basis.seen = basis.cut)
 
 theorem fresh_never_refuses (fresh : basis.seen = basis.cut) :
     answer events basis meets window = .ok ((rows events basis).filterMap (project window)) := by
-  simp [answer, capturedAnswer, admittedRows, liveAdmitted, at_admission_is_in_cut_when_fresh fresh, rows, liveEvents]
+  have samePredicate : atAdmission basis = (inCut basis : Event Key Value → Bool) :=
+    funext (at_admission_is_in_cut_when_fresh fresh)
+  simp only [answer, capturedAnswer, admittedRows, liveAdmitted, samePredicate, rows, liveEvents]
 
 theorem deterministic :
     answer (events.filter (fun event => event.time ≤ basis.seen)) basis meets window =
@@ -32,7 +35,7 @@ theorem deterministic :
     rw [List.filter_filter]
     congr 1
     funext event
-    simp [atAdmission, Bool.and_assoc, Bool.and_left_comm, Bool.and_comm]
+    by_cases observed : event.time ≤ basis.seen <;> simp [atAdmission, observed]
   simp [answer, capturedAnswer, admittedRows, liveAdmitted, samePrefix]
 
 theorem withheld_never_substitutes (payload : Value) (readable : Bool) :

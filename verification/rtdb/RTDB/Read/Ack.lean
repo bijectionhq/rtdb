@@ -28,7 +28,7 @@ theorem acknowledgement_at_offset_zero_is_the_existing_spec (atPosition durable 
 theorem a_version_without_a_record_is_refused {offset version : Nat} (below : version < offset)
     (durable applied : Nat) (readback : Bool) :
     mayAcknowledgeVersion offset version durable applied readback = false := by
-  have missing : alignedLsn offset version = none := if_neg (Nat.not_le.mpr below)
+  have missing : alignedLsn offset version = none := ite_eq_right (Nat.not_le.mpr below)
   simp [mayAcknowledgeVersion, missing]
 
 /-- Under `d > 0` a durable, applied record is acknowledged by its version, while comparing that version with the
@@ -39,7 +39,7 @@ theorem mixing_a_version_with_a_log_position_refuses_a_durable_record {lsn offse
       mayAcknowledge (lsn + offset) lsn lsn true = false := by
   have found : alignedLsn offset (lsn + offset) = some lsn := by
     unfold alignedLsn
-    rw [if_pos (Nat.le_add_left offset lsn), Nat.add_sub_cancel]
+    rw [ite_eq_left (Nat.le_add_left offset lsn), Nat.add_sub_cancel]
   constructor
   · simp only [mayAcknowledgeVersion, found]
     exact (ack_gate lsn lsn lsn true).mpr ⟨positive, Nat.le_refl _, Nat.le_refl _, rfl⟩

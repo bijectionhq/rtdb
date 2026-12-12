@@ -99,8 +99,10 @@ theorem live_admitted_ordinary_iff [DecidableEq Key] (events : List (Event Key V
     funext marker
     cases operation : marker.op <;>
       simp [atAdmission, admittedMask, erases, operation, Operation.erasesAt, Operation.isErase,
-        Bool.and_assoc, Bool.and_left_comm, Bool.and_comm]
-  simp [liveAdmitted, sameErases, liveIn, atAdmission, gated, ordinary, inCut,
+        Bool.and_assoc, Bool.and_comm]
+  simp only [liveAdmitted, List.mem_filter, liveIn]
+  rw [sameErases]
+  simp [atAdmission, gated, ordinary, inCut,
     captured_non_erase_iff events basis event ordinary, List.any_eq_false, and_assoc, and_left_comm, and_comm]
 
 def newestFirst [Ord Key] (left right : Event Key Value) : Bool :=

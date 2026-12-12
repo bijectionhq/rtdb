@@ -95,10 +95,10 @@ theorem a_reader_at_the_head_frontier_is_fresh (head offset : Nat) (positive : 0
       readiness (head + offset) head true none (head + offset) false = .regressed := by
   constructor
   · unfold readinessAtLogHead readiness
-    rw [if_neg (fun held => Nat.lt_irrefl _ held.2), if_neg (fun held => Bool.false_ne_true held.1),
-      if_pos ⟨rfl, rfl⟩]
+    rw [ite_eq_right (fun held => Nat.lt_irrefl _ held.2), ite_eq_right (fun held => Bool.false_ne_true held.1),
+      ite_eq_left ⟨rfl, rfl⟩]
   · have below : head < head + offset := by omega
     unfold readiness
-    rw [if_pos ⟨rfl, below⟩]
+    rw [ite_eq_left ⟨rfl, below⟩]
 
 end RTDB.Recovery.Readiness

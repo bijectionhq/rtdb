@@ -116,13 +116,14 @@ private theorem accepts_in_source_order (watermark : Intake.Watermarks) (submiss
   | cons submission rest ih =>
     obtain ⟨intake, position⟩ := submission
     by_cases admitted : Intake.admissible watermark intake = true
-    · simp only [Intake.accepts, admitted, ite_true, List.pairwise_cons]
+    · rw [Intake.accepts, ite_eq_left admitted, List.pairwise_cons]
       refine ⟨?_, ih _⟩
       rintro ⟨later, laterPos⟩ accepted sameSource
       apply Intake.accepts_above (Intake.advance watermark intake) rest later laterPos accepted
       have source : later.src = intake.src := sameSource.symm
       simp [Intake.advance, admitted, source]
-    · simpa [Intake.accepts, admitted] using ih watermark
+    · rw [Intake.accepts, ite_eq_right admitted]
+      exact ih watermark
 
 /-- The order of accepted entries is strict within each source. -/
 theorem resolved_intake_preserves_source_order {Value : Type} (port : Log.Port (Option (Framed Value)))
