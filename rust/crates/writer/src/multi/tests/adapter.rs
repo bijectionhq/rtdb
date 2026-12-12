@@ -3849,7 +3849,7 @@ async fn a_legal_hold_waits_for_an_unresolved_descendant_lease_then_fails_closed
     assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
     let (mut lease, tag) = HoldLease::read(&cell.store, DATABASE, CHILD).await.unwrap().unwrap();
     let head = child.state().head;
-    lease.state = HoldLeaseState::Open { fence_seen: 0, sent_through: Lsn(head.0 + 1) };
+    lease.state = HoldLeaseState::Open { fence_seen: 0, sent_through: rtdb_value::coord::Lsn(head.0 + 1) };
     let tag = lease.write(&cell.store, DATABASE, CHILD, Some(&tag)).await.unwrap().unwrap();
 
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
@@ -3857,7 +3857,7 @@ async fn a_legal_hold_waits_for_an_unresolved_descendant_lease_then_fails_closed
     assert_eq!(refused.kind, Kind::Busy(BusyKind::ErasureFenced));
     assert!(rtdb_fold_persisted::ledger::erase_ledger::listed(root.store.as_ref(), &root.options.domain, DATABASE).await.unwrap().is_empty());
     assert!(adapter_rows(&child).await.iter().any(|(id, _)| id == b"child-only"));
-    lease.state = HoldLeaseState::Ended { last: head };
+    lease.state = HoldLeaseState::Ended { last: rtdb_value::coord::Lsn(head.0) };
     assert!(lease.write(&cell.store, DATABASE, CHILD, Some(&tag)).await.unwrap().is_some());
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
@@ -3880,7 +3880,7 @@ async fn a_stalled_descendant_lease_asks_for_a_takeover_and_never_settles_by_age
     let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
     let (mut lease, tag) = HoldLease::read(&cell.store, DATABASE, CHILD).await.unwrap().unwrap();
-    lease.state = HoldLeaseState::Open { fence_seen: 0, sent_through: Lsn(child.state().head.0 + 1) };
+    lease.state = HoldLeaseState::Open { fence_seen: 0, sent_through: rtdb_value::coord::Lsn(child.state().head.0 + 1) };
     lease.write(&cell.store, DATABASE, CHILD, Some(&tag)).await.unwrap().unwrap();
 
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);

@@ -151,6 +151,7 @@ impl FakeStorage {
                 adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
                 legal_erasure_bound: rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
                 erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
+                hold_lease: rtdb_unit_store::crypt::lineage::hold_fence::HOLD_LEASE,
             };
             let lease = Arc::new(ManualLeaseClock::default());
             let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease))

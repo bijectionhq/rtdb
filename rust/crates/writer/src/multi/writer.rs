@@ -3493,7 +3493,7 @@ mod waiting_tests {
         for offset in [0, 9] {
             let stream = FrameCoordinates::aligned_at(Lsn(7), Version(7 + offset)).unwrap();
             let decided = Decision::Append { position: 7 + offset, entry: sample.entry.sections.clone() };
-            let Planned::Append(write) = plan(decided, epoch, stream, Some((7 + offset, staged)), pipeline.meta(), None).unwrap()
+            let Planned::Append(write) = plan(decided, epoch, stream, Some((7 + offset, staged)), pipeline.meta(), rtdb_fold_core::erasure::LedgerMark::empty()).unwrap()
             else { panic!("an append decision plans an append") };
             assert_eq!(write.version, Version(7 + offset));
             assert_eq!(write.at, Lsn(7), "at N = 1 the position is the stream's position of the version");
