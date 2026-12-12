@@ -2365,3 +2365,46 @@ verification/tla/XactTakeParking.tla	-	tla	keep	r-shard-xact	A Take waits for ru
 verification/tla/XactTakeParkingIgnoreGate.cfg	-	tla	keep	r-shard-xact	A Take waits for running intake, an available holding slot and an open placement gate — IgnoreGate (GrantRequiresReadiness)	design	active
 verification/tla/XactTakeParkingIgnoreHold.cfg	-	tla	keep	r-shard-xact	A Take waits for running intake, an available holding slot and an open placement gate — IgnoreHold (GrantRequiresReadiness)	design	active
 verification/tla/XactTakeParkingIgnoreIntake.cfg	-	tla	keep	r-shard-xact	A Take waits for running intake, an available holding slot and an open placement gate — IgnoreIntake (GrantRequiresReadiness)	design	active
+verification/tla/OwnerHistoryHoldIdentity.cfg	-	tla	keep	r-shard-placement	The owner publishes a held cut at the selected cursor and the original pin identity	design	active
+verification/tla/OwnerHistoryHoldIdentity.tla	-	tla	keep	r-shard-placement	The owner publishes a held cut at the selected cursor and the original pin identity	design	active
+verification/tla/OwnerHistoryHoldIdentityUseCopySlot.cfg	-	tla	keep	r-shard-placement	The owner publishes a held cut at the selected cursor and the original pin identity — UseCopySlot (SharesPinIdentity)	design	active
+verification/tla/OwnerHistoryHoldIdentityWrongCursor.cfg	-	tla	keep	r-shard-placement	The owner publishes a held cut at the selected cursor and the original pin identity — WrongCursor (SameCursor)	design	active
+verification/tla/OwnerHoldSpec.cfg	-	tla	keep	r-shard-xact	A participant records its hold specification before a decision and recovery pins the exact cut before trim	design	active
+verification/tla/OwnerHoldSpec.tla	-	tla	keep	r-shard-xact	A participant records its hold specification before a decision and recovery pins the exact cut before trim	design	active
+verification/tla/OwnerHoldSpecCoordinatorOnly.cfg	-	tla	keep	r-shard-xact	A participant records its hold specification before a decision and recovery pins the exact cut before trim — CoordinatorOnly (CanRecoverBeforeDecision)	design	active
+verification/tla/OwnerHoldSpecDropSpec.cfg	-	tla	keep	r-shard-xact	A participant records its hold specification before a decision and recovery pins the exact cut before trim — DropSpec (HeldHasSpec)	design	active
+verification/tla/OwnerHoldSpecEarlyTrim.cfg	-	tla	keep	r-shard-xact	A participant records its hold specification before a decision and recovery pins the exact cut before trim — EarlyTrim (RecoveryPreservesCut)	design	active
+verification/tla/OwnerHoldSpecWrongCut.cfg	-	tla	keep	r-shard-xact	A participant records its hold specification before a decision and recovery pins the exact cut before trim — WrongCut (RecoveryPreservesCut)	design	active
+verification/tla/OwnerReadLeaseReseat.cfg	-	tla	keep	r-shard-placement	Retention waits for the old owner's send-based read lease and the reseat margins	design	active
+verification/tla/OwnerReadLeaseReseat.tla	-	tla	keep	r-shard-placement	Retention waits for the old owner's send-based read lease and the reseat margins	design	active
+verification/tla/OwnerReadLeaseReseatFromReply.cfg	-	tla	keep	r-shard-placement	Retention waits for the old owner's send-based read lease and the reseat margins — FromReply (ReaderMeasuresFromSend)	design	active
+verification/tla/OwnerReadLeaseReseatNoSkew.cfg	-	tla	keep	r-shard-placement	Retention waits for the old owner's send-based read lease and the reseat margins — NoSkew (NoRetentionWhilePredecessorMayRead)	design	active
+verification/tla/OwnerReadLeaseReseatNoWait.cfg	-	tla	keep	r-shard-placement	Retention waits for the old owner's send-based read lease and the reseat margins — NoWait (NoRetentionWhilePredecessorMayRead)	design	active
+verification/tla/OwnerReadLeaseReseatRenewOld.cfg	-	tla	keep	r-shard-placement	Retention waits for the old owner's send-based read lease and the reseat margins — RenewOld (PredecessorCannotRenew)	design	active
+verification/tla/SpanAdmission.cfg	-	tla	keep	r-shard-xact	Each principal gets one independent span turn and Take requires coverage	design	active
+verification/tla/SpanAdmission.tla	-	tla	keep	r-shard-xact	Each principal gets one independent span turn and Take requires coverage	design	active
+verification/tla/SpanAdmissionDuplicatePrincipal.cfg	-	tla	keep	r-shard-xact	Each principal gets one independent span turn and Take requires coverage — DuplicatePrincipal (OneTurnPerPrincipal)	design	active
+verification/tla/SpanAdmissionGlobalCap.cfg	-	tla	keep	r-shard-xact	Each principal gets one independent span turn and Take requires coverage — GlobalCap (IndependentPrincipals)	design	active
+verification/tla/SpanAdmissionIgnoreCoverage.cfg	-	tla	keep	r-shard-xact	Each principal gets one independent span turn and Take requires coverage — IgnoreCoverage (RequiresCoverage)	design	active
+verification/tla/XactAtomicFollowFutureMove.cfg	-	tla	keep	r-shard-xact	Guard-only participants contribute current owner evidence without reserving a write slot — FollowFutureMove (FutureMoveDoesNotRefuse)	design	active
+verification/tla/XactAtomicListGuard.cfg	-	tla	keep	r-shard-xact	Guard-only participants contribute current owner evidence without reserving a write slot — ListGuard (GuardOwesNoMark)	design	active
+verification/tla/XactCutoverClassification.cfg	-	tla	keep	r-shard-xact	Malformed kindless decisions are corruption before cutover	design	active
+verification/tla/XactCutoverClassification.tla	-	tla	keep	r-shard-xact	Malformed kindless decisions are corruption before cutover	design	active
+verification/tla/XactCutoverClassificationAllowKindlessVoid.cfg	-	tla	keep	r-shard-xact	Malformed kindless decisions are corruption before cutover — AllowKindlessVoid (MalformedIsNotLegacy)	design	active
+verification/tla/XactCutoverClassificationIgnoreOwner.cfg	-	tla	keep	r-shard-xact	Malformed kindless decisions are corruption before cutover — IgnoreOwner (MalformedIsNotLegacy)	design	active
+verification/tla/XactCutoverClassificationIgnoreVersion.cfg	-	tla	keep	r-shard-xact	Malformed kindless decisions are corruption before cutover — IgnoreVersion (MalformedIsNotLegacy)	design	active
+verification/tla/XactCutoverReadOpen.cfg	-	tla	keep	r-shard-xact	Read opening checks its selected prefix for cutover and replays only the admitted end	design	active
+verification/tla/XactCutoverReadOpen.tla	-	tla	keep	r-shard-xact	Read opening checks its selected prefix for cutover and replays only the admitted end	design	active
+verification/tla/XactCutoverReadOpenReplayBeyondScan.cfg	-	tla	keep	r-shard-xact	Read opening checks its selected prefix for cutover and replays only the admitted end — ReplayBeyondScan (ReplayUsesAdmittedEnd)	design	active
+verification/tla/XactCutoverReadOpenRequireMarkerForRead.cfg	-	tla	keep	r-shard-xact	Read opening checks its selected prefix for cutover and replays only the admitted end — RequireMarkerForRead (CleanReadCanOpen)	design	active
+verification/tla/XactCutoverReadOpenSkipSealed.cfg	-	tla	keep	r-shard-xact	Read opening checks its selected prefix for cutover and replays only the admitted end — SkipSealed (LegacyRefusesAdmission)	design	active
+verification/tla/XactCutoverReadPrefix.cfg	-	tla	keep	r-shard-xact	Read cutover scans exactly the selected prefix, including sealed history	design	active
+verification/tla/XactCutoverReadPrefix.tla	-	tla	keep	r-shard-xact	Read cutover scans exactly the selected prefix, including sealed history	design	active
+verification/tla/XactCutoverReadPrefixLatest.cfg	-	tla	keep	r-shard-xact	Read cutover scans exactly the selected prefix, including sealed history — Latest (SelectedPrefix)	design	active
+verification/tla/XactCutoverReadPrefixSkipSealed.cfg	-	tla	keep	r-shard-xact	Read cutover scans exactly the selected prefix, including sealed history — SkipSealed (SelectedPrefix)	design	active
+verification/tla/XactCutoverReadPrefixStopEarly.cfg	-	tla	keep	r-shard-xact	Read cutover scans exactly the selected prefix, including sealed history — StopEarly (SelectedPrefix)	design	active
+verification/tla/XactTakeParkingIgnoreGuardIntake.cfg	-	tla	keep	r-shard-xact	A Take waits for running intake, an available holding slot and an open placement gate — IgnoreGuardIntake (GrantRequiresReadiness)	design	active
+verification/tla/XactTakeTerminalBounds.cfg	-	tla	keep	r-shard-xact	Take prepares only if the final terminal slot fits the lease and the issued range	design	active
+verification/tla/XactTakeTerminalBounds.tla	-	tla	keep	r-shard-xact	Take prepares only if the final terminal slot fits the lease and the issued range	design	active
+verification/tla/XactTakeTerminalBoundsCoordinatorIssued.cfg	-	tla	keep	r-shard-xact	Take prepares only if the final terminal slot fits the lease and the issued range — CoordinatorIssued (TerminalFitsIssued)	design	active
+verification/tla/XactTakeTerminalBoundsCoordinatorLease.cfg	-	tla	keep	r-shard-xact	Take prepares only if the final terminal slot fits the lease and the issued range — CoordinatorLease (TerminalFitsLease)	design	active
