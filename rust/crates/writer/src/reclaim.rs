@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_value::{coord::Lsn, error::Result};
+use rtdb_value::{coord::{Lsn, Version}, error::Result};
 use uuid::Uuid;
 
-/// What one shard of a database of more than one shard has collected, on home's position line (SHARD-v2 R1, A21): every
+/// What one shard of a database of more than one shard has collected, on Home's version line (SHARD-v2 R1, A21): every
 /// copy of the shard's stream strictly below `collected_before` is dropped and settled, in every storage incarnation of
 /// the shard through `placement_epoch`. Collection joins them with its own bound for a history floor receipt; a shard
 /// without one, or one at another epoch, leaves the receipt pending.
@@ -14,7 +14,7 @@ use uuid::Uuid;
 pub struct ShardEvidence {
     pub shard: ShardId,
     pub placement_epoch: u64,
-    pub collected_before: Lsn,
+    pub collected_before: Version,
 }
 
 /// What one pass of disposing an ended database reported (SHARD-v2 R1): [`Self::Gone`] once every segment drop settled,
@@ -37,7 +37,7 @@ pub struct InheritedRoot {
     /// The inherited catalog root the successor installs.
     pub root: rtdb_value::object::ObjectRef,
     /// Physical position at which the inherited catalog root was published.
-    pub root_lsn: rtdb_value::coord::Lsn,
+    pub root_lsn: Lsn,
     /// The database whose lineage keys name and key the root's objects: home's, for a shard's catalog.
     pub keys: Uuid,
     /// Every database whose erase reaches the root, nearest first.

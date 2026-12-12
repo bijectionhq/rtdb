@@ -3,17 +3,17 @@ use rtdb_fold_persisted::placed_roots::{self, ColdRoot, RootRef};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_log::{DatabaseLog, restorable_floor::RetainedHistory};
 use rtdb_unit_store::reclaim_ledger::segment_collection_frontier;
-use rtdb_value::coord::{Lsn, Version};
+use rtdb_value::coord::Version;
 
 use super::*;
 
-/// A shard's settled prefix on the home head's position line.
+/// A shard's settled prefix on Home's version line.
 /// SHARD supplies this after joining all storage incarnations of the shard through the named placement epoch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShardCollectionEvidence {
     pub shard: ShardId,
     pub placement_epoch: u64,
-    pub collected_before: Lsn,
+    pub collected_before: Version,
 }
 
 fn certified_collection_version(
@@ -114,20 +114,20 @@ impl Reclamation<'_> {
                 ColdRoot::Fork(_) => return Ok(true),
             }
         }
-        let mut candidate = required;
+        let mut candidate = Version(required);
         // The placement epochs retain every named shard, including a shard that gave all its places away.
         for shard in meta.shard_placement().shards().chain(catalog.shard_roots().iter().map(|root| root.shard)) {
             let Some(epoch) = meta.shard_placement().epoch(shard) else { return Ok(true) };
             let Some(evidence) = shards.iter().find(|proof| proof.shard == shard && proof.placement_epoch == epoch) else {
                 return Ok(true);
             };
-            candidate = candidate.min(evidence.collected_before.0);
+            candidate = candidate.min(evidence.collected_before);
         }
         let now = self.time.bounded().await?;
         let retirements = records.segment_retirements(db).await?.into_iter().map(|(_, record)| record).collect();
         let settled_lsn = segment_collection_frontier(logkeeper_contract::Lsn(0), now, retirements);
         let Some(candidate) = certified_collection_version(
-            Version(candidate), Version(history.collected_before), settled_lsn, archive_bound,
+            candidate, Version(history.collected_before), settled_lsn, archive_bound,
         ) else { return Ok(true); };
         let settled = log.record_collection(head, candidate.0).await.map_err(rtdb_log::write_error)?;
         Ok(settled.collected_before < required)

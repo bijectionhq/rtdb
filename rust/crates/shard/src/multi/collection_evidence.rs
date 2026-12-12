@@ -11,7 +11,7 @@
 //! A shard's storage is a Logkeeper database. Three things change who holds a shard's stream, and each has a rule:
 //!
 //! - **Failover and re-seating** take the same database over (a `Hot` seal fences the earlier writer's seat), so one
-//!   database head covers every writer seat the shard ever had. Its certified `collected_before` is the evidence.
+//!   database head covers every writer seat the shard ever had. Its settled physical collection prefix is the evidence.
 //! - **A merge** gives the stream back to home's log (`Stream` of the nil id) and disposes of the database. The placement
 //!   map keeps the database as a *retired* incarnation of the shard ([`ShardPlacement::retired_of`]), durably, and the
 //!   shard is covered only once each retired database reports [`OwnStorage::Gone`]: erased, nothing left to collect. One

@@ -9514,9 +9514,17 @@ class ShellTests(unittest.TestCase):
             "Disposal::Absent => self.disposal_progress(db_id).await,",
             ("Disposal::Absent => Ok(DisposalProgress::Gone),",))
         self.check_rejected_replacements(
-            shell, "a shard database's collected position is the one its head certifies",
-            "OwnStorage::Collected(Lsn(history.collected_before))",
-            ("OwnStorage::Collected(Lsn(history.in_force.position))",))
+            shell, "a shard certifies owner collection with settled segments and retained archive positions",
+            "Ok(_) => owner_collected_before(&self.archive, &log).await.map(OwnStorage::Collected)",
+            ("Ok(head) => Ok(OwnStorage::Collected(Lsn(RetainedHistory::from_head(&head)?.collected_before)))",))
+        self.check_rejected_replacements(
+            shell, "a shard certifies owner collection with settled segments and retained archive positions",
+            "settled.min(first)",
+            ("settled", "settled.max(first)"))
+        self.check_rejected_replacements(
+            shell, "a shard certifies owner collection with settled segments and retained archive positions",
+            "CertificateFloor::for_owner(owner_collected_before(&self.archive, &log).await?)",
+            ("CertificateFloor::for_owner(Lsn(retained.collected_before))",))
         self.check_rejected_replacements(
             shell, "shard databases that certify no collection refuse, and the shard shows nothing (SHARD-v2 R1)",
             "Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, \"These shard databases certify no collection\"))",

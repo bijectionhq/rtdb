@@ -21,7 +21,7 @@
 //! version and the ordinal (§3 step 4, §11 F3), and the database is the logical one, home's. A shard's frame therefore
 //! opens wherever it lies, in its own log or copied into another's `Adopted`.
 
-use rtdb_unit_store::{reclaim_ledger::CollectionRecords, unit_store::UnitStore};
+use rtdb_unit_store::{reclaim_ledger::{CollectionRecords, segment_collection_frontier}, seal_archive::Archive, unit_store::UnitStore};
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use logkeeper_contract::{
@@ -54,11 +54,23 @@ fn archive_source(core: &rtdb_writer::WriterCore) -> rtdb_writer::cut_evidence::
     }
 }
 
+/// The first owner LSN that can still have a retained segment or an archived opening.
+async fn owner_collected_before(source: &rtdb_writer::cut_evidence::ArchiveSource, log: &DatabaseLog) -> Result<Lsn> {
+    let now = rtdb_log::KeeperTime::new(log).bounded().await?;
+    let records = CollectionRecords::new(source.store.as_ref());
+    let retirements = records.segment_retirements(log.database()).await?
+        .into_iter().map(|(_, record)| record).collect();
+    let settled = segment_collection_frontier(Lsn(0), now, retirements);
+    let archive = Archive::new(source.store.as_ref(), &source.domain, log.database());
+    let (_, packs) = archive.certified_ranges().await?;
+    Ok(packs.first().map_or(settled, |&(first, _)| settled.min(first)))
+}
+
 /// How many times a disposal reads the head again after it moved or reported another end.
 const DISPOSE_ATTEMPTS: usize = 4;
 
-/// The certificate archive search bounds decoded from the head's collection receipt.
-/// Home's receipt is on the version line, while a non-home database records its local log positions.
+/// The certificate archive search bounds.
+/// Home supplies its logical receipt, and an owner's log supplies its independently settled physical prefix.
 #[derive(Clone, Copy)]
 struct CertificateFloor {
     first_lsn: Lsn,
@@ -220,9 +232,8 @@ impl LogShardDatabases {
 
     /// The fixed empty birth can establish a zero floor before the owner has ever trimmed.
     async fn require_empty_owner(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> {
-        let history = rtdb_log::restorable_floor::RetainedHistory::from_head(head).map_err(log_anomaly)?;
         let birth = birth_object(self.store.as_ref(), log.database()).await?;
-        if history.collected_before > 1
+        if owner_collected_before(&self.archive, log).await? > Lsn(1)
             || !birth.is_some_and(|image| matches!(image.basis, RootBasis::Empty))
             || log.segment_holding_from(&head.value, Lsn(1)).await.map_err(log_anomaly)?.is_none()
         {
@@ -290,7 +301,6 @@ impl LogShardDatabases {
     async fn certificate_extent(&self, database: Uuid) -> Result<(DatabaseLog, CertificateFloor, Lsn)> {
         let log = if database == self.home.database() { self.home.clone() } else { self.log_of(database).await? };
         let observed = log.head().await.map_err(log_anomaly)?;
-        let retained = rtdb_log::restorable_floor::RetainedHistory::from_head(&observed).map_err(log_anomaly)?;
         let end = match &observed.value {
             Head::End { end, .. } => {
                 rtdb_log::checked_head(&log, &observed.value)?;
@@ -299,9 +309,10 @@ impl LogShardDatabases {
             Head::Hot { .. } | Head::Cold(..) => rtdb_log::FreshProbe::new(log.clone()).cut().await?.position(),
         };
         let floor = if database == self.home.database() {
+            let retained = rtdb_log::restorable_floor::RetainedHistory::from_head(&observed).map_err(log_anomaly)?;
             CertificateFloor::for_home(Version(retained.collected_before))
         } else {
-            CertificateFloor::for_owner(Lsn(retained.collected_before))
+            CertificateFloor::for_owner(owner_collected_before(&self.archive, &log).await?)
         };
         Ok((log, floor, end))
     }
@@ -508,8 +519,8 @@ impl ShardDatabases for LogShardDatabases {
         Err(Anomaly::from_code(crate::errors::DISPOSE_HEAD_MOVED, "The shard database's head kept moving while it was disposed of"))
     }
 
-    /// The position of `database`'s own log below which its head certifies every copy collected
-    /// ([`rtdb_log::restorable_floor::RetainedHistory`]). A database is [`OwnStorage::Gone`] only on RTDB's own durable
+    /// The first position of `database`'s own log without settled physical collection evidence.
+    /// A database is [`OwnStorage::Gone`] only on RTDB's own durable
     /// evidence that its disposal settled ([`Self::disposal_settled`]): a head that answers `NotFound` proves nothing, since
     /// Logkeeper answers it whenever no member described the database, and a tombstone in one region can precede the other.
     /// A database that ended or answers `NotFound` without that evidence certifies nothing yet.
@@ -519,8 +530,7 @@ impl ShardDatabases for LogShardDatabases {
             Err(Refusal::NotFound) => self.gone_if_settled(&log, database).await,
             Err(error) => Err(log_anomaly(error)),
             Ok(head) if matches!(head.value, Head::End { .. }) => self.gone_if_settled(&log, database).await,
-            Ok(head) => rtdb_log::restorable_floor::RetainedHistory::from_head(&head)
-                .map(|history| OwnStorage::Collected(Lsn(history.collected_before))).map_err(log_anomaly),
+            Ok(_) => owner_collected_before(&self.archive, &log).await.map(OwnStorage::Collected),
         }
     }
 
@@ -793,6 +803,29 @@ mod tests {
         }
         async fn bind_owner_birth(&self, _: Db, _: Uuid) -> Result<PoolLog> { Ok(self.birth.clone()) }
         fn seat_pool(&self) -> PoolLog { self.seat.clone() }
+    }
+
+    #[tokio::test]
+    async fn owner_collection_uses_the_settled_lsn_on_an_offset_stream() {
+        use rtdb_log::WitnessedDeadline;
+        use rtdb_unit_store::reclaim_ledger::SegmentExtent;
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let core = cell.writer(DATABASE, 1).await;
+        let log = cell.logs.observer(DATABASE);
+        let source = archive_source(&core);
+        let records = CollectionRecords::new(source.store.as_ref());
+        let segment = Uuid::from_u128(22);
+        records.record_segment_drop(DATABASE, segment, SegmentExtent { base: 1, end: 7, begins_log: true }).await.unwrap();
+        assert_eq!(owner_collected_before(&source, &log).await.unwrap(), Lsn(1));
+        records.settle_segment_drop(DATABASE, segment, WitnessedDeadline::from_micros(0)).await.unwrap();
+        let physical = owner_collected_before(&source, &log).await.unwrap();
+        let version = FrameCoordinates::aligned(40).version(physical).unwrap();
+        assert_eq!((physical, version), (Lsn(8), Version(48)));
+        let floor = CertificateFloor::for_owner(physical);
+        assert!(Lsn(9) >= floor.first_lsn);
+        assert_eq!(floor.first_version, Version(0));
     }
 
     #[test]

@@ -161,5 +161,5 @@ impl Sharded {
 
 /// The writer collection port represents its Home version with an LSN-shaped field.
 fn shard_evidence_at_home_version(shard: ShardId, placement_epoch: u64, collected_before: Version) -> rtdb_writer::reclaim::ShardEvidence {
-    rtdb_writer::reclaim::ShardEvidence { shard, placement_epoch, collected_before: Lsn(collected_before.0) }
+    rtdb_writer::reclaim::ShardEvidence { shard, placement_epoch, collected_before }
 }

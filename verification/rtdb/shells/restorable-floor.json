@@ -16,7 +16,7 @@
         "rust/crates/erasure/src/passes/collection/history_floor.rs"
       ],
       "require": {
-        "the collection receipt is bounded by the settled segment frontier": "fn certified_collection_version\\([\\s\\S]*?\\(settled >= bound && candidate > already_collected\\)\\.then_some\\(candidate\\)[\\s\\S]*?let settled_lsn = segment_collection_frontier\\(logkeeper_contract::Lsn\\(0\\), now, retirements\\);\\s*let Some\\(candidate\\) = certified_collection_version\\(\\s*Version\\(candidate\\), Version\\(history\\.collected_before\\), settled_lsn, archive_bound,\\s*\\) else \\{ return Ok\\(true\\); \\};\\s*let settled = log\\.record_collection\\(head, candidate\\.0\\)"
+        "the collection receipt is bounded by the settled segment frontier": "fn certified_collection_version\\([\\s\\S]*?\\(settled >= bound && candidate > already_collected\\)\\.then_some\\(candidate\\)[\\s\\S]*?let settled_lsn = segment_collection_frontier\\(logkeeper_contract::Lsn\\(0\\), now, retirements\\);\\s*let Some\\(candidate\\) = certified_collection_version\\(\\s*candidate, Version\\(history\\.collected_before\\), settled_lsn, archive_bound,\\s*\\) else \\{ return Ok\\(true\\); \\};\\s*let settled = log\\.record_collection\\(head, candidate\\.0\\)"
       }
     },
     {

@@ -36,7 +36,7 @@
         "rust/crates/shard/src/multi/own/own_db.rs"
       ],
       "require": {
-        "a shard database's collected position is the one its head certifies": "RetainedHistory::from_head\\(&head\\)\\s+\\.map\\(\\|history\\|\\s+OwnStorage::Collected\\(Lsn\\(history\\.collected_before\\)\\)\\)",
+        "a shard certifies owner collection with settled segments and retained archive positions": "async fn owner_collected_before\\([\\s\\S]*?records\\.segment_retirements\\(log\\.database\\(\\)\\)\\.await\\?[\\s\\S]*?segment_collection_frontier\\(Lsn\\(0\\), now, retirements\\);[\\s\\S]*?packs\\.first\\(\\)\\.map_or\\(settled, \\|&\\(first, _\\)\\| settled\\.min\\(first\\)\\)[\\s\\S]*?CertificateFloor::for_owner\\(owner_collected_before\\(&self\\.archive, &log\\)\\.await\\?\\)[\\s\\S]*?Ok\\(_\\) => owner_collected_before\\(&self\\.archive, &log\\)\\.await\\.map\\(OwnStorage::Collected\\)",
         "a shard database is gone only on RTDB's settled disposal records, never on a NotFound head (SHARD-v2 R1)": "Err\\(Refusal::NotFound\\)\\s+=>\\s+self\\.gone_if_settled\\(&log,\\s+database\\)\\.await,[\\s\\S]*?Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+self\\.gone_if_settled\\(&log,\\s+database\\)\\.await,",
         "the shard reads only the permanent disposal marker and judges its lease deadline": "async fn disposal_settled\\([\\s\\S]*?let\\s+Some\\(settled\\)\\s*=\\s*records\\.disposal_settled\\(database\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Ok\\(false\\)\\s*\\};\\s*let\\s+now\\s*=\\s*rtdb_log::KeeperTime::new\\(log\\)\\.bounded\\(\\)\\.await\\?;\\s*Ok\\(settled\\.lease_deadline\\.judge\\(now\\)\\s*==\\s*rtdb_log::Verdict::Past\\)"
       },

@@ -235,6 +235,7 @@ entity RaisedFloor {
 entity RetainedHistory {
     -- RetainedFloor reads the live admission floor and the certified collection boundary from the same head observation.
     -- A signed collected_before certifies that every history copy strictly below it is unreadable: each segment key has been deleted and settled in both regions, and every RTDB-held root, held copy and lease below it has been released.
+    -- An owner reports its settled physical prefix up to the first retained archive opening, and SHARD maps that prefix to Home's version line.
     -- A withdrawn segment drop holds the collection boundary at the start of its unsettled extent, including when another segment's settled extent overlaps it.
     -- Keeper byte removal is best effort.
     -- The signed RetainedFloor serves as the completion receipt when collected_before reaches the admitted raise.
