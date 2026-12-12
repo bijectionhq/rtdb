@@ -110,7 +110,7 @@
         "rust/crates/embedded/src/memory/submissions.rs"
       ],
       "require": {
-        "the embedded decision validates the reaction before publishing its rows and receipt (R73)": "let evidence = state\\.apply\\(self\\.id, request, &prepared, head, &erased, &mut effects\\)\\?;[\\s\\S]*?let BatchOutcome::Writes \\{ branch, writes, \\.\\. \\} = prepared\\.outcome\\(\\)[\\s\\S]*?request\\.selected_ops\\(\\*branch\\)[\\s\\S]*?state\\.apply_reactions\\(prepared\\.position\\(\\), selected, writes, &self\\.row_iids\\)\\s*\\.map_err\\(\\|error\\| Refusal::Reaction\\(Box::new\\(error\\)\\)\\)\\?;[\\s\\S]*?self\\.receipts\\.insert\\(\\(principal, request\\.retry_key\\.clone\\(\\)\\)[\\s\\S]*?self\\.publish\\(position, state, effects\\)"
+        "the embedded decision validates the reaction before publishing its rows and receipt (R73)": "let evidence = state\\.apply\\(self\\.id, request, &prepared, head, &erased, &mut effects\\)\\?;[\\s\\S]*?let BatchOutcome::Writes \\{ branch, writes, \\.\\. \\} = prepared\\.outcome\\(\\)[\\s\\S]*?request\\.selected_ops\\(\\*branch\\)[\\s\\S]*?state\\.apply_reactions\\(prepared\\.position\\(\\), selected, writes, self, &mut effects\\.feed, &erased\\)\\s*\\.map_err\\(\\|error\\| Refusal::Reaction\\(Box::new\\(error\\)\\)\\)\\?;[\\s\\S]*?self\\.receipts\\.insert\\(\\(principal, request\\.retry_key\\.clone\\(\\)\\)[\\s\\S]*?self\\.publish\\(position, state, effects\\)"
       }
     },
     {
@@ -118,7 +118,7 @@
         "rust/crates/embedded/src/memory/deadlines.rs"
       ],
       "require": {
-        "the embedded owner selects and applies through the shared reaction decision (R73)": "let decision = self\\.reactions\\.decide\\(at, selected, \\|interests, decision\\| \\{[\\s\\S]*?interests\\.observe\\(decision, rows\\.iter\\(\\)\\.map\\(\\|\\(table, key\\)\\| \\(table, key\\.as_slice\\(\\)\\)\\),\\s*\\|table, key\\| keys\\.row_coordinate\\(table, key\\)\\)\\s*\\}\\)\\?;[\\s\\S]*?for \\(address, edit\\) in decision\\.slots\\(\\) \\{[\\s\\S]*?edit\\.apply\\(decision\\.version\\(\\), slots\\)\\?;"
+        "the embedded owner selects and applies through the shared reaction decision (R73)": "let decision = self\\.reactions\\.decide\\(at, selected, \\|interests, decision\\| \\{[\\s\\S]*?interests\\.observe\\(decision, rows\\.iter\\(\\)\\.map\\(\\|\\(table, key\\)\\| \\(table, key\\.as_slice\\(\\)\\)\\),\\s*\\|table, key\\| keys\\.row_coordinate\\(table, key\\)\\)\\s*\\}\\)\\?;[\\s\\S]*?for observed in \\[&decision, &keyed\\] \\{\\s*for \\(address, edit\\) in observed\\.slots\\(\\) \\{[\\s\\S]*?edit\\.apply\\(observed\\.version\\(\\), slots\\)\\?;"
       }
     }
   ]

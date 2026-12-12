@@ -22517,11 +22517,11 @@ class ShellTests(unittest.TestCase):
         shell = "row-deadline-head"
         self.check_rejected_replacements(shell,
             "the embedded decision validates the reaction before publishing its rows and receipt (R73)",
-            "state.apply_reactions(prepared.position(), selected, writes, &self.row_iids)", ("Ok(())",))
+            "state.apply_reactions(prepared.position(), selected, writes, self, &mut effects.feed, &erased)", ("Ok(())",))
         law = "the embedded owner selects and applies through the shared reaction decision (R73)"
         for original, mutant in (
             ("self.reactions.decide(at, selected, |interests, decision|", "self.reactions.decide(at, None, |interests, decision|"),
-            ("edit.apply(decision.version(), slots)?;", ""),
+            ("edit.apply(observed.version(), slots)?;", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -24583,6 +24583,13 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, ordered, "if self.delivered != Some(position) {", ("if true {",))
         self.check_rejected_replacements(shell, projection,
             "stored.select(rows, valid, scope, &erased, time)", ("Some(stored.change.clone())",))
+        embedded_decision = "the embedded decision replaces predecessor cursor and dues in one state (R74)"
+        self.check_rejected_replacements(shell, embedded_decision,
+            "self.reaction_lanes.insert(address.clone(), staged.partition);", ("drop(staged.partition);",))
+        self.check_rejected_replacements(shell, embedded_decision,
+            "self.deadlines.insert(lane.row().clone(), replacement.successor);", ("drop(replacement.successor);",))
+        self.check_rejected_replacements(shell, "embedded registration opens the current lane owned by the enroller (R74)",
+            "lane.guard() == guard && lane.range() == selection.range()", ("lane.range() == selection.range()",))
         self.check_rejected_replacements(shell, "owner checkpoints rebuild keyed postings and drop them with their signed receipt (R74)",
             "history.record(addresses);", ("history.commits.insert(version, Arc::new(addresses));",))
         self.check_rejected_replacements(shell, "owner checkpoints rebuild keyed postings and drop them with their signed receipt (R74)",

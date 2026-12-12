@@ -22,7 +22,7 @@ use rtdb_typed::{
 };
 use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity, projection::{Kind as ProjectionKind, Ordered}};
 
-use super::{CarryBook, Effects, Event, EventOperation, KeyedHistory, MemoryDatabase, Result, State, StoredChange, Table, row_erased, version_at};
+use super::{CarryBook, Effects, Event, EventOperation, MemoryDatabase, Result, State, StoredChange, Table, row_erased, version_at};
 
 #[derive(Default)]
 pub(super) struct Family {
@@ -306,7 +306,13 @@ impl MemoryDatabase {
         let position = self.next_cut(observed)?;
         let units = pending.iter().flat_map(|key| family.erases[key].units.iter().copied()).collect();
         let (changes, mut feed) = self.purge_changes(&units, Version(position));
-        KeyedHistory::capture(&mut feed, &self.state, &self.state, &self.row_iids, &BTreeSet::new())?;
+        let deadline_state = if self.state.reactions.enrollments().any(|entry| entry.interest.keyed().is_some()) {
+            let mut state = self.state.as_ref().clone();
+            state.apply_reactions(Version(position), None, &[], self, &mut feed, &BTreeSet::new())?;
+            Some(state)
+        } else {
+            None
+        };
         self.reflect_history(&family)?;
         for key in pending {
             let erase = family.erases.get_mut(&key).expect("a pending erase exists");
@@ -314,6 +320,10 @@ impl MemoryDatabase {
             erase.members.insert(own, MemberPurge::Settled { observed, work });
         }
         let mut state = self.state.as_ref().clone();
+        if let Some(staged) = deadline_state {
+            state.deadlines = staged.deadlines;
+            state.reaction_lanes = staged.reaction_lanes;
+        }
         state.time = Some(observed);
         self.publish(position, state, Effects { changes, feed, ..Effects::default() });
         Ok(())

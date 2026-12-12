@@ -76,6 +76,15 @@
     },
     {
       "paths": [
+        "rust/crates/embedded/src/memory/deadlines.rs"
+      ],
+      "require": {
+        "the embedded decision replaces predecessor cursor and dues in one state (R74)": "(?s)let staged = LanePublication::stage\\(&partition, commit, at,.*?self\\.deadlines\\.get\\(address\\.lane\\(start\\)\\.row\\(\\)\\).*?db\\.newest_lane_receipt\\(address, key, lane, at, feed\\).*?self\\.deadlines\\.insert\\(lane\\.row\\(\\)\\.clone\\(\\), replacement\\.successor\\);.*?self\\.reaction_lanes\\.insert\\(address\\.clone\\(\\), staged\\.partition\\);",
+        "embedded registration opens the current lane owned by the enroller (R74)": "(?s)pub fn open_reaction_lane.*?enrollment\\.require_principal\\(principal\\)\\?;.*?keyed\\.key\\(\\) != selection\\.key\\(\\).*?lane\\.guard\\(\\) == guard && lane\\.range\\(\\) == selection\\.range\\(\\).*?self\\.retained\\(lane\\.retained_after\\(\\)\\.version\\(\\)\\.0\\)\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/changes/lanes.rs"
       ],
       "require": {

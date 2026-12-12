@@ -4318,6 +4318,7 @@ dependencies = [
  "bytes",
  "rtdb-budget",
  "rtdb-crypto",
+ "rtdb-format",
  "rtdb-history",
  "rtdb-index",
  "rtdb-typed",

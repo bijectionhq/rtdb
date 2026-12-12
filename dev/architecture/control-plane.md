@@ -472,6 +472,8 @@ A keyed lane uses the ordered version of its last cursor edit as a guard.
 Clients use `ReactionEdit.enroll_keyed` to select the key and `ReactionEdit.lane` to edit the partition.
 The signed Submit arm retains each replaced guard and the exact firing and consumed writer cursor of an advance.
 The never-placed append stages the selected arm's lane edits with the handler's signed receipts and row-deadline effects.
+The embedded writer applies the same lane decision to the passive transaction snapshot before publishing it.
+Embedded cursors resolve the original receipt to its ordinal, and a fork binds the inherited lane ranges to the child birth position.
 The `typed.keyed-reactions` capability requires live enrollment, delivery and cursor settlement.
 Its split clips the parent cursor windows to the two disjoint successor ranges.
 A merge keeps the unequal predecessor windows in one successor cursor until a later advance aligns them.

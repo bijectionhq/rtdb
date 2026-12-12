@@ -2,9 +2,9 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_crypto::row_iid::RowIidKey;
+use rtdb_format::event::{ChangeEventOrder, change_event_key, is_writer_change_key};
 use rtdb_history::fork_filter::ForkFilter;
-use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, FiredKey, FiredRow, MAX_FIRED_PAGE_SIZE, RowAddress, RowRange, reconcile_restored_slots};
+use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, FiredKey, FiredRow, MAX_FIRED_PAGE_SIZE, REACTION_PURPOSE, RowAddress, RowRange, reconcile_restored_slots};
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, IncorrectKind, Kind},
@@ -14,11 +14,96 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use rtdb_typed::{model::TableName, submit::{Mutation, Write, reaction::{EnrollmentEdit, ReactionAddress, ReactionRegistry}}};
+use rtdb_typed::{
+    changes::{ChangeAction, ChangeCursor, KeySelector, KeyedSelection, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LanePartition, LanePublication}},
+    model::TableName,
+    submit::{Mutation, Write, reaction::{AdmittedInterest, EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionRegistry}},
+};
 
-use super::{MemoryDatabase, Result, State};
+use super::{KeyedHistory, MemoryDatabase, Result, State, StoredChange, sort_feed};
 
 impl MemoryDatabase {
+    /// Open a current lane by its enroller, exact place, selector and revision.
+    pub fn open_reaction_lane(
+        &self, principal: Digest, reaction: Uuid, selection: &KeyedSelection, guard: LaneGuard,
+    ) -> Result<Lane<ChangeCursor>> {
+        self.require_live()?;
+        let enrollment = self.state.reactions.enrollments().find(|entry| entry.interest.id == reaction)
+            .ok_or_else(stale_lane)?;
+        enrollment.require_principal(principal)?;
+        if enrollment.interest.table != selection.rows().table
+            || enrollment.interest.members.as_ref().is_some_and(|members| !members.admits(selection.place()))
+            || enrollment.interest.keyed().is_none_or(|keyed| keyed.key() != selection.key())
+        {
+            return Err(stale_lane());
+        }
+        let address = ReactionAddress::new(selection.rows().table.table_ref(), selection.place(), reaction).ok_or_else(stale_lane)?;
+        let lane = self.state.reaction_partition(&address, enrollment, self.birth)?.lane(guard.start)
+            .filter(|lane| lane.guard() == guard && lane.range() == selection.range()).cloned().ok_or_else(stale_lane)?;
+        self.retained(lane.retained_after().version().0)?;
+        Ok(lane)
+    }
+
+    /// The ordered Submit encoding of a cursor delivered by embedded Changes.
+    pub fn writer_change_cursor(&self, cursor: ChangeCursor) -> Result<WriterChangeCursor> {
+        let version = cursor.version();
+        self.retained(version.0)?;
+        let Some(ordinal) = cursor.ordinal() else { return Ok(WriterChangeCursor::commit(version)); };
+        let index = usize::try_from(ordinal.get() - 1).map_err(|_| stale_lane())?;
+        let event = self.history[&version.0].feed.get(index).ok_or_else(stale_lane)?;
+        let table = event.change.table.table_ref();
+        let key = rtdb_value::place::row_key(&event.change.place, &event.change.id);
+        let iid = self.row_iids.row_digest(&table, &key);
+        let receipt = change_event_key(&table, ChangeEventOrder::Writer(ordinal.get()), &[&iid[..16]]);
+        Ok(WriterChangeCursor::event(version, receipt))
+    }
+
+    fn embedded_cursor(&self, cursor: WriterChangeCursor) -> Result<ChangeCursor> {
+        self.retained(cursor.version().0)?;
+        let Some(receipt) = cursor.receipt() else { return Ok(ChangeCursor::Commit(cursor.version())); };
+        if !is_writer_change_key(&receipt) { return Err(stale_lane()); }
+        let ordinal = std::num::NonZeroU64::new(u64::from_be_bytes(receipt[1..9].try_into().expect("writer ordinal width")))
+            .ok_or_else(stale_lane)?;
+        let position = ChangeCursor::Event { version: cursor.version(), ordinal };
+        if self.writer_change_cursor(position)? != cursor { return Err(stale_lane()); }
+        Ok(position)
+    }
+
+    fn newest_lane_receipt(
+        &self, address: &ReactionAddress, key: &KeySelector, lane: &Lane<ChangeCursor>, at: Version, feed: &[StoredChange],
+    ) -> Result<Option<(u32, ChangeCursor)>> {
+        use std::{num::NonZeroU64, ops::Bound::Excluded};
+        self.retained(lane.retained_after().version().0)?;
+        let (place, _) = ReactionAddress::parts(&address.row().row_key).ok_or_else(stale_lane)?;
+        let table = TableName::new(&address.row().table.schema, &address.row().table.table).ok_or_else(stale_lane)?;
+        for (index, event) in feed.iter().enumerate().rev() {
+            if !matches_keyed_location(event, &table, place) { continue; }
+            let Some(hash) = event.coordinates(&self.row_iids).find_map(|(selector, hash)| (selector == *key).then_some(hash)) else { continue; };
+            let ordinal = NonZeroU64::new(index as u64 + 1).ok_or_else(stale_lane)?;
+            let cursor = ChangeCursor::Event { version: at, ordinal };
+            if lane.windows().any(|(range, after)| range.contains(hash) && cursor > after) {
+                return Ok(Some((hash, cursor)));
+            }
+        }
+        let Some(postings) = self.keyed_history.0.get(&(table, place.to_vec(), key.clone())) else { return Ok(None); };
+        let mut through = self.head;
+        loop {
+            let windows = lane.windows().map(|(range, after)| {
+                (range, Excluded((after.version().0, after.ordinal().map_or(u64::MAX, NonZeroU64::get))))
+            });
+            let Some((version, ordinal)) = postings.newest_in_windows(windows, (through, u64::MAX)) else { return Ok(None); };
+            if let Some((cap, _)) = self.restores.iter().rev().find(|(cap, marker)| *cap < version && version < *marker) {
+                through = *cap;
+                continue;
+            }
+            let index = usize::try_from(ordinal - 1).map_err(|_| stale_lane())?;
+            let event = self.history.get(&version).and_then(|entry| entry.feed.get(index)).ok_or_else(stale_lane)?;
+            let hash = event.coordinates(&self.row_iids).find_map(|(selector, hash)| (selector == *key).then_some(hash)).ok_or_else(stale_lane)?;
+            let ordinal = NonZeroU64::new(ordinal).ok_or_else(stale_lane)?;
+            return Ok(Some((hash, ChangeCursor::Event { version: Version(version), ordinal })));
+        }
+    }
+
     /// Fire every armed slot whose deadline has been reached by the supplied keeper-time lower bound.
     /// Firing changes the slot state at the head without writing a transaction.
     pub fn fire_due_deadlines(&mut self, witnessed: Timestamp) -> Result<()> {
@@ -85,34 +170,69 @@ impl MemoryDatabase {
 }
 
 impl State {
-    pub(super) fn apply_reactions(&mut self, at: Version, selected: Option<(Digest, &[Mutation])>, writes: &[Write], keys: &RowIidKey) -> Result<()> {
+    fn reaction_partition(
+        &self, address: &ReactionAddress, enrollment: &AdmittedInterest, birth: u64,
+    ) -> Result<LanePartition<ChangeCursor>> {
+        let keyed = enrollment.interest.keyed().ok_or_else(stale_lane)?;
+        Ok(self.reaction_lanes.get(address).cloned().unwrap_or_else(|| {
+            let first = Version(enrollment.enrolled_at.0.saturating_sub(1).max(birth));
+            LanePartition::new(keyed.range(), ChangeCursor::Commit(first), enrollment.enrolled_at.max(Version(birth)))
+        }))
+    }
+
+    pub(super) fn apply_reactions(
+        &mut self, at: Version, selected: Option<(Digest, &[Mutation])>, writes: &[Write], db: &MemoryDatabase,
+        feed: &mut [StoredChange], erased: &BTreeSet<UnitDigest>,
+    ) -> Result<()> {
+        let keys = &db.row_iids;
         let decision = self.reactions.decide(at, selected, |interests, decision| {
             if interests.is_empty() { return Ok(()); }
             let rows: Vec<_> = writes.iter().filter_map(Write::row_key).map(|(table, key)| (table.table_ref(), key)).collect();
             interests.observe(decision, rows.iter().map(|(table, key)| (table, key.as_slice())),
                 |table, key| keys.row_coordinate(table, key))
         })?;
-        for edit in decision.enrollments() {
-            if let EnrollmentEdit::Enroll { interest, .. } = edit { interest.require_ordinary_custody()?; }
-        }
-        if !decision.lane_edits().is_empty() {
-            return Err(rtdb_value::error::Anomaly::from_code(
-                rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::UnindexedTx).code(),
-                "The embedded deadline state does not hold signed lane cursors",
-            ));
-        }
+        let registry = decision.registry().unwrap_or(self.reactions.as_ref());
+        KeyedHistory::capture(feed, &db.state, self, registry, keys, erased)?;
+        if !decision.lane_edits().is_empty() { sort_feed(feed); }
+        let mut keyed = ReactionDecision::new(at);
+        self.observe_keyed(registry, feed, db, &mut keyed)?;
         let withdrawn: BTreeSet<_> = decision.enrollments().iter().filter_map(|edit| match edit {
             EnrollmentEdit::Withdraw { id, .. } => Some(*id),
             EnrollmentEdit::Enroll { .. } => None,
         }).collect();
         if !withdrawn.is_empty() {
             self.deadlines.retain(|row, _| ReactionAddress::parts(&row.row_key).is_none_or(|(_, id)| !withdrawn.contains(&id)));
+            self.reaction_lanes.retain(|address, _| ReactionAddress::parts(&address.row().row_key).is_none_or(|(_, id)| !withdrawn.contains(&id)));
         }
-        for (address, edit) in decision.slots() {
-            let row = address.row();
-            let slots = self.deadlines.entry(row.clone()).or_default();
-            edit.apply(decision.version(), slots)?;
-            if slots.is_empty() { self.deadlines.remove(row); }
+        for observed in [&decision, &keyed] {
+            for (address, edit) in observed.slots() {
+                let row = address.row();
+                let slots = self.deadlines.entry(row.clone()).or_default();
+                edit.apply(observed.version(), slots)?;
+                if slots.is_empty() { self.deadlines.remove(row); }
+            }
+        }
+        for (address, _, edit) in decision.lane_edits() {
+            let enrollment = registry.enrollments().find(|entry| entry.interest.id == edit.reaction).ok_or_else(stale_lane)?;
+            let key = enrollment.interest.keyed().ok_or_else(stale_lane)?.key();
+            let partition = self.reaction_partition(address, enrollment, db.birth)?;
+            let commit = match edit.commit {
+                LaneCommit::Advance { lane, firing, through } => LaneCommit::Advance { lane, firing, through: db.embedded_cursor(through)? },
+                LaneCommit::Split { lane, at_hash } => LaneCommit::Split { lane, at_hash },
+                LaneCommit::Merge { left, right } => LaneCommit::Merge { left, right },
+            };
+            let staged = LanePublication::stage(&partition, commit, at, |start| {
+                self.deadlines.get(address.lane(start).row()).and_then(|slots| slots.get(REACTION_PURPOSE))
+            }, |lane| db.newest_lane_receipt(address, key, lane, at, feed))?;
+            for (start, replacement) in staged.slots {
+                let lane = address.lane(start);
+                if replacement.successor.is_empty() {
+                    self.deadlines.remove(lane.row());
+                } else {
+                    self.deadlines.insert(lane.row().clone(), replacement.successor);
+                }
+            }
+            self.reaction_lanes.insert(address.clone(), staged.partition);
         }
         if let Some(registry) = decision.into_registry() {
             self.reactions = Arc::new(registry);
@@ -120,11 +240,43 @@ impl State {
         Ok(())
     }
 
-    pub(super) fn inherit_reactions(&mut self, filter: Option<&ForkFilter>, birth: [u8; 32]) -> Result<()> {
+    fn observe_keyed(
+        &self, registry: &ReactionRegistry, feed: &[StoredChange], db: &MemoryDatabase, decision: &mut ReactionDecision,
+    ) -> Result<()> {
+        let mut partitions = BTreeMap::new();
+        for entry in registry.enrollments() {
+            let Some(keyed) = entry.interest.keyed() else { continue; };
+            for event in feed.iter().filter(|event| event.change.table == entry.interest.table && !matches!(event.change.action, ChangeAction::Schema)) {
+                let place = event.change.place.as_slice();
+                if entry.interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }
+                let Some(hash) = event.coordinates(&db.row_iids).find_map(|(selector, hash)| {
+                    (selector == *keyed.key() && keyed.range().contains(hash)).then_some(hash)
+                }) else { continue; };
+                let address = ReactionAddress::new(entry.interest.table.table_ref(), place, entry.interest.id).ok_or_else(stale_lane)?;
+                let partition = match partitions.entry(address.clone()) {
+                    std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::btree_map::Entry::Vacant(slot) => slot.insert(self.reaction_partition(&address, entry, db.birth)?),
+                };
+                if let Some(lane) = partition.covering(hash) {
+                    decision.observe(address.lane(lane.guard().start));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn inherit_reactions(&mut self, filter: Option<&ForkFilter>, birth: [u8; 32], at: Version) -> Result<()> {
         if let Some(filter) = filter {
             let selected = self.reactions.enrollments().filter(|entry| entry.interest.intersects(filter)).cloned();
             self.reactions = Arc::new(ReactionRegistry::from_enrollments(selected)?);
         }
+        self.reaction_lanes.retain(|address, partition| {
+            let row = address.row();
+            let Some((place, _)) = ReactionAddress::parts(&row.row_key) else { return false; };
+            if !filter.is_none_or(|filter| ReactionAddress::place_selected(filter, &row.table, place)) { return false; }
+            *partition = partition.at_birth(ChangeCursor::Commit(at), at);
+            true
+        });
         self.deadlines.retain(|row, slots| {
             let Some((place, _)) = ReactionAddress::parts(&row.row_key) else { return true; };
             if !filter.is_none_or(|filter| ReactionAddress::place_selected(filter, &row.table, place)) { return false; }
@@ -148,4 +300,13 @@ impl State {
         self.deadlines.iter().filter(|(row, _)| self.deadline_row_erased(row, erased))
             .flat_map(|(_, slots)| slots.arming_events())
     }
+}
+
+fn stale_lane() -> Anomaly {
+    Anomaly::from_code(Kind::Conflict(rtdb_value::error::ConflictKind::Conflict).code(),
+        "The embedded reaction lane or its receipt is stale")
+}
+
+fn matches_keyed_location(event: &StoredChange, table: &TableName, place: &[u8]) -> bool {
+    event.change.table == *table && event.change.place.as_slice() == place && !matches!(event.change.action, ChangeAction::Schema)
 }

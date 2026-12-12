@@ -10,6 +10,7 @@ publish.workspace = true
 bincode = "1"
 rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
+rtdb-format.workspace = true
 rtdb-history.workspace = true
 rtdb-index.workspace = true
 rtdb-typed.workspace = true

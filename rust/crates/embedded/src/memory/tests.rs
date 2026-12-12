@@ -2646,6 +2646,58 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
 }
 
 #[test]
+fn embedded_keyed_submit_settles_receipts_and_wakes_across_lane_edits() {
+    use rtdb_history::row_deadline::{REACTION_PURPOSE, RowRange};
+    use rtdb_typed::{
+        changes::lanes::{LaneCommit, LaneGuard},
+        submit::reaction::{ReactionInterest, ReactionLaneMutation, ReactionMutation},
+    };
+    use rtdb_value::cell::KeyHashRange;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let reaction = uuid::Uuid::from_u128(74);
+    let key = KeySelector::DeclaredColumn("body".into());
+    let range = KeyHashRange::new(0, 1 << 32).unwrap();
+    let enrolled = ReactionInterest::new_keyed(reaction, table(), None, key.clone(), range).unwrap();
+    assert!(matches!(apply(&mut db, 2, vec![
+        put(1, "same", b"fixture/a"), Mutation::Reaction(ReactionMutation::Enroll(enrolled)),
+    ]), Evidence::Applied { .. }));
+    let selection = |range| KeyedSelection::new(table(), b"one".to_vec(), range, key.clone(), false).unwrap();
+    let guard = |start, revised_at| LaneGuard { start, revised_at: Version(revised_at) };
+    let open = |db: &MemoryDatabase, range, guard| db.open_reaction_lane([4; 32], reaction, &selection(range), guard).unwrap();
+    let edit = |commit| Mutation::Reaction(ReactionMutation::Lane(ReactionLaneMutation { reaction, place: b"one".to_vec(), commit }));
+    let feed = |db: &MemoryDatabase, range, guard| {
+        db.keyed_lane_changes(&open(db, range, guard), None, ChangeLimits::default(), &selection(range), &ReaderScope::Unrestricted).unwrap()
+    };
+    let Changes::Page { groups, .. } = feed(&db, range, guard(0, 2)) else { panic!("expected the first lane page"); };
+    assert_eq!(groups[0].events.len(), 1);
+    let through = db.writer_change_cursor(groups[0].events[0].receipt.cursor()).unwrap();
+    db.fire_due_deadlines(Timestamp(2)).unwrap();
+    let fired = db.fired_deadlines(RowRange { table: None, start: &[], end: None }, None, 2).unwrap();
+    assert_eq!(fired.len(), 1);
+    assert_eq!(fired[0].role, REACTION_PURPOSE);
+    assert!(matches!(apply(&mut db, 3, vec![edit(LaneCommit::Advance {
+        lane: guard(0, 2), firing: fired[0].slot.armed.event_id, through,
+    })]), Evidence::Applied { .. }));
+    assert!(db.fired_deadlines(RowRange { table: None, start: &[], end: None }, None, 2).unwrap().is_empty());
+    assert!(matches!(apply(&mut db, 4, vec![put(2, "same", b"fixture/b"), edit(LaneCommit::Split {
+        lane: guard(0, 3), at_hash: 1 << 31,
+    })]), Evidence::Applied { .. }));
+    db.fire_due_deadlines(Timestamp(4)).unwrap();
+    let split_fired = db.fired_deadlines(RowRange { table: None, start: &[], end: None }, None, 2).unwrap();
+    assert_eq!(split_fired.len(), 1);
+    assert_ne!(split_fired[0].slot.armed.event_id, fired[0].slot.armed.event_id);
+    assert!(matches!(apply(&mut db, 5, vec![edit(LaneCommit::Merge {
+        left: guard(0, 4), right: guard(1 << 31, 4),
+    })]), Evidence::Applied { .. }));
+    assert!(db.open_reaction_lane([4; 32], reaction, &selection(range), guard(0, 3)).is_err());
+    let Changes::Page { groups, .. } = feed(&db, range, guard(0, 5)) else { panic!("expected merged lane progress"); };
+    let ids = groups.iter().flat_map(|group| &group.events).map(|event| event.change.id.as_slice()).collect::<Vec<_>>();
+    assert_eq!(ids, [b"\x02".as_slice()]);
+}
+
+#[test]
 fn embedded_keyed_postings_keep_declared_receipts_after_images_are_purged() {
     let db = MemoryDatabase::create([1; 16], [2; 32]);
     let mut history = KeyedHistory::default();

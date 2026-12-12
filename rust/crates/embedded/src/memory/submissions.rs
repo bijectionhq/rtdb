@@ -173,11 +173,9 @@ impl MemoryDatabase {
             && let BatchOutcome::Writes { branch, writes, .. } = prepared.outcome()
         {
             let selected = reaction_edits.then(|| (principal, request.selected_ops(*branch).expect("a judged branch was submitted")));
-            state.apply_reactions(prepared.position(), selected, writes, &self.row_iids)
+            state.apply_reactions(prepared.position(), selected, writes, self, &mut effects.feed, &erased)
                 .map_err(|error| Refusal::Reaction(Box::new(error)))?;
         }
-        KeyedHistory::capture(&mut effects.feed, &self.state, &state, &self.row_iids, &erased)
-            .map_err(|error| Refusal::Reaction(Box::new(error)))?;
         let erasing = if let Evidence::Applied { branch, erasures, .. } = &evidence && !erasures.is_empty() {
             self.reflect_history(&family).map_err(|_| Refusal::EvidenceUnavailable)?;
             let selected = request.selected_ops(*branch).expect("a judged branch was submitted");
@@ -216,10 +214,7 @@ impl MemoryDatabase {
 
     pub(super) fn publish(&mut self, position: u64, state: State, effects: Effects) {
         let Effects { delta, expiry_transfers, changes, mut feed, .. } = effects;
-        feed.sort_by(|left, right| {
-            let (left, right) = (&left.change, &right.change);
-            (&left.table, &left.place, &left.id).cmp(&(&right.table, &right.place, &right.id))
-        });
+        sort_feed(&mut feed);
         self.keyed_history.record(position, &feed, &self.row_iids);
         self.head = position;
         self.state = Arc::new(state);

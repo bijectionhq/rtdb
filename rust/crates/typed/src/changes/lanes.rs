@@ -184,6 +184,11 @@ impl<C: Copy + Ord> LanePartition<C> {
         self.0.range(..=hash).next_back().map(|(_, lane)| lane).filter(|lane| lane.range().contains(hash))
     }
 
+    /// Preserve the active hash ranges when a fork begins its own receipt line.
+    pub fn at_birth(&self, cut: C, at: Version) -> Self {
+        Self(self.0.iter().map(|(&start, lane)| (start, Lane::new(lane.range(), cut, at))).collect())
+    }
+
     /// Builds the whole successor. The owner installs it with the handler effects and the associated R73 slot changes.
     pub fn decide(&self, edit: LaneEdit<C>, at: Version) -> Result<Self> {
         let mut lanes = self.0.clone();

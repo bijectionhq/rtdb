@@ -113,6 +113,7 @@ pub struct MemoryDatabase {
     key: [u8; 32],
     row_iids: Arc<RowIidKey>,
     head: u64,
+    birth: u64,
     retention: retention::Retention,
     state: Arc<State>,
     history: BTreeMap<u64, Entry>,
@@ -144,6 +145,7 @@ struct State {
     clearance_erase_epoch: usize,
     deadlines: BTreeMap<RowAddress, Slots>,
     reactions: Arc<ReactionRegistry>,
+    reaction_lanes: BTreeMap<rtdb_typed::submit::reaction::ReactionAddress, rtdb_typed::changes::lanes::LanePartition<ChangeCursor>>,
     expiries: BTreeSet<(i64, TableName, Vec<u8>)>,
     carries: Arc<CarryBook>,
 }
@@ -192,15 +194,25 @@ struct StoredChange {
     column_coordinates: BTreeMap<String, u32>,
 }
 
+fn sort_feed(feed: &mut [StoredChange]) {
+    feed.sort_by(|left, right| {
+        let (left, right) = (&left.change, &right.change);
+        (&left.table, &left.place, &left.id).cmp(&(&right.table, &right.place, &right.id))
+    });
+}
+
 type FeedPosition = (u64, u64);
 
 #[derive(Default)]
 struct KeyedHistory(BTreeMap<(TableName, Vec<u8>, KeySelector), HashRangeIndex<FeedPosition>>);
 
 impl KeyedHistory {
-    fn capture(feed: &mut [StoredChange], before: &State, after: &State, keys: &RowIidKey, erased: &BTreeSet<UnitDigest>) -> Result<()> {
+    fn capture(
+        feed: &mut [StoredChange], before: &State, after: &State, registry: &ReactionRegistry, keys: &RowIidKey,
+        erased: &BTreeSet<UnitDigest>,
+    ) -> Result<()> {
         let declared = rtdb_typed::submit::reaction::DeclaredReactionKeys::from_interests(
-            before.reactions.enrollments().chain(after.reactions.enrollments()).map(|entry| &entry.interest),
+            before.reactions.enrollments().chain(registry.enrollments()).map(|entry| &entry.interest),
         ).bind(|table| after.tables.get(table).map(|stored| &stored.def.def))?;
         if declared.is_empty() { return Ok(()); }
         for event in feed {
@@ -346,7 +358,7 @@ impl MemoryDatabase {
         })]);
         member.remember(birth, &state);
         Self {
-            id, key, row_iids, head: birth, retention: retention::Retention::at(birth), state, history, erasures,
+            id, key, row_iids, head: birth, birth, retention: retention::Retention::at(birth), state, history, erasures,
             keyed_history: KeyedHistory::default(),
             receipts: BTreeMap::new(), reservations: reservation::Book::default(), reservation_limits: None,
             restores: Vec::new(), masked_armings: BTreeSet::new(), answers: Mutex::default(), member: Some(member),
@@ -445,7 +457,7 @@ impl MemoryDatabase {
         if !state.reactions.is_empty() {
             let birth = Sha256::new_with_prefix(b"rtdb/embedded-reaction-birth/v1\0")
                 .chain_update(self.id).chain_update(id).chain_update(at.to_be_bytes()).finalize().into();
-            Arc::make_mut(&mut state).inherit_reactions(inherit, birth)?;
+            Arc::make_mut(&mut state).inherit_reactions(inherit, birth, Version(at))?;
         }
         let member = family.join(DatabaseId(id), Some(DatabaseId(self.id)))?;
         let mut child = Self::born(id, token_key, Arc::clone(&self.row_iids), at, state, Arc::clone(&self.erasures), member);

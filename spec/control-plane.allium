@@ -1366,6 +1366,8 @@ value ReactionSlotTransition {
     -- A public lane mutation addresses a reaction and exact place with every replaced lane's revision.
     -- The signed request records these guards and the exact firing and consumed writer receipt of an advance.
     -- A never-placed writer stages the selected arm's lane commands with its decided receipt index in the handler append reservation.
+    -- The embedded database applies the same guarded lane decision to its cloned state and publishes lane cursors and dues with the handler state.
+    -- A fork starts its own change line at the birth commit while retaining the selected topology and fork-scoped wake generation.
     -- Each commit can replace a given reaction place's partition once.
     -- The durable enrollment binds its authenticated principal, key selector and initial range.
     -- Never-placed hosted Submit admits a keyed enrollment only with signed receipt history and an available deadline index.
