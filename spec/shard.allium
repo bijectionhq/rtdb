@@ -494,6 +494,8 @@ entity DueInventoryAtCut {
 -- Only a block short of room, or past its spend window, moves: a system Xact (an escrow borrow) that states what the owner holds, judged at one cut.
 -- R95 orders Closed on the parent when a multi-holder reclaim does not make room.
 -- A failed reclaim retains every other holder's account until that holder restates or returns it.
+-- A moving owner fences its old spending window while capturing its held quantity.
+-- Until it folds its replacement grant, the owner admits no spends or growth against the old block.
 -- While Closed, no new optimistic headroom is issued.
 -- Each holder's restatement or return pays debt first.
 -- Lending reopens when all requested restatements settle, debt is zero and more than one eighth of the maximum is free.

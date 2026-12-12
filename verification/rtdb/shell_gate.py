@@ -17101,6 +17101,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_volatile_escrow_fences_the_holder_before_ordering_return(self):
+        for law, original, mutants in (
+            ("taking a borrow statement fences the spent grant under the admission lock",
+             "        quota.fence();",
+             ("        let _ = &quota;",)),
+            ("taking a voluntary return statement uses the same admission lock",
+             "        self.quota.lock().fence();",
+             ("        let _ = self.quota.lock();",)),
+            ("returning holds no spendable quota",
+             "Share::Returning { .. } => 0,",
+             ("Share::Returning { granted } => granted,",)),
+            ("a borrow sends the fenced statement and only a committed block restores the local quota",
+             "self.unpublished.take_shortfall(bytes, now)",
+             ("self.unpublished.shortfall(bytes, now)",)),
+            ("an explicit return fences before giving any credit back to the parent",
+             "let held = self.unpublished.fence_spending();",
+             ("let held = self.unpublished.unpublished();",)),
+        ):
+            self.check_rejected_replacements("volatile-escrow-fence", law, original, mutants)
+
     def test_u_is_held_in_the_escrow_rows_moved_by_system_xacts_and_folded_in_the_handoff(self):
         shell = "shard-quota"
         bound = "an owner's bound is the least of U and the block its row grants, so a shard refuses on its own only while its block is full (SHARD-v2 R59)"

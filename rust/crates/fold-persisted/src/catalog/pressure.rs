@@ -65,7 +65,7 @@ pub struct UnpublishedBudget {
     limits: Limits,
     budget: Arc<MemoryBudget>,
     live: Mutex<u64>,
-    /// This owner's share of `U`. Taken only after `live` is released, never the other way round.
+    /// This owner's share of `U`. When both locks are needed, take `live` before `quota`.
     quota: Mutex<Share>,
     /// This database's physical removal against its deadlines (SHARD-v2 §5.1 K11): while throttled, a write is refused
     /// `rtdb/erasure-behind`. It is the database's own, so no sibling database sees it.
@@ -80,6 +80,27 @@ pub enum Share {
     /// A placed owner's block, as the last system `Xact` that moved it left its row: `granted` bytes in all (what it held then plus its
     /// headroom), spendable until `spend_until` on the history clock, in microseconds.
     Block { granted: u64, spend_until: i64 },
+    /// A movement is returning or renewing this grant. Only its committed replacement can authorize spends.
+    Returning { granted: u64 },
+}
+
+impl Share {
+    fn shortfall(self, held: u64, batch: u64, now: i64) -> Option<Shortfall> {
+        match self {
+            Self::Whole => None,
+            Self::Block { granted, spend_until } => {
+                let need = held.saturating_add(batch).saturating_sub(granted);
+                (now >= spend_until || need > 0).then_some(Shortfall { held, need })
+            }
+            Self::Returning { granted } => Some(Shortfall { held, need: held.saturating_add(batch).saturating_sub(granted) }),
+        }
+    }
+
+    fn fence(&mut self) {
+        if let Self::Block { granted, .. } = *self {
+            *self = Self::Returning { granted };
+        }
+    }
 }
 
 /// What a leased owner must move its block for before it admits more: the bytes its block lacks (zero for a renewal of a lease
@@ -119,6 +140,7 @@ impl UnpublishedBudget {
         match *self.quota.lock() {
             Share::Whole => self.limits.unpublished_bytes,
             Share::Block { granted, .. } => self.limits.unpublished_bytes.min(granted),
+            Share::Returning { .. } => 0,
         }
     }
 
@@ -140,14 +162,24 @@ impl UnpublishedBudget {
     /// What a leased owner must move its block for, at history time `now`, before it admits `batch` more bytes: `None` for the owner
     /// of the whole of `U`, and while its block holds the room within its spend window. A spend within the block asks nobody.
     pub fn shortfall(&self, batch: u64, now: i64) -> Option<Shortfall> {
-        let held = self.unpublished();
-        match *self.quota.lock() {
-            Share::Whole => None,
-            Share::Block { granted, spend_until } => {
-                let need = held.saturating_add(batch).saturating_sub(granted);
-                (now >= spend_until || need > 0).then_some(Shortfall { held, need })
-            }
-        }
+        let live = self.live.lock();
+        self.quota.lock().shortfall(Self::total(*live, &self.budget), batch, now)
+    }
+
+    /// Fences the old spending window and takes the statement for a borrow that may return it.
+    pub fn take_shortfall(&self, batch: u64, now: i64) -> Option<Shortfall> {
+        let live = self.live.lock();
+        let mut quota = self.quota.lock();
+        let shortfall = quota.shortfall(Self::total(*live, &self.budget), batch, now)?;
+        quota.fence();
+        Some(shortfall)
+    }
+
+    /// Fences the old spending window and states what still counts against its return.
+    pub fn fence_spending(&self) -> u64 {
+        let live = self.live.lock();
+        self.quota.lock().fence();
+        Self::total(*live, &self.budget)
     }
 
     /// Takes the block a system `Xact` left in this owner's row: `granted` bytes in all, spendable until `spend_until`.
@@ -321,6 +353,8 @@ mod tests {
         assert!(!budget.is_leased());
         assert_eq!(budget.bound(), 100);
         assert_eq!(budget.shortfall(100, i64::MAX), None);
+        assert_eq!(budget.take_shortfall(100, i64::MAX), None);
+        assert_eq!(budget.fence_spending(), 0);
         let all = budget.admit(100, 0).unwrap();
         drop(all);
     }
@@ -338,6 +372,24 @@ mod tests {
         drop(first);
         assert_eq!(budget.shortfall(0, 10), None, "a publish refunds the block here, asking nobody");
         assert_eq!(budget.shortfall(0, 1_000), Some(Shortfall { held: 0, need: 0 }), "past its spend window the owner renews before it admits");
+    }
+
+    #[test]
+    fn a_returning_owner_stops_new_spends_and_growth_until_it_folds_a_replacement() {
+        let budget = UnpublishedBudget::new(LIMITS).unwrap();
+        budget.lease();
+        budget.lent(50, 1_000);
+        let mut admitted = budget.admit(25, 0).unwrap();
+        assert_eq!(budget.take_shortfall(26, 10), Some(Shortfall { held: 25, need: 1 }));
+        assert_eq!(budget.take_shortfall(26, 11), Some(Shortfall { held: 25, need: 1 }));
+        assert!(budget.admit(1, 0).is_err());
+        assert!(admitted.charge(26).is_err());
+        drop(admitted);
+        assert!(budget.admit(1, 0).is_err());
+        budget.lent(40, 2_000);
+        assert!(budget.admit(1, 0).is_ok());
+        assert_eq!(budget.fence_spending(), 0);
+        assert!(budget.admit_erasing(1, 0).is_err());
     }
 
     #[test]

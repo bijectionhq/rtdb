@@ -150,7 +150,7 @@ impl ShardWriter {
         let mut pause = FIRST_PAUSE;
         loop {
             let now = self.history_now();
-            let Some(Shortfall { held, need }) = self.unpublished.shortfall(bytes, now) else { return Ok(()) };
+            let Some(Shortfall { held, need }) = self.unpublished.take_shortfall(bytes, now) else { return Ok(()) };
             let max = self.unpublished.limits().unpublished_bytes;
             let borrow = SystemOrigin::EscrowBorrow { bound: RuntimeBound::UnpublishedBytes, max, owner: u64::from(self.shard.0), held, need };
             let receipt = self.system_xact(borrow).await?;
@@ -214,8 +214,10 @@ impl ShardWriter {
         }
         if held.iter().any(|block| block.owner == owner && block.bound == quota) {
             let max = self.unpublished.limits().unpublished_bytes;
-            let reclaim = SystemOrigin::Reclaim { bound: RuntimeBound::UnpublishedBytes, max, owner, held: self.unpublished.unpublished() };
-            let outcome = self.system_xact(reclaim).await?;            self.moved(outcome)?;
+            let held = self.unpublished.fence_spending();
+            let reclaim = SystemOrigin::Reclaim { bound: RuntimeBound::UnpublishedBytes, max, owner, held };
+            let outcome = self.system_xact(reclaim).await?;
+            self.moved(outcome)?;
             self.take_quota_block().await?;
         }
         Ok(())
