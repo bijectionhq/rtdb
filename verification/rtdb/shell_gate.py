@@ -25222,6 +25222,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_xact_take_layout_uses_ordered_holder_slots(self):
+        shell = "xact-take-layout"
+        for law, original, mutants in (
+            ("X.17 the coordinator takes no holder slots",
+             "if holders.contains(&coordinator) {", ("if !holders.contains(&coordinator) {",)),
+            ("X1-S the join and framed decision lie between holder slots",
+             "let decision_at = advance(v, 1)?;", ("let decision_at = advance(v, 0)?;",
+                                                   "let decision_at = advance(v, 2)?;")),
+            ("X1-S the join and framed decision lie between holder slots",
+             "advance(decision_at, holder_count)?;", ("advance(decision_at, 0)?;",)),
+            ("X1-S both holder banks follow ascending shard order without gaps",
+             "holders.iter().copied().enumerate()", ("holders.iter().rev().copied().enumerate()",)),
+            ("X1-S both holder banks follow ascending shard order without gaps",
+             "terminal_at: Version(decision_at.0 + 1 + index)",
+             ("terminal_at: Version(decision_at.0 + index)", "terminal_at: Version(decision_at.0 + 2 + index)")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_held_reader_uses_placed_data_slots_and_folds_no_share(self):
         shell = "held-data-frame-reader"
         for law, original, mutants in (

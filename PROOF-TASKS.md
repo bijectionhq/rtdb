@@ -4022,3 +4022,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: A binding owner's Xact copy only folds a create over ordered vacancy, including on X6 resend and when the anchor is at Home.
 - maps-to: NOTE-rev3 B.1 and UB5, `binding-copy-vacancy`.
 - mutation-controls: skip the copy recheck, overwrite a live row, or ignore a committed mask.
+
+## R87 X1-S holder slot layout
+
+- status: todo
+- files: `rust/crates/shard/src/multi/xacts/take.rs`, `verification/tla/XactTakeLayout.tla`.
+- obligation: For every set of holders and joined count, the consecutive take contains Held slots in ascending shard order, followed by the joined range, v, v+1, and the same holders' terminal slots in ascending order. The coordinator and guards have no slots. The highest terminal and all intervening positions exist or the layout refuses before producing a take.
+- maps-to: R87 §2.4-X X.1, X1-S, X.17, X.19, `spec/shard.allium` HolderSlotLayout and `xact-take-layout`. The locked sequencer take and the release boundary still need to bind this layout when activated.
+- mutation-controls: Include the coordinator, reverse holder order, move the decision off v+1, leave a gap before terminals, or omit the terminal overflow check.
+- shell classifications: MOVED — none. LOST — none.

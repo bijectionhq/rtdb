@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactTakeLayout.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-take-layout",
+      "config": "verification/tla/XactTakeLayout.cfg"
+    },
+    {
+      "name": "tlc-xact-take-layout-coordinator-has-slots",
+      "config": "verification/tla/XactTakeLayoutCoordinatorHasSlots.cfg",
+      "violation": "OnlyHoldersHaveOrderedSlots"
+    },
+    {
+      "name": "tlc-xact-take-layout-gap-before-terminal",
+      "config": "verification/tla/XactTakeLayoutGapBeforeTerminal.cfg",
+      "violation": "OneContiguousTake"
+    }
+  ]
+}

@@ -31,6 +31,10 @@ use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
 use crate::stale;
 
+// X.19 activates the take together with Held writes, terminal writes and trim protection.
+#[allow(dead_code)]
+pub(super) mod take;
+
 /// How many ended transactions the ledger remembers the end of, for a coordinator that asks after its participants ended.
 const REMEMBERED: usize = 4096;
 

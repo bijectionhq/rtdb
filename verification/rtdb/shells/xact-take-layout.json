@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/xacts/take.rs"],
+      "exclude": ["#[cfg(test)]"],
+      "require": {
+        "X.17 the coordinator takes no holder slots": "if holders\\.contains\\(&coordinator\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::TOPOLOGY_INVALID",
+        "X1-S the join and framed decision lie between holder slots": "let joined_start = advance\\(first, holder_count\\)\\?;\\s*let v = advance\\(joined_start, joined\\)\\?;\\s*let decision_at = advance\\(v, 1\\)\\?;\\s*advance\\(decision_at, holder_count\\)\\?;",
+        "X1-S both holder banks follow ascending shard order without gaps": "holders\\.iter\\(\\)\\.copied\\(\\)\\.enumerate\\(\\)\\.map\\([\\s\\S]*?held_at: Version\\(first\\.0 \\+ index\\),\\s*terminal_at: Version\\(decision_at\\.0 \\+ 1 \\+ index\\)"
+      }
+    }
+  ]
+}

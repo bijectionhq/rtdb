@@ -1161,6 +1161,24 @@ entity HeldFrameOpening {
     }
 }
 
+-- R87 §2.4-X X1-S and X.17: the layout of a single take orders both sets of holder slots by shard id.
+-- Held slots precede the joined frames, followed by the contiguous transaction and decision versions, then terminal slots.
+-- The coordinator and guards take no holder slot.
+-- The layout is preparatory until X.19 activates Held writes, terminal writes and trim protection together.
+entity HolderSlotLayout {
+    held_at: history/Version
+    transaction_version: history/Version
+    decision_at: history/Version
+    terminal_at: history/Version
+    is_coordinator: Boolean
+    is_guard: Boolean
+
+    invariant OnlyHoldersHaveOrderedSlots {
+        not is_coordinator and not is_guard
+            and held_at < transaction_version and terminal_at > decision_at
+    }
+}
+
 -- R87 §2.13-C.3 SJ3: a compaction with no readable purge receipt keeps its due and wakes no seat.
 -- An owed job with no seat wakes the issuer's Home, which can run or reach the anchor owner.
 entity ScopeCompactionFire {
