@@ -434,6 +434,12 @@ impl<'a> ProgramRun<'a> {
             }
 
             LoweredNode::Binary { op, left, right, .. } => {
+                if matches!(op, BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo)
+                    && ((is_null_literal(left) && matches!(right.data_type(), LogicalType::Scalar(_)))
+                        || (is_null_literal(right) && matches!(left.data_type(), LogicalType::Scalar(_))))
+                {
+                    return Ok(vec![Value::Null; mask.len()]);
+                }
                 if crate::program::binary_op_to_scalar(*op).is_some_and(rtdb_lang::ScalarId::is_bitwise)
                     && (is_null_literal(left) || is_null_literal(right))
                 {
@@ -911,7 +917,8 @@ impl<'a> ProgramRun<'a> {
             SelectionNode::SimpleCase { operand, branches, otherwise, .. } => {
                 let op_vals = self.eval_node_masked(operand, batch, mask, ctx)?;
                 let mut results = vec![Value::Null; n];
-                let mut remaining: Vec<usize> = (0..n).collect();
+                let (mut remaining, mut use_otherwise): (Vec<_>, Vec<_>) =
+                    (0..n).partition(|&pos| !is_null(&op_vals[pos]));
                 for (cand, val) in branches {
                     if remaining.is_empty() {
                         break;
@@ -936,10 +943,12 @@ impl<'a> ProgramRun<'a> {
                     }
                     remaining = next_remaining;
                 }
-                if !remaining.is_empty() {
-                    let ow_mask = RowMask::Indices(remaining.iter().map(|&p| row_indices[p]).collect());
+                use_otherwise.extend(remaining);
+                if !use_otherwise.is_empty() {
+                    use_otherwise.sort_unstable();
+                    let ow_mask = RowMask::Indices(use_otherwise.iter().map(|&p| row_indices[p]).collect());
                     let ow_vals = self.eval_node_masked(otherwise, batch, &ow_mask, ctx)?;
-                    for (pos, v) in remaining.into_iter().zip(ow_vals) {
+                    for (pos, v) in use_otherwise.into_iter().zip(ow_vals) {
                         results[pos] = v;
                     }
                 }

@@ -473,8 +473,9 @@ impl ExpressionBinder<'_, '_> {
             ast::ExprKind::Case { operand, branches, otherwise } => {
                 let operand = operand
                     .as_ref()
-                    .map(|value| self.expr_bound(value, input, replacements))
+                    .map(|value| self.expr_with_demand(value, input, replacements, demand))
                     .transpose()?;
+                let target = operand.as_ref().and_then(temporal_literal_target);
                 let mut can_reach = true;
                 let branches = branches
                     .iter()
@@ -486,7 +487,11 @@ impl ExpressionBinder<'_, '_> {
                             can_reach = false;
                         }
                         Ok((
-                            if operand.is_some() { candidate } else { Expr::unary(UnaryOp::IsTrue, candidate) },
+                            if operand.is_some() {
+                                cast_comparison_literal(candidate, target.as_ref())
+                            } else {
+                                Expr::unary(UnaryOp::IsTrue, candidate)
+                            },
                             self.expr_with_demand(result, input, replacements, demand)?,
                         ))
                     })
