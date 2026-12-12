@@ -931,21 +931,57 @@ mod tests {
 
     #[tokio::test]
     async fn dprime_birth_copy_keeps_its_fold_version_after_an_unsettled_held() {
-        let v = Version(12);
-        let terminal_at = Version(15);
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_tx::transact::{GuardedWrite, RowEffect, TransactionRecord};
+        use rtdb_value::id::{EntityId, Place, TableRef};
+        use rtdb_writer::plane::Plane;
+
         let shard = ShardId(1);
-        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(4)));
-        let held = CommittedFrame::record(Version(11), Lsn(3), Record::Shard(ShardRecord::Held {
-            v: v.0, coordinator: ShardId::HOME, coordinator_epoch: 0, transaction: [12; 32],
-            terminal_at: terminal_at.0, terminal_time: Timestamp(25),
-        }));
-        let home_commit = xact(v, Lsn(13), 0, vec![(1, b"birth")], XactOutcome::Commit);
-        let mut seat = TransientSeat {
-            survivor: Survivor { shard, database: Uuid::from_bytes([1; 16]), epoch: Some(1), merged: None },
-            log: log.clone(), base: None, coordinated: vec![held],
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut core = cell.writer(DATABASE, 1).await;
+        crate::ShardPlane::default().start(&mut core, NonZeroU32::new(2).unwrap()).await.unwrap();
+        let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
+        core.split_shard(ShardId::HOME, shard, places, None).await.unwrap();
+        core.shard_flush().await.unwrap();
+        let base = core.sharded().unwrap().roots().into_iter().find(|root| root.shard == shard).unwrap();
+        let table = TableRef::new("public", "docs");
+        let request = GuardedWrite {
+            key: vec![1; 16], require: Vec::new(), window: Default::default(), guards: Vec::new(),
+            then: vec![RowEffect::Delete { table: table.clone(), ids: vec![EntityId::Integer(1)], valid: None }].into(),
+            otherwise: Default::default(), requires: Vec::new(), adapter: None, request_digest: None,
+            request_memory: None, anchor: Place::At([0x50, 0, 0, 0]),
         };
-        let owed = owed_copies(shard, Version(10), v, &seat.coordinated, &[home_commit.clone()]);
-        seat.append_birth_copies(1, WriterEpoch(1), &owed).await.unwrap();
+        cell.at(1_000_000);
+        let v = Version(core.shard_transact(&request).await.unwrap().basis.position());
+        let sharded = core.sharded().unwrap();
+        let own = sharded.own_port(shard).unwrap();
+        let frames = own_tail(own.log().as_ref(), shard, base.frontier, v).await.unwrap();
+        let source = frames.iter().find(|frame| frame.version == v).unwrap();
+        let payload = TransactionRecord::from_entry(&source.sections).unwrap().unwrap().encode().unwrap();
+        let home = sharded.home_head().unwrap();
+        let map = home.meta.shard_placement();
+        let epoch = map.epoch(shard).unwrap();
+        let home_epoch = sharded.home().home_epoch();
+        let registered = RegisteredRetainedRoot::newest_published(core.unit_store().as_ref(), core.options().database)
+            .await.unwrap().unwrap();
+        let registered_home = RegisteredHomeRoot::open(home.catalog(), registered).await.unwrap();
+        let base = registered_home.owner(&base).unwrap();
+        let rooted = base.root().frontier;
+
+        let terminal_at = Version(v.0 + 3);
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(base.root().through.0 + 2)));
+        let held = CommittedFrame::record(Version(v.0 - 1), Lsn(base.root().through.0 + 1), Record::Shard(ShardRecord::Held {
+            v: v.0, coordinator: ShardId::HOME, coordinator_epoch: 0, transaction: [12; 32],
+            terminal_at: terminal_at.0, terminal_time: Timestamp(1_000_003),
+        }));
+        let home_commit = xact(v, Lsn(v.0 + 1), 0, vec![(shard.0, &payload)], XactOutcome::Commit);
+        let mut seat = TransientSeat {
+            survivor: Survivor { shard, database: own.database(), epoch: Some(epoch), merged: None },
+            log: log.clone(), base: Some(base.clone()), coordinated: vec![held],
+        };
+        let owed = owed_copies(shard, rooted, v, &seat.coordinated, std::slice::from_ref(&home_commit));
+        seat.append_birth_copies(epoch, home_epoch, &owed).await.unwrap();
         let appended = &seat.coordinated[1];
         assert_eq!(appended.version, v);
         assert!(appended.version < terminal_at);
@@ -954,7 +990,10 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].1.version(entries[0].0).unwrap(), v);
         assert!(entries[0].1.sections.is_empty());
-        assert!(owed_copies(shard, Version(10), v, &seat.coordinated, &[home_commit]).is_empty());
+        assert!(owed_copies(shard, rooted, v, &seat.coordinated, &[home_commit]).is_empty());
+        let (root, survivor) = seat.flush_to(&core.seated_factory(), &home, &base, map, &[], epoch, home_epoch, v).await.unwrap();
+        assert_eq!(root.frontier, v);
+        assert_eq!(survivor.catalog().last_write(&table), Some(v));
     }
 
     #[tokio::test]
