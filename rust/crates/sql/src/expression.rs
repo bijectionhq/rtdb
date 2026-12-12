@@ -17,7 +17,7 @@ use crate::column_bindings::{ColumnBindings, HiddenColumn};
 use crate::literal_admission::LiteralAdmission;
 use crate::plan_ids::PlanIds;
 use crate::planning_diagnostic::PlanningReport;
-use crate::subquery::{ExpressionInput, ExpressionScope, SubqueryValue, negated_operator};
+use crate::subquery::{ExpressionAttachment, ExpressionInput, ExpressionScope, SubqueryValue, negated_operator};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum ReplacementKey {
@@ -64,15 +64,22 @@ impl<'a> ExpressionState<'a> {
     }
 }
 
+enum EffectDemand {
+    Scalar,
+    Projection,
+    NullOnly,
+}
+
 pub(crate) struct ExpressionBinder<'bind, 'input> {
     pub(crate) state: &'bind mut ExpressionState<'input>,
     queries: &'bind mut dyn BindQuery<'input>,
     setting_metadata: bool,
+    setting_effect_args: Vec<Expr>,
 }
 
 impl<'bind, 'input> ExpressionBinder<'bind, 'input> {
     pub(crate) fn new(state: &'bind mut ExpressionState<'input>, queries: &'bind mut dyn BindQuery<'input>) -> Self {
-        Self { state, queries, setting_metadata: false }
+        Self { state, queries, setting_metadata: false, setting_effect_args: Vec::new() }
     }
 }
 
@@ -120,13 +127,15 @@ impl ExpressionBinder<'_, '_> {
     }
 
     /// A complex query setting keeps its validated syntax, literals and parameter slots.
-    pub(crate) fn setting_expr(&mut self, expression: &ast::Expr) -> Result<Expr> {
+    pub(crate) fn setting_expr(&mut self, expression: &ast::Expr) -> Result<(Expr, Vec<Expr>)> {
         let mut binder = ExpressionBinder {
             state: &mut *self.state,
             queries: &mut *self.queries,
             setting_metadata: true,
+            setting_effect_args: Vec::new(),
         };
-        binder.expr(expression, &Schema::default(), &Replacements::new())
+        let bound = binder.expr(expression, &Schema::default(), &Replacements::new())?;
+        Ok((bound, binder.setting_effect_args))
     }
 
     pub(crate) fn relational_expr(
@@ -144,7 +153,26 @@ impl ExpressionBinder<'_, '_> {
         input: &mut ExpressionInput<'_>,
         replacements: &Replacements,
     ) -> Result<Expr> {
-        stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || self.expr_inner(expression, input, replacements)).map_err(|anomaly| {
+        self.expr_with_demand(expression, input, replacements, EffectDemand::Scalar)
+    }
+
+    pub(crate) fn projected_expr(
+        &mut self,
+        expression: &ast::Expr,
+        input: &mut ExpressionInput<'_>,
+        replacements: &Replacements,
+    ) -> Result<Expr> {
+        self.expr_with_demand(expression, input, replacements, EffectDemand::Projection)
+    }
+
+    fn expr_with_demand(
+        &mut self,
+        expression: &ast::Expr,
+        input: &mut ExpressionInput<'_>,
+        replacements: &Replacements,
+        demand: EffectDemand,
+    ) -> Result<Expr> {
+        stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || self.expr_inner(expression, input, replacements, demand)).map_err(|anomaly| {
             if anomaly.context.contains_key("span") {
                 anomaly
             } else {
@@ -161,6 +189,7 @@ impl ExpressionBinder<'_, '_> {
         expression: &ast::Expr,
         input: &mut ExpressionInput<'_>,
         replacements: &Replacements,
+        demand: EffectDemand,
     ) -> Result<Expr> {
         if let ast::ExprKind::Call { over, .. } = &expression.kind {
             let key = if over.is_some() {
@@ -324,7 +353,7 @@ impl ExpressionBinder<'_, '_> {
                 )?,
                 other => Expr::Literal(crate::types::literal(other)?),
             },
-            ast::ExprKind::Nested(expr) => self.expr_bound(expr, input, replacements)?,
+            ast::ExprKind::Nested(expr) => self.expr_with_demand(expr, input, replacements, demand)?,
             ast::ExprKind::Unary { op: ast::UnaryOp::Minus, expr }
                 if matches!(
                     &expr.kind,
@@ -439,20 +468,27 @@ impl ExpressionBinder<'_, '_> {
                     .as_ref()
                     .map(|value| self.expr_bound(value, input, replacements))
                     .transpose()?;
+                let mut can_reach = true;
                 let branches = branches
                     .iter()
                     .map(|(cond, result)| {
                         let candidate = self.expr_bound(cond, input, replacements)?;
+                        let never = operand.is_none() && matches!(candidate, Expr::Literal(Value::Bool(false) | Value::Null));
+                        let demand = if can_reach && !never { EffectDemand::Scalar } else { EffectDemand::NullOnly };
+                        if operand.is_none() && matches!(candidate, Expr::Literal(Value::Bool(true))) {
+                            can_reach = false;
+                        }
                         Ok((
                             if operand.is_some() { candidate } else { Expr::unary(UnaryOp::IsTrue, candidate) },
-                            self.expr_bound(result, input, replacements)?,
+                            self.expr_with_demand(result, input, replacements, demand)?,
                         ))
                     })
                     .collect::<Result<_>>()?;
+                let demand = if can_reach { EffectDemand::Scalar } else { EffectDemand::NullOnly };
                 let otherwise = Box::new(
                     otherwise
                         .as_ref()
-                        .map(|value| self.expr_bound(value, input, replacements))
+                        .map(|value| self.expr_with_demand(value, input, replacements, demand))
                         .transpose()?
                         .unwrap_or(Expr::Literal(Value::Null)),
                 );
@@ -487,6 +523,7 @@ impl ExpressionBinder<'_, '_> {
                 {
                     return Err(error("Temporal bin functions require an interval literal stride"));
                 }
+                let mut can_reach = true;
                 let bound_args = args
                     .iter()
                     .enumerate()
@@ -495,7 +532,14 @@ impl ExpressionBinder<'_, '_> {
                             if scalar.is(B::DateTrunc) && index == 0 {
                                 Ok(Expr::Literal(Value::Utf8(trunc_field(expr)?)))
                             } else {
-                                self.expr_bound(expr, input, replacements)
+                                let demand = if can_reach { EffectDemand::Scalar } else { EffectDemand::NullOnly };
+                                let value = self.expr_with_demand(expr, input, replacements, demand)?;
+                                if scalar.is(B::Coalesce) && matches!(&value,
+                                    Expr::Literal(value) if !matches!(value, Value::Null | Value::Undefined)
+                                ) {
+                                    can_reach = false;
+                                }
+                                Ok(value)
                             }
                         }
                         ast::CallArg::Wildcard => Err(grammar_rejected("A named or wildcard scalar function argument")),
@@ -517,7 +561,26 @@ impl ExpressionBinder<'_, '_> {
                             unit: rtdb_value::logical::TimeUnit::Millisecond,
                             precision: None,
                         };
-                        call(B::Sleep, vec![Expr::cast_target(source, target)])?
+                        let args = vec![Expr::cast_target(source, target)];
+                        let catalog = rtdb_lang::FunctionCatalog::shared_builtins();
+                        let selected = catalog.select_scalar(B::Sleep, &[args[0].data_type()])?;
+                        let rtdb_lang::Selected::Effect { dispatch, result_type } = selected else {
+                            return Err(error("SLEEP requires an effect callable"));
+                        };
+                        if self.setting_metadata {
+                            self.setting_effect_args.extend(args);
+                            return Ok(Expr::Literal(Value::Null));
+                        }
+                        match demand {
+                            EffectDemand::Projection => {
+                                let output = self.internal_field("_sleep".to_owned(), result_type)?;
+                                let value = output.expression();
+                                input.attach(ExpressionAttachment::Effect { dispatch, args, output })?;
+                                value
+                            }
+                            EffectDemand::NullOnly if result_type == LogicalType::Null => Expr::Literal(Value::Null),
+                            _ => call(B::Sleep, args)?,
+                        }
                     }
                     ScalarName::Series(series) => self.series(series, bound_args)?,
                     ScalarName::Builtin(id) => match id {
@@ -563,7 +626,7 @@ impl ExpressionBinder<'_, '_> {
                 B::Extract,
                 vec![
                     Expr::Literal(Value::Utf8(crate::types::extract_field_name(*field)?.into())),
-                    self.expr_bound(expr, input, replacements)?,
+                    self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?,
                 ],
             )?,
             ast::ExprKind::Array(elements) => Expr::List(

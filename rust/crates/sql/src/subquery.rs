@@ -105,6 +105,7 @@ pub(crate) enum ExpressionAttachment {
         output: Field,
     },
     Materialize(NamedExpr),
+    Effect { dispatch: rtdb_plan::EffectDispatch, args: Vec<Expr>, output: Field },
     Mark {
         dependent: Arc<Relation>,
         arguments: Vec<(usize, Expr)>,
@@ -120,6 +121,7 @@ impl ExpressionAttachment {
         match self {
             Self::Apply { output, .. }
             | Self::Mark { output, .. }
+            | Self::Effect { output, .. }
             | Self::Materialize(NamedExpr { field: output, .. }) => Schema::new(vec![output.clone()]),
             Self::Filter(_) => Ok(Schema::default()),
             Self::Window(window) => window.output_schema(),
@@ -160,6 +162,7 @@ impl ExpressionAttachment {
                     RelationNode::Mark { input, dependent, arguments, condition: None, comparison, output },
                 )?
             }
+            Self::Effect { dispatch, args, output } => input.effect(dispatch, args, output)?,
             Self::Filter(predicate) => input.filter(predicate)?,
             Self::Window(window) => return window.bind(input),
         };

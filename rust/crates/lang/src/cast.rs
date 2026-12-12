@@ -228,10 +228,9 @@ fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -
         CastTarget::Duration { unit, precision } => {
             let (nanos, precision) = match value {
                 Value::Duration { value, unit } => (temporal_text::nanos(*value, *unit), None),
-                Value::Utf8(text) => (
-                    temporal_text::DurationLiteral::parse(text).map_err(cast_err)?.nanoseconds(),
-                    *precision,
-                ),
+                Value::F32(seconds) => (duration_seconds(f64::from(*seconds))?, None),
+                Value::F64(seconds) => (duration_seconds(*seconds)?, None),
+                Value::Utf8(text) => (duration_text(text)?, *precision),
                 _ => return Err(cast_err("Cannot cast this value to a duration")),
             };
             let quantum = match precision {
@@ -469,6 +468,27 @@ fn cast_to_decimal(value: &Value, precision: i32, scale: i32, bit_width: u16, ro
     }
     let (coeff, _) = scaled.into_bigint_and_exponent();
     Ok(Value::Decimal(crate::value_ops::store_coefficient(coeff, precision, scale, bit_width)?))
+}
+
+fn duration_seconds(seconds: f64) -> Result<i128> {
+    let nanos = seconds * 1_000_000_000.0;
+    if !nanos.is_finite() || nanos >= i128::MAX as f64 || nanos < i128::MIN as f64 {
+        return Err(overflow());
+    }
+    Ok(nanos as i128)
+}
+
+fn duration_text(text: &str) -> Result<i128> {
+    match temporal_text::DurationLiteral::parse(text) {
+        Ok(duration) => Ok(duration.nanoseconds()),
+        Err(error) => {
+            let interval = temporal_text::parse_interval_literal(text).map_err(|_| cast_err(error))?;
+            let Some((0, days, nanoseconds)) = temporal_text::interval_parts(&interval) else {
+                return Err(cast_err("Cannot convert months to a fixed duration"));
+            };
+            Ok(i128::from(days) * 86_400_000_000_000 + i128::from(nanoseconds))
+        }
+    }
 }
 
 pub(crate) fn cast_to_text(value: &Value, ctx: &EvalContext<'_>) -> Result<String> {

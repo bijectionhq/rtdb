@@ -808,7 +808,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         {
             match item {
                 ast::SelectItem::Expr { expr, alias, .. } => {
-                    let expression = self.expression_binder().expr_bound(expr, input, replacements)?;
+                    let expression = self.expression_binder().projected_expr(expr, input, replacements)?;
                     let name = match alias {
                         Some(alias) => identifier(alias).normalized(),
                         None => implicit_expression_label(expr, &expression, input.relational_schema()?)

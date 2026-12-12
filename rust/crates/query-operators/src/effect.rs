@@ -109,8 +109,8 @@ async fn execute_effect(
             let duration = match arg {
                 Value::Null | Value::Undefined => return Ok(Value::Null),
                 Value::Duration { value, unit } => {
-                    if *value <= 0 {
-                        Duration::ZERO
+                    if *value < 0 {
+                        return Err(invalid(crate::errors::INVALID_SLEEP_DURATION, "timeout value is negative"));
                     } else {
                         let sp = unit.units_per_second() as u128;
                         let nanos = (*value as u128).saturating_mul(1_000_000_000 / sp);

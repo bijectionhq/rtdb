@@ -256,27 +256,31 @@ fn validate_setting_temporal(expressions: &mut ExpressionBinder<'_, '_>, spec: &
 }
 
 fn bind_setting_value(expressions: &mut ExpressionBinder<'_, '_>, expr: &ast::Expr) -> Result<SettingValue> {
-    setting_value(expressions.expr(expr, &Schema::default(), &BTreeMap::new())?)
+    setting_value(expressions.expr(expr, &Schema::default(), &BTreeMap::new())?, Vec::new())
 }
 
 fn bind_ignored_setting_value(expressions: &mut ExpressionBinder<'_, '_>, expr: &ast::Expr) -> Result<SettingValue> {
-    setting_value(expressions.setting_expr(expr)?)
+    let (bound, effect_args) = expressions.setting_expr(expr)?;
+    setting_value(bound, effect_args)
 }
 
-fn setting_value(bound: Expr) -> Result<SettingValue> {
-    match bound {
-        Expr::Literal(value) => Ok(SettingValue::Literal(value)),
-        Expr::Parameter { index, .. } => Ok(SettingValue::Parameter { index }),
-        other => {
-            let mut max_param = 0usize;
-            other.visit(&mut |e| {
-                if let Expr::Parameter { index, .. } = e {
-                    max_param = max_param.max(*index + 1);
-                }
-            });
-            Ok(SettingValue::Unevaluated { parameter_count: max_param })
+fn setting_value(bound: Expr, effect_args: Vec<Expr>) -> Result<SettingValue> {
+    if effect_args.is_empty() {
+        match bound {
+            Expr::Literal(value) => return Ok(SettingValue::Literal(value)),
+            Expr::Parameter { index, .. } => return Ok(SettingValue::Parameter { index }),
+            _ => {}
         }
     }
+    let mut parameter_count = 0;
+    for expression in std::iter::once(bound).chain(effect_args) {
+        expression.visit(&mut |expr| {
+            if let Expr::Parameter { index, .. } = expr {
+                parameter_count = parameter_count.max(*index + 1);
+            }
+        });
+    }
+    Ok(SettingValue::Unevaluated { parameter_count })
 }
 
 pub(crate) struct InsertRows {

@@ -672,6 +672,12 @@ fn parse_postgres_interval(text: &str) -> std::result::Result<Option<IntervalPar
             i = num_start + 1;
             continue;
         }
+        if bytes.get(i) == Some(&b'.') && bytes.get(i + 1).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+        }
         let num_str = &lower[num_start..i];
         while i < bytes.len() && matches!(bytes[i], b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r') {
             i += 1;
@@ -689,25 +695,32 @@ fn parse_postgres_interval(text: &str) -> std::result::Result<Option<IntervalPar
         if !matched {
             continue;
         }
-        let value = num_str
-            .parse::<i64>()
-            .map_err(|_| format!("For input string: \"{num_str}\""))?;
+        let integer = |number: &str| number.parse::<i64>()
+            .map_err(|_| format!("For input string: \"{num_str}\""));
         let (months, days, nanos) = result.get_or_insert((0i32, 0i32, 0i64));
         match unit {
-            "year" | "years" => add_period(months, value, 12)?,
-            "month" | "months" => add_period(months, value, 1)?,
-            "week" | "weeks" => add_period(days, value, 7)?,
-            "day" | "days" => add_period(days, value, 1)?,
+            "year" | "years" => add_period(months, integer(num_str)?, 12)?,
+            "month" | "months" => add_period(months, integer(num_str)?, 1)?,
+            "week" | "weeks" => add_period(days, integer(num_str)?, 7)?,
+            "day" | "days" => add_period(days, integer(num_str)?, 1)?,
             _ => {
                 let multiplier = match unit {
                     "hour" | "hours" => 3_600_000_000_000,
                     "minute" | "minutes" => 60_000_000_000,
                     _ => 1_000_000_000,
                 };
-                *nanos = value
-                    .checked_mul(multiplier)
-                    .and_then(|v| nanos.checked_add(v))
-                    .ok_or_else(|| String::from("long overflow"))?;
+                let amount = if let Some((whole, fraction)) = num_str.split_once('.') {
+                    if fraction.len() > 9 {
+                        return Err(format!("For input string: \"{num_str}\""));
+                    }
+                    let fraction_nanos = i128::from(integer(fraction)?) * multiplier
+                        / 10i128.pow(fraction.len() as u32);
+                    let integral = i128::from(integer(whole)?) * multiplier;
+                    integral + if whole.starts_with('-') { -fraction_nanos } else { fraction_nanos }
+                } else {
+                    i128::from(integer(num_str)?) * multiplier
+                };
+                *nanos = i64::try_from(i128::from(*nanos) + amount).map_err(|_| String::from("long overflow"))?;
             }
         }
     }
