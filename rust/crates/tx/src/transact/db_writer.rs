@@ -623,6 +623,7 @@ pub(crate) struct Staged {
 pub(crate) struct RecordBody<'a> {
     pub(crate) metadata: &'a super::Metadata,
     pub(crate) effects: &'a [Effect],
+    pub(crate) request: Option<&'a super::CanonicalRequest>,
     pub(crate) text_erase: Option<&'a TextEraseCorrections>,
     pub(crate) text_writes: RecordTextWrites<'a>,
     pub(crate) row_addresses: RecordRowAddresses<'a>,
@@ -740,6 +741,43 @@ pub(crate) fn stage(
     Ok(restaged)
 }
 
+/// The reservation cell's durable deadline work derives from the authenticated frame and this owner's put.
+fn qualify_escrow_expiry(
+    base: &HeadState, effects: &[Effect], request: Option<&super::CanonicalRequest>, frame: &crate::adapter::SubmitFrame,
+    expiries: &mut BTreeMap<rtdb_fold_persisted::row_deadlines::ExpiryDeadline, bool>,
+) -> Result<()> {
+    use rtdb_fold_persisted::row_deadlines::{EscrowDeadline, ExpiryDeadline};
+    use rtdb_typed::{escrow::{Order, Receipt}, judge::BatchOutcome, submit::Write};
+
+    let Some(Receipt::Redeemed { reservation, .. }) = frame.escrow() else { return Ok(()); };
+    let request = request.ok_or_else(super::invalid_record)?.decode()?;
+    let Some((_, submit)) = request.adapter_submit() else { return Err(super::invalid_record()); };
+    let Some(Order::Reservation { movement, table, row, .. }) = submit.external_escrow() else { return Ok(()); };
+    let key = rtdb_value::place::row_key(&row.place, &row.id);
+    let reference = table.table_ref();
+    if !effects.iter().any(|effect| matches!(effect, Effect::Put { table, cells, .. }
+        if *table == reference && matches!(cells.get("_id"), Some(Value::Binary(stored)) if *stored == key)))
+    {
+        return Ok(());
+    }
+    let BatchOutcome::Writes { writes, .. } = frame.outcome() else { return Err(super::invalid_record()); };
+    let deadline = writes.iter().find_map(|write| match write {
+        Write::Put { table: put, row } if put == table && row.key() == key => row.expires,
+        _ => None,
+    }).ok_or_else(super::invalid_record)?;
+    let (cell, _) = crate::typed::placer::place_row(base, table, &key)?;
+    let plain = ExpiryDeadline::row(RowAddress { table: reference, row_key: key }, deadline);
+    // A linked redemption is nominated once through the charge rather than by a plain Delete at that address.
+    expiries.insert(plain.clone(), false);
+    let bound = serde_json::to_vec(&movement.bound).map_err(|_| super::invalid_record())?;
+    let escrow = EscrowDeadline {
+        cell, bound, account: movement.request.account, generation: movement.request.generation,
+        reservation, role_bound: movement.bound.bound_key().id(), authored: frame.time().0,
+    };
+    expiries.insert(ExpiryDeadline { escrow: Some(escrow), ..plain }, true);
+    Ok(())
+}
+
 fn checked_event(
     (iid, check): (Iid, [u8; rtdb_format::event::KEY_CHECK_WIDTH]), system_from: Timestamp,
     valid_time: Interval, operation: StoredOperation,
@@ -753,7 +791,7 @@ fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, commit_ts: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
-    let RecordBody { metadata, effects, text_erase, text_writes, row_addresses: address_source, foreign_deadlines, kept_owner, erase_by } = record;
+    let RecordBody { metadata, effects, request, text_erase, text_writes, row_addresses: address_source, foreign_deadlines, kept_owner, erase_by } = record;
     let erase_by = || erase_by.ok_or_else(super::invalid_record);
     let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
@@ -969,7 +1007,8 @@ fn stage_over(
     // writer stages both into the deadline index: a removal ends the slots armed before it, and the record's own arms
     // stand (NoDeadlineOutlivesItsRow).
     let removals = row_removals(cut, metadata, effects);
-    let row_deadlines = match adapter_frame.map(crate::adapter::SubmitFrame::decode).transpose()? {
+    let frame = adapter_frame.map(crate::adapter::SubmitFrame::decode).transpose()?;
+    let row_deadlines = match &frame {
         Some(frame) => match frame.outcome() {
             rtdb_typed::judge::BatchOutcome::Writes { row_deadlines, .. } => row_deadlines.clone(),
             rtdb_typed::judge::BatchOutcome::Refused(_) => Vec::new(),
@@ -1116,6 +1155,9 @@ fn stage_over(
     }
     sections.text_erase = evidence.cloned();
     let write = write.with_index(index);
+    if let Some(frame) = frame.as_ref().filter(|_| before.shard_placement().version() != 0) {
+        qualify_escrow_expiry(base, effects, request, frame, &mut automatic_expiries)?;
+    }
     Ok(Staged { write: Arc::new(write.with_automatic_expiries(automatic_expiries)), meta: Arc::new(meta), sections })
 }
 

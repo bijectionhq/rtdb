@@ -236,7 +236,7 @@ impl TransactState {
         };
         let floor = self.head.catalog().fold().read_floor();
         let record = RecordBody {
-            metadata: &share.metadata, effects: &share.effects, text_erase: None,
+            metadata: &share.metadata, effects: &share.effects, request: share.request.as_ref(), text_erase: None,
             text_writes: RecordTextWrites::AuthorOwner(owner), foreign_deadlines: &share.foreign_deadlines, kept_owner: owner,
             row_addresses: RecordRowAddresses::Author(None), erase_by: receipt.erasure,
         };
@@ -737,7 +737,7 @@ impl TransactState {
         // the metadata sections that entry carries: the same definitions and hold address.
         let floor = tx.appended.as_ref().and_then(super::MetadataSections::floor).unwrap_or_else(|| self.head.catalog().fold().read_floor());
         let record = RecordBody {
-            metadata: &tx.metadata, effects: &effects, text_erase: tx.text_erase(),
+            metadata: &tx.metadata, effects: &effects, request: tx.request.as_ref(), text_erase: tx.text_erase(),
             text_writes: RecordTextWrites::Carried(tx.text_writes()), foreign_deadlines: &tx.foreign_deadlines, kept_owner: tx.kept_owner(),
             row_addresses: RecordRowAddresses::Replay(tx.appended.as_ref().and_then(|sections| sections.row_addresses.as_ref())),
             erase_by: receipt.erasure,
@@ -948,7 +948,7 @@ pub(crate) fn prepare(
                 None
             };
             let record = RecordBody {
-                metadata: &tx.metadata, effects: &tx.effects, text_erase: None,
+                metadata: &tx.metadata, effects: &tx.effects, request: tx.request.as_ref(), text_erase: None,
                 text_writes: RecordTextWrites::Author, foreign_deadlines: &tx.foreign_deadlines, kept_owner: tx.kept_owner(),
                 row_addresses: RecordRowAddresses::Author(receipt_keys.as_ref()), erase_by: tx.receipt.erasure,
             };

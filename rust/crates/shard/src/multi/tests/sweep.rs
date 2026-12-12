@@ -60,10 +60,9 @@ async fn an_owner_stages_its_automatic_expiry_with_its_own_append() {
     let (database, mut home) = sweeping(Arc::new(AtomicI64::new(LOWER))).await;
     let put = typed(&home, 2, Vec::new(), put_expiring(b"home", b"mine", Some(Instant::At(9_000_000_000))));
     assert!(applied(&judged(&mut home, put).await));
-    assert_eq!(database.log.automatic_expiries(), vec![rtdb_fold_persisted::row_deadlines::ExpiryDeadline {
-        row: rtdb_history::row_deadline::RowAddress { table: lasting().table_ref(), row_key: row(b"home", b"mine") },
-        at_micros: 9_000_000_000,
-    }], "the owner's staged delta settled under the append that holds its frame (R69)");
+    assert_eq!(database.log.automatic_expiries(), vec![rtdb_fold_persisted::row_deadlines::ExpiryDeadline::row(
+        rtdb_history::row_deadline::RowAddress { table: lasting().table_ref(), row_key: row(b"home", b"mine") }, 9_000_000_000,
+    )], "the owner's staged delta settled under the append that holds its frame (R69)");
 
     // A later write that ends the row's lifetime retires its deadline in its own append.
     let lifted = typed(&home, 3, Vec::new(), put_expiring(b"home", b"mine", None));

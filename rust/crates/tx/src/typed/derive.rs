@@ -515,10 +515,7 @@ pub(crate) fn derive_write(
 fn expiry_deadlines<'a>(table: &'a TableRef, held: &'a [Asserted<Image>]) -> impl Iterator<Item = ExpiryDeadline> + 'a {
     held.iter().filter_map(|version| {
         let row = &version.image.row;
-        Some(ExpiryDeadline {
-            row: RowAddress { table: table.clone(), row_key: row.key() },
-            at_micros: row.expires?,
-        })
+        Some(ExpiryDeadline::row(RowAddress { table: table.clone(), row_key: row.key() }, row.expires?))
     })
 }
 

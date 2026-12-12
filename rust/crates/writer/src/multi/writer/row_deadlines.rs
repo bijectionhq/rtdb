@@ -485,7 +485,7 @@ impl AutomaticExpiryEdits {
 
     /// These edits applied to `held`, as [`Self::stage`] applies them to an index.
     fn apply_to(&self, held: &mut std::collections::BTreeSet<ExpiryDeadline>) {
-        held.retain(|deadline| !self.removals.removes(&deadline.row));
+        held.retain(|deadline| deadline.escrow.is_some() || !self.removals.removes(&deadline.row));
         for (deadline, armed) in &self.entries {
             if *armed { held.insert(deadline.clone()); } else { held.remove(deadline); }
         }
@@ -507,7 +507,7 @@ impl AutomaticExpiryEdits {
         {
             for entry in entries {
                 let row = RowAddress { table: entry.table.table_ref(), row_key: entry.key.clone() };
-                edits.entries.insert(ExpiryDeadline { row, at_micros: entry.expires }, false);
+                edits.entries.insert(ExpiryDeadline::row(row, entry.expires), false);
             }
         }
         Ok(edits)
@@ -1381,15 +1381,17 @@ impl MemoryDeadlines {
     }
 
     /// The automatic expiries of the rows `holds` names, as a handoff of those cells carries them (SHARD-v2 R69).
-    pub fn moved_expiries(&self, holds: &dyn Fn(&RowAddress) -> bool) -> std::collections::BTreeSet<ExpiryDeadline> {
-        self.expiries.lock().unwrap_or_else(|error| error.into_inner()).iter().filter(|deadline| holds(&deadline.row)).cloned().collect()
+    pub fn moved_expiries(&self, holds: &dyn Fn(&ExpiryDeadline) -> bool) -> std::collections::BTreeSet<ExpiryDeadline> {
+        self.expiries.lock().unwrap_or_else(|error| error.into_inner()).iter().filter(|deadline| holds(deadline)).cloned().collect()
     }
 
     /// The first `limit` automatic expiries due at or before `through`, in time order, as the owner's time index pages them.
-    pub fn fired_expiries(&self, through: i64, limit: std::num::NonZeroUsize) -> Vec<ExpiryDeadline> {
+    pub fn fired_expiries(&self, through: i64, limit: std::num::NonZeroUsize, after: Option<&ExpiryDeadline>) -> Vec<ExpiryDeadline> {
+        let after = after.map(ExpiryDeadline::time_key);
         let mut due: Vec<ExpiryDeadline> = self.expiries.lock().unwrap_or_else(|error| error.into_inner())
-            .iter().filter(|deadline| deadline.at_micros <= through).cloned().collect();
-        due.sort_by(|left, right| (left.at_micros, &left.row).cmp(&(right.at_micros, &right.row)));
+            .iter().filter(|deadline| deadline.at_micros <= through
+                && after.as_ref().is_none_or(|key| deadline.time_key() > *key)).cloned().collect();
+        due.sort_by_cached_key(ExpiryDeadline::time_key);
         due.truncate(limit.get());
         due
     }
@@ -1488,18 +1490,18 @@ mod tests {
     fn an_owner_s_staged_delta_settles_with_its_frame_and_a_published_edit_changes_only_the_deadlines_it_names() {
         let deadlines = MemoryDeadlines::default();
         let row = |key: &[u8]| RowAddress { table: TableRef::new("app", "jobs"), row_key: key.to_vec() };
-        let early = ExpiryDeadline { row: row(b"a"), at_micros: 5 };
-        let late = ExpiryDeadline { row: row(b"b"), at_micros: 9 };
+        let early = ExpiryDeadline::row(row(b"a"), 5);
+        let late = ExpiryDeadline::row(row(b"b"), 9);
         let staged = AutomaticExpiryEdits::staged(BTreeMap::from([(early.clone(), true), (late.clone(), true)]), 0);
         assert_eq!(staged.earliest_armed(), Some(5));
         deadlines.settle(&DeadlineEdits { automatic: staged, ..edits() });
         assert_eq!(deadlines.next_expiry(), Some(5));
-        assert_eq!(deadlines.fired_expiries(5, std::num::NonZeroUsize::MIN), vec![early.clone()]);
-        assert!(deadlines.fired_expiries(4, std::num::NonZeroUsize::MIN).is_empty());
+        assert_eq!(deadlines.fired_expiries(5, std::num::NonZeroUsize::MIN, None), vec![early.clone()]);
+        assert!(deadlines.fired_expiries(4, std::num::NonZeroUsize::MIN, None).is_empty());
 
         deadlines.stage_automatic(&[AutomaticExpiryEdits::retiring([early.clone()])]);
-        assert_eq!(deadlines.fired_expiries(i64::MAX, std::num::NonZeroUsize::new(4).unwrap()), vec![late.clone()]);
-        assert_eq!(deadlines.moved_expiries(&|address: &RowAddress| address.row_key == b"b"), BTreeSet::from([late.clone()]));
+        assert_eq!(deadlines.fired_expiries(i64::MAX, std::num::NonZeroUsize::new(4).unwrap(), None), vec![late.clone()]);
+        assert_eq!(deadlines.moved_expiries(&|entry| entry.row.row_key == b"b"), BTreeSet::from([late.clone()]));
         deadlines.stage_automatic(&[AutomaticExpiryEdits::adopting([early.clone()]), AutomaticExpiryEdits::adopting([early.clone()])]);
         assert_eq!(deadlines.next_expiry(), Some(5), "an adoption repeated adds nothing more");
         deadlines.stage_automatic(&[AutomaticExpiryEdits::dropping(BTreeSet::from([late.row.table.clone()]))]);

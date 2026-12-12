@@ -252,8 +252,8 @@ pub trait HomeLog: Send + Sync {
 
     /// The first `limit` automatic expiries due at or before `through`, in time order (SHARD-v2 R69, R48). None from a log
     /// that settles no deadlines.
-    async fn fired_automatic_expiries(&self, through: Timestamp, limit: std::num::NonZeroUsize) -> Result<Vec<ExpiryDeadline>> {
-        let _ = (through, limit);
+    async fn fired_automatic_expiries(&self, through: Timestamp, limit: std::num::NonZeroUsize, after: Option<&ExpiryDeadline>) -> Result<Vec<ExpiryDeadline>> {
+        let _ = (through, limit, after);
         Ok(Vec::new())
     }
 
@@ -513,12 +513,12 @@ impl HomeLog for SegmentHomeLog {
 
     async fn moved_expiries(&self, moved: &MovedPlaces) -> Result<HandedExpiries> {
         let Some((index, roots)) = self.open_index().await? else { return Ok(HandedExpiries::new()) };
-        index.moved_automatic_expiries(roots, &|row| moved.holds(row)).await
+        index.moved_automatic_expiries(roots, &|expiry| moved.holds_expiry(expiry)).await
     }
 
-    async fn fired_automatic_expiries(&self, through: Timestamp, limit: std::num::NonZeroUsize) -> Result<Vec<ExpiryDeadline>> {
+    async fn fired_automatic_expiries(&self, through: Timestamp, limit: std::num::NonZeroUsize, after: Option<&ExpiryDeadline>) -> Result<Vec<ExpiryDeadline>> {
         let Some((index, roots)) = self.open_index().await? else { return Ok(Vec::new()) };
-        index.fired_automatic_expiries(roots, through.0, limit).await
+        index.automatic_expiry_page(roots, through.0, limit, after).await
     }
 
     async fn next_automatic_expiry(&self) -> Result<Option<Timestamp>> {
@@ -1284,7 +1284,7 @@ impl MemoryHomeLog {
 
     /// The automatic expiries this log's database's index holds now, in time order (R69).
     pub fn automatic_expiries(&self) -> Vec<ExpiryDeadline> {
-        self.deadlines.fired_expiries(i64::MAX, std::num::NonZeroUsize::MAX)
+        self.deadlines.fired_expiries(i64::MAX, std::num::NonZeroUsize::MAX, None)
     }
 
     /// The deadlines the removals of the appended frames ended, in append order (R12).
@@ -1372,7 +1372,7 @@ impl HomeLog for MemoryHomeLog {
     }
 
     async fn moved_expiries(&self, moved: &MovedPlaces) -> Result<HandedExpiries> {
-        Ok(self.deadlines.moved_expiries(&|row| moved.holds(row)))
+        Ok(self.deadlines.moved_expiries(&|expiry| moved.holds_expiry(expiry)))
     }
 
     async fn stage_erased_reactions(&self, shard: ShardId, erased: Vec<ErasedReactions>) -> Result<()> {
@@ -1387,8 +1387,8 @@ impl HomeLog for MemoryHomeLog {
         Ok(())
     }
 
-    async fn fired_automatic_expiries(&self, through: Timestamp, limit: std::num::NonZeroUsize) -> Result<Vec<ExpiryDeadline>> {
-        Ok(self.deadlines.fired_expiries(through.0, limit))
+    async fn fired_automatic_expiries(&self, through: Timestamp, limit: std::num::NonZeroUsize, after: Option<&ExpiryDeadline>) -> Result<Vec<ExpiryDeadline>> {
+        Ok(self.deadlines.fired_expiries(through.0, limit, after))
     }
 
     async fn next_automatic_expiry(&self) -> Result<Option<Timestamp>> { Ok(self.deadlines.next_expiry().map(Timestamp)) }

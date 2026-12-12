@@ -59,26 +59,62 @@ const AUTOMATIC_BY_TIME: u8 = 2;
 const AUTOMATIC_BY_ROW: u8 = 3;
 const AUTOMATIC_COVERAGE: u8 = 4;
 const ROW_RESTORE_MARKER: u8 = 10;
+// Placed escrow work remains indexed even when the application row has been removed.
+const ESCROW_BY_ROW: u8 = 12;
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+pub struct EscrowDeadline {
+    pub cell: rtdb_value::cell::Cell,
+    pub account: rtdb_typed::escrow::AccountId,
+    pub generation: u64,
+    pub reservation: [u8; 32],
+    pub role_bound: [u8; 32],
+    pub authored: i64,
+    // The BoundGroup, encoded canonically when the ordered reservation is folded.
+    pub bound: Vec<u8>,
+}
 
 /// One automatic expiry of a typed row. Multiple valid-time slices can share a deadline.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct ExpiryDeadline {
     pub row: RowAddress,
     pub at_micros: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escrow: Option<EscrowDeadline>,
 }
 
 impl ExpiryDeadline {
-    fn time_key(&self) -> Vec<u8> {
+    pub fn row(row: RowAddress, at_micros: i64) -> Self {
+        Self { row, at_micros, escrow: None }
+    }
+
+    pub fn time_key(&self) -> Vec<u8> {
         let mut key = vec![AUTOMATIC_BY_TIME];
         key.extend_from_slice(&ordered_instant(self.at_micros));
         key.extend_from_slice(&row_prefix(&self.row));
+        self.append_charge_key(&mut key);
         key
     }
 
     fn row_key(&self) -> Vec<u8> {
         let mut key = automatic_prefix(row_prefix(&self.row));
         key.extend_from_slice(&ordered_instant(self.at_micros));
+        if self.escrow.is_some() {
+            key[0] = ESCROW_BY_ROW;
+        }
+        self.append_charge_key(&mut key);
         key
+    }
+
+    fn append_charge_key(&self, key: &mut Vec<u8>) {
+        if let Some(escrow) = &self.escrow {
+            key.extend_from_slice(&escrow.account.issuer);
+            key.extend_from_slice(&escrow.account.account);
+            key.extend_from_slice(&escrow.generation.to_be_bytes());
+            key.extend_from_slice(&escrow.reservation);
+            key.extend_from_slice(&escrow.role_bound);
+            key.extend_from_slice(&escrow.authored.to_be_bytes());
+        }
     }
 }
 
@@ -736,14 +772,23 @@ impl<'a> RowDeadlineIndex<'a> {
     pub async fn fired_automatic_expiries(
         &self, roots: RowDeadlineRoots, through: i64, limit: NonZeroUsize,
     ) -> Result<Vec<ExpiryDeadline>> {
+        self.automatic_expiry_page(roots, through, limit, None).await
+    }
+
+    /// One time-bounded page strictly after the last nomination visited.
+    pub async fn automatic_expiry_page(
+        &self, roots: RowDeadlineRoots, through: i64, limit: NonZeroUsize, after: Option<&ExpiryDeadline>,
+    ) -> Result<Vec<ExpiryDeadline>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Vec::new()); };
+        let start = after.map_or_else(|| vec![AUTOMATIC_BY_TIME], |entry| strictly_after(entry.time_key()));
         let mut end = vec![AUTOMATIC_BY_TIME + 1];
         if let Some(next) = through.checked_add(1) {
             end = vec![AUTOMATIC_BY_TIME];
             end.extend_from_slice(&ordered_instant(next));
         }
+        if start >= end { return Ok(Vec::new()); }
         let mut deadlines = Vec::new();
-        cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_TIME]..end, &|_| true, self.memory, |row| {
+        cow_tree::visit(&self.pages, &root, start..end, &|_| true, self.memory, |row| {
             let deadline: ExpiryDeadline = decode_envelope(EXPIRY_DEADLINE_FORMAT, &row.value)?;
             if deadline.time_key() != row.key { return Err(invalid("The expiry address differs from its time key")); }
             deadlines.push(deadline);
@@ -752,19 +797,20 @@ impl<'a> RowDeadlineIndex<'a> {
         Ok(deadlines)
     }
 
-    /// The automatic expiries of the rows `moved` names at `roots`, read from the row order: what a handoff of their cells
-    /// carries from the giver's index to the receiver's (SHARD-v2 R69, R57 §1), as the rows' slots travel ([`Self::moved_slots`]).
+    /// The deadline work whose cells move with this handoff.
     pub async fn moved_automatic_expiries(
-        &self, roots: RowDeadlineRoots, moved: &(dyn Fn(&RowAddress) -> bool + Sync),
+        &self, roots: RowDeadlineRoots, moved: &(dyn Fn(&ExpiryDeadline) -> bool + Sync),
     ) -> Result<BTreeSet<ExpiryDeadline>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(BTreeSet::new()); };
         let mut deadlines = BTreeSet::new();
-        cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_ROW]..vec![AUTOMATIC_BY_ROW + 1], &|_| true, self.memory, |row| {
-            let deadline: ExpiryDeadline = decode_envelope(EXPIRY_DEADLINE_FORMAT, &row.value)?;
-            if deadline.row_key() != row.key { return Err(invalid("The expiry address differs from its row key")); }
-            if moved(&deadline.row) { deadlines.insert(deadline); }
-            Ok(true)
-        }).await?;
+        for tag in [AUTOMATIC_BY_ROW, ESCROW_BY_ROW] {
+            cow_tree::visit(&self.pages, &root, prefix_keys(vec![tag]), &|_| true, self.memory, |row| {
+                let deadline: ExpiryDeadline = decode_envelope(EXPIRY_DEADLINE_FORMAT, &row.value)?;
+                if deadline.row_key() != row.key { return Err(invalid("The expiry address differs from its row key")); }
+                if moved(&deadline) { deadlines.insert(deadline); }
+                Ok(true)
+            }).await?;
+        }
         Ok(deadlines)
     }
 
@@ -883,16 +929,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn linked_escrow_deadline_survives_ordinary_removal_and_pages_with_its_cell() {
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 20);
+        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let address = RowAddress { table: TableRef::new("app", "jobs"), row_key: b"linked".to_vec() };
+        let row = ExpiryDeadline::row(address.clone(), 20);
+        let linked = ExpiryDeadline {
+            escrow: Some(EscrowDeadline {
+                cell: rtdb_value::cell::Cell::At(9), account: rtdb_typed::escrow::AccountId { issuer: [1; 32], account: [2; 32] },
+                generation: 1, reservation: [3; 32], role_bound: [4; 32], authored: 10, bound: b"test-bound".to_vec(),
+            }),
+            ..row.clone()
+        };
+        let other = ExpiryDeadline::row(RowAddress { row_key: b"later".to_vec(), ..address.clone() }, 21);
+        let roots = index.stage_automatic_expiry(RowDeadlineRoots::default(), &RowRemovals::default(),
+            BTreeMap::from([(row, true), (linked.clone(), true), (other.clone(), true)])).await.unwrap();
+        let removals = RowRemovals { rows: BTreeSet::from([address]), tables: Default::default() };
+        let roots = index.stage_automatic_expiry(roots, &removals, BTreeMap::new()).await.unwrap();
+        assert_eq!(index.fired_automatic_expiries(roots, 20, NonZeroUsize::MIN).await.unwrap(), [linked.clone()]);
+        assert_eq!(index.automatic_expiry_page(roots, 21, NonZeroUsize::MIN, Some(&linked)).await.unwrap(), [other]);
+        assert_eq!(index.moved_automatic_expiries(roots, &|work| work.escrow.as_ref()
+            .is_some_and(|escrow| escrow.cell == rtdb_value::cell::Cell::At(9))).await.unwrap(), BTreeSet::from([linked]));
+    }
+
+    #[tokio::test]
     async fn automatic_expiry_pages_only_fired_deadlines_and_reopens_the_unconsumed_prefix() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let pool = Pool::new("pool");
         let db = Db(Uuid::from_u128(1));
         let index = RowDeadlineIndex::new(&objects, &memory, &pool, db);
-        let early = ExpiryDeadline { row: row(b"z"), at_micros: -5 };
-        let due = ExpiryDeadline { row: row(b"m"), at_micros: 10 };
-        let future = ExpiryDeadline { row: row(b"a"), at_micros: 11 };
-        let far = ExpiryDeadline { row: row(b"b"), at_micros: i64::MAX };
+        let early = ExpiryDeadline::row(row(b"z"), -5);
+        let due = ExpiryDeadline::row(row(b"m"), 10);
+        let future = ExpiryDeadline::row(row(b"a"), 11);
+        let far = ExpiryDeadline::row(row(b"b"), i64::MAX);
         let roots = index.stage_automatic_expiry(RowDeadlineRoots::default(), &RowRemovals::default(), BTreeMap::from([
             (future.clone(), true), (early.clone(), true), (far.clone(), true), (due.clone(), true),
         ])).await.unwrap();
@@ -916,10 +987,10 @@ mod tests {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
-        let removed = ExpiryDeadline { row: row(b"x"), at_micros: 10 };
-        let neighbor = ExpiryDeadline { row: row(b"x\0"), at_micros: 20 };
-        let rearmed = ExpiryDeadline { row: removed.row.clone(), at_micros: 30 };
-        let other = ExpiryDeadline { row: row_in(&TableRef::new("public", "other"), b"x"), at_micros: 40 };
+        let removed = ExpiryDeadline::row(row(b"x"), 10);
+        let neighbor = ExpiryDeadline::row(row(b"x\0"), 20);
+        let rearmed = ExpiryDeadline::row(removed.row.clone(), 30);
+        let other = ExpiryDeadline::row(row_in(&TableRef::new("public", "other"), b"x"), 40);
         let roots = index.stage_automatic_expiry(RowDeadlineRoots::default(), &RowRemovals::default(), BTreeMap::from([
             (removed.clone(), true), (neighbor.clone(), true), (other.clone(), true),
         ])).await.unwrap();
@@ -939,13 +1010,13 @@ mod tests {
         let pool = Pool::new("pool");
         let giver = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(1)));
         let receiver = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(2)));
-        let moved_early = ExpiryDeadline { row: row(b"m"), at_micros: 5 };
-        let moved_late = ExpiryDeadline { row: row(b"m"), at_micros: 50 };
-        let kept = ExpiryDeadline { row: row(b"k"), at_micros: 1 };
+        let moved_early = ExpiryDeadline::row(row(b"m"), 5);
+        let moved_late = ExpiryDeadline::row(row(b"m"), 50);
+        let kept = ExpiryDeadline::row(row(b"k"), 1);
         let roots = giver.stage_automatic_expiry(RowDeadlineRoots::default(), &RowRemovals::default(), BTreeMap::from([
             (moved_early.clone(), true), (moved_late.clone(), true), (kept.clone(), true),
         ])).await.unwrap();
-        let moved = |address: &RowAddress| address.row_key == b"m";
+        let moved = |entry: &ExpiryDeadline| entry.row.row_key == b"m";
         let carried = giver.moved_automatic_expiries(roots, &moved).await.unwrap();
         assert_eq!(carried, BTreeSet::from([moved_early.clone(), moved_late.clone()]));
 

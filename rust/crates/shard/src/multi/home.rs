@@ -2108,8 +2108,8 @@ impl crate::OwnerPort for Home {
         self.log.stage_automatic_expiries(edits).await
     }
 
-    async fn fired_automatic_expiries(&self, through: Timestamp, limit: std::num::NonZeroUsize) -> Result<Vec<rtdb_fold_persisted::row_deadlines::ExpiryDeadline>> {
-        self.log.fired_automatic_expiries(through, limit).await
+    async fn fired_automatic_expiries(&self, through: Timestamp, limit: std::num::NonZeroUsize, after: Option<&rtdb_fold_persisted::row_deadlines::ExpiryDeadline>) -> Result<Vec<rtdb_fold_persisted::row_deadlines::ExpiryDeadline>> {
+        self.log.fired_automatic_expiries(through, limit, after).await
     }
 
     async fn next_automatic_expiry(&self) -> Result<Option<Timestamp>> { self.log.next_automatic_expiry().await }

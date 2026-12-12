@@ -111,6 +111,13 @@ impl MovedPlaces {
         matches!(self.slots, HandoffSlots::All) && self.holds_cell(self.places.cell(&row.table, &row.row_key))
     }
 
+    pub fn holds_expiry(&self, expiry: &rtdb_fold_persisted::row_deadlines::ExpiryDeadline) -> bool {
+        match &expiry.escrow {
+            Some(escrow) => matches!(self.slots, HandoffSlots::All) && self.holds_cell(escrow.cell),
+            None => self.holds(&expiry.row),
+        }
+    }
+
     /// Whether the handoff moves some cell of `place`, whole or in part.
     pub fn touches_place(&self, table: &TableRef, name: &[u8]) -> bool {
         match self.places.place(table, name).cells() {

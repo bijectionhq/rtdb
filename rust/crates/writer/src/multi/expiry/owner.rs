@@ -117,7 +117,7 @@ impl WriterCore {
                     let (place, at_micros, id) = seek::split_expires_key(&key)
                         .ok_or_else(|| sweep_error("Malformed folded automatic expiry key"))?;
                     let row = RowAddress { table: typed.table_ref(), row_key: rtdb_value::place::row_key(&place, id) };
-                    entries.insert(ExpiryDeadline { row, at_micros }, true);
+                    entries.insert(ExpiryDeadline::row(row, at_micros), true);
                 }
                 roots = index.stage_automatic_expiry(roots, &RowRemovals::default(), entries).await?;
             }

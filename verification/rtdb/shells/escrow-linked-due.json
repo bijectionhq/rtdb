@@ -1,0 +1,47 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "placed linked redemptions arm from their own reservation put": "(?s)before\\.shard_placement\\(\\)\\.version\\(\\) != 0.*?qualify_escrow_expiry\\(base, effects, request, frame, &mut automatic_expiries\\)",
+        "the reservation write alone replaces the ordinary sweep nomination": "(?s)Effect::Put \\{ table, cells, \\.\\. \\}.*?\\*stored == key\\)\\)\\).*?expiries\\.insert\\(plain\\.clone\\(\\), false\\);.*?expiries\\.insert\\(ExpiryDeadline \\{ escrow: Some\\(escrow\\), \\.\\.plain \\}, true\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/topology/handoff.rs"
+      ],
+      "require": {
+        "a linked deadline travels with the exact reservation cell": "Some\\(escrow\\) => matches!\\(self\\.slots, HandoffSlots::All\\) && self\\.holds_cell\\(escrow\\.cell\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/row_deadlines.rs"
+      ],
+      "require": {
+        "ordinary expiry removals cannot remove linked charge nominations": "(?s)key\\[0\\] = ESCROW_BY_ROW;.*?let keys = prefix_keys\\(automatic_prefix\\(prefix\\)\\);.*?for tag in \\[AUTOMATIC_BY_ROW, ESCROW_BY_ROW\\]"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer/row_expiry.rs"
+      ],
+      "require": {
+        "the linked release checks the row cell owner before the role parent": "(?s)let \\(_, owner\\) = place_row\\(head, table, &key\\)\\?;\\s*if owner != self\\.shard \\{.*?if parent != owner \\{\\s*return Err\\(crate::misrouted",
+        "the release goes through the local write path under the exact due bound": "(?s)within: Some\\(HistoryWindow::NotBefore\\(Timestamp\\(deadline\\.at_micros\\)\\)\\).*?self\\.transact_batch_once\\(&\\[ready\\]\\)\\.await",
+        "a completed charge receipt retires the exact linked nomination": "(?s)Some\\(Evidence::Applied \\{ escrow: Some\\(Receipt::Released \\{ reservation, returned \\}\\), \\.\\. \\}\\)\\s*if reservation == escrow\\.reservation =>.*?AutomaticExpiryEdits::retiring\\(\\[deadline\\.clone\\(\\)\\]\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer.rs"
+      ],
+      "require": {
+        "the granted append needs a keeper witness reaching the linked expiry": "(?s)row_expiry::linked_due\\(request\\)\\s*&& \\(grant\\.witnessed_lo < deadline \\|\\| grant\\.time\\.ok\\(\\)\\.is_none_or\\(\\|time\\| time < deadline\\)\\).*?rtdb_tx::decide::window_pending"
+      }
+    }
+  ]
+}

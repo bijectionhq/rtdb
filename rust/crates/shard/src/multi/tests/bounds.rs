@@ -35,8 +35,11 @@ pub(super) async fn defined(max: u64) -> (Database, ShardWriter, ShardWriter) { 
 
 /// The same two shards with `bounded` defined.
 pub(super) async fn defined_as(bounded: TableDef) -> (Database, ShardWriter, ShardWriter) {
-    let database = Database::new();
-    database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
+    defined_on(Database::new(), quarter(0x80), bounded).await
+}
+
+async fn defined_on(database: Database, range: PlaceRange, bounded: TableDef) -> (Database, ShardWriter, ShardWriter) {
+    database.home.place(vec![range], ShardId(2), 1).await.unwrap();
     let registry = Arc::new(Registry::default());
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     registry.join(&mut home);
@@ -72,6 +75,68 @@ pub(super) fn denial(evidence: &Evidence) -> Option<(Branch, &CapacityDisclosure
 
 #[tokio::test]
 async fn linked_escrow_redemption_folds_the_role_debit_and_reservation_at_different_owners() {
+    let mut installation = bounded(12);
+    installation.expires = true;
+    let (database, mut home, mut two) = defined_as(installation).await;
+    let (_, _, role_owner) = linked_redemption(&database, &mut home, &mut two, true).await;
+    let row_log: Arc<dyn HomeLog> = if role_owner == ShardId::HOME {
+        database.own_port(ShardId(2)).await.log()
+    } else {
+        database.log.clone()
+    };
+    let nomination = row_log.fired_automatic_expiries(Timestamp::MAX, std::num::NonZeroUsize::MIN, None).await.unwrap();
+    let escrow = nomination[0].escrow.as_ref().unwrap();
+    let writer = if role_owner == ShardId::HOME { &mut two } else { &mut home };
+    assert_eq!(writer.head().meta.shard_placement().owner(escrow.cell).shard, writer.shard());
+}
+
+#[tokio::test]
+async fn linked_escrow_due_refunds_once_at_the_witnessed_deadline_without_an_xact() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use rtdb_typed::bound;
+
+    let clock = Arc::new(AtomicI64::new(1_000));
+    let now = Arc::clone(&clock);
+    let witness = Arc::new(move || Timestamp(now.load(Ordering::SeqCst)));
+    let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), witness.clone()).with_lower(witness));
+    let home = Home::new(log.clone(), rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
+        DbHead::genesis([1; 16]));
+    let mut installation = bounded(12);
+    installation.expires = true;
+    let (database, mut home, mut two) = defined_on(Database::over(home, log), PlaceRange::Cells {
+        start: u64::MAX.to_be_bytes(), end: None,
+    }, installation).await;
+    home = home.with_arming_clock(Arc::new(|| 2_000_000));
+    let (role, place, owner) = linked_redemption(&database, &mut home, &mut two, false).await;
+    assert_eq!(owner, ShardId::HOME);
+    let deadlines = database.log.automatic_expiries();
+    assert_eq!(deadlines.len(), 1);
+    assert!(deadlines[0].escrow.is_some());
+    let deadline = deadlines[0].at_micros;
+    let before = xacts(&database);
+    clock.store(deadline - 1, Ordering::SeqCst);
+    assert!(!home.sweep_row_expiry_page().await.unwrap());
+    assert_eq!(database.log.automatic_expiries(), deadlines);
+
+    clock.store(deadline, Ordering::SeqCst);
+    home.reopen_row_expiry();
+    assert!(home.sweep_row_expiry_page().await.unwrap());
+    assert!(!home.sweep_row_expiry_page().await.unwrap());
+    assert!(database.log.automatic_expiries().is_empty());
+    assert_eq!(xacts(&database), before);
+    let parents = home.stored_bound_rows(&bound::bounds_table()).await.unwrap();
+    let parent = parents.iter().find(|row| row.key() == role.bound_key().parent_key()).and_then(bound::read_parent).unwrap();
+    assert_eq!(parent.external.spent(), 0);
+    assert!(parent.accounts().conserved());
+    let memory = MemoryBudget::new(1 << 20);
+    let key = rtdb_value::place::row_key(&place, b"attempt");
+    let events = home.read_point(&placed().table_ref(), &EntityId::Binary(key), Some(&EntityId::Binary(place)), &memory).await.unwrap();
+    assert_eq!(events.iter().filter(|event| matches!(event.operation, rtdb_format::event::StoredOperation::Delete)).count(), 1);
+}
+
+async fn linked_redemption(
+    database: &Database, home: &mut ShardWriter, two: &mut ShardWriter, across: bool,
+) -> (adapter::BoundGroup, Vec<u8>, ShardId) {
     use rtdb_typed::{
         bound,
         escrow::{AccountId, Action, Movement, Receipt, Request, reservation_address},
@@ -79,19 +144,17 @@ async fn linked_escrow_redemption_folds_the_role_debit_and_reservation_at_differ
         model::TableName,
     };
 
-    let mut installation = bounded(12);
-    installation.expires = true;
-    let (database, mut home, mut two) = defined_as(installation).await;
     let role = TableName::new("app", "role_capacity").unwrap();
     let role_def = TableDef { table: role.clone(), ..bounded(10) };
-    let define = typed(&home, 2, Vec::new(), vec![adapter::Mutation::Define(role_def)]);
-    assert!(applied(&judged(&mut home, define).await));
+    let define = typed(home, 2, Vec::new(), vec![adapter::Mutation::Define(role_def)]);
+    assert!(applied(&judged(home, define).await));
     two.catch_up().await.unwrap();
 
     let role = adapter::BoundGroup { table: role, index: "rows".into(), scope: Vec::new() };
     let role_key = role.bound_key();
     let (_, role_owner) = rtdb_tx::typed::placer::place_row(home.head(), &bound::bounds_table().table, &role_key.parent_key()).unwrap();
-    let place = name_in(home.head().snapshot().lineage_keys(), if role_owner == ShardId::HOME { 0x80 } else { 0xC0 });
+    let quarter = if across && role_owner == ShardId::HOME { 0x80 } else { 0xC0 };
+    let place = name_in(home.head().snapshot().lineage_keys(), quarter);
     let id = b"attempt";
     let reservation = reservation_address(&placed(), &rtdb_value::place::row_key(&place, id));
     let issuer = super::expiring::PRINCIPAL;
@@ -99,12 +162,12 @@ async fn linked_escrow_redemption_folds_the_role_debit_and_reservation_at_differ
         bound: role.clone(),
         request: Request { account: AccountId { issuer, account: [6; 32] }, generation: 1, action },
     });
-    let issue = anchored(&home, typed_under(&home, 3, Some(CLEARED), Vec::new(), vec![
+    let issue = anchored(home, typed_under(home, 3, Some(CLEARED), Vec::new(), vec![
         movement(Action::Issue { holder: issuer, units: 7 }),
     ]));
     let ShardRequest::Plain(issue_write) = &issue else { unreachable!() };
     let issue_owner = home.head().meta.shard_placement().owner(issue_write.anchor.anchor_cell()).shard;
-    assert!(applied(&judged(if issue_owner == ShardId::HOME { &mut home } else { &mut two }, issue).await));
+    assert!(applied(&judged(if issue_owner == ShardId::HOME { &mut *home } else { &mut *two }, issue).await));
     home.catch_up().await.unwrap();
     two.catch_up().await.unwrap();
 
@@ -113,7 +176,7 @@ async fn linked_escrow_redemption_folds_the_role_debit_and_reservation_at_differ
         filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id.to_vec()) }),
     } };
     let put = super::placed::put_with(&place, id, &[], Some(adapter::Instant::CommitTime { plus_micros: 1_000_000 }));
-    let ShardRequest::Plain(redeem) = typed(&home, 4, vec![guard], vec![movement(Action::Redeem { reservation, units: 2 }), put])
+    let ShardRequest::Plain(redeem) = typed(home, 4, vec![guard], vec![movement(Action::Redeem { reservation, units: 2 }), put])
         else { unreachable!() };
     let (_, submit) = redeem.adapter_submit().unwrap();
     let submit = adapter::Submit {
@@ -124,24 +187,26 @@ async fn linked_escrow_redemption_folds_the_role_debit_and_reservation_at_differ
         ..submit.clone()
     };
     let visibility = rtdb_value::labels::DecisionVisibility::unrestricted().with_reader_scope_token(Some(CLEARED));
-    let request = anchored(&home, ShardRequest::Plain(GuardedWrite::adapter_admitted(issuer, submit, visibility)));
+    let request = anchored(home, ShardRequest::Plain(GuardedWrite::adapter_admitted(issuer, submit, visibility)));
     let ShardRequest::Plain(write) = &request else { unreachable!() };
     let coordinator = home.head().meta.shard_placement().owner(write.anchor.anchor_cell()).shard;
-    let before = xacts(&database);
-    let writer = if coordinator == ShardId::HOME { &mut home } else { &mut two };
+    let before = xacts(database);
+    let writer = if coordinator == ShardId::HOME { &mut *home } else { &mut *two };
     let evidence = judged(writer, ShardRequest::Plain(write.clone())).await;
     assert!(matches!(evidence, Evidence::Applied { branch: Branch::Primary, escrow: Some(Receipt::Redeemed {
         reservation: charged, units: 2,
     }), .. } if charged == reservation));
     assert_eq!(judged(writer, request).await, evidence);
-    assert_eq!(xacts(&database) - before, 1);
+    assert_eq!(xacts(database) - before, across as usize);
     home.catch_up().await.unwrap();
     two.catch_up().await.unwrap();
-    let (role_writer, row_writer) = if role_owner == ShardId::HOME { (&mut home, &two) } else { (&mut two, &home) };
+    let row_writer = if across && role_owner == ShardId::HOME { &*two } else { &*home };
     assert!(written_at(row_writer, &place, id).await);
+    let role_writer = if role_owner == ShardId::HOME { home } else { two };
     let parents = role_writer.stored_bound_rows(&bound::bounds_table()).await.unwrap();
     let parent = parents.iter().find(|row| row.key() == role_key.parent_key()).and_then(bound::read_parent).unwrap();
     assert_eq!(parent.external.spent(), 2);
+    (role, place, role_owner)
 }
 
 #[tokio::test]

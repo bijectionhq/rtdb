@@ -3135,9 +3135,10 @@ class ShellTests(unittest.TestCase):
     def test_an_expiry_page_cannot_enumerate_places_without_fired_deadlines(self):
         self.check_rejected_replacements(
             "automatic-expiry", "the expiry page seeks only the owner time index through the witnessed deadline (R69)",
-            "cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_TIME]..end,",
+            "cow_tree::visit(&self.pages, &root, start..end,",
             ("cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_ROW]..vec![AUTOMATIC_BY_ROW + 1],",
-             "cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_TIME]..vec![AUTOMATIC_BY_TIME + 1],"),
+             "cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_TIME]..vec![AUTOMATIC_BY_TIME + 1],",
+             "cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_TIME]..end,"),
         )
         self.check_rejected_replacements(
             "automatic-expiry", "the expiry page stops at its nominated row limit (R69)",
@@ -16575,6 +16576,27 @@ class ShellTests(unittest.TestCase):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
 
+    def test_escrow_linked_due_mutants(self):
+        for law, original, mutated in (
+            ("placed linked redemptions arm from their own reservation put",
+             "before.shard_placement().version() != 0", "true"),
+            ("the reservation write alone replaces the ordinary sweep nomination",
+             "expiries.insert(plain.clone(), false);", "expiries.insert(plain.clone(), true);"),
+            ("a linked deadline travels with the exact reservation cell",
+             "self.holds_cell(escrow.cell)", "self.holds(&expiry.row)"),
+            ("ordinary expiry removals cannot remove linked charge nominations",
+             "key[0] = ESCROW_BY_ROW;", "key[0] = AUTOMATIC_BY_ROW;"),
+            ("the linked release checks the row cell owner before the role parent",
+             "if parent != owner {", "if false {"),
+            ("the release goes through the local write path under the exact due bound",
+             "self.transact_batch_once(&[ready]).await", "self.transact_batch(&[ready]).await"),
+            ("a completed charge receipt retires the exact linked nomination",
+             "if reservation == escrow.reservation =>", "if true =>"),
+            ("the granted append needs a keeper witness reaching the linked expiry",
+             "grant.witnessed_lo < deadline", "(self.clock)() < deadline"),
+        ):
+            self.check_rejected_replacements("escrow-linked-due", law, original, (mutated,))
+
     def test_an_owner_stages_transfers_and_arms_its_own_automatic_expiry_and_sweeps_only_its_rows(self):
         shell = "shard-sweep"
         adapter = ("an adapter submission is home's alone unless it is an expiry sweep or a typed submission anchored at its owner's place "
@@ -16589,7 +16611,8 @@ class ShellTests(unittest.TestCase):
             ("an owner nominates one time page of its own index through the keepers' witnessed lower bound (SHARD-v2 R69, §6)",
              "let through = self.port.keeper_lower().await?;", "let through = Timestamp(clock());"),
             ("an owner nominates one time page of its own index through the keepers' witnessed lower bound (SHARD-v2 R69, §6)",
-             "self.port.fired_automatic_expiries(through, PAGE)", "self.port.fired_automatic_expiries(Timestamp::MAX, PAGE)"),
+             "self.port.fired_automatic_expiries(through, PAGE, self.row_expiry.after.as_ref())",
+             "self.port.fired_automatic_expiries(Timestamp::MAX, PAGE, self.row_expiry.after.as_ref())"),
             ("a page is decided as an ordinary write at the grant the shard takes, never at a clock (SHARD-v2 R11, §6)",
              "self.run(&[ShardRequest::Plain(write)]).await.remove(0)?", "Default::default()"),
             ("a page is anchored at the place of its entries, so the shard that owns it runs it (SHARD-v2 R11)",
@@ -16619,7 +16642,7 @@ class ShellTests(unittest.TestCase):
             ("a global record's drop ends the dropped tables' automatic expiries on every owner other than home (SHARD-v2 R69)",
              "self.note_dropped(tx.row_removals().tables);", ""),
             ("an owner's timer arms at the earliest deadline its durable append armed (SHARD-v2 R69)",
-             "self.settle_live();\n                    self.arm_appended(armed);", "self.settle_live();"),
+             "self.arm_appended(armed);", ""),
             ("a coordinator's own Xact share, folded after its append, publishes its delta as a copy does (SHARD-v2 R69)",
              "self.note_folded(&applied);\n                        self.arm_applied_scope_jobs", "self.arm_applied_scope_jobs"),
             ("an owner's append stages its frame's automatic-expiry delta under that append's reservation (SHARD-v2 R69)",

@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/row_deadlines.rs"],
       "require": {
-        "the expiry page seeks only the owner time index through the witnessed deadline (R69)": "if let Some\\(next\\) = through\\.checked_add\\(1\\) \\{\\s*end = vec!\\[AUTOMATIC_BY_TIME\\];\\s*end\\.extend_from_slice\\(&ordered_instant\\(next\\)\\);\\s*\\}\\s*let mut deadlines = Vec::new\\(\\);\\s*cow_tree::visit\\(&self\\.pages, &root, vec!\\[AUTOMATIC_BY_TIME\\]\\.\\.end,",
+        "the expiry page seeks only the owner time index through the witnessed deadline (R69)": "let start = after\\.map_or_else\\(\\|\\| vec!\\[AUTOMATIC_BY_TIME\\], \\|entry\\| strictly_after\\(entry\\.time_key\\(\\)\\)\\);[\\s\\S]*?if let Some\\(next\\) = through\\.checked_add\\(1\\) \\{\\s*end = vec!\\[AUTOMATIC_BY_TIME\\];\\s*end\\.extend_from_slice\\(&ordered_instant\\(next\\)\\);\\s*\\}\\s*if start >= end \\{ return Ok\\(Vec::new\\(\\)\\); \\}\\s*let mut deadlines = Vec::new\\(\\);\\s*cow_tree::visit\\(&self\\.pages, &root, start\\.\\.end,",
         "the expiry page stops at its nominated row limit (R69)": "deadlines\\.push\\(deadline\\);\\s*Ok\\(deadlines\\.len\\(\\) < limit\\.get\\(\\)\\)"
       }
     },

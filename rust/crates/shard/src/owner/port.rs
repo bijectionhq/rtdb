@@ -424,8 +424,8 @@ pub trait OwnerPort: Send + Sync {
 
     /// The first `limit` automatic expiries due at or before `through`, in time order, from the index of the database this
     /// port appends to: the owner's next sweep page (SHARD-v2 R69, R48). None from a port that holds no index.
-    async fn fired_automatic_expiries(&self, through: Timestamp, limit: std::num::NonZeroUsize) -> Result<Vec<ExpiryDeadline>> {
-        let _ = (through, limit);
+    async fn fired_automatic_expiries(&self, through: Timestamp, limit: std::num::NonZeroUsize, after: Option<&ExpiryDeadline>) -> Result<Vec<ExpiryDeadline>> {
+        let _ = (through, limit, after);
         Ok(Vec::new())
     }
 

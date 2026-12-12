@@ -23,7 +23,11 @@
 
 use std::{num::NonZeroUsize, time::Duration};
 
-use rtdb_fold_persisted::row_deadlines::ExpiryDeadline;
+use rtdb_fold_persisted::row_deadlines::{EscrowDeadline, ExpiryDeadline};
+use rtdb_typed::escrow::{Action, Movement, Order, Receipt, Request};
+use rtdb_typed::submit::{BoundGroup, HistoryWindow, Mutation};
+use rtdb_tx::typed::placer::place_row;
+use sha2::{Digest, Sha256};
 use rtdb_value::place::split_key;
 use {
     rtdb_typed::{model::TableName, submit::{Evidence, ExpiryEntry, Refusal, SWEEP_PAGE_SIZE, SWEEP_PRINCIPAL, Submit, WindowSide}},
@@ -49,6 +53,12 @@ pub fn row_cell(head: &HeadState, table: &TableRef, row_key: &[u8]) -> Cell {
 /// [`row_cell`] under `locator`, which the placer a writer holds may have replaced.
 pub fn row_cell_by(locator: &Locator, table: &TableRef, row_key: &[u8]) -> Cell { locator.cell(table, row_key) }
 
+pub(super) fn linked_due(request: &GuardedWrite) -> Option<(Timestamp, Order<'_>)> {
+    let (principal, submit) = request.adapter_submit()?;
+    if *principal != SWEEP_PRINCIPAL { return None; }
+    Some((submit.escrow_due_deadline()?, submit.external_escrow()?))
+}
+
 /// Passive timer state of one owner's automatic expiry (SHARD-v2 R69), confined to its writer: when the next sweep page is
 /// due. A new writer, a seat taken over and a handoff that moved cells to or from the owner read the index's minimum again.
 #[derive(Debug, Default)]
@@ -57,6 +67,7 @@ pub(crate) struct OwnedExpiry {
     /// the index is to be read again, which is due at once.
     next: Option<Option<Timestamp>>,
     retry_at: Option<Timestamp>,
+    after: Option<ExpiryDeadline>,
 }
 
 impl OwnedExpiry {
@@ -75,6 +86,7 @@ impl OwnedExpiry {
         {
             *next = Some(deadline);
             self.retry_at = None;
+            self.after = None;
         }
     }
 
@@ -86,8 +98,7 @@ impl OwnedExpiry {
 
     /// Reads the index's minimum again at the next turn.
     pub(crate) fn reopen(&mut self) {
-        self.next = None;
-        self.retry_at = None;
+        *self = Self::default();
     }
 }
 
@@ -213,8 +224,83 @@ impl ShardWriter {
     /// Whether this owner owns the cell of `deadline`'s row at its cut.
     fn owns_row(&self, head: &HeadState, deadline: &ExpiryDeadline) -> bool {
         let placement = head.meta.shard_placement();
-        let cell = row_cell_by(&Locator::new(head, self.typed_places), &deadline.row.table, &deadline.row.row_key);
+        let cell = deadline.escrow.as_ref().map_or_else(
+            || row_cell_by(&Locator::new(head, self.typed_places), &deadline.row.table, &deadline.row.row_key),
+            |escrow| escrow.cell,
+        );
         placement.owner(cell).shard == self.shard
+    }
+
+    /// Checks the current row cell and role parent at admission and again over the grant's placement.
+    pub(super) fn route_escrow_due(&self, order: Order<'_>) -> Result<()> {
+        let Order::Release { movement, table, place, id } = order else {
+            return Err(sweep_error("A linked escrow deadline must order a release"));
+        };
+        let head = self.head();
+        let placement = head.meta.shard_placement();
+        let key = rtdb_value::place::row_key(place, id);
+        let (_, owner) = place_row(head, table, &key)?;
+        if owner != self.shard {
+            return Err(crate::moved(placement.version(), owner));
+        }
+        let (_, parent) = place_row(head, &rtdb_typed::bound::bounds_table().table, &movement.bound.bound_key().parent_key())?;
+        if parent != owner {
+            return Err(crate::misrouted(placement.version(), parent));
+        }
+        Ok(())
+    }
+
+    /// Issues one linked release at the reservation cell's owner. An Xact is required if the ordered write
+    /// discovers any remote effects. Keep that nomination pending until §2.4-X X.19 activates.
+    async fn sweep_escrow_deadline(&mut self, deadline: &ExpiryDeadline, escrow: &EscrowDeadline) -> Result<Option<bool>> {
+        let head = self.head();
+        let table = TableName::new(&deadline.row.table.schema, &deadline.row.table.table)
+            .ok_or_else(|| sweep_error("Invalid linked reservation table"))?;
+        let (place, id) = split_key(&deadline.row.row_key).ok_or_else(|| sweep_error("Invalid linked reservation key"))?;
+        let bound: BoundGroup = serde_json::from_slice(&escrow.bound).map_err(|_| sweep_error("Invalid linked role bound"))?;
+        if bound.bound_key().id() != escrow.role_bound {
+            return Err(sweep_error("The linked deadline names a different role bound"));
+        }
+        let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(head.cut().basis.database_id())).bytes();
+        let mut digest = Sha256::new_with_prefix(b"rtdb.typed.v1/escrow-deadline\0");
+        digest.update(database_id);
+        digest.update(deadline.time_key());
+        let release = Movement { bound, request: Request {
+            account: escrow.account, generation: escrow.generation, action: Action::Release { reservation: escrow.reservation },
+        } };
+        let submit = Submit {
+            database_id, retry_key: digest.finalize().to_vec(), guards: Vec::new(), alternative: None,
+            within: Some(HistoryWindow::NotBefore(Timestamp(deadline.at_micros))),
+            ops: vec![Mutation::ExternalEscrow(release), Mutation::Delete { table, place: place.to_vec(), id: id.to_vec() }],
+        };
+        let mut write = GuardedWrite::adapter(SWEEP_PRINCIPAL, submit);
+        write.anchor = match escrow.cell {
+            Cell::Home => Place::Home,
+            Cell::At(cell) => Place::At(((cell >> 32) as u32).to_be_bytes()),
+        };
+        let request = ShardRequest::Plain(write);
+        let ready = self.ready(&request);
+        match self.route(&ready.transact) {
+            Ok(()) => {}
+            Err(error) if [crate::errors::SHARD_MOVED, crate::errors::SHARD_MISROUTED].contains(&error.code) => return Ok(None),
+            Err(error) => return Err(error),
+        }
+        let receipt = match self.transact_batch_once(&[ready]).await.remove(0) {
+            Ok(receipt) => receipt,
+            Err(error) if [crate::errors::SHARD_MOVED, crate::errors::SHARD_MISROUTED,
+                rtdb_tx::errors::BOUND_ELSEWHERE, rtdb_tx::errors::WINDOW_PENDING].contains(&error.code) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        match receipt.adapter {
+            Some(Evidence::Applied { escrow: Some(Receipt::Released { reservation, returned }), .. })
+                if reservation == escrow.reservation =>
+            {
+                self.port.stage_automatic_expiries(vec![AutomaticExpiryEdits::retiring([deadline.clone()])]).await?;
+                Ok(Some(returned != 0))
+            }
+            Some(Evidence::Unrecorded(Refusal::OutsideWindow(WindowSide::Early))) => Ok(None),
+            other => Err(sweep_error(format!("Linked escrow deadline answered {other:?}"))),
+        }
     }
 
     /// One page of this owner's sweep: the automatic expiries its index holds due through the keepers' witnessed lower bound,
@@ -229,13 +315,27 @@ impl ShardWriter {
         }
         self.publish_folded_expiries().await?;
         let through = self.port.keeper_lower().await?;
-        let fired = self.port.fired_automatic_expiries(through, PAGE).await?;
+        let fired = self.port.fired_automatic_expiries(through, PAGE, self.row_expiry.after.as_ref()).await?;
+        let through_page = fired.last().filter(|_| fired.len() == PAGE.get()).cloned();
         let head = self.head().clone();
         let fired_count = fired.len();
         let owned: Vec<ExpiryDeadline> = fired.into_iter().filter(|deadline| self.owns_row(&head, deadline)).collect();
         // An expiry of a row whose cell a handoff moved away and has not released yet is the receiver's to sweep.
-        let skipped = owned.len() != fired_count;
+        let mut skipped = owned.len() != fired_count;
+        let (linked, owned): (Vec<_>, Vec<_>) = owned.into_iter().partition(|deadline| deadline.escrow.is_some());
         let mut wrote = false;
+        for deadline in &linked {
+            let escrow = deadline.escrow.as_ref().expect("linked deadline");
+            match self.sweep_escrow_deadline(deadline, escrow).await {
+                Ok(Some(applied)) => wrote |= applied,
+                Ok(None) => skipped = true,
+                Err(error) => {
+                    // One unavailable release must not stop later nominations in this page.
+                    tracing::warn!(code = %error.code, "The owner's linked escrow deadline will retry");
+                    skipped = true;
+                }
+            }
+        }
         if !owned.is_empty() {
             let basis = head.cut().basis.position();
             let entries = owned.iter().map(|deadline| {
@@ -265,8 +365,10 @@ impl ShardWriter {
         }
         let next = self.port.next_automatic_expiry().await?;
         self.row_expiry.observed(next);
-        // A due expiry beyond the keepers' witnessed bound, or one at a row a handoff has not released yet, waits a retry.
-        if next.is_some_and(|at| at <= now && (through < at || skipped)) {
+        let continuing = through_page.is_some() && (skipped || self.row_expiry.after.is_some());
+        self.row_expiry.after = if continuing { through_page } else { None };
+        // Finish a bounded traversal before retrying entries that were deferred on earlier pages.
+        if !continuing && next.is_some_and(|at| at <= now && (through < at || skipped || fired_count == 0)) {
             self.defer_row_expiry();
         }
         Ok(wrote)
