@@ -2767,7 +2767,7 @@ mod tests {
         assert_eq!(receiver.unit_scopes().binding_at(&point, carrier), Some(unit));
         let mut closed = receiver.close_units(&[digest], 7);
         assert!(closed.fold_binding_premise(point, unit, carrier).is_err());
-        closed.erased_units.remove(&digest);
+        Arc::make_mut(&mut closed.erased_units).remove(&digest);
         assert_eq!(closed.unit_scopes().binding_at(&point, carrier), None);
         assert_eq!(ShardPlacement::try_decode(&closed.encode().unwrap()).unwrap(), closed);
         let erased_giver = reopened.close_units(&[digest], 8);

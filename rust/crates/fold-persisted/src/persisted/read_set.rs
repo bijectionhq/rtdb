@@ -2185,7 +2185,7 @@ impl<'a> Reader<'a> {
                 let (first, last) = rtdb_format::metadata::iid_path::path_range(leaf.path().as_slice()).map_err(Some)?;
                 if first > hi || past(&iids, first) { return Err(None); }
                 if last < lo { return Ok(()); }
-                let (rows, _charge) = leaf.sorted_rows_in(segment, &self.memory).map_err(Some)?;
+                let (rows, _charge) = leaf.sorted_rows_in(segment.as_ref(), &self.memory).map_err(Some)?;
                 for row in rows {
                     let source = segment.row(row).map_err(Some)?;
                     let header = source.header().map_err(Some)?;

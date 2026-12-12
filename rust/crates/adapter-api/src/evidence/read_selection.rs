@@ -262,7 +262,7 @@ mod tests {
         )
         .unwrap();
         let slot = signer.slot();
-        let verify = |cut, certificate, request: &[proto::Query]| {
+        let verify = |cut: &proto::Cut, certificate: &proto::CutCertificate, request: &[proto::Query]| {
             super::verify(cut, certificate, request, "cell", "pool", &slot)
         };
         let selected = verify(&cut, &certificate, &request).unwrap();

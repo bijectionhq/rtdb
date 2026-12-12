@@ -286,8 +286,8 @@ mod tests {
     #[test]
     fn the_batch_index_seeks_to_the_block_that_holds_the_cut() {
         let header = Header {
-            first: 1,
-            last: 513,
+            first: Lsn(1),
+            last: Lsn(513),
             count: 513,
             genesis_bytes: 64,
             opening_bytes: 513 * FrameOpening::MIN_CONTINUING_BYTES as u32,

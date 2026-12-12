@@ -179,7 +179,7 @@ mod tests {
 
     #[tokio::test]
     async fn offset_head_and_loss_births_record_the_checkpoint_version() {
-        use crate::placed_roots::{ColdRoot, ForkCut, ForkRoot, RootRef, publication, put_birth_root};
+        use crate::placed_roots::{ColdRoot, ForkCut, ForkRoot, RootBasis, RootRef, publication, put_birth_root};
         use rtdb_unit_store::{crypt::lineage, reclaim_ledger::CollectionRecords};
         use rtdb_value::{coord::Version, timestamp::Timestamp};
 

@@ -248,6 +248,7 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_history::row_deadline::Slot;
     use rtdb_store::register::{Db, Pool, RegisterStore};
+    use rtdb_value::timestamp::Timestamp;
     use rtdb_typed::{changes::lanes::LaneGuard, model::TableName, submit::reaction::ReactionInterest};
 
     #[tokio::test]
