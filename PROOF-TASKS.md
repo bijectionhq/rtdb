@@ -5162,3 +5162,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z9, X.30(3), CUT-T, V1 and `dprime-birth-copy-is-not-a-terminal`.
 - mutation-controls: UseTerminalSlot, ReportBirthCopy, recover continuing holds on a retiring stream or permit a continuing submit through TransientPort.
 - shell classifications: MOVED — `dprime-cut-keeps-copy-above-cut` and `dprime-cut-at-v-keeps-coordinator-share` bind the same V1 guard and CUT-T replay through the transient seat. LOST — none.
+
+### R87 CUT-L retain the holder in preflight debt
+
+- status: todo
+- files: `rust/crates/shard/src/multi/xacts.rs`, `rust/crates/shard/src/multi/loss/xacts.rs`, `verification/tla/XactLossFloorBeforeSeal.tla`.
+- obligation: Preserve both endpoint identities in unsettled debt rebuilt from an owed Mark. An unavailable holder's unverified terminal bounds preflight even when its coordinator lives. A coordinator loss with any unsettled holder still gives the same CUT-C bound.
+- maps-to: R87 X.6 CUT-C and CUT-L, X.27, X.28 Z3 and Z4, `holder-lost-mid-hold` and `loss-preflight-after-home-failover`.
+- mutation-controls: IgnoreLostHolderDebt, use the coordinator alone, use the holder alone or omit the recovered owed entries.
+- shell classifications: MOVED — `holder-lost-mid-hold` and `loss-preflight-after-home-failover` retain the former coordinator check over the richer debt. `home-mark` retains both the participant filter and the delta and full selection over the same ledger. LOST — none.

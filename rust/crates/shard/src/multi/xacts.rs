@@ -80,6 +80,15 @@ pub(crate) struct Owed {
     pub(crate) v: Version,
 }
 
+/// Home still lacks terminal evidence for this holder.
+/// The entry can come from the live ledger or from an owed Mark on resume.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct HolderDebt {
+    pub(crate) coordinator: ShardId,
+    pub(crate) holder: ShardId,
+    pub(crate) v: Version,
+}
+
 /// The participants the Marks of a log (SHARD-v2 §3) name for a transaction whose coordinator's `Xact` the log does not
 /// hold: each entry of a Mark with `owed` set names a participant at `v`, and its coordinator.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -203,11 +212,17 @@ impl XactLedger {
     /// idle otherwise cannot look complete before its copy lands, and a reseated home learns the transaction from the
     /// Mark. A full Mark (`all`) lists every open transaction; a delta lists those not in `listed` yet.
     pub(crate) fn owed_entries(&self, listed: &BTreeSet<Version>, all: bool) -> Vec<(Version, MarkGrant)> {
-        self.open.iter().filter(|(v, _)| all || !listed.contains(v)).flat_map(|(v, open)| {
+        self.unsettled_holders().filter(|debt| all || !listed.contains(&debt.v))
+            .map(|debt| (debt.v, MarkGrant { shard: debt.holder, version: debt.v.0, owed: Some(debt.coordinator) }))
+            .collect()
+    }
+
+    pub(crate) fn unsettled_holders(&self) -> impl Iterator<Item = HolderDebt> + '_ {
+        self.open.iter().flat_map(|(&v, open)| {
             open.participants.iter()
-                .filter(|participant| **participant != open.coordinator && !open.copied.contains(participant))
-                .map(|&shard| (*v, MarkGrant { shard, version: v.0, owed: Some(open.coordinator) }))
-        }).collect()
+                .filter(move |participant| **participant != open.coordinator && !open.copied.contains(participant))
+                .map(move |&holder| HolderDebt { coordinator: open.coordinator, holder, v })
+        })
     }
 
     /// Whether a Mark lists `shard` as a predicted participant of an open transaction: it is no coordinator of it and

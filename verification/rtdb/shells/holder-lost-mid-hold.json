@@ -6,7 +6,7 @@
       ],
       "require": {
         "A lost holder or coordinator bounds the cut at its unsettled Hold": "\\(lost\\.contains\\(&holder\\) \\|\\| lost\\.contains\\(&hold\\.coordinator\\)\\)\\.then_some\\(hold\\.v\\)",
-        "A lost coordinator's unsettled decisions bound the cut even before a Hold lands": "lost\\.contains\\(&coordinator\\)\\.then_some\\(v\\)[\\s\\S]*?held\\.chain\\(unfinished\\)\\.min\\(\\)[\\s\\S]*?version\\.0\\.checked_sub\\(1\\)",
+        "A lost coordinator's unsettled decisions bound the cut even before a Hold lands": "\\(lost\\.contains\\(&debt\\.holder\\) \\|\\| lost\\.contains\\(&debt\\.coordinator\\)\\)\\.then_some\\(debt\\.v\\)[\\s\\S]*?held\\.chain\\(unfinished\\)\\.min\\(\\)[\\s\\S]*?version\\.0\\.checked_sub\\(1\\)",
         "The cut after ties refuses below the committed floor": "let cut = snap\\(bound\\)\\?;[\\s\\S]*?if unsettled_cut\\.is_some\\(\\) && cut < history_floor \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::LOSS_CUT_BELOW_FLOOR,"
       }
     }

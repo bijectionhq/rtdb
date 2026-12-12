@@ -37,6 +37,11 @@
       "name": "tlc-xact-loss-floor-before-seal-skipjoinedtime",
       "config": "verification/tla/XactLossFloorBeforeSealSkipJoinedTime.cfg",
       "violation": "SealRespectsJoinedTime"
+    },
+    {
+      "name": "tlc-xact-loss-floor-before-seal-ignore-lost-holder-debt",
+      "config": "verification/tla/XactLossFloorBeforeSealIgnoreLostHolderDebt.cfg",
+      "violation": "SealRespectsLostHolderDebt"
     }
   ]
 }

@@ -1909,6 +1909,8 @@ entity PlacedFamilyMemberPage {
 -- P-TRIM keeps an unresolved Held even at a root whose frontier equals the Held's version.
 
 -- R87 CUT-C and CUT-L. Lower the loss bound to strictly below each unsettled transaction of a lost coordinator and each unresolved Held on a lost holder's stream.
+-- Home's unsettled ledger and owed Marks preserve both the coordinator and the holder.
+-- A lost holder's unverified terminal still bounds preflight when its log is unreadable.
 -- Include the open ledger and owed Marks so an in-flight Hold cannot move the cut up.
 -- Snap tied versions before comparing the cut with the retained floor, and refuse with loss-cut-below-floor if the required cut has retired.
 
