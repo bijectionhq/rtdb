@@ -18892,9 +18892,9 @@ class ShellTests(unittest.TestCase):
     def test_scoped_loss_and_fork_floors_read_the_destination_observation(self):
         for law, original, replacement in (
             ("waking a cold head passes its declared loss birth into seat acquisition",
-             "self.seal_hot(db, current.head.version, loss_birth).await", "self.seal_hot(db, current.head.version, None).await"),
+             "self.seal_hot(db, current.head.version, loss_predecessor).await", "self.seal_hot(db, current.head.version, None).await"),
             ("hot seal delegates directly to Seat::seal_hot",
-             "match rtdb_log::seat::Seat::seal_hot(&log, expected, loss_birth.clone()).await?",
+             "match rtdb_log::seat::Seat::seal_hot(&log, expected, loss_predecessor).await?",
              "match log.seal(expected, next.clone()).await"),
             ("scoped Heads reads the signed fork or loss birth from the same observation",
              "head.fork_birth(&log.db).map_err(log_error)?", "None"),
@@ -18926,9 +18926,12 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
         for original, replacement in (
-            ("verify_loss_link(log, lost, start).await?;", ""),
+            ("verify_loss_link(log, lost, &image.basis).await?;", ""),
             ("predecessor.check_head(&head).map_err(crate::log_error)?;", ""),
-            ("if *pool != log.db.pool || *successor != log.db.db || !matches_start {", "if false {"),
+            ("if *pool != log.db.pool || *successor != log.db.db || !matches_loss_basis(lost, durable, child_basis) {", "if false {"),
+            ("if child.version != expected {", "if false {"),
+            ("checkpoint == parent && *cap == checkpoint.through", "checkpoint.through == parent.through && *cap == checkpoint.through"),
+            ("parent == child_parent && cap == child_cap", "cap == child_cap"),
         ):
             self.check_rejected_replacements(
                 "terminal-successor", "seat acquisition checks the declared loss end before becoming hot",

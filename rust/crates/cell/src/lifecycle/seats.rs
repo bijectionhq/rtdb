@@ -295,11 +295,11 @@ impl Seats {
         if let Head::Cold(..) = &current.head.value {
             self.databases.opener().parent_roots().remember(log.db.clone(), &current.head.value, self.own.verifier.as_ref());
         }
-        let loss_birth = match &current.head.value {
-            Head::Cold(image) => loss_birth(db, image)?,
+        let loss_predecessor = match &current.head.value {
+            Head::Cold(image) => loss_predecessor(image)?,
             _ => None,
         };
-        let sealed = match self.seal_hot(db, current.head.version, loss_birth).await? {
+        let sealed = match self.seal_hot(db, current.head.version, loss_predecessor).await? {
             Ok(sealed) => sealed,
             Err(refusal) => return Err(seat_refused(db, refusal)),
         };
@@ -362,12 +362,12 @@ impl Seats {
     /// `HeadMoved`, and the next wake seals onward from the observed version, fencing a segment this seal may
     /// have installed with no capability returned.
     async fn seal_hot(
-        &self, db: Db, expected: HeadVersion, loss_birth: Option<rtdb_history::lineage::ForkedBirth>,
+        &self, db: Db, expected: HeadVersion, loss_predecessor: Option<DatabaseId>,
     ) -> Result<std::result::Result<Sealed, Refusal>> {
         let log = self.log(db);
         let next = Next::Hot { checkpoint: None };
         for _ in 0..SEAL_ATTEMPTS {
-            match rtdb_log::seat::Seat::seal_hot(&log, expected, loss_birth.clone()).await? {
+            match rtdb_log::seat::Seat::seal_hot(&log, expected, loss_predecessor).await? {
                 Ok(sealed) => return Ok(Ok(sealed)),
                 Err(WriteError::Definite(refusal)) => return Ok(Err(refusal)),
                 Err(WriteError::Unknown(unknown)) => {
@@ -1498,30 +1498,19 @@ pub fn standing_floor(standing: &Standing) -> u64 {
     }
 }
 
-/// The signed birth a declared-loss successor's `Cold` image carries, which the `Hot` seal over it presents to the
-/// log: an empty successor of a lost database, or a fork of its newest checkpoint cut `DeclaredLoss`.
-pub fn loss_birth(db: Db, image: &logkeeper_contract::ColdImage) -> Result<Option<rtdb_history::lineage::ForkedBirth>> {
+/// The lost database named by a declared-loss cold birth.
+fn loss_predecessor(image: &logkeeper_contract::ColdImage) -> Result<Option<DatabaseId>> {
     use rtdb_fold_persisted::placed_roots::ForkCut;
-    use rtdb_history::lineage::{ForkOrigin, ForkPoint as HistoryForkPoint, ForkedBirth, LossStart};
-    use rtdb_value::coord::{Cut, TimedCut};
 
-    match ColdRoot::decode(&image.root)? {
-        ColdRoot::Empty { lost: Some(lost), .. } => Ok(Some(ForkedBirth::new(
-            db.0.into(),
-            ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::Empty },
-        )?)),
+    let lost = match ColdRoot::decode(&image.root)? {
+        ColdRoot::Empty { lost, .. } => lost,
         ColdRoot::Fork(fork) => match fork.cut {
-            ForkCut::DeclaredLoss { lost } => {
-                let point = HistoryForkPoint {
-                    cut: TimedCut { basis: Cut::new(fork.parent.into_bytes(), fork.at), system_time: fork.as_of().unwrap_or(Timestamp::MIN) },
-                    filter: None,
-                };
-                Ok(Some(ForkedBirth::new(db.0.into(), ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::At(point) })?))
-            }
-            _ => Ok(None),
+            ForkCut::DeclaredLoss { lost } => Some(lost),
+            _ => None,
         },
-        ColdRoot::Empty { lost: None, .. } | ColdRoot::Root(_) => Ok(None),
-    }
+        ColdRoot::Root(_) => None,
+    };
+    Ok(lost.map(DatabaseId::from))
 }
 
 /// The writer's seal at the end its park of `segment` recovered, from the `Cold` head's committed checkpoint, with the

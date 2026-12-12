@@ -59,6 +59,9 @@ The frame encoder caps overhead above ciphertext for every frame, including a ge
 The continuing-frame bound remains tighter, and both bounds include the opened frame's stored-length field.
 Settling through a fence or terminal cut selects those roots only for the exact append at or below the recovered end.
 A ledger database's segment keepers must lie in a failure domain no data database's segment uses; Logkeeper's keeper placement does not yet take the class, so this is owed (`LedgerReplicasApartFromData`).
-Under SHARD-v1, every genesis frame (`Created`, `Forked`, `DeclaredLoss`) is sealed at aligned offset 0 so `version == position` at birth, and `logkeeper_contract` types remain confined to the Logkeeper adapter.
+Created, empty-loss and filtered genesis frames use offset zero.
+A shared birth can use a positive offset fixed by its inherited version frontier or declared-loss start.
+Before a declared-loss successor first seats, the log checks its cold root basis against the exact durable checkpoint or birth basis of the predecessor's checked `End`.
+The successor genesis authenticates the logical cut in the inherited fold.
 Copied adopted frames prefix the shared sectioned log body with the giver's big-endian version.
 The copy encoder returns `rtdb.shard/copied-frame-ambiguous` for a shard operation mixed with other sections or supplied as a Beacon's section.

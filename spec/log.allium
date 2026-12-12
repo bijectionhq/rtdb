@@ -253,6 +253,8 @@ rule RaiseRestorableFloor {
 
 rule RecordDeclaredLoss {
     -- Unrecoverable log loss records a certified lost_end and births a declared-loss successor at the surviving cut.
+    -- Before the first seat, the successor's checked cold basis must match the predecessor's declared durable basis and successor identity.
+    -- Logical start versions are signed by genesis after the exact physical basis is admitted.
     when: LossDeclared(log, certified_lost_end)
     requires: not log.terminal_sealed and certified_lost_end.value >= log.sealed_through.value
 
@@ -272,7 +274,8 @@ rule SealTerminalRecord {
 }
 
 rule EncodeGenesisAtOffsetZero {
-    -- SHARD-v1 F3: every genesis frame (Created, Forked, DeclaredLoss) is sealed at aligned offset 0 so version equals position.
+    -- A created, empty-loss or filtered genesis is sealed at aligned offset 0.
+    -- A shared birth can seal at the positive offset fixed by its inherited version frontier or declared-loss start.
     when: GenesisEncoded(frame)
     requires: frame.version.value == frame.position.value
 

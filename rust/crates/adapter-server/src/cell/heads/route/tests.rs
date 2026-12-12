@@ -1866,7 +1866,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
             filter: None,
         }),
     }).unwrap();
-    let (succ_hot, succ_writer) = Seat::seal_hot(&successor_log, cold.version, Some(loss_birth)).await.unwrap().unwrap().into_parts();
+    let (succ_hot, succ_writer) = Seat::seal_hot(&successor_log, cold.version, Some(lost.0.into())).await.unwrap().unwrap().into_parts();
     let succ_writer = succ_writer.unwrap();
     let at = Lsn(succ_hot.value.recorded().0 + 1);
     succ_writer.send(at, vec![evidence_record_with_birth(b"loss-birth", Some(Birth::Forked(loss_birth)))]).unwrap().await.unwrap();

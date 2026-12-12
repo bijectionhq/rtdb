@@ -123,8 +123,8 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "waking a cold head passes its declared loss birth into seat acquisition": "let\\s+loss_birth\\s+=\\s+match\\s+\\&current\\.head\\.value\\s+\\{\\s+Head::Cold\\(image\\)\\s+=>\\s+loss_birth\\(db,\\s+image\\)\\?,\\s+_\\s+=>\\s+None,\\s+\\};[\\s\\S]*?self\\.seal_hot\\(db,\\s+current\\.head\\.version,\\s+loss_birth\\)\\.await",
-        "hot seal delegates directly to Seat::seal_hot": "match\\s+rtdb_log::seat::Seat::seal_hot\\(\\&log,\\s+expected,\\s+loss_birth\\.clone\\(\\)\\)\\.await\\?"
+        "waking a cold head passes its declared loss birth into seat acquisition": "let\\s+loss_predecessor\\s+=\\s+match\\s+\\&current\\.head\\.value\\s+\\{\\s+Head::Cold\\(image\\)\\s+=>\\s+loss_predecessor\\(image\\)\\?,\\s+_\\s+=>\\s+None,\\s+\\};[\\s\\S]*?self\\.seal_hot\\(db,\\s+current\\.head\\.version,\\s+loss_predecessor\\)\\.await",
+        "hot seal delegates directly to Seat::seal_hot": "match\\s+rtdb_log::seat::Seat::seal_hot\\(\\&log,\\s+expected,\\s+loss_predecessor\\)\\.await\\?"
       }
     },
     {
