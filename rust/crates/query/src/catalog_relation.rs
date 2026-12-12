@@ -106,6 +106,7 @@ impl CatalogColumns {
                         ))
                     }
                     arrow_schema::DataType::Null => None,
+                    arrow_schema::DataType::Utf8 => Some(Box::new(StringBuilder::with_capacity(0, 0))),
                     ty => Some(arrow_array::builder::make_builder(ty, 0)),
                 };
                 Ok((Arc::new(arrow_field), logical, builder))
