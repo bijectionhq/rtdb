@@ -13,7 +13,7 @@
         "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
-        "E2 the snapshot reads every anchor owner through the durable freeze": "let\\s+places\\s+=\\s+self\\.family_of\\(units,\\s+Version\\(frozen\\.basis\\.position\\(\\)\\)\\)\\.await\\?;"
+        "E2 the snapshot reads every anchor owner through the durable freeze": "let\\s+places\\s+=\\s+self\\.family_of\\(units,\\s+frozen\\.basis\\.version\\(\\)\\)\\.await\\?;"
       }
     }
   ]

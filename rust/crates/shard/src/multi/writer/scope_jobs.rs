@@ -25,7 +25,7 @@ use rtdb_value::unit_digest::UnitAnchorKey;
 use rtdb_fold_persisted::history::FreezeAttempt;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::anchors::AnchorCommit;
-use rtdb_value::{error::Result, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 use rtdb_writer::due::{DueReporter, OwedScope, ScopeJobDue};
 use uuid::Uuid;
 
@@ -108,7 +108,6 @@ async fn read_scope_owner(
     opener: &rtdb_writer::DatabaseOpener, log: rtdb_log::DatabaseLog, due: &ScopeJobDue,
 ) -> Result<ScopeOwnerHead> {
     use logkeeper_contract::{Head, Refusal};
-    use rtdb_value::coord::Version;
     use crate::multi::{remote::{peers::fold_participant, topology::ReadTail}, own::own_log::ShardDatabases};
 
     let shard = due.owner;
@@ -168,7 +167,7 @@ pub async fn read_compaction_debt(
     match read_scope_owner(opener, log, due).await? {
         ScopeOwnerHead::Superseded => Ok(CompactionDebt::Superseded),
         ScopeOwnerHead::AwaitingListing => Ok(CompactionDebt::AwaitingListing),
-        ScopeOwnerHead::Current { home, owner } => listed_compaction_debt(&home, &owner, due.owner, due.erase).await,
+        ScopeOwnerHead::Current { home, owner } => listed_compaction_debt(&home, &owner, due.owner, Version(due.erase)).await,
     }
 }
 
@@ -186,7 +185,7 @@ pub async fn read_freeze_debt(
 
 /// Judges an owner's live work against the catalog in Home's root of roots, even if the owner has flushed again locally.
 pub(crate) async fn listed_compaction_debt(
-    home: &rtdb_fold_persisted::HeadState, head: &rtdb_fold_persisted::HeadState, shard: ShardId, erase: u64,
+    home: &rtdb_fold_persisted::HeadState, head: &rtdb_fold_persisted::HeadState, shard: ShardId, erase: Version,
 ) -> Result<CompactionDebt> {
     if shard == ShardId::HOME {
         return Ok(compaction_debt(home, head, home.meta.shard_placement(), shard, erase));
@@ -204,13 +203,13 @@ pub(crate) async fn listed_compaction_debt(
 
 pub(crate) fn compaction_debt(
     listed: &rtdb_fold_persisted::HeadState, head: &rtdb_fold_persisted::HeadState,
-    placement: &rtdb_fold_persisted::history::ShardPlacement, shard: ShardId, erase: u64,
+    placement: &rtdb_fold_persisted::history::ShardPlacement, shard: ShardId, erase: Version,
 ) -> CompactionDebt {
     let anchors = head.meta.shard_placement().unit_scopes().anchors();
-    if anchors.iter().any(|(unit, anchor)| anchor.closed == Some(erase) && !anchor.compacted && placement.owner(unit.cell()).shard == shard) {
+    if anchors.iter().any(|(unit, anchor)| anchor.closed.map(Version) == Some(erase) && !anchor.compacted && placement.owner(unit.cell()).shard == shard) {
         return CompactionDebt::Owed;
     }
-    let tombstones = anchors.iter().filter(|(_, anchor)| anchor.closed == Some(erase) && anchor.compacted)
+    let tombstones = anchors.iter().filter(|(_, anchor)| anchor.closed.map(Version) == Some(erase) && anchor.compacted)
         .map(|(unit, anchor)| (*unit, anchor.clone())).collect();
     if listed.catalog().anchor_table().compactable(&tombstones).next().is_some() {
         return CompactionDebt::Reroot;
@@ -227,23 +226,23 @@ impl ShardWriter {
 
     /// The due of `job` at `owner`, as this writer's placement map names the owner now: the database its stream lives in, home's
     /// where it has none. `None` where this writer arms no due.
-    fn scope_due(&self, job: OwedScope, owner: ShardId, erase: u64) -> Option<(Uuid, ScopeJobDue)> {
+    fn scope_due(&self, job: OwedScope, owner: ShardId, erase: Version) -> Option<(Uuid, ScopeJobDue)> {
         let dues = self.scope_dues.as_ref()?;
         let placement = self.head().meta.shard_placement();
         let database = placement.stream_of(owner).map_or(dues.issuer, |stream| stream.database());
-        Some((dues.issuer, ScopeJobDue { job, owner, database, erase }))
+        Some((dues.issuer, ScopeJobDue { job, owner, database, erase: erase.0 }))
     }
 
     /// Arms `job` at `owner`, no sooner than `at` on the keeper-witnessed clock: idempotent, and a due armed again keeps its
     /// earlier instant.
     async fn arm_scope_job(&self, job: OwedScope, owner: ShardId, at: Timestamp) -> Result<()> {
-        let (Some(dues), Some((issuer, due))) = (self.scope_dues.as_ref(), self.scope_due(job, owner, 0)) else { return Ok(()) };
+        let (Some(dues), Some((issuer, due))) = (self.scope_dues.as_ref(), self.scope_due(job, owner, Version(0))) else { return Ok(()) };
         dues.reporter.arm_scope_job(issuer, due, at.0).await
     }
 
     /// Jobs for this seat's current stream, including compactions whose folded head still needs a listed reroot.
     pub(crate) async fn scheduled_scope_jobs(&self, jobs: &ScopeJobs) -> Result<Vec<ScopeJobDue>> {
-        let (Some(dues), Some((issuer, freeze))) = (&self.scope_dues, self.scope_due(OwedScope::FreezeClear, self.shard, 0))
+        let (Some(dues), Some((issuer, freeze))) = (&self.scope_dues, self.scope_due(OwedScope::FreezeClear, self.shard, Version(0)))
             else { return Ok(Vec::new()) };
         let mut work: Vec<_> = self.next_freeze_clear().map(|_| freeze).into_iter().collect();
         let compactions: Vec<_> = dues.reporter.armed_scope_jobs(issuer).await?.into_iter()
@@ -271,7 +270,7 @@ impl ShardWriter {
         let owed: BTreeSet<_> = scopes.anchors().iter()
             .filter(|(unit, anchor)| placement.owner(unit.cell()).shard == self.shard
                 && (!anchor.compacted || still_rooted.contains(unit)))
-            .filter_map(|(_, anchor)| anchor.closed)
+            .filter_map(|(_, anchor)| anchor.closed.map(Version))
             .collect();
         for erase in owed {
             if let Some((issuer, due)) = self.scope_due(OwedScope::Compaction, self.shard, erase) {
@@ -306,14 +305,14 @@ impl ShardWriter {
         let closed: BTreeSet<_> = applied.effects.iter().filter_map(|effect| match effect {
             Effect::Anchor { unit, change: AnchorChange::Close { at, .. } }
                 if placement.owner(unit.cell()).shard == self.shard
-                    && placement.unit_scopes().anchor(unit).is_some_and(|anchor| anchor.closed == Some(*at) && !anchor.compacted) => Some(*at),
+                    && placement.unit_scopes().anchor(unit).is_some_and(|anchor| anchor.closed == Some(*at) && !anchor.compacted) => Some(Version(*at)),
             _ => None,
         }).collect();
         for erase in closed {
             if let Some((issuer, due)) = self.scope_due(OwedScope::Compaction, self.shard, erase)
                 && let Err(error) = dues.reporter.arm_scope_job(issuer, due, 0).await
             {
-                tracing::warn!(code = %error.code, shard = self.shard.0, erase, "A folded closure's compaction due could not be rearmed");
+                tracing::warn!(code = %error.code, shard = self.shard.0, erase = erase.0, "A folded closure's compaction due could not be rearmed");
             }
         }
     }
@@ -346,7 +345,7 @@ impl ShardWriter {
                 report.waiting = report.until.is_some();
             }
             OwedScope::Compaction => {
-                report.compacted = self.compact_purged(due.erase, jobs.receipts.as_ref()).await?;
+                report.compacted = self.compact_purged(Version(due.erase), jobs.receipts.as_ref()).await?;
                 if report.compacted > 0 {
                     // The compaction folds from the owner's own stream: the root its runtime writes next holds the tombstones.
                     self.catch_up().await?;
@@ -394,10 +393,10 @@ impl ShardWriter {
     }
 
     /// The uncompacted anchors this shard owns that the named erase closed.
-    fn closed_anchors(&self, erase: u64) -> Vec<UnitAnchorKey> {
+    fn closed_anchors(&self, erase: Version) -> Vec<UnitAnchorKey> {
         let placement = self.head().meta.shard_placement();
         placement.unit_scopes().anchors().iter()
-            .filter(|(unit, anchor)| anchor.closed == Some(erase) && !anchor.compacted && placement.owner(unit.cell()).shard == self.shard)
+            .filter(|(unit, anchor)| anchor.closed.map(Version) == Some(erase) && !anchor.compacted && placement.owner(unit.cell()).shard == self.shard)
             .map(|(unit, _)| *unit)
             .collect()
     }
@@ -405,13 +404,13 @@ impl ShardWriter {
     /// Compacts the anchors this shard owns of the erase whose purge receipt landed (§2): [`AnchorCommit::Compact`] in
     /// the live row. Answers the number of units it asked to compact. The anchor table a root names follows at the owner's next
     /// root listed by Home.
-    pub(crate) async fn compact_purged(&mut self, erase: u64, receipts: &dyn PurgeReceipts) -> Result<usize> {
+    pub(crate) async fn compact_purged(&mut self, erase: Version, receipts: &dyn PurgeReceipts) -> Result<usize> {
         let units = self.closed_anchors(erase);
-        if units.is_empty() || !receipts.purged(&BTreeSet::from([erase])).await?.contains(&erase) {
+        if units.is_empty() || !receipts.purged(&BTreeSet::from([erase.0])).await?.contains(&erase.0) {
             return Ok(0);
         }
         let compacted = units.len();
-        self.commit_anchors(AnchorCommit::Compact { erase, units }).await?;
+        self.commit_anchors(AnchorCommit::Compact { erase: erase.0, units }).await?;
         Ok(compacted)
     }
 

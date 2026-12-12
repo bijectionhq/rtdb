@@ -74,7 +74,7 @@
         "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
-        "a scoped erase freezes its units' anchors under its plan before it reads its family or asks its grant (SHARD-v2 §5.1 K4)": "let\\s+kernel\\s+=\\s+Request::Anchors\\(AnchorCommit::Freeze\\s+\\{\\s+plan:\\s+run\\.plan,\\s+attempt,\\s+units:\\s+units\\.to_vec\\(\\)\\s+\\}\\);\\s+let mut alone = cross::Joined \\{ writes: &\\[\\], replies: Vec::new\\(\\) \\};\\s+let\\s+frozen\\s+=\\s+match\\s+self\\.transact_erase_cross\\([\\s\\S]*?let\\s+places\\s+=\\s+self\\.family_of\\(units,\\s+Version\\(frozen\\.basis\\.position\\(\\)\\)\\)\\.await\\?;"
+        "a scoped erase freezes its units' anchors under its plan before it reads its family or asks its grant (SHARD-v2 §5.1 K4)": "let\\s+kernel\\s+=\\s+Request::Anchors\\(AnchorCommit::Freeze\\s+\\{\\s+plan:\\s+run\\.plan,\\s+attempt,\\s+units:\\s+units\\.to_vec\\(\\)\\s+\\}\\);\\s+let mut alone = cross::Joined \\{ writes: &\\[\\], replies: Vec::new\\(\\) \\};\\s+let\\s+frozen\\s+=\\s+match\\s+self\\.transact_erase_cross\\([\\s\\S]*?let\\s+places\\s+=\\s+self\\.family_of\\(units,\\s+frozen\\.basis\\.version\\(\\)\\)\\.await\\?;"
       }
     },
     {
@@ -228,7 +228,7 @@
         "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
-        "a unit's anchor compacts only once its purge receipt landed (SHARD-v2 §5.1 §2)": "if units\\.is_empty\\(\\) \\|\\| !receipts\\.purged\\(&BTreeSet::from\\(\\[erase\\]\\)\\)\\.await\\?\\.contains\\(&erase\\) \\{\\s*return Ok\\(0\\);\\s*\\}"
+        "a unit's anchor compacts only once its purge receipt landed (SHARD-v2 §5.1 §2)": "if units\\.is_empty\\(\\) \\|\\| !receipts\\.purged\\(&BTreeSet::from\\(\\[erase\\.0\\]\\)\\)\\.await\\?\\.contains\\(&erase\\.0\\) \\{\\s*return Ok\\(0\\);\\s*\\}"
       }
     },
     {
@@ -424,7 +424,7 @@
         "SJ2 folding an Erasing arms its current owners clear": "applied\\.effects\\.iter\\(\\)\\.any\\(\\|effect\\|\\ matches!\\(effect,\\ Effect::Anchor\\ \\{\\ change:\\ AnchorChange::Erasing\\ \\{\\ \\.\\.\\ \\},\\ \\.\\.\\ \\}\\)\\)\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\&\\&\\ let\\ Err\\(error\\)\\ =\\ self\\.arm_folded_freeze_clears\\(\\)\\.await",
         "SJ2 a folded clear advances the earlier appointment for this owner": "self\\.arm_scope_job\\(OwedScope::FreezeClear,\\ self\\.shard,\\ at\\)\\.await\\?;",
         "SJ2 a never-placed owner arms no compaction": "if\\ !placement\\.registers_units\\(\\)\\ \\{\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ return\\ Ok\\(\\(\\)\\);",
-        "SJ2 the compaction names the durable closure of an owned unit": "if\\ placement\\.owner\\(unit\\.cell\\(\\)\\)\\.shard\\ ==\\ self\\.shard\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\&\\&\\ placement\\.unit_scopes\\(\\)\\.anchor\\(unit\\)\\.is_some_and\\(\\|anchor\\|\\ anchor\\.closed\\ ==\\ Some\\(\\*at\\)\\ \\&\\&\\ !anchor\\.compacted\\)\\ =>\\ Some\\(\\*at\\),"
+        "SJ2 the compaction names the durable closure of an owned unit": "if\\ placement\\.owner\\(unit\\.cell\\(\\)\\)\\.shard\\ ==\\ self\\.shard\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\&\\&\\ placement\\.unit_scopes\\(\\)\\.anchor\\(unit\\)\\.is_some_and\\(\\|anchor\\|\\ anchor\\.closed\\ ==\\ Some\\(\\*at\\)\\ \\&\\&\\ !anchor\\.compacted\\)\\ =>\\ Some\\(Version\\(\\*at\\)\\),"
       }
     }
   ]

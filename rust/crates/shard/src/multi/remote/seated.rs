@@ -398,14 +398,14 @@ async fn run_owner_scope_jobs(writer: &mut ShardWriter, jobs: &ScopeJobs, flushi
     for due in writer.scheduled_scope_jobs(jobs).await? {
         let report = writer.run_scope_job(&due, jobs).await?;
         if due.job == OwedScope::Compaction && !report.waiting {
-            rerooted(writer, flushing, due.erase, report).await?;
+            rerooted(writer, flushing, Version(due.erase), report).await?;
         }
     }
     Ok(())
 }
 
 /// A seat reroots only when Home's durable listing still holds this erase's older rows.
-async fn rerooted(writer: &mut ShardWriter, flushing: Option<&Flushing>, erase: u64, report: JobsReport) -> Result<JobsReport> {
+async fn rerooted(writer: &mut ShardWriter, flushing: Option<&Flushing>, erase: Version, report: JobsReport) -> Result<JobsReport> {
     use crate::{CompactionDebt, owner::writer::listed_compaction_debt};
     let Some(flushing) = flushing else { return Ok(JobsReport { waiting: true, ..report }) };
     let (home, _) = flushing.trim.view.view().await?;

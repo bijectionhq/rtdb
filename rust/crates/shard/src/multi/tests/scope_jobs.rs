@@ -34,7 +34,7 @@ fn anchor_of(writer: &ShardWriter, unit: &UnitAnchorKey) -> Option<UnitAnchor> {
     writer.head().meta.shard_placement().unit_scopes().anchor(unit).cloned()
 }
 
-fn debt(writer: &ShardWriter, erase: u64) -> CompactionDebt {
+fn debt(writer: &ShardWriter, erase: Version) -> CompactionDebt {
     let head = writer.head();
     compaction_debt(head, head, head.meta.shard_placement(), writer.shard(), erase)
 }
@@ -133,23 +133,23 @@ async fn s2_compaction_leaves_no_place_ids_once_the_purge_receipt_landed() {
         inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at, attempt: AnchorAttempt::Unqualified });
     }
     rooted(&mut home);
-    assert_eq!(debt(&home, 9), CompactionDebt::Owed);
+    assert_eq!(debt(&home, Version(9)), CompactionDebt::Owed);
     let receipts = Purges { landed: BTreeSet::from([9, 12]) };
-    assert_eq!(home.compact_purged(9, &receipts).await.unwrap(), 1, "only the unit named by this due compacts");
+    assert_eq!(home.compact_purged(Version(9), &receipts).await.unwrap(), 1, "only the unit named by this due compacts");
     home.catch_up().await.unwrap();
     let tombstone = anchor_of(&home, &purged).unwrap();
     assert!(tombstone.compacted && tombstone.places.is_empty() && tombstone.children.is_empty() && tombstone.parent.is_none(),
         "the live row holds no place id: {tombstone:?}");
     assert_eq!((tombstone.closed, tombstone.plans.clone()), (Some(9), vec![[7; 32]]));
     assert!(!anchor_of(&home, &waiting).unwrap().compacted && anchor_of(&home, &waiting).unwrap().places.contains(&place));
-    assert_eq!(debt(&home, 9), CompactionDebt::Reroot);
+    assert_eq!(debt(&home, Version(9)), CompactionDebt::Reroot);
     assert_eq!(home.head().catalog().anchor_table().rows()[&purged].places, BTreeSet::from([place]));
     rooted(&mut home);
-    assert_eq!(debt(&home, 9), CompactionDebt::Clean);
+    assert_eq!(debt(&home, Version(9)), CompactionDebt::Clean);
     assert_eq!(home.head().catalog().anchor_table().rows().get(&purged), Some(&tombstone));
     assert!(home.head().catalog().anchor_table().rows()[&waiting].places.contains(&place), "an unpurged unit's row stays");
-    assert_eq!(home.compact_purged(9, &receipts).await.unwrap(), 0, "a compacted anchor is compacted once");
-    assert_eq!(home.compact_purged(12, &Purges::default()).await.unwrap(), 0);
+    assert_eq!(home.compact_purged(Version(9), &receipts).await.unwrap(), 0, "a compacted anchor is compacted once");
+    assert_eq!(home.compact_purged(Version(12), &Purges::default()).await.unwrap(), 0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -167,7 +167,7 @@ async fn a_scope_compaction_for_an_earlier_erase_preserves_the_anchor_at_its_pre
     let anchor = anchor_of(&home, &unit).unwrap();
     assert_eq!(anchor.closed, Some(12));
     assert!(!anchor.compacted && anchor.places.contains(&place));
-    assert_eq!(home.compact_purged(12, &Purges { landed: BTreeSet::from([12]) }).await.unwrap(), 1);
+    assert_eq!(home.compact_purged(Version(12), &Purges { landed: BTreeSet::from([12]) }).await.unwrap(), 1);
     home.catch_up().await.unwrap();
     assert!(anchor_of(&home, &unit).unwrap().compacted);
 }
@@ -192,7 +192,7 @@ async fn s2_an_owner_whose_root_holds_no_purged_unit_writes_no_root() {
     let report = home.run_scope_job(&due, &jobs_over(Arc::new(Purges { landed: BTreeSet::from([9]) }))).await.unwrap();
     assert_eq!((report.compacted, report.waiting), (1, false));
     assert!(anchor_of(&home, &unit).unwrap().compacted, "the live row is compacted");
-    assert_eq!(debt(&home, 9), CompactionDebt::Clean);
+    assert_eq!(debt(&home, Version(9)), CompactionDebt::Clean);
 }
 
 #[tokio::test]
@@ -204,15 +204,15 @@ async fn a_clean_unlisted_root_does_not_settle_a_compaction() {
     inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 9, attempt: AnchorAttempt::Unqualified });
     rooted(&mut home);
     let listed = home.head().clone();
-    assert_eq!(debt(&home, 9), CompactionDebt::Owed);
+    assert_eq!(debt(&home, Version(9)), CompactionDebt::Owed);
     inject(&mut home, &unit, AnchorChange::Compact);
-    assert_eq!(debt(&home, 9), CompactionDebt::Reroot);
+    assert_eq!(debt(&home, Version(9)), CompactionDebt::Reroot);
     rooted(&mut home);
     let current = home.head();
     let placement = current.meta.shard_placement();
-    assert_eq!(compaction_debt(&listed, current, placement, ShardId::HOME, 9), CompactionDebt::Reroot);
-    assert_eq!(compaction_debt(&listed, current, placement, ShardId::HOME, 12), CompactionDebt::Clean);
-    assert_eq!(compaction_debt(current, current, placement, ShardId::HOME, 9), CompactionDebt::Clean);
+    assert_eq!(compaction_debt(&listed, current, placement, ShardId::HOME, Version(9)), CompactionDebt::Reroot);
+    assert_eq!(compaction_debt(&listed, current, placement, ShardId::HOME, Version(12)), CompactionDebt::Clean);
+    assert_eq!(compaction_debt(current, current, placement, ShardId::HOME, Version(9)), CompactionDebt::Clean);
 }
 
 /// SHARD-v2 §5.1 K12 (R56; unrun, the fixture's family root is the ledger fixture's): a fork member resolves a family erase by a
@@ -252,11 +252,11 @@ async fn k12_a_fork_member_derives_the_family_erase_and_compacts_its_anchor_afte
 
     rooted(&mut home);
     let receipts = Purges { landed: BTreeSet::from([closed.closed.unwrap()]) };
-    assert_eq!(home.compact_purged(closed.closed.unwrap(), &receipts).await.unwrap(), 1);
+    assert_eq!(home.compact_purged(Version(closed.closed.unwrap()), &receipts).await.unwrap(), 1);
     home.catch_up().await.unwrap();
     let tombstone = anchor_of(&home, &unit_digest).unwrap();
     assert!(tombstone.compacted && tombstone.places.is_empty(), "the member's anchor holds no place id after its purge: {tombstone:?}");
-    assert_eq!(debt(&home, closed.closed.unwrap()), CompactionDebt::Reroot);
+    assert_eq!(debt(&home, Version(closed.closed.unwrap())), CompactionDebt::Reroot);
     rooted(&mut home);
     assert_eq!(home.head().catalog().anchor_table().rows().get(&unit_digest), Some(&tombstone),
         "the member's next root holds the inherited reference as the tombstone");

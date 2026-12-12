@@ -6,7 +6,7 @@
       ],
       "require": {
         "SJ6 the clean decision checks the home listed catalog after the owner head": "let listed = home\\.shard_root_head\\(root\\)\\.await\\?;\\s*let debt = compaction_debt\\(&listed, head,[\\s\\S]*?listed\\.catalog\\(\\)\\.anchor_table\\(\\)\\.compactable\\(&tombstones\\)",
-        "SJ6 a current owner head with a closed live anchor is owed": "if anchors\\.iter\\(\\)\\.any\\(\\|\\(unit, anchor\\)\\| anchor\\.closed == Some\\(erase\\) && !anchor\\.compacted && placement\\.owner\\(unit\\.cell\\(\\)\\)\\.shard == shard\\) \\{\\s*return CompactionDebt::Owed;"
+        "SJ6 a current owner head with a closed live anchor is owed": "if anchors\\.iter\\(\\)\\.any\\(\\|\\(unit, anchor\\)\\| anchor\\.closed\\.map\\(Version\\) == Some\\(erase\\) && !anchor\\.compacted && placement\\.owner\\(unit\\.cell\\(\\)\\)\\.shard == shard\\) \\{\\s*return CompactionDebt::Owed;"
       }
     },
     {

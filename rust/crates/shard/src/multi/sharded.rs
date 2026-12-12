@@ -1056,18 +1056,18 @@ impl Sharded {
         if due.job != rtdb_writer::due::OwedScope::Compaction {
             return Ok(report);
         }
-        let debt = self.listed_compaction_debt(shard, due.erase).await?;
+        let debt = self.listed_compaction_debt(shard, Version(due.erase)).await?;
         if debt == crate::CompactionDebt::Reroot {
             if shard != ShardId::HOME {
                 self.flush_shard(shard).await?;
             }
             self.publish().await?;
         }
-        let left = self.listed_compaction_debt(shard, due.erase).await? != crate::CompactionDebt::Clean;
+        let left = self.listed_compaction_debt(shard, Version(due.erase)).await? != crate::CompactionDebt::Clean;
         Ok(crate::JobsReport { waiting: report.waiting || left, ..report })
     }
 
-    async fn listed_compaction_debt(&self, shard: ShardId, erase: u64) -> Result<crate::CompactionDebt> {
+    async fn listed_compaction_debt(&self, shard: ShardId, erase: Version) -> Result<crate::CompactionDebt> {
         let home = self.writers.get(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         let owner = self.writers.get(&shard).ok_or_else(|| invalid("The scope job's owner has no local writer"))?;
         crate::owner::writer::listed_compaction_debt(home.head(), owner.head(), shard, erase).await
