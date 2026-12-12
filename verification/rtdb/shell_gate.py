@@ -3442,7 +3442,9 @@ class ShellTests(unittest.TestCase):
              ("", "if cut.basis != self.head().basis { return Err(invalid()); }")),
             ("erase evidence is bound to the applying timed cut and its named place checkpoints",
              "let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;\n            if let Some(edit) = sources.remove",
-             ("let previous = self.text_epochs(&key, b\"\").ok_or_else(invalid)?;\n            if let Some(edit) = sources.remove",)),
+             ("let previous = self.text_epochs(&key, b\"\").ok_or_else(invalid)?;\n            if let Some(edit) = sources.remove",
+              "let previous = self.text_epochs(&SectionKey { generation: 0, ..key.clone() }, &place).ok_or_else(invalid)?;\n"
+              "            if let Some(edit) = sources.remove")),
             ("the source directory points only to places that retain this exact row identity",
              "locations.remove(&location);", ("",)),
             ("erase resolves native text sources from declared locality or the exact row identity directory",
@@ -9261,6 +9263,12 @@ class ShellTests(unittest.TestCase):
 
     def test_a_shared_place_s_erase_is_charged_to_the_owner_of_the_erased_rows_cells(self):
         for law, original, replacements in (
+            ("a shared place's erase correction folds into the owner's own partial, carrying no label partition of the place (SHARD-v2 R57 §3.1, R51)",
+             "let placed = owner.is_some() || !self.shard_placement().is_absent();",
+             ("let placed = owner.is_some();", "let placed = !self.shard_placement().is_absent();")),
+            ("a shared place's erase correction folds into the owner's own partial, carrying no label partition of the place (SHARD-v2 R57 §3.1, R51)",
+             "&& (placed || self.index.text_epochs.partials_at(&key, &place).next().is_some())",
+             ("&& placed", "&& self.index.text_epochs.partials_at(&key, &place).next().is_some()", "")),
             ("a shared place's erase correction folds into the owner's own partial, carrying no label partition of the place (SHARD-v2 R57 §3.1, R51)",
              ".filter(|_| labels.is_empty()).ok_or_else(invalid)?;", (".ok_or_else(invalid)?;",)),
             ("a shared place's erase correction folds into the owner's own partial, carrying no label partition of the place (SHARD-v2 R57 §3.1, R51)",

@@ -375,6 +375,9 @@ The durable evidence binds source retirement and numeric subtraction together, a
 An ordered single-owner typed erase resolves its whole-row or exact-version subjects through the retained checkpoints indexed by the named locality.
 For a placed database, the transaction authoring port stages the routed share at the writing owner's pinned predecessor and returns corrections for places that owner holds in full at the granted cut.
 The shard decision binds these corrections to the writing owner's share, and the replay port attaches the authenticated section before apply.
+For a shared text place, the correction carries only the cell owner's source transition and an empty map of place label partitions (SHARD-v2 R57 §3.1, R51).
+The fold applies it to that owner's own partial and records the signed sample correction owed to the anchor.
+An unplaced aggregate checkpoint without owner partials can replay numeric evidence for its own projection and place at the bound cut.
 The inherited-mask evidence port takes a newly reflected ledger suffix and resolves its whole-row marks and exact versions through the same retained identity directory.
 The port reports all affected tables so the mask carrier can account for any checkpoint whose numeric source history is unavailable.
 Changes from ordinary writes to a corrected place join that place's correction before publication.

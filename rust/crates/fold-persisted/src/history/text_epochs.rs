@@ -1121,6 +1121,20 @@ mod tests {
         let decoded: TextEraseCorrections = section.decode()?;
         assert_eq!(decoded, evidence);
         assert!(head.with_text_erase_corrections(decoded.clone()).is_err());
+        assert!(head.advance(cut(11, 151))?.with_text_erase_corrections(decoded.clone()).is_err());
+        let mut foreign_database = DbHead::genesis([2; 16]).advance(TimedCut {
+            basis: Cut::new([2; 16], 11), system_time: erase.system_time,
+        })?;
+        foreign_database.install_text_epochs(key.clone(), place.clone(), head.text_epochs(&key, &place).unwrap().clone());
+        assert!(foreign_database.with_text_erase_corrections(decoded.clone()).is_err());
+        let (partitions, sources) = decoded.clone().into_transitions();
+        let absent = (key.clone(), b"missing".to_vec());
+        let wrong_place = TextEraseCorrections::from_transitions(
+            erase,
+            BTreeMap::from([(absent.clone(), partitions.into_values().next().unwrap())]),
+            BTreeMap::from([(absent, sources.into_values().next().unwrap())]),
+        )?;
+        assert!(head.advance(erase)?.with_text_erase_corrections(wrong_place).is_err());
         let erased = head.advance(erase)?.with_text_erase_corrections(decoded.clone())?;
         assert!(erased.with_text_erase_corrections(decoded).is_err());
         let reopened = DbHead::restore(&erased.snapshots()?, &crate::catalog::roots::host_inventory())?;
@@ -1128,6 +1142,50 @@ mod tests {
             .statistics(before.basis.version(), &[]).unwrap().1;
         assert_eq!((stats(&place).documents, stats(&place).length), (9, 18));
         assert_eq!((stats(&foreign).documents, stats(&foreign).length), (10, 20));
+        Ok(())
+    }
+
+    #[test]
+    fn numeric_erase_replay_accepts_an_unplaced_aggregate_checkpoint() -> Result<()> {
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+        use rtdb_index::text::epochs::{SampleSubtraction, StatisticsAxis};
+
+        let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
+        let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
+        let place = b"place".to_vec();
+        let mut head = DbHead::genesis([1; 16]).advance(cut(10, 100))?;
+        let epochs = PlaceEpochs::from_corpus(Version(10), CorpusDelta {
+            documents: 10, length: 20, frequencies: BTreeMap::new(),
+        })?;
+        head.install_text_epochs(key.clone(), place.clone(), epochs);
+        let erase = cut(11, 110);
+        let evidence = TextEraseCorrections::new(erase, BTreeMap::from([((key.clone(), place.clone()),
+            BTreeMap::from([(None, ErasePartition {
+                published: vec![
+                    SampleSubtraction { axis: StatisticsAxis::Documents, from: Version(10), through: Version(10), count: 1 },
+                    SampleSubtraction { axis: StatisticsAxis::Length, from: Version(10), through: Version(10), count: 2 },
+                ],
+                live: PartitionDelta {
+                    corpus: CorpusDelta { documents: -1, length: -2, frequencies: BTreeMap::new() },
+                    ..PartitionDelta::default()
+                },
+            })]),
+        )]))?;
+
+        let placed = head.fold_shard_record(&ShardRecord::Place {
+            places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: None }],
+            shard: ShardId(1), epoch: 1, seat: None,
+        }, erase.basis.position())?.advance(erase)?;
+        assert!(placed.with_text_erase_corrections(evidence.clone()).is_err());
+        assert!(placed.with_owner_text_erase_corrections(1, evidence.clone()).is_err());
+        let staged = head.advance(erase)?;
+        assert!(staged.with_owner_text_erase_corrections(1, evidence.clone()).is_err());
+        let applied = staged.with_text_erase_corrections(evidence)?;
+        let epochs = applied.text_epochs(&key, &place).unwrap();
+        for at in [Version(10), Version(11)] {
+            let (_, stats) = epochs.statistics(at, &[]).unwrap();
+            assert_eq!((stats.documents, stats.length), (9, 18));
+        }
         Ok(())
     }
 
@@ -1397,15 +1455,16 @@ mod tests {
         })]);
         let evidence = owner.prepare_text_erase(cut(11, 110), sources)?;
         assert!(evidence.covers(&key, b"place"));
-        let applied = owner.advance(cut(11, 110))?.with_owner_text_erase_corrections(1, evidence)?;
+        let staged = owner.advance(cut(11, 110))?;
+        assert!(staged.with_text_erase_corrections(evidence.clone()).is_err());
+        let applied = staged.with_owner_text_erase_corrections(1, evidence)?;
         assert_eq!(applied.text_partials(&key, b"place")?[0].1.label(None).documents, 1, "the erased row left the owner's partial");
         assert!(applied.text_epochs(&key, b"place").is_none(), "no set is installed or recounted");
 
         let labelled = TextEraseCorrections::from_transitions(cut(11, 110), BTreeMap::from([((key.clone(), b"place".to_vec()),
             BTreeMap::from([(None, rtdb_index::text::epochs::ErasePartition::default())]))]), BTreeMap::from([((key.clone(), b"place".to_vec()),
             SourceErase { retired: [row(1)].into_iter().collect(), changes: BTreeMap::new() })]))?;
-        assert!(owner.advance(cut(11, 110))?.with_text_erase_corrections(labelled).is_err(),
-            "a shared place's correction names no label partition of the place");
+        assert!(staged.with_owner_text_erase_corrections(1, labelled).is_err());
         Ok(())
     }
 
