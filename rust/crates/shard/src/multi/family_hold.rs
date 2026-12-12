@@ -107,18 +107,19 @@ pub(crate) async fn owner_heads(
         let (held, _, through) = settled_family_cut(store, &physical).await?;
         let (reader, _) = databases.reading_logs(stream.database(), physical).await?;
         let seat = reader.seat().ok_or_else(fenced)?;
+        let listed_through = Lsn(listed.through.0);
         if !held
             .segment()
             .is_some_and(|segment| segment.id == seat.segment().id)
-            || listed.through > through
+            || listed_through > through
         {
             return Err(fenced());
         }
         let (floor, retained) = reader
             .read_retained(through, |at, bytes| reader.decode(at, bytes))
             .await?;
-        if floor.0 > listed.through.0.saturating_add(1)
-            || (listed.through < through && retained.last().is_none_or(|frame| frame.at != through))
+        if floor.0 > listed_through.0.saturating_add(1)
+            || (listed_through < through && retained.last().is_none_or(|frame| frame.at != through))
         {
             return Err(fenced());
         }

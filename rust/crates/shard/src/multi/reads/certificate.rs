@@ -437,7 +437,7 @@ pub(crate) async fn build(
     let (tables, placement_proof, selected) = selection_at(opening, selection, kind).ok_or_else(missing)?;
     let tenancy = if matches!(kind, ReadKind::Tenancy | ReadKind::OwnerPage { tenancy: Some(_), .. }) {
         let entry = at_version.leaves.iter().rev().find(|entry| entry.version <= version.0).ok_or_else(missing)?;
-        match entry.tenancy.filter(|root| root.size() != 0) {
+        match entry.tenancy.filter(|root| root.size != 0) {
             Some(root) => {
                 let leaves = home.ok_or_else(missing)?.meta.tenancy_leaves_at(version)?;
                 Some(tenancy_proof(&leaves, root, &selection.windows).ok_or_else(missing)?)
