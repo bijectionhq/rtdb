@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/sharded/publication.rs"
       ],
       "require": {
-        "Placed Stage carries only its sealed proposals through both ordered attempts": "(?s)let bindings = if placement\\.mark_fold_state\\(\\)\\.placed_from\\(\\) != 0 \\{ part\\.stage_bindings\\(\\) \\}.*?self\\.attach_staged\\(key\\.cell, protected, &bindings\\)\\.await\\?;.*?let install = StageInstall::new\\(anchor_cell, custodian, edit, lease_cutoff, bindings\\)\\?;.*?self\\.install_bound_stage\\(install, buffers\\)\\.await\\?",
+        "Placed Stage carries only its sealed proposals through both ordered attempts": "(?s)let bindings = if placement\\.mark_fold_state\\(\\)\\.placed_from\\(\\) != 0 \\{ part\\.stage_bindings\\(\\) \\}.*?self\\.attach_staged\\(key\\.cell, protected, &bindings\\)\\.await\\?;.*?let install = StageInstall::new\\(anchor_cell, custodian, edit, lease_cutoff, bindings, tenancy\\)\\?;.*?self\\.install_bound_stage\\(install, buffers\\)\\.await\\?",
         "Stage waits for the custodian copy before replying": "(?s)async fn install_bound_stage.*?AnchorCommit::InstallStage\\(install\\)\\)\\.await.*?heads\\.get\\(&owner\\)\\.is_some_and\\(\\|head\\| head\\.meta\\.staging_root\\(\\) == &expected\\).*?timeout\\(crate::owner::writer::SLOT_WINDOW_MAX, installed\\)"
       }
     },

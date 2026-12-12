@@ -4906,3 +4906,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.27, V1-H, X4″, X6″, T1, CUT-C, L3.
 - mutation-controls: ReleaseKept, ReleaseInFlight, VoidCondemned, ReadBeforeUndo or release the durable Held slot instead of the terminal.
 - shell classifications: MOVED — none. LOST — none.
+
+### Stage and Publish tenancy premises
+
+- status: todo
+- files: rust/crates/tx/src/publication.rs, rust/crates/tx/src/typed/tenancy.rs, rust/crates/tx/src/transact/adapter_resolve.rs, rust/crates/shard/src/owner/writer/cross.rs
+- obligation: Stage judges every possible written member at the custodian's ordered cut and commits claims in the part digest. Publish checks the retained exact claims and coverage of the selected writes at its install predecessor.
+- maps-to: custody tenancy §A.5 SP5′, SHARD-v2 §4 X2
+- mutation-controls: omit retained claims, judge Stage at the preparation or latest head, judge Publish against the Stage tenure, or omit coverage for a selected write.

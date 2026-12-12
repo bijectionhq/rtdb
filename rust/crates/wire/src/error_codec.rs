@@ -73,6 +73,10 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
             ErrorKind::ConflictPreparedQueryOutOfDate
         }
         Kind::Conflict(ConflictKind::IidCollision) => ErrorKind::ConflictIidCollision,
+        Kind::Conflict(ConflictKind::TenancyTenure) => ErrorKind::ConflictTenancyTenure,
+        Kind::Conflict(ConflictKind::TenancyUnseated) => ErrorKind::ConflictTenancyUnseated,
+        Kind::Conflict(ConflictKind::TenancyClaimMissing) => ErrorKind::ConflictTenancyClaimMissing,
+        Kind::Incorrect(IncorrectKind::TenancyClaimOutside) => ErrorKind::IncorrectTenancyClaimOutside,
         Kind::Conflict(ConflictKind::TenancyCut) => ErrorKind::ConflictTenancyCut,
         Kind::Conflict(ConflictKind::RankedContinuationStale) => ErrorKind::ConflictRankedContinuationStale,
         Kind::Conflict(ConflictKind::ReadExpired) => ErrorKind::ConflictReadExpired,
@@ -419,6 +423,10 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
             Kind::Conflict(ConflictKind::PreparedQueryOutOfDate)
         }
         ErrorKind::ConflictIidCollision => Kind::Conflict(ConflictKind::IidCollision),
+        ErrorKind::ConflictTenancyTenure => Kind::Conflict(ConflictKind::TenancyTenure),
+        ErrorKind::ConflictTenancyUnseated => Kind::Conflict(ConflictKind::TenancyUnseated),
+        ErrorKind::ConflictTenancyClaimMissing => Kind::Conflict(ConflictKind::TenancyClaimMissing),
+        ErrorKind::IncorrectTenancyClaimOutside => Kind::Incorrect(IncorrectKind::TenancyClaimOutside),
         ErrorKind::ConflictTenancyCut => Kind::Conflict(ConflictKind::TenancyCut),
         ErrorKind::ConflictRankedContinuationStale => Kind::Conflict(ConflictKind::RankedContinuationStale),
         ErrorKind::ConflictReadExpired => Kind::Conflict(ConflictKind::ReadExpired),
@@ -776,6 +784,10 @@ mod tests {
             (Kind::Conflict(ConflictKind::Expired), ErrorKind::ConflictExpired),
             (Kind::Conflict(ConflictKind::RowAbsent), ErrorKind::ConflictRowAbsent),
             (Kind::Conflict(ConflictKind::IidCollision), ErrorKind::ConflictIidCollision),
+            (Kind::Conflict(ConflictKind::TenancyTenure), ErrorKind::ConflictTenancyTenure),
+            (Kind::Conflict(ConflictKind::TenancyUnseated), ErrorKind::ConflictTenancyUnseated),
+            (Kind::Conflict(ConflictKind::TenancyClaimMissing), ErrorKind::ConflictTenancyClaimMissing),
+            (Kind::Incorrect(IncorrectKind::TenancyClaimOutside), ErrorKind::IncorrectTenancyClaimOutside),
             (Kind::Conflict(ConflictKind::TenancyCut), ErrorKind::ConflictTenancyCut),
             (Kind::Conflict(ConflictKind::RankedContinuationStale), ErrorKind::ConflictRankedContinuationStale),
             (Kind::Conflict(ConflictKind::Duplicate), ErrorKind::ConflictDuplicate),

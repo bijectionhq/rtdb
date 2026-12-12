@@ -28,7 +28,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | IncorrectKind::UnknownBasis
             | IncorrectKind::InvalidReservationDescriptor
             | IncorrectKind::UnitIdTooShort
-            | IncorrectKind::SliceCoordinateMalformed
+            | IncorrectKind::SliceCoordinateMalformed | IncorrectKind::TenancyClaimOutside
             | IncorrectKind::InvalidPredicate
             | IncorrectKind::InvalidReadWitness
             | IncorrectKind::ErasedAggregateField
@@ -92,7 +92,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             ConflictKind::PreparedQueryOutOfDate => SqlState("0A000"),
             ConflictKind::FenceValueChanged | ConflictKind::FencesUnconfirmed
             | ConflictKind::IncarnationChanged | ConflictKind::FenceLineageSuperseded
-            | ConflictKind::GlobalChanged | ConflictKind::TenancyCut | ConflictKind::ReactionFiringNotPending => SqlState("55000"),
+            | ConflictKind::GlobalChanged | ConflictKind::TenancyCut
+            | ConflictKind::TenancyTenure | ConflictKind::TenancyUnseated | ConflictKind::TenancyClaimMissing | ConflictKind::ReactionFiringNotPending => SqlState("55000"),
             ConflictKind::Conflict
             | ConflictKind::Suspended
             | ConflictKind::HeadMoved

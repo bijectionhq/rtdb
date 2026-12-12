@@ -1702,7 +1702,12 @@ entity CertifiedOwnerPage {
 -- The owner groups claims and selected row keys by the family derived from the table's placement group and declared namespace.
 -- Each group uses its own tenancy edition at the predecessor and the owner's current incarnation.
 -- Framing charges each claim and hashes its participant before ordered admission.
--- A path whose tenancy judge is unavailable refuses the entire request carrying claims before ordering.
+-- A Stage validates both arms at its custodian's ordered predecessor before installing the staged body.
+-- The staged body carries a claims section when present, and its digest covers the claims.
+-- Publish recovers those claims and judges them against the selected writes at the Publish predecessor.
+-- An ordered write refuses a row in a claims-required span unless the selected write is covered.
+-- A cross-owner write opens Home's complete register at the granted predecessor when the coordinator holds a partial edition.
+-- Inline Submit still refuses requests carrying explicit claims at ingress.
 
 -- R87 C.11 D2 SJ5. Each durable settlement input rechecks the issuer's purge receipt after publication.
 -- A later discharge can satisfy an earlier erase and re-arms any earlier compaction dues whose receipts land.

@@ -4006,6 +4006,10 @@ message Refusal {
   }
   message FencesUnconfirmed { FenceId fence = 1; }
   message FencesUnenrolled { FenceId fence = 1; }
+  message TenancyTenure {
+    optional uint64 tenure = 1;
+    bytes decision = 2;
+  }
   message FenceLineageSuperseded { Lineage current_lineage = 1; }
   // An operation temporarily refused before effect. Other Busy reasons with dedicated arms use those arms.
   message Busy {
@@ -4460,6 +4464,10 @@ message Refusal {
     Empty tenancy_cut = 128;
     // The exact keyed reaction firing is armed, settled, or absent from the current slot.
     Empty reaction_firing_not_pending = 129;
+    TenancyTenure tenancy_tenure = 130;
+    Empty tenancy_unseated = 131;
+    Empty tenancy_claim_missing = 132;
+    Empty tenancy_claim_outside = 133;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

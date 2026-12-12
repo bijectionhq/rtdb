@@ -17315,6 +17315,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("tenancy", law, original, (mutant,))
 
+    def test_publication_tenancy_premises_mutants(self):
+        for law, original, mutant in (
+            ('SP5′ a staged publication keeps every decoded tenancy claim',
+             '.with_tenancy_claims(tenancy_claims)', '.with_tenancy_claims(vec![])'),
+            ('SP5′ Stage retains the claims and judges writes from both arms',
+             'part.tenancy_claims = claims;', 'part.tenancy_claims.clear();'),
+            ('SP5′ the Stage custodian judges at its ordered install',
+             'tenancy.judge(&head, before)?;', 'tenancy.judge(&head, head.cut().basis)?;'),
+            ('SP5′ a remote coordinator opens the complete Home edition at its predecessor',
+             'let (home, before) = peers.state_at(ShardId::HOME, &buffers).await?;',
+             'let (home, before) = peers.state_at(self.shard, &buffers).await?;'),
+            ('SP5′ Publish rejudges the claims over the actual arm writes',
+             'tenancy_head.judge_tenancy_claims_at(tenancy_at, &adapter.tenancy_claims,',
+             'tenancy_head.judge_tenancy_claims_at(tenancy_at, &[],'),
+        ):
+            self.check_rejected_replacements('tenancy', law, original, (mutant,))
+
     def test_tenancy_decisions_bind_spans_claims_and_the_ordered_stamp_floor(self):
         for law, original, mutants in (
             ('SP1′ the seat change replaces the exact predecessor spans and takes its tenure from the commit',

@@ -163,6 +163,7 @@ pub enum IncorrectKind {
     /// An erasure unit id must contain the eight bytes of its anchor cell.
     UnitIdTooShort,
     SliceCoordinateMalformed,
+    TenancyClaimOutside,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -300,6 +301,9 @@ pub enum ConflictKind {
     GlobalChanged,
     ReactionFiringNotPending,
     TenancyCut,
+    TenancyTenure,
+    TenancyUnseated,
+    TenancyClaimMissing,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -506,6 +510,7 @@ impl Kind {
                 | ConflictKind::RankedContinuationStale
                 | ConflictKind::IidCollision
                 | ConflictKind::TenancyCut
+                | ConflictKind::TenancyTenure | ConflictKind::TenancyUnseated | ConflictKind::TenancyClaimMissing
                 | ConflictKind::KeyConflict
                 | ConflictKind::PublicationMoved
                 | ConflictKind::Suspended
@@ -678,6 +683,10 @@ impl Kind {
             Self::Conflict(ConflictKind::PreparedQueryOutOfDate) => "rtdb.error/conflict-prepared-query-out-of-date",
             Self::Conflict(ConflictKind::IidCollision) => "rtdb.place/iid-collision",
             Self::Conflict(ConflictKind::TenancyCut) => "rtdb.shard/tenancy-cut",
+            Self::Conflict(ConflictKind::TenancyTenure) => "rtdb/tenancy-tenure",
+            Self::Conflict(ConflictKind::TenancyUnseated) => "rtdb/tenancy-unseated",
+            Self::Conflict(ConflictKind::TenancyClaimMissing) => "rtdb/tenancy-claim-missing",
+            Self::Incorrect(IncorrectKind::TenancyClaimOutside) => "rtdb/tenancy-claim-outside",
             Self::Conflict(ConflictKind::RankedContinuationStale) => "rtdb.error/conflict-ranked-continuation-stale",
             Self::Conflict(ConflictKind::ReadExpired) => "rtdb.error/conflict-read-expired",
             Self::Conflict(ConflictKind::KeyConflict) => "rtdb.error/conflict-key-conflict",

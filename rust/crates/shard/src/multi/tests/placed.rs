@@ -1006,7 +1006,7 @@ async fn placed_stage_parks_both_attach_and_custodian_install_until_the_proposal
     let (_, edit) = ground.directory().stage(&held, &id, key, None, part, ground.limit, None).await.unwrap();
     ground.pages.finish().await.unwrap();
     let edit = edit.unwrap();
-    let install = AnchorCommit::InstallStage(StageInstall::new(cell, ShardId(2), edit.clone(), None, stage_bindings).unwrap());
+    let install = AnchorCommit::InstallStage(StageInstall::new(cell, ShardId(2), edit.clone(), None, stage_bindings, None).unwrap());
 
     // The test registry exposes the injected anchor as shard 2's complete prefix, as in the binding fixture.
     let live = two.head().clone();

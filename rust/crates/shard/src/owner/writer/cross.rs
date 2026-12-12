@@ -1299,6 +1299,15 @@ impl ShardWriter {
         } else {
             request
         };
+        let tenancy;
+        let request = if self.shard != ShardId::HOME && request.reads_tenancy(self.head()) {
+            let peers = peers.as_ref().ok_or_else(binding_incomplete)?;
+            let (home, before) = peers.state_at(ShardId::HOME, &buffers).await?;
+            tenancy = request.clone().with_tenancy_predecessor(home.head().clone(), before.basis)?;
+            &tenancy
+        } else {
+            request
+        };
         let request = match self.bind_tenure_fences(request, grant) {
             Ok(request) => request,
             Err(error) => return Ok(Decided::Answered(Err(error))),
@@ -1503,6 +1512,10 @@ impl ShardWriter {
             if reader.epoch() != epoch || state.cut().basis.position() > at { return Err(binding_incomplete()); }
             state.head().clone()
         };
+        if let Some(tenancy) = install.tenancy() {
+            let before = rtdb_value::coord::Cut::new(head.cut().basis.database_id(), at);
+            tenancy.judge(&head, before)?;
+        }
         if head.meta.staging_root() != &install.edit().predecessor {
             return Err(Anomaly::from_code(rtdb_writer::errors::STAGING_ROOT_MOVED, "The part custodian's directory moved"));
         }

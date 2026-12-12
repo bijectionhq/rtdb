@@ -412,7 +412,14 @@ impl crate::head::HeadState {
     pub fn judge_tenancy_claims<'a>(
         &self, claims: &[TenancyClaim], rows: impl IntoIterator<Item = (&'a TableRef, &'a [u8])>,
     ) -> std::result::Result<(), TenancyRefusal> {
-        let before = self.cut().basis;
+        self.judge_tenancy_claims_at(self.cut().basis, claims, rows)
+    }
+
+    /// Judge at a retained ordered predecessor even when the opened owner has applied a later frame.
+    pub fn judge_tenancy_claims_at<'a>(
+        &self, before: rtdb_value::coord::Cut, claims: &[TenancyClaim],
+        rows: impl IntoIterator<Item = (&'a TableRef, &'a [u8])>,
+    ) -> std::result::Result<(), TenancyRefusal> {
         let namespace = |table: &TableRef| self.meta.index().tenancy_namespace(table, before);
         let mut families = BTreeMap::<FamilyKey, (Vec<TenancyMatch>, Vec<u32>)>::new();
         for claim in claims {
@@ -763,6 +770,24 @@ mod tests {
         assert_eq!(head.judge_tenancy_claims(&[], rows), Err(TenancyRefusal::Unseated));
         let head = apply_seat(head, &left, LEFT, Some(transferred.expected), None)?;
         assert_eq!(head.judge_tenancy_claims(&[], rows), Ok(()));
+        Ok(())
+    }
+
+    #[test]
+    fn a_later_open_owner_checks_the_tenure_at_the_ordered_predecessor() -> Result<()> {
+        let (head, [table, _]) = tenancy_fixture()?;
+        let seated = apply_seat(head, &table, LEFT, None, Some(5))?;
+        let before = seated.cut().basis;
+        let old = claim(&table, 5, 2);
+        let transferred = apply_seat(seated, &table, LEFT, Some(old.expected), Some(6))?;
+        let key = rtdb_value::place::row_key(b"custody\00000000f-member", b"row");
+        let table = table.table_ref();
+        let rows = [(&table, key.as_slice())];
+        assert_eq!(transferred.judge_tenancy_claims_at(before, std::slice::from_ref(&old), rows), Ok(()));
+        assert_eq!(transferred.judge_tenancy_claims_at(before, &[], rows), Err(TenancyRefusal::ClaimMissing));
+        assert_eq!(transferred.judge_tenancy_claims(&[old], rows), Err(TenancyRefusal::TenureChanged {
+            current: Some((tenure(3)?, [3; 32])),
+        }));
         Ok(())
     }
 

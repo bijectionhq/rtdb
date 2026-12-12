@@ -16,8 +16,8 @@
         "rust/crates/adapter-server/src/protocol/native.rs"
       ],
       "require": {
-        "SP5′ publication and submit ingress refuse when ordered claim admission is unavailable": "pub\\(crate\\) fn lower_publication_part[\\s\\S]*?!request\\.tenancy_claims\\.is_empty\\(\\) \\{ return Err\\(DataSubmitError::TenancyUnavailable\\); \\}[\\s\\S]*?fn decode_transaction[\\s\\S]*?!request\\.tenancy_claims\\.is_empty\\(\\) \\{ return Err\\(DataSubmitError::TenancyUnavailable\\); \\}[\\s\\S]*?pub fn lower_submit_branches[\\s\\S]*?!request\\.tenancy_claims\\.is_empty\\(\\) \\{ return Err\\(DataSubmitError::TenancyUnavailable\\); \\}",
-        "SP5′ a publication part forwards its claims to admission": "tenancy_claims: part\\.tenancy_claims,"
+        "SP5′ a publication part forwards its claims to admission": "tenancy_claims: part\\.tenancy_claims,",
+        "SP5′ a staged publication keeps every decoded tenancy claim": "let tenancy_claims = request\\.tenancy_claims\\.iter\\(\\)\\.map\\(typed_wire::tenancy::claim\\)[\\s\\S]*?\\.with_tenancy_claims\\(tenancy_claims\\)"
       }
     },
     {
@@ -182,6 +182,31 @@
       ],
       "require": {
         "SP5′ claim comparison uses the owner register at the predecessor": "held\\.judge_claims\\(incarnation, \\&claims, writes\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/publication.rs"
+      ],
+      "require": {
+        "SP5′ Stage retains the claims and judges writes from both arms": "stage_bytes\\(&self\\.tenancy_claims, payload\\)[\\s\\S]*?part\\.tenancy_claims = claims;[\\s\\S]*?part\\.encode\\(\\) != bytes"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer/cross.rs"
+      ],
+      "require": {
+        "SP5′ the Stage custodian judges at its ordered install": "if let Some\\(tenancy\\) = install\\.tenancy\\(\\) \\{\\s*let before = rtdb_value::coord::Cut::new\\(head\\.cut\\(\\)\\.basis\\.database_id\\(\\), at\\);\\s*tenancy\\.judge\\(&head, before\\)\\?;",
+        "SP5′ a remote coordinator opens the complete Home edition at its predecessor": "let \\(home, before\\) = peers\\.state_at\\(ShardId::HOME, &buffers\\)\\.await\\?;\\s*tenancy = request\\.clone\\(\\)\\.with_tenancy_predecessor\\(home\\.head\\(\\)\\.clone\\(\\), before\\.basis\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "SP5′ Publish rejudges the claims over the actual arm writes": "BatchOutcome::Writes \\{ branch, writes, bindings, \\.\\. \\} => \\{\\s*if request\\.reads_tenancy\\(view\\.head\\) \\{[\\s\\S]*?tenancy_head\\.judge_tenancy_claims_at\\(tenancy_at, &adapter\\.tenancy_claims,\\s*rows\\.iter\\(\\)\\.map"
       }
     }
   ]

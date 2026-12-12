@@ -132,6 +132,8 @@ pub struct AdapterSubmission {
     pub submit: rtdb_typed::submit::Submit,
     pub(crate) edep_stamp: Option<u64>,
     pub(crate) fences: FencePremises,
+    pub(crate) tenancy_claims: Vec<rtdb_typed::tenancy::TenancyClaim>,
+    pub(crate) tenancy_predecessor: Option<(HeadState, Basis)>,
     /// Ordered enrollment evidence supplied by an owner of a placed database.
     pub(crate) fence_gate: Option<FenceGate>,
     pub(crate) fence_admission: Option<FenceAdmission>,
@@ -438,6 +440,17 @@ impl GuardedWrite {
         Ok(self)
     }
 
+    pub fn reads_tenancy(&self, head: &HeadState) -> bool {
+        self.adapter.as_ref().is_some_and(|adapter| !adapter.tenancy_claims.is_empty()
+            || adapter.submit.rows().into_iter().any(|(table, _)| head.snapshot().tenancy_namespace(&table.table_ref()).is_some()))
+    }
+
+    /// The complete ordered tenancy edition at Home for a coordinator that owns a partial edition.
+    pub fn with_tenancy_predecessor(mut self, head: HeadState, before: Basis) -> Result<Self> {
+        self.adapter.as_mut().ok_or_else(invalid_record)?.tenancy_predecessor = Some((head, before));
+        Ok(self)
+    }
+
     pub fn with_fence_gate(mut self, gate: FenceGate) -> Result<Self> {
         self.adapter.as_mut().ok_or_else(invalid_record)?.fence_gate = Some(gate);
         Ok(self)
@@ -474,6 +487,7 @@ impl GuardedWrite {
                 adapter.fences.expected_incarnation = Some(expected);
             }
             adapter.fences.claims.extend_from_slice(part.fence_claims());
+            adapter.tenancy_claims.extend_from_slice(part.tenancy_claims());
         }
         Ok(self)
     }
@@ -641,7 +655,7 @@ impl GuardedWrite {
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
                 principal, span: None, submit, edep_stamp: None, work: None, publication_manifest, publication_intent, publication_settlement: None,
-                fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None,
+                fences: FencePremises::default(), tenancy_claims: Vec::new(), tenancy_predecessor: None, fence_gate: None, fence_admission: None, fence_read_count: None,
                 publication_live_until: None, owner_settlements: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
                 guard_opening: None, witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None,

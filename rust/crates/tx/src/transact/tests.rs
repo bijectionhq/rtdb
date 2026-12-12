@@ -199,7 +199,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
         requires: Vec::new(),
         adapter: Some(AdapterSubmission { principal: [6; 32], span: None, edep_stamp: None, visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
-            fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None,
+            fences: FencePremises::default(), tenancy_claims: Vec::new(), tenancy_predecessor: None, fence_gate: None, fence_admission: None, fence_read_count: None,
             work: None,
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
             owner_settlements: None, staged_unchanged: Default::default(),

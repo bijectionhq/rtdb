@@ -1146,6 +1146,12 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
             return Ok(Decision::Answer(Receipt { reservation_guard, ..receipt }));
         }
     };
+    let (tenancy_head, tenancy_at) = adapter.tenancy_predecessor.as_ref()
+        .map_or((view.head, view.cut.basis), |(head, at)| (head, *at));
+    if matches!(&resolution, Resolution::Validated { .. }) && !adapter.tenancy_claims.is_empty() {
+        tenancy_head.judge_tenancy_claims_at(tenancy_at, &adapter.tenancy_claims, std::iter::empty())
+            .map_err(crate::typed::tenancy::claim_refusal)?;
+    }
     let mut batch = match resolution {
         Resolution::Replay(_) => {
             let stored = stored.ok_or_else(|| Anomaly::from_code(crate::errors::REPLAY, "A replayed submission has no stored receipt"))?;
@@ -1198,6 +1204,17 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: batch.time() };
     let (outcome, Decided { metadata, effects }) = match batch.outcome() {
         BatchOutcome::Writes { branch, writes, bindings, .. } => {
+            if request.reads_tenancy(view.head) {
+                let rows = writes.iter().filter_map(|write| match write {
+                    adapter::Write::Put { table, row } => Some((table.table_ref(), row.key())),
+                    adapter::Write::Delete { table, key, .. } | adapter::Write::Erase { table, key, .. } =>
+                        Some((table.table_ref(), key.clone())),
+                    _ => None,
+                }).collect::<Vec<_>>();
+                tenancy_head.judge_tenancy_claims_at(tenancy_at, &adapter.tenancy_claims,
+                    rows.iter().map(|(table, key)| (table, key.as_slice())))
+                    .map_err(crate::typed::tenancy::claim_refusal)?;
+            }
             let mut then = Candidate::new(view, cut, None)?;
             then.use_binding_verdicts(bindings);
             let closed = closed_units(submit, *branch)?;

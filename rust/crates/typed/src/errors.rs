@@ -20,3 +20,8 @@ pub const FENCE_REGISTER_REBUILT: Code = Code::new("rtdb/fence-register-rebuilt"
 pub const FENCE_REGISTERS_UNAVAILABLE: Code = Code::new("rtdb/fence-registers-unavailable", Kind::Busy(BusyKind::FenceRegistersUnavailable));
 
 pub const GLOBAL_CHANGED: Code = Code::new("rtdb/global-changed", Kind::Conflict(ConflictKind::GlobalChanged));
+
+pub const TENANCY_TENURE: Code = Code::new("rtdb/tenancy-tenure", Kind::Conflict(ConflictKind::TenancyTenure));
+pub const TENANCY_UNSEATED: Code = Code::new("rtdb/tenancy-unseated", Kind::Conflict(ConflictKind::TenancyUnseated));
+pub const TENANCY_CLAIM_MISSING: Code = Code::new("rtdb/tenancy-claim-missing", Kind::Conflict(ConflictKind::TenancyClaimMissing));
+pub const TENANCY_CLAIM_OUTSIDE: Code = Code::new("rtdb/tenancy-claim-outside", Kind::Incorrect(IncorrectKind::TenancyClaimOutside));

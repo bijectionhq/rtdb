@@ -54,13 +54,17 @@ pub struct StageInstall {
     edit: StagingRootEdit,
     lease_cutoff: Option<Timestamp>,
     bindings: StageBindings,
+    tenancy: Option<crate::publication::StageTenancy>,
     retry: [u8; 32],
 }
 
 impl StageInstall {
-    pub fn new(cell: Cell, owner: ShardId, edit: StagingRootEdit, lease_cutoff: Option<Timestamp>, bindings: StageBindings) -> Result<Self> {
-        if bindings.is_empty() || edit.next == edit.predecessor {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_SECTION, "A bound Stage install needs proposals and a directory edit"));
+    pub fn new(
+        cell: Cell, owner: ShardId, edit: StagingRootEdit, lease_cutoff: Option<Timestamp>, bindings: StageBindings,
+        tenancy: Option<crate::publication::StageTenancy>,
+    ) -> Result<Self> {
+        if (bindings.is_empty() && tenancy.is_none()) || edit.next == edit.predecessor {
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_SECTION, "An ordered Stage install requires premises and a directory edit"));
         }
         let mut digest = Sha256::new();
         digest.update(b"rtdb/anchor-commit/stage-install/v1\0");
@@ -76,12 +80,14 @@ impl StageInstall {
             digest.update(unit.digest().0);
             digest.update(ordinal.to_be_bytes());
         }
-        Ok(Self { cell, owner, edit, lease_cutoff, bindings, retry: digest.finalize().into() })
+        Ok(Self { cell, owner, edit, lease_cutoff, bindings, tenancy, retry: digest.finalize().into() })
     }
 
     pub fn cell(&self) -> Cell { self.cell }
 
     pub fn owner(&self) -> ShardId { self.owner }
+
+    pub fn tenancy(&self) -> Option<&crate::publication::StageTenancy> { self.tenancy.as_ref() }
 
     pub fn edit(&self) -> &StagingRootEdit { &self.edit }
 

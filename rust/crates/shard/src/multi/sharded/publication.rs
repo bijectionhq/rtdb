@@ -190,6 +190,7 @@ impl Sharded {
         // A lease-bearing part lands, or its lease is renewed, only at an append granted strictly before this bound: the new
         // deadline, and the deadline of the lease it renews where the part is held (R71). It is judged at the custodian's own
         // append on the keepers' witnessed time at home's grant (`commit_edits`), whether its writer runs here or on its seat.
+        let tenancy = part.tenancy_stage(head.snapshot());
         let lease_cutoff = directory.stage_lease_cutoff(head.meta.staging_root(), id, &key, &part).await?;
         let prepared = match protected {
             None => PreparedStagePart::from(part),
@@ -212,15 +213,18 @@ impl Sharded {
         let heads = match edit {
             Some(edit) => {
                 ground.pages.finish().await?;
-                if bindings.is_empty() {
+                if bindings.is_empty() && tenancy.is_none() {
                     self.commit_edits(vec![(custodian, edit)], lease_cutoff, buffers).await?;
                     self.heads(buffers).await?
                 } else {
-                    let install = StageInstall::new(anchor_cell, custodian, edit, lease_cutoff, bindings)?;
+                    let install = StageInstall::new(anchor_cell, custodian, edit, lease_cutoff, bindings, tenancy)?;
                     self.install_bound_stage(install, buffers).await?
                 }
             }
-            None => heads,
+            None => {
+                if let Some(tenancy) = tenancy { tenancy.judge(head, head.cut().basis)?; }
+                heads
+            },
         };
         let manifest = manifest_across(&Self::holdings(ground, &heads, id).await?)?.ok_or_else(|| moved("The staged part is no longer held"))?;
         // A replacement detaches the part it replaced: its key is retired once no owner's root names it (R37).

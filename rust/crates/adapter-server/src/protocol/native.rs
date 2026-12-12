@@ -351,6 +351,7 @@ pub fn lower_data_submit(
     if frame.database != writer.database {
         return Err(invalid_request_status("adapter submission names another database").into());
     }
+    require_inline_tenancy_available(request)?;
     let transaction = decode_transaction(request, frame.within, append_bytes)?;
     if !transaction.fences.is_empty() || request.edep_stamp.is_some() {
         return Err(invalid_request_status("Fence premises and erasure dependency stamps require an ordered adapter submission").into());
@@ -361,7 +362,8 @@ pub fn lower_data_submit(
 /// Decode a part under a publication target that admission has already decoded.
 pub(crate) fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<Part, DataSubmitError> {
     let append_bytes = append::framing(request, wire_bytes, AppendMode::PublicationPart)?.bytes;
-    if !request.tenancy_claims.is_empty() { return Err(DataSubmitError::TenancyUnavailable); }
+    let tenancy_claims = request.tenancy_claims.iter().map(typed_wire::tenancy::claim)
+        .collect::<Result<Vec<_>, _>>()?;
     let part = match &request.alternative {
         Some(continuation) if continuation.condition.is_none() => {
             let rows = bounded_rows(request, append_bytes)?;
@@ -377,7 +379,7 @@ pub(crate) fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes:
     };
     let fence_claims = typed_wire::fences::claims(&request.fence_claims)?;
     let incarnation = request.expected_incarnation.as_deref().map(typed_wire::fences::incarnation).transpose()?;
-    part.and_then(|part| part.with_fence_claims(fence_claims).with_expected_incarnation(incarnation))
+    part.and_then(|part| part.with_fence_claims(fence_claims).with_tenancy_claims(tenancy_claims).with_expected_incarnation(incarnation))
         .map_err(|error| {
             let message = if error == PartError::MissingIncarnation {
                 "A global expectation needs the database incarnation"
@@ -438,7 +440,8 @@ impl DecodedSubmit {
             request.reserve_on_conflict.as_ref().map(|offer| ConflictReservation::decode(offer, Verb::Submit)).transpose()?
         };
         let order = frame.append_bytes.map(|append_bytes| SubmitOrder {
-            transaction: decode_transaction(request, frame.within, append_bytes),
+            transaction: require_inline_tenancy_available(request)
+                .and_then(|()| decode_transaction(request, frame.within, append_bytes)),
             turn: reservation_turn(request.reservation_ticket.as_ref(), &request.standing),
             seal,
             basis: frame.basis,
@@ -488,7 +491,6 @@ fn lower_common_guards(request: &proto::SubmitRequest) -> Result<Vec<tx::Guard>,
 fn decode_transaction(
     request: &proto::SubmitRequest, within: Option<tx::HistoryWindow>, append_bytes: usize,
 ) -> Result<SubmitTransaction, DataSubmitError> {
-    if !request.tenancy_claims.is_empty() { return Err(DataSubmitError::TenancyUnavailable); }
     let rows = bounded_rows(request, append_bytes)?;
     let (ops, alternative) = lower_branches(request, &rows)?;
     Ok(SubmitTransaction {
@@ -502,6 +504,11 @@ fn decode_transaction(
             expected_incarnation: request.expected_incarnation.as_deref().map(typed_wire::fences::incarnation).transpose()?,
         },
     })
+}
+
+fn require_inline_tenancy_available(request: &proto::SubmitRequest) -> Result<(), DataSubmitError> {
+    if !request.tenancy_claims.is_empty() { return Err(DataSubmitError::TenancyUnavailable); }
+    Ok(())
 }
 
 fn descriptor_refusal() -> proto::refusal::Reason {
@@ -808,7 +815,7 @@ mod tests {
     }
 
     #[test]
-    fn an_inactive_tenancy_claim_refuses_submit_and_publication_before_ordering() {
+    fn publication_parts_keep_the_tenancy_claims_they_stage() {
         let claim = proto::TenancyClaim {
             table: Some(proto::Table { schema: "app".into(), name: "custody".into() }),
             family: Bytes::from_static(b"custody"),
@@ -818,7 +825,9 @@ mod tests {
         };
         let request = proto::SubmitRequest { tenancy_claims: vec![claim], ..Default::default() };
         assert!(matches!(lower_submit_branches(&request), Err(DataSubmitError::TenancyUnavailable)));
-        assert!(matches!(lower_publication_part(&request, 0), Err(DataSubmitError::TenancyUnavailable)));
+        let part = lower_publication_part(&request, 0).unwrap();
+        assert_eq!(part.tenancy_claims().len(), 1);
+        assert_eq!(Part::decode(&part.encode()).unwrap(), part);
     }
 
     #[test]

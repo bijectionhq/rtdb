@@ -38,7 +38,7 @@ impl TenancySpan {
 }
 
 /// The exact predecessor span a seat change or claim names. Participant bytes have already been hashed.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TenancyMatch {
     pub range: KeyHashRange,
     pub participant: Digest,
@@ -59,7 +59,7 @@ pub struct TenancySeat {
 }
 
 /// A claim names the sliced family under its declared table and an exact seat in that family.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TenancyClaim {
     pub table: crate::model::TableName,
     pub family: Vec<u8>,

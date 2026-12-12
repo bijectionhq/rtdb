@@ -11,3 +11,4 @@ pub mod routers;
 pub mod router_maintenance;
 pub mod spread;
 pub(crate) mod sliced;
+pub(crate) mod tenancy;
